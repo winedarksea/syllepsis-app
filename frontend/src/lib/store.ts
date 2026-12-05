@@ -106,6 +106,28 @@ function readThemeId(custom: Theme[]): string {
   return stored && themeById(stored, custom) ? stored : DEFAULT_THEME_ID;
 }
 
+/** Every store field that belongs to one open book, at its "freshly opened" value. Kanban prefs
+ * are persisted per book, so they are read back for `book` (defaults when `book` is null). */
+function perBookStateForNewlyOpenedBook(book: BookInfo | null) {
+  const kanbanPrefs = readKanbanPrefs(book);
+  return {
+    view: 'unsorted' as View,
+    editingNoteId: null,
+    commentaryFocusId: null,
+    editingMode: 'read' as NoteScreenMode,
+    editorReturnView: null,
+    activeCategory: null,
+    activeWorld: null,
+    categories: [] as Category[],
+    unsortedCount: 0,
+    diagnosticsIssueCount: 0,
+    kanbanSelectedCategories: kanbanPrefs.selectedCategories,
+    kanbanSelectedPriorities: kanbanPrefs.selectedPriorities,
+    kanbanShowNoStatus: kanbanPrefs.showNoStatus,
+    kanbanColorBy: kanbanPrefs.colorBy,
+  };
+}
+
 interface AppStore {
   // Book
   book: BookInfo | null;
@@ -246,41 +268,27 @@ interface AppStore {
 
 export const useStore = create<AppStore>((set) => ({
   book: null,
+  // Opening a book always starts from a clean per-book slate, whether or not another book was
+  // open: import-as-book swaps books without passing through closeBook, and stale per-book state
+  // (active world, open note, category cache) would otherwise point at the previous book.
   setBook: (book) => {
-    // Seed the diagnostics badge from the persisted count so it shows without visiting the view.
-    let diagnosticsIssueCount = 0;
-    if (book) {
-      const stored = parseInt(browserStorage()?.getItem(`syllepsis.diag.issueCount.${book.path}`) ?? '0', 10);
-      if (!isNaN(stored)) diagnosticsIssueCount = stored;
+    if (!book) {
+      set({ book: null, ...perBookStateForNewlyOpenedBook(null) });
+      return;
     }
-    const kanbanPrefs = readKanbanPrefs(book);
+    // Seed the diagnostics badge from the persisted count so it shows without visiting the view.
+    const storedDiagnosticsIssueCount = parseInt(
+      browserStorage()?.getItem(`syllepsis.diag.issueCount.${book.path}`) ?? '0',
+      10,
+    );
     set({
       book,
-      diagnosticsIssueCount,
-      kanbanSelectedCategories: kanbanPrefs.selectedCategories,
-      kanbanSelectedPriorities: kanbanPrefs.selectedPriorities,
-      kanbanShowNoStatus: kanbanPrefs.showNoStatus,
-      kanbanColorBy: kanbanPrefs.colorBy,
+      ...perBookStateForNewlyOpenedBook(book),
+      diagnosticsIssueCount: isNaN(storedDiagnosticsIssueCount) ? 0 : storedDiagnosticsIssueCount,
     });
   },
   // Return to the launch screen, clearing any per-book state so the next book opens clean.
-  closeBook: () => set({
-    book: null,
-    view: 'unsorted',
-    editingNoteId: null,
-    commentaryFocusId: null,
-    editingMode: 'read',
-    editorReturnView: null,
-    activeCategory: null,
-    activeWorld: null,
-    categories: [],
-    unsortedCount: 0,
-    diagnosticsIssueCount: 0,
-    kanbanSelectedCategories: DEFAULT_KANBAN_PREFS.selectedCategories,
-    kanbanSelectedPriorities: DEFAULT_KANBAN_PREFS.selectedPriorities,
-    kanbanShowNoStatus: DEFAULT_KANBAN_PREFS.showNoStatus,
-    kanbanColorBy: DEFAULT_KANBAN_PREFS.colorBy,
-  }),
+  closeBook: () => set({ book: null, ...perBookStateForNewlyOpenedBook(null) }),
 
   view: 'unsorted',
   setView: (view) => set({ view }),
