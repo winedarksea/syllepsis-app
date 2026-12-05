@@ -55,6 +55,19 @@ export function kanbanSectionForStatus(status?: NoteStatus): KanbanSectionId {
   return 'todo';
 }
 
+/**
+ * Status a card takes when dropped on a section, or null when it already sits there.
+ * Dropping inside its own section must not rewrite the status: deferred and cancelled
+ * share a section with open and done, so a section-level mapping would collapse them.
+ */
+export function kanbanDropStatusForSection(
+  currentStatus: NoteStatus | undefined,
+  section: KanbanSectionId,
+): KanbanDropStatus | null {
+  if (kanbanSectionForStatus(currentStatus) === section) return null;
+  return KANBAN_SECTIONS.find((entry) => entry.id === section)?.dropStatus ?? null;
+}
+
 export function filterKanbanNodes(
   nodes: GraphAnalysisNode[],
   filters: KanbanFilters,
@@ -63,7 +76,14 @@ export function filterKanbanNodes(
   const prioritySet = new Set(filters.selectedPriorities);
   return nodes.filter((node) => {
     if (!filters.showNoStatus && !node.status) return false;
-    if (categorySet.size > 0 && !node.categories.some((category) => categorySet.has(category))) {
+    // Uncategorized notes have no category to match and no toggle of their own,
+    // so the category filter must not hide them.
+    const isCategorized = node.categories.length > 0;
+    if (
+      categorySet.size > 0
+      && isCategorized
+      && !node.categories.some((category) => categorySet.has(category))
+    ) {
       return false;
     }
     return prioritySet.has(node.priority);

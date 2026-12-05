@@ -4,6 +4,7 @@ import {
   filterKanbanNodes,
   groupKanbanNodes,
   kanbanCardColorClass,
+  kanbanDropStatusForSection,
   kanbanSectionForStatus,
 } from './kanbanModel';
 
@@ -41,6 +42,36 @@ describe('kanban model', () => {
     });
 
     expect(filtered.map((entry) => entry.title)).toEqual(['mixed category']);
+  });
+
+  it('keeps uncategorized notes visible while a category filter is active', () => {
+    const nodes = [
+      node('bare', 'open', [], 'standard'),
+      node('work', 'open', ['work'], 'standard'),
+      node('home', 'open', ['home'], 'standard'),
+    ];
+
+    const filtered = filterKanbanNodes(nodes, {
+      selectedCategories: ['work'],
+      selectedPriorities: ['standard'],
+      showNoStatus: true,
+    });
+
+    expect(filtered.map((entry) => entry.title)).toEqual(['bare', 'work']);
+  });
+
+  it('leaves a status unchanged when dropped into the section it already occupies', () => {
+    expect(kanbanDropStatusForSection('deferred', 'todo')).toBeNull();
+    expect(kanbanDropStatusForSection(undefined, 'todo')).toBeNull();
+    expect(kanbanDropStatusForSection('cancelled', 'done')).toBeNull();
+    expect(kanbanDropStatusForSection('done', 'done')).toBeNull();
+    expect(kanbanDropStatusForSection('active', 'active')).toBeNull();
+  });
+
+  it('maps a drop into a different section to that section drop status', () => {
+    expect(kanbanDropStatusForSection('deferred', 'active')).toBe('active');
+    expect(kanbanDropStatusForSection('active', 'todo')).toBe('open');
+    expect(kanbanDropStatusForSection('open', 'done')).toBe('done');
   });
 
   it('returns stable color classes for each color mode', () => {

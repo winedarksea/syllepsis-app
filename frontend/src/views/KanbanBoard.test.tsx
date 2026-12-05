@@ -54,24 +54,54 @@ describe('KanbanBoard', () => {
     expect(onWorkflowUpdated).toHaveBeenCalledWith(updated);
   });
 
-  it('maps drag drops to open, active, and done statuses', async () => {
+  it('maps drag drops into other sections to that section status', async () => {
     vi.mocked(api.setNoteWorkflowStatus).mockImplementation(async (_id, status) => noteDto('note-1', status));
-    const { container, getByLabelText } = renderBoard();
+    const { container, getByLabelText } = renderBoard({ status: 'active' });
     const dragHandle = getByLabelText(/drag task one/i);
     const columns = Array.from(container.querySelectorAll('.kb-column'));
 
-    for (const [index, expectedStatus] of ['open', 'active', 'done'].entries()) {
+    for (const [columnIndex, expectedStatus] of [[0, 'open'], [2, 'done']] as const) {
       const dataTransfer = {
         effectAllowed: '',
         setData: vi.fn(),
         getData: vi.fn(() => 'note-1'),
       };
       fireEvent.dragStart(dragHandle, { dataTransfer });
-      fireEvent.drop(columns[index], { dataTransfer });
+      fireEvent.drop(columns[columnIndex], { dataTransfer });
       await waitFor(() => {
         expect(api.setNoteWorkflowStatus).toHaveBeenCalledWith('note-1', expectedStatus, expect.any(String));
       });
     }
+  });
+
+  it('does not rewrite a deferred status when dropped into To-Do', () => {
+    const { container, getByLabelText } = renderBoard({ status: 'deferred' });
+    const dataTransfer = { effectAllowed: '', setData: vi.fn(), getData: vi.fn(() => 'note-1') };
+    fireEvent.dragStart(getByLabelText(/drag task one/i), { dataTransfer });
+    fireEvent.drop(container.querySelectorAll('.kb-column')[0], { dataTransfer });
+
+    expect(api.setNoteWorkflowStatus).not.toHaveBeenCalled();
+  });
+
+  it('does not rewrite a cancelled status when dropped into Done', () => {
+    const { container, getByLabelText } = renderBoard({ status: 'cancelled' });
+    const dataTransfer = { effectAllowed: '', setData: vi.fn(), getData: vi.fn(() => 'note-1') };
+    fireEvent.dragStart(getByLabelText(/drag task one/i), { dataTransfer });
+    fireEvent.drop(container.querySelectorAll('.kb-column')[2], { dataTransfer });
+
+    expect(api.setNoteWorkflowStatus).not.toHaveBeenCalled();
+  });
+
+  it('does not rewrite status when a pointer drag ends in the card column', () => {
+    const { container, getByLabelText } = renderBoard({ status: 'deferred' });
+    const dragHandle = getByLabelText(/drag task one/i);
+    mockElementFromPoint(container.querySelectorAll('.kb-column')[0]);
+
+    fireEvent.pointerDown(dragHandle, { pointerId: 1, pointerType: 'touch', clientX: 10, clientY: 10 });
+    fireEvent.pointerMove(dragHandle, { pointerId: 1, pointerType: 'touch', clientX: 40, clientY: 40 });
+    fireEvent.pointerUp(dragHandle, { pointerId: 1, pointerType: 'touch', clientX: 40, clientY: 40 });
+
+    expect(api.setNoteWorkflowStatus).not.toHaveBeenCalled();
   });
 
   it('maps pointer dragging from the handle to the section under the pointer', async () => {
@@ -104,15 +134,38 @@ describe('KanbanBoard', () => {
       expect(api.setNoteWorkflowStatus).toHaveBeenCalledWith('note-1', 'active', expect.any(String));
     });
   });
+
+  it('does not open the note when Enter is pressed on the status menu button or its options', () => {
+    const onOpenNote = vi.fn();
+    const { container, getByLabelText } = renderBoard({ onOpenNote });
+    const menuButton = getByLabelText(/change status for task one/i);
+
+    fireEvent.keyDown(menuButton, { key: 'Enter' });
+    fireEvent.click(menuButton);
+    const statusMenu = container.querySelector<HTMLElement>('.kb-status-menu')!;
+    fireEvent.keyDown(within(statusMenu).getByRole('button', { name: /^active$/i }), { key: 'Enter' });
+
+    expect(onOpenNote).not.toHaveBeenCalled();
+  });
+
+  it('still opens the note when Enter is pressed on the card itself', () => {
+    const onOpenNote = vi.fn();
+    const { container } = renderBoard({ onOpenNote });
+
+    fireEvent.keyDown(container.querySelector('.kb-card')!, { key: 'Enter' });
+
+    expect(onOpenNote).toHaveBeenCalledWith('note-1');
+  });
 });
 
 function renderBoard(overrides: Partial<{
   onOpenNote: (id: string) => void;
   onWorkflowUpdated: (note: NoteDto) => void;
+  status: NoteStatus;
 }> = {}) {
   return render(
     <KanbanBoard
-      nodes={[graphNode('note-1', 'Task One', 'open')]}
+      nodes={[graphNode('note-1', 'Task One', overrides.status ?? 'open')]}
       loading={false}
       onOpenNote={overrides.onOpenNote ?? vi.fn()}
       onWorkflowUpdated={overrides.onWorkflowUpdated ?? vi.fn()}
