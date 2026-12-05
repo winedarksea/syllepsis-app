@@ -38,20 +38,26 @@ pub fn start_pin_session_relock_poll(app: AppHandle) {
     std::thread::spawn(move || loop {
         std::thread::sleep(RELOCK_POLL_INTERVAL);
         let state = app.state::<AppState>();
-        let idle_minutes = {
+        let open_book = {
             let guard = lock_book(&state.book);
-            guard
-                .as_ref()
-                .map(|book| book.config.privacy.pin_idle_relock_minutes)
+            guard.as_ref().map(|book| {
+                (
+                    book.metadata.book_id.clone(),
+                    book.config.privacy.pin_idle_relock_minutes,
+                )
+            })
         };
-        let Some(idle_minutes) = idle_minutes else {
-            continue;
+        let relocked = {
+            let mut session = state.pin_session.lock().unwrap();
+            // A session left over from a closed/deleted/switched book is cleared here even if
+            // no command touches it, so its key does not sit in memory indefinitely.
+            let forgot_stale_session =
+                session.forget_unless_bound_to(open_book.as_ref().map(|(id, _)| id.as_str()));
+            let relocked_idle = open_book.as_ref().is_some_and(|(_, idle_minutes)| {
+                session.relock_if_idle(SystemTime::now(), *idle_minutes)
+            });
+            forgot_stale_session || relocked_idle
         };
-        let relocked = state
-            .pin_session
-            .lock()
-            .unwrap()
-            .relock_if_idle(SystemTime::now(), idle_minutes);
         if relocked {
             emit_session_changed(&app);
         }
@@ -90,7 +96,11 @@ fn status_with_vault_store(
         Ok(PinLockStatus {
             configured: app::is_pin_configured(book),
             hint: app::pin_hint(book).map_err(|e| e.to_string())?,
-            unlocked: state.pin_session.lock().unwrap().is_unlocked(),
+            unlocked: state
+                .pin_session
+                .lock()
+                .unwrap()
+                .is_unlocked_for_book(&book.metadata.book_id),
             idle_relock_minutes: book.config.privacy.pin_idle_relock_minutes,
             remembered_key_available,
         })
@@ -117,14 +127,15 @@ pub async fn set_book_pin(
 ) -> Result<PinLockStatus, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
-        let key = with_book!(state, book, {
-            app::set_book_pin(book, &pin, hint).map_err(|e| e.to_string())
+        let (key, book_id) = with_book!(state, book, {
+            let key = app::set_book_pin(book, &pin, hint).map_err(|e| e.to_string())?;
+            Ok::<_, String>((key, book.metadata.book_id.clone()))
         })?;
         state
             .pin_session
             .lock()
             .unwrap()
-            .unlock(key, SystemTime::now());
+            .unlock(key, book_id, SystemTime::now());
         emit_session_changed(&app);
         status(&state)
     })
@@ -155,7 +166,7 @@ pub async fn unlock_book(
             .pin_session
             .lock()
             .unwrap()
-            .unlock(key, SystemTime::now());
+            .unlock(key, book_id, SystemTime::now());
         emit_session_changed(&app);
         status(&state)
     })
@@ -191,6 +202,15 @@ pub fn unlock_book_with_device_credential(
     let key = BookKey::new(key_bytes, stored.key_id.clone());
 
     with_book!(state, book, {
+        if book.metadata.book_id != book_id {
+            return Err("the open book changed while unlocking".to_string());
+        }
+        // Finishing an interrupted PIN change needs a PIN (it recovers both keys from it).
+        if syllepsis_core::pinlock::has_interrupted_rotation(book) {
+            return Err(
+                "an interrupted PIN change must be finished: unlock with your PIN".to_string(),
+            );
+        }
         let current =
             syllepsis_core::pinlock::load_pinlock(&book.root).map_err(|e| e.to_string())?;
         if current.key_id != stored.key_id {
@@ -203,7 +223,7 @@ pub fn unlock_book_with_device_credential(
         .pin_session
         .lock()
         .unwrap()
-        .unlock(key, SystemTime::now());
+        .unlock(key, book_id, SystemTime::now());
     emit_session_changed(&app);
     status(&state)
 }
@@ -259,7 +279,7 @@ pub async fn change_book_pin(
             .pin_session
             .lock()
             .unwrap()
-            .unlock(key, SystemTime::now());
+            .unlock(key, book_id, SystemTime::now());
         emit_session_changed(&app);
         status(&state)
     })
@@ -306,12 +326,12 @@ pub fn set_pin_hint(state: State<AppState>, hint: Option<String>) -> Result<PinL
 /// whole read — the affected note simply keeps showing its locked placeholder.
 ///
 /// Touches the session's idle clock on a successful decrypt: viewing/editing unlocked content is
-/// activity, same as the explicit note commands.
+/// activity, same as the explicit note commands. A session bound to another book is cleared here.
 pub fn present(book: &Book, dto: NoteDto, session: &mut PinSession) -> NoteDto {
     if !dto.pin_locked {
         return dto;
     }
-    let Some(key) = session.key().cloned() else {
+    let Some(key) = session.key_for_book(&book.metadata.book_id).cloned() else {
         return dto;
     };
     let Ok(note_id) = syllepsis_core::id::NoteId::parse(&dto.id) else {
@@ -329,32 +349,48 @@ pub fn present(book: &Book, dto: NoteDto, session: &mut PinSession) -> NoteDto {
     }
 }
 
-/// Lock or unlock a single note. Requires an unlocked session (a typed error the frontend maps to
-/// the unlock modal otherwise).
+/// Lock or unlock a single note. Requires a session unlocked for *this* book (a typed error the
+/// frontend maps to the unlock modal otherwise). The result serializes as the note's `NoteDto`
+/// plus `recovered_from_stale_base` (show a "check this note" notice when true) and
+/// `commentary_objects_transitioned`.
 #[tauri::command]
 pub fn set_note_pin_locked(
     state: State<AppState>,
     id: String,
     locked: bool,
-) -> Result<NoteDto, String> {
-    let key = state
-        .pin_session
-        .lock()
-        .unwrap()
-        .key()
-        .cloned()
-        .ok_or_else(|| "book is locked".to_string())?;
+) -> Result<app::PinLockTransitionResult, String> {
+    set_note_pin_locked_with_state(&state, &id, locked)
+}
+
+pub(crate) fn set_note_pin_locked_with_state(
+    state: &AppState,
+    id: &str,
+    locked: bool,
+) -> Result<app::PinLockTransitionResult, String> {
     with_book!(state, book, {
-        let dto = app::set_note_pin_locked(book, &id, locked, &key).map_err(|e| e.to_string())?;
+        let key = state
+            .pin_session
+            .lock()
+            .unwrap()
+            .key_for_book(&book.metadata.book_id)
+            .cloned()
+            .ok_or_else(|| "book is locked".to_string())?;
+        let mut result =
+            app::set_note_pin_locked(book, id, locked, &key).map_err(|e| e.to_string())?;
         state.invalidate_graph_corpus();
         // `app::set_note_pin_locked` always returns the fail-safe blanked DTO (`NoteDto::from_note`).
         // That's correct on its own, but the session right here already holds the key that just did
         // the encrypting, so without `present()` the editor would flip straight to its "locked"
         // placeholder immediately after the user locks a note, even though they can still see it.
         let mut session = state.pin_session.lock().unwrap();
-        Ok(crate::commands::pinlock::present(book, dto, &mut session))
+        result.note = present(book, result.note, &mut session);
+        Ok(result)
     })
 }
+
+#[cfg(test)]
+#[path = "tests_pinlock_session.rs"]
+mod tests_session;
 
 #[cfg(test)]
 mod tests {
@@ -401,7 +437,7 @@ mod tests {
         let mut session = PinSession::new();
         let keycheck = syllepsis_core::pinlock::load_pinlock(&book.root).unwrap();
         let key = syllepsis_core::pinlock::keycheck::derive_key(&keycheck, "1234").unwrap();
-        session.unlock(key, SystemTime::UNIX_EPOCH);
+        session.unlock(key, book.metadata.book_id.clone(), SystemTime::UNIX_EPOCH);
 
         let presented = present(&book, dto, &mut session);
         assert!(presented.pin_locked);
@@ -420,6 +456,7 @@ mod tests {
         let mut session = PinSession::new();
         session.unlock(
             BookKey::new([9u8; 32], "wrongkey".to_string()),
+            book.metadata.book_id.clone(),
             SystemTime::now(),
         );
 

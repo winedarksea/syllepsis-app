@@ -34,6 +34,12 @@ Users can add commentary or propose a rewrite, but must wait a configurable peri
 ### Fact-Check Gate
 A note can require the fact-check LLM call to return a passing grade (e.g. `strong_evidence`) before a proposed rewrite can be merged.
 
+## PIN-Locked Notes
+
+One PIN per book encrypts a note's summary and body (XChaCha20-Poly1305, key derived with Argon2id). Locking also seals the note's commentary children (proposal and "previous version" bodies, merge-base copies of the note), purges its embedding, and replaces its CRDT history; unlocking reverses all of it. If unlock has to restore a body from an older plaintext copy because the stored ciphertext is damaged, the result says so (`recovered_from_stale_base`). Changing the PIN re-encrypts everything under the new key, rolls back on failure, and keeps a device-local journal (`_sync/`) so an interrupted change is finished the next time either PIN is entered. Book-wide PIN operations refuse to run while any note file fails to load.
+
+**Offline guessing.** `_pinlock.json` (the keycheck) is synced with the book, so anyone with a copy of the sync folder can try PINs offline against Argon2id (m=19 MiB, t=2) without any rate limit. The minimum is 4 characters, which is a floor, not a recommendation: a 4-digit PIN falls in seconds. Choose a long PIN or passphrase if the sync folder could be read by others.
+
 ## Deletion Delay
 
 Deleting or unlocking a note defaults to a 24-hour confirmation window. This is not about multi-user permissions — the assumption is one admin user — but about protecting users from themselves.

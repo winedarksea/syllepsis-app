@@ -558,16 +558,29 @@ pub fn update_note(book: &Book, dto: NoteDto) -> CoreResult<NoteDto> {
         // — gets the stored ciphertext preserved untouched rather than clobbered with a
         // placeholder. This is the core-level safety net behind the tauri boundary's own
         // "session locked" rejection (privacy-security.md "PIN-Locked Notes").
-        let key_matches = note.encryption.as_ref().is_some_and(|meta| {
-            stored
-                .encryption
-                .as_ref()
-                .is_some_and(|stored_meta| stored_meta.key_id == meta.key_id)
+        //
+        // A genuine re-encrypt keeps a field's stored nonce only together with its stored
+        // ciphertext (`encrypt_for_save` re-encrypts changed fields under a fresh nonce). A
+        // blanked DTO (`NoteDto::from_note` of a locked note) carries the stored `encryption`
+        // but empty fields; matching on `key_id` alone would save those empty strings under the
+        // old nonces and make the note undecryptable.
+        let is_genuine_reencrypt = note.encryption.as_ref().is_some_and(|meta| {
+            stored.encryption.as_ref().is_some_and(|stored_meta| {
+                stored_meta.key_id == meta.key_id
+                    && (meta.summary_nonce != stored_meta.summary_nonce
+                        || note.summary == stored.summary)
+                    && (meta.body_nonce != stored_meta.body_nonce || note.body == stored.body)
+            })
         });
-        if !key_matches {
+        if is_genuine_reencrypt && note.body == stored.body {
+            note.metadata.locked_asset_refs = stored.metadata.locked_asset_refs.clone();
+        }
+        if !is_genuine_reencrypt {
             note.summary = stored.summary.clone();
             note.body = stored.body.clone();
             note.encryption = stored.encryption.clone();
+            // The refs describe the kept ciphertext's plaintext, so they travel with it.
+            note.metadata.locked_asset_refs = stored.metadata.locked_asset_refs.clone();
         }
     } else if note.encryption.is_some() {
         return Err(CoreError::PinLock(

@@ -3,7 +3,9 @@
 //! One PIN protects an entire book. [`keycheck`] derives and verifies the book key against a
 //! synced-but-content-free `_pinlock.json` payload; [`notecrypt`] applies that key to individual
 //! notes' `summary`/`body` fields; [`rotation`] combines both to change a book's PIN without ever
-//! leaving it half-converted. Sync never needs the key: ciphertext is the on-disk source of
+//! leaving it half-converted ([`rotation_journal`]/[`rotation_resume`] cover interruption).
+//! [`commentary_seal`] extends the key to the commentary children of a locked note, which carry
+//! plaintext copies of it. Sync never needs the key: ciphertext is the on-disk source of
 //! truth, and [`notecrypt::encrypt_for_save`] is what keeps unchanged plaintext byte-stable across
 //! saves so the CRDT layer sees a no-op (no sync loops).
 //!
@@ -12,10 +14,16 @@
 //! field, and an AAD binding ciphertext to `{note ulid}:{field}:v1` so ciphertext cannot be
 //! swapped between notes or fields without failing authentication.
 
+pub mod commentary_seal;
 pub mod keycheck;
+pub(crate) mod locked_objects;
 pub mod notecrypt;
 pub mod rotation;
+pub(crate) mod rotation_journal;
+pub mod rotation_resume;
+pub(crate) mod sidecar_hygiene;
 
+pub use commentary_seal::{seal_commentary_note, unseal_commentary_note};
 pub use keycheck::{
     create_pinlock, load_pinlock, remove_pinlock, verify_pin, KdfParams, KeyCheck, KeyCheckPayload,
 };
@@ -23,6 +31,7 @@ pub use notecrypt::{
     decrypt_note, decrypt_note_with_recovered_body, encrypt_for_save, encrypt_note,
 };
 pub use rotation::rotate_book_pin;
+pub use rotation_resume::{has_interrupted_rotation, resume_interrupted_rotation};
 
 use zeroize::Zeroizing;
 
@@ -68,3 +77,10 @@ impl std::fmt::Debug for BookKey {
             .finish()
     }
 }
+
+#[cfg(test)]
+mod tests_malformed_nonce;
+#[cfg(test)]
+mod tests_rotation_guards;
+#[cfg(test)]
+mod tests_rotation_journal;

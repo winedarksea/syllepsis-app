@@ -13,37 +13,60 @@ use chacha20poly1305::{Key, XChaCha20Poly1305, XNonce};
 use rand::RngCore;
 
 use super::BookKey;
+use crate::app::image_assets::asset_references_in_body;
 use crate::error::{CoreError, CoreResult};
 use crate::model::{EncryptionMeta, Note};
 
 const NONCE_LEN: usize = 24;
 
-fn field_aad(ulid: &str, field: &str) -> Vec<u8> {
+pub(crate) fn field_aad(ulid: &str, field: &str) -> Vec<u8> {
     format!("{ulid}:{field}:v1").into_bytes()
 }
 
-fn encrypt_field(plain: &str, key: &BookKey, aad: &[u8]) -> CoreResult<(String, String)> {
+/// Interpret decoded nonce bytes as an XChaCha20 nonce. `XNonce::from_slice` panics on any other
+/// length, and every decrypt runs under the shell's book mutex, so a truncated or tampered nonce
+/// in synced frontmatter would otherwise poison that mutex for every later command.
+pub(crate) fn xnonce_from_decoded_bytes<'a>(
+    nonce_bytes: &'a [u8],
+    field_description: &str,
+) -> CoreResult<&'a XNonce> {
+    if nonce_bytes.len() != NONCE_LEN {
+        return Err(CoreError::PinLock(format!(
+            "malformed {field_description}: expected a {NONCE_LEN}-byte nonce, found {} bytes",
+            nonce_bytes.len()
+        )));
+    }
+    Ok(XNonce::from_slice(nonce_bytes))
+}
+
+/// AEAD-encrypt raw bytes under `key` with a fresh random nonce, returning base64 nonce and
+/// ciphertext. The one primitive behind note fields, sealed commentary metadata, and the keys
+/// wrapped in a rotation journal.
+pub(crate) fn seal_bytes_under_key(
+    plain: &[u8],
+    key: &BookKey,
+    aad: &[u8],
+) -> CoreResult<(String, String)> {
     let cipher = XChaCha20Poly1305::new(Key::from_slice(key.bytes()));
     let mut nonce_bytes = [0u8; NONCE_LEN];
     rand::rng().fill_bytes(&mut nonce_bytes);
     let ciphertext = cipher
         .encrypt(
             XNonce::from_slice(&nonce_bytes),
-            Payload {
-                msg: plain.as_bytes(),
-                aad,
-            },
+            Payload { msg: plain, aad },
         )
-        .map_err(|_| CoreError::PinLock("note encryption failed".to_string()))?;
+        .map_err(|_| CoreError::PinLock("encryption failed".to_string()))?;
     Ok((B64.encode(nonce_bytes), B64.encode(ciphertext)))
 }
 
-fn decrypt_field(
+/// Inverse of [`seal_bytes_under_key`]. Malformed base64 or a wrong-length nonce is an error,
+/// never a panic; an AEAD failure means the wrong key or tampered ciphertext.
+pub(crate) fn open_bytes_under_key(
     nonce_b64: &str,
     ciphertext_b64: &str,
     key: &BookKey,
     aad: &[u8],
-) -> CoreResult<String> {
+) -> CoreResult<Vec<u8>> {
     let nonce = B64
         .decode(nonce_b64)
         .map_err(|error| CoreError::PinLock(format!("malformed nonce: {error}")))?;
@@ -51,15 +74,32 @@ fn decrypt_field(
         .decode(ciphertext_b64)
         .map_err(|error| CoreError::PinLock(format!("malformed ciphertext: {error}")))?;
     let cipher = XChaCha20Poly1305::new(Key::from_slice(key.bytes()));
-    let plain = cipher
+    cipher
         .decrypt(
-            XNonce::from_slice(&nonce),
+            xnonce_from_decoded_bytes(&nonce, "nonce")?,
             Payload {
                 msg: &ciphertext,
                 aad,
             },
         )
-        .map_err(|_| CoreError::PinLock("note modified externally or wrong key".to_string()))?;
+        .map_err(|_| CoreError::PinLock("note modified externally or wrong key".to_string()))
+}
+
+pub(crate) fn encrypt_field(
+    plain: &str,
+    key: &BookKey,
+    aad: &[u8],
+) -> CoreResult<(String, String)> {
+    seal_bytes_under_key(plain.as_bytes(), key, aad)
+}
+
+pub(crate) fn decrypt_field(
+    nonce_b64: &str,
+    ciphertext_b64: &str,
+    key: &BookKey,
+    aad: &[u8],
+) -> CoreResult<String> {
+    let plain = open_bytes_under_key(nonce_b64, ciphertext_b64, key, aad)?;
     String::from_utf8(plain)
         .map_err(|_| CoreError::PinLock("decrypted note content was not valid UTF-8".to_string()))
 }
@@ -77,6 +117,8 @@ pub fn encrypt_note(note: &mut Note, key: &BookKey) -> CoreResult<()> {
     if note.encryption.is_some() {
         return Err(CoreError::PinLock("note is already locked".to_string()));
     }
+    // Recorded from the plaintext so the orphan-asset sweep can still see this note's images.
+    note.metadata.locked_asset_refs = Some(asset_references_in_body(&note.body));
     let ulid = note.id.ulid().to_string();
     let (summary_nonce, summary_cipher) =
         encrypt_field(&note.summary, key, &field_aad(&ulid, "summary"))?;
@@ -116,6 +158,7 @@ pub fn decrypt_note(note: &Note, key: &BookKey) -> CoreResult<Note> {
     plain.summary = summary;
     plain.body = body;
     plain.encryption = None;
+    plain.metadata.locked_asset_refs = None;
     Ok(plain)
 }
 
@@ -147,6 +190,7 @@ pub fn decrypt_note_with_recovered_body(
     plain.summary = summary;
     plain.body = recovered_body;
     plain.encryption = None;
+    plain.metadata.locked_asset_refs = None;
     Ok(plain)
 }
 
@@ -193,6 +237,7 @@ pub fn encrypt_for_save(
 
     note.summary = summary_cipher;
     note.body = body_cipher;
+    note.metadata.locked_asset_refs = Some(asset_references_in_body(new_body));
     note.encryption = Some(EncryptionMeta::new(
         key.key_id().to_string(),
         summary_nonce,
