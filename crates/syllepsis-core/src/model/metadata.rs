@@ -267,6 +267,11 @@ pub struct Metadata {
     pub packs: PackMembership,
     #[serde(skip_serializing_if = "is_default")]
     pub kanban: Kanban,
+    /// Inline asset paths (`assets/...`) the plaintext body referenced when it was last encrypted.
+    /// A PIN-locked body is ciphertext, so the orphan-asset sweep reads this instead. `None` on a
+    /// locked note means "unknown" and makes the sweep skip the whole book rather than guess.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub locked_asset_refs: Option<Vec<String>>,
     /// `metadata:` keys this build does not know (written by a newer build, a sync peer, or the
     /// user in another editor). Captured on parse and written back verbatim so a save never drops
     /// them; `BTreeMap` keeps their output order stable across rewrites.
