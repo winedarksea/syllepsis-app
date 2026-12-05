@@ -47,22 +47,23 @@ struct RawFrontmatter {
 /// Returns the mapped frontmatter (when present and parseable), the body with the frontmatter
 /// removed, and any warnings to surface in the preview. When the text does not open with a `---`
 /// fence, or the YAML fails to parse, the original text is returned untouched.
+///
+/// A leading `---` is only frontmatter when the fenced block is a YAML mapping. Prose, a list, or
+/// nothing between two horizontal rules parses as a scalar, sequence or null; treating that as
+/// frontmatter would delete the user's text, so it is returned untouched without a warning.
 pub fn extract_frontmatter(text: &str) -> (Option<TextImportFrontmatter>, String, Vec<String>) {
     let Some((yaml, body)) = split_frontmatter(text) else {
         return (None, text.to_string(), Vec::new());
     };
 
-    let raw: RawFrontmatter = match serde_yaml::from_str(&yaml) {
+    let mapping = match serde_yaml::from_str::<serde_yaml::Value>(&yaml) {
+        Ok(serde_yaml::Value::Mapping(mapping)) => mapping,
+        Ok(_) => return (None, text.to_string(), Vec::new()),
+        Err(_) => return unparseable_frontmatter(text),
+    };
+    let raw: RawFrontmatter = match serde_yaml::from_value(serde_yaml::Value::Mapping(mapping)) {
         Ok(raw) => raw,
-        Err(_) => {
-            return (
-                None,
-                text.to_string(),
-                vec![
-                    "Frontmatter could not be parsed as YAML; imported as plain text.".to_string(),
-                ],
-            );
-        }
+        Err(_) => return unparseable_frontmatter(text),
     };
 
     let mut warnings = Vec::new();
@@ -100,6 +101,14 @@ pub fn extract_frontmatter(text: &str) -> (Option<TextImportFrontmatter>, String
         status,
     };
     (Some(fm), body, warnings)
+}
+
+fn unparseable_frontmatter(text: &str) -> (Option<TextImportFrontmatter>, String, Vec<String>) {
+    (
+        None,
+        text.to_string(),
+        vec!["Frontmatter could not be parsed as YAML; imported as plain text.".to_string()],
+    )
 }
 
 /// Parse a YAML value into a UTC datetime, accepting the forms Obsidian and its Linter plugin emit.

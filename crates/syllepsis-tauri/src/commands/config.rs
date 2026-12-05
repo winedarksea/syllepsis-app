@@ -29,12 +29,12 @@ pub fn update_privacy_config(
     state: State<AppState>,
     privacy: PrivacyConfig,
 ) -> Result<Config, String> {
-    update_book_config(&state, |config| config.privacy = privacy, false)
+    update_privacy_config_impl(&state, privacy)
 }
 
 #[tauri::command]
 pub fn update_sync_config(state: State<AppState>, sync: SyncConfig) -> Result<Config, String> {
-    update_book_config(&state, |config| config.sync = sync, false)
+    update_sync_config_impl(&state, sync)
 }
 
 #[tauri::command]
@@ -51,7 +51,7 @@ pub fn update_search_config(
     state: State<AppState>,
     search: SearchConfig,
 ) -> Result<Config, String> {
-    update_book_config(&state, |config| config.search = search, false)
+    update_search_config_impl(&state, search)
 }
 
 #[tauri::command]
@@ -59,21 +59,58 @@ pub fn update_cleanup_config(
     state: State<AppState>,
     cleanup: CleanupConfig,
 ) -> Result<Config, String> {
-    update_book_config(&state, |config| config.cleanup = cleanup, false)
+    update_cleanup_config_impl(&state, cleanup)
 }
 
 #[tauri::command]
 pub fn update_llm_config(state: State<AppState>, llm: LlmConfig) -> Result<Config, String> {
-    // Changing LLM config invalidates the cached provider so the next call rebuilds from it.
-    update_book_config(&state, |config| config.llm = llm, true)
+    update_llm_config_impl(&state, llm)
 }
 
 #[tauri::command]
 pub fn update_embedding_config(
     state: State<AppState>,
+    embedding: EmbeddingConfig,
+) -> Result<Config, String> {
+    update_embedding_config_impl(&state, embedding)
+}
+
+// Each sub-config is range-checked (core `config::validation`) before it can reach disk: an
+// unchecked `deletion_delay_days = 0` purged the whole Trash on the next book open. Only the
+// replaced section is validated, so a hand-edited bad value elsewhere never blocks this save.
+
+fn update_privacy_config_impl(state: &AppState, privacy: PrivacyConfig) -> Result<Config, String> {
+    privacy.validate().map_err(|error| error.to_string())?;
+    update_book_config(state, |config| config.privacy = privacy, false)
+}
+
+fn update_sync_config_impl(state: &AppState, sync: SyncConfig) -> Result<Config, String> {
+    sync.validate().map_err(|error| error.to_string())?;
+    update_book_config(state, |config| config.sync = sync, false)
+}
+
+fn update_search_config_impl(state: &AppState, search: SearchConfig) -> Result<Config, String> {
+    search.validate().map_err(|error| error.to_string())?;
+    update_book_config(state, |config| config.search = search, false)
+}
+
+fn update_cleanup_config_impl(state: &AppState, cleanup: CleanupConfig) -> Result<Config, String> {
+    cleanup.validate().map_err(|error| error.to_string())?;
+    update_book_config(state, |config| config.cleanup = cleanup, false)
+}
+
+fn update_llm_config_impl(state: &AppState, llm: LlmConfig) -> Result<Config, String> {
+    llm.validate().map_err(|error| error.to_string())?;
+    // Changing LLM config invalidates the cached provider so the next call rebuilds from it.
+    update_book_config(state, |config| config.llm = llm, true)
+}
+
+fn update_embedding_config_impl(
+    state: &AppState,
     mut embedding: EmbeddingConfig,
 ) -> Result<Config, String> {
     embedding.migrate_legacy_model_id();
+    embedding.validate().map_err(|error| error.to_string())?;
     let manifest = onnx::builtin(&embedding.model_id)
         .ok_or_else(|| format!("unknown embedding model {}", embedding.model_id))?;
     if manifest.kind != ModelKind::Embedding {
@@ -89,7 +126,7 @@ pub fn update_embedding_config(
             manifest.hidden_size
         ));
     }
-    let updated = update_book_config(&state, |config| config.embedding = embedding, false)?;
+    let updated = update_book_config(state, |config| config.embedding = embedding, false)?;
     state.invalidate_graph_corpus();
     let guard = lock_book(&state.book);
     if let Some(book) = guard.as_ref() {
@@ -106,7 +143,8 @@ fn get_book_config_impl(state: &AppState) -> Result<Config, String> {
     Ok(book.config.clone())
 }
 
-/// Apply `mutate` to the open book's config, persist it, and return the saved config. When
+/// Apply `mutate` to a copy of the open book's config, persist it, and only then make it the live
+/// config; on a failed save the in-memory config is left unchanged. When
 /// `invalidate_llm` is true the cached LLM service is dropped so it rebuilds from the new config.
 fn update_book_config(
     state: &AppState,
@@ -118,8 +156,16 @@ fn update_book_config(
         let book = guard
             .as_mut()
             .ok_or_else(|| "no book is open".to_string())?;
-        mutate(&mut book.config);
-        book.save_config().map_err(|e| e.to_string())?;
+        // Mutate a copy and only keep it once it is on disk: mutating `book.config` in place
+        // left a setting live in memory even when `save_config` failed. `save_config` writes
+        // `book.config`, so swap the candidate in under the lock and restore on failure.
+        let mut candidate = book.config.clone();
+        mutate(&mut candidate);
+        let previous = std::mem::replace(&mut book.config, candidate);
+        if let Err(error) = book.save_config() {
+            book.config = previous;
+            return Err(error.to_string());
+        }
         book.config.clone()
     };
     if invalidate_llm {
@@ -181,3 +227,7 @@ mod tests {
         assert_eq!(reopened.config.llm.provider, "anthropic");
     }
 }
+
+#[cfg(test)]
+#[path = "tests_config_validation.rs"]
+mod tests_config_validation;

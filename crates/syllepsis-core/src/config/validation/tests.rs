@@ -1,0 +1,137 @@
+use super::*;
+
+fn assert_out_of_range(result: Result<(), ConfigValidationError>, expected_setting: &str) {
+    match result {
+        Err(ConfigValidationError::OutOfRange { setting, .. }) => {
+            assert_eq!(setting, expected_setting)
+        }
+        other => panic!("expected {expected_setting} to be out of range, got {other:?}"),
+    }
+}
+
+#[test]
+fn default_config_passes_validation() {
+    Config::default().validate().unwrap();
+}
+
+#[test]
+fn zero_deletion_delay_is_refused_because_it_purges_the_trash() {
+    let cleanup = CleanupConfig {
+        deletion_delay_days: 0,
+        ..CleanupConfig::default()
+    };
+    assert_out_of_range(cleanup.validate(), "cleanup.deletion_delay_days");
+}
+
+#[test]
+fn zero_default_vanish_days_is_refused_because_notes_would_vanish_at_once() {
+    let cleanup = CleanupConfig {
+        default_vanish_days: 0,
+        ..CleanupConfig::default()
+    };
+    assert_out_of_range(cleanup.validate(), "cleanup.default_vanish_days");
+}
+
+#[test]
+fn overflowing_day_counts_are_refused() {
+    let cleanup = CleanupConfig {
+        default_vanish_days: u32::MAX,
+        ..CleanupConfig::default()
+    };
+    assert_out_of_range(cleanup.validate(), "cleanup.default_vanish_days");
+}
+
+#[test]
+fn zero_is_accepted_where_it_is_meaningful() {
+    let privacy = PrivacyConfig {
+        unlock_delay_hours: 0,
+        confirmation_delay_hours: 0,
+        pin_idle_relock_minutes: 0,
+    };
+    privacy.validate().unwrap();
+    let cleanup = CleanupConfig {
+        todo_archive_days: 0,
+        ..CleanupConfig::default()
+    };
+    cleanup.validate().unwrap();
+    let sync = SyncConfig {
+        external_edit_skew_secs: 0,
+        ..SyncConfig::default()
+    };
+    sync.validate().unwrap();
+}
+
+#[test]
+fn negative_external_edit_skew_is_refused() {
+    let sync = SyncConfig {
+        external_edit_skew_secs: -1,
+        ..SyncConfig::default()
+    };
+    assert_out_of_range(sync.validate(), "sync.external_edit_skew_secs");
+}
+
+#[test]
+fn non_finite_and_out_of_range_search_floats_are_refused() {
+    let nan_bm25 = SearchConfig {
+        bm25_b: f32::NAN,
+        ..SearchConfig::default()
+    };
+    assert_out_of_range(nan_bm25.validate(), "search.bm25_b");
+    let negative_rrf = SearchConfig {
+        rrf_k: -1.0,
+        ..SearchConfig::default()
+    };
+    assert_out_of_range(negative_rrf.validate(), "search.rrf_k");
+    let infinite_upweight = SearchConfig {
+        category_upweight: f32::INFINITY,
+        ..SearchConfig::default()
+    };
+    assert_out_of_range(infinite_upweight.validate(), "search.category_upweight");
+}
+
+#[test]
+fn zero_result_limit_and_zero_max_new_tokens_are_refused() {
+    let search = SearchConfig {
+        result_limit: 0,
+        ..SearchConfig::default()
+    };
+    assert_out_of_range(search.validate(), "search.result_limit");
+    let llm = LlmConfig {
+        max_new_tokens: 0,
+        ..LlmConfig::default()
+    };
+    assert_out_of_range(llm.validate(), "llm.max_new_tokens");
+}
+
+#[test]
+fn chunk_overlap_must_stay_below_the_chunk_limit() {
+    let embedding = EmbeddingConfig {
+        chunk_token_limit: 64,
+        chunk_overlap_tokens: 64,
+        ..EmbeddingConfig::default()
+    };
+    assert_eq!(
+        embedding.validate(),
+        Err(ConfigValidationError::ChunkOverlapNotBelowLimit {
+            overlap: 64,
+            limit: 64
+        })
+    );
+    let zero_matryoshka = EmbeddingConfig {
+        matryoshka_dims: Some(0),
+        ..EmbeddingConfig::default()
+    };
+    assert_out_of_range(zero_matryoshka.validate(), "embedding.matryoshka_dims");
+}
+
+#[test]
+fn error_message_names_the_setting_and_its_range() {
+    let cleanup = CleanupConfig {
+        deletion_delay_days: 0,
+        ..CleanupConfig::default()
+    };
+    assert_eq!(
+        cleanup.validate().unwrap_err().to_string(),
+        "cleanup.deletion_delay_days must be between 1 and 36500 (got 0)"
+    );
+}

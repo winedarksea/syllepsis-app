@@ -1,7 +1,9 @@
 use super::*;
 #[cfg(feature = "loro")]
 use crate::model::ObjectType;
-use std::path::{Path, PathBuf};
+#[cfg(feature = "loro")]
+use std::path::Path;
+use std::path::PathBuf;
 
 #[cfg(feature = "loro")]
 #[path = "managed_lock_state_tests.rs"]

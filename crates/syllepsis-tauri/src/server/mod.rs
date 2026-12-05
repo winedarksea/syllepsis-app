@@ -6,6 +6,9 @@ pub mod docs;
 pub mod mcp;
 pub mod rest;
 
+#[cfg(test)]
+mod privacy_tests;
+
 use axum::{
     extract::{Request, State},
     http::{header::AUTHORIZATION, StatusCode},
