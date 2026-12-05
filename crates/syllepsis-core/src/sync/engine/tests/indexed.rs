@@ -155,8 +155,9 @@ fn indexed_pre_index_books_fall_back_then_go_cheap() {
 fn indexed_merge_fetches_the_remote_note_body_once() {
     // Both devices edited the same note, so the pass must merge — which needs the remote note's
     // body. That body used to be downloaded twice (once by `merge_note` to rule out an
-    // unparseable/locked remote, then again inside `fold_remote_note_body`); the parsed copy is
-    // now reused, so the merge costs exactly one fetch.
+    // unparseable/locked remote, then again when folding it in); the parsed copy is now reused,
+    // so the merge costs exactly one fetch. (With no remote sidecar to merge through, B's body is
+    // kept as a conflict copy, so the path reports as conflicted.)
     let (_tmp, a, b) = two_devices();
     let id = add_note(&a, "shared", "base");
     a.indexed_engine().0.sync().unwrap();
@@ -175,8 +176,8 @@ fn indexed_merge_fetches_the_remote_note_body_once() {
     let report = b_engine.sync().unwrap();
 
     assert!(
-        report.merged.iter().any(|path| path.ends_with(".md")),
-        "both sides changed the note, so it must merge: {report:?}"
+        report.conflicted.iter().any(|path| path.ends_with(".md")),
+        "both sides changed the note's body, so it must go through the merge: {report:?}"
     );
     // Everything else on the remote is unchanged and priced from the index, so this count is the
     // merge's fetches alone: 1 now, 2 before the optimization.

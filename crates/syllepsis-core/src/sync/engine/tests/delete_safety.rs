@@ -151,10 +151,19 @@ fn editor_save_during_a_pass_is_merged_not_overwritten_by_a_pull() {
         .unwrap();
 
     assert!(!report.pulled.contains(&note_rel(&id)), "{report:?}");
-    assert!(report.merged.contains(&note_rel(&id)), "{report:?}");
+    // The mid-pass save never saw A's edit, so the two are concurrent: a conflict, not a merge.
+    assert!(report.conflicted.contains(&note_rel(&id)), "{report:?}");
     b.book.store.refresh().unwrap();
-    // LWW: the mid-pass save is the newest write, so it wins the merge (and was never clobbered).
+    // LWW: the mid-pass save is the newest write, so it wins the merge (and was never clobbered)...
     assert_eq!(body_of(&b.book, &id), "local edit during pass");
+    // ...and A's concurrent edit survives as a conflict copy instead of being dropped.
+    let notes = b.book.store.read_all_notes().unwrap();
+    assert!(
+        notes
+            .iter()
+            .any(|note| note.id.ulid() != id.ulid() && note.body == "remote edit"),
+        "A's losing edit must be kept"
+    );
 }
 
 #[test]
