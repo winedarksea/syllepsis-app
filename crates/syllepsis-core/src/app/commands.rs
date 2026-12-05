@@ -7,7 +7,7 @@
 
 use chrono::{DateTime, Duration, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeSet, HashMap};
+use std::collections::HashMap;
 use std::sync::LazyLock;
 
 use crate::app::dto::NoteDto;
@@ -17,15 +17,28 @@ use crate::error::{CoreError, CoreResult};
 use crate::id::NoteId;
 use crate::markdown::dialect;
 use crate::model::classification::Priority;
-use crate::model::metadata::{FlexDate, LockMode, Metadata};
+use crate::model::metadata::{FlexDate, LockMode};
 use crate::model::{
-    Category, ClassificationKind, Note, NoteStatus, NoteVisibility, ObjectType, PriorEdge, PriorRef,
+    Category, ClassificationKind, Note, NoteStatus, NoteVisibility, ObjectType, PriorEdge,
 };
 use crate::publish;
 use crate::sort::{self, RenderItem};
 use crate::storage::{layout, write_atomic, Book, NoteStore};
 use pulldown_cmark::Options;
 use regex::Regex;
+
+mod category_maintenance;
+mod merge_split;
+mod table_csv;
+
+use category_maintenance::{
+    cleanup_unused_default_categories, ensure_categories_declared,
+    hydrate_categories_from_note_metadata,
+};
+pub use category_maintenance::{create_category, delete_category};
+pub use merge_split::{merge_notes, split_note, MergeNotesRequest, SplitNoteRequest};
+use table_csv::{empty_table_grid, encode_csv};
+pub use table_csv::{read_table_data, save_table_data};
 
 /// Aggregate statistics about a book.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -94,19 +107,6 @@ pub struct NoteEmbeddingDetails {
     pub dimensions: Option<usize>,
     pub summary_vector: Option<Vec<f32>>,
     pub full_note_vector: Option<Vec<f32>>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct MergeNotesRequest {
-    pub target_note_id: String,
-    pub source_note_ids: Vec<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SplitNoteRequest {
-    pub note_id: String,
-    pub split_at: usize,
-    pub second_title: Option<String>,
 }
 
 pub fn note_matches_visibility(note: &Note, visibility: NoteVisibility) -> bool {
@@ -425,22 +425,33 @@ pub fn note_neighbors(book: &Book, id: &str) -> CoreResult<NoteNeighbors> {
             next: None,
         });
     };
-    let previous = index
-        .checked_sub(1)
-        .and_then(|previous_index| neighbor_summary(book, &ordered_ids[previous_index]).ok());
-    let next = ordered_ids
-        .get(index + 1)
-        .and_then(|next_id| neighbor_summary(book, next_id).ok());
+    let previous = match index.checked_sub(1) {
+        Some(previous_index) => neighbor_summary(book, &ordered_ids[previous_index])?,
+        None => None,
+    };
+    let next = match ordered_ids.get(index + 1) {
+        Some(next_id) => neighbor_summary(book, next_id)?,
+        None => None,
+    };
     Ok(NoteNeighbors { previous, next })
 }
 
-fn neighbor_summary(book: &Book, id: &NoteId) -> CoreResult<NoteNeighborSummary> {
-    let note = book.store.read_note(id)?;
-    Ok(NoteNeighborSummary {
+/// A PIN-locked neighbour's stored summary is ciphertext, so it is blanked exactly as
+/// [`NoteDto::from_note`] blanks it; the title is never encrypted.
+fn neighbor_summary(book: &Book, id: &NoteId) -> CoreResult<Option<NoteNeighborSummary>> {
+    let Some(note) = book.store.read_note_if_exists(id)? else {
+        return Ok(None);
+    };
+    let summary = if note.is_pin_locked() {
+        String::new()
+    } else {
+        note.summary
+    };
+    Ok(Some(NoteNeighborSummary {
         id: note.id.to_string(),
         title: note.title,
-        summary: note.summary,
-    })
+        summary,
+    }))
 }
 
 /// Fetch a single note by id string.
@@ -496,9 +507,8 @@ pub fn create_note_with_options(
         }
     }
     if object_type == ObjectType::Table {
-        let empty: Vec<Vec<String>> = vec![vec![String::new(); 3]; 5];
         let csv_path = layout::table_companion_csv_path(&book.root, &note.id);
-        write_atomic(&csv_path, encode_csv(&empty).as_bytes())?;
+        write_atomic(&csv_path, encode_csv(&empty_table_grid()).as_bytes())?;
     }
     Ok(NoteDto::from_note(&note))
 }
@@ -612,13 +622,17 @@ pub fn update_note(book: &Book, dto: NoteDto) -> CoreResult<NoteDto> {
         note.body = stored.body.clone();
     }
     // Remove categories that existed only because of a body #tag that has since been deleted.
-    let old_body_cats = dialect::extract_categories(&stored.body);
-    let new_body_cats = dialect::extract_categories(&note.body);
-    let dropped: Vec<String> = old_body_cats
-        .into_iter()
-        .filter(|c| !new_body_cats.contains(c))
-        .collect();
-    note.categories.retain(|c| !dropped.contains(c));
+    // A PIN-locked body is ciphertext, so it has no tags to compare or fold in.
+    if !stored.is_pin_locked() {
+        let old_body_cats = dialect::extract_categories(&stored.body);
+        let new_body_cats = dialect::extract_categories(&note.body);
+        let dropped: Vec<String> = old_body_cats
+            .into_iter()
+            .filter(|c| !new_body_cats.contains(c))
+            .collect();
+        note.categories.retain(|c| !dropped.contains(c));
+        merge_inline_categories(&mut note);
+    }
     // Arm the flag the doc comment above already promises: a body edit to a pack member marks
     // it so a later re-import doesn't overwrite the change. Defense-in-depth alongside the
     // manifest-baseline hash check in `pack::note_import_status` — this flag travels with the
@@ -628,7 +642,6 @@ pub fn update_note(book: &Book, dto: NoteDto) -> CoreResult<NoteDto> {
         note.metadata.packs.locally_modified = true;
     }
     note.metadata.dates.updated = Utc::now();
-    merge_inline_categories(&mut note);
     ensure_categories_declared(book, &note.categories)?;
     if stored.is_pin_locked() {
         // The editor's baseline is plaintext while the stored body is ciphertext, so a CRDT merge
@@ -803,44 +816,6 @@ pub fn set_note_workflow_status(
     Ok(NoteDto::from_note(&note))
 }
 
-/// Declare a category file for any category referenced by a note that does not yet have one.
-/// Without this, a `#tag` added to a note only lives in the note's frontmatter and never appears
-/// in the sidebar (which lists declared categories). Existing category files are left untouched so
-/// user customizations (icon, long name, privacy) survive.
-fn ensure_categories_declared(book: &Book, categories: &[String]) -> CoreResult<()> {
-    for name in categories {
-        if name.trim().is_empty() {
-            continue;
-        }
-        match book.store.read_category(name) {
-            Ok(_) => {}
-            Err(CoreError::NotFound(_)) => {
-                book.store.write_category(&Category::new(name.clone()))?
-            }
-            Err(error) => return Err(error),
-        }
-    }
-    Ok(())
-}
-
-fn hydrate_categories_from_note_metadata(book: &Book) -> CoreResult<()> {
-    let mut referenced_categories = BTreeSet::new();
-    for note in book.store.read_all_notes()? {
-        referenced_categories.extend(
-            note.categories
-                .into_iter()
-                .filter(|category| !category.trim().is_empty()),
-        );
-        if let Some(PriorRef::Category(category)) = note.prior.map(|prior| prior.target) {
-            if !category.trim().is_empty() {
-                referenced_categories.insert(category);
-            }
-        }
-    }
-    let referenced_categories: Vec<String> = referenced_categories.into_iter().collect();
-    ensure_categories_declared(book, &referenced_categories)
-}
-
 /// Set (or clear) a note's sort position.
 pub fn set_prior(book: &Book, id: &str, prior: Option<PriorEdge>) -> CoreResult<NoteDto> {
     let id = NoteId::parse(id)?;
@@ -933,283 +908,10 @@ fn stored_vector(stored: &StoredEmbedding) -> Vec<f32> {
     stored.vector.0.clone()
 }
 
-/// Refuses PIN-locked notes on either side of the merge: `book.store.read_note` returns the raw
-/// stored `Note`, which for a locked note means base64 ciphertext in `summary`/`body`. Merging that
-/// as if it were plaintext would splice ciphertext together with unrelated text, corrupting it —
-/// `B64.decode` (or the AEAD tag) then fails the next time anyone tries to unlock it.
-pub fn merge_notes(book: &Book, request: MergeNotesRequest) -> CoreResult<NoteDto> {
-    let target_id = NoteId::parse(&request.target_note_id)?;
-    let mut target = book.store.read_note(&target_id)?;
-    if target.is_pin_locked() {
-        return Err(CoreError::PinLock(
-            "cannot merge into a PIN-locked note; unlock it first".to_string(),
-        ));
-    }
-    let mut merged_sections = vec![target.body.trim().to_string()]
-        .into_iter()
-        .filter(|section| !section.is_empty())
-        .collect::<Vec<_>>();
-    for source_id in &request.source_note_ids {
-        if source_id == &request.target_note_id {
-            continue;
-        }
-        let source = book.store.read_note(&NoteId::parse(source_id)?)?;
-        if source.is_pin_locked() {
-            return Err(CoreError::PinLock(
-                "cannot merge a PIN-locked note; unlock it first".to_string(),
-            ));
-        }
-        if !source.summary.trim().is_empty() && target.summary.trim().is_empty() {
-            target.summary = source.summary.clone();
-        }
-        merge_string_set(&mut target.categories, &source.categories);
-        if target.location.is_none() {
-            target.location = source.location.clone();
-        }
-        if !source.body.trim().is_empty() {
-            merged_sections.push(source.body.trim().to_string());
-        }
-    }
-    target.body = merged_sections.join("\n\n---\n\n");
-    target.metadata = merge_metadata_for_note_change(target.metadata);
-    merge_inline_categories(&mut target);
-    ensure_categories_declared(book, &target.categories)?;
-    book.save_note(&target)?;
-    Ok(NoteDto::from_note(&target))
-}
-
-fn merge_string_set(target: &mut Vec<String>, source: &[String]) {
-    for item in source {
-        if !target.contains(item) {
-            target.push(item.clone());
-        }
-    }
-}
-
-fn merge_metadata_for_note_change(mut metadata: Metadata) -> Metadata {
-    metadata.dates.updated = Utc::now();
-    metadata
-}
-
-/// Refuses PIN-locked notes: like [`merge_notes`], the offset and body it operates on come from
-/// `book.store.read_note`'s raw stored representation — base64 ciphertext for a locked note — so
-/// splitting it would slice ciphertext at an arbitrary byte offset with no relation to the AEAD
-/// tag or the encoded chunks, corrupting both halves.
-pub fn split_note(book: &Book, request: SplitNoteRequest) -> CoreResult<(NoteDto, NoteDto)> {
-    let note_id = NoteId::parse(&request.note_id)?;
-    let mut first = book.store.read_note(&note_id)?;
-    if first.is_pin_locked() {
-        return Err(CoreError::PinLock(
-            "cannot split a PIN-locked note; unlock it first".to_string(),
-        ));
-    }
-    let split_at = request.split_at.min(first.body.len());
-    if !first.body.is_char_boundary(split_at) {
-        return Err(CoreError::InvalidBook(
-            "split offset must be a UTF-8 character boundary".to_string(),
-        ));
-    }
-    let second_body = first.body[split_at..].trim_start().to_string();
-    first.body = first.body[..split_at].trim_end().to_string();
-    first.metadata.dates.updated = Utc::now();
-    book.save_note(&first)?;
-
-    let mut second = book.new_note(
-        first.object_type,
-        request
-            .second_title
-            .filter(|title| !title.trim().is_empty())
-            .unwrap_or_else(|| format!("{} (split)", first.title)),
-    )?;
-    second.summary = first.summary.clone();
-    second.body = second_body;
-    second.categories = first.categories.clone();
-    second.location = first.location.clone();
-    second.prior = Some(PriorEdge {
-        target: crate::model::PriorRef::Note(first.id.clone()),
-        kind: crate::model::PriorKind::NewParagraph,
-    });
-    second.metadata.classification = first.metadata.classification.clone();
-    second.metadata.lifecycle = first.metadata.lifecycle.clone();
-    second.metadata.packs = first.metadata.packs.clone();
-    second.metadata.kanban = first.metadata.kanban.clone();
-    book.save_note(&second)?;
-
-    Ok((NoteDto::from_note(&first), NoteDto::from_note(&second)))
-}
-
-/// Create or overwrite a category.
-///
-/// Unknown category-file keys are backend-owned: an overwrite keeps the stored ones (the client
-/// may have rebuilt the object without them) and a new category starts with none, so stray client
-/// fields are never persisted.
-pub fn create_category(book: &Book, mut category: Category) -> CoreResult<()> {
-    category.extra = match book.store.read_category(&category.name) {
-        Ok(stored) => stored.extra,
-        Err(CoreError::NotFound(_)) => Default::default(),
-        Err(error) => return Err(error),
-    };
-    book.store.write_category(&category)
-}
-
-/// Delete a category only when no notes or category hierarchy edges still depend on it.
-pub fn delete_category(book: &Book, name: &str) -> CoreResult<()> {
-    book.store.read_category(name)?;
-    let usage = category_usage(book, name)?;
-    if usage.has_any_reference() {
-        return Err(CoreError::InvalidBook(format!(
-            "category '{name}' is still used by notes or category structure"
-        )));
-    }
-    book.store.delete_category(name)
-}
-
-fn cleanup_unused_default_categories(book: &Book) -> CoreResult<()> {
-    for category in book.store.categories()? {
-        if is_auto_deletable_category(book, &category)? {
-            book.store.delete_category(&category.name)?;
-        }
-    }
-    Ok(())
-}
-
-fn is_auto_deletable_category(book: &Book, category: &Category) -> CoreResult<bool> {
-    Ok(!category_has_user_meaningful_fields(category)
-        && !category_usage(book, &category.name)?.has_any_reference())
-}
-
-fn category_has_user_meaningful_fields(category: &Category) -> bool {
-    let display_name = category.long_name.trim();
-    (!display_name.is_empty() && display_name != category.name)
-        || category.icon.is_some()
-        || category.location.is_some()
-        || category.region.is_some()
-        || category.parent.is_some()
-        || category.hidden
-        || category.exclude_from_search
-        || category.exclude_from_publish
-}
-
-struct CategoryUsage {
-    note_categories: usize,
-    prior_targets: usize,
-    child_categories: usize,
-}
-
-impl CategoryUsage {
-    fn has_any_reference(&self) -> bool {
-        self.note_categories > 0 || self.prior_targets > 0 || self.child_categories > 0
-    }
-}
-
-fn category_usage(book: &Book, name: &str) -> CoreResult<CategoryUsage> {
-    let mut usage = CategoryUsage {
-        note_categories: 0,
-        prior_targets: 0,
-        child_categories: 0,
-    };
-
-    for note in book.store.read_all_notes()? {
-        if note.categories.iter().any(|category| category == name) {
-            usage.note_categories += 1;
-        }
-        if matches!(note.prior.as_ref().map(|prior| &prior.target), Some(PriorRef::Category(category)) if category == name)
-        {
-            usage.prior_targets += 1;
-        }
-    }
-
-    for category in book.store.categories()? {
-        if category.parent.as_deref() == Some(name) {
-            usage.child_categories += 1;
-        }
-    }
-
-    Ok(usage)
-}
-
 /// Validate and import an image into the book's tracked `assets/` directory, returning the
 /// book-relative path for an inline Markdown image reference.
 pub fn import_asset(book: &Book, source_path: &str) -> CoreResult<String> {
     Ok(crate::app::image_assets::import_tracked_asset(book, source_path)?.relative_path)
-}
-
-/// Read the CSV companion file for a Table note. Returns an empty 5×3 grid if absent.
-pub fn read_table_data(book: &Book, id: &str) -> CoreResult<Vec<Vec<String>>> {
-    let id = NoteId::parse(id)?;
-    let path = layout::table_companion_csv_path(&book.root, &id);
-    if !path.exists() {
-        return Ok(vec![vec![String::new(); 3]; 5]);
-    }
-    let text = std::fs::read_to_string(&path)?;
-    Ok(decode_csv(&text))
-}
-
-/// Write the CSV companion file for a Table note.
-pub fn save_table_data(book: &Book, id: &str, rows: Vec<Vec<String>>) -> CoreResult<()> {
-    let id = NoteId::parse(id)?;
-    let path = layout::table_companion_csv_path(&book.root, &id);
-    write_atomic(&path, encode_csv(&rows).as_bytes())?;
-    Ok(())
-}
-
-/// Encode a 2-D string grid as RFC-4180 CSV.
-fn encode_csv(rows: &[Vec<String>]) -> String {
-    rows.iter()
-        .map(|row| {
-            row.iter()
-                .map(|cell| {
-                    if cell.contains(',') || cell.contains('"') || cell.contains('\n') {
-                        format!("\"{}\"", cell.replace('"', "\"\""))
-                    } else {
-                        cell.clone()
-                    }
-                })
-                .collect::<Vec<_>>()
-                .join(",")
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
-}
-
-/// Decode RFC-4180 CSV into a 2-D string grid.
-fn decode_csv(text: &str) -> Vec<Vec<String>> {
-    let mut rows = Vec::new();
-    let mut row = Vec::new();
-    let mut cell = String::new();
-    let mut chars = text.chars().peekable();
-    let mut in_quotes = false;
-
-    while let Some(ch) = chars.next() {
-        match ch {
-            '"' if in_quotes => {
-                if chars.peek() == Some(&'"') {
-                    chars.next();
-                    cell.push('"');
-                } else {
-                    in_quotes = false;
-                }
-            }
-            '"' => in_quotes = true,
-            ',' if !in_quotes => {
-                row.push(cell.clone());
-                cell.clear();
-            }
-            '\n' if !in_quotes => {
-                row.push(cell.clone());
-                cell.clear();
-                rows.push(row.clone());
-                row.clear();
-            }
-            '\r' => {}
-            c => cell.push(c),
-        }
-    }
-    row.push(cell);
-    if !row.iter().all(|c| c.is_empty()) || !rows.is_empty() {
-        rows.push(row);
-    }
-    rows
 }
 
 /// Fold inline `#tags` from the body into the note's category array (deduplicated).

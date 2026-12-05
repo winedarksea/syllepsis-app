@@ -1,0 +1,172 @@
+//! Merge several notes into one, and split one note in two.
+//!
+//! Both rewrite a note's body outside `update_note`, so each applies the same body-protection
+//! policies itself: PIN-locked notes are refused (their stored body is ciphertext), and a
+//! lifecycle lock (`UnlockDelay` / `FactCheckGate`) is enforced through
+//! [`guard_locked_merge`](crate::app::lifecycle::guard_locked_merge).
+
+use chrono::Utc;
+use serde::{Deserialize, Serialize};
+
+use super::category_maintenance::ensure_categories_declared;
+use super::merge_inline_categories;
+use crate::app::dto::NoteDto;
+use crate::error::{CoreError, CoreResult};
+use crate::id::NoteId;
+use crate::model::{Note, PriorEdge, PriorKind, PriorRef};
+use crate::storage::{Book, NoteStore};
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MergeNotesRequest {
+    pub target_note_id: String,
+    pub source_note_ids: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SplitNoteRequest {
+    pub note_id: String,
+    pub split_at: usize,
+    pub second_title: Option<String>,
+}
+
+/// Refuse a body rewrite of a lifecycle-locked note. A merge/split is a direct edit made now with
+/// no fact-check attached, so an `UnlockDelay` note refuses (unless the delay is zero) and a
+/// `FactCheckGate` note always refuses; the user unlocks or edits through a proposal instead.
+fn refuse_body_rewrite_of_lifecycle_locked_note(book: &Book, note: &Note) -> CoreResult<()> {
+    crate::app::lifecycle::guard_locked_merge(
+        note,
+        Utc::now(),
+        false,
+        &book.config.privacy,
+        Utc::now(),
+    )
+}
+
+/// Refuses PIN-locked notes on either side of the merge: `book.store.read_note` returns the raw
+/// stored `Note`, which for a locked note means base64 ciphertext in `summary`/`body`. Merging that
+/// as if it were plaintext would splice ciphertext together with unrelated text, corrupting it —
+/// `B64.decode` (or the AEAD tag) then fails the next time anyone tries to unlock it.
+///
+/// Only the target's body changes, so only the target's lifecycle lock is checked.
+pub fn merge_notes(book: &Book, request: MergeNotesRequest) -> CoreResult<NoteDto> {
+    let target_id = NoteId::parse(&request.target_note_id)?;
+    let mut target = book.store.read_note(&target_id)?;
+    if target.is_pin_locked() {
+        return Err(CoreError::PinLock(
+            "cannot merge into a PIN-locked note; unlock it first".to_string(),
+        ));
+    }
+    refuse_body_rewrite_of_lifecycle_locked_note(book, &target)?;
+    let mut merged_sections = vec![target.body.trim().to_string()]
+        .into_iter()
+        .filter(|section| !section.is_empty())
+        .collect::<Vec<_>>();
+    for source_id in &request.source_note_ids {
+        if source_id == &request.target_note_id {
+            continue;
+        }
+        let source = book.store.read_note(&NoteId::parse(source_id)?)?;
+        if source.is_pin_locked() {
+            return Err(CoreError::PinLock(
+                "cannot merge a PIN-locked note; unlock it first".to_string(),
+            ));
+        }
+        if !source.summary.trim().is_empty() && target.summary.trim().is_empty() {
+            target.summary = source.summary.clone();
+        }
+        merge_string_set(&mut target.categories, &source.categories);
+        if target.location.is_none() {
+            target.location = source.location.clone();
+        }
+        if !source.body.trim().is_empty() {
+            merged_sections.push(source.body.trim().to_string());
+        }
+    }
+    target.body = merged_sections.join("\n\n---\n\n");
+    target.metadata.dates.updated = Utc::now();
+    merge_inline_categories(&mut target);
+    ensure_categories_declared(book, &target.categories)?;
+    book.save_note(&target)?;
+    Ok(NoteDto::from_note(&target))
+}
+
+fn merge_string_set(target: &mut Vec<String>, source: &[String]) {
+    for item in source {
+        if !target.contains(item) {
+            target.push(item.clone());
+        }
+    }
+}
+
+/// Refuses PIN-locked notes: like [`merge_notes`], the offset and body it operates on come from
+/// `book.store.read_note`'s raw stored representation — base64 ciphertext for a locked note — so
+/// splitting it would slice ciphertext at an arbitrary byte offset with no relation to the AEAD
+/// tag or the encoded chunks, corrupting both halves.
+///
+/// The second note (holding the tail) is fully written before the first note is truncated, so a
+/// failed save can never lose the tail text. If truncating the first note then fails, the second
+/// note is removed again so the original note stays the only copy of its text.
+pub fn split_note(book: &Book, request: SplitNoteRequest) -> CoreResult<(NoteDto, NoteDto)> {
+    let note_id = NoteId::parse(&request.note_id)?;
+    let mut first = book.store.read_note(&note_id)?;
+    if first.is_pin_locked() {
+        return Err(CoreError::PinLock(
+            "cannot split a PIN-locked note; unlock it first".to_string(),
+        ));
+    }
+    refuse_body_rewrite_of_lifecycle_locked_note(book, &first)?;
+    let split_at = request.split_at.min(first.body.len());
+    if !first.body.is_char_boundary(split_at) {
+        return Err(CoreError::InvalidBook(
+            "split offset must be a UTF-8 character boundary".to_string(),
+        ));
+    }
+    let second_body = first.body[split_at..].trim_start().to_string();
+    let first_body = first.body[..split_at].trim_end().to_string();
+
+    // `new_note` already persists an empty note; the filled-in copy is saved right after.
+    let mut second = book.new_note(
+        first.object_type,
+        request
+            .second_title
+            .filter(|title| !title.trim().is_empty())
+            .unwrap_or_else(|| format!("{} (split)", first.title)),
+    )?;
+    second.summary = first.summary.clone();
+    second.body = second_body;
+    second.categories = first.categories.clone();
+    second.location = first.location.clone();
+    second.prior = Some(PriorEdge {
+        target: PriorRef::Note(first.id.clone()),
+        kind: PriorKind::NewParagraph,
+    });
+    second.metadata.classification = first.metadata.classification.clone();
+    second.metadata.lifecycle = first.metadata.lifecycle.clone();
+    second.metadata.packs = first.metadata.packs.clone();
+    second.metadata.kanban = first.metadata.kanban.clone();
+    if let Err(save_error) = book.save_note(&second) {
+        return Err(remove_partial_split_note(book, &second.id, save_error));
+    }
+
+    first.body = first_body;
+    first.metadata.dates.updated = Utc::now();
+    if let Err(save_error) = book.save_note(&first) {
+        // The first note is untouched on disk (atomic write), so it still holds the whole text.
+        return Err(remove_partial_split_note(book, &second.id, save_error));
+    }
+
+    Ok((NoteDto::from_note(&first), NoteDto::from_note(&second)))
+}
+
+/// Roll back the second half of a failed split, returning the error that caused the rollback.
+/// A failed rollback is reported alongside it: the leftover note duplicates text, it loses none.
+fn remove_partial_split_note(book: &Book, second_id: &NoteId, cause: CoreError) -> CoreError {
+    match book.delete_note(second_id) {
+        Ok(()) => cause,
+        Err(rollback_error) => CoreError::InvalidBook(format!(
+            "split failed ({cause}); removing the partially created note {} also failed \
+             ({rollback_error}), so it may duplicate part of the original note",
+            second_id.as_str()
+        )),
+    }
+}
