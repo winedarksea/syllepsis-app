@@ -4,8 +4,12 @@ use super::*;
 use crate::book_lock::with_book;
 
 /// Run one sync pass against a local/mounted folder (a cloud-drive mount or plain directory).
+/// The folder must already exist (`LocalFolderSync::open`): a missing one is usually an unmounted
+/// drive or signed-out cloud client, and creating it would sync onto the local disk instead.
 #[tauri::command]
 pub fn sync_to_folder(state: State<AppState>, remote_path: String) -> Result<SyncReport, String> {
+    // Serialize with cloud passes (sync_lock before the book mutex; see `sync_lock`).
+    let _sync_guard = acquire_sync_lock_for_user_initiated_sync(&state)?;
     with_book!(state, book, {
         let report = app::sync_to_local_folder(book, &remote_path).map_err(|e| e.to_string())?;
         book.store.refresh().map_err(|e| e.to_string())?;

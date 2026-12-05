@@ -162,13 +162,14 @@ impl SyncProvider for OpenDalSyncProvider {
     }
 }
 
+/// Takes the remote root (not `&Book`) so callers can build it after releasing the book mutex:
+/// this resolves credentials, which may refresh over the network.
 pub(super) fn opendal_sync_provider_for(
     state: &AppState,
     provider: &str,
-    book: &Book,
+    remote_root: &str,
 ) -> Result<OpenDalSyncProvider, String> {
-    let root = cloud_book_sync_root(book);
-    let op = opendal_operator_for(state, provider, &root)?;
+    let op = opendal_operator_for(state, provider, remote_root)?;
     Ok(OpenDalSyncProvider {
         provider: provider.to_string(),
         op,
