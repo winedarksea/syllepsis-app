@@ -39,7 +39,7 @@ pub use engine::{SyncEngine, SyncReport};
 pub use local_folder::{content_revision, LocalFolderSync};
 pub use managed::{
     BookManifest, ManagedCloudReport, ManagedCloudSyncEngine, ManagedCloudSyncState,
-    ManagedObjectEntry, ManagedObjectStore, MemoryManagedObjectStore,
+    ManagedObjectEntry, ManagedObjectListDepth, ManagedObjectStore, MemoryManagedObjectStore,
 };
 pub use paths::{contained_join, is_containable_segment};
 pub use plan::{plan, refuse_local_deletions_against_empty_remote, SyncAction};

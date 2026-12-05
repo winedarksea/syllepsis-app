@@ -6,44 +6,6 @@ pub(super) struct OpenDalManagedObjectStore {
     op: opendal::blocking::Operator,
 }
 
-impl OpenDalManagedObjectStore {
-    pub(super) fn list_recursive(&self, prefix: &str) -> Result<Vec<ManagedObjectEntry>, String> {
-        let entries = self
-            .op
-            .list_options(
-                prefix,
-                opendal::options::ListOptions {
-                    recursive: true,
-                    ..Default::default()
-                },
-            )
-            .map_err(|e| format!("opendal recursive list {prefix}: {e}"))?;
-        Ok(entries
-            .into_iter()
-            .filter(|entry| entry.metadata().mode() == opendal::EntryMode::FILE)
-            .map(|entry| ManagedObjectEntry {
-                path: entry.path().to_string(),
-                size: entry.metadata().content_length(),
-            })
-            .collect())
-    }
-}
-
-impl ManagedObjectStore for OpenDalManagedObjectStore {
-    fn list(&self, prefix: &str) -> syllepsis_core::CoreResult<Vec<ManagedObjectEntry>> {
-        let entries = self
-            .op
-            .list(prefix)
-            .map_err(|e| syllepsis_core::CoreError::Sync(format!("opendal list {prefix}: {e}")))?;
-        Ok(entries
-            .into_iter()
-            .filter(|entry| entry.metadata().mode() == opendal::EntryMode::FILE)
-            .map(|entry| ManagedObjectEntry {
-                path: entry.path().to_string(),
-                size: entry.metadata().content_length(),
-            })
-            .collect())
-    }
 
     fn get(&self, path: &str) -> syllepsis_core::CoreResult<Vec<u8>> {
         self.op
