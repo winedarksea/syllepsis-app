@@ -88,8 +88,8 @@ function ExportPanel({ categories, onNotice, onError }: PanelProps & { categorie
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
         const result = await api.exportPack(spec, path);
-        const skipped = result.skipped_locked_notes > 0
-          ? ` (skipped ${result.skipped_locked_notes} locked note${result.skipped_locked_notes !== 1 ? 's' : ''})`
+        const skipped = result.skippedLockedNotes > 0
+          ? ` (skipped ${result.skippedLockedNotes} locked note${result.skippedLockedNotes !== 1 ? 's' : ''})`
           : '';
         onNotice(`Exported “${result.manifest.name}” v${result.manifest.version}.${skipped}`);
         return true;

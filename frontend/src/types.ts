@@ -1134,7 +1134,7 @@ export interface ExportSpec {
 
 export interface ExportPackResult {
   manifest: PackManifest;
-  skipped_locked_notes: number;
+  skippedLockedNotes: number;
 }
 
 export type ImportStatus = 'new' | 'update' | 'locally_modified';
