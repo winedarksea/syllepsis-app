@@ -97,4 +97,5 @@ mod basic;
 mod delete_safety;
 mod indexed;
 mod locked;
+mod merge_conflicts;
 mod robustness;

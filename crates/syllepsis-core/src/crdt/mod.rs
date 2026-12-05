@@ -58,6 +58,22 @@ impl std::fmt::Display for ActorId {
     }
 }
 
+/// Which replica's text a merge discarded.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MergeDiscardedSide {
+    /// The document's own text (before the merge) lost.
+    Local,
+    /// The merged-in snapshot's text lost.
+    Incoming,
+}
+
+/// A concurrent edit a whole-body merge (LWW) dropped in favour of the other side.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DiscardedConcurrentEdit {
+    pub side: MergeDiscardedSide,
+    pub text: String,
+}
+
 /// One note's convergent document. Implementations must keep [`merge`](NoteCrdt::merge)
 /// commutative, associative, and idempotent so sync order never changes the result.
 pub trait NoteCrdt: Send {
@@ -77,6 +93,17 @@ pub trait NoteCrdt: Send {
 
     /// Merge another replica's snapshot into this document.
     fn merge(&mut self, snapshot: &[u8]) -> CoreResult<()>;
+
+    /// [`merge`](NoteCrdt::merge), also returning the text of a *concurrent* edit the merge
+    /// discarded, so the caller can preserve it instead of losing it. Backends that combine
+    /// concurrent edits (Loro) never discard one, hence the default.
+    fn merge_reporting_discarded_concurrent_edit(
+        &mut self,
+        snapshot: &[u8],
+    ) -> CoreResult<Option<DiscardedConcurrentEdit>> {
+        self.merge(snapshot)?;
+        Ok(None)
+    }
 
     /// Serialize the document's current version vector as JSON. Backends that cannot produce
     /// incremental updates return a clear sync error.
