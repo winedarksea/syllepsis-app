@@ -71,6 +71,8 @@ pub fn render_page(meta: &PageMeta, body_html: &str) -> String {
         ));
     }
     if let Some(canonical) = &meta.canonical_url {
+        // Built from the user-configured `base_url`, so escape it like any other user string.
+        let canonical = escape_html(canonical);
         head.push_str(&format!(
             "<link rel=\"canonical\" href=\"{canonical}\">\n\
 <meta property=\"og:url\" content=\"{canonical}\">\n"

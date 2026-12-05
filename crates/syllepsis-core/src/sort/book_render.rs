@@ -193,7 +193,7 @@ fn to_markdown_impl(items: &[RenderItem], anchored: bool) -> String {
                 ensure_blank_separation(&mut out);
                 out.push_str(&"#".repeat(*level as usize));
                 out.push(' ');
-                out.push_str(text);
+                out.push_str(&escape_heading_text_for_markdown(text));
                 out.push_str("\n\n");
             }
             RenderItem::Note(note) => {
@@ -261,6 +261,38 @@ fn note_content(note: &RenderedNote) -> String {
     }
 }
 
+/// Category heading text is a plain-text name, not markdown: backslash-escape every character
+/// that could start markup (raw HTML, links, emphasis, entities) and collapse it to one line, so
+/// a name like `<script>…` or `[x](javascript:…)` renders literally instead of as markup.
+fn escape_heading_text_for_markdown(text: &str) -> String {
+    let mut escaped = String::with_capacity(text.len());
+    for ch in single_line(text).chars() {
+        if matches!(
+            ch,
+            '\\' | '`'
+                | '*'
+                | '_'
+                | '['
+                | ']'
+                | '<'
+                | '>'
+                | '&'
+                | '!'
+                | '#'
+                | '|'
+                | '~'
+                | '('
+                | ')'
+                | '{'
+                | '}'
+        ) {
+            escaped.push('\\');
+        }
+        escaped.push(ch);
+    }
+    escaped
+}
+
 fn single_line(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
@@ -285,6 +317,10 @@ fn ensure_blank_separation(out: &mut String) {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "tests_heading_escape.rs"]
+mod tests_heading_escape;
 
 #[cfg(test)]
 mod tests {

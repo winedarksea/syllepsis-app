@@ -15,6 +15,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use crate::id::NoteId;
 use crate::model::{Category, Note, PriorKind, PriorRef};
 
 /// A note plus how it joins its prior, with its successor notes as children.
@@ -84,6 +85,55 @@ pub fn build(notes: Vec<Note>, categories: Vec<Category>) -> SortTree {
         roots,
         branches,
         unsorted,
+    }
+}
+
+/// Close the gaps left by notes removed from a rendering (hidden, archived, trashed, or withheld
+/// from a publish): every kept note whose prior is a removed note is re-pointed, **in memory
+/// only**, at that removed note's nearest kept predecessor (a kept note, a category, or a note
+/// absent from both lists), keeping its own join kind. Without this the successors would point
+/// at a missing parent and render as a branch at the end of the book.
+///
+/// If the removed chain ends with no prior at all (an unsorted removed note) or loops, the
+/// successor is left unchanged, so it still renders as a branch rather than being guessed into
+/// some other position.
+pub fn bridge_priors_over_removed_notes(kept_notes: &mut [Note], removed_notes: &[Note]) {
+    let removed_by_ulid: HashMap<&str, &Note> =
+        removed_notes.iter().map(|n| (n.id.ulid(), n)).collect();
+    for note in kept_notes.iter_mut() {
+        let Some(edge) = note.prior.as_mut() else {
+            continue;
+        };
+        let PriorRef::Note(parent) = &edge.target else {
+            continue;
+        };
+        if !removed_by_ulid.contains_key(parent.ulid()) {
+            continue;
+        }
+        if let Some(bridged_target) = nearest_kept_target(parent, &removed_by_ulid) {
+            edge.target = bridged_target;
+        }
+    }
+}
+
+/// Follow prior edges from a removed note until the first target that is not itself removed.
+fn nearest_kept_target(
+    removed_parent: &NoteId,
+    removed_by_ulid: &HashMap<&str, &Note>,
+) -> Option<PriorRef> {
+    let mut visited: HashSet<&str> = HashSet::new();
+    let mut current = removed_parent.ulid();
+    loop {
+        let removed = removed_by_ulid.get(current)?;
+        if !visited.insert(current) {
+            return None; // cycle among removed notes
+        }
+        match &removed.prior.as_ref()?.target {
+            PriorRef::Note(next) if removed_by_ulid.contains_key(next.ulid()) => {
+                current = next.ulid();
+            }
+            other => return Some(other.clone()),
+        }
     }
 }
 
@@ -236,6 +286,10 @@ impl Builder {
         branches
     }
 }
+
+#[cfg(test)]
+#[path = "tests_bridge.rs"]
+mod tests_bridge;
 
 #[cfg(test)]
 mod tests {

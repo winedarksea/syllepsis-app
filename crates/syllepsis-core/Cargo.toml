@@ -26,6 +26,8 @@ hdbscan = { workspace = true }
 rand = { workspace = true }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
 roxmltree = "0.20"
+# Allowlist HTML sanitizer for plugin-rendered markup inserted into exported/published pages.
+ammonia = "4"
 
 # PIN-lock crypto (always-on, not feature-gated): XChaCha20-Poly1305 AEAD, Argon2id KDF, and
 # zeroizing key wrappers. See crates/syllepsis-core/src/pinlock/.

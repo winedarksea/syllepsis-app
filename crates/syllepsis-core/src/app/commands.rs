@@ -133,12 +133,13 @@ pub fn note_matches_visibility(note: &Note, visibility: NoteVisibility) -> bool 
 
 /// Render all sorted notes as the continuous book view.
 pub fn book_view(book: &Book) -> CoreResult<Vec<RenderItem>> {
-    let notes = book
+    let (mut notes, removed): (Vec<Note>, Vec<Note>) = book
         .store
         .read_all_notes()?
         .into_iter()
-        .filter(|n| note_matches_visibility(n, NoteVisibility::Active))
-        .collect();
+        .partition(|n| note_matches_visibility(n, NoteVisibility::Active));
+    // Successors of a hidden/archived/trashed mid-chain note keep their place in the book.
+    sort::bridge_priors_over_removed_notes(&mut notes, &removed);
     let categories = book.store.categories()?;
     Ok(sort::render(notes, categories))
 }

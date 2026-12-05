@@ -26,6 +26,8 @@ pub fn render_atom_feed(
     generated_at: DateTime<Utc>,
     mut entries: Vec<ChapterFeedEntry>,
 ) -> String {
+    // `base_url` is user-configured; escape it so the XML stays well-formed.
+    let base_url = escape_html(base_url);
     entries.sort_by(|a, b| b.updated.cmp(&a.updated));
 
     let mut body = String::new();
@@ -62,6 +64,7 @@ pub struct SitemapEntry<'a> {
 
 /// Build `sitemap.xml`: every HTML page with a `<lastmod>`.
 pub fn render_sitemap(base_url: &str, entries: &[SitemapEntry]) -> String {
+    let base_url = escape_html(base_url);
     let mut body = String::new();
     for entry in entries {
         body.push_str(&format!(

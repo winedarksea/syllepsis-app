@@ -3,7 +3,8 @@
 //!
 //! Both operations enforce the publish-exclusion capability (privacy-security.md): a note flagged
 //! `exclude_from_publish` **or** a note in a category flagged `exclude_from_publish` is withheld
-//! from the published site, and the same set is written into the managed `.gitignore` block so a
+//! from the published site (transitively: subcategories and section contents of an excluded
+//! category too, see [`publish_withheld_set`]), and the same set is written into the managed `.gitignore` block so a
 //! `git push`-style publish never carries it. (The `private` preset turns this capability on along
 //! with hiding and search-exclusion, but each is independently controllable.) Being merely `hidden`
 //! from the local UI does not withhold a note from the publish. The full Google Drive backup is
@@ -98,26 +99,27 @@ pub fn publish_site(
     out_dir: &Path,
     render_code_block: &dyn Fn(&str, &str) -> Option<String>,
 ) -> CoreResult<PublishReport> {
-    let publish_excluded_categories = publish_excluded_category_names(book)?;
+    let all_notes = book.store.read_all_notes()?;
+    let all_categories = book.store.categories()?;
+    // Transitive: descendants of an excluded category and notes positioned inside its section are
+    // withheld too (publish::withheld). Shared with the git exclusion so both agree.
+    let withheld_set = publish::withheld::compute_publish_withheld_set(&all_notes, &all_categories);
+
     // The "active" corpus a publish considers: everything except archived and pending-deletion
     // notes. Each active note is then either published or withheld for publish-exclusion, so the two
     // partition it exactly. A merely-`hidden` note still publishes — hiding from the local UI is
-    // independent from public release.
-    let active: Vec<Note> = book
-        .store
-        .read_all_notes()?
-        .into_iter()
-        .filter(|n| {
-            n.object_type != ObjectType::Commentary
-                && !n.metadata.lifecycle.archived
-                && n.metadata.lifecycle.marked_for_deletion_at.is_none()
-        })
-        .collect();
+    // independent from public release. Every note not published (withheld, archived, trashed,
+    // commentary) is a gap that its successors are bridged over, so they keep their place.
+    let (active, mut removed): (Vec<Note>, Vec<Note>) = all_notes.into_iter().partition(|n| {
+        n.object_type != ObjectType::Commentary
+            && !n.metadata.lifecycle.archived
+            && n.metadata.lifecycle.marked_for_deletion_at.is_none()
+    });
     let active_count = active.len();
 
-    let (public, withheld): (Vec<Note>, Vec<Note>) = active
+    let (mut public, withheld): (Vec<Note>, Vec<Note>) = active
         .into_iter()
-        .partition(|n| is_publishable(n, &publish_excluded_categories));
+        .partition(|n| !withheld_set.withholds_note(n));
     let published_notes = public.len();
     let withheld_notes: Vec<NoteRef> = withheld
         .iter()
@@ -126,12 +128,12 @@ pub fn publish_site(
             title: n.title.clone(),
         })
         .collect();
+    removed.extend(withheld);
+    sort::bridge_priors_over_removed_notes(&mut public, &removed);
 
-    let categories: Vec<Category> = book
-        .store
-        .categories()?
+    let categories: Vec<Category> = all_categories
         .into_iter()
-        .filter(|c| !c.exclude_from_publish)
+        .filter(|c| !withheld_set.withholds_category(&c.name))
         .collect();
 
     let facts: HashMap<String, NoteFacts> = public
@@ -847,19 +849,6 @@ fn publish_excluded_category_names(book: &Book) -> CoreResult<BTreeSet<String>> 
         .collect())
 }
 
-/// A note is publishable if it is not itself publish-excluded, none of its categories are
-/// publish-excluded, it is not pending deletion, and it is not commentary. Being merely `hidden`
-/// (out of the local default views) does **not** withhold it from the publish.
-fn is_publishable(note: &Note, publish_excluded_categories: &BTreeSet<String>) -> bool {
-    !note.metadata.lifecycle.exclude_from_publish
-        && note.metadata.lifecycle.marked_for_deletion_at.is_none()
-        && !in_publish_excluded_category(note, publish_excluded_categories)
-        && note.object_type != ObjectType::Commentary
-        // Packs never contain ciphertext; the static-site publish is the same rule (privacy-
-        // security.md "PIN-Locked Notes"): a PIN-locked note is excluded like `exclude_from_publish`.
-        && !note.is_pin_locked()
-}
-
 fn in_publish_excluded_category(
     note: &Note,
     publish_excluded_categories: &BTreeSet<String>,
@@ -868,6 +857,19 @@ fn in_publish_excluded_category(
         .iter()
         .any(|c| publish_excluded_categories.contains(c))
 }
+
+/// The notes and categories a publish withholds (and a git publish must exclude), computed
+/// transitively over category parents and section containment; see [`publish::withheld`].
+pub fn publish_withheld_set(book: &Book) -> CoreResult<publish::withheld::PublishWithheldSet> {
+    Ok(publish::withheld::compute_publish_withheld_set(
+        &book.store.read_all_notes()?,
+        &book.store.categories()?,
+    ))
+}
+
+#[cfg(test)]
+#[path = "publish_tests_privacy.rs"]
+mod tests_privacy;
 
 #[cfg(test)]
 mod tests {
@@ -1077,9 +1079,9 @@ mod tests {
             html.contains(&format!("href=\"#{target_id}\"")),
             "got: {html}"
         );
-        // The dropped link's target leaks nowhere; its inner text survives as plain content.
+        // The dropped link's target leaks nowhere, and neither does its label (often the title).
         assert!(!html.contains(&secret_id));
-        assert!(html.contains("secret"));
+        assert!(html.contains(crate::publish::UNPUBLISHED_NOTE_LINK_PLACEHOLDER));
     }
 
     #[test]
