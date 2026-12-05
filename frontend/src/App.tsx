@@ -683,11 +683,17 @@ function Workspace() {
   ].filter(Boolean).join(' ');
 
   // PIN-lock session status: fetch once on open, then stay current via the shared listener
-  // (unlocks/locks/idle-relock from any command land here).
+  // (unlocks/locks/idle-relock from any command land here). The status store outlives the
+  // workspace, so clear the previous book's status first: `refresh` keeps the old value on error.
+  // On close, cancel any pending unlock prompt so it cannot unlock the next book.
   const refreshPinLock = usePinLockStore((s) => s.refresh);
   useEffect(() => {
+    usePinLockStore.setState({ status: null });
     startPinLockListener();
     refreshPinLock();
+    return () => {
+      if (usePinLockStore.getState().modalOpen) usePinLockStore.getState().resolveModal(false);
+    };
   }, [refreshPinLock]);
 
   // Refresh sidebar data on view change (i.e. when returning from the editor). Entering the
@@ -907,7 +913,9 @@ export default function App() {
       style={{ height: '100%', ...themeVars } as CSSProperties}
     >
       {updateError && <DismissibleErrorBanner message={updateError} onDismiss={() => setUpdateError(null)} />}
-      {book ? <Workspace /> : <BookPicker />}
+      {/* Keyed by path so swapping books (import-as-book) remounts every per-book component:
+          load-issues banner, Sidebar sync provider, LLM job tray, PIN status. */}
+      {book ? <Workspace key={book.path} /> : <BookPicker />}
     </div>
   );
 }
