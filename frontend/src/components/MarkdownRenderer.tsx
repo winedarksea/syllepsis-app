@@ -5,6 +5,8 @@ import { useStore } from '../lib/store';
 import { sanitizeHtml } from '../lib/sanitize';
 import { findLiteralMatches } from '../editor/find';
 
+const NOTE_LINK_PREFIX = 'syllepsis://note/';
+
 interface Props {
   markdown: string;
   className?: string;
@@ -47,28 +49,53 @@ export function MarkdownRenderer({ markdown, className, findPattern, findMatchIn
         const target = event.target as HTMLElement | null;
         const cloze = target?.closest<HTMLButtonElement>('.syl-cloze');
         if (cloze) {
-          cloze.classList.toggle('revealed');
-          cloze.textContent = cloze.classList.contains('revealed')
-            ? cloze.dataset.hidden ?? ''
-            : cloze.textContent || 'show';
+          toggleClozeReveal(cloze);
           return;
         }
         const link = target?.closest<HTMLAnchorElement>('a[href]');
         const href = link?.getAttribute('href');
         if (!href) return;
-        if (href.startsWith('syllepsis://note/')) {
-          event.preventDefault();
-          const id = href.slice('syllepsis://note/'.length);
+        // Every link click is intercepted: letting the webview follow any href (relative paths,
+        // unknown schemes) unloads the SPA and discards unsaved state.
+        event.preventDefault();
+        if (href.startsWith(NOTE_LINK_PREFIX)) {
+          const id = href.slice(NOTE_LINK_PREFIX.length);
           if (id) openEditor(id);
           return;
         }
         if (/^(https?:|mailto:)/i.test(href)) {
-          event.preventDefault();
           void openUrl(href);
+          return;
+        }
+        if (href.startsWith('#')) {
+          scrollToFragmentTarget(containerRef.current, href.slice(1));
         }
       }}
     />
   );
+}
+
+/** Flip a cloze between its label (hint or "show") and the hidden answer. The label is stashed
+ * on first reveal because textContent is overwritten with the answer while revealed. */
+function toggleClozeReveal(cloze: HTMLButtonElement) {
+  if (cloze.dataset.label === undefined) cloze.dataset.label = cloze.textContent ?? '';
+  const revealing = !cloze.classList.contains('revealed');
+  cloze.classList.toggle('revealed', revealing);
+  cloze.textContent = revealing ? cloze.dataset.hidden ?? '' : cloze.dataset.label;
+}
+
+function scrollToFragmentTarget(container: HTMLElement | null, encodedFragment: string) {
+  if (!container || !encodedFragment) return;
+  let fragment: string;
+  try {
+    fragment = decodeURIComponent(encodedFragment);
+  } catch {
+    // Malformed percent-encoding: no element can carry that id, so there is nothing to scroll to.
+    return;
+  }
+  const destination = Array.from(container.querySelectorAll<HTMLElement>('[id]'))
+    .find((element) => element.id === fragment);
+  destination?.scrollIntoView({ block: 'start', behavior: 'smooth' });
 }
 
 function highlightLiteralMatches(container: HTMLElement, pattern: string, activeIndex: number): number {
