@@ -19,7 +19,8 @@ const IMAGE_FILTER = [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'gif'
 
 // Syntax sugar snippets inserted at the cursor position.
 const SYNTAX_SNIPPETS: { label: string; description: string; text: string }[] = [
-  { label: 'Cloze', description: 'Cloze deletion for flashcards', text: '{{cloze text}}' },
+  // `||text||` is the cloze syntax the core parser (dialect.rs CLOZE_RE) and ClozeNode use.
+  { label: 'Cloze', description: 'Cloze deletion for flashcards', text: '||text||' },
   { label: 'due:', description: 'Task due date', text: 'due:' },
   { label: 'start:', description: 'Task start date', text: 'start:' },
   { label: 'done:', description: 'Task completion date', text: 'done:' },
