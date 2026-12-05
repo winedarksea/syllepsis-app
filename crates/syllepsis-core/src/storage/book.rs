@@ -74,6 +74,15 @@ pub struct BookMetadata {
     /// Friendly display names for opaque identity-provider handles (`handle → alias`).
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub author_aliases: std::collections::BTreeMap<String, String>,
+    /// `_book.md` keys this build does not know (written by a newer build, a sync peer, or the
+    /// user in another editor). Captured on parse and written back verbatim so a save never drops
+    /// them; `BTreeMap` keeps their output order stable across rewrites.
+    #[serde(
+        flatten,
+        default,
+        skip_serializing_if = "std::collections::BTreeMap::is_empty"
+    )]
+    pub extra: std::collections::BTreeMap<String, serde_yaml::Value>,
 }
 
 fn default_language() -> String {
@@ -93,6 +102,7 @@ impl BookMetadata {
             location: None,
             cover: None,
             author_aliases: Default::default(),
+            extra: Default::default(),
         }
     }
 }

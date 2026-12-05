@@ -5,6 +5,8 @@
 //! Defaults encode the values called out in the design docs (summary warning limits,
 //! vanish/deletion delays, unlock delay, chunk size, RRF constant).
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
 /// Root configuration grouped into domain-specific sub-configs (one reason to change each).
@@ -20,6 +22,11 @@ pub struct Config {
     pub llm: LlmConfig,
     pub sync: SyncConfig,
     pub publish: PublishConfig,
+    /// Top-level `_config.yaml` sections this build does not know (written by a newer build, a
+    /// sync peer, or the user in another editor). Captured on parse and written back verbatim so
+    /// a save never drops them; `BTreeMap` keeps their output order stable across rewrites.
+    #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub extra: BTreeMap<String, serde_yaml::Value>,
 }
 
 impl Config {

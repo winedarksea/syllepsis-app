@@ -619,6 +619,7 @@ fn new_pack_note(book: &Book, id: NoteId, pack_note: &PackNote) -> Note {
         commentary: None,
         encryption: None,
         metadata: Metadata::now(),
+        extra: Default::default(),
     }
 }
 
