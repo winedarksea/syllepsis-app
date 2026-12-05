@@ -71,9 +71,11 @@ fn edit_local_note(book: &Book, note_id: &str, edit: impl FnOnce(&mut crate::app
     update_note(book, edited).unwrap();
 }
 
+type NamedLocalEdit = (&'static str, fn(&mut crate::app::NoteDto));
+
 #[test]
 fn local_title_summary_and_category_edits_count_as_local_modifications() {
-    let edits: [(&str, fn(&mut crate::app::NoteDto)); 3] = [
+    let edits: [NamedLocalEdit; 3] = [
         ("title", |note| note.title = "My title".into()),
         ("summary", |note| note.summary = "My summary".into()),
         ("categories", |note| note.categories.push("mine".into())),

@@ -56,7 +56,9 @@ pub(super) struct IncomingNoteClassification {
     pub existing: Option<Note>,
 }
 
-/// Classify how an incoming note id lands against the book's current state.
+/// Classify how an incoming note id lands against the book's current state (test convenience:
+/// production paths load the manifest once and call [`classify_incoming_note`]).
+#[cfg(test)]
 pub(super) fn note_import_status(
     book: &Book,
     pack_id: &str,
