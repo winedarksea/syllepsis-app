@@ -32,3 +32,6 @@ pub use object_type::ObjectType;
 pub use prior::{PriorEdge, PriorKind, PriorRef};
 pub use style_card::StyleCard;
 pub use world::{SpatialRegion, World, WorldKind, DEFAULT_WORLD_ID};
+
+#[cfg(test)]
+mod tests_unknown_keys;
