@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import type { TextImportPreviewItem } from '../../types';
 import { Icon } from '../../components/Icon';
+import type { EditableImportItem } from './previewItemKeys';
 
 const BLOCK_LABEL: Record<string, string> = {
   paragraph: 'Paragraph',
@@ -9,9 +9,6 @@ const BLOCK_LABEL: Record<string, string> = {
   code: 'Code',
 };
 
-export interface EditableImportItem extends TextImportPreviewItem {
-  accepted: boolean;
-}
 
 interface PreviewItemCardProps {
   item: EditableImportItem;

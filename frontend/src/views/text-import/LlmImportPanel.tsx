@@ -1,7 +1,7 @@
 import type { ImportLlmJobResult, LlmRouteStatus, TextImportLlmChunk } from '../../types';
 import { Icon } from '../../components/Icon';
 import { Toggle } from './ImportControls';
-import type { EditableImportItem } from './PreviewItemCard';
+import type { EditableImportItem } from './previewItemKeys';
 
 export type ChunkSide = 'deterministic' | 'ai';
 
