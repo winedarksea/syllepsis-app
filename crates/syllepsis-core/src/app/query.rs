@@ -1,58 +1,75 @@
-//! Lightweight query helpers shared by the REST/MCP API and any future callers.
-//! These mirror common UI views (recent, core, by-category) without requiring a search engine.
+//! Read helpers behind the localhost REST/MCP API (recent, core, by-category, by-id).
+//!
+//! Every helper here serves only notes that pass [`note_is_served_by_query_api`]: the same gate the
+//! default search corpus applies. The API hands note content to external tools, so a note the user
+//! hid, archived, trashed, excluded from search, or PIN-locked must be as invisible here as it is
+//! to search — including by id, where a gated note is indistinguishable from a missing one.
 
-use crate::app::commands::{list_notes_with_visibility, note_matches_visibility};
+use crate::app::commands::note_matches_visibility;
 use crate::app::dto::NoteDto;
 use crate::error::CoreResult;
-use crate::model::{classification::Priority, NoteVisibility};
+use crate::id::NoteId;
+use crate::model::{classification::Priority, Note, NoteVisibility};
 use crate::storage::{Book, NoteStore};
 
-/// `n` most recently updated visible notes, newest first.
-pub fn recent_notes(book: &Book, n: usize) -> CoreResult<Vec<NoteDto>> {
-    let mut notes = book
+/// Whether the REST/MCP API may return `note`. Mirrors the default (`Active`) search corpus:
+/// default-view visibility (not hidden/archived/trashed, not commentary) plus `Note::is_searchable`
+/// (not excluded from search, not PIN-locked).
+pub fn note_is_served_by_query_api(note: &Note) -> bool {
+    note_matches_visibility(note, NoteVisibility::Active) && note.is_searchable()
+}
+
+fn served_notes(book: &Book) -> CoreResult<Vec<Note>> {
+    Ok(book
         .store
         .read_all_notes()?
         .into_iter()
-        .filter(|note| note_matches_visibility(note, NoteVisibility::Active))
-        .collect::<Vec<_>>();
+        .filter(note_is_served_by_query_api)
+        .collect())
+}
+
+/// `n` most recently updated served notes, newest first.
+pub fn recent_notes(book: &Book, n: usize) -> CoreResult<Vec<NoteDto>> {
+    let mut notes = served_notes(book)?;
     notes.sort_by(|a, b| b.metadata.dates.updated.cmp(&a.metadata.dates.updated));
     notes.truncate(n);
     Ok(notes.iter().map(NoteDto::from_note).collect())
 }
 
-/// All visible notes with `classification.priority == Core`.
+/// All served notes with `classification.priority == Core`.
 pub fn core_notes(book: &Book) -> CoreResult<Vec<NoteDto>> {
-    let notes = book
-        .store
-        .read_all_notes()?
-        .into_iter()
-        .filter(|note| {
-            note_matches_visibility(note, NoteVisibility::Active)
-                && note.metadata.classification.priority == Priority::Core
-        })
-        .collect::<Vec<_>>();
-    Ok(notes.iter().map(NoteDto::from_note).collect())
+    Ok(served_notes(book)?
+        .iter()
+        .filter(|note| note.metadata.classification.priority == Priority::Core)
+        .map(NoteDto::from_note)
+        .collect())
 }
 
-/// All visible notes in `category` (case-sensitive match against the note's category list).
+/// All served notes in `category` (case-sensitive match against the note's category list).
 pub fn notes_by_category(book: &Book, category: &str) -> CoreResult<Vec<NoteDto>> {
-    let notes = book
-        .store
-        .read_all_notes()?
-        .into_iter()
-        .filter(|note| {
-            note_matches_visibility(note, NoteVisibility::Active)
-                && note.categories.iter().any(|c| c == category)
-        })
-        .collect::<Vec<_>>();
-    Ok(notes.iter().map(NoteDto::from_note).collect())
+    Ok(served_notes(book)?
+        .iter()
+        .filter(|note| note.categories.iter().any(|c| c == category))
+        .map(NoteDto::from_note)
+        .collect())
 }
 
-/// Thin wrapper around `list_notes_with_visibility` for consumers that want all active notes
-/// title-sorted (e.g. the list endpoint).
-pub fn all_active_notes(book: &Book) -> CoreResult<Vec<NoteDto>> {
-    list_notes_with_visibility(book, NoteVisibility::Active)
+/// The note with `id` if it exists and is served. `Ok(None)` covers a malformed id, a missing
+/// note, and a gated note alike, so callers cannot leak that a private note exists.
+pub fn served_note_by_id(book: &Book, id: &str) -> CoreResult<Option<NoteDto>> {
+    let Ok(note_id) = NoteId::parse(id) else {
+        return Ok(None);
+    };
+    Ok(book
+        .store
+        .read_note_if_exists(&note_id)?
+        .filter(note_is_served_by_query_api)
+        .map(|note| NoteDto::from_note(&note)))
 }
+
+#[cfg(test)]
+#[path = "query_privacy_tests.rs"]
+mod privacy_tests;
 
 #[cfg(test)]
 mod tests {
