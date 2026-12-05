@@ -13,15 +13,18 @@ import './CategoryView.css';
 
 const HEADING_LEVELS = [1, 2, 3, 4, 5, 6];
 
-function CategoryEditor({ cat, onSave, onCancel }: { cat: Category; onSave: (updated: Category) => void; onCancel: () => void }) {
+function CategoryEditor({ cat, onSave, onCancel }: { cat: Category; onSave: (updated: Category) => Promise<void>; onCancel: () => void }) {
   const [longName, setLongName] = useState(cat.long_name || '');
   const [icon, setIcon] = useState(cat.icon || '');
   const [headingLevel, setHeadingLevel] = useState(cat.heading_level || 2);
   const [location, setLocation] = useState(cat.location || '');
   const [busy, setBusy] = useState(false);
+  // Kept local so a failed save leaves the editor open with the user's edits and the reason visible.
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   const submit = async () => {
     setBusy(true);
+    setSaveError(null);
     try {
       const updated: Category = {
         ...cat,
@@ -31,7 +34,10 @@ function CategoryEditor({ cat, onSave, onCancel }: { cat: Category; onSave: (upd
         location: location.trim() || undefined,
       };
       await api.createCategory(updated);
-      onSave(updated);
+      // Awaited so a failed category reload is reported here instead of as an unhandled rejection.
+      await onSave(updated);
+    } catch (e) {
+      setSaveError(String(e));
     } finally {
       setBusy(false);
     }
@@ -68,6 +74,7 @@ function CategoryEditor({ cat, onSave, onCancel }: { cat: Category; onSave: (upd
         />
         <WorldLocationHelper onApply={setLocation} />
       </div>
+      {saveError && <div className="cv-error" role="alert">{saveError}</div>}
       <div className="cv-edit-actions">
         <button className="cv-edit-btn" onClick={onCancel} disabled={busy}>Cancel</button>
         <button className="cv-edit-btn cv-edit-btn-primary" onClick={submit} disabled={busy}>

@@ -368,6 +368,7 @@ interface LocalAiSectionProps {
 
 function LocalAiSection({ localAi, policy, onTogglePolicy, onAction }: LocalAiSectionProps) {
   const [busy, setBusy] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
   const cov = localAi.embedding_coverage;
   const total = cov.total_notes || 1;
 
@@ -469,12 +470,14 @@ function LocalAiSection({ localAi, policy, onTogglePolicy, onAction }: LocalAiSe
         </div>
       )}
 
+      {actionError && <div className="stats-error" role="alert">{actionError}</div>}
       <button
         className="stats-refresh-btn"
         disabled={busy}
         onClick={async () => {
           setBusy(true);
-          try { await onAction(); } finally { setBusy(false); }
+          setActionError(null);
+          try { await onAction(); } catch (e) { setActionError(String(e)); } finally { setBusy(false); }
         }}
       >
         {localAi.embedding_model_cached ? 'Queue stale embeddings' : 'Download model and resume'}
