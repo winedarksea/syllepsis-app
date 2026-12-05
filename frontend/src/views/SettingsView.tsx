@@ -10,7 +10,13 @@ import { open as openDialog } from '@tauri-apps/plugin-dialog';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { listen } from '@tauri-apps/api/event';
 import { api } from '../lib/api';
-import { checkForUpdate, installUpdate } from '../lib/updater';
+import type { Update } from '@tauri-apps/plugin-updater';
+import { installUpdate } from '../lib/updater';
+import { checkForUpdateReportingFailure } from './settings/updateCheck';
+import { announceDeletedBookThenClose } from './settings/deletedBookOutcome';
+import { SettingsNumberInput } from './settings/SettingsNumberInput';
+import { useNumberFieldErrors } from './settings/numberFields';
+import { SETTING_NUMBER_RANGES } from './settings/settingsNumberRanges';
 import { useStore } from '../lib/store';
 import type { ThemePref } from '../lib/store';
 import type {
@@ -295,23 +301,7 @@ export function SettingsView({ launchMode = false }: Props) {
           <Section title="Delete Book" subtitle={SUBTITLES.delete[flavorLang]}>
             <DeleteBookPanel
               bookName={book.name}
-              onDeleted={(report) => {
-                closeBook();
-                const failures = report.cloud_cleanup.filter((outcome) => outcome.error);
-                if (failures.length === 0) {
-                  const successful = report.cloud_cleanup.filter((outcome) => outcome.attempted).length;
-                  if (successful > 0) {
-                    flash(`Deleted "${report.book_name}". Cloud cleanup completed for ${successful} provider${successful === 1 ? '' : 's'}.`);
-                  } else {
-                    flash(`Deleted "${report.book_name}".`);
-                  }
-                  return;
-                }
-                const failureText = failures
-                  .map((failure) => `${failure.provider}: ${failure.error}`)
-                  .join(' | ');
-                reportError(`Deleted "${report.book_name}" locally. Cloud cleanup failed for ${failures.length} provider${failures.length === 1 ? '' : 's'}: ${failureText}`);
-              }}
+              onDeleted={(report) => announceDeletedBookThenClose(report, closeBook)}
               onError={reportError}
             />
           </Section>
@@ -371,7 +361,8 @@ async function copyTextToClipboard(text: string): Promise<boolean> {
 }
 
 // "Check for updates" control in the About section. Desktop-only under the hood: on mobile or
-// in the dev browser the updater plugin is absent and the check resolves to "up to date".
+// in the dev browser the updater plugin is absent, and that failure is shown rather than
+// reported as "up to date".
 function UpdateChecker() {
   const [state, setState] = useState<
     | { kind: 'idle' }
@@ -382,18 +373,18 @@ function UpdateChecker() {
     | { kind: 'error'; message: string }
   >({ kind: 'idle' });
   // Hold the pending Update object between "check" and "install" without re-rendering on it.
-  const [pending, setPending] = useState<Awaited<ReturnType<typeof checkForUpdate>>>(null);
+  const [pending, setPending] = useState<Update | null>(null);
 
   const onCheck = useCallback(async () => {
     setState({ kind: 'checking' });
-    const update = await checkForUpdate();
-    if (update && update.available) {
-      setPending(update);
-      setState({ kind: 'available', version: update.version, notes: update.body });
-    } else {
-      setPending(null);
-      setState({ kind: 'up-to-date' });
+    const result = await checkForUpdateReportingFailure();
+    if (result.kind === 'available') {
+      setPending(result.update);
+      setState({ kind: 'available', version: result.update.version, notes: result.update.body });
+      return;
     }
+    setPending(null);
+    setState(result.kind === 'failed' ? { kind: 'error', message: result.message } : { kind: 'up-to-date' });
   }, []);
 
   const onInstall = useCallback(async () => {
@@ -481,18 +472,6 @@ function useSectionDraft<T>(value: T, save: (draft: T) => Promise<void>, onError
     finally { setSaving(false); }
   }, [draft, save, onError]);
   return { draft, setDraft, dirty, saving, commit };
-}
-
-function NumberInput({ value, onChange, step }: { value: number; onChange: (n: number) => void; step?: number }) {
-  return (
-    <input
-      type="number"
-      className="sv-input sv-input-num"
-      value={value}
-      step={step ?? 1}
-      onChange={(e) => onChange(e.target.value === '' ? 0 : Number(e.target.value))}
-    />
-  );
 }
 
 // ── Theme family picker (app-level) ────────────────────────────────────────────
@@ -816,6 +795,7 @@ export function LlmDefaultsPanel({ config, providers, onSaved, onError }: {
   // Representative model used by all routes; the bundled id stands in for "local".
   const [model, setModel] = useState(llm.provider === LOCAL_PROVIDER ? '' : llm.routing.summarize.model);
   const [saving, setSaving] = useState(false);
+  const { hasInvalidNumberFields, reportFieldValidity } = useNumberFieldErrors();
 
   useEffect(() => {
     setEnabled(llm.enabled);
@@ -886,9 +866,9 @@ export function LlmDefaultsPanel({ config, providers, onSaved, onError }: {
         <Toggle checked={autoAccept} onChange={setAutoAccept} />
       </Field>
       <Field label="Max new tokens" hint="Upper bound on local generation length (bounds latency on CPU).">
-        <NumberInput value={maxTokens} onChange={setMaxTokens} step={64} />
+        <SettingsNumberInput field="max_new_tokens" range={SETTING_NUMBER_RANGES.llm.max_new_tokens} value={maxTokens} onChange={setMaxTokens} step={64} onFieldValidity={reportFieldValidity} />
       </Field>
-      <SaveBar saving={saving} dirty={dirty} disabled={!isLocal && !model.trim()} onSave={save} />
+      <SaveBar saving={saving} dirty={dirty} disabled={(!isLocal && !model.trim()) || hasInvalidNumberFields} onSave={save} />
     </div>
   );
 }
@@ -903,18 +883,19 @@ function PrivacyPanel({ value, onSaved, onError }: {
     async (d) => { const updated = await api.updatePrivacyConfig(d); onSaved(updated.privacy); },
     onError,
   );
+  const { hasInvalidNumberFields, reportFieldValidity } = useNumberFieldErrors();
   return (
     <div className="sv-subpanel">
       <Field label="Unlock delay (hours)" hint="Wait before a proposed rewrite to a locked note may merge.">
-        <NumberInput value={draft.unlock_delay_hours} onChange={(n) => setDraft({ ...draft, unlock_delay_hours: n })} />
+        <SettingsNumberInput field="unlock_delay_hours" range={SETTING_NUMBER_RANGES.privacy.unlock_delay_hours} value={draft.unlock_delay_hours} onChange={(n) => setDraft({ ...draft, unlock_delay_hours: n })} onFieldValidity={reportFieldValidity} />
       </Field>
       <Field label="Confirmation delay (hours)" hint="Wait before a delete or unlock confirmation takes effect.">
-        <NumberInput value={draft.confirmation_delay_hours} onChange={(n) => setDraft({ ...draft, confirmation_delay_hours: n })} />
+        <SettingsNumberInput field="confirmation_delay_hours" range={SETTING_NUMBER_RANGES.privacy.confirmation_delay_hours} value={draft.confirmation_delay_hours} onChange={(n) => setDraft({ ...draft, confirmation_delay_hours: n })} onFieldValidity={reportFieldValidity} />
       </Field>
       <Field label="PIN-lock idle timeout (minutes)" hint="Auto-relock an unlocked PIN-lock session after this many minutes of inactivity. 0 = never.">
-        <NumberInput value={draft.pin_idle_relock_minutes} onChange={(n) => setDraft({ ...draft, pin_idle_relock_minutes: n })} />
+        <SettingsNumberInput field="pin_idle_relock_minutes" range={SETTING_NUMBER_RANGES.privacy.pin_idle_relock_minutes} value={draft.pin_idle_relock_minutes} onChange={(n) => setDraft({ ...draft, pin_idle_relock_minutes: n })} onFieldValidity={reportFieldValidity} />
       </Field>
-      <SaveBar saving={saving} dirty={dirty} onSave={commit} />
+      <SaveBar saving={saving} dirty={dirty} disabled={hasInvalidNumberFields} onSave={commit} />
     </div>
   );
 }
@@ -1330,6 +1311,7 @@ function SyncPanel({ value, onSaved, onError }: {
     async (d) => { const updated = await api.updateSyncConfig(d); onSaved(updated.sync); },
     onError,
   );
+  const { hasInvalidNumberFields, reportFieldValidity } = useNumberFieldErrors();
 
   const loadCloud = useCallback(async () => {
     const [providers, statuses] = await Promise.all([
@@ -1489,14 +1471,14 @@ function SyncPanel({ value, onSaved, onError }: {
         <input className="sv-input" value={draft.conflict_marker} onChange={(e) => setDraft({ ...draft, conflict_marker: e.target.value })} />
       </Field>
       <Field label="External-edit skew (seconds)" hint="Clock-skew guard for detecting edits made outside the app.">
-        <NumberInput value={draft.external_edit_skew_secs} onChange={(n) => setDraft({ ...draft, external_edit_skew_secs: n })} />
+        <SettingsNumberInput field="external_edit_skew_secs" range={SETTING_NUMBER_RANGES.sync.external_edit_skew_secs} value={draft.external_edit_skew_secs} onChange={(n) => setDraft({ ...draft, external_edit_skew_secs: n })} onFieldValidity={reportFieldValidity} />
       </Field>
       {draft.crdt_backend !== 'loro' && (
         <p className="sv-error">
           <a href={LORO_URL} target="_blank" rel="noreferrer">Loro</a> is recommended for concurrent note edits. LWW cloud sync still works, but conflicting note bodies will not merge at character level.
         </p>
       )}
-      <SaveBar saving={saving} dirty={dirty} onSave={commit} />
+      <SaveBar saving={saving} dirty={dirty} disabled={hasInvalidNumberFields} onSave={commit} />
 
       <div className="sv-subhead">Cloud Sync</div>
       <p className="sv-hint">Authorize in your browser. Syllepsis stores account tokens in your operating system keychain and syncs readable notebook files to your drive.</p>
@@ -1558,6 +1540,7 @@ function DeviceEmbeddingPanel({ value, onSaved, onError }: {
     async (policy) => onSaved(await api.updateLocalAiDevicePolicy(policy)),
     onError,
   );
+  const { hasInvalidNumberFields, reportFieldValidity } = useNumberFieldErrors();
   return (
     <div className="sv-subpanel">
       <h4 className="sv-subhead">On-device embeddings</h4>
@@ -1578,18 +1561,24 @@ function DeviceEmbeddingPanel({ value, onSaved, onError }: {
         />
       </Field>
       <Field label="Embedding idle delay (seconds)">
-        <NumberInput
+        <SettingsNumberInput
+          field="note_embedding_debounce_seconds"
+          range={SETTING_NUMBER_RANGES.localAiDevicePolicy.note_embedding_debounce_seconds}
           value={draft.note_embedding_debounce_seconds}
           onChange={(seconds) => setDraft({ ...draft, note_embedding_debounce_seconds: seconds })}
+          onFieldValidity={reportFieldValidity}
         />
       </Field>
       <Field label="Unload model after idle (seconds)">
-        <NumberInput
+        <SettingsNumberInput
+          field="model_idle_unload_seconds"
+          range={SETTING_NUMBER_RANGES.localAiDevicePolicy.model_idle_unload_seconds}
           value={draft.model_idle_unload_seconds}
           onChange={(seconds) => setDraft({ ...draft, model_idle_unload_seconds: seconds })}
+          onFieldValidity={reportFieldValidity}
         />
       </Field>
-      <SaveBar saving={saving} dirty={dirty} onSave={commit} />
+      <SaveBar saving={saving} dirty={dirty} disabled={hasInvalidNumberFields} onSave={commit} />
     </div>
   );
 }
@@ -1610,6 +1599,7 @@ function EmbeddingPanel({ value, models, onSaved, onError }: {
     },
     onError,
   );
+  const { hasInvalidNumberFields, reportFieldValidity } = useNumberFieldErrors();
   return (
     <div className="sv-subpanel">
       <h4 className="sv-subhead">Embedding model</h4>
@@ -1628,12 +1618,15 @@ function EmbeddingPanel({ value, models, onSaved, onError }: {
         </select>
       </Field>
       <Field label="MRL dimensions">
-        <NumberInput
+        <SettingsNumberInput
+          field="matryoshka_dims"
+          range={SETTING_NUMBER_RANGES.embedding.matryoshka_dims}
           value={draft.matryoshka_dims ?? 256}
           onChange={(dimensions) => setDraft({ ...draft, matryoshka_dims: dimensions })}
+          onFieldValidity={reportFieldValidity}
         />
       </Field>
-      <SaveBar saving={saving} dirty={dirty} onSave={commit} />
+      <SaveBar saving={saving} dirty={dirty} disabled={hasInvalidNumberFields} onSave={commit} />
     </div>
   );
 }
@@ -1648,26 +1641,27 @@ function SearchPanel({ value, onSaved, onError }: {
     async (d) => { const updated = await api.updateSearchConfig(d); onSaved(updated.search); },
     onError,
   );
+  const { hasInvalidNumberFields, reportFieldValidity } = useNumberFieldErrors();
   const set = (patch: Partial<SearchConfig>) => setDraft({ ...draft, ...patch });
   return (
     <div className="sv-subpanel">
       <h4 className="sv-subhead">Search ranking</h4>
-      <Field label="RRF constant (k)"><NumberInput value={draft.rrf_k} step={1} onChange={(n) => set({ rrf_k: n })} /></Field>
-      <Field label="Category upweight"><NumberInput value={draft.category_upweight} step={0.05} onChange={(n) => set({ category_upweight: n })} /></Field>
-      <Field label="BM25 k1"><NumberInput value={draft.bm25_k1} step={0.1} onChange={(n) => set({ bm25_k1: n })} /></Field>
-      <Field label="BM25 b"><NumberInput value={draft.bm25_b} step={0.05} onChange={(n) => set({ bm25_b: n })} /></Field>
-      <Field label="Result limit"><NumberInput value={draft.result_limit} onChange={(n) => set({ result_limit: n })} /></Field>
-      <Field label="Related notes limit"><NumberInput value={draft.related_limit} onChange={(n) => set({ related_limit: n })} /></Field>
-      <Field label="Duplicate similarity"><NumberInput value={draft.duplicate_similarity} step={0.01} onChange={(n) => set({ duplicate_similarity: n })} /></Field>
-      <Field label="Blind-spot similarity"><NumberInput value={draft.blind_spot_similarity} step={0.01} onChange={(n) => set({ blind_spot_similarity: n })} /></Field>
-      <SaveBar saving={saving} dirty={dirty} onSave={commit} />
+      <Field label="RRF constant (k)"><SettingsNumberInput field="rrf_k" range={SETTING_NUMBER_RANGES.search.rrf_k} value={draft.rrf_k} step={1} onChange={(n) => set({ rrf_k: n })} onFieldValidity={reportFieldValidity} /></Field>
+      <Field label="Category upweight"><SettingsNumberInput field="category_upweight" range={SETTING_NUMBER_RANGES.search.category_upweight} value={draft.category_upweight} step={0.05} onChange={(n) => set({ category_upweight: n })} onFieldValidity={reportFieldValidity} /></Field>
+      <Field label="BM25 k1"><SettingsNumberInput field="bm25_k1" range={SETTING_NUMBER_RANGES.search.bm25_k1} value={draft.bm25_k1} step={0.1} onChange={(n) => set({ bm25_k1: n })} onFieldValidity={reportFieldValidity} /></Field>
+      <Field label="BM25 b"><SettingsNumberInput field="bm25_b" range={SETTING_NUMBER_RANGES.search.bm25_b} value={draft.bm25_b} step={0.05} onChange={(n) => set({ bm25_b: n })} onFieldValidity={reportFieldValidity} /></Field>
+      <Field label="Result limit"><SettingsNumberInput field="result_limit" range={SETTING_NUMBER_RANGES.search.result_limit} value={draft.result_limit} onChange={(n) => set({ result_limit: n })} onFieldValidity={reportFieldValidity} /></Field>
+      <Field label="Related notes limit"><SettingsNumberInput field="related_limit" range={SETTING_NUMBER_RANGES.search.related_limit} value={draft.related_limit} onChange={(n) => set({ related_limit: n })} onFieldValidity={reportFieldValidity} /></Field>
+      <Field label="Duplicate similarity"><SettingsNumberInput field="duplicate_similarity" range={SETTING_NUMBER_RANGES.search.duplicate_similarity} value={draft.duplicate_similarity} step={0.01} onChange={(n) => set({ duplicate_similarity: n })} onFieldValidity={reportFieldValidity} /></Field>
+      <Field label="Blind-spot similarity"><SettingsNumberInput field="blind_spot_similarity" range={SETTING_NUMBER_RANGES.search.blind_spot_similarity} value={draft.blind_spot_similarity} step={0.01} onChange={(n) => set({ blind_spot_similarity: n })} onFieldValidity={reportFieldValidity} /></Field>
+      <SaveBar saving={saving} dirty={dirty} disabled={hasInvalidNumberFields} onSave={commit} />
     </div>
   );
 }
 
 // ── Advanced: cleanup timing ─────────────────────────────────────────────────────
 
-function CleanupPanel({ value, onSaved, onError }: {
+export function CleanupPanel({ value, onSaved, onError }: {
   value: CleanupConfig; onSaved: (v: CleanupConfig) => void; onError: (m: string) => void;
 }) {
   const { draft, setDraft, dirty, saving, commit } = useSectionDraft(
@@ -1675,13 +1669,14 @@ function CleanupPanel({ value, onSaved, onError }: {
     async (d) => { const updated = await api.updateCleanupConfig(d); onSaved(updated.cleanup); },
     onError,
   );
+  const { hasInvalidNumberFields, reportFieldValidity } = useNumberFieldErrors();
   return (
     <div className="sv-subpanel">
       <h4 className="sv-subhead">Cleanup & retention</h4>
-      <Field label="Default vanish (days)" hint="Lifespan of a vanishing note set at creation."><NumberInput value={draft.default_vanish_days} onChange={(n) => setDraft({ ...draft, default_vanish_days: n })} /></Field>
-      <Field label="Deletion delay (days)" hint="Grace period between mark-for-deletion and permanent removal."><NumberInput value={draft.deletion_delay_days} onChange={(n) => setDraft({ ...draft, deletion_delay_days: n })} /></Field>
-      <Field label="Todo archive (days)" hint="How long a done/cancelled todo lingers before archiving."><NumberInput value={draft.todo_archive_days} onChange={(n) => setDraft({ ...draft, todo_archive_days: n })} /></Field>
-      <SaveBar saving={saving} dirty={dirty} onSave={commit} />
+      <Field label="Default vanish (days)" hint="Lifespan of a vanishing note set at creation."><SettingsNumberInput field="default_vanish_days" range={SETTING_NUMBER_RANGES.cleanup.default_vanish_days} value={draft.default_vanish_days} onChange={(n) => setDraft({ ...draft, default_vanish_days: n })} onFieldValidity={reportFieldValidity} /></Field>
+      <Field label="Deletion delay (days)" hint="Grace period between mark-for-deletion and permanent removal."><SettingsNumberInput field="deletion_delay_days" range={SETTING_NUMBER_RANGES.cleanup.deletion_delay_days} value={draft.deletion_delay_days} onChange={(n) => setDraft({ ...draft, deletion_delay_days: n })} onFieldValidity={reportFieldValidity} /></Field>
+      <Field label="Todo archive (days)" hint="How long a done/cancelled todo lingers before archiving."><SettingsNumberInput field="todo_archive_days" range={SETTING_NUMBER_RANGES.cleanup.todo_archive_days} value={draft.todo_archive_days} onChange={(n) => setDraft({ ...draft, todo_archive_days: n })} onFieldValidity={reportFieldValidity} /></Field>
+      <SaveBar saving={saving} dirty={dirty} disabled={hasInvalidNumberFields} onSave={commit} />
     </div>
   );
 }
@@ -1798,7 +1793,8 @@ function DeleteBookPanel({
   onError,
 }: {
   bookName: string;
-  onDeleted: (report: DeleteCurrentBookReport) => void;
+  /** Resolves once the result has been shown and the book closed. */
+  onDeleted: (report: DeleteCurrentBookReport) => Promise<void>;
   onError: (message: string) => void;
 }) {
   const [confirmation, setConfirmation] = useState('');
@@ -1810,7 +1806,7 @@ function DeleteBookPanel({
     setDeleting(true);
     try {
       const report = await api.deleteCurrentBook(bookName);
-      onDeleted(report);
+      await onDeleted(report);
     } catch (e) {
       onError(String(e));
     } finally {
