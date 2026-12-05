@@ -82,6 +82,8 @@ mod tests_credentials;
 #[cfg(test)]
 mod tests_delete;
 #[cfg(test)]
+mod tests_folder_naming;
+#[cfg(test)]
 mod tests_oauth;
 #[cfg(test)]
 mod tests_open;

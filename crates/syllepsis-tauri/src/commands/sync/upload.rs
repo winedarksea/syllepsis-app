@@ -139,6 +139,7 @@ fn upload_book_to_cloud_inner(state: &AppState, provider: &str) -> Result<SyncRe
         )
     };
 
+    verify_remote_book_identity(&store, &book_id)?;
     // Run the sync with NO book lock held — this is what keeps the UI responsive.
     let report = SyncEngine::new_human_readable_remote(
         root,
