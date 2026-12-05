@@ -4,8 +4,14 @@ import { TextImportView } from './text-import/TextImportView';
 import { useImportLlmSplit } from './text-import/useImportLlmSplit';
 import { pollImportLlmJobUntilDone, VANISHED_JOB_ERROR } from './text-import/importLlmJobPolling';
 import { keySuggestionsByItem } from './text-import/previewItemKeys';
+import { assembleImportCommitItems, savedCommitEntriesFor } from './text-import/assembleImportCommitItems';
 import { useStore } from '../lib/store';
-import type { ImportLlmJobResult, TextImportPreview, TextImportPreviewItem } from '../types';
+import type {
+  ImportLlmJobResult,
+  TextImportPreview,
+  TextImportPreviewItem,
+  TextImportReport,
+} from '../types';
 
 const apiMocks = vi.hoisted(() => ({
   listNotes: vi.fn(),
@@ -56,6 +62,17 @@ function job(status: ImportLlmJobResult['status'], proposedTitles: string[] = []
   };
 }
 
+function commitReport(overrides: Partial<TextImportReport>): TextImportReport {
+  return {
+    imported: ['n1'],
+    imported_item_positions: [0],
+    created_categories: [],
+    first_note_id: null,
+    failure: null,
+    ...overrides,
+  };
+}
+
 beforeEach(() => {
   // jsdom here exposes no usable localStorage; the prompt override reads it on mount.
   const storedValues = new Map<string, string>();
@@ -70,7 +87,7 @@ beforeEach(() => {
   apiMocks.clearImportLlmJobs.mockResolvedValue(undefined);
   apiMocks.allCategories.mockResolvedValue([]);
   apiMocks.unsortedNotes.mockResolvedValue([]);
-  apiMocks.commitTextImport.mockResolvedValue({ imported: ['n1'], created_categories: [], first_note_id: null });
+  apiMocks.commitTextImport.mockResolvedValue(commitReport({}));
 });
 
 afterEach(() => {
@@ -221,17 +238,113 @@ describe('TextImportView', () => {
     expect(screen.getByText('1 note ready.', { exact: false })).toBeTruthy();
   });
 
-  it('blocks a second Import after a failed commit until the preview is re-run', async () => {
+  it('keeps the preview editable after a commit error, since nothing was written', async () => {
     apiMocks.commitTextImport.mockRejectedValueOnce('disk full');
     render(<TextImportView />);
     await previewText(['Alpha', 'Beta']);
     fireEvent.click(screen.getByRole('button', { name: /Import 2 notes/ }));
 
     await screen.findByText(/disk full/);
+    expect(screen.getByRole('button', { name: /Import 2 notes/ }).hasAttribute('disabled')).toBe(false);
+    expect(screen.getByDisplayValue('Alpha')).toBeTruthy();
+    expect(screen.getByDisplayValue('Beta')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: /Import 2 notes/ }));
+    await waitFor(() => expect(apiMocks.commitTextImport).toHaveBeenCalledTimes(2));
+    expect(apiMocks.commitTextImport.mock.calls[1][0].items.map((item: TextImportPreviewItem) => item.title))
+      .toEqual(['Alpha', 'Beta']);
+  });
+
+  it('locks Import after a fully successful commit until the preview is re-run', async () => {
+    apiMocks.commitTextImport.mockResolvedValueOnce(
+      commitReport({ imported: ['n1', 'n2'], imported_item_positions: [0, 1] }),
+    );
+    render(<TextImportView />);
+    await previewText(['Alpha', 'Beta']);
+    fireEvent.click(screen.getByRole('button', { name: /Import 2 notes/ }));
+
+    await screen.findByText('Imported 2 notes.');
     expect(screen.getByRole('button', { name: /Import 2 notes/ }).hasAttribute('disabled')).toBe(true);
-    expect(screen.getAllByText(/Re-run the preview before importing again/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/These notes were imported/).length).toBeGreaterThan(0);
 
     await previewText(['Alpha', 'Beta']);
     expect(screen.getByRole('button', { name: /Import 2 notes/ }).hasAttribute('disabled')).toBe(false);
+  });
+
+  it('removes the saved notes from the preview after a part-way failure, and keeps the rest for retry', async () => {
+    apiMocks.commitTextImport
+      .mockResolvedValueOnce(commitReport({
+        imported: ['n1'],
+        imported_item_positions: [1],
+        failure: { item_position: 2, message: 'disk full' },
+      }))
+      .mockResolvedValueOnce(commitReport({ imported: ['n2', 'n3'], imported_item_positions: [0, 1] }));
+    render(<TextImportView />);
+    await previewText(['Alpha', 'Beta', 'Gamma', 'Delta']);
+    fireEvent.click(screen.getByRole('button', { name: /Import 4 notes/ }));
+
+    await screen.findByText(/Imported 1 note before the import stopped: disk full/);
+    expect(screen.queryByDisplayValue('Beta')).toBeNull();
+    expect(screen.getByDisplayValue('Alpha')).toBeTruthy();
+    expect(screen.getByDisplayValue('Gamma')).toBeTruthy();
+    expect(screen.getByDisplayValue('Delta')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Import 3 notes/ }).hasAttribute('disabled')).toBe(false);
+
+    fireEvent.click(screen.getByRole('button', { name: /Import 3 notes/ }));
+    await waitFor(() => expect(apiMocks.commitTextImport).toHaveBeenCalledTimes(2));
+    expect(apiMocks.commitTextImport.mock.calls[1][0].items.map((item: TextImportPreviewItem) => item.title))
+      .toEqual(['Alpha', 'Gamma', 'Delta']);
+  });
+
+  it('reports a part-way failure before any note was saved without removing anything', async () => {
+    apiMocks.commitTextImport.mockResolvedValueOnce(commitReport({
+      imported: [],
+      imported_item_positions: [],
+      failure: { item_position: 0, message: 'disk full' },
+    }));
+    render(<TextImportView />);
+    await previewText(['Alpha', 'Beta']);
+    fireEvent.click(screen.getByRole('button', { name: /Import 2 notes/ }));
+
+    await screen.findByText(/Nothing was imported: disk full/);
+    expect(screen.getByDisplayValue('Alpha')).toBeTruthy();
+    expect(screen.getByDisplayValue('Beta')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Import 2 notes/ }).hasAttribute('disabled')).toBe(false);
+  });
+});
+
+describe('savedCommitEntriesFor', () => {
+  const sentEntries = [
+    { item: previewItem(0, 'Alpha'), source: { kind: 'editable_item' as const, preview_item_key: '1:0' } },
+    { item: previewItem(1, 'Beta'), source: { kind: 'editable_item' as const, preview_item_key: '1:1' } },
+  ];
+
+  it('maps saved payload positions back to the sent entries', () => {
+    expect(savedCommitEntriesFor([1], sentEntries)).toEqual([sentEntries[1]]);
+  });
+
+  it('refuses a saved position the payload never contained', () => {
+    expect(() => savedCommitEntriesFor([2], sentEntries)).toThrow(/payload position 2/);
+  });
+});
+
+describe('assembleImportCommitItems', () => {
+  it('tags each payload item with its source so saved items can be traced back', () => {
+    const items = [
+      { ...previewItem(0, 'Alpha'), accepted: true, preview_item_key: '1:0' },
+      { ...previewItem(1, 'Beta'), accepted: false, preview_item_key: '1:1' },
+      { ...previewItem(2, 'Gamma'), accepted: true, preview_item_key: '1:2' },
+    ];
+    const entries = assembleImportCommitItems({
+      items,
+      chunkByPosition: new Map(),
+      chunkSides: {},
+      llmJobs: {},
+      proposalChecks: {},
+    });
+    expect(entries.map((entry) => [entry.item.index, entry.item.title, entry.source])).toEqual([
+      [0, 'Alpha', { kind: 'editable_item', preview_item_key: '1:0' }],
+      [1, 'Gamma', { kind: 'editable_item', preview_item_key: '1:2' }],
+    ]);
   });
 });
