@@ -66,7 +66,7 @@ impl PluginRuntime {
             }
         }
         #[cfg(not(target_os = "android"))]
-        let host = PluginHost::load(&registry);
+        let host = PluginHost::load(&registry, &PluginSandboxConfig::default());
         PluginRuntime {
             registry,
             #[cfg(not(target_os = "android"))]
@@ -180,7 +180,10 @@ pub fn set_plugin_enabled(
     save_disabled_ids(&plugins.prefs_path, &ids)
 }
 
-/// Copy a `.wasm` plugin file into the user plugin directory. The plugin loads on next launch.
+/// Install a plugin into the user plugin directory as `<id>/{plugin.json, <entry>.wasm}`, the
+/// layout discovery scans. `source_path` may be the plugin's directory, its `plugin.json`, or the
+/// `.wasm` sitting next to its `plugin.json`. Returns the plugin's display name. The plugin loads
+/// on next launch.
 #[tauri::command]
 pub fn install_user_plugin(app: AppHandle, source_path: String) -> Result<String, String> {
     let user_dir = app
@@ -188,14 +191,10 @@ pub fn install_user_plugin(app: AppHandle, source_path: String) -> Result<String
         .app_data_dir()
         .map_err(|e| format!("app_data_dir: {e}"))?
         .join("plugins");
-    std::fs::create_dir_all(&user_dir).map_err(|e| format!("create plugins dir: {e}"))?;
-    let source = std::path::Path::new(&source_path);
-    let file_name = source
-        .file_name()
-        .ok_or_else(|| "invalid source path".to_string())?;
-    let dest = user_dir.join(file_name);
-    std::fs::copy(source, &dest).map_err(|e| format!("install plugin: {e}"))?;
-    Ok(file_name.to_string_lossy().into_owned())
+    let manifest =
+        syllepsis_core::plugin::install_user_plugin(&user_dir, std::path::Path::new(&source_path))
+            .map_err(|e| e.to_string())?;
+    Ok(manifest.name)
 }
 
 /// Render a fenced code block with the renderer plugin that claims `language`. Returns the

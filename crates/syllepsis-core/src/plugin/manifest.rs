@@ -5,12 +5,19 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::storage::validate_single_path_component_name;
+
 /// Envelope tag written into every manifest so a reader can reject an incompatible future format
 /// instead of silently mis-parsing it (mirrors [`crate::pack::PACK_FORMAT`]).
 pub const PLUGIN_MANIFEST_FORMAT: &str = "syllepsis_plugin_001";
 
 /// Conventional manifest filename inside a plugin directory.
 pub const MANIFEST_FILE_NAME: &str = "plugin.json";
+
+/// Capability a plugin must declare for the host to link the note-write host functions
+/// (`create_note`, `replace_body`) into it. Without it those imports are absent, so a plugin that
+/// tries to use them fails to instantiate instead of silently gaining write access.
+pub const NOTE_WRITE_CAPABILITY: &str = "note_write";
 
 /// The hook surface a plugin plugs into. This is what decides how the host invokes it; the two
 /// initial kinds map to the two host entry points (`run_import` / `run_render`).
@@ -48,8 +55,8 @@ pub struct PluginManifest {
     /// (e.g. `["pdf"]`), used to label the source and filter the file dialog. Ignored otherwise.
     #[serde(default)]
     pub import_extensions: Vec<String>,
-    /// Free-form capability tags reserved for future host-permission gating (e.g. `"note_write"`).
-    /// Recorded but not yet enforced this milestone.
+    /// Host-permission tags. Enforced by the host: only [`NOTE_WRITE_CAPABILITY`] is meaningful
+    /// today, and it gates linking of the note-write host functions.
     #[serde(default)]
     pub capabilities: Vec<String>,
 }
@@ -75,7 +82,16 @@ impl PluginManifest {
                 manifest.id
             )));
         }
+        // The id names the install directory and entry_wasm is joined onto it, so both must be a
+        // single path component: `../` here would point discovery or install outside the plugin dir.
+        validate_single_path_component_name(&manifest.id, "plugin id")?;
+        validate_single_path_component_name(&manifest.entry_wasm, "plugin entry_wasm")?;
         Ok(manifest)
+    }
+
+    /// Whether the manifest declares `capability` (exact tag match).
+    pub fn declares_capability(&self, capability: &str) -> bool {
+        self.capabilities.iter().any(|declared| declared == capability)
     }
 }
 
@@ -100,6 +116,14 @@ mod tests {
         let json = serde_json::to_vec(&manifest).unwrap();
         let parsed = PluginManifest::from_json(&json).unwrap();
         assert_eq!(parsed, manifest);
+    }
+
+    #[test]
+    fn rejects_path_hostile_id_and_entry_wasm() {
+        let hostile_entry = br#"{"format":"syllepsis_plugin_001","id":"x","name":"X","version":"1","kind":"import_source","entry_wasm":"../outside.wasm"}"#;
+        assert!(PluginManifest::from_json(hostile_entry).is_err());
+        let hostile_id = br#"{"format":"syllepsis_plugin_001","id":"../x","name":"X","version":"1","kind":"import_source","entry_wasm":"x.wasm"}"#;
+        assert!(PluginManifest::from_json(hostile_id).is_err());
     }
 
     #[test]

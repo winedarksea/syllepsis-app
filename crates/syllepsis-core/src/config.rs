@@ -390,6 +390,32 @@ mod publish_config_tests {
     }
 }
 
+/// Resource limits for the WASM plugin sandbox (`plugin::host`). App-level, not a [`Config`]
+/// field: the host is loaded once at startup, before any book is open, so a per-book value would
+/// never be read. Each limit caps one way a buggy or hostile plugin could hang or exhaust the app.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PluginSandboxConfig {
+    /// Wall-clock cap for one `render` call. Renders run synchronously during editing and every
+    /// export/publish code block, so they must be short.
+    pub render_call_timeout_ms: u64,
+    /// Wall-clock cap for one `import` call. Parsing a large PDF legitimately takes seconds.
+    pub import_call_timeout_ms: u64,
+    /// Maximum linear memory per plugin, in 64 KiB WASM pages (4096 pages = 256 MiB); sized so an
+    /// import plugin can hold a large input file plus its parse tree.
+    pub max_memory_pages: u32,
+}
+
+impl Default for PluginSandboxConfig {
+    fn default() -> Self {
+        PluginSandboxConfig {
+            render_call_timeout_ms: 2_000,
+            import_call_timeout_ms: 60_000,
+            max_memory_pages: 4_096,
+        }
+    }
+}
+
 /// A concrete model on a concrete provider. Routing uses this instead of a bare model string so
 /// "summarize locally, fact-check in cloud" is representable without guessing from model names.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
