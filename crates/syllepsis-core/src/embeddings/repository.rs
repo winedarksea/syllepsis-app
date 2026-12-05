@@ -10,13 +10,14 @@ use sha2::Digest;
 use crate::config::EmbeddingConfig;
 use crate::embeddings::note::NoteVectors;
 use crate::embeddings::sidecar::{
-    read_sidecar, write_sidecar_atomic, EmbeddingModelFingerprint, NoteEmbeddingSidecar,
-    INPUT_POLICY_VERSION,
+    read_sidecar_for_model_dimensions, write_sidecar_atomic, EmbeddingModelFingerprint,
+    NoteEmbeddingSidecar, INPUT_POLICY_VERSION,
 };
 use crate::embeddings::EmbeddingProvider;
 use crate::error::{CoreError, CoreResult};
 use crate::model::Note;
 use crate::onnx::manifest::{self, Quantization};
+use crate::search::note_may_have_search_artifacts;
 use crate::storage::{layout, Book, NoteStore};
 
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -64,7 +65,7 @@ pub fn load_embedding_corpus(book: &Book, notes: &[Note]) -> CoreResult<LoadedEm
 
     for note in notes {
         let path = layout::embedding_sidecar_path(&book.root, &note.id);
-        let sidecar = match read_sidecar(&path) {
+        let sidecar = match read_sidecar_for_model_dimensions(&path, expected.dimensions) {
             Ok(sidecar) => sidecar,
             Err(CoreError::Io(error)) if error.kind() == std::io::ErrorKind::NotFound => {
                 coverage.missing_notes += 1;
@@ -95,11 +96,15 @@ pub fn load_embedding_corpus(book: &Book, notes: &[Note]) -> CoreResult<LoadedEm
     Ok(LoadedEmbeddingCorpus { vectors, coverage })
 }
 
+/// Embed `note` and write its sidecar. `note` is the snapshot the job read when it was queued; the
+/// stored note is re-read before and after writing, and `Ok(None)` means nothing was kept because
+/// the note was deleted, PIN-locked, or excluded from search in the meantime (any existing sidecar
+/// is removed then, so a lock that raced the job leaves no plaintext-derived vector behind).
 pub fn generate_note_sidecar(
     book: &Book,
     provider: &dyn EmbeddingProvider,
     note: &Note,
-) -> CoreResult<NoteEmbeddingSidecar> {
+) -> CoreResult<Option<NoteEmbeddingSidecar>> {
     let expected = configured_model_fingerprint(&book.config.embedding)?;
     if provider.name() != expected.model_id {
         return Err(CoreError::Model(format!(
@@ -116,7 +121,11 @@ pub fn generate_note_sidecar(
         )));
     }
     let path = layout::embedding_sidecar_path(&book.root, &note.id);
-    let existing = read_sidecar(&path)
+    if !stored_note_permits_sidecar(book, note)? {
+        remove_sidecar_if_present(&path)?;
+        return Ok(None);
+    }
+    let existing = read_sidecar_for_model_dimensions(&path, expected.dimensions)
         .ok()
         .filter(|sidecar| sidecar.is_compatible_with(&expected));
     let summary = match existing.as_ref() {
@@ -132,18 +141,49 @@ pub fn generate_note_sidecar(
             .map(|stored| stored.vector.clone()),
         _ => provider.embed_full_note(note)?,
     };
+    // Embedding is slow; the note may have been locked or excluded while it ran. Re-check just
+    // before writing, and again after: a lock that saved the note and purged the sidecar between
+    // the two would otherwise be undone by this write.
+    if !stored_note_permits_sidecar(book, note)? {
+        remove_sidecar_if_present(&path)?;
+        return Ok(None);
+    }
     let sidecar = NoteEmbeddingSidecar::new(note, expected, summary, full_note);
     write_sidecar_atomic(&path, &sidecar)?;
-    Ok(sidecar)
+    if !stored_note_permits_sidecar(book, note)? {
+        remove_sidecar_if_present(&path)?;
+        return Ok(None);
+    }
+    Ok(Some(sidecar))
+}
+
+fn read_stored_note(book: &Book, note: &Note) -> CoreResult<Option<Note>> {
+    book.store.read_note_if_exists(&note.id)
+}
+
+fn stored_note_permits_sidecar(book: &Book, note: &Note) -> CoreResult<bool> {
+    Ok(note_may_have_search_artifacts(note)
+        && read_stored_note(book, note)?
+            .is_some_and(|stored| note_may_have_search_artifacts(&stored)))
+}
+
+fn remove_sidecar_if_present(path: &std::path::Path) -> CoreResult<()> {
+    match std::fs::remove_file(path) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error.into()),
+    }
 }
 
 pub fn stale_or_missing_note_ids(book: &Book, notes: &[Note]) -> CoreResult<Vec<String>> {
     let expected = configured_model_fingerprint(&book.config.embedding)?;
     Ok(notes
         .iter()
+        // Locked/excluded notes are never embedded, so they never count as pending work.
+        .filter(|note| note_may_have_search_artifacts(note))
         .filter(|note| {
             let path = layout::embedding_sidecar_path(&book.root, &note.id);
-            let Ok(sidecar) = read_sidecar(&path) else {
+            let Ok(sidecar) = read_sidecar_for_model_dimensions(&path, expected.dimensions) else {
                 return true;
             };
             !sidecar.is_compatible_with(&expected)
@@ -157,7 +197,7 @@ pub fn stale_or_missing_note_ids(book: &Book, notes: &[Note]) -> CoreResult<Vec<
 pub fn note_embedding_is_stale(book: &Book, note: &Note) -> CoreResult<bool> {
     let expected = configured_model_fingerprint(&book.config.embedding)?;
     let path = layout::embedding_sidecar_path(&book.root, &note.id);
-    let Ok(sidecar) = read_sidecar(&path) else {
+    let Ok(sidecar) = read_sidecar_for_model_dimensions(&path, expected.dimensions) else {
         return Ok(true);
     };
     Ok(!sidecar.is_compatible_with(&expected)
@@ -221,6 +261,10 @@ pub(crate) fn write_test_sidecars(book: &Book, notes: &[Note]) {
         .unwrap();
     }
 }
+
+#[cfg(test)]
+#[path = "repository_tests_privacy.rs"]
+mod privacy_tests;
 
 #[cfg(test)]
 mod tests {
@@ -295,15 +339,18 @@ mod tests {
     fn summary_change_reuses_fresh_full_note_vector() {
         let dir = tempfile::tempdir().unwrap();
         let book = Book::create(dir.path().join("book"), "Test").unwrap();
-        let mut note = Note::new(ObjectType::Note, "Title", "syllepsis_001");
+        // Saved: the generator re-reads the stored note and skips ones that no longer exist.
+        let mut note = book.new_note(ObjectType::Note, "Title").unwrap();
         note.summary = "first".into();
         note.body = "body".into();
+        book.save_note(&note).unwrap();
         let provider = CountingProvider {
             summary_calls: AtomicUsize::new(0),
             full_calls: AtomicUsize::new(0),
         };
         generate_note_sidecar(&book, &provider, &note).unwrap();
         note.summary = "second".into();
+        book.save_note(&note).unwrap();
         generate_note_sidecar(&book, &provider, &note).unwrap();
         assert_eq!(provider.summary_calls.load(Ordering::SeqCst), 2);
         assert_eq!(provider.full_calls.load(Ordering::SeqCst), 1);

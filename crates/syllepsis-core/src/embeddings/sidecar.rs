@@ -126,6 +126,16 @@ pub fn read_sidecar(path: &Path) -> CoreResult<NoteEmbeddingSidecar> {
     decode(&fs::read(path)?)
 }
 
+/// [`read_sidecar`] for a consumer that knows its model's dimensions: a header naming any other
+/// dimension (a corrupt file, or one synced from a differently configured device) is rejected
+/// before its vectors are read.
+pub fn read_sidecar_for_model_dimensions(
+    path: &Path,
+    model_dimensions: usize,
+) -> CoreResult<NoteEmbeddingSidecar> {
+    decode_for_model_dimensions(&fs::read(path)?, model_dimensions)
+}
+
 pub fn encode(sidecar: &NoteEmbeddingSidecar) -> CoreResult<Vec<u8>> {
     validate_sidecar(sidecar)?;
     let mut out = Vec::new();
@@ -143,7 +153,24 @@ pub fn encode(sidecar: &NoteEmbeddingSidecar) -> CoreResult<Vec<u8>> {
     Ok(out)
 }
 
+/// Decode a sidecar of any dimension. Header lengths are still checked against the bytes present,
+/// so a corrupt header cannot drive a large allocation.
 pub fn decode(bytes: &[u8]) -> CoreResult<NoteEmbeddingSidecar> {
+    decode_checked(bytes, None)
+}
+
+/// Decode a sidecar that must carry `model_dimensions`-wide vectors.
+pub fn decode_for_model_dimensions(
+    bytes: &[u8],
+    model_dimensions: usize,
+) -> CoreResult<NoteEmbeddingSidecar> {
+    decode_checked(bytes, Some(model_dimensions))
+}
+
+fn decode_checked(
+    bytes: &[u8],
+    model_dimensions: Option<usize>,
+) -> CoreResult<NoteEmbeddingSidecar> {
     let mut cursor = Cursor::new(bytes);
     let mut magic = [0u8; 8];
     cursor.read_exact(&mut magic)?;
@@ -163,6 +190,14 @@ pub fn decode(bytes: &[u8]) -> CoreResult<NoteEmbeddingSidecar> {
     let model_revision = read_string(&mut cursor)?;
     let quantization = read_string(&mut cursor)?;
     let dimensions = read_u32(&mut cursor)? as usize;
+    if let Some(expected) = model_dimensions.filter(|expected| *expected != dimensions) {
+        return Err(CoreError::parse(
+            "embedding sidecar",
+            format!(
+                "header declares {dimensions} dimensions; the configured model uses {expected}"
+            ),
+        ));
+    }
     let input_policy_version = read_string(&mut cursor)?;
     let summary = read_stored_embedding(&mut cursor, dimensions)?;
     let full_note = read_stored_embedding(&mut cursor, dimensions)?;
@@ -249,6 +284,7 @@ fn read_stored_embedding(
             "stored vector has unexpected dimensions",
         ));
     }
+    ensure_remaining(cursor, dimensions.saturating_mul(4), "vector")?;
     let mut values = Vec::with_capacity(dimensions);
     for _ in 0..dimensions {
         let mut bytes = [0u8; 4];
@@ -272,10 +308,28 @@ fn write_string(out: &mut Vec<u8>, value: &str) -> CoreResult<()> {
 
 fn read_string(cursor: &mut Cursor<&[u8]>) -> CoreResult<String> {
     let length = read_u32(cursor)? as usize;
+    ensure_remaining(cursor, length, "string")?;
     let mut bytes = vec![0u8; length];
     cursor.read_exact(&mut bytes)?;
     String::from_utf8(bytes)
         .map_err(|error| CoreError::parse("embedding sidecar", error.to_string()))
+}
+
+/// Reject a declared length that exceeds the bytes left, before allocating for it.
+fn ensure_remaining(cursor: &Cursor<&[u8]>, needed: usize, what: &str) -> CoreResult<()> {
+    let remaining = cursor
+        .get_ref()
+        .len()
+        .saturating_sub(cursor.position() as usize);
+    if needed > remaining {
+        return Err(CoreError::parse(
+            "embedding sidecar",
+            format!(
+                "declared {what} length {needed} bytes would exceed the {remaining} bytes left"
+            ),
+        ));
+    }
+    Ok(())
 }
 
 fn read_u32(cursor: &mut Cursor<&[u8]>) -> CoreResult<u32> {
@@ -289,6 +343,10 @@ fn read_i64(cursor: &mut Cursor<&[u8]>) -> CoreResult<i64> {
     cursor.read_exact(&mut bytes)?;
     Ok(i64::from_le_bytes(bytes))
 }
+
+#[cfg(test)]
+#[path = "sidecar_tests_bounds.rs"]
+mod bounds_tests;
 
 #[cfg(test)]
 mod tests {

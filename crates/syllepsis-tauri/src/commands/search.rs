@@ -6,6 +6,7 @@ use tauri::State;
 
 use syllepsis_core::app::search as app;
 use syllepsis_core::graph_analysis::{GraphAnalysisRequest, GraphAnalysisResult};
+use syllepsis_core::model::{Note, ObjectType};
 use syllepsis_core::search::{EmbeddingDiagnostics, RelatedNote, SearchFilter, SearchResults};
 use syllepsis_core::storage::{Book, NoteStore};
 
@@ -32,8 +33,21 @@ pub async fn search(
     use tauri::Manager;
     tauri::async_runtime::spawn_blocking(move || {
         let state = app_handle.state::<AppState>();
+        // The query embedding can wait behind a long local generation, so it is computed with the
+        // book mutex released; holding it would freeze every other book command meanwhile.
+        let (book_root, models_root) = with_book!(state, book, {
+            Ok((book.root.clone(), book.models_root().map(PathBuf::from)))
+        })?;
+        let query_embedding = models_root.and_then(|models_root| {
+            state
+                .local_ai
+                .submit_query_for_roots(book_root.clone(), models_root, query.clone())
+                .ok()
+        });
         with_book!(state, book, {
-            let query_embedding = state.local_ai.submit_query(book, query.clone()).ok();
+            if book.root != book_root {
+                return Err("the open book changed while the search was running".to_string());
+            }
             app::search_with_query_embedding(book, &query, &filter, query_embedding.as_ref())
                 .map_err(|e| e.to_string())
         })
@@ -125,13 +139,7 @@ pub fn search_across_books(
             Err(_) => continue,
         };
         for note in notes {
-            if !note.metadata.is_visible_in_default_views() {
-                continue;
-            }
-            if note.title.to_lowercase().contains(&q)
-                || note.summary.to_lowercase().contains(&q)
-                || note.body.to_lowercase().contains(&q)
-            {
+            if cross_book_note_matches(&note, &q) {
                 results.push(CrossBookNote {
                     book_name: book.metadata.name.clone(),
                     book_path: path_str.clone(),
@@ -144,3 +152,18 @@ pub fn search_across_books(
     }
     Ok(results)
 }
+
+/// Whether `note` from another book is a hit for `lowercased_query`. Applies the same corpus rule
+/// as in-book search (`Note::is_searchable`): locked notes would otherwise match on ciphertext and
+/// leak it into the summary, and excluded notes opted out of search entirely.
+fn cross_book_note_matches(note: &Note, lowercased_query: &str) -> bool {
+    note.object_type != ObjectType::Commentary
+        && note.is_searchable()
+        && (note.title.to_lowercase().contains(lowercased_query)
+            || note.summary.to_lowercase().contains(lowercased_query)
+            || note.body.to_lowercase().contains(lowercased_query))
+}
+
+#[cfg(test)]
+#[path = "search_tests.rs"]
+mod tests;
