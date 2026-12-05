@@ -1,4 +1,5 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { StrictMode } from 'react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../lib/api';
 import { useStore } from '../lib/store';
@@ -129,6 +130,30 @@ describe('UnsortedQueue', () => {
 
     // Active-filter count chip reflects the single active filter.
     expect(screen.getByRole('button', { name: /^Filter · 1/ })).toBeTruthy();
+  });
+
+  it('keeps the latest refresh when StrictMode double-runs the mount effect and the first response resolves last', async () => {
+    // StrictMode mounts the effect twice, so two refreshes are in flight; the first
+    // one's response must not overwrite the second's once it finally arrives.
+    const pendingActiveResolvers: Array<(notes: NoteDto[]) => void> = [];
+    vi.mocked(api.listNotes).mockImplementation((visibility) => (
+      visibility === 'active'
+        ? new Promise<NoteDto[]>((resolve) => { pendingActiveResolvers.push(resolve); })
+        : Promise.resolve([])
+    ));
+    vi.mocked(api.unsortedNotes).mockResolvedValue([]);
+    const staleNote = noteDto({ id: 'stale-note', title: 'Stale Note', sorted: false });
+    const freshNote = noteDto({ id: 'fresh-note', title: 'Fresh Note', sorted: false });
+
+    render(<StrictMode><UnsortedQueue /></StrictMode>);
+    await waitFor(() => expect(pendingActiveResolvers).toHaveLength(2));
+
+    await act(async () => { pendingActiveResolvers[1]([freshNote]); });
+    expect(await screen.findByText('Fresh Note')).toBeTruthy();
+
+    await act(async () => { pendingActiveResolvers[0]([staleNote]); });
+    expect(screen.getByText('Fresh Note')).toBeTruthy();
+    expect(screen.queryByText('Stale Note')).toBeNull();
   });
 });
 
