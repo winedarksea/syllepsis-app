@@ -36,10 +36,14 @@ vi.mock('../components/Icon', () => ({
   Icon: ({ name }: { name: string }) => <span aria-hidden="true">{name}</span>,
 }));
 
+const ALL_RESOLUTIONS: NoteResolution[] = ['skip', 'overwrite', 'merge', 'commentary', 'duplicate'];
+
 function importReport(): ImportReport {
   return {
     imported: [],
     skipped_locally_modified: [],
+    skipped_pin_locked: [],
+    skipped_merge_unavailable: [],
     created_categories: [],
     overwritten: [],
     merged: [],
@@ -114,9 +118,9 @@ describe('PacksView', () => {
     });
     apiMocks.previewPack.mockResolvedValue(
       preview([
-        { id: 'note-new', title: 'New Note', status: 'new' },
-        { id: 'note-update', title: 'Update Note', status: 'update' },
-        { id: 'note-local', title: 'Local Note', status: 'locally_modified' },
+        { id: 'note-new', title: 'New Note', status: 'new', available_resolutions: [] },
+        { id: 'note-update', title: 'Update Note', status: 'update', available_resolutions: [] },
+        { id: 'note-local', title: 'Local Note', status: 'locally_modified', available_resolutions: ALL_RESOLUTIONS },
       ]),
     );
     dialogMocks.saveDialog.mockResolvedValue('/packs/export.synpack.json');
@@ -158,7 +162,7 @@ describe('PacksView', () => {
       vi.clearAllMocks();
       apiMocks.importPack.mockResolvedValue(importReport());
       apiMocks.previewPack.mockResolvedValue(
-        preview([{ id: 'note-local', title: 'Local Note', status: 'locally_modified' }]),
+        preview([{ id: 'note-local', title: 'Local Note', status: 'locally_modified', available_resolutions: ALL_RESOLUTIONS }]),
       );
       renderPacksView();
       await choosePack(`/packs/${resolution}.synpack.json`);
@@ -175,13 +179,26 @@ describe('PacksView', () => {
     }
   });
 
+  it('offers only the resolutions the backend will honor', async () => {
+    apiMocks.previewPack.mockResolvedValue(
+      preview([
+        { id: 'note-locked', title: 'Locked Note', status: 'locally_modified', available_resolutions: ['skip', 'duplicate'] },
+      ]),
+    );
+    renderPacksView();
+    await choosePack();
+
+    const offered = [...resolutionSelect().options].map((option) => option.value);
+    expect(offered).toEqual(['skip', 'duplicate']);
+  });
+
   it('resets resolutions when a new pack is chosen', async () => {
     apiMocks.previewPack
       .mockResolvedValueOnce(
-        preview([{ id: 'note-a', title: 'Pack A Local', status: 'locally_modified' }]),
+        preview([{ id: 'note-a', title: 'Pack A Local', status: 'locally_modified', available_resolutions: ALL_RESOLUTIONS }]),
       )
       .mockResolvedValueOnce(
-        preview([{ id: 'note-b', title: 'Pack B Local', status: 'locally_modified' }]),
+        preview([{ id: 'note-b', title: 'Pack B Local', status: 'locally_modified', available_resolutions: ALL_RESOLUTIONS }]),
       );
     renderPacksView();
 

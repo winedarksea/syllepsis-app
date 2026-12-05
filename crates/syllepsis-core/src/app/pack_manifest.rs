@@ -19,8 +19,10 @@ use crate::storage::layout;
 pub struct NoteBaseline {
     /// The pack version at which this baseline was captured.
     pub pack_version: String,
-    /// SHA-256 hex of the imported body — used for modification detection.
-    pub base_body_sha256: String,
+    /// SHA-256 hex over the imported title, summary, categories (as stored, after mapping) and
+    /// body — used for modification detection, so a local edit to any field the import would
+    /// replace marks the note locally modified (see `app::pack::classify`).
+    pub base_tracked_content_sha256: String,
     /// Which CRDT backend was active when the baseline was captured (`lww` or `loro`).
     pub crdt_backend: String,
     /// Base-64 CRDT snapshot seeded from the imported body. Present when Loro was active; used

@@ -82,7 +82,15 @@ fn reimport_overwrite_replaces_body_and_advances_baseline() {
     assert_eq!(manifest.version, "1.1.0");
     let baseline = manifest.notes.get(&fixture.note_id).unwrap();
     assert_eq!(baseline.pack_version, "1.1.0");
-    assert_eq!(baseline.base_body_sha256, sha256_hex("v1.1 body"));
+    let stored = fixture
+        .target
+        .store
+        .read_note(&NoteId::parse(&fixture.note_id).unwrap())
+        .unwrap();
+    assert_eq!(
+        baseline.base_tracked_content_sha256,
+        super::super::classify::PackTrackedContent::of_note(&stored).sha256_hex()
+    );
 }
 
 #[test]
@@ -170,9 +178,13 @@ fn reimport_duplicate_keeps_original_as_user_fork_and_tracks_new_pack_note() {
 
 #[test]
 #[cfg(not(feature = "loro"))]
-fn reimport_merge_resolution_default_backend_behavior_is_explicit() {
+fn reimport_merge_without_loro_is_not_offered_and_is_skipped_not_overwritten() {
     let fixture = version_update_fixture();
     edit_local_body(&fixture.target, &fixture.note_id, "local edit");
+    let preview = preview_import(&fixture.target, &fixture.pack_v2).unwrap();
+    assert!(!preview.notes[0]
+        .available_resolutions
+        .contains(&NoteResolution::Merge));
     let options = option_with_resolution(
         &fixture.base_options,
         &fixture.note_id,
@@ -181,12 +193,16 @@ fn reimport_merge_resolution_default_backend_behavior_is_explicit() {
 
     let report = import_pack(&fixture.target, &fixture.pack_v2, &options).unwrap();
 
-    assert_eq!(report.merged, vec![fixture.note_id.clone()]);
+    assert!(report.merged.is_empty());
+    assert_eq!(
+        report.skipped_merge_unavailable,
+        vec![fixture.note_id.clone()]
+    );
     assert_eq!(
         get_note(&fixture.target, &fixture.note_id).unwrap().body,
-        "v1.1 body"
+        "local edit"
     );
-    assert_eq!(pack_manifest(&fixture.target).version, "1.1.0");
+    assert_eq!(pack_manifest(&fixture.target).version, "1.0.0");
 }
 
 #[cfg(feature = "loro")]

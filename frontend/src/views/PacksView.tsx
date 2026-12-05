@@ -242,6 +242,8 @@ function ImportPanel({ localCategories, onNotice, onError }: PanelProps & { loca
         r.commentary_created.length > 0 && `${r.commentary_created.length} saved as commentary`,
         r.duplicated.length > 0 && `duplicated ${r.duplicated.length}`,
         r.skipped_locally_modified.length > 0 && `skipped ${r.skipped_locally_modified.length} locally-edited`,
+        r.skipped_pin_locked.length > 0 && `skipped ${r.skipped_pin_locked.length} PIN-locked`,
+        r.skipped_merge_unavailable.length > 0 && `skipped ${r.skipped_merge_unavailable.length} not mergeable`,
       ].filter(Boolean);
       onNotice(parts.join(', ') + '.');
     } catch (e) {
@@ -318,7 +320,7 @@ function ImportPanel({ localCategories, onNotice, onError }: PanelProps & { loca
                         value={resolutions[n.id] ?? 'skip'}
                         onChange={(e) => setResolution(n.id, e.target.value as NoteResolution)}
                       >
-                        {RESOLUTION_OPTIONS.map((opt) => (
+                        {RESOLUTION_OPTIONS.filter((opt) => n.available_resolutions.includes(opt.value)).map((opt) => (
                           <option key={opt.value} value={opt.value}>{opt.label}</option>
                         ))}
                       </select>
@@ -359,6 +361,8 @@ function ImportPanel({ localCategories, onNotice, onError }: PanelProps & { loca
           {report.commentary_created.length > 0 && <div>Saved as commentary: {report.commentary_created.length}</div>}
           {report.duplicated.length > 0 && <div>Duplicated: {report.duplicated.length}</div>}
           {report.skipped_locally_modified.length > 0 && <div>Skipped (locally edited): {report.skipped_locally_modified.length}</div>}
+          {report.skipped_pin_locked.length > 0 && <div>Skipped (PIN-locked): {report.skipped_pin_locked.length}</div>}
+          {report.skipped_merge_unavailable.length > 0 && <div>Skipped (merge unavailable): {report.skipped_merge_unavailable.length}</div>}
           {report.created_categories.length > 0 && <div>Created {report.created_categories.length} categor{report.created_categories.length !== 1 ? 'ies' : 'y'}.</div>}
         </div>
       )}

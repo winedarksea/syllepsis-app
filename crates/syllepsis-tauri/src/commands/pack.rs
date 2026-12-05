@@ -9,7 +9,7 @@ use tauri::{AppHandle, Manager, State};
 use syllepsis_core::app::pack::{
     self as app, ExportSpec, ImportOptions, ImportPreview, ImportReport, LockedNoteHandling,
 };
-use syllepsis_core::pack::PackManifest;
+use syllepsis_core::pack::{Pack, PackManifest};
 
 use crate::book_lock::{lock_book, with_book};
 use crate::commands::book::{folder_name_for_book, track_book_path, BookInfo};
@@ -79,31 +79,41 @@ pub fn read_pack_manifest(
     Ok(pack.manifest)
 }
 
-/// Import a pack file into the open book using the user's selection and category mapping.
+/// Read a pack only from a file the user picked in a dialog, so an injected script cannot make
+/// an import read an arbitrary path.
+fn read_picked_pack(picked_files: &PickedFileAllowlist, path: &str) -> Result<Pack, String> {
+    let canonical_path = picked_files.require_picked_file(path)?;
+    app::read_pack(&canonical_path).map_err(|e| e.to_string())
+}
+
+/// Import a pack file the user picked into the open book using their selection and category
+/// mapping.
 #[tauri::command]
 pub fn import_pack(
     state: State<AppState>,
+    picked_files: State<PickedFileAllowlist>,
     path: String,
     options: ImportOptions,
 ) -> Result<ImportReport, String> {
+    let pack = read_picked_pack(&picked_files, &path)?;
     with_book!(state, book, {
-        let pack = app::read_pack(Path::new(&path)).map_err(|e| e.to_string())?;
         let report = app::import_pack(book, &pack, &options).map_err(|e| e.to_string())?;
         let _ = state.local_ai.enqueue_all_stale(book, false);
         Ok(report)
     })
 }
 
-/// Load a pack file and create a brand-new book from its contents, then open it.
+/// Load a pack file the user picked and create a brand-new book from its contents, then open it.
 #[tauri::command]
 pub fn import_pack_as_book(
     app: AppHandle,
     state: State<AppState>,
+    picked_files: State<PickedFileAllowlist>,
     pack_path: String,
     parent_path: String,
     book_name: String,
 ) -> Result<BookInfo, String> {
-    let pack = app::read_pack(Path::new(&pack_path)).map_err(|e| e.to_string())?;
+    let pack = read_picked_pack(&picked_files, &pack_path)?;
     let folder_name = folder_name_for_book(&book_name);
     let book_path = Path::new(&parent_path).join(&folder_name);
 
@@ -130,3 +140,7 @@ pub fn import_pack_as_book(
     }
     Ok(info)
 }
+
+#[cfg(test)]
+#[path = "pack_tests.rs"]
+mod tests;
