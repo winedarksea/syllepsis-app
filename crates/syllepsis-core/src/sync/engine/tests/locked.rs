@@ -128,6 +128,20 @@ fn concurrent_locked_note_edits_keep_ciphertext_and_nonce_metadata_paired() {
     a.book.store.refresh().unwrap();
     b.book.store.refresh().unwrap();
 
+    // The preserved loser copy carries the same note id, so the store refuses that id until the
+    // user resolves the duplicate (storage/store_duplicates.rs). Simulate that resolution.
+    for device in [&a, &b] {
+        assert!(device.book.store.read_note(&note.id).is_err());
+        for path in all_files(&device.book.root) {
+            if path.to_string_lossy().contains(".conflict-")
+                && path.extension().is_some_and(|ext| ext == "md")
+            {
+                std::fs::remove_file(path).unwrap();
+            }
+        }
+        device.book.store.refresh().unwrap();
+    }
+
     let final_a = a.book.store.read_note(&note.id).unwrap();
     let final_b = b.book.store.read_note(&note.id).unwrap();
     let plain_a = crate::pinlock::decrypt_note(&final_a, &book_key()).unwrap();

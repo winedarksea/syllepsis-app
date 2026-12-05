@@ -47,6 +47,10 @@ pub fn parse_note(content: &str) -> CoreResult<Note> {
 
 /// Split a file into `(frontmatter_yaml, body)`. Returns `None` if the file does not open
 /// with a `---` fence or the fence is never closed. Line-based so it tolerates `\r\n`.
+///
+/// The closing fence must start at column 0: serde_yaml writes multi-line strings as indented
+/// block scalars, so an indented `---` (a summary or commentary `base_body` containing a
+/// horizontal rule) is YAML content and must not end the frontmatter early.
 pub fn split_frontmatter(content: &str) -> Option<(String, String)> {
     // Strip a UTF-8 BOM that some external editors prepend.
     let content = content.strip_prefix('\u{feff}').unwrap_or(content);
@@ -59,7 +63,7 @@ pub fn split_frontmatter(content: &str) -> Option<(String, String)> {
     let mut closed = false;
     let mut body_lines: Vec<&str> = Vec::new();
     for line in lines {
-        if !closed && line.trim() == FENCE {
+        if !closed && line.trim_end() == FENCE {
             closed = true;
             continue;
         }
@@ -115,6 +119,48 @@ mod tests {
         let crlf = format!("\u{feff}{}", serialized.replace('\n', "\r\n"));
         let parsed = parse_note(&crlf).unwrap();
         assert_eq!(parsed.body, "line");
+    }
+
+    #[test]
+    fn horizontal_rule_inside_multiline_frontmatter_values_round_trips() {
+        let mut note = Note::new(ObjectType::Commentary, "Review", "syllepsis_001");
+        note.summary = "Before the rule\n---\nafter the rule".into();
+        note.body = "Body intro\n\n---\n\nBody after rule".into();
+        note.commentary = Some(crate::model::CommentaryMetadata {
+            base_body: Some("Parent intro\n---\nParent after rule\n".into()),
+            ..crate::model::CommentaryMetadata::new(
+                crate::id::NoteId::parse("note-parent-01hqzzzzzzzzzzzzzzzzzzzzzz").unwrap(),
+                crate::model::CommentaryKind::Proposal,
+                crate::model::CommentarySource::User,
+            )
+        });
+
+        let serialized = serialize_note(&note).unwrap();
+        let parsed = parse_note(&serialized).unwrap();
+
+        assert_eq!(parsed.summary, note.summary);
+        assert_eq!(parsed.body, note.body);
+        assert_eq!(
+            parsed.commentary.as_ref().unwrap().base_body,
+            note.commentary.as_ref().unwrap().base_body
+        );
+    }
+
+    #[test]
+    fn closing_fence_with_trailing_whitespace_is_still_recognised() {
+        // Only column 0 is required: an external editor's trailing spaces on the fence still parse.
+        assert_eq!(
+            split_frontmatter("---\nid: x\n---  \nbody").map(|(_, body)| body),
+            Some("body".to_string())
+        );
+        // An indented `---` is YAML content (a block-scalar line), never the closing fence.
+        assert_eq!(
+            split_frontmatter("---\nsummary: |-\n  a\n  ---\n  b\n---\nbody"),
+            Some((
+                "summary: |-\n  a\n  ---\n  b\n".to_string(),
+                "body".to_string()
+            ))
+        );
     }
 
     #[test]
