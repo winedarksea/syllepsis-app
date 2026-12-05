@@ -273,7 +273,11 @@ impl<'a, S: ManagedObjectStore> ManagedCloudSyncEngine<'a, S> {
         state: &mut ManagedCloudSyncState,
     ) -> CoreResult<()> {
         let notes_prefix = cloud_path(self.book.metadata.book_id.as_str(), "notes/");
-        for entry in self.store.list(&notes_prefix)? {
+        // Recursive: snapshots live at notes/{ulid}/snapshots/, below the immediate children.
+        for entry in self
+            .store
+            .list(&notes_prefix, ManagedObjectListDepth::Recursive)?
+        {
             let Some(relative) = entry.path.strip_prefix(&notes_prefix) else {
                 continue;
             };
