@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
-import type { DragEvent, PointerEvent, ReactNode } from 'react';
+import type { DragEvent, KeyboardEvent, PointerEvent, ReactNode } from 'react';
 import { Icon } from '../components/Icon';
 import { api } from '../lib/api';
 import { useStore } from '../lib/store';
@@ -9,6 +9,7 @@ import {
   filterKanbanNodes,
   groupKanbanNodes,
   kanbanCardColorClass,
+  kanbanDropStatusForSection,
   KANBAN_SECTIONS,
   NOTE_STATUS_LABELS,
   NOTE_STATUS_OPTIONS,
@@ -119,12 +120,18 @@ export function KanbanBoard({ nodes, loading, onOpenNote, onWorkflowUpdated }: K
     }
   };
 
+  const requestSectionDrop = (nodeId: string, section: KanbanSectionId) => {
+    const node = nodes.find((entry) => entry.id === nodeId);
+    if (!node) return;
+    const dropStatus = kanbanDropStatusForSection(node.status, section);
+    if (dropStatus) void updateStatus(nodeId, dropStatus);
+  };
+
   const handleDrop = (section: KanbanSectionId, event: DragEvent) => {
     event.preventDefault();
     setDragOverSection(null);
     const nodeId = event.dataTransfer.getData('text/plain');
-    const target = KANBAN_SECTIONS.find((entry) => entry.id === section)?.dropStatus;
-    if (nodeId && target) void updateStatus(nodeId, target);
+    if (nodeId) requestSectionDrop(nodeId, section);
   };
 
   const beginPointerDrag = (node: GraphAnalysisNode, event: PointerEvent<HTMLElement>) => {
@@ -183,9 +190,9 @@ export function KanbanBoard({ nodes, loading, onOpenNote, onWorkflowUpdated }: K
     setPointerDragPreview(null);
     setDragOverSection(null);
 
-    if (!currentDragState.dragging || !currentDragState.targetSection) return;
-    const target = KANBAN_SECTIONS.find((entry) => entry.id === currentDragState.targetSection)?.dropStatus;
-    if (target) void updateStatus(currentDragState.nodeId, target);
+    const targetSection = currentDragState.targetSection;
+    if (!currentDragState.dragging || !targetSection) return;
+    requestSectionDrop(currentDragState.nodeId, targetSection);
   };
 
   const cancelPointerDrag = (event: PointerEvent<HTMLElement>) => {
@@ -413,11 +420,16 @@ function KanbanCard({
             event.stopPropagation();
             onToggleMenu();
           }}
+          onKeyDown={stopKeyEventFromStatusControl}
         >
           <Icon name="more_horiz" size={18} />
         </button>
         {menuOpen && (
-          <div className="kb-status-menu" onClick={(event) => event.stopPropagation()}>
+          <div
+            className="kb-status-menu"
+            onClick={(event) => event.stopPropagation()}
+            onKeyDown={stopKeyEventFromStatusControl}
+          >
             {NOTE_STATUS_OPTIONS.map((status) => {
               const key = status ?? 'none';
               return (
@@ -452,6 +464,12 @@ function KanbanCard({
       </time>
     </article>
   );
+}
+
+// The card is a role=button that opens the note on Enter. Keys pressed on its status
+// controls must not bubble to that handler, or changing a status also opens the note.
+function stopKeyEventFromStatusControl(event: KeyboardEvent<HTMLElement>) {
+  event.stopPropagation();
 }
 
 function FilterMenu({ label, icon, children }: { label: string; icon: string; children: ReactNode }) {
