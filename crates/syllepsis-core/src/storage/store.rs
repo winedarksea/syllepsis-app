@@ -69,10 +69,17 @@ struct IdOnly {
     id: NoteId,
 }
 
+/// One `index` entry: the full id last read from (or written to) the file's frontmatter, kept so
+/// ids can be listed without re-parsing files whose bodies may not parse.
+struct IndexedNoteFile {
+    id: NoteId,
+    path: PathBuf,
+}
+
 pub struct FsNoteStore {
     root: PathBuf,
-    /// ulid → absolute path of the note file. Interior-mutable so the trait can take `&self`.
-    index: RwLock<HashMap<String, PathBuf>>,
+    /// ulid → indexed note file. Interior-mutable so the trait can take `&self`.
+    index: RwLock<HashMap<String, IndexedNoteFile>>,
     /// Files whose frontmatter id could not be read on the last `refresh()` (so they never made
     /// it into `index`). Reporting only: nothing in this module ever deletes, moves, or de-indexes
     /// a file because it appears here.
@@ -107,7 +114,7 @@ impl FsNoteStore {
         for path in files {
             match read_frontmatter_id(&path) {
                 Ok(Some(id)) => {
-                    index.insert(id.ulid().to_string(), path);
+                    index.insert(id.ulid().to_string(), IndexedNoteFile { id, path });
                 }
                 Ok(None) => issues.push(NoteLoadIssue {
                     path: self.relative_path(&path),
@@ -163,9 +170,12 @@ impl FsNoteStore {
             .read()
             .expect("index lock poisoned")
             .get(id.ulid())
-            .cloned()
+            .map(|entry| entry.path.clone())
     }
 }
+
+#[path = "store_lookup.rs"]
+mod lookup;
 
 impl NoteStore for FsNoteStore {
     fn note_ids(&self) -> CoreResult<Vec<NoteId>> {
@@ -174,26 +184,9 @@ impl NoteStore for FsNoteStore {
     }
 
     fn read_note(&self, id: &NoteId) -> CoreResult<Note> {
-        let path = self
-            .path_for(id)
+        let content = self
+            .read_note_content_if_exists(id)?
             .ok_or_else(|| CoreError::NotFound(id.to_string()))?;
-        let content = match fs::read_to_string(&path) {
-            Ok(content) => content,
-            Err(error) if error.kind() == ErrorKind::NotFound => {
-                self.refresh()?;
-                let path = self
-                    .path_for(id)
-                    .ok_or_else(|| CoreError::NotFound(id.to_string()))?;
-                fs::read_to_string(&path).map_err(|error| {
-                    if error.kind() == ErrorKind::NotFound {
-                        CoreError::NotFound(id.to_string())
-                    } else {
-                        error.into()
-                    }
-                })?
-            }
-            Err(error) => return Err(error.into()),
-        };
         frontmatter::parse_note(&content)
     }
 
@@ -218,10 +211,13 @@ impl NoteStore for FsNoteStore {
                 let _ = fs::remove_file(old);
             }
         }
-        self.index
-            .write()
-            .expect("index lock poisoned")
-            .insert(ulid, target);
+        self.index.write().expect("index lock poisoned").insert(
+            ulid,
+            IndexedNoteFile {
+                id: note.id.clone(),
+                path: target,
+            },
+        );
         Ok(())
     }
 
@@ -247,7 +243,7 @@ impl NoteStore for FsNoteStore {
             .read()
             .expect("index lock poisoned")
             .iter()
-            .map(|(ulid, path)| (ulid.clone(), path.clone()))
+            .map(|(ulid, entry)| (ulid.clone(), entry.path.clone()))
             .collect();
         let mut notes = Vec::with_capacity(indexed_paths.len());
         let mut missing_ulids = Vec::new();

@@ -14,6 +14,7 @@ use syllepsis_core::llm::prompts::{LlmTaskOptions, PromptStyleCard};
 use syllepsis_core::llm::{LlmTask, Proposal, LOCAL_PROVIDER};
 use syllepsis_core::onnx::{self, FileIntegrity, ModelCache, ModelCacheStatus, ModelManifest};
 
+use crate::book_lock::{lock_book, with_book};
 use crate::commands::cloud_llm::cloud_provider_is_configured;
 use crate::commands::{cloud_llm, style_cards};
 use crate::state::{models_root_from_app_data, AppState, QueuedLlmJobRecord};
@@ -28,16 +29,6 @@ pub struct ModelDownloadFileReport {
 pub struct ModelDownloadReport {
     pub model_id: String,
     pub downloaded_files: Vec<ModelDownloadFileReport>,
-}
-
-macro_rules! with_book {
-    ($state:expr, $book:ident, $body:expr) => {{
-        let guard = $state.book.lock().unwrap();
-        match guard.as_ref() {
-            None => Err("no book is open".to_string()),
-            Some($book) => $body,
-        }
-    }};
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -206,7 +197,7 @@ fn task_options_with_style_card(
     let Some(style_card_id) = &request.style_card_id else {
         return Ok(options);
     };
-    let guard = state.book.lock().unwrap();
+    let guard = lock_book(&state.book);
     let book = guard
         .as_ref()
         .ok_or_else(|| "no book is open".to_string())?;
@@ -266,7 +257,7 @@ async fn run_queued_llm_job(
                     return;
                 }
                 let commentary_result = {
-                    let guard = state.book.lock().unwrap();
+                    let guard = lock_book(&state.book);
                     match guard.as_ref() {
                         Some(book) => {
                             let approves_id = request
@@ -340,7 +331,7 @@ fn run_queued_llm_job_inner(
         ),
         EffectiveLlmExecution::Local { model_ref } => {
             let (book_root, models_root) = {
-                let guard = state.book.lock().unwrap();
+                let guard = lock_book(&state.book);
                 let book = guard
                     .as_ref()
                     .ok_or_else(|| "no book is open".to_string())?;
@@ -368,7 +359,7 @@ pub(crate) fn effective_llm_execution(
     model_override: Option<ModelRef>,
 ) -> Result<EffectiveLlmExecution, String> {
     let model_ref = {
-        let guard = state.book.lock().unwrap();
+        let guard = lock_book(&state.book);
         let book = guard
             .as_ref()
             .ok_or_else(|| "no book is open".to_string())?;
@@ -409,7 +400,7 @@ fn ensure_local_model_available(
     task: LlmTask,
     model_ref: &ModelRef,
 ) -> Result<(), String> {
-    let guard = state.book.lock().unwrap();
+    let guard = lock_book(&state.book);
     let book = guard
         .as_ref()
         .ok_or_else(|| "no book is open".to_string())?;
@@ -584,7 +575,7 @@ pub fn download_builtin_model(
     state.invalidate_llm_service();
     state.invalidate_graph_corpus();
     if manifest.kind == onnx::ModelKind::Embedding {
-        if let Some(book) = state.book.lock().unwrap().as_ref() {
+        if let Some(book) = lock_book(&state.book).as_ref() {
             let _ = state.local_ai.enqueue_all_stale(book, true);
         }
     }

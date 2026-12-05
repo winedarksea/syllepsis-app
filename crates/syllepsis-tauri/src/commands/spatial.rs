@@ -8,17 +8,8 @@ use syllepsis_core::app::spatial::{CreateImageWorldRequest, WorldDeletionImpact}
 use syllepsis_core::model::World;
 use syllepsis_core::spatial::{LookupEntry, Overlay, ResolvedLocation};
 
+use crate::book_lock::with_book;
 use crate::state::AppState;
-
-macro_rules! with_book {
-    ($state:expr, $book:ident, $body:expr) => {{
-        let guard = $state.book.lock().unwrap();
-        match guard.as_ref() {
-            None => Err("no book is open".to_string()),
-            Some($book) => $body,
-        }
-    }};
-}
 
 /// All worlds in the open book (`earth` first).
 #[tauri::command]

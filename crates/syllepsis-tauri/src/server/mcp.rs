@@ -23,6 +23,7 @@ use syllepsis_core::{
 use crate::state::AppState;
 
 use super::ApiState;
+use crate::book_lock::lock_book;
 
 // ── JSON-RPC shapes ───────────────────────────────────────────────────────────
 
@@ -177,7 +178,7 @@ async fn dispatch_tool(id: Value, tool: String, args: Value, api: ApiState) -> R
             let id2 = id.clone();
             tauri::async_runtime::spawn_blocking(move || {
                 let state = api.handle.state::<AppState>();
-                let guard = state.book.lock().unwrap();
+                let guard = lock_book(&state.book);
                 let Some(book) = guard.as_ref() else {
                     return rpc_err(id, -32000, "no book is open");
                 };
@@ -218,7 +219,7 @@ async fn dispatch_tool(id: Value, tool: String, args: Value, api: ApiState) -> R
             let id2 = id.clone();
             tauri::async_runtime::spawn_blocking(move || {
                 let state = api.handle.state::<AppState>();
-                let guard = state.book.lock().unwrap();
+                let guard = lock_book(&state.book);
                 let Some(book) = guard.as_ref() else {
                     return rpc_err(id, -32000, "no book is open");
                 };
@@ -239,7 +240,7 @@ async fn dispatch_tool(id: Value, tool: String, args: Value, api: ApiState) -> R
             let id2 = id.clone();
             tauri::async_runtime::spawn_blocking(move || {
                 let state = api.handle.state::<AppState>();
-                let guard = state.book.lock().unwrap();
+                let guard = lock_book(&state.book);
                 let Some(book) = guard.as_ref() else {
                     return rpc_err(id, -32000, "no book is open");
                 };
@@ -259,7 +260,7 @@ async fn dispatch_tool(id: Value, tool: String, args: Value, api: ApiState) -> R
             let id2 = id.clone();
             tauri::async_runtime::spawn_blocking(move || {
                 let state = api.handle.state::<AppState>();
-                let guard = state.book.lock().unwrap();
+                let guard = lock_book(&state.book);
                 let Some(book) = guard.as_ref() else {
                     return rpc_err(id, -32000, "no book is open");
                 };
@@ -283,7 +284,7 @@ async fn dispatch_tool(id: Value, tool: String, args: Value, api: ApiState) -> R
             let id2 = id.clone();
             tauri::async_runtime::spawn_blocking(move || {
                 let state = api.handle.state::<AppState>();
-                let guard = state.book.lock().unwrap();
+                let guard = lock_book(&state.book);
                 let Some(book) = guard.as_ref() else {
                     return rpc_err(id, -32000, "no book is open");
                 };

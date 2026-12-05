@@ -1,6 +1,7 @@
 //! `cloud-provider.json` and `cloud-sync-connected-providers.json` state, managed-cloud state discovery.
 
 use super::*;
+use crate::book_lock::lock_book;
 
 #[derive(Default, Serialize, Deserialize)]
 struct CloudSyncConnectionMarkers {
@@ -95,7 +96,7 @@ pub(super) fn save_active_cloud_provider_for_book_root(
 pub(super) fn active_cloud_provider_for_current_book(
     state: &AppState,
 ) -> Result<Option<String>, String> {
-    let guard = state.book.lock().unwrap();
+    let guard = lock_book(&state.book);
     let Some(book) = guard.as_ref() else {
         return Ok(None);
     };
@@ -107,7 +108,7 @@ pub(super) fn set_active_cloud_provider_for_current_book(
     provider: &str,
 ) -> Result<(), String> {
     descriptor_for(provider)?;
-    let guard = state.book.lock().unwrap();
+    let guard = lock_book(&state.book);
     let book = guard
         .as_ref()
         .ok_or_else(|| "no book is open".to_string())?;
@@ -118,7 +119,7 @@ pub(super) fn clear_active_cloud_provider_if_matches_current_book(
     state: &AppState,
     provider: &str,
 ) -> Result<(), String> {
-    let guard = state.book.lock().unwrap();
+    let guard = lock_book(&state.book);
     let Some(book) = guard.as_ref() else {
         return Ok(());
     };

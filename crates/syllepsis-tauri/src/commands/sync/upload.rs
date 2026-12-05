@@ -1,6 +1,7 @@
 //! "Sync now" / managed cloud upload and the background auto-sync loop.
 
 use super::*;
+use crate::book_lock::lock_book;
 
 #[tauri::command]
 pub fn upload_book_to_cloud(
@@ -114,7 +115,7 @@ fn upload_book_to_cloud_inner(state: &AppState, provider: &str) -> Result<SyncRe
     // Briefly lock the book only to snapshot what the engine needs (it operates on files, not the
     // `Book`), then drop the guard so no other Tauri command stalls during network I/O.
     let (root, book_id, sync_cfg, actor, store, author) = {
-        let guard = state.book.lock().unwrap();
+        let guard = lock_book(&state.book);
         let book = guard
             .as_ref()
             .ok_or_else(|| "no book is open".to_string())?;
@@ -162,7 +163,7 @@ fn upload_book_to_cloud_inner(state: &AppState, provider: &str) -> Result<SyncRe
 
     // Re-lock briefly to refresh derived state — but only if the same book is still open (guard
     // against the user switching books mid-sync).
-    let guard = state.book.lock().unwrap();
+    let guard = lock_book(&state.book);
     if let Some(book) = guard.as_ref() {
         if book.metadata.book_id == book_id {
             book.store.refresh().map_err(|e| e.to_string())?;

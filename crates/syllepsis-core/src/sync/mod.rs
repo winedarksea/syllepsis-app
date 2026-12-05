@@ -19,6 +19,7 @@ mod cloud_index;
 mod engine;
 mod local_folder;
 mod managed;
+mod paths;
 mod plan;
 mod provider;
 mod state;
@@ -38,6 +39,7 @@ pub use managed::{
     BookManifest, ManagedCloudReport, ManagedCloudSyncEngine, ManagedCloudSyncState,
     ManagedObjectEntry, ManagedObjectStore, MemoryManagedObjectStore,
 };
+pub use paths::{contained_join, is_containable_segment};
 pub use plan::{plan, SyncAction};
 pub use provider::{
     provider_descriptors, RemoteEntry, RemoteRevision, SyncProvider, SyncProviderDescriptor,

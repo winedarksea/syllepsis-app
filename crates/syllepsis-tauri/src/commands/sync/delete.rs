@@ -1,6 +1,7 @@
 //! Deleting the current notebook and cleaning up its managed cloud data.
 
 use super::*;
+use crate::book_lock::lock_book;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DeleteBookCloudCleanupOutcome {
@@ -25,7 +26,7 @@ pub fn delete_current_book(
     expected_book_name: String,
 ) -> Result<DeleteCurrentBookReport, String> {
     let (book_name, book_path, book_id, book_root) = {
-        let guard = state.book.lock().unwrap();
+        let guard = lock_book(&state.book);
         let book = guard
             .as_ref()
             .ok_or_else(|| "no book is open".to_string())?;
@@ -48,7 +49,7 @@ pub fn delete_current_book(
     crate::commands::book::forget_tracked_book(app, book_path.clone())?;
     fs::remove_dir_all(&book_root)
         .map_err(|error| format!("delete notebook folder from disk: {error}"))?;
-    *state.book.lock().unwrap() = None;
+    *lock_book(&state.book) = None;
     state.invalidate_llm_service();
 
     Ok(DeleteCurrentBookReport {

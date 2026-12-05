@@ -12,20 +12,11 @@ use syllepsis_core::onnx::{self, ModelCache};
 use syllepsis_core::sort::RenderItem;
 use syllepsis_core::storage::NoteStore;
 
+use crate::book_lock::{lock_book, with_book};
 use crate::commands::plugins::PluginRuntime;
 #[cfg(not(target_os = "android"))]
 use crate::state::models_root_from_app_data;
 use crate::state::AppState;
-
-macro_rules! with_book {
-    ($state:expr, $book:ident, $body:expr) => {{
-        let guard = $state.book.lock().unwrap();
-        match guard.as_ref() {
-            None => Err("no book is open".to_string()),
-            Some($book) => $body,
-        }
-    }};
-}
 
 /// The full sorted book as a sequence of render items.
 #[tauri::command]
@@ -461,7 +452,7 @@ pub fn note_token_count(
     request: NoteTokenCountRequest,
 ) -> Result<app::NoteTokenCount, String> {
     let (text, embedding_model_id) = {
-        let guard = state.book.lock().unwrap();
+        let guard = lock_book(&state.book);
         let book = guard
             .as_ref()
             .ok_or_else(|| "no book is open".to_string())?;

@@ -20,6 +20,7 @@ use syllepsis_core::{
 use crate::state::AppState;
 
 use super::ApiState;
+use crate::book_lock::lock_book;
 
 // ── Compact search hit ────────────────────────────────────────────────────────
 
@@ -98,7 +99,7 @@ pub async fn search_handler(
     let n = params.n;
     tauri::async_runtime::spawn_blocking(move || {
         let state = api.handle.state::<AppState>();
-        let guard = state.book.lock().unwrap();
+        let guard = lock_book(&state.book);
         let Some(book) = guard.as_ref() else {
             return no_book();
         };
@@ -128,7 +129,7 @@ pub async fn recent_handler(
     let n = params.n;
     tauri::async_runtime::spawn_blocking(move || {
         let state = api.handle.state::<AppState>();
-        let guard = state.book.lock().unwrap();
+        let guard = lock_book(&state.book);
         let Some(book) = guard.as_ref() else {
             return no_book();
         };
@@ -144,7 +145,7 @@ pub async fn recent_handler(
 pub async fn core_handler(State(api): State<ApiState>) -> Response {
     tauri::async_runtime::spawn_blocking(move || {
         let state = api.handle.state::<AppState>();
-        let guard = state.book.lock().unwrap();
+        let guard = lock_book(&state.book);
         let Some(book) = guard.as_ref() else {
             return no_book();
         };
@@ -160,7 +161,7 @@ pub async fn core_handler(State(api): State<ApiState>) -> Response {
 pub async fn category_handler(State(api): State<ApiState>, Path(cat): Path<String>) -> Response {
     tauri::async_runtime::spawn_blocking(move || {
         let state = api.handle.state::<AppState>();
-        let guard = state.book.lock().unwrap();
+        let guard = lock_book(&state.book);
         let Some(book) = guard.as_ref() else {
             return no_book();
         };
@@ -176,7 +177,7 @@ pub async fn category_handler(State(api): State<ApiState>, Path(cat): Path<Strin
 pub async fn note_handler(State(api): State<ApiState>, Path(id): Path<String>) -> Response {
     tauri::async_runtime::spawn_blocking(move || {
         let state = api.handle.state::<AppState>();
-        let guard = state.book.lock().unwrap();
+        let guard = lock_book(&state.book);
         let Some(book) = guard.as_ref() else {
             return no_book();
         };

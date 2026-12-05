@@ -9,5 +9,6 @@ pub mod store;
 
 pub use atomic::write_atomic;
 pub use book::{Book, BookMetadata};
+pub use layout::validate_single_path_component_name;
 pub use registry::IdRegistry;
 pub use store::{FsNoteStore, NoteLoadIssue, NoteStore};

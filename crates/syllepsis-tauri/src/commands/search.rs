@@ -9,6 +9,7 @@ use syllepsis_core::graph_analysis::{GraphAnalysisRequest, GraphAnalysisResult};
 use syllepsis_core::search::{EmbeddingDiagnostics, RelatedNote, SearchFilter, SearchResults};
 use syllepsis_core::storage::{Book, NoteStore};
 
+use crate::book_lock::{lock_book, with_book};
 use crate::state::{models_root_from_app_data, AppState};
 
 /// A note stub from another book — title + id, enough to build a cross-book link.
@@ -19,16 +20,6 @@ pub struct CrossBookNote {
     pub note_id: String,
     pub title: String,
     pub summary: String,
-}
-
-macro_rules! with_book {
-    ($state:expr, $book:ident, $body:expr) => {{
-        let guard = $state.book.lock().unwrap();
-        match guard.as_ref() {
-            None => Err("no book is open".to_string()),
-            Some($book) => $body,
-        }
-    }};
 }
 
 /// Run a full search; `filter` narrows the hits (empty filter = return all matches).
@@ -112,7 +103,7 @@ pub fn search_across_books(
 
     // Skip the currently-open book to avoid conflicts.
     let open_path = {
-        let guard = state.book.lock().unwrap();
+        let guard = lock_book(&state.book);
         guard.as_ref().map(|b| b.root.display().to_string())
     };
 

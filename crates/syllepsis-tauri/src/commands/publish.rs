@@ -7,18 +7,9 @@ use tauri::State;
 
 use syllepsis_core::app::publish::{self as app, GitignoreReport, PublishReport};
 
+use crate::book_lock::with_book;
 use crate::commands::plugins::PluginRuntime;
 use crate::state::AppState;
-
-macro_rules! with_book {
-    ($state:expr, $book:ident, $body:expr) => {{
-        let guard = $state.book.lock().unwrap();
-        match guard.as_ref() {
-            None => Err("no book is open".to_string()),
-            Some($book) => $body,
-        }
-    }};
-}
 
 /// Render the book's public view (private content excluded) to `index.html` under `out_dir`.
 /// Plugin-claimed code blocks are rendered via the loaded WASM plugin host.

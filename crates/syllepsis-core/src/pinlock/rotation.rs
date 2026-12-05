@@ -207,7 +207,7 @@ mod tests {
         let mut ids = Vec::new();
         for (index, body) in bodies.iter().enumerate() {
             let mut note = book
-                .new_note(ObjectType::Note, &format!("note {index}"))
+                .new_note(ObjectType::Note, format!("note {index}"))
                 .unwrap();
             note.summary = format!("summary {index}");
             note.body = (*body).to_string();

@@ -30,7 +30,10 @@ use crate::sync::local_folder::content_revision;
 use crate::sync::plan::{plan, SyncAction};
 use crate::sync::provider::SyncProvider;
 use crate::sync::state::SyncState;
-use crate::sync::{is_embedding_sidecar, is_local_only, is_note_md, is_sidecar, sidecar_rel_path};
+use crate::sync::{
+    is_containable_segment, is_embedding_sidecar, is_local_only, is_note_md, is_sidecar,
+    sidecar_rel_path,
+};
 
 /// What one sync pass did. The vectors name the affected paths (for the UI's activity log and for
 /// tests); [`is_noop`](SyncReport::is_noop) is the loop-prevention assertion — a second pass with
@@ -673,15 +676,6 @@ impl SyncEngine {
     /// rather than erroring: sync must keep making progress on the rest of a pull, and a dropped
     /// segment can only ever land the file *inside* the book root.
     fn full(&self, rel: &str) -> PathBuf {
-        /// True when a segment can only descend one level. Uses `Path::components` so it is
-        /// platform-correct: on Windows a `\`-bearing segment or a `C:` drive prefix is rejected,
-        /// while on Unix a backslash is a legal filename character and stays allowed.
-        fn is_containable_segment(segment: &str) -> bool {
-            let mut components = Path::new(segment).components();
-            matches!(components.next(), Some(std::path::Component::Normal(_)))
-                && components.next().is_none()
-        }
-
         let mut path = self.book_root.clone();
         for segment in rel.split('/').filter(|s| is_containable_segment(s)) {
             path.push(segment);

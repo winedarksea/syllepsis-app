@@ -6,6 +6,7 @@ use tauri::{AppHandle, Manager, State};
 
 use syllepsis_core::storage::{layout, Book, BookMetadata};
 
+use crate::book_lock::lock_book;
 use crate::state::{models_root_from_app_data, AppState};
 
 /// Lightweight summary of the currently-open book sent to the UI on open/create.
@@ -70,11 +71,11 @@ pub fn open_book(app: AppHandle, state: State<AppState>, path: String) -> Result
             }),
     };
     track_book_path(&app, &book_path)?;
-    *state.book.lock().unwrap() = Some(book);
+    *lock_book(&state.book) = Some(book);
     state.pin_session.lock().unwrap().lock();
     state.invalidate_llm_service();
     state.invalidate_graph_corpus();
-    if let Some(book) = state.book.lock().unwrap().as_ref() {
+    if let Some(book) = lock_book(&state.book).as_ref() {
         let _ = syllepsis_core::app::lifecycle::purge_expired_now(book);
         let _ = syllepsis_core::app::image_assets::cleanup_stale_imports(book);
         let _ = syllepsis_core::app::image_assets::delete_orphaned_assets(book);
@@ -101,11 +102,11 @@ pub fn create_book(
         .map_err(|e| e.to_string())?;
     let info = book_info(&book_path, &book);
     track_book_path(&app, &book_path)?;
-    *state.book.lock().unwrap() = Some(book);
+    *lock_book(&state.book) = Some(book);
     state.pin_session.lock().unwrap().lock();
     state.invalidate_llm_service();
     state.invalidate_graph_corpus();
-    if let Some(book) = state.book.lock().unwrap().as_ref() {
+    if let Some(book) = lock_book(&state.book).as_ref() {
         let _ = state.local_ai.enqueue_all_stale(book, true);
     }
     Ok(info)
@@ -130,11 +131,11 @@ pub fn create_book_in_parent(
         .map_err(|e| e.to_string())?;
     let info = book_info(&book_path, &book);
     track_book_path(&app, &book_path)?;
-    *state.book.lock().unwrap() = Some(book);
+    *lock_book(&state.book) = Some(book);
     state.pin_session.lock().unwrap().lock();
     state.invalidate_llm_service();
     state.invalidate_graph_corpus();
-    if let Some(book) = state.book.lock().unwrap().as_ref() {
+    if let Some(book) = lock_book(&state.book).as_ref() {
         let _ = state.local_ai.enqueue_all_stale(book, true);
     }
     Ok(info)

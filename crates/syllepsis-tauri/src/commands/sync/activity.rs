@@ -1,11 +1,12 @@
 //! File-watch observability, sync activity log, and operational activity summaries.
 
 use super::*;
+use crate::book_lock::{lock_book, with_book};
 
 #[tauri::command]
 pub fn start_file_watch(state: State<AppState>) -> Result<(), String> {
     let (root, models_root) = {
-        let guard = state.book.lock().unwrap();
+        let guard = lock_book(&state.book);
         let book = guard
             .as_ref()
             .ok_or_else(|| "no book is open".to_string())?;

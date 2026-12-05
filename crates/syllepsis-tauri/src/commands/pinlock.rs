@@ -16,19 +16,10 @@ use syllepsis_core::app::pinlock as app;
 use syllepsis_core::pinlock::BookKey;
 use syllepsis_core::storage::{Book, NoteStore};
 
+use crate::book_lock::{lock_book, with_book};
 use crate::pin_session::PinSession;
 use crate::secrets::{KeyringVaultStore, StoredBookKey, VaultStore};
 use crate::state::AppState;
-
-macro_rules! with_book {
-    ($state:expr, $book:ident, $body:expr) => {{
-        let guard = $state.book.lock().unwrap();
-        match guard.as_ref() {
-            None => Err("no book is open".to_string()),
-            Some($book) => $body,
-        }
-    }};
-}
 
 /// Event emitted whenever the session's unlocked/locked state changes (unlock, manual lock, idle
 /// auto-relock, PIN change/removal) so the UI can refresh without polling.
@@ -48,7 +39,7 @@ pub fn start_pin_session_relock_poll(app: AppHandle) {
         std::thread::sleep(RELOCK_POLL_INTERVAL);
         let state = app.state::<AppState>();
         let idle_minutes = {
-            let guard = state.book.lock().unwrap();
+            let guard = lock_book(&state.book);
             guard
                 .as_ref()
                 .map(|book| book.config.privacy.pin_idle_relock_minutes)
@@ -441,7 +432,7 @@ mod tests {
     fn repeated_status_reads_touch_the_vault_store_at_most_once() {
         let (_dir, book) = book();
         let state = AppState::new();
-        *state.book.lock().unwrap() = Some(book);
+        *lock_book(&state.book) = Some(book);
         let mut store = MemoryVaultStore::default();
 
         let first = status_with_vault_store(&state, &mut store).unwrap();
@@ -462,7 +453,7 @@ mod tests {
         let key = app::set_book_pin(&book, "1234", None).unwrap();
         let book_id = book.metadata.book_id.clone();
         let state = AppState::new();
-        *state.book.lock().unwrap() = Some(book);
+        *lock_book(&state.book) = Some(book);
         let mut store = MemoryVaultStore::default();
         status_with_vault_store(&state, &mut store).unwrap();
 

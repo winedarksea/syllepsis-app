@@ -175,6 +175,11 @@ pub fn world_filename(id: &str) -> CoreResult<String> {
 
 /// Reject a name that cannot safely become one path component under a book directory.
 ///
+/// Contract: returns `Ok(())` only when `name` is non-empty, contains no `/`, and is exactly one
+/// [`Component::Normal`] (so not `.`, `..`, absolute, or a Windows drive/`\`-separated path).
+/// Otherwise returns [`CoreError::InvalidId`] whose message names `kind` (e.g. `"world id"`), the
+/// reason, and the offending name. It never rewrites the name.
+///
 /// Shared by every `{name}.{ext}` filename builder in this module. Rejection (rather than silent
 /// sanitization) is deliberate: rewriting `a/b` and `a-b` into the same filename would map two
 /// distinct records onto one file and silently destroy one of the user's notes.
@@ -182,7 +187,7 @@ pub fn world_filename(id: &str) -> CoreResult<String> {
 /// The check runs the name through [`Path::components`], so it is platform-correct — on Windows a
 /// backslash or a `C:` drive prefix is a separator/prefix component and is rejected, while on Unix
 /// a backslash is an ordinary character in a filename and stays legal.
-fn validate_single_path_component_name(name: &str, kind: &str) -> CoreResult<()> {
+pub fn validate_single_path_component_name(name: &str, kind: &str) -> CoreResult<()> {
     let invalid = |reason: &str| {
         Err(CoreError::InvalidId(format!(
             "unsafe {kind} ({reason}): {name}"
