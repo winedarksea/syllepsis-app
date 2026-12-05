@@ -110,7 +110,7 @@ describe('PacksView', () => {
         description: '',
         export_kind: 'pack',
       },
-      skipped_locked_notes: 0,
+      skippedLockedNotes: 0,
     });
     apiMocks.previewPack.mockResolvedValue(
       preview([
@@ -223,5 +223,27 @@ describe('PacksView', () => {
       },
       '/packs/export.synpack.json',
     );
+  });
+
+  it('export reports how many locked notes were skipped', async () => {
+    apiMocks.exportPack.mockResolvedValueOnce({
+      manifest: {
+        id: 'garden-pack',
+        name: 'Garden Pack',
+        version: '1.0.0',
+        description: '',
+        export_kind: 'pack',
+      },
+      skippedLockedNotes: 2,
+    });
+    renderPacksView();
+
+    fireEvent.change(screen.getByPlaceholderText('permaculture-basics'), {
+      target: { value: 'garden-pack' },
+    });
+    fireEvent.click(screen.getByLabelText('#garden'));
+    fireEvent.click(screen.getByRole('button', { name: /export pack/i }));
+
+    expect(await screen.findByText(/skipped 2 locked notes/)).toBeTruthy();
   });
 });
