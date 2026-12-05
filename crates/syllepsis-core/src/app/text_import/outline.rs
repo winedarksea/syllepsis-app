@@ -8,7 +8,7 @@
 use crate::model::PriorKind;
 
 use super::{
-    category_preview, dedupe_categories, title_from_text, TextImportBlockKind,
+    category_preview, dedupe_categories, strip_bullet_marker, title_from_text, TextImportBlockKind,
     TextImportCategoryPreview, TextImportOptions, TextImportPreviewItem, TextImportPriorPreview,
     TextImportPriorPreviewTarget,
 };
@@ -126,7 +126,7 @@ fn normalize_lines(text: &str, warnings: &mut Vec<String>) -> Vec<OutlineLine> {
         let depth = line_depth(line, space_unit);
         lines.push(OutlineLine {
             depth,
-            text: line.trim().to_string(),
+            text: outline_line_text(line),
             after_blank: pending_blank,
         });
         pending_blank = false;
@@ -165,6 +165,14 @@ fn normalize_lines(text: &str, warnings: &mut Vec<String>) -> Vec<OutlineLine> {
         prev_depth = depth;
     }
     lines
+}
+
+/// The line's text without indentation or a leading `-`/`*`/`+` bullet marker. The renderer
+/// writes its own `- ` for every child and grouped loose line, so keeping the source marker would
+/// produce `- - child`. Numbered markers stay: they carry the author's numbering.
+fn outline_line_text(line: &str) -> String {
+    let trimmed = line.trim();
+    strip_bullet_marker(trimmed).unwrap_or(trimmed).to_string()
 }
 
 fn clamp_space_unit(min_space_indent: usize) -> usize {

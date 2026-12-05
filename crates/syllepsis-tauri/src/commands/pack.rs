@@ -13,6 +13,7 @@ use syllepsis_core::pack::PackManifest;
 
 use crate::book_lock::{lock_book, with_book};
 use crate::commands::book::{folder_name_for_book, track_book_path, BookInfo};
+use crate::commands::text_import::PickedFileAllowlist;
 use crate::state::{models_root_from_app_data, AppState};
 
 /// The export command's result: the manifest for the confirmation toast, plus how many PIN-locked
@@ -52,18 +53,29 @@ pub fn export_pack(
 }
 
 /// Read a pack file and dry-run it against the open book (per-note status + category suggestions).
+/// Only a file the user picked in a dialog is read (see `PickedFileAllowlist`).
 #[tauri::command]
-pub fn preview_pack(state: State<AppState>, path: String) -> Result<ImportPreview, String> {
+pub fn preview_pack(
+    state: State<AppState>,
+    picked_files: State<PickedFileAllowlist>,
+    path: String,
+) -> Result<ImportPreview, String> {
+    let canonical_path = picked_files.require_picked_file(&path)?;
     with_book!(state, book, {
-        let pack = app::read_pack(Path::new(&path)).map_err(|e| e.to_string())?;
+        let pack = app::read_pack(&canonical_path).map_err(|e| e.to_string())?;
         app::preview_import(book, &pack).map_err(|e| e.to_string())
     })
 }
 
-/// Read only the manifest from a pack file. Used before any book is open.
+/// Read only the manifest from a pack file the user picked in a dialog. Used before any book is
+/// open.
 #[tauri::command]
-pub fn read_pack_manifest(path: String) -> Result<PackManifest, String> {
-    let pack = app::read_pack(Path::new(&path)).map_err(|e| e.to_string())?;
+pub fn read_pack_manifest(
+    picked_files: State<PickedFileAllowlist>,
+    path: String,
+) -> Result<PackManifest, String> {
+    let canonical_path = picked_files.require_picked_file(&path)?;
+    let pack = app::read_pack(&canonical_path).map_err(|e| e.to_string())?;
     Ok(pack.manifest)
 }
 

@@ -75,6 +75,9 @@ pub fn run() {
     let mut builder = tauri::Builder::default()
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_dialog::init())
+        // Registered only for its scope, which the dialog plugin extends with each picked path;
+        // capabilities grant no `fs:` permission, so the webview cannot call fs commands.
+        .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_opener::init());
     // Auto-updater + relaunch: desktop only (no mobile backend).
     #[cfg(desktop)]
@@ -92,6 +95,7 @@ pub fn run() {
     builder
         .manage(AppState::default())
         .setup(|app| {
+            commands::text_import::install_picked_file_allowlist(app.handle());
             // Discover and load WASM plugins once at startup, then share them as app state.
             let (builtin_dir, user_dir) = commands::plugins::plugin_dirs(app.handle());
             let prefs_path = app
