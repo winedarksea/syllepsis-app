@@ -9,7 +9,7 @@ pub fn upload_book_to_cloud(
     state: State<AppState>,
     provider: String,
 ) -> Result<SyncReport, String> {
-    let report = upload_book_to_cloud_inner(&state, &provider)?;
+    let report = upload_book_to_cloud_inner(&state, &provider, SyncPassTrigger::UserInitiated)?;
     mark_cloud_sync_provider_connected(&app, &provider, true)?;
     set_active_cloud_provider_for_current_book(&state, &provider)?;
     Ok(report)
@@ -27,17 +27,19 @@ pub struct CloudSyncFinished {
 
 #[tauri::command]
 pub fn sync_managed_cloud_now(app: AppHandle, provider: String) {
-    // Run off the IPC worker so a slow network never ties it up; the book lock is already released
-    // during I/O (see `upload_book_to_cloud_inner`), so the UI stays responsive. Report back via an
-    // event instead of a return value.
+    // Run off the IPC worker so a slow network (or waiting for an in-flight pass) never ties it up;
+    // the book lock is released during I/O (see `upload_book_to_cloud_inner`), so the UI stays
+    // responsive. Report back via an event instead of a return value.
     tauri::async_runtime::spawn_blocking(move || {
         let result = {
             let state = app.state::<AppState>();
-            upload_book_to_cloud_inner(&state, &provider).and_then(|report| {
-                mark_cloud_sync_provider_connected(&app, &provider, true)?;
-                set_active_cloud_provider_for_current_book(&state, &provider)?;
-                Ok(report)
-            })
+            upload_book_to_cloud_inner(&state, &provider, SyncPassTrigger::UserInitiated).and_then(
+                |report| {
+                    mark_cloud_sync_provider_connected(&app, &provider, true)?;
+                    set_active_cloud_provider_for_current_book(&state, &provider)?;
+                    Ok(report)
+                },
+            )
         };
         let payload = match result {
             Ok(report) => CloudSyncFinished {
@@ -82,7 +84,7 @@ pub(crate) fn sync_connected_managed_cloud_providers(
     if !connected_provider_ids.contains(&provider) {
         return Ok(());
     }
-    match upload_book_to_cloud_inner(state, &provider) {
+    match upload_book_to_cloud_inner(state, &provider, SyncPassTrigger::Background) {
         Ok(report) => tracing::info!(
             provider = %provider,
             pushed = report.pushed.len(),
@@ -91,30 +93,38 @@ pub(crate) fn sync_connected_managed_cloud_providers(
             conflicted = report.conflicted.len(),
             "cloud auto-sync complete"
         ),
-        Err(error) if error == "no book is open" || error == "sync is disabled" => {}
+        Err(error)
+            if error == "no book is open"
+                || error == "sync is disabled"
+                || error == SYNC_ALREADY_RUNNING_ERROR => {}
         Err(error) => return Err(format!("{provider}: {error}")),
     }
     Ok(())
 }
 
-fn upload_book_to_cloud_inner(state: &AppState, provider: &str) -> Result<SyncReport, String> {
-    // Coalesce overlapping syncs: hold a dedicated lock no UI command contends on. If another sync
-    // is already running, skip this one (an empty report) rather than queue behind it.
-    let _sync_guard = match state.sync_lock.try_lock() {
-        Ok(guard) => guard,
-        // Another sync pass is in progress — skip rather than queue.
-        Err(std::sync::TryLockError::WouldBlock) => return Ok(SyncReport::default()),
-        // The lock was poisoned by a panic in a previous sync. The guard contents are `()` so
-        // there is no inconsistent shared state to worry about; recover and proceed.
-        Err(std::sync::TryLockError::Poisoned(e)) => {
-            tracing::warn!("sync_lock was poisoned by a previous panic; recovering");
-            e.into_inner()
-        }
+/// Whether a sync pass was requested by the user (wait for a running pass, then run) or by a
+/// background trigger (coalesce: skip with [`SYNC_ALREADY_RUNNING_ERROR`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum SyncPassTrigger {
+    UserInitiated,
+    Background,
+}
+
+pub(super) fn upload_book_to_cloud_inner(
+    state: &AppState,
+    provider: &str,
+    trigger: SyncPassTrigger,
+) -> Result<SyncReport, String> {
+    // A dedicated lock no UI command contends on; taken before the book mutex (see `sync_lock`).
+    let _sync_guard = match trigger {
+        SyncPassTrigger::UserInitiated => acquire_sync_lock_for_user_initiated_sync(state)?,
+        SyncPassTrigger::Background => acquire_sync_lock_for_background_sync(state)?,
     };
 
     // Briefly lock the book only to snapshot what the engine needs (it operates on files, not the
-    // `Book`), then drop the guard so no other Tauri command stalls during network I/O.
-    let (root, book_id, sync_cfg, actor, store, author) = {
+    // `Book`), then drop the guard: credential refresh (network) and keychain reads below must not
+    // stall every book command.
+    let (root, book_id, sync_cfg, actor, author, remote_root) = {
         let guard = lock_book(&state.book);
         let book = guard
             .as_ref()
@@ -122,7 +132,6 @@ fn upload_book_to_cloud_inner(state: &AppState, provider: &str) -> Result<SyncRe
         if !book.config.sync.enabled {
             return Err("sync is disabled".to_string());
         }
-        let store = opendal_sync_provider_for(state, provider, book)?;
         let actor = syllepsis_core::sync::actor_id_for(&book.root).map_err(|e| e.to_string())?;
         let author = if book.config.sync.author.trim().is_empty() {
             actor.as_str().to_string()
@@ -134,10 +143,11 @@ fn upload_book_to_cloud_inner(state: &AppState, provider: &str) -> Result<SyncRe
             book.metadata.book_id.clone(),
             book.config.sync.clone(),
             actor,
-            store,
             author,
+            cloud_book_sync_root(book),
         )
     };
+    let store = opendal_sync_provider_for(state, provider, &remote_root)?;
 
     // Run the sync with NO book lock held — this is what keeps the UI responsive.
     let report = SyncEngine::new_human_readable_remote(

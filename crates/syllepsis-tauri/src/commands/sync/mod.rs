@@ -55,11 +55,14 @@ mod delete;
 mod folder_naming;
 mod folder_sync;
 mod oauth;
+mod oauth_callback_listener;
 mod oauth_client_ids;
 mod object_store;
 mod open;
 mod provider_state;
 mod providers;
+mod sync_lock;
+mod sync_network_config;
 mod upload;
 
 pub use activity::*;
@@ -68,11 +71,14 @@ pub use delete::*;
 use folder_naming::*;
 pub use folder_sync::*;
 pub use oauth::*;
+use oauth_callback_listener::*;
 use oauth_client_ids::*;
 use object_store::*;
 pub use open::*;
 use provider_state::*;
 pub use providers::*;
+pub use sync_lock::*;
+use sync_network_config::*;
 pub use upload::*;
 
 #[cfg(test)]
@@ -87,3 +93,5 @@ mod tests_oauth;
 mod tests_open;
 #[cfg(test)]
 mod tests_provider_state;
+#[cfg(test)]
+mod tests_upload;

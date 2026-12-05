@@ -9,8 +9,14 @@ pub fn connect_cloud_sync_provider(
 ) -> Result<CloudSyncConnectStart, String> {
     descriptor_for(&provider)?;
     let oauth_client_config = oauth_client_config(provider.as_str())?;
-    let listener = TcpListener::bind(("127.0.0.1", oauth_client_config.callback_port))
-        .map_err(|error| format!("start OAuth callback listener: {error}"))?;
+    // Supersede any earlier attempt for this provider: its listener polls `pending_oauth`, sees
+    // its state is gone, and unbinds the fixed port, which the bind below waits briefly for.
+    app.state::<AppState>()
+        .pending_oauth
+        .lock()
+        .unwrap()
+        .remove(&provider);
+    let listener = bind_oauth_callback_listener(oauth_client_config.callback_port)?;
     let callback_address = listener
         .local_addr()
         .map_err(|error| format!("read OAuth callback address: {error}"))?;
@@ -38,8 +44,40 @@ pub fn connect_cloud_sync_provider(
 
     let callback_provider = provider.clone();
     let callback_redirect_uri = redirect_uri.clone();
+    let expected_state = state.clone();
     thread::spawn(move || {
-        let result = receive_oauth_callback(listener).and_then(|callback_url| {
+        let attempt_is_still_current = || {
+            pending_oauth_state_matches(
+                &app.state::<AppState>(),
+                &callback_provider,
+                &expected_state,
+            )
+        };
+        let callback_url = match receive_oauth_callback(
+            listener,
+            &expected_state,
+            OAUTH_CALLBACK_TIMEOUT,
+            attempt_is_still_current,
+        ) {
+            Ok(OAuthCallbackWaitOutcome::Received(callback_url)) => Ok(callback_url),
+            Ok(OAuthCallbackWaitOutcome::Superseded) => {
+                tracing::debug!(provider = %callback_provider, "OAuth attempt superseded");
+                return;
+            }
+            Err(error) => {
+                // Drop our handshake state on timeout, unless a newer attempt already replaced it.
+                let app_state = app.state::<AppState>();
+                let mut pending = app_state.pending_oauth.lock().unwrap();
+                if pending
+                    .get(&callback_provider)
+                    .is_some_and(|attempt| attempt.state == expected_state)
+                {
+                    pending.remove(&callback_provider);
+                }
+                Err(error)
+            }
+        };
+        let result = callback_url.and_then(|callback_url| {
             let app_state = app.state::<AppState>();
             complete_cloud_sync_oauth_callback(
                 &app_state,
@@ -75,13 +113,22 @@ pub fn connect_cloud_sync_provider(
     })
 }
 
+fn pending_oauth_state_matches(state: &AppState, provider: &str, expected_state: &str) -> bool {
+    state
+        .pending_oauth
+        .lock()
+        .unwrap()
+        .get(provider)
+        .is_some_and(|attempt| attempt.state == expected_state)
+}
+
 fn complete_cloud_sync_oauth_callback(
     state: &AppState,
     provider: &str,
     callback_url: &str,
     redirect_uri: &str,
 ) -> Result<CloudSyncOAuthCompletion, String> {
-    let params = parse_query_params(callback_url);
+    let params = parse_query_params(callback_url)?;
     let descriptor = descriptor_for(provider)?;
 
     let pending = state
@@ -208,6 +255,16 @@ fn token_endpoint(provider: &str) -> Result<&'static str, String> {
     }
 }
 
+/// HTTP client for token exchange/refresh. Bounded timeouts: refresh runs under `sync_lock`, so a
+/// stalled connection must fail the pass rather than block every later sync.
+fn oauth_token_http_client() -> Result<reqwest::blocking::Client, String> {
+    reqwest::blocking::Client::builder()
+        .connect_timeout(OAUTH_NETWORK_TIMING.token_http_connect_timeout)
+        .timeout(OAUTH_NETWORK_TIMING.token_http_total_timeout)
+        .build()
+        .map_err(|error| format!("build OAuth HTTP client: {error}"))
+}
+
 /// Exchange an OAuth authorization code for access/refresh tokens using PKCE.
 fn exchange_code_for_tokens(
     provider: &str,
@@ -235,7 +292,7 @@ fn exchange_code_for_tokens(
         body.push_str("&client_secret=");
         body.push_str(&percent_encode(secret));
     }
-    let response = reqwest::blocking::Client::new()
+    let response = oauth_token_http_client()?
         .post(endpoint)
         .header("Content-Type", "application/x-www-form-urlencoded")
         .body(body)
@@ -303,7 +360,7 @@ pub(super) fn refresh_google_drive_access_token(
         body.push_str("&client_secret=");
         body.push_str(&percent_encode(secret));
     }
-    let response = reqwest::blocking::Client::new()
+    let response = oauth_token_http_client()?
         .post(token_endpoint("google_drive")?)
         .header("Content-Type", "application/x-www-form-urlencoded")
         .body(body)
@@ -338,104 +395,4 @@ fn access_token_expires_at_from_json(json: &serde_json::Value) -> Option<SystemT
     json.get("expires_in")
         .and_then(serde_json::Value::as_u64)
         .and_then(|seconds| SystemTime::now().checked_add(Duration::from_secs(seconds)))
-}
-
-fn receive_oauth_callback(listener: TcpListener) -> Result<String, String> {
-    listener
-        .set_nonblocking(true)
-        .map_err(|error| format!("configure OAuth callback listener: {error}"))?;
-    let deadline = Instant::now() + OAUTH_CALLBACK_TIMEOUT;
-    loop {
-        match listener.accept() {
-            Ok((mut stream, _)) => return read_oauth_callback_request(&mut stream),
-            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                if Instant::now() >= deadline {
-                    return Err(
-                        "OAuth authorization timed out; choose Reconnect to try again".to_string(),
-                    );
-                }
-                thread::sleep(Duration::from_millis(50));
-            }
-            Err(error) => return Err(format!("accept OAuth callback: {error}")),
-        }
-    }
-}
-
-pub(super) fn read_oauth_callback_request(stream: &mut TcpStream) -> Result<String, String> {
-    stream
-        .set_read_timeout(Some(Duration::from_secs(5)))
-        .map_err(|error| format!("configure OAuth callback connection: {error}"))?;
-    let mut request_bytes = [0_u8; 8192];
-    let bytes_read = stream
-        .read(&mut request_bytes)
-        .map_err(|error| format!("read OAuth callback: {error}"))?;
-    let request = String::from_utf8_lossy(&request_bytes[..bytes_read]);
-    let request_target = request
-        .lines()
-        .next()
-        .and_then(|request_line| request_line.split_whitespace().nth(1))
-        .ok_or_else(|| "OAuth callback did not contain a valid HTTP request".to_string())?;
-    if !request_target.starts_with(OAUTH_CALLBACK_PATH) {
-        return Err("OAuth callback used an unexpected path".to_string());
-    }
-
-    let response_body =
-        "Authorization received. You can close this browser tab and return to Syllepsis.";
-    let response = format!(
-        "HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{response_body}",
-        response_body.len()
-    );
-    stream
-        .write_all(response.as_bytes())
-        .map_err(|error| format!("write OAuth callback response: {error}"))?;
-
-    let local_address = stream
-        .local_addr()
-        .map_err(|error| format!("read OAuth callback listener address: {error}"))?;
-    Ok(format!("http://{local_address}{request_target}"))
-}
-
-fn parse_query_params(url: &str) -> std::collections::BTreeMap<String, String> {
-    let query = url
-        .split_once('?')
-        .map(|(_, q)| q)
-        .or_else(|| url.split_once('#').map(|(_, q)| q))
-        .unwrap_or("");
-    query
-        .split('&')
-        .filter_map(|pair| {
-            let (key, value) = pair.split_once('=')?;
-            Some((percent_decode(key), percent_decode(value)))
-        })
-        .collect()
-}
-
-fn percent_encode(value: &str) -> String {
-    value
-        .bytes()
-        .flat_map(|byte| match byte {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
-                vec![byte as char]
-            }
-            _ => format!("%{byte:02X}").chars().collect(),
-        })
-        .collect()
-}
-
-fn percent_decode(value: &str) -> String {
-    let bytes = value.as_bytes();
-    let mut out = Vec::new();
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'%' && i + 2 < bytes.len() {
-            if let Ok(hex) = u8::from_str_radix(&value[i + 1..i + 3], 16) {
-                out.push(hex);
-                i += 3;
-                continue;
-            }
-        }
-        out.push(if bytes[i] == b'+' { b' ' } else { bytes[i] });
-        i += 1;
-    }
-    String::from_utf8_lossy(&out).into_owned()
 }
