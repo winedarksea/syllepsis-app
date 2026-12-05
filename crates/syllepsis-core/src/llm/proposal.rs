@@ -42,6 +42,9 @@ pub struct Proposal {
     pub content: String,
     pub status: ProposalStatus,
     pub created_at: DateTime<Utc>,
+    /// The provider cut the reply off at its output-token limit, so `content` is incomplete.
+    #[serde(default)]
+    pub truncated: bool,
 }
 
 impl Proposal {
@@ -63,6 +66,7 @@ impl Proposal {
             content: content.into(),
             status: ProposalStatus::Pending,
             created_at: Utc::now(),
+            truncated: false,
         }
     }
 }

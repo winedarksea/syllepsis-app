@@ -81,6 +81,9 @@ pub struct CloudLlmCompletion {
     pub provider: String,
     pub model: String,
     pub content: String,
+    /// The provider stopped at its output-token limit, so `content` is incomplete.
+    #[serde(default)]
+    pub truncated: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -250,13 +253,9 @@ pub fn proposal_from_cloud_completion(
     book.store.read_note(&target)?;
     let model_ref = ModelRef::new(completion.provider, completion.model);
     reject_non_cloud_route(completion.task, &model_ref)?;
-    Ok(Proposal::new(
-        target,
-        completion.task,
-        model_ref,
-        completion.content,
-        true,
-    ))
+    let mut proposal = Proposal::new(target, completion.task, model_ref, completion.content, true);
+    proposal.truncated = completion.truncated;
+    Ok(proposal)
 }
 
 /// Generate a proposal using a caller-owned long-lived service. Tauri uses this path so the local
@@ -811,6 +810,7 @@ mod tests {
                 provider: "openai".into(),
                 model: "gpt-4.1".into(),
                 content: "A counterpoint.".into(),
+                truncated: false,
             },
         )
         .unwrap();

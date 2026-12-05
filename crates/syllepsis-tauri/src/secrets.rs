@@ -204,12 +204,12 @@ fn load_vault(store: &mut impl VaultStore) -> Result<SecretsVault, String> {
     if let Some(raw) = store.get_vault()? {
         return parse_vault(&raw);
     }
-    let (vault, migrated_any) = migrate_legacy(store)?;
-    if migrated_any {
-        save_vault(store, &vault)?;
-        delete_all_legacy(store)?;
+    let migration = migrate_legacy(store);
+    if migration.migrated_any {
+        save_vault(store, &migration.vault)?;
+        delete_migrated_legacy(store, &migration.unreadable_legacy_items);
     }
-    Ok(vault)
+    Ok(migration.vault)
 }
 
 fn parse_vault(raw: &str) -> Result<SecretsVault, String> {
@@ -222,16 +222,55 @@ fn save_vault(store: &mut impl VaultStore, vault: &SecretsVault) -> Result<(), S
     store.set_vault(&raw)
 }
 
-fn migrate_legacy(store: &mut impl VaultStore) -> Result<(SecretsVault, bool), String> {
+/// Outcome of sweeping the legacy per-field items.
+struct LegacyMigration {
+    vault: SecretsVault,
+    migrated_any: bool,
+    /// `(service, account)` pairs whose read failed (denied/cancelled prompt, keychain error). They
+    /// are skipped rather than aborting the whole load, and never deleted: the item may still hold
+    /// the user's only copy of that secret.
+    unreadable_legacy_items: Vec<(String, String)>,
+}
+
+/// Read one legacy item, recording (not propagating) a failed read so one bad item cannot block
+/// every other secret from loading.
+fn read_legacy_item_or_record_unreadable(
+    store: &impl VaultStore,
+    service: &str,
+    account: &str,
+    unreadable_legacy_items: &mut Vec<(String, String)>,
+) -> Option<String> {
+    match store.get_legacy(service, account) {
+        Ok(value) => trimmed(value),
+        Err(error) => {
+            eprintln!(
+                "secrets: skipping unreadable legacy keychain item {service}/{account}: {error}"
+            );
+            unreadable_legacy_items.push((service.to_string(), account.to_string()));
+            None
+        }
+    }
+}
+
+fn migrate_legacy(store: &impl VaultStore) -> LegacyMigration {
     let mut vault = SecretsVault::default();
     let mut migrated_any = false;
+    let mut unreadable_legacy_items = Vec::new();
 
     let sync_service = legacy_sync_keychain_service();
     for &provider in LEGACY_SYNC_PROVIDERS {
-        let access =
-            trimmed(store.get_legacy(sync_service, &account(provider, ACCESS_TOKEN_FIELD))?);
-        let refresh =
-            trimmed(store.get_legacy(sync_service, &account(provider, REFRESH_TOKEN_FIELD))?);
+        let access = read_legacy_item_or_record_unreadable(
+            store,
+            sync_service,
+            &account(provider, ACCESS_TOKEN_FIELD),
+            &mut unreadable_legacy_items,
+        );
+        let refresh = read_legacy_item_or_record_unreadable(
+            store,
+            sync_service,
+            &account(provider, REFRESH_TOKEN_FIELD),
+            &mut unreadable_legacy_items,
+        );
         if access.is_some() || refresh.is_some() {
             vault.sync.insert(
                 provider.to_string(),
@@ -245,14 +284,18 @@ fn migrate_legacy(store: &mut impl VaultStore) -> Result<(SecretsVault, bool), S
     }
 
     for &provider in LEGACY_LLM_PROVIDERS {
-        let api_key = trimmed(store.get_legacy(
+        let api_key = read_legacy_item_or_record_unreadable(
+            store,
             LEGACY_LLM_KEYCHAIN_SERVICE,
             &account(provider, API_KEY_FIELD),
-        )?);
-        let base_url = trimmed(store.get_legacy(
+            &mut unreadable_legacy_items,
+        );
+        let base_url = read_legacy_item_or_record_unreadable(
+            store,
             LEGACY_LLM_KEYCHAIN_SERVICE,
             &account(provider, BASE_URL_FIELD),
-        )?);
+            &mut unreadable_legacy_items,
+        );
         if api_key.is_some() || base_url.is_some() {
             vault
                 .llm
@@ -261,10 +304,23 @@ fn migrate_legacy(store: &mut impl VaultStore) -> Result<(SecretsVault, bool), S
         }
     }
 
-    Ok((vault, migrated_any))
+    LegacyMigration {
+        vault,
+        migrated_any,
+        unreadable_legacy_items,
+    }
 }
 
-fn delete_all_legacy(store: &mut impl VaultStore) -> Result<(), String> {
+/// Delete the legacy items once their contents live in the persisted vault.
+///
+/// Best effort: the vault item is already written, so later launches read it and never sweep the
+/// legacy items again; failing the whole load over a leftover item would lock the user out of
+/// secrets that were saved successfully.
+fn delete_migrated_legacy(
+    store: &mut impl VaultStore,
+    unreadable_legacy_items: &[(String, String)],
+) {
+    let mut legacy_items: Vec<(&str, String)> = Vec::new();
     let sync_service = legacy_sync_keychain_service();
     for &provider in LEGACY_SYNC_PROVIDERS {
         for field in [
@@ -273,15 +329,30 @@ fn delete_all_legacy(store: &mut impl VaultStore) -> Result<(), String> {
             OAUTH_STATE_FIELD,
             CODE_VERIFIER_FIELD,
         ] {
-            store.delete_legacy(sync_service, &account(provider, field))?;
+            legacy_items.push((sync_service, account(provider, field)));
         }
     }
     for &provider in LEGACY_LLM_PROVIDERS {
         for field in [API_KEY_FIELD, BASE_URL_FIELD] {
-            store.delete_legacy(LEGACY_LLM_KEYCHAIN_SERVICE, &account(provider, field))?;
+            legacy_items.push((LEGACY_LLM_KEYCHAIN_SERVICE, account(provider, field)));
         }
     }
-    Ok(())
+    for (service, account) in legacy_items {
+        let was_unreadable =
+            unreadable_legacy_items
+                .iter()
+                .any(|(skipped_service, skipped_account)| {
+                    skipped_service == service && *skipped_account == account
+                });
+        if was_unreadable {
+            continue;
+        }
+        if let Err(error) = store.delete_legacy(service, &account) {
+            eprintln!(
+                "secrets: could not delete migrated legacy keychain item {service}/{account}: {error}"
+            );
+        }
+    }
 }
 
 /// Process-lifetime in-memory mirror of the single vault item, plus every accessor the command
@@ -298,17 +369,37 @@ fn delete_all_legacy(store: &mut impl VaultStore) -> Result<(), String> {
 /// vault's contents already flow through command memory unencrypted (OAuth tokens go to the sync
 /// HTTP client, API keys to the LLM client, and the remembered book key to the in-memory PIN
 /// session), so holding the parsed document costs no additional exposure.
+///
+/// A failed load is cached too. Without that, a denied or cancelled keychain prompt (or a corrupt
+/// vault item) was retried on every secret read, so each sync pass and each LLM call prompted again.
+/// Only an explicit user action retries: every write (saving or clearing LLM credentials, finishing
+/// a sync connect, remembering or forgetting a PIN key) goes through [`Self::update`], which drops
+/// the cached failure and loads again.
 #[derive(Default)]
 pub struct CachedSecretsVault {
     /// `None` until the first access loads (and possibly migrates) the vault item.
     cached_vault: Option<SecretsVault>,
+    /// The error from this session's failed load, served to every read until a write retries.
+    cached_load_failure: Option<String>,
 }
 
 impl CachedSecretsVault {
     /// The vault, loaded through `store` on first access and served from memory afterwards.
     fn vault(&mut self, store: &mut impl VaultStore) -> Result<&SecretsVault, String> {
+        if let Some(failure) = &self.cached_load_failure {
+            return Err(format!(
+                "{failure} (the keychain could not be read earlier this session; save the \
+                 credentials again or reconnect to retry)"
+            ));
+        }
         if self.cached_vault.is_none() {
-            self.cached_vault = Some(load_vault(store)?);
+            match load_vault(store) {
+                Ok(vault) => self.cached_vault = Some(vault),
+                Err(error) => {
+                    self.cached_load_failure = Some(error.clone());
+                    return Err(error);
+                }
+            }
         }
         Ok(self
             .cached_vault
@@ -325,6 +416,10 @@ impl CachedSecretsVault {
         store: &mut impl VaultStore,
         mutate: impl FnOnce(&mut SecretsVault) -> bool,
     ) -> Result<(), String> {
+        // A write is an explicit user action, so it is the one place a cached load failure is
+        // retried. A load that fails again aborts the write: persisting a mutation of an empty
+        // stand-in would overwrite every secret already in the keychain item.
+        self.cached_load_failure = None;
         let mut vault = self.vault(store)?.clone();
         if mutate(&mut vault) {
             save_vault(store, &vault)?;
@@ -438,306 +533,13 @@ impl CachedSecretsVault {
 }
 
 #[cfg(test)]
-pub(crate) mod test_support {
-    use super::*;
-    use std::cell::Cell;
-    use std::collections::BTreeMap;
-
-    /// In-memory [`VaultStore`] for tests, counting vault reads so callers can assert the hot path
-    /// touches the keychain exactly once.
-    #[derive(Default)]
-    pub struct MemoryVaultStore {
-        vault: Option<String>,
-        legacy: BTreeMap<(String, String), String>,
-        vault_get_count: Cell<usize>,
-        vault_set_failure: Option<String>,
-    }
-
-    impl MemoryVaultStore {
-        pub fn vault_get_count(&self) -> usize {
-            self.vault_get_count.get()
-        }
-
-        /// Make every later `set_vault` fail, standing in for a denied/unavailable keychain.
-        pub fn fail_vault_writes(&mut self, message: &str) {
-            self.vault_set_failure = Some(message.to_string());
-        }
-
-        /// Seed a legacy per-field item as an older build would have written it.
-        pub fn seed_legacy(&mut self, service: &str, account: &str, value: &str) {
-            self.legacy.insert(
-                (service.to_string(), account.to_string()),
-                value.to_string(),
-            );
-        }
-
-        pub fn legacy_len(&self) -> usize {
-            self.legacy.len()
-        }
-    }
-
-    impl VaultStore for MemoryVaultStore {
-        fn get_vault(&self) -> Result<Option<String>, String> {
-            self.vault_get_count.set(self.vault_get_count.get() + 1);
-            Ok(self.vault.clone())
-        }
-
-        fn set_vault(&mut self, value: &str) -> Result<(), String> {
-            if let Some(message) = &self.vault_set_failure {
-                return Err(message.clone());
-            }
-            self.vault = Some(value.to_string());
-            Ok(())
-        }
-
-        fn get_legacy(&self, service: &str, account: &str) -> Result<Option<String>, String> {
-            Ok(self
-                .legacy
-                .get(&(service.to_string(), account.to_string()))
-                .cloned())
-        }
-
-        fn delete_legacy(&mut self, service: &str, account: &str) -> Result<(), String> {
-            self.legacy
-                .remove(&(service.to_string(), account.to_string()));
-            Ok(())
-        }
-    }
-}
+#[path = "secrets_test_support.rs"]
+pub(crate) mod test_support;
 
 #[cfg(test)]
-mod tests {
-    use super::test_support::MemoryVaultStore;
-    use super::*;
+#[path = "secrets_tests.rs"]
+mod tests;
 
-    fn dropbox_tokens() -> SyncTokens {
-        SyncTokens {
-            access_token: Some("access".to_string()),
-            refresh_token: Some("refresh".to_string()),
-        }
-    }
-
-    #[test]
-    fn vault_round_trips_sync_and_llm_secrets() {
-        let mut store = MemoryVaultStore::default();
-        let mut vault = CachedSecretsVault::default();
-        vault
-            .write_sync_tokens(&mut store, "dropbox", dropbox_tokens())
-            .unwrap();
-        vault
-            .write_llm_secret(
-                &mut store,
-                "anthropic",
-                LlmSecret {
-                    api_key: Some("sk-ant".to_string()),
-                    base_url: None,
-                },
-            )
-            .unwrap();
-
-        let tokens = vault
-            .read_sync_tokens(&mut store, "dropbox")
-            .unwrap()
-            .unwrap();
-        assert_eq!(tokens.access_token.as_deref(), Some("access"));
-        assert_eq!(tokens.refresh_token.as_deref(), Some("refresh"));
-        let secret = vault
-            .read_llm_secret(&mut store, "anthropic")
-            .unwrap()
-            .unwrap();
-        assert_eq!(secret.api_key.as_deref(), Some("sk-ant"));
-        assert!(vault
-            .read_llm_secret(&mut store, "openai_compatible")
-            .unwrap()
-            .is_none());
-    }
-
-    #[test]
-    fn cold_read_touches_vault_item_exactly_once() {
-        let mut store = MemoryVaultStore::default();
-        let mut vault = CachedSecretsVault::default();
-        let before = store.vault_get_count();
-
-        vault.read_sync_tokens(&mut store, "dropbox").unwrap();
-
-        assert_eq!(store.vault_get_count() - before, 1);
-    }
-
-    #[test]
-    fn cached_vault_serves_repeated_reads_without_touching_the_store_again() {
-        let mut store = MemoryVaultStore::default();
-        let mut seed = CachedSecretsVault::default();
-        seed.write_sync_tokens(&mut store, "dropbox", dropbox_tokens())
-            .unwrap();
-        let mut vault = CachedSecretsVault::default();
-
-        let before = store.vault_get_count();
-        for _ in 0..5 {
-            vault.read_sync_tokens(&mut store, "dropbox").unwrap();
-            vault.read_llm_secret(&mut store, "anthropic").unwrap();
-            vault.read_pinlock_key(&mut store, "book-1").unwrap();
-        }
-
-        // Reads across all three secret families share the one cached document.
-        assert_eq!(store.vault_get_count() - before, 1);
-    }
-
-    #[test]
-    fn write_is_visible_to_a_later_read_without_an_extra_store_get() {
-        let mut store = MemoryVaultStore::default();
-        let mut vault = CachedSecretsVault::default();
-        vault.read_sync_tokens(&mut store, "dropbox").unwrap();
-
-        vault
-            .write_sync_tokens(&mut store, "dropbox", dropbox_tokens())
-            .unwrap();
-        let after_write = store.vault_get_count();
-        let tokens = vault
-            .read_sync_tokens(&mut store, "dropbox")
-            .unwrap()
-            .unwrap();
-
-        assert_eq!(tokens.access_token.as_deref(), Some("access"));
-        assert_eq!(store.vault_get_count(), after_write);
-    }
-
-    #[test]
-    fn failed_store_write_does_not_poison_the_cache() {
-        let mut store = MemoryVaultStore::default();
-        let mut vault = CachedSecretsVault::default();
-        vault
-            .write_llm_secret(
-                &mut store,
-                "anthropic",
-                LlmSecret {
-                    api_key: Some("sk-original".to_string()),
-                    base_url: None,
-                },
-            )
-            .unwrap();
-        store.fail_vault_writes("keychain access denied");
-
-        let error = vault
-            .write_llm_secret(
-                &mut store,
-                "anthropic",
-                LlmSecret {
-                    api_key: Some("sk-rejected".to_string()),
-                    base_url: None,
-                },
-            )
-            .unwrap_err();
-
-        assert_eq!(error, "keychain access denied");
-        // The rejected value never reached the keychain, so it must not be served from memory either.
-        let secret = vault
-            .read_llm_secret(&mut store, "anthropic")
-            .unwrap()
-            .unwrap();
-        assert_eq!(secret.api_key.as_deref(), Some("sk-original"));
-    }
-
-    #[test]
-    fn migration_builds_vault_from_legacy_items_and_deletes_them() {
-        let mut store = MemoryVaultStore::default();
-        let sync_service = legacy_sync_keychain_service();
-        store.seed_legacy(
-            sync_service,
-            &account("dropbox", ACCESS_TOKEN_FIELD),
-            "access",
-        );
-        store.seed_legacy(
-            sync_service,
-            &account("dropbox", REFRESH_TOKEN_FIELD),
-            "refresh",
-        );
-        store.seed_legacy(
-            LEGACY_LLM_KEYCHAIN_SERVICE,
-            &account("openai_compatible", BASE_URL_FIELD),
-            "https://example.test/v1",
-        );
-
-        let vault = load_vault(&mut store).unwrap();
-
-        assert_eq!(
-            vault.sync.get("dropbox").unwrap().access_token.as_deref(),
-            Some("access")
-        );
-        assert_eq!(
-            vault.sync.get("dropbox").unwrap().refresh_token.as_deref(),
-            Some("refresh")
-        );
-        assert_eq!(
-            vault
-                .llm
-                .get("openai_compatible")
-                .unwrap()
-                .base_url
-                .as_deref(),
-            Some("https://example.test/v1")
-        );
-        // Legacy items are removed once migrated, and the migration does not run again.
-        assert_eq!(store.legacy_len(), 0);
-        assert!(store.get_vault().unwrap().is_some());
-    }
-
-    #[test]
-    fn absent_vault_with_no_legacy_items_yields_empty_vault_without_writing() {
-        let mut store = MemoryVaultStore::default();
-
-        let vault = load_vault(&mut store).unwrap();
-
-        assert_eq!(vault, SecretsVault::default());
-        // No secret was found, so no item is created — nothing to prompt for.
-        assert!(store.get_vault().unwrap().is_none());
-    }
-
-    #[test]
-    fn pinlock_key_round_trips_and_deletes() {
-        let mut store = MemoryVaultStore::default();
-        let mut vault = CachedSecretsVault::default();
-        assert!(vault
-            .read_pinlock_key(&mut store, "book-1")
-            .unwrap()
-            .is_none());
-
-        vault
-            .write_pinlock_key(
-                &mut store,
-                "book-1",
-                StoredBookKey {
-                    key_b64: "base64key".to_string(),
-                    key_id: "abcd1234".to_string(),
-                },
-            )
-            .unwrap();
-        let stored = vault
-            .read_pinlock_key(&mut store, "book-1")
-            .unwrap()
-            .unwrap();
-        assert_eq!(stored.key_id, "abcd1234");
-
-        vault.delete_pinlock_key(&mut store, "book-1").unwrap();
-        assert!(vault
-            .read_pinlock_key(&mut store, "book-1")
-            .unwrap()
-            .is_none());
-    }
-
-    #[test]
-    fn delete_sync_tokens_removes_provider_entry() {
-        let mut store = MemoryVaultStore::default();
-        let mut vault = CachedSecretsVault::default();
-        vault
-            .write_sync_tokens(&mut store, "dropbox", dropbox_tokens())
-            .unwrap();
-
-        vault.delete_sync_tokens(&mut store, "dropbox").unwrap();
-
-        // A fresh cache proves the removal reached the store, not just the cached copy.
-        assert!(CachedSecretsVault::default()
-            .read_sync_tokens(&mut store, "dropbox")
-            .unwrap()
-            .is_none());
-    }
-}
+#[cfg(test)]
+#[path = "secrets_tests_load_failure.rs"]
+mod tests_load_failure;
