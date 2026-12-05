@@ -676,8 +676,13 @@ fn capture_baseline(
     pack_version: &str,
 ) -> CoreResult<NoteBaseline> {
     let backend = crate::crdt::select_crdt_backend(&book.config.sync);
-    let actor = crate::sync::actor_id_for(&book.root)?;
-    let doc = backend.new_document(&actor, body);
+    // Seed under a peer derived from the note and the baseline text, not the device actor: a
+    // text-rebuilt seed under the device peer reuses (peer, counter) ids that this device's earlier
+    // history for the note already holds elsewhere. Deterministic, so every device importing the
+    // same pack body produces identical seed ops that merge without duplicating the text.
+    let baseline_actor =
+        crate::crdt::ActorId::new(format!("pack-baseline-{}-{}", id.ulid(), sha256_hex(body)));
+    let doc = backend.new_document(&baseline_actor, body);
     let snapshot = doc.snapshot()?;
     let sidecar = layout::crdt_sidecar_path(&book.root, id);
     write_atomic(&sidecar, &snapshot)?;

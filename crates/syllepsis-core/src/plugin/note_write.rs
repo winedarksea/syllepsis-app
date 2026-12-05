@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::app::commands;
 use crate::app::dto::NoteDto;
-use crate::error::CoreResult;
+use crate::error::{CoreError, CoreResult};
 use crate::model::ObjectType;
 use crate::storage::Book;
 
@@ -56,10 +56,19 @@ pub fn create_note(book: &Book, input: &CreateNoteInput) -> CoreResult<String> {
     Ok(updated.id)
 }
 
-/// Replace a note's body wholesale. Routes through [`commands::update_note`], so a locked note is
-/// still protected and the change is picked up by sync.
+/// Replace a note's body wholesale. Routes through [`commands::update_note`], so a lifecycle-locked
+/// note is still protected and the change is picked up by sync.
+///
+/// PIN-locked notes are refused outright: the DTO from `get_note` carries the note's own
+/// `encryption` metadata, which satisfies `update_note`'s key check, so the plugin's plaintext
+/// would overwrite the ciphertext. Plugins never hold the book key, so they can never write one.
 pub fn replace_body(book: &Book, note_id: &str, body: &str) -> CoreResult<()> {
     let current = commands::get_note(book, note_id)?;
+    if current.pin_locked {
+        return Err(CoreError::PinLock(format!(
+            "plugins cannot replace the body of PIN-locked note {note_id}"
+        )));
+    }
     commands::update_note(
         book,
         NoteDto {
@@ -73,6 +82,7 @@ pub fn replace_body(book: &Book, note_id: &str, body: &str) -> CoreResult<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::storage::NoteStore;
     use tempfile::tempdir;
 
     fn book() -> (tempfile::TempDir, Book) {
@@ -114,5 +124,29 @@ mod tests {
         .unwrap();
         replace_body(&book, &id, "after").unwrap();
         assert_eq!(commands::get_note(&book, &id).unwrap().body, "after");
+    }
+
+    #[test]
+    fn replace_body_refuses_a_pin_locked_note_and_keeps_its_ciphertext() {
+        let (_dir, book) = book();
+        let key = crate::app::pinlock::set_book_pin(&book, "1234", None).unwrap();
+        let id = create_note(
+            &book,
+            &CreateNoteInput {
+                title: "Diary".to_string(),
+                body: "secret".to_string(),
+                ..CreateNoteInput::default()
+            },
+        )
+        .unwrap();
+        crate::app::pinlock::set_note_pin_locked(&book, &id, true, &key).unwrap();
+
+        assert!(replace_body(&book, &id, "plugin plaintext").is_err());
+        let stored = book
+            .store
+            .read_note(&crate::id::NoteId::parse(&id).unwrap())
+            .unwrap();
+        let decrypted = crate::pinlock::decrypt_note(&stored, &key).unwrap();
+        assert_eq!(decrypted.body, "secret");
     }
 }
