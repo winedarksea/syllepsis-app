@@ -463,3 +463,8 @@ mod llm_routing_tests {
         assert_eq!(routing.import_split, ModelRef::local_builtin());
     }
 }
+
+// Accepted ranges and `validate()` for each sub-config live in a sibling file to keep this one
+// focused on the persisted shape.
+mod validation;
+pub use validation::ConfigValidationError;
