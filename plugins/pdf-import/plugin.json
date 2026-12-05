@@ -6,6 +6,5 @@
   "description": "Extracts plain text from a PDF and feeds it into the Note Importer to chunk into notes.",
   "kind": "import_source",
   "entry_wasm": "pdf_import.wasm",
-  "import_extensions": ["pdf"],
-  "capabilities": ["note_write"]
+  "import_extensions": ["pdf"]
 }

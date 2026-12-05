@@ -93,3 +93,32 @@ describe('editor return navigation', () => {
     expect(useStore.getState().desktopSidebarCollapsed).toBe(false);
   });
 });
+
+describe('opening a book resets per-book state', () => {
+  it('setBook while another book is open clears the previous book state', () => {
+    useStore.getState().setBook({ name: 'A', path: '/books/a', open_warning: null });
+    useStore.setState({
+      view: 'worlds',
+      activeWorld: 'world-a',
+      activeCategory: 'garden',
+      editingNoteId: 'note-a',
+      commentaryFocusId: 'commentary-a',
+      editorReturnView: 'graph',
+      categories: [{ name: 'garden', long_name: 'Garden', heading_level: 1 }],
+      unsortedCount: 4,
+    });
+
+    useStore.getState().setBook({ name: 'B', path: '/books/b', open_warning: null });
+
+    const state = useStore.getState();
+    expect(state.book?.path).toBe('/books/b');
+    expect(state.view).toBe('unsorted');
+    expect(state.activeWorld).toBeNull();
+    expect(state.activeCategory).toBeNull();
+    expect(state.editingNoteId).toBeNull();
+    expect(state.commentaryFocusId).toBeNull();
+    expect(state.editorReturnView).toBeNull();
+    expect(state.categories).toEqual([]);
+    expect(state.unsortedCount).toBe(0);
+  });
+});

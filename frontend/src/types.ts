@@ -1272,10 +1272,19 @@ export interface TextImportCommitRequest {
   frontmatter?: TextImportFrontmatter | null;
 }
 
+/** An I/O error stopped the write: this item and every later one were not saved. */
+export interface TextImportCommitFailure {
+  item_position: number;
+  message: string;
+}
+
 export interface TextImportReport {
   imported: string[];
+  /** Positions in `request.items` of the saved items, in the same order as `imported`. */
+  imported_item_positions: number[];
   created_categories: string[];
   first_note_id?: string | null;
+  failure: TextImportCommitFailure | null;
 }
 
 // Deterministic keyword suggestion over preview items (text_import::keywords).

@@ -9,6 +9,7 @@ use std::path::PathBuf;
 
 use syllepsis_core::app::plugin as app_plugin;
 use syllepsis_core::app::text_import::TextImportOptions;
+use syllepsis_core::config::PluginSandboxConfig;
 use syllepsis_core::plugin::{PluginHost, PluginRegistry};
 
 fn dist_dir() -> Option<PathBuf> {
@@ -30,7 +31,7 @@ fn syntax_highlight_plugin_renders_html() {
         registry.get("syntax-highlight").is_some(),
         "syntax-highlight plugin should be discovered in {dist:?}"
     );
-    let host = PluginHost::load(&registry);
+    let host = PluginHost::load(&registry, &PluginSandboxConfig::default());
     let disabled = HashSet::new();
     let html =
         app_plugin::run_render_plugin(&host, &registry, &disabled, "rust", "fn main() {}").unwrap();
@@ -60,7 +61,7 @@ fn pdf_import_plugin_executes_through_the_host() {
         registry.get("pdf-import").is_some(),
         "pdf-import plugin should be discovered in {dist:?}"
     );
-    let host = PluginHost::load(&registry);
+    let host = PluginHost::load(&registry, &PluginSandboxConfig::default());
     let disabled = HashSet::new();
     // Feeding non-PDF bytes proves the import call path runs the WASM (the plugin parses and
     // returns an error), which surfaces as a plugin error rather than panicking or hanging.

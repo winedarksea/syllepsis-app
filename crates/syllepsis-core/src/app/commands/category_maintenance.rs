@@ -1,0 +1,136 @@
+//! Category files: create/delete, declaring categories that notes reference, and removing bare
+//! categories nothing references any more.
+//!
+//! Usage comes from a book scan, and that scan skips note files that do not parse (a git conflict
+//! in the frontmatter, a hand-edit typo). Those files can still use a category, so while any load
+//! issue is outstanding a category is never deleted on the strength of "no parsed note uses it".
+
+use std::collections::{BTreeSet, HashSet};
+
+use crate::error::{CoreError, CoreResult};
+use crate::model::{Category, PriorRef};
+use crate::storage::{Book, NoteStore};
+
+/// Create or overwrite a category.
+///
+/// Unknown category-file keys are backend-owned: an overwrite keeps the stored ones (the client
+/// may have rebuilt the object without them) and a new category starts with none, so stray client
+/// fields are never persisted.
+pub fn create_category(book: &Book, mut category: Category) -> CoreResult<()> {
+    category.extra = match book.store.read_category(&category.name) {
+        Ok(stored) => stored.extra,
+        Err(CoreError::NotFound(_)) => Default::default(),
+        Err(error) => return Err(error),
+    };
+    book.store.write_category(&category)
+}
+
+/// Delete a category only when no notes or category hierarchy edges still depend on it, and only
+/// when every note and category file parsed (an unparseable one might be the remaining user).
+pub fn delete_category(book: &Book, name: &str) -> CoreResult<()> {
+    book.store.read_category(name)?;
+    let Some(referenced) = scan_referenced_category_names(book)? else {
+        let unreadable_paths: Vec<String> = book
+            .store
+            .load_issues()
+            .into_iter()
+            .map(|issue| issue.path)
+            .collect();
+        return Err(CoreError::InvalidBook(format!(
+            "category '{name}' cannot be deleted while some files cannot be read (they may still \
+             use it): {}",
+            unreadable_paths.join(", ")
+        )));
+    };
+    if referenced.contains(name) {
+        return Err(CoreError::InvalidBook(format!(
+            "category '{name}' is still used by notes or category structure"
+        )));
+    }
+    book.store.delete_category(name)
+}
+
+/// Remove bare categories (no user-set fields) that nothing references. One scan per call; skipped
+/// entirely while any file failed to load, since its references are unknown.
+pub(super) fn cleanup_unused_default_categories(book: &Book) -> CoreResult<()> {
+    let Some(referenced) = scan_referenced_category_names(book)? else {
+        return Ok(());
+    };
+    for category in book.store.categories()? {
+        if !category_has_user_meaningful_fields(&category) && !referenced.contains(&category.name) {
+            book.store.delete_category(&category.name)?;
+        }
+    }
+    Ok(())
+}
+
+/// Every category name referenced by a note's categories, a note's prior target, or another
+/// category's `parent`. `None` when the scan reported load issues, so the set is incomplete.
+fn scan_referenced_category_names(book: &Book) -> CoreResult<Option<HashSet<String>>> {
+    let mut referenced = HashSet::new();
+    for note in book.store.read_all_notes()? {
+        if let Some(PriorRef::Category(category)) = note.prior.map(|prior| prior.target) {
+            referenced.insert(category);
+        }
+        referenced.extend(note.categories);
+    }
+    for category in book.store.categories()? {
+        if let Some(parent) = category.parent {
+            referenced.insert(parent);
+        }
+    }
+    if !book.store.load_issues().is_empty() {
+        return Ok(None);
+    }
+    Ok(Some(referenced))
+}
+
+fn category_has_user_meaningful_fields(category: &Category) -> bool {
+    let display_name = category.long_name.trim();
+    (!display_name.is_empty() && display_name != category.name)
+        || category.icon.is_some()
+        || category.location.is_some()
+        || category.region.is_some()
+        || category.parent.is_some()
+        || category.hidden
+        || category.exclude_from_search
+        || category.exclude_from_publish
+}
+
+/// Declare a category file for any category referenced by a note that does not yet have one.
+/// Without this, a `#tag` added to a note only lives in the note's frontmatter and never appears
+/// in the sidebar (which lists declared categories). Existing category files are left untouched so
+/// user customizations (icon, long name, privacy) survive.
+pub(super) fn ensure_categories_declared(book: &Book, categories: &[String]) -> CoreResult<()> {
+    for name in categories {
+        if name.trim().is_empty() {
+            continue;
+        }
+        match book.store.read_category(name) {
+            Ok(_) => {}
+            Err(CoreError::NotFound(_)) => {
+                book.store.write_category(&Category::new(name.clone()))?
+            }
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn hydrate_categories_from_note_metadata(book: &Book) -> CoreResult<()> {
+    let mut referenced_categories = BTreeSet::new();
+    for note in book.store.read_all_notes()? {
+        referenced_categories.extend(
+            note.categories
+                .into_iter()
+                .filter(|category| !category.trim().is_empty()),
+        );
+        if let Some(PriorRef::Category(category)) = note.prior.map(|prior| prior.target) {
+            if !category.trim().is_empty() {
+                referenced_categories.insert(category);
+            }
+        }
+    }
+    let referenced_categories: Vec<String> = referenced_categories.into_iter().collect();
+    ensure_categories_declared(book, &referenced_categories)
+}

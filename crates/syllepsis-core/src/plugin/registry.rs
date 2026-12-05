@@ -93,6 +93,10 @@ fn scan_dir(dir: &Path, source: PluginSource) -> Vec<InstalledPlugin> {
         Err(_) => return found, // a missing user dir is normal, not an error.
     };
     for entry in entries.flatten() {
+        // Dot-prefixed entries are hidden/temporary (e.g. an interrupted install's staging dir).
+        if entry.file_name().to_string_lossy().starts_with('.') {
+            continue;
+        }
         let manifest_path = entry.path().join(MANIFEST_FILE_NAME);
         if !manifest_path.is_file() {
             continue;
@@ -181,6 +185,14 @@ mod tests {
         let registry = PluginRegistry::discover(Some(builtin.path()), Some(user.path()));
         assert_eq!(registry.all().len(), 1);
         assert_eq!(registry.get("shared").unwrap().source, PluginSource::User);
+    }
+
+    #[test]
+    fn skips_dot_prefixed_directories_such_as_interrupted_installs() {
+        let dir = tempdir().unwrap();
+        write_plugin(dir.path(), ".installing-x-01", "import_source", &[]);
+        let registry = PluginRegistry::discover(Some(dir.path()), None);
+        assert!(registry.all().is_empty());
     }
 
     #[test]

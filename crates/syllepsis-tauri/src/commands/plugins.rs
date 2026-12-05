@@ -3,7 +3,7 @@
 //! file is the Tauri-shaped shell around it (state access, file I/O, error stringification).
 
 use std::collections::HashSet;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use tauri::{AppHandle, Manager, State};
@@ -11,10 +11,13 @@ use tauri::{AppHandle, Manager, State};
 use syllepsis_core::app::plugin::{self as app_plugin, PluginDescriptor};
 use syllepsis_core::app::text_import::{TextImportOptions, TextImportPreview};
 #[cfg(not(target_os = "android"))]
+use syllepsis_core::config::PluginSandboxConfig;
+#[cfg(not(target_os = "android"))]
 use syllepsis_core::plugin::PluginHost;
 use syllepsis_core::plugin::PluginRegistry;
 
 use crate::book_lock::lock_book;
+use crate::commands::text_import::PickedFileAllowlist;
 use crate::state::AppState;
 
 /// Dev/test override for the built-in plugin directory (mirrors `SYLLEPSIS_MODEL_CACHE`). When set,
@@ -66,7 +69,7 @@ impl PluginRuntime {
             }
         }
         #[cfg(not(target_os = "android"))]
-        let host = PluginHost::load(&registry);
+        let host = PluginHost::load(&registry, &PluginSandboxConfig::default());
         PluginRuntime {
             registry,
             #[cfg(not(target_os = "android"))]
@@ -180,22 +183,35 @@ pub fn set_plugin_enabled(
     save_disabled_ids(&plugins.prefs_path, &ids)
 }
 
-/// Copy a `.wasm` plugin file into the user plugin directory. The plugin loads on next launch.
+/// Install a plugin into the user plugin directory as `<id>/{plugin.json, <entry>.wasm}`, the
+/// layout discovery scans. `source_path` must be a file the user picked in a dialog: the plugin's
+/// `.wasm` (its sibling `plugin.json` is read with it) or its `plugin.json`. Returns the plugin's
+/// display name. The plugin loads on next launch.
 #[tauri::command]
-pub fn install_user_plugin(app: AppHandle, source_path: String) -> Result<String, String> {
+pub fn install_user_plugin(
+    app: AppHandle,
+    picked_files: State<PickedFileAllowlist>,
+    source_path: String,
+) -> Result<String, String> {
     let user_dir = app
         .path()
         .app_data_dir()
         .map_err(|e| format!("app_data_dir: {e}"))?
         .join("plugins");
-    std::fs::create_dir_all(&user_dir).map_err(|e| format!("create plugins dir: {e}"))?;
-    let source = std::path::Path::new(&source_path);
-    let file_name = source
-        .file_name()
-        .ok_or_else(|| "invalid source path".to_string())?;
-    let dest = user_dir.join(file_name);
-    std::fs::copy(source, &dest).map_err(|e| format!("install plugin: {e}"))?;
-    Ok(file_name.to_string_lossy().into_owned())
+    install_picked_plugin(&picked_files, &user_dir, &source_path)
+}
+
+/// Install from a webview-supplied path only if the user picked it, so an injected script cannot
+/// install an arbitrary on-disk module as a plugin.
+fn install_picked_plugin(
+    picked_files: &PickedFileAllowlist,
+    user_plugin_dir: &Path,
+    source_path: &str,
+) -> Result<String, String> {
+    let picked_source = picked_files.require_picked_file(source_path)?;
+    let manifest = syllepsis_core::plugin::install_user_plugin(user_plugin_dir, &picked_source)
+        .map_err(|e| e.to_string())?;
+    Ok(manifest.name)
 }
 
 /// Render a fenced code block with the renderer plugin that claims `language`. Returns the
@@ -242,6 +258,7 @@ pub fn run_render_plugin(
 pub fn preview_plugin_import(
     state: State<AppState>,
     plugins: State<PluginRuntime>,
+    picked_files: State<PickedFileAllowlist>,
     plugin_id: String,
     path: String,
     options: TextImportOptions,
@@ -249,7 +266,7 @@ pub fn preview_plugin_import(
     if let Some(book) = lock_book(&state.book).as_ref() {
         plugins.host.set_book_root(Some(book.root.clone()));
     }
-    let bytes = std::fs::read(&path).map_err(|e| format!("read import file {path}: {e}"))?;
+    let bytes = read_picked_plugin_import_file(&picked_files, &path)?;
     // Snapshot disabled set before entering WASM (releases the lock before the call).
     let disabled = plugins.disabled_ids.lock().unwrap().clone();
     app_plugin::import_via_plugin(
@@ -263,6 +280,16 @@ pub fn preview_plugin_import(
     .map_err(|e| e.to_string())
 }
 
+/// Read the file to import only if the user picked it in a dialog (the webview supplies the path).
+#[cfg(not(target_os = "android"))]
+fn read_picked_plugin_import_file(
+    picked_files: &PickedFileAllowlist,
+    path: &str,
+) -> Result<Vec<u8>, String> {
+    let canonical_path = picked_files.require_picked_file(path)?;
+    std::fs::read(&canonical_path).map_err(|e| format!("read import file {path}: {e}"))
+}
+
 #[cfg(target_os = "android")]
 #[tauri::command]
 pub fn preview_plugin_import(
@@ -274,3 +301,7 @@ pub fn preview_plugin_import(
 ) -> Result<TextImportPreview, String> {
     Err("WASM plugins are not supported on Android".to_string())
 }
+
+#[cfg(test)]
+#[path = "plugins_tests.rs"]
+mod tests;
