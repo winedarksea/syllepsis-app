@@ -128,18 +128,18 @@ fn concurrent_locked_note_edits_keep_ciphertext_and_nonce_metadata_paired() {
     a.book.store.refresh().unwrap();
     b.book.store.refresh().unwrap();
 
-    // The preserved loser copy carries the same note id, so the store refuses that id until the
-    // user resolves the duplicate (storage/store_duplicates.rs). Simulate that resolution.
+    // The losing ciphertext cannot take a fresh id (its ulid is bound into the AEAD associated
+    // data), so it is preserved under a non-`.md` name the note scan never indexes: the live note
+    // stays openable on both devices without any manual cleanup.
     for device in [&a, &b] {
-        assert!(device.book.store.read_note(&note.id).is_err());
-        for path in all_files(&device.book.root) {
-            if path.to_string_lossy().contains(".conflict-")
-                && path.extension().is_some_and(|ext| ext == "md")
-            {
-                std::fs::remove_file(path).unwrap();
-            }
-        }
-        device.book.store.refresh().unwrap();
+        let preserved_locked_copies = all_files(&device.book.root)
+            .into_iter()
+            .filter(|path| {
+                let name = path.to_string_lossy();
+                name.contains(".conflict-") && name.ends_with(".md.txt")
+            })
+            .count();
+        assert_eq!(preserved_locked_copies, 1, "the losing ciphertext is kept");
     }
 
     let final_a = a.book.store.read_note(&note.id).unwrap();

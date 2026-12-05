@@ -13,10 +13,20 @@
 //! *truly* concurrent on the same note. It does not merge concurrent edits to different paragraphs
 //! the way the optional Loro backend does; it picks one whole-body winner. That is a real, honest
 //! convergence strategy (the one Git LFS pointers, Drive, and many sync systems use), not a stub.
+//!
+//! The clock alone cannot tell a *sequential* edit (made on top of the other replica's text) from a
+//! *concurrent* one, and silently dropping a concurrent body would lose the user's words. So each
+//! snapshot also carries a version vector (`seen`: actor -> its latest write this replica has
+//! incorporated). When neither side's vector covers the other, the edits were concurrent and
+//! [`NoteCrdt::merge_reporting_discarded_concurrent_edit`] hands the losing body back so the sync
+//! engine can keep it as a conflict copy. The winner is still the clock max, so the merge result
+//! itself stays a pure, order-independent function of the inputs.
+
+use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::crdt::{ActorId, CrdtBackend, NoteCrdt};
+use crate::crdt::{ActorId, CrdtBackend, DiscardedConcurrentEdit, MergeDiscardedSide, NoteCrdt};
 use crate::error::{CoreError, CoreResult};
 
 /// A hybrid logical clock stamping each register write. Ordered as the tuple
@@ -32,6 +42,14 @@ impl Hlc {
     /// Total-order key. Deliberately by value/borrow so it can feed `max`/`cmp` directly.
     fn key(&self) -> (u64, u64, &str) {
         (self.wall_ms, self.counter, self.actor.as_str())
+    }
+
+    /// This clock's position in its actor's version-vector entry.
+    fn stamp(&self) -> ClockStamp {
+        ClockStamp {
+            wall_ms: self.wall_ms,
+            counter: self.counter,
+        }
     }
 
     /// Advance for a *local* write at wall time `now_ms`. Monotonic: time never goes backwards
@@ -53,20 +71,45 @@ impl Hlc {
     }
 }
 
-/// The on-disk sidecar shape: the winning text and the clock that stamped it. JSON so the sidecar
-/// is inspectable and, crucially, serializes to **identical bytes for identical state** (fixed
-/// field order, no maps) — what lets the sync engine detect "nothing changed" and avoid loops.
+/// One actor's latest write, as recorded in a version vector. Ordered `(wall_ms, counter)`, the
+/// same order [`Hlc::key`] uses within one actor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+struct ClockStamp {
+    wall_ms: u64,
+    counter: u64,
+}
+
+/// Actor -> the latest write by that actor this replica has incorporated. A `BTreeMap` so it
+/// serializes in a fixed (sorted) order.
+type VersionVector = BTreeMap<String, ClockStamp>;
+
+/// True if `covering` has incorporated every write `covered` has.
+fn version_vector_covers(covering: &VersionVector, covered: &VersionVector) -> bool {
+    covered
+        .iter()
+        .all(|(actor, stamp)| covering.get(actor).is_some_and(|have| have >= stamp))
+}
+
+/// The on-disk sidecar shape: the winning text, the clock that stamped it, and the version vector
+/// of writes it has seen. JSON so the sidecar is inspectable and, crucially, serializes to
+/// **identical bytes for identical state** (fixed field order, sorted map) — what lets the sync
+/// engine detect "nothing changed" and avoid loops.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 struct LwwSnapshot {
     text: String,
     clock: Hlc,
+    seen: VersionVector,
 }
 
 /// A note body as an LWW register. See the module docs.
+///
+/// Invariant: `clock` is the greatest write in `seen` (a local write ticks past every clock seen;
+/// a merge keeps the larger clock and the union of both vectors).
 pub struct LwwTextDocument {
     actor: String,
     text: String,
     clock: Hlc,
+    seen: VersionVector,
 }
 
 impl LwwTextDocument {
@@ -77,10 +120,12 @@ impl LwwTextDocument {
             counter: 0,
             actor: actor.clone(),
         };
+        let seen = VersionVector::from([(actor.clone(), clock.stamp())]);
         LwwTextDocument {
             actor,
             text: text.to_string(),
             clock,
+            seen,
         }
     }
 
@@ -91,6 +136,7 @@ impl LwwTextDocument {
             actor: actor.as_str().to_string(),
             text: parsed.text,
             clock: parsed.clock,
+            seen: parsed.seen,
         })
     }
 
@@ -101,7 +147,42 @@ impl LwwTextDocument {
             return; // idempotent: re-applying the current value must not bump the clock.
         }
         self.clock = self.clock.tick_local(now_ms, &self.actor);
+        self.seen.insert(self.actor.clone(), self.clock.stamp());
         self.text = new_text.to_string();
+    }
+
+    /// Merge `other` (max over the clock, union of the version vectors), returning the body the
+    /// merge discarded when the two writes were concurrent and their texts differ.
+    fn merge_snapshot(&mut self, other: LwwSnapshot) -> Option<DiscardedConcurrentEdit> {
+        let concurrent = !version_vector_covers(&self.seen, &other.seen)
+            && !version_vector_covers(&other.seen, &self.seen);
+        let incoming_wins = other.clock.key() > self.clock.key();
+        let discarded = if !concurrent || other.text == self.text {
+            None
+        } else if incoming_wins {
+            Some(DiscardedConcurrentEdit {
+                side: MergeDiscardedSide::Local,
+                text: self.text.clone(),
+            })
+        } else {
+            Some(DiscardedConcurrentEdit {
+                side: MergeDiscardedSide::Incoming,
+                text: other.text.clone(),
+            })
+        };
+        for (actor, stamp) in other.seen {
+            let entry = self.seen.entry(actor).or_insert(stamp);
+            if stamp > *entry {
+                *entry = stamp;
+            }
+        }
+        // Both replicas adopt the same (text, clock) so a subsequent local edit on either device
+        // supersedes it cleanly.
+        if incoming_wins {
+            self.text = other.text;
+            self.clock = other.clock;
+        }
+        discarded
     }
 }
 
@@ -122,20 +203,23 @@ impl NoteCrdt for LwwTextDocument {
         let snap = LwwSnapshot {
             text: self.text.clone(),
             clock: self.clock.clone(),
+            seen: self.seen.clone(),
         };
         serde_json::to_vec(&snap).map_err(|e| CoreError::Sync(format!("encode lww sidecar: {e}")))
     }
 
     fn merge(&mut self, snapshot: &[u8]) -> CoreResult<()> {
+        self.merge_reporting_discarded_concurrent_edit(snapshot)
+            .map(|_| ())
+    }
+
+    fn merge_reporting_discarded_concurrent_edit(
+        &mut self,
+        snapshot: &[u8],
+    ) -> CoreResult<Option<DiscardedConcurrentEdit>> {
         let other: LwwSnapshot = serde_json::from_slice(snapshot)
             .map_err(|e| CoreError::Sync(format!("decode lww sidecar: {e}")))?;
-        // max over the total order: the larger clock's text wins, and both replicas adopt that same
-        // (text, clock) so a subsequent local edit on either device supersedes it cleanly.
-        if other.clock.key() > self.clock.key() {
-            self.text = other.text;
-            self.clock = other.clock;
-        }
-        Ok(())
+        Ok(self.merge_snapshot(other))
     }
 }
 
@@ -179,6 +263,7 @@ mod tests {
                 counter,
                 actor: actor.to_string(),
             },
+            seen: VersionVector::from([(actor.to_string(), ClockStamp { wall_ms, counter })]),
         })
         .unwrap()
     }
@@ -192,6 +277,7 @@ mod tests {
             counter: 0,
             actor: actor.to_string(),
         };
+        d.seen = VersionVector::from([(actor.to_string(), d.clock.stamp())]);
         d
     }
 
@@ -239,11 +325,15 @@ mod tests {
 
         // Base docs sit at an earlier wall time, so both incoming edits supersede the base.
         let mut left = doc_at("a", "base", 1_000);
+        let left_base_snapshot = left.snapshot().unwrap();
         left.merge(&sa).unwrap();
         left.merge(&sb).unwrap();
         left.merge(&sb).unwrap(); // idempotent: a second merge of the same snapshot changes nothing
 
-        let mut right = doc_at("z", "base", 1_000);
+        // Both replicas start from the same base state (as two synced devices do), so after merging
+        // the same set of writes their vectors, and so their snapshot bytes, must agree.
+        let mut right =
+            LwwTextDocument::from_snapshot(&ActorId::new("z"), &left_base_snapshot).unwrap();
         right.merge(&sb).unwrap();
         right.merge(&sa).unwrap();
 
@@ -257,3 +347,7 @@ mod tests {
         assert_eq!(left.snapshot().unwrap(), right.snapshot().unwrap());
     }
 }
+
+#[cfg(test)]
+#[path = "lww_tests_concurrent.rs"]
+mod tests_concurrent;
