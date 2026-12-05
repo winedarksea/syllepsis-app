@@ -31,13 +31,23 @@ Full support needs both sync engines to become metadata-aware plus a cloud clean
 
 Syllepsis uses OAuth authorization-code flow with PKCE. A user only chooses **Authorize**,
 approves access in the provider's browser page, and returns to the app. Access and refresh tokens
-are stored in the operating system keychain. Reconnect repeats the same flow if access is revoked.
+are kept in one OS keychain item on desktop. Android has no keychain backend yet, so its tokens live
+in memory and last only for the app session. Reconnect repeats the same flow if access is revoked.
 
 The Syllepsis project must register one public/native OAuth application with each provider. OAuth
-client IDs identify the app and are safe to bundle; desktop applications must not bundle client
-secrets. Put the registered client IDs in
+client IDs identify the app and are safe to bundle. Put the registered client IDs in
 `crates/syllepsis-tauri/oauth-client-ids.json`. This file is compiled into both `tauri dev` and
-packaged builds.
+packaged builds. An empty `client_id` means the provider is not configured; OneDrive's is empty
+today, so Connect reports it as not configured.
+
+**Google Drive is the exception to "no client secret".** Its Desktop OAuth client rejects the token
+exchange without a `client_secret`, so release builds bake the secret in at compile time from
+`SYLLEPSIS_GOOGLE_DRIVE_CLIENT_SECRET` (the `GDRIVE_CLIENT_SECRET` CI secret, see
+[release.md](release.md); the Android workflow sets the same variable). Dropbox and OneDrive use
+PKCE only and carry no secret. The baked value is the lowest-precedence source: a runtime
+`SYLLEPSIS_GOOGLE_DRIVE_CLIENT_SECRET` env var, or `google_drive.client_secret` in the gitignored
+`crates/syllepsis-tauri/oauth-client-ids.local.json`, overrides it for development. The code
+treats the secret as non-confidential because PKCE protects the flow.
 
 The desktop app listens on these loopback callback URIs:
 
@@ -74,12 +84,12 @@ Built behind two seams mirroring the embeddings/LLM pattern (`crates/syllepsis-c
 - **`NoteCrdt` / `CrdtBackend`** — per-note convergent documents. Each note carries a CRDT **sidecar** at `_crdt/{ulid}.crdt` (keyed on the ulid so a retitle/move never orphans it). The sidecar — not the markdown — is the cross-device merge authority; markdown is the source of truth for *local* edits and is rendered from the merged sidecar.
   - **Default backend `lww`** (always compiled): a last-writer-wins register over the whole body, keyed by a hybrid logical clock `(wall_ms, counter, actor)`. A genuine CRDT (total-order `max` — commutative/associative/idempotent), correct for the primary one-user/many-devices target. Whole-body winner, not paragraph-level merge.
   - **Backend `loro`** (optional `loro` Cargo feature): the fine-grained text CRDT — concurrent edits to *different* regions of a note both survive.
-- **`SyncProvider`** — the user-owned remote reduced to list/get/put/delete over book-relative paths. Default impl **`LocalFolderSync`** (a synced folder is exactly how the Drive/Dropbox desktop clients expose the cloud; revision = content sha256). Google Drive / GitHub are advertised in `provider_descriptors()` for the UI but not yet wired (honestly flagged `implemented: false`).
+- **`SyncProvider`** — the user-owned remote reduced to list/get/put/delete over book-relative paths. Default impl **`LocalFolderSync`** (a synced folder is exactly how the Drive/Dropbox desktop clients expose the cloud; revision = content sha256). Google Drive, Dropbox, and OneDrive are wired in the Tauri shell through OpenDAL (`commands/sync.rs`, see the OAuth section above). GitHub has no `SyncProvider` yet. The `implemented` flags in the core `provider_descriptors()` list predate that wiring and still mark Google Drive and GitHub unimplemented.
 - **`SyncEngine`** — one pass: reconcile markdown→sidecars, fingerprint local + list remote, run a **pure planner** (`sync::plan`) over per-file state, then apply push/pull/**merge**/**conflict**/delete. Concurrent note bodies merge through their sidecars; non-mergeable files (categories, `_book.md`, …) get a deterministic `.conflict-{hash}` copy (winner = greater content hash, so both devices converge on the same pair). Per-device **`SyncState`** under `_sync/` (never synced) records last-synced fingerprints so an unchanged file is skipped — **infinite-write-loop prevention** is "skip when neither side changed".
 
 Storage: `_crdt/` (sidecars) is synced but git-ignored; `_sync/` (per-device state + actor id) is local-only. Both are excluded from the note scan. Binary assets are tracked by UUID sidecars (`sync::assets`), not CRDT'd.
 
-Known POC limitations: concurrent *frontmatter* (metadata) edits last-writer-win (only the body merges); the cloud HTTP providers and git integration are not implemented yet.
+Known POC limitations: concurrent *frontmatter* (metadata) edits last-writer-win (only the body merges). OneDrive cannot connect until its client ID is filled in.
 
 ### Conflict Management
 - Actively manage cloud conflict files: merge and delete (identified by UUID).
@@ -102,7 +112,10 @@ Git is a dependency but used differently from standard version control:
 - **Commits** are more like official versions or releases — deliberate, meaningful snapshots.
 - **Saves and cloud syncs** (e.g. to Drive) happen in near-real time, below the commit level.
 
-Potential Rust crate: `git2`.
+Implemented in `app/git.rs` by shelling out to the installed `git` CLI (status, init, stage and
+commit, push, pull), not via the `git2` crate. Git is an external tool by design: failures surface
+with a hint so the user can finish in a terminal. Git is not a `SyncProvider`, so it does not run
+near-real-time sync.
 
 ## Data Integrity & Testing
 
