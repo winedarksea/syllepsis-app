@@ -165,6 +165,23 @@ export function useImportLlmSplit({ backendItems, previewGeneration, onError, on
     onChoiceEdited();
   }, [jobs, onChoiceEdited]);
 
+  /**
+   * Unchecks proposals that were already saved, so a retry after a partial commit does not save
+   * them again. Does not count as a preview edit: the saved notes are the record of this choice.
+   */
+  const uncheckSavedProposals = useCallback((savedProposals: { chunkIndex: number; proposalIndex: number }[]) => {
+    setProposalChecks((current) => {
+      const next = { ...current };
+      savedProposals.forEach(({ chunkIndex, proposalIndex }) => {
+        const jobProposals = jobs[chunkIndex]?.proposed ?? [];
+        const checks = [...(next[chunkIndex] ?? jobProposals.map(() => true))];
+        checks[proposalIndex] = false;
+        next[chunkIndex] = checks;
+      });
+      return next;
+    });
+  }, [jobs]);
+
   const chunkByPosition = useMemo(() => {
     const map = new Map<number, TextImportLlmChunk>();
     chunks?.forEach((chunk) => chunk.item_indices.forEach((position) => map.set(position, chunk)));
@@ -176,6 +193,6 @@ export function useImportLlmSplit({ backendItems, previewGeneration, onError, on
     promptOverride, setPromptOverride, chunkMaxChars, setChunkMaxChars,
     chunks, jobs, chunkSides, proposalChecks, chunkByPosition,
     running, progress,
-    reset, runAll, runChunk, cancel, setSide, setProposalCheck,
+    reset, runAll, runChunk, cancel, setSide, setProposalCheck, uncheckSavedProposals,
   };
 }
