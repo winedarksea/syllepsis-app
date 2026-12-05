@@ -139,14 +139,36 @@ pub(super) fn delete_notebook_cloud_copies<S: CloudNotebookObjectStore>(
     Ok(legacy_deleted + human_readable_deleted)
 }
 
-/// Legacy-prefix cleanup. Does NOT take `sync_lock`: the upload pass calls it while holding it.
+/// Post-upload legacy cleanup. Does NOT take `sync_lock`: the upload pass calls it while holding it.
 pub(super) fn delete_cloud_book_prefix(
     state: &AppState,
     provider: &str,
     book_id: &str,
 ) -> Result<usize, String> {
     let mut store = opendal_store_for(state, provider)?;
-    delete_legacy_managed_cloud_objects(&mut store, book_id)
+    retire_legacy_managed_manifest(&mut store, book_id)
+}
+
+/// Removes only the top-level files (the manifest) of the legacy prefix, which hides it from the
+/// cloud listing. Deliberately NOT recursive: `notes/{ulid}/patches/` may hold patches from a
+/// device this one never imported, and an upload pass must not destroy them. Full removal
+/// happens only on an explicit notebook delete.
+pub(super) fn retire_legacy_managed_manifest<S: CloudNotebookObjectStore>(
+    store: &mut S,
+    book_id: &str,
+) -> Result<usize, String> {
+    let prefix = format!("syllepsis-sync/books/{book_id}/");
+    let entries = store
+        .list(&prefix, ManagedObjectListDepth::ImmediateChildren)
+        .map_err(|error| format!("list cloud objects under {prefix}: {error}"))?;
+    let mut deleted = 0_usize;
+    for entry in entries.iter().filter(|entry| !entry.path.ends_with('/')) {
+        store
+            .delete(&entry.path)
+            .map_err(|error| format!("delete cloud object {}: {error}", entry.path))?;
+        deleted += 1;
+    }
+    Ok(deleted)
 }
 
 pub(super) fn delete_legacy_managed_cloud_objects<S: CloudNotebookObjectStore>(
@@ -201,8 +223,7 @@ fn delete_every_object_under_prefix<S: CloudNotebookObjectStore>(
             .map_err(|error| format!("delete cloud object {}: {error}", entry.path))?;
         deleted += 1;
     }
-    // Only when something was there: this runs after every upload pass for the legacy prefix,
-    // and an extra network round trip per sync for an already-absent folder buys nothing.
+    // Only when something was there: an extra network round trip for an absent folder buys nothing.
     if deleted > 0 {
         store.remove_directory_tree(prefix)?;
     }

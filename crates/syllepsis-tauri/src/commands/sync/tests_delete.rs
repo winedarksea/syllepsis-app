@@ -91,6 +91,19 @@ fn deleting_legacy_prefix_removes_nested_note_patches_and_snapshots() {
 }
 
 #[test]
+fn post_upload_legacy_cleanup_removes_only_the_manifest_and_keeps_unimported_patches() {
+    let mut store = store_with_two_notebooks();
+
+    let deleted = retire_legacy_managed_manifest(&mut store, "book-1aa").unwrap();
+
+    assert_eq!(deleted, 1);
+    let objects = store.objects();
+    assert!(!objects.contains_key("syllepsis-sync/books/book-1aa/manifest.json"));
+    assert!(objects.contains_key("syllepsis-sync/books/book-1aa/notes/note-a/patches/1.loro_patch"));
+    assert!(objects.contains_key("syllepsis-sync/books/book-1aa/notes/note-a/snapshot.loro"));
+}
+
+#[test]
 fn deleting_notebook_removes_human_readable_folder_and_leaves_other_notebooks() {
     let mut store = store_with_two_notebooks();
 
