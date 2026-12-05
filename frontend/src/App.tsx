@@ -644,6 +644,16 @@ function NoteLoadIssuesBanner() {
   );
 }
 
+// Surfaces failures of fire-and-forget UI actions that have no view of their own to report in.
+function DismissibleErrorBanner({ message, onDismiss }: { message: string; onDismiss: () => void }) {
+  return (
+    <div className="note-load-issues-banner" role="alert">
+      <div className="note-load-issues-banner-text">{message}</div>
+      <button type="button" onClick={onDismiss}>Dismiss</button>
+    </div>
+  );
+}
+
 function Workspace() {
   const { view, editingNoteId, editingMode, setCategories, setUnsortedCount, openEditor, setPluginRenderLanguages, setPluginsLoaded } = useStore();
   const mobileSidebarOpen = useStore((s) => s.sidebarOpen);
@@ -708,25 +718,39 @@ function Workspace() {
       .finally(() => setPluginsLoaded(true));
   }, [setPluginRenderLanguages, setPluginsLoaded]);
 
+  const [workspaceActionError, setWorkspaceActionError] = useState<string | null>(null);
+
   const handleNewNote = useCallback(async (type: ObjectType = 'note', classification?: ClassificationKind) => {
-    const note = await api.createNote(type, '', undefined, classification ? { classification } : undefined);
-    openEditor(note.id, 'edit');
+    try {
+      const note = await api.createNote(type, '', undefined, classification ? { classification } : undefined);
+      openEditor(note.id, 'edit');
+    } catch (error) {
+      setWorkspaceActionError(`Could not create the note: ${String(error)}`);
+    }
   }, [openEditor]);
 
   const handleImportImage = useCallback(async () => {
-    const selected = await openDialog({
-      multiple: false,
-      title: 'Import Picture or Drawing',
-      filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg'] }],
-    });
-    if (!selected || typeof selected !== 'string') return;
-    const note = await api.importImageObject(selected);
-    openEditor(note.id, 'edit');
+    try {
+      const selected = await openDialog({
+        multiple: false,
+        title: 'Import Picture or Drawing',
+        filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg'] }],
+      });
+      if (!selected || typeof selected !== 'string') return;
+      const note = await api.importImageObject(selected);
+      openEditor(note.id, 'edit');
+    } catch (error) {
+      setWorkspaceActionError(`Could not import the image: ${String(error)}`);
+    }
   }, [openEditor]);
 
   const handleNewDrawing = useCallback(async () => {
-    const note = await api.createDrawing('Drawing');
-    openEditor(note.id, 'edit');
+    try {
+      const note = await api.createDrawing('Drawing');
+      openEditor(note.id, 'edit');
+    } catch (error) {
+      setWorkspaceActionError(`Could not create the drawing: ${String(error)}`);
+    }
   }, [openEditor]);
 
   return (
@@ -775,6 +799,9 @@ function Workspace() {
       )}
       <main className="workspace-main">
         <NoteLoadIssuesBanner />
+        {workspaceActionError && (
+          <DismissibleErrorBanner message={workspaceActionError} onDismiss={() => setWorkspaceActionError(null)} />
+        )}
         {view === 'editor' && editingNoteId ? (
           <Editor noteId={editingNoteId} initialMode={editingMode} />
         ) : view === 'book' ? (
@@ -817,6 +844,7 @@ function Workspace() {
 // ──────────────────────────────────────────────
 export default function App() {
   const { book, theme, themePref, syncSystemTheme, themeId, customThemes } = useStore();
+  const [updateError, setUpdateError] = useState<string | null>(null);
 
   // One-shot startup update check (desktop only; silently no-ops elsewhere). If an update is
   // available, offer it non-blockingly; installing downloads then relaunches into the new build.
@@ -830,7 +858,11 @@ export default function App() {
         { title: 'Update available', kind: 'info' },
       );
       if (accepted) await installUpdate(update);
-    })();
+    })().catch((error) => {
+      // The user accepted (or was being asked about) an update; a silent failure would leave
+      // them waiting for a relaunch that never comes.
+      if (!cancelled) setUpdateError(`Update failed: ${String(error)}`);
+    });
     return () => {
       cancelled = true;
     };
@@ -860,6 +892,7 @@ export default function App() {
       data-grid={themeStyle.grid}
       style={{ height: '100%', ...themeVars } as CSSProperties}
     >
+      {updateError && <DismissibleErrorBanner message={updateError} onDismiss={() => setUpdateError(null)} />}
       {book ? <Workspace /> : <BookPicker />}
     </div>
   );

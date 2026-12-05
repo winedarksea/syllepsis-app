@@ -1,0 +1,268 @@
+// Save-path regression tests: in-flight save queuing, dirty tracking, actions that must not run
+// after a failed save, note-switch flushes, and table/drawing save edge cases.
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import type { MutableRefObject } from 'react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { Editor } from './Editor';
+import { useStore } from '../lib/store';
+import type { NoteDto, NoteNeighbors } from '../types';
+import { deferred, installLocalStorageStub, unlockedNote } from './editorTestFixtures';
+
+const mocks = vi.hoisted(() => ({
+  getNote: vi.fn<(id: string) => Promise<NoteDto>>(),
+  updateNote: vi.fn<(note: NoteDto) => Promise<NoteDto>>(),
+  saveTableData: vi.fn<(id: string, rows: string[][]) => Promise<void>>(),
+  readTableData: vi.fn<(id: string) => Promise<string[][]>>(),
+  listNotes: vi.fn<() => Promise<NoteDto[]>>(),
+  noteNeighbors: vi.fn<(id: string) => Promise<NoteNeighbors>>(),
+  mergeNotes: vi.fn<() => Promise<NoteDto>>(),
+  splitNote: vi.fn<() => Promise<{ first: NoteDto }>>(),
+  noteEditingFinished: vi.fn(async () => {}),
+  drawingGetSvg: vi.fn<() => Promise<string | null>>(),
+}));
+
+vi.mock('../lib/api', () => ({
+  api: {
+    getNote: mocks.getNote,
+    updateNote: mocks.updateNote,
+    saveTableData: mocks.saveTableData,
+    readTableData: mocks.readTableData,
+    saveDrawingSvg: vi.fn(async () => ({})),
+    listNotes: mocks.listNotes,
+    noteNeighbors: mocks.noteNeighbors,
+    mergeNotes: mocks.mergeNotes,
+    splitNote: mocks.splitNote,
+    noteEditingFinished: mocks.noteEditingFinished,
+    noteEmbeddingDetails: vi.fn(async () => null),
+    listCommentary: vi.fn(async () => []),
+    policyOverview: vi.fn(async () => ({ unlock_delay_hours: 24 })),
+    noteSyncActivity: vi.fn(async () => null),
+    allCategories: vi.fn(async () => []),
+    locationLookup: vi.fn(async () => []),
+    assetData: vi.fn(async () => null),
+  },
+}));
+
+vi.mock('../components/Icon', () => ({
+  Icon: ({ name }: { name: string }) => <span aria-hidden="true">{name}</span>,
+}));
+vi.mock('./MetaPanel', () => ({ MetaPanel: () => null }));
+vi.mock('./LlmToolsMenu', () => ({ LlmToolsMenu: () => null }));
+vi.mock('./CommentaryPanel', () => ({ CommentaryPanel: () => null }));
+vi.mock('../components/RelatedCarousel', () => ({ RelatedCarousel: () => null }));
+vi.mock('../components/MarkdownRenderer', () => ({
+  MarkdownRenderer: ({ markdown }: { markdown: string }) => <div>{markdown}</div>,
+}));
+// Stand-in canvas: exposes the test-controlled export function the way the real one does.
+vi.mock('./DrawingEditor', () => ({
+  DrawingEditor: ({ getSvgRef }: { getSvgRef: MutableRefObject<(() => Promise<string | null>) | null> }) => {
+    getSvgRef.current = mocks.drawingGetSvg;
+    return null;
+  },
+}));
+
+const TABLE_NOTE_A = unlockedNote({ id: 'table-a', type: 'table', title: 'Table A', body: '' });
+const TABLE_NOTE_B = unlockedNote({ id: 'table-b', type: 'table', title: 'Table B', body: '' });
+const DRAWING_NOTE = unlockedNote({ id: 'drawing-1', type: 'drawing', title: 'Sketch', body: '' });
+const MERGE_SOURCE = unlockedNote({ id: 'merge-source', title: 'Merge source' });
+const NOTES_BY_ID = new Map(
+  [unlockedNote(), TABLE_NOTE_A, TABLE_NOTE_B, DRAWING_NOTE, MERGE_SOURCE].map((n) => [n.id, n]),
+);
+const TABLE_ROWS_BY_ID: Record<string, string[][]> = {
+  'table-a': [['a1', 'a2']],
+  'table-b': [['b1', 'b2']],
+};
+
+const closeEditor = vi.fn();
+const openEditor = vi.fn();
+
+function unsavedChangesDot() {
+  return screen.queryByTitle('Unsaved changes');
+}
+
+async function renderSourceNote() {
+  render(<Editor noteId={unlockedNote().id} initialMode="source" />);
+  return (await screen.findByDisplayValue('baseline body')) as HTMLTextAreaElement;
+}
+
+beforeEach(() => {
+  cleanup();
+  installLocalStorageStub();
+  vi.clearAllMocks();
+  mocks.getNote.mockImplementation(async (id) => NOTES_BY_ID.get(id)!);
+  mocks.updateNote.mockImplementation(async (note) => ({ ...note }));
+  mocks.saveTableData.mockResolvedValue(undefined);
+  mocks.readTableData.mockImplementation(async (id) => TABLE_ROWS_BY_ID[id].map((row) => [...row]));
+  mocks.listNotes.mockResolvedValue([]);
+  mocks.noteNeighbors.mockResolvedValue({});
+  mocks.mergeNotes.mockResolvedValue(unlockedNote());
+  mocks.splitNote.mockResolvedValue({ first: unlockedNote() });
+  useStore.setState({
+    editorFocusMode: false,
+    desktopSidebarCollapsed: false,
+    sidebarOpen: false,
+    pluginsLoaded: true,
+    closeEditor,
+    openEditor,
+  });
+});
+
+describe('Editor save queue', () => {
+  it('queues a trailing save for edits typed while a save is in flight, and Back waits for it', async () => {
+    const textarea = await renderSourceNote();
+    const firstSave = deferred<NoteDto>();
+    mocks.updateNote.mockImplementationOnce(() => firstSave.promise);
+
+    fireEvent.change(textarea, { target: { value: 'first edit' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(mocks.updateNote).toHaveBeenCalledTimes(1));
+
+    fireEvent.change(textarea, { target: { value: 'second edit' } });
+    fireEvent.click(screen.getByRole('button', { name: /Back/ }));
+    // Back must not close while the newest text is still unsaved.
+    expect(closeEditor).not.toHaveBeenCalled();
+
+    firstSave.resolve({ ...unlockedNote(), body: 'first edit' });
+
+    await waitFor(() => expect(mocks.updateNote).toHaveBeenCalledTimes(2));
+    const trailingSave = mocks.updateNote.mock.calls[1][0];
+    expect(trailingSave.body).toBe('second edit');
+    // The trailing save must build on the note the first save returned, not the stale closure.
+    expect(trailingSave.baseline_body).toBe('first edit');
+    await waitFor(() => expect(closeEditor).toHaveBeenCalledTimes(1));
+  });
+
+  it('keeps the note dirty when it was edited while the save was running', async () => {
+    const textarea = await renderSourceNote();
+    const firstSave = deferred<NoteDto>();
+    mocks.updateNote.mockImplementationOnce(() => firstSave.promise);
+
+    fireEvent.change(textarea, { target: { value: 'first edit' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    fireEvent.change(textarea, { target: { value: 'typed during save' } });
+    firstSave.resolve({ ...unlockedNote(), body: 'first edit' });
+
+    await screen.findByRole('button', { name: 'Save' });
+    expect(unsavedChangesDot()).toBeTruthy();
+  });
+
+  it('clears dirty once a save completes with no newer edits', async () => {
+    const textarea = await renderSourceNote();
+    fireEvent.change(textarea, { target: { value: 'only edit' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(unsavedChangesDot()).toBeNull());
+  });
+});
+
+describe('Editor actions abort after a failed save', () => {
+  it('Back stays on the note when the save fails', async () => {
+    const textarea = await renderSourceNote();
+    mocks.updateNote.mockRejectedValueOnce(new Error('disk full'));
+    fireEvent.change(textarea, { target: { value: 'unsaved words' } });
+    fireEvent.click(screen.getByRole('button', { name: /Back/ }));
+
+    expect(await screen.findByText(/disk full/)).toBeTruthy();
+    expect(closeEditor).not.toHaveBeenCalled();
+    expect(mocks.noteEditingFinished).not.toHaveBeenCalled();
+  });
+
+  it('Merge does not run when the save fails', async () => {
+    mocks.listNotes.mockResolvedValue([MERGE_SOURCE]);
+    const textarea = await renderSourceNote();
+    mocks.updateNote.mockRejectedValueOnce(new Error('disk full'));
+    fireEvent.change(textarea, { target: { value: 'unsaved words' } });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Merge' }));
+    fireEvent.click(await screen.findByRole('checkbox'));
+    fireEvent.click(screen.getByRole('button', { name: /Merge 1/ }));
+
+    expect(await screen.findByText(/disk full/)).toBeTruthy();
+    expect(mocks.mergeNotes).not.toHaveBeenCalled();
+  });
+
+  it('Split does not run when the save fails', async () => {
+    const textarea = await renderSourceNote();
+    mocks.updateNote.mockRejectedValueOnce(new Error('disk full'));
+    fireEvent.change(textarea, { target: { value: 'alpha beta' } });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Split' }));
+    fireEvent.change(screen.getByLabelText('Character offset'), { target: { value: '5' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Split note' }));
+
+    expect(await screen.findByText(/disk full/)).toBeTruthy();
+    expect(mocks.splitNote).not.toHaveBeenCalled();
+  });
+
+  it('Next does not switch notes when the save fails', async () => {
+    mocks.noteNeighbors.mockResolvedValue({ next: { ...MERGE_SOURCE } as unknown as NoteNeighbors['next'] });
+    const textarea = await renderSourceNote();
+    mocks.updateNote.mockRejectedValueOnce(new Error('disk full'));
+    fireEvent.change(textarea, { target: { value: 'unsaved words' } });
+
+    const nextButton = await screen.findByTitle(/^Next:/);
+    await waitFor(() => expect((nextButton as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(nextButton);
+
+    expect(await screen.findByText(/disk full/)).toBeTruthy();
+    expect(openEditor).not.toHaveBeenCalled();
+  });
+});
+
+describe('Editor note switching', () => {
+  it('flushes a dirty table under its own note id when switching notes', async () => {
+    const view = render(<Editor noteId={TABLE_NOTE_A.id} initialMode="edit" />);
+    const firstCell = await screen.findByDisplayValue('a1');
+    fireEvent.change(firstCell, { target: { value: 'A edited' } });
+
+    view.rerender(<Editor noteId={TABLE_NOTE_B.id} initialMode="edit" />);
+    await screen.findByDisplayValue('b1');
+
+    await waitFor(() => expect(mocks.saveTableData).toHaveBeenCalled());
+    expect(mocks.saveTableData).toHaveBeenCalledWith(TABLE_NOTE_A.id, [['A edited', 'a2']]);
+    expect(mocks.saveTableData.mock.calls.every(([id]) => id === TABLE_NOTE_A.id)).toBe(true);
+    const savedIdTitlePairs = mocks.updateNote.mock.calls.map(([savedNote]) => [savedNote.id, savedNote.title]);
+    expect(savedIdTitlePairs).toEqual([[TABLE_NOTE_A.id, 'Table A']]);
+  });
+});
+
+describe('Editor table source mode', () => {
+  async function openTableInSourceMode() {
+    render(<Editor noteId={TABLE_NOTE_A.id} initialMode="edit" />);
+    await screen.findByDisplayValue('a1');
+    fireEvent.click(screen.getByRole('button', { name: 'source' }));
+    return (await screen.findByDisplayValue('a1,a2')) as HTMLTextAreaElement;
+  }
+
+  it('saves CSV typed in source mode', async () => {
+    const textarea = await openTableInSourceMode();
+    fireEvent.change(textarea, { target: { value: 'h1,h2\nv1,"v,2"' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(mocks.saveTableData).toHaveBeenCalled());
+    expect(mocks.saveTableData).toHaveBeenCalledWith(TABLE_NOTE_A.id, [['h1', 'h2'], ['v1', 'v,2']]);
+  });
+
+  it('keeps the table dirty and reports an error when the CSV cannot be parsed', async () => {
+    const textarea = await openTableInSourceMode();
+    fireEvent.change(textarea, { target: { value: 'a,"unterminated' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    expect(await screen.findByText(/unterminated quote/i)).toBeTruthy();
+    expect(mocks.saveTableData).not.toHaveBeenCalled();
+    expect(unsavedChangesDot()).toBeTruthy();
+  });
+});
+
+describe('Editor drawing save', () => {
+  it('keeps the drawing dirty and reports the error when the export fails', async () => {
+    mocks.drawingGetSvg.mockRejectedValueOnce(new Error('Drawing export failed: boom'));
+    render(<Editor noteId={DRAWING_NOTE.id} initialMode="edit" />);
+    const titleInput = await screen.findByDisplayValue('Sketch');
+    fireEvent.change(titleInput, { target: { value: 'Sketch v2' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    expect(await screen.findByText(/Drawing export failed: boom/)).toBeTruthy();
+    expect(mocks.updateNote).not.toHaveBeenCalled();
+    expect(unsavedChangesDot()).toBeTruthy();
+  });
+});
