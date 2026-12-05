@@ -110,8 +110,15 @@ pub fn run() {
             commands::pinlock::start_pin_session_relock_poll(app.handle().clone());
             #[cfg(not(target_os = "android"))]
             {
-                model_bootstrap::provision_default_embedding_model(app.handle())?;
-                model_bootstrap::provision_bundled_local_llm(app.handle())?;
+                // Model provisioning never blocks launch: a model that fails to install shows as
+                // not installed and the user can download it from the models view.
+                if let Err(error) = model_bootstrap::provision_default_embedding_model(app.handle())
+                {
+                    tracing::error!(error = %error, "embedding model provisioning failed");
+                }
+                if let Err(error) = model_bootstrap::provision_bundled_local_llm(app.handle()) {
+                    tracing::error!(error = %error, "local LLM provisioning failed");
+                }
             }
             // Start the search API server if it was enabled when the app was last quit.
             if let Ok(app_data_dir) = app.path().app_data_dir() {

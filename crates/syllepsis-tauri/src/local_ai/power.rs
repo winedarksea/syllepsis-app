@@ -1,3 +1,6 @@
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
 use serde::Serialize;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -8,7 +11,7 @@ pub enum PowerSource {
     Unknown,
 }
 
-pub fn detect_power_source() -> PowerSource {
+fn detect_power_source() -> PowerSource {
     #[cfg(target_os = "macos")]
     {
         if let Ok(output) = std::process::Command::new("pmset")
@@ -38,4 +41,35 @@ pub fn detect_power_source() -> PowerSource {
         }
     }
     PowerSource::Unknown
+}
+
+/// Remembers the last detected power source for a fixed lifetime so lane wake-ups and status
+/// polls do not each spawn a detection process.
+pub struct PowerSourceCache {
+    lifetime: Duration,
+    last_detection: Mutex<Option<(PowerSource, Instant)>>,
+}
+
+impl PowerSourceCache {
+    pub fn new(lifetime: Duration) -> PowerSourceCache {
+        PowerSourceCache {
+            lifetime,
+            last_detection: Mutex::new(None),
+        }
+    }
+
+    pub fn current(&self) -> PowerSource {
+        let mut last_detection = self
+            .last_detection
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some((source, detected_at)) = last_detection.as_ref() {
+            if detected_at.elapsed() < self.lifetime {
+                return source.clone();
+            }
+        }
+        let source = detect_power_source();
+        *last_detection = Some((source.clone(), Instant::now()));
+        source
+    }
 }
