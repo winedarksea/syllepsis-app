@@ -115,7 +115,8 @@ fn prune_drops_rows_for_locked_excluded_and_deleted_notes() {
     book.delete_note(&ids[3]).unwrap();
 
     let removed = prune_unsearchable_index_rows(&book).unwrap();
-    assert_eq!(removed, 3);
+    // Locking already purged its own row; the prune catches the out-of-band exclude and delete.
+    assert_eq!(removed, 2);
 
     let index = SqliteSearchIndex::open(&layout::derived_dir(&book.root)).unwrap();
     assert_eq!(index.persisted_note_count().unwrap(), 1);
@@ -152,4 +153,50 @@ fn rebuild_after_exclusion_scrubs_the_excluded_note_text() {
         &search_sqlite_bytes(&book),
         "quokkaplaintext"
     ));
+}
+
+/// Indexes a note whose body holds `marker`, and confirms the marker reached `search.sqlite`.
+fn indexed_note_with_marker(book: &Book, marker: &str) -> String {
+    let mut note = create_note(book, ObjectType::Note, "Marker", None).unwrap();
+    note.body = format!("{marker} appears only here");
+    let note = update_note(book, note).unwrap();
+    search(book, marker, &SearchFilter::default()).unwrap();
+    assert!(contains_bytes(&search_sqlite_bytes(book), marker));
+    note.id
+}
+
+#[test]
+fn locking_a_note_scrubs_its_plaintext_from_the_index_immediately() {
+    let (_d, book) = book();
+    let key = set_book_pin(&book, "1234", None).unwrap();
+    let id = indexed_note_with_marker(&book, "lockmarkerqx");
+
+    set_note_pin_locked(&book, &id, true, &key).unwrap();
+
+    assert!(!contains_bytes(&search_sqlite_bytes(&book), "lockmarkerqx"));
+}
+
+#[test]
+fn excluding_or_privatizing_a_note_scrubs_its_plaintext_immediately() {
+    let (_d, book) = book();
+    let excluded = indexed_note_with_marker(&book, "excludemarkerqx");
+    let private = indexed_note_with_marker(&book, "privatemarkerqx");
+
+    crate::app::lifecycle::set_note_exclude_from_search(&book, &excluded, true).unwrap();
+    crate::app::lifecycle::set_note_private(&book, &private, true).unwrap();
+
+    let bytes = search_sqlite_bytes(&book);
+    assert!(!contains_bytes(&bytes, "excludemarkerqx"));
+    assert!(!contains_bytes(&bytes, "privatemarkerqx"));
+}
+
+#[test]
+fn purging_trash_scrubs_the_purged_note_from_the_index() {
+    let (_d, book) = book();
+    let id = indexed_note_with_marker(&book, "trashmarkerqx");
+    request_deletion(&book, &id).unwrap();
+
+    crate::app::lifecycle::purge_all_trash(&book).unwrap();
+
+    assert!(!contains_bytes(&search_sqlite_bytes(&book), "trashmarkerqx"));
 }

@@ -178,6 +178,9 @@ pub fn set_note_pin_locked(
         purge_embedding_sidecar(book, &note.id)?;
         reseed_locked_crdt_sidecar(book, &note.id, &note.body)?;
         book.save_note(&note)?;
+        // After the save (the commit point): a failed purge leaves a locked note whose stale rows
+        // the next prune removes, never a plaintext note missing from the index.
+        crate::app::search::purge_note_from_index(book, &note.id)?;
         Ok(PinLockTransitionResult {
             note: NoteDto::from_note(&note),
             recovered_from_stale_base: false,

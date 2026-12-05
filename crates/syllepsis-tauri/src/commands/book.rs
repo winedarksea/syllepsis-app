@@ -77,6 +77,10 @@ pub fn open_book(app: AppHandle, state: State<AppState>, path: String) -> Result
     state.invalidate_graph_corpus();
     if let Some(book) = lock_book(&state.book).as_ref() {
         let _ = syllepsis_core::app::lifecycle::purge_expired_now(book);
+        // Clears index rows left from before lock/exclude purged them eagerly.
+        if let Err(error) = syllepsis_core::app::search::prune_unsearchable_index_rows(book) {
+            tracing::warn!(error = %error, "search index prune on open failed");
+        }
         let _ = syllepsis_core::app::image_assets::cleanup_stale_imports(book);
         let _ = syllepsis_core::app::image_assets::delete_orphaned_assets(book);
         let _ = state.local_ai.enqueue_all_stale(book, true);

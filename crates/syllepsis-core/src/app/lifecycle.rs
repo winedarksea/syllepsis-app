@@ -96,11 +96,15 @@ fn edit_note(book: &Book, id: &str, mutate: impl FnOnce(&mut Note)) -> CoreResul
 /// git publish (see [`crate::app::publish`]). Use the granular setters below to control each
 /// capability independently.
 pub fn set_note_private(book: &Book, id: &str, private: bool) -> CoreResult<NoteDto> {
-    edit_note(book, id, |note| {
+    let updated = edit_note(book, id, |note| {
         note.metadata.lifecycle.hidden = private;
         note.metadata.lifecycle.exclude_from_search = private;
         note.metadata.lifecycle.exclude_from_publish = private;
-    })
+    })?;
+    if private {
+        purge_search_index_row(book, id)?;
+    }
+    Ok(updated)
 }
 
 /// Toggle a note's `hidden` flag (kept out of the main UI / default views / exports).
@@ -110,9 +114,18 @@ pub fn set_note_hidden(book: &Book, id: &str, hidden: bool) -> CoreResult<NoteDt
 
 /// Toggle a note's `exclude_from_search` flag (kept out of search + RAG retrieval).
 pub fn set_note_exclude_from_search(book: &Book, id: &str, exclude: bool) -> CoreResult<NoteDto> {
-    edit_note(book, id, |note| {
+    let updated = edit_note(book, id, |note| {
         note.metadata.lifecycle.exclude_from_search = exclude
-    })
+    })?;
+    if exclude {
+        purge_search_index_row(book, id)?;
+    }
+    Ok(updated)
+}
+
+/// Excluding a note must remove its plaintext from `search.sqlite` now, not at the next search.
+fn purge_search_index_row(book: &Book, id: &str) -> CoreResult<()> {
+    crate::app::search::purge_note_from_index(book, &NoteId::parse(id)?)
 }
 
 /// Toggle a note's `exclude_from_publish` flag (gitignored + withheld from the static-site publish).
@@ -146,7 +159,11 @@ pub fn set_category_private(book: &Book, name: &str, private: bool) -> CoreResul
         category.hidden = private;
         category.exclude_from_search = private;
         category.exclude_from_publish = private;
-    })
+    })?;
+    if private {
+        crate::app::search::prune_unsearchable_index_rows(book)?;
+    }
+    Ok(())
 }
 
 /// Toggle a category's `hidden` flag (its notes drop out of the main UI / default views).
@@ -158,7 +175,11 @@ pub fn set_category_hidden(book: &Book, name: &str, hidden: bool) -> CoreResult<
 pub fn set_category_exclude_from_search(book: &Book, name: &str, exclude: bool) -> CoreResult<()> {
     edit_category(book, name, |category| {
         category.exclude_from_search = exclude
-    })
+    })?;
+    if exclude {
+        crate::app::search::prune_unsearchable_index_rows(book)?;
+    }
+    Ok(())
 }
 
 /// Toggle a category's `exclude_from_publish` flag (the category file + its notes are gitignored and
@@ -228,7 +249,8 @@ pub fn delete_image_object_now(book: &Book, id: &str) -> CoreResult<()> {
         }
     }
     crate::app::commentary::delete_parent_commentary_now(book, note.id.as_str())?;
-    book.delete_note(&id)
+    book.delete_note(&id)?;
+    crate::app::search::purge_note_from_index(book, &id)
 }
 
 /// Cancel a pending deletion, returning the note to active use.
@@ -289,6 +311,9 @@ fn purge_notes_where(book: &Book, is_due: impl Fn(&Note) -> bool) -> CoreResult<
             book.delete_commentary_note(&note.id)?;
             purged.push(note.id.to_string());
         }
+    }
+    if !purged.is_empty() {
+        crate::app::search::prune_unsearchable_index_rows(book)?;
     }
     Ok(purged)
 }
