@@ -147,41 +147,51 @@ pub fn create_note(
 pub fn update_note(state: State<AppState>, note: NoteDto) -> Result<NoteDto, String> {
     with_book!(state, book, {
         let note_id = syllepsis_core::id::NoteId::parse(&note.id).map_err(|e| e.to_string())?;
-        let stored = book.store.read_note(&note_id).ok();
+        // An unreadable stored note (parse/I/O error) or a vanished one must refuse the save: as a
+        // "new note" it would skip the PIN guard below and could overwrite a conflicted file or
+        // recreate a deleted locked note as plaintext. `app::update_note` enforces the same.
+        let stored = book
+            .store
+            .read_note_if_exists(&note_id)
+            .map_err(|e| e.to_string())?
+            .ok_or_else(|| {
+                format!(
+                    "note {} no longer exists on disk; reload before saving",
+                    note.id
+                )
+            })?;
         let mut note = note;
-        if let Some(stored) = &stored {
-            if stored.is_pin_locked() {
-                if note.unlocked {
-                    let key = {
-                        let mut session = state.pin_session.lock().unwrap();
-                        let key = session
-                            .key()
-                            .cloned()
-                            .ok_or_else(|| "book is locked".to_string())?;
-                        session.touch(std::time::SystemTime::now());
-                        key
-                    };
-                    let mut ciphertext_note = stored.clone();
-                    syllepsis_core::pinlock::encrypt_for_save(
-                        &mut ciphertext_note,
-                        &note.summary,
-                        &note.body,
-                        &key,
-                    )
-                    .map_err(|e| e.to_string())?;
-                    note.summary = ciphertext_note.summary;
-                    note.body = ciphertext_note.body;
-                    note.encryption = ciphertext_note.encryption;
-                } else {
-                    // Not unlocked (or a stale/placeholder DTO): never let this touch ciphertext —
-                    // only non-content fields (title, categories, …) can move.
-                    note.summary = stored.summary.clone();
-                    note.body = stored.body.clone();
-                    note.encryption = stored.encryption.clone();
-                }
+        if stored.is_pin_locked() {
+            if note.unlocked {
+                let key = {
+                    let mut session = state.pin_session.lock().unwrap();
+                    let key = session
+                        .key()
+                        .cloned()
+                        .ok_or_else(|| "book is locked".to_string())?;
+                    session.touch(std::time::SystemTime::now());
+                    key
+                };
+                let mut ciphertext_note = stored.clone();
+                syllepsis_core::pinlock::encrypt_for_save(
+                    &mut ciphertext_note,
+                    &note.summary,
+                    &note.body,
+                    &key,
+                )
+                .map_err(|e| e.to_string())?;
+                note.summary = ciphertext_note.summary;
+                note.body = ciphertext_note.body;
+                note.encryption = ciphertext_note.encryption;
+            } else {
+                // Not unlocked (or a stale/placeholder DTO): never let this touch ciphertext —
+                // only non-content fields (title, categories, …) can move.
+                note.summary = stored.summary.clone();
+                note.body = stored.body.clone();
+                note.encryption = stored.encryption.clone();
             }
         }
-        let was_pin_locked = stored.as_ref().is_some_and(|n| n.is_pin_locked());
+        let was_pin_locked = stored.is_pin_locked();
         let updated = app::update_note(book, note).map_err(|e| e.to_string())?;
         let stored = book
             .store

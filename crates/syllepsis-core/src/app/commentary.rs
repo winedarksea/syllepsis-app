@@ -326,7 +326,7 @@ fn body_after_apply(
     if meta.base_body_sha256.as_deref() == Some(current_hash.as_str()) {
         return Ok(commentary.body.clone());
     }
-    if let Some(merged) = try_crdt_merge_body(book, parent, &commentary.body, meta)? {
+    if let Some(merged) = try_crdt_merge_body(book, parent, commentary, meta)? {
         return Ok(merged);
     }
     if options.force_replace {
@@ -341,7 +341,7 @@ fn body_after_apply(
 fn try_crdt_merge_body(
     book: &Book,
     parent: &Note,
-    proposal_body: &str,
+    commentary: &Note,
     meta: &CommentaryMetadata,
 ) -> CoreResult<Option<String>> {
     if meta.crdt_backend.as_deref() != Some(crate::crdt::LORO_BACKEND) {
@@ -360,8 +360,12 @@ fn try_crdt_merge_body(
         .map_err(|error| {
             CoreError::InvalidBook(format!("decode commentary base snapshot: {error}"))
         })?;
-    let mut proposal_doc = backend.load_document(&actor, &decoded)?;
-    proposal_doc.set_text(proposal_body);
+    // The proposal replica needs its own peer: under the device actor its edit would get
+    // (peer, counter) ids the live sidecar already used for later edits, so `merge` would skip it.
+    // Deterministic per commentary, so re-applying the same proposal yields identical ops.
+    let proposal_actor = crate::crdt::ActorId::new(format!("proposal-{}", commentary.id.ulid()));
+    let mut proposal_doc = backend.load_document(&proposal_actor, &decoded)?;
+    proposal_doc.set_text(&commentary.body);
 
     let sidecar = layout::crdt_sidecar_path(&book.root, &parent.id);
     let mut current_doc = if sidecar.exists() {

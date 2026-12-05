@@ -536,68 +536,93 @@ pub fn update_note(book: &Book, dto: NoteDto) -> CoreResult<NoteDto> {
     }
     // Refresh the cosmetic slug so the filename tracks the current title.
     note.id = note.id.with_regenerated_slug(&note.title);
-    let stored = book.store.read_note(&note.id).ok();
-    if let Some(stored) = &stored {
-        // The DTO never carries unknown frontmatter keys; carry the stored ones over so a UI save
-        // does not drop keys written by a newer build, a sync peer, or another editor.
-        note.extra = stored.extra.clone();
-        note.metadata.extra = stored.metadata.extra.clone();
-        if stored.is_pin_locked() {
-            // A locked note's summary/body can only change via the pin-lock re-encrypt path
-            // (`pinlock::encrypt_for_save`), which stamps `dto.encryption` with a key_id matching
-            // the note's before calling into this function. Any other caller — a plain
-            // title/category edit while the session is locked, a stale/blanked DTO, a plugin write
-            // — gets the stored ciphertext preserved untouched rather than clobbered with a
-            // placeholder. This is the core-level safety net behind the tauri boundary's own
-            // "session locked" rejection (privacy-security.md "PIN-Locked Notes").
-            let key_matches = note.encryption.as_ref().is_some_and(|meta| {
-                stored
-                    .encryption
-                    .as_ref()
-                    .is_some_and(|stored_meta| stored_meta.key_id == meta.key_id)
-            });
-            if !key_matches {
-                note.summary = stored.summary.clone();
-                note.body = stored.body.clone();
-                note.encryption = stored.encryption.clone();
-            }
-        } else if note.encryption.is_some() {
-            return Err(CoreError::PinLock(
-                "cannot lock a note via update_note; use app::pinlock::set_note_pin_locked"
-                    .to_string(),
-            ));
-        }
-        if stored.metadata.lifecycle.lock != LockMode::None && stored.body != note.body {
-            crate::app::commentary::create_commentary(
-                book,
-                stored.id.as_str(),
-                crate::model::CommentaryKind::Proposal,
-                &note.body,
-            )?;
+    // `update_note` only edits notes that exist: creation goes through `create_note*`. A note
+    // that vanished (deleted by sync) must not be silently recreated without its encryption
+    // metadata, and an unparseable one (e.g. a git conflict in the frontmatter) must not be
+    // overwritten by the next autosave, so both refuse instead of skipping every guard below.
+    let stored = book.store.read_note_if_exists(&note.id)?.ok_or_else(|| {
+        CoreError::NotFound(format!(
+            "note {} no longer exists on disk; refusing to recreate it from an editor save",
+            note.id.as_str()
+        ))
+    })?;
+    // The DTO never carries unknown frontmatter keys; carry the stored ones over so a UI save
+    // does not drop keys written by a newer build, a sync peer, or another editor.
+    note.extra = stored.extra.clone();
+    note.metadata.extra = stored.metadata.extra.clone();
+    if stored.is_pin_locked() {
+        // A locked note's summary/body can only change via the pin-lock re-encrypt path
+        // (`pinlock::encrypt_for_save`), which stamps `dto.encryption` with a key_id matching
+        // the note's before calling into this function. Any other caller — a plain
+        // title/category edit while the session is locked, a stale/blanked DTO, a plugin write
+        // — gets the stored ciphertext preserved untouched rather than clobbered with a
+        // placeholder. This is the core-level safety net behind the tauri boundary's own
+        // "session locked" rejection (privacy-security.md "PIN-Locked Notes").
+        let key_matches = note.encryption.as_ref().is_some_and(|meta| {
+            stored
+                .encryption
+                .as_ref()
+                .is_some_and(|stored_meta| stored_meta.key_id == meta.key_id)
+        });
+        if !key_matches {
+            note.summary = stored.summary.clone();
             note.body = stored.body.clone();
+            note.encryption = stored.encryption.clone();
         }
-        // Remove categories that existed only because of a body #tag that has since been deleted.
-        let old_body_cats = dialect::extract_categories(&stored.body);
-        let new_body_cats = dialect::extract_categories(&note.body);
-        let dropped: Vec<String> = old_body_cats
-            .into_iter()
-            .filter(|c| !new_body_cats.contains(c))
-            .collect();
-        note.categories.retain(|c| !dropped.contains(c));
-        // Arm the flag the doc comment above already promises: a body edit to a pack member marks
-        // it so a later re-import doesn't overwrite the change. Defense-in-depth alongside the
-        // manifest-baseline hash check in `pack::note_import_status` — this flag travels with the
-        // note's frontmatter (unlike the device-local `_packs/` manifest), so it survives sync to
-        // a second device even before that device has its own manifest baseline.
-        if !stored.metadata.packs.packs.is_empty() && stored.body != note.body {
-            note.metadata.packs.locally_modified = true;
-        }
+    } else if note.encryption.is_some() {
+        return Err(CoreError::PinLock(
+            "cannot lock a note via update_note; use app::pinlock::set_note_pin_locked".to_string(),
+        ));
+    }
+    if stored.is_pin_locked()
+        && stored.metadata.lifecycle.lock != LockMode::None
+        && stored.body != note.body
+    {
+        // `encrypt_for_save` keeps the stored nonce+ciphertext when the plaintext is unchanged,
+        // so differing ciphertext means a real body edit. The proposal path below cannot take
+        // it: the proposal would hold ciphertext bound to a nonce that is then discarded, and
+        // core has no key to store a plaintext proposal encrypted. Refuse instead.
+        return Err(CoreError::Locked(format!(
+            "'{}' is PIN-locked and has a lifecycle lock; remove one of the locks before \
+             editing its body",
+            stored.title
+        )));
+    }
+    if stored.metadata.lifecycle.lock != LockMode::None && stored.body != note.body {
+        crate::app::commentary::create_commentary(
+            book,
+            stored.id.as_str(),
+            crate::model::CommentaryKind::Proposal,
+            &note.body,
+        )?;
+        note.body = stored.body.clone();
+    }
+    // Remove categories that existed only because of a body #tag that has since been deleted.
+    let old_body_cats = dialect::extract_categories(&stored.body);
+    let new_body_cats = dialect::extract_categories(&note.body);
+    let dropped: Vec<String> = old_body_cats
+        .into_iter()
+        .filter(|c| !new_body_cats.contains(c))
+        .collect();
+    note.categories.retain(|c| !dropped.contains(c));
+    // Arm the flag the doc comment above already promises: a body edit to a pack member marks
+    // it so a later re-import doesn't overwrite the change. Defense-in-depth alongside the
+    // manifest-baseline hash check in `pack::note_import_status` — this flag travels with the
+    // note's frontmatter (unlike the device-local `_packs/` manifest), so it survives sync to
+    // a second device even before that device has its own manifest baseline.
+    if !stored.metadata.packs.packs.is_empty() && stored.body != note.body {
+        note.metadata.packs.locally_modified = true;
     }
     note.metadata.dates.updated = Utc::now();
     merge_inline_categories(&mut note);
     ensure_categories_declared(book, &note.categories)?;
-    if let Some(baseline_body) = baseline_body {
-        reconcile_crdt_on_save(book, &mut note, stored.as_ref(), &baseline_body)?;
+    if stored.is_pin_locked() {
+        // The editor's baseline is plaintext while the stored body is ciphertext, so a CRDT merge
+        // would always look stale and merge ciphertext strings. Locked notes are whole-body LWW
+        // (as in the sync engine); just keep that sidecar current with the new ciphertext.
+        refresh_pin_locked_sidecar(book, &note)?;
+    } else if let Some(baseline_body) = baseline_body {
+        reconcile_crdt_on_save(book, &mut note, &stored, &baseline_body)?;
     }
     book.save_note(&note)?;
     cleanup_unused_default_categories(book)?;
@@ -610,61 +635,77 @@ pub fn update_note(book: &Book, dto: NoteDto) -> CoreResult<NoteDto> {
 /// `baseline_body` is the body the editor loaded. If `stored` still has that same body, this is
 /// the ordinary case: the sidecar is simply kept current so the next sync pass has an accurate
 /// record. If `stored`'s body has since diverged (another window saved, a plugin wrote through
-/// `update_note`, or an external tool edited the file and a refresh picked it up), this performs a
-/// three-way merge — seeding a CRDT document from `baseline_body`, forking one replica onto the
-/// disk body and one onto the editor's body, then merging them through the configured backend.
-/// Loro folds both edits together; the LWW default can only pick one whole-body winner, so the
-/// loser is preserved as a commentary `Proposal` (the same mechanism used for locked notes above)
-/// rather than silently discarded.
+/// `update_note`, or an external tool edited the file and a refresh picked it up), the body is
+/// first resolved by [`three_way_merge_stale_save`], and only that result is recorded onto the
+/// real sidecar as an ordinary local edit.
 fn reconcile_crdt_on_save(
     book: &Book,
     note: &mut Note,
-    stored: Option<&Note>,
+    stored: &Note,
     baseline_body: &str,
 ) -> CoreResult<()> {
     let backend = crate::crdt::select_crdt_backend(&book.config.sync);
     let actor = crate::sync::actor_id_for(&book.root)?;
     let sidecar_path = layout::crdt_sidecar_path(&book.root, &note.id);
 
-    let Some(stored) = stored else {
-        // Brand-new note: nothing to merge against, just seed a fresh sidecar for its body.
-        let doc = backend.new_document(&actor, &note.body);
-        write_atomic(&sidecar_path, &doc.snapshot()?)?;
-        return Ok(());
-    };
-
-    if stored.body == baseline_body {
-        // Not stale, the common case: keep the sidecar current with this edit.
-        let mut doc = load_or_rebuild_sidecar(backend.as_ref(), &actor, &sidecar_path, &note.body)?;
-        doc.set_text(&note.body);
-        write_atomic(&sidecar_path, &doc.snapshot()?)?;
-        return Ok(());
+    if stored.body != baseline_body {
+        note.body =
+            three_way_merge_stale_save(book, backend.as_ref(), stored, baseline_body, &note.body)?;
     }
 
-    // Stale: the disk body moved on since the editor loaded it. Three-way merge through the CRDT
-    // backend, seeded from the common ancestor the editor actually saw.
-    let editor_body = note.body.clone();
-    let ancestor_snapshot = backend.new_document(&actor, baseline_body).snapshot()?;
+    // Load the real sidecar (never a text-rebuilt stand-in) so this device's Loro peer continues
+    // its own op counter: a rebuilt history reuses (peer, counter) ids that other replicas already
+    // hold with different content, and their later merges silently drop or misplace ops.
+    let mut live_doc =
+        load_or_rebuild_sidecar(backend.as_ref(), &actor, &sidecar_path, &stored.body)?;
+    live_doc.set_text(&note.body);
+    write_atomic(&sidecar_path, &live_doc.snapshot()?)?;
+    Ok(())
+}
 
-    let disk_actor = crate::crdt::ActorId::new(format!("{}-disk", actor.as_str()));
+/// Merge the disk body and the editor body against the editor's `baseline_body` ancestor and
+/// return the result. Loro folds both edits together; the LWW default can only pick one
+/// whole-body winner, so the loser is preserved as a commentary `Proposal` rather than discarded.
+///
+/// The ancestor is rebuilt from text, so these replicas must never share a peer with a real
+/// sidecar: every actor derives from a per-merge key, and none of these documents is persisted
+/// or merged into the live sidecar. The `-disk`/`-editor` suffixes keep LWW's actor tie-break
+/// (editor wins a same-millisecond tie).
+fn three_way_merge_stale_save(
+    book: &Book,
+    backend: &dyn crate::crdt::CrdtBackend,
+    stored: &Note,
+    baseline_body: &str,
+    editor_body: &str,
+) -> CoreResult<String> {
+    let merge_key = format!(
+        "reconcile-{}-{}",
+        stored.id.ulid(),
+        sha256_hex_of_parts(&[baseline_body, &stored.body, editor_body])
+    );
+    let ancestor_actor = crate::crdt::ActorId::new(format!("{merge_key}-ancestor"));
+    let ancestor_snapshot = backend
+        .new_document(&ancestor_actor, baseline_body)
+        .snapshot()?;
+
+    let disk_actor = crate::crdt::ActorId::new(format!("{merge_key}-disk"));
     let mut disk_doc = backend.load_document(&disk_actor, &ancestor_snapshot)?;
     disk_doc.set_text(&stored.body);
 
-    let editor_actor = crate::crdt::ActorId::new(format!("{}-editor", actor.as_str()));
+    let editor_actor = crate::crdt::ActorId::new(format!("{merge_key}-editor"));
     let mut editor_doc = backend.load_document(&editor_actor, &ancestor_snapshot)?;
-    editor_doc.set_text(&editor_body);
+    editor_doc.set_text(editor_body);
 
     disk_doc.merge(&editor_doc.snapshot()?)?;
     let merged_body = disk_doc.text();
 
     if backend.name() == crate::crdt::LWW_BACKEND {
-        // LWW keeps exactly one whole-body winner; whichever side merge didn't pick lost its edit
-        // outright. Preserve that loser as a proposal instead of letting it vanish — the user can
-        // review and reapply it. (If the two bodies happened to be identical there's no loser.)
+        // Whichever side merge didn't pick lost its edit outright. Preserve that loser as a
+        // proposal so the user can review and reapply it (identical bodies have no loser).
         let loser_body = if merged_body == editor_body {
             (stored.body != merged_body).then_some(stored.body.as_str())
         } else {
-            Some(editor_body.as_str())
+            Some(editor_body)
         };
         if let Some(loser_body) = loser_body {
             crate::app::commentary::create_commentary(
@@ -675,15 +716,29 @@ fn reconcile_crdt_on_save(
             )?;
         }
     }
+    Ok(merged_body)
+}
 
-    note.body = merged_body;
-    // Re-derive the live sidecar from the resolved body under this device's normal actor (not the
-    // throwaway disk/editor replicas above), still seeded from the shared ancestor so a later sync
-    // pass can continue merging against remote history.
-    let mut live_doc = backend.load_document(&actor, &ancestor_snapshot)?;
-    live_doc.set_text(&note.body);
-    write_atomic(&sidecar_path, &live_doc.snapshot()?)?;
-    Ok(())
+/// Keep a PIN-locked note's whole-body LWW sidecar in step with its new ciphertext. LWW is used
+/// regardless of the book's backend, matching `pinlock::set_note_pin_locked` and the sync engine.
+fn refresh_pin_locked_sidecar(book: &Book, note: &Note) -> CoreResult<()> {
+    let actor = crate::sync::actor_id_for(&book.root)?;
+    let sidecar_path = layout::crdt_sidecar_path(&book.root, &note.id);
+    let mut doc =
+        load_or_rebuild_sidecar(&crate::crdt::LwwBackend, &actor, &sidecar_path, &note.body)?;
+    doc.set_text(&note.body);
+    write_atomic(&sidecar_path, &doc.snapshot()?)
+}
+
+/// Hex SHA-256 over length-prefixed parts, so different splits of the same bytes never collide.
+fn sha256_hex_of_parts(parts: &[&str]) -> String {
+    use sha2::{Digest, Sha256};
+    let mut hasher = Sha256::new();
+    for part in parts {
+        hasher.update((part.len() as u64).to_le_bytes());
+        hasher.update(part.as_bytes());
+    }
+    format!("{:x}", hasher.finalize())
 }
 
 /// Load the note's CRDT sidecar, or seed a fresh one from `fallback_text` if it's absent or
