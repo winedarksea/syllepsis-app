@@ -1,5 +1,7 @@
 //! Commands for the optional LLM features: status, proposal generation, and acceptance.
 
+use std::path::PathBuf;
+
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, State};
 use ulid::Ulid;
@@ -232,6 +234,8 @@ async fn run_queued_llm_job(
     request: QueuedLlmJobRequest,
     options: LlmTaskOptions,
 ) {
+    let failure_app_handle = app_handle.clone();
+    let failure_job_id = job_id.clone();
     let result = tauri::async_runtime::spawn_blocking(move || {
         let state = app_handle.state::<AppState>();
         update_job_status(
@@ -311,8 +315,17 @@ async fn run_queued_llm_job(
         }
     })
     .await;
+    // A panic in the blocking task must not leave the job showing as Running forever.
     if let Err(error) = result {
-        eprintln!("queued LLM job task failed: {error}");
+        tracing::error!(error = %error, job_id = %failure_job_id, "queued LLM job task failed");
+        update_job_status(
+            &failure_app_handle.state::<AppState>(),
+            &failure_job_id,
+            QueuedLlmJobStatus::Failed,
+            None,
+            None,
+            Some(format!("LLM job failed unexpectedly: {error}")),
+        );
     }
 }
 
@@ -330,17 +343,7 @@ fn run_queued_llm_job_inner(
             options,
         ),
         EffectiveLlmExecution::Local { model_ref } => {
-            let (book_root, models_root) = {
-                let guard = lock_book(&state.book);
-                let book = guard
-                    .as_ref()
-                    .ok_or_else(|| "no book is open".to_string())?;
-                let models_root = book
-                    .models_root()
-                    .ok_or_else(|| "local model directory unavailable".to_string())?
-                    .to_path_buf();
-                (book.root.clone(), models_root)
-            };
+            let (book_root, models_root) = local_ai_paths(state)?;
             state.local_ai.submit_llm_path(
                 book_root,
                 models_root,
@@ -351,6 +354,19 @@ fn run_queued_llm_job_inner(
             )
         }
     }
+}
+
+/// The open book's root and models root, read under the book lock and released immediately.
+fn local_ai_paths(state: &AppState) -> Result<(PathBuf, PathBuf), String> {
+    let guard = lock_book(&state.book);
+    let book = guard
+        .as_ref()
+        .ok_or_else(|| "no book is open".to_string())?;
+    let models_root = book
+        .models_root()
+        .ok_or_else(|| "local model directory unavailable".to_string())?
+        .to_path_buf();
+    Ok((book.root.clone(), models_root))
 }
 
 pub(crate) fn effective_llm_execution(
@@ -466,15 +482,19 @@ pub async fn generate_proposal(
                     &LlmTaskOptions::default(),
                 )
             }
-            EffectiveLlmExecution::Local { model_ref } => with_book!(state, book, {
-                state.local_ai.submit_llm(
-                    book,
+            EffectiveLlmExecution::Local { model_ref } => {
+                // Only the paths are read under the book lock: the worker opens the book itself,
+                // so holding the lock through a multi-minute inference would freeze every command.
+                let (book_root, models_root) = local_ai_paths(&state)?;
+                state.local_ai.submit_llm_path(
+                    book_root,
+                    models_root,
                     note_id,
                     task,
                     Some(model_ref),
                     LlmTaskOptions::default(),
                 )
-            }),
+            }
         }
     })
     .await
@@ -549,13 +569,24 @@ pub fn builtin_model_cache_statuses(
 }
 
 /// Download any missing files for a built-in model into the machine-local app-data cache.
+/// Async + `spawn_blocking`: a multi-GB download must not block the main (UI) thread.
 #[cfg(not(target_os = "android"))]
 #[tauri::command]
-pub fn download_builtin_model(
+pub async fn download_builtin_model(
     app: AppHandle,
-    state: State<AppState>,
     model_id: String,
 ) -> Result<ModelDownloadReport, String> {
+    tauri::async_runtime::spawn_blocking(move || download_builtin_model_blocking(&app, model_id))
+        .await
+        .map_err(|error| format!("model download task failed: {error}"))?
+}
+
+#[cfg(not(target_os = "android"))]
+fn download_builtin_model_blocking(
+    app: &AppHandle,
+    model_id: String,
+) -> Result<ModelDownloadReport, String> {
+    let state = app.state::<AppState>();
     let manifest =
         onnx::builtin(&model_id).ok_or_else(|| format!("unknown model id: {model_id}"))?;
     let app_data_dir = app

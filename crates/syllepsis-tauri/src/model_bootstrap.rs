@@ -27,20 +27,16 @@ pub fn provision_default_embedding_model(app: &AppHandle) -> Result<(), String> 
         return Ok(());
     }
 
-    if let Ok(resource_dir) = app.path().resource_dir() {
-        let archive_path = bundled_model_archive_path(&resource_dir);
-        if archive_path.is_file() {
-            match extract_bundled_model_archive(&archive_path, &destination_cache, &manifest) {
-                Ok(()) => {
-                    resume_embedding_queue(app);
-                    return Ok(());
-                }
-                Err(error) => tracing::error!(
-                    error = %error,
-                    "bundled EmbeddingGemma installation failed; downloading replacement"
-                ),
-            }
-        }
+    let archive_path = app
+        .path()
+        .resource_dir()
+        .ok()
+        .map(|resource_dir| bundled_model_archive_path(&resource_dir));
+    if install_from_bundled_archive(archive_path.as_deref(), &destination_cache, &manifest)
+        == BundledInstallOutcome::Installed
+    {
+        resume_embedding_queue(app);
+        return Ok(());
     }
 
     spawn_download_fallback(app.clone(), destination_root);
@@ -62,15 +58,50 @@ pub fn provision_bundled_local_llm(app: &AppHandle) -> Result<(), String> {
         return Ok(());
     }
 
-    if let Ok(resource_dir) = app.path().resource_dir() {
-        let archive_path = bundled_model_archive_path(&resource_dir);
-        if archive_path.is_file() {
-            return extract_bundled_model_archive(&archive_path, &destination_cache, &manifest);
-        }
+    let archive_path = app
+        .path()
+        .resource_dir()
+        .ok()
+        .map(|resource_dir| bundled_model_archive_path(&resource_dir));
+    // A failed extraction must not stop the app from launching (it would fail again on every
+    // launch): log it and download instead; until then the model shows as not installed.
+    if install_from_bundled_archive(archive_path.as_deref(), &destination_cache, &manifest)
+        == BundledInstallOutcome::Installed
+    {
+        return Ok(());
     }
 
     spawn_llm_download_fallback(destination_root);
     Ok(())
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum BundledInstallOutcome {
+    Installed,
+    NeedsDownload,
+}
+
+/// Install a model from the app's resource archive. Any failure is logged and reported as
+/// `NeedsDownload`, never returned, so callers fall back to the download path.
+fn install_from_bundled_archive(
+    archive_path: Option<&Path>,
+    destination_cache: &ModelCache,
+    manifest: &ModelManifest,
+) -> BundledInstallOutcome {
+    let Some(archive_path) = archive_path.filter(|path| path.is_file()) else {
+        return BundledInstallOutcome::NeedsDownload;
+    };
+    match extract_bundled_model_archive(archive_path, destination_cache, manifest) {
+        Ok(()) => BundledInstallOutcome::Installed,
+        Err(error) => {
+            tracing::error!(
+                error = %error,
+                model = %manifest.id,
+                "bundled model installation failed; downloading replacement"
+            );
+            BundledInstallOutcome::NeedsDownload
+        }
+    }
 }
 
 fn embedding_manifest() -> Result<ModelManifest, String> {
@@ -271,5 +302,35 @@ mod tests {
         extract_bundled_model_archive(&archive_path, &destination, &manifest).unwrap();
 
         assert!(destination.is_cached(&manifest));
+    }
+
+    #[test]
+    fn corrupt_bundled_archive_falls_back_to_download_without_an_error() {
+        let archive_directory = tempfile::tempdir().unwrap();
+        let destination_directory = tempfile::tempdir().unwrap();
+        let manifest = local_llm_manifest().unwrap();
+        let destination = ModelCache::new(destination_directory.path());
+        let archive_path = archive_directory.path().join("models.tar.xz");
+        std::fs::write(&archive_path, b"not an xz archive").unwrap();
+
+        let outcome = install_from_bundled_archive(Some(&archive_path), &destination, &manifest);
+
+        assert_eq!(outcome, BundledInstallOutcome::NeedsDownload);
+        assert!(!destination.is_cached(&manifest));
+    }
+
+    #[test]
+    fn missing_bundled_archive_needs_download() {
+        let destination_directory = tempfile::tempdir().unwrap();
+        let manifest = local_llm_manifest().unwrap();
+        let destination = ModelCache::new(destination_directory.path());
+        let missing_archive = destination_directory.path().join("absent.tar.xz");
+
+        for archive_path in [None, Some(missing_archive.as_path())] {
+            assert_eq!(
+                install_from_bundled_archive(archive_path, &destination, &manifest),
+                BundledInstallOutcome::NeedsDownload
+            );
+        }
     }
 }

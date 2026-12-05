@@ -1,8 +1,13 @@
-//! One prioritized, session-scoped queue for every in-process model call.
+//! Session-scoped queues for every in-process model call, served by two lanes (see `lanes`).
 
+mod lanes;
 mod power;
+mod runners;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_lanes;
+mod worker_config;
 
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
@@ -11,20 +16,21 @@ use std::time::{Duration, Instant};
 
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
-use syllepsis_core::app;
 use syllepsis_core::config::ModelRef;
-use syllepsis_core::embeddings::{
-    generate_note_sidecar, stale_or_missing_note_ids, try_select_embedder, Embedding,
-    EmbeddingProvider,
-};
+use syllepsis_core::embeddings::{stale_or_missing_note_ids, Embedding};
 use syllepsis_core::id::NoteId;
 use syllepsis_core::llm::prompts::LlmTaskOptions;
-use syllepsis_core::llm::{select_llm_provider, LlmService, LlmTask, Proposal};
+use syllepsis_core::llm::{LlmTask, Proposal};
 use syllepsis_core::model::Note;
 use syllepsis_core::storage::{Book, NoteStore};
 
-use power::detect_power_source;
+use lanes::{
+    embedding_lane_loop, generation_lane_loop, lock_worker_state, mark_lane_stopped, Lane,
+};
 pub use power::PowerSource;
+use power::PowerSourceCache;
+use runners::{EmbeddingLaneRunner, LlmLaneRunner, OnnxEmbeddingRunner, OnnxLlmRunner};
+pub use worker_config::LocalAiWorkerTimings;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -104,7 +110,10 @@ struct WorkerState {
     note_jobs: HashMap<String, NoteJob>,
     blocked_note_jobs: HashMap<String, NoteJob>,
     note_block_reason: Option<String>,
-    current_job: Option<String>,
+    current_llm_job: Option<String>,
+    current_embedding_job: Option<String>,
+    generation_lane_alive: bool,
+    embedding_lane_alive: bool,
     policy: LocalAiDevicePolicy,
     preferences_path: Option<PathBuf>,
     recent_failures: VecDeque<LocalAiFailure>,
@@ -112,7 +121,10 @@ struct WorkerState {
 
 struct Shared {
     state: Mutex<WorkerState>,
+    /// One condvar for both lanes: every state change calls `notify_all`.
     wake: Condvar,
+    timings: LocalAiWorkerTimings,
+    power: PowerSourceCache,
 }
 
 #[derive(Clone)]
@@ -122,6 +134,23 @@ pub struct LocalAiWorker {
 
 impl LocalAiWorker {
     pub fn new() -> LocalAiWorker {
+        Self::with_runners(
+            OnnxLlmRunner::default,
+            OnnxEmbeddingRunner::default,
+            LocalAiWorkerTimings::default(),
+        )
+    }
+
+    /// Runners are built on their lane thread because loaded ONNX models are not `Send`.
+    fn with_runners<GenerationRunner, EmbeddingRunner>(
+        make_llm_runner: impl FnOnce() -> GenerationRunner + Send + 'static,
+        make_embedding_runner: impl FnOnce() -> EmbeddingRunner + Send + 'static,
+        timings: LocalAiWorkerTimings,
+    ) -> LocalAiWorker
+    where
+        GenerationRunner: LlmLaneRunner,
+        EmbeddingRunner: EmbeddingLaneRunner,
+    {
         let shared = Arc::new(Shared {
             state: Mutex::new(WorkerState {
                 llm_jobs: VecDeque::new(),
@@ -129,18 +158,26 @@ impl LocalAiWorker {
                 note_jobs: HashMap::new(),
                 blocked_note_jobs: HashMap::new(),
                 note_block_reason: None,
-                current_job: None,
+                current_llm_job: None,
+                current_embedding_job: None,
+                generation_lane_alive: true,
+                embedding_lane_alive: true,
                 policy: LocalAiDevicePolicy::default(),
                 preferences_path: None,
                 recent_failures: VecDeque::new(),
             }),
             wake: Condvar::new(),
+            power: PowerSourceCache::new(timings.power_source_cache_lifetime),
+            timings,
         });
-        let thread_shared = Arc::clone(&shared);
-        std::thread::Builder::new()
-            .name("syllepsis-local-ai".into())
-            .spawn(move || worker_loop(thread_shared))
-            .expect("start local AI worker");
+        let generation_shared = Arc::clone(&shared);
+        spawn_lane(&shared, Lane::Generation, move || {
+            generation_lane_loop(generation_shared, make_llm_runner())
+        });
+        let embedding_shared = Arc::clone(&shared);
+        spawn_lane(&shared, Lane::Embedding, move || {
+            embedding_lane_loop(embedding_shared, make_embedding_runner())
+        });
         LocalAiWorker { shared }
     }
 
@@ -149,14 +186,14 @@ impl LocalAiWorker {
             .ok()
             .and_then(|json| serde_json::from_str(&json).ok())
             .unwrap_or_default();
-        let mut state = self.shared.state.lock().unwrap();
+        let mut state = lock_worker_state(&self.shared);
         state.preferences_path = Some(path);
         state.policy = policy;
         self.shared.wake.notify_all();
     }
 
     pub fn policy(&self) -> LocalAiDevicePolicy {
-        self.shared.state.lock().unwrap().policy.clone()
+        lock_worker_state(&self.shared).policy.clone()
     }
 
     pub fn update_policy(
@@ -164,7 +201,7 @@ impl LocalAiWorker {
         policy: LocalAiDevicePolicy,
     ) -> Result<LocalAiDevicePolicy, String> {
         let path = {
-            let mut state = self.shared.state.lock().unwrap();
+            let mut state = lock_worker_state(&self.shared);
             state.policy = policy.clone();
             state.preferences_path.clone()
         };
@@ -201,7 +238,7 @@ impl LocalAiWorker {
             .models_root()
             .ok_or_else(|| "local model directory unavailable".to_string())?
             .to_path_buf();
-        let mut state = self.shared.state.lock().unwrap();
+        let mut state = lock_worker_state(&self.shared);
         let delay = if expedite {
             Duration::ZERO
         } else {
@@ -230,7 +267,7 @@ impl LocalAiWorker {
         note_id: String,
         expedite: bool,
     ) {
-        let mut state = self.shared.state.lock().unwrap();
+        let mut state = lock_worker_state(&self.shared);
         let delay = if expedite {
             Duration::ZERO
         } else {
@@ -257,7 +294,7 @@ impl LocalAiWorker {
             .read_all_notes()
             .map_err(|error| error.to_string())?;
         let ids = stale_or_missing_note_ids(book, &notes).map_err(|error| error.to_string())?;
-        self.shared.state.lock().unwrap().note_block_reason = None;
+        lock_worker_state(&self.shared).note_block_reason = None;
         for id in &ids {
             self.enqueue_note(book, id.clone(), expedite)?;
         }
@@ -270,45 +307,27 @@ impl LocalAiWorker {
             .models_root()
             .ok_or_else(|| "local model directory unavailable".to_string())?
             .to_path_buf();
-        self.shared
-            .state
-            .lock()
-            .unwrap()
-            .query_jobs
-            .push_back(QueryJob {
+        {
+            let mut state = lock_worker_state(&self.shared);
+            if !state.embedding_lane_alive {
+                return Err(Lane::Embedding.stopped_message());
+            }
+            state.query_jobs.push_back(QueryJob {
                 book_root: book.root.clone(),
                 models_root,
                 query,
                 response: response_tx,
             });
+        }
         self.shared.wake.notify_all();
+        // A dead lane drops the queued sender, so this returns Err rather than blocking.
         response_rx
             .recv()
-            .map_err(|_| "local AI worker stopped".to_string())?
+            .map_err(|_| Lane::Embedding.stopped_message())?
     }
 
-    pub fn submit_llm(
-        &self,
-        book: &Book,
-        note_id: String,
-        task: LlmTask,
-        model_override: Option<ModelRef>,
-        options: LlmTaskOptions,
-    ) -> Result<Proposal, String> {
-        let models_root = book
-            .models_root()
-            .ok_or_else(|| "local model directory unavailable".to_string())?
-            .to_path_buf();
-        self.submit_llm_job(
-            book.root.clone(),
-            models_root,
-            LlmJobPayload::Stored(note_id),
-            task,
-            model_override,
-            options,
-        )
-    }
-
+    /// Takes paths, not `&Book`, so callers release the book lock before blocking on a generation
+    /// that can take minutes; the generation lane opens the book itself.
     pub fn submit_llm_path(
         &self,
         book_root: PathBuf,
@@ -358,12 +377,12 @@ impl LocalAiWorker {
         options: LlmTaskOptions,
     ) -> Result<Proposal, String> {
         let (response_tx, response_rx) = mpsc::sync_channel(1);
-        self.shared
-            .state
-            .lock()
-            .unwrap()
-            .llm_jobs
-            .push_back(LlmJob {
+        {
+            let mut state = lock_worker_state(&self.shared);
+            if !state.generation_lane_alive {
+                return Err(Lane::Generation.stopped_message());
+            }
+            state.llm_jobs.push_back(LlmJob {
                 book_root,
                 models_root,
                 payload,
@@ -372,20 +391,25 @@ impl LocalAiWorker {
                 options,
                 response: response_tx,
             });
+        }
         self.shared.wake.notify_all();
         response_rx
             .recv()
-            .map_err(|_| "local AI worker stopped".to_string())?
+            .map_err(|_| Lane::Generation.stopped_message())?
     }
 
     pub fn status(&self) -> LocalAiWorkerStatus {
-        let power_source = detect_power_source();
-        let state = self.shared.state.lock().unwrap();
+        let power_source = self.shared.power.current();
+        let state = lock_worker_state(&self.shared);
         let policy_blocked = note_generation_blocked(&state.policy, &power_source);
         let model_blocked = state.note_block_reason.is_some();
         let pending_note_jobs = state.note_jobs.len() + state.blocked_note_jobs.len();
         LocalAiWorkerStatus {
-            current_job: state.current_job.clone(),
+            // Generation is what the user asked for, so it is the job worth showing.
+            current_job: state
+                .current_llm_job
+                .clone()
+                .or_else(|| state.current_embedding_job.clone()),
             pending_llm_jobs: state.llm_jobs.len(),
             pending_query_jobs: state.query_jobs.len(),
             pending_note_jobs,
@@ -410,210 +434,14 @@ impl Default for LocalAiWorker {
     }
 }
 
-enum NextJob {
-    Llm(Box<LlmJob>),
-    Query(QueryJob),
-    Note(NoteJob),
-}
-
-enum RuntimeCache {
-    None,
-    Embedding {
-        key: String,
-        provider: Box<dyn EmbeddingProvider>,
-    },
-    Llm {
-        key: String,
-        service: Box<LlmService>,
-    },
-}
-
-fn worker_loop(shared: Arc<Shared>) {
-    let mut runtime = RuntimeCache::None;
-    let mut last_job_finished = Instant::now();
-    loop {
-        let job = {
-            let mut state = shared.state.lock().unwrap();
-            loop {
-                let power = detect_power_source();
-                if let Some(job) = state.llm_jobs.pop_front() {
-                    state.current_job = Some(format!("llm:{}", job.task.as_str()));
-                    break NextJob::Llm(Box::new(job));
-                }
-                if let Some(job) = state.query_jobs.pop_front() {
-                    state.current_job = Some("embedding:search-query".into());
-                    break NextJob::Query(job);
-                }
-                if !note_generation_blocked(&state.policy, &power)
-                    && state.note_block_reason.is_none()
-                {
-                    if let Some((key, job)) = next_ready_note_job(&state.note_jobs) {
-                        state.note_jobs.remove(&key);
-                        state.current_job = Some(format!("embedding:note:{}", job.note_id));
-                        break NextJob::Note(job);
-                    }
-                }
-                let idle = Duration::from_secs(state.policy.model_idle_unload_seconds);
-                if !matches!(runtime, RuntimeCache::None) && last_job_finished.elapsed() >= idle {
-                    runtime = RuntimeCache::None;
-                }
-                let wait = next_note_wait(&state.note_jobs).unwrap_or(Duration::from_secs(5));
-                let (next_state, _) = shared
-                    .wake
-                    .wait_timeout(state, wait.min(Duration::from_secs(5)))
-                    .unwrap();
-                state = next_state;
-            }
-        };
-
-        let (label, error) = match job {
-            NextJob::Llm(job) => {
-                let label = format!("llm:{}", job.task.as_str());
-                let result = process_llm_job(&mut runtime, &job);
-                let error = result.as_ref().err().cloned();
-                let _ = job.response.send(result);
-                (label, error)
-            }
-            NextJob::Query(job) => {
-                let label = "embedding:search-query".to_string();
-                let result = process_query_job(&mut runtime, &job);
-                let error = result.as_ref().err().cloned();
-                let _ = job.response.send(result);
-                (label, error)
-            }
-            NextJob::Note(job) => {
-                let label = format!("embedding:note:{}", job.note_id);
-                let result = process_note_job(&mut runtime, &job);
-                let error = result.err();
-                if error.as_deref().is_some_and(model_unavailable) {
-                    let key = note_job_key(&job.book_root, &job.note_id);
-                    let mut state = shared.state.lock().unwrap();
-                    state.blocked_note_jobs.insert(key, job);
-                    state.note_block_reason = error;
-                    (label, None)
-                } else {
-                    (label, error)
-                }
-            }
-        };
-        last_job_finished = Instant::now();
-        let mut state = shared.state.lock().unwrap();
-        state.current_job = None;
-        if let Some(message) = error {
-            state.recent_failures.push_front(LocalAiFailure {
-                occurred_at: Utc::now(),
-                job: label,
-                message,
-            });
-            state.recent_failures.truncate(10);
-        }
-        shared.wake.notify_all();
+fn spawn_lane(shared: &Arc<Shared>, lane: Lane, lane_loop: impl FnOnce() + Send + 'static) {
+    if let Err(error) = std::thread::Builder::new()
+        .name(lane.thread_name().into())
+        .spawn(lane_loop)
+    {
+        tracing::error!(error = %error, lane = lane.thread_name(), "local AI lane failed to start");
+        mark_lane_stopped(&mut lock_worker_state(shared), lane);
     }
-}
-
-fn process_query_job(runtime: &mut RuntimeCache, job: &QueryJob) -> Result<Embedding, String> {
-    let book = open_book(&job.book_root, &job.models_root)?;
-    let provider = embedding_provider(runtime, &book)?;
-    provider
-        .try_embed_query(&job.query)
-        .map_err(|error| error.to_string())
-}
-
-fn process_note_job(runtime: &mut RuntimeCache, job: &NoteJob) -> Result<(), String> {
-    let book = open_book(&job.book_root, &job.models_root)?;
-    let note = book
-        .store
-        .read_note(&NoteId::parse(&job.note_id).map_err(|error| error.to_string())?)
-        .map_err(|error| error.to_string())?;
-    let provider = embedding_provider(runtime, &book)?;
-    generate_note_sidecar(&book, provider, &note)
-        .map(|_| ())
-        .map_err(|error| error.to_string())
-}
-
-fn process_llm_job(runtime: &mut RuntimeCache, job: &LlmJob) -> Result<Proposal, String> {
-    let book = open_book(&job.book_root, &job.models_root)?;
-    let key = format!(
-        "{}\n{}",
-        book.root.display(),
-        serde_json::to_string(&book.config.llm).map_err(|error| error.to_string())?
-    );
-    if !matches!(runtime, RuntimeCache::Llm { key: cached, .. } if cached == &key) {
-        let provider =
-            select_llm_provider(book.models_root(), &book.config.llm).map_err(|e| e.to_string())?;
-        *runtime = RuntimeCache::Llm {
-            key: key.clone(),
-            service: Box::new(LlmService::new(provider, book.config.llm.routing.clone())),
-        };
-    }
-    let RuntimeCache::Llm { service, .. } = runtime else {
-        unreachable!()
-    };
-    match &job.payload {
-        LlmJobPayload::Stored(note_id) => app::llm::generate_proposal_with_service_and_options(
-            &book,
-            service.as_ref(),
-            note_id,
-            job.task,
-            job.model_override.clone(),
-            &job.options,
-        ),
-        LlmJobPayload::Inline(note) => {
-            app::llm::generate_proposal_for_note_with_service_and_options(
-                &book,
-                service.as_ref(),
-                note,
-                job.task,
-                job.model_override.clone(),
-                &job.options,
-            )
-        }
-    }
-    .map_err(|error| error.to_string())
-}
-
-fn embedding_provider<'a>(
-    runtime: &'a mut RuntimeCache,
-    book: &Book,
-) -> Result<&'a dyn EmbeddingProvider, String> {
-    let key = format!(
-        "{}\n{}",
-        book.root.display(),
-        serde_json::to_string(&book.config.embedding).map_err(|error| error.to_string())?
-    );
-    if !matches!(runtime, RuntimeCache::Embedding { key: cached, .. } if cached == &key) {
-        let provider = try_select_embedder(book.models_root(), &book.config.embedding)
-            .map_err(|error| error.to_string())?;
-        *runtime = RuntimeCache::Embedding {
-            key: key.clone(),
-            provider,
-        };
-    }
-    match runtime {
-        RuntimeCache::Embedding { provider, .. } => Ok(&**provider),
-        _ => unreachable!(),
-    }
-}
-
-fn open_book(root: &Path, models_root: &Path) -> Result<Book, String> {
-    Book::open(root)
-        .map(|book| book.with_models_root(models_root))
-        .map_err(|error| error.to_string())
-}
-
-fn next_ready_note_job(jobs: &HashMap<String, NoteJob>) -> Option<(String, NoteJob)> {
-    let now = Instant::now();
-    jobs.iter()
-        .filter(|(_, job)| job.due_at <= now)
-        .min_by_key(|(_, job)| job.due_at)
-        .map(|(key, job)| (key.clone(), job.clone()))
-}
-
-fn next_note_wait(jobs: &HashMap<String, NoteJob>) -> Option<Duration> {
-    let now = Instant::now();
-    jobs.values()
-        .map(|job| job.due_at.saturating_duration_since(now))
-        .min()
 }
 
 fn note_job_key(book_root: &Path, note_id: &str) -> String {

@@ -1,0 +1,328 @@
+//! The two worker threads behind `LocalAiWorker`.
+//!
+//! - The generation lane runs LLM jobs only. A generation can take minutes.
+//! - The embedding lane runs search-query embeddings first, then background note embeddings.
+//!   Queries never wait behind a generation. Note embeddings do wait while a generation is
+//!   queued or running, so background work does not slow down what the user asked for.
+//!
+//! Every job runs under `catch_unwind`: a panicking job answers its caller with an error and the
+//! lane keeps serving. If a lane thread dies anyway, `LaneExitGuard` marks it dead and drops
+//! every queued reply sender, so waiting callers get `Err` from `recv()` instead of blocking.
+
+use std::collections::HashMap;
+use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::sync::{Arc, MutexGuard};
+use std::time::{Duration, Instant};
+
+use chrono::Utc;
+
+use super::runners::{EmbeddingLaneRunner, LlmLaneRunner};
+use super::{
+    model_unavailable, note_generation_blocked, note_job_key, LocalAiFailure, NoteJob, PowerSource,
+    QueryJob, Shared, WorkerState,
+};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Lane {
+    Generation,
+    Embedding,
+}
+
+impl Lane {
+    pub(super) fn thread_name(self) -> &'static str {
+        match self {
+            Lane::Generation => "syllepsis-local-ai-generation",
+            Lane::Embedding => "syllepsis-local-ai-embedding",
+        }
+    }
+
+    pub(super) fn stopped_message(self) -> String {
+        match self {
+            Lane::Generation => "local AI generation worker stopped".into(),
+            Lane::Embedding => "local AI embedding worker stopped".into(),
+        }
+    }
+}
+
+/// The worker state stays usable after a panic elsewhere: every field is valid on its own, and a
+/// poisoned lock must not take both lanes and every command down with it.
+pub(super) fn lock_worker_state(shared: &Shared) -> MutexGuard<'_, WorkerState> {
+    shared
+        .state
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+fn wait_for_wake<'a>(
+    shared: &'a Shared,
+    state: MutexGuard<'a, WorkerState>,
+    timeout: Duration,
+) -> MutexGuard<'a, WorkerState> {
+    match shared.wake.wait_timeout(state, timeout) {
+        Ok((state, _)) => state,
+        Err(poisoned) => poisoned.into_inner().0,
+    }
+}
+
+pub(super) fn mark_lane_stopped(state: &mut WorkerState, lane: Lane) {
+    // Clearing the queue drops each job's reply sender, which fails the caller's `recv()`.
+    match lane {
+        Lane::Generation => {
+            state.generation_lane_alive = false;
+            state.llm_jobs.clear();
+            state.current_llm_job = None;
+        }
+        Lane::Embedding => {
+            state.embedding_lane_alive = false;
+            state.query_jobs.clear();
+            state.current_embedding_job = None;
+        }
+    }
+}
+
+pub(super) struct LaneExitGuard {
+    pub(super) shared: Arc<Shared>,
+    pub(super) lane: Lane,
+}
+
+impl Drop for LaneExitGuard {
+    fn drop(&mut self) {
+        let mut state = lock_worker_state(&self.shared);
+        mark_lane_stopped(&mut state, self.lane);
+        let capacity = self.shared.timings.recent_failure_capacity;
+        record_failure(
+            &mut state,
+            self.lane.thread_name().to_string(),
+            self.lane.stopped_message(),
+            capacity,
+        );
+        self.shared.wake.notify_all();
+    }
+}
+
+pub(super) fn record_failure(
+    state: &mut WorkerState,
+    job_label: String,
+    message: String,
+    capacity: usize,
+) {
+    state.recent_failures.push_front(LocalAiFailure {
+        occurred_at: Utc::now(),
+        job: job_label,
+        message,
+    });
+    state.recent_failures.truncate(capacity);
+}
+
+/// Returns the job result and whether it panicked (the runner's model may then be inconsistent).
+fn run_job_catching_panics<T>(
+    job: impl FnOnce() -> Result<T, String>,
+) -> (Result<T, String>, bool) {
+    match catch_unwind(AssertUnwindSafe(job)) {
+        Ok(result) => (result, false),
+        Err(payload) => {
+            let detail = payload
+                .downcast_ref::<&str>()
+                .map(|text| text.to_string())
+                .or_else(|| payload.downcast_ref::<String>().cloned())
+                .unwrap_or_else(|| "unknown panic".to_string());
+            (Err(format!("local AI job panicked: {detail}")), true)
+        }
+    }
+}
+
+/// How long until an idle loaded model should be unloaded; `Some(ZERO)` means unload now.
+fn time_until_idle_unload(
+    model_loaded: bool,
+    since_last_job: Duration,
+    idle_unload_after: Duration,
+) -> Option<Duration> {
+    model_loaded.then(|| idle_unload_after.saturating_sub(since_last_job))
+}
+
+pub(super) fn generation_lane_loop(shared: Arc<Shared>, mut runner: impl LlmLaneRunner) {
+    let _exit_guard = LaneExitGuard {
+        shared: Arc::clone(&shared),
+        lane: Lane::Generation,
+    };
+    let mut last_job_finished = Instant::now();
+    loop {
+        let job = {
+            let mut state = lock_worker_state(&shared);
+            loop {
+                if let Some(job) = state.llm_jobs.pop_front() {
+                    state.current_llm_job = Some(format!("llm:{}", job.task.as_str()));
+                    break job;
+                }
+                let idle_unload_after = Duration::from_secs(state.policy.model_idle_unload_seconds);
+                let idle_wait = time_until_idle_unload(
+                    runner.has_loaded_model(),
+                    last_job_finished.elapsed(),
+                    idle_unload_after,
+                );
+                if idle_wait == Some(Duration::ZERO) {
+                    runner.unload_model();
+                    continue;
+                }
+                let wait = idle_wait
+                    .unwrap_or(shared.timings.maximum_idle_poll_interval)
+                    .min(shared.timings.maximum_idle_poll_interval);
+                state = wait_for_wake(&shared, state, wait);
+            }
+        };
+
+        let label = format!("llm:{}", job.task.as_str());
+        let (result, panicked) = run_job_catching_panics(|| runner.run_llm(&job));
+        if panicked {
+            runner.unload_model();
+        }
+        let error = result.as_ref().err().cloned();
+        let _ = job.response.send(result);
+        last_job_finished = Instant::now();
+        let mut state = lock_worker_state(&shared);
+        state.current_llm_job = None;
+        if let Some(message) = error {
+            let capacity = shared.timings.recent_failure_capacity;
+            record_failure(&mut state, label, message, capacity);
+        }
+        // Wakes the embedding lane, whose note jobs yield to generation.
+        shared.wake.notify_all();
+    }
+}
+
+enum EmbeddingLaneJob {
+    Query(QueryJob),
+    Note(NoteJob),
+}
+
+/// Whether background note jobs may run now: no model block, no generation queued or running,
+/// and the device policy allows them.
+fn note_jobs_runnable(shared: &Shared, state: &WorkerState) -> bool {
+    if state.note_block_reason.is_some()
+        || state.current_llm_job.is_some()
+        || !state.llm_jobs.is_empty()
+    {
+        return false;
+    }
+    // Only ask for the power source when the policy depends on it.
+    let power = if state.policy.pause_note_embeddings_on_battery {
+        shared.power.current()
+    } else {
+        PowerSource::Unknown
+    };
+    !note_generation_blocked(&state.policy, &power)
+}
+
+/// The embedding lane's sleep when it has nothing to run. Blocked note jobs (even overdue ones)
+/// never shorten it: they wait for a condvar notify or the bounded poll, never a zero timeout.
+pub(super) fn embedding_lane_wait(
+    note_jobs: &HashMap<String, NoteJob>,
+    note_jobs_are_runnable: bool,
+    idle_unload_wait: Option<Duration>,
+    maximum_idle_poll_interval: Duration,
+) -> Duration {
+    let now = Instant::now();
+    let next_note_due = note_jobs_are_runnable
+        .then(|| {
+            note_jobs
+                .values()
+                .map(|job| job.due_at.saturating_duration_since(now))
+                .min()
+        })
+        .flatten();
+    [next_note_due, idle_unload_wait]
+        .into_iter()
+        .flatten()
+        .fold(maximum_idle_poll_interval, Duration::min)
+}
+
+fn next_ready_note_job(jobs: &HashMap<String, NoteJob>) -> Option<String> {
+    let now = Instant::now();
+    jobs.iter()
+        .filter(|(_, job)| job.due_at <= now)
+        .min_by_key(|(_, job)| job.due_at)
+        .map(|(key, _)| key.clone())
+}
+
+pub(super) fn embedding_lane_loop(shared: Arc<Shared>, mut runner: impl EmbeddingLaneRunner) {
+    let _exit_guard = LaneExitGuard {
+        shared: Arc::clone(&shared),
+        lane: Lane::Embedding,
+    };
+    let mut last_job_finished = Instant::now();
+    loop {
+        let job = {
+            let mut state = lock_worker_state(&shared);
+            loop {
+                if let Some(job) = state.query_jobs.pop_front() {
+                    state.current_embedding_job = Some("embedding:search-query".into());
+                    break EmbeddingLaneJob::Query(job);
+                }
+                let runnable = note_jobs_runnable(&shared, &state);
+                if runnable {
+                    if let Some(key) = next_ready_note_job(&state.note_jobs) {
+                        let job = state.note_jobs.remove(&key).expect("key was just found");
+                        state.current_embedding_job =
+                            Some(format!("embedding:note:{}", job.note_id));
+                        break EmbeddingLaneJob::Note(job);
+                    }
+                }
+                let idle_unload_after = Duration::from_secs(state.policy.model_idle_unload_seconds);
+                let idle_wait = time_until_idle_unload(
+                    runner.has_loaded_model(),
+                    last_job_finished.elapsed(),
+                    idle_unload_after,
+                );
+                if idle_wait == Some(Duration::ZERO) {
+                    runner.unload_model();
+                    continue;
+                }
+                let wait = embedding_lane_wait(
+                    &state.note_jobs,
+                    runnable,
+                    idle_wait,
+                    shared.timings.maximum_idle_poll_interval,
+                );
+                state = wait_for_wake(&shared, state, wait);
+            }
+        };
+
+        let (label, error) = match job {
+            EmbeddingLaneJob::Query(job) => {
+                let label = "embedding:search-query".to_string();
+                let (result, panicked) = run_job_catching_panics(|| runner.embed_query(&job));
+                if panicked {
+                    runner.unload_model();
+                }
+                let error = result.as_ref().err().cloned();
+                let _ = job.response.send(result);
+                (label, error)
+            }
+            EmbeddingLaneJob::Note(job) => {
+                let label = format!("embedding:note:{}", job.note_id);
+                let (result, panicked) = run_job_catching_panics(|| runner.embed_note(&job));
+                if panicked {
+                    runner.unload_model();
+                }
+                let error = result.err();
+                if error.as_deref().is_some_and(model_unavailable) {
+                    let key = note_job_key(&job.book_root, &job.note_id);
+                    let mut state = lock_worker_state(&shared);
+                    state.blocked_note_jobs.insert(key, job);
+                    state.note_block_reason = error;
+                    (label, None)
+                } else {
+                    (label, error)
+                }
+            }
+        };
+        last_job_finished = Instant::now();
+        let mut state = lock_worker_state(&shared);
+        state.current_embedding_job = None;
+        if let Some(message) = error {
+            let capacity = shared.timings.recent_failure_capacity;
+            record_failure(&mut state, label, message, capacity);
+        }
+        shared.wake.notify_all();
+    }
+}
