@@ -59,7 +59,7 @@ function JobCard({
     >
       <div className="llm-job-main">
         <span className="llm-job-title">{taskLabel(job.task)}</span>
-        <span className="llm-job-status-badge">{job.status}</span>
+        <span className="llm-job-status-badge">{job.auto_applied ? 'applied' : job.status}</span>
         <span className="llm-job-time">{relativeTime(job.job_id)}</span>
         {job.error && <span className="llm-job-error">{job.error}</span>}
       </div>
@@ -67,7 +67,7 @@ function JobCard({
         <button title="Open result" onClick={() => onOpen(job)}>
           <Icon name="open_in_new" size={14} />
         </button>
-        {job.status === 'complete' && job.commentary_id && (
+        {job.status === 'complete' && job.commentary_id && !job.auto_applied && (
           <button className="llm-job-apply-btn" onClick={() => onOpen(job)}>Review</button>
         )}
         {(job.status === 'complete' || job.status === 'failed') && onDismiss && (
@@ -110,7 +110,8 @@ function LlmJobHistory({ onClose }: { onClose: () => void }) {
   }, [refreshHistory]);
 
   const openJob = useCallback((job: QueuedLlmJobResult) => {
-    if (job.commentary_id) openCommentary(job.target_note_id, job.commentary_id);
+    // An auto-applied result is already in the note; its commentary is merged and hidden.
+    if (job.commentary_id && !job.auto_applied) openCommentary(job.target_note_id, job.commentary_id);
     else openEditor(job.target_note_id, 'read');
   }, [openCommentary, openEditor]);
 
@@ -166,7 +167,8 @@ export function LlmJobTray() {
   }, [refresh]);
 
   const openJob = useCallback((job: QueuedLlmJobResult) => {
-    if (job.commentary_id) openCommentary(job.target_note_id, job.commentary_id);
+    // An auto-applied result is already in the note; its commentary is merged and hidden.
+    if (job.commentary_id && !job.auto_applied) openCommentary(job.target_note_id, job.commentary_id);
     else openEditor(job.target_note_id, 'read');
   }, [openCommentary, openEditor]);
 

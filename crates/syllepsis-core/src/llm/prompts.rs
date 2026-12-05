@@ -50,7 +50,6 @@ pub struct LlmTaskOptions {
     pub style_overrides: Option<String>,
     pub summary_variant: SummaryVariant,
     pub rewrite_mode: RewriteMode,
-    pub store_result_as_commentary: bool,
 }
 
 /// System prompt per task (role + output contract).
@@ -80,16 +79,18 @@ fn system_prompt(task: LlmTask) -> &'static str {
              to the note's position. Be specific and fair."
         }
         LlmTask::Grammar => {
-            "You are a copy editor. Return the note's text with grammar, spelling, and clarity \
-             fixed, preserving meaning, voice, markdown formatting, and any #tags or @refs. Output only the revised text."
+            "You are a copy editor. Return the text to revise with grammar, spelling, and clarity \
+             fixed, preserving meaning, voice, markdown formatting, and any #tags or @refs. \
+             Output only the revised text: never repeat the title, summary, or context lines."
         }
         LlmTask::CategorySuggest => {
             "You suggest topical categories for a note. Output a comma-separated list of 1-5 \
              short lowercase tag names (no spaces, no # prefix) and nothing else."
         }
         LlmTask::Rewrite => {
-            "You are a skilled writer. Rewrite the note's body to read clearly and well while \
-             preserving its substance and any #tags or @refs. Output only the rewritten text in valid markdown text."
+            "You are a skilled writer. Rewrite the text to revise so it reads clearly and well while \
+             preserving its substance and any #tags or @refs. Output only the rewritten text in valid \
+             markdown: never repeat the title, summary, or context lines."
         }
         LlmTask::GenerateFromSummary => {
             "You are a skilled writer. Generate a complete note body from the note's title and \
@@ -122,6 +123,35 @@ fn note_text(note: &Note) -> String {
     parts.join("\n\n")
 }
 
+/// Labels separating the reference-only context from the text a Grammar/Rewrite reply replaces.
+/// The reply overwrites the body verbatim, so title/summary must never sit inside that text.
+const BODY_REVISION_CONTEXT_LABEL: &str =
+    "Context about the note (for reference only; do not include it in your reply):";
+const BODY_REVISION_TEXT_LABEL: &str = "Text to revise (your reply replaces exactly this text):";
+
+/// The user prompt for body-replacing tasks that read the body: title/summary go in a separate,
+/// clearly-labelled context section, and only the comment-stripped body is the text to revise.
+fn body_revision_text(note: &Note) -> String {
+    let mut context = Vec::new();
+    if !note.title.trim().is_empty() {
+        context.push(format!("Title: {}", note.title));
+    }
+    if !note.summary.trim().is_empty() {
+        context.push(format!("Summary: {}", note.summary));
+    }
+    let mut user = String::new();
+    if !context.is_empty() {
+        user.push_str(BODY_REVISION_CONTEXT_LABEL);
+        user.push('\n');
+        user.push_str(&context.join("\n"));
+        user.push_str("\n\n");
+    }
+    user.push_str(BODY_REVISION_TEXT_LABEL);
+    user.push('\n');
+    user.push_str(strip_comments(&note.body).trim());
+    user
+}
+
 /// Build the `(system, user)` prompt pair for `task` over `note`. For category suggestion the
 /// book's existing categories are offered so the model can reuse them instead of inventing
 /// near-duplicates.
@@ -136,7 +166,9 @@ pub fn build_with_options(
     options: &LlmTaskOptions,
 ) -> (String, String) {
     let system = system_prompt(task).to_string();
-    let mut user = if task == LlmTask::GenerateFromSummary {
+    let mut user = if matches!(task, LlmTask::Grammar | LlmTask::Rewrite) {
+        body_revision_text(note)
+    } else if task == LlmTask::GenerateFromSummary {
         let mut parts = Vec::new();
         if !note.title.trim().is_empty() {
             parts.push(format!("Title: {}", note.title));
@@ -296,6 +328,38 @@ mod tests {
         let (_sys, user) = build_with_options(LlmTask::ImportSplit, &note(), &[], &options);
         assert!(user.contains("Additional instructions for this run:"));
         assert!(user.contains("Keep every measurement exactly as written."));
+    }
+
+    #[test]
+    fn grammar_and_rewrite_send_only_the_body_as_the_text_to_revise() {
+        for task in [LlmTask::Grammar, LlmTask::Rewrite] {
+            let (system, user) = build(task, &note(), &[]);
+            let (context, text_to_revise) = user
+                .split_once(BODY_REVISION_TEXT_LABEL)
+                .expect("the text to revise is labelled");
+            assert_eq!(
+                text_to_revise.trim(),
+                "Always switch off the breaker  before working.",
+                "{task:?}: only the comment-stripped body is revised"
+            );
+            assert!(!text_to_revise.contains("Title:"));
+            assert!(!text_to_revise.contains("Summary:"));
+            assert!(context.starts_with(BODY_REVISION_CONTEXT_LABEL));
+            assert!(context.contains("Title: Breaker safety"));
+            assert!(context.contains("Summary: Turn off power first"));
+            assert!(system.contains("never repeat the title"));
+            assert!(!user.contains("hidden"));
+        }
+    }
+
+    #[test]
+    fn body_revision_prompt_omits_the_context_section_when_title_and_summary_are_blank() {
+        let mut bare = note();
+        bare.title = " ".into();
+        bare.summary.clear();
+        let (_system, user) = build(LlmTask::Grammar, &bare, &[]);
+        assert!(user.starts_with(BODY_REVISION_TEXT_LABEL));
+        assert!(!user.contains(BODY_REVISION_CONTEXT_LABEL));
     }
 
     #[test]

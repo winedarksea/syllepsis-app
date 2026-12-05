@@ -23,6 +23,7 @@ fn proposal_for(task: LlmTask) -> Proposal {
         status: ProposalStatus::Pending,
         created_at: Utc::now(),
         truncated: false,
+        base_body_sha256: None,
     }
 }
 

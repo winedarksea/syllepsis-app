@@ -1,0 +1,277 @@
+//! Queued LLM jobs: enqueue, poll, dismiss, and the background runner.
+//!
+//! Every finished job is stored as a commentary proposal on its target note (core
+//! `store_llm_result_as_commentary`); with `auto_accept` on, core applies it through the same
+//! path as a manual accept. There is no separate "apply the job result" command.
+
+use serde::{Deserialize, Serialize};
+use tauri::{AppHandle, Manager, State};
+use ulid::Ulid;
+
+use syllepsis_core::app::llm::{
+    self as app, QueuedLlmJobRequest, QueuedLlmJobResult, QueuedLlmJobStatus,
+};
+use syllepsis_core::llm::prompts::{LlmTaskOptions, PromptStyleCard};
+use syllepsis_core::llm::Proposal;
+
+use super::{effective_llm_execution, local_ai_paths, EffectiveLlmExecution};
+use crate::book_lock::lock_book;
+use crate::commands::{cloud_llm, style_cards};
+use crate::state::{AppState, QueuedLlmJobRecord};
+
+/// Where a finished job's result ended up.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct StoredJobResult {
+    commentary_id: String,
+    auto_applied: bool,
+}
+
+#[tauri::command]
+pub fn enqueue_llm_job(
+    app_handle: AppHandle,
+    request: QueuedLlmJobRequest,
+) -> Result<QueuedLlmJobResult, String> {
+    let state = app_handle.state::<AppState>();
+    let job_id = Ulid::new().to_string();
+    let options = task_options_with_style_card(&state, &request)?;
+    let initial = QueuedLlmJobResult {
+        job_id: job_id.clone(),
+        status: QueuedLlmJobStatus::Queued,
+        target_note_id: request.target_note_id.clone(),
+        task: request.task,
+        proposal: None,
+        commentary_id: None,
+        auto_applied: false,
+        error: None,
+    };
+    state.llm_jobs.lock().unwrap().insert(
+        job_id.clone(),
+        QueuedLlmJobRecord {
+            result: initial.clone(),
+            options: options.clone(),
+            dismissed: false,
+        },
+    );
+
+    tauri::async_runtime::spawn(run_queued_llm_job(app_handle, job_id, request, options));
+
+    Ok(initial)
+}
+
+#[tauri::command]
+pub fn list_llm_jobs(state: State<AppState>) -> Vec<QueuedLlmJobResult> {
+    let mut jobs = state
+        .llm_jobs
+        .lock()
+        .unwrap()
+        .values()
+        .filter(|record| !record.dismissed)
+        .map(|record| record.result.clone())
+        .collect::<Vec<_>>();
+    jobs.sort_by(|a, b| a.job_id.cmp(&b.job_id));
+    jobs
+}
+
+/// List all LLM jobs including dismissed ones, for the history panel.
+#[tauri::command]
+pub fn list_all_llm_jobs(state: State<AppState>) -> Vec<QueuedLlmJobResult> {
+    let mut jobs = state
+        .llm_jobs
+        .lock()
+        .unwrap()
+        .values()
+        .map(|record| record.result.clone())
+        .collect::<Vec<_>>();
+    jobs.sort_by(|a, b| b.job_id.cmp(&a.job_id));
+    jobs
+}
+
+#[tauri::command]
+pub fn get_llm_job(
+    state: State<AppState>,
+    job_id: String,
+) -> Result<Option<QueuedLlmJobResult>, String> {
+    Ok(state
+        .llm_jobs
+        .lock()
+        .unwrap()
+        .get(&job_id)
+        .filter(|record| !record.dismissed)
+        .map(|record| record.result.clone()))
+}
+
+#[tauri::command]
+pub fn dismiss_llm_job_result(state: State<AppState>, job_id: String) -> Result<(), String> {
+    let mut jobs = state.llm_jobs.lock().unwrap();
+    let record = jobs
+        .get_mut(&job_id)
+        .ok_or_else(|| format!("unknown LLM job: {job_id}"))?;
+    record.dismissed = true;
+    Ok(())
+}
+
+fn task_options_with_style_card(
+    state: &AppState,
+    request: &QueuedLlmJobRequest,
+) -> Result<LlmTaskOptions, String> {
+    let mut options = request.task_options();
+    let Some(style_card_id) = &request.style_card_id else {
+        return Ok(options);
+    };
+    let guard = lock_book(&state.book);
+    let book = guard
+        .as_ref()
+        .ok_or_else(|| "no book is open".to_string())?;
+    let Some(card) = style_cards::style_card_for_book(&book.root, style_card_id)? else {
+        return Err(format!("style card not found: {style_card_id}"));
+    };
+    options.style_card = Some(PromptStyleCard {
+        id: card.id,
+        name: card.name,
+        short_description: card.short_description,
+        verbosity: card.verbosity,
+        perspective: card.perspective,
+        reading_level: card.reading_level,
+        voice: card.voice,
+        patterns: card
+            .patterns
+            .into_iter()
+            .map(|pattern| pattern.text)
+            .collect(),
+        exemplars: card
+            .exemplars
+            .into_iter()
+            .map(|exemplar| exemplar.text)
+            .collect(),
+    });
+    Ok(options)
+}
+
+async fn run_queued_llm_job(
+    app_handle: AppHandle,
+    job_id: String,
+    request: QueuedLlmJobRequest,
+    options: LlmTaskOptions,
+) {
+    let failure_app_handle = app_handle.clone();
+    let failure_job_id = job_id.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        let state = app_handle.state::<AppState>();
+        update_job_status(&state, &job_id, QueuedLlmJobStatus::Running, None, None);
+        match run_queued_llm_job_inner(&state, &request, &options) {
+            Ok(proposal) => match store_job_result(&state, &request, &job_id, &proposal) {
+                Ok(stored) => complete_job(&state, &job_id, proposal, stored),
+                Err(error) => update_job_status(
+                    &state,
+                    &job_id,
+                    QueuedLlmJobStatus::Failed,
+                    Some(proposal),
+                    Some(error),
+                ),
+            },
+            Err(error) => update_job_status(
+                &state,
+                &job_id,
+                QueuedLlmJobStatus::Failed,
+                None,
+                Some(error),
+            ),
+        }
+    })
+    .await;
+    // A panic in the blocking task must not leave the job showing as Running forever.
+    if let Err(error) = result {
+        tracing::error!(error = %error, job_id = %failure_job_id, "queued LLM job task failed");
+        update_job_status(
+            &failure_app_handle.state::<AppState>(),
+            &failure_job_id,
+            QueuedLlmJobStatus::Failed,
+            None,
+            Some(format!("LLM job failed unexpectedly: {error}")),
+        );
+    }
+}
+
+fn run_queued_llm_job_inner(
+    state: &AppState,
+    request: &QueuedLlmJobRequest,
+    options: &LlmTaskOptions,
+) -> Result<Proposal, String> {
+    match effective_llm_execution(state, request.task, request.model_override.clone())? {
+        EffectiveLlmExecution::Cloud { model_ref } => cloud_llm::generate_cloud_proposal_for_state(
+            state,
+            request.target_note_id.clone(),
+            request.task,
+            Some(model_ref),
+            options,
+        ),
+        EffectiveLlmExecution::Local { model_ref } => {
+            let (book_root, models_root) = local_ai_paths(state)?;
+            state.local_ai.submit_llm_path(
+                book_root,
+                models_root,
+                request.target_note_id.clone(),
+                request.task,
+                Some(model_ref),
+                options.clone(),
+            )
+        }
+    }
+}
+
+/// Store the proposal as commentary (core may auto-apply it). An auto-applied body is a real
+/// note change, so derived data is refreshed exactly as after a manual accept.
+fn store_job_result(
+    state: &AppState,
+    request: &QueuedLlmJobRequest,
+    job_id: &str,
+    proposal: &Proposal,
+) -> Result<StoredJobResult, String> {
+    let guard = lock_book(&state.book);
+    let book = guard
+        .as_ref()
+        .ok_or_else(|| "no book is open".to_string())?;
+    let approves_id = request
+        .for_proposal_id
+        .as_deref()
+        .map(syllepsis_core::id::NoteId::parse)
+        .transpose()
+        .map_err(|error| error.to_string())?;
+    let stored =
+        app::store_llm_result_as_commentary(book, proposal, Some(job_id), approves_id.as_ref())
+            .map_err(|error| error.to_string())?;
+    if let Some(updated) = &stored.auto_applied_note {
+        let _ = state.local_ai.enqueue_note(book, updated.id.clone(), false);
+        state.invalidate_graph_corpus();
+    }
+    Ok(StoredJobResult {
+        commentary_id: stored.commentary.id,
+        auto_applied: stored.auto_applied_note.is_some(),
+    })
+}
+
+fn complete_job(state: &AppState, job_id: &str, proposal: Proposal, stored: StoredJobResult) {
+    if let Some(record) = state.llm_jobs.lock().unwrap().get_mut(job_id) {
+        record.result.status = QueuedLlmJobStatus::Complete;
+        record.result.proposal = Some(proposal);
+        record.result.commentary_id = Some(stored.commentary_id);
+        record.result.auto_applied = stored.auto_applied;
+        record.result.error = None;
+    }
+}
+
+fn update_job_status(
+    state: &AppState,
+    job_id: &str,
+    status: QueuedLlmJobStatus,
+    proposal: Option<Proposal>,
+    error: Option<String>,
+) {
+    if let Some(record) = state.llm_jobs.lock().unwrap().get_mut(job_id) {
+        record.result.status = status;
+        if proposal.is_some() {
+            record.result.proposal = proposal;
+        }
+        record.result.error = error;
+    }
+}

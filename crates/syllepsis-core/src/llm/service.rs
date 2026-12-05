@@ -129,13 +129,9 @@ impl LlmService {
             "llm: proposal ready"
         );
 
-        Ok(Proposal::new(
-            note.id.clone(),
-            task,
-            model_ref,
-            response.text,
-            true,
-        ))
+        let mut proposal = Proposal::new(note.id.clone(), task, model_ref, response.text, true);
+        proposal.truncated = response.truncated;
+        Ok(proposal)
     }
 
     /// Convenience over [`generate`] that parses a [`LlmTask::CategorySuggest`] proposal into a
@@ -310,6 +306,7 @@ mod tests {
         fn complete(&self, request: &LlmRequest) -> CoreResult<LlmResponse> {
             Ok(LlmResponse {
                 text: format!("{}:ok", request.model_ref.model),
+                truncated: false,
             })
         }
     }
@@ -350,7 +347,10 @@ mod tests {
             }
 
             fn complete(&self, _request: &LlmRequest) -> CoreResult<LlmResponse> {
-                Ok(LlmResponse { text: "ok".into() })
+                Ok(LlmResponse {
+                    text: "ok".into(),
+                    truncated: false,
+                })
             }
         }
 
@@ -363,6 +363,27 @@ mod tests {
             .generate(LlmTask::Summarize, &note("body"), &[])
             .unwrap_err();
         assert!(err.to_string().contains("targets provider anthropic"));
+    }
+
+    #[test]
+    fn provider_stopping_at_the_token_limit_marks_the_proposal_truncated() {
+        struct TokenLimitProvider;
+        impl LlmProvider for TokenLimitProvider {
+            fn name(&self) -> &str {
+                "local"
+            }
+
+            fn complete(&self, _request: &LlmRequest) -> CoreResult<LlmResponse> {
+                Ok(LlmResponse {
+                    text: "The breaker must be".into(),
+                    truncated: true,
+                })
+            }
+        }
+
+        let svc = LlmService::new(Box::new(TokenLimitProvider), LlmRouting::default());
+        let proposal = svc.generate(LlmTask::Rewrite, &note("body"), &[]).unwrap();
+        assert!(proposal.truncated);
     }
 
     #[test]

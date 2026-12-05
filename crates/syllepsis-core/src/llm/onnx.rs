@@ -206,8 +206,9 @@ impl OnnxLlmProvider {
     }
 
     /// Greedy autoregressive decode with a threaded KV cache. Returns the generated token ids
-    /// (excluding the stop token).
-    fn generate(&self, prompt_ids: Vec<i64>) -> CoreResult<Vec<u32>> {
+    /// (excluding the stop token) and whether decoding ran out of `max_new_tokens` before a stop
+    /// token, i.e. the reply is cut off.
+    fn generate(&self, prompt_ids: Vec<i64>) -> CoreResult<(Vec<u32>, bool)> {
         let layers = self.decoder_past_input_names.len();
         let kv_heads = self.config.num_key_value_heads as i64;
         let cache_head_dims: Vec<usize> = (0..layers)
@@ -219,6 +220,7 @@ impl OnnxLlmProvider {
         let mut past_len: usize = 0;
         let mut current: Vec<i64> = prompt_ids;
         let mut generated: Vec<u32> = Vec::new();
+        let mut stopped_on_stop_token = false;
 
         let mut decoder_session = self
             .decoder_session
@@ -389,12 +391,13 @@ impl OnnxLlmProvider {
             past_len = total;
 
             if self.eos_ids.contains(&next_id) {
+                stopped_on_stop_token = true;
                 break;
             }
             generated.push(next_id as u32);
             current = vec![next_id];
         }
-        Ok(generated)
+        Ok((generated, !stopped_on_stop_token))
     }
 
     /// The decoder either accepts token ids directly (single-session exports) or embeddings from a
@@ -605,7 +608,7 @@ impl LlmProvider for OnnxLlmProvider {
         let prompt_ids = self.tokenizer.encode(&prompt, false)?;
         tracing::debug!(model = %self.name, prompt_tokens = prompt_ids.len(), "onnx llm: decoding");
         let started = std::time::Instant::now();
-        let generated = self.generate(prompt_ids)?;
+        let (generated, hit_token_limit) = self.generate(prompt_ids)?;
         let raw = self.tokenizer.decode(&generated, true)?;
         tracing::debug!(
             model = %self.name,
@@ -615,6 +618,7 @@ impl LlmProvider for OnnxLlmProvider {
         );
         Ok(LlmResponse {
             text: strip_thinking(&raw),
+            truncated: hit_token_limit,
         })
     }
 }
