@@ -38,6 +38,8 @@ import { LlmToolsMenu } from './LlmToolsMenu';
 import { CommentaryPanel } from './CommentaryPanel';
 import { DrawingEditor } from './DrawingEditor';
 import { clampFindIndex, findLiteralMatches, type EditorFindMatch } from './find';
+import { useSerializedSave } from './serializedSave';
+import { parseCsvForSave } from './tableCsv';
 import './Editor.css';
 
 // ── CSV helpers for table raw mode ────────────────────────────────────────────
@@ -350,7 +352,14 @@ interface Props {
   initialMode?: NoteScreenMode;
 }
 
-export function Editor({ noteId, initialMode = 'edit' }: Props) {
+// Keyed by note id so every note gets a fresh editor instance. Reusing one instance across notes
+// let a late save or the unmount flush pair one note's id with another note's title, body, table
+// rows, or drawing, and write that mix to disk.
+export function Editor(props: Props) {
+  return <NoteEditor key={props.noteId} {...props} />;
+}
+
+function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
   const {
     closeEditor, openEditor, setCategories, setActiveCategory, setView, categories,
     pluginRenderLanguages, pluginsLoaded, noteReloadSignal, commentaryFocusId, clearCommentaryFocus,
@@ -495,7 +504,11 @@ export function Editor({ noteId, initialMode = 'edit' }: Props) {
     api.assetData(note.asset.uuid).then(setImageData).catch((e) => setError(String(e)));
   }, [note?.asset]);
 
+  // Bumped synchronously (React state lags a render) so an in-flight save can tell whether the
+  // user edited after its content snapshot.
+  const editRevisionRef = useRef(0);
   const markDirty = useCallback(() => {
+    editRevisionRef.current += 1;
     setDirty(true);
     setRevision((r) => r + 1);
   }, []);
@@ -518,7 +531,6 @@ export function Editor({ noteId, initialMode = 'edit' }: Props) {
   }, [applyCurrentBody, body]);
 
   // Live refs so save/autosave callbacks don't need frequent rebinding.
-  const savingRef = useRef(false);
   const modeRef = useRef<NoteScreenMode>('read');
   modeRef.current = mode;
   // Tracks lock state so handleEditorChange can check it without stale closures.
@@ -591,55 +603,93 @@ export function Editor({ noteId, initialMode = 'edit' }: Props) {
   // Drawing: getSvg function exposed by DrawingEditor (null when not mounted).
   const drawingSvgRef = useRef<(() => Promise<string | null>) | null>(null);
 
-  const save = useCallback(async () => {
-    if (!note || savingRef.current) return false;
-    // Guarantee the body reflects every keystroke so far, even if the coalescing timer in
-    // handleEditorChange hasn't fired yet (e.g. Cmd+S right after typing). The flushed value has
-    // to be captured here — reading `currentBody` below would see the pre-flush render.
+  const titleRef = useRef(title);
+  titleRef.current = title;
+  const summaryTextRef = useRef(summary);
+  summaryTextRef.current = summary;
+
+  // Every input is read through refs, not this render's closure: a queued trailing save starts in
+  // the same microtask the previous save settles in, before React re-renders with the note that
+  // save returned, so closure values would send a stale baseline body.
+  const persistLatestNoteContent = useCallback(async (): Promise<boolean> => {
+    const noteAtSnapshot = noteRef.current;
+    if (!noteAtSnapshot) return false;
+    // Capture all content synchronously, before the first await: the save queue compares edit
+    // revisions against this exact moment to decide whether the note can be marked clean.
+    // Flushing guarantees keystrokes the coalescing timer hasn't converted yet are included.
     const latestBodyMarkdown = readLatestBodyMarkdown();
-    savingRef.current = true;
+    const titleAtSnapshot = titleRef.current;
+    const summaryAtSnapshot = summaryTextRef.current;
+    const noteType = noteTypeRef.current;
+    const editingSourceText = modeRef.current === 'source';
+    const rawTextAtSnapshot = rawTextRef.current;
+    let tableRowsAtSnapshot = rowsRef.current;
+    if (noteType === 'table' && editingSourceText) {
+      // Source mode edits only rawText; saving rowsRef would silently drop the typed CSV.
+      const parsedCsv = parseCsvForSave(rawTextAtSnapshot);
+      if (!parsedCsv.ok) {
+        setError(parsedCsv.error);
+        return false;
+      }
+      tableRowsAtSnapshot = parsedCsv.rows;
+    }
+    const exportDrawingSvg = noteType === 'drawing' ? drawingSvgRef.current : null;
+    // Called now (not after an await) so the exporter reads the canvas as of the snapshot. It
+    // rejects on export failure, which keeps the drawing dirty via the catch below.
+    const drawingSvgExport = exportDrawingSvg ? exportDrawingSvg() : null;
     setSaving(true);
     setError(null);
     try {
-      if (noteTypeRef.current === 'table') {
-        await api.saveTableData(noteId, rowsRef.current);
-        const updated = await api.updateNote({ ...note, title, summary, body: '' });
+      if (noteType === 'table') {
+        await api.saveTableData(noteId, tableRowsAtSnapshot);
+        const updated = await api.updateNote({
+          ...noteAtSnapshot,
+          title: titleAtSnapshot,
+          summary: summaryAtSnapshot,
+          body: '',
+        });
+        noteRef.current = updated;
         setNote(updated);
-      } else if (noteTypeRef.current === 'drawing' && drawingSvgRef.current) {
-        const svg = await drawingSvgRef.current();
-        let latestNote = note;
+        if (editingSourceText) setRows(tableRowsAtSnapshot);
+      } else if (drawingSvgExport) {
+        const svg = await drawingSvgExport;
+        let latestNote = noteAtSnapshot;
         if (svg) {
-          const updated = await api.saveDrawingSvg(noteId, svg);
-          latestNote = updated;
+          latestNote = await api.saveDrawingSvg(noteId, svg);
           // Sync body link list (best-effort, no throw on failure).
           const syncFn = (drawingSvgRef as unknown as { _syncLinks?: (noteForSync: NoteDto) => Promise<NoteDto> })._syncLinks;
-          if (syncFn) latestNote = await syncFn(latestNote).catch(() => latestNote);
+          if (syncFn) {
+            const noteBeforeLinkSync = latestNote;
+            latestNote = await syncFn(noteBeforeLinkSync).catch(() => noteBeforeLinkSync);
+          }
         }
         // Also persist title/summary changes.
         const metaUpdated = await api.updateNote({
           ...latestNote,
-          title,
-          summary,
+          title: titleAtSnapshot,
+          summary: summaryAtSnapshot,
           baseline_body: latestNote.body,
         });
+        noteRef.current = metaUpdated;
         setNote(metaUpdated);
         setBody(metaUpdated.body);
         applyCurrentBody(metaUpdated.body);
       } else {
         // Locked notes: send back the stored body so the draft stays local.
-        const isNoteLocked = !!(note.metadata.lifecycle?.lock && note.metadata.lifecycle.lock !== 'none');
+        const isNoteLocked = !!(noteAtSnapshot.metadata.lifecycle?.lock && noteAtSnapshot.metadata.lifecycle.lock !== 'none');
         const nextBody = isNoteLocked
-          ? note.body
-          : (modeRef.current === 'source' ? rawTextRef.current : latestBodyMarkdown);
+          ? noteAtSnapshot.body
+          : (editingSourceText ? rawTextAtSnapshot : latestBodyMarkdown);
         const updated = await api.updateNote({
-          ...note,
-          title,
-          summary,
+          ...noteAtSnapshot,
+          title: titleAtSnapshot,
+          summary: summaryAtSnapshot,
           body: nextBody,
           // The body this editor last knew to be on disk. If it no longer matches what's
           // actually there, the backend merges through the CRDT layer instead of overwriting.
-          baseline_body: note.body,
+          baseline_body: noteAtSnapshot.body,
         });
+        noteRef.current = updated;
         setNote(updated);
         if (!isNoteLocked && updated.body !== nextBody) {
           setBody(updated.body);
@@ -652,18 +702,26 @@ export function Editor({ noteId, initialMode = 'edit' }: Props) {
         }
         api.allCategories().then(setCategories).catch(() => {});
       }
-      setDirty(false);
-      dirtyRef.current = false;
       return true;
     } catch (e) {
       setError(String(e));
       return false;
     } finally {
-      savingRef.current = false;
       setSaving(false);
     }
-  }, [note, title, summary, noteId, setCategories, applyCurrentBody, readLatestBodyMarkdown]);
+  }, [noteId, setCategories, applyCurrentBody, readLatestBodyMarkdown]);
 
+  const markNoteClean = useCallback(() => {
+    setDirty(false);
+    dirtyRef.current = false;
+  }, []);
+  const readEditRevision = useCallback(() => editRevisionRef.current, []);
+  // Stable for the component's lifetime; resolves true once the latest content is on disk.
+  const { save } = useSerializedSave({
+    persistLatestContent: persistLatestNoteContent,
+    readEditRevision,
+    markClean: markNoteClean,
+  });
   const saveRef = useRef(save);
   saveRef.current = save;
 
@@ -693,11 +751,24 @@ export function Editor({ noteId, initialMode = 'edit' }: Props) {
     void api.noteEditingFinished(noteId);
   }, [flushPendingBody, noteId]);
 
+  // Gate for actions that leave or rewrite the note: true when nothing is unsaved or the save
+  // landed. Callers must abort on false so the user's unsaved text stays in the editor.
+  const persistBeforeLeaving = useCallback(async (): Promise<boolean> => {
+    if (!dirtyRef.current) return true;
+    return saveRef.current();
+  }, []);
+
   const handleBack = useCallback(async () => {
-    if (dirtyRef.current) await saveRef.current();
+    if (!(await persistBeforeLeaving())) return;
     await api.noteEditingFinished(noteId).catch(() => {});
     closeEditor();
-  }, [closeEditor, noteId]);
+  }, [closeEditor, noteId, persistBeforeLeaving]);
+
+  // Prev/Next switch notes; flush this note first so its edits land under its own id.
+  const openNeighborNote = useCallback(async (neighborNoteId: string) => {
+    if (!(await persistBeforeLeaving())) return;
+    openEditor(neighborNoteId, 'read');
+  }, [openEditor, persistBeforeLeaving]);
 
   const handleDelete = useCallback(async () => {
     if (!note) return;
@@ -888,7 +959,8 @@ export function Editor({ noteId, initialMode = 'edit' }: Props) {
   const handleMerge = useCallback(async (sourceIds: string[]) => {
     if (!note) return;
     if (sourceIds.length === 0) return;
-    if (dirtyRef.current) await saveRef.current();
+    // Merge reads the on-disk body, so unsaved text would be silently left out.
+    if (!(await persistBeforeLeaving())) return;
     try {
       const updated = await api.mergeNotes({
         target_note_id: note.id,
@@ -906,7 +978,7 @@ export function Editor({ noteId, initialMode = 'edit' }: Props) {
     } catch (error) {
       setError(String(error));
     }
-  }, [applyCurrentBody, note, setCategories]);
+  }, [applyCurrentBody, note, persistBeforeLeaving, setCategories]);
 
   const handleSplit = useCallback(async (splitAt: number, secondTitle?: string) => {
     if (!note || note.type === 'table' || note.type === 'picture' || note.type === 'drawing') return;
@@ -915,7 +987,9 @@ export function Editor({ noteId, initialMode = 'edit' }: Props) {
       setError('Split offset must be a non-negative number.');
       return;
     }
-    if (dirtyRef.current) await saveRef.current();
+    // The split offset was computed from the editor text; splitting an older on-disk body would
+    // cut at the wrong place.
+    if (!(await persistBeforeLeaving())) return;
     try {
       const result = await api.splitNote({ note_id: note.id, split_at: splitAt, second_title: secondTitle || null });
       setNote(result.first);
@@ -930,14 +1004,11 @@ export function Editor({ noteId, initialMode = 'edit' }: Props) {
     } catch (error) {
       setError(String(error));
     }
-  }, [applyCurrentBody, flushPendingBody, note]);
+  }, [applyCurrentBody, flushPendingBody, note, persistBeforeLeaving]);
 
   const handleFork = useCallback(async () => {
     if (!note || forking) return;
-    if (dirtyRef.current) {
-      const saved = await saveRef.current();
-      if (!saved) return;
-    }
+    if (!(await persistBeforeLeaving())) return;
     setForking(true);
     setError(null);
     try {
@@ -948,7 +1019,7 @@ export function Editor({ noteId, initialMode = 'edit' }: Props) {
     } finally {
       setForking(false);
     }
-  }, [forking, note, openEditor]);
+  }, [forking, note, openEditor, persistBeforeLeaving]);
 
   const handleCommentaryApplied = useCallback((updated: NoteDto) => {
     setNote(updated);
@@ -1053,7 +1124,7 @@ export function Editor({ noteId, initialMode = 'edit' }: Props) {
               className="editor-nav-btn"
               disabled={!neighbors.previous}
               title={neighbors.previous ? `Previous: ${displayNeighbor(neighbors.previous)}` : 'No previous sorted note'}
-              onClick={() => neighbors.previous && openEditor(neighbors.previous.id, 'read')}
+              onClick={() => neighbors.previous && void openNeighborNote(neighbors.previous.id)}
             >
               <Icon name="chevron_left" size={18} />
             </button>
@@ -1061,7 +1132,7 @@ export function Editor({ noteId, initialMode = 'edit' }: Props) {
               className="editor-nav-btn"
               disabled={!neighbors.next}
               title={neighbors.next ? `Next: ${displayNeighbor(neighbors.next)}` : 'No next sorted note'}
-              onClick={() => neighbors.next && openEditor(neighbors.next.id, 'read')}
+              onClick={() => neighbors.next && void openNeighborNote(neighbors.next.id)}
             >
               <Icon name="chevron_right" size={18} />
             </button>
@@ -1127,7 +1198,7 @@ export function Editor({ noteId, initialMode = 'edit' }: Props) {
             <Icon name={editorFocusMode ? 'close_fullscreen' : 'center_focus_strong'} size={16} />
           </button>
           {dirty && <span className="editor-dirty-dot" title="Unsaved changes" />}
-          <button className="editor-save-btn" onClick={save} disabled={saving || !dirty}>
+          <button className="editor-save-btn" onClick={() => void save()} disabled={saving || !dirty}>
             {saving ? 'Saving…' : 'Save'}
           </button>
         </div>

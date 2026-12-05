@@ -4,6 +4,7 @@ import { $createParagraphNode, $createTextNode, $getRoot, type LexicalEditor } f
 import { Editor } from './Editor';
 import { useStore } from '../lib/store';
 import type { NoteDto } from '../types';
+import { installLocalStorageStub, lockedNote, unlockedNote } from './editorTestFixtures';
 
 const mocks = vi.hoisted(() => ({
   getNote: vi.fn<() => Promise<NoteDto>>(),
@@ -88,63 +89,6 @@ vi.mock('../components/RelatedCarousel', () => ({
 vi.mock('../components/MarkdownRenderer', () => ({
   MarkdownRenderer: ({ markdown }: { markdown: string }) => <div>{markdown}</div>,
 }));
-
-function lockedNote(): NoteDto {
-  return {
-    id: 'note-locked-01j00000000000000000000000',
-    type: 'note',
-    title: 'Locked',
-    summary: '',
-    body: 'baseline body',
-    categories: [],
-    sorted: false,
-    metadata: {
-      classification: {
-        kind: 'note',
-        basis: 'none',
-        checkability: 'none',
-        stability: 'settled',
-        priority: 'standard',
-        starred: false,
-        stylistic_elements: [],
-      },
-      dates: {
-        created: '2026-07-07T00:00:00Z',
-        updated: '2026-07-07T00:00:00Z',
-      },
-      authorship: {},
-      lifecycle: { lock: 'unlock_delay' },
-      packs: {},
-      kanban: {},
-    },
-  };
-}
-
-function unlockedNote(): NoteDto {
-  return {
-    ...lockedNote(),
-    id: 'note-unlocked-01j00000000000000000000000',
-    title: 'Unlocked',
-    metadata: {
-      ...lockedNote().metadata,
-      lifecycle: {},
-    },
-  };
-}
-
-function installLocalStorageStub() {
-  const values = new Map<string, string>();
-  vi.stubGlobal('localStorage', {
-    getItem: (key: string) => values.get(key) ?? null,
-    setItem: (key: string, value: string) => values.set(key, value),
-    removeItem: (key: string) => values.delete(key),
-    clear: () => values.clear(),
-    key: (index: number) => [...values.keys()][index] ?? null,
-    get length() {
-      return values.size;
-    },
-  });
-}
 
 describe('Editor locked-note drafts', () => {
   beforeEach(() => {

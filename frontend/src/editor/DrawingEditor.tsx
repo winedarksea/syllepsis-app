@@ -295,8 +295,10 @@ export function DrawingEditor({ note, markDirty, getSvgRef, onSaved }: Props) {
         metaEl.textContent = sceneJson;
         const svgString = new XMLSerializer().serializeToString(svgEl);
         return postProcessSvgLinks(svgString, elements);
-      } catch {
-        return null;
+      } catch (exportError) {
+        // Reject rather than return null: null means "nothing to export", and the save path
+        // would then mark the unsaved drawing clean.
+        throw new Error(`Drawing export failed: ${String(exportError)}`, { cause: exportError });
       }
     };
   }, [getSvgRef, isViewOnly]);

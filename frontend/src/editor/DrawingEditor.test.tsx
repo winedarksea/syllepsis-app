@@ -1,4 +1,4 @@
-import { render, waitFor } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import type { MutableRefObject } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DrawingEditor } from './DrawingEditor';
@@ -8,11 +8,16 @@ const mocks = vi.hoisted(() => ({
   readDrawingSvg: vi.fn(async () => ''),
   listNotes: vi.fn(async () => [] as NoteDto[]),
   updateNote: vi.fn(async (note: NoteDto) => note),
+  exportToSvg: vi.fn(async () => document.createElementNS('http://www.w3.org/2000/svg', 'svg')),
 }));
 
 vi.mock('@excalidraw/excalidraw', () => ({
-  Excalidraw: () => <div data-testid="excalidraw" />,
-  exportToSvg: vi.fn(async () => document.createElementNS('http://www.w3.org/2000/svg', 'svg')),
+  // Hands over a stub API so getSvg treats the canvas as ready.
+  Excalidraw: ({ excalidrawAPI }: { excalidrawAPI?: (api: object) => void }) => {
+    excalidrawAPI?.({});
+    return <div data-testid="excalidraw" />;
+  },
+  exportToSvg: mocks.exportToSvg,
   serializeAsJSON: vi.fn(() => '{}'),
   hashElementsVersion: vi.fn(() => 1),
   convertToExcalidrawElements: vi.fn(() => []),
@@ -114,5 +119,25 @@ describe('DrawingEditor save link sync', () => {
       body: updated.body,
       baseline_body: 'fresh body',
     });
+  });
+});
+
+describe('DrawingEditor export failure', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    const emptyScene = { type: 'excalidraw', elements: [], appState: {}, files: {} };
+    mocks.readDrawingSvg.mockResolvedValue(
+      `<svg xmlns="http://www.w3.org/2000/svg"><metadata>${JSON.stringify(emptyScene)}</metadata></svg>`,
+    );
+    mocks.listNotes.mockResolvedValue([]);
+  });
+
+  it('rejects instead of returning null so the save path keeps the drawing dirty', async () => {
+    const getSvgRef = { current: null } as MutableRefObject<(() => Promise<string | null>) | null>;
+    render(<DrawingEditor note={drawingNote()} markDirty={() => {}} getSvgRef={getSvgRef} />);
+    await screen.findByTestId('excalidraw');
+
+    mocks.exportToSvg.mockRejectedValueOnce(new Error('canvas exploded'));
+    await expect(getSvgRef.current!()).rejects.toThrow(/Drawing export failed: .*canvas exploded/);
   });
 });
