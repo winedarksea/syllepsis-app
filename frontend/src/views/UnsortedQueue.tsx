@@ -94,18 +94,30 @@ export function UnsortedQueue() {
   const sentinelRef = useRef<HTMLDivElement | null>(null);
   const observerRef = useRef<IntersectionObserver | null>(null);
 
+  // Latest-request guard: StrictMode double-runs the mount effect, so two refreshes can be in
+  // flight at once. Only the most recent refresh may write state, so a slow older response
+  // cannot overwrite the visibility set the user actually selected.
+  const latestRefreshIdRef = useRef(0);
   const refresh = useCallback(() => {
+    const refreshId = latestRefreshIdRef.current + 1;
+    latestRefreshIdRef.current = refreshId;
+    const isSuperseded = () => refreshId !== latestRefreshIdRef.current;
     setLoading(true);
     setError(null);
     const archivedNotesPromise = includeArchived ? api.listNotes('archived') : Promise.resolve([]);
     const privateNotesPromise = includePrivate ? api.listNotes('hidden') : Promise.resolve([]);
     Promise.all([api.listNotes('active'), archivedNotesPromise, privateNotesPromise, api.unsortedNotes()])
       .then(([activeNotes, archivedNotes, privateNotes, activeUnsortedNotes]) => {
+        if (isSuperseded()) return;
         setNotes(mergeNotesById(mergeNotesById(activeNotes, archivedNotes), privateNotes));
         setUnsortedCount(activeUnsortedNotes.length);
       })
-      .catch((e) => setError(String(e)))
-      .finally(() => setLoading(false));
+      .catch((e) => {
+        if (!isSuperseded()) setError(String(e));
+      })
+      .finally(() => {
+        if (!isSuperseded()) setLoading(false);
+      });
   }, [includeArchived, includePrivate, setUnsortedCount]);
 
   useEffect(() => { refresh(); }, [refresh]);

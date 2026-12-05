@@ -47,15 +47,22 @@ export function WorldView() {
     if (!activeWorld) return;
     // Clear stale geometry before the new world arrives.
     setOverlay(null);
+    // Cancelled on world switch: a slow response for a previously selected world must not
+    // replace the geometry of the world the user is looking at now.
+    let superseded = false;
     Promise.all([api.worldOverlay(activeWorld), api.worldBackdrop(activeWorld)])
       .then(([loadedOverlay, loadedBackdrop]) => {
+        if (superseded) return;
         setOverlay(loadedOverlay);
         setBackdrop(loadedBackdrop);
         setError(null);
       })
-      .catch((caught) => setError(String(caught)));
+      .catch((caught) => {
+        if (!superseded) setError(String(caught));
+      });
     const storageKey = lastWorldKey(book?.path);
     if (storageKey) localStorage.setItem(storageKey, activeWorld);
+    return () => { superseded = true; };
   }, [activeWorld, book?.path]);
 
   const selectedWorld = worlds.find((world) => world.id === activeWorld);
