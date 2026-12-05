@@ -49,12 +49,20 @@ interface CardEditorProps {
   initial: StyleCard;
   onSave: (card: StyleCard) => void;
   onCancel: () => void;
+  onUnsavedChangesChange: (hasUnsavedChanges: boolean) => void;
 }
 
-function CardEditor({ initial, onSave, onCancel }: CardEditorProps) {
+function CardEditor({ initial, onSave, onCancel, onUnsavedChangesChange }: CardEditorProps) {
   const [card, setCard] = useState<StyleCard>(initial);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // The parent must know about unsaved edits before it switches cards, because switching
+  // unmounts this editor and its draft is lost. Reporting false on unmount keeps a closed
+  // editor from leaving a stale "dirty" flag behind.
+  const hasUnsavedChanges = JSON.stringify(card) !== JSON.stringify(initial);
+  useEffect(() => { onUnsavedChangesChange(hasUnsavedChanges); }, [hasUnsavedChanges, onUnsavedChangesChange]);
+  useEffect(() => () => onUnsavedChangesChange(false), [onUnsavedChangesChange]);
 
   const patch = (partial: Partial<StyleCard>) => setCard((c) => ({ ...c, ...partial }));
 
@@ -264,6 +272,25 @@ export function StyleCardsView() {
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<StyleCard | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
+  // Bumped on every open so each editing session gets a fresh CardEditor instance; without
+  // this, React reuses the instance and its state keeps the previous card's id and draft.
+  const [editorSessionKey, setEditorSessionKey] = useState(0);
+  const [editorHasUnsavedChanges, setEditorHasUnsavedChanges] = useState(false);
+
+  const openEditor = useCallback((card: StyleCard) => {
+    setEditorSessionKey((previousKey) => previousKey + 1);
+    setEditing(card);
+  }, []);
+
+  // Switching away from the editor discards its draft, so confirm first when there is one.
+  const canLeaveEditorWithoutLosingChanges = () =>
+    !editorHasUnsavedChanges || window.confirm('Discard unsaved changes to this style card?');
+
+  const selectCard = (id: string) => {
+    if (!canLeaveEditorWithoutLosingChanges()) return;
+    setSelected(id);
+    setEditing(null);
+  };
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -297,9 +324,9 @@ export function StyleCardsView() {
 
   const handleDuplicate = useCallback((card: StyleCard) => {
     const copy = { ...card, id: '', name: `${card.name} (copy)` };
-    setEditing(copy);
+    openEditor(copy);
     setSelected(null);
-  }, []);
+  }, [openEditor]);
 
   const builtinCards = cards.filter((c) => isBuiltin(c.id));
   const userCards = cards.filter((c) => !isBuiltin(c.id));
@@ -313,7 +340,14 @@ export function StyleCardsView() {
       <div className="sc-sidebar">
         <div className="sc-sidebar-header">
           <h2 className="sc-sidebar-title">Style Cards</h2>
-          <button className="sc-new-btn" onClick={() => { setEditing(blankCard()); setSelected(null); }}>
+          <button
+            className="sc-new-btn"
+            onClick={() => {
+              if (!canLeaveEditorWithoutLosingChanges()) return;
+              openEditor(blankCard());
+              setSelected(null);
+            }}
+          >
             + New
           </button>
         </div>
@@ -326,7 +360,7 @@ export function StyleCardsView() {
             <button
               key={card.id}
               className={`sc-list-item ${selected === card.id ? 'active' : ''}`}
-              onClick={() => { setSelected(card.id); setEditing(null); }}
+              onClick={() => selectCard(card.id)}
             >
               <div className="sc-list-item-title">{card.name}</div>
               <div className="sc-list-item-attrs">
@@ -343,7 +377,7 @@ export function StyleCardsView() {
                 <button
                   key={card.id}
                   className={`sc-list-item ${selected === card.id ? 'active' : ''}`}
-                  onClick={() => { setSelected(card.id); setEditing(null); }}
+                  onClick={() => selectCard(card.id)}
                 >
                   <div className="sc-list-item-title">{card.name || '(no name)'}</div>
                   <div className="sc-list-item-attrs">
@@ -364,14 +398,16 @@ export function StyleCardsView() {
       <div className="sc-main">
         {editing ? (
           <CardEditor
+            key={editorSessionKey}
             initial={editing}
             onSave={handleSave}
             onCancel={() => setEditing(null)}
+            onUnsavedChangesChange={setEditorHasUnsavedChanges}
           />
         ) : selectedCard ? (
           <CardDetail
             card={selectedCard}
-            onEdit={() => setEditing(selectedCard)}
+            onEdit={() => openEditor(selectedCard)}
             onDelete={() => handleDelete(selectedCard.id)}
             onDuplicate={() => handleDuplicate(selectedCard)}
           />
