@@ -1,0 +1,237 @@
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { TextImportView } from './text-import/TextImportView';
+import { useImportLlmSplit } from './text-import/useImportLlmSplit';
+import { pollImportLlmJobUntilDone, VANISHED_JOB_ERROR } from './text-import/importLlmJobPolling';
+import { keySuggestionsByItem } from './text-import/previewItemKeys';
+import { useStore } from '../lib/store';
+import type { ImportLlmJobResult, TextImportPreview, TextImportPreviewItem } from '../types';
+
+const apiMocks = vi.hoisted(() => ({
+  listNotes: vi.fn(),
+  listPlugins: vi.fn(),
+  llmRouteStatuses: vi.fn(),
+  previewTextImport: vi.fn(),
+  commitTextImport: vi.fn(),
+  suggestTextImportCategories: vi.fn(),
+  chunkTextImportForLlm: vi.fn(),
+  enqueueImportLlmChunk: vi.fn(),
+  getImportLlmJob: vi.fn(),
+  clearImportLlmJobs: vi.fn(),
+  allCategories: vi.fn(),
+  unsortedNotes: vi.fn(),
+}));
+
+vi.mock('../lib/api', () => ({ api: apiMocks }));
+vi.mock('@tauri-apps/plugin-dialog', () => ({ open: vi.fn() }));
+vi.mock('../components/Icon', () => ({
+  Icon: ({ name }: { name: string }) => <span aria-hidden="true">{name}</span>,
+}));
+
+function previewItem(index: number, title: string): TextImportPreviewItem {
+  return {
+    index,
+    title,
+    body: `${title} body`,
+    block_kind: 'paragraph',
+    category_context: null,
+    intended_prior: null,
+    warnings: [],
+    categories: [],
+    parent_index: null,
+    depth: 0,
+  };
+}
+
+function preview(titles: string[]): TextImportPreview {
+  return { items: titles.map((title, index) => previewItem(index, title)), categories: [], warnings: [] };
+}
+
+function job(status: ImportLlmJobResult['status'], proposedTitles: string[] = []): ImportLlmJobResult {
+  return {
+    job_id: 'job-1',
+    chunk_index: 0,
+    status,
+    proposed: proposedTitles.map((title) => ({ title, body: 'b', categories: [] })),
+  };
+}
+
+beforeEach(() => {
+  // jsdom here exposes no usable localStorage; the prompt override reads it on mount.
+  const storedValues = new Map<string, string>();
+  vi.stubGlobal('localStorage', {
+    getItem: (key: string) => storedValues.get(key) ?? null,
+    setItem: (key: string, value: string) => storedValues.set(key, value),
+  });
+  useStore.setState({ categories: [], openEditor: vi.fn() });
+  apiMocks.listNotes.mockResolvedValue([]);
+  apiMocks.listPlugins.mockResolvedValue([]);
+  apiMocks.llmRouteStatuses.mockResolvedValue([]);
+  apiMocks.clearImportLlmJobs.mockResolvedValue(undefined);
+  apiMocks.allCategories.mockResolvedValue([]);
+  apiMocks.unsortedNotes.mockResolvedValue([]);
+  apiMocks.commitTextImport.mockResolvedValue({ imported: ['n1'], created_categories: [], first_note_id: null });
+});
+
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  vi.clearAllMocks();
+  vi.restoreAllMocks();
+});
+
+describe('pollImportLlmJobUntilDone', () => {
+  const noWait = () => Promise.resolve();
+
+  it('ends with a failed job when the backend no longer knows the job', async () => {
+    const fetchJob = vi.fn().mockResolvedValue(null);
+    const outcome = await pollImportLlmJobUntilDone({
+      initialJob: job('running'),
+      fetchJob,
+      isGenerationStale: () => false,
+      onProgress: vi.fn(),
+      wait: noWait,
+    });
+    expect(outcome.kind).toBe('vanished');
+    expect(outcome.kind !== 'stale' && outcome.job.status).toBe('failed');
+    expect(outcome.kind !== 'stale' && outcome.job.error).toBe(VANISHED_JOB_ERROR);
+    expect(fetchJob).toHaveBeenCalledTimes(1);
+  });
+
+  it('drops results once the preview generation is superseded', async () => {
+    let stale = false;
+    const fetchJob = vi.fn().mockImplementation(async () => {
+      stale = true; // a reset lands while the request is in flight
+      return job('complete', ['From old preview']);
+    });
+    const onProgress = vi.fn();
+    const outcome = await pollImportLlmJobUntilDone({
+      initialJob: job('queued'),
+      fetchJob,
+      isGenerationStale: () => stale,
+      onProgress,
+      wait: noWait,
+    });
+    expect(outcome).toEqual({ kind: 'stale' });
+    expect(onProgress).not.toHaveBeenCalled();
+  });
+});
+
+describe('keySuggestionsByItem', () => {
+  it('translates backend positions into stable item keys', () => {
+    const keyed = keySuggestionsByItem(
+      [{ name: 'garden', label: 'Garden', score: 2, item_indices: [0, 2, 9] }],
+      ['1:0', '1:1', '1:2'],
+    );
+    expect(keyed).toEqual([{ name: 'garden', score: 2, itemKeys: ['1:0', '1:2'] }]);
+  });
+});
+
+describe('useImportLlmSplit', () => {
+  const items = [previewItem(0, 'A')];
+
+  function renderSplit() {
+    apiMocks.chunkTextImportForLlm.mockResolvedValue([
+      { index: 0, heading: null, text: 'A', item_indices: [0], warnings: [] },
+    ]);
+    apiMocks.enqueueImportLlmChunk.mockResolvedValue(job('queued'));
+    return renderHook(() =>
+      useImportLlmSplit({ backendItems: items, previewGeneration: 1, onError: vi.fn(), onChoiceEdited: vi.fn() }),
+    );
+  }
+
+  async function startRun(result: ReturnType<typeof renderSplit>['result']) {
+    act(() => result.current.setEnabled(true));
+    await waitFor(() => expect(result.current.chunks).not.toBeNull());
+    vi.useFakeTimers();
+    await act(async () => {
+      result.current.runAll();
+      await Promise.resolve();
+    });
+    expect(result.current.running).toBe(true);
+  }
+
+  it('stops running when the polled job disappears', async () => {
+    apiMocks.getImportLlmJob.mockResolvedValue(null);
+    const { result } = renderSplit();
+    await startRun(result);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+    expect(result.current.running).toBe(false);
+    expect(result.current.jobs[0]?.status).toBe('failed');
+  });
+
+  it('ignores a poll result that arrives after the preview was reset', async () => {
+    apiMocks.getImportLlmJob.mockResolvedValue(job('complete', ['Stale proposal']));
+    const { result } = renderSplit();
+    await startRun(result);
+    act(() => result.current.reset());
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3000);
+    });
+    expect(apiMocks.getImportLlmJob).not.toHaveBeenCalled();
+    expect(result.current.jobs).toEqual({});
+    expect(result.current.proposalChecks).toEqual({});
+    expect(result.current.running).toBe(false);
+  });
+});
+
+describe('TextImportView', () => {
+  async function previewText(titles: string[]) {
+    apiMocks.previewTextImport.mockResolvedValueOnce(preview(titles));
+    fireEvent.change(screen.getByPlaceholderText(/Paste plain text/), { target: { value: 'source' } });
+    fireEvent.click(screen.getByRole('button', { name: /Preview import/ }));
+    await screen.findByText(`${titles.length} note${titles.length === 1 ? '' : 's'} ready.`, { exact: false });
+  }
+
+  it('applies a category suggestion to the same notes after an earlier note is removed', async () => {
+    render(<TextImportView />);
+    await previewText(['Alpha', 'Beta', 'Gamma']);
+    apiMocks.suggestTextImportCategories.mockResolvedValue([
+      { name: 'greek', label: 'Greek', score: 1, item_indices: [2] },
+    ]);
+    fireEvent.click(screen.getByRole('button', { name: /Suggest categories/ }));
+    const applyButton = await screen.findByRole('button', { name: 'Apply to 1' });
+
+    fireEvent.click(screen.getAllByTitle('Remove from import')[0]);
+    fireEvent.click(applyButton);
+    fireEvent.click(screen.getByRole('button', { name: /Import 2 notes/ }));
+
+    await waitFor(() => expect(apiMocks.commitTextImport).toHaveBeenCalledTimes(1));
+    const committed = apiMocks.commitTextImport.mock.calls[0][0].items as TextImportPreviewItem[];
+    expect(committed.map((item) => [item.title, item.categories])).toEqual([
+      ['Beta', []],
+      ['Gamma', ['greek']],
+    ]);
+  });
+
+  it('asks before a re-run preview discards edits, and only when there are edits', async () => {
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    render(<TextImportView />);
+    await previewText(['Alpha', 'Beta']);
+    await previewText(['Alpha', 'Beta']);
+    expect(confirmSpy).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getAllByTitle('Remove from import')[0]);
+    fireEvent.click(screen.getByRole('button', { name: /Preview import/ }));
+    expect(confirmSpy).toHaveBeenCalledTimes(1);
+    expect(apiMocks.previewTextImport).toHaveBeenCalledTimes(2);
+    expect(screen.getByText('1 note ready.', { exact: false })).toBeTruthy();
+  });
+
+  it('blocks a second Import after a failed commit until the preview is re-run', async () => {
+    apiMocks.commitTextImport.mockRejectedValueOnce('disk full');
+    render(<TextImportView />);
+    await previewText(['Alpha', 'Beta']);
+    fireEvent.click(screen.getByRole('button', { name: /Import 2 notes/ }));
+
+    await screen.findByText(/disk full/);
+    expect(screen.getByRole('button', { name: /Import 2 notes/ }).hasAttribute('disabled')).toBe(true);
+    expect(screen.getAllByText(/Re-run the preview before importing again/).length).toBeGreaterThan(0);
+
+    await previewText(['Alpha', 'Beta']);
+    expect(screen.getByRole('button', { name: /Import 2 notes/ }).hasAttribute('disabled')).toBe(false);
+  });
+});

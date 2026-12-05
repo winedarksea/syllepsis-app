@@ -1,15 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { open as openDialog } from '@tauri-apps/plugin-dialog';
 import { api } from '../../lib/api';
 import { useStore } from '../../lib/store';
 import { Icon } from '../../components/Icon';
 import { PageHeader } from '../../components/PageHeader';
 import type {
-  ImportLlmJobResult,
-  LlmRouteStatus,
   NoteDto,
   PluginDescriptor,
-  TextImportLlmChunk,
   TextImportOptions,
   TextImportFrontmatter,
   TextImportPlacement,
@@ -17,10 +14,24 @@ import type {
   TextImportPreviewItem,
 } from '../../types';
 import { ImportControls, TEXT_SOURCE, type PlacementMode } from './ImportControls';
-import { PreviewItemCard, type EditableImportItem } from './PreviewItemCard';
+import { PreviewItemCard } from './PreviewItemCard';
 import { CategorySuggestPanel } from './CategorySuggestPanel';
-import { LlmImportPanel, type ChunkSide } from './LlmImportPanel';
+import { LlmImportPanel } from './LlmImportPanel';
+import { assembleImportCommitItems } from './assembleImportCommitItems';
+import { useImportLlmSplit } from './useImportLlmSplit';
+import {
+  toBackendImportItem,
+  toEditableImportItems,
+  type EditableImportItem,
+} from './previewItemKeys';
 import './TextImportView.css';
+
+const DISCARD_PREVIEW_EDITS_PROMPT =
+  'Replacing the preview discards your edits to it (titles, bodies, removed notes, categories, AI choices). Continue?';
+const COMMIT_FAILED_LOCK_REASON =
+  'The last import failed part-way, so some of these notes may already be saved. Re-run the preview before importing again so nothing is duplicated.';
+const COMMIT_SUCCEEDED_LOCK_REASON =
+  'These notes were imported. Re-run the preview to import again.';
 
 /// One-line summary of the file-level frontmatter applied to every imported note, e.g.
 /// "created 2024-01-02 · 3 tags · status done · 2 aliases". Empty string when nothing applies.
@@ -54,8 +65,6 @@ const DEFAULT_OPTIONS: TextImportOptions = {
   outline_group_loose_lines: true,
 };
 
-const PROMPT_OVERRIDE_KEY = 'syllepsis.import.promptOverride';
-const DEFAULT_CHUNK_MAX_CHARS = 6000;
 /** Previews beyond this many items render compact cards behind a "show all" gate. */
 const LARGE_PREVIEW_THRESHOLD = 800;
 const RENDER_CAP = 200;
@@ -76,21 +85,11 @@ export function TextImportView() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [showAll, setShowAll] = useState(false);
-
-  // ── AI-assisted chunk splitting state ──
-  const [llmEnabled, setLlmEnabled] = useState(false);
-  const [routeStatuses, setRouteStatuses] = useState<LlmRouteStatus[]>([]);
-  const [promptOverride, setPromptOverride] = useState(
-    () => localStorage.getItem(PROMPT_OVERRIDE_KEY) ?? '',
-  );
-  const [chunkMaxChars, setChunkMaxChars] = useState(DEFAULT_CHUNK_MAX_CHARS);
-  const [chunks, setChunks] = useState<TextImportLlmChunk[] | null>(null);
-  const [llmJobs, setLlmJobs] = useState<Record<number, ImportLlmJobResult>>({});
-  const [chunkSides, setChunkSides] = useState<Record<number, ChunkSide>>({});
-  const [proposalChecks, setProposalChecks] = useState<Record<number, boolean[]>>({});
-  const [llmRunning, setLlmRunning] = useState(false);
-  const [llmProgress, setLlmProgress] = useState<string | null>(null);
-  const llmCancelRef = useRef(false);
+  /** Bumped per applied preview; keys items and remounts per-preview panels. */
+  const [previewGeneration, setPreviewGeneration] = useState(0);
+  const [previewHasEdits, setPreviewHasEdits] = useState(false);
+  /** Set after a commit attempt: re-committing the same preview could duplicate saved notes. */
+  const [commitLockReason, setCommitLockReason] = useState<string | null>(null);
 
   useEffect(() => {
     api.listNotes().then(setNotes).catch(console.error);
@@ -98,38 +97,40 @@ export function TextImportView() {
       .listPlugins()
       .then((plugins) => setImportPlugins(plugins.filter((p) => p.kind === 'import_source')))
       .catch(console.error);
-    api.llmRouteStatuses().then(setRouteStatuses).catch(console.error);
   }, []);
-
-  useEffect(() => {
-    localStorage.setItem(PROMPT_OVERRIDE_KEY, promptOverride);
-  }, [promptOverride]);
-
-  const importSplitRoute = useMemo(
-    () => routeStatuses.find((route) => route.task === 'import_split'),
-    [routeStatuses],
-  );
 
   const activePlugin = useMemo(
     () => importPlugins.find((p) => p.id === source) ?? null,
     [importPlugins, source],
   );
 
-  const resetLlmState = useCallback(() => {
-    setChunks(null);
-    setLlmJobs({});
-    setChunkSides({});
-    setProposalChecks({});
-    llmCancelRef.current = true;
-    api.clearImportLlmJobs().catch(() => undefined);
-  }, []);
+  const backendItems = useMemo<TextImportPreviewItem[]>(() => items.map(toBackendImportItem), [items]);
+  const itemKeys = useMemo(() => items.map((item) => item.preview_item_key), [items]);
+  const markPreviewEdited = useCallback(() => setPreviewHasEdits(true), []);
+  const llmSplit = useImportLlmSplit({
+    backendItems,
+    previewGeneration,
+    onError: setError,
+    onChoiceEdited: markPreviewEdited,
+  });
+  const resetLlmState = llmSplit.reset;
 
   const applyPreview = useCallback((nextPreview: TextImportPreview) => {
+    const nextGeneration = previewGeneration + 1;
+    setPreviewGeneration(nextGeneration);
     setPreview(nextPreview);
-    setItems(nextPreview.items.map((item) => ({ ...item, accepted: true })));
+    setItems(toEditableImportItems(nextPreview.items, nextGeneration));
     setShowAll(false);
+    setPreviewHasEdits(false);
+    setCommitLockReason(null);
     resetLlmState();
-  }, [resetLlmState]);
+  }, [previewGeneration, resetLlmState]);
+
+  /** True when there is nothing to lose, or the user agreed to drop their preview edits. */
+  const confirmDiscardPreviewEdits = useCallback(
+    () => !previewHasEdits || window.confirm(DISCARD_PREVIEW_EDITS_PROMPT),
+    [previewHasEdits],
+  );
 
   const chooseFile = useCallback(async () => {
     const picked = await openDialog({
@@ -153,6 +154,7 @@ export function TextImportView() {
 
   const choosePluginFile = useCallback(async () => {
     if (!activePlugin) return;
+    if (!confirmDiscardPreviewEdits()) return;
     const exts = activePlugin.import_extensions.length > 0 ? activePlugin.import_extensions : ['*'];
     const picked = await openDialog({
       multiple: false,
@@ -173,13 +175,14 @@ export function TextImportView() {
     } finally {
       setBusy(false);
     }
-  }, [activePlugin, applyPreview, options]);
+  }, [activePlugin, applyPreview, confirmDiscardPreviewEdits, options]);
 
   const runPreview = useCallback(async () => {
     if (!sourceText.trim()) {
       setError('Paste or choose text before previewing.');
       return;
     }
+    if (!confirmDiscardPreviewEdits()) return;
     setBusy(true);
     try {
       const nextPreview = await api.previewTextImport(sourceText, options);
@@ -191,7 +194,7 @@ export function TextImportView() {
     } finally {
       setBusy(false);
     }
-  }, [applyPreview, options, sourceText]);
+  }, [applyPreview, confirmDiscardPreviewEdits, options, sourceText]);
 
   const updateOption = useCallback(<K extends keyof TextImportOptions>(key: K, value: TextImportOptions[K]) => {
     setOptions((current) => ({ ...current, [key]: value }));
@@ -199,157 +202,42 @@ export function TextImportView() {
 
   const updateItemAt = useCallback((position: number, patch: Partial<EditableImportItem>) => {
     setItems((current) => current.map((item, index) => (index === position ? { ...item, ...patch } : item)));
+    setPreviewHasEdits(true);
   }, []);
 
   const removeItemAt = useCallback((position: number) => {
     setItems((current) => current.filter((_, index) => index !== position));
+    setPreviewHasEdits(true);
     // Chunk item positions are now stale; the AI panel starts over.
     resetLlmState();
   }, [resetLlmState]);
 
-  const applySuggestion = useCallback((name: string, itemPositions: number[]) => {
-    const positions = new Set(itemPositions);
+  const applySuggestion = useCallback((name: string, itemKeys: string[]) => {
+    const targetKeys = new Set(itemKeys);
     setItems((current) =>
-      current.map((item, index) => {
-        if (!positions.has(index)) return item;
+      current.map((item) => {
+        if (!targetKeys.has(item.preview_item_key)) return item;
         if (item.categories.includes(name) || item.category_context === name) return item;
         return { ...item, categories: [...item.categories, name] };
       }),
     );
-    setNotice(`Added #${name} to ${itemPositions.length} note${itemPositions.length === 1 ? '' : 's'}.`);
+    setPreviewHasEdits(true);
+    setNotice(`Added #${name} to ${itemKeys.length} note${itemKeys.length === 1 ? '' : 's'}.`);
   }, []);
 
-  // ── AI chunk running (sequential, 1s polling) ──
-
-  const backendItems = useMemo<TextImportPreviewItem[]>(
-    () => items.map(({ accepted: _accepted, ...item }) => item),
-    [items],
-  );
-
-  useEffect(() => {
-    if (!llmEnabled || items.length === 0) return;
-    let cancelled = false;
-    api
-      .chunkTextImportForLlm(backendItems, chunkMaxChars)
-      .then((nextChunks) => {
-        if (!cancelled) setChunks(nextChunks);
-      })
-      .catch((e) => setError(String(e)));
-    return () => {
-      cancelled = true;
-    };
-    // Re-chunk only when the panel is enabled, the size changes, or the item count changes —
-    // title/body edits keep positions stable and existing job results meaningful.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [llmEnabled, chunkMaxChars, items.length]);
-
-  const runChunkList = useCallback(async (chunkList: TextImportLlmChunk[]) => {
-    if (chunkList.length === 0) return;
-    setLlmRunning(true);
-    llmCancelRef.current = false;
-    try {
-      for (let i = 0; i < chunkList.length; i += 1) {
-        if (llmCancelRef.current) break;
-        const chunk = chunkList[i];
-        setLlmProgress(`chunk ${i + 1}/${chunkList.length}`);
-        let job = await api.enqueueImportLlmChunk({
-          chunk_index: chunk.index,
-          heading: chunk.heading ?? null,
-          text: chunk.text,
-          model_override: null,
-          prompt_override: promptOverride.trim() ? promptOverride : null,
-        });
-        setLlmJobs((current) => ({ ...current, [chunk.index]: job }));
-        while (job.status === 'queued' || job.status === 'running') {
-          await sleep(1000);
-          const next = await api.getImportLlmJob(job.job_id);
-          if (next) {
-            job = next;
-            setLlmJobs((current) => ({ ...current, [chunk.index]: next }));
-          }
-        }
-        if (job.status === 'complete' && job.proposed.length > 0) {
-          setProposalChecks((current) =>
-            current[chunk.index] ? current : { ...current, [chunk.index]: job.proposed.map(() => true) },
-          );
-        }
-      }
-    } catch (e) {
-      setError(String(e));
-    } finally {
-      setLlmRunning(false);
-      setLlmProgress(null);
-    }
-  }, [promptOverride]);
-
-  const runAllChunks = useCallback(() => {
-    if (!chunks) return;
-    const pending = chunks.filter((chunk) => llmJobs[chunk.index]?.status !== 'complete');
-    void runChunkList(pending.length > 0 ? pending : chunks);
-  }, [chunks, llmJobs, runChunkList]);
-
-  const runOneChunk = useCallback((chunkIndex: number) => {
-    const chunk = chunks?.find((c) => c.index === chunkIndex);
-    if (chunk) void runChunkList([chunk]);
-  }, [chunks, runChunkList]);
-
-  const cancelLlmRun = useCallback(() => {
-    llmCancelRef.current = true;
-  }, []);
 
   // ── Commit assembly: per-chunk side selection decides which items land ──
 
-  const chunkByPosition = useMemo(() => {
-    const map = new Map<number, TextImportLlmChunk>();
-    chunks?.forEach((chunk) => chunk.item_indices.forEach((position) => map.set(position, chunk)));
-    return map;
-  }, [chunks]);
-
-  const commitItems = useMemo<TextImportPreviewItem[]>(() => {
-    const out: TextImportPreviewItem[] = [];
-    const consumedChunks = new Set<number>();
-    items.forEach((item, position) => {
-      const chunk = chunkByPosition.get(position);
-      const job = chunk ? llmJobs[chunk.index] : undefined;
-      const aiWins =
-        chunk !== undefined
-        && (chunkSides[chunk.index] ?? 'deterministic') === 'ai'
-        && job?.status === 'complete'
-        && job.proposed.length > 0;
-      if (chunk && aiWins && job) {
-        if (consumedChunks.has(chunk.index)) return;
-        consumedChunks.add(chunk.index);
-        const checks = proposalChecks[chunk.index] ?? job.proposed.map(() => true);
-        const firstDeterministic = items[chunk.item_indices[0]];
-        const startsCategory = firstDeterministic?.intended_prior?.target === 'category';
-        job.proposed.forEach((proposal, proposalIndex) => {
-          if (!checks[proposalIndex]) return;
-          const heading = chunk.heading ?? null;
-          out.push({
-            index: 0,
-            title: proposal.title || 'Imported note',
-            body: proposal.body,
-            block_kind: 'paragraph',
-            category_context: heading,
-            intended_prior:
-              heading && startsCategory && !out.some((existing) => existing.category_context === heading)
-                ? { target: 'category', target_label: heading, kind: 'new_paragraph' }
-                : { target: 'previous_imported_note', target_label: null, kind: 'new_paragraph' },
-            warnings: [],
-            categories: proposal.categories.filter((category) => category !== heading),
-            parent_index: null,
-            depth: 0,
-          });
-        });
-        return;
-      }
-      if (item.accepted) {
-        const { accepted: _accepted, ...plain } = item;
-        out.push(plain);
-      }
-    });
-    return out.map((item, index) => ({ ...item, index }));
-  }, [chunkByPosition, chunkSides, items, llmJobs, proposalChecks]);
+  const commitItems = useMemo<TextImportPreviewItem[]>(
+    () => assembleImportCommitItems({
+      items,
+      chunkByPosition: llmSplit.chunkByPosition,
+      chunkSides: llmSplit.chunkSides,
+      llmJobs: llmSplit.jobs,
+      proposalChecks: llmSplit.proposalChecks,
+    }),
+    [items, llmSplit.chunkByPosition, llmSplit.chunkSides, llmSplit.jobs, llmSplit.proposalChecks],
+  );
 
   const placement = useMemo<TextImportPlacement>(() => {
     if (placementMode === 'category') {
@@ -363,8 +251,9 @@ export function TextImportView() {
 
   const commitDisabled =
     busy
-    || llmRunning
+    || llmSplit.running
     || !preview
+    || commitLockReason !== null
     || commitItems.length === 0
     || (placementMode === 'category' && !placementCategory.trim())
     || (placementMode === 'after_note' && !placementNoteId);
@@ -379,17 +268,29 @@ export function TextImportView() {
         placement,
         frontmatter: preview.frontmatter ?? null,
       });
+      // The notes are on disk now; another Import of this preview would duplicate all of them.
+      setCommitLockReason(COMMIT_SUCCEEDED_LOCK_REASON);
+      setPreviewHasEdits(false);
+      setNotice(`Imported ${report.imported.length} note${report.imported.length === 1 ? '' : 's'}.`);
+      setError(null);
+      if (report.first_note_id) openEditor(report.first_note_id);
+    } catch (e) {
+      // The commit command reports no saved-item list, so we cannot tell which items reached disk.
+      // Lock this preview instead of letting a retry re-save them.
+      setCommitLockReason(COMMIT_FAILED_LOCK_REASON);
+      setError(`${String(e)} — ${COMMIT_FAILED_LOCK_REASON}`);
+      setBusy(false);
+      return;
+    }
+    try {
       const [freshCategories, freshUnsorted] = await Promise.all([
         api.allCategories(),
         api.unsortedNotes(),
       ]);
       setCategories(freshCategories);
       setUnsortedCount(freshUnsorted.length);
-      setNotice(`Imported ${report.imported.length} note${report.imported.length === 1 ? '' : 's'}.`);
-      setError(null);
-      if (report.first_note_id) openEditor(report.first_note_id);
     } catch (e) {
-      setError(String(e));
+      setError(`Imported, but refreshing the sidebar failed: ${String(e)}`);
     } finally {
       setBusy(false);
     }
@@ -425,7 +326,10 @@ export function TextImportView() {
             importPlugins={importPlugins}
             activePlugin={activePlugin}
             onSourceChange={(nextSource) => {
+              if (!confirmDiscardPreviewEdits()) return;
               setSource(nextSource);
+              setPreviewHasEdits(false);
+              setCommitLockReason(null);
               setPreview(null);
               setItems([]);
               resetLlmState();
@@ -467,6 +371,7 @@ export function TextImportView() {
                       Frontmatter: {frontmatterSummary(preview.frontmatter)}
                     </p>
                   )}
+                  {commitLockReason && <p className="ti-warning">{commitLockReason}</p>}
                 </div>
               </div>
 
@@ -484,41 +389,34 @@ export function TextImportView() {
                 ))}
 
                 <CategorySuggestPanel
+                  key={previewGeneration}
                   items={backendItems}
+                  itemKeys={itemKeys}
                   existingCategories={existingCategoryNames}
                   onApply={applySuggestion}
                   onError={setError}
                 />
 
                 <LlmImportPanel
-                  enabled={llmEnabled}
-                  onEnabledChange={setLlmEnabled}
-                  routeStatus={importSplitRoute}
-                  promptOverride={promptOverride}
-                  onPromptOverrideChange={setPromptOverride}
-                  chunkMaxChars={chunkMaxChars}
-                  onChunkMaxCharsChange={setChunkMaxChars}
-                  chunks={chunks}
-                  jobs={llmJobs}
-                  chunkSides={chunkSides}
-                  proposalChecks={proposalChecks}
-                  running={llmRunning}
-                  progress={llmProgress}
+                  enabled={llmSplit.enabled}
+                  onEnabledChange={llmSplit.setEnabled}
+                  routeStatus={llmSplit.routeStatus}
+                  promptOverride={llmSplit.promptOverride}
+                  onPromptOverrideChange={llmSplit.setPromptOverride}
+                  chunkMaxChars={llmSplit.chunkMaxChars}
+                  onChunkMaxCharsChange={llmSplit.setChunkMaxChars}
+                  chunks={llmSplit.chunks}
+                  jobs={llmSplit.jobs}
+                  chunkSides={llmSplit.chunkSides}
+                  proposalChecks={llmSplit.proposalChecks}
+                  running={llmSplit.running}
+                  progress={llmSplit.progress}
                   items={items}
-                  onRunAll={runAllChunks}
-                  onRunChunk={runOneChunk}
-                  onCancel={cancelLlmRun}
-                  onSideChange={(chunkIndex, side) =>
-                    setChunkSides((current) => ({ ...current, [chunkIndex]: side }))
-                  }
-                  onProposalCheckChange={(chunkIndex, proposalIndex, checked) =>
-                    setProposalChecks((current) => {
-                      const jobProposals = llmJobs[chunkIndex]?.proposed ?? [];
-                      const checks = [...(current[chunkIndex] ?? jobProposals.map(() => true))];
-                      checks[proposalIndex] = checked;
-                      return { ...current, [chunkIndex]: checks };
-                    })
-                  }
+                  onRunAll={llmSplit.runAll}
+                  onRunChunk={llmSplit.runChunk}
+                  onCancel={llmSplit.cancel}
+                  onSideChange={llmSplit.setSide}
+                  onProposalCheckChange={llmSplit.setProposalCheck}
                 />
 
                 <datalist id="ti-known-categories">
@@ -557,8 +455,4 @@ export function TextImportView() {
       </div>
     </div>
   );
-}
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
 }

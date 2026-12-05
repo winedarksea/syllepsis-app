@@ -1,13 +1,19 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { api } from '../../lib/api';
 import { Icon } from '../../components/Icon';
-import type { TextImportCategorySuggestion, TextImportPreviewItem } from '../../types';
+import type { TextImportPreviewItem } from '../../types';
+import { keySuggestionsByItem, type KeyedCategorySuggestion } from './previewItemKeys';
+
+/** Upper bound on keyword suggestions requested per run. */
+const MAX_CATEGORY_SUGGESTIONS = 12;
 
 interface CategorySuggestPanelProps {
   items: TextImportPreviewItem[];
+  /** Stable key of each entry in `items` (same order). */
+  itemKeys: string[];
   existingCategories: string[];
-  /** Add `name` to the `categories` of the items at these positions. */
-  onApply: (name: string, itemPositions: number[]) => void;
+  /** Add `name` to the `categories` of the items with these stable keys. */
+  onApply: (name: string, itemKeys: string[]) => void;
   onError: (message: string) => void;
 }
 
@@ -15,16 +21,18 @@ interface CategorySuggestPanelProps {
  * Deterministic keyword category suggestions over the current preview. Suggestions are computed
  * on demand (the preview can be large) and applied in bulk to every matching item.
  */
-export function CategorySuggestPanel({ items, existingCategories, onApply, onError }: CategorySuggestPanelProps) {
-  const [suggestions, setSuggestions] = useState<TextImportCategorySuggestion[] | null>(null);
+export function CategorySuggestPanel({ items, itemKeys, existingCategories, onApply, onError }: CategorySuggestPanelProps) {
+  const [suggestions, setSuggestions] = useState<KeyedCategorySuggestion[] | null>(null);
   const [dismissed, setDismissed] = useState<Set<string>>(new Set());
   const [applied, setApplied] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
 
   const run = useCallback(async () => {
     setBusy(true);
+    const itemKeysAtRequest = itemKeys;
     try {
-      setSuggestions(await api.suggestTextImportCategories(items, 12));
+      const raw = await api.suggestTextImportCategories(items, MAX_CATEGORY_SUGGESTIONS);
+      setSuggestions(keySuggestionsByItem(raw, itemKeysAtRequest));
       setDismissed(new Set());
       setApplied(new Set());
     } catch (e) {
@@ -32,9 +40,13 @@ export function CategorySuggestPanel({ items, existingCategories, onApply, onErr
     } finally {
       setBusy(false);
     }
-  }, [items, onError]);
+  }, [itemKeys, items, onError]);
 
-  const visible = (suggestions ?? []).filter((s) => !dismissed.has(s.name));
+  const presentKeys = useMemo(() => new Set(itemKeys), [itemKeys]);
+  const visible = (suggestions ?? [])
+    .filter((s) => !dismissed.has(s.name))
+    .map((s) => ({ ...s, itemKeys: s.itemKeys.filter((key) => presentKeys.has(key)) }))
+    .filter((s) => s.itemKeys.length > 0);
 
   return (
     <section className="ti-subpanel">
@@ -55,11 +67,12 @@ export function CategorySuggestPanel({ items, existingCategories, onApply, onErr
           {visible.map((suggestion) => {
             const exists = existingCategories.includes(suggestion.name);
             const wasApplied = applied.has(suggestion.name);
+            const count = suggestion.itemKeys.length;
             return (
               <li key={suggestion.name} className="ti-suggestion">
                 <span className="ti-chip ti-chip-primary">#{suggestion.name}</span>
                 <span className="ti-suggestion-meta">
-                  {suggestion.item_indices.length} note{suggestion.item_indices.length === 1 ? '' : 's'}
+                  {count} note{count === 1 ? '' : 's'}
                   {' · '}score {suggestion.score.toFixed(1)}
                   {exists && <span className="ti-suggestion-exists"> · already exists</span>}
                 </span>
@@ -67,11 +80,11 @@ export function CategorySuggestPanel({ items, existingCategories, onApply, onErr
                   className="ti-btn ti-btn-small"
                   disabled={wasApplied}
                   onClick={() => {
-                    onApply(suggestion.name, suggestion.item_indices);
+                    onApply(suggestion.name, suggestion.itemKeys);
                     setApplied((current) => new Set(current).add(suggestion.name));
                   }}
                 >
-                  {wasApplied ? 'Applied' : `Apply to ${suggestion.item_indices.length}`}
+                  {wasApplied ? 'Applied' : `Apply to ${count}`}
                 </button>
                 <button
                   className="ti-icon-btn"
