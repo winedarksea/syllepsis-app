@@ -19,7 +19,8 @@ impl FsNoteStore {
     }
 
     /// Every note id currently in the index, sorted, including ids whose files fail full
-    /// `parse_note` (the index needs only a readable frontmatter id).
+    /// `parse_note` (the index needs only a readable frontmatter id) and ids found in more than
+    /// one file (which every per-id operation refuses until resolved, but which do exist).
     ///
     /// Reflects the index as of the last `refresh`/`write_note`/`delete_note`; it does not stat
     /// files. Files whose frontmatter id itself is unreadable have no id and so cannot appear
@@ -32,6 +33,7 @@ impl FsNoteStore {
             .values()
             .map(|entry| entry.id.clone())
             .collect();
+        ids.extend(self.duplicated_note_ids());
         ids.sort_by(|left, right| left.as_str().cmp(right.as_str()));
         ids
     }
@@ -52,7 +54,9 @@ impl FsNoteStore {
     /// Raw file content for `id`, or `None` when it is not indexed or its file is `NotFound`.
     ///
     /// A stale index entry (file renamed/moved externally) triggers one re-scan before giving up.
+    /// An id found in more than one file is an `Err`, never `None`: see `store_duplicates.rs`.
     pub(super) fn read_note_content_if_exists(&self, id: &NoteId) -> CoreResult<Option<String>> {
+        self.refuse_duplicated_id(id)?;
         let Some(path) = self.path_for(id) else {
             return Ok(None);
         };
@@ -62,6 +66,7 @@ impl FsNoteStore {
             Err(error) => return Err(error.into()),
         }
         self.refresh()?;
+        self.refuse_duplicated_id(id)?;
         let Some(path) = self.path_for(id) else {
             return Ok(None);
         };

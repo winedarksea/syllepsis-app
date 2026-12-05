@@ -15,7 +15,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::thread;
 use std::time::Duration;
 
-use crate::error::CoreResult;
+use crate::error::{CoreError, CoreResult};
 
 static SEQ: AtomicU64 = AtomicU64::new(0);
 
@@ -32,23 +32,41 @@ const RENAME_RETRY_BACKOFF: Duration = Duration::from_millis(20);
 /// Atomically replace `path` with `bytes`: write to a temp file in the same directory, fsync it,
 /// then rename over the target. Creates the parent directory if it doesn't exist.
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> CoreResult<()> {
+    write_atomic_with_rename(path, bytes, &mut |from, to| fs::rename(from, to))
+}
+
+/// `write_atomic` with the rename primitive injected, so tests can simulate a rename that fails
+/// after the destructive fallback has already removed the target.
+fn write_atomic_with_rename(
+    path: &Path,
+    bytes: &[u8],
+    rename: &mut dyn FnMut(&Path, &Path) -> std::io::Result<()>,
+) -> CoreResult<()> {
     let parent = path.parent().unwrap_or_else(|| Path::new("."));
     fs::create_dir_all(parent)?;
 
     let temp = temp_path(path);
-    let result = (|| -> CoreResult<()> {
-        {
-            let mut file = File::create(&temp)?;
-            file.write_all(bytes)?;
-            file.sync_all()?;
-        }
-        rename_over(&temp, path)?;
-        Ok(())
+    let write_result = (|| -> std::io::Result<()> {
+        let mut file = File::create(&temp)?;
+        file.write_all(bytes)?;
+        file.sync_all()
     })();
-
-    if result.is_err() {
-        let _ = fs::remove_file(&temp);
-    }
+    let result = match write_result {
+        Err(error) => {
+            // The target was never touched, so a partial temp file is pure clutter.
+            let _ = fs::remove_file(&temp);
+            Err(error.into())
+        }
+        Ok(()) => match rename_over(&temp, path, rename) {
+            Ok(()) => Ok(()),
+            Err(RenameOverFailure::TargetIntact(error)) => {
+                let _ = fs::remove_file(&temp);
+                Err(error.into())
+            }
+            // The temp file is now the only copy of the content: never delete it.
+            Err(RenameOverFailure::TargetRemovedReplacementStranded(error)) => Err(error),
+        },
+    };
 
     #[cfg(unix)]
     if result.is_ok() {
@@ -68,6 +86,15 @@ fn temp_path(path: &Path) -> PathBuf {
     path.with_file_name(format!("{file_name}.tmp-{}-{seq}", std::process::id()))
 }
 
+/// Why [`rename_over`] failed, which decides whether the temp file may be cleaned up.
+enum RenameOverFailure {
+    /// The target still holds its previous bytes (or never existed); the temp file is disposable.
+    TargetIntact(std::io::Error),
+    /// The destructive fallback removed the target and then could not move the temp file into
+    /// place. The temp file is the sole copy of the content; the error names its path.
+    TargetRemovedReplacementStranded(CoreError),
+}
+
 /// Rename `temp` over `target`, preferring the atomic single-call replace and only degrading to
 /// remove-then-rename as a last resort.
 ///
@@ -78,10 +105,14 @@ fn temp_path(path: &Path) -> PathBuf {
 /// for a moment), which a short retry rides out while keeping the replace atomic. Only after the
 /// retries are exhausted do we unlink the target, because that opens a window where the note
 /// exists nowhere on disk.
-fn rename_over(temp: &Path, target: &Path) -> CoreResult<()> {
+fn rename_over(
+    temp: &Path,
+    target: &Path,
+    rename: &mut dyn FnMut(&Path, &Path) -> std::io::Result<()>,
+) -> Result<(), RenameOverFailure> {
     let mut attempts_remaining = RENAME_ATTEMPT_LIMIT;
     let last_error = loop {
-        match fs::rename(temp, target) {
+        match rename(temp, target) {
             Ok(()) => return Ok(()),
             Err(error) => {
                 attempts_remaining -= 1;
@@ -98,11 +129,20 @@ fn rename_over(temp: &Path, target: &Path) -> CoreResult<()> {
     // Never unlink the target unless the replacement is still on disk to take its place —
     // otherwise a failing write would destroy the user's existing file outright.
     if temp.exists() && target.exists() {
-        fs::remove_file(target)?;
-        fs::rename(temp, target)?;
-        return Ok(());
+        fs::remove_file(target).map_err(RenameOverFailure::TargetIntact)?;
+        return rename(temp, target).map_err(|error| {
+            RenameOverFailure::TargetRemovedReplacementStranded(CoreError::Io(std::io::Error::new(
+                error.kind(),
+                format!(
+                    "removed {} to replace it, then could not move the new content into place \
+                     ({error}); the new content is preserved at {}",
+                    target.display(),
+                    temp.display()
+                ),
+            )))
+        });
     }
-    Err(last_error.into())
+    Err(RenameOverFailure::TargetIntact(last_error))
 }
 
 #[cfg(test)]
@@ -167,9 +207,60 @@ mod tests {
         fs::write(&target, b"precious").unwrap();
 
         let vanished_temp = dir.path().join("note.md.tmp-0-0");
-        assert!(rename_over(&vanished_temp, &target).is_err());
+        assert!(
+            rename_over(&vanished_temp, &target, &mut |from, to| fs::rename(
+                from, to
+            ))
+            .is_err()
+        );
         // The remove-then-rename fallback must never leave the note deleted with no replacement.
         assert_eq!(fs::read(&target).unwrap(), b"precious");
+    }
+
+    #[test]
+    fn failed_fallback_rename_keeps_the_new_bytes_and_names_the_temp_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("note.md");
+        fs::write(&target, b"old bytes").unwrap();
+
+        // Every rename fails while both files exist, so `rename_over` exhausts its retries, takes
+        // the destructive fallback (removing the target), and then its final rename fails too.
+        let mut always_failing_rename =
+            |_: &Path, _: &Path| Err(std::io::Error::other("simulated rename failure"));
+        let error = write_atomic_with_rename(&target, b"new bytes", &mut always_failing_rename)
+            .expect_err("the write must report failure");
+
+        let stranded_temps: Vec<PathBuf> = fs::read_dir(dir.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .filter(|path| path.to_string_lossy().contains(".tmp-"))
+            .collect();
+        assert_eq!(
+            stranded_temps.len(),
+            1,
+            "with the target gone, the temp file is the only copy of the note and must survive"
+        );
+        assert_eq!(fs::read(&stranded_temps[0]).unwrap(), b"new bytes");
+        let message = error.to_string();
+        assert!(
+            message.contains(&stranded_temps[0].display().to_string()),
+            "the error must tell the user where the content is: {message}"
+        );
+    }
+
+    #[test]
+    fn failed_rename_with_target_intact_still_cleans_up_the_temp_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("note.md");
+        // No existing target: the fallback never runs, the rename just fails.
+        let mut always_failing_rename =
+            |_: &Path, _: &Path| Err(std::io::Error::other("simulated rename failure"));
+        assert!(write_atomic_with_rename(&target, b"new", &mut always_failing_rename).is_err());
+        let leftovers = fs::read_dir(dir.path()).unwrap().count();
+        assert_eq!(
+            leftovers, 0,
+            "a temp file is only kept when it holds the sole copy"
+        );
     }
 
     #[test]
