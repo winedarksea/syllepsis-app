@@ -183,12 +183,14 @@ pub fn update_note(state: State<AppState>, note: NoteDto) -> Result<NoteDto, Str
                 note.summary = ciphertext_note.summary;
                 note.body = ciphertext_note.body;
                 note.encryption = ciphertext_note.encryption;
+                note.metadata.locked_asset_refs = ciphertext_note.metadata.locked_asset_refs;
             } else {
                 // Not unlocked (or a stale/placeholder DTO): never let this touch ciphertext —
                 // only non-content fields (title, categories, …) can move.
                 note.summary = stored.summary.clone();
                 note.body = stored.body.clone();
                 note.encryption = stored.encryption.clone();
+                note.metadata.locked_asset_refs = stored.metadata.locked_asset_refs.clone();
             }
         }
         let was_pin_locked = stored.is_pin_locked();

@@ -18,6 +18,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use super::BookKey;
+use crate::config::PrivacyConfig;
 use crate::error::{CoreError, CoreResult};
 use crate::storage::layout;
 
@@ -127,6 +128,27 @@ pub fn derive_key(keycheck: &KeyCheck, pin: &str) -> CoreResult<BookKey> {
 /// (never a moment with no keycheck on disk) and owns the re-encrypt-every-locked-note dance
 /// itself; see [`super::rotation`].
 pub fn create_pinlock(root: &Path, pin: &str, hint: Option<String>) -> CoreResult<BookKey> {
+    let (keycheck, key) = mint_keycheck(pin, hint)?;
+    write_keycheck(root, &keycheck)?;
+    Ok(key)
+}
+
+/// Refuse a PIN shorter than [`PrivacyConfig::MINIMUM_PIN_LENGTH_CHARACTERS`]. Applied wherever a
+/// *new* PIN is chosen (never when verifying an existing one, so a book is always openable).
+pub fn ensure_pin_meets_minimum_length(pin: &str) -> CoreResult<()> {
+    let minimum = PrivacyConfig::MINIMUM_PIN_LENGTH_CHARACTERS;
+    if pin.chars().count() < minimum {
+        return Err(CoreError::PinLock(format!(
+            "PIN must be at least {minimum} characters"
+        )));
+    }
+    Ok(())
+}
+
+/// Build a fresh keycheck for `pin` in memory without writing it. Rotation needs the new keycheck
+/// bytes *before* it lands on disk so they can be journaled first.
+pub fn mint_keycheck(pin: &str, hint: Option<String>) -> CoreResult<(KeyCheck, BookKey)> {
+    ensure_pin_meets_minimum_length(pin)?;
     let mut salt = [0u8; SALT_LEN];
     rand::rng().fill_bytes(&mut salt);
     let kdf = KdfParams::default();
@@ -152,13 +174,20 @@ pub fn create_pinlock(root: &Path, pin: &str, hint: Option<String>) -> CoreResul
         hint,
         created_at: Utc::now(),
     };
+    Ok((keycheck, BookKey::new(raw_key, key_id)))
+}
 
+/// The exact bytes [`write_keycheck`] puts on disk, so a journal can restore them verbatim.
+pub fn serialize_keycheck(keycheck: &KeyCheck) -> CoreResult<Vec<u8>> {
+    Ok(serde_json::to_string_pretty(keycheck)?.into_bytes())
+}
+
+/// Atomically replace `_pinlock.json` (temp file + rename: the path never goes missing).
+pub fn write_keycheck(root: &Path, keycheck: &KeyCheck) -> CoreResult<()> {
     crate::storage::atomic::write_atomic(
         &layout::pinlock_path(root),
-        serde_json::to_string_pretty(&keycheck)?.as_bytes(),
-    )?;
-
-    Ok(BookKey::new(raw_key, key_id))
+        &serialize_keycheck(keycheck)?,
+    )
 }
 
 /// Load the book's keycheck payload. `NotFound` (via [`CoreError::Io`]) means no PIN is
@@ -171,13 +200,20 @@ pub fn load_pinlock(root: &Path) -> CoreResult<KeyCheck> {
 /// Verify `pin` against the book's keycheck, returning the derived key only if it actually
 /// AEAD-decrypts the key-check constant (i.e. is the correct PIN).
 pub fn verify_pin(root: &Path, pin: &str) -> CoreResult<BookKey> {
-    let keycheck = load_pinlock(root)?;
-    let key = derive_key(&keycheck, pin)?;
+    verify_pin_against_keycheck(&load_pinlock(root)?, pin)
+}
+
+/// [`verify_pin`] against an in-memory keycheck (a rotation journal holds two of them).
+pub fn verify_pin_against_keycheck(keycheck: &KeyCheck, pin: &str) -> CoreResult<BookKey> {
+    let key = derive_key(keycheck, pin)?;
     let cipher = XChaCha20Poly1305::new(Key::from_slice(key.bytes()));
     let nonce = decode_b64("key_check.nonce", &keycheck.key_check.nonce)?;
     let ciphertext = decode_b64("key_check.ciphertext", &keycheck.key_check.ciphertext)?;
     let plain = cipher
-        .decrypt(XNonce::from_slice(&nonce), ciphertext.as_ref())
+        .decrypt(
+            super::notecrypt::xnonce_from_decoded_bytes(&nonce, "key_check.nonce")?,
+            ciphertext.as_ref(),
+        )
         .map_err(|_| CoreError::PinLock("incorrect PIN".to_string()))?;
     if plain != KEY_CHECK_CONSTANT {
         return Err(CoreError::PinLock("incorrect PIN".to_string()));

@@ -109,6 +109,14 @@ pub struct PrivacyConfig {
     pub pin_idle_relock_minutes: u32,
 }
 
+impl PrivacyConfig {
+    /// Shortest PIN (in characters) accepted when setting or changing a book PIN. A compile-time
+    /// constant rather than a persisted field so a synced `config.json` cannot lower it. Matches
+    /// the settings UI check; the KDF cost, not this floor, is what slows offline guessing against
+    /// the synced `_pinlock.json` (privacy-security.md "PIN-Locked Notes").
+    pub const MINIMUM_PIN_LENGTH_CHARACTERS: usize = 4;
+}
+
 impl Default for PrivacyConfig {
     fn default() -> Self {
         PrivacyConfig {
