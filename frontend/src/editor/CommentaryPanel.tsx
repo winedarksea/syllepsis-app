@@ -2,7 +2,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../lib/api';
 import { MarkdownRenderer } from '../components/MarkdownRenderer';
 import { Icon } from '../components/Icon';
-import type { CommentarySummary, NoteDto } from '../types';
+import type { CommentaryReviewWarning, CommentarySummary, NoteDto } from '../types';
+
+const REVIEW_WARNING_TEXT: Record<CommentaryReviewWarning, string> = {
+  truncated: 'The model stopped at its length limit: this text is incomplete.',
+  empty_reply: 'The model returned nothing: applying would blank this field.',
+  stale_base: 'The note changed after this was generated: applying needs an explicit replace.',
+  hidden_comments_reattached: 'Your %%comments%% were not sent to the model; they were moved to the end of the proposal.',
+};
 
 interface Props {
   note: NoteDto;
@@ -299,6 +306,9 @@ export function CommentaryPanel({
             ) : (
               <MarkdownRenderer markdown={selected.body} className="commentary-detail-markdown" />
             )}
+            {(selected.metadata.review_warnings ?? []).map((warning) => (
+              <div key={warning} className="commentary-gate-notice">{REVIEW_WARNING_TEXT[warning]}</div>
+            ))}
             {gate.reason && (
               <div className="commentary-gate-notice">{gate.reason}</div>
             )}

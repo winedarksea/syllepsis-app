@@ -26,6 +26,10 @@ pub struct LlmRequest {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct LlmResponse {
     pub text: String,
+    /// Generation stopped at the output-token limit instead of a stop token, so `text` is
+    /// incomplete.
+    #[serde(default)]
+    pub truncated: bool,
 }
 
 /// Answers prompts. Implementations must not panic on bad input — return [`CoreError::Llm`]

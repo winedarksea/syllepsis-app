@@ -45,6 +45,11 @@ pub struct Proposal {
     /// The provider cut the reply off at its output-token limit, so `content` is incomplete.
     #[serde(default)]
     pub truncated: bool,
+    /// SHA-256 (hex) of the target note's body when the prompt was built. Applying a
+    /// body-replacing proposal compares it with the live body so edits made while the model was
+    /// running are never silently overwritten. `None` when unknown, which is treated as stale.
+    #[serde(default)]
+    pub base_body_sha256: Option<String>,
 }
 
 impl Proposal {
@@ -67,6 +72,7 @@ impl Proposal {
             status: ProposalStatus::Pending,
             created_at: Utc::now(),
             truncated: false,
+            base_body_sha256: None,
         }
     }
 }

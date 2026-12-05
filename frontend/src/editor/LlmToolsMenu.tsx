@@ -66,7 +66,6 @@ export function LlmToolsMenu({ noteId, onQueued }: Props) {
   const [overrideVoice, setOverrideVoice] = useState<StyleVoice | ''>('');
   const [overrideNotes, setOverrideNotes] = useState('');
 
-  const [storeResultAsCommentary, setStoreResultAsCommentary] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -135,7 +134,6 @@ export function LlmToolsMenu({ noteId, onQueued }: Props) {
         style_overrides: supportsStyleOptions ? styleOverrides : null,
         summary_variant: supportsSummaryOptions ? summaryVariant : 'plain',
         rewrite_mode: supportsStyleOptions ? rewriteMode : 'standard',
-        store_result_as_commentary: storeResultAsCommentary,
       });
       onQueued?.(job);
       notifyLlmJobSubmitted();
@@ -156,7 +154,6 @@ export function LlmToolsMenu({ noteId, onQueued }: Props) {
     overrideVerbosity,
     overrideVoice,
     rewriteMode,
-    storeResultAsCommentary,
     styleCardId,
     summaryVariant,
     supportsStyleOptions,
@@ -294,15 +291,7 @@ export function LlmToolsMenu({ noteId, onQueued }: Props) {
                 </>
               )}
 
-              <label className="llm-tool-checkbox">
-                <input
-                  type="checkbox"
-                  checked
-                  disabled
-                  onChange={(event) => setStoreResultAsCommentary(event.target.checked)}
-                />
-                Review completed result as linked commentary
-              </label>
+              <p className="llm-route-summary">Results arrive as commentary proposals to review.</p>
             </div>
             <div className="llm-modal-actions">
               <button className="picker-btn picker-btn-secondary" onClick={() => setOpen(false)} disabled={busy}>

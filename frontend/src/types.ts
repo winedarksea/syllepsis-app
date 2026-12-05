@@ -133,7 +133,15 @@ export interface CommentaryMetadata {
   base_crdt_snapshot_b64?: string | null;
   fact_check_passed?: boolean | null;
   approves_commentary_id?: string | null;
+  /** Why an AI proposal needs review before applying; any warning blocks auto-accept. */
+  review_warnings?: CommentaryReviewWarning[];
 }
+
+export type CommentaryReviewWarning =
+  | 'truncated'
+  | 'empty_reply'
+  | 'stale_base'
+  | 'hidden_comments_reattached';
 
 export interface NoteDto {
   id: string;
@@ -228,7 +236,6 @@ export interface QueuedLlmJobRequest {
   style_overrides?: string | null;
   summary_variant?: SummaryVariant;
   rewrite_mode?: RewriteMode;
-  store_result_as_commentary: boolean;
   for_proposal_id?: string | null;
 }
 
@@ -241,6 +248,8 @@ export interface QueuedLlmJobResult {
   task: LlmTask;
   proposal?: Proposal | null;
   commentary_id?: string | null;
+  /** `auto_accept` applied the stored proposal to the note. */
+  auto_applied?: boolean;
   error?: string | null;
 }
 
@@ -991,6 +1000,9 @@ export interface Proposal {
   content: string;
   status: ProposalStatus;
   created_at: string;
+  /** The model stopped at its output-token limit, so `content` is incomplete. */
+  truncated?: boolean;
+  base_body_sha256?: string | null;
 }
 
 export interface CloudLlmPrompt {
@@ -1001,6 +1013,7 @@ export interface CloudLlmPrompt {
   system: string;
   user: string;
   output_contract: string;
+  base_body_sha256?: string | null;
 }
 
 export interface CloudLlmCompletion {
@@ -1009,6 +1022,8 @@ export interface CloudLlmCompletion {
   provider: string;
   model: string;
   content: string;
+  truncated?: boolean;
+  base_body_sha256?: string | null;
 }
 
 export interface ModelManifestFile {

@@ -19,8 +19,8 @@ pub use classification::{
     Basis, Checkability, Classification, ClassificationKind, Priority, Stability,
 };
 pub use commentary::{
-    CommentaryKind, CommentaryMetadata, CommentarySource, CommentaryStatus, CommentaryTargetField,
-    FactCheckAssessment,
+    CommentaryKind, CommentaryMetadata, CommentaryReviewWarning, CommentarySource,
+    CommentaryStatus, CommentaryTargetField, FactCheckAssessment,
 };
 pub use encryption::{EncryptionMeta, ALGORITHM_XCHACHA20POLY1305, ENCRYPTION_META_VERSION};
 pub use metadata::{

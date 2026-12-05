@@ -84,6 +84,25 @@ pub struct CommentaryMetadata {
     pub fact_check_assessment: Option<FactCheckAssessment>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub approves_commentary_id: Option<NoteId>,
+    /// Why an AI result needs a human look before it is applied. Any warning keeps the result a
+    /// proposal even when auto-accept is on.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub review_warnings: Vec<CommentaryReviewWarning>,
+}
+
+/// A reason an AI proposal must be reviewed rather than applied automatically.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CommentaryReviewWarning {
+    /// The model stopped at its output-token limit, so the text is incomplete.
+    Truncated,
+    /// The model returned nothing; applying it would blank the target field.
+    EmptyReply,
+    /// The note changed after the prompt was built (or the base is unknown).
+    StaleBase,
+    /// `%%comments%%` hidden from the model were appended to the end of the proposed body so
+    /// applying it does not delete them; their original positions were lost.
+    HiddenCommentsReattached,
 }
 
 impl CommentaryMetadata {
@@ -109,6 +128,7 @@ impl CommentaryMetadata {
             fact_check_passed: None,
             fact_check_assessment: None,
             approves_commentary_id: None,
+            review_warnings: Vec::new(),
         }
     }
 }

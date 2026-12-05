@@ -100,6 +100,14 @@ pub fn strip_comments(text: &str) -> String {
     COMMENT_RE.replace_all(text, "").into_owned()
 }
 
+/// The `%%comment%%` spans (delimiters included, multi-line allowed) in first-seen order.
+pub fn comment_spans(text: &str) -> Vec<&str> {
+    COMMENT_RE
+        .find_iter(text)
+        .map(|span| span.as_str())
+        .collect()
+}
+
 /// Parse the inside of a `||..||` span into its group / hidden / hint parts.
 fn parse_cloze_inner(inner: &str) -> Cloze {
     // Optional `group::` prefix.

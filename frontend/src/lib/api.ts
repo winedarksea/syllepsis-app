@@ -177,12 +177,6 @@ export const api = {
   listLlmJobs: () => invoke<QueuedLlmJobResult[]>('list_llm_jobs'),
   listAllLlmJobs: () => invoke<QueuedLlmJobResult[]>('list_all_llm_jobs'),
   getLlmJob: (jobId: string) => invoke<QueuedLlmJobResult | null>('get_llm_job', { jobId }),
-  acceptLlmJobResult: (jobId: string, storeOldAsCommentary = false, factCheckPassed = false) =>
-    invoke<NoteDto>('accept_llm_job_result', {
-      jobId,
-      storeOldAsCommentary,
-      factCheckPassed,
-    }),
   dismissLlmJobResult: (jobId: string) =>
     invoke<void>('dismiss_llm_job_result', { jobId }),
   prepareCloudPrompt: (noteId: string, task: LlmTask, modelOverride?: ModelRef) =>
@@ -193,12 +187,6 @@ export const api = {
     }),
   proposalFromCloudCompletion: (completion: CloudLlmCompletion) =>
     invoke<Proposal>('proposal_from_cloud_completion', { completion }),
-  acceptProposal: (proposal: Proposal, storeOldAsCommentary = false, factCheckPassed = false) =>
-    invoke<NoteDto>('accept_proposal', {
-      proposal,
-      storeOldAsCommentary,
-      factCheckPassed,
-    }),
   builtinModelManifests: () => invoke<ModelManifest[]>('builtin_model_manifests'),
   builtinModelCacheStatuses: (verifyHashes = false) =>
     invoke<ModelCacheStatus[]>('builtin_model_cache_statuses', { verifyHashes }),

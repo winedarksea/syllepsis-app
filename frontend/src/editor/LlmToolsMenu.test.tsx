@@ -75,6 +75,16 @@ describe('LlmToolsMenu', () => {
     vi.clearAllMocks();
   });
 
+  it('offers no option to skip storing the result as commentary', async () => {
+    render(<LlmToolsMenu noteId="note-1" />);
+
+    fireEvent.click(screen.getByRole('button', { name: /tools/i }));
+    await screen.findByLabelText(/tool/i);
+
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    expect(screen.getByText(/commentary proposals to review/i)).toBeTruthy();
+  });
+
   it('serializes rewrite options into a queued job request', async () => {
     render(<LlmToolsMenu noteId="note-1" />);
 
@@ -105,7 +115,6 @@ describe('LlmToolsMenu', () => {
       ].join('\n'),
       summary_variant: 'plain',
       rewrite_mode: 'simplify',
-      store_result_as_commentary: true,
     });
   });
 

@@ -1057,7 +1057,6 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
         void api.enqueueLlmJob({
           target_note_id: noteId,
           task: 'fact_check',
-          store_result_as_commentary: true,
           for_proposal_id: commentary.id,
         });
         notifyLlmJobSubmitted();
