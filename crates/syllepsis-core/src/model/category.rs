@@ -5,6 +5,8 @@
 //! their own hierarchy via [`Category::parent`]; **a category's parent is always another
 //! category, never a note**.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
 use crate::model::world::SpatialRegion;
@@ -53,6 +55,11 @@ pub struct Category {
     /// (`skip_serializing`); [`Self::normalize`] fans it out to the three flags above at load.
     #[serde(default, skip_serializing, rename = "private")]
     legacy_private: bool,
+    /// Category-file keys this build does not know (written by a newer build, a sync peer, or the
+    /// user in another editor). Captured on parse and written back verbatim so a save never drops
+    /// them; `BTreeMap` keeps their output order stable across rewrites.
+    #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub extra: BTreeMap<String, serde_yaml::Value>,
 }
 
 fn default_heading_level() -> u8 {
@@ -75,6 +82,7 @@ impl Category {
             exclude_from_search: false,
             exclude_from_publish: false,
             legacy_private: false,
+            extra: BTreeMap::new(),
         }
     }
 

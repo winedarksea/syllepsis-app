@@ -13,6 +13,7 @@ use crate::id::NoteId;
 use crate::model::classification::Classification;
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 /// Skip-serializing helper so default sub-sections stay out of the frontmatter, keeping
 /// files clean when read outside the app.
@@ -266,6 +267,11 @@ pub struct Metadata {
     pub packs: PackMembership,
     #[serde(skip_serializing_if = "is_default")]
     pub kanban: Kanban,
+    /// `metadata:` keys this build does not know (written by a newer build, a sync peer, or the
+    /// user in another editor). Captured on parse and written back verbatim so a save never drops
+    /// them; `BTreeMap` keeps their output order stable across rewrites.
+    #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub extra: BTreeMap<String, serde_yaml::Value>,
 }
 
 impl Metadata {

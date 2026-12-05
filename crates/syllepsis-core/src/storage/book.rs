@@ -74,6 +74,15 @@ pub struct BookMetadata {
     /// Friendly display names for opaque identity-provider handles (`handle → alias`).
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub author_aliases: std::collections::BTreeMap<String, String>,
+    /// `_book.md` keys this build does not know (written by a newer build, a sync peer, or the
+    /// user in another editor). Captured on parse and written back verbatim so a save never drops
+    /// them; `BTreeMap` keeps their output order stable across rewrites.
+    #[serde(
+        flatten,
+        default,
+        skip_serializing_if = "std::collections::BTreeMap::is_empty"
+    )]
+    pub extra: std::collections::BTreeMap<String, serde_yaml::Value>,
 }
 
 fn default_language() -> String {
@@ -93,6 +102,7 @@ impl BookMetadata {
             location: None,
             cover: None,
             author_aliases: Default::default(),
+            extra: Default::default(),
         }
     }
 }
@@ -181,7 +191,10 @@ impl Book {
         }
         let store = FsNoteStore::open(&root)?;
         let note_ids = store.note_ids()?;
-        let commentary_ids = read_commentary_notes_from_root(&root)?
+        // Bad commentary files are skipped and reported via `store.load_issues()`, so one corrupt
+        // file in `_commentary/` cannot make the book unopenable.
+        let commentary_ids = store
+            .read_all_commentary_notes()?
             .into_iter()
             .map(|note| note.id)
             .collect::<Vec<_>>();
@@ -273,7 +286,7 @@ impl Book {
     }
 
     pub fn read_all_commentary_notes(&self) -> CoreResult<Vec<Note>> {
-        read_commentary_notes_from_root(&self.root)
+        self.store.read_all_commentary_notes()
     }
 
     pub fn delete_commentary_note(&self, id: &NoteId) -> CoreResult<()> {
@@ -349,24 +362,6 @@ fn write_commentary_note_at(root: &Path, note: &Note) -> CoreResult<()> {
     let path = dir.join(layout::note_filename(&note.id));
     write_atomic(&path, frontmatter::serialize_note(note)?.as_bytes())?;
     Ok(())
-}
-
-fn read_commentary_notes_from_root(root: &Path) -> CoreResult<Vec<Note>> {
-    let dir = layout::commentary_dir(root);
-    if !dir.exists() {
-        return Ok(Vec::new());
-    }
-    let mut notes = Vec::new();
-    for entry in std::fs::read_dir(dir)? {
-        let path = entry?.path();
-        if path.extension().and_then(|e| e.to_str()) == Some("md") {
-            let note = frontmatter::parse_note(&std::fs::read_to_string(path)?)?;
-            if note.object_type == ObjectType::Commentary {
-                notes.push(note);
-            }
-        }
-    }
-    Ok(notes)
 }
 
 fn ensure_new_book_root_available(root: &Path) -> CoreResult<()> {

@@ -86,7 +86,7 @@ impl NoteDto {
             asset: note.asset.clone(),
             commentary: note.commentary.clone(),
             sorted: note.is_sorted(),
-            metadata: note.metadata.clone(),
+            metadata: metadata_without_unknown_keys(&note.metadata),
             baseline_body: None,
             pin_locked,
             unlocked: false,
@@ -106,6 +106,10 @@ impl NoteDto {
     }
 
     /// Rebuild a stored note from an incoming DTO, stamping the book's dialect version.
+    ///
+    /// Unknown frontmatter keys never travel through the DTO, so the rebuilt note carries none;
+    /// a caller overwriting an existing note must copy them from the stored copy (`update_note`
+    /// does). Any stray keys the client put in `metadata` are dropped rather than persisted.
     pub fn into_note(self, dialect_version: impl Into<String>) -> CoreResult<Note> {
         Ok(Note {
             id: NoteId::parse(&self.id)?,
@@ -120,8 +124,19 @@ impl NoteDto {
             asset: self.asset,
             commentary: self.commentary,
             encryption: self.encryption,
-            metadata: self.metadata,
+            metadata: metadata_without_unknown_keys(&self.metadata),
+            extra: Default::default(),
         })
+    }
+}
+
+/// Unknown `metadata:` keys are backend-owned: keeping them off the API boundary means the client
+/// can neither drop nor forge them, and arbitrary YAML (e.g. non-string map keys) can never make a
+/// note fail to serialize as JSON.
+fn metadata_without_unknown_keys(metadata: &Metadata) -> Metadata {
+    Metadata {
+        extra: Default::default(),
+        ..metadata.clone()
     }
 }
 

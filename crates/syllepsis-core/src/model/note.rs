@@ -14,6 +14,7 @@ use crate::model::object_type::ObjectType;
 use crate::model::prior::PriorEdge;
 use crate::model::CommentaryMetadata;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 /// Stable reference and display metadata for a Picture or Drawing payload.
 ///
@@ -63,6 +64,11 @@ pub struct Note {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub encryption: Option<EncryptionMeta>,
     pub metadata: Metadata,
+    /// Frontmatter keys this build does not know (written by a newer build, a sync peer, or the
+    /// user in another editor). Captured on parse and written back verbatim so a save never drops
+    /// them; `BTreeMap` keeps their output order stable across rewrites.
+    #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub extra: BTreeMap<String, serde_yaml::Value>,
 }
 
 /// Result of the summary/full-description alignment check (object-types.md).
@@ -97,6 +103,7 @@ impl Note {
             commentary: None,
             encryption: None,
             metadata: Metadata::now(),
+            extra: BTreeMap::new(),
         }
     }
 

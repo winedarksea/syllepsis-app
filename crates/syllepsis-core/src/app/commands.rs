@@ -538,6 +538,10 @@ pub fn update_note(book: &Book, dto: NoteDto) -> CoreResult<NoteDto> {
     note.id = note.id.with_regenerated_slug(&note.title);
     let stored = book.store.read_note(&note.id).ok();
     if let Some(stored) = &stored {
+        // The DTO never carries unknown frontmatter keys; carry the stored ones over so a UI save
+        // does not drop keys written by a newer build, a sync peer, or another editor.
+        note.extra = stored.extra.clone();
+        note.metadata.extra = stored.metadata.extra.clone();
         if stored.is_pin_locked() {
             // A locked note's summary/body can only change via the pin-lock re-encrypt path
             // (`pinlock::encrypt_for_save`), which stamps `dto.encryption` with a key_id matching
@@ -966,7 +970,16 @@ pub fn split_note(book: &Book, request: SplitNoteRequest) -> CoreResult<(NoteDto
 }
 
 /// Create or overwrite a category.
-pub fn create_category(book: &Book, category: Category) -> CoreResult<()> {
+///
+/// Unknown category-file keys are backend-owned: an overwrite keeps the stored ones (the client
+/// may have rebuilt the object without them) and a new category starts with none, so stray client
+/// fields are never persisted.
+pub fn create_category(book: &Book, mut category: Category) -> CoreResult<()> {
+    category.extra = match book.store.read_category(&category.name) {
+        Ok(stored) => stored.extra,
+        Err(CoreError::NotFound(_)) => Default::default(),
+        Err(error) => return Err(error),
+    };
     book.store.write_category(&category)
 }
 

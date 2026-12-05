@@ -8,6 +8,7 @@
 
 use std::sync::LazyLock;
 
+use pulldown_cmark::{CodeBlockKind, Event, Options, Parser, Tag};
 use regex::Regex;
 
 // Compiled once. A leading boundary (start-of-string or whitespace) avoids matching `#`/`@`
@@ -32,9 +33,47 @@ pub struct Cloze {
     pub group: Option<String>,
 }
 
-/// Extract unique inline `#category` names, in first-seen order.
+/// Extract unique inline `#category` names, in first-seen order. Text inside fenced code blocks
+/// and inline code spans is code, not prose (`#include`, `#!/bin/sh`), so it never yields a tag.
 pub fn extract_categories(text: &str) -> Vec<String> {
-    unique_captures(&CATEGORY_RE, text)
+    unique_captures(&CATEGORY_RE, &mask_code_regions(text))
+}
+
+/// Stand-in for each non-whitespace char inside code. Non-whitespace on purpose: a tag right after
+/// a code span (`` `x`#tag ``) must still fail the leading-boundary check, exactly as unmasked.
+const CODE_MASK_CHAR: char = '_';
+
+/// Replace every non-whitespace char inside fenced code blocks and inline code spans with
+/// [`CODE_MASK_CHAR`], keeping whitespace (notably newlines) so the regex boundaries of the
+/// surrounding prose are unchanged. Indented code blocks are left alone: casual indentation in
+/// notes is common, and treating it as code would silently drop tags users meant.
+fn mask_code_regions(text: &str) -> String {
+    let mut code_ranges: Vec<std::ops::Range<usize>> = Vec::new();
+    for (event, range) in Parser::new_ext(text, Options::empty()).into_offset_iter() {
+        match event {
+            Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(_))) | Event::Code(_) => {
+                code_ranges.push(range)
+            }
+            _ => {}
+        }
+    }
+    if code_ranges.is_empty() {
+        return text.to_string();
+    }
+    let mut masked = String::with_capacity(text.len());
+    let mut ranges = code_ranges.iter().peekable();
+    for (offset, ch) in text.char_indices() {
+        while ranges.peek().is_some_and(|range| range.end <= offset) {
+            ranges.next();
+        }
+        let in_code = ranges.peek().is_some_and(|range| range.contains(&offset));
+        masked.push(if in_code && !ch.is_whitespace() {
+            CODE_MASK_CHAR
+        } else {
+            ch
+        });
+    }
+    masked
 }
 
 /// Extract unique inline `@reference` ids, in first-seen order.
@@ -106,6 +145,25 @@ mod tests {
     fn extracts_categories_not_headings_or_fragments() {
         let text = "Wire the #kitchen and #main-panel. See ref note-x#section (not a tag).";
         assert_eq!(extract_categories(text), vec!["kitchen", "main-panel"]);
+    }
+
+    #[test]
+    fn code_fences_and_inline_code_never_yield_categories() {
+        let backtick_fence = "#real\n\n```c\n#include <stdio.h>\n```\n";
+        assert_eq!(extract_categories(backtick_fence), vec!["real"]);
+        let tilde_fence = "~~~\n#define X 1\n~~~\nafter #tilde-ok";
+        assert_eq!(extract_categories(tilde_fence), vec!["tilde-ok"]);
+        let inline = "Use `#include` or ` #pragma` but tag #inline-ok.";
+        assert_eq!(extract_categories(inline), vec!["inline-ok"]);
+        // A tag on the line right after a closing fence still counts (newlines are preserved).
+        assert_eq!(
+            extract_categories("```\ncode\n```\n#next-line"),
+            vec!["next-line"]
+        );
+        // A tag glued to a code span still fails the boundary check, as before masking.
+        assert!(extract_categories("`x`#glued").is_empty());
+        // An unterminated fence runs to the end of the document (CommonMark), so it masks too.
+        assert!(extract_categories("```\n#include").is_empty());
     }
 
     #[test]
