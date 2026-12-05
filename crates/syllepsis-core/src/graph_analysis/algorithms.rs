@@ -33,7 +33,10 @@ pub(super) fn exact_knn(
     if count <= 1 {
         return (vec![Vec::new(); count], vec![Vec::new(); count]);
     }
-    let neighbor_count = requested_neighbors.clamp(2, count - 1);
+    // Only count - 1 other notes exist. With exactly two notes the floor of 2 would exceed that
+    // ceiling, and clamp panics when min > max, so the floor itself must shrink to the ceiling.
+    let maximum_neighbors = count - 1;
+    let neighbor_count = requested_neighbors.clamp(2.min(maximum_neighbors), maximum_neighbors);
     let mut indices = Vec::with_capacity(count);
     let mut neighbor_distances = Vec::with_capacity(count);
     for (row_index, row) in distances.iter().enumerate() {
@@ -422,3 +425,7 @@ mod tests {
         assert!(labels.last().unwrap().is_none());
     }
 }
+
+#[cfg(test)]
+#[path = "algorithms_tests.rs"]
+mod small_corpus_tests;
