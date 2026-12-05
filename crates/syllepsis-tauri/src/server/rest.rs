@@ -10,11 +10,13 @@ use tauri::Manager;
 
 use syllepsis_core::{
     app::{
-        commands::get_note,
-        query::{core_notes, notes_by_category, recent_notes},
+        dto::NoteDto,
+        query::{core_notes, notes_by_category, recent_notes, served_note_by_id},
         search::search_with_query_embedding,
     },
+    error::CoreResult,
     search::{SearchFilter, SearchHit},
+    storage::Book,
 };
 
 use crate::state::AppState;
@@ -55,6 +57,9 @@ impl ApiSearchHit {
 }
 
 // ── Error helpers ─────────────────────────────────────────────────────────────
+
+/// Shared by REST and MCP so a missing note and a gated one read identically on both surfaces.
+pub(crate) const NOTE_NOT_FOUND_MESSAGE: &str = "note not found";
 
 fn no_book() -> Response {
     (
@@ -122,74 +127,71 @@ pub async fn search_handler(
     .unwrap_or_else(|e| internal(format!("worker failed: {e}")))
 }
 
+/// Run `respond` against the open book on a blocking worker (the book lock is a std mutex).
+async fn respond_with_open_book(
+    api: ApiState,
+    respond: impl FnOnce(&Book) -> Response + Send + 'static,
+) -> Response {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = api.handle.state::<AppState>();
+        let guard = lock_book(&state.book);
+        match guard.as_ref() {
+            Some(book) => respond(book),
+            None => no_book(),
+        }
+    })
+    .await
+    .unwrap_or_else(|e| internal(format!("worker failed: {e}")))
+}
+
+fn note_list_response(notes: CoreResult<Vec<NoteDto>>) -> Response {
+    match notes {
+        Ok(notes) => Json(notes).into_response(),
+        Err(e) => internal(e),
+    }
+}
+
+pub(crate) fn recent_response(book: &Book, n: usize) -> Response {
+    note_list_response(recent_notes(book, n))
+}
+
+pub(crate) fn core_response(book: &Book) -> Response {
+    note_list_response(core_notes(book))
+}
+
+pub(crate) fn category_response(book: &Book, category: &str) -> Response {
+    note_list_response(notes_by_category(book, category))
+}
+
+/// A gated note (hidden, excluded, PIN-locked, ...) gets the exact 404 a missing id gets, so the
+/// API never confirms that a private note exists.
+pub(crate) fn note_response(book: &Book, id: &str) -> Response {
+    match served_note_by_id(book, id) {
+        Ok(Some(note)) => Json(note).into_response(),
+        Ok(None) => (
+            StatusCode::NOT_FOUND,
+            Json(serde_json::json!({ "error": NOTE_NOT_FOUND_MESSAGE })),
+        )
+            .into_response(),
+        Err(e) => internal(e),
+    }
+}
+
 pub async fn recent_handler(
     State(api): State<ApiState>,
     Query(params): Query<CountParams>,
 ) -> Response {
-    let n = params.n;
-    tauri::async_runtime::spawn_blocking(move || {
-        let state = api.handle.state::<AppState>();
-        let guard = lock_book(&state.book);
-        let Some(book) = guard.as_ref() else {
-            return no_book();
-        };
-        match recent_notes(book, n) {
-            Ok(notes) => Json(notes).into_response(),
-            Err(e) => internal(e),
-        }
-    })
-    .await
-    .unwrap_or_else(|e| internal(format!("worker failed: {e}")))
+    respond_with_open_book(api, move |book| recent_response(book, params.n)).await
 }
 
 pub async fn core_handler(State(api): State<ApiState>) -> Response {
-    tauri::async_runtime::spawn_blocking(move || {
-        let state = api.handle.state::<AppState>();
-        let guard = lock_book(&state.book);
-        let Some(book) = guard.as_ref() else {
-            return no_book();
-        };
-        match core_notes(book) {
-            Ok(notes) => Json(notes).into_response(),
-            Err(e) => internal(e),
-        }
-    })
-    .await
-    .unwrap_or_else(|e| internal(format!("worker failed: {e}")))
+    respond_with_open_book(api, core_response).await
 }
 
 pub async fn category_handler(State(api): State<ApiState>, Path(cat): Path<String>) -> Response {
-    tauri::async_runtime::spawn_blocking(move || {
-        let state = api.handle.state::<AppState>();
-        let guard = lock_book(&state.book);
-        let Some(book) = guard.as_ref() else {
-            return no_book();
-        };
-        match notes_by_category(book, &cat) {
-            Ok(notes) => Json(notes).into_response(),
-            Err(e) => internal(e),
-        }
-    })
-    .await
-    .unwrap_or_else(|e| internal(format!("worker failed: {e}")))
+    respond_with_open_book(api, move |book| category_response(book, &cat)).await
 }
 
 pub async fn note_handler(State(api): State<ApiState>, Path(id): Path<String>) -> Response {
-    tauri::async_runtime::spawn_blocking(move || {
-        let state = api.handle.state::<AppState>();
-        let guard = lock_book(&state.book);
-        let Some(book) = guard.as_ref() else {
-            return no_book();
-        };
-        match get_note(book, &id) {
-            Ok(note) => Json(note).into_response(),
-            Err(e) => (
-                StatusCode::NOT_FOUND,
-                Json(serde_json::json!({ "error": e.to_string() })),
-            )
-                .into_response(),
-        }
-    })
-    .await
-    .unwrap_or_else(|e| internal(format!("worker failed: {e}")))
+    respond_with_open_book(api, move |book| note_response(book, &id)).await
 }
