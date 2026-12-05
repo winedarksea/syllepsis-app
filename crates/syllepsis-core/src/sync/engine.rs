@@ -21,15 +21,17 @@ use chrono::Utc;
 
 use crate::config::SyncConfig;
 use crate::crdt::{select_crdt_backend, ActorId, CrdtBackend, LwwBackend, NoteCrdt};
-use crate::error::CoreResult;
+use crate::error::{CoreError, CoreResult};
 use crate::markdown::frontmatter;
 use crate::model::Note;
 use crate::storage::atomic::write_atomic;
 use crate::sync::cloud_index::{is_cloud_index_path, IndexEntry};
 use crate::sync::local_folder::content_revision;
-use crate::sync::plan::{plan, SyncAction};
+use crate::sync::paths::contained_join;
+use crate::sync::plan::{plan, refuse_local_deletions_against_empty_remote, SyncAction};
 use crate::sync::provider::SyncProvider;
 use crate::sync::state::SyncState;
+use crate::sync::walk::walk_files_without_cycles;
 use crate::sync::{
     is_containable_segment, is_embedding_sidecar, is_local_only, is_note_md, is_sidecar,
     sidecar_rel_path,
@@ -54,6 +56,9 @@ pub struct SyncReport {
     pub skipped_unparseable: Vec<String>,
     /// Sidecars that were corrupt and got rebuilt fresh from the markdown body (source of truth).
     pub rebuilt_sidecars: Vec<String>,
+    /// Remote paths that would resolve outside the book root (`..`, absolute, empty segments):
+    /// never pulled, deleted or otherwise acted on.
+    pub refused_remote_paths: Vec<String>,
 }
 
 impl SyncReport {
@@ -162,6 +167,10 @@ impl SyncEngine {
         let local = self.local_fingerprints()?;
         let mut remote_all = BTreeMap::new();
         for entry in self.provider.list()? {
+            if contained_join(&self.book_root, &entry.path).is_none() {
+                report.refused_remote_paths.push(entry.path);
+                continue;
+            }
             remote_all.insert(entry.path, entry.revision);
         }
         let remote_primary: BTreeMap<String, String> = remote_all
@@ -170,8 +179,12 @@ impl SyncEngine {
             .map(|(p, r)| (p.clone(), r.clone()))
             .collect();
 
-        // 3. Apply the plan.
-        for action in plan(&local, &remote_primary, &state, is_note_md) {
+        // 3. Apply the plan — unless it would delete local files to match a remote that lists
+        //    nothing at all, which is far more likely an unmounted/signed-out remote than a real
+        //    delete-everything (see `refuse_local_deletions_against_empty_remote`).
+        let actions = plan(&local, &remote_primary, &state, is_note_md);
+        refuse_local_deletions_against_empty_remote(&actions, &remote_primary)?;
+        for action in actions {
             self.apply(
                 action,
                 &local,
@@ -289,10 +302,14 @@ impl SyncEngine {
                 report.pushed.push(path);
             }
             SyncAction::Pull(path) => {
-                let rev = remote_primary.get(&path).cloned().unwrap_or_default();
-                self.pull_file(&path, &rev, state)?;
-                self.pull_sidecar_of(&path, remote_all, state)?;
-                report.pulled.push(path);
+                self.pull_unless_edited_during_pass(
+                    &path,
+                    local.get(&path),
+                    remote_primary,
+                    remote_all,
+                    state,
+                    report,
+                )?;
             }
             SyncAction::Merge(path) => {
                 if self.merge_note(&path, remote_all, state, report)? {
@@ -310,10 +327,7 @@ impl SyncEngine {
                 report.conflicted.push(path);
             }
             SyncAction::DeleteLocal(path) => {
-                let _ = std::fs::remove_file(self.full(&path));
-                self.drop_sidecar(&path, state, true)?;
-                state.forget(&path);
-                report.deleted_local.push(path);
+                self.trash_local_unless_edited_during_pass(&path, local.get(&path), state, report)?;
             }
             SyncAction::DeleteRemote(path) => {
                 self.provider.delete(&path)?;
@@ -366,42 +380,49 @@ impl SyncEngine {
     /// disk (see [`local_fingerprints`]'s invariant) and the issue is reported instead.
     fn reconcile_sidecars(&self, report: &mut SyncReport) -> CoreResult<()> {
         for rel in self.walk_files()? {
-            if !is_note_md(&rel) {
-                continue;
+            if is_note_md(&rel) {
+                self.reconcile_note_sidecar(&rel, report)?;
             }
-            let note = match frontmatter::parse_note(&std::fs::read_to_string(self.full(&rel))?) {
-                Ok(note) => note,
-                Err(_) => {
-                    report.skipped_unparseable.push(rel);
-                    continue;
-                }
-            };
-            let sidecar_rel = match sidecar_rel_path(&rel) {
-                Some(s) => s,
-                None => continue,
-            };
-            let sidecar_full = self.full(&sidecar_rel);
-            let backend = self.doc_backend_for(&note);
-            if sidecar_full.exists() {
-                let (mut doc, corrupt) =
-                    match backend.load_document(&self.actor, &std::fs::read(&sidecar_full)?) {
-                        Ok(doc) => (doc, false),
-                        Err(_) => {
-                            // Corrupt sidecar: markdown is the source of truth, rebuild from it. Also
-                            // the migration path for a pre-existing Loro sidecar on a note that has
-                            // since been locked: it fails to load under LWW and rebuilds here.
-                            report.rebuilt_sidecars.push(rel.clone());
-                            (backend.new_document(&self.actor, &note.body), true)
-                        }
-                    };
-                if corrupt || doc.text() != note.body {
-                    doc.set_text(&note.body); // captures the local/external edit (idempotent if equal)
-                    self.write_sidecar(&sidecar_full, doc.as_ref())?;
-                }
-            } else {
-                let doc = backend.new_document(&self.actor, &note.body);
+        }
+        Ok(())
+    }
+
+    /// Fold one note's current markdown body into its sidecar (creating or rebuilding it as
+    /// needed). Also used mid-pass when an editor save lands after step 1, so the merge that
+    /// follows starts from the body actually on disk.
+    fn reconcile_note_sidecar(&self, rel: &str, report: &mut SyncReport) -> CoreResult<()> {
+        let markdown = std::fs::read_to_string(self.full_contained(rel)?)?;
+        let note = match frontmatter::parse_note(&markdown) {
+            Ok(note) => note,
+            Err(_) => {
+                report.skipped_unparseable.push(rel.to_string());
+                return Ok(());
+            }
+        };
+        let Some(sidecar_rel) = sidecar_rel_path(rel) else {
+            return Ok(());
+        };
+        let sidecar_full = self.full_contained(&sidecar_rel)?;
+        let backend = self.doc_backend_for(&note);
+        if sidecar_full.exists() {
+            let (mut doc, corrupt) =
+                match backend.load_document(&self.actor, &std::fs::read(&sidecar_full)?) {
+                    Ok(doc) => (doc, false),
+                    Err(_) => {
+                        // Corrupt sidecar: markdown is the source of truth, rebuild from it. Also
+                        // the migration path for a pre-existing Loro sidecar on a note that has
+                        // since been locked: it fails to load under LWW and rebuilds here.
+                        report.rebuilt_sidecars.push(rel.to_string());
+                        (backend.new_document(&self.actor, &note.body), true)
+                    }
+                };
+            if corrupt || doc.text() != note.body {
+                doc.set_text(&note.body); // captures the local/external edit (idempotent if equal)
                 self.write_sidecar(&sidecar_full, doc.as_ref())?;
             }
+        } else {
+            let doc = backend.new_document(&self.actor, &note.body);
+            self.write_sidecar(&sidecar_full, doc.as_ref())?;
         }
         Ok(())
     }
@@ -565,7 +586,7 @@ impl SyncEngine {
     // --- file/sidecar primitives ---------------------------------------------------------------
 
     fn push_file(&self, rel: &str, state: &mut SyncState) -> CoreResult<()> {
-        let bytes = std::fs::read(self.full(rel))?;
+        let bytes = std::fs::read(self.full_contained(rel)?)?;
         let rev = self.provider.put(rel, &bytes)?;
         state.mark_synced(rel, content_revision(&bytes), rev);
         Ok(())
@@ -583,7 +604,7 @@ impl SyncEngine {
             return Ok(());
         }
         if let Some(sidecar) = sidecar_rel_path(note_path) {
-            if self.full(&sidecar).exists() {
+            if self.full_contained(&sidecar)?.exists() {
                 self.push_file(&sidecar, state)?;
             }
         }
@@ -618,7 +639,8 @@ impl SyncEngine {
             return Ok(());
         }
         if let Some(sidecar) = sidecar_rel_path(note_path) {
-            let _ = std::fs::remove_file(self.full(&sidecar));
+            // The sidecar is derived from the note's markdown, so it is unlinked, not trashed.
+            let _ = std::fs::remove_file(self.full_contained(&sidecar)?);
             if from_remote {
                 self.provider.delete(&sidecar)?;
             }
@@ -632,7 +654,7 @@ impl SyncEngine {
     }
 
     fn write_local(&self, rel: &str, bytes: &[u8]) -> CoreResult<()> {
-        write_atomic(&self.full(rel), bytes)
+        write_atomic(&self.full_contained(rel)?, bytes)
     }
 
     /// All syncable local files: every file under the book except device-local bookkeeping
@@ -656,20 +678,37 @@ impl SyncEngine {
             }
             map.insert(
                 rel.clone(),
-                content_revision(&std::fs::read(self.full(&rel))?),
+                content_revision(&std::fs::read(self.full_contained(&rel)?)?),
             );
         }
         Ok(map)
     }
 
-    /// Every file under the book root as a book-relative POSIX path.
+    /// Every file under the book root as a book-relative POSIX path, skipping device-local dirs
+    /// (`_sync/`, `_derived/` — the latter holds the sync trash). Cycle-safe, and a missing book
+    /// root is an error: an empty listing would read as "every note was deleted locally".
     fn walk_files(&self) -> CoreResult<Vec<String>> {
-        let mut out = Vec::new();
-        collect(&self.book_root, &self.book_root, &mut out)?;
-        Ok(out)
+        Ok(walk_files_without_cycles(&self.book_root, is_local_only)?
+            .into_iter()
+            .map(|file| file.relative_posix_path)
+            .collect())
+    }
+
+    /// Strictly resolve a book-relative POSIX path under the book root, refusing (with an error)
+    /// any path that is not contained — the variant every pull, delete and write goes through.
+    fn full_contained(&self, rel: &str) -> CoreResult<PathBuf> {
+        contained_join(&self.book_root, rel).ok_or_else(|| {
+            CoreError::Sync(format!(
+                "refusing path {rel:?}: not contained in the book root"
+            ))
+        })
     }
 
     /// Resolve a book-relative POSIX path against the book root, **containing** it there.
+    ///
+    /// Only the merge/conflict paths still use this lenient form; remote paths reaching them were
+    /// already validated by `sync()` (non-contained entries are refused before planning), so the
+    /// segment dropping below is a second line of defence, not the primary check.
     ///
     /// `rel` is often remote-supplied (the remote index names the paths to pull), so a hostile
     /// index could otherwise write anywhere on disk via `../`. Traversal segments are dropped
@@ -717,25 +756,7 @@ fn conflict_path(path: &str, marker: &str, loser_hash: &str) -> String {
     }
 }
 
-fn collect(dir: &Path, root: &Path, out: &mut Vec<String>) -> CoreResult<()> {
-    if !dir.exists() {
-        return Ok(());
-    }
-    for entry in std::fs::read_dir(dir)? {
-        let path = entry?.path();
-        if path.is_dir() {
-            collect(&path, root, out)?;
-        } else if let Ok(rel) = path.strip_prefix(root) {
-            out.push(
-                rel.components()
-                    .filter_map(|c| c.as_os_str().to_str())
-                    .collect::<Vec<_>>()
-                    .join("/"),
-            );
-        }
-    }
-    Ok(())
-}
+mod local_change_guard;
 
 #[cfg(test)]
 mod tests;

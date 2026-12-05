@@ -17,7 +17,9 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::error::{CoreError, CoreResult};
+use crate::sync::paths::contained_join;
 use crate::sync::provider::{RemoteEntry, RemoteRevision, SyncProvider, LOCAL_FOLDER_ID};
+use crate::sync::walk::walk_files_without_cycles;
 
 /// Reserved directory (excluded from `list()`/scanning) holding this device's memoized file
 /// hashes for `root`. Lives inside `root` so it travels with a relocated/renamed remote folder,
@@ -30,20 +32,40 @@ pub struct LocalFolderSync {
 }
 
 impl LocalFolderSync {
-    /// Open (creating if needed) a folder-backed remote rooted at `root`.
+    /// Open a folder-backed remote rooted at an **existing** directory.
+    ///
+    /// Deliberately does not create `root`: a missing sync folder usually means an unmounted drive
+    /// or a signed-out cloud client, and silently creating an empty stand-in would make the next
+    /// pass read as "the remote deleted everything". Use [`create`](Self::create) to set up a new
+    /// remote folder on purpose.
     pub fn open(root: impl Into<PathBuf>) -> CoreResult<LocalFolderSync> {
         let root = root.into();
-        fs::create_dir_all(&root)?;
+        if !root.is_dir() {
+            return Err(CoreError::Sync(format!(
+                "sync folder {} does not exist or is not a directory (unmounted drive or \
+                 signed-out cloud client?)",
+                root.display()
+            )));
+        }
         Ok(LocalFolderSync { root })
     }
 
-    fn full_path(&self, rel: &str) -> PathBuf {
-        // Paths are book-relative POSIX; rejoin per-segment so they resolve on Windows too.
-        let mut path = self.root.clone();
-        for segment in rel.split('/').filter(|s| !s.is_empty()) {
-            path.push(segment);
-        }
-        path
+    /// Create `root` (and parents) if needed, then [`open`](Self::open) it: the explicit "start a
+    /// new remote folder here" entry point.
+    pub fn create(root: impl Into<PathBuf>) -> CoreResult<LocalFolderSync> {
+        let root = root.into();
+        fs::create_dir_all(&root)?;
+        LocalFolderSync::open(root)
+    }
+
+    /// Resolve a remote-relative POSIX path under the remote root, refusing any path that is not
+    /// strictly contained (`..`, absolute, empty segments) rather than writing elsewhere.
+    fn full_path(&self, rel: &str) -> CoreResult<PathBuf> {
+        contained_join(&self.root, rel).ok_or_else(|| {
+            CoreError::Sync(format!(
+                "refusing remote path {rel:?}: not contained in the remote folder"
+            ))
+        })
     }
 }
 
@@ -55,7 +77,7 @@ impl SyncProvider for LocalFolderSync {
     fn list(&self) -> CoreResult<Vec<RemoteEntry>> {
         let mut cache = RevisionCache::load(&self.root);
         let mut entries = Vec::new();
-        collect(&self.root, &self.root, &mut entries, &mut cache)?;
+        collect(&self.root, &mut entries, &mut cache)?;
         entries.sort_by(|a, b| a.path.cmp(&b.path));
         let live_paths: HashSet<&str> = entries.iter().map(|e| e.path.as_str()).collect();
         cache
@@ -68,12 +90,12 @@ impl SyncProvider for LocalFolderSync {
     }
 
     fn get(&self, path: &str) -> CoreResult<Vec<u8>> {
-        let full = self.full_path(path);
+        let full = self.full_path(path)?;
         fs::read(&full).map_err(|e| CoreError::Sync(format!("remote get {path}: {e}")))
     }
 
     fn put(&self, path: &str, bytes: &[u8]) -> CoreResult<RemoteRevision> {
-        let full = self.full_path(path);
+        let full = self.full_path(path)?;
         if let Some(parent) = full.parent() {
             fs::create_dir_all(parent)?;
         }
@@ -82,7 +104,7 @@ impl SyncProvider for LocalFolderSync {
     }
 
     fn delete(&self, path: &str) -> CoreResult<()> {
-        let full = self.full_path(path);
+        let full = self.full_path(path)?;
         match fs::remove_file(&full) {
             Ok(()) => Ok(()),
             // Deleting an already-absent path is a no-op, never an error (idempotent sync).
@@ -147,75 +169,48 @@ fn mtime_key(metadata: &fs::Metadata) -> Option<(u64, u32)> {
     Some((since_epoch.as_secs(), since_epoch.subsec_nanos()))
 }
 
-/// Recursively gather files under `dir` as book-relative POSIX entries, reusing `cache` for any
-/// file whose `(mtime, size)` haven't changed since it was last hashed.
-fn collect(
-    dir: &Path,
-    root: &Path,
-    out: &mut Vec<RemoteEntry>,
-    cache: &mut RevisionCache,
-) -> CoreResult<()> {
-    if !dir.exists() {
-        return Ok(());
-    }
-    for entry in fs::read_dir(dir)? {
-        let path = entry?.path();
-        if path.is_dir() {
-            if dir == root && path.file_name().and_then(|n| n.to_str()) == Some(REVISION_CACHE_DIR)
-            {
-                continue;
-            }
-            collect(&path, root, out, cache)?;
+/// Gather every file under `root` as root-relative POSIX entries, reusing `cache` for any file
+/// whose `(mtime, size)` haven't changed since it was last hashed. A missing root is an error (see
+/// [`walk_files_without_cycles`]), never an empty listing.
+fn collect(root: &Path, out: &mut Vec<RemoteEntry>, cache: &mut RevisionCache) -> CoreResult<()> {
+    for file in walk_files_without_cycles(root, |rel| rel == REVISION_CACHE_DIR)? {
+        let rel_posix = file.relative_posix_path;
+        let metadata = fs::metadata(&file.absolute_path)?;
+        let size = metadata.len();
+        let mtime = mtime_key(&metadata);
+
+        let cached_hit = mtime.and_then(|(secs, nanos)| {
+            cache.entries.get(&rel_posix).filter(|cached| {
+                cached.size == size && cached.mtime_secs == secs && cached.mtime_nanos == nanos
+            })
+        });
+
+        let revision = if let Some(cached) = cached_hit {
+            cached.sha256.clone()
         } else {
-            let rel = path
-                .strip_prefix(root)
-                .map_err(|e| CoreError::Sync(format!("relativize remote path: {e}")))?;
-            let rel_posix = to_posix(rel);
-            let metadata = fs::metadata(&path)?;
-            let size = metadata.len();
-            let mtime = mtime_key(&metadata);
+            let bytes = fs::read(&file.absolute_path)?;
+            let hash = content_revision(&bytes);
+            if let Some((secs, nanos)) = mtime {
+                cache.entries.insert(
+                    rel_posix.clone(),
+                    CachedRevision {
+                        mtime_secs: secs,
+                        mtime_nanos: nanos,
+                        size,
+                        sha256: hash.clone(),
+                    },
+                );
+            }
+            hash
+        };
 
-            let cached_hit = mtime.and_then(|(secs, nanos)| {
-                cache.entries.get(&rel_posix).filter(|cached| {
-                    cached.size == size && cached.mtime_secs == secs && cached.mtime_nanos == nanos
-                })
-            });
-
-            let revision = if let Some(cached) = cached_hit {
-                cached.sha256.clone()
-            } else {
-                let bytes = fs::read(&path)?;
-                let hash = content_revision(&bytes);
-                if let Some((secs, nanos)) = mtime {
-                    cache.entries.insert(
-                        rel_posix.clone(),
-                        CachedRevision {
-                            mtime_secs: secs,
-                            mtime_nanos: nanos,
-                            size,
-                            sha256: hash.clone(),
-                        },
-                    );
-                }
-                hash
-            };
-
-            out.push(RemoteEntry {
-                path: rel_posix,
-                revision,
-                size,
-            });
-        }
+        out.push(RemoteEntry {
+            path: rel_posix,
+            revision,
+            size,
+        });
     }
     Ok(())
-}
-
-/// Render a relative path with forward slashes regardless of host separator.
-fn to_posix(rel: &Path) -> String {
-    rel.components()
-        .filter_map(|c| c.as_os_str().to_str())
-        .collect::<Vec<_>>()
-        .join("/")
 }
 
 #[cfg(test)]
@@ -225,7 +220,7 @@ mod tests {
     #[test]
     fn put_get_list_delete_round_trip() {
         let dir = tempfile::tempdir().unwrap();
-        let remote = LocalFolderSync::open(dir.path()).unwrap();
+        let remote = LocalFolderSync::create(dir.path()).unwrap();
 
         let rev = remote.put("notes/a.md", b"hello").unwrap();
         assert_eq!(rev, content_revision(b"hello"));
@@ -242,9 +237,40 @@ mod tests {
     }
 
     #[test]
+    fn missing_root_is_an_error_at_open_and_at_list() {
+        let dir = tempfile::tempdir().unwrap();
+        let absent = dir.path().join("unmounted");
+        assert!(LocalFolderSync::open(&absent).is_err());
+        assert!(!absent.exists(), "open must not create a stand-in folder");
+
+        let remote = LocalFolderSync::create(&absent).unwrap();
+        remote.put("a.md", b"x").unwrap();
+        std::fs::remove_dir_all(&absent).unwrap(); // the drive goes away mid-session
+        assert!(remote.list().is_err());
+    }
+
+    #[test]
+    fn escaping_paths_are_refused_for_every_operation() {
+        let dir = tempfile::tempdir().unwrap();
+        let remote = LocalFolderSync::create(dir.path().join("remote")).unwrap();
+        for hostile in [
+            "../escape.md",
+            "/etc/escape.md",
+            "a/../../escape.md",
+            "",
+            "a//b",
+        ] {
+            assert!(remote.put(hostile, b"x").is_err(), "{hostile:?}");
+            assert!(remote.get(hostile).is_err(), "{hostile:?}");
+            assert!(remote.delete(hostile).is_err(), "{hostile:?}");
+        }
+        assert!(!dir.path().join("escape.md").exists());
+    }
+
+    #[test]
     fn revision_changes_only_when_content_changes() {
         let dir = tempfile::tempdir().unwrap();
-        let remote = LocalFolderSync::open(dir.path()).unwrap();
+        let remote = LocalFolderSync::create(dir.path()).unwrap();
         let r1 = remote.put("x", b"one").unwrap();
         let r2 = remote.put("x", b"one").unwrap();
         let r3 = remote.put("x", b"two").unwrap();
@@ -255,7 +281,7 @@ mod tests {
     #[test]
     fn revision_cache_directory_is_excluded_from_listing() {
         let dir = tempfile::tempdir().unwrap();
-        let remote = LocalFolderSync::open(dir.path()).unwrap();
+        let remote = LocalFolderSync::create(dir.path()).unwrap();
         remote.put("a.md", b"content").unwrap();
         remote.list().unwrap(); // writes the cache directory as a side effect
 
@@ -268,7 +294,7 @@ mod tests {
     #[test]
     fn second_list_reuses_the_cached_hash_for_an_unchanged_file() {
         let dir = tempfile::tempdir().unwrap();
-        let remote = LocalFolderSync::open(dir.path()).unwrap();
+        let remote = LocalFolderSync::create(dir.path()).unwrap();
         let real_rev = remote.put("a.md", b"hello").unwrap();
 
         let first = remote.list().unwrap();
@@ -291,7 +317,7 @@ mod tests {
     #[test]
     fn changed_file_is_rehashed_even_with_a_cache_present() {
         let dir = tempfile::tempdir().unwrap();
-        let remote = LocalFolderSync::open(dir.path()).unwrap();
+        let remote = LocalFolderSync::create(dir.path()).unwrap();
         remote.put("a.md", b"hello").unwrap();
         remote.list().unwrap();
 

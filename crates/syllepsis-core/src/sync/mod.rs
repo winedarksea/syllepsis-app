@@ -23,6 +23,8 @@ mod paths;
 mod plan;
 mod provider;
 mod state;
+mod trash;
+mod walk;
 
 pub use activity::{
     append_activity, latest_note_activity, list_activity, prune_activity, summarize_activity,
@@ -40,12 +42,13 @@ pub use managed::{
     ManagedObjectEntry, ManagedObjectStore, MemoryManagedObjectStore,
 };
 pub use paths::{contained_join, is_containable_segment};
-pub use plan::{plan, SyncAction};
+pub use plan::{plan, refuse_local_deletions_against_empty_remote, SyncAction};
 pub use provider::{
     provider_descriptors, RemoteEntry, RemoteRevision, SyncProvider, SyncProviderDescriptor,
     SyncProviderKind, GITHUB_ID, GOOGLE_DRIVE_ID, LOCAL_FOLDER_ID,
 };
 pub use state::{SyncState, SyncedFile};
+pub use trash::{move_to_sync_trash, purge_expired_sync_trash, sync_trash_dir, SYNC_TRASH_DIR};
 
 use std::path::Path;
 

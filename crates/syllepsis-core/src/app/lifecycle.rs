@@ -258,6 +258,8 @@ pub fn purge_expired(book: &Book, now: DateTime<Utc>) -> CoreResult<Vec<String>>
             purged.push(note.id.to_string());
         }
     }
+    // Files a sync pass moved aside for a remote deletion share the same retention window.
+    crate::sync::purge_expired_sync_trash(&book.root, delay, now)?;
     Ok(purged)
 }
 

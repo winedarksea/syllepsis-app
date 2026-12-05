@@ -1,0 +1,282 @@
+//! Sync must never destroy local notes on the strength of a missing, empty or stale remote view:
+//! missing/empty remotes fail the pass, remote deletions go to the sync trash, editor saves made
+//! mid-pass survive Pull and DeleteLocal, symlink cycles terminate, and escaping paths are refused.
+
+use super::*;
+use crate::sync::provider::RemoteEntry;
+use crate::sync::{move_to_sync_trash, sync_trash_dir};
+
+/// The note's markdown file (notes live at the book root as `{id}.md`).
+fn note_file(book: &Book, id: &crate::id::NoteId) -> PathBuf {
+    book.root.join(format!("{}.md", id.as_str()))
+}
+
+fn note_rel(id: &crate::id::NoteId) -> String {
+    format!("{}.md", id.as_str())
+}
+
+/// Write a new body into a note file directly, the way an editor save landing mid-pass would.
+fn serialized_with_body(book: &Book, id: &crate::id::NoteId, body: &str) -> String {
+    let mut note = book.store.read_note(id).unwrap();
+    note.body = body.into();
+    frontmatter::serialize_note(&note).unwrap()
+}
+
+/// A folder remote that runs `during_list` right after listing — i.e. after the engine has taken
+/// its local fingerprints but before it applies the plan: the window an editor save can hit.
+struct EditDuringListRemote {
+    inner: LocalFolderSync,
+    during_list: Box<dyn Fn() + Send>,
+}
+
+impl SyncProvider for EditDuringListRemote {
+    fn name(&self) -> &str {
+        self.inner.name()
+    }
+    fn list(&self) -> CoreResult<Vec<RemoteEntry>> {
+        let listed = self.inner.list();
+        (self.during_list)();
+        listed
+    }
+    fn get(&self, path: &str) -> CoreResult<Vec<u8>> {
+        self.inner.get(path)
+    }
+    fn put(&self, path: &str, bytes: &[u8]) -> CoreResult<String> {
+        self.inner.put(path, bytes)
+    }
+    fn delete(&self, path: &str) -> CoreResult<()> {
+        self.inner.delete(path)
+    }
+}
+
+fn engine_editing_during_list(device: &Device, file: PathBuf, contents: String) -> SyncEngine {
+    let provider = EditDuringListRemote {
+        inner: LocalFolderSync::open(&device.remote).unwrap(),
+        during_list: Box::new(move || std::fs::write(&file, &contents).unwrap()),
+    };
+    let actor = actor_id_for(device.book.root.as_path()).unwrap();
+    SyncEngine::new(
+        device.book.root.clone(),
+        Box::new(provider),
+        actor,
+        &device.cfg,
+    )
+}
+
+#[test]
+fn missing_remote_root_fails_the_pass_and_keeps_every_note() {
+    let (_tmp, a, _b) = two_devices();
+    let id = add_note(&a, "keep", "precious");
+    a.sync();
+
+    let engine = a.engine(); // opened while the folder is still mounted
+    std::fs::remove_dir_all(&a.remote).unwrap(); // ...then the drive goes away
+    assert!(engine.sync().is_err());
+    assert!(LocalFolderSync::open(&a.remote).is_err());
+    assert!(
+        !a.remote.exists(),
+        "opening must not create a stand-in folder"
+    );
+    assert_eq!(body_of(&a.book, &id), "precious");
+}
+
+#[test]
+fn empty_remote_with_prior_sync_state_refuses_the_whole_pass() {
+    let (_tmp, a, _b) = two_devices();
+    let id = add_note(&a, "keep", "precious");
+    a.sync();
+
+    // Same provider, now pointed at (or showing) an empty folder.
+    std::fs::remove_dir_all(&a.remote).unwrap();
+    std::fs::create_dir_all(&a.remote).unwrap();
+    let err = a.engine().sync().unwrap_err().to_string();
+    assert!(err.contains("remote is empty"), "{err}");
+
+    assert!(note_file(&a.book, &id).exists());
+    assert_eq!(body_of(&a.book, &id), "precious");
+    assert!(
+        !sync_trash_dir(&a.book.root).exists(),
+        "refused, not trashed"
+    );
+}
+
+#[test]
+fn remote_deletion_moves_the_local_note_to_the_sync_trash() {
+    let (_tmp, a, b) = two_devices();
+    let id = add_note(&a, "doomed", "recoverable body");
+    a.sync();
+    b.sync();
+    b.book.store.refresh().unwrap();
+    let original_bytes = std::fs::read(note_file(&b.book, &id)).unwrap();
+
+    a.book.delete_note(&id).unwrap();
+    a.sync();
+    let report = b.sync();
+
+    assert!(report.deleted_local.contains(&note_rel(&id)));
+    assert!(!note_file(&b.book, &id).exists());
+    let trashed: Vec<PathBuf> = std::fs::read_dir(sync_trash_dir(&b.book.root))
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .collect();
+    assert_eq!(trashed.len(), 1);
+    assert!(trashed[0]
+        .file_name()
+        .unwrap()
+        .to_string_lossy()
+        .ends_with(&note_rel(&id)));
+    assert_eq!(std::fs::read(&trashed[0]).unwrap(), original_bytes);
+
+    // The trash is device-local: a further pass neither syncs it nor resurrects the note.
+    assert!(b.sync().is_noop());
+    assert!(!a.remote.join("_derived").exists());
+}
+
+#[test]
+fn editor_save_during_a_pass_is_merged_not_overwritten_by_a_pull() {
+    let (_tmp, a, b) = two_devices();
+    let id = add_note(&a, "shared", "base");
+    a.sync();
+    b.sync();
+    b.book.store.refresh().unwrap();
+
+    let mut remote_edit = a.book.store.read_note(&id).unwrap();
+    remote_edit.body = "remote edit".into();
+    a.book.save_note(&remote_edit).unwrap();
+    a.sync();
+
+    let mid_pass = serialized_with_body(&b.book, &id, "local edit during pass");
+    let report = engine_editing_during_list(&b, note_file(&b.book, &id), mid_pass)
+        .sync()
+        .unwrap();
+
+    assert!(!report.pulled.contains(&note_rel(&id)), "{report:?}");
+    assert!(report.merged.contains(&note_rel(&id)), "{report:?}");
+    b.book.store.refresh().unwrap();
+    // LWW: the mid-pass save is the newest write, so it wins the merge (and was never clobbered).
+    assert_eq!(body_of(&b.book, &id), "local edit during pass");
+}
+
+#[test]
+fn editor_save_during_a_pass_is_repushed_not_trashed_by_a_remote_delete() {
+    let (_tmp, a, b) = two_devices();
+    let id = add_note(&a, "shared", "base");
+    a.sync();
+    b.sync();
+    b.book.store.refresh().unwrap();
+
+    a.book.delete_note(&id).unwrap();
+    a.sync();
+
+    let mid_pass = serialized_with_body(&b.book, &id, "saved while syncing");
+    let report = engine_editing_during_list(&b, note_file(&b.book, &id), mid_pass)
+        .sync()
+        .unwrap();
+
+    assert!(report.deleted_local.is_empty(), "{report:?}");
+    assert!(report.pushed.contains(&note_rel(&id)), "{report:?}");
+    b.book.store.refresh().unwrap();
+    assert_eq!(body_of(&b.book, &id), "saved while syncing");
+
+    // The kept work propagates back to the device that deleted it.
+    a.sync();
+    a.book.store.refresh().unwrap();
+    assert_eq!(body_of(&a.book, &id), "saved while syncing");
+}
+
+#[cfg(unix)]
+#[test]
+fn symlink_cycles_in_book_and_remote_do_not_overflow_the_walk() {
+    let (_tmp, a, b) = two_devices();
+    let id = add_note(&a, "linked", "still syncs");
+    std::os::unix::fs::symlink(&a.book.root, a.book.root.join("loop")).unwrap();
+    std::os::unix::fs::symlink(&a.remote, a.remote.join("loop")).unwrap();
+
+    a.sync();
+    b.sync();
+    b.book.store.refresh().unwrap();
+    assert_eq!(body_of(&b.book, &id), "still syncs");
+}
+
+/// Lists one ordinary file plus escaping paths, serving bytes for any of them.
+struct EscapingPathRemote;
+
+const ESCAPING_REMOTE_PATHS: &[&str] = &["../escape.txt", "/abs/escape.txt", "a//b.txt", "x/.."];
+
+impl SyncProvider for EscapingPathRemote {
+    fn name(&self) -> &str {
+        crate::sync::provider::LOCAL_FOLDER_ID
+    }
+    fn list(&self) -> CoreResult<Vec<RemoteEntry>> {
+        Ok(ESCAPING_REMOTE_PATHS
+            .iter()
+            .chain(["ordinary.txt"].iter())
+            .map(|path| RemoteEntry {
+                path: (*path).to_string(),
+                revision: "rev".to_string(),
+                size: 5,
+            })
+            .collect())
+    }
+    fn get(&self, _path: &str) -> CoreResult<Vec<u8>> {
+        Ok(b"bytes".to_vec())
+    }
+    fn put(&self, _path: &str, _bytes: &[u8]) -> CoreResult<String> {
+        Ok("rev".to_string())
+    }
+    fn delete(&self, _path: &str) -> CoreResult<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn escaping_remote_paths_are_refused_and_reported_not_rewritten() {
+    let enclosing = tempfile::tempdir().unwrap();
+    let book = Book::create(enclosing.path().join("book"), "Victim").unwrap();
+    let cfg = SyncConfig {
+        crdt_backend: crate::crdt::LWW_BACKEND.to_string(),
+        ..SyncConfig::default()
+    };
+    let actor = actor_id_for(book.root.as_path()).unwrap();
+    let engine = SyncEngine::new(book.root.clone(), Box::new(EscapingPathRemote), actor, &cfg);
+
+    let report = engine.sync().unwrap();
+
+    let mut refused = report.refused_remote_paths.clone();
+    refused.sort();
+    let mut expected: Vec<String> = ESCAPING_REMOTE_PATHS
+        .iter()
+        .map(|p| p.to_string())
+        .collect();
+    expected.sort();
+    assert_eq!(refused, expected);
+    assert_eq!(report.pulled, vec!["ordinary.txt".to_string()]);
+    // Not rewritten to a "nearby" path either: `a//b.txt` must not land as `a/b.txt`.
+    assert!(!book.root.join("a").exists());
+    assert!(!book.root.join("escape.txt").exists());
+    assert!(!enclosing.path().join("escape.txt").exists());
+}
+
+#[test]
+fn expired_sync_trash_is_purged_with_the_books_deletion_delay() {
+    let dir = tempfile::tempdir().unwrap();
+    let book = Book::create(dir.path().join("book"), "Trash").unwrap();
+    let now = Utc::now();
+    let delay = chrono::Duration::days(book.config.cleanup.deletion_delay_days as i64);
+    std::fs::write(book.root.join("old.txt"), b"old").unwrap();
+    std::fs::write(book.root.join("recent.txt"), b"recent").unwrap();
+    let old = move_to_sync_trash(
+        &book.root,
+        &book.root.join("old.txt"),
+        "old.txt",
+        now - delay - chrono::Duration::days(1),
+    )
+    .unwrap();
+    let recent =
+        move_to_sync_trash(&book.root, &book.root.join("recent.txt"), "recent.txt", now).unwrap();
+
+    crate::app::lifecycle::purge_expired(&book, now).unwrap();
+
+    assert!(!old.exists());
+    assert!(recent.exists());
+}
