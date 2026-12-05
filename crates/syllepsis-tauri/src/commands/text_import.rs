@@ -13,9 +13,25 @@ use syllepsis_core::app::text_import::{
 use crate::book_lock::with_book;
 use crate::state::AppState;
 
+pub mod picked_file_allowlist;
+#[cfg(test)]
+mod tests_picked_file_allowlist;
+
+pub use picked_file_allowlist::{install_picked_file_allowlist, PickedFileAllowlist};
+
+/// Read a text file the user picked in a file dialog (text import and theme import). Any other
+/// path is refused; see [`picked_file_allowlist`].
 #[tauri::command]
-pub fn read_text_import_file(path: String) -> Result<String, String> {
-    std::fs::read_to_string(&path).map_err(|e| format!("read text import file: {e}"))
+pub fn read_text_import_file(
+    picked_files: State<PickedFileAllowlist>,
+    path: String,
+) -> Result<String, String> {
+    read_picked_text_file(&picked_files, &path)
+}
+
+fn read_picked_text_file(picked_files: &PickedFileAllowlist, path: &str) -> Result<String, String> {
+    let canonical_path = picked_files.require_picked_file(path)?;
+    std::fs::read_to_string(canonical_path).map_err(|e| format!("read text import file: {e}"))
 }
 
 #[tauri::command]
