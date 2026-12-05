@@ -212,6 +212,10 @@ export function DrawingEditor({ note, markDirty, getSvgRef, onSaved }: Props) {
   // element content actually changed, preventing perpetual no-op autosaves.
   const lastSceneHashRef = useRef<number | null>(null);
 
+  // Keyed on the asset uuid, not the asset object: every save replaces `note.asset` with a new
+  // object (same uuid). Reloading on that would unmount the canvas and drop strokes made mid-save.
+  const assetUuid = note.asset?.uuid ?? null;
+
   // Load scene from the SVG asset on mount / note change.
   useEffect(() => {
     let cancelled = false;
@@ -228,8 +232,8 @@ export function DrawingEditor({ note, markDirty, getSvgRef, onSaved }: Props) {
       if (cancelled) return;
       setIsViewOnly(true);
       setViewOnlyReason(reason);
-      if (note.asset) {
-        api.assetData(note.asset.uuid).then((data) => {
+      if (assetUuid) {
+        api.assetData(assetUuid).then((data) => {
           if (!cancelled) setViewOnlyImage(data);
         }).catch(() => {});
       }
@@ -269,7 +273,7 @@ export function DrawingEditor({ note, markDirty, getSvgRef, onSaved }: Props) {
         if (!cancelled) { setError(String(e)); setLoading(false); }
       });
     return () => { cancelled = true; };
-  }, [note.id, note.asset]);
+  }, [note.id, assetUuid]);
 
   useEffect(() => {
     api.listNotes().then(setAllNotes).catch(() => {});

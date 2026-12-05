@@ -1,8 +1,11 @@
-import { render, waitFor } from '@testing-library/react';
+import { cleanup, render, waitFor } from '@testing-library/react';
 import type { MutableRefObject } from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DrawingEditor } from './DrawingEditor';
 import type { NoteDto } from '../types';
+
+// Vitest runs without globals, so RTL does not auto-unmount between tests.
+afterEach(() => cleanup());
 
 const mocks = vi.hoisted(() => ({
   readDrawingSvg: vi.fn(async () => ''),
@@ -114,5 +117,44 @@ describe('DrawingEditor save link sync', () => {
       body: updated.body,
       baseline_body: 'fresh body',
     });
+  });
+});
+
+describe('DrawingEditor canvas lifecycle', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.readDrawingSvg.mockResolvedValue(
+      '<svg xmlns="http://www.w3.org/2000/svg"><metadata>{"type":"excalidraw","elements":[]}</metadata></svg>',
+    );
+    mocks.listNotes.mockResolvedValue([]);
+  });
+
+  it('keeps the canvas mounted when a save replaces the note object with the same asset uuid', async () => {
+    const getSvgRef = { current: null } as MutableRefObject<(() => Promise<string | null>) | null>;
+    const { rerender, getByTestId, queryByText } = render(
+      <DrawingEditor note={drawingNote()} markDirty={() => {}} getSvgRef={getSvgRef} />,
+    );
+    await waitFor(() => expect(getByTestId('excalidraw')).toBeTruthy());
+
+    // The save response carries a new asset object, but the uuid is preserved on overwrite.
+    // Reloading the scene here would unmount the canvas and drop strokes drawn during the save.
+    rerender(
+      <DrawingEditor
+        note={drawingNote({
+          asset: {
+            uuid: 'asset-1',
+            media_type: 'image/svg+xml',
+            intrinsic_dimensions: [300, 200],
+            original_filename: 'drawing.svg',
+          },
+        })}
+        markDirty={() => {}}
+        getSvgRef={getSvgRef}
+      />,
+    );
+
+    expect(queryByText('Loading canvas…')).toBeNull();
+    expect(getByTestId('excalidraw')).toBeTruthy();
+    expect(mocks.readDrawingSvg).toHaveBeenCalledTimes(1);
   });
 });
