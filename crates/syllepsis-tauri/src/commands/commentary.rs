@@ -5,17 +5,8 @@ use tauri::State;
 use syllepsis_core::app::{commentary as app, dto::NoteDto};
 use syllepsis_core::model::CommentaryKind;
 
+use crate::book_lock::with_book;
 use crate::state::AppState;
-
-macro_rules! with_book {
-    ($state:expr, $book:ident, $body:expr) => {{
-        let guard = $state.book.lock().unwrap();
-        match guard.as_ref() {
-            None => Err("no book is open".to_string()),
-            Some($book) => $body,
-        }
-    }};
-}
 
 #[tauri::command]
 pub fn list_commentary(

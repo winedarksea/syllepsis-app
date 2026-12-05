@@ -1,6 +1,7 @@
 //! Listing cloud notebooks and downloading/opening one locally.
 
 use super::*;
+use crate::book_lock::lock_book;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CloudBookSummary {
@@ -250,10 +251,10 @@ fn open_downloaded_cloud_book(
     };
     crate::commands::book::track_book_path(app, &root)?;
     save_active_cloud_provider_for_book_root(&root, Some(provider))?;
-    *state.book.lock().unwrap() = Some(book);
+    *lock_book(&state.book) = Some(book);
     state.invalidate_llm_service();
     state.invalidate_graph_corpus();
-    if let Some(book) = state.book.lock().unwrap().as_ref() {
+    if let Some(book) = lock_book(&state.book).as_ref() {
         let _ = syllepsis_core::app::lifecycle::purge_expired_now(book);
         let _ = state.local_ai.enqueue_all_stale(book, false);
     }

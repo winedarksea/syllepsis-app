@@ -10,17 +10,8 @@ use syllepsis_core::app::text_import::{
     TextImportReport,
 };
 
+use crate::book_lock::with_book;
 use crate::state::AppState;
-
-macro_rules! with_book {
-    ($state:expr, $book:ident, $body:expr) => {{
-        let guard = $state.book.lock().unwrap();
-        match guard.as_ref() {
-            None => Err("no book is open".to_string()),
-            Some($book) => $body,
-        }
-    }};
-}
 
 #[tauri::command]
 pub fn read_text_import_file(path: String) -> Result<String, String> {

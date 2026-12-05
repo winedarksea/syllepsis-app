@@ -15,6 +15,7 @@ use syllepsis_core::config::ModelRef;
 use syllepsis_core::llm::prompts::LlmTaskOptions;
 use syllepsis_core::llm::{LlmTask, Proposal};
 
+use crate::book_lock::lock_book;
 use crate::secrets::{CachedSecretsVault, KeyringVaultStore, LlmSecret, VaultStore};
 use crate::state::{AppState, CachedCloudLlmCredentials, CachedCloudLlmModels};
 
@@ -185,7 +186,7 @@ pub(crate) fn generate_cloud_proposal_for_state(
     options: &LlmTaskOptions,
 ) -> Result<Proposal, String> {
     let prompt = {
-        let guard = state.book.lock().unwrap();
+        let guard = lock_book(&state.book);
         let book = guard
             .as_ref()
             .ok_or_else(|| "no book is open".to_string())?;
@@ -207,7 +208,7 @@ pub(crate) fn generate_cloud_proposal_for_inline_note(
     options: &LlmTaskOptions,
 ) -> Result<Proposal, String> {
     let prompt = {
-        let guard = state.book.lock().unwrap();
+        let guard = lock_book(&state.book);
         let book = guard
             .as_ref()
             .ok_or_else(|| "no book is open".to_string())?;
@@ -598,7 +599,7 @@ fn proposal_from_completed_prompt(
     prompt: CloudLlmPrompt,
     content: String,
 ) -> Result<Proposal, String> {
-    let guard = state.book.lock().unwrap();
+    let guard = lock_book(&state.book);
     let book = guard
         .as_ref()
         .ok_or_else(|| "no book is open".to_string())?;

@@ -7,17 +7,8 @@ use syllepsis_core::app::dto::NoteDto;
 use syllepsis_core::app::lifecycle::{self as app, PolicyOverview};
 use syllepsis_core::model::LockMode;
 
+use crate::book_lock::with_book;
 use crate::state::AppState;
-
-macro_rules! with_book {
-    ($state:expr, $book:ident, $body:expr) => {{
-        let guard = $state.book.lock().unwrap();
-        match guard.as_ref() {
-            None => Err("no book is open".to_string()),
-            Some($book) => $body,
-        }
-    }};
-}
 
 /// The "what is restricted in this book" snapshot for the policy panel.
 #[tauri::command]

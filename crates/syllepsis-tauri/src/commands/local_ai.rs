@@ -9,6 +9,7 @@ use syllepsis_core::app::search as search_app;
 use syllepsis_core::onnx::{self, ModelCache};
 use syllepsis_core::storage::NoteStore;
 
+use crate::book_lock::lock_book;
 use crate::local_ai::{LocalAiDevicePolicy, LocalAiWorkerStatus};
 use crate::state::{models_root_from_app_data, AppState};
 
@@ -23,7 +24,7 @@ pub struct LocalAiStatus {
 #[tauri::command]
 pub fn local_ai_status(app: AppHandle, state: State<AppState>) -> Result<LocalAiStatus, String> {
     let (mut coverage, embedding_model_id) = {
-        let guard = state.book.lock().unwrap();
+        let guard = lock_book(&state.book);
         let book = guard
             .as_ref()
             .ok_or_else(|| "no book is open".to_string())?;
@@ -73,7 +74,7 @@ pub fn update_local_ai_device_policy(
 
 #[tauri::command]
 pub fn enqueue_all_stale_embeddings(state: State<AppState>) -> Result<usize, String> {
-    let guard = state.book.lock().unwrap();
+    let guard = lock_book(&state.book);
     let book = guard
         .as_ref()
         .ok_or_else(|| "no book is open".to_string())?;
@@ -87,7 +88,7 @@ pub fn note_editing_finished(
     note_id: String,
 ) -> Result<(), String> {
     {
-        let guard = state.book.lock().unwrap();
+        let guard = lock_book(&state.book);
         let book = guard
             .as_ref()
             .ok_or_else(|| "no book is open".to_string())?;

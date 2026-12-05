@@ -1,5 +1,6 @@
 //! Global application state threaded through Tauri commands via [`tauri::State`].
 
+use crate::book_lock::lock_book;
 use crate::commands::text_import_llm::ImportLlmJobResult;
 use crate::local_ai::LocalAiWorker;
 use crate::pin_session::PinSession;
@@ -127,7 +128,7 @@ impl AppState {
         request: &GraphAnalysisRequest,
     ) -> Result<GraphAnalysisResult, String> {
         let corpus = {
-            let book_guard = self.book.lock().unwrap();
+            let book_guard = lock_book(&self.book);
             let book = book_guard
                 .as_ref()
                 .ok_or_else(|| "no book is open".to_string())?;

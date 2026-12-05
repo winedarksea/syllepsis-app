@@ -49,16 +49,6 @@ const HUMAN_READABLE_BOOK_META_SUFFIX: &str = "_book.md";
 const CLOUD_BOOK_LAYOUT_HUMAN_READABLE: &str = "human_readable";
 const CLOUD_BOOK_LAYOUT_LEGACY_MANAGED: &str = "legacy_managed";
 
-macro_rules! with_book {
-    ($state:expr, $book:ident, $body:expr) => {{
-        let guard = $state.book.lock().unwrap();
-        match guard.as_ref() {
-            None => Err("no book is open".to_string()),
-            Some($book) => $body,
-        }
-    }};
-}
-
 mod activity;
 mod credentials;
 mod delete;

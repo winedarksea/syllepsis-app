@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use tauri::State;
 
+use crate::book_lock::lock_book;
 use crate::state::AppState;
 
 /// A style card stored on disk: the card data plus a unique id.
@@ -278,7 +279,7 @@ pub(crate) fn style_card_for_book(
 pub fn list_style_cards(state: State<AppState>) -> Result<Vec<StyleCardEntry>, String> {
     let mut cards: Vec<StyleCardEntry> = builtin_style_cards();
 
-    let guard = state.book.lock().unwrap();
+    let guard = lock_book(&state.book);
     let book = guard.as_ref().ok_or("no book is open")?;
     let dir = cards_dir(&book.root);
     if dir.exists() {
@@ -304,7 +305,7 @@ pub fn save_style_card(
     state: State<AppState>,
     card: StyleCardEntry,
 ) -> Result<StyleCardEntry, String> {
-    let guard = state.book.lock().unwrap();
+    let guard = lock_book(&state.book);
     let book = guard.as_ref().ok_or("no book is open")?;
     let dir = cards_dir(&book.root);
     ensure_dir(&dir)?;
@@ -325,7 +326,7 @@ pub fn save_style_card(
 /// Delete a style card by id.
 #[tauri::command]
 pub fn delete_style_card(state: State<AppState>, id: String) -> Result<(), String> {
-    let guard = state.book.lock().unwrap();
+    let guard = lock_book(&state.book);
     let book = guard.as_ref().ok_or("no book is open")?;
     let path = card_path(&book.root, &id);
     if path.exists() {

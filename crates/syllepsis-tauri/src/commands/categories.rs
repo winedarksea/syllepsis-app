@@ -6,17 +6,8 @@ use syllepsis_core::app::commands as app;
 use syllepsis_core::app::search::{self, CategoryEmbeddingStats};
 use syllepsis_core::model::Category;
 
+use crate::book_lock::with_book;
 use crate::state::AppState;
-
-macro_rules! with_book {
-    ($state:expr, $book:ident, $body:expr) => {{
-        let guard = $state.book.lock().unwrap();
-        match guard.as_ref() {
-            None => Err("no book is open".to_string()),
-            Some($book) => $body,
-        }
-    }};
-}
 
 /// All categories defined in the open book.
 #[tauri::command]

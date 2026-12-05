@@ -11,18 +11,9 @@ use syllepsis_core::app::pack::{
 };
 use syllepsis_core::pack::PackManifest;
 
+use crate::book_lock::{lock_book, with_book};
 use crate::commands::book::{folder_name_for_book, track_book_path, BookInfo};
 use crate::state::{models_root_from_app_data, AppState};
-
-macro_rules! with_book {
-    ($state:expr, $book:ident, $body:expr) => {{
-        let guard = $state.book.lock().unwrap();
-        match guard.as_ref() {
-            None => Err("no book is open".to_string()),
-            Some($book) => $body,
-        }
-    }};
-}
 
 /// The export command's result: the manifest for the confirmation toast, plus how many PIN-locked
 /// notes were skipped from the selection (`spec.locked_note_handling == Skip`, the default).
@@ -119,10 +110,10 @@ pub fn import_pack_as_book(
         open_warning: None,
     };
     track_book_path(&app, &book_path)?;
-    *state.book.lock().unwrap() = Some(book);
+    *lock_book(&state.book) = Some(book);
     state.pin_session.lock().unwrap().lock();
     state.invalidate_llm_service();
-    if let Some(book) = state.book.lock().unwrap().as_ref() {
+    if let Some(book) = lock_book(&state.book).as_ref() {
         let _ = state.local_ai.enqueue_all_stale(book, false);
     }
     Ok(info)

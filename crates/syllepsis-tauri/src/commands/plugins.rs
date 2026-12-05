@@ -14,6 +14,7 @@ use syllepsis_core::app::text_import::{TextImportOptions, TextImportPreview};
 use syllepsis_core::plugin::PluginHost;
 use syllepsis_core::plugin::PluginRegistry;
 
+use crate::book_lock::lock_book;
 use crate::state::AppState;
 
 /// Dev/test override for the built-in plugin directory (mirrors `SYLLEPSIS_MODEL_CACHE`). When set,
@@ -208,7 +209,7 @@ pub fn run_render_plugin(
     code: String,
 ) -> Result<String, String> {
     // Keep the note-write host functions pointed at the open book (harmless if unused here).
-    if let Some(book) = state.book.lock().unwrap().as_ref() {
+    if let Some(book) = lock_book(&state.book).as_ref() {
         plugins.host.set_book_root(Some(book.root.clone()));
     }
     // Snapshot disabled set before entering WASM (releases the lock before the call).
@@ -245,7 +246,7 @@ pub fn preview_plugin_import(
     path: String,
     options: TextImportOptions,
 ) -> Result<TextImportPreview, String> {
-    if let Some(book) = state.book.lock().unwrap().as_ref() {
+    if let Some(book) = lock_book(&state.book).as_ref() {
         plugins.host.set_book_root(Some(book.root.clone()));
     }
     let bytes = std::fs::read(&path).map_err(|e| format!("read import file {path}: {e}"))?;

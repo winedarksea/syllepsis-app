@@ -15,6 +15,7 @@ use syllepsis_core::config::{
 };
 use syllepsis_core::onnx::{self, ModelKind};
 
+use crate::book_lock::lock_book;
 use crate::state::AppState;
 
 /// Return the open book's full config, or an error if no book is open.
@@ -90,7 +91,7 @@ pub fn update_embedding_config(
     }
     let updated = update_book_config(&state, |config| config.embedding = embedding, false)?;
     state.invalidate_graph_corpus();
-    let guard = state.book.lock().unwrap();
+    let guard = lock_book(&state.book);
     if let Some(book) = guard.as_ref() {
         let _ = state.local_ai.enqueue_all_stale(book, true);
     }
@@ -98,7 +99,7 @@ pub fn update_embedding_config(
 }
 
 fn get_book_config_impl(state: &AppState) -> Result<Config, String> {
-    let guard = state.book.lock().unwrap();
+    let guard = lock_book(&state.book);
     let book = guard
         .as_ref()
         .ok_or_else(|| "no book is open".to_string())?;
@@ -113,7 +114,7 @@ fn update_book_config(
     invalidate_llm: bool,
 ) -> Result<Config, String> {
     let updated = {
-        let mut guard = state.book.lock().unwrap();
+        let mut guard = lock_book(&state.book);
         let book = guard
             .as_mut()
             .ok_or_else(|| "no book is open".to_string())?;
@@ -135,7 +136,7 @@ mod tests {
     fn state_with_book(root: &std::path::Path) -> AppState {
         let book = Book::create(root, "Test Book").unwrap();
         let state = AppState::new();
-        *state.book.lock().unwrap() = Some(book);
+        *lock_book(&state.book) = Some(book);
         state
     }
 

@@ -1,6 +1,7 @@
 //! Mounted-folder sync, sync status, and git snapshot commands.
 
 use super::*;
+use crate::book_lock::with_book;
 
 /// Run one sync pass against a local/mounted folder (a cloud-drive mount or plain directory).
 #[tauri::command]

@@ -16,6 +16,7 @@ use syllepsis_core::llm::service::{parse_import_split_response, ProposedImportNo
 use syllepsis_core::llm::{LlmTask, Proposal};
 use syllepsis_core::model::{Note, ObjectType};
 
+use crate::book_lock::lock_book;
 use crate::commands::cloud_llm;
 use crate::commands::llm::{effective_llm_execution, EffectiveLlmExecution};
 use crate::state::AppState;
@@ -154,7 +155,7 @@ fn run_import_llm_job_inner(
         }
         EffectiveLlmExecution::Local { model_ref } => {
             let (book_root, models_root) = {
-                let guard = state.book.lock().unwrap();
+                let guard = lock_book(&state.book);
                 let book = guard
                     .as_ref()
                     .ok_or_else(|| "no book is open".to_string())?;
@@ -178,7 +179,7 @@ fn run_import_llm_job_inner(
 
 /// Wrap the chunk text in a note that exists only for prompt construction.
 fn transient_chunk_note(state: &AppState, request: &ImportLlmChunkRequest) -> Result<Note, String> {
-    let guard = state.book.lock().unwrap();
+    let guard = lock_book(&state.book);
     let book = guard
         .as_ref()
         .ok_or_else(|| "no book is open".to_string())?;
