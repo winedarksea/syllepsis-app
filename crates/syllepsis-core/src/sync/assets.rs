@@ -10,7 +10,9 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use crate::error::CoreResult;
+use crate::error::{CoreError, CoreResult};
+use crate::sync::paths::contained_join;
+use crate::sync::walk::walk_files_without_cycles;
 
 /// Extension of an asset's id sidecar file.
 const UUID_EXTENSION: &str = "uuid";
@@ -40,9 +42,10 @@ impl AssetRegistry {
     /// Assets without a sidecar are skipped (untracked until [`assign`](AssetRegistry::assign)).
     pub fn scan(book_root: &Path) -> CoreResult<AssetRegistry> {
         let mut by_uuid = BTreeMap::new();
-        let mut files = Vec::new();
-        collect(book_root, book_root, &mut files)?;
-        for rel in files {
+        // Device-local dirs (`_derived/` holds the sync trash, `_sync/` bookkeeping) never hold live
+        // assets; scanning them could resolve an id to a trashed copy.
+        let files = walk_files_without_cycles(book_root, super::is_local_only)?;
+        for rel in files.into_iter().map(|f| f.relative_posix_path) {
             if !is_asset(&rel) {
                 continue;
             }
@@ -82,7 +85,7 @@ pub fn assign(book_root: &Path, asset_rel: &str) -> CoreResult<String> {
         return Ok(existing);
     }
     let uuid = ulid::Ulid::new().to_string().to_lowercase();
-    let sidecar = sidecar_full_path(book_root, asset_rel);
+    let sidecar = sidecar_full_path(book_root, asset_rel)?;
     if let Some(parent) = sidecar.parent() {
         std::fs::create_dir_all(parent)?;
     }
@@ -92,7 +95,7 @@ pub fn assign(book_root: &Path, asset_rel: &str) -> CoreResult<String> {
 
 /// Read the UUID recorded for `asset_rel`, if its sidecar exists.
 fn read_sidecar(book_root: &Path, asset_rel: &str) -> CoreResult<Option<String>> {
-    let sidecar = sidecar_full_path(book_root, asset_rel);
+    let sidecar = sidecar_full_path(book_root, asset_rel)?;
     match std::fs::read_to_string(&sidecar) {
         Ok(s) => Ok(Some(s.trim().to_string())),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
@@ -100,16 +103,19 @@ fn read_sidecar(book_root: &Path, asset_rel: &str) -> CoreResult<Option<String>>
     }
 }
 
-fn sidecar_full_path(book_root: &Path, asset_rel: &str) -> std::path::PathBuf {
-    let mut path = book_root.to_path_buf();
-    for segment in asset_rel.split('/').filter(|s| !s.is_empty()) {
-        path.push(segment);
-    }
-    path.set_file_name(format!(
-        "{}.{UUID_EXTENSION}",
-        path.file_name().and_then(|n| n.to_str()).unwrap_or("asset")
-    ));
-    path
+fn sidecar_full_path(book_root: &Path, asset_rel: &str) -> CoreResult<std::path::PathBuf> {
+    let mut path = contained_join(book_root, asset_rel).ok_or_else(|| {
+        CoreError::Sync(format!(
+            "refusing asset path {asset_rel:?}: not contained in the book"
+        ))
+    })?;
+    let file_name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or_else(|| CoreError::Sync(format!("asset path {asset_rel:?} has no file name")))?
+        .to_string();
+    path.set_file_name(format!("{file_name}.{UUID_EXTENSION}"));
+    Ok(path)
 }
 
 /// True if a book-relative path has an asset extension.
@@ -118,27 +124,6 @@ fn is_asset(rel: &str) -> bool {
         .next()
         .map(|ext| ASSET_EXTENSIONS.contains(&ext.to_ascii_lowercase().as_str()))
         .unwrap_or(false)
-}
-
-/// Recursively collect book-relative POSIX file paths.
-fn collect(dir: &Path, root: &Path, out: &mut Vec<String>) -> CoreResult<()> {
-    if !dir.exists() {
-        return Ok(());
-    }
-    for entry in std::fs::read_dir(dir)? {
-        let path = entry?.path();
-        if path.is_dir() {
-            collect(&path, root, out)?;
-        } else if let Ok(rel) = path.strip_prefix(root) {
-            out.push(
-                rel.components()
-                    .filter_map(|c| c.as_os_str().to_str())
-                    .collect::<Vec<_>>()
-                    .join("/"),
-            );
-        }
-    }
-    Ok(())
 }
 
 #[cfg(test)]
@@ -177,6 +162,24 @@ mod tests {
         let registry = AssetRegistry::scan(dir.path()).unwrap();
         // Same id, new path — the note's reference by uuid still resolves.
         assert_eq!(registry.resolve(&uuid), Some("img/b.jpg"));
+    }
+
+    #[test]
+    fn escaping_asset_paths_are_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let book = dir.path().join("book");
+        std::fs::create_dir_all(&book).unwrap();
+        assert!(assign(&book, "../outside.png").is_err());
+        assert!(!dir.path().join("outside.png.uuid").exists());
+    }
+
+    #[test]
+    fn trashed_assets_under_derived_are_not_scanned() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("_derived/sync-trash")).unwrap();
+        std::fs::write(dir.path().join("_derived/sync-trash/x.png"), b"png").unwrap();
+        std::fs::write(dir.path().join("_derived/sync-trash/x.png.uuid"), b"id1").unwrap();
+        assert!(AssetRegistry::scan(dir.path()).unwrap().is_empty());
     }
 
     #[test]

@@ -61,6 +61,8 @@ fn two_devices() -> (tempfile::TempDir, Device, Device) {
 fn two_devices_with(cfg: SyncConfig) -> (tempfile::TempDir, Device, Device) {
     let tmp = tempfile::tempdir().unwrap();
     let remote = tmp.path().join("remote");
+    // The folder provider refuses a missing root, so a test remote is created up front.
+    std::fs::create_dir_all(&remote).unwrap();
     let a = Book::create(tmp.path().join("device-a"), "Shared").unwrap();
     let mut b = Book::create(tmp.path().join("device-b"), "Shared").unwrap();
     b.metadata.book_id = a.metadata.book_id.clone();
@@ -92,6 +94,7 @@ fn add_note(device: &Device, title: &str, body: &str) -> crate::id::NoteId {
 }
 
 mod basic;
+mod delete_safety;
 mod indexed;
 mod locked;
 mod robustness;

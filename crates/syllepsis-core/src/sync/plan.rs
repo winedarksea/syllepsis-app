@@ -13,6 +13,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use crate::error::{CoreError, CoreResult};
 use crate::sync::state::SyncState;
 
 /// What to do with one path this sync pass.
@@ -68,6 +69,38 @@ pub fn plan(
         .into_iter()
         .map(|path| decide(path, local.get(path), remote.get(path), state, &mergeable))
         .collect()
+}
+
+/// Fail the whole pass when the remote lists no syncable files at all yet the plan would delete
+/// local files to match it.
+///
+/// An empty listing is indistinguishable from an unmounted drive, a signed-out cloud client, or a
+/// sync folder newly pointed at an empty directory — and in every one of those the plan would
+/// "honor" the remote's apparent deletion of every quiet note. Deleting *every* file on the remote
+/// side is rare enough to deserve a manual step, so this refuses instead of guessing. A partial
+/// deletion (any primary file still listed) proceeds normally; those DeleteLocal targets go to the
+/// sync trash, so a plain empty-remote check is enough and no "most notes deleted" threshold is
+/// needed to protect the notes.
+pub fn refuse_local_deletions_against_empty_remote(
+    actions: &[SyncAction],
+    remote: &BTreeMap<String, String>,
+) -> CoreResult<()> {
+    if !remote.is_empty() {
+        return Ok(());
+    }
+    let local_deletions = actions
+        .iter()
+        .filter(|action| matches!(action, SyncAction::DeleteLocal(_)))
+        .count();
+    if local_deletions == 0 {
+        return Ok(());
+    }
+    Err(CoreError::Sync(format!(
+        "the sync remote is empty but this device synced with it before; refusing to delete \
+         {local_deletions} local file(s) to match it. If the remote folder was unmounted, signed \
+         out or changed, reconnect it; if every file really was deleted remotely, delete them \
+         locally instead."
+    )))
 }
 
 fn decide(
@@ -218,6 +251,33 @@ mod tests {
         );
         assert!(actions.contains(&SyncAction::DeleteRemote("gone.md".into())));
         assert!(actions.contains(&SyncAction::Pull("edited.md".into())));
+    }
+
+    #[test]
+    fn empty_remote_refuses_planned_local_deletions() {
+        let mut state = SyncState::new("p");
+        state.mark_synced("a.md", "h0", "r0");
+        let remote = map(&[]);
+        let actions = plan(&map(&[("a.md", "h0")]), &remote, &state, never_mergeable);
+        assert_eq!(actions, vec![SyncAction::DeleteLocal("a.md".into())]);
+        assert!(refuse_local_deletions_against_empty_remote(&actions, &remote).is_err());
+    }
+
+    #[test]
+    fn empty_remote_without_local_deletions_or_nonempty_remote_is_allowed() {
+        // First sync to a fresh empty folder: everything is pushed, nothing deleted.
+        let fresh = plan(
+            &map(&[("a.md", "h0")]),
+            &map(&[]),
+            &SyncState::new("p"),
+            never_mergeable,
+        );
+        assert!(refuse_local_deletions_against_empty_remote(&fresh, &map(&[])).is_ok());
+        // A partial remote deletion proceeds (its targets go to the sync trash).
+        let partial = vec![SyncAction::DeleteLocal("a.md".into())];
+        assert!(
+            refuse_local_deletions_against_empty_remote(&partial, &map(&[("b.md", "r")])).is_ok()
+        );
     }
 
     #[test]

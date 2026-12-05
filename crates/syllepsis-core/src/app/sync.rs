@@ -82,6 +82,7 @@ mod tests {
     fn sync_round_trips_a_note_between_two_books_via_a_folder() {
         let dir = tempfile::tempdir().unwrap();
         let remote = dir.path().join("remote");
+        std::fs::create_dir_all(&remote).unwrap(); // the folder provider refuses a missing root
         let remote = remote.to_str().unwrap();
         let a = book_at(dir.path().join("a"));
         let b = book_at(dir.path().join("b"));
