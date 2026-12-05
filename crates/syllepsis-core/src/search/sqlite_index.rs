@@ -9,7 +9,7 @@ use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::path::Path;
 
-use crate::embeddings::Embedding;
+use crate::embeddings::{Embedding, NoteVectors};
 use crate::error::{CoreError, CoreResult};
 use crate::search::exact::match_exact_lowered;
 use crate::search::filter::SearchFilter;
@@ -17,8 +17,9 @@ use crate::search::results::{FacetCount, SearchHit, SearchRankingSignals, Search
 use crate::search::rrf::reciprocal_rank_fusion;
 use crate::search::SearchEngine;
 
-const SQLITE_SEARCH_DB: &str = "search.sqlite";
-const SCHEMA_VERSION: i64 = 2;
+pub(crate) const SQLITE_SEARCH_DB: &str = "search.sqlite";
+// v3: FTS5 secure-delete + stale vectors withheld; bumping drops any v2 file's tables.
+const SCHEMA_VERSION: i64 = 3;
 
 pub struct SqliteSearchIndex {
     conn: Connection,
@@ -29,8 +30,26 @@ impl SqliteSearchIndex {
         std::fs::create_dir_all(derived_dir)?;
         let conn = Connection::open(derived_dir.join(SQLITE_SEARCH_DB))?;
         let index = SqliteSearchIndex { conn };
+        index.enable_secure_delete()?;
         index.ensure_schema()?;
         Ok(index)
+    }
+
+    /// Open only if the index file already exists, so privacy purges never create one.
+    pub fn open_existing(derived_dir: &Path) -> CoreResult<Option<SqliteSearchIndex>> {
+        if !derived_dir.join(SQLITE_SEARCH_DB).exists() {
+            return Ok(None);
+        }
+        SqliteSearchIndex::open(derived_dir).map(Some)
+    }
+
+    /// The index holds note plaintext, so deleted rows must not survive in free pages: SQLite's
+    /// `secure_delete` zeroes freed b-tree content and the journal, and FTS5's `secure-delete`
+    /// removes a row's tokens from the inverted index immediately instead of leaving them in old
+    /// segments until the next merge.
+    fn enable_secure_delete(&self) -> CoreResult<()> {
+        self.conn.pragma_update(None, "secure_delete", "ON")?;
+        Ok(())
     }
 
     pub fn rebuild_from_engine(&mut self, engine: &SearchEngine) -> CoreResult<()> {
@@ -84,7 +103,7 @@ impl SqliteSearchIndex {
                     params![idx as i64, category],
                 )?;
             }
-            for (part_idx, vector) in engine.vectors()[idx].parts.iter().enumerate() {
+            for (part_idx, vector) in rankable_parts(&engine.vectors()[idx]).iter().enumerate() {
                 tx.execute(
                     "INSERT INTO note_vectors(note_index, part_index, dim, vector_blob)
                      VALUES (?1, ?2, ?3, ?4)",
@@ -226,6 +245,7 @@ impl SqliteSearchIndex {
             );
             CREATE VIRTUAL TABLE IF NOT EXISTS note_fts
                 USING fts5(title, summary, document, tokenize = 'unicode61');
+            INSERT INTO note_fts(note_fts, rank) VALUES('secure-delete', 1);
             ",
         )?;
         self.conn.execute(
@@ -320,7 +340,7 @@ fn engine_snapshot_hash(engine: &SearchEngine) -> String {
             hasher.update((category.len() as u64).to_le_bytes());
             hasher.update(category.as_bytes());
         }
-        for vector in &engine.vectors()[index].parts {
+        for vector in rankable_parts(&engine.vectors()[index]) {
             hasher.update((vector.len() as u64).to_le_bytes());
             for value in &vector.0 {
                 hasher.update(value.to_le_bytes());
@@ -328,6 +348,16 @@ fn engine_snapshot_hash(engine: &SearchEngine) -> String {
         }
     }
     format!("{:x}", hasher.finalize())
+}
+
+/// Stale vectors describe text the note no longer has; they are withheld from the persisted
+/// vector ranking until the note is re-embedded.
+fn rankable_parts(vectors: &NoteVectors) -> &[Embedding] {
+    if vectors.stale {
+        &[]
+    } else {
+        &vectors.parts
+    }
 }
 
 fn embedding_to_blob(embedding: &Embedding) -> Vec<u8> {
@@ -399,6 +429,9 @@ fn ranking_signals(
 fn fts_query(query: &str) -> String {
     crate::text::tokenize(query).join(" OR ")
 }
+
+#[path = "sqlite_index_purge.rs"]
+mod purge;
 
 impl From<rusqlite::Error> for CoreError {
     fn from(error: rusqlite::Error) -> Self {

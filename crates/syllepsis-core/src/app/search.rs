@@ -6,6 +6,8 @@
 //! SQLite/FTS5 storage before querying; related/diagnostics reuse the same engine
 //! snapshot directly.
 
+use std::collections::HashSet;
+
 use serde::{Deserialize, Serialize};
 
 use crate::app::commands::note_matches_visibility;
@@ -14,19 +16,19 @@ use crate::embeddings::{
     NoteVectors,
 };
 use crate::error::CoreResult;
+use crate::id::NoteId;
 use crate::model::Note;
 use crate::model::NoteVisibility;
 use crate::search::{
-    EmbeddingDiagnostics, RelatedNote, SearchEngine, SearchFilter, SearchResults, SqliteSearchIndex,
+    note_may_have_search_artifacts, EmbeddingDiagnostics, RelatedNote, SearchEngine, SearchFilter,
+    SearchResults, SqliteSearchIndex,
 };
 use crate::storage::layout;
 use crate::storage::{Book, NoteStore};
 
 /// Build a search engine over the book's *searchable* notes, using the configured embedding
-/// provider. For the default `Active` corpus this excludes hidden/archived/pending-deletion notes
-/// *and* notes flagged `exclude_from_search` (now an independent capability from hiding), so none of
-/// them surface in RAG results. The explicit `Archived`/`Trash` retrieval modes keep their existing
-/// scope (search-exclusion only governs the default corpus).
+/// provider. For the default `Active` corpus this excludes hidden/archived/pending-deletion notes;
+/// every mode excludes PIN-locked and `exclude_from_search` notes (see [`note_matches_searchable`]).
 fn engine_for(
     book: &Book,
     visibility: NoteVisibility,
@@ -52,14 +54,11 @@ fn searchable_notes(book: &Book, visibility: NoteVisibility) -> CoreResult<Vec<N
     Ok(notes)
 }
 
-/// A note belongs in the search engine for `visibility`. Layers the `exclude_from_search` capability
-/// on top of plain visibility for the default `Active` corpus; the explicit `Archived`/`Trash` modes
-/// are unaffected (a user searching those modes wants everything in them).
+/// A note belongs in the search engine for `visibility`. Every mode (including the explicit
+/// `Archived`/`Trash` ones) drops locked notes, whose stored text is ciphertext, and
+/// search-excluded notes, which must not reach the on-disk index at all.
 fn note_matches_searchable(note: &Note, visibility: NoteVisibility) -> bool {
-    match visibility {
-        NoteVisibility::Active => note_matches_visibility(note, visibility) && note.is_searchable(),
-        other => note_matches_visibility(note, other),
-    }
+    note_matches_visibility(note, visibility) && note_may_have_search_artifacts(note)
 }
 
 /// Full search: exact + BM25 + vector fused with RRF, optionally narrowed by `filter`.
@@ -153,6 +152,38 @@ pub fn category_embedding_stats(book: &Book, name: &str) -> CoreResult<CategoryE
         has_vector,
     })
 }
+
+/// Remove one note's rows from `_derived/search.sqlite` right away (secure-deleted). Call after a
+/// note is PIN-locked, excluded from search, or permanently purged, so its plaintext does not wait
+/// for the next search to be rewritten. A missing index file is left uncreated.
+pub fn purge_note_from_index(book: &Book, id: &NoteId) -> CoreResult<()> {
+    if let Some(mut index) = SqliteSearchIndex::open_existing(&layout::derived_dir(&book.root))? {
+        index.delete_note_rows(id.as_str())?;
+    }
+    Ok(())
+}
+
+/// Self-heal the index: drop rows whose note no longer exists or may no longer have search
+/// artifacts (locked or excluded, including via a category). Returns how many notes were dropped.
+/// Suited to book open and to bulk changes such as a category exclusion toggle.
+pub fn prune_unsearchable_index_rows(book: &Book) -> CoreResult<usize> {
+    let Some(mut index) = SqliteSearchIndex::open_existing(&layout::derived_dir(&book.root))?
+    else {
+        return Ok(0);
+    };
+    let indexable_note_ids: HashSet<String> = book
+        .store
+        .read_all_notes()?
+        .into_iter()
+        .filter(note_may_have_search_artifacts)
+        .map(|note| note.id.to_string())
+        .collect();
+    index.retain_note_rows(|note_id| indexable_note_ids.contains(note_id))
+}
+
+#[cfg(test)]
+#[path = "search_tests_privacy.rs"]
+mod privacy_tests;
 
 #[cfg(test)]
 mod tests {

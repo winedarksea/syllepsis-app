@@ -12,6 +12,7 @@ pub mod exact;
 pub mod filter;
 pub mod results;
 pub mod rrf;
+pub mod snippet;
 pub mod sqlite_index;
 
 pub use engine::SearchEngine;
@@ -21,3 +22,11 @@ pub use results::{
     SearchRankingSignals, SearchResults,
 };
 pub use sqlite_index::SqliteSearchIndex;
+
+/// Whether a note may have derived search artifacts at all (index rows, embedding sidecars), in any
+/// visibility mode. A locked note has only ciphertext and an excluded note has opted out of search,
+/// so neither may leave plaintext-derived data behind. Visibility (archived/trash) is a separate,
+/// per-query scope and does not affect this.
+pub fn note_may_have_search_artifacts(note: &crate::model::Note) -> bool {
+    !note.is_pin_locked() && !note.metadata.lifecycle.exclude_from_search
+}

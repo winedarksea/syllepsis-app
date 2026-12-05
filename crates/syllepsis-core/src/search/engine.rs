@@ -24,12 +24,7 @@ use crate::search::results::{
     SearchRankingSignals, SearchResults,
 };
 use crate::search::rrf::reciprocal_rank_fusion;
-use crate::text::tokenize;
-
-/// Characters of body shown in a result snippet.
-const SNIPPET_CHARS: usize = 200;
-/// How far before the first match the snippet window begins.
-const SNIPPET_LEAD_CHARS: usize = 40;
+use crate::search::snippet::snippet;
 
 pub struct SearchEngine {
     notes: Vec<Note>,
@@ -237,6 +232,11 @@ impl SearchEngine {
         let Some(target) = self.index_of(note_id) else {
             return Vec::new();
         };
+        // A stale vector describes text the note no longer has, so it neither seeds nor joins
+        // the carousel until the note is re-embedded.
+        if self.vectors[target].stale {
+            return Vec::new();
+        }
         let target_vec = &self.vectors[target].centroid;
         if target_vec.magnitude() <= f32::EPSILON {
             return Vec::new();
@@ -247,7 +247,7 @@ impl SearchEngine {
             .vectors
             .iter()
             .enumerate()
-            .filter(|(i, _)| *i != target)
+            .filter(|(i, v)| *i != target && !v.stale)
             .filter_map(|(i, v)| {
                 // Both centroids are already unit-length (Embedding::average / the embedding
                 // providers normalize their output), so the dot product alone is the cosine
@@ -301,7 +301,10 @@ impl SearchEngine {
         let normalized: Vec<Option<Embedding>> = self
             .vectors
             .iter()
-            .map(|v| (v.centroid.magnitude() > f32::EPSILON).then(|| v.centroid.normalized()))
+            .map(|v| {
+                // Stale vectors are skipped (not reported empty): they await re-embedding.
+                (!v.stale && v.centroid.magnitude() > f32::EPSILON).then(|| v.centroid.normalized())
+            })
             .collect();
 
         let mut duplicates = Vec::new();
@@ -351,7 +354,7 @@ impl SearchEngine {
             .vectors
             .iter()
             .enumerate()
-            .filter(|(_, v)| v.centroid.magnitude() <= f32::EPSILON)
+            .filter(|(_, v)| !v.stale && v.centroid.magnitude() <= f32::EPSILON)
             .map(|(i, _)| EmptyNote {
                 note_id: self.notes[i].id.to_string(),
                 title: self.notes[i].title.clone(),
@@ -380,6 +383,8 @@ impl SearchEngine {
             .vectors
             .iter()
             .enumerate()
+            // Stale vectors would rank a note by text it no longer contains.
+            .filter(|(_, v)| !v.stale)
             .map(|(i, v)| (i, v.best_similarity(query_embedding)))
             .filter(|(_, s)| *s > 0.0)
             .collect();
@@ -514,34 +519,6 @@ fn ids_only(ranked: Vec<(usize, f32)>) -> Vec<usize> {
     ranked.into_iter().map(|(idx, _)| idx).collect()
 }
 
-/// A short body excerpt, windowed around the first query term when present (else the start).
-fn snippet(body: &str, query: &str) -> String {
-    let clean = strip_comments(body);
-    let trimmed = clean.trim();
-    if trimmed.is_empty() {
-        return String::new();
-    }
-    let chars: Vec<char> = trimmed.chars().collect();
-    let lower = trimmed.to_lowercase();
-    let center = tokenize(query)
-        .iter()
-        .filter_map(|t| lower.find(t.as_str()))
-        .min()
-        .map(|byte| lower[..byte].chars().count())
-        .unwrap_or(0);
-
-    let start = center.saturating_sub(SNIPPET_LEAD_CHARS);
-    let end = (start + SNIPPET_CHARS).min(chars.len());
-    let mut excerpt: String = chars[start..end].iter().collect();
-    if start > 0 {
-        excerpt.insert(0, '…');
-    }
-    if end < chars.len() {
-        excerpt.push('…');
-    }
-    excerpt
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -663,14 +640,6 @@ mod tests {
     }
 
     #[test]
-    fn snippet_windows_around_the_match() {
-        let body = "intro text ".repeat(10) + "the special breaker keyword is here";
-        let s = snippet(&body, "special breaker");
-        assert!(s.contains("special breaker"));
-        assert!(s.starts_with('…'));
-    }
-
-    #[test]
     fn hit_populates_new_fields() {
         let e = engine(corpus());
         let results = e.search("breaker panel", &[]);
@@ -711,3 +680,7 @@ mod tests {
         assert!(!e.passes_filter(1, &cat_filter)); // Garden beds — garden only
     }
 }
+
+#[cfg(test)]
+#[path = "engine_tests_regressions.rs"]
+mod regression_tests;

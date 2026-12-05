@@ -302,18 +302,29 @@ impl LocalAiWorker {
     }
 
     pub fn submit_query(&self, book: &Book, query: String) -> Result<Embedding, String> {
-        let (response_tx, response_rx) = mpsc::sync_channel(1);
         let models_root = book
             .models_root()
             .ok_or_else(|| "local model directory unavailable".to_string())?
             .to_path_buf();
+        self.submit_query_for_roots(book.root.clone(), models_root, query)
+    }
+
+    /// [`Self::submit_query`] without a `&Book`, so a caller can release the book mutex while
+    /// the query waits behind other local-AI work.
+    pub fn submit_query_for_roots(
+        &self,
+        book_root: PathBuf,
+        models_root: PathBuf,
+        query: String,
+    ) -> Result<Embedding, String> {
+        let (response_tx, response_rx) = mpsc::sync_channel(1);
         {
             let mut state = lock_worker_state(&self.shared);
             if !state.embedding_lane_alive {
                 return Err(Lane::Embedding.stopped_message());
             }
             state.query_jobs.push_back(QueryJob {
-                book_root: book.root.clone(),
+                book_root,
                 models_root,
                 query,
                 response: response_tx,
