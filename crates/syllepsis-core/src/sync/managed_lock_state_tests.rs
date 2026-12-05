@@ -15,7 +15,10 @@ fn patch_count(remote: &MemoryManagedObjectStore, book: &Book, note: &Note) -> u
         book.metadata.book_id,
         note.id.ulid()
     );
-    remote.list(&prefix).unwrap().len()
+    remote
+        .list(&prefix, ManagedObjectListDepth::ImmediateChildren)
+        .unwrap()
+        .len()
 }
 
 #[test]

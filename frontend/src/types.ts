@@ -917,6 +917,17 @@ export interface CloudBookSummary {
   layout: string;
 }
 
+/** A cloud `_book.md` / `manifest.json` that could not be read; listed instead of hiding all notebooks. */
+export interface UnreadableCloudBookEntry {
+  remote_path: string;
+  error: string;
+}
+
+export interface CloudBookListing {
+  books: CloudBookSummary[];
+  unreadable_entries: UnreadableCloudBookEntry[];
+}
+
 export interface ManagedCloudReport {
   uploaded_patches: string[];
   downloaded_patches: string[];

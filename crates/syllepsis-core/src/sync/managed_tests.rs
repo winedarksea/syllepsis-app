@@ -120,7 +120,10 @@ fn compact_removes_patches_and_upload_after_is_empty() {
         a.metadata.book_id,
         note.id.ulid()
     );
-    let patches_before = remote.list(&patch_prefix).unwrap().len();
+    let patches_before = remote
+        .list(&patch_prefix, ManagedObjectListDepth::ImmediateChildren)
+        .unwrap()
+        .len();
     assert!(patches_before > 0, "must have patches before compaction");
 
     let mut engine = ManagedCloudSyncEngine::new(&a, remote, "memory");
@@ -128,7 +131,10 @@ fn compact_removes_patches_and_upload_after_is_empty() {
     assert!(!report.uploaded_snapshots.is_empty());
     let remote = engine.into_store();
 
-    let patches_after = remote.list(&patch_prefix).unwrap().len();
+    let patches_after = remote
+        .list(&patch_prefix, ManagedObjectListDepth::ImmediateChildren)
+        .unwrap()
+        .len();
     assert_eq!(patches_after, 0, "compact must delete superseded patches");
 }
 

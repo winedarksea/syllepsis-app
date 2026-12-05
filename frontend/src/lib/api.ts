@@ -13,7 +13,7 @@ import type {
   BuildInfo, BookConfig, PrivacyConfig, SyncConfig, SearchConfig, CleanupConfig, LlmConfig, PublishConfig,
   EmbeddingConfig, LocalAiDevicePolicy, LocalAiStatus,
   GitStatusDto, GitCommandReport, SyncActivityEvent, OperationalActivitySummary, NoteSyncActivity,
-  CloudSyncProviderDescriptor, CloudSyncProviderStatus, CloudSyncConnectStart, CloudBookSummary,
+  CloudSyncProviderDescriptor, CloudSyncProviderStatus, CloudSyncConnectStart, CloudBookListing,
   SyncReport, DeleteCurrentBookReport,
   World, Overlay, LookupEntry, ResolvedLocation, CreateImageWorldRequest, WorldDeletionImpact,
   LockMode, PolicyOverview,
@@ -332,7 +332,7 @@ export const api = {
   activateCloudSyncProvider: (provider: string) =>
     invoke<CloudSyncProviderStatus>('activate_cloud_sync_provider', { provider }),
   listCloudBooks: (provider: string) =>
-    invoke<CloudBookSummary[]>('list_cloud_books', { provider }),
+    invoke<CloudBookListing>('list_cloud_books', { provider }),
   uploadBookToCloud: (provider: string) =>
     invoke<SyncReport>('upload_book_to_cloud', { provider }),
   // Fire-and-forget: the sync runs off the IPC worker and reports back via the

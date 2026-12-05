@@ -35,8 +35,24 @@ pub struct ManagedObjectEntry {
     pub size: u64,
 }
 
+/// How deep `ManagedObjectStore::list` walks below the prefix. Explicit because cloud backends
+/// (OpenDAL) list only immediate children by default; a caller that must see every nested object
+/// (e.g. deleting a notebook's whole prefix) has to ask for `Recursive`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ManagedObjectListDepth {
+    /// Files directly under the prefix; nested directories are not descended into.
+    ImmediateChildren,
+    /// Every file at any depth under the prefix.
+    Recursive,
+}
+
 pub trait ManagedObjectStore {
-    fn list(&self, prefix: &str) -> CoreResult<Vec<ManagedObjectEntry>>;
+    /// Files (never directories) under `prefix`, walked to `depth`.
+    fn list(
+        &self,
+        prefix: &str,
+        depth: ManagedObjectListDepth,
+    ) -> CoreResult<Vec<ManagedObjectEntry>>;
     fn get(&self, path: &str) -> CoreResult<Vec<u8>>;
     fn put(&mut self, path: &str, bytes: &[u8]) -> CoreResult<()>;
     fn delete(&mut self, path: &str) -> CoreResult<()>;
@@ -54,11 +70,21 @@ impl MemoryManagedObjectStore {
 }
 
 impl ManagedObjectStore for MemoryManagedObjectStore {
-    fn list(&self, prefix: &str) -> CoreResult<Vec<ManagedObjectEntry>> {
+    /// Mirrors OpenDAL semantics: `ImmediateChildren` hides anything below a further `/`.
+    fn list(
+        &self,
+        prefix: &str,
+        depth: ManagedObjectListDepth,
+    ) -> CoreResult<Vec<ManagedObjectEntry>> {
         Ok(self
             .objects
             .iter()
-            .filter(|(path, _)| path.starts_with(prefix))
+            .filter(|(path, _)| match path.strip_prefix(prefix) {
+                None => false,
+                Some(remainder) => {
+                    depth == ManagedObjectListDepth::Recursive || !remainder.contains('/')
+                }
+            })
             .map(|(path, bytes)| ManagedObjectEntry {
                 path: path.clone(),
                 size: bytes.len() as u64,
@@ -559,7 +585,9 @@ impl<'a, S: ManagedObjectStore> ManagedCloudSyncEngine<'a, S> {
             .map(|id| id.ulid().to_string())
             .collect::<BTreeSet<_>>();
         let remote_prefix = cloud_path(self.book.metadata.book_id.as_str(), "embeddings/");
-        let remote_entries = self.store.list(&remote_prefix)?;
+        let remote_entries = self
+            .store
+            .list(&remote_prefix, ManagedObjectListDepth::ImmediateChildren)?;
         let mut remote_by_name = remote_entries
             .into_iter()
             .filter_map(|entry| {
@@ -632,7 +660,9 @@ impl<'a, S: ManagedObjectStore> ManagedCloudSyncEngine<'a, S> {
             "syllepsis-sync/books/{}/notes/{ulid}/patches/",
             self.book.metadata.book_id
         );
-        let mut entries = self.store.list(&prefix)?;
+        let mut entries = self
+            .store
+            .list(&prefix, ManagedObjectListDepth::ImmediateChildren)?;
         entries.sort_by(|a, b| a.path.cmp(&b.path));
         Ok(entries)
     }

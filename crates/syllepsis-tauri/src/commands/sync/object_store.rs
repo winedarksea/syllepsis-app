@@ -6,34 +6,33 @@ pub(super) struct OpenDalManagedObjectStore {
     op: opendal::blocking::Operator,
 }
 
-impl OpenDalManagedObjectStore {
-    pub(super) fn list_recursive(&self, prefix: &str) -> Result<Vec<ManagedObjectEntry>, String> {
+/// The extra operations listing, opening, and deleting cloud notebooks need beyond
+/// `ManagedObjectStore`. A trait (not inherent methods) so the in-memory test double can run the
+/// same delete/list/download code the OpenDAL store does.
+pub(super) trait CloudNotebookObjectStore: ManagedObjectStore {
+    /// `Ok(None)` only when the object does not exist; any other failure is an error.
+    fn read_if_exists(&self, path: &str) -> Result<Option<Vec<u8>>, String>;
+
+    /// Remove the (by now file-free) directory tree at `prefix`, so a deleted notebook does not
+    /// leave an empty folder behind that looks like it still exists.
+    fn remove_directory_tree(&mut self, prefix: &str) -> Result<(), String>;
+}
+
+impl ManagedObjectStore for OpenDalManagedObjectStore {
+    fn list(
+        &self,
+        prefix: &str,
+        depth: syllepsis_core::sync::ManagedObjectListDepth,
+    ) -> syllepsis_core::CoreResult<Vec<ManagedObjectEntry>> {
         let entries = self
             .op
             .list_options(
                 prefix,
                 opendal::options::ListOptions {
-                    recursive: true,
+                    recursive: depth == syllepsis_core::sync::ManagedObjectListDepth::Recursive,
                     ..Default::default()
                 },
             )
-            .map_err(|e| format!("opendal recursive list {prefix}: {e}"))?;
-        Ok(entries
-            .into_iter()
-            .filter(|entry| entry.metadata().mode() == opendal::EntryMode::FILE)
-            .map(|entry| ManagedObjectEntry {
-                path: entry.path().to_string(),
-                size: entry.metadata().content_length(),
-            })
-            .collect())
-    }
-}
-
-impl ManagedObjectStore for OpenDalManagedObjectStore {
-    fn list(&self, prefix: &str) -> syllepsis_core::CoreResult<Vec<ManagedObjectEntry>> {
-        let entries = self
-            .op
-            .list(prefix)
             .map_err(|e| syllepsis_core::CoreError::Sync(format!("opendal list {prefix}: {e}")))?;
         Ok(entries
             .into_iter()
@@ -63,6 +62,39 @@ impl ManagedObjectStore for OpenDalManagedObjectStore {
         self.op
             .delete(path)
             .map_err(|e| syllepsis_core::CoreError::Sync(format!("opendal delete {path}: {e}")))
+    }
+}
+
+impl CloudNotebookObjectStore for OpenDalManagedObjectStore {
+    fn read_if_exists(&self, path: &str) -> Result<Option<Vec<u8>>, String> {
+        match self.op.read(path) {
+            Ok(buffer) => Ok(Some(buffer.to_vec())),
+            Err(error) if error.kind() == opendal::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(format!("opendal read {path}: {error}")),
+        }
+    }
+
+    fn remove_directory_tree(&mut self, prefix: &str) -> Result<(), String> {
+        self.op
+            .delete_options(
+                prefix,
+                opendal::options::DeleteOptions {
+                    recursive: true,
+                    ..Default::default()
+                },
+            )
+            .map_err(|e| format!("opendal remove directory {prefix}: {e}"))
+    }
+}
+
+/// The in-memory double has no directories, so removing a tree is a no-op once its files are gone.
+impl CloudNotebookObjectStore for syllepsis_core::sync::MemoryManagedObjectStore {
+    fn read_if_exists(&self, path: &str) -> Result<Option<Vec<u8>>, String> {
+        Ok(self.objects().get(path).cloned())
+    }
+
+    fn remove_directory_tree(&mut self, _prefix: &str) -> Result<(), String> {
+        Ok(())
     }
 }
 
