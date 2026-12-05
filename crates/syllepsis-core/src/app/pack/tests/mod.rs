@@ -1,7 +1,15 @@
+use super::classify::note_import_status;
 use super::*;
 use crate::app::commands::{create_note, get_note, update_note};
+use crate::app::pack_manifest::BookPackManifest;
+use crate::error::CoreError;
+use crate::id::NoteId;
 use crate::model::ObjectType;
+use crate::model::{Category, CommentaryKind};
 use crate::pack::ExportKind;
+use crate::pack::Pack;
+use crate::storage::{Book, NoteStore};
+use std::collections::BTreeMap;
 
 fn book() -> (tempfile::TempDir, Book) {
     let dir = tempfile::tempdir().unwrap();
@@ -101,5 +109,7 @@ fn option_with_resolution(
 }
 
 mod export_import;
+mod export_privacy;
+mod local_edit_protection;
 mod locked_and_hostile;
 mod reimport;

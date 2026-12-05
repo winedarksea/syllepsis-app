@@ -1154,6 +1154,8 @@ export interface ImportNotePreview {
   id: string;
   title: string;
   status: ImportStatus;
+  /** Resolutions the import will honor (empty unless locally_modified). */
+  available_resolutions: NoteResolution[];
 }
 
 export interface CategoryMapping {
@@ -1178,6 +1180,8 @@ export interface ImportOptions {
 export interface ImportReport {
   imported: string[];
   skipped_locally_modified: string[];
+  skipped_pin_locked: string[];
+  skipped_merge_unavailable: string[];
   created_categories: string[];
   overwritten: string[];
   merged: string[];
