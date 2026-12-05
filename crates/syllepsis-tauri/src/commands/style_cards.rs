@@ -252,8 +252,13 @@ fn cards_dir(book_root: &std::path::Path) -> PathBuf {
     book_root.join("_style_cards")
 }
 
-fn card_path(book_root: &std::path::Path, id: &str) -> PathBuf {
-    cards_dir(book_root).join(format!("{id}.json"))
+/// Every on-disk path is derived from a client-supplied id, so the id must be a single path
+/// component. Otherwise `../x` would read, overwrite, or delete files outside `_style_cards/`
+/// inside the book, and `a/b` would escape the flat card directory.
+fn card_path(book_root: &std::path::Path, id: &str) -> Result<PathBuf, String> {
+    syllepsis_core::storage::validate_single_path_component_name(id, "style card id")
+        .map_err(|e| e.to_string())?;
+    Ok(cards_dir(book_root).join(format!("{id}.json")))
 }
 
 fn ensure_dir(path: &std::path::Path) -> Result<(), String> {
@@ -264,7 +269,7 @@ pub(crate) fn style_card_for_book(
     book_root: &std::path::Path,
     id: &str,
 ) -> Result<Option<StyleCardEntry>, String> {
-    let path = card_path(book_root, id);
+    let path = card_path(book_root, id)?;
     if path.exists() {
         let text = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
         return serde_json::from_str::<StyleCardEntry>(&text)
@@ -307,7 +312,14 @@ pub fn save_style_card(
 ) -> Result<StyleCardEntry, String> {
     let guard = lock_book(&state.book);
     let book = guard.as_ref().ok_or("no book is open")?;
-    let dir = cards_dir(&book.root);
+    save_style_card_into_book(&book.root, card)
+}
+
+fn save_style_card_into_book(
+    book_root: &std::path::Path,
+    card: StyleCardEntry,
+) -> Result<StyleCardEntry, String> {
+    let dir = cards_dir(book_root);
     ensure_dir(&dir)?;
     let id = if card.id.is_empty() {
         format!("sc-{}", ulid::Ulid::new().to_string().to_lowercase())
@@ -319,7 +331,7 @@ pub fn save_style_card(
         ..card
     };
     let text = serde_json::to_string_pretty(&saved).map_err(|e| e.to_string())?;
-    std::fs::write(card_path(&book.root, &id), text).map_err(|e| e.to_string())?;
+    std::fs::write(card_path(book_root, &id)?, text).map_err(|e| e.to_string())?;
     Ok(saved)
 }
 
@@ -328,9 +340,17 @@ pub fn save_style_card(
 pub fn delete_style_card(state: State<AppState>, id: String) -> Result<(), String> {
     let guard = lock_book(&state.book);
     let book = guard.as_ref().ok_or("no book is open")?;
-    let path = card_path(&book.root, &id);
+    delete_style_card_from_book(&book.root, &id)
+}
+
+fn delete_style_card_from_book(book_root: &std::path::Path, id: &str) -> Result<(), String> {
+    let path = card_path(book_root, id)?;
     if path.exists() {
         std::fs::remove_file(&path).map_err(|e| e.to_string())?;
     }
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "style_cards_tests.rs"]
+mod tests;
