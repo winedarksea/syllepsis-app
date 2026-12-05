@@ -30,8 +30,15 @@ fn assert_discoverable_user_plugin(user_dir: &Path, id: &str) {
         .get(id)
         .unwrap_or_else(|| panic!("installed plugin '{id}' must be discovered"));
     assert_eq!(installed.source, PluginSource::User);
-    assert_eq!(std::fs::read(&installed.wasm_path).unwrap(), ENTRY_WASM_BYTES);
-    assert_eq!(registry.all().len(), 1, "no stray entries such as staging dirs");
+    assert_eq!(
+        std::fs::read(&installed.wasm_path).unwrap(),
+        ENTRY_WASM_BYTES
+    );
+    assert_eq!(
+        registry.all().len(),
+        1,
+        "no stray entries such as staging dirs"
+    );
 }
 
 #[test]

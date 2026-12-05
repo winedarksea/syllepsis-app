@@ -187,7 +187,12 @@ impl PluginHost {
         let book_root: SharedBookRoot = Arc::new(Mutex::new(None));
         let mut plugins = HashMap::new();
         for installed in registry.all() {
-            match build_plugin(&installed.wasm_path, &installed.manifest, limits, &book_root) {
+            match build_plugin(
+                &installed.wasm_path,
+                &installed.manifest,
+                limits,
+                &book_root,
+            ) {
                 Ok(plugin) => {
                     plugins.insert(installed.manifest.id.clone(), plugin);
                 }

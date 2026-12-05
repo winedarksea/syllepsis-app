@@ -77,7 +77,10 @@ pub fn install_user_plugin(
     }
     std::fs::rename(&staging_dir, &installed_dir).map_err(|e| {
         let _ = std::fs::remove_dir_all(&staging_dir);
-        CoreError::Plugin(format!("install plugin to {}: {e}", installed_dir.display()))
+        CoreError::Plugin(format!(
+            "install plugin to {}: {e}",
+            installed_dir.display()
+        ))
     })?;
     Ok(manifest)
 }

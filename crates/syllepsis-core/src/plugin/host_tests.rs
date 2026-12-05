@@ -196,7 +196,8 @@ fn sandboxed_extism_manifest_applies_timeout_per_kind_and_memory_cap_from_config
     );
     assert_eq!(render.timeout_ms, Some(111));
     assert_eq!(render.memory.max_pages, Some(33));
-    let import = sandboxed_extism_manifest(Wasm::data(Vec::new()), PluginKind::ImportSource, &limits);
+    let import =
+        sandboxed_extism_manifest(Wasm::data(Vec::new()), PluginKind::ImportSource, &limits);
     assert_eq!(import.timeout_ms, Some(2_222));
     assert_eq!(import.memory.max_pages, Some(33));
 }

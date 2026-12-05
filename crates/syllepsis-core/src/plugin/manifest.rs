@@ -91,7 +91,9 @@ impl PluginManifest {
 
     /// Whether the manifest declares `capability` (exact tag match).
     pub fn declares_capability(&self, capability: &str) -> bool {
-        self.capabilities.iter().any(|declared| declared == capability)
+        self.capabilities
+            .iter()
+            .any(|declared| declared == capability)
     }
 }
 
