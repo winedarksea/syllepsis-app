@@ -128,6 +128,8 @@ export function SearchView() {
   const observerRef = useRef<IntersectionObserver | null>(null);
 
   const debounce = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Responses can arrive out of order; only the most recently issued request may update state.
+  const latestRequestIdRef = useRef(0);
 
   const numActive = activeFilterCount(categories, freshnessIndex, lengthIndex, objectTypes, classifications, starredOnly, allBooks, visibility);
 
@@ -142,7 +144,11 @@ export function SearchView() {
     crossBook: boolean,
     lifecycleVisibility: NoteVisibility,
   ) => {
+    // Bumping the id also abandons any in-flight request, so its late response is ignored.
+    const requestId = ++latestRequestIdRef.current;
+    const isLatestRequest = () => requestId === latestRequestIdRef.current;
     if (!q.trim()) {
+      setLoading(false);
       setResults(null);
       setCrossBookResults(null);
       return;
@@ -152,15 +158,15 @@ export function SearchView() {
     setVisibleCount(WINDOW_SIZE);
     if (crossBook) {
       api.searchAcrossBooks(q)
-        .then((r) => { setCrossBookResults(r); setResults(null); })
-        .catch((e) => setError(String(e)))
-        .finally(() => setLoading(false));
+        .then((r) => { if (isLatestRequest()) { setCrossBookResults(r); setResults(null); } })
+        .catch((e) => { if (isLatestRequest()) setError(String(e)); })
+        .finally(() => { if (isLatestRequest()) setLoading(false); });
     } else {
       const filter = buildFilter(cats, freshIdx, lenIdx, types, kinds, starred, lifecycleVisibility);
       api.search(q, filter)
-        .then((r) => { setResults(r); setCrossBookResults(null); setError(null); })
-        .catch((e) => setError(String(e)))
-        .finally(() => setLoading(false));
+        .then((r) => { if (isLatestRequest()) { setResults(r); setCrossBookResults(null); setError(null); } })
+        .catch((e) => { if (isLatestRequest()) setError(String(e)); })
+        .finally(() => { if (isLatestRequest()) setLoading(false); });
     }
   }, []);
 
