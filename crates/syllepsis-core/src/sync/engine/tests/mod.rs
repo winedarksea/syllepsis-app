@@ -1,0 +1,97 @@
+use super::*;
+use crate::model::ObjectType;
+use crate::storage::{Book, NoteStore};
+use crate::sync::cloud_index::IndexedLocalFolderSync;
+use crate::sync::{actor_id_for, LocalFolderSync};
+use std::sync::atomic::Ordering::Relaxed;
+
+/// One device: a book dir plus a freshly-built engine sharing the given remote folder.
+struct Device {
+    book: Book,
+    remote: PathBuf,
+    cfg: SyncConfig,
+}
+
+impl Device {
+    fn engine(&self) -> SyncEngine {
+        let provider = Box::new(LocalFolderSync::open(&self.remote).unwrap());
+        let actor = actor_id_for(self.book.root.as_path()).unwrap();
+        SyncEngine::new(self.book.root.clone(), provider, actor, &self.cfg)
+    }
+    fn human_readable_engine(&self) -> SyncEngine {
+        let provider = Box::new(LocalFolderSync::open(&self.remote).unwrap());
+        let actor = actor_id_for(self.book.root.as_path()).unwrap();
+        SyncEngine::new_human_readable_remote(
+            self.book.root.clone(),
+            provider,
+            actor,
+            &self.cfg,
+            self.book.metadata.book_id.clone(),
+            "",
+        )
+    }
+    /// A human-readable engine over the fragment-aware [`IndexedLocalFolderSync`] test double,
+    /// returned alongside a handle to its content-fetch counter (the bandwidth metric).
+    fn indexed_engine(&self) -> (SyncEngine, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+        let provider = IndexedLocalFolderSync::open(&self.remote).unwrap();
+        let counter = provider.get_count_handle();
+        let actor = actor_id_for(self.book.root.as_path()).unwrap();
+        let engine = SyncEngine::new_human_readable_remote(
+            self.book.root.clone(),
+            Box::new(provider),
+            actor,
+            &self.cfg,
+            self.book.metadata.book_id.clone(),
+            "",
+        );
+        (engine, counter)
+    }
+    fn sync(&self) -> SyncReport {
+        self.engine().sync().unwrap()
+    }
+}
+
+fn two_devices() -> (tempfile::TempDir, Device, Device) {
+    two_devices_with(SyncConfig {
+        crdt_backend: crate::crdt::LWW_BACKEND.to_string(),
+        ..SyncConfig::default()
+    })
+}
+
+fn two_devices_with(cfg: SyncConfig) -> (tempfile::TempDir, Device, Device) {
+    let tmp = tempfile::tempdir().unwrap();
+    let remote = tmp.path().join("remote");
+    let a = Book::create(tmp.path().join("device-a"), "Shared").unwrap();
+    let mut b = Book::create(tmp.path().join("device-b"), "Shared").unwrap();
+    b.metadata.book_id = a.metadata.book_id.clone();
+    b.save_metadata().unwrap();
+    (
+        tmp,
+        Device {
+            book: a,
+            remote: remote.clone(),
+            cfg: cfg.clone(),
+        },
+        Device {
+            book: b,
+            remote,
+            cfg,
+        },
+    )
+}
+
+fn body_of(book: &Book, id: &crate::id::NoteId) -> String {
+    book.store.read_note(id).unwrap().body
+}
+
+fn add_note(device: &Device, title: &str, body: &str) -> crate::id::NoteId {
+    let mut note = device.book.new_note(ObjectType::Note, title).unwrap();
+    note.body = body.into();
+    device.book.save_note(&note).unwrap();
+    note.id
+}
+
+mod basic;
+mod indexed;
+mod locked;
+mod robustness;
