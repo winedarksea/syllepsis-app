@@ -297,8 +297,10 @@ impl SyncEngine {
     ) -> CoreResult<()> {
         match action {
             SyncAction::Push(path) => {
-                self.push_file(&path, state)?;
+                // Sidecar first, so a remote note is never newer than its sidecar (see
+                // `note_merge::trusted_remote_sidecar`).
                 self.push_sidecar_of(&path, state)?;
+                self.push_file(&path, state)?;
                 report.pushed.push(path);
             }
             SyncAction::Pull(path) => {
@@ -427,117 +429,6 @@ impl SyncEngine {
         Ok(())
     }
 
-    /// Both sides changed a note: merge the two CRDT sidecars, render the merged body back into the
-    /// markdown, and push both. The body converges; markdown frontmatter takes the local copy (a
-    /// known POC limitation — concurrent *metadata* edits last-writer-win, concurrent *text* edits
-    /// merge).
-    ///
-    /// Returns `false` when there is no reliable body to merge against — the local note failed to
-    /// parse, the remote note is not valid UTF-8, or the remote note fails to parse — so this falls
-    /// back to a byte-level [`resolve_conflict`](Self::resolve_conflict) (both variants preserved)
-    /// instead of propagating an error that would fail the whole pass. The caller should report the
-    /// path as conflicted rather than merged in that case. A corrupt *local* sidecar is not such a
-    /// case: markdown is the source of truth, so it is silently rebuilt from the local note body
-    /// (recorded in `report.rebuilt_sidecars`) and the merge proceeds normally.
-    fn merge_note(
-        &self,
-        path: &str,
-        remote_all: &BTreeMap<String, String>,
-        state: &mut SyncState,
-        report: &mut SyncReport,
-    ) -> CoreResult<bool> {
-        let sidecar_rel = sidecar_rel_path(path).expect("merge target is a note");
-        let sidecar_full = self.full(&sidecar_rel);
-        let mut note = match frontmatter::parse_note(&std::fs::read_to_string(self.full(path))?) {
-            Ok(note) => note,
-            Err(_) => {
-                self.resolve_conflict(path, state)?;
-                return Ok(false);
-            }
-        };
-        if note.is_pin_locked() {
-            self.resolve_conflict(path, state)?;
-            return Ok(false);
-        }
-        let remote_bytes = self.provider.get(path)?;
-        let Ok(remote_text) = String::from_utf8(remote_bytes) else {
-            self.resolve_conflict(path, state)?;
-            return Ok(false);
-        };
-        let Ok(remote_note) = frontmatter::parse_note(&remote_text) else {
-            self.resolve_conflict(path, state)?;
-            return Ok(false);
-        };
-        if remote_note.is_pin_locked() {
-            self.resolve_conflict(path, state)?;
-            return Ok(false);
-        }
-
-        let backend = self.doc_backend_for(&note);
-        let mut doc = if sidecar_full.exists() {
-            match backend.load_document(&self.actor, &std::fs::read(&sidecar_full)?) {
-                Ok(doc) => doc,
-                Err(_) => {
-                    // Corrupt local sidecar: markdown is the source of truth, rebuild from it. Also
-                    // the migration path for a pre-existing Loro sidecar on a note that has since
-                    // been locked: it fails to load under LWW and rebuilds here.
-                    report.rebuilt_sidecars.push(path.to_string());
-                    backend.new_document(&self.actor, &note.body)
-                }
-            }
-        } else {
-            backend.new_document(&self.actor, &note.body)
-        };
-
-        // The remote note is already fetched and parsed above, so every path below folds
-        // `remote_note.body` in rather than re-downloading the same file.
-        if remote_all.contains_key(&sidecar_rel) {
-            if doc.merge(&self.provider.get(&sidecar_rel)?).is_err() {
-                // Corrupt remote sidecar: fall back to the note-body path, as if the remote simply
-                // had no sidecar.
-                fold_remote_note_body(doc.as_mut(), &remote_note.body);
-            }
-        } else {
-            fold_remote_note_body(doc.as_mut(), &remote_note.body);
-        }
-
-        note.body = doc.text();
-        self.write_sidecar(&sidecar_full, doc.as_ref())?;
-        let serialized = frontmatter::serialize_note(&note)?;
-        write_atomic(&self.full(path), serialized.as_bytes())?;
-
-        let note_rev = self.provider.put(path, serialized.as_bytes())?;
-        state.mark_synced(path, content_revision(serialized.as_bytes()), note_rev);
-        self.push_sidecar_of(path, state)?;
-        Ok(true)
-    }
-
-    /// Both sides changed a non-mergeable file: pick a deterministic winner (greater content hash),
-    /// keep it live everywhere, and preserve the loser as a `.conflict-{hash}` copy. Because the
-    /// winner is a pure function of the two contents, both devices converge on the same pair.
-    fn resolve_conflict(&self, path: &str, state: &mut SyncState) -> CoreResult<()> {
-        let local_bytes = std::fs::read(self.full(path))?;
-        let remote_bytes = self.provider.get(path)?;
-        let local_hash = content_revision(&local_bytes);
-        let remote_hash = content_revision(&remote_bytes);
-
-        let (winner, loser, loser_hash) = if local_hash >= remote_hash {
-            (local_bytes, remote_bytes, remote_hash)
-        } else {
-            (remote_bytes, local_bytes, local_hash)
-        };
-        let conflict_rel = conflict_path(path, &self.conflict_marker, &loser_hash);
-
-        write_atomic(&self.full(path), &winner)?;
-        self.write_local(&conflict_rel, &loser)?;
-
-        let win_rev = self.provider.put(path, &winner)?;
-        state.mark_synced(path, content_revision(&winner), win_rev);
-        let conflict_rev = self.provider.put(&conflict_rel, &loser)?;
-        state.mark_synced(&conflict_rel, content_revision(&loser), conflict_rev);
-        Ok(())
-    }
-
     fn resolve_embedding_conflict(&self, path: &str, state: &mut SyncState) -> CoreResult<()> {
         let local_bytes = std::fs::read(self.full(path))?;
         let remote_bytes = self.provider.get(path)?;
@@ -592,13 +483,6 @@ impl SyncEngine {
         Ok(())
     }
 
-    fn pull_file(&self, rel: &str, remote_rev: &str, state: &mut SyncState) -> CoreResult<()> {
-        let bytes = self.provider.get(rel)?;
-        self.write_local(rel, &bytes)?;
-        state.mark_synced(rel, content_revision(&bytes), remote_rev);
-        Ok(())
-    }
-
     fn push_sidecar_of(&self, note_path: &str, state: &mut SyncState) -> CoreResult<()> {
         if !self.sync_crdt_sidecars {
             return Ok(());
@@ -620,12 +504,38 @@ impl SyncEngine {
         if !self.sync_crdt_sidecars {
             return Ok(());
         }
-        if let Some(sidecar) = sidecar_rel_path(note_path) {
-            if let Some(rev) = remote_all.get(&sidecar) {
-                self.pull_file(&sidecar, rev, state)?;
-            }
+        let Some(sidecar) = sidecar_rel_path(note_path) else {
+            return Ok(());
+        };
+        let Some(rev) = remote_all.get(&sidecar) else {
+            return Ok(());
+        };
+        let bytes = self.provider.get(&sidecar)?;
+        // Only a sidecar describing the note just pulled is kept. One caught mid-upload (sidecar
+        // already new, note still old) would make the next reconcile record the old body as a
+        // fresh local edit and revert the remote change; the local sidecar stays instead and the
+        // matching pair arrives with the next pull of the note.
+        if self.sidecar_describes_local_note(note_path, &bytes)? {
+            self.write_local(&sidecar, &bytes)?;
+            state.mark_synced(&sidecar, content_revision(&bytes), rev);
         }
         Ok(())
+    }
+
+    /// True if `sidecar_bytes` load under the note's backend and hold exactly its on-disk body.
+    fn sidecar_describes_local_note(
+        &self,
+        note_path: &str,
+        sidecar_bytes: &[u8],
+    ) -> CoreResult<bool> {
+        let markdown = std::fs::read_to_string(self.full_contained(note_path)?)?;
+        let Ok(note) = frontmatter::parse_note(&markdown) else {
+            return Ok(false);
+        };
+        Ok(self
+            .doc_backend_for(&note)
+            .load_document(&self.actor, sidecar_bytes)
+            .is_ok_and(|doc| doc.text() == note.body))
     }
 
     /// Remove a note's sidecar locally and (when `from_remote`) on the remote, forgetting its state.
@@ -723,40 +633,9 @@ impl SyncEngine {
     }
 }
 
-/// Remote changed the note but has no usable sidecar (edited by a non-CRDT tool, or the remote
-/// sidecar was corrupt): fold the remote *body* into `doc` as a local edit so it still participates
-/// in convergence.
-///
-/// Takes the body the caller already parsed out of the remote bytes rather than a path to fetch:
-/// [`SyncEngine::merge_note`] has downloaded and parsed that note before it gets here (it must, to
-/// rule out a locked or unparseable remote), and re-fetching the same path doubled the bandwidth of
-/// every note merge. The unparseable/invalid-UTF-8 remote is therefore already handled by the
-/// caller's byte-level conflict fallback, which is why this can no longer fail.
-fn fold_remote_note_body(doc: &mut dyn NoteCrdt, remote_body: &str) {
-    doc.set_text(remote_body);
-}
-
-/// Build the conflict-copy path for `path`: `{stem}.{marker}-{hash8}.{ext}` next to the original.
-/// The hash makes the name deterministic across devices, so both write the identical copy.
-fn conflict_path(path: &str, marker: &str, loser_hash: &str) -> String {
-    let short = &loser_hash[..loser_hash.len().min(8)];
-    let p = Path::new(path);
-    let stem = p.file_stem().and_then(|s| s.to_str()).unwrap_or("file");
-    let name = match p.extension().and_then(|e| e.to_str()) {
-        Some(ext) => format!("{stem}.{marker}-{short}.{ext}"),
-        None => format!("{stem}.{marker}-{short}"),
-    };
-    match p
-        .parent()
-        .and_then(|parent| parent.to_str())
-        .filter(|s| !s.is_empty())
-    {
-        Some(parent) => format!("{parent}/{name}"),
-        None => name,
-    }
-}
-
+mod conflict_copy;
 mod local_change_guard;
+mod note_merge;
 
 #[cfg(test)]
 mod tests;

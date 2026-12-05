@@ -3,7 +3,6 @@
 //! Commentary lives in `_commentary/` and is linked to a parent note by typed frontmatter. It is
 //! used for AI results, user comments, locked-note edit drafts, and pinned footnotes.
 
-use base64::Engine as _;
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -16,7 +15,10 @@ use crate::model::{
     CommentaryKind, CommentaryMetadata, CommentarySource, CommentaryStatus, CommentaryTargetField,
     FactCheckAssessment, LockMode, Note, ObjectType,
 };
-use crate::storage::{layout, Book, NoteStore};
+use crate::storage::{Book, NoteStore};
+
+mod merge_base;
+use merge_base::{attach_merge_base, body_after_apply};
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -64,6 +66,7 @@ pub fn create_commentary(
     body: &str,
 ) -> CoreResult<NoteDto> {
     let parent = book.store.read_note(&NoteId::parse(parent_note_id)?)?;
+    refuse_commentary_on_pin_locked_parent(&parent)?;
     let mut metadata = CommentaryMetadata::new(parent.id.clone(), kind, CommentarySource::User);
     if kind == CommentaryKind::Proposal {
         metadata.target_field = Some(CommentaryTargetField::Body);
@@ -79,13 +82,33 @@ pub fn create_commentary(
     Ok(NoteDto::from_note(&note))
 }
 
+/// Edit a commentary's user-facing text (title, summary, body, categories).
+///
+/// Everything else is taken from the stored copy: the commentary metadata (status, parent,
+/// merge base, fact-check verdict) drives the apply gates, so a client must not be able to
+/// reopen a resolved proposal, retarget it, or forge a fresh merge base or passing verdict.
 pub fn update_commentary(book: &Book, commentary: NoteDto) -> CoreResult<NoteDto> {
-    let mut note = commentary.into_note(book.config.markdown.dialect_version.clone())?;
-    if note.object_type != ObjectType::Commentary {
+    let incoming = commentary.into_note(book.config.markdown.dialect_version.clone())?;
+    if incoming.object_type != ObjectType::Commentary {
         return Err(CoreError::InvalidBook(
             "update_commentary only accepts commentary objects".to_string(),
         ));
     }
+    let mut note = book.read_commentary_note(&incoming.id)?;
+    let parent_note_id = commentary_metadata_ref(&note)?.parent_note_id.clone();
+    if note.is_pin_locked() {
+        return Err(CoreError::Locked(
+            "this commentary is sealed with its PIN-locked note; unlock the note to edit it"
+                .to_string(),
+        ));
+    }
+    if let Some(parent) = book.store.read_note_if_exists(&parent_note_id)? {
+        refuse_commentary_on_pin_locked_parent(&parent)?;
+    }
+    note.title = incoming.title;
+    note.summary = incoming.summary;
+    note.body = incoming.body;
+    note.categories = incoming.categories;
     note.metadata.dates.updated = Utc::now();
     book.save_commentary_note(&note)?;
     Ok(NoteDto::from_note(&note))
@@ -99,6 +122,19 @@ pub fn apply_commentary(
     let commentary_id = NoteId::parse(commentary_id)?;
     let mut commentary = book.read_commentary_note(&commentary_id)?;
     let meta = commentary_metadata_ref(&commentary)?.clone();
+    if matches!(
+        meta.status,
+        CommentaryStatus::Merged | CommentaryStatus::Dismissed
+    ) {
+        return Err(CoreError::InvalidBook(format!(
+            "commentary {commentary_id} is already {}; it cannot be applied again",
+            if meta.status == CommentaryStatus::Merged {
+                "merged"
+            } else {
+                "dismissed"
+            }
+        )));
+    }
     let mut parent = book.store.read_note(&meta.parent_note_id)?;
 
     match meta.kind {
@@ -154,6 +190,7 @@ pub fn create_proposal_commentary(
     approves_commentary_id: Option<&NoteId>,
 ) -> CoreResult<NoteDto> {
     let parent = book.store.read_note(&proposal.target)?;
+    refuse_commentary_on_pin_locked_parent(&parent)?;
     let mut metadata = CommentaryMetadata::new(
         parent.id.clone(),
         kind_for_task(proposal.task),
@@ -198,6 +235,7 @@ pub fn create_previous_version_commentary(
     parent: &Note,
     body: &str,
 ) -> CoreResult<()> {
+    refuse_commentary_on_pin_locked_parent(parent)?;
     let mut metadata = CommentaryMetadata::new(
         parent.id.clone(),
         CommentaryKind::Footnote,
@@ -275,18 +313,40 @@ fn apply_proposal_commentary(
     meta: &CommentaryMetadata,
     options: &ApplyCommentaryOptions,
 ) -> CoreResult<()> {
-    if meta.status == CommentaryStatus::Locked {
+    if parent.is_pin_locked() {
+        // Core holds no key here: writing the proposal would put plaintext under the note's
+        // encryption metadata and make it impossible to unlock.
+        return Err(CoreError::Locked(format!(
+            "'{}' is PIN-locked; unlock it before applying commentary to it",
+            parent.title
+        )));
+    }
+    if commentary.is_pin_locked() {
+        return Err(CoreError::Locked(
+            "this commentary is still sealed; unlock its note before applying it".to_string(),
+        ));
+    }
+
+    let target_field = meta.target_field.unwrap_or(CommentaryTargetField::Body);
+    let fact_check_passed =
+        options.fact_check_passed || fact_check_passes_for(book, &commentary.id)?;
+    if target_field == CommentaryTargetField::Body {
+        // Gate on the parent's live lock, not the commentary's creation-time status: a proposal
+        // written before the lock was set must wait like any other. The delay runs from the last
+        // edit of the proposal (an edited proposal is a new proposal); `updated` never precedes
+        // `created`, so other bumps only push the gate later.
         crate::app::lifecycle::guard_locked_merge(
             parent,
-            commentary.metadata.dates.created,
-            options.fact_check_passed,
+            commentary
+                .metadata
+                .dates
+                .updated
+                .max(commentary.metadata.dates.created),
+            fact_check_passed,
             &book.config.privacy,
             Utc::now(),
         )?;
     }
-
-    let fact_check_passed =
-        options.fact_check_passed || fact_check_passes_for(book, &commentary.id)?;
     if parent.metadata.lifecycle.lock == LockMode::FactCheckGate && !fact_check_passed {
         return Err(CoreError::Locked(format!(
             "'{}' requires a passing fact-check before this commentary can be applied",
@@ -294,7 +354,7 @@ fn apply_proposal_commentary(
         )));
     }
 
-    match meta.target_field.unwrap_or(CommentaryTargetField::Body) {
+    match target_field {
         CommentaryTargetField::Body => {
             parent.body = body_after_apply(book, parent, commentary, meta, options)?;
             parent.metadata.authorship.ai_generated |= meta.source == CommentarySource::Ai;
@@ -315,92 +375,17 @@ fn apply_proposal_commentary(
     Ok(())
 }
 
-fn body_after_apply(
-    book: &Book,
-    parent: &Note,
-    commentary: &Note,
-    meta: &CommentaryMetadata,
-    options: &ApplyCommentaryOptions,
-) -> CoreResult<String> {
-    let current_hash = sha256_hex(&parent.body);
-    if meta.base_body_sha256.as_deref() == Some(current_hash.as_str()) {
-        return Ok(commentary.body.clone());
+/// Commentary children of a PIN-locked note are sealed under the book key, which core does not
+/// hold at these call sites; a new plaintext child would leak what the lock protects (and the
+/// parent's body here is ciphertext, so a merge base would be meaningless). The UI cannot show
+/// a locked note's commentary anyway, so refuse rather than write.
+fn refuse_commentary_on_pin_locked_parent(parent: &Note) -> CoreResult<()> {
+    if parent.is_pin_locked() {
+        return Err(CoreError::Locked(format!(
+            "'{}' is PIN-locked; unlock it before adding commentary",
+            parent.title
+        )));
     }
-    if let Some(merged) = try_crdt_merge_body(book, parent, commentary, meta)? {
-        return Ok(merged);
-    }
-    if options.force_replace {
-        return Ok(commentary.body.clone());
-    }
-    Err(CoreError::InvalidBook(
-        "commentary proposal is stale; review the diff before replacing the current body"
-            .to_string(),
-    ))
-}
-
-fn try_crdt_merge_body(
-    book: &Book,
-    parent: &Note,
-    commentary: &Note,
-    meta: &CommentaryMetadata,
-) -> CoreResult<Option<String>> {
-    if meta.crdt_backend.as_deref() != Some(crate::crdt::LORO_BACKEND) {
-        return Ok(None);
-    }
-    let Some(base_snapshot) = meta.base_crdt_snapshot_b64.as_deref() else {
-        return Ok(None);
-    };
-    let backend = crate::crdt::select_crdt_backend(&book.config.sync);
-    if backend.name() != crate::crdt::LORO_BACKEND {
-        return Ok(None);
-    }
-    let actor = crate::sync::actor_id_for(&book.root)?;
-    let decoded = base64::engine::general_purpose::STANDARD
-        .decode(base_snapshot)
-        .map_err(|error| {
-            CoreError::InvalidBook(format!("decode commentary base snapshot: {error}"))
-        })?;
-    // The proposal replica needs its own peer: under the device actor its edit would get
-    // (peer, counter) ids the live sidecar already used for later edits, so `merge` would skip it.
-    // Deterministic per commentary, so re-applying the same proposal yields identical ops.
-    let proposal_actor = crate::crdt::ActorId::new(format!("proposal-{}", commentary.id.ulid()));
-    let mut proposal_doc = backend.load_document(&proposal_actor, &decoded)?;
-    proposal_doc.set_text(&commentary.body);
-
-    let sidecar = layout::crdt_sidecar_path(&book.root, &parent.id);
-    let mut current_doc = if sidecar.exists() {
-        // Corrupt sidecar: markdown is the source of truth, rebuild from it.
-        backend
-            .load_document(&actor, &std::fs::read(sidecar)?)
-            .unwrap_or_else(|_| backend.new_document(&actor, &parent.body))
-    } else {
-        backend.new_document(&actor, &parent.body)
-    };
-    current_doc.merge(&proposal_doc.snapshot()?)?;
-    Ok(Some(current_doc.text()))
-}
-
-fn attach_merge_base(
-    book: &Book,
-    parent: &Note,
-    metadata: &mut CommentaryMetadata,
-) -> CoreResult<()> {
-    metadata.base_body_sha256 = Some(sha256_hex(&parent.body));
-    metadata.base_body = Some(parent.body.clone());
-    let backend = crate::crdt::select_crdt_backend(&book.config.sync);
-    let actor = crate::sync::actor_id_for(&book.root)?;
-    let sidecar = layout::crdt_sidecar_path(&book.root, &parent.id);
-    let doc = if sidecar.exists() {
-        // Corrupt sidecar: markdown is the source of truth, rebuild from it.
-        backend
-            .load_document(&actor, &std::fs::read(sidecar)?)
-            .unwrap_or_else(|_| backend.new_document(&actor, &parent.body))
-    } else {
-        backend.new_document(&actor, &parent.body)
-    };
-    metadata.crdt_backend = Some(backend.name().to_string());
-    metadata.base_crdt_snapshot_b64 =
-        Some(base64::engine::general_purpose::STANDARD.encode(doc.snapshot()?));
     Ok(())
 }
 
@@ -492,3 +477,6 @@ fn sha256_hex(text: &str) -> String {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod tests_gates;

@@ -12,12 +12,18 @@ import type {
   TextImportPlacement,
   TextImportPreview,
   TextImportPreviewItem,
+  TextImportReport,
 } from '../../types';
 import { ImportControls, TEXT_SOURCE, type PlacementMode } from './ImportControls';
 import { PreviewItemCard } from './PreviewItemCard';
 import { CategorySuggestPanel } from './CategorySuggestPanel';
 import { LlmImportPanel } from './LlmImportPanel';
-import { assembleImportCommitItems } from './assembleImportCommitItems';
+import {
+  assembleImportCommitItems,
+  savedCommitEntriesFor,
+  type ImportCommitEntry,
+} from './assembleImportCommitItems';
+import * as commitOutcome from './commitOutcome';
 import { useImportLlmSplit } from './useImportLlmSplit';
 import {
   toBackendImportItem,
@@ -28,8 +34,6 @@ import './TextImportView.css';
 
 const DISCARD_PREVIEW_EDITS_PROMPT =
   'Replacing the preview discards your edits to it (titles, bodies, removed notes, categories, AI choices). Continue?';
-const COMMIT_FAILED_LOCK_REASON =
-  'The last import failed part-way, so some of these notes may already be saved. Re-run the preview before importing again so nothing is duplicated.';
 const COMMIT_SUCCEEDED_LOCK_REASON =
   'These notes were imported. Re-run the preview to import again.';
 
@@ -88,7 +92,7 @@ export function TextImportView() {
   /** Bumped per applied preview; keys items and remounts per-preview panels. */
   const [previewGeneration, setPreviewGeneration] = useState(0);
   const [previewHasEdits, setPreviewHasEdits] = useState(false);
-  /** Set after a commit attempt: re-committing the same preview could duplicate saved notes. */
+  /** Set only after a fully successful commit: re-committing the same preview would duplicate notes. */
   const [commitLockReason, setCommitLockReason] = useState<string | null>(null);
 
   useEffect(() => {
@@ -114,6 +118,7 @@ export function TextImportView() {
     onChoiceEdited: markPreviewEdited,
   });
   const resetLlmState = llmSplit.reset;
+  const uncheckSavedProposals = llmSplit.uncheckSavedProposals;
 
   const applyPreview = useCallback((nextPreview: TextImportPreview) => {
     const nextGeneration = previewGeneration + 1;
@@ -228,7 +233,7 @@ export function TextImportView() {
 
   // ── Commit assembly: per-chunk side selection decides which items land ──
 
-  const commitItems = useMemo<TextImportPreviewItem[]>(
+  const commitEntries = useMemo<ImportCommitEntry[]>(
     () => assembleImportCommitItems({
       items,
       chunkByPosition: llmSplit.chunkByPosition,
@@ -237,6 +242,10 @@ export function TextImportView() {
       proposalChecks: llmSplit.proposalChecks,
     }),
     [items, llmSplit.chunkByPosition, llmSplit.chunkSides, llmSplit.jobs, llmSplit.proposalChecks],
+  );
+  const commitItems = useMemo<TextImportPreviewItem[]>(
+    () => commitEntries.map((entry) => entry.item),
+    [commitEntries],
   );
 
   const placement = useMemo<TextImportPlacement>(() => {
@@ -258,29 +267,56 @@ export function TextImportView() {
     || (placementMode === 'category' && !placementCategory.trim())
     || (placementMode === 'after_note' && !placementNoteId);
 
+  /**
+   * Drops saved items from the preview so a retry cannot save them twice. Editable items are removed
+   * by key and reset the AI split (positions shift); saved AI proposals are only unchecked.
+   */
+  const removeSavedCommitEntries = useCallback((savedEntries: ImportCommitEntry[]) => {
+    const { savedItemKeys, savedProposals } = commitOutcome.partitionSavedCommitEntries(savedEntries);
+    if (savedItemKeys.size > 0) {
+      setItems((current) => current.filter((item) => !savedItemKeys.has(item.preview_item_key)));
+      setPreviewHasEdits(true);
+      resetLlmState();
+    } else if (savedProposals.length > 0) {
+      uncheckSavedProposals(savedProposals);
+    }
+  }, [resetLlmState, uncheckSavedProposals]);
+
   const commitImport = useCallback(async () => {
     if (!preview || commitDisabled) return;
     setBusy(true);
+    let report: TextImportReport;
     try {
-      const report = await api.commitTextImport({
+      report = await api.commitTextImport({
         items: commitItems,
         categories: preview.categories,
         placement,
         frontmatter: preview.frontmatter ?? null,
       });
-      // The notes are on disk now; another Import of this preview would duplicate all of them.
-      setCommitLockReason(COMMIT_SUCCEEDED_LOCK_REASON);
-      setPreviewHasEdits(false);
-      setNotice(`Imported ${report.imported.length} note${report.imported.length === 1 ? '' : 's'}.`);
-      setError(null);
-      if (report.first_note_id) openEditor(report.first_note_id);
     } catch (e) {
-      // The commit command reports no saved-item list, so we cannot tell which items reached disk.
-      // Lock this preview instead of letting a retry re-save them.
-      setCommitLockReason(COMMIT_FAILED_LOCK_REASON);
-      setError(`${String(e)} — ${COMMIT_FAILED_LOCK_REASON}`);
+      // An Err means nothing was written, so the preview stays editable and retrying is safe.
+      setError(String(e));
       setBusy(false);
       return;
+    }
+    const messages: string[] = [];
+    try {
+      if (report.failure && commitOutcome.partialCommitLocksPreview(report, commitEntries)) {
+        // Items stay visible: a retry would re-save AI-split text, so only a re-run may import more.
+        setCommitLockReason(commitOutcome.lockedPartialCommitReason(report));
+        messages.push(commitOutcome.lockedPartialImportMessage(report));
+      } else if (report.failure) {
+        removeSavedCommitEntries(savedCommitEntriesFor(report.imported_item_positions, commitEntries));
+        messages.push(commitOutcome.partialImportMessage(report));
+      } else {
+        // Every item is on disk; another Import of this preview would duplicate all of them.
+        setCommitLockReason(COMMIT_SUCCEEDED_LOCK_REASON);
+        setPreviewHasEdits(false);
+        setNotice(`Imported ${report.imported.length} note${report.imported.length === 1 ? '' : 's'}.`);
+      }
+      if (report.first_note_id) openEditor(report.first_note_id);
+    } catch (e) {
+      messages.push(`Imported, but updating the preview failed: ${String(e)}`);
     }
     try {
       const [freshCategories, freshUnsorted] = await Promise.all([
@@ -290,11 +326,12 @@ export function TextImportView() {
       setCategories(freshCategories);
       setUnsortedCount(freshUnsorted.length);
     } catch (e) {
-      setError(`Imported, but refreshing the sidebar failed: ${String(e)}`);
+      messages.push(`Imported, but refreshing the sidebar failed: ${String(e)}`);
     } finally {
+      setError(messages.length > 0 ? messages.join(' ') : null);
       setBusy(false);
     }
-  }, [commitDisabled, commitItems, openEditor, placement, preview, setCategories, setUnsortedCount]);
+  }, [commitDisabled, commitEntries, commitItems, openEditor, placement, preview, removeSavedCommitEntries, setCategories, setUnsortedCount]);
 
   const existingCategoryNames = useMemo(() => categories.map((c) => c.name), [categories]);
   const knownCategoryNames = useMemo(() => {
