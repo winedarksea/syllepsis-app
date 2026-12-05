@@ -5,6 +5,7 @@ import { useImportLlmSplit } from './text-import/useImportLlmSplit';
 import { pollImportLlmJobUntilDone, VANISHED_JOB_ERROR } from './text-import/importLlmJobPolling';
 import { keySuggestionsByItem } from './text-import/previewItemKeys';
 import { assembleImportCommitItems, savedCommitEntriesFor } from './text-import/assembleImportCommitItems';
+import { partialCommitLocksPreview } from './text-import/commitOutcome';
 import { useStore } from '../lib/store';
 import type {
   ImportLlmJobResult,
@@ -296,6 +297,39 @@ describe('TextImportView', () => {
       .toEqual(['Alpha', 'Gamma', 'Delta']);
   });
 
+  it('locks Import after a part-way failure in an AI-split preview, so no AI text is saved twice', async () => {
+    apiMocks.llmRouteStatuses.mockResolvedValue([
+      { task: 'import_split', provider: 'local', model: 'test', execution_mode: 'local', available: true },
+    ]);
+    apiMocks.chunkTextImportForLlm.mockResolvedValue([
+      { index: 0, heading: null, text: 'Alpha', item_indices: [0], warnings: [] },
+      { index: 1, heading: null, text: 'Beta', item_indices: [1], warnings: [] },
+    ]);
+    apiMocks.enqueueImportLlmChunk.mockImplementation(async (request: { chunk_index: number }) => ({
+      ...job('complete', ['Proposal one', 'Proposal two']),
+      chunk_index: request.chunk_index,
+    }));
+    apiMocks.commitTextImport.mockResolvedValueOnce(commitReport({
+      imported: ['n1', 'n2'],
+      imported_item_positions: [0, 1],
+      failure: { item_position: 2, message: 'disk full' },
+    }));
+    render(<TextImportView />);
+    await previewText(['Alpha', 'Beta']);
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Enable' }));
+    fireEvent.click(await screen.findByRole('button', { name: /Run AI split/ }));
+    await waitFor(() => expect(screen.getAllByRole('radio', { name: /AI proposal/ })).toHaveLength(2));
+    // The second chunk takes its AI proposals, so the payload mixes a saved editable note with AI notes.
+    fireEvent.click(screen.getAllByRole('radio', { name: /AI proposal/ })[1]);
+    fireEvent.click(screen.getByRole('button', { name: /Import 3 notes/ }));
+
+    await screen.findByText(/Imported 2 notes before the import stopped: disk full\./);
+    expect(apiMocks.commitTextImport).toHaveBeenCalledTimes(1);
+    expect(screen.getByDisplayValue('Alpha')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Import 3 notes/ }).hasAttribute('disabled')).toBe(true);
+    expect(screen.getByText(/2 notes from this preview were saved/)).toBeTruthy();
+  });
+
   it('reports a part-way failure before any note was saved without removing anything', async () => {
     apiMocks.commitTextImport.mockResolvedValueOnce(commitReport({
       imported: [],
@@ -325,6 +359,34 @@ describe('savedCommitEntriesFor', () => {
 
   it('refuses a saved position the payload never contained', () => {
     expect(() => savedCommitEntriesFor([2], sentEntries)).toThrow(/payload position 2/);
+  });
+});
+
+describe('partialCommitLocksPreview', () => {
+  const editableEntry = { item: previewItem(0, 'Alpha'), source: { kind: 'editable_item' as const, preview_item_key: '1:0' } };
+  const aiEntry = {
+    item: previewItem(1, 'Proposal'),
+    source: { kind: 'ai_proposal' as const, chunk_index: 0, proposal_index: 0 },
+  };
+  const failure = { item_position: 1, message: 'disk full' };
+
+  it('keeps a plain (no AI split) part-way failure retryable', () => {
+    const report = commitReport({ imported: ['n1'], imported_item_positions: [0], failure });
+    expect(partialCommitLocksPreview(report, [editableEntry, editableEntry])).toBe(false);
+  });
+
+  it('locks when saved notes and an AI split share the payload', () => {
+    const report = commitReport({ imported: ['n1'], imported_item_positions: [0], failure });
+    expect(partialCommitLocksPreview(report, [editableEntry, aiEntry])).toBe(true);
+  });
+
+  it('does not lock when nothing was saved, since a retry is then safe', () => {
+    const report = commitReport({ imported: [], imported_item_positions: [], failure });
+    expect(partialCommitLocksPreview(report, [aiEntry])).toBe(false);
+  });
+
+  it('does not lock a successful commit', () => {
+    expect(partialCommitLocksPreview(commitReport({}), [aiEntry])).toBe(false);
   });
 });
 

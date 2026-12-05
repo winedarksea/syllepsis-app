@@ -23,7 +23,7 @@ import {
   savedCommitEntriesFor,
   type ImportCommitEntry,
 } from './assembleImportCommitItems';
-import { partialImportMessage } from './partialImportMessage';
+import * as commitOutcome from './commitOutcome';
 import { useImportLlmSplit } from './useImportLlmSplit';
 import {
   toBackendImportItem,
@@ -269,19 +269,10 @@ export function TextImportView() {
 
   /**
    * Drops saved items from the preview so a retry cannot save them twice. Editable items are removed
-   * by key; their positions shift, so the AI split starts over (as removeItemAt does). Saved AI
-   * proposals are only unchecked, which leaves the rest of the split intact.
+   * by key and reset the AI split (positions shift); saved AI proposals are only unchecked.
    */
   const removeSavedCommitEntries = useCallback((savedEntries: ImportCommitEntry[]) => {
-    const savedItemKeys = new Set<string>();
-    const savedProposals: { chunkIndex: number; proposalIndex: number }[] = [];
-    savedEntries.forEach(({ source }) => {
-      if (source.kind === 'editable_item') {
-        savedItemKeys.add(source.preview_item_key);
-      } else {
-        savedProposals.push({ chunkIndex: source.chunk_index, proposalIndex: source.proposal_index });
-      }
-    });
+    const { savedItemKeys, savedProposals } = commitOutcome.partitionSavedCommitEntries(savedEntries);
     if (savedItemKeys.size > 0) {
       setItems((current) => current.filter((item) => !savedItemKeys.has(item.preview_item_key)));
       setPreviewHasEdits(true);
@@ -310,9 +301,13 @@ export function TextImportView() {
     }
     const messages: string[] = [];
     try {
-      if (report.failure) {
+      if (report.failure && commitOutcome.partialCommitLocksPreview(report, commitEntries)) {
+        // Items stay visible: a retry would re-save AI-split text, so only a re-run may import more.
+        setCommitLockReason(commitOutcome.lockedPartialCommitReason(report));
+        messages.push(commitOutcome.lockedPartialImportMessage(report));
+      } else if (report.failure) {
         removeSavedCommitEntries(savedCommitEntriesFor(report.imported_item_positions, commitEntries));
-        messages.push(partialImportMessage(report));
+        messages.push(commitOutcome.partialImportMessage(report));
       } else {
         // Every item is on disk; another Import of this preview would duplicate all of them.
         setCommitLockReason(COMMIT_SUCCEEDED_LOCK_REASON);
