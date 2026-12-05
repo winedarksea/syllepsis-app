@@ -22,6 +22,7 @@ fn proposal_for(task: LlmTask) -> Proposal {
         content: "generated".into(),
         status: ProposalStatus::Pending,
         created_at: Utc::now(),
+        truncated: false,
     }
 }
 

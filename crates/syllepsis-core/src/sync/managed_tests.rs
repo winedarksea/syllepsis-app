@@ -1,6 +1,8 @@
 use super::*;
 #[cfg(feature = "loro")]
 use crate::model::ObjectType;
+#[cfg(feature = "loro")]
+use std::path::Path;
 use std::path::PathBuf;
 
 #[cfg(feature = "loro")]
