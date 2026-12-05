@@ -6,6 +6,7 @@ fn book() -> (tempfile::TempDir, Book) {
     (dir, book)
 }
 
+mod book_view_gaps;
 mod categories;
 mod merge_fork_split;
 mod note_creation;

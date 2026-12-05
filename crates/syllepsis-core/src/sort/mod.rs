@@ -7,4 +7,4 @@ pub use book_render::{
     flatten, render, render_split, to_markdown, to_markdown_anchored, ChapterRender, RenderItem,
     RenderedNote, SplitRender,
 };
-pub use tree::{build, CategoryNode, NoteNode, SortTree};
+pub use tree::{bridge_priors_over_removed_notes, build, CategoryNode, NoteNode, SortTree};
