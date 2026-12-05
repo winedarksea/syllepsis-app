@@ -1,7 +1,9 @@
-//! Deleting the current notebook and cleaning up its managed cloud data.
+//! Deleting the current notebook and cleaning up its cloud copies (the human-readable
+//! `/Syllepsis/{name}-{id8}/` folder and the legacy `syllepsis-sync/books/{book_id}/` prefix).
 
 use super::*;
 use crate::book_lock::lock_book;
+use syllepsis_core::sync::{is_containable_segment, ManagedObjectListDepth};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DeleteBookCloudCleanupOutcome {
@@ -25,7 +27,11 @@ pub fn delete_current_book(
     state: State<AppState>,
     expected_book_name: String,
 ) -> Result<DeleteCurrentBookReport, String> {
-    let (book_name, book_path, book_id, book_root) = {
+    // Held for the whole delete: an in-flight sync pass could otherwise re-upload the folder we
+    // just removed from the cloud. Taken here, not in `delete_cloud_book_prefix`, because the
+    // upload pass calls that while already holding the (non-re-entrant) lock.
+    let _sync_guard = acquire_sync_lock_for_user_initiated_sync(&state)?;
+    let (book_name, book_path, book_id, book_root, human_readable_remote_root) = {
         let guard = lock_book(&state.book);
         let book = guard
             .as_ref()
@@ -35,6 +41,7 @@ pub fn delete_current_book(
             book.root.display().to_string(),
             book.metadata.book_id.clone(),
             book.root.clone(),
+            cloud_book_sync_root(book),
         )
     };
 
@@ -42,8 +49,12 @@ pub fn delete_current_book(
         return Err("confirmation did not match the current notebook name".to_string());
     }
 
-    let cloud_cleanup =
-        delete_managed_cloud_data_for_connected_providers(&state, &book_root, &book_id);
+    let cloud_cleanup = delete_cloud_copies_for_providers_with_sync_state(
+        &state,
+        &book_root,
+        &book_id,
+        &human_readable_remote_root,
+    );
 
     *state.file_watcher.lock().unwrap() = None;
     crate::commands::book::forget_tracked_book(app, book_path.clone())?;
@@ -59,13 +70,13 @@ pub fn delete_current_book(
     })
 }
 
-fn delete_managed_cloud_data_for_connected_providers(
+fn delete_cloud_copies_for_providers_with_sync_state(
     state: &AppState,
     book_root: &Path,
     book_id: &str,
+    human_readable_remote_root: &str,
 ) -> Vec<DeleteBookCloudCleanupOutcome> {
-    let providers = managed_cloud_state_providers_for_book(book_root);
-    providers
+    cloud_providers_with_sync_state_for_book(book_root)
         .into_iter()
         .map(|provider| {
             let connected = match credentials_for(state, &provider) {
@@ -90,7 +101,10 @@ fn delete_managed_cloud_data_for_connected_providers(
                     error: None,
                 };
             }
-            match delete_cloud_book_prefix(state, &provider, book_id) {
+            let result = opendal_store_for(state, &provider).and_then(|mut store| {
+                delete_notebook_cloud_copies(&mut store, book_id, human_readable_remote_root)
+            });
+            match result {
                 Ok(deleted_object_count) => DeleteBookCloudCleanupOutcome {
                     provider,
                     attempted: true,
@@ -110,20 +124,87 @@ fn delete_managed_cloud_data_for_connected_providers(
         .collect()
 }
 
+/// Deletes both cloud layouts of one notebook. `human_readable_remote_root` is the
+/// `cloud_book_sync_root` value (`/Syllepsis/{name}-{id8}/`); the store's root is `/`.
+pub(super) fn delete_notebook_cloud_copies<S: CloudNotebookObjectStore>(
+    store: &mut S,
+    book_id: &str,
+    human_readable_remote_root: &str,
+) -> Result<usize, String> {
+    // Verify before deleting anything, so a refusal leaves both layouts untouched.
+    let human_readable_prefix =
+        verify_human_readable_cloud_copy_is_ours(store, book_id, human_readable_remote_root)?;
+    let legacy_deleted = delete_legacy_managed_cloud_objects(store, book_id)?;
+    let human_readable_deleted = delete_every_object_under_prefix(store, human_readable_prefix)?;
+    Ok(legacy_deleted + human_readable_deleted)
+}
+
+/// Legacy-prefix cleanup. Does NOT take `sync_lock`: the upload pass calls it while holding it.
 pub(super) fn delete_cloud_book_prefix(
     state: &AppState,
     provider: &str,
     book_id: &str,
 ) -> Result<usize, String> {
     let mut store = opendal_store_for(state, provider)?;
+    delete_legacy_managed_cloud_objects(&mut store, book_id)
+}
+
+pub(super) fn delete_legacy_managed_cloud_objects<S: CloudNotebookObjectStore>(
+    store: &mut S,
+    book_id: &str,
+) -> Result<usize, String> {
     let prefix = format!("syllepsis-sync/books/{book_id}/");
-    let entries = store.list(&prefix).map_err(|error| error.to_string())?;
+    delete_every_object_under_prefix(store, &prefix)
+}
+
+/// Returns the store-relative prefix to delete. Refuses when the folder's `_book.md` names
+/// another notebook, so two notebooks that map to one folder never lose each other's notes.
+fn verify_human_readable_cloud_copy_is_ours<'root, S: CloudNotebookObjectStore>(
+    store: &S,
+    book_id: &str,
+    human_readable_remote_root: &'root str,
+) -> Result<&'root str, String> {
+    let prefix = human_readable_remote_root.trim_start_matches('/');
+    ensure_single_notebook_folder_under_cloud_root(prefix)?;
+    let book_meta_path = format!("{prefix}{HUMAN_READABLE_BOOK_META_SUFFIX}");
+    check_remote_book_identity(store.read_if_exists(&book_meta_path)?.as_deref(), book_id)?;
+    Ok(prefix)
+}
+
+/// Guard against a malformed root widening the delete to `Syllepsis/` or the whole drive.
+fn ensure_single_notebook_folder_under_cloud_root(prefix: &str) -> Result<(), String> {
+    let folder = prefix
+        .strip_prefix(HUMAN_READABLE_CLOUD_ROOT)
+        .and_then(|rest| rest.strip_suffix('/'));
+    match folder {
+        Some(folder) if is_containable_segment(folder) => Ok(()),
+        _ => Err(format!(
+            "refusing to delete cloud folder {prefix:?}: not a single notebook folder under \
+             {HUMAN_READABLE_CLOUD_ROOT}"
+        )),
+    }
+}
+
+/// Recursive on purpose: notes live in nested folders (`notes/{ulid}/patches/`, category dirs),
+/// and cloud listings return only immediate children unless asked.
+fn delete_every_object_under_prefix<S: CloudNotebookObjectStore>(
+    store: &mut S,
+    prefix: &str,
+) -> Result<usize, String> {
+    let entries = store
+        .list(prefix, ManagedObjectListDepth::Recursive)
+        .map_err(|error| format!("list cloud objects under {prefix}: {error}"))?;
     let mut deleted = 0_usize;
-    for entry in entries {
+    for entry in &entries {
         store
             .delete(&entry.path)
-            .map_err(|error| format!("delete managed cloud object {}: {error}", entry.path))?;
+            .map_err(|error| format!("delete cloud object {}: {error}", entry.path))?;
         deleted += 1;
+    }
+    // Only when something was there: this runs after every upload pass for the legacy prefix,
+    // and an extra network round trip per sync for an already-absent folder buys nothing.
+    if deleted > 0 {
+        store.remove_directory_tree(prefix)?;
     }
     Ok(deleted)
 }

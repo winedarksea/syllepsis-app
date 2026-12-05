@@ -30,7 +30,7 @@ import { resolveThemeVars, resolveThemeStyle } from './theme/themes';
 import honeybeeLogo from './assets/honeybee-logo.svg';
 import type {
   BookInfo, TrackedBookInfo, ClassificationKind, ObjectType,
-  CloudBookSummary, CloudSyncProviderDescriptor, CloudSyncProviderStatus,
+  CloudBookSummary, CloudSyncProviderDescriptor, CloudSyncProviderStatus, UnreadableCloudBookEntry,
   NoteLoadIssue,
 } from './types';
 import './App.css';
@@ -392,6 +392,7 @@ function CloudBookWizard({ onCancel, onCreated, onError }: BookWizardProps) {
   const [providers, setProviders] = useState<CloudSyncProviderDescriptor[]>([]);
   const [statuses, setStatuses] = useState<CloudSyncProviderStatus[]>([]);
   const [books, setBooks] = useState<CloudBookSummary[]>([]);
+  const [unreadableBooks, setUnreadableBooks] = useState<UnreadableCloudBookEntry[]>([]);
   const [selectedProvider, setSelectedProvider] = useState('');
   const [parentPath, setParentPath] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
@@ -449,14 +450,18 @@ function CloudBookWizard({ onCancel, onCreated, onError }: BookWizardProps) {
   const loadBooks = useCallback(async () => {
     if (!selectedProvider || !selectedStatus?.connected) {
       setBooks([]);
+      setUnreadableBooks([]);
       return;
     }
     setLoadingBooks(true);
     try {
-      setBooks(await api.listCloudBooks(selectedProvider));
+      const listing = await api.listCloudBooks(selectedProvider);
+      setBooks(listing.books);
+      setUnreadableBooks(listing.unreadable_entries);
     } catch (error) {
       onError(String(error));
       setBooks([]);
+      setUnreadableBooks([]);
     } finally {
       setLoadingBooks(false);
     }
@@ -565,6 +570,15 @@ function CloudBookWizard({ onCancel, onCreated, onError }: BookWizardProps) {
             ))
           )}
         </div>
+
+        {unreadableBooks.length > 0 && (
+          <div className="picker-empty">
+            {unreadableBooks.length} cloud notebook folder{unreadableBooks.length === 1 ? '' : 's'} could not be read:
+            {unreadableBooks.map((entry) => (
+              <div key={entry.remote_path} title={entry.error}>{entry.remote_path}</div>
+            ))}
+          </div>
+        )}
 
         <div className="wizard-actions">
           <button type="button" className="picker-btn picker-btn-secondary" onClick={onCancel}>

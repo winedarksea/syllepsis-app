@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::book_lock::lock_book;
+use syllepsis_core::sync::{contained_join, ManagedObjectListDepth};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CloudBookSummary {
@@ -12,79 +13,112 @@ pub struct CloudBookSummary {
     pub layout: String,
 }
 
+/// A `_book.md` or `manifest.json` that could not be read or parsed. Reported instead of
+/// failing the whole listing, so one bad folder never hides every other notebook.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UnreadableCloudBookEntry {
+    pub remote_path: String,
+    pub error: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CloudBookListing {
+    pub books: Vec<CloudBookSummary>,
+    pub unreadable_entries: Vec<UnreadableCloudBookEntry>,
+}
+
 #[tauri::command]
 pub fn list_cloud_books(
     state: State<AppState>,
     provider: String,
-) -> Result<Vec<CloudBookSummary>, String> {
+) -> Result<CloudBookListing, String> {
     let store = opendal_store_for(&state, &provider)?;
     list_cloud_books_from_store(&store)
 }
 
-fn list_cloud_books_from_store(
-    store: &OpenDalManagedObjectStore,
-) -> Result<Vec<CloudBookSummary>, String> {
-    let mut summaries = human_readable_cloud_book_summaries(store)?;
-    summaries.extend(legacy_managed_cloud_book_summaries(store)?);
-    summaries.sort_by(|a, b| {
+pub(super) fn list_cloud_books_from_store<S: ManagedObjectStore>(
+    store: &S,
+) -> Result<CloudBookListing, String> {
+    let mut listing = CloudBookListing::default();
+    collect_human_readable_cloud_book_summaries(store, &mut listing)?;
+    collect_legacy_managed_cloud_book_summaries(store, &mut listing)?;
+    listing.books.sort_by(|a, b| {
         b.updated_at
             .cmp(&a.updated_at)
             .then_with(|| a.name.cmp(&b.name))
             .then_with(|| a.remote_root.cmp(&b.remote_root))
     });
-    summaries.dedup_by(|a, b| a.book_id == b.book_id && a.layout == b.layout);
-    Ok(summaries)
+    listing
+        .books
+        .dedup_by(|a, b| a.book_id == b.book_id && a.layout == b.layout);
+    Ok(listing)
 }
 
-fn human_readable_cloud_book_summaries(
-    store: &OpenDalManagedObjectStore,
-) -> Result<Vec<CloudBookSummary>, String> {
-    let entries = store.list_recursive(HUMAN_READABLE_CLOUD_ROOT)?;
-    let mut summaries = Vec::new();
+fn collect_human_readable_cloud_book_summaries<S: ManagedObjectStore>(
+    store: &S,
+    listing: &mut CloudBookListing,
+) -> Result<(), String> {
+    let entries = store
+        .list(HUMAN_READABLE_CLOUD_ROOT, ManagedObjectListDepth::Recursive)
+        .map_err(|e| e.to_string())?;
     for entry in entries {
-        if !entry.path.ends_with(HUMAN_READABLE_BOOK_META_SUFFIX) {
-            continue;
-        }
-        let bytes = store.get(&entry.path).map_err(|e| e.to_string())?;
-        let metadata = book_metadata_from_markdown_bytes(&bytes)?;
         let Some(remote_root) = entry.path.strip_suffix(HUMAN_READABLE_BOOK_META_SUFFIX) else {
             continue;
         };
-        summaries.push(CloudBookSummary {
-            book_id: metadata.book_id,
-            name: metadata.name,
-            updated_at: Utc::now().to_rfc3339(),
-            remote_root: remote_root.to_string(),
-            layout: CLOUD_BOOK_LAYOUT_HUMAN_READABLE.to_string(),
-        });
+        let metadata = store
+            .get(&entry.path)
+            .map_err(|e| e.to_string())
+            .and_then(|bytes| book_metadata_from_markdown_bytes(&bytes));
+        match metadata {
+            Ok(metadata) => listing.books.push(CloudBookSummary {
+                book_id: metadata.book_id,
+                name: metadata.name,
+                updated_at: Utc::now().to_rfc3339(),
+                remote_root: remote_root.to_string(),
+                layout: CLOUD_BOOK_LAYOUT_HUMAN_READABLE.to_string(),
+            }),
+            Err(error) => listing.unreadable_entries.push(UnreadableCloudBookEntry {
+                remote_path: entry.path.clone(),
+                error,
+            }),
+        }
     }
-    Ok(summaries)
+    Ok(())
 }
 
-fn legacy_managed_cloud_book_summaries(
-    store: &OpenDalManagedObjectStore,
-) -> Result<Vec<CloudBookSummary>, String> {
-    let entries = store.list_recursive("syllepsis-sync/books/")?;
-    let mut summaries = Vec::new();
+fn collect_legacy_managed_cloud_book_summaries<S: ManagedObjectStore>(
+    store: &S,
+    listing: &mut CloudBookListing,
+) -> Result<(), String> {
+    let entries = store
+        .list("syllepsis-sync/books/", ManagedObjectListDepth::Recursive)
+        .map_err(|e| e.to_string())?;
     for entry in entries {
-        if !entry.path.ends_with("/manifest.json") && !entry.path.ends_with("manifest.json") {
-            continue;
-        }
-        let bytes = store.get(&entry.path).map_err(|e| e.to_string())?;
-        let manifest: syllepsis_core::sync::BookManifest =
-            serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
         let Some(remote_root) = entry.path.strip_suffix("manifest.json") else {
             continue;
         };
-        summaries.push(CloudBookSummary {
-            book_id: manifest.book_id,
-            name: manifest.name,
-            updated_at: manifest.updated_at.to_rfc3339(),
-            remote_root: remote_root.to_string(),
-            layout: CLOUD_BOOK_LAYOUT_LEGACY_MANAGED.to_string(),
-        });
+        let manifest = store
+            .get(&entry.path)
+            .map_err(|e| e.to_string())
+            .and_then(|bytes| {
+                serde_json::from_slice::<syllepsis_core::sync::BookManifest>(&bytes)
+                    .map_err(|e| format!("parse cloud manifest.json: {e}"))
+            });
+        match manifest {
+            Ok(manifest) => listing.books.push(CloudBookSummary {
+                book_id: manifest.book_id,
+                name: manifest.name,
+                updated_at: manifest.updated_at.to_rfc3339(),
+                remote_root: remote_root.to_string(),
+                layout: CLOUD_BOOK_LAYOUT_LEGACY_MANAGED.to_string(),
+            }),
+            Err(error) => listing.unreadable_entries.push(UnreadableCloudBookEntry {
+                remote_path: entry.path.clone(),
+                error,
+            }),
+        }
     }
-    Ok(summaries)
+    Ok(())
 }
 
 pub(super) fn book_metadata_from_markdown_bytes(bytes: &[u8]) -> Result<BookMetadata, String> {
@@ -105,6 +139,9 @@ pub fn open_cloud_book(
     layout: String,
     parent_path: String,
 ) -> Result<crate::commands::book::BookInfo, String> {
+    // Held through the book swap: open-time engine runs are sync passes like any other, and a
+    // background pass must not interleave with them or with replacing the open book.
+    let _sync_guard = acquire_sync_lock_for_user_initiated_sync(&state)?;
     let store = opendal_store_for(&state, &provider)?;
     match layout.as_str() {
         CLOUD_BOOK_LAYOUT_HUMAN_READABLE => open_human_readable_cloud_book(
@@ -127,6 +164,43 @@ pub fn open_cloud_book(
         ),
         other => Err(format!("unknown cloud book layout: {other}")),
     }
+}
+
+/// Whether opening ran the sync engine against an existing local copy.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum OpenTimeSyncOutcome {
+    Synced,
+    SkippedBecauseSyncDisabled,
+}
+
+/// Runs the human-readable engine for an already-downloaded notebook, unless the user turned
+/// sync off for it. `connect_remote` is only called when syncing, so a disabled notebook makes
+/// no network calls at all.
+pub(super) fn sync_existing_local_book_on_open(
+    book: &Book,
+    connect_remote: impl FnOnce() -> Result<Box<dyn SyncProvider>, String>,
+) -> Result<OpenTimeSyncOutcome, String> {
+    if !book.config.sync.enabled {
+        return Ok(OpenTimeSyncOutcome::SkippedBecauseSyncDisabled);
+    }
+    let remote = connect_remote()?;
+    let actor = syllepsis_core::sync::actor_id_for(&book.root).map_err(|e| e.to_string())?;
+    let author = if book.config.sync.author.trim().is_empty() {
+        actor.as_str().to_string()
+    } else {
+        book.config.sync.author.clone()
+    };
+    SyncEngine::new_human_readable_remote(
+        book.root.clone(),
+        remote,
+        actor,
+        &book.config.sync,
+        book.metadata.book_id.clone(),
+        author,
+    )
+    .sync()
+    .map_err(|e| e.to_string())?;
+    Ok(OpenTimeSyncOutcome::Synced)
 }
 
 fn open_human_readable_cloud_book(
@@ -153,31 +227,18 @@ fn open_human_readable_cloud_book(
                 root.display()
             ));
         }
-        let op = opendal_operator_for(
-            state,
-            provider,
-            &operator_root_from_remote_root(remote_root),
-        )?;
-        let sync_provider = OpenDalSyncProvider {
-            provider: provider.to_string(),
-            op,
-        };
-        let actor = syllepsis_core::sync::actor_id_for(&book.root).map_err(|e| e.to_string())?;
-        let author = if book.config.sync.author.trim().is_empty() {
-            actor.as_str().to_string()
-        } else {
-            book.config.sync.author.clone()
-        };
-        SyncEngine::new_human_readable_remote(
-            book.root.clone(),
-            Box::new(sync_provider),
-            actor,
-            &book.config.sync,
-            book.metadata.book_id.clone(),
-            author,
-        )
-        .sync()
-        .map_err(|e| e.to_string())?;
+        sync_existing_local_book_on_open(&book, || {
+            let op = opendal_operator_for(
+                state,
+                provider,
+                &operator_root_from_remote_root(remote_root),
+            )?;
+            let sync_provider = OpenDalSyncProvider {
+                provider: provider.to_string(),
+                op,
+            };
+            Ok(Box::new(sync_provider) as Box<dyn SyncProvider>)
+        })?;
     } else {
         download_human_readable_cloud_book(&store, remote_root, &root)?;
     }
@@ -220,8 +281,12 @@ fn open_legacy_managed_cloud_book(
     };
     book.metadata.book_id = manifest.book_id;
     book.save_metadata().map_err(|e| e.to_string())?;
-    let mut engine = ManagedCloudSyncEngine::new(&book, store, provider);
-    engine.sync().map_err(|e| e.to_string())?;
+    // A freshly created book has sync enabled by default, so this only skips an existing local
+    // copy the user turned sync off for.
+    if book.config.sync.enabled {
+        let mut engine = ManagedCloudSyncEngine::new(&book, store, provider);
+        engine.sync().map_err(|e| e.to_string())?;
+    }
     open_downloaded_cloud_book(app, state, root, provider)
 }
 
@@ -261,26 +326,41 @@ fn open_downloaded_cloud_book(
     Ok(info)
 }
 
-fn download_human_readable_cloud_book(
-    store: &OpenDalManagedObjectStore,
+/// Every remote path is checked with `contained_join` before anything is written, so a hostile
+/// or corrupt remote (`../x`, absolute paths, `a/../../b`) fails the download cleanly instead of
+/// writing outside the notebook folder or leaving a half-downloaded one.
+pub(super) fn download_human_readable_cloud_book<S: ManagedObjectStore>(
+    store: &S,
     remote_root: &str,
     local_root: &Path,
 ) -> Result<(), String> {
-    let entries = store.list_recursive(remote_root)?;
+    let entries = store
+        .list(remote_root, ManagedObjectListDepth::Recursive)
+        .map_err(|e| e.to_string())?;
+    let mut downloads = Vec::with_capacity(entries.len());
+    for entry in entries {
+        let Some(relative) = entry.path.strip_prefix(remote_root) else {
+            continue;
+        };
+        if relative.is_empty() {
+            continue;
+        }
+        let destination = contained_join(local_root, relative).ok_or_else(|| {
+            format!(
+                "cloud notebook contains a path that would escape the local notebook folder: \
+                 {:?}; download refused",
+                entry.path
+            )
+        })?;
+        downloads.push((entry.path, destination));
+    }
     fs::create_dir_all(local_root).map_err(|error| {
         format!(
             "create local notebook folder {}: {error}",
             local_root.display()
         )
     })?;
-    for entry in entries {
-        let Some(rel) = entry.path.strip_prefix(remote_root) else {
-            continue;
-        };
-        if rel.is_empty() {
-            continue;
-        }
-        let destination = local_root.join(rel);
+    for (remote_path, destination) in downloads {
         if let Some(parent) = destination.parent() {
             fs::create_dir_all(parent).map_err(|error| {
                 format!(
@@ -289,7 +369,7 @@ fn download_human_readable_cloud_book(
                 )
             })?;
         }
-        let bytes = store.get(&entry.path).map_err(|e| e.to_string())?;
+        let bytes = store.get(&remote_path).map_err(|e| e.to_string())?;
         fs::write(&destination, bytes).map_err(|error| {
             format!(
                 "write local cloud notebook file {}: {error}",
