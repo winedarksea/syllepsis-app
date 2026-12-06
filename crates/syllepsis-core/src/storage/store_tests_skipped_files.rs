@@ -1,4 +1,4 @@
-//! One bad commentary or category file must never make the book (or its category view)
+//! One bad commentary, category or world file must never make the book (or its category view)
 //! unopenable: it is skipped, reported through `load_issues`, and left untouched on disk. Also
 //! covers the note scan surviving a symlinked directory cycle.
 
@@ -30,6 +30,73 @@ fn bad_category_file_is_skipped_and_reported() {
     fs::remove_file(&bad_path).unwrap();
     store.categories().unwrap();
     assert!(store.load_issues().is_empty());
+}
+
+#[test]
+fn bad_world_file_is_skipped_and_reported() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = FsNoteStore::open(dir.path()).unwrap();
+    let good = World::image("floor", "Floor", "backdrop-uuid", (3, 2));
+    store.write_world(&good).unwrap();
+    let bad_path = layout::worlds_dir(dir.path()).join("broken.md");
+    fs::write(&bad_path, BAD_FRONTMATTER_BYTES).unwrap();
+
+    assert_eq!(store.worlds().unwrap(), vec![good.clone()]);
+    let issues = store.load_issues();
+    assert_eq!(issues.len(), 1, "{issues:?}");
+    assert_eq!(issues[0].path, "_worlds/broken.md");
+    assert_eq!(
+        fs::read_to_string(&bad_path).unwrap(),
+        BAD_FRONTMATTER_BYTES
+    );
+
+    // Repairing the file in place clears the issue on the next scan; `refresh()` rescans worlds.
+    let repaired = World::image("broken", "Repaired", "other-uuid", (1, 1));
+    fs::write(&bad_path, serialize_world(&repaired).unwrap()).unwrap();
+    store.refresh().unwrap();
+    assert!(store.load_issues().is_empty());
+    let mut worlds = store.worlds().unwrap();
+    worlds.sort_by(|a, b| a.id.cmp(&b.id));
+    assert_eq!(worlds, vec![repaired, good]);
+}
+
+#[test]
+fn write_world_refuses_to_overwrite_an_unreadable_world_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = FsNoteStore::open(dir.path()).unwrap();
+    let bad_path = layout::worlds_dir(dir.path()).join("floor.md");
+    fs::create_dir_all(bad_path.parent().unwrap()).unwrap();
+    fs::write(&bad_path, BAD_FRONTMATTER_BYTES).unwrap();
+
+    let error = store
+        .write_world(&World::image("floor", "Floor", "uuid", (1, 1)))
+        .unwrap_err();
+
+    assert!(error.to_string().contains("floor.md"), "{error}");
+    assert_eq!(
+        fs::read_to_string(&bad_path).unwrap(),
+        BAD_FRONTMATTER_BYTES
+    );
+}
+
+#[test]
+fn load_issues_excluding_worlds_omits_only_world_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = FsNoteStore::open(dir.path()).unwrap();
+    fs::create_dir_all(layout::worlds_dir(dir.path())).unwrap();
+    fs::write(
+        layout::worlds_dir(dir.path()).join("broken.md"),
+        BAD_FRONTMATTER_BYTES,
+    )
+    .unwrap();
+    store.refresh().unwrap();
+
+    assert_eq!(store.load_issues().len(), 1);
+    assert!(store.load_issues_excluding_worlds().is_empty());
+    assert_eq!(
+        store.commentary_and_world_scan_issue_paths(),
+        vec!["_worlds/broken.md".to_string()]
+    );
 }
 
 #[test]

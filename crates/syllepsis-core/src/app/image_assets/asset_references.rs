@@ -47,8 +47,9 @@ pub(super) fn collect_every_asset_reference(
     book.store.refresh()?;
     let notes = book.store.read_all_notes()?;
     let commentary_notes = book.read_all_commentary_notes()?;
-    // Checked after both reads: each read records its own part of `load_issues()`, and both
-    // silently omit files that fail to parse, whose references are unknown.
+    let worlds = book.store.worlds()?;
+    // Checked after every read: each records its own part of `load_issues()` and silently omits
+    // files that fail to parse, whose references (a broken world's backdrop) are unknown.
     let load_issues = book.store.load_issues();
     if !load_issues.is_empty() {
         let files = load_issues
@@ -66,7 +67,7 @@ pub(super) fn collect_every_asset_reference(
             return Ok(Err(reason));
         }
     }
-    for world in book.store.worlds()? {
+    for world in worlds {
         references.uuids.extend(world.backdrop);
     }
     collect_sync_trash_references(book, references)

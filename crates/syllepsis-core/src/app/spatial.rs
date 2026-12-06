@@ -113,7 +113,14 @@ pub fn create_image_world(book: &Book, request: CreateImageWorldRequest) -> Core
     let base_id = world_slug(display_name);
     let mut id = base_id.clone();
     let mut suffix = 2_u32;
-    while id == DEFAULT_WORLD_ID || worlds.iter().any(|world| world.id == id) {
+    // An existing file counts as taken even when it did not parse (and so is not in `worlds`).
+    let worlds_dir = crate::storage::layout::worlds_dir(&book.root);
+    while id == DEFAULT_WORLD_ID
+        || worlds.iter().any(|world| world.id == id)
+        || worlds_dir
+            .join(crate::storage::layout::world_filename(&id)?)
+            .exists()
+    {
         id = format!("{base_id}-{suffix}");
         suffix += 1;
     }
@@ -270,6 +277,10 @@ pub fn world_backdrop(book: &Book, world_id: &str) -> CoreResult<Option<Backdrop
         path: absolute.to_string_lossy().into_owned(),
     }))
 }
+
+#[cfg(test)]
+#[path = "spatial_tests_unreadable_worlds.rs"]
+mod tests_unreadable_worlds;
 
 #[cfg(test)]
 mod tests {

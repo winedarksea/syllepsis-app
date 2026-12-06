@@ -86,7 +86,8 @@ pub(crate) fn read_notes_and_commentary_refusing_load_issues(
     book.store.refresh()?;
     let notes = book.store.read_all_notes()?;
     let commentary = book.read_all_commentary_notes()?;
-    let issues = book.store.load_issues();
+    // Worlds hold no notes or keys, so a broken world file must not block a PIN operation.
+    let issues = book.store.load_issues_excluding_worlds();
     if !issues.is_empty() {
         let files = issues
             .iter()

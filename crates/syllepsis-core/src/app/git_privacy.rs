@@ -5,7 +5,9 @@
 //! ([`publish_withheld_set`](crate::app::publish::publish_withheld_set): excluded notes, PIN-locked
 //! notes, excluded categories and their descendants, notes inside withheld sections), plus every
 //! file that carries the same content: a Table note's `{id}.csv`, the withheld notes' commentary
-//! (sealed or not), assets only withheld notes reference, and the PIN keycheck.
+//! (sealed or not), assets only withheld notes reference, and the PIN keycheck. Note,
+//! commentary and world files that fail to parse are withheld too (their privacy is unknown);
+//! an unreadable category file refuses the whole computation, since its flags govern other files.
 //!
 //! `.gitignore` only stops *untracked* files from being added, so a file committed before it was
 //! marked private is removed from the index with `git rm --cached` (the file on disk is never
@@ -18,7 +20,7 @@ use serde::{Deserialize, Serialize};
 use crate::app::git;
 use crate::app::image_assets::inline_asset_references_of;
 use crate::error::{CoreError, CoreResult};
-use crate::model::{Note, ObjectType};
+use crate::model::{Note, ObjectType, World};
 use crate::publish::{self, withheld::PublishWithheldSet};
 use crate::storage::{layout, write_atomic, Book, NoteStore};
 use crate::sync::AssetRegistry;
@@ -30,7 +32,8 @@ const GITIGNORE_FILE: &str = ".gitignore";
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GitignoreReport {
     /// Book-relative paths now excluded from git (withheld notes and categories, their CSV data,
-    /// commentary and withheld-only assets, the PIN keycheck).
+    /// commentary and withheld-only assets, unparseable note/commentary/world files, the PIN
+    /// keycheck).
     pub excluded_paths: Vec<String>,
     /// Excluded paths that were still tracked and were just removed from the git index
     /// (`git rm --cached`). The files stay on disk; the next commit records their removal.
@@ -84,8 +87,11 @@ fn book_root_has_git_entry(book: &Book) -> bool {
 pub(crate) fn git_withheld_paths(book: &Book) -> CoreResult<Vec<String>> {
     let notes = book.store.read_all_notes()?;
     let commentary = book.read_all_commentary_notes()?;
-    let withheld =
-        publish::withheld::compute_publish_withheld_set(&notes, &book.store.categories()?);
+    let worlds = book.store.worlds()?;
+    let withheld = publish::withheld::compute_publish_withheld_set(
+        &notes,
+        &crate::app::publish::categories_refusing_unreadable_files(book)?,
+    );
 
     let mut paths: BTreeSet<String> = BTreeSet::new();
     for note in notes.iter().filter(|note| withheld.withholds_note(note)) {
@@ -98,6 +104,8 @@ pub(crate) fn git_withheld_paths(book: &Book) -> CoreResult<Vec<String>> {
         }
     }
     paths.extend(unparseable_note_paths(book, &notes));
+    // Commentary and worlds were just rescanned above, so the skipped list is current.
+    paths.extend(unparseable_commentary_and_world_paths(book));
     for child in commentary
         .iter()
         .filter(|child| commentary_parent_is_withheld(child, &withheld))
@@ -119,6 +127,7 @@ pub(crate) fn git_withheld_paths(book: &Book) -> CoreResult<Vec<String>> {
         book,
         &notes,
         &commentary,
+        &worlds,
         &withheld,
     )?);
     // The PIN-lock keycheck (salt + hint) must never reach a public git publish, unconditionally.
@@ -147,6 +156,20 @@ fn unparseable_note_paths(book: &Book, readable_notes: &[Note]) -> Vec<String> {
         .collect()
 }
 
+/// Commentary and world files that failed to parse: whether they belong to withheld content is
+/// unknown, so they are excluded from git. They govern no other file, so excluding them is enough.
+/// A skipped world's backdrop also stays withheld when a withheld note uses it (fails private).
+fn unparseable_commentary_and_world_paths(book: &Book) -> Vec<String> {
+    let skipped_paths = book.store.commentary_and_world_scan_issue_paths();
+    if !skipped_paths.is_empty() {
+        tracing::warn!(
+            skipped_files = ?skipped_paths,
+            "unparseable commentary/world files are excluded from git"
+        );
+    }
+    skipped_paths
+}
+
 fn commentary_parent_is_withheld(child: &Note, withheld: &PublishWithheldSet) -> bool {
     child
         .commentary
@@ -161,6 +184,7 @@ fn asset_paths_referenced_only_by_withheld(
     book: &Book,
     notes: &[Note],
     commentary: &[Note],
+    worlds: &[World],
     withheld: &PublishWithheldSet,
 ) -> CoreResult<Vec<String>> {
     let mut withheld_refs = AssetReferences::default();
@@ -181,8 +205,8 @@ fn asset_paths_referenced_only_by_withheld(
     if withheld_refs.is_empty() {
         return Ok(Vec::new());
     }
-    for world in book.store.worlds()? {
-        public_refs.uuids.extend(world.backdrop);
+    for world in worlds {
+        public_refs.uuids.extend(world.backdrop.iter().cloned());
     }
 
     let registry = AssetRegistry::scan(&book.root)?;

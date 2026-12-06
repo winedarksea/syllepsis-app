@@ -17,8 +17,9 @@ export function NoteLoadIssuesBanner() {
   return (
     <div className="note-load-issues-banner" role="alert">
       <div className="note-load-issues-banner-text">
-        <strong>{issues.length}</strong> note file{issues.length === 1 ? '' : 's'} could not be
-        read and {issues.length === 1 ? 'was' : 'were'} left untouched on disk:
+        <strong>{issues.length}</strong> file{issues.length === 1 ? '' : 's'} in this book (notes,
+        commentary, categories or worlds) could not be read and {issues.length === 1 ? 'was' : 'were'} left
+        untouched on disk:
         <ul>
           {issues.map((issue) => (
             <li key={issue.path}>

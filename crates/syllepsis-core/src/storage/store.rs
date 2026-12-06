@@ -87,6 +87,8 @@ pub struct FsNoteStore {
     category_scan_issues: RwLock<Vec<NoteLoadIssue>>,
     /// `_commentary/` files that failed to load on the last `read_all_commentary_notes()` scan.
     commentary_scan_issues: RwLock<Vec<NoteLoadIssue>>,
+    /// `_worlds/` files that failed to load on the last `worlds()` scan.
+    world_scan_issues: RwLock<Vec<NoteLoadIssue>>,
 }
 
 impl FsNoteStore {
@@ -100,6 +102,7 @@ impl FsNoteStore {
             duplicate_note_files: RwLock::new(HashMap::new()),
             category_scan_issues: RwLock::new(Vec::new()),
             commentary_scan_issues: RwLock::new(Vec::new()),
+            world_scan_issues: RwLock::new(Vec::new()),
         };
         store.refresh()?;
         Ok(store)
@@ -150,33 +153,12 @@ impl FsNoteStore {
             .id_scan_issues
             .write()
             .expect("id_scan_issues lock poisoned") = issues;
-        // Category issues are rescanned here too, so a refresh-then-check caller (book-wide PIN
-        // operations) never refuses on a category file fixed since the last `categories()` call,
-        // nor misses one broken since.
+        // Category and world issues are rescanned here too, so a refresh-then-check caller
+        // (book-wide PIN operations, orphan sweeps) never refuses on a file fixed since the last
+        // scan, nor misses one broken since.
         self.categories()?;
+        self.worlds()?;
         Ok(())
-    }
-
-    /// Files that could not be loaded on the last scan (bad frontmatter, unparseable id or body,
-    /// duplicate ids, bad category/commentary files). The underlying files are left untouched.
-    pub fn load_issues(&self) -> Vec<NoteLoadIssue> {
-        let mut issues = Vec::new();
-        for issue_list in [
-            &self.id_scan_issues,
-            &self.parse_issues,
-            &self.category_scan_issues,
-            &self.commentary_scan_issues,
-        ] {
-            issues.extend(
-                issue_list
-                    .read()
-                    .expect("load issue lock poisoned")
-                    .iter()
-                    .cloned(),
-            );
-        }
-        issues.extend(self.duplicate_id_load_issues());
-        issues
     }
 
     pub(super) fn relative_path(&self, path: &Path) -> String {
@@ -214,7 +196,7 @@ use duplicates::{split_unique_and_duplicated_ids, DuplicatedNoteFiles};
 
 #[path = "store_skipped_files.rs"]
 mod skipped_files;
-use skipped_files::scan_frontmatter_files;
+use skipped_files::{refuse_to_overwrite_unreadable_world_file, scan_frontmatter_files};
 
 #[path = "store_scan.rs"]
 mod scan;
@@ -380,19 +362,13 @@ impl NoteStore for FsNoteStore {
     }
 
     fn worlds(&self) -> CoreResult<Vec<World>> {
-        let dir = layout::worlds_dir(&self.root);
-        if !dir.exists() {
-            return Ok(Vec::new());
-        }
-        let mut worlds = Vec::new();
-        for entry in fs::read_dir(&dir)? {
-            let path = entry?.path();
-            // Skip the lookup CSV (and any non-markdown) — only `{id}.md` files are worlds.
-            if path.extension().and_then(|e| e.to_str()) == Some("md") {
-                let content = fs::read_to_string(&path)?;
-                worlds.push(parse_world(&content)?);
-            }
-        }
+        // Skip-and-report like categories; the scan reads only `*.md`, so the lookup CSV is ignored.
+        let (worlds, issues) =
+            scan_frontmatter_files(self, &layout::worlds_dir(&self.root), parse_world)?;
+        *self
+            .world_scan_issues
+            .write()
+            .expect("world_scan_issues lock poisoned") = issues;
         Ok(worlds)
     }
 
@@ -401,6 +377,7 @@ impl NoteStore for FsNoteStore {
         let dir = layout::worlds_dir(&self.root);
         fs::create_dir_all(&dir)?;
         let path = dir.join(filename);
+        refuse_to_overwrite_unreadable_world_file(&path)?;
         write_atomic(&path, serialize_world(world)?.as_bytes())?;
         Ok(())
     }

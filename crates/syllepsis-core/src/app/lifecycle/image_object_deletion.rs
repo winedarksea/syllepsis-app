@@ -59,10 +59,13 @@ fn unshared_asset_relative_path(
         return Ok(None);
     };
     let notes = book.store.read_all_notes()?;
+    let commentary_notes = book.read_all_commentary_notes()?;
+    let worlds = book.store.worlds()?;
+    // Checked after every read: each records its own part of `load_issues()`, and a skipped file
+    // (e.g. a broken world still using this asset as backdrop) is an unknown reference.
     if !book.store.load_issues().is_empty() {
         return Ok(None);
     }
-    let commentary_notes = book.read_all_commentary_notes()?;
     for other in notes.iter().chain(commentary_notes.iter()) {
         if other.id.same_identity(&owner.id) {
             continue;
@@ -79,9 +82,7 @@ fn unshared_asset_relative_path(
             _ => return Ok(None),
         }
     }
-    let used_as_backdrop = book
-        .store
-        .worlds()?
+    let used_as_backdrop = worlds
         .into_iter()
         .any(|world| world.backdrop.as_deref() == Some(asset.uuid.as_str()));
     Ok((!used_as_backdrop).then_some(relative_path))

@@ -1,9 +1,10 @@
 //! Category files: create/delete, declaring categories that notes reference, and removing bare
 //! categories nothing references any more.
 //!
-//! Usage comes from a book scan, and that scan skips note files that do not parse (a git conflict
-//! in the frontmatter, a hand-edit typo). Those files can still use a category, so while any load
-//! issue is outstanding a category is never deleted on the strength of "no parsed note uses it".
+//! Usage comes from a book scan, and that scan skips note, commentary and category files that do
+//! not parse (a git conflict in the frontmatter, a hand-edit typo). Those files can still use a
+//! category, so while any of them is outstanding a category is never deleted on the strength of
+//! "no parsed file uses it". Unreadable world files do not block this: worlds never name a category.
 
 use std::collections::{BTreeSet, HashSet};
 
@@ -32,7 +33,7 @@ pub fn delete_category(book: &Book, name: &str) -> CoreResult<()> {
     let Some(referenced) = scan_referenced_category_names(book)? else {
         let unreadable_paths: Vec<String> = book
             .store
-            .load_issues()
+            .load_issues_excluding_worlds()
             .into_iter()
             .map(|issue| issue.path)
             .collect();
@@ -82,7 +83,8 @@ fn scan_referenced_category_names(book: &Book) -> CoreResult<Option<HashSet<Stri
             referenced.insert(parent);
         }
     }
-    if !book.store.load_issues().is_empty() {
+    // Worlds never name categories, so a broken world file cannot hide a category user.
+    if !book.store.load_issues_excluding_worlds().is_empty() {
         return Ok(None);
     }
     Ok(Some(referenced))

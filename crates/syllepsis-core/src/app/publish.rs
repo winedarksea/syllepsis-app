@@ -103,7 +103,7 @@ pub fn publish_site(
     render_code_block: &dyn Fn(&str, &str) -> Option<String>,
 ) -> CoreResult<PublishReport> {
     let all_notes = book.store.read_all_notes()?;
-    let all_categories = book.store.categories()?;
+    let all_categories = categories_refusing_unreadable_files(book)?;
     // Transitive: descendants of an excluded category and notes positioned inside its section are
     // withheld too (publish::withheld). Shared with the git exclusion so both agree.
     let withheld_set = publish::withheld::compute_publish_withheld_set(&all_notes, &all_categories);
@@ -394,8 +394,26 @@ fn cleanup_stale_files(out_dir: &Path, new_files: &[String]) -> CoreResult<Vec<S
 pub fn publish_withheld_set(book: &Book) -> CoreResult<publish::withheld::PublishWithheldSet> {
     Ok(publish::withheld::compute_publish_withheld_set(
         &book.store.read_all_notes()?,
-        &book.store.categories()?,
+        &categories_refusing_unreadable_files(book)?,
     ))
+}
+
+/// Every category, or an error while any category file is unreadable. An unreadable category's
+/// privacy flags are unknown, and they govern its notes and child categories, so a privacy
+/// decision (site publish, git exclusion) must not be made without them; nothing is inferred.
+pub(crate) fn categories_refusing_unreadable_files(
+    book: &Book,
+) -> CoreResult<Vec<crate::model::Category>> {
+    let categories = book.store.categories()?;
+    let unreadable_paths = book.store.category_scan_issue_paths();
+    if !unreadable_paths.is_empty() {
+        return Err(crate::error::CoreError::InvalidBook(format!(
+            "refusing to publish while category file(s) cannot be read, because their privacy \
+             settings decide which notes are private. Fix or remove: {}",
+            unreadable_paths.join(", ")
+        )));
+    }
+    Ok(categories)
 }
 
 #[cfg(test)]

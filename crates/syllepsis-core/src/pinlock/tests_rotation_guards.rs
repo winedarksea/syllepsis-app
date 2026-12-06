@@ -74,3 +74,22 @@ fn remove_book_pin_refuses_while_a_note_file_fails_to_load() {
     assert!(error.to_string().contains("broken-locked-note"), "{error}");
     assert!(layout::pinlock_path(&book.root).is_file());
 }
+
+#[test]
+fn book_wide_pin_operations_are_not_blocked_by_an_unreadable_world_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let book = Book::create(dir.path(), "Test").unwrap();
+    let worlds_dir = layout::worlds_dir(&book.root);
+    std::fs::create_dir_all(&worlds_dir).unwrap();
+    // Worlds hold no notes or keys, so this file cannot strand a locked note.
+    std::fs::write(
+        worlds_dir.join("broken.md"),
+        "---\nid: [this is not valid\n---\n",
+    )
+    .unwrap();
+
+    set_book_pin(&book, "1234", None).unwrap();
+    change_book_pin(&book, "1234", "5678", None).unwrap();
+    let key = unlock_book(&book, "5678").unwrap();
+    remove_book_pin(&book, &key).unwrap();
+}
