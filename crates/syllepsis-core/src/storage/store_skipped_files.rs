@@ -56,6 +56,23 @@ pub(super) fn refuse_to_overwrite_unreadable_world_file(path: &Path) -> CoreResu
     })
 }
 
+/// Same guard for categories: a skipped category file is invisible to `categories()`, and its
+/// lost `hidden` / `exclude_*` flags would make a private category publishable and committable.
+pub(super) fn refuse_to_overwrite_unreadable_category_file(path: &Path) -> CoreResult<()> {
+    let content = match fs::read_to_string(path) {
+        Ok(content) => content,
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error.into()),
+    };
+    parse_category(&content).map(|_| ()).map_err(|error| {
+        CoreError::InvalidBook(format!(
+            "refusing to overwrite category file '{}' that cannot be read ({error}); fix or remove \
+             it first",
+            path.display()
+        ))
+    })
+}
+
 fn cloned_issues(issue_list: &RwLock<Vec<NoteLoadIssue>>) -> Vec<NoteLoadIssue> {
     issue_list.read().expect("load issue lock poisoned").clone()
 }

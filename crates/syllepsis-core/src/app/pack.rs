@@ -20,6 +20,7 @@ mod baseline;
 mod classify;
 mod export;
 mod import;
+mod import_categories;
 mod preview;
 
 pub use export::{build_pack, build_pack_with_key, export_pack, export_pack_with_key};

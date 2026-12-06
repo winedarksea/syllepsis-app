@@ -196,7 +196,10 @@ use duplicates::{split_unique_and_duplicated_ids, DuplicatedNoteFiles};
 
 #[path = "store_skipped_files.rs"]
 mod skipped_files;
-use skipped_files::{refuse_to_overwrite_unreadable_world_file, scan_frontmatter_files};
+use skipped_files::{
+    refuse_to_overwrite_unreadable_category_file, refuse_to_overwrite_unreadable_world_file,
+    scan_frontmatter_files,
+};
 
 #[path = "store_scan.rs"]
 mod scan;
@@ -351,6 +354,7 @@ impl NoteStore for FsNoteStore {
         let dir = layout::categories_dir(&self.root);
         fs::create_dir_all(&dir)?;
         let path = dir.join(filename);
+        refuse_to_overwrite_unreadable_category_file(&path)?;
         write_atomic(&path, serialize_category(category)?.as_bytes())?;
         Ok(())
     }

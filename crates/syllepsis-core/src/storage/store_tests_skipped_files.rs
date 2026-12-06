@@ -80,6 +80,30 @@ fn write_world_refuses_to_overwrite_an_unreadable_world_file() {
 }
 
 #[test]
+fn write_category_refuses_to_overwrite_an_unreadable_category_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = FsNoteStore::open(dir.path()).unwrap();
+    let bad_path = layout::categories_dir(dir.path()).join("garden.md");
+    fs::create_dir_all(bad_path.parent().unwrap()).unwrap();
+    fs::write(&bad_path, BAD_FRONTMATTER_BYTES).unwrap();
+
+    let error = store.write_category(&Category::new("garden")).unwrap_err();
+
+    assert!(error.to_string().contains("garden.md"), "{error}");
+    assert_eq!(
+        fs::read_to_string(&bad_path).unwrap(),
+        BAD_FRONTMATTER_BYTES
+    );
+    // A readable file is still overwritten normally.
+    fs::remove_file(&bad_path).unwrap();
+    store.write_category(&Category::new("garden")).unwrap();
+    let mut renamed = Category::new("garden");
+    renamed.long_name = "Garden beds".into();
+    store.write_category(&renamed).unwrap();
+    assert_eq!(store.read_category("garden").unwrap(), renamed);
+}
+
+#[test]
 fn load_issues_excluding_worlds_omits_only_world_files() {
     let dir = tempfile::tempdir().unwrap();
     let store = FsNoteStore::open(dir.path()).unwrap();

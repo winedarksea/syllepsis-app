@@ -5,7 +5,7 @@
 //! requested Overwrite/Merge becomes a Commentary proposal, exactly as `update_note` turns a body
 //! edit of such a note into a proposal, so both texts are kept.
 
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashSet};
 use std::path::Path;
 
 use super::baseline::{crdt_merge_body, prepare_baseline};
@@ -13,17 +13,18 @@ use super::classify::{
     available_resolutions, classify_incoming_note, has_lifecycle_lock, IncomingNoteClassification,
     PackTrackedContent,
 };
+use super::import_categories::{
+    ensure_categories, map_categories, refuse_unreadable_local_categories,
+};
 use super::preview::reject_ciphertext_looking_notes;
 use super::{ImportOptions, ImportReport, ImportStatus, NoteResolution};
 use crate::app::pack_manifest::BookPackManifest;
 use crate::error::{CoreError, CoreResult};
 use crate::id::NoteId;
 use crate::model::metadata::Metadata;
-use crate::model::{
-    Category, CommentaryKind, CommentaryMetadata, CommentarySource, Note, ObjectType,
-};
+use crate::model::{CommentaryKind, CommentaryMetadata, CommentarySource, Note, ObjectType};
 use crate::pack::{Pack, PackManifest, PackNote};
-use crate::storage::{layout, Book, NoteStore};
+use crate::storage::{layout, Book};
 
 /// One selected pack note, parsed and classified before anything is written.
 struct PlannedNoteImport<'a> {
@@ -54,6 +55,12 @@ pub fn import_pack(book: &Book, pack: &Pack, options: &ImportOptions) -> CoreRes
     // Every selected note is parsed and classified first: an unreadable local note or a hostile
     // id anywhere in the pack fails the import before any note is written.
     let planned = plan_selected_note_imports(book, pack, options, &manifest)?;
+    refuse_unreadable_local_categories(
+        book,
+        planned
+            .iter()
+            .flat_map(|plan| plan.mapped_categories.iter()),
+    )?;
 
     let mut progress = ImportProgress::default();
     let write_result = planned.into_iter().try_for_each(|plan| {
@@ -440,38 +447,4 @@ fn record_membership(metadata: &mut Metadata, manifest: &PackManifest) {
     }
     metadata.packs.pack_version = Some(manifest.version.clone());
     metadata.packs.locally_modified = false;
-}
-
-/// Rename each category through the map (`incoming → local`); unmapped names pass through.
-fn map_categories(categories: &[String], map: &BTreeMap<String, String>) -> Vec<String> {
-    categories
-        .iter()
-        .map(|c| map.get(c).cloned().unwrap_or_else(|| c.clone()))
-        .collect()
-}
-
-/// Create any referenced category that does not exist locally, preferring the pack's definition
-/// (icon/heading) and falling back to a bare category. Returns the names created.
-fn ensure_categories(
-    book: &Book,
-    needed: &BTreeSet<String>,
-    pack: &Pack,
-    map: &BTreeMap<String, String>,
-) -> CoreResult<Vec<String>> {
-    let mut created = Vec::new();
-    for name in needed {
-        if book.store.read_category(name).is_ok() {
-            continue;
-        }
-        // Find the pack's definition for this category (under its original, pre-mapping name).
-        let definition = pack
-            .categories
-            .iter()
-            .find(|c| map.get(&c.name).map(|m| m == name).unwrap_or(false) || &c.name == name);
-        let mut category = definition.cloned().unwrap_or_else(|| Category::new(name));
-        category.name = name.clone();
-        book.store.write_category(&category)?;
-        created.push(name.clone());
-    }
-    Ok(created)
 }

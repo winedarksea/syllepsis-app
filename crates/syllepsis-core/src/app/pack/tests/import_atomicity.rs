@@ -108,3 +108,49 @@ fn target_note_with_id(target: &Book, id: &NoteId) -> crate::model::Note {
     note.id = id.clone();
     note
 }
+
+#[test]
+fn unreadable_category_file_survives_pack_import_with_its_privacy_flags() {
+    let (_d, source) = book();
+    let note_id = add(&source, "Compost", "pack body", &["garden"]);
+    source
+        .store
+        .write_category(&Category::new("garden"))
+        .unwrap();
+    let pack = build_pack(&source, &spec()).unwrap();
+
+    let (_d2, target) = book();
+    let mut private_category = Category::new("garden");
+    private_category.hidden = true;
+    private_category.exclude_from_search = true;
+    private_category.exclude_from_publish = true;
+    target.store.write_category(&private_category).unwrap();
+    let category_path = crate::storage::layout::categories_dir(&target.root)
+        .join(crate::storage::layout::category_filename("garden").unwrap());
+    let readable = std::fs::read_to_string(&category_path).unwrap();
+    assert!(readable.contains("hidden: true"), "{readable}");
+    // A git conflict in the frontmatter makes the file unparseable without touching its flags.
+    let conflicted = readable.replacen(
+        "\nname:",
+        "\n<<<<<<< HEAD\nname: ours\n=======\nname: theirs\n>>>>>>> remote\nname:",
+        1,
+    );
+    std::fs::write(&category_path, &conflicted).unwrap();
+    assert!(target.store.read_category("garden").is_err());
+
+    let error = import_pack(&target, &pack, &selected_options(&note_id)).unwrap_err();
+
+    assert!(error.to_string().contains("garden"), "{error}");
+    assert_eq!(std::fs::read_to_string(&category_path).unwrap(), conflicted);
+    let id = NoteId::parse(&note_id).unwrap();
+    assert!(
+        target.store.read_note_if_exists(&id).unwrap().is_none(),
+        "the import must stop before writing any note"
+    );
+    // Resolving the conflict back to the local side restores the private category intact.
+    std::fs::write(&category_path, &readable).unwrap();
+    assert_eq!(
+        target.store.read_category("garden").unwrap(),
+        private_category
+    );
+}
