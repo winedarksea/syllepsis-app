@@ -129,8 +129,8 @@ describe('table notes', () => {
 });
 
 describe('saving text notes', () => {
-  // Core's update_note returns the in-memory note (body exactly as sent), while the file it wrote
-  // reads back without the trailing newline. The default mock echoes the body, as core does.
+  // Core's update_note returns the in-memory note (body exactly as sent), and the file it wrote
+  // reads back with the same trailing newlines. The default mock echoes the body, as core does.
   it('does not treat a body ending in a newline as a merged save', async () => {
     const { textarea } = await renderSourceNote();
     fireEvent.change(textarea, { target: { value: 'hello\n' } });
@@ -141,7 +141,7 @@ describe('saving text notes', () => {
     expect((document.querySelector('.editor-raw-textarea') as HTMLTextAreaElement).value).toBe('hello\n');
   });
 
-  it('sends the baseline as it reads back from disk, so the next save is not a stale merge', async () => {
+  it('sends the baseline exactly as it reads back from disk, trailing newline included', async () => {
     const { textarea } = await renderSourceNote();
     fireEvent.change(textarea, { target: { value: 'hello\n' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
@@ -151,7 +151,7 @@ describe('saving text notes', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 
     await waitFor(() => expect(mocks.updateNote).toHaveBeenCalledTimes(2));
-    expect(mocks.updateNote.mock.calls[1][0].baseline_body).toBe('hello');
+    expect(mocks.updateNote.mock.calls[1][0].baseline_body).toBe('hello\n');
   });
 
   it('keeps text typed while a save that the backend merged was in flight', async () => {
