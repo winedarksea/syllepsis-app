@@ -10,6 +10,8 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 /// Root configuration grouped into domain-specific sub-configs (one reason to change each).
+/// Every persisted sub-config also carries an `extra` map of keys this build does not know, so a
+/// settings save never drops a newer build's knob (see [`Config::restore_nested_unknown_keys_from`]).
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
@@ -44,12 +46,15 @@ impl Config {
 #[serde(default)]
 pub struct MarkdownConfig {
     pub dialect_version: String,
+    #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub extra: BTreeMap<String, serde_yaml::Value>,
 }
 
 impl Default for MarkdownConfig {
     fn default() -> Self {
         MarkdownConfig {
             dialect_version: "syllepsis_001".to_string(),
+            extra: BTreeMap::new(),
         }
     }
 }
@@ -62,6 +67,8 @@ pub struct SummaryConfig {
     pub max_chars: usize,
     /// ...or exceeds this fraction of the full description (whichever limit is larger).
     pub max_fraction_of_body: f32,
+    #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub extra: BTreeMap<String, serde_yaml::Value>,
 }
 
 impl Default for SummaryConfig {
@@ -69,6 +76,7 @@ impl Default for SummaryConfig {
         SummaryConfig {
             max_chars: 250,
             max_fraction_of_body: 0.10,
+            extra: BTreeMap::new(),
         }
     }
 }
@@ -83,6 +91,8 @@ pub struct CleanupConfig {
     pub deletion_delay_days: u32,
     /// Days a done/cancelled todo line lingers before moving to the todo archive.
     pub todo_archive_days: u32,
+    #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub extra: BTreeMap<String, serde_yaml::Value>,
 }
 
 impl Default for CleanupConfig {
@@ -91,6 +101,7 @@ impl Default for CleanupConfig {
             default_vanish_days: 180,
             deletion_delay_days: 30,
             todo_archive_days: 14,
+            extra: BTreeMap::new(),
         }
     }
 }
@@ -107,6 +118,8 @@ pub struct PrivacyConfig {
     /// "PIN-Locked Notes") auto-relocks. The session itself lives in the tauri shell
     /// (`PinSession`, process memory only); this is just the configured timeout.
     pub pin_idle_relock_minutes: u32,
+    #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub extra: BTreeMap<String, serde_yaml::Value>,
 }
 
 impl PrivacyConfig {
@@ -123,6 +136,7 @@ impl Default for PrivacyConfig {
             unlock_delay_hours: 24,
             confirmation_delay_hours: 24,
             pin_idle_relock_minutes: 15,
+            extra: BTreeMap::new(),
         }
     }
 }
@@ -146,6 +160,8 @@ pub struct EmbeddingConfig {
     /// each vector (re-normalized) for cheaper storage. `None` keeps the model's native width.
     /// Ignored by the hashing embedder.
     pub matryoshka_dims: Option<usize>,
+    #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub extra: BTreeMap<String, serde_yaml::Value>,
 }
 
 impl Default for EmbeddingConfig {
@@ -156,6 +172,7 @@ impl Default for EmbeddingConfig {
             dimensions: 256,
             model_id: crate::onnx::manifest::EMBEDDINGGEMMA_ID.to_string(),
             matryoshka_dims: Some(256),
+            extra: BTreeMap::new(),
         }
     }
 }
@@ -223,6 +240,8 @@ pub struct SearchConfig {
     /// Cosine-similarity ceiling below which a note's nearest neighbor is so weak the note is
     /// flagged as a blind spot (poorly connected to the rest of the book).
     pub blind_spot_similarity: f32,
+    #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub extra: BTreeMap<String, serde_yaml::Value>,
 }
 
 impl Default for SearchConfig {
@@ -236,6 +255,7 @@ impl Default for SearchConfig {
             related_limit: 8,
             duplicate_similarity: 0.92,
             blind_spot_similarity: 0.15,
+            extra: BTreeMap::new(),
         }
     }
 }
@@ -258,6 +278,8 @@ pub struct LlmConfig {
     pub auto_accept: bool,
     /// Per-task model routing.
     pub routing: LlmRouting,
+    #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub extra: BTreeMap<String, serde_yaml::Value>,
 }
 
 impl Default for LlmConfig {
@@ -269,6 +291,7 @@ impl Default for LlmConfig {
             max_new_tokens: 2048,
             auto_accept: false,
             routing: LlmRouting::default(),
+            extra: BTreeMap::new(),
         }
     }
 }
@@ -298,6 +321,8 @@ pub struct SyncConfig {
     /// fragment so a file's latest change can be attributed to a person, not just a device. Empty
     /// falls back to the device actor id, so single-user use needs no setup.
     pub author: String,
+    #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub extra: BTreeMap<String, serde_yaml::Value>,
 }
 
 impl Default for SyncConfig {
@@ -308,6 +333,7 @@ impl Default for SyncConfig {
             conflict_marker: "conflict".to_string(),
             external_edit_skew_secs: 2,
             author: String::new(),
+            extra: BTreeMap::new(),
         }
     }
 }
@@ -346,6 +372,8 @@ pub struct PublishConfig {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub base_url: Option<String>,
     pub page_mode: PageMode,
+    #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub extra: BTreeMap<String, serde_yaml::Value>,
 }
 
 impl PublishConfig {
@@ -460,6 +488,8 @@ pub struct LlmRouting {
     pub category_suggest: ModelRef,
     pub rewrite: ModelRef,
     pub import_split: ModelRef,
+    #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub extra: BTreeMap<String, serde_yaml::Value>,
 }
 
 impl Default for LlmRouting {
@@ -473,6 +503,7 @@ impl Default for LlmRouting {
             category_suggest: local.clone(),
             rewrite: local.clone(),
             import_split: local,
+            extra: BTreeMap::new(),
         }
     }
 }
@@ -492,5 +523,6 @@ mod llm_routing_tests {
 
 // Accepted ranges and `validate()` for each sub-config live in a sibling file to keep this one
 // focused on the persisted shape.
+mod unknown_keys;
 mod validation;
 pub use validation::ConfigValidationError;

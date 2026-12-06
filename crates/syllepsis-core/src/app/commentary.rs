@@ -102,16 +102,43 @@ pub fn update_commentary(book: &Book, commentary: NoteDto) -> CoreResult<NoteDto
                 .to_string(),
         ));
     }
-    if let Some(parent) = book.store.read_note_if_exists(&parent_note_id)? {
-        refuse_commentary_on_pin_locked_parent(&parent)?;
-    }
+    // The parent must be readable: a parent file the store could not index (a conflict marker in
+    // its frontmatter) hides its PIN lock, and a missing parent leaves nothing to check.
+    let parent = book.store.read_note(&parent_note_id)?;
+    refuse_commentary_on_pin_locked_parent(&parent)?;
+    let body_changed = note.body != incoming.body;
     note.title = incoming.title;
     note.summary = incoming.summary;
     note.body = incoming.body;
     note.categories = incoming.categories;
     note.metadata.dates.updated = Utc::now();
     book.save_commentary_note(&note)?;
+    if body_changed && commentary_metadata_ref(&note)?.kind == CommentaryKind::Proposal {
+        unlink_fact_checks_approving(book, &note.id)?;
+    }
     Ok(NoteDto::from_note(&note))
+}
+
+/// A fact-check vouches for the text it checked. Once a proposal's body changes, its approving
+/// fact-checks stop approving it (they stay as feedback), so the fact-check gate asks for a new
+/// check of the edited text instead of letting an old verdict pass it.
+fn unlink_fact_checks_approving(book: &Book, proposal_id: &NoteId) -> CoreResult<()> {
+    for mut fact_check in book.read_all_commentary_notes()? {
+        let Some(meta) = fact_check.commentary.as_mut() else {
+            continue;
+        };
+        let approves_this_proposal = meta
+            .approves_commentary_id
+            .as_ref()
+            .is_some_and(|approved| approved.same_identity(proposal_id));
+        if !approves_this_proposal {
+            continue;
+        }
+        meta.approves_commentary_id = None;
+        fact_check.metadata.dates.updated = Utc::now();
+        book.save_commentary_note(&fact_check)?;
+    }
+    Ok(())
 }
 
 pub fn apply_commentary(
@@ -208,6 +235,11 @@ pub fn create_proposal_commentary(
             metadata.status = CommentaryStatus::Locked;
         }
     }
+    if metadata.target_field == Some(CommentaryTargetField::Summary) {
+        // The generation-time hash, not the current summary's: a summary edited while the model
+        // ran must make this proposal stale.
+        metadata.base_summary_sha256 = proposal.base_summary_sha256.clone();
+    }
     let commentary_body = if proposal.task == LlmTask::FactCheck {
         let (assessment, notes) = parse_fact_check_response(&proposal.content);
         metadata.fact_check_assessment = Some(assessment);
@@ -235,6 +267,17 @@ pub fn create_previous_version_commentary(
     parent: &Note,
     body: &str,
 ) -> CoreResult<()> {
+    create_previous_field_version_commentary(book, parent, CommentaryTargetField::Body, body)
+}
+
+/// Keep `previous_text` of `field` as a pinned footnote before an apply replaces it, so the user
+/// can recover what they had (the body's text, or a hand-written summary).
+pub fn create_previous_field_version_commentary(
+    book: &Book,
+    parent: &Note,
+    field: CommentaryTargetField,
+    previous_text: &str,
+) -> CoreResult<()> {
     refuse_commentary_on_pin_locked_parent(parent)?;
     let mut metadata = CommentaryMetadata::new(
         parent.id.clone(),
@@ -242,10 +285,15 @@ pub fn create_previous_version_commentary(
         CommentarySource::Ai,
     );
     metadata.status = CommentaryStatus::Pinned;
-    metadata.target_field = Some(CommentaryTargetField::Body);
-    let mut commentary =
-        book.new_commentary_note(format!("Previous version of {}", parent.title), metadata)?;
-    commentary.body = body.to_string();
+    metadata.target_field = Some(field);
+    let title = match field {
+        CommentaryTargetField::Summary => format!("Previous summary of {}", parent.title),
+        CommentaryTargetField::Body | CommentaryTargetField::Categories => {
+            format!("Previous version of {}", parent.title)
+        }
+    };
+    let mut commentary = book.new_commentary_note(title, metadata)?;
+    commentary.body = previous_text.to_string();
     commentary.metadata.authorship.ai_generated = true;
     book.save_commentary_note(&commentary)?;
     Ok(())
@@ -330,29 +378,23 @@ fn apply_proposal_commentary(
     let target_field = meta.target_field.unwrap_or(CommentaryTargetField::Body);
     let fact_check_passed =
         options.fact_check_passed || fact_check_passes_for(book, &commentary.id)?;
-    if target_field == CommentaryTargetField::Body {
-        // Gate on the parent's live lock, not the commentary's creation-time status: a proposal
-        // written before the lock was set must wait like any other. The delay runs from the last
-        // edit of the proposal (an edited proposal is a new proposal); `updated` never precedes
-        // `created`, so other bumps only push the gate later.
-        crate::app::lifecycle::guard_locked_merge(
-            parent,
-            commentary
-                .metadata
-                .dates
-                .updated
-                .max(commentary.metadata.dates.created),
-            fact_check_passed,
-            &book.config.privacy,
-            Utc::now(),
-        )?;
-    }
-    if parent.metadata.lifecycle.lock == LockMode::FactCheckGate && !fact_check_passed {
-        return Err(CoreError::Locked(format!(
-            "'{}' requires a passing fact-check before this commentary can be applied",
-            parent.title
-        )));
-    }
+    // Gate every target on the parent's live lock, not the commentary's creation-time status: the
+    // delay belongs to the note, not to a field, and a proposal written before the lock was set
+    // must wait like any other (`guard_locked_merge` also runs the delay from `lock_set_at`). The
+    // delay runs from the last edit of the proposal (an edited proposal is a new proposal);
+    // `updated` never precedes `created`, so other bumps only push the gate later. The same guard
+    // enforces the fact-check gate.
+    crate::app::lifecycle::guard_locked_merge(
+        parent,
+        commentary
+            .metadata
+            .dates
+            .updated
+            .max(commentary.metadata.dates.created),
+        fact_check_passed,
+        &book.config.privacy,
+        Utc::now(),
+    )?;
 
     match target_field {
         CommentaryTargetField::Body => {
@@ -360,6 +402,15 @@ fn apply_proposal_commentary(
             parent.metadata.authorship.ai_generated |= meta.source == CommentarySource::Ai;
         }
         CommentaryTargetField::Summary => {
+            refuse_stale_summary_proposal(parent, meta, options)?;
+            if !parent.summary.trim().is_empty() && parent.summary != commentary.body {
+                create_previous_field_version_commentary(
+                    book,
+                    parent,
+                    CommentaryTargetField::Summary,
+                    &parent.summary,
+                )?;
+            }
             parent.summary = commentary.body.clone();
         }
         CommentaryTargetField::Categories => {
@@ -373,6 +424,27 @@ fn apply_proposal_commentary(
     parent.metadata.dates.updated = Utc::now();
     book.save_note(parent)?;
     Ok(())
+}
+
+/// A summary proposal replaces the whole summary, so one generated against a summary that has
+/// since changed (or against an unknown one) would silently drop the user's edit. Refuse unless
+/// the user asked to replace after reviewing it.
+fn refuse_stale_summary_proposal(
+    parent: &Note,
+    meta: &CommentaryMetadata,
+    options: &ApplyCommentaryOptions,
+) -> CoreResult<()> {
+    let current_summary_hash = sha256_hex(&parent.summary);
+    if options.force_replace
+        || meta.base_summary_sha256.as_deref() == Some(current_summary_hash.as_str())
+    {
+        return Ok(());
+    }
+    Err(CoreError::InvalidBook(
+        "summary proposal is stale: the summary changed after it was generated; review it before \
+         replacing the current summary"
+            .to_string(),
+    ))
 }
 
 /// Commentary children of a PIN-locked note are sealed under the book key, which core does not
@@ -480,3 +552,6 @@ mod tests;
 
 #[cfg(test)]
 mod tests_gates;
+
+#[cfg(test)]
+mod tests_lock_and_edit_gates;

@@ -1,14 +1,15 @@
 //! The `privacy.confirmation_delay_hours` cooling-off period (design_details.md, "Locked files"):
-//! removing a lifecycle lock, or permanently purging a lock-mode note from the trash, only takes
-//! effect once this delay has passed, so a late-night session cannot strip protection and destroy
-//! a note in one sitting.
+//! lowering a lifecycle lock (fact-check gate to unlock delay, or any lock to none), or permanently
+//! purging a lock-mode note from the trash, only takes effect once this delay has passed, so a
+//! late-night session cannot strip protection and destroy a note in one sitting.
 //!
-//! Removal is an explicit two-step: [`set_note_lock_at`] with [`LockMode::None`] records
-//! `lifecycle.unlock_requested_at` and leaves `lifecycle.lock` untouched, so every guard that reads
-//! the lock (`guard_locked_merge`, `update_note`'s proposal path, AI apply) keeps enforcing it.
-//! A due request is applied only by an explicit pass ([`finalize_due_unlock_requests`], run by the
-//! startup sweep) or by requesting removal again once due — never by a guard reading the clock, so
-//! no code path can observe a half-applied unlock.
+//! A downgrade is an explicit two-step: [`set_note_lock_at`] with a weaker mode records
+//! `lifecycle.unlock_requested_at` and `unlock_request_target` and leaves `lifecycle.lock`
+//! untouched, so every guard that reads the lock (`guard_locked_merge`, `update_note`'s proposal
+//! path, AI apply) keeps enforcing it. A due request is applied only by an explicit pass
+//! ([`finalize_due_unlock_requests`], run by the startup sweep) or by requesting the same downgrade
+//! again once due — never by a guard reading the clock, so no code path can observe a half-applied
+//! downgrade. Strengthening (none to any lock, unlock delay to fact-check gate) applies at once.
 
 use chrono::{DateTime, Duration, Utc};
 
@@ -44,7 +45,7 @@ fn confirmation_delay_has_elapsed(
     confirmation_delay_elapses_at(started_at, privacy).is_some_and(|due| now >= due)
 }
 
-/// When a pending lock removal takes effect, or `None` when there is no pending request (or it
+/// When a pending lock downgrade takes effect, or `None` when there is no pending request (or it
 /// can never take effect).
 pub fn unlock_request_effective_at(
     lifecycle: &Lifecycle,
@@ -81,29 +82,51 @@ pub(super) fn is_trashed_lock_note_awaiting_confirmation_delay(
             .is_some_and(|trashed_at| !confirmation_delay_has_elapsed(trashed_at, privacy, now))
 }
 
-/// Apply a lock-mode change as of `now`. Setting a lock (either mode) takes effect at once and
-/// clears any pending removal. Setting [`LockMode::None`] on a locked note records a removal
-/// request instead (keeping the first request time on repeats) and only removes the lock when the
-/// confirmation delay is zero or the existing request is already due.
+/// Make `mode` the lock as of `now` and drop any pending downgrade. `lock_set_at` moves only when
+/// the mode actually changes, so re-selecting the current lock cannot restart (or shorten) the
+/// unlock delay of proposals already waiting on it.
+fn put_lock_in_force(lifecycle: &mut Lifecycle, mode: LockMode, now: DateTime<Utc>) {
+    if lifecycle.lock != mode || (mode != LockMode::None && lifecycle.lock_set_at.is_none()) {
+        lifecycle.lock_set_at = (mode != LockMode::None).then_some(now);
+    }
+    lifecycle.lock = mode;
+    clear_pending_downgrade(lifecycle);
+}
+
+fn clear_pending_downgrade(lifecycle: &mut Lifecycle) {
+    lifecycle.unlock_requested_at = None;
+    lifecycle.unlock_request_target = LockMode::None;
+}
+
+/// Apply a lock-mode change as of `now`. A change that keeps or raises protection takes effect at
+/// once and clears any pending downgrade. A change that lowers it records a pending request
+/// instead, and only applies when the confirmation delay is zero or the request is already due.
+/// Repeating a request keeps its first time; asking for a deeper downgrade than the pending one
+/// restarts the clock, since it removes protection the earlier request left in place.
 pub(super) fn apply_lock_mode_change(
     lifecycle: &mut Lifecycle,
     requested_mode: LockMode,
     privacy: &PrivacyConfig,
     now: DateTime<Utc>,
 ) {
-    if requested_mode != LockMode::None || lifecycle.lock == LockMode::None {
-        lifecycle.lock = requested_mode;
-        lifecycle.unlock_requested_at = None;
+    if requested_mode.protection_rank() >= lifecycle.lock.protection_rank() {
+        put_lock_in_force(lifecycle, requested_mode, now);
         return;
     }
-    let requested_at = *lifecycle.unlock_requested_at.get_or_insert(now);
+    let keeps_pending_time = lifecycle.unlock_requested_at.is_some()
+        && requested_mode.protection_rank() >= lifecycle.unlock_request_target.protection_rank();
+    let requested_at = match lifecycle.unlock_requested_at {
+        Some(requested_at) if keeps_pending_time => requested_at,
+        _ => now,
+    };
+    lifecycle.unlock_requested_at = Some(requested_at);
+    lifecycle.unlock_request_target = requested_mode;
     if confirmation_delay_has_elapsed(requested_at, privacy, now) {
-        lifecycle.lock = LockMode::None;
-        lifecycle.unlock_requested_at = None;
+        put_lock_in_force(lifecycle, requested_mode, now);
     }
 }
 
-/// Set a note's lock mode as of `now` (see [`apply_lock_mode_change`] for the removal semantics).
+/// Set a note's lock mode as of `now` (see [`apply_lock_mode_change`] for the downgrade semantics).
 pub fn set_note_lock_at(
     book: &Book,
     id: &str,
@@ -116,21 +139,21 @@ pub fn set_note_lock_at(
     })
 }
 
-/// Set a note's lock mode (`None`, `UnlockDelay`, or `FactCheckGate`). Removing a lock becomes a
-/// pending request that takes effect after `privacy.confirmation_delay_hours`.
+/// Set a note's lock mode (`None`, `UnlockDelay`, or `FactCheckGate`). Lowering protection becomes
+/// a pending request that takes effect after `privacy.confirmation_delay_hours`.
 pub fn set_note_lock(book: &Book, id: &str, mode: LockMode) -> CoreResult<NoteDto> {
     set_note_lock_at(book, id, mode, Utc::now())
 }
 
-/// Withdraw a pending lock removal; the lock stays as it is.
+/// Withdraw a pending lock downgrade; the lock stays as it is.
 pub fn cancel_unlock_request(book: &Book, id: &str) -> CoreResult<NoteDto> {
     super::edit_note(book, id, |note| {
-        note.metadata.lifecycle.unlock_requested_at = None
+        clear_pending_downgrade(&mut note.metadata.lifecycle)
     })
 }
 
-/// Remove the lock from every note whose removal request has cleared the confirmation delay as of
-/// `now`. Returns the ids unlocked. Notes whose request is not yet due are left untouched.
+/// Apply every pending downgrade that has cleared the confirmation delay as of `now`. Returns the
+/// ids changed. Notes whose request is not yet due are left untouched.
 pub fn finalize_due_unlock_requests(book: &Book, now: DateTime<Utc>) -> CoreResult<Vec<String>> {
     let privacy = &book.config.privacy;
     let mut unlocked = Vec::new();
@@ -138,8 +161,8 @@ pub fn finalize_due_unlock_requests(book: &Book, now: DateTime<Utc>) -> CoreResu
         if !unlock_request_is_due(&note.metadata.lifecycle, privacy, now) {
             continue;
         }
-        note.metadata.lifecycle.lock = LockMode::None;
-        note.metadata.lifecycle.unlock_requested_at = None;
+        let target = note.metadata.lifecycle.unlock_request_target;
+        put_lock_in_force(&mut note.metadata.lifecycle, target, now);
         note.metadata.dates.updated = now;
         book.save_note(&note)?;
         unlocked.push(note.id.to_string());
@@ -147,7 +170,7 @@ pub fn finalize_due_unlock_requests(book: &Book, now: DateTime<Utc>) -> CoreResu
     Ok(unlocked)
 }
 
-/// Read one note's pending removal time, for callers that only hold an id.
+/// Read one note's pending downgrade time, for callers that only hold an id.
 pub fn note_unlock_request_effective_at(
     book: &Book,
     id: &str,

@@ -115,9 +115,15 @@ fn is_applicable_proposal(task: LlmTask) -> bool {
 }
 
 /// The note changed after the prompt was built. An unknown base counts as stale: it cannot be
-/// shown to be safe to overwrite.
+/// shown to be safe to overwrite. A summary result replaces the summary, so an edit to the
+/// summary while the model ran makes it stale as well as an edit to the body it summarizes.
 fn base_is_stale(proposal: &Proposal, parent: &Note) -> bool {
-    proposal.base_body_sha256.as_deref() != Some(note_body_sha256_hex(&parent.body).as_str())
+    let body_is_stale =
+        proposal.base_body_sha256.as_deref() != Some(note_body_sha256_hex(&parent.body).as_str());
+    let summary_is_stale = proposal.task == LlmTask::Summarize
+        && proposal.base_summary_sha256.as_deref()
+            != Some(note_body_sha256_hex(&parent.summary).as_str());
+    body_is_stale || summary_is_stale
 }
 
 /// Persist `warnings` on the stored commentary. For a stale body proposal the merge base that
@@ -160,6 +166,7 @@ fn auto_accept_if_allowed(
         tracing::debug!(commentary = %commentary.id, reason, "llm: result kept as a proposal");
         return Ok(None);
     }
+    // A replaced summary is kept by the apply itself (manual applies need it too).
     if proposal.task.replaces_body() && !parent.body.trim().is_empty() {
         create_previous_version_commentary(book, parent, &parent.body)?;
     }

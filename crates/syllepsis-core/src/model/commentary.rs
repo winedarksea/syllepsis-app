@@ -74,6 +74,10 @@ pub struct CommentaryMetadata {
     pub base_body_sha256: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub base_body: Option<String>,
+    /// For a summary proposal: SHA-256 of the parent's summary it was generated against. Apply
+    /// refuses (unless forced) when the live summary differs, so edits made since are not lost.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_summary_sha256: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub crdt_backend: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -123,6 +127,7 @@ impl CommentaryMetadata {
             model: None,
             base_body_sha256: None,
             base_body: None,
+            base_summary_sha256: None,
             crdt_backend: None,
             base_crdt_snapshot_b64: None,
             fact_check_passed: None,

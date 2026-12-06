@@ -336,7 +336,7 @@ export function CommentaryPanel({
                   >
                     Apply
                   </button>
-                  {selected.metadata.target_field === 'body' && (
+                  {selected.metadata.target_field !== 'categories' && (
                     <button
                       className="picker-btn picker-btn-secondary"
                       onClick={() => void apply(true)}

@@ -19,15 +19,15 @@ use crate::id::NoteId;
 use crate::model::metadata::LockMode;
 use crate::model::{Note, ObjectType};
 use crate::storage::{Book, NoteStore};
-use crate::sync::AssetRegistry;
 
 mod confirmation_delay;
-
+mod image_object_deletion;
 mod trash_purge;
 pub use confirmation_delay::{
     cancel_unlock_request, confirmation_delay_elapses_at, finalize_due_unlock_requests,
     note_unlock_request_effective_at, set_note_lock, set_note_lock_at, unlock_request_effective_at,
 };
+pub use image_object_deletion::delete_image_object_now;
 use trash_purge::{deletion_delay, purge_due_at};
 pub use trash_purge::{
     purge_all_trash, purge_all_trash_at, purge_expired, purge_expired_now, TrashPurgeOutcome,
@@ -235,34 +235,6 @@ pub fn request_deletion(book: &Book, id: &str) -> CoreResult<NoteDto> {
     Ok(updated)
 }
 
-/// Permanently delete a first-class Picture/Drawing note and its tracked asset immediately.
-pub fn delete_image_object_now(book: &Book, id: &str) -> CoreResult<()> {
-    let id = NoteId::parse(id)?;
-    let note = book.store.read_note(&id)?;
-    if !matches!(note.object_type, ObjectType::Picture | ObjectType::Drawing) {
-        return Err(CoreError::InvalidBook(
-            "immediate asset deletion is only for picture and drawing notes".to_string(),
-        ));
-    }
-    if let Some(asset) = &note.asset {
-        if let Some(relative_path) = AssetRegistry::scan(&book.root)?.resolve(&asset.uuid) {
-            let asset_path = book.root.join(relative_path);
-            let sidecar_path = asset_path.with_file_name(format!(
-                "{}.uuid",
-                asset_path
-                    .file_name()
-                    .and_then(|name| name.to_str())
-                    .unwrap_or("asset")
-            ));
-            let _ = std::fs::remove_file(&asset_path);
-            let _ = std::fs::remove_file(&sidecar_path);
-        }
-    }
-    crate::app::commentary::delete_parent_commentary_now(book, note.id.as_str())?;
-    book.delete_note(&id)?;
-    crate::app::search::purge_note_from_index(book, &id)
-}
-
 /// Cancel a pending deletion, returning the note to active use.
 pub fn restore_note(book: &Book, id: &str) -> CoreResult<NoteDto> {
     let updated = edit_note(book, id, |note| {
@@ -408,8 +380,12 @@ pub fn evaluate_merge_gate(
     }
 }
 
-/// Guard a body-replacing change to a locked note, turning a non-[`MergeGate::Allowed`] gate into a
-/// typed [`CoreError::Locked`] the UI can surface (with the unlock time / fact-check requirement).
+/// Guard a change to a locked note, turning a non-[`MergeGate::Allowed`] gate into a typed
+/// [`CoreError::Locked`] the UI can surface (with the unlock time / fact-check requirement).
+///
+/// The unlock delay runs from the later of `proposed_at` and when the lock took effect
+/// (`lifecycle.lock_set_at`): a proposal written long before the lock must still wait the full
+/// delay after the lock is set, or the lock would not protect against it at all.
 pub fn guard_locked_merge(
     note: &Note,
     proposed_at: DateTime<Utc>,
@@ -417,9 +393,13 @@ pub fn guard_locked_merge(
     privacy: &crate::config::PrivacyConfig,
     now: DateTime<Utc>,
 ) -> CoreResult<()> {
+    let lifecycle = &note.metadata.lifecycle;
+    let delay_starts_at = lifecycle
+        .lock_set_at
+        .map_or(proposed_at, |lock_set_at| lock_set_at.max(proposed_at));
     match evaluate_merge_gate(
-        note.metadata.lifecycle.lock,
-        proposed_at,
+        lifecycle.lock,
+        delay_starts_at,
         fact_check_passed,
         privacy,
         now,

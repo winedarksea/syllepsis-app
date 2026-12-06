@@ -35,3 +35,6 @@ pub use world::{SpatialRegion, World, WorldKind, DEFAULT_WORLD_ID};
 
 #[cfg(test)]
 mod tests_unknown_keys;
+
+#[cfg(test)]
+mod tests_nested_unknown_keys;

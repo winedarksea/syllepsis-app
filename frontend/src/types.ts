@@ -90,8 +90,12 @@ export interface Lifecycle {
   /** Added to .gitignore and excluded from the static-site publish. */
   exclude_from_publish?: boolean;
   lock?: LockMode;
-  /** When removal of `lock` was requested; it takes effect after `privacy.confirmation_delay_hours`. */
+  /** When the current `lock` took effect; the unlock delay runs from then at the earliest. */
+  lock_set_at?: string;
+  /** When a downgrade of `lock` was requested; it takes effect after `privacy.confirmation_delay_hours`. */
   unlock_requested_at?: string;
+  /** The weaker mode a pending request lowers `lock` to (absent or 'none' = removal). */
+  unlock_request_target?: LockMode;
   archived?: boolean;
   vanish_at?: string;
   marked_for_deletion_at?: string;

@@ -51,6 +51,7 @@ fn prompt(provider: &str) -> CloudLlmPrompt {
         user: "Summarize this note.".to_string(),
         output_contract: "plain_text_summary".to_string(),
         base_body_sha256: None,
+        base_summary_sha256: None,
     }
 }
 

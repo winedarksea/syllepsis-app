@@ -134,10 +134,7 @@ impl NoteDto {
 /// can neither drop nor forge them, and arbitrary YAML (e.g. non-string map keys) can never make a
 /// note fail to serialize as JSON.
 fn metadata_without_unknown_keys(metadata: &Metadata) -> Metadata {
-    Metadata {
-        extra: Default::default(),
-        ..metadata.clone()
-    }
+    metadata.without_unknown_keys()
 }
 
 #[cfg(test)]

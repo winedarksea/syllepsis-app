@@ -161,6 +161,8 @@ fn update_book_config(
         // `book.config`, so swap the candidate in under the lock and restore on failure.
         let mut candidate = book.config.clone();
         mutate(&mut candidate);
+        // The client sends whole sub-configs; unknown keys inside them stay the stored ones.
+        candidate.restore_nested_unknown_keys_from(&book.config);
         let previous = std::mem::replace(&mut book.config, candidate);
         if let Err(error) = book.save_config() {
             book.config = previous;

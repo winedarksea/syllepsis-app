@@ -157,6 +157,7 @@ fn cloud_completion_wraps_as_live_provider_labeled_proposal() {
             content: "A counterpoint.".into(),
             truncated: false,
             base_body_sha256: Some("abc123".into()),
+            base_summary_sha256: Some("def456".into()),
         },
     )
     .unwrap();
@@ -167,6 +168,7 @@ fn cloud_completion_wraps_as_live_provider_labeled_proposal() {
     assert_eq!(proposal.content, "A counterpoint.");
     assert!(proposal.live);
     assert_eq!(proposal.base_body_sha256.as_deref(), Some("abc123"));
+    assert_eq!(proposal.base_summary_sha256.as_deref(), Some("def456"));
 }
 
 #[test]
