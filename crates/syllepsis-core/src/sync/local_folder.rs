@@ -17,8 +17,15 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::error::{CoreError, CoreResult};
+use crate::sync::folder_remote_files::{
+    delete_folder_file_if_unchanged, folder_file_fingerprint, folder_fingerprint_from_metadata,
+    put_folder_file_if_unchanged,
+};
 use crate::sync::paths::contained_join;
-use crate::sync::provider::{RemoteEntry, RemoteRevision, SyncProvider, LOCAL_FOLDER_ID};
+use crate::sync::provider::{
+    DeleteOutcome, PutOutcome, RemoteEntry, RemoteExpectation, RemoteFingerprint, RemoteListing,
+    RemoteListingRequest, RemoteRevision, SyncProvider, LOCAL_FOLDER_ID,
+};
 use crate::sync::walk::walk_files_without_cycles;
 
 /// Reserved directory (excluded from `list()`/scanning) holding this device's memoized file
@@ -74,7 +81,8 @@ impl SyncProvider for LocalFolderSync {
         LOCAL_FOLDER_ID
     }
 
-    fn list(&self) -> CoreResult<Vec<RemoteEntry>> {
+    /// Revisions come from this folder's own hash cache, so the request's hints are not needed.
+    fn list(&self, _request: &RemoteListingRequest) -> CoreResult<RemoteListing> {
         let mut cache = RevisionCache::load(&self.root);
         let mut entries = Vec::new();
         collect(&self.root, &mut entries, &mut cache)?;
@@ -86,7 +94,7 @@ impl SyncProvider for LocalFolderSync {
         // Best-effort: a failure to persist the cache just means the next pass rehashes, same as
         // a first run — it must never turn into a `list()` failure.
         let _ = cache.save(&self.root);
-        Ok(entries)
+        Ok(RemoteListing::from_entries(entries))
     }
 
     fn get(&self, path: &str) -> CoreResult<Vec<u8>> {
@@ -94,23 +102,25 @@ impl SyncProvider for LocalFolderSync {
         fs::read(&full).map_err(|e| CoreError::Sync(format!("remote get {path}: {e}")))
     }
 
-    fn put(&self, path: &str, bytes: &[u8]) -> CoreResult<RemoteRevision> {
-        let full = self.full_path(path)?;
-        if let Some(parent) = full.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        fs::write(&full, bytes).map_err(|e| CoreError::Sync(format!("remote put {path}: {e}")))?;
-        Ok(content_revision(bytes))
+    fn current_fingerprint(&self, path: &str) -> CoreResult<Option<RemoteFingerprint>> {
+        folder_file_fingerprint(&self.full_path(path)?)
     }
 
-    fn delete(&self, path: &str) -> CoreResult<()> {
-        let full = self.full_path(path)?;
-        match fs::remove_file(&full) {
-            Ok(()) => Ok(()),
-            // Deleting an already-absent path is a no-op, never an error (idempotent sync).
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-            Err(e) => Err(CoreError::Sync(format!("remote delete {path}: {e}"))),
-        }
+    fn put_if_remote_unchanged(
+        &self,
+        path: &str,
+        bytes: &[u8],
+        expected: &RemoteExpectation,
+    ) -> CoreResult<PutOutcome> {
+        put_folder_file_if_unchanged(&self.full_path(path)?, path, bytes, expected)
+    }
+
+    fn delete_if_remote_unchanged(
+        &self,
+        path: &str,
+        expected: &RemoteExpectation,
+    ) -> CoreResult<DeleteOutcome> {
+        delete_folder_file_if_unchanged(&self.full_path(path)?, path, expected)
     }
 }
 
@@ -207,7 +217,7 @@ fn collect(root: &Path, out: &mut Vec<RemoteEntry>, cache: &mut RevisionCache) -
         out.push(RemoteEntry {
             path: rel_posix,
             revision,
-            size,
+            remote_fingerprint: folder_fingerprint_from_metadata(&metadata),
         });
     }
     Ok(())
@@ -216,24 +226,84 @@ fn collect(root: &Path, out: &mut Vec<RemoteEntry>, cache: &mut RevisionCache) -
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::sync::folder_remote_files::folder_file_fingerprint;
+    use crate::sync::state::SyncState;
+
+    fn request(state: &SyncState) -> RemoteListingRequest<'_> {
+        RemoteListingRequest {
+            book_id: "",
+            synced_state: state,
+        }
+    }
+
+    fn list(remote: &LocalFolderSync) -> Vec<RemoteEntry> {
+        remote
+            .list(&request(&SyncState::default()))
+            .unwrap()
+            .entries
+    }
+
+    /// The file's current state as the expectation, i.e. an overwrite nothing raced.
+    fn current_expectation(remote: &LocalFolderSync, path: &str) -> RemoteExpectation {
+        match folder_file_fingerprint(&remote.full_path(path).unwrap()).unwrap() {
+            Some(fingerprint) => RemoteExpectation::Listed(fingerprint),
+            None => RemoteExpectation::Absent,
+        }
+    }
+
+    fn put(remote: &LocalFolderSync, path: &str, bytes: &[u8]) -> RemoteRevision {
+        let expected = current_expectation(remote, path);
+        match remote
+            .put_if_remote_unchanged(path, bytes, &expected)
+            .unwrap()
+        {
+            PutOutcome::Written(receipt) => receipt.revision,
+            PutOutcome::RemoteChangedSinceListing => panic!("nothing raced this put"),
+        }
+    }
+
+    fn delete(remote: &LocalFolderSync, path: &str) {
+        let expected = current_expectation(remote, path);
+        assert_eq!(
+            remote.delete_if_remote_unchanged(path, &expected).unwrap(),
+            DeleteOutcome::Deleted
+        );
+    }
+
+    #[test]
+    fn put_receipt_claims_no_fingerprint_and_a_stat_matches_the_listing() {
+        let dir = tempfile::tempdir().unwrap();
+        let remote = LocalFolderSync::create(dir.path()).unwrap();
+        let PutOutcome::Written(receipt) = remote
+            .put_if_remote_unchanged("a.md", b"hello", &RemoteExpectation::Absent)
+            .unwrap()
+        else {
+            panic!("absent path accepts a create");
+        };
+        assert_eq!(receipt.remote_fingerprint, None);
+        assert_eq!(
+            Some(list(&remote)[0].remote_fingerprint.clone()),
+            remote.current_fingerprint("a.md").unwrap()
+        );
+    }
 
     #[test]
     fn put_get_list_delete_round_trip() {
         let dir = tempfile::tempdir().unwrap();
         let remote = LocalFolderSync::create(dir.path()).unwrap();
 
-        let rev = remote.put("notes/a.md", b"hello").unwrap();
+        let rev = put(&remote, "notes/a.md", b"hello");
         assert_eq!(rev, content_revision(b"hello"));
         assert_eq!(remote.get("notes/a.md").unwrap(), b"hello");
 
-        let listed = remote.list().unwrap();
+        let listed = list(&remote);
         assert_eq!(listed.len(), 1);
         assert_eq!(listed[0].path, "notes/a.md");
         assert_eq!(listed[0].revision, rev);
 
-        remote.delete("notes/a.md").unwrap();
-        assert!(remote.list().unwrap().is_empty());
-        remote.delete("notes/a.md").unwrap(); // idempotent
+        delete(&remote, "notes/a.md");
+        assert!(list(&remote).is_empty());
+        delete(&remote, "notes/a.md"); // idempotent
     }
 
     #[test]
@@ -244,9 +314,9 @@ mod tests {
         assert!(!absent.exists(), "open must not create a stand-in folder");
 
         let remote = LocalFolderSync::create(&absent).unwrap();
-        remote.put("a.md", b"x").unwrap();
+        put(&remote, "a.md", b"x");
         std::fs::remove_dir_all(&absent).unwrap(); // the drive goes away mid-session
-        assert!(remote.list().is_err());
+        assert!(remote.list(&request(&SyncState::default())).is_err());
     }
 
     #[test]
@@ -260,9 +330,19 @@ mod tests {
             "",
             "a//b",
         ] {
-            assert!(remote.put(hostile, b"x").is_err(), "{hostile:?}");
+            assert!(
+                remote
+                    .put_if_remote_unchanged(hostile, b"x", &RemoteExpectation::Absent)
+                    .is_err(),
+                "{hostile:?}"
+            );
             assert!(remote.get(hostile).is_err(), "{hostile:?}");
-            assert!(remote.delete(hostile).is_err(), "{hostile:?}");
+            assert!(
+                remote
+                    .delete_if_remote_unchanged(hostile, &RemoteExpectation::Absent)
+                    .is_err(),
+                "{hostile:?}"
+            );
         }
         assert!(!dir.path().join("escape.md").exists());
     }
@@ -271,9 +351,9 @@ mod tests {
     fn revision_changes_only_when_content_changes() {
         let dir = tempfile::tempdir().unwrap();
         let remote = LocalFolderSync::create(dir.path()).unwrap();
-        let r1 = remote.put("x", b"one").unwrap();
-        let r2 = remote.put("x", b"one").unwrap();
-        let r3 = remote.put("x", b"two").unwrap();
+        let r1 = put(&remote, "x", b"one");
+        let r2 = put(&remote, "x", b"one");
+        let r3 = put(&remote, "x", b"two");
         assert_eq!(r1, r2);
         assert_ne!(r1, r3);
     }
@@ -282,11 +362,11 @@ mod tests {
     fn revision_cache_directory_is_excluded_from_listing() {
         let dir = tempfile::tempdir().unwrap();
         let remote = LocalFolderSync::create(dir.path()).unwrap();
-        remote.put("a.md", b"content").unwrap();
-        remote.list().unwrap(); // writes the cache directory as a side effect
+        put(&remote, "a.md", b"content");
+        list(&remote); // writes the cache directory as a side effect
 
         assert!(dir.path().join(REVISION_CACHE_DIR).is_dir());
-        let listed = remote.list().unwrap();
+        let listed = list(&remote);
         assert_eq!(listed.len(), 1);
         assert_eq!(listed[0].path, "a.md");
     }
@@ -295,9 +375,9 @@ mod tests {
     fn second_list_reuses_the_cached_hash_for_an_unchanged_file() {
         let dir = tempfile::tempdir().unwrap();
         let remote = LocalFolderSync::create(dir.path()).unwrap();
-        let real_rev = remote.put("a.md", b"hello").unwrap();
+        let real_rev = put(&remote, "a.md", b"hello");
 
-        let first = remote.list().unwrap();
+        let first = list(&remote);
         assert_eq!(first[0].revision, real_rev);
 
         // Tamper with the persisted cache entry directly: if the second `list()` still recomputed
@@ -310,7 +390,7 @@ mod tests {
         cache.save(dir.path()).unwrap();
         assert!(cache_file.exists());
 
-        let second = remote.list().unwrap();
+        let second = list(&remote);
         assert_eq!(second[0].revision, "tampered-hash-not-recomputed");
     }
 
@@ -318,14 +398,14 @@ mod tests {
     fn changed_file_is_rehashed_even_with_a_cache_present() {
         let dir = tempfile::tempdir().unwrap();
         let remote = LocalFolderSync::create(dir.path()).unwrap();
-        remote.put("a.md", b"hello").unwrap();
-        remote.list().unwrap();
+        put(&remote, "a.md", b"hello");
+        list(&remote);
 
         // A real content change of different length trips the cache's size guard, so this must
         // rehash regardless of filesystem mtime resolution.
-        let new_rev = remote.put("a.md", b"goodbye").unwrap();
+        let new_rev = put(&remote, "a.md", b"goodbye");
 
-        let listed = remote.list().unwrap();
+        let listed = list(&remote);
         assert_eq!(listed[0].revision, new_rev);
         assert_eq!(listed[0].revision, content_revision(b"goodbye"));
     }

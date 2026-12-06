@@ -1175,14 +1175,21 @@ function markActiveCloudProvider(
 }
 
 function cloudSyncReportSummary(report: SyncReport): string {
-  return [
+  const parts = [
     `Cloud sync complete. ${report.pushed.length} pushed`,
     `${report.pulled.length} pulled`,
     `${report.merged.length} merged`,
     `${report.conflicted.length} conflicted`,
     `${report.deleted_local.length + report.deleted_remote.length} deleted`,
-    `${report.skipped} unchanged.`,
-  ].join(', ');
+    `${report.skipped} unchanged`,
+  ];
+  if (report.deferred.length > 0) {
+    parts.push(`${report.deferred.length} left for the next sync (edited mid-sync)`);
+  }
+  if (report.unreadable_index_fragments.length > 0) {
+    parts.push(`${report.unreadable_index_fragments.length} unreadable sync index file(s)`);
+  }
+  return `${parts.join(', ')}.`;
 }
 
 function DeviceCloudSyncPanel({ onError }: { onError: (m: string) => void }) {

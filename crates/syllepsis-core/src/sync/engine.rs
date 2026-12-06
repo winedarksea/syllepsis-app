@@ -8,12 +8,13 @@
 //!    [`plan`](super::plan::plan) to classify each path.
 //! 3. **Apply** — push / pull / merge / conflict / delete per the plan. Note bodies merge through
 //!    their sidecars (convergent); non-mergeable files get deterministic `.conflict-*` copies.
+//!    Every remote write expects what step 1 listed ([`remote_writes`]).
 //! 4. **Persist** — write back the per-file [`SyncState`] so the next pass skips everything quiet,
 //!    which is what stops write loops.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use serde::Serialize;
 
@@ -21,16 +22,17 @@ use crate::config::{SyncConfig, SyncLocalDeletionGuardConfig};
 use crate::crdt::{select_crdt_backend, ActorId, CrdtBackend, LwwBackend};
 use crate::error::CoreResult;
 use crate::model::Note;
-use crate::sync::cloud_index::is_cloud_index_path;
+use crate::sync::cloud_index::{is_cloud_index_path, UnreadableIndexFragment};
 use crate::sync::paths::contained_join;
 use crate::sync::plan::{
     plan, refuse_local_deletions_against_empty_remote, refuse_mass_local_deletions, SyncAction,
 };
-use crate::sync::provider::SyncProvider;
+use crate::sync::provider::{RemoteListingRequest, SyncProvider};
 use crate::sync::state::SyncState;
 use crate::sync::{is_embedding_sidecar, is_local_only, is_note_md, is_sidecar};
-use deferral::DeferredSyncPath;
-use local_apply_gate::{LocalApplyGate, NoLocalApplyGate};
+use deferral::{DeferralReason, DeferredSyncPath};
+use local_apply_gate::{LocalApplyGate, LocalApplyOutcome, NoLocalApplyGate};
+use remote_writes::{ListedRemoteVersion, RemoteWriteOutcome};
 
 /// What one sync pass did. The vectors name the affected paths (for the UI's activity log and for
 /// tests); [`is_noop`](SyncReport::is_noop) is the loop-prevention assertion — a second pass with
@@ -57,6 +59,9 @@ pub struct SyncReport {
     pub refused_remote_paths: Vec<String>,
     /// Paths left for the next pass (see [`deferral`]): neither written nor marked synced.
     pub deferred: Vec<DeferredSyncPath>,
+    /// Cloud-index fragments the listing could not use. Harmless to correctness (their files were
+    /// downloaded and hashed instead), but a fragment that stays unreadable costs bandwidth.
+    pub unreadable_index_fragments: Vec<UnreadableIndexFragment>,
 }
 
 impl SyncReport {
@@ -94,6 +99,8 @@ pub struct SyncEngine {
     embedding_preference_book_cache: OnceLock<crate::storage::Book>,
     /// The critical section local writes run in (see [`local_apply_gate`]).
     local_apply_gate: Arc<dyn LocalApplyGate>,
+    /// This pass's view of the remote, which every put and delete expects (see [`remote_writes`]).
+    listed_remote_versions: Mutex<BTreeMap<String, ListedRemoteVersion>>,
 }
 
 impl SyncEngine {
@@ -119,6 +126,7 @@ impl SyncEngine {
             author,
             embedding_preference_book_cache: OnceLock::new(),
             local_apply_gate: Arc::new(NoLocalApplyGate),
+            listed_remote_versions: Mutex::new(BTreeMap::new()),
         }
     }
 
@@ -151,18 +159,37 @@ impl SyncEngine {
         let mut report = SyncReport::default();
         // What this device would have published *before* doing anything, so `publish_index` can tell
         // an entry set that really changed from a quiet pass that would only restamp `updated_at`.
-        let published_entries_before_pass =
-            self.index_entry_identities(&state, &SyncReport::default());
+        let published_entries_before_pass = self.index_entry_identities(&state);
 
         // 1. List the remote first: reconcile adopts a remote sidecar in place of a lost local one.
+        //    Every later put and delete expects what this listing saw.
+        let listing = self.provider.list(&RemoteListingRequest {
+            book_id: &self.book_id,
+            synced_state: &state,
+        })?;
+        self.note_unreadable_index_fragments(
+            listing.unreadable_index_fragments,
+            &mut state,
+            &mut report,
+        );
         let mut remote_all = BTreeMap::new();
-        for entry in self.provider.list()? {
+        let mut listed_versions = BTreeMap::new();
+        for entry in listing.entries {
             if contained_join(&self.book_root, &entry.path).is_none() {
                 report.refused_remote_paths.push(entry.path);
                 continue;
             }
-            remote_all.insert(entry.path, entry.revision);
+            remote_all.insert(entry.path.clone(), entry.revision.clone());
+            self.learn_confirmed_remote_fingerprint(&entry, &mut state)?;
+            listed_versions.insert(
+                entry.path,
+                ListedRemoteVersion {
+                    revision: entry.revision,
+                    remote_fingerprint: entry.remote_fingerprint,
+                },
+            );
         }
+        self.remember_listing(listed_versions);
 
         // 2. Markdown → sidecar, so local/external edits are in the CRDT before we diff.
         self.reconcile_sidecars(&state, &remote_all, &mut report)?;
@@ -188,14 +215,7 @@ impl SyncEngine {
             if report.deferred.iter().any(|d| d.path == action.path()) {
                 continue;
             }
-            self.apply(
-                action,
-                &local,
-                &remote_primary,
-                &remote_all,
-                &mut state,
-                &mut report,
-            )?;
+            self.apply(action, &local, &remote_all, &mut state, &mut report)?;
         }
 
         // 5. Forget state for primary files now absent on both sides (deleted everywhere); sidecar
@@ -209,9 +229,7 @@ impl SyncEngine {
         for path in stale {
             state.forget(&path);
         }
-        state.save(&self.book_root)?;
-
-        self.publish_index(&state, &report, &published_entries_before_pass)?;
+        self.save_state_and_publish_index(&mut state, &report, &published_entries_before_pass)?;
         Ok(report)
     }
 
@@ -219,7 +237,6 @@ impl SyncEngine {
         &self,
         action: SyncAction,
         local: &BTreeMap<String, String>,
-        remote_primary: &BTreeMap<String, String>,
         remote_all: &BTreeMap<String, String>,
         state: &mut SyncState,
         report: &mut SyncReport,
@@ -228,15 +245,20 @@ impl SyncEngine {
             SyncAction::Push(path) => {
                 // Sidecar first, so a remote note is never newer than its sidecar (see
                 // `note_merge::trusted_remote_sidecar`).
-                self.push_sidecar_of(&path, state)?;
-                self.push_file(&path, state)?;
+                if self.push_sidecar_of(&path, state)?
+                    == RemoteWriteOutcome::RemoteChangedSinceListing
+                    || self.push_file(&path, state)?
+                        == RemoteWriteOutcome::RemoteChangedSinceListing
+                {
+                    report.defer(&path, DeferralReason::RemoteChangedSinceListing);
+                    return Ok(());
+                }
                 report.pushed.push(path);
             }
             SyncAction::Pull(path) => {
                 self.pull_unless_edited_during_pass(
                     &path,
                     local.get(&path),
-                    remote_primary,
                     remote_all,
                     state,
                     report,
@@ -256,24 +278,39 @@ impl SyncEngine {
                 )?;
             }
             SyncAction::DeleteRemote(path) => {
-                // Recreated locally since the fingerprint: deleting it remotely (or its sidecar
-                // here) would act on stale facts.
-                if self.unlink_local_sidecar_if_note_absent(&path)?
-                    == local_apply_gate::LocalApplyOutcome::ChangedDuringPass
+                // Recreated locally since the fingerprint: deleting it remotely would act on
+                // stale facts. A check only; nothing local changes until the remote delete lands.
+                if self.apply_local_if_unchanged(&path, None, &mut || Ok(()))?
+                    == LocalApplyOutcome::ChangedDuringPass
                 {
-                    report.defer(&path, deferral::DeferralReason::LocalEditDuringPass);
+                    report.defer(&path, DeferralReason::LocalEditDuringPass);
                     return Ok(());
                 }
-                self.provider.delete(&path)?;
+                // Edited remotely since the listing: the next pass pulls that edit instead.
+                if self.delete_remote_as_listed(&path)?
+                    == RemoteWriteOutcome::RemoteChangedSinceListing
+                {
+                    report.defer(&path, DeferralReason::RemoteChangedSinceListing);
+                    return Ok(());
+                }
+                // Recreated in the meantime: its sidecar stays, and the next pass pushes it.
+                self.unlink_local_sidecar_if_note_absent(&path)?;
                 self.forget_sidecar(&path, state, true)?;
                 state.forget(&path);
                 report.deleted_remote.push(path);
             }
             SyncAction::Skip(path) => {
-                // Record state for an as-yet-untracked but already-matching file so future passes
-                // recognize it as quiet.
-                if let (Some(lh), Some(rr)) = (local.get(&path), remote_primary.get(&path)) {
-                    state.mark_synced(&path, lh.clone(), rr.clone());
+                // Record state for an already-matching file. The listed fingerprint is not bound to
+                // the hashed revision here (the file may have changed between listing and pricing
+                // download), so only a fingerprint already recorded for this revision, possibly
+                // confirmed by `learn_confirmed_remote_fingerprint` this pass, is kept; otherwise
+                // the next pass learns it.
+                if let (Some(lh), Some(listed)) = (local.get(&path), self.listed_version(&path)) {
+                    let confirmed_fingerprint = state
+                        .get(&path)
+                        .filter(|synced| synced.remote_revision == listed.revision)
+                        .and_then(|synced| synced.remote_fingerprint.clone());
+                    state.mark_synced(&path, lh.clone(), listed.revision, confirmed_fingerprint);
                 }
                 report.skipped += 1;
             }
@@ -322,12 +359,15 @@ pub(super) mod conflict_copy;
 pub mod deferral;
 mod embedding_conflict;
 mod file_primitives;
+mod fingerprint_learning;
 mod index_publish;
 pub mod local_apply_gate;
 mod local_change_guard;
 mod lost_sidecar_recovery;
 mod note_merge;
+mod remote_writes;
 mod sidecar_reconcile;
+mod whole_file_conflict;
 
 #[cfg(test)]
 mod tests;

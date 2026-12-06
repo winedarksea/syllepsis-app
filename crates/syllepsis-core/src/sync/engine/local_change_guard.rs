@@ -22,8 +22,9 @@ use chrono::Utc;
 use super::deferral::DeferralReason;
 use super::local_apply_gate::LocalApplyOutcome;
 use super::note_merge::BothSidesChangedOutcome;
+use super::remote_writes::RemoteWriteOutcome;
 use super::{SyncEngine, SyncReport};
-use crate::error::CoreResult;
+use crate::error::{CoreError, CoreResult};
 use crate::sync::local_folder::content_revision;
 use crate::sync::state::SyncState;
 use crate::sync::trash::move_to_sync_trash;
@@ -36,12 +37,13 @@ impl SyncEngine {
         &self,
         path: &str,
         planned_local_hash: Option<&String>,
-        remote_primary: &BTreeMap<String, String>,
         remote_all: &BTreeMap<String, String>,
         state: &mut SyncState,
         report: &mut SyncReport,
     ) -> CoreResult<()> {
-        let remote_revision = remote_primary.get(path).cloned().unwrap_or_default();
+        let listed = self.listed_version(path).ok_or_else(|| {
+            CoreError::Sync(format!("pull of {path}: not in this pass's remote listing"))
+        })?;
         let remote_bytes = self.provider.get(path)?;
         // A file deleted locally mid-pass has nothing to protect: the planner pulls a remote
         // edit over a local deletion anyway. So "still absent" is as good as "still planned".
@@ -63,8 +65,15 @@ impl SyncEngine {
             report.defer(path, DeferralReason::LocalEditDuringPass);
             return Ok(());
         }
-        state.mark_synced(path, content_revision(&remote_bytes), remote_revision);
-        self.pull_sidecar_of(path, remote_all, state)?;
+        // Revision and fingerprint both come from the listing. If the file changed between the
+        // listing and the download, the next listing's fingerprint differs and it is re-priced.
+        state.mark_synced(
+            path,
+            content_revision(&remote_bytes),
+            listed.revision,
+            Some(listed.remote_fingerprint),
+        );
+        self.pull_sidecar_of(path, state)?;
         report.pulled.push(path.to_string());
         Ok(())
     }
@@ -94,8 +103,16 @@ impl SyncEngine {
                     report.defer(path, DeferralReason::LocalEditDuringPass);
                     return Ok(());
                 }
-                self.push_file(path, state)?;
-                self.push_sidecar_of(path, state)?;
+                // Not listed, so these expect the path still absent: recreated remotely
+                // meanwhile, the next pass plans both versions.
+                // Sidecar first, as for a planned Push.
+                if self.push_sidecar_of(path, state)?
+                    == RemoteWriteOutcome::RemoteChangedSinceListing
+                    || self.push_file(path, state)? == RemoteWriteOutcome::RemoteChangedSinceListing
+                {
+                    report.defer(path, DeferralReason::RemoteChangedSinceListing);
+                    return Ok(());
+                }
                 report.pushed.push(path.to_string());
                 return Ok(());
             }
@@ -141,20 +158,15 @@ impl SyncEngine {
         let merge_outcome = if is_note_md(path) {
             // `merge_note` folds a mid-pass edit into the sidecar before merging.
             self.merge_note(path, remote_all, state, report)?
+        } else if is_embedding_sidecar(path) {
+            self.resolve_embedding_conflict(path, state)?
         } else {
-            let applied = if is_embedding_sidecar(path) {
-                self.resolve_embedding_conflict(path, state)?
-            } else {
-                self.resolve_conflict(path, state)?
-            };
-            BothSidesChangedOutcome::from_conflict_resolution(applied)
+            self.resolve_conflict(path, state)?
         };
         match merge_outcome {
             BothSidesChangedOutcome::Merged => report.merged.push(path.to_string()),
             BothSidesChangedOutcome::Conflicted => report.conflicted.push(path.to_string()),
-            BothSidesChangedOutcome::Deferred => {
-                report.defer(path, DeferralReason::LocalEditDuringPass)
-            }
+            BothSidesChangedOutcome::Deferred(reason) => report.defer(path, reason),
         }
         Ok(())
     }

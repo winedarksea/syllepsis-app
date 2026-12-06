@@ -979,6 +979,10 @@ export interface SyncReport {
   deleted_local: string[];
   deleted_remote: string[];
   skipped: number;
+  /** Paths left for the next pass (an edit landed mid-pass, here or on the remote). */
+  deferred: { path: string; reason: 'LocalEditDuringPass' | 'RemoteChangedSinceListing' }[];
+  /** Cloud-index fragments that could not be read; their files were downloaded instead. */
+  unreadable_index_fragments: { path: string; reason: string }[];
 }
 
 /** Payload of the `cloud-sync-finished` event (a backgrounded "Sync now" completing). */

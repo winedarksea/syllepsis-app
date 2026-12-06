@@ -3,8 +3,12 @@ use crate::error::CoreResult;
 use crate::markdown::frontmatter;
 use crate::model::ObjectType;
 use crate::storage::{Book, NoteStore};
-use crate::sync::cloud_index::IndexedLocalFolderSync;
+use crate::sync::indexed_local_folder::IndexedLocalFolderSync;
 use crate::sync::local_folder::content_revision;
+use crate::sync::provider::{
+    DeleteOutcome, PutOutcome, PutReceipt, RemoteEntry, RemoteExpectation, RemoteFingerprint,
+    RemoteListing, RemoteListingRequest,
+};
 use crate::sync::{actor_id_for, sidecar_rel_path, LocalFolderSync};
 use chrono::Utc;
 use std::path::Path;
@@ -38,18 +42,24 @@ impl Device {
     /// A human-readable engine over the fragment-aware [`IndexedLocalFolderSync`] test double,
     /// returned alongside a handle to its content-fetch counter (the bandwidth metric).
     fn indexed_engine(&self) -> (SyncEngine, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
-        let provider = IndexedLocalFolderSync::open(&self.remote).unwrap();
+        let provider = self.indexed_provider();
         let counter = provider.get_count_handle();
+        (self.indexed_engine_over(provider), counter)
+    }
+    /// The fragment-aware double over this device's remote, for a test to set hooks on.
+    fn indexed_provider(&self) -> IndexedLocalFolderSync {
+        IndexedLocalFolderSync::open(&self.remote).unwrap()
+    }
+    fn indexed_engine_over(&self, provider: IndexedLocalFolderSync) -> SyncEngine {
         let actor = actor_id_for(self.book.root.as_path()).unwrap();
-        let engine = SyncEngine::new_human_readable_remote(
+        SyncEngine::new_human_readable_remote(
             self.book.root.clone(),
             Box::new(provider),
             actor,
             &self.cfg,
             self.book.metadata.book_id.clone(),
             "",
-        );
-        (engine, counter)
+        )
     }
     fn sync(&self) -> SyncReport {
         self.engine().sync().unwrap()
@@ -87,6 +97,23 @@ fn two_devices_with(cfg: SyncConfig) -> (tempfile::TempDir, Device, Device) {
     )
 }
 
+/// The one fingerprint a scripted (hostile) remote reports for every file.
+fn fixed_remote_fingerprint() -> RemoteFingerprint {
+    RemoteFingerprint {
+        size: 0,
+        modified: None,
+        etag: Some("scripted".into()),
+    }
+}
+
+/// What a scripted remote answers to every put.
+fn accepted_put(revision: &str) -> PutOutcome {
+    PutOutcome::Written(PutReceipt {
+        revision: revision.to_string(),
+        remote_fingerprint: Some(fixed_remote_fingerprint()),
+    })
+}
+
 fn body_of(book: &Book, id: &crate::id::NoteId) -> String {
     book.store.read_note(id).unwrap().body
 }
@@ -117,6 +144,8 @@ fn serialized_with_body(book: &Book, id: &crate::id::NoteId, body: &str) -> Stri
 mod basic;
 mod delete_safety;
 mod indexed;
+mod indexed_fingerprint_learning;
+mod indexed_preconditions;
 mod local_apply_gate;
 mod locked;
 mod merge_conflicts;

@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use super::local_apply_gate::LocalApplyOutcome;
+use super::remote_writes::{PendingSyncMark, RemoteWriteOutcome};
 use super::SyncEngine;
 use crate::error::{CoreError, CoreResult};
 use crate::markdown::frontmatter;
@@ -18,39 +19,72 @@ use crate::sync::{
     sidecar_rel_path,
 };
 
+/// What happened to a note's sidecar when the note was put.
+pub(super) enum SidecarPut {
+    /// Human-readable engine, or no local sidecar: nothing to put.
+    NotSynced,
+    Written(PendingSyncMark),
+    RemoteChangedSinceListing,
+}
+
 impl SyncEngine {
-    pub(super) fn push_file(&self, rel: &str, state: &mut SyncState) -> CoreResult<()> {
-        let bytes = std::fs::read(self.full_contained(rel)?)?;
-        let rev = self.provider.put(rel, &bytes)?;
-        state.mark_synced(rel, content_revision(&bytes), rev);
-        Ok(())
-    }
-
-    pub(super) fn push_sidecar_of(&self, note_path: &str, state: &mut SyncState) -> CoreResult<()> {
-        if !self.sync_crdt_sidecars {
-            return Ok(());
-        }
-        if let Some(sidecar) = sidecar_rel_path(note_path) {
-            if self.full_contained(&sidecar)?.exists() {
-                self.push_file(&sidecar, state)?;
+    /// Push the local file at `rel` if the remote still holds what the listing saw, and mark it
+    /// synced. Refused: nothing is marked; the caller defers.
+    pub(super) fn push_file(
+        &self,
+        rel: &str,
+        state: &mut SyncState,
+    ) -> CoreResult<RemoteWriteOutcome> {
+        match self.put_local_file_as_listed(rel)? {
+            Some(mark) => {
+                mark.record(state);
+                Ok(RemoteWriteOutcome::Written)
             }
+            None => Ok(RemoteWriteOutcome::RemoteChangedSinceListing),
         }
-        Ok(())
     }
 
-    pub(super) fn pull_sidecar_of(
+    /// Put the note's local sidecar (CRDT-sidecar engine only, if it exists), returning its mark
+    /// unrecorded so a caller can record it once the note's resolution has landed.
+    pub(super) fn put_local_sidecar_of(&self, note_path: &str) -> CoreResult<SidecarPut> {
+        if !self.sync_crdt_sidecars {
+            return Ok(SidecarPut::NotSynced);
+        }
+        let Some(sidecar) = sidecar_rel_path(note_path) else {
+            return Ok(SidecarPut::NotSynced);
+        };
+        if !self.full_contained(&sidecar)?.exists() {
+            return Ok(SidecarPut::NotSynced);
+        }
+        Ok(match self.put_local_file_as_listed(&sidecar)? {
+            Some(mark) => SidecarPut::Written(mark),
+            None => SidecarPut::RemoteChangedSinceListing,
+        })
+    }
+
+    pub(super) fn push_sidecar_of(
         &self,
         note_path: &str,
-        remote_all: &BTreeMap<String, String>,
         state: &mut SyncState,
-    ) -> CoreResult<()> {
+    ) -> CoreResult<RemoteWriteOutcome> {
+        Ok(match self.put_local_sidecar_of(note_path)? {
+            SidecarPut::NotSynced => RemoteWriteOutcome::Written,
+            SidecarPut::Written(mark) => {
+                mark.record(state);
+                RemoteWriteOutcome::Written
+            }
+            SidecarPut::RemoteChangedSinceListing => RemoteWriteOutcome::RemoteChangedSinceListing,
+        })
+    }
+
+    pub(super) fn pull_sidecar_of(&self, note_path: &str, state: &mut SyncState) -> CoreResult<()> {
         if !self.sync_crdt_sidecars {
             return Ok(());
         }
         let Some(sidecar) = sidecar_rel_path(note_path) else {
             return Ok(());
         };
-        let Some(rev) = remote_all.get(&sidecar) else {
+        let Some(listed) = self.listed_version(&sidecar) else {
             return Ok(());
         };
         let bytes = self.provider.get(&sidecar)?;
@@ -68,7 +102,12 @@ impl SyncEngine {
             Ok(())
         })?;
         if kept {
-            state.mark_synced(&sidecar, content_revision(&bytes), rev);
+            state.mark_synced(
+                &sidecar,
+                content_revision(&bytes),
+                listed.revision,
+                Some(listed.remote_fingerprint),
+            );
         }
         Ok(())
     }
@@ -115,6 +154,10 @@ impl SyncEngine {
 
     /// Forget a note's sidecar state and (when `from_remote`) delete it remotely; local files are
     /// left alone (see [`Self::unlink_local_sidecar`]).
+    ///
+    /// A remote sidecar rewritten since the listing is left in place: the note it belongs to is
+    /// already gone remotely, so it is an orphan that only a reappearing note would read, and
+    /// then only after the trust check against that note's body.
     pub(super) fn forget_sidecar(
         &self,
         note_path: &str,
@@ -125,8 +168,14 @@ impl SyncEngine {
             return Ok(());
         }
         if let Some(sidecar) = sidecar_rel_path(note_path) {
-            if from_remote {
-                self.provider.delete(&sidecar)?;
+            if from_remote
+                && self.delete_remote_as_listed(&sidecar)?
+                    == RemoteWriteOutcome::RemoteChangedSinceListing
+            {
+                tracing::warn!(
+                    sidecar,
+                    "remote sidecar changed since listing; left in place"
+                );
             }
             state.forget(&sidecar);
         }

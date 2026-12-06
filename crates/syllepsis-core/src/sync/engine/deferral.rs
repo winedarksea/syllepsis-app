@@ -14,6 +14,9 @@ pub enum DeferralReason {
     /// The local file changed (an editor save) after the pass read it, so applying the pass's
     /// result would have overwritten or trashed that change.
     LocalEditDuringPass,
+    /// The remote file changed (another device, an outside tool) after the pass listed it, so
+    /// the planned put or delete would have overwritten or removed that change unseen.
+    RemoteChangedSinceListing,
 }
 
 /// One deferred path and why.

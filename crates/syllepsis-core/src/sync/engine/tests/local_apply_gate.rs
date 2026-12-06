@@ -3,7 +3,6 @@
 //! merges or defers instead of overwriting. Each test then runs clean passes to show convergence.
 
 use super::*;
-use crate::sync::provider::RemoteEntry;
 use crate::sync::{DeferralReason, DeferredSyncPath, LocalApplyGate};
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::sync::Mutex;
@@ -39,8 +38,8 @@ impl SyncProvider for ArmingRemote {
     fn name(&self) -> &str {
         self.inner.name()
     }
-    fn list(&self) -> CoreResult<Vec<RemoteEntry>> {
-        self.inner.list()
+    fn list(&self, request: &RemoteListingRequest) -> CoreResult<RemoteListing> {
+        self.inner.list(request)
     }
     fn get(&self, path: &str) -> CoreResult<Vec<u8>> {
         if path == self.arm_on_get_of {
@@ -48,11 +47,26 @@ impl SyncProvider for ArmingRemote {
         }
         self.inner.get(path)
     }
-    fn put(&self, path: &str, bytes: &[u8]) -> CoreResult<String> {
-        self.inner.put(path, bytes)
+    fn current_fingerprint(
+        &self,
+        path: &str,
+    ) -> CoreResult<Option<crate::sync::provider::RemoteFingerprint>> {
+        self.inner.current_fingerprint(path)
     }
-    fn delete(&self, path: &str) -> CoreResult<()> {
-        self.inner.delete(path)
+    fn put_if_remote_unchanged(
+        &self,
+        path: &str,
+        bytes: &[u8],
+        expected: &RemoteExpectation,
+    ) -> CoreResult<PutOutcome> {
+        self.inner.put_if_remote_unchanged(path, bytes, expected)
+    }
+    fn delete_if_remote_unchanged(
+        &self,
+        path: &str,
+        expected: &RemoteExpectation,
+    ) -> CoreResult<DeleteOutcome> {
+        self.inner.delete_if_remote_unchanged(path, expected)
     }
 }
 
@@ -134,7 +148,7 @@ fn assert_not_marked_synced_with(device: &Device, rel: &str, bytes: &str) {
     );
 }
 
-fn note_bodies(device: &Device) -> Vec<String> {
+pub(super) fn note_bodies(device: &Device) -> Vec<String> {
     device.book.store.refresh().unwrap();
     let mut bodies: Vec<String> = device
         .book
@@ -149,7 +163,7 @@ fn note_bodies(device: &Device) -> Vec<String> {
 }
 
 /// Clean passes until both devices agree; the final pass on each must be a no-op.
-fn assert_converges(a: &Device, b: &Device, sync: fn(&Device) -> SyncReport) {
+pub(super) fn assert_converges(a: &Device, b: &Device, sync: fn(&Device) -> SyncReport) {
     sync(b);
     sync(a);
     sync(b);
@@ -266,16 +280,22 @@ fn save_racing_a_note_merge_write_is_deferred_then_merged() {
         std::fs::read_to_string(note_file(&b.book, &id)).unwrap(),
         saved
     );
-    // Nothing of the abandoned merge was written: no conflict copy either.
+    // The local variant's copy went to disk before the gated live write, outside its hash
+    // check, so the deferral kept the pre-save body instead of losing it.
     assert_eq!(
         note_bodies(&b),
-        vec!["saved while the merge waited".to_string()]
+        vec![
+            "local edit before pass".to_string(),
+            "saved while the merge waited".to_string()
+        ]
     );
     assert_not_marked_synced_with(&b, &rel, &saved);
 
     // The next pass merges the save itself (kept as a copy beside the adopted remote body).
     assert!(hr_sync(&b).conflicted.contains(&rel));
-    assert!(note_bodies(&b).contains(&"saved while the merge waited".to_string()));
+    let bodies = note_bodies(&b);
+    assert!(bodies.contains(&"saved while the merge waited".to_string()));
+    assert!(bodies.contains(&"local edit before pass".to_string()));
     assert_converges(&a, &b, hr_sync);
 }
 
@@ -313,9 +333,15 @@ fn save_racing_a_conflict_copy_write_is_deferred_then_resolved() {
             .filter(|name| name.starts_with("data") && name != rel)
             .collect()
     };
-    assert!(
-        conflict_copies(&b).is_empty(),
-        "no copy of an abandoned resolution"
+    // The local variant loses to the remote one, so its copy went to disk before the gated live
+    // write, outside its hash check: the deferral cannot lose the pre-save bytes.
+    let copies_after_deferral: Vec<String> = conflict_copies(&b)
+        .into_iter()
+        .map(|name| std::fs::read_to_string(b.book.root.join(name)).unwrap())
+        .collect();
+    assert_eq!(
+        copies_after_deferral,
+        vec!["local edit before pass".to_string()]
     );
     assert_not_marked_synced_with(&b, rel, &saved);
 
@@ -326,7 +352,14 @@ fn save_racing_a_conflict_copy_write_is_deferred_then_resolved() {
         .map(|name| std::fs::read_to_string(b.book.root.join(name)).unwrap())
         .collect();
     variants.sort();
-    assert_eq!(variants, vec!["remote edit".to_string(), saved]);
+    assert_eq!(
+        variants,
+        vec![
+            "local edit before pass".to_string(),
+            "remote edit".to_string(),
+            saved
+        ]
+    );
     assert_converges(&a, &b, hr_sync);
 }
 

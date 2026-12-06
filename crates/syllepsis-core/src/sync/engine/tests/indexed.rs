@@ -142,12 +142,16 @@ fn indexed_pre_index_books_fall_back_then_go_cheap() {
         "first pass hashes unindexed files"
     );
 
-    let (b_engine2, b_count2) = b.indexed_engine();
-    assert!(b_engine2.sync().unwrap().is_noop());
+    // Files that already matched were recorded without a fingerprint (the pricing download does
+    // not bind the listed one), so the second pass downloads them once more and learns it.
+    assert!(b.indexed_engine().0.sync().unwrap().is_noop());
+
+    let (b_engine3, b_count3) = b.indexed_engine();
+    assert!(b_engine3.sync().unwrap().is_noop());
     assert_eq!(
-        b_count2.load(Relaxed),
+        b_count3.load(Relaxed),
         0,
-        "second pass is cheap once a fragment exists"
+        "the next pass is cheap once the fragment carries every fingerprint"
     );
 }
 

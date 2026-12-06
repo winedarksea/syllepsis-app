@@ -22,11 +22,12 @@ use syllepsis_core::id::NoteId;
 use syllepsis_core::markdown::split_frontmatter;
 use syllepsis_core::storage::{layout, Book, BookMetadata, NoteStore};
 use syllepsis_core::sync::{
-    build_remote_entries, content_revision, fragment_path, is_cloud_index_path,
-    latest_note_activity, list_activity, prune_activity, summarize_activity, CloudIndex,
-    CloudIndexFragment, IndexEntry, ListedRemoteFile, ManagedCloudSyncEngine, ManagedObjectEntry,
-    ManagedObjectStore, NoteSyncActivity, RemoteEntry, RemoteRevision, SyncActivityEvent,
-    SyncActivitySummary, SyncEngine, SyncProvider, SyncProviderDescriptor, SyncReport,
+    build_remote_listing, content_revision, fragment_path, latest_note_activity, list_activity,
+    prune_activity, summarize_activity, CloudIndexFragment, DeleteOutcome, IndexEntry,
+    ListedRemoteFile, ManagedCloudSyncEngine, ManagedObjectEntry, ManagedObjectStore,
+    NoteSyncActivity, PutOutcome, RemoteExpectation, RemoteListing, RemoteListingRequest,
+    SyncActivityEvent, SyncActivitySummary, SyncEngine, SyncProvider, SyncProviderDescriptor,
+    SyncReport,
 };
 
 use crate::secrets::{KeyringVaultStore, SyncTokens, VaultStore};
@@ -50,6 +51,7 @@ const CLOUD_BOOK_LAYOUT_HUMAN_READABLE: &str = "human_readable";
 const CLOUD_BOOK_LAYOUT_LEGACY_MANAGED: &str = "legacy_managed";
 
 mod activity;
+mod conditional_write;
 mod credentials;
 mod delete;
 mod folder_naming;
@@ -83,6 +85,8 @@ pub use upload::*;
 
 #[cfg(test)]
 mod tests_activity;
+#[cfg(test)]
+mod tests_conditional_write;
 #[cfg(test)]
 mod tests_credentials;
 #[cfg(test)]
