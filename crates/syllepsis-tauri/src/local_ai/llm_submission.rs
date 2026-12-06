@@ -16,6 +16,7 @@ use syllepsis_core::llm::{
     LlmCancellationFlag, LlmTask, Proposal, LLM_GENERATION_CANCELLED_MESSAGE,
 };
 use syllepsis_core::model::Note;
+use syllepsis_core::pinlock::BookKey;
 
 use super::lanes::{lock_worker_state, Lane};
 use super::LocalAiWorker;
@@ -34,6 +35,9 @@ pub(super) struct LlmJob {
     pub(super) task: LlmTask,
     pub(super) model_override: Option<ModelRef>,
     pub(super) options: LlmTaskOptions,
+    /// The PIN session key, so a stored note that is PIN-locked can be read in memory. `None`
+    /// refuses a locked note (core `read_note_for_llm`).
+    pub(super) pin_key: Option<BookKey>,
     /// Set by the lane when it picks the job up; the submitter's timeout counts from here.
     pub(super) started_running_at: Arc<OnceLock<Instant>>,
     pub(super) response: mpsc::SyncSender<Result<Proposal, String>>,
@@ -48,7 +52,8 @@ impl LlmJob {
 impl LocalAiWorker {
     /// Takes paths, not `&Book`, so callers release the book lock before blocking on a generation
     /// that can take minutes; the generation lane opens the book itself. `timeout` is the book's
-    /// `llm.local_job_timeout_seconds`; cancel through `options.cancellation`.
+    /// `llm.local_job_timeout_seconds`; cancel through `options.cancellation`. `pin_key` is the PIN
+    /// session key, needed only when the note is PIN-locked.
     #[allow(clippy::too_many_arguments)]
     pub fn submit_llm_path(
         &self,
@@ -59,6 +64,7 @@ impl LocalAiWorker {
         model_override: Option<ModelRef>,
         options: LlmTaskOptions,
         timeout: Duration,
+        pin_key: Option<BookKey>,
     ) -> Result<Proposal, String> {
         self.submit_llm_job(
             book_root,
@@ -68,6 +74,7 @@ impl LocalAiWorker {
             model_override,
             options,
             timeout,
+            pin_key,
         )
     }
 
@@ -91,6 +98,7 @@ impl LocalAiWorker {
             model_override,
             options,
             timeout,
+            None,
         )
     }
 
@@ -104,6 +112,7 @@ impl LocalAiWorker {
         model_override: Option<ModelRef>,
         options: LlmTaskOptions,
         timeout: Duration,
+        pin_key: Option<BookKey>,
     ) -> Result<Proposal, String> {
         let (response_tx, response_rx) = mpsc::sync_channel(1);
         let started_running_at = Arc::new(OnceLock::new());
@@ -120,6 +129,7 @@ impl LocalAiWorker {
                 task,
                 model_override,
                 options,
+                pin_key,
                 started_running_at: Arc::clone(&started_running_at),
                 response: response_tx,
             });

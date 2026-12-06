@@ -117,9 +117,14 @@ fn a_job_cancelled_while_queued_never_reaches_either_route() {
         let options = LlmTaskOptions::default();
         options.cancellation.cancel();
 
-        let error =
-            run_queued_llm_job_inner(&state, &rewrite_request(&note.id), &options, &book_root)
-                .unwrap_err();
+        let error = run_queued_llm_job_inner(
+            &state,
+            &rewrite_request(&note.id),
+            &options,
+            &book_root,
+            None,
+        )
+        .unwrap_err();
 
         assert!(error.contains("cancelled"), "{error}");
     }
@@ -139,7 +144,7 @@ fn a_cancel_that_races_the_store_stays_cancelled_and_points_at_the_stored_result
 
     record_stored_result(
         &mut cancelled,
-        proposal.clone(),
+        Some(proposal.clone()),
         StoredJobResult {
             commentary_id: "commentary".into(),
             auto_applied: false,
@@ -160,7 +165,7 @@ fn a_cancel_that_races_the_store_stays_cancelled_and_points_at_the_stored_result
     let mut running = record(QueuedLlmJobStatus::Running);
     record_stored_result(
         &mut running,
-        proposal,
+        Some(proposal),
         StoredJobResult {
             commentary_id: "commentary".into(),
             auto_applied: false,

@@ -1,4 +1,8 @@
 //! Commands for commentary child objects.
+//!
+//! Listing and applying pass the PIN session key to core, so the sealed commentary of a PIN-locked
+//! note the user unlocked can be read and applied (decision 6); without a key core refuses or
+//! blanks it.
 
 use tauri::State;
 
@@ -6,6 +10,7 @@ use syllepsis_core::app::{commentary as app, dto::NoteDto};
 use syllepsis_core::model::CommentaryKind;
 
 use crate::book_lock::with_book;
+use crate::commands::pinlock::{present, session_key_for_book};
 use crate::state::AppState;
 
 #[tauri::command]
@@ -15,8 +20,14 @@ pub fn list_commentary(
     include_resolved: Option<bool>,
 ) -> Result<Vec<app::CommentarySummary>, String> {
     with_book!(state, book, {
-        app::list_commentary(book, &parent_note_id, include_resolved.unwrap_or(false))
-            .map_err(|error| error.to_string())
+        let pin_key = session_key_for_book(&state, book);
+        app::list_commentary_with_pin_key(
+            book,
+            &parent_note_id,
+            include_resolved.unwrap_or(false),
+            pin_key.as_ref(),
+        )
+        .map_err(|error| error.to_string())
     })
 }
 
@@ -54,11 +65,20 @@ pub fn apply_commentary(
     options: Option<app::ApplyCommentaryOptions>,
 ) -> Result<NoteDto, String> {
     with_book!(state, book, {
-        let updated = app::apply_commentary(book, &commentary_id, options.unwrap_or_default())
-            .map_err(|error| error.to_string())?;
+        let pin_key = session_key_for_book(&state, book);
+        let updated = app::apply_commentary_with_pin_key(
+            book,
+            &commentary_id,
+            options.unwrap_or_default(),
+            pin_key.as_ref(),
+        )
+        .map_err(|error| error.to_string())?;
+        // Skips PIN-locked notes itself: no embedding is derived from their text.
         let _ = state.local_ai.enqueue_note(book, updated.id.clone(), false);
         state.invalidate_graph_corpus();
-        Ok(updated)
+        // Core returns a PIN-locked parent blanked; the editor needs the unlocked text back.
+        let mut session = state.pin_session.lock().unwrap();
+        Ok(present(book, updated, &mut session))
     })
 }
 

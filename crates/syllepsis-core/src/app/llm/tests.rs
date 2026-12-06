@@ -159,6 +159,7 @@ fn cloud_completion_wraps_as_live_provider_labeled_proposal() {
             base_body_sha256: Some("abc123".into()),
             base_summary_sha256: Some("def456".into()),
         },
+        None,
     )
     .unwrap();
 

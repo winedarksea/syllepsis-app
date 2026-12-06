@@ -74,6 +74,7 @@ impl LlmLaneRunner for OnnxLlmRunner {
                 job.task,
                 job.model_override.clone(),
                 &job.options,
+                job.pin_key.as_ref(),
             ),
             LlmJobPayload::Inline(note) => {
                 app::llm::generate_proposal_for_note_with_service_and_options(

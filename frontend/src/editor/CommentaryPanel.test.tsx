@@ -199,4 +199,50 @@ describe('CommentaryPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
     await waitFor(() => expect(order).toEqual(['save', 'apply']));
   });
+
+  it('shows sealed commentary of a PIN-locked note as sealed and re-lists once the note is unlocked', async () => {
+    const sealedCommentary: CommentarySummary = {
+      ...summaryCommentary,
+      body: '',
+      sealed: true,
+      metadata: { ...summaryCommentary.metadata, target_field: 'body', task: 'rewrite' },
+    };
+    const openedCommentary: CommentarySummary = {
+      ...sealedCommentary,
+      body: 'The unsealed rewrite.',
+      sealed: false,
+    };
+    mocks.listCommentary
+      .mockResolvedValueOnce([sealedCommentary])
+      .mockResolvedValueOnce([openedCommentary]);
+    const lockedNote = { ...note(), pin_locked: true, unlocked: false, body: '' } as NoteDto;
+
+    const { rerender } = render(
+      <CommentaryPanel
+        note={lockedNote}
+        currentBody=""
+        focusId="commentary-1"
+        onClose={() => {}}
+        onApplied={() => {}}
+      />,
+    );
+
+    await waitFor(() => expect(screen.getByRole('dialog')).not.toBeNull());
+    expect(screen.getAllByText(/Sealed with this PIN-locked note/).length).toBeGreaterThan(0);
+    expect((screen.getByRole('button', { name: 'Apply' }) as HTMLButtonElement).disabled).toBe(true);
+
+    rerender(
+      <CommentaryPanel
+        note={{ ...lockedNote, unlocked: true, body: 'Parent body' }}
+        currentBody="Parent body"
+        focusId="commentary-1"
+        onClose={() => {}}
+        onApplied={() => {}}
+      />,
+    );
+
+    await waitFor(() => expect(mocks.listCommentary).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.queryAllByText(/Sealed with this PIN-locked note/)).toHaveLength(0));
+    expect((screen.getByRole('button', { name: 'Apply' }) as HTMLButtonElement).disabled).toBe(false);
+  });
 });

@@ -183,6 +183,8 @@ export interface CommentarySummary {
   metadata: CommentaryMetadata;
   created: string;
   updated: string;
+  /** Still sealed with its PIN-locked note (session locked): body and base text are blank. */
+  sealed?: boolean;
 }
 
 export interface ApplyCommentaryOptions {

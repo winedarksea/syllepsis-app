@@ -5,6 +5,8 @@
 mod queued_jobs;
 #[cfg(test)]
 mod tests_job_book_and_cancel;
+#[cfg(test)]
+mod tests_pin_locked_jobs;
 
 pub use queued_jobs::*;
 

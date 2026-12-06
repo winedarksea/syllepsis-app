@@ -85,6 +85,16 @@ describe('LlmToolsMenu', () => {
     expect(screen.getByText(/commentary proposals to review/i)).toBeTruthy();
   });
 
+  it('cannot be opened for a PIN-locked note the user has not unlocked', () => {
+    render(<LlmToolsMenu noteId="note-1" disabledReason="Unlock this PIN-locked note to run AI tools on it" />);
+
+    const toolsButton = screen.getByRole('button', { name: /tools/i }) as HTMLButtonElement;
+    expect(toolsButton.disabled).toBe(true);
+    expect(toolsButton.title).toMatch(/unlock/i);
+    fireEvent.click(toolsButton);
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
   it('serializes rewrite options into a queued job request', async () => {
     render(<LlmToolsMenu noteId="note-1" />);
 

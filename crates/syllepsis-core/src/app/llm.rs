@@ -4,8 +4,12 @@
 //! Generation and acceptance are separate so the human stays in the loop. Every result is stored
 //! as a commentary proposal ([`store_llm_result_as_commentary`]) and applied only through
 //! [`crate::app::commentary::apply_commentary`], so one path carries the stale-base, lock, and
-//! fact-check guards; `auto_accept` uses that same path. PIN-locked notes are refused before any
-//! prompt is built: their body is ciphertext and nothing derived from it may be written in clear.
+//! fact-check guards; `auto_accept` uses that same path.
+//!
+//! PIN-locked notes (decision 6, privacy-security.md): a stored note's body is ciphertext, so the
+//! caller passes the PIN session's key (`pin_key`). With it the note is decrypted in memory for
+//! the prompt and its results are stored sealed; without it the note is refused before any prompt
+//! is built, so a note that is still locked is never sent to any model.
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -19,11 +23,14 @@ use crate::llm::selection::select_llm_provider;
 use crate::llm::{LlmService, LlmTask, Proposal};
 use crate::model::Note;
 use crate::onnx::{manifest, ModelCache};
+use crate::pinlock::BookKey;
 use crate::storage::{Book, NoteStore};
 
 mod results;
 
-pub use results::{store_llm_result_as_commentary, StoredLlmResult};
+pub use results::{
+    store_llm_result_as_commentary, store_llm_result_as_commentary_with_pin_key, StoredLlmResult,
+};
 
 /// A snapshot of the LLM configuration for the management UI.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -220,17 +227,20 @@ pub fn prepare_cloud_prompt(
         task,
         model_override,
         &LlmTaskOptions::default(),
+        None,
     )
 }
 
+/// `pin_key` is the PIN session's key, used only when the note is PIN-locked (see module doc).
 pub fn prepare_cloud_prompt_with_options(
     book: &Book,
     note_id: &str,
     task: LlmTask,
     model_override: Option<ModelRef>,
     options: &LlmTaskOptions,
+    pin_key: Option<&BookKey>,
 ) -> CoreResult<CloudLlmPrompt> {
-    let note = book.store.read_note(&NoteId::parse(note_id)?)?;
+    let note = read_note_for_llm(book, &NoteId::parse(note_id)?, pin_key)?;
     prepare_cloud_prompt_for_note_with_options(book, &note, task, model_override, options)
 }
 
@@ -268,10 +278,12 @@ pub fn prepare_cloud_prompt_for_note_with_options(
 pub fn proposal_from_cloud_completion(
     book: &Book,
     completion: CloudLlmCompletion,
+    pin_key: Option<&BookKey>,
 ) -> CoreResult<Proposal> {
     let target = NoteId::parse(&completion.target_note_id)?;
-    // The note may have been PIN-locked while the provider was running.
-    refuse_pin_locked_note(&book.store.read_note(&target)?)?;
+    // The note may have been PIN-locked while the provider was running: its result can then only
+    // be kept (sealed) by a caller holding the key.
+    read_note_for_llm(book, &target, pin_key)?;
     let model_ref = ModelRef::new(completion.provider, completion.model);
     reject_non_cloud_route(completion.task, &model_ref)?;
     let mut proposal = Proposal::new(target, completion.task, model_ref, completion.content, true);
@@ -297,9 +309,11 @@ pub fn generate_proposal_with_service(
         task,
         model_override,
         &LlmTaskOptions::default(),
+        None,
     )
 }
 
+/// `pin_key` is the PIN session's key, used only when the note is PIN-locked (see module doc).
 pub fn generate_proposal_with_service_and_options(
     book: &Book,
     service: &LlmService,
@@ -307,8 +321,9 @@ pub fn generate_proposal_with_service_and_options(
     task: LlmTask,
     model_override: Option<ModelRef>,
     options: &LlmTaskOptions,
+    pin_key: Option<&BookKey>,
 ) -> CoreResult<Proposal> {
-    let note = book.store.read_note(&NoteId::parse(note_id)?)?;
+    let note = read_note_for_llm(book, &NoteId::parse(note_id)?, pin_key)?;
     generate_proposal_for_note_with_service_and_options(
         book,
         service,
@@ -346,12 +361,34 @@ pub fn generate_proposal_for_note_with_service_and_options(
     Ok(proposal)
 }
 
+/// The stored note as plaintext an LLM may read. A PIN-locked note is decrypted in memory with
+/// `pin_key` (strictly: no stale-copy recovery, so a model never works from an older body); with no
+/// key it is refused. The decrypted copy is never saved from here.
+pub fn read_note_for_llm(
+    book: &Book,
+    note_id: &NoteId,
+    pin_key: Option<&BookKey>,
+) -> CoreResult<Note> {
+    let stored = book.store.read_note(note_id)?;
+    if !stored.is_pin_locked() {
+        return Ok(stored);
+    }
+    match pin_key {
+        Some(key) => crate::pinlock::decrypt_note(&stored, key),
+        None => {
+            refuse_pin_locked_note(&stored)?;
+            Ok(stored)
+        }
+    }
+}
+
 /// A PIN-locked note's summary/body are ciphertext: prompting on them is meaningless, and any
-/// result would land in clear text beside the encrypted note.
+/// result would land in clear text beside the encrypted note. Callers holding the PIN session key
+/// decrypt first ([`read_note_for_llm`]); a transient (import) note is never locked.
 pub(crate) fn refuse_pin_locked_note(note: &Note) -> CoreResult<()> {
     if note.is_pin_locked() {
         return Err(CoreError::Locked(
-            "this note is PIN-locked; AI tools cannot read or change it".to_string(),
+            "this note is PIN-locked; unlock it before running AI tools on it".to_string(),
         ));
     }
     Ok(())
@@ -444,6 +481,8 @@ fn output_contract(task: LlmTask) -> &'static str {
 mod tests;
 #[cfg(test)]
 mod tests_body_archive_and_summary_staleness;
+#[cfg(test)]
+mod tests_pin_locked;
 #[cfg(test)]
 mod tests_results;
 #[cfg(test)]

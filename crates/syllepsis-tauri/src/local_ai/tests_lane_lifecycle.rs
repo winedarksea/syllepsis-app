@@ -73,6 +73,7 @@ fn submit_llm_on_thread(worker: &LocalAiWorker) -> Receiver<Result<Proposal, Str
             None,
             LlmTaskOptions::default(),
             TEST_TIMEOUT,
+            None,
         );
         let _ = result_tx.send(result);
     });

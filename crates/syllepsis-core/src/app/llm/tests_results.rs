@@ -147,6 +147,7 @@ fn a_result_for_a_note_pin_locked_during_generation_is_refused_and_not_stored() 
             base_body_sha256: proposal.base_body_sha256.clone(),
             base_summary_sha256: proposal.base_summary_sha256.clone(),
         },
+        None,
     )
     .unwrap_err();
     assert!(matches!(cloud_err, CoreError::Locked(_)), "{cloud_err}");

@@ -1,7 +1,8 @@
 //! Sealing a commentary child of a PIN-locked note under the book key.
 //!
 //! Commentary holds plaintext copies of its parent: a proposal or "previous version" body, plus
-//! merge-base metadata (`base_body`, its sha256, and a base64 CRDT snapshot of the parent). Locking
+//! merge-base metadata (`base_body`, its sha256, the summary's sha256, and a base64 CRDT snapshot
+//! of the parent). A digest of a short summary can be confirmed by guessing, so hashes count too. Locking
 //! only the parent would leave all of those on disk, synced and readable. Sealing encrypts them
 //! instead of deleting them: commentary can be user-authored, and unlocking must give it back.
 //!
@@ -20,11 +21,12 @@ const SEALED_FIELD_SEPARATOR: char = ':';
 const SEALED_BASE_BODY_FIELD: &str = "commentary_base_body";
 const SEALED_BASE_BODY_SHA256_FIELD: &str = "commentary_base_body_sha256";
 const SEALED_BASE_CRDT_SNAPSHOT_FIELD: &str = "commentary_base_crdt_snapshot";
+const SEALED_BASE_SUMMARY_SHA256_FIELD: &str = "commentary_base_summary_sha256";
 
 /// The merge-base fields that carry plaintext derived from the parent, with their AAD labels.
 fn merge_base_fields(
     metadata: &mut CommentaryMetadata,
-) -> [(&'static str, &mut Option<String>); 3] {
+) -> [(&'static str, &mut Option<String>); 4] {
     [
         (SEALED_BASE_BODY_FIELD, &mut metadata.base_body),
         (
@@ -35,7 +37,21 @@ fn merge_base_fields(
             SEALED_BASE_CRDT_SNAPSHOT_FIELD,
             &mut metadata.base_crdt_snapshot_b64,
         ),
+        (
+            SEALED_BASE_SUMMARY_SHA256_FIELD,
+            &mut metadata.base_summary_sha256,
+        ),
     ]
+}
+
+/// Builds before the summary hash was sealed left it as plain hex on sealed commentary. Hex never
+/// contains the separator, so such a value is read back as-is (it is re-sealed on the next seal)
+/// instead of failing the whole unlock.
+fn is_legacy_unsealed_summary_hash(field: &str, value: &str) -> bool {
+    field == SEALED_BASE_SUMMARY_SHA256_FIELD
+        && !value.contains(SEALED_FIELD_SEPARATOR)
+        && value.len() == 64
+        && value.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
 /// Encrypt a plaintext commentary note in place: `summary`/`body` plus every merge-base field.
@@ -67,6 +83,10 @@ pub fn unseal_commentary_note(commentary: &Note, key: &BookKey) -> CoreResult<No
     if let Some(metadata) = plain.commentary.as_mut() {
         for (field, value) in merge_base_fields(metadata) {
             if let Some(sealed) = value.take() {
+                if is_legacy_unsealed_summary_hash(field, &sealed) {
+                    *value = Some(sealed);
+                    continue;
+                }
                 let (nonce, ciphertext) =
                     sealed.split_once(SEALED_FIELD_SEPARATOR).ok_or_else(|| {
                         CoreError::PinLock(format!("malformed sealed {field} in commentary"))
@@ -101,6 +121,7 @@ mod tests {
         metadata.base_body = Some("parent plaintext".to_string());
         metadata.base_body_sha256 = Some("abc123".to_string());
         metadata.base_crdt_snapshot_b64 = Some("c25hcHNob3Q=".to_string());
+        metadata.base_summary_sha256 = Some("d".repeat(64));
         commentary.commentary = Some(metadata);
         commentary.body = "proposed rewrite".to_string();
         commentary
@@ -119,14 +140,30 @@ mod tests {
             &sealed_meta.base_body,
             &sealed_meta.base_body_sha256,
             &sealed_meta.base_crdt_snapshot_b64,
+            &sealed_meta.base_summary_sha256,
         ] {
             let value = value.as_deref().unwrap();
             assert!(!value.contains("parent plaintext") && value != "abc123");
+            assert!(!value.contains(&"d".repeat(64)));
             assert!(value.contains(SEALED_FIELD_SEPARATOR));
         }
 
         let unsealed = unseal_commentary_note(&sealed, &key()).unwrap();
         assert_eq!(unsealed, original);
+    }
+
+    #[test]
+    fn a_summary_hash_left_unsealed_by_an_older_build_still_unseals() {
+        let original = proposal_with_merge_base();
+        let mut sealed = original.clone();
+        seal_commentary_note(&mut sealed, &key()).unwrap();
+        sealed.commentary.as_mut().unwrap().base_summary_sha256 = original
+            .commentary
+            .as_ref()
+            .unwrap()
+            .base_summary_sha256
+            .clone();
+        assert_eq!(unseal_commentary_note(&sealed, &key()).unwrap(), original);
     }
 
     #[test]

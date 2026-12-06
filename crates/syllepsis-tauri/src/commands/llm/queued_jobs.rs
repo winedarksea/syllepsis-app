@@ -3,6 +3,10 @@
 //! Every finished job is stored as a commentary proposal on its target note (core
 //! `store_llm_result_as_commentary`); with `auto_accept` on, core applies it through the same
 //! path as a manual accept. There is no separate "apply the job result" command.
+//!
+//! PIN-locked notes (decision 6): the job takes the PIN session key once, when it starts. With it
+//! a locked note is read in memory and its result stored sealed; without it the job fails before
+//! the note is read. A locked note's result text is not kept in the in-memory job record either.
 
 use std::path::{Path, PathBuf};
 
@@ -15,11 +19,14 @@ use syllepsis_core::app::llm::{
 };
 use syllepsis_core::llm::prompts::{LlmTaskOptions, PromptStyleCard};
 use syllepsis_core::llm::Proposal;
+use syllepsis_core::pinlock::BookKey;
+use syllepsis_core::storage::NoteStore;
 
 use super::{
     effective_llm_execution, local_ai_paths_for_job_book, require_job_book, EffectiveLlmExecution,
 };
 use crate::book_lock::lock_book;
+use crate::commands::pinlock::session_key_for_book;
 use crate::commands::{cloud_llm, style_cards};
 use crate::state::{AppState, QueuedLlmJobRecord};
 
@@ -229,11 +236,19 @@ async fn run_queued_llm_job(
     let result = tauri::async_runtime::spawn_blocking(move || {
         let state = app_handle.state::<AppState>();
         update_job_status(&state, &job_id, QueuedLlmJobStatus::Running, None, None);
-        match run_queued_llm_job_inner(&state, &request, &options, &book_root) {
+        // Taken once: a result read with this key is sealed with it, even if the session relocks
+        // while a slow provider runs (sealing reveals nothing).
+        let pin_key = job_pin_key(&state, &book_root);
+        let pin_key = pin_key.as_ref();
+        match run_queued_llm_job_inner(&state, &request, &options, &book_root, pin_key) {
             // A cancel that raced the finish wins: the user asked for nothing to be stored.
             Ok(_) if options.cancellation.is_cancelled() => {}
             Ok(proposal) => {
-                match store_job_result(&state, &request, &job_id, &proposal, &options, &book_root) {
+                let stored = store_job_result(
+                    &state, &request, &job_id, &proposal, &options, &book_root, pin_key,
+                );
+                let proposal = proposal_for_job_record(&state, &book_root, proposal);
+                match stored {
                     Ok(stored) => {
                         let auto_applied_note_id = stored.auto_applied_note_id.clone();
                         complete_job(&state, &job_id, proposal, stored);
@@ -245,7 +260,7 @@ async fn run_queued_llm_job(
                         &state,
                         &job_id,
                         QueuedLlmJobStatus::Failed,
-                        Some(proposal),
+                        proposal,
                         Some(error),
                     ),
                 }
@@ -273,11 +288,37 @@ async fn run_queued_llm_job(
     }
 }
 
+/// The PIN session key, if the session is unlocked for the job's book (which must still be open).
+pub(super) fn job_pin_key(state: &AppState, job_book_root: &Path) -> Option<BookKey> {
+    let guard = lock_book(&state.book);
+    let book = require_job_book(guard.as_ref(), job_book_root).ok()?;
+    session_key_for_book(state, book)
+}
+
+/// The proposal as the in-memory job record may keep it: `None` for a PIN-locked target, whose
+/// result lives only in its sealed commentary and must not outlive the session in clear.
+pub(super) fn proposal_for_job_record(
+    state: &AppState,
+    job_book_root: &Path,
+    proposal: Proposal,
+) -> Option<Proposal> {
+    let guard = lock_book(&state.book);
+    let target_is_readable_in_clear = require_job_book(guard.as_ref(), job_book_root)
+        .and_then(|book| {
+            book.store
+                .read_note(&proposal.target)
+                .map_err(|error| error.to_string())
+        })
+        .is_ok_and(|note| !note.is_pin_locked());
+    target_is_readable_in_clear.then_some(proposal)
+}
+
 pub(super) fn run_queued_llm_job_inner(
     state: &AppState,
     request: &QueuedLlmJobRequest,
     options: &LlmTaskOptions,
     job_book_root: &Path,
+    pin_key: Option<&BookKey>,
 ) -> Result<Proposal, String> {
     // A job cancelled while queued must not read the note, let alone send it to a provider.
     refuse_cancelled_job(options)?;
@@ -292,6 +333,7 @@ pub(super) fn run_queued_llm_job_inner(
             request.task,
             Some(model_ref),
             options,
+            pin_key,
         ),
         EffectiveLlmExecution::Local { model_ref } => {
             refuse_cancelled_job(options)?;
@@ -305,6 +347,7 @@ pub(super) fn run_queued_llm_job_inner(
                 Some(model_ref),
                 options.clone(),
                 timeout,
+                pin_key.cloned(),
             )
         }
     }
@@ -312,13 +355,14 @@ pub(super) fn run_queued_llm_job_inner(
 
 /// Store the proposal as commentary (core may auto-apply it). An auto-applied body is a real
 /// note change, so derived data is refreshed exactly as after a manual accept.
-fn store_job_result(
+pub(super) fn store_job_result(
     state: &AppState,
     request: &QueuedLlmJobRequest,
     job_id: &str,
     proposal: &Proposal,
     options: &LlmTaskOptions,
     job_book_root: &Path,
+    pin_key: Option<&BookKey>,
 ) -> Result<StoredJobResult, String> {
     let guard = lock_book(&state.book);
     let book = require_job_book(guard.as_ref(), job_book_root)?;
@@ -330,9 +374,14 @@ fn store_job_result(
         .map(syllepsis_core::id::NoteId::parse)
         .transpose()
         .map_err(|error| error.to_string())?;
-    let stored =
-        app::store_llm_result_as_commentary(book, proposal, Some(job_id), approves_id.as_ref())
-            .map_err(|error| error.to_string())?;
+    let stored = app::store_llm_result_as_commentary_with_pin_key(
+        book,
+        proposal,
+        Some(job_id),
+        approves_id.as_ref(),
+        pin_key,
+    )
+    .map_err(|error| error.to_string())?;
     if let Some(updated) = &stored.auto_applied_note {
         let _ = state.local_ai.enqueue_note(book, updated.id.clone(), false);
         state.invalidate_graph_corpus();
@@ -358,7 +407,12 @@ pub(super) fn refuse_cancelled_job(options: &LlmTaskOptions) -> Result<(), Strin
 pub(super) const CANCELLED_AFTER_STORING_MESSAGE: &str =
     "cancelled too late: the result had already been stored as a proposal";
 
-fn complete_job(state: &AppState, job_id: &str, proposal: Proposal, stored: StoredJobResult) {
+fn complete_job(
+    state: &AppState,
+    job_id: &str,
+    proposal: Option<Proposal>,
+    stored: StoredJobResult,
+) {
     if let Some(record) = state.llm_jobs.lock().unwrap().get_mut(job_id) {
         record_stored_result(record, proposal, stored);
     }
@@ -368,7 +422,7 @@ fn complete_job(state: &AppState, job_id: &str, proposal: Proposal, stored: Stor
 /// the stored result went so the user can find (and dismiss or undo) it.
 pub(super) fn record_stored_result(
     record: &mut QueuedLlmJobRecord,
-    proposal: Proposal,
+    proposal: Option<Proposal>,
     stored: StoredJobResult,
 ) {
     if record.result.status == QueuedLlmJobStatus::Cancelled {
@@ -377,7 +431,7 @@ pub(super) fn record_stored_result(
         record.result.status = QueuedLlmJobStatus::Complete;
         record.result.error = None;
     }
-    record.result.proposal = Some(proposal);
+    record.result.proposal = proposal;
     record.result.commentary_id = Some(stored.commentary_id);
     record.result.auto_applied = stored.auto_applied;
 }

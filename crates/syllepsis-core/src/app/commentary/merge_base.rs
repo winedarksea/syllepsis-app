@@ -85,6 +85,15 @@ fn try_crdt_merge_body(
     Ok(Some(current_doc.text()))
 }
 
+/// Base text and hash only, with no CRDT snapshot, so apply replaces on a fresh base and needs an
+/// explicit replace on a stale one (PIN-locked notes are whole-body last-write-wins).
+pub(super) fn attach_text_only_merge_base(parent: &Note, metadata: &mut CommentaryMetadata) {
+    metadata.base_body_sha256 = Some(sha256_hex(&parent.body));
+    metadata.base_body = Some(parent.body.clone());
+    metadata.crdt_backend = None;
+    metadata.base_crdt_snapshot_b64 = None;
+}
+
 pub(super) fn attach_merge_base(
     book: &Book,
     parent: &Note,

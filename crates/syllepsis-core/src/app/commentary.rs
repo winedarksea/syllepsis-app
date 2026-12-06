@@ -19,10 +19,13 @@ use crate::storage::{Book, NoteStore};
 
 mod apply;
 mod merge_base;
-pub use apply::apply_commentary;
+pub(crate) mod sealed;
 #[cfg(test)]
 use apply::fact_check_passes_for;
-use merge_base::attach_merge_base;
+pub use apply::{apply_commentary, apply_commentary_with_pin_key};
+use merge_base::{attach_merge_base, attach_text_only_merge_base};
+
+use crate::pinlock::BookKey;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -41,6 +44,10 @@ pub struct CommentarySummary {
     pub metadata: CommentaryMetadata,
     pub created: chrono::DateTime<Utc>,
     pub updated: chrono::DateTime<Utc>,
+    /// Still sealed with its PIN-locked note (no session key, or it would not open): `body` and
+    /// the merge-base text are blanked rather than shown as ciphertext.
+    #[serde(default)]
+    pub sealed: bool,
 }
 
 pub fn list_commentary(
@@ -48,10 +55,22 @@ pub fn list_commentary(
     parent_note_id: &str,
     include_resolved: bool,
 ) -> CoreResult<Vec<CommentarySummary>> {
+    list_commentary_with_pin_key(book, parent_note_id, include_resolved, None)
+}
+
+/// [`list_commentary`] that opens sealed commentary with the PIN session key, so the commentary of
+/// an unlocked PIN note can be read and reviewed. Nothing is written.
+pub fn list_commentary_with_pin_key(
+    book: &Book,
+    parent_note_id: &str,
+    include_resolved: bool,
+    pin_key: Option<&BookKey>,
+) -> CoreResult<Vec<CommentarySummary>> {
     let parent = NoteId::parse(parent_note_id)?;
     let mut commentary = book
         .read_all_commentary_notes()?
         .into_iter()
+        .map(|note| sealed::readable_for_listing(note, pin_key))
         .filter_map(|note| summary_if_matches_parent(note, &parent, include_resolved))
         .collect::<Vec<_>>();
     commentary.sort_by(|a, b| b.created.cmp(&a.created));
@@ -178,6 +197,30 @@ pub fn create_proposal_commentary(
 ) -> CoreResult<NoteDto> {
     let parent = book.store.read_note(&proposal.target)?;
     refuse_commentary_on_pin_locked_parent(&parent)?;
+    let commentary = build_proposal_commentary(
+        book,
+        &parent,
+        false,
+        proposal,
+        job_id,
+        approves_commentary_id,
+    )?;
+    book.save_commentary_note(&commentary)?;
+    Ok(NoteDto::from_note(&commentary))
+}
+
+/// The commentary for an AI result, built in memory and not saved. `parent` is plaintext; when
+/// `parent_is_pin_locked` the caller seals the result before saving, and the merge base is text
+/// only: a locked note's sidecar holds ciphertext history, and refreshing it from plaintext (as
+/// the Loro base does) would write the note's text in clear.
+pub(crate) fn build_proposal_commentary(
+    book: &Book,
+    parent: &Note,
+    parent_is_pin_locked: bool,
+    proposal: &Proposal,
+    job_id: Option<&str>,
+    approves_commentary_id: Option<&NoteId>,
+) -> CoreResult<Note> {
     let mut metadata = CommentaryMetadata::new(
         parent.id.clone(),
         kind_for_task(proposal.task),
@@ -190,7 +233,11 @@ pub fn create_proposal_commentary(
     metadata.model = Some(proposal.model.clone());
     metadata.approves_commentary_id = approves_commentary_id.cloned();
     if proposal.task.replaces_body() {
-        attach_merge_base(book, &parent, &mut metadata)?;
+        if parent_is_pin_locked {
+            attach_text_only_merge_base(parent, &mut metadata);
+        } else {
+            attach_merge_base(book, parent, &mut metadata)?;
+        }
         if parent.metadata.lifecycle.lock == LockMode::UnlockDelay {
             metadata.status = CommentaryStatus::Locked;
         }
@@ -218,8 +265,7 @@ pub fn create_proposal_commentary(
     let mut commentary = book.new_commentary_note(title, metadata)?;
     commentary.body = commentary_body;
     commentary.metadata.authorship.ai_generated = true;
-    book.save_commentary_note(&commentary)?;
-    Ok(NoteDto::from_note(&commentary))
+    Ok(commentary)
 }
 
 pub fn create_previous_version_commentary(
@@ -239,6 +285,18 @@ pub fn create_previous_field_version_commentary(
     previous_text: &str,
 ) -> CoreResult<()> {
     refuse_commentary_on_pin_locked_parent(parent)?;
+    let commentary = build_previous_field_version_commentary(book, parent, field, previous_text)?;
+    book.save_commentary_note(&commentary)
+}
+
+/// The "previous version" footnote, built in memory and not saved (a PIN-locked parent's copy is
+/// sealed by the caller first: it is the note's old text).
+pub(crate) fn build_previous_field_version_commentary(
+    book: &Book,
+    parent: &Note,
+    field: CommentaryTargetField,
+    previous_text: &str,
+) -> CoreResult<Note> {
     let mut metadata = CommentaryMetadata::new(
         parent.id.clone(),
         CommentaryKind::Footnote,
@@ -255,8 +313,7 @@ pub fn create_previous_field_version_commentary(
     let mut commentary = book.new_commentary_note(title, metadata)?;
     commentary.body = previous_text.to_string();
     commentary.metadata.authorship.ai_generated = true;
-    book.save_commentary_note(&commentary)?;
-    Ok(())
+    Ok(commentary)
 }
 
 pub fn mark_parent_commentary_for_deletion(book: &Book, parent_note_id: &str) -> CoreResult<()> {
@@ -329,7 +386,7 @@ fn refuse_commentary_on_pin_locked_parent(parent: &Note) -> CoreResult<()> {
 }
 
 fn summary_if_matches_parent(
-    note: Note,
+    (note, sealed): (Note, bool),
     parent: &NoteId,
     include_resolved: bool,
 ) -> Option<CommentarySummary> {
@@ -355,6 +412,7 @@ fn summary_if_matches_parent(
         metadata,
         created: note.metadata.dates.created,
         updated: note.metadata.dates.updated,
+        sealed,
     })
 }
 

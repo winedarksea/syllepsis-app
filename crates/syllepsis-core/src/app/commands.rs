@@ -39,7 +39,7 @@ mod note_save;
 mod pin_locked_save;
 mod placement;
 mod render;
-mod save_reconcile;
+pub(crate) mod save_reconcile;
 mod table_csv;
 
 pub use book_stats::{book_stats, BookStats};

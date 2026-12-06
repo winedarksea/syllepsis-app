@@ -40,9 +40,11 @@ function humanize(s: string) {
 interface Props {
   noteId: string;
   onQueued?: (job: QueuedLlmJobResult) => void;
+  /** Set when the note cannot be sent to a model now (a PIN-locked note the user has not unlocked). */
+  disabledReason?: string;
 }
 
-export function LlmToolsMenu({ noteId, onQueued }: Props) {
+export function LlmToolsMenu({ noteId, onQueued, disabledReason }: Props) {
   // Wakes the job tray's gated poller, which stays idle while no job is in flight.
   const notifyLlmJobSubmitted = useStore((state) => state.notifyLlmJobSubmitted);
   const [open, setOpen] = useState(false);
@@ -163,7 +165,12 @@ export function LlmToolsMenu({ noteId, onQueued }: Props) {
 
   return (
     <div className="llm-tools">
-      <button className="llm-tools-btn" onClick={() => setOpen(true)} title="AI writing tools">
+      <button
+        className="llm-tools-btn"
+        onClick={() => setOpen(true)}
+        title={disabledReason ?? 'AI writing tools'}
+        disabled={!!disabledReason}
+      >
         <Icon name="auto_awesome" size={16} />
         <span>Tools</span>
       </button>

@@ -117,6 +117,7 @@ fn submit_llm(worker: &LocalAiWorker, task: LlmTask) -> Result<Proposal, String>
         None,
         LlmTaskOptions::default(),
         TEST_TIMEOUT,
+        None,
     )
 }
 

@@ -334,6 +334,17 @@ pub fn set_pin_hint(state: State<AppState>, hint: Option<String>) -> Result<PinL
     status(&state)
 }
 
+/// The PIN session's key for the open `book`, if the session is unlocked for it. Using it for an
+/// explicit user action (an AI run, an apply) counts as session activity.
+pub(crate) fn session_key_for_book(state: &AppState, book: &Book) -> Option<BookKey> {
+    let mut session = state.pin_session.lock().unwrap();
+    let key = session.key_for_book(&book.metadata.book_id).cloned();
+    if key.is_some() {
+        session.touch(SystemTime::now());
+    }
+    key
+}
+
 /// Decrypt-on-read at the tauri boundary: the one sanctioned bypass of `NoteDto::from_note`'s
 /// fail-safe blanking. If `dto` isn't PIN-locked, or the session has no key, it's returned
 /// unchanged (still blanked when locked — core itself never leaks past that). A decrypt failure

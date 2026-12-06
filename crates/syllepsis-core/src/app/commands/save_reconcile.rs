@@ -101,7 +101,7 @@ fn three_way_merge_stale_save(
 
 /// Keep a PIN-locked note's whole-body LWW sidecar in step with its new ciphertext. LWW is used
 /// regardless of the book's backend, matching `pinlock::set_note_pin_locked` and the sync engine.
-pub(super) fn refresh_pin_locked_sidecar(book: &Book, note: &Note) -> CoreResult<()> {
+pub(crate) fn refresh_pin_locked_sidecar(book: &Book, note: &Note) -> CoreResult<()> {
     let actor = crate::sync::actor_id_for(&book.root)?;
     let sidecar_path = layout::crdt_sidecar_path(&book.root, &note.id);
     let backend = crate::crdt::LwwBackend;

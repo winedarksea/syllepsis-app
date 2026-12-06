@@ -11,6 +11,8 @@ const REVIEW_WARNING_TEXT: Record<CommentaryReviewWarning, string> = {
   hidden_comments_reattached: 'Your %%comments%% were not sent to the model; they were moved to the end of the proposal.',
 };
 
+const SEALED_COMMENTARY_TEXT = 'Sealed with this PIN-locked note. Unlock the note to read or apply it.';
+
 interface Props {
   note: NoteDto;
   currentBody: string;
@@ -100,6 +102,9 @@ export function CommentaryPanel({
   const tickRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const lockMode = note.metadata.lifecycle?.lock ?? 'none';
+  // A PIN-locked note's commentary is sealed; the backend opens it only while the session is
+  // unlocked, so re-list whenever the note flips between unlocked and locked.
+  const noteUnlocked = !!note.unlocked;
 
   const refresh = useCallback(() => {
     api.listCommentary(note.id)
@@ -110,7 +115,7 @@ export function CommentaryPanel({
       .catch((err) => setError(String(err)));
   }, [note.id, onCountChange]);
 
-  useEffect(() => { refresh(); }, [refresh]);
+  useEffect(() => { refresh(); }, [refresh, noteUnlocked]);
   useEffect(() => {
     if (focusId) setSelectedId(focusId);
   }, [focusId]);
@@ -210,6 +215,7 @@ export function CommentaryPanel({
   /** Derive the apply-eligibility for a proposal card / detail. */
   function applyGate(item: CommentarySummary): { allowed: boolean; reason: string | null } {
     if (item.metadata.kind !== 'proposal') return { allowed: true, reason: null };
+    if (item.sealed) return { allowed: false, reason: 'Unlock this note to apply it' };
 
     if (lockMode === 'unlock_delay' && item.metadata.status === 'locked') {
       const unlockMs = unlockAtMs(item, unlockDelayHours);
@@ -286,7 +292,7 @@ export function CommentaryPanel({
                       {label(item.metadata.kind)} · {label(item.metadata.status)}
                       {badge && <span className="commentary-lock-badge">{badge}</span>}
                     </span>
-                    <span className="commentary-card-body">{item.body}</span>
+                    <span className="commentary-card-body">{item.sealed ? SEALED_COMMENTARY_TEXT : item.body}</span>
                   </button>
                 );
               })}
@@ -306,7 +312,9 @@ export function CommentaryPanel({
                 <Icon name="close" size={18} />
               </button>
             </div>
-            {selected.metadata.kind === 'proposal' && selected.metadata.target_field === 'body' ? (
+            {selected.sealed ? (
+              <div className="commentary-gate-notice">{SEALED_COMMENTARY_TEXT}</div>
+            ) : selected.metadata.kind === 'proposal' && selected.metadata.target_field === 'body' ? (
               <DiffPreview
                 base={selected.metadata.base_body ?? ''}
                 current={currentBody}

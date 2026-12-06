@@ -1034,7 +1034,9 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
     setError(null);
     try {
       const commentary = await api.createCommentary(noteId, 'proposal', draftBody);
-      if (note.metadata.lifecycle?.lock === 'fact_check_gate') {
+      // Same rule as a manual AI run: a PIN-locked note is only sent while the user has it unlocked.
+      const noteReadableByAi = !note.pin_locked || !!note.unlocked;
+      if (note.metadata.lifecycle?.lock === 'fact_check_gate' && noteReadableByAi) {
         void api.enqueueLlmJob({
           target_note_id: noteId,
           task: 'fact_check',
@@ -1168,7 +1170,10 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
             >
               Split
             </button>
-            <LlmToolsMenu noteId={noteId} />
+            <LlmToolsMenu
+              noteId={noteId}
+              disabledReason={isPinLockedAndHidden ? 'Unlock this PIN-locked note to run AI tools on it' : undefined}
+            />
             <button className="editor-delete-btn" onClick={handleDelete} title="Delete note">
               <Icon name="delete" size={16} />
             </button>
