@@ -25,11 +25,11 @@ use crate::state::{AppState, QueuedLlmJobRecord};
 
 /// Where a finished job's result ended up.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-struct StoredJobResult {
-    commentary_id: String,
-    auto_applied: bool,
+pub(super) struct StoredJobResult {
+    pub(super) commentary_id: String,
+    pub(super) auto_applied: bool,
     /// Set when core auto-applied the result to this note.
-    auto_applied_note_id: Option<String>,
+    pub(super) auto_applied_note_id: Option<String>,
 }
 
 /// Emitted with `{ note_id }` after a job auto-applies its result. An editor open on that note
@@ -120,8 +120,11 @@ pub fn get_llm_job(
         .map(|record| record.result.clone()))
 }
 
-/// Stop a queued or running job. A local decode stops within one token; a cloud request cannot
-/// be interrupted, so its reply is discarded when it arrives. Either way nothing is stored.
+/// Stop a queued or running job. A job cancelled before it starts never reads the note or sends
+/// it anywhere. A running local decode stops within one token; a cloud request already sent
+/// cannot be interrupted, so its reply is discarded. A cancel that lands while the finished
+/// result is being stored is too late: the result stays stored (and may have been auto-applied),
+/// and the job keeps `Cancelled` with an error saying so and the commentary id.
 #[tauri::command]
 pub fn cancel_llm_job(
     state: State<AppState>,
@@ -222,7 +225,7 @@ async fn run_queued_llm_job(
             // A cancel that raced the finish wins: the user asked for nothing to be stored.
             Ok(_) if options.cancellation.is_cancelled() => {}
             Ok(proposal) => {
-                match store_job_result(&state, &request, &job_id, &proposal, &book_root) {
+                match store_job_result(&state, &request, &job_id, &proposal, &options, &book_root) {
                     Ok(stored) => {
                         let auto_applied_note_id = stored.auto_applied_note_id.clone();
                         complete_job(&state, &job_id, proposal, stored);
@@ -266,15 +269,18 @@ async fn run_queued_llm_job(
     }
 }
 
-fn run_queued_llm_job_inner(
+pub(super) fn run_queued_llm_job_inner(
     state: &AppState,
     request: &QueuedLlmJobRequest,
     options: &LlmTaskOptions,
     job_book_root: &Path,
 ) -> Result<Proposal, String> {
+    // A job cancelled while queued must not read the note, let alone send it to a provider.
+    refuse_cancelled_job(options)?;
     // Routing reads the open book's config, so it must be the job's book.
     require_job_book(lock_book(&state.book).as_ref(), job_book_root)?;
     match effective_llm_execution(state, request.task, request.model_override.clone())? {
+        // The cloud path checks the flag again after building the prompt, just before sending.
         EffectiveLlmExecution::Cloud { model_ref } => cloud_llm::generate_cloud_proposal_for_state(
             state,
             job_book_root,
@@ -284,6 +290,7 @@ fn run_queued_llm_job_inner(
             options,
         ),
         EffectiveLlmExecution::Local { model_ref } => {
+            refuse_cancelled_job(options)?;
             let (book_root, models_root, timeout) =
                 local_ai_paths_for_job_book(state, job_book_root)?;
             state.local_ai.submit_llm_path(
@@ -306,10 +313,13 @@ fn store_job_result(
     request: &QueuedLlmJobRequest,
     job_id: &str,
     proposal: &Proposal,
+    options: &LlmTaskOptions,
     job_book_root: &Path,
 ) -> Result<StoredJobResult, String> {
     let guard = lock_book(&state.book);
     let book = require_job_book(guard.as_ref(), job_book_root)?;
+    // Last check before writing; the run loop leaves the job `Cancelled` on this error.
+    refuse_cancelled_job(options)?;
     let approves_id = request
         .for_proposal_id
         .as_deref()
@@ -333,15 +343,39 @@ fn store_job_result(
     })
 }
 
+pub(super) fn refuse_cancelled_job(options: &LlmTaskOptions) -> Result<(), String> {
+    options
+        .cancellation
+        .check()
+        .map_err(|error| error.to_string())
+}
+
+/// Shown on a job whose cancel arrived while its result was being stored.
+pub(super) const CANCELLED_AFTER_STORING_MESSAGE: &str =
+    "cancelled too late: the result had already been stored as a proposal";
+
 fn complete_job(state: &AppState, job_id: &str, proposal: Proposal, stored: StoredJobResult) {
     if let Some(record) = state.llm_jobs.lock().unwrap().get_mut(job_id) {
-        // A cancel after the result was stored still reports where the result went.
+        record_stored_result(record, proposal, stored);
+    }
+}
+
+/// A cancel that raced the store keeps its `Cancelled` status, but the record still says where
+/// the stored result went so the user can find (and dismiss or undo) it.
+pub(super) fn record_stored_result(
+    record: &mut QueuedLlmJobRecord,
+    proposal: Proposal,
+    stored: StoredJobResult,
+) {
+    if record.result.status == QueuedLlmJobStatus::Cancelled {
+        record.result.error = Some(CANCELLED_AFTER_STORING_MESSAGE.to_string());
+    } else {
         record.result.status = QueuedLlmJobStatus::Complete;
-        record.result.proposal = Some(proposal);
-        record.result.commentary_id = Some(stored.commentary_id);
-        record.result.auto_applied = stored.auto_applied;
         record.result.error = None;
     }
+    record.result.proposal = Some(proposal);
+    record.result.commentary_id = Some(stored.commentary_id);
+    record.result.auto_applied = stored.auto_applied;
 }
 
 fn update_job_status(

@@ -184,6 +184,11 @@ pub(crate) fn generate_cloud_proposal_for_state(
         model_override,
         options,
     )?;
+    // A cancel while the prompt was being built must stop the note from being sent.
+    options
+        .cancellation
+        .check()
+        .map_err(|error| error.to_string())?;
     let generation = generation::execute_cloud_prompt(
         &CloudLlmStateHandles::from_app_state(state),
         &mut KeyringVaultStore::new(),
@@ -209,6 +214,11 @@ pub(crate) fn generate_cloud_proposal_for_inline_note(
         app::prepare_cloud_prompt_for_note_with_options(book, note, task, model_override, options)
             .map_err(|e| e.to_string())?
     };
+    // A cancel while the prompt was being built must stop the chunk from being sent.
+    options
+        .cancellation
+        .check()
+        .map_err(|error| error.to_string())?;
     let generation = generation::execute_cloud_prompt(
         &CloudLlmStateHandles::from_app_state(state),
         &mut KeyringVaultStore::new(),

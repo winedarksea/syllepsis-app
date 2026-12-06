@@ -5,6 +5,7 @@
 //! client-side: the UI compares proposed notes against the deterministic preview per chunk and
 //! commits whichever side wins through the unchanged `commit_text_import`.
 
+use std::collections::HashMap;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -15,7 +16,7 @@ use syllepsis_core::app::llm::QueuedLlmJobStatus;
 use syllepsis_core::config::{LlmCategoryReplyLimits, ModelRef};
 use syllepsis_core::llm::prompts::LlmTaskOptions;
 use syllepsis_core::llm::service::{parse_import_split_response, ProposedImportNote};
-use syllepsis_core::llm::{LlmTask, Proposal};
+use syllepsis_core::llm::{LlmCancellationFlag, LlmTask, Proposal};
 use syllepsis_core::model::{Note, ObjectType};
 
 use crate::book_lock::lock_book;
@@ -45,6 +46,9 @@ pub struct ImportLlmJobResult {
     pub proposed: Vec<ProposedImportNote>,
     pub raw_output: Option<String>,
     pub error: Option<String>,
+    /// Shared with the job's decode (local) or checked before sending (cloud); session state only.
+    #[serde(skip)]
+    pub cancellation: LlmCancellationFlag,
 }
 
 #[tauri::command]
@@ -61,14 +65,21 @@ pub fn enqueue_import_llm_chunk(
         proposed: Vec::new(),
         raw_output: None,
         error: None,
+        cancellation: LlmCancellationFlag::new(),
     };
+    let cancellation = initial.cancellation.clone();
     state
         .import_llm_jobs
         .lock()
         .unwrap()
         .insert(job_id.clone(), initial.clone());
 
-    tauri::async_runtime::spawn(run_import_llm_job(app_handle.clone(), job_id, request));
+    tauri::async_runtime::spawn(run_import_llm_job(
+        app_handle.clone(),
+        job_id,
+        request,
+        cancellation,
+    ));
 
     Ok(initial)
 }
@@ -94,18 +105,61 @@ pub fn list_import_llm_jobs(state: State<AppState>) -> Vec<ImportLlmJobResult> {
     jobs
 }
 
+/// Stop a queued or running import chunk job. Queued: it never sends the chunk anywhere. Running
+/// locally: the decode stops within one token. Running in the cloud: the request already sent
+/// finishes, and its reply is discarded. The job keeps `Cancelled`; its chunk keeps the
+/// deterministic items. A job that already finished is returned unchanged (the import panel's
+/// Cancel may race the last poll), so its result is kept.
 #[tauri::command]
-pub fn clear_import_llm_jobs(state: State<AppState>) {
-    state.import_llm_jobs.lock().unwrap().clear();
+pub fn cancel_import_llm_job(
+    state: State<AppState>,
+    job_id: String,
+) -> Result<ImportLlmJobResult, String> {
+    cancel_import_job_record(&mut state.import_llm_jobs.lock().unwrap(), &job_id)
 }
 
-async fn run_import_llm_job(app_handle: AppHandle, job_id: String, request: ImportLlmChunkRequest) {
+fn cancel_import_job_record(
+    jobs: &mut HashMap<String, ImportLlmJobResult>,
+    job_id: &str,
+) -> Result<ImportLlmJobResult, String> {
+    let job = jobs
+        .get_mut(job_id)
+        .ok_or_else(|| format!("unknown import LLM job: {job_id}"))?;
+    match job.status {
+        QueuedLlmJobStatus::Queued | QueuedLlmJobStatus::Running => {
+            job.cancellation.cancel();
+            job.status = QueuedLlmJobStatus::Cancelled;
+            job.error = None;
+            Ok(job.clone())
+        }
+        QueuedLlmJobStatus::Cancelled
+        | QueuedLlmJobStatus::Complete
+        | QueuedLlmJobStatus::Failed => Ok(job.clone()),
+    }
+}
+
+#[tauri::command]
+pub fn clear_import_llm_jobs(state: State<AppState>) {
+    let mut jobs = state.import_llm_jobs.lock().unwrap();
+    // A cleared job can no longer be cancelled by id, so stop every one still running first.
+    for job in jobs.values() {
+        job.cancellation.cancel();
+    }
+    jobs.clear();
+}
+
+async fn run_import_llm_job(
+    app_handle: AppHandle,
+    job_id: String,
+    request: ImportLlmChunkRequest,
+    cancellation: LlmCancellationFlag,
+) {
     let result = tauri::async_runtime::spawn_blocking(move || {
         let state = app_handle.state::<AppState>();
         update_job(&state, &job_id, |job| {
             job.status = QueuedLlmJobStatus::Running;
         });
-        match run_import_llm_job_inner(&state, &request) {
+        match run_import_llm_job_inner(&state, &request, cancellation) {
             Ok((proposal, category_limits)) => {
                 match parse_import_split_response(&proposal.content, &category_limits) {
                     Ok(proposed) => update_job(&state, &job_id, |job| {
@@ -140,12 +194,16 @@ async fn run_import_llm_job(app_handle: AppHandle, job_id: String, request: Impo
 fn run_import_llm_job_inner(
     state: &AppState,
     request: &ImportLlmChunkRequest,
+    cancellation: LlmCancellationFlag,
 ) -> Result<(Proposal, LlmCategoryReplyLimits), String> {
+    // Cancelled while queued: the chunk must not reach any model.
+    cancellation.check().map_err(|error| error.to_string())?;
     let options = LlmTaskOptions {
         style_overrides: request
             .prompt_override
             .clone()
             .filter(|text| !text.trim().is_empty()),
+        cancellation,
         ..Default::default()
     };
     let (note, category_limits) = transient_chunk_note(state, request)?;
@@ -215,8 +273,62 @@ fn transient_chunk_note(
     Ok((note, book.config.llm.category_reply_limits.clone()))
 }
 
+/// `Cancelled` is final: a late reply, parse result or "cancelled" error never replaces it.
 fn update_job(state: &AppState, job_id: &str, apply: impl FnOnce(&mut ImportLlmJobResult)) {
     if let Some(job) = state.import_llm_jobs.lock().unwrap().get_mut(job_id) {
-        apply(job);
+        if job.status != QueuedLlmJobStatus::Cancelled {
+            apply(job);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn job(status: QueuedLlmJobStatus) -> ImportLlmJobResult {
+        ImportLlmJobResult {
+            job_id: "job".into(),
+            chunk_index: 0,
+            status,
+            proposed: Vec::new(),
+            raw_output: None,
+            error: None,
+            cancellation: LlmCancellationFlag::new(),
+        }
+    }
+
+    #[test]
+    fn cancelling_a_live_import_job_raises_its_flag_and_a_finished_one_is_left_alone() {
+        for status in [QueuedLlmJobStatus::Queued, QueuedLlmJobStatus::Running] {
+            let mut jobs = HashMap::from([("job".to_string(), job(status))]);
+            let cancelled = cancel_import_job_record(&mut jobs, "job").unwrap();
+            assert_eq!(cancelled.status, QueuedLlmJobStatus::Cancelled);
+            assert!(jobs["job"].cancellation.is_cancelled());
+        }
+        let mut jobs = HashMap::from([("job".to_string(), job(QueuedLlmJobStatus::Complete))]);
+        let finished = cancel_import_job_record(&mut jobs, "job").unwrap();
+        assert_eq!(finished.status, QueuedLlmJobStatus::Complete);
+        assert!(!jobs["job"].cancellation.is_cancelled());
+        assert!(cancel_import_job_record(&mut jobs, "missing").is_err());
+    }
+
+    #[test]
+    fn a_cancelled_import_job_never_reaches_a_model() {
+        let state = AppState::new();
+        let request = ImportLlmChunkRequest {
+            chunk_index: 0,
+            heading: None,
+            text: "chunk".into(),
+            model_override: None,
+            prompt_override: None,
+        };
+        let cancellation = LlmCancellationFlag::new();
+        cancellation.cancel();
+
+        // No book is open either: the cancel check must come first.
+        let error = run_import_llm_job_inner(&state, &request, cancellation).unwrap_err();
+
+        assert!(error.contains("cancelled"), "{error}");
     }
 }

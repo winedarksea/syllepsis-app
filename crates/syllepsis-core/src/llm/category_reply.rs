@@ -5,17 +5,10 @@
 
 use crate::config::LlmCategoryReplyLimits;
 
-/// Whole words that mark an entry as conversational prose, not a topic label. A category reply
-/// never needs to talk about itself, the user, or what it can't do.
-const PROSE_MARKER_WORDS: &[&str] = &[
-    "i",
-    "i'm",
-    "im",
-    "i've",
-    "me",
-    "my",
-    "you",
-    "your",
+// The three lists below are the whole prose/refusal vocabulary; keep them together.
+
+/// Words that make an entry a refusal or apology wherever they appear. No topic label needs them.
+const REFUSAL_WORDS: &[&str] = &[
     "sorry",
     "cannot",
     "can't",
@@ -24,7 +17,37 @@ const PROSE_MARKER_WORDS: &[&str] = &[
     "apologize",
     "apologise",
     "unfortunately",
-    "however",
+];
+
+/// Pronouns that, leading a phrase of [`MIN_WORDS_FOR_PRONOUN_LED_PROSE`] or more words, mark it
+/// as the model talking ("I think this is about…"). A short label such as "My Garden" stays.
+const PRONOUN_LEAD_WORDS: &[&str] = &[
+    "i", "i'm", "im", "i've", "i'd", "me", "my", "we", "you", "your", "this", "it",
+];
+
+/// Shorter pronoun-led entries are read as labels, not sentences.
+const MIN_WORDS_FOR_PRONOUN_LED_PROSE: usize = 3;
+
+/// Whole entries (in normalized tag form) that mean "no category". A small model answers these
+/// instead of an empty reply, and auto-accept must not apply them as tags.
+const NON_ANSWER_TOKENS: &[&str] = &[
+    "none",
+    "none-apply",
+    "na",
+    "n-a",
+    "nothing",
+    "not-applicable",
+    "no-categories",
+    "no-category",
+    "no-tags",
+    "no-tag",
+    "unknown",
+    "unclear",
+    "undetermined",
+    "uncategorized",
+    "null",
+    "nil",
+    "not-sure",
 ];
 
 /// Parse a model's comma/newline/semicolon-separated category reply into normalized tag names:
@@ -50,7 +73,10 @@ pub fn parse_category_list(text: &str, limits: &LlmCategoryReplyLimits) -> Vec<S
             .chars()
             .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
             .collect();
-        if token.is_empty() || token.chars().count() > limits.max_chars_per_category {
+        if token.is_empty()
+            || token.chars().count() > limits.max_chars_per_category
+            || NON_ANSWER_TOKENS.contains(&token.as_str())
+        {
             continue;
         }
         if !out.contains(&token) {
@@ -60,18 +86,30 @@ pub fn parse_category_list(text: &str, limits: &LlmCategoryReplyLimits) -> Vec<S
     out
 }
 
-/// A sentence-ending mark inside the entry (a trailing full stop on the last list item is common
-/// and harmless), a question or exclamation mark anywhere, or a conversational marker word.
+/// Sentence structure, not just punctuation: a `?` or `!`, a full stop or colon followed by a
+/// space and more text (inner dots as in "Node.js" or "v2.0" are fine, and so is a trailing full
+/// stop on the last list item), a refusal word anywhere, or a pronoun-led phrase of several words.
 fn entry_reads_like_prose(entry: &str) -> bool {
     let without_trailing_full_stop = entry.trim_end_matches('.');
-    if without_trailing_full_stop.contains(['.', '?', '!', ':']) {
+    if without_trailing_full_stop.contains(['?', '!'])
+        || without_trailing_full_stop.contains(". ")
+        || without_trailing_full_stop.contains(": ")
+        || without_trailing_full_stop.ends_with(':')
+    {
         return true;
     }
-    entry
-        .to_lowercase()
-        .replace('\u{2019}', "'")
+    let lowercase = entry.to_lowercase().replace('\u{2019}', "'");
+    let words: Vec<&str> = lowercase
         .split(|c: char| !(c.is_alphanumeric() || c == '\''))
-        .any(|word| PROSE_MARKER_WORDS.contains(&word))
+        .filter(|word| !word.is_empty())
+        .collect();
+    if words.iter().any(|word| REFUSAL_WORDS.contains(word)) {
+        return true;
+    }
+    words.len() >= MIN_WORDS_FOR_PRONOUN_LED_PROSE
+        && words
+            .first()
+            .is_some_and(|first| PRONOUN_LEAD_WORDS.contains(first))
 }
 
 #[cfg(test)]
@@ -107,6 +145,46 @@ mod tests {
                 parse_category_list(refusal, &default_limits()).is_empty(),
                 "refusal became tags: {refusal:?} -> {:?}",
                 parse_category_list(refusal, &default_limits())
+            );
+        }
+    }
+
+    #[test]
+    fn category_parser_drops_non_answers() {
+        for non_answer in [
+            "None",
+            "N/A",
+            "n/a.",
+            "NA",
+            "Not applicable",
+            "No categories",
+            "Unknown",
+            "nothing",
+            "None apply",
+        ] {
+            assert!(
+                parse_category_list(non_answer, &default_limits()).is_empty(),
+                "non-answer became a tag: {non_answer:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn category_parser_keeps_labels_with_inner_dots_and_short_pronoun_led_labels() {
+        let parsed = parse_category_list("My Garden, Node.js, v2.0, e-bikes.", &default_limits());
+        assert_eq!(parsed, vec!["my-garden", "nodejs", "v20", "e-bikes"]);
+    }
+
+    #[test]
+    fn category_parser_drops_sentences_split_by_a_full_stop_and_pronoun_led_phrases() {
+        for prose in [
+            "Wiring. It is about the panel",
+            "My best guess would be",
+            "you could try electrical",
+        ] {
+            assert!(
+                parse_category_list(prose, &default_limits()).is_empty(),
+                "prose became a tag: {prose:?}"
             );
         }
     }

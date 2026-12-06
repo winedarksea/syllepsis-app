@@ -115,9 +115,6 @@ export function LlmImportPanel(props: LlmImportPanelProps) {
           {chunksAreStale && !chunkingError && (
             <p className="ti-subtitle">Updating chunks for your edits…</p>
           )}
-          {running && (
-            <p className="ti-subtitle">A running chunk cannot be interrupted; cancel stops before the next chunk.</p>
-          )}
 
           {chunks?.map((chunk) => (
             <ChunkReview

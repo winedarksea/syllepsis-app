@@ -28,6 +28,7 @@ const apiMocks = vi.hoisted(() => ({
   enqueueImportLlmChunk: vi.fn(),
   getImportLlmJob: vi.fn(),
   clearImportLlmJobs: vi.fn(),
+  cancelImportLlmJob: vi.fn(),
   allCategories: vi.fn(),
   unsortedNotes: vi.fn(),
 }));
@@ -169,6 +170,24 @@ describe('useImportLlmSplit', () => {
     expect(result.current.running).toBe(false);
     // Chunk 0 is unchanged and kept, but its job will never be polled again: it reads as not run.
     expect(result.current.jobs).toEqual({});
+  });
+
+  it('Cancel stops the running chunk job in the backend and shows it as cancelled', async () => {
+    apiMocks.getImportLlmJob.mockResolvedValueOnce(job('running')).mockResolvedValue(job('cancelled'));
+    const { result } = renderSplit();
+    await startRun(result);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+
+    act(() => result.current.cancel());
+    expect(apiMocks.cancelImportLlmJob).toHaveBeenCalledWith('job-1');
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+
+    expect(result.current.running).toBe(false);
+    expect(result.current.jobs[0]?.status).toBe('cancelled');
   });
 
   it('ignores a poll result that arrives after the preview was reset', async () => {

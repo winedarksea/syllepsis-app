@@ -264,6 +264,8 @@ export const api = {
     invoke<ImportLlmJobResult | null>('get_import_llm_job', { jobId }),
   listImportLlmJobs: () => invoke<ImportLlmJobResult[]>('list_import_llm_jobs'),
   clearImportLlmJobs: () => invoke<void>('clear_import_llm_jobs'),
+  cancelImportLlmJob: (jobId: string) =>
+    invoke<ImportLlmJobResult>('cancel_import_llm_job', { jobId }),
 
   // Plugins (WASM)
   listPlugins: () => invoke<PluginDescriptor[]>('list_plugins'),

@@ -318,6 +318,7 @@ pub fn run() {
             get_import_llm_job,
             list_import_llm_jobs,
             clear_import_llm_jobs,
+            cancel_import_llm_job,
             // plugins (WASM)
             list_plugins,
             set_plugin_enabled,

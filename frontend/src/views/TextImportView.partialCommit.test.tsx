@@ -29,6 +29,7 @@ const apiMocks = vi.hoisted(() => ({
   enqueueImportLlmChunk: vi.fn(),
   getImportLlmJob: vi.fn(),
   clearImportLlmJobs: vi.fn(),
+  cancelImportLlmJob: vi.fn(),
   allCategories: vi.fn(),
   unsortedNotes: vi.fn(),
 }));

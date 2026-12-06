@@ -60,6 +60,7 @@ export interface TextImportApiMocks {
   listPlugins: MockFn;
   llmRouteStatuses: MockFn;
   clearImportLlmJobs: MockFn;
+  cancelImportLlmJob: MockFn;
   allCategories: MockFn;
   unsortedNotes: MockFn;
   commitTextImport: MockFn;
@@ -71,6 +72,7 @@ export function stubTextImportApiDefaults(apiMocks: TextImportApiMocks) {
   apiMocks.listPlugins.mockResolvedValue([] as never);
   apiMocks.llmRouteStatuses.mockResolvedValue([] as never);
   apiMocks.clearImportLlmJobs.mockResolvedValue(undefined as never);
+  apiMocks.cancelImportLlmJob.mockResolvedValue(job('cancelled') as never);
   apiMocks.allCategories.mockResolvedValue([] as never);
   apiMocks.unsortedNotes.mockResolvedValue([] as never);
   apiMocks.commitTextImport.mockResolvedValue(commitReport({}) as never);

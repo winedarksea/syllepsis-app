@@ -58,6 +58,8 @@ export function useImportLlmSplit({ items, previewGeneration, onError, onChoiceE
   const [running, setRunning] = useState(false);
   const [progress, setProgress] = useState<string | null>(null);
   const cancelRequestedRef = useRef(false);
+  /** The chunk job being polled, so Cancel can stop it in the backend, not just skip the rest. */
+  const inFlightJobIdRef = useRef<string | null>(null);
   /**
    * Bumped on every reset (new preview, removed item, source switch). A poll loop started under an
    * older generation drops its results and exits instead of writing them into the new preview.
@@ -102,6 +104,13 @@ export function useImportLlmSplit({ items, previewGeneration, onError, onChoiceE
   const chunkingError = chunkingFailure?.attemptKey === chunkingAttemptKey ? chunkingFailure.message : null;
   const retryChunking = useCallback(() => setChunkingAttempt((attempt) => attempt + 1), []);
 
+  /** Stop the chunk job in flight (local decode stops at once; a cloud reply is discarded). */
+  const cancelInFlightJob = useCallback(() => {
+    const jobId = inFlightJobIdRef.current;
+    if (!jobId) return;
+    api.cancelImportLlmJob(jobId).catch((e) => onError(String(e)));
+  }, [onError]);
+
   /** Swap in fresh chunks, keeping AI results only for chunks whose text is unchanged. */
   const adoptChunks = useCallback((nextChunks: TextImportLlmChunk[], inputKey: string) => {
     const previousChunks = chunksRef.current;
@@ -111,6 +120,7 @@ export function useImportLlmSplit({ items, previewGeneration, onError, onChoiceE
       // A run in progress would write results for text that no longer exists; stop it.
       // Completed unchanged chunks are kept, so "Run all" resumes with only the changed ones.
       cancelRequestedRef.current = true;
+      cancelInFlightJob();
       generationRef.current += 1;
       setRunning(false);
       setProgress(null);
@@ -129,7 +139,7 @@ export function useImportLlmSplit({ items, previewGeneration, onError, onChoiceE
     });
     setChunkSides((current) => keepChunkEntries(current, keptIndices));
     setProposalChecks((current) => keepChunkEntries(current, keptIndices));
-  }, []);
+  }, [cancelInFlightJob]);
 
   useEffect(() => {
     if (!enabled || acceptedItemCount === 0) return;
@@ -180,6 +190,9 @@ export function useImportLlmSplit({ items, previewGeneration, onError, onChoiceE
           prompt_override: promptOverride.trim() ? promptOverride : null,
         });
         if (isGenerationStale()) break;
+        inFlightJobIdRef.current = enqueued.job_id;
+        // Cancel was pressed while this chunk was being enqueued.
+        if (cancelRequestedRef.current) cancelInFlightJob();
         setJobs((current) => ({ ...current, [chunk.index]: enqueued }));
         const outcome = await pollImportLlmJobUntilDone({
           initialJob: enqueued,
@@ -187,6 +200,7 @@ export function useImportLlmSplit({ items, previewGeneration, onError, onChoiceE
           isGenerationStale,
           onProgress: (next) => setJobs((current) => ({ ...current, [chunk.index]: next })),
         });
+        inFlightJobIdRef.current = null;
         if (outcome.kind === 'stale') break;
         const finished = outcome.job;
         setJobs((current) => ({ ...current, [chunk.index]: finished }));
@@ -199,13 +213,14 @@ export function useImportLlmSplit({ items, previewGeneration, onError, onChoiceE
     } catch (e) {
       if (!isGenerationStale()) onError(String(e));
     } finally {
+      inFlightJobIdRef.current = null;
       // After a reset the running state was already cleared, and a newer run may own it now.
       if (!isGenerationStale()) {
         setRunning(false);
         setProgress(null);
       }
     }
-  }, [onError, promptOverride]);
+  }, [cancelInFlightJob, onError, promptOverride]);
 
   const runAll = useCallback(() => {
     if (!chunks || chunksAreStale) return;
@@ -221,7 +236,8 @@ export function useImportLlmSplit({ items, previewGeneration, onError, onChoiceE
 
   const cancel = useCallback(() => {
     cancelRequestedRef.current = true;
-  }, []);
+    cancelInFlightJob();
+  }, [cancelInFlightJob]);
 
   const setSide = useCallback((chunkIndex: number, side: ChunkSide) => {
     setChunkSides((current) => ({ ...current, [chunkIndex]: side }));
