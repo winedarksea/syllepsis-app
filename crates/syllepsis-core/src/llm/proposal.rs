@@ -50,6 +50,11 @@ pub struct Proposal {
     /// running are never silently overwritten. `None` when unknown, which is treated as stale.
     #[serde(default)]
     pub base_body_sha256: Option<String>,
+    /// SHA-256 (hex) of the target note's summary when the prompt was built. A summary proposal
+    /// is stale when the live summary no longer matches, so a summary typed while the model ran is
+    /// never overwritten without review. `None` when unknown, which is treated as stale.
+    #[serde(default)]
+    pub base_summary_sha256: Option<String>,
 }
 
 impl Proposal {
@@ -73,6 +78,7 @@ impl Proposal {
             created_at: Utc::now(),
             truncated: false,
             base_body_sha256: None,
+            base_summary_sha256: None,
         }
     }
 }

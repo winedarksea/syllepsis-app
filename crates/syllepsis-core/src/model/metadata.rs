@@ -38,6 +38,9 @@ pub struct FlexDate {
     /// Flag this date as a reminder.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub reminder: bool,
+    /// Keys this build does not know (see [`Metadata::extra`]).
+    #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub extra: BTreeMap<String, serde_yaml::Value>,
 }
 
 /// System-tracked and user-optional dates. `created`/`updated` are always present and
@@ -56,6 +59,9 @@ pub struct DateMetadata {
     pub due: Option<FlexDate>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub completed: Option<FlexDate>,
+    /// Keys this build does not know (see [`Metadata::extra`]).
+    #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub extra: BTreeMap<String, serde_yaml::Value>,
 }
 
 impl DateMetadata {
@@ -69,6 +75,7 @@ impl DateMetadata {
             started: None,
             due: None,
             completed: None,
+            extra: BTreeMap::new(),
         }
     }
 }
@@ -82,6 +89,7 @@ impl Default for DateMetadata {
             started: None,
             due: None,
             completed: None,
+            extra: BTreeMap::new(),
         }
     }
 }
@@ -100,6 +108,9 @@ pub struct Authorship {
     /// True when the note's content was produced by an AI rather than a human.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub ai_generated: bool,
+    /// Keys this build does not know (see [`Metadata::extra`]).
+    #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub extra: BTreeMap<String, serde_yaml::Value>,
 }
 
 /// Records that this note is a fork of another (forking mints a *new* ulid; this points back).
@@ -107,6 +118,9 @@ pub struct Authorship {
 pub struct ForkInfo {
     pub forked_from: NoteId,
     pub forked_at: DateTime<Utc>,
+    /// Keys this build does not know (see [`Metadata::extra`]).
+    #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub extra: BTreeMap<String, serde_yaml::Value>,
 }
 
 /// Locking mode for self-protection (privacy-security.md).
@@ -120,6 +134,18 @@ pub enum LockMode {
     UnlockDelay,
     /// A passing fact-check is required before a rewrite can merge.
     FactCheckGate,
+}
+
+impl LockMode {
+    /// How much protection the mode gives; a change to a lower rank is a downgrade and must wait
+    /// out the confirmation delay.
+    pub fn protection_rank(self) -> u8 {
+        match self {
+            LockMode::None => 0,
+            LockMode::UnlockDelay => 1,
+            LockMode::FactCheckGate => 2,
+        }
+    }
 }
 
 /// Privacy, locking, archival, and deletion lifecycle.
@@ -147,10 +173,20 @@ pub struct Lifecycle {
     legacy_private: bool,
     #[serde(skip_serializing_if = "is_default")]
     pub lock: LockMode,
-    /// When removal of [`Self::lock`] was requested. The lock stays in force until
-    /// `privacy.confirmation_delay_hours` has passed (see `app::lifecycle::confirmation_delay`).
+    /// When the current [`Self::lock`] took effect. A proposal written before the lock existed
+    /// still waits the full unlock delay from this instant. `None` on an unlocked note, and on
+    /// notes locked before this field existed (the gate then runs from the proposal's own time).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lock_set_at: Option<DateTime<Utc>>,
+    /// When a downgrade of [`Self::lock`] (to [`Self::unlock_request_target`]) was requested. The
+    /// current lock stays in force until `privacy.confirmation_delay_hours` has passed (see
+    /// `app::lifecycle::confirmation_delay`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub unlock_requested_at: Option<DateTime<Utc>>,
+    /// The weaker mode a pending request lowers the lock to; [`LockMode::None`] means removal.
+    /// Meaningful only while [`Self::unlock_requested_at`] is set.
+    #[serde(skip_serializing_if = "is_default")]
+    pub unlock_request_target: LockMode,
     /// Hidden from RAG and default views, but toggleable back on.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub archived: bool,
@@ -160,6 +196,9 @@ pub struct Lifecycle {
     /// Start of the deletion-delay window ("mark for deletion").
     #[serde(skip_serializing_if = "Option::is_none")]
     pub marked_for_deletion_at: Option<DateTime<Utc>>,
+    /// Keys this build does not know (see [`Metadata::extra`]).
+    #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub extra: BTreeMap<String, serde_yaml::Value>,
 }
 
 impl Lifecycle {
@@ -188,6 +227,9 @@ pub struct PackMembership {
     pub pack_version: Option<String>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub locally_modified: bool,
+    /// Keys this build does not know (see [`Metadata::extra`]).
+    #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub extra: BTreeMap<String, serde_yaml::Value>,
 }
 
 /// Secondary kanban/scrum fields (lower-priority feature surface).
@@ -198,6 +240,9 @@ pub struct Kanban {
     pub assignee: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub magnitude: Option<u32>,
+    /// Keys this build does not know (see [`Metadata::extra`]).
+    #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub extra: BTreeMap<String, serde_yaml::Value>,
 }
 
 /// Shared note/task status vocabulary. Todo checkbox markers are parsed into this same enum so
@@ -314,6 +359,9 @@ impl Metadata {
     }
 }
 
+#[path = "metadata_backend_owned.rs"]
+mod backend_owned;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -340,6 +388,7 @@ mod tests {
         meta.fork = Some(ForkInfo {
             forked_from: NoteId::generate("note", "parent"),
             forked_at: Utc::now(),
+            extra: BTreeMap::new(),
         });
         let yaml = serde_yaml::to_string(&meta).unwrap();
         let back: Metadata = serde_yaml::from_str(&yaml).unwrap();

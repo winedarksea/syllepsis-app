@@ -103,6 +103,7 @@ fn conflict_copy_with_fresh_id(
         forked_from: losing_note.id.clone(),
         // The losing edit's own timestamp, not "now": both devices must serialize the same bytes.
         forked_at: losing_note.metadata.dates.updated,
+        extra: Default::default(),
     });
     Ok(ConflictCopy {
         relative_path,

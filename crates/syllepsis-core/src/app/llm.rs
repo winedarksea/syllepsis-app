@@ -77,6 +77,9 @@ pub struct CloudLlmPrompt {
     /// proposal can detect edits made while the provider was running.
     #[serde(default)]
     pub base_body_sha256: Option<String>,
+    /// SHA-256 of the summary the prompt was built from, carried back like the body hash.
+    #[serde(default)]
+    pub base_summary_sha256: Option<String>,
 }
 
 /// A cloud completion returned to Rust for wrapping into the shared proposal/acceptance flow.
@@ -93,6 +96,9 @@ pub struct CloudLlmCompletion {
     /// Echo of [`CloudLlmPrompt::base_body_sha256`].
     #[serde(default)]
     pub base_body_sha256: Option<String>,
+    /// Echo of [`CloudLlmPrompt::base_summary_sha256`].
+    #[serde(default)]
+    pub base_summary_sha256: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -251,6 +257,7 @@ pub fn prepare_cloud_prompt_for_note_with_options(
         user,
         output_contract: output_contract(task).to_string(),
         base_body_sha256: Some(note_body_sha256_hex(&note.body)),
+        base_summary_sha256: Some(note_body_sha256_hex(&note.summary)),
     })
 }
 
@@ -268,6 +275,7 @@ pub fn proposal_from_cloud_completion(
     let mut proposal = Proposal::new(target, completion.task, model_ref, completion.content, true);
     proposal.truncated = completion.truncated;
     proposal.base_body_sha256 = completion.base_body_sha256;
+    proposal.base_summary_sha256 = completion.base_summary_sha256;
     Ok(proposal)
 }
 
@@ -332,6 +340,7 @@ pub fn generate_proposal_for_note_with_service_and_options(
         None => service.generate_with_options(task, note, &known_categories, options),
     }?;
     proposal.base_body_sha256 = Some(note_body_sha256_hex(&note.body));
+    proposal.base_summary_sha256 = Some(note_body_sha256_hex(&note.summary));
     Ok(proposal)
 }
 
@@ -346,7 +355,8 @@ pub(crate) fn refuse_pin_locked_note(note: &Note) -> CoreResult<()> {
     Ok(())
 }
 
-/// Same digest format as the commentary merge base (`base_body_sha256`), so the two compare.
+/// Same digest format as the commentary merge base (`base_body_sha256`), so the two compare. Also
+/// used for the summary hash (`base_summary_sha256`).
 pub(crate) fn note_body_sha256_hex(body: &str) -> String {
     format!("{:x}", Sha256::digest(body.as_bytes()))
 }
@@ -432,3 +442,5 @@ fn output_contract(task: LlmTask) -> &'static str {
 mod tests;
 #[cfg(test)]
 mod tests_results;
+#[cfg(test)]
+mod tests_summary_apply;

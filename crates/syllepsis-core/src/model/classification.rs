@@ -1,6 +1,8 @@
 //! The descriptive classification schema from object-types.md. Object type is storage shape;
 //! this module describes both ordinary statement classes and note subtypes such as Q&A or todo.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
 /// What kind of note or claim this content represents.
@@ -85,6 +87,9 @@ pub struct Classification {
     pub starred: bool,
     /// Free-form rhetorical tags, e.g. `["anecdote", "metaphor"]`.
     pub stylistic_elements: Vec<String>,
+    /// Keys this build does not know (see [`super::Metadata::extra`]).
+    #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub extra: BTreeMap<String, serde_yaml::Value>,
 }
 
 #[cfg(test)]

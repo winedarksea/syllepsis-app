@@ -211,6 +211,7 @@ pub(crate) fn generate_cloud_proposal_for_inline_note(
     );
     proposal.truncated = generation.truncated;
     proposal.base_body_sha256 = prompt.base_body_sha256;
+    proposal.base_summary_sha256 = prompt.base_summary_sha256;
     Ok(proposal)
 }
 
@@ -254,6 +255,7 @@ fn completion_from_prompt(
         content: generation.content,
         truncated: generation.truncated,
         base_body_sha256: prompt.base_body_sha256,
+        base_summary_sha256: prompt.base_summary_sha256,
     }
 }
 

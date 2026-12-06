@@ -50,6 +50,10 @@ fn fresh_proposal(book: &Book, note: &NoteDto, task: LlmTask, content: &str) -> 
         true,
     );
     proposal.base_body_sha256 = Some(note_body_sha256_hex(&stored_body(book, &note.id)));
+    let stored_summary = crate::app::commands::get_note(book, &note.id)
+        .unwrap()
+        .summary;
+    proposal.base_summary_sha256 = Some(note_body_sha256_hex(&stored_summary));
     proposal
 }
 
@@ -141,6 +145,7 @@ fn a_result_for_a_note_pin_locked_during_generation_is_refused_and_not_stored() 
             content: "plaintext rewrite".into(),
             truncated: false,
             base_body_sha256: proposal.base_body_sha256.clone(),
+            base_summary_sha256: proposal.base_summary_sha256.clone(),
         },
     )
     .unwrap_err();

@@ -56,9 +56,10 @@ impl Serialize for PriorRef {
     }
 }
 
-/// Mirror struct used only for deserialization, then validated to exactly one variant.
+/// Mirror struct used only for deserialization, then validated to exactly one variant. Unknown
+/// keys (a newer build's) are ignored rather than refused, so they cannot make the whole note
+/// unreadable; `PriorRef` has no slot to keep them, so a rewrite drops them.
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
 struct PriorRefMirror {
     #[serde(default)]
     note: Option<NoteId>,

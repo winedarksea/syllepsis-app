@@ -24,6 +24,7 @@ fn proposal_for(task: LlmTask) -> Proposal {
         created_at: Utc::now(),
         truncated: false,
         base_body_sha256: None,
+        base_summary_sha256: None,
     }
 }
 

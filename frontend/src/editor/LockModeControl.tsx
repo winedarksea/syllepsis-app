@@ -1,6 +1,7 @@
-// Lifecycle lock selector for MetaPanel. Choosing "No lock" on a locked note asks core to remove
-// the lock; with a non-zero `privacy.confirmation_delay_hours` that only records a pending request,
-// so this control shows when it takes effect and offers Cancel (or "Finish unlock" once due).
+// Lifecycle lock selector for MetaPanel. Choosing a weaker mode (fact-check gate to unlock delay,
+// or "No lock") asks core to lower the lock; with a non-zero `privacy.confirmation_delay_hours`
+// that only records a pending request, so this control shows when it takes effect and offers
+// Cancel (or "Finish" once due). Choosing a stronger mode applies at once.
 // Every lock action first saves the editor's unsaved text: once a note is locked its body only
 // changes through proposals, so text typed before the lock would otherwise never be written.
 
@@ -33,6 +34,8 @@ export function LockModeControl({ note, onPersistedChange, saveBeforeLockChange 
   const lock = note.metadata.lifecycle?.lock ?? 'none';
   const unlockRequestedAt = note.metadata.lifecycle?.unlock_requested_at;
   const hasPendingUnlock = lock !== 'none' && Boolean(unlockRequestedAt);
+  const requestTarget: LockMode = note.metadata.lifecycle?.unlock_request_target ?? 'none';
+  const requestLabel = requestTarget === 'none' ? 'Unlock' : 'Change to unlock delay';
   // `undefined` = not loaded yet; `null` = the request can never take effect (delay out of range).
   const [unlockEffectiveAt, setUnlockEffectiveAt] = useState<string | null | undefined>(undefined);
   const [lockError, setLockError] = useState<string | null>(null);
@@ -107,18 +110,18 @@ export function LockModeControl({ note, onPersistedChange, saveBeforeLockChange 
         <div className="dp-lock-pending" role="status">
           {unlockIsDue ? (
             <>
-              <span>Unlock request is due.</span>
-              <button disabled={lockBusy} onClick={() => void runLockAction(() => api.setNoteLock(note.id, 'none'))}>
-                Finish unlock
+              <span>{requestLabel} request is due.</span>
+              <button disabled={lockBusy} onClick={() => void runLockAction(() => api.setNoteLock(note.id, requestTarget))}>
+                {requestTarget === 'none' ? 'Finish unlock' : 'Finish change'}
               </button>
             </>
           ) : (
             <span>
               {typeof unlockEffectiveAt === 'string'
-                ? `Unlock requested — takes effect at ${formatEffectiveTime(unlockEffectiveAt)}`
+                ? `${requestLabel} requested — takes effect at ${formatEffectiveTime(unlockEffectiveAt)}`
                 : configuredDelays
-                  ? `Unlock requested — waiting for the ${configuredDelays.confirmationDelayHours} h confirmation delay`
-                  : 'Unlock requested — waiting for the confirmation delay'}
+                  ? `${requestLabel} requested — waiting for the ${configuredDelays.confirmationDelayHours} h confirmation delay`
+                  : `${requestLabel} requested — waiting for the confirmation delay`}
             </span>
           )}
           <button disabled={lockBusy} onClick={() => void runLockAction(() => api.cancelNoteUnlockRequest(note.id))}>

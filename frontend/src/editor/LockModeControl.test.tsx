@@ -91,6 +91,21 @@ describe('LockModeControl', () => {
     await waitFor(() => expect(apiMocks.setNoteLock).toHaveBeenCalledWith('note-1', 'none'));
   });
 
+  it('shows a pending downgrade to unlock delay and finishes it once due', async () => {
+    apiMocks.noteUnlockEffectiveAt.mockResolvedValue('2000-01-02T12:00:00Z');
+    const note = lockedNote('2000-01-01T12:00:00Z');
+    note.metadata.lifecycle = {
+      lock: 'fact_check_gate',
+      unlock_requested_at: '2000-01-01T12:00:00Z',
+      unlock_request_target: 'unlock_delay',
+    };
+    render(<LockModeControl note={note} onPersistedChange={vi.fn()} saveBeforeLockChange={savedFirst} />);
+
+    expect(await screen.findByText(/change to unlock delay request is due/i)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Finish change' }));
+    await waitFor(() => expect(apiMocks.setNoteLock).toHaveBeenCalledWith('note-1', 'unlock_delay'));
+  });
+
   it('labels the unlock-delay option with the configured hours instead of a fixed 24 h', async () => {
     render(<LockModeControl note={lockedNote()} onPersistedChange={vi.fn()} saveBeforeLockChange={savedFirst} />);
     expect(await screen.findByRole('option', { name: 'Unlock delay (72 h)' })).toBeTruthy();

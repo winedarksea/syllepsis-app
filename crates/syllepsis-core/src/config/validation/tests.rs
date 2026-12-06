@@ -47,6 +47,7 @@ fn zero_is_accepted_where_it_is_meaningful() {
         unlock_delay_hours: 0,
         confirmation_delay_hours: 0,
         pin_idle_relock_minutes: 0,
+        ..PrivacyConfig::default()
     };
     privacy.validate().unwrap();
     let cleanup = CleanupConfig {

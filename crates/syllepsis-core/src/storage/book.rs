@@ -322,6 +322,7 @@ impl Book {
         forked.metadata.fork = Some(ForkInfo {
             forked_from: source.clone(),
             forked_at,
+            extra: Default::default(),
         });
         forked.metadata.dates.created = forked_at;
         forked.metadata.dates.updated = forked_at;

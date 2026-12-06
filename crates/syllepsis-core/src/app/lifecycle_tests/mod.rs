@@ -2,8 +2,11 @@ use super::*;
 use crate::app::commands::create_note;
 use crate::app::commentary::{create_commentary, list_commentary};
 use crate::model::{Category, ObjectType};
+use crate::sync::AssetRegistry;
 
 mod confirmation_delay;
+mod image_object_deletion;
+mod lock_downgrade;
 mod purge_and_category;
 
 fn book() -> (tempfile::TempDir, Book) {
