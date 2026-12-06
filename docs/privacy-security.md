@@ -48,6 +48,8 @@ One PIN per book encrypts a note's summary and body (XChaCha20-Poly1305, key der
 
 **Offline guessing.** `_pinlock.json` (the keycheck) is synced with the book, so anyone with a copy of the sync folder can try PINs offline against Argon2id (m=19 MiB, t=2) without any rate limit. The minimum is 4 characters, which is a floor, not a recommendation: a 4-digit PIN falls in seconds. Choose a long PIN or passphrase if the sync folder could be read by others.
 
+**Biometric unlock (mobile).** On a phone, a successful biometric check can stand in for the PIN. Any biometric error (no sensor, nothing enrolled, lockout, plugin failure) falls back to the PIN prompt; the app never unlocks a book without one of the two checks. The PIN lock is meant to stop casual snooping on a device; locked notes still sync (encrypted at rest) to the user's own storage.
+
 ## Deletion Delay
 
 Deleting or unlocking a note defaults to a 24-hour confirmation window. This is not about multi-user permissions — the assumption is one admin user — but about protecting users from themselves.
