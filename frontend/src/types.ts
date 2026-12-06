@@ -256,6 +256,8 @@ export interface SplitNoteRequest {
 export interface SplitNoteResult {
   first: NoteDto;
   second: NoteDto;
+  /** Ordering problems after a split that did happen; the split itself succeeded. */
+  placement_warnings: string[];
 }
 
 export interface QueuedLlmJobRequest {
@@ -1486,6 +1488,8 @@ export interface PublishReport {
   pages_written: string[];
   withheld_notes: NoteRef[];
   stale_removed: string[];
+  /** `assets/...` paths a published note references that are missing, so they were not copied. */
+  missing_assets: string[];
 }
 
 export interface GitignoreReport {

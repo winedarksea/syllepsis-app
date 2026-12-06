@@ -381,3 +381,84 @@ fn insert_note_after_refuses_to_place_a_note_after_its_own_successor() {
     assert!(insert_note_after(&book, &first_id, &first_id, PriorKind::NewParagraph).is_err());
     assert!(stored(&book, &first.id).prior.is_none());
 }
+
+// ── split: placement problems after both halves are saved ─────────────────
+
+/// A chapter opener "head. tail." followed by one successor; returns (original, successor).
+fn chapter_with_successor(book: &Book) -> (NoteDto, NoteDto) {
+    create_category(book, Category::new("chapter")).unwrap();
+    let mut original = note_with_body(book, "original", "head. tail.");
+    original.prior = Some(PriorEdge::starts_category("chapter"));
+    let original = update_note(book, original).unwrap();
+    let mut successor = note_with_body(book, "successor", "after");
+    successor.prior = Some(PriorEdge::follows(
+        NoteId::parse(&original.id).unwrap(),
+        PriorKind::NewParagraph,
+    ));
+    let successor = update_note(book, successor).unwrap();
+    (original, successor)
+}
+
+#[test]
+fn split_with_a_duplicated_successor_file_still_succeeds_with_a_warning() {
+    let (_dir, book) = book();
+    let (original, successor) = chapter_with_successor(&book);
+    // A second copy of the successor's file makes it unreadable (duplicated id), so it is not
+    // moved; the split must still report success, not invite a retry.
+    let successor_path = book
+        .store
+        .indexed_note_file_path(&NoteId::parse(&successor.id).unwrap())
+        .unwrap()
+        .unwrap();
+    std::fs::copy(
+        &successor_path,
+        successor_path.with_file_name("copy-of-successor.md"),
+    )
+    .unwrap();
+    book.store.refresh().unwrap();
+
+    let outcome = split(&book, &original, "head.".len());
+
+    assert_eq!(stored(&book, &original.id).body, "head.");
+    assert_eq!(stored(&book, &outcome.second.id).body, "tail.");
+    assert_eq!(
+        outcome.repositioned_note_ids,
+        vec![outcome.second.id.clone()]
+    );
+    assert_eq!(
+        outcome.placement_warnings.len(),
+        1,
+        "{:?}",
+        outcome.placement_warnings
+    );
+    assert!(outcome.placement_warnings[0].contains("could not be read"));
+}
+
+#[test]
+fn split_warns_when_unreadable_note_files_may_hide_a_successor() {
+    let (_dir, book) = book();
+    let (original, _successor) = chapter_with_successor(&book);
+    let original_path = book
+        .store
+        .indexed_note_file_path(&NoteId::parse(&original.id).unwrap())
+        .unwrap()
+        .unwrap();
+    let broken = NoteId::generate("note", "broken");
+    std::fs::write(
+        original_path.with_file_name(format!("{}.md", broken.as_str())),
+        "---\nid: [not an id\n---\n",
+    )
+    .unwrap();
+    book.store.refresh().unwrap();
+
+    let outcome = split(&book, &original, "head.".len());
+
+    assert_eq!(outcome.repositioned_note_ids.len(), 2);
+    assert_eq!(
+        outcome.placement_warnings.len(),
+        1,
+        "{:?}",
+        outcome.placement_warnings
+    );
+    assert!(outcome.placement_warnings[0].contains("could not be read"));
+}

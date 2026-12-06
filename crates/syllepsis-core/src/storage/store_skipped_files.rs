@@ -102,6 +102,15 @@ impl FsNoteStore {
         issues
     }
 
+    /// Note files the last scans could not load (unparseable id, a duplicated id, or
+    /// frontmatter/body that failed to parse in the last `read_all_notes`). Callers that act on
+    /// "every note" use this to say what they could not see instead of silently missing them.
+    pub fn unreadable_note_file_count(&self) -> usize {
+        cloned_issues(&self.id_scan_issues).len()
+            + cloned_issues(&self.parse_issues).len()
+            + self.duplicate_id_load_issues().len()
+    }
+
     /// Book-relative paths of `_categories/` files skipped on the last `categories()` scan.
     pub fn category_scan_issue_paths(&self) -> Vec<String> {
         cloned_issues(&self.category_scan_issues)

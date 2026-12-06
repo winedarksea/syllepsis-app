@@ -8,24 +8,49 @@ use crate::id::NoteId;
 use crate::model::{Note, PriorEdge, PriorKind, PriorRef};
 use crate::storage::{Book, NoteStore};
 
+/// What [`insert_note_after`] saved, and what it could not move.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct NotePlacement {
+    /// Every note saved: the moved note, then each re-pointed successor. The shell tells open
+    /// editors their stored `prior` changed.
+    pub saved_note_ids: Vec<NoteId>,
+    /// One message per successor whose save failed; it still follows `after_id`.
+    pub unmoved_successor_errors: Vec<String>,
+    /// Note files that could not be read while looking for successors. Any of them that
+    /// followed `after_id` was not moved.
+    pub unreadable_note_count: usize,
+}
+
+impl NotePlacement {
+    /// User-facing warnings for everything that was not moved.
+    pub fn warnings(&self) -> Vec<String> {
+        let mut warnings = self.unmoved_successor_errors.clone();
+        if self.unreadable_note_count > 0 {
+            warnings.push(format!(
+                "{} note file(s) could not be read; any that followed the original were not moved",
+                self.unreadable_note_count
+            ));
+        }
+        warnings
+    }
+}
+
 /// Put `note_id` directly after `after_id`, joined with `kind`, and move everything that
 /// followed `after_id` to follow `note_id` instead (each keeps its own join kind). Without that
 /// re-pointing the note and the old successors would be siblings ordered by ULID, so a newer note
 /// lands after the whole existing chain instead of right after `after_id`. The moved note keeps
 /// its own successors.
 ///
-/// Refuses a placement that would make a cycle (`note_id` is `after_id` or one of its
-/// predecessors). The moved note is saved first: if a later re-point fails, that successor still
-/// follows `after_id`, so the order is off but nothing is detached.
-///
-/// Returns the ids of every note saved (the moved note, then the re-pointed successors) so the
-/// shell can tell open editors their stored `prior` changed.
+/// Refuses (with nothing saved) a placement that would make a cycle (`note_id` is `after_id` or
+/// one of its predecessors), or when the moved note itself cannot be saved. After that, a
+/// successor whose save fails is reported in [`NotePlacement`] and the rest are still moved: it
+/// keeps following `after_id`, so the order is off but nothing is detached.
 pub fn insert_note_after(
     book: &Book,
     note_id: &NoteId,
     after_id: &NoteId,
     kind: PriorKind,
-) -> CoreResult<Vec<NoteId>> {
+) -> CoreResult<NotePlacement> {
     if note_id.same_identity(after_id) {
         return Err(CoreError::InvalidBook(
             "a note cannot be placed after itself".to_string(),
@@ -44,22 +69,33 @@ pub fn insert_note_after(
             prior_note_target(candidate).is_some_and(|p| p.same_identity(&after.id))
         })
         .collect();
+    // Read right after the scan above, which refreshed it.
+    let unreadable_note_count = book.store.unreadable_note_file_count();
 
     let now = Utc::now();
     note.prior = Some(PriorEdge::follows(after.id.clone(), kind));
     note.metadata.dates.updated = now;
     book.save_note(&note)?;
-    let mut saved_note_ids = vec![note.id.clone()];
+    let mut placement = NotePlacement {
+        saved_note_ids: vec![note.id.clone()],
+        unmoved_successor_errors: Vec::new(),
+        unreadable_note_count,
+    };
 
     for mut successor in successors {
         if let Some(edge) = successor.prior.as_mut() {
             edge.target = PriorRef::Note(note.id.clone());
         }
         successor.metadata.dates.updated = now;
-        book.save_note(&successor)?;
-        saved_note_ids.push(successor.id);
+        match book.save_note(&successor) {
+            Ok(()) => placement.saved_note_ids.push(successor.id),
+            Err(save_error) => placement.unmoved_successor_errors.push(format!(
+                "'{}' could not be moved after '{}': {save_error}",
+                successor.title, note.title
+            )),
+        }
     }
-    Ok(saved_note_ids)
+    Ok(placement)
 }
 
 fn prior_note_target(note: &Note) -> Option<&NoteId> {

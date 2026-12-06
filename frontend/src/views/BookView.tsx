@@ -118,7 +118,9 @@ export function BookView() {
       setPublishReport(report);
       setPublishNotice(
         `Published ${report.published_notes} note${report.published_notes !== 1 ? 's' : ''}` +
-        `${report.excluded_private > 0 ? ` · ${report.excluded_private} withheld` : ''} → ${report.index_path}`,
+        `${report.excluded_private > 0 ? ` · ${report.excluded_private} withheld` : ''}` +
+        `${report.missing_assets.length > 0 ? ` · ${report.missing_assets.length} missing asset${report.missing_assets.length !== 1 ? 's' : ''}` : ''}` +
+        ` → ${report.index_path}`,
       );
     } catch (e) { setError(String(e)); }
     finally { setExporting(false); }
@@ -185,6 +187,12 @@ export function BookView() {
           {publishReport.stale_removed.length > 0 && (
             <p className="bv-publish-report-line">
               Removed {publishReport.stale_removed.length} stale file{publishReport.stale_removed.length !== 1 ? 's' : ''}: {publishReport.stale_removed.join(', ')}
+            </p>
+          )}
+          {publishReport.missing_assets.length > 0 && (
+            <p className="bv-publish-report-line bv-publish-missing-assets">
+              {publishReport.missing_assets.length} referenced asset{publishReport.missing_assets.length !== 1 ? 's are' : ' is'} missing
+              from the book and will not display on the site: {publishReport.missing_assets.join(', ')}
             </p>
           )}
         </section>

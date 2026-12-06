@@ -16,7 +16,7 @@ const mocks = vi.hoisted(() => ({
   listNotes: vi.fn<() => Promise<NoteDto[]>>(),
   noteNeighbors: vi.fn<(id: string) => Promise<NoteNeighbors>>(),
   mergeNotes: vi.fn<() => Promise<{ note: NoteDto }>>(),
-  splitNote: vi.fn<() => Promise<{ first: NoteDto }>>(),
+  splitNote: vi.fn<() => Promise<{ first: NoteDto; placement_warnings?: string[] }>>(),
   noteEditingFinished: vi.fn(async () => {}),
   drawingGetSvg: vi.fn<() => Promise<string | null>>(),
 }));
@@ -191,6 +191,34 @@ describe('Editor actions abort after a failed save', () => {
 
     expect(await screen.findByText(/disk full/)).toBeTruthy();
     expect(mocks.splitNote).not.toHaveBeenCalled();
+  });
+
+  it('reloads the note from disk when a split fails, so a retry or autosave never uses the pre-split text', async () => {
+    await renderSourceNote();
+    mocks.splitNote.mockRejectedValueOnce(new Error('split exploded'));
+    mocks.getNote.mockResolvedValue(unlockedNote({ body: 'baseline' }));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Split' }));
+    fireEvent.change(screen.getByLabelText('Character offset'), { target: { value: '8' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Split note' }));
+
+    expect(await screen.findByText(/split exploded/)).toBeTruthy();
+    expect(await screen.findByDisplayValue('baseline')).toBeTruthy();
+  });
+
+  it('closes the split dialog and shows placement warnings from a split that happened', async () => {
+    await renderSourceNote();
+    mocks.splitNote.mockResolvedValueOnce({
+      first: unlockedNote({ body: 'baseline' }),
+      placement_warnings: ['1 note file(s) could not be read; any that followed the original were not moved'],
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Split' }));
+    fireEvent.change(screen.getByLabelText('Character offset'), { target: { value: '8' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Split note' }));
+
+    expect(await screen.findByText(/could not be read/)).toBeTruthy();
+    await waitFor(() => expect(screen.queryByLabelText('Character offset')).toBeNull());
   });
 
   it('Next does not switch notes when the save fails', async () => {

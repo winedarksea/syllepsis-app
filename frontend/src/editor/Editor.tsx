@@ -127,6 +127,8 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
   const [revision, setRevision] = useState(0);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Ordering problems reported by a split that did happen (both halves saved).
+  const [splitPlacementWarnings, setSplitPlacementWarnings] = useState<string[]>([]);
   const [noteActivity, setNoteActivity] = useState<NoteSyncActivity | null>(null);
   const [imageData, setImageData] = useState<string | null>(null);
   const [neighbors, setNeighbors] = useState<NoteNeighbors>({});
@@ -959,12 +961,16 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
       setReloadKey((key) => key + 1);
       markNoteClean();
       setMode('read');
+      setSplitPlacementWarnings(result.placement_warnings ?? []);
       api.noteNeighbors(note.id).then(setNeighbors).catch(() => {});
       return null;
     } catch (splitError) {
+      // Core may have changed the note before failing; show what is on disk now so neither a
+      // retry nor an autosave works from the pre-split text.
+      await reloadFromDisk();
       return String(splitError);
     }
-  }, [applyCurrentBody, flushPendingBody, markNoteClean, note, persistBeforeLeaving]);
+  }, [applyCurrentBody, flushPendingBody, markNoteClean, note, persistBeforeLeaving, reloadFromDisk]);
 
   const handleFork = useCallback(async () => {
     if (!note || forking) return;
@@ -1188,6 +1194,14 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
               Unlock to save
             </button>
           )}
+        </div>
+      )}
+      {splitPlacementWarnings.length > 0 && (
+        <div className="editor-error-banner" role="status">
+          <span>The note was split. {splitPlacementWarnings.join(' ')}</span>
+          <button type="button" className="editor-banner-action" onClick={() => setSplitPlacementWarnings([])}>
+            Dismiss
+          </button>
         </div>
       )}
       {noteChangedElsewhereWhileDirty && (

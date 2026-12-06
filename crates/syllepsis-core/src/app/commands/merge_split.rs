@@ -49,6 +49,9 @@ pub struct SplitNoteOutcome {
     pub first: NoteDto,
     pub second: NoteDto,
     pub repositioned_note_ids: Vec<String>,
+    /// Ordering problems after both halves were saved (a successor not moved, unreadable notes).
+    /// The split itself succeeded; the UI shows these and reloads.
+    pub placement_warnings: Vec<String>,
 }
 
 /// Refuse a body rewrite of a lifecycle-locked note. A merge/split is a direct edit made now with
@@ -254,15 +257,22 @@ pub(super) fn split_note_saving_with(
         return Err(remove_partial_split_note(book, &second.id, save_error));
     }
 
-    // Both halves are saved: a failure from here on is about order only, never text.
-    let repositioned_note_ids = insert_note_after(book, &second.id, &first.id, tail_join_kind)
-        .map_err(|placement_error| {
-            CoreError::InvalidBook(format!(
-                "the note was split and both halves are saved, but moving the original's \
-                 following notes after the new note failed: {placement_error}"
-            ))
-        })?;
-    let second = book.store.read_note(&second.id)?;
+    // Both halves are saved, so the split has happened: a placement problem from here on is
+    // about order only, never text, and is reported as a warning. Returning an error instead
+    // would invite a retry that splits the already-truncated original again.
+    let (repositioned_note_ids, placement_warnings) =
+        match insert_note_after(book, &second.id, &first.id, tail_join_kind) {
+            Ok(placement) => (placement.saved_note_ids.clone(), placement.warnings()),
+            Err(placement_error) => (
+                Vec::new(),
+                vec![format!(
+                    "The note was split, but the notes that followed it could not be moved after \
+                     the new note: {placement_error}"
+                )],
+            ),
+        };
+    // The in-memory tail matches what was saved apart from placement's `updated` stamp; a re-read
+    // could fail and turn a completed split into an error.
     Ok(SplitNoteOutcome {
         first: NoteDto::from_note(&first),
         second: NoteDto::from_note(&second),
@@ -270,6 +280,7 @@ pub(super) fn split_note_saving_with(
             .iter()
             .map(|id| id.as_str().to_string())
             .collect(),
+        placement_warnings,
     })
 }
 

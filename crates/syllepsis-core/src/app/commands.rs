@@ -58,7 +58,7 @@ pub use merge_split::{
 use note_save::merge_inline_categories;
 pub use note_save::update_note;
 pub use pin_locked_save::refuse_stale_pin_locked_editor_save;
-pub use placement::insert_note_after;
+pub use placement::{insert_note_after, NotePlacement};
 pub use render::render_note_markdown;
 use table_csv::{empty_table_grid, encode_csv};
 pub use table_csv::{read_table_data, save_table_data};
