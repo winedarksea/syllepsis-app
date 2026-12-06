@@ -9,6 +9,7 @@
 //! persistent vector storage in `_derived/` sits below this same API.
 
 pub mod chunk;
+pub mod corpus_loader;
 pub mod hashing;
 pub mod input;
 pub mod note;
@@ -23,13 +24,16 @@ pub mod vector;
 pub mod onnx;
 
 pub use chunk::{chunk_text, Chunk};
+pub use corpus_loader::{load_embedding_corpus, EmbeddingCoverage, LoadedEmbeddingCorpus};
 pub use hashing::HashingEmbedder;
-pub use note::{category_vector, embed_note, embed_notes, NoteVectors};
+pub use note::{
+    category_vector, embed_note, embed_notes, note_has_embeddable_text, AwaitingEmbeddingReason,
+    CentroidSource, NoteEmbeddingStatus, NoteVectors,
+};
 pub use provider::{EmbeddingProvider, ProviderInfo};
 pub use repository::{
-    configured_model_fingerprint, generate_note_sidecar, load_embedding_corpus,
-    note_embedding_is_stale, sidecar_preference_rank, stale_or_missing_note_ids, EmbeddingCoverage,
-    LoadedEmbeddingCorpus,
+    configured_model_fingerprint, generate_note_sidecar, note_embedding_is_stale,
+    sidecar_preference_rank, stale_or_missing_note_ids,
 };
 pub use selection::{select_embedder, try_select_embedder};
 pub use sidecar::{

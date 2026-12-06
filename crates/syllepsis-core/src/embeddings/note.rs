@@ -1,13 +1,21 @@
 //! Turning a [`Note`] (and a set of notes) into the vectors search and diagnostics consume.
 //!
-//! A note is embedded as several **parts** — its title+summary "header" and one vector per
-//! body chunk — plus a single **centroid** (the normalized mean of those parts). The two serve
-//! different jobs:
-//! - *parts* let a query match the single most relevant passage (max similarity), so a long
-//!   note is found by a question about any one section of it.
+//! A note loaded from its synced sidecar carries up to two vectors: the **summary** vector
+//! (title + summary) and the **full-note** vector (title + body, head and tail of a long body).
+//! Each has its own source hash, so after an edit one may still describe the current text while
+//! the other does not. Only fresh vectors are kept:
+//! - *parts* are the fresh vectors, so a query matches the note's closest current text.
 //! - the *centroid* is the note's one representative point, used for note-to-note similarity
-//!   (the related carousel, duplicate/blind-spot diagnostics) and for averaging into a
-//!   category vector.
+//!   (the related carousel, duplicate/blind-spot diagnostics, the graph) and for averaging into a
+//!   category vector. It is the fresh full-note vector, else the fresh summary vector, so a
+//!   body-only edit keeps the note findable through its summary until it is re-embedded.
+//!
+//! [`NoteEmbeddingStatus`] says which of these held, so callers tell "no text to embed" apart
+//! from "awaiting (re-)embedding" instead of reading a zero vector as an empty note.
+//! [`embed_note`] is the in-memory path (tests, provider-built engines): header plus body chunks,
+//! averaged into the centroid.
+
+use serde::{Deserialize, Serialize};
 
 use crate::config::EmbeddingConfig;
 use crate::embeddings::chunk::chunk_text;
@@ -17,21 +25,65 @@ use crate::embeddings::vector::Embedding;
 use crate::id::NoteId;
 use crate::model::{Category, Note};
 
+/// Which vector a note's centroid was taken from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CentroidSource {
+    FullNote,
+    /// The full-note vector is stale (body edited since embedding); the summary still matches.
+    Summary,
+    /// In-memory embedding: the mean of header and body-chunk vectors.
+    PartsMean,
+}
+
+/// Why a note with text has no usable vector yet. The embedding worker clears all three.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AwaitingEmbeddingReason {
+    /// No sidecar on disk.
+    Missing,
+    /// A sidecar exists but is unreadable or from another model/input policy.
+    Incompatible,
+    /// Every stored vector describes text the note no longer has.
+    Stale,
+}
+
+/// What a note's [`NoteVectors`] can be used for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NoteEmbeddingStatus {
+    /// A fresh centroid exists. `passages_fresh` is false while the body-derived vectors are stale
+    /// (the centroid then comes from the summary).
+    Embedded {
+        centroid_source: CentroidSource,
+        passages_fresh: bool,
+    },
+    Awaiting(AwaitingEmbeddingReason),
+    /// Title, summary and body are all blank: there is nothing to embed.
+    NoText,
+}
+
+/// Whether the note has any text an embedding could describe. Mirrors the sidecar rule
+/// (`full_note_is_fresh` expects no vector exactly when this is false).
+pub fn note_has_embeddable_text(note: &Note) -> bool {
+    !note.title.trim().is_empty() || !note.summary.trim().is_empty() || !note.body.trim().is_empty()
+}
+
 /// The multi-resolution embedding of one note.
 #[derive(Debug, Clone)]
 pub struct NoteVectors {
     pub note_id: NoteId,
-    /// One representative unit vector (mean of `parts`); zero if the note has no text.
+    /// One representative unit vector; zero unless `status` is `Embedded`.
     pub centroid: Embedding,
-    /// Header + per-chunk vectors, for matching a query against the closest passage.
+    /// The fresh vectors, for matching a query against the closest current text.
     pub parts: Vec<Embedding>,
+    /// Fresh summary vector, if any.
     pub summary: Option<Embedding>,
+    /// Fresh full-note vector, if any.
     pub full_note: Option<Embedding>,
-    pub stale: bool,
+    pub status: NoteEmbeddingStatus,
 }
 
 impl NoteVectors {
-    /// The strongest match between `query` and any part of this note (0 if the note is empty).
+    /// The strongest match between `query` and any part of this note (0 if it has none).
     pub fn best_similarity(&self, query: &Embedding) -> f32 {
         self.parts
             .iter()
@@ -39,27 +91,56 @@ impl NoteVectors {
             .fold(0.0_f32, f32::max)
     }
 
-    pub fn missing(note: &Note, dimensions: usize) -> NoteVectors {
+    /// A fresh centroid exists, so the note may rank, relate, and place by meaning.
+    pub fn has_semantic_signal(&self) -> bool {
+        matches!(self.status, NoteEmbeddingStatus::Embedded { .. })
+    }
+
+    /// No usable vector: `status` must be `Awaiting` or `NoText`.
+    pub fn without_signal(note: &Note, dimensions: usize, status: NoteEmbeddingStatus) -> Self {
+        debug_assert!(!matches!(status, NoteEmbeddingStatus::Embedded { .. }));
         NoteVectors {
             note_id: note.id.clone(),
             centroid: Embedding::zeros(dimensions),
             parts: Vec::new(),
             summary: None,
             full_note: None,
-            stale: false,
+            status,
         }
     }
 
-    pub fn from_sidecar(note: &Note, sidecar: &NoteEmbeddingSidecar, stale: bool) -> NoteVectors {
-        let summary = sidecar.summary.as_ref().map(|stored| stored.vector.clone());
+    /// Vectors from a sidecar already checked compatible with the configured model. Freshness is
+    /// judged per vector against the note's current text.
+    pub fn from_sidecar(note: &Note, sidecar: &NoteEmbeddingSidecar) -> NoteVectors {
+        if !note_has_embeddable_text(note) {
+            return Self::without_signal(
+                note,
+                sidecar.model.dimensions,
+                NoteEmbeddingStatus::NoText,
+            );
+        }
+        let full_note_is_fresh = sidecar.full_note_is_fresh(note);
+        let summary = sidecar
+            .summary
+            .as_ref()
+            .filter(|_| sidecar.summary_is_fresh(note))
+            .map(|stored| stored.vector.clone());
         let full_note = sidecar
             .full_note
             .as_ref()
+            .filter(|_| full_note_is_fresh)
             .map(|stored| stored.vector.clone());
-        let centroid = full_note
-            .clone()
-            .or_else(|| summary.clone())
-            .unwrap_or_else(|| Embedding::zeros(sidecar.model.dimensions));
+        let (centroid, centroid_source) = match (&full_note, &summary) {
+            (Some(full), _) => (full.clone(), CentroidSource::FullNote),
+            (None, Some(summary)) => (summary.clone(), CentroidSource::Summary),
+            (None, None) => {
+                return Self::without_signal(
+                    note,
+                    sidecar.model.dimensions,
+                    NoteEmbeddingStatus::Awaiting(AwaitingEmbeddingReason::Stale),
+                )
+            }
+        };
         let parts = [summary.clone(), full_note.clone()]
             .into_iter()
             .flatten()
@@ -70,7 +151,10 @@ impl NoteVectors {
             parts,
             summary,
             full_note,
-            stale,
+            status: NoteEmbeddingStatus::Embedded {
+                centroid_source,
+                passages_fresh: full_note_is_fresh,
+            },
         }
     }
 }
@@ -92,8 +176,13 @@ pub fn embed_note(
         parts.push(provider.embed(&chunk.text));
     }
 
-    let centroid =
-        Embedding::average(parts.iter()).unwrap_or_else(|| Embedding::zeros(provider.dimensions()));
+    let Some(centroid) = Embedding::average(parts.iter()) else {
+        return NoteVectors::without_signal(
+            note,
+            provider.dimensions(),
+            NoteEmbeddingStatus::NoText,
+        );
+    };
 
     NoteVectors {
         note_id: note.id.clone(),
@@ -101,7 +190,10 @@ pub fn embed_note(
         parts,
         summary: None,
         full_note: None,
-        stale: false,
+        status: NoteEmbeddingStatus::Embedded {
+            centroid_source: CentroidSource::PartsMean,
+            passages_fresh: true,
+        },
     }
 }
 
@@ -207,5 +299,102 @@ mod tests {
 
         // A category with no members yields None.
         assert!(category_vector(&Category::new("plumbing"), &pairs).is_none());
+    }
+
+    fn sidecar_fingerprint() -> crate::embeddings::EmbeddingModelFingerprint {
+        crate::embeddings::EmbeddingModelFingerprint {
+            model_id: "test-model".into(),
+            model_revision: "r1".into(),
+            quantization: "fp32".into(),
+            dimensions: 2,
+            input_policy_version: crate::embeddings::INPUT_POLICY_VERSION.into(),
+        }
+    }
+
+    fn embedded_sidecar(note: &Note) -> NoteEmbeddingSidecar {
+        NoteEmbeddingSidecar::new(
+            note,
+            sidecar_fingerprint(),
+            Some(Embedding::new(vec![1.0, 0.0])),
+            Some(Embedding::new(vec![0.0, 1.0])),
+        )
+    }
+
+    fn note_with_summary(summary: &str, body: &str) -> Note {
+        let mut n = note("Title", body, &[]);
+        n.summary = summary.into();
+        n
+    }
+
+    #[test]
+    fn body_only_edit_falls_back_to_the_fresh_summary_vector() {
+        let mut n = note_with_summary("short summary", "original body");
+        let sidecar = embedded_sidecar(&n);
+        n.body = "rewritten body".into();
+        let vectors = NoteVectors::from_sidecar(&n, &sidecar);
+        assert_eq!(
+            vectors.status,
+            NoteEmbeddingStatus::Embedded {
+                centroid_source: CentroidSource::Summary,
+                passages_fresh: false,
+            }
+        );
+        assert_eq!(vectors.centroid, Embedding::new(vec![1.0, 0.0]));
+        assert_eq!(
+            vectors.parts.len(),
+            1,
+            "the stale full-note vector is dropped"
+        );
+        assert!(vectors.full_note.is_none());
+    }
+
+    #[test]
+    fn summary_only_edit_keeps_the_full_note_centroid() {
+        let mut n = note_with_summary("short summary", "body");
+        let sidecar = embedded_sidecar(&n);
+        n.summary = "a different summary".into();
+        let vectors = NoteVectors::from_sidecar(&n, &sidecar);
+        assert_eq!(
+            vectors.status,
+            NoteEmbeddingStatus::Embedded {
+                centroid_source: CentroidSource::FullNote,
+                passages_fresh: true,
+            }
+        );
+        assert_eq!(vectors.centroid, Embedding::new(vec![0.0, 1.0]));
+        assert!(vectors.summary.is_none());
+    }
+
+    #[test]
+    fn body_edit_without_a_summary_awaits_re_embedding() {
+        let mut n = note_with_summary("", "original body");
+        let sidecar = NoteEmbeddingSidecar::new(
+            &n,
+            sidecar_fingerprint(),
+            None,
+            Some(Embedding::new(vec![0.0, 1.0])),
+        );
+        n.body = "rewritten body".into();
+        let vectors = NoteVectors::from_sidecar(&n, &sidecar);
+        assert_eq!(
+            vectors.status,
+            NoteEmbeddingStatus::Awaiting(AwaitingEmbeddingReason::Stale)
+        );
+        assert!(!vectors.has_semantic_signal());
+        assert!(vectors.parts.is_empty());
+    }
+
+    #[test]
+    fn a_note_without_text_is_no_text_whatever_its_sidecar_says() {
+        let mut n = note_with_summary("summary", "body");
+        let sidecar = embedded_sidecar(&n);
+        n.title.clear();
+        n.summary.clear();
+        n.body = "  \n".into();
+        assert_eq!(
+            NoteVectors::from_sidecar(&n, &sidecar).status,
+            NoteEmbeddingStatus::NoText
+        );
+        assert!(!note_has_embeddable_text(&n));
     }
 }

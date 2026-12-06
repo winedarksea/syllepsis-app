@@ -21,6 +21,7 @@ pub struct Config {
     pub privacy: PrivacyConfig,
     pub embedding: EmbeddingConfig,
     pub search: SearchConfig,
+    pub graph: GraphConfig,
     pub llm: LlmConfig,
     pub sync: SyncConfig,
     pub publish: PublishConfig,
@@ -212,6 +213,9 @@ pub struct SearchConfig {
     /// Cosine-similarity ceiling below which a note's nearest neighbor is so weak the note is
     /// flagged as a blind spot (poorly connected to the rest of the book).
     pub blind_spot_similarity: f32,
+    /// Raw cosine floor for the related carousel: weaker neighbors are not shown, so the carousel
+    /// does not fill its slots with unrelated notes. Compared before the category upweight.
+    pub related_minimum_similarity: f32,
     #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
     pub extra: BTreeMap<String, serde_yaml::Value>,
 }
@@ -227,6 +231,7 @@ impl Default for SearchConfig {
             related_limit: 8,
             duplicate_similarity: 0.92,
             blind_spot_similarity: 0.15,
+            related_minimum_similarity: 0.3,
             extra: BTreeMap::new(),
         }
     }
@@ -413,3 +418,5 @@ mod validation;
 pub use validation::ConfigValidationError;
 mod llm;
 pub use llm::{LlmCategoryReplyLimits, LlmConfig, LlmRouting, ModelRef};
+mod graph;
+pub use graph::GraphConfig;

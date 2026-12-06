@@ -1,5 +1,6 @@
-// A horizontal strip of notes related to a focused note, by embedding similarity
-// (category-upweighted on the Rust side). Reused in the editor and the search view.
+// A horizontal strip of notes related to a focused note, by embedding similarity. The Rust side
+// orders by a category-upweighted score but the cards show the raw cosine, so a shared category
+// never inflates the "% similar". Reused in the editor and the search view.
 
 import { useEffect, useState } from 'react';
 import { api } from '../lib/api';
@@ -67,12 +68,12 @@ export function RelatedCarousel({ noteId, collapsed, onCollapsedChange }: Props)
               key={r.note_id}
               className="rc-card"
               onClick={() => openEditor(r.note_id)}
-              title={`${Math.round(r.similarity * 100)}% similar`}
+              title={`${Math.round(r.raw_similarity * 100)}% similar`}
             >
               <div className="rc-card-title">{displayTitle(r.title, r.summary)}</div>
               {r.summary && <div className="rc-card-summary">{r.summary}</div>}
               <div className="rc-card-foot">
-                <span className="rc-sim">{Math.round(r.similarity * 100)}%</span>
+                <span className="rc-sim">{Math.round(r.raw_similarity * 100)}%</span>
                 {r.shares_category && <span className="rc-shared" title="Shares a category">#</span>}
               </div>
             </button>

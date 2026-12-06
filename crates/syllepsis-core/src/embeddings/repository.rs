@@ -1,14 +1,10 @@
-//! Shared access to synced embedding sidecars.
-//!
-//! Consumers load vectors through this module so search, diagnostics, and graph analysis agree on
-//! compatibility and staleness. Missing or incompatible records are represented as zero/no-signal
-//! vectors rather than triggering inference on the read path.
+//! Writing and checking synced embedding sidecars: the configured model fingerprint, sidecar
+//! generation with its privacy re-checks, and staleness queries for the embedding worker. Reading
+//! a corpus of vectors lives in [`super::corpus_loader`].
 
-use serde::{Deserialize, Serialize};
 use sha2::Digest;
 
 use crate::config::EmbeddingConfig;
-use crate::embeddings::note::NoteVectors;
 use crate::embeddings::sidecar::{
     read_sidecar_for_model_dimensions, write_sidecar_atomic, EmbeddingModelFingerprint,
     NoteEmbeddingSidecar, INPUT_POLICY_VERSION,
@@ -19,22 +15,6 @@ use crate::model::Note;
 use crate::onnx::manifest::{self, Quantization};
 use crate::search::CategoryPrivacyFlags;
 use crate::storage::{layout, Book, NoteStore};
-
-#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct EmbeddingCoverage {
-    pub total_notes: usize,
-    pub fresh_notes: usize,
-    pub stale_notes: usize,
-    pub missing_notes: usize,
-    pub incompatible_notes: usize,
-    pub blocked_notes: usize,
-}
-
-#[derive(Debug, Clone)]
-pub struct LoadedEmbeddingCorpus {
-    pub vectors: Vec<NoteVectors>,
-    pub coverage: EmbeddingCoverage,
-}
 
 pub fn configured_model_fingerprint(
     config: &EmbeddingConfig,
@@ -53,47 +33,6 @@ pub fn configured_model_fingerprint(
         dimensions,
         input_policy_version: INPUT_POLICY_VERSION.to_string(),
     })
-}
-
-pub fn load_embedding_corpus(book: &Book, notes: &[Note]) -> CoreResult<LoadedEmbeddingCorpus> {
-    let expected = configured_model_fingerprint(&book.config.embedding)?;
-    let mut coverage = EmbeddingCoverage {
-        total_notes: notes.len(),
-        ..EmbeddingCoverage::default()
-    };
-    let mut vectors = Vec::with_capacity(notes.len());
-
-    for note in notes {
-        let path = layout::embedding_sidecar_path(&book.root, &note.id);
-        let sidecar = match read_sidecar_for_model_dimensions(&path, expected.dimensions) {
-            Ok(sidecar) => sidecar,
-            Err(CoreError::Io(error)) if error.kind() == std::io::ErrorKind::NotFound => {
-                coverage.missing_notes += 1;
-                vectors.push(NoteVectors::missing(note, expected.dimensions));
-                continue;
-            }
-            Err(error) => {
-                tracing::warn!(note = %note.id, error = %error, "ignoring unreadable embedding sidecar");
-                coverage.incompatible_notes += 1;
-                vectors.push(NoteVectors::missing(note, expected.dimensions));
-                continue;
-            }
-        };
-        if sidecar.note_ulid != note.id.ulid() || !sidecar.is_compatible_with(&expected) {
-            coverage.incompatible_notes += 1;
-            vectors.push(NoteVectors::missing(note, expected.dimensions));
-            continue;
-        }
-        let stale = !sidecar.summary_is_fresh(note) || !sidecar.full_note_is_fresh(note);
-        if stale {
-            coverage.stale_notes += 1;
-        } else {
-            coverage.fresh_notes += 1;
-        }
-        vectors.push(NoteVectors::from_sidecar(note, &sidecar, stale));
-    }
-
-    Ok(LoadedEmbeddingCorpus { vectors, coverage })
 }
 
 /// Embed `note` and write its sidecar. `note` is the snapshot the job read when it was queued; the
@@ -276,16 +215,6 @@ mod tests {
     use crate::embeddings::HashingEmbedder;
     use crate::model::ObjectType;
     use std::sync::atomic::{AtomicUsize, Ordering};
-
-    #[test]
-    fn missing_sidecar_is_reported_without_embedding() {
-        let dir = tempfile::tempdir().unwrap();
-        let book = Book::create(dir.path().join("book"), "Test").unwrap();
-        let note = Note::new(ObjectType::Note, "Title", "syllepsis_001");
-        let loaded = load_embedding_corpus(&book, &[note]).unwrap();
-        assert_eq!(loaded.coverage.missing_notes, 1);
-        assert_eq!(loaded.vectors[0].centroid.magnitude(), 0.0);
-    }
 
     #[test]
     fn incompatible_provider_cannot_write_canonical_sidecar() {

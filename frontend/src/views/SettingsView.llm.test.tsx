@@ -43,6 +43,7 @@ function config(): BookConfig {
       related_limit: 8,
       duplicate_similarity: 0.95,
       blind_spot_similarity: 0.35,
+      related_minimum_similarity: 0.3,
     },
     llm: {
       enabled: true,

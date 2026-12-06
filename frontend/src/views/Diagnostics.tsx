@@ -1,12 +1,19 @@
-// Embedding-health diagnostics: near-duplicate notes (candidates to merge) and blind spots
-// (notes weakly connected to everything else). Driven by the Rust diagnostics command.
+// Embedding-health diagnostics: near-duplicate notes (candidates to merge), blind spots
+// (notes weakly connected to everything else), notes with no text, and notes still awaiting
+// embedding. Driven by the Rust diagnostics command.
 
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../lib/api';
 import { useStore } from '../lib/store';
 import { PageHeader } from '../components/PageHeader';
-import type { EmbeddingDiagnostics } from '../types';
+import type { AwaitingEmbeddingReason, EmbeddingDiagnostics } from '../types';
 import './Diagnostics.css';
+
+const AWAITING_REASON_LABEL: Record<AwaitingEmbeddingReason, string> = {
+  missing: 'not embedded yet',
+  incompatible: 'embedded with another model',
+  stale: 'edited since embedding',
+};
 
 export function Diagnostics() {
   const { openEditor, book, setDiagnosticsIssueCount } = useStore();
@@ -52,7 +59,7 @@ export function Diagnostics() {
 
   useEffect(() => { run(); }, [run]);
 
-  const clean = diag && diag.duplicates.length === 0 && diag.blind_spots.length === 0 && diag.empty_notes.length === 0;
+  const clean = diag && diag.duplicates.length === 0 && diag.blind_spots.length === 0 && diag.empty_notes.length === 0 && diag.awaiting_embedding.length === 0;
 
   return (
     <div className="dg-root">
@@ -101,10 +108,23 @@ export function Diagnostics() {
         </section>
       )}
 
+      {diag && diag.awaiting_embedding.length > 0 && (
+        <section className="dg-section">
+          <h3 className="dg-section-title">Awaiting embedding ({diag.awaiting_embedding.length})</h3>
+          <p className="dg-section-hint">Notes the embedding worker has not caught up with yet — left out of related notes and these checks until it does.</p>
+          {diag.awaiting_embedding.map((n) => (
+            <div key={n.note_id} className="dg-row">
+              <button className="dg-link" onClick={() => openEditor(n.note_id)}>{n.title || '(untitled)'}</button>
+              <span className="dg-sim dg-sim-weak">{AWAITING_REASON_LABEL[n.reason]}</span>
+            </div>
+          ))}
+        </section>
+      )}
+
       {diag && diag.empty_notes.length > 0 && (
         <section className="dg-section">
           <h3 className="dg-section-title">Empty notes ({diag.empty_notes.length})</h3>
-          <p className="dg-section-hint">Notes with no body — excluded from search, related notes, and diagnostics until content is added.</p>
+          <p className="dg-section-hint">Notes with no title, summary or body — excluded from search, related notes, and diagnostics until content is added.</p>
           {diag.empty_notes.map((n) => (
             <div key={n.note_id} className="dg-row">
               <button className="dg-link" onClick={() => openEditor(n.note_id)}>{n.title || '(untitled)'}</button>

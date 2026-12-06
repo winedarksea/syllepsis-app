@@ -12,8 +12,8 @@ use std::fmt::Display;
 use std::ops::RangeInclusive;
 
 use super::{
-    CleanupConfig, Config, EmbeddingConfig, LlmConfig, PrivacyConfig, SearchConfig, SummaryConfig,
-    SyncConfig,
+    CleanupConfig, Config, EmbeddingConfig, GraphConfig, LlmConfig, PrivacyConfig, SearchConfig,
+    SummaryConfig, SyncConfig,
 };
 
 /// One hundred years: longer than any retention a person would deliberately set.
@@ -64,6 +64,7 @@ impl Config {
         self.privacy.validate()?;
         self.embedding.validate()?;
         self.search.validate()?;
+        self.graph.validate()?;
         self.llm.validate()?;
         self.sync.validate()
     }
@@ -217,6 +218,23 @@ impl SearchConfig {
             "search.blind_spot_similarity",
             self.blind_spot_similarity,
             &Self::SIMILARITY_THRESHOLD_RANGE,
+        )?;
+        require_within(
+            "search.related_minimum_similarity",
+            self.related_minimum_similarity,
+            &Self::SIMILARITY_THRESHOLD_RANGE,
+        )
+    }
+}
+
+impl GraphConfig {
+    pub const MINIMUM_EMBEDDED_FRACTION_RANGE: RangeInclusive<f32> = 0.0..=1.0;
+
+    pub fn validate(&self) -> Result<(), ConfigValidationError> {
+        require_within(
+            "graph.minimum_embedded_fraction",
+            self.minimum_embedded_fraction,
+            &Self::MINIMUM_EMBEDDED_FRACTION_RANGE,
         )
     }
 }

@@ -1661,6 +1661,7 @@ function SearchPanel({ value, onSaved, onError }: {
       <Field label="Related notes limit"><SettingsNumberInput field="related_limit" range={SETTING_NUMBER_RANGES.search.related_limit} value={draft.related_limit} onChange={(n) => set({ related_limit: n })} onFieldValidity={reportFieldValidity} /></Field>
       <Field label="Duplicate similarity"><SettingsNumberInput field="duplicate_similarity" range={SETTING_NUMBER_RANGES.search.duplicate_similarity} value={draft.duplicate_similarity} step={0.01} onChange={(n) => set({ duplicate_similarity: n })} onFieldValidity={reportFieldValidity} /></Field>
       <Field label="Blind-spot similarity"><SettingsNumberInput field="blind_spot_similarity" range={SETTING_NUMBER_RANGES.search.blind_spot_similarity} value={draft.blind_spot_similarity} step={0.01} onChange={(n) => set({ blind_spot_similarity: n })} onFieldValidity={reportFieldValidity} /></Field>
+      <Field label="Related notes minimum similarity"><SettingsNumberInput field="related_minimum_similarity" range={SETTING_NUMBER_RANGES.search.related_minimum_similarity} value={draft.related_minimum_similarity} step={0.01} onChange={(n) => set({ related_minimum_similarity: n })} onFieldValidity={reportFieldValidity} /></Field>
       <SaveBar saving={saving} dirty={dirty} disabled={hasInvalidNumberFields} onSave={commit} />
     </div>
   );

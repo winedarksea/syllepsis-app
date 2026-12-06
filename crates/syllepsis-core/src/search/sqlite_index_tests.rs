@@ -292,3 +292,33 @@ fn schema_v1_is_rebuilt_for_blob_vectors() {
         .unwrap();
     assert_eq!(column, "vector_blob");
 }
+
+#[test]
+fn persisted_vector_ranking_keeps_each_notes_best_part_once() {
+    // Multi-chunk bodies store several vector rows per note; the merge must keep one entry per
+    // note with its best part, matching the in-memory ranking.
+    let mut eng = engine_from(vec![
+        note(
+            "Long kitchen note",
+            &"breaker panel outlets wiring circuit ".repeat(200),
+            &["electrical"],
+        ),
+        note(
+            "Garden",
+            &"compost roses soil watering ".repeat(200),
+            &["garden"],
+        ),
+    ]);
+    assert!(eng.vectors().iter().all(|vectors| vectors.parts.len() > 2));
+    let (_dir, index) = open_index(&mut eng);
+    let query = eng.query_embedding("breaker panel");
+    let persisted = index.vector_ranked_indices(&query).unwrap();
+    let in_memory = eng.vector_ranking_embedding(&query);
+    assert_eq!(persisted.len(), in_memory.len());
+    for ((persisted_index, persisted_score), (memory_index, memory_score)) in
+        persisted.iter().zip(&in_memory)
+    {
+        assert_eq!(persisted_index, memory_index);
+        assert!((persisted_score - memory_score).abs() < 1e-5);
+    }
+}

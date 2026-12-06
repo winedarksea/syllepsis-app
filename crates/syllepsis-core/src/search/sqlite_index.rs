@@ -221,10 +221,15 @@ impl SqliteSearchIndex {
             if score <= 0.0 {
                 continue;
             }
-            match best_by_note.iter_mut().find(|(idx, _)| *idx == note_index) {
-                Some((_, best)) if score > *best => *best = score,
-                Some(_) => {}
-                None => best_by_note.push((note_index, score)),
+            // Rows arrive ordered by note_index, so one note's parts are adjacent: comparing
+            // with the last entry keeps the merge linear.
+            match best_by_note.last_mut() {
+                Some((last_index, best)) if *last_index == note_index => {
+                    if score > *best {
+                        *best = score;
+                    }
+                }
+                _ => best_by_note.push((note_index, score)),
             }
         }
         best_by_note.sort_by(|a, b| b.1.total_cmp(&a.1));
@@ -274,13 +279,13 @@ fn engine_snapshot_hash(engine: &SearchEngine) -> String {
     format!("{:x}", hasher.finalize())
 }
 
-/// Stale vectors describe text the note no longer has; they are withheld from the persisted
-/// vector ranking until the note is re-embedded.
+/// Only a note with a fresh centroid ranks by vector; `parts` already holds only fresh vectors,
+/// so a note awaiting embedding is withheld from the persisted ranking until re-embedded.
 fn rankable_parts(vectors: &NoteVectors) -> &[Embedding] {
-    if vectors.stale {
-        &[]
-    } else {
+    if vectors.has_semantic_signal() {
         &vectors.parts
+    } else {
+        &[]
     }
 }
 

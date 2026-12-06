@@ -5,6 +5,7 @@
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
+use crate::embeddings::AwaitingEmbeddingReason;
 use crate::model::{ClassificationKind, NoteStatus, ObjectType};
 
 /// Per-retriever contribution to a hit's final reciprocal-rank-fusion score.
@@ -109,8 +110,11 @@ pub struct RelatedNote {
     pub title: String,
     pub summary: String,
     pub categories: Vec<String>,
-    /// Cosine similarity to the focused note, after any category upweight.
+    /// Ranking score: cosine similarity to the focused note after any category upweight (capped
+    /// at 1). Orders the carousel; not a similarity to show.
     pub similarity: f32,
+    /// Plain cosine similarity of the two centroids, the value the UI shows as "% similar".
+    pub raw_similarity: f32,
     /// Whether this neighbor shares a category with the focused note (drove the upweight).
     pub shares_category: bool,
 }
@@ -134,11 +138,21 @@ pub struct BlindSpot {
     pub nearest_similarity: f32,
 }
 
-/// A note with no body — excluded from vectors and all embedding-based features.
+/// A note with no title, summary or body text: nothing to embed, so it is left out of vectors
+/// and every embedding-based feature until text is added.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct EmptyNote {
     pub note_id: String,
     pub title: String,
+}
+
+/// A note with text but no usable vector yet: left out of vector search, related notes and these
+/// diagnostics until the embedding worker catches up.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AwaitingEmbeddingNote {
+    pub note_id: String,
+    pub title: String,
+    pub reason: AwaitingEmbeddingReason,
 }
 
 /// The embedding-health report surfaced in the diagnostics view (llm-ai-features.md: duplication
@@ -148,4 +162,5 @@ pub struct EmbeddingDiagnostics {
     pub duplicates: Vec<DuplicatePair>,
     pub blind_spots: Vec<BlindSpot>,
     pub empty_notes: Vec<EmptyNote>,
+    pub awaiting_embedding: Vec<AwaitingEmbeddingNote>,
 }

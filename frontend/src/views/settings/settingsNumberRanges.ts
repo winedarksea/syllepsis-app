@@ -41,6 +41,7 @@ export const SETTING_NUMBER_RANGES = {
     related_limit: wholeNumber(1, 100),
     duplicate_similarity: decimal(0, 1),
     blind_spot_similarity: decimal(0, 1),
+    related_minimum_similarity: decimal(0, 1),
   },
   llm: {
     max_new_tokens: wholeNumber(1, 131_072),

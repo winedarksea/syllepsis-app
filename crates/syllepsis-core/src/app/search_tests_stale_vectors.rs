@@ -63,3 +63,34 @@ fn a_stale_embedding_does_not_rank_through_the_persisted_vector_lane() {
         "a stale vector ranked the note through the SQLite vector lane"
     );
 }
+
+#[test]
+fn diagnostics_list_unembedded_notes_as_awaiting_never_as_empty_and_skip_withheld_ones() {
+    use crate::app::lifecycle::set_category_exclude_from_search;
+    use crate::embeddings::AwaitingEmbeddingReason;
+
+    let dir = tempfile::tempdir().unwrap();
+    let book = Book::create(dir.path(), "Test").unwrap();
+    let embedded = note_with(&book, "Embedded", "orchard pruning");
+    let unembedded = note_with(&book, "Unembedded", "written before the model change");
+    let mut withheld = note_with(&book, "Withheld", "excluded through its category");
+    withheld.categories = vec!["private".into()];
+    book.save_note(&withheld).unwrap();
+    set_category_exclude_from_search(&book, "private", true).unwrap();
+    note_with(&book, "", "");
+    crate::embeddings::repository::write_test_sidecars(&book, &[embedded]);
+
+    let diagnostics = embedding_diagnostics(&book).unwrap();
+    let awaiting: Vec<(String, AwaitingEmbeddingReason)> = diagnostics
+        .awaiting_embedding
+        .iter()
+        .map(|note| (note.title.clone(), note.reason))
+        .collect();
+    assert_eq!(
+        awaiting,
+        vec![("Unembedded".to_string(), AwaitingEmbeddingReason::Missing)]
+    );
+    assert_eq!(diagnostics.empty_notes.len(), 1);
+    assert!(diagnostics.empty_notes[0].title.is_empty());
+    assert_ne!(diagnostics.empty_notes[0].note_id, unembedded.id.as_str());
+}

@@ -20,8 +20,8 @@ pub use category_privacy::CategoryPrivacyFlags;
 pub use engine::SearchEngine;
 pub use filter::SearchFilter;
 pub use results::{
-    BlindSpot, DuplicatePair, EmbeddingDiagnostics, FacetCount, RelatedNote, SearchHit,
-    SearchRankingSignals, SearchResults,
+    AwaitingEmbeddingNote, BlindSpot, DuplicatePair, EmbeddingDiagnostics, FacetCount, RelatedNote,
+    SearchHit, SearchRankingSignals, SearchResults,
 };
 pub use sqlite_index::SqliteSearchIndex;
 

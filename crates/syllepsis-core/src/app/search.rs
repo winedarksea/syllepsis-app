@@ -101,7 +101,9 @@ pub fn related_notes(book: &Book, id: &str) -> CoreResult<Vec<RelatedNote>> {
     Ok(engine_for(book, NoteVisibility::Active)?.0.related(id))
 }
 
-/// Embedding health report: near-duplicates and blind-spot (weakly connected) notes.
+/// Embedding health report: near-duplicates, blind spots, notes with no text, and notes awaiting
+/// embedding. The corpus is the searchable notes, so a note that may not have search artifacts
+/// (locked, excluded, or withheld by a category) is never listed as awaiting.
 pub fn embedding_diagnostics(book: &Book) -> CoreResult<EmbeddingDiagnostics> {
     Ok(engine_for(book, NoteVisibility::Active)?.0.diagnostics())
 }
@@ -138,7 +140,7 @@ pub fn category_embedding_stats(book: &Book, name: &str) -> CoreResult<CategoryE
     let embedded_notes = corpus
         .vectors
         .iter()
-        .filter(|v| v.centroid.magnitude() > f32::EPSILON)
+        .filter(|v| v.has_semantic_signal())
         .count();
 
     let cat = book

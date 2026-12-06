@@ -149,3 +149,18 @@ fn error_message_names_the_setting_and_its_range() {
         "cleanup.deletion_delay_days must be between 1 and 36500 (got 0)"
     );
 }
+
+#[test]
+fn related_minimum_similarity_and_graph_embedded_fraction_must_be_fractions() {
+    let search = SearchConfig {
+        related_minimum_similarity: 1.5,
+        ..SearchConfig::default()
+    };
+    assert_out_of_range(search.validate(), "search.related_minimum_similarity");
+    let graph = crate::config::GraphConfig {
+        minimum_embedded_fraction: f32::NAN,
+        ..Default::default()
+    };
+    assert_out_of_range(graph.validate(), "graph.minimum_embedded_fraction");
+    assert!(crate::config::GraphConfig::default().validate().is_ok());
+}

@@ -1,9 +1,12 @@
 mod algorithms;
+mod coverage;
 mod layout;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod tests_category_privacy;
+#[cfg(test)]
+mod tests_embedding_coverage;
 #[cfg(test)]
 mod tests_stale_vectors;
 mod types;
@@ -15,11 +18,13 @@ use sha2::{Digest, Sha256};
 use crate::embeddings::{configured_model_fingerprint, load_embedding_corpus, Embedding};
 use crate::error::CoreResult;
 use crate::model::{Category, Note, NoteVisibility};
+use crate::search::CategoryPrivacyFlags;
 use crate::storage::{Book, NoteStore};
 
 use algorithms::{
     cosine_distance_matrix, deterministic_kmeans, hdbscan_labels, louvain_labels, umap_layout,
 };
+use coverage::{place_unembedded_notes, GraphEmbeddingCoverage};
 use layout::{
     automatic_minimum_cluster_size, automatic_neighbor_count, automatic_theme_count,
     category_layout_for_notes, ensure_useful_cluster_layout,
@@ -41,27 +46,33 @@ pub struct SemanticGraphCorpus {
     embedded_note_indices: Vec<usize>,
     category_display_names: HashMap<String, String>,
     provider_id: String,
+    embedding_coverage: GraphEmbeddingCoverage,
+    minimum_embedded_fraction: f32,
 }
 
 impl SemanticGraphCorpus {
     pub fn build(book: &Book) -> CoreResult<Self> {
-        let notes = graph_corpus_notes(book)?;
+        let category_privacy = CategoryPrivacyFlags::for_book(book)?;
+        let notes = graph_corpus_notes(book, &category_privacy)?;
         let provider_id = configured_model_fingerprint(&book.config.embedding)?.model_id;
         let fingerprint = corpus_fingerprint(book, &notes, &embedding_source_cache_key(book))?;
         let loaded = load_embedding_corpus(book, &notes)?;
-        // A stale vector describes text the note no longer has (as in search): treat the note as
-        // having no semantic signal until it is re-embedded, rather than placing it by old text.
+        // Without a fresh centroid (as in search) a note has no semantic signal until it is
+        // re-embedded, rather than being placed by text it no longer has. A body-only edit keeps
+        // its summary centroid.
         let centroids: Vec<Embedding> = loaded
             .vectors
             .into_iter()
             .map(|vectors| {
-                if vectors.stale {
-                    Embedding::new(vec![0.0; vectors.centroid.len()])
-                } else {
+                if vectors.has_semantic_signal() {
                     vectors.centroid
+                } else {
+                    Embedding::zeros(vectors.centroid.len())
                 }
             })
             .collect();
+        let embedding_coverage =
+            GraphEmbeddingCoverage::measure(&notes, &centroids, &category_privacy);
         let embedded_note_indices = centroids
             .iter()
             .enumerate()
@@ -87,6 +98,8 @@ impl SemanticGraphCorpus {
             embedded_note_indices,
             category_display_names,
             provider_id,
+            embedding_coverage,
+            minimum_embedded_fraction: book.config.graph.minimum_embedded_fraction,
         })
     }
 
@@ -113,12 +126,10 @@ impl SemanticGraphCorpus {
             .map(|index| self.centroids[*index].clone())
             .collect();
         let embedded_count = embedded_vectors.len();
-        let embeddable_count = self
-            .notes
-            .iter()
-            .filter(|note| !note.title.trim().is_empty() || !note.body.trim().is_empty())
-            .count();
-        if request.mode != GraphMode::Categories && embedded_count < embeddable_count {
+        if !self
+            .embedding_coverage
+            .supports_semantic_layout(self.minimum_embedded_fraction)
+        {
             return Ok(self.embedding_coverage_fallback(request.mode));
         }
         let default_neighbors = match request.mode {
@@ -215,10 +226,10 @@ impl SemanticGraphCorpus {
             full_labels[*note_index] = embedded_cluster_labels[embedded_index];
             full_outliers[*note_index] = embedded_outliers[embedded_index];
         }
-        place_no_signal_notes(
+        place_unembedded_notes(
             &mut full_positions,
+            &self.notes,
             &self.embedded_note_indices,
-            self.notes.len(),
         );
 
         let clusters = cluster_descriptions(
@@ -722,15 +733,17 @@ fn graph_analysis_node(inputs: GraphAnalysisNodeInputs<'_>) -> GraphAnalysisNode
 }
 
 pub fn current_corpus_fingerprint(book: &Book) -> CoreResult<String> {
-    let notes = graph_corpus_notes(book)?;
+    let notes = graph_corpus_notes(book, &CategoryPrivacyFlags::for_book(book)?)?;
     corpus_fingerprint(book, &notes, &embedding_source_cache_key(book))
 }
 
 /// The graph's nodes: default-visible notes (category hiding included, so a `hide_tagged_notes`
 /// category's titles never reach the graph view), minus PIN-locked ones, sorted by id. Shared by
 /// the corpus build and its fingerprint so the cache key covers exactly the corpus.
-fn graph_corpus_notes(book: &Book) -> CoreResult<Vec<Note>> {
-    let category_privacy = crate::app::search::category_privacy_flags(book)?;
+fn graph_corpus_notes(
+    book: &Book,
+    category_privacy: &CategoryPrivacyFlags,
+) -> CoreResult<Vec<Note>> {
     let mut notes: Vec<Note> = book
         .store
         .read_all_notes()?
@@ -749,6 +762,8 @@ pub fn corpus_fingerprint(book: &Book, notes: &[Note], provider_id: &str) -> Cor
     let serialized = serde_json::to_vec(&(
         &book.metadata.book_id,
         &book.config.embedding,
+        // The coverage threshold is baked into the built corpus, so a change must rebuild it.
+        book.config.graph.minimum_embedded_fraction,
         provider_id,
         categories,
         notes
@@ -905,20 +920,6 @@ fn cluster_descriptions(
             }
         })
         .collect()
-}
-
-fn place_no_signal_notes(
-    positions: &mut [(f32, f32)],
-    embedded_indices: &[usize],
-    note_count: usize,
-) {
-    let embedded: HashSet<usize> = embedded_indices.iter().copied().collect();
-    let no_signal: Vec<usize> = (0..note_count)
-        .filter(|index| !embedded.contains(index))
-        .collect();
-    for (offset, note_index) in no_signal.iter().enumerate() {
-        positions[*note_index] = (0.06, 0.14 + offset as f32 * 0.055);
-    }
 }
 
 const MS_PER_HOUR: i64 = 3_600_000;

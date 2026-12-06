@@ -13,15 +13,13 @@ use std::collections::{BTreeMap, HashMap};
 use crate::config::{Config, SearchConfig};
 use crate::embeddings::note::{embed_notes, NoteVectors};
 use crate::embeddings::provider::EmbeddingProvider;
-use crate::embeddings::vector::Embedding;
 use crate::markdown::dialect::strip_comments;
 use crate::model::Note;
 use crate::search::bm25::Bm25Index;
 use crate::search::exact::match_exact_lowered;
 use crate::search::filter::SearchFilter;
 use crate::search::results::{
-    BlindSpot, DuplicatePair, EmbeddingDiagnostics, EmptyNote, FacetCount, RelatedNote, SearchHit,
-    SearchRankingSignals, SearchResults,
+    FacetCount, RelatedNote, SearchHit, SearchRankingSignals, SearchResults,
 };
 use crate::search::rrf::reciprocal_rank_fusion;
 use crate::search::snippet::snippet;
@@ -227,33 +225,32 @@ impl SearchEngine {
     }
 
     /// Notes nearest the focused note in embedding space, upweighted when they share a category
-    /// (the related carousel). Returns up to `related_limit` neighbors, best first.
+    /// (the related carousel). Returns up to `related_limit` neighbors, best first. Neighbors
+    /// whose raw cosine is below `related_minimum_similarity` are dropped; the upweight only
+    /// reorders, so a weak same-category note cannot be lifted over the floor.
     pub fn related(&self, note_id: &str) -> Vec<RelatedNote> {
         let Some(target) = self.index_of(note_id) else {
             return Vec::new();
         };
-        // A stale vector describes text the note no longer has, so it neither seeds nor joins
-        // the carousel until the note is re-embedded.
-        if self.vectors[target].stale {
+        // Without a fresh centroid (no text, or awaiting embedding) the note neither seeds nor
+        // joins the carousel; a body-only edit still has its summary centroid.
+        if !self.vectors[target].has_semantic_signal() {
             return Vec::new();
         }
         let target_vec = &self.vectors[target].centroid;
-        if target_vec.magnitude() <= f32::EPSILON {
-            return Vec::new();
-        }
         let target_cats = &self.notes[target].categories;
 
         let mut scored: Vec<RelatedNote> = self
             .vectors
             .iter()
             .enumerate()
-            .filter(|(i, v)| *i != target && !v.stale)
+            .filter(|(i, v)| *i != target && v.has_semantic_signal())
             .filter_map(|(i, v)| {
                 // Both centroids are already unit-length (Embedding::average / the embedding
                 // providers normalize their output), so the dot product alone is the cosine
                 // similarity here — no need to re-divide by magnitudes.
                 let raw = v.centroid.dot(target_vec);
-                if raw <= 0.0 {
+                if raw <= 0.0 || raw < self.search_cfg.related_minimum_similarity {
                     return None;
                 }
                 let shares = self.notes[i]
@@ -271,6 +268,7 @@ impl SearchEngine {
                     summary: self.notes[i].summary.clone(),
                     categories: self.notes[i].categories.clone(),
                     similarity: weighted,
+                    raw_similarity: raw,
                     shares_category: shares,
                 })
             })
@@ -290,85 +288,6 @@ impl SearchEngine {
         scored
     }
 
-    /// Embedding health: near-duplicate pairs and weakly connected "blind spot" notes.
-    ///
-    /// Duplicate detection and blind-spot detection both need every pairwise similarity among
-    /// embeddable notes, so they share a single upper-triangle pass: each pair's similarity is
-    /// computed once (as a dot product of pre-normalized centroids) and fed to both a duplicate
-    /// check and a running per-row max (the nearest-neighbor similarity blind-spot needs).
-    pub fn diagnostics(&self) -> EmbeddingDiagnostics {
-        let count = self.vectors.len();
-        let normalized: Vec<Option<Embedding>> = self
-            .vectors
-            .iter()
-            .map(|v| {
-                // Stale vectors are skipped (not reported empty): they await re-embedding.
-                (!v.stale && v.centroid.magnitude() > f32::EPSILON).then(|| v.centroid.normalized())
-            })
-            .collect();
-
-        let mut duplicates = Vec::new();
-        let mut nearest = vec![f32::NEG_INFINITY; count];
-        for i in 0..count {
-            let Some(a) = &normalized[i] else { continue };
-            for j in (i + 1)..count {
-                let Some(b) = &normalized[j] else { continue };
-                let sim = a.dot(b);
-                if sim >= self.search_cfg.duplicate_similarity {
-                    duplicates.push(DuplicatePair {
-                        a_id: self.notes[i].id.to_string(),
-                        a_title: self.notes[i].title.clone(),
-                        b_id: self.notes[j].id.to_string(),
-                        b_title: self.notes[j].title.clone(),
-                        similarity: sim,
-                    });
-                }
-                if sim > nearest[i] {
-                    nearest[i] = sim;
-                }
-                if sim > nearest[j] {
-                    nearest[j] = sim;
-                }
-            }
-        }
-        duplicates.sort_by(|a, b| b.similarity.total_cmp(&a.similarity));
-
-        let mut blind_spots = Vec::new();
-        for i in 0..count {
-            if normalized[i].is_none() {
-                continue;
-            }
-            let nearest = nearest[i];
-            // NEG_INFINITY means no other embeddable note exists; not a blind spot, just alone.
-            if nearest.is_finite() && nearest < self.search_cfg.blind_spot_similarity {
-                blind_spots.push(BlindSpot {
-                    note_id: self.notes[i].id.to_string(),
-                    title: self.notes[i].title.clone(),
-                    nearest_similarity: nearest,
-                });
-            }
-        }
-        blind_spots.sort_by(|a, b| a.nearest_similarity.total_cmp(&b.nearest_similarity));
-
-        let mut empty_notes: Vec<EmptyNote> = self
-            .vectors
-            .iter()
-            .enumerate()
-            .filter(|(_, v)| !v.stale && v.centroid.magnitude() <= f32::EPSILON)
-            .map(|(i, _)| EmptyNote {
-                note_id: self.notes[i].id.to_string(),
-                title: self.notes[i].title.clone(),
-            })
-            .collect();
-        empty_notes.sort_by(|a, b| a.title.cmp(&b.title));
-
-        EmbeddingDiagnostics {
-            duplicates,
-            blind_spots,
-            empty_notes,
-        }
-    }
-
     /// Vector ranking: best passage similarity per note against the embedded query. The query
     /// goes through [`embed_query`](EmbeddingProvider::embed_query) so an asymmetric model applies
     /// its retrieval-instruction prefix; the corpus was embedded with plain `embed`.
@@ -383,8 +302,9 @@ impl SearchEngine {
             .vectors
             .iter()
             .enumerate()
-            // Stale vectors would rank a note by text it no longer contains.
-            .filter(|(_, v)| !v.stale)
+            // Only fresh vectors are kept in `parts`; a note awaiting embedding has none and
+            // would only rank by text it no longer contains.
+            .filter(|(_, v)| v.has_semantic_signal())
             .map(|(i, v)| (i, v.best_similarity(query_embedding)))
             .filter(|(_, s)| *s > 0.0)
             .collect();
@@ -680,6 +600,9 @@ mod tests {
         assert!(!e.passes_filter(1, &cat_filter)); // Garden beds — garden only
     }
 }
+
+#[path = "engine_diagnostics.rs"]
+mod diagnostics;
 
 #[cfg(test)]
 #[path = "engine_tests_regressions.rs"]

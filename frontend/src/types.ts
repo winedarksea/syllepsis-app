@@ -518,7 +518,10 @@ export interface RelatedNote {
   title: string;
   summary: string;
   categories: string[];
+  /** Ranking score (category-upweighted); orders the carousel, not for display. */
   similarity: number;
+  /** Plain cosine similarity, shown as "% similar". */
+  raw_similarity: number;
   shares_category: boolean;
 }
 
@@ -541,10 +544,19 @@ export interface EmptyNote {
   title: string;
 }
 
+export type AwaitingEmbeddingReason = 'missing' | 'incompatible' | 'stale';
+
+export interface AwaitingEmbeddingNote {
+  note_id: string;
+  title: string;
+  reason: AwaitingEmbeddingReason;
+}
+
 export interface EmbeddingDiagnostics {
   duplicates: DuplicatePair[];
   blind_spots: BlindSpot[];
   empty_notes: EmptyNote[];
+  awaiting_embedding: AwaitingEmbeddingNote[];
 }
 
 export type GraphMode = 'categories' | 'pillars' | 'communities' | 'density' | 'timeline' | 'kanban';
@@ -818,6 +830,7 @@ export interface SearchConfig {
   related_limit: number;
   duplicate_similarity: number;
   blind_spot_similarity: number;
+  related_minimum_similarity: number;
 }
 
 export interface LlmRouting {
