@@ -110,6 +110,14 @@ pub struct LinkRewriteContext<'a> {
 }
 
 impl LinkRewriteContext<'_> {
+    /// `dest_url` re-based for this page when it is an `assets/...` path, else unchanged.
+    fn rebase_asset<'a>(&self, dest_url: CowStr<'a>) -> CowStr<'a> {
+        match links::asset_href_for_page(self.current_page, &dest_url) {
+            Some(rebased) => rebased.into(),
+            None => dest_url,
+        }
+    }
+
     fn resolve(&self, note_ref: &str, fragment: Option<&str>) -> Option<String> {
         links::resolve_link(
             self.link_map,
@@ -127,6 +135,8 @@ impl LinkRewriteContext<'_> {
 ///   a link to an unpublished note (and any bare `syllepsis://note/` URL to one) renders as
 ///   [`UNPUBLISHED_NOTE_LINK_PLACEHOLDER`] — never its label, which may be the note's title;
 /// - other link destinations are limited to http(s), mailto, relative, and fragments;
+/// - `assets/...` link and image targets are re-based for the page's depth (the publish copies
+///   them to the site root);
 /// - every heading without an id gets a unique one ([`HeadingIdAllocator`]).
 ///
 /// `link_ctx: None` behaves exactly like [`push_html_with_plugins`].
@@ -312,6 +322,10 @@ fn push_html_with_policy<'a>(
                         policy.allow_app_scheme_links,
                     ) =>
                     {
+                        let dest_url = match link_ctx {
+                            Some(ctx) => ctx.rebase_asset(dest_url),
+                            None => dest_url,
+                        };
                         events.push(Event::Start(Tag::Link {
                             link_type,
                             dest_url,
@@ -336,6 +350,10 @@ fn push_html_with_policy<'a>(
                 id,
             }) => {
                 if is_allowed_image_source(&dest_url) {
+                    let dest_url = match link_ctx {
+                        Some(ctx) => ctx.rebase_asset(dest_url),
+                        None => dest_url,
+                    };
                     events.push(Event::Start(Tag::Image {
                         link_type,
                         dest_url,

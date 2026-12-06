@@ -38,6 +38,9 @@ use crate::storage::{Book, NoteStore};
 mod page_modes;
 use page_modes::{render_per_chapter, render_per_note, render_single};
 
+#[path = "publish_assets.rs"]
+mod assets;
+
 // The git half of publish exclusion lives with the git commands; re-exported here because the
 // static-site publish and the `.gitignore` block share one withheld set.
 pub use crate::app::git::privacy::{
@@ -60,6 +63,10 @@ pub struct PublishReport {
     /// Stale pages from a previous publish (different mode, renamed/removed chapter, ...) that
     /// were removed because a manifest from a prior run was found. `out_dir`-relative.
     pub stale_removed: Vec<String>,
+    /// `assets/...` paths a published note references that are not a regular file in the book,
+    /// so they were not copied and will not display on the site.
+    #[serde(default)]
+    pub missing_assets: Vec<String>,
 }
 
 /// Facts about a published note snapshotted before it's consumed into the render tree (which
@@ -210,7 +217,10 @@ pub fn publish_site(
     let robots = feed::render_robots_txt(publish_cfg.base_url.as_deref());
     std::fs::write(out_dir.join("robots.txt"), robots)?;
 
+    let published_assets = assets::copy_published_assets(&book.root, out_dir, &split)?;
+
     let mut all_files: Vec<String> = outcome.pages.iter().map(|(p, _)| p.clone()).collect();
+    all_files.extend(published_assets.copied);
     all_files.push("robots.txt".to_string());
     if publish_cfg.base_url.is_some() {
         all_files.push("sitemap.xml".to_string());
@@ -218,7 +228,7 @@ pub fn publish_site(
     }
     all_files.sort();
 
-    let stale_removed = cleanup_stale_files(out_dir, &all_files)?;
+    let stale_removed = cleanup_stale_files(out_dir, &book.root, &all_files)?;
 
     let index_path = out_dir.join("index.html");
 
@@ -229,6 +239,7 @@ pub fn publish_site(
         pages_written: all_files,
         withheld_notes,
         stale_removed,
+        missing_assets: published_assets.missing,
     })
 }
 
@@ -348,8 +359,14 @@ fn chapter_filenames(chapters: &[ChapterRender]) -> Vec<String> {
 
 /// Remove files a prior publish wrote that the current one no longer writes, then persist the new
 /// manifest. Never touches a path outside `out_dir` (rejects `..` or absolute entries) and never
-/// deletes anything when no manifest exists yet.
-fn cleanup_stale_files(out_dir: &Path, new_files: &[String]) -> CoreResult<Vec<String>> {
+/// deletes anything when no manifest exists yet. When `out_dir` is (or links to) the book folder,
+/// an `assets/` entry that resolves to the book's own asset is kept: it is the user's image, not
+/// a publish output.
+fn cleanup_stale_files(
+    out_dir: &Path,
+    book_root: &Path,
+    new_files: &[String],
+) -> CoreResult<Vec<String>> {
     let manifest_path = out_dir.join(MANIFEST_FILE);
     let mut removed = Vec::new();
 
@@ -364,12 +381,17 @@ fn cleanup_stale_files(out_dir: &Path, new_files: &[String]) -> CoreResult<Vec<S
                     continue;
                 }
                 let full = out_dir.join(old);
+                if old.starts_with("assets/")
+                    && assets::is_same_existing_file(&full, &book_root.join(old))
+                {
+                    continue;
+                }
                 if full.is_file() {
                     std::fs::remove_file(&full)?;
                     removed.push(old.clone());
                 }
             }
-            for dir_name in ["chapters", "notes"] {
+            for dir_name in ["chapters", "notes", "assets"] {
                 let dir = out_dir.join(dir_name);
                 if dir.is_dir() {
                     let empty = std::fs::read_dir(&dir)?.next().is_none();
@@ -423,3 +445,7 @@ mod tests_privacy;
 #[cfg(test)]
 #[path = "publish_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "publish_tests_assets.rs"]
+mod tests_assets;

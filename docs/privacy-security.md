@@ -12,7 +12,7 @@ A dedicated UI panel provides a single place to manage:
 
 Privacy is split into three **independent** capabilities, so a note can (say) stay out of the public publish while remaining locally searchable. Both notes and categories carry all three:
 
-- **Hidden** — kept out of the main UI, default views, and exports. Still searchable and publishable unless also flagged otherwise.
+- **Hidden** — kept out of the main UI and default views, and left out of the Markdown/HTML book export and of pack exports (packs also leave out notes in a hidden category). Still searchable, and still included in the static-site publish, unless also flagged otherwise.
 - **Excluded from search** — left out of search and RAG retrieval. May still appear in default views.
 - **Excluded from publish** — added to `.gitignore` and withheld from the static-site / GitHub publish. Still visible and searchable locally. Always included in the full Google Drive backup — this capability only governs the *public* release surface.
 
@@ -21,6 +21,8 @@ Privacy is split into three **independent** capabilities, so a note can (say) st
 `private` is a convenience **preset**, not a separate flag: turning it on sets all three capabilities at once (hidden + excluded-from-search + excluded-from-publish), and turning it off clears all three. This is the one-click "make this fully private" action; the three capabilities remain individually toggleable for finer control.
 
 ### Git publish
+
+The static-site publish copies into the site's `assets/` folder only the images that published notes embed; an image used only by a withheld or PIN-locked note is never copied.
 
 A git publish carries exactly what the static-site publish withholds, worked out the same way: notes flagged excluded-from-publish, PIN-locked notes, excluded categories **and their subcategories**, notes tagged with any of those, and notes sitting inside an excluded chapter's section. Syllepsis lists every file holding that content in a managed block of the book's `.gitignore` (between the `# >>> syllepsis private (managed) >>>` and `# <<< syllepsis private (managed) <<<` markers): the note file, a Table note's `{id}.csv`, its commentary under `_commentary/` (sealed or not), images only those notes use (an image a public note also uses stays committable), the category files, and `_pinlock.json`. A note file Syllepsis cannot parse is listed too: its flags are unknown, so it is treated as private until it parses again. The block is rewritten whenever an exclude/private flag changes, on publish, and before every in-app git commit and push (git status only reads it and never changes the index). Lines outside the markers are yours and are never changed; if the file is not valid UTF-8 or has a start marker without an end marker, Syllepsis refuses to touch it and tells you which file to fix.
 

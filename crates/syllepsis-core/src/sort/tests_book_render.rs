@@ -73,14 +73,14 @@ fn bullets_group_and_nest() {
     // Collect (content, depth) in render order. Sibling order within the same millisecond
     // is ulid-driven (not asserted here); the invariants are the depth *multiset* and that
     // the nested item directly follows its parent.
-    let rendered: Vec<(String, u8)> = items
+    let rendered: Vec<(String, u16)> = items
         .iter()
         .filter_map(|i| match i {
             RenderItem::Note(n) => Some((n.body.clone(), n.list_depth)),
             _ => None,
         })
         .collect();
-    let mut depths: Vec<u8> = rendered.iter().map(|(_, d)| *d).collect();
+    let mut depths: Vec<u16> = rendered.iter().map(|(_, d)| *d).collect();
     depths.sort_unstable();
     assert_eq!(depths, vec![0, 1, 1, 2]); // head(0), first(1), second(1), nested(2)
 
@@ -221,4 +221,113 @@ fn to_markdown_anchored_survives_same_paragraph_join() {
     // inline span so it can sit mid-paragraph without breaking it.
     assert!(md.contains(&format!("<div id=\"{}\"></div>", a_id.as_str())));
     assert!(md.contains(&format!("<span id=\"{}\"></span>world.", b_id.as_str())));
+}
+
+fn list_item_html(markdown: &str) -> String {
+    let mut html = String::new();
+    pulldown_cmark::html::push_html(&mut html, pulldown_cmark::Parser::new(markdown));
+    html
+}
+
+#[test]
+fn multi_line_list_item_keeps_code_fence_and_paragraphs_inside_the_item() {
+    let cat = Category::new("c");
+    let mut head = note("head", "Steps:");
+    head.prior = Some(PriorEdge::starts_category("c"));
+    let mut item = note(
+        "item",
+        "Install it:\n\n```sh\ncargo build\n    indented\n```\n\nSecond paragraph.",
+    );
+    item.prior = Some(PriorEdge::follows(head.id.clone(), PriorKind::BulletPoint));
+    let item_id = item.id.clone();
+    let items = render(vec![head, item], vec![cat]);
+
+    let md = to_markdown(&items);
+    assert!(
+        md.contains(
+            "- Install it:\n\n  ```sh\n  cargo build\n      indented\n  ```\n\n  Second paragraph."
+        ),
+        "got: {md}"
+    );
+    let html = list_item_html(&md);
+    let list_item = &html[html.find("<li>").unwrap()..html.find("</li>").unwrap()];
+    assert!(list_item.contains("<pre><code class=\"language-sh\">cargo build\n    indented\n"));
+    assert!(
+        list_item.contains("<p>Second paragraph.</p>"),
+        "got: {html}"
+    );
+
+    // Anchored: the anchor takes the marker line so the body's first block is not swallowed.
+    let anchored = to_markdown_anchored(&items);
+    assert!(
+        anchored.contains(&format!(
+            "- <span id=\"{}\"></span>\n  Install it:\n\n  ```sh",
+            item_id.as_str()
+        )),
+        "got: {anchored}"
+    );
+    assert!(list_item_html(&anchored).contains("<pre><code class=\"language-sh\">"));
+}
+
+#[test]
+fn nested_numbered_items_indent_to_the_parent_content_column() {
+    let cat = Category::new("c");
+    let mut head = note("head", "Plan:");
+    head.prior = Some(PriorEdge::starts_category("c"));
+    let mut one = note("one", "first\nmore");
+    one.prior = Some(PriorEdge::follows(head.id.clone(), PriorKind::NumberedList));
+    let mut sub = note("sub", "nested");
+    sub.prior = Some(PriorEdge::follows(one.id.clone(), PriorKind::NumberedList));
+    let md = to_markdown(&render(vec![head, one, sub], vec![cat]));
+    assert!(md.contains("1. first\n   more\n   1. nested"), "got: {md}");
+}
+
+/// A chain where each note follows the previous one with `kind`.
+fn linear_chain(length: usize, kind: PriorKind) -> Vec<Note> {
+    let mut notes = Vec::with_capacity(length);
+    let mut head = note("n0", "item 0");
+    head.prior = Some(PriorEdge::starts_category("c"));
+    notes.push(head);
+    for index in 1..length {
+        let mut next = note("n", &format!("item {index}"));
+        next.prior = Some(PriorEdge::follows(notes[index - 1].id.clone(), kind));
+        notes.push(next);
+    }
+    notes
+}
+
+#[test]
+fn three_hundred_deep_list_chain_does_not_overflow_list_depth() {
+    let mut notes = linear_chain(301, PriorKind::BulletPoint);
+    notes[0].prior = Some(PriorEdge::starts_category("c"));
+    let items = render(notes, vec![Category::new("c")]);
+    let depths: Vec<u16> = items
+        .iter()
+        .filter_map(|i| match i {
+            RenderItem::Note(n) => Some(n.list_depth),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(depths.len(), 301);
+    assert_eq!(depths[0], 0);
+    assert_eq!(*depths.last().unwrap(), 300);
+    let md = to_markdown(&items);
+    assert!(md.contains(&format!("{}- item 300", " ".repeat(2 * 299))));
+}
+
+#[test]
+fn ten_thousand_note_linear_chain_renders_on_a_small_stack() {
+    // 256 KiB is far below any real caller's stack; recursion per link would overflow it.
+    let handle = std::thread::Builder::new()
+        .stack_size(256 * 1024)
+        .spawn(|| {
+            let notes = linear_chain(10_000, PriorKind::NewParagraph);
+            let items = render(notes, vec![Category::new("c")]);
+            let markdown = to_markdown(&items);
+            (items.len(), markdown.ends_with("item 9999"))
+        })
+        .unwrap();
+    let (item_count, ends_with_last) = handle.join().expect("render overflowed its stack");
+    assert_eq!(item_count, 10_001); // heading + every note
+    assert!(ends_with_last);
 }

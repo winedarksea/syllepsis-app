@@ -20,6 +20,10 @@ use crate::sort::tree::{self, CategoryNode, NoteNode, SortTree};
 /// Maximum markdown heading depth; deeper categories clamp to H6.
 const MAX_HEADING_LEVEL: u8 = 6;
 
+/// Markdown list markers; nested and continuation lines indent past `marker + space`.
+const BULLET_MARKER: &str = "-";
+const NUMBERED_MARKER: &str = "1.";
+
 /// One element of the rendered book, in document order.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -43,7 +47,7 @@ pub struct RenderedNote {
     /// How this note joins its prior.
     pub join: PriorKind,
     /// List nesting depth: 0 = not a list item, 1 = top-level list, 2+ = nested.
-    pub list_depth: u8,
+    pub list_depth: u16,
     /// True for `indented_new_paragraph`.
     pub indented: bool,
     /// True when the list item is numbered rather than bulleted.
@@ -140,33 +144,53 @@ fn flatten_category(node: &CategoryNode, items: &mut Vec<RenderItem>) {
 
 /// Depth-first preorder over a note forest. `parent_list_depth` is the list depth of the
 /// caller node when that node is itself a list item (0 otherwise), so a list item under a
-/// list item nests one deeper.
-fn flatten_notes(nodes: &[NoteNode], parent_list_depth: u8, items: &mut Vec<RenderItem>) {
-    for node in nodes {
+/// list item nests one deeper. Iterative with an explicit stack: a book chain can be thousands
+/// of notes long, and callers run on small-stack threads (Tauri main thread, REST/MCP workers).
+fn flatten_notes(nodes: &[NoteNode], parent_list_depth: u16, items: &mut Vec<RenderItem>) {
+    // Pushed in reverse so the first sibling pops first, preserving document order.
+    let mut pending: Vec<(&NoteNode, u16)> = nodes
+        .iter()
+        .rev()
+        .map(|node| (node, parent_list_depth))
+        .collect();
+    while let Some((node, parent_depth)) = pending.pop() {
         let is_list = node.join.is_list_item();
-        let list_depth = if is_list { parent_list_depth + 1 } else { 0 };
-        let pin_locked = node.note.is_pin_locked();
-        items.push(RenderItem::Note(RenderedNote {
-            id: node.note.id.clone(),
-            summary: if pin_locked {
-                String::new()
-            } else {
-                node.note.summary.clone()
-            },
-            body: if pin_locked {
-                String::new()
-            } else {
-                node.note.body.clone()
-            },
-            join: node.join,
-            list_depth,
-            indented: node.join == PriorKind::IndentedNewParagraph,
-            numbered: node.join == PriorKind::NumberedList,
-            pin_locked,
-        }));
+        let list_depth = if is_list {
+            parent_depth.saturating_add(1)
+        } else {
+            0
+        };
+        items.push(RenderItem::Note(rendered_note(node, list_depth)));
         // Children inherit this node's list depth only if this node is a list item.
         let child_parent_depth = if is_list { list_depth } else { 0 };
-        flatten_notes(&node.children, child_parent_depth, items);
+        pending.extend(
+            node.children
+                .iter()
+                .rev()
+                .map(|child| (child, child_parent_depth)),
+        );
+    }
+}
+
+fn rendered_note(node: &NoteNode, list_depth: u16) -> RenderedNote {
+    let pin_locked = node.note.is_pin_locked();
+    RenderedNote {
+        id: node.note.id.clone(),
+        summary: if pin_locked {
+            String::new()
+        } else {
+            node.note.summary.clone()
+        },
+        body: if pin_locked {
+            String::new()
+        } else {
+            node.note.body.clone()
+        },
+        join: node.join,
+        list_depth,
+        indented: node.join == PriorKind::IndentedNewParagraph,
+        numbered: node.join == PriorKind::NumberedList,
+        pin_locked,
     }
 }
 
@@ -185,8 +209,15 @@ pub fn to_markdown_anchored(items: &[RenderItem]) -> String {
 fn to_markdown_impl(items: &[RenderItem], anchored: bool) -> String {
     let mut out = String::new();
     let mut paragraph = String::new();
+    // Content column of the latest list item at each depth (index 0 = depth 1), so a nested
+    // item and every continuation line indent under their parent's text, not a fixed width.
+    let mut list_content_columns: Vec<usize> = Vec::new();
 
     for item in items {
+        let continues_list = matches!(item, RenderItem::Note(note) if note.list_depth > 0);
+        if !continues_list {
+            list_content_columns.clear();
+        }
         match item {
             RenderItem::Heading { level, text, .. } => {
                 flush_paragraph(&mut out, &mut paragraph);
@@ -200,17 +231,14 @@ fn to_markdown_impl(items: &[RenderItem], anchored: bool) -> String {
                 let content = note_content(note);
                 if note.list_depth > 0 {
                     flush_paragraph(&mut out, &mut paragraph);
-                    let indent = "  ".repeat((note.list_depth - 1) as usize);
-                    let marker = if note.numbered { "1." } else { "-" };
-                    // The anchor stays inline inside the list item — a block element would break
-                    // the list — and the whole item is collapsed onto one line.
-                    let item = single_line(&content);
-                    let item = if anchored {
-                        format!("{}{item}", note_anchor_inline(note))
-                    } else {
-                        item
-                    };
-                    out.push_str(&format!("{indent}{marker} {item}\n"));
+                    let anchor = anchored.then(|| note_anchor_inline(note));
+                    push_list_item(
+                        &mut out,
+                        &mut list_content_columns,
+                        note,
+                        &content,
+                        anchor.as_deref(),
+                    );
                 } else if note.join == PriorKind::SameParagraph && !paragraph.is_empty() {
                     paragraph.push(' ');
                     if anchored {
@@ -250,6 +278,57 @@ fn note_anchor_inline(note: &RenderedNote) -> String {
 /// whose body begins with such a construct still renders correctly while remaining deep-linkable.
 fn note_anchor_block(note: &RenderedNote) -> String {
     format!("<div id=\"{}\"></div>", note.id.as_str())
+}
+
+/// Emit one list item with CommonMark continuation: every line after the marker line is
+/// indented to the item's content column, so code fences, paragraphs, and nested blocks in the
+/// note body stay inside the item instead of being collapsed or escaping the list.
+fn push_list_item(
+    out: &mut String,
+    list_content_columns: &mut Vec<usize>,
+    note: &RenderedNote,
+    content: &str,
+    anchor: Option<&str>,
+) {
+    let depth = usize::from(note.list_depth);
+    list_content_columns.truncate(depth - 1);
+    // A depth with no recorded parent (the parent list was interrupted by a non-list note)
+    // falls back to the bullet width per missing level.
+    while list_content_columns.len() < depth - 1 {
+        let previous = list_content_columns.last().copied().unwrap_or(0);
+        list_content_columns.push(previous + BULLET_MARKER.len() + 1);
+    }
+    let indent = list_content_columns.last().copied().unwrap_or(0);
+    let marker = if note.numbered {
+        NUMBERED_MARKER
+    } else {
+        BULLET_MARKER
+    };
+    let content_column = indent + marker.len() + 1;
+    list_content_columns.push(content_column);
+
+    let indent_text = " ".repeat(indent);
+    let continuation_indent = " ".repeat(content_column);
+    out.push_str(&indent_text);
+    out.push_str(marker);
+    out.push(' ');
+    let mut lines = content.trim().lines();
+    if let Some(anchor) = anchor {
+        // The anchor gets its own line: an inline span glued to a fence, heading, or quote
+        // marker would turn that block into paragraph text. Every such block may interrupt
+        // the anchor's paragraph, so the body's first line keeps its meaning.
+        out.push_str(anchor);
+    } else if let Some(first_line) = lines.next() {
+        out.push_str(first_line);
+    }
+    out.push('\n');
+    for line in lines {
+        if !line.trim().is_empty() {
+            out.push_str(&continuation_indent);
+            out.push_str(line);
+        }
+        out.push('\n');
+    }
 }
 
 /// Prefer the full body; fall back to the summary when the body is empty.

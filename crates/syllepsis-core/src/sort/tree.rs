@@ -28,6 +28,17 @@ pub struct NoteNode {
     pub children: Vec<NoteNode>,
 }
 
+/// The derived drop would recurse once per chain link and overflow on a long chain; unlink the
+/// descendants onto a heap stack instead.
+impl Drop for NoteNode {
+    fn drop(&mut self) {
+        let mut descendants = std::mem::take(&mut self.children);
+        while let Some(mut descendant) = descendants.pop() {
+            descendants.append(&mut descendant.children);
+        }
+    }
+}
+
 /// A category (chapter/section) with its opening notes and child categories.
 #[derive(Debug)]
 pub struct CategoryNode {
@@ -45,7 +56,7 @@ pub struct SortTree {
     pub unsorted: Vec<Note>,
 }
 
-/// Context shared across the recursive builders (read-only relationship maps + mutable note
+/// Context shared across the builders (read-only relationship maps + mutable note
 /// pool and visited set so each note is placed exactly once).
 struct Builder {
     notes: HashMap<String, Note>,
@@ -234,19 +245,47 @@ impl Builder {
             .collect()
     }
 
+    /// Build the subtree rooted at `ulid` depth-first, in the same preorder (and so with the same
+    /// visited-set outcome on cycles) as a recursive walk, but with an explicit stack: chain depth
+    /// is unbounded and callers run on small-stack threads.
     fn build_note(&mut self, ulid: &str) -> Option<NoteNode> {
+        let mut stack: Vec<(NoteNode, std::vec::IntoIter<String>)> = vec![self.start_note(ulid)?];
+        loop {
+            let next_child_ulid = stack.last_mut().and_then(|(_, pending)| pending.next());
+            match next_child_ulid {
+                Some(child_ulid) => {
+                    if let Some(child_frame) = self.start_note(&child_ulid) {
+                        stack.push(child_frame);
+                    }
+                }
+                None => {
+                    let (finished, _) = stack.pop()?;
+                    match stack.last_mut() {
+                        Some((parent, _)) => parent.children.push(finished),
+                        None => return Some(finished),
+                    }
+                }
+            }
+        }
+    }
+
+    /// Claim one note for placement: `None` if it was already placed (or is on a cycle) or is
+    /// absent. Returns the childless node plus the ulids of its successors, still to be built.
+    fn start_note(&mut self, ulid: &str) -> Option<(NoteNode, std::vec::IntoIter<String>)> {
         if !self.visited.insert(ulid.to_string()) {
             return None; // already placed, or a cycle — never render twice.
         }
         let note = self.notes.remove(ulid)?;
         let join = note.prior.as_ref().map(|e| e.kind).unwrap_or_default();
         let child_ids = self.children_of_note.get(ulid).cloned().unwrap_or_default();
-        let children = self.build_note_forest(child_ids);
-        Some(NoteNode {
-            note,
-            join,
-            children,
-        })
+        Some((
+            NoteNode {
+                note,
+                join,
+                children: Vec::new(),
+            },
+            child_ids.into_iter(),
+        ))
     }
 
     /// After categories are placed, collect remaining sorted notes into branches. A branch
@@ -359,5 +398,20 @@ mod tests {
         assert_eq!(openers.len(), 2);
         assert_eq!(openers[0].note.id, first.id);
         assert_eq!(openers[1].note.id, second.id);
+    }
+
+    #[test]
+    fn pure_cycle_places_each_note_once() {
+        let mut a = note("a");
+        let mut b = note("b");
+        a.prior = Some(PriorEdge::follows(b.id.clone(), PriorKind::NewParagraph));
+        b.prior = Some(PriorEdge::follows(a.id.clone(), PriorKind::NewParagraph));
+        let tree = build(vec![a.clone(), b.clone()], vec![]);
+        // `a` sorts first by ulid, so it becomes the branch root and `b` its only child.
+        assert_eq!(tree.branches.len(), 1);
+        assert_eq!(tree.branches[0].note.id, a.id);
+        assert_eq!(tree.branches[0].children.len(), 1);
+        assert_eq!(tree.branches[0].children[0].note.id, b.id);
+        assert!(tree.branches[0].children[0].children.is_empty());
     }
 }

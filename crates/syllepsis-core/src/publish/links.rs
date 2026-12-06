@@ -118,6 +118,18 @@ pub fn resolve_link(
     })
 }
 
+/// Prefix of the book-relative asset paths a publish copies into `<out>/assets/`.
+const PUBLISHED_ASSETS_PREFIX: &str = "assets/";
+
+/// A note's `assets/...` link or image target, re-based for `current_page`: the copied assets
+/// sit at the site root, so `chapters/` and `notes/` pages need `../assets/...`. `None` when
+/// `destination` is not an asset path (left untouched).
+pub fn asset_href_for_page(current_page: &str, destination: &str) -> Option<String> {
+    destination
+        .starts_with(PUBLISHED_ASSETS_PREFIX)
+        .then(|| relative_href(current_page, destination))
+}
+
 /// Build an href from `current_page` to `target_page`, both site-root-relative. Not the
 /// shortest possible path — `../` once per directory level of `current_page`, then the full
 /// root-relative `target_page` — but that's always correct, and the site is at most two levels
