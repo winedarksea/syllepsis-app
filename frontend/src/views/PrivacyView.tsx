@@ -74,15 +74,17 @@ export function PrivacyView() {
 
   const restrictedCategories = useMemo(() => mergeRestricted([
     { refs: (policy?.hidden_categories ?? []).map((name) => ({ id: name, title: name })), cap: 'hidden' },
+    { refs: (policy?.notes_hidden_categories ?? []).map((name) => ({ id: name, title: name })), cap: 'hides notes' },
     { refs: (policy?.search_excluded_categories ?? []).map((name) => ({ id: name, title: name })), cap: 'no search' },
     { refs: (policy?.publish_excluded_categories ?? []).map((name) => ({ id: name, title: name })), cap: 'no publish' },
-  ]), [policy?.hidden_categories, policy?.search_excluded_categories, policy?.publish_excluded_categories]);
+  ]), [policy?.hidden_categories, policy?.notes_hidden_categories, policy?.search_excluded_categories, policy?.publish_excluded_categories]);
 
   if (error && !policy) return <div className="pv-state pv-error">{error}</div>;
   if (!policy) return <div className="pv-state">Loading policy…</div>;
 
   const capAction = (id: string, cap: string, isCategory = false) => {
     if (cap === 'hidden')     return isCategory ? () => act(() => api.setCategoryHidden(id, false), 'Shown.') : () => act(() => api.setNoteHidden(id, false), 'Shown.');
+    if (cap === 'hides notes') return () => act(() => api.setCategoryHideTaggedNotes(id, false), 'Tagged notes shown.');
     if (cap === 'no search')  return isCategory ? () => act(() => api.setCategoryExcludeFromSearch(id, false), 'Searchable again.') : () => act(() => api.setNoteExcludeFromSearch(id, false), 'Searchable again.');
     /* no publish */          return isCategory ? () => act(() => api.setCategoryExcludeFromPublish(id, false), 'Publishable again.') : () => act(() => api.setNoteExcludeFromPublish(id, false), 'Publishable again.');
   };
@@ -176,7 +178,7 @@ export function PrivacyView() {
       {restrictedCategories.length > 0 && (
         <section className="pv-section">
           <h3 className="pv-section-title">Categories · privacy restrictions ({restrictedCategories.length})</h3>
-          <p className="pv-hint">Applies to the category's notes. Click a tag to remove that restriction.</p>
+          <p className="pv-hint">"hidden" hides only the category itself; "hides notes" hides the notes tagged with it. Click a tag to remove that restriction.</p>
           {restrictedCategories.map((c) => (
             <div key={c.id} className="pv-row">
               <span className="pv-name pv-name-static">#{c.title}</span>

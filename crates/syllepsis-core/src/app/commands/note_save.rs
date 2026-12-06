@@ -139,7 +139,11 @@ pub fn update_note(book: &Book, dto: NoteDto) -> CoreResult<NoteDto> {
     }
     book.save_note(&note)?;
     cleanup_unused_default_categories(book)?;
-    Ok(NoteDto::from_note(&note))
+    // Annotated so the editor's "Hidden by category" badge follows a category edit on save.
+    Ok(NoteDto::with_hidden_by_categories(
+        &note,
+        &crate::app::search::category_privacy_flags(book)?,
+    ))
 }
 
 /// Fold inline `#tags` from the body into the note's category array (deduplicated).

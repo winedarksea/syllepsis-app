@@ -275,6 +275,9 @@ fn policy_overview_collects_every_restriction() {
     secret_cat.exclude_from_search = true;
     secret_cat.exclude_from_publish = true;
     book.store.write_category(&secret_cat).unwrap();
+    let mut vault_cat = Category::new("vault");
+    vault_cat.hide_tagged_notes = true;
+    book.store.write_category(&vault_cat).unwrap();
 
     let overview = policy_overview(&book).unwrap();
     // The `private` preset sets all three note capabilities, so the note appears in each list.
@@ -285,6 +288,7 @@ fn policy_overview_collects_every_restriction() {
     assert_eq!(overview.pending_deletion.len(), 1);
     assert!(overview.pending_deletion[0].purge_at > overview.pending_deletion[0].marked_at);
     assert_eq!(overview.hidden_categories, vec!["secret".to_string()]);
+    assert_eq!(overview.notes_hidden_categories, vec!["vault".to_string()]);
     assert_eq!(
         overview.search_excluded_categories,
         vec!["secret".to_string()]
@@ -302,6 +306,7 @@ fn category_private_preset_persists_all_capabilities() {
     set_category_private(&book, "rooms", true).unwrap();
     let stored = book.store.read_category("rooms").unwrap();
     assert!(stored.hidden);
+    assert!(stored.hide_tagged_notes);
     assert!(stored.exclude_from_search);
     assert!(stored.exclude_from_publish);
 }

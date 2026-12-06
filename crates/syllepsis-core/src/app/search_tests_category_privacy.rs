@@ -1,10 +1,12 @@
-//! Category-level `exclude_from_search` / `hidden` must keep a note out of the search corpus and
-//! the on-disk index even though the note's own flags are untouched.
+//! Category-level `exclude_from_search` / `hide_tagged_notes` must keep a note out of the search
+//! corpus and the on-disk index even though the note's own flags are untouched. The category-only
+//! `hidden` drops just the category from the facets.
 
 use super::*;
 use crate::app::commands::{create_note, update_note};
 use crate::app::lifecycle::{
-    set_category_exclude_from_search, set_category_hidden, set_category_private,
+    set_category_exclude_from_search, set_category_hidden, set_category_hide_tagged_notes,
+    set_category_private,
 };
 use crate::model::{Category, ObjectType};
 use crate::storage::Book;
@@ -97,16 +99,34 @@ fn private_category_notes_are_absent_from_every_search_mode() {
 }
 
 #[test]
-fn hidden_category_notes_leave_default_search_but_appear_in_hidden_mode() {
+fn note_hiding_category_notes_leave_default_search_but_appear_in_hidden_mode() {
     let (_d, book) = book();
     add_note(&book, "Secret", "lanternword secret", &["vault"]);
-    set_category_hidden(&book, "vault", true).unwrap();
+    set_category_hide_tagged_notes(&book, "vault", true).unwrap();
 
     assert!(hit_titles(&book, "lanternword", NoteVisibility::Active).is_empty());
     assert_eq!(
         hit_titles(&book, "lanternword", NoteVisibility::Hidden),
         vec!["Secret".to_string()]
     );
+}
+
+#[test]
+fn category_only_hidden_category_leaves_the_facets_but_its_notes_still_match() {
+    let (_d, book) = book();
+    add_note(&book, "Draft", "lanternword draft", &["drafts", "garden"]);
+    set_category_hidden(&book, "drafts", true).unwrap();
+
+    let results = search(&book, "lanternword", &SearchFilter::default()).unwrap();
+    assert_eq!(results.hits.len(), 1);
+    assert!(results
+        .facets
+        .iter()
+        .all(|facet| facet.category != "drafts"));
+    assert!(results
+        .facets
+        .iter()
+        .any(|facet| facet.category == "garden"));
 }
 
 #[test]
@@ -134,7 +154,7 @@ fn corrupt_hidden_category_file_keeps_its_notes_out_of_search_and_the_index() {
     annex.parent = Some("vault".to_string());
     book.store.write_category(&annex).unwrap();
     add_note(&book, "Annex", "lanternword annex", &["annex"]);
-    set_category_hidden(&book, "vault", true).unwrap();
+    set_category_hide_tagged_notes(&book, "vault", true).unwrap();
     // A bad sync merge leaves conflict markers: the `hidden` flag can no longer be read.
     let vault_path = layout::categories_dir(&book.root).join("vault.md");
     std::fs::write(&vault_path, "<<<<<<< ours\n---\nname: [unclosed\n---\n").unwrap();

@@ -42,9 +42,16 @@ pub struct Category {
     /// filtered-sorted view for this category. `location` still supplies the world + anchor point.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub region: Option<SpatialRegion>,
-    /// Notes in this category are not shown in the main UI / default views / exports.
+    /// The category itself is hidden: left out of category lists (sidebar), search facets and the
+    /// REST/MCP API's category names. Its notes are unaffected; [`Self::hide_tagged_notes`] hides
+    /// them. (Before the split this flag also hid notes; stored `hidden: true` keeps only the
+    /// category-level meaning, deliberately without migration.)
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub hidden: bool,
+    /// Notes tagged with this category (or a subcategory) are hidden from default views, exports,
+    /// the graph, pack export and the API, exactly like a note-level `hidden`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hide_tagged_notes: bool,
     /// Notes in this category are excluded from search + RAG retrieval.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub exclude_from_search: bool,
@@ -52,7 +59,7 @@ pub struct Category {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub exclude_from_publish: bool,
     /// Deserialize-only capture of the legacy single `private` flag. Never written back
-    /// (`skip_serializing`); [`Self::normalize`] fans it out to the three flags above at load.
+    /// (`skip_serializing`); [`Self::normalize`] fans it out to the four flags above at load.
     #[serde(default, skip_serializing, rename = "private")]
     legacy_private: bool,
     /// Category-file keys this build does not know (written by a newer build, a sync peer, or the
@@ -79,6 +86,7 @@ impl Category {
             location: None,
             region: None,
             hidden: false,
+            hide_tagged_notes: false,
             exclude_from_search: false,
             exclude_from_publish: false,
             legacy_private: false,
@@ -95,12 +103,14 @@ impl Category {
         }
     }
 
-    /// Migrate a legacy `private: true` category to the three independent capability flags. Called
+    /// Migrate a legacy `private: true` category to the independent capability flags. Legacy
+    /// `private` hid the category's notes, so it maps to `hide_tagged_notes` as well. Called
     /// at the category load boundary (`store::parse_category`) so the legacy key is never written
     /// back. Mirrors [`crate::model::metadata::Lifecycle::normalize`].
     pub fn normalize(&mut self) {
         if self.legacy_private {
             self.hidden = true;
+            self.hide_tagged_notes = true;
             self.exclude_from_search = true;
             self.exclude_from_publish = true;
             self.legacy_private = false;
@@ -130,7 +140,7 @@ mod tests {
     }
 
     #[test]
-    fn legacy_private_category_migrates_to_three_capabilities() {
+    fn legacy_private_category_migrates_to_every_capability() {
         let mut c: Category = serde_yaml::from_str(
             "name: secret\nlong_name: Secret\nheading_level: 2\nprivate: true",
         )
@@ -138,12 +148,29 @@ mod tests {
         assert!(!c.hidden && !c.exclude_from_search && !c.exclude_from_publish);
 
         c.normalize();
-        assert!(c.hidden && c.exclude_from_search && c.exclude_from_publish);
+        assert!(c.hidden && c.hide_tagged_notes && c.exclude_from_search && c.exclude_from_publish);
 
         let yaml = serde_yaml::to_string(&c).unwrap();
         assert!(yaml.contains("hidden: true"));
+        assert!(yaml.contains("hide_tagged_notes: true"));
         assert!(yaml.contains("exclude_from_search: true"));
         assert!(yaml.contains("exclude_from_publish: true"));
         assert!(!yaml.contains("private"));
+    }
+
+    #[test]
+    fn stored_hidden_flag_keeps_category_only_meaning() {
+        let c: Category =
+            serde_yaml::from_str("name: diary\nlong_name: Diary\nhidden: true").unwrap();
+        assert!(c.hidden);
+        assert!(
+            !c.hide_tagged_notes,
+            "no migration: old hidden must not start hiding notes"
+        );
+        let yaml = serde_yaml::to_string(&c).unwrap();
+        assert!(
+            !yaml.contains("hide_tagged_notes"),
+            "a false flag is not written: {yaml}"
+        );
     }
 }

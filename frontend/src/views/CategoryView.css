@@ -235,3 +235,14 @@
 }
 .cv-edit-btn-primary:hover:not(:disabled) { background: var(--color-accent-hover); border-color: var(--color-accent-hover); }
 .cv-edit-btn:disabled { opacity: 0.5; cursor: default; }
+
+.cv-edit-check {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  color: var(--color-text);
+}
+.cv-edit-field .cv-edit-check input {
+  width: auto;
+  max-width: none;
+}

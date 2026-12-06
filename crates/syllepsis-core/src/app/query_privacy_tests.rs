@@ -3,8 +3,9 @@
 
 use super::*;
 use crate::app::lifecycle::{
-    request_deletion, set_category_exclude_from_search, set_category_hidden, set_category_private,
-    set_note_archived, set_note_exclude_from_search, set_note_hidden,
+    request_deletion, set_category_exclude_from_search, set_category_hidden,
+    set_category_hide_tagged_notes, set_category_private, set_note_archived,
+    set_note_exclude_from_search, set_note_hidden,
 };
 use crate::app::pinlock::{set_book_pin, set_note_pin_locked};
 use crate::model::ObjectType;
@@ -56,7 +57,7 @@ fn gated_book() -> GatedBook {
     set_category_private(&book, "diary", true).unwrap();
     let hidden_category =
         create_core_note_in_categories(&book, "hidden category", &[SHARED_CATEGORY, "vault"]);
-    set_category_hidden(&book, "vault", true).unwrap();
+    set_category_hide_tagged_notes(&book, "vault", true).unwrap();
     let excluded_category =
         create_core_note_in_categories(&book, "excluded category", &[SHARED_CATEGORY, "journal"]);
     set_category_exclude_from_search(&book, "journal", true).unwrap();
@@ -318,4 +319,22 @@ fn notes_of_a_corrupt_hidden_category_and_its_subcategory_are_withheld_by_every_
     assert!(served_note_by_id(book, &fixture.served_id)
         .unwrap()
         .is_some());
+}
+
+#[test]
+fn category_only_hidden_note_is_served_without_naming_the_hidden_category() {
+    let fixture = gated_book();
+    let book = &fixture.book;
+    let draft_id = create_core_note_in_categories(book, "draft", &[SHARED_CATEGORY, "drafts"]);
+    set_category_hidden(book, "drafts", true).unwrap();
+
+    let served = served_note_by_id(book, &draft_id).unwrap().unwrap();
+    assert_eq!(served.categories, vec![SHARED_CATEGORY.to_string()]);
+    let listed = notes_by_category(book, SHARED_CATEGORY).unwrap();
+    let listed_draft = listed.iter().find(|note| note.id == draft_id).unwrap();
+    assert!(!listed_draft.categories.contains(&"drafts".to_string()));
+    assert!(
+        notes_by_category(book, "drafts").unwrap().is_empty(),
+        "a hidden category answers like an unknown one"
+    );
 }

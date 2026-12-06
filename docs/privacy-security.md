@@ -12,13 +12,22 @@ A dedicated UI panel provides a single place to manage:
 
 Privacy is split into three **independent** capabilities, so a note can (say) stay out of the public publish while remaining locally searchable. Both notes and categories carry all three:
 
-- **Hidden** — kept out of the main UI and default views, and left out of the Markdown/HTML book export and of pack exports (packs also leave out notes in a hidden category). Still searchable, and still included in the static-site publish, unless also flagged otherwise.
+- **Hidden** — kept out of the main UI and default views, and left out of the Markdown/HTML book export and of pack exports. Still searchable, and still included in the static-site publish, unless also flagged otherwise. On a category this flag means something narrower; see "Category hiding" below.
 - **Excluded from search** — left out of search and RAG retrieval. May still appear in default views.
 - **Excluded from publish** — added to `.gitignore` and withheld from the static-site / GitHub publish. Still visible and searchable locally. Always included in the full Google Drive backup — this capability only governs the *public* release surface.
 
+### Category hiding
+
+A category has two separate hiding flags:
+
+- **Hidden** (`hidden`) hides only the category itself: it leaves the sidebar, the search facets and the category names the local REST/MCP API returns. Its notes stay visible everywhere. Category files written before this split keep `hidden: true` with this narrower meaning; nothing is migrated.
+- **Hide tagged notes** (`hide_tagged_notes`) hides every note tagged with the category or one of its subcategories, as if each note were hidden itself: out of default views, the book view and its Markdown/HTML export, the unsorted queue, the graph, maps, pack exports and the API. The notes still show in the Hidden view and in the category's own page, each with a "Hidden by category X" badge (also shown in the editor header). Turning it on asks for confirmation and shows how many notes it will hide. Merging a hidden-by-category note into another note makes the target hidden too.
+
+A category file Syllepsis cannot parse has unknown flags, so it and its subcategories count as hidden, hiding their notes and excluded from search until the file parses again.
+
 ### The `private` preset
 
-`private` is a convenience **preset**, not a separate flag: turning it on sets all three capabilities at once (hidden + excluded-from-search + excluded-from-publish), and turning it off clears all three. This is the one-click "make this fully private" action; the three capabilities remain individually toggleable for finer control.
+`private` is a convenience **preset**, not a separate flag: turning it on sets all three capabilities at once (hidden + excluded-from-search + excluded-from-publish; on a category also hide-tagged-notes), and turning it off clears them all. This is the one-click "make this fully private" action; the three capabilities remain individually toggleable for finer control.
 
 ### Git publish
 
@@ -32,7 +41,7 @@ A git publish carries exactly what the static-site publish withholds, worked out
 
 ### Legacy migration
 
-Books written before the split stored a single `private: true` flag on a note's `lifecycle` or on a category. On load, that legacy flag is transparently expanded into all three capabilities (matching its old meaning) and the legacy key is never written back. No user action is required, and a legacy private note keeps behaving exactly as before. (Cloud-sync behavior is intentionally untouched by this migration — see [sync-backup.md](sync-backup.md).)
+Books written before the split stored a single `private: true` flag on a note's `lifecycle` or on a category. On load, that legacy flag is transparently expanded into all three capabilities, plus hide-tagged-notes on a category (matching its old meaning), and the legacy key is never written back. No user action is required, and a legacy private note keeps behaving exactly as before. (Cloud-sync behavior is intentionally untouched by this migration — see [sync-backup.md](sync-backup.md).)
 
 ## Locked Files
 

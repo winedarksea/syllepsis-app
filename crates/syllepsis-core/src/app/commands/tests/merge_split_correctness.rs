@@ -2,8 +2,8 @@
 
 use super::*;
 use crate::app::lifecycle::{
-    set_category_exclude_from_publish, set_category_hidden, set_note_exclude_from_search,
-    set_note_hidden, set_note_lock,
+    set_category_exclude_from_publish, set_category_hidden, set_category_hide_tagged_notes,
+    set_note_exclude_from_search, set_note_hidden, set_note_lock,
 };
 use crate::model::{PriorKind, PriorRef};
 use crate::sort::RenderItem;
@@ -136,7 +136,7 @@ fn merge_target_inherits_a_sources_own_privacy_flags_with_a_warning_each() {
 fn merge_target_inherits_flags_from_a_sources_categories() {
     let (_dir, book) = book();
     create_category(&book, Category::new("diary")).unwrap();
-    set_category_hidden(&book, "diary", true).unwrap();
+    set_category_hide_tagged_notes(&book, "diary", true).unwrap();
     set_category_exclude_from_publish(&book, "diary", true).unwrap();
     let target = note_with_body(&book, "target", "public");
     let mut source = note_with_body(&book, "source", "entry");
@@ -157,6 +157,22 @@ fn merge_target_inherits_flags_from_a_sources_categories() {
             ),
         ]
     );
+}
+
+#[test]
+fn merge_target_does_not_inherit_a_category_only_hidden_flag() {
+    let (_dir, book) = book();
+    create_category(&book, Category::new("drafts")).unwrap();
+    set_category_hidden(&book, "drafts", true).unwrap();
+    let target = note_with_body(&book, "target", "public");
+    let mut source = note_with_body(&book, "source", "entry");
+    source.categories = vec!["drafts".into()];
+    let source = update_note(&book, source).unwrap();
+
+    let merged = merge(&book, &target, &[&source.id]).unwrap();
+
+    assert!(!stored(&book, &target.id).metadata.lifecycle.hidden);
+    assert!(protections(&merged).is_empty());
 }
 
 #[test]

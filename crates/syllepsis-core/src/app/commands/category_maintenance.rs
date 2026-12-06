@@ -98,6 +98,7 @@ fn category_has_user_meaningful_fields(category: &Category) -> bool {
         || category.region.is_some()
         || category.parent.is_some()
         || category.hidden
+        || category.hide_tagged_notes
         || category.exclude_from_search
         || category.exclude_from_publish
 }

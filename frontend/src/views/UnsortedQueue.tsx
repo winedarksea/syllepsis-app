@@ -7,6 +7,7 @@ import { displayTitle } from '../lib/utils';
 import { useStore } from '../lib/store';
 import { Icon } from '../components/Icon';
 import { PageHeader } from '../components/PageHeader';
+import { HiddenByCategoryBadge } from '../components/HiddenByCategoryBadge';
 import type { ClassificationKind, NoteDto, TimelineDateField } from '../types';
 import './UnsortedQueue.css';
 
@@ -305,6 +306,7 @@ export function UnsortedQueue() {
                 {includePrivate && note.metadata.lifecycle?.hidden && (
                   <span className="uq-card-type uq-card-type--private">Private</span>
                 )}
+                <HiddenByCategoryBadge note={note} />
                 {note.pin_locked && (
                   <span className="uq-card-type uq-card-type--private" title="PIN-locked">
                     <Icon name="lock" size={11} /> Locked

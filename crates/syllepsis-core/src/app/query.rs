@@ -11,6 +11,8 @@
 //! `prior`, a relative date's anchor, or `fork.forked_from` pointing at a gated note would name
 //! it, and a `prior` category section could name a private category. Such references are dropped
 //! before the DTO leaves (`sorted` stays as is: it says only that the note follows something).
+//! A served note's category list drops withheld categories too (a category-only `hidden` one is
+//! the only kind a served note can still carry), as do API search hits.
 
 use std::collections::HashSet;
 
@@ -19,7 +21,7 @@ use crate::app::search::category_privacy_flags;
 use crate::error::CoreResult;
 use crate::id::NoteId;
 use crate::model::{classification::Priority, Note, PriorRef};
-use crate::search::CategoryPrivacyFlags;
+use crate::search::{CategoryPrivacyFlags, SearchResults};
 use crate::storage::{Book, NoteStore};
 
 /// The served notes plus what is needed to filter the references inside them.
@@ -64,6 +66,8 @@ fn dto_without_unserved_references(
     note_id_is_served: &dyn Fn(&NoteId) -> bool,
 ) -> NoteDto {
     let mut dto = NoteDto::from_note(note);
+    dto.categories
+        .retain(|name| !category_privacy.withholds_category_from_api(name));
     let prior_is_servable = dto.prior.as_ref().is_none_or(|prior| match &prior.target {
         PriorRef::Note(prior_id) => note_id_is_served(prior_id),
         PriorRef::Category(name) => !category_privacy.withholds_category_from_api(name),
@@ -121,9 +125,16 @@ pub fn core_notes(book: &Book) -> CoreResult<Vec<NoteDto>> {
     ))
 }
 
-/// All served notes in `category` (case-sensitive match against the note's category list).
+/// All served notes in `category` (case-sensitive match against the note's category list). A
+/// withheld category answers like an unknown one (empty), so the API cannot confirm it exists.
 pub fn notes_by_category(book: &Book, category: &str) -> CoreResult<Vec<NoteDto>> {
     let served = ServedNotes::load(book)?;
+    if served
+        .category_privacy
+        .withholds_category_from_api(category)
+    {
+        return Ok(Vec::new());
+    }
     Ok(served.dtos(
         served
             .notes
@@ -158,6 +169,23 @@ pub fn served_note_by_id(book: &Book, id: &str) -> CoreResult<Option<NoteDto>> {
         &category_privacy,
         &note_id_is_served,
     )))
+}
+
+/// Strip withheld category names from API search hits and facets. The hits themselves already
+/// passed the default search gate; this only keeps a hidden category's name out of the payload.
+pub fn withhold_categories_from_api_search(
+    book: &Book,
+    results: &mut SearchResults,
+) -> CoreResult<()> {
+    let category_privacy = category_privacy_flags(book)?;
+    for hit in &mut results.hits {
+        hit.categories
+            .retain(|name| !category_privacy.withholds_category_from_api(name));
+    }
+    results
+        .facets
+        .retain(|facet| !category_privacy.withholds_category_from_api(&facet.category));
+    Ok(())
 }
 
 #[cfg(test)]

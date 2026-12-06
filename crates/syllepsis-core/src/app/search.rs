@@ -101,7 +101,12 @@ pub fn search_with_query_embedding(
     let (engine, _) = engine_for(book, filter.visibility)?;
     let mut index = SqliteSearchIndex::open(&layout::derived_dir(&book.root))?;
     index.rebuild_from_engine(&engine)?;
-    let results = index.search(&engine, query, filter, query_embedding)?;
+    let mut results = index.search(&engine, query, filter, query_embedding)?;
+    // A hidden category is left out of the facet list (decision 8); its notes still match.
+    let category_privacy = category_privacy_flags(book)?;
+    results
+        .facets
+        .retain(|facet| !category_privacy.hides_category(&facet.category));
     tracing::info!(
         query = query,
         hits = results.hits.len(),

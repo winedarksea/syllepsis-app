@@ -7,7 +7,8 @@
 //! [`LockMode`], and the per-category capability flags) shipped in Phase 1; this is the behavior
 //! layer that finally reads them. Privacy is three independent capabilities (hidden /
 //! exclude-from-search / exclude-from-publish) with `private` retained as a preset that sets all
-//! three. Like the rest of [`crate::app`], every function is a framework-agnostic operation over a
+//! three. Categories split `hidden` in two: the category-only `hidden` and `hide_tagged_notes`
+//! (see [`category_flags`]). Like the rest of [`crate::app`], every function is a framework-agnostic operation over a
 //! [`Book`] the Tauri shell wraps as a command.
 
 use chrono::{DateTime, Duration, Utc};
@@ -20,9 +21,15 @@ use crate::model::metadata::LockMode;
 use crate::model::{Note, ObjectType};
 use crate::storage::{Book, NoteStore};
 
+mod category_flags;
 mod confirmation_delay;
 mod image_object_deletion;
 mod trash_purge;
+pub use category_flags::{
+    category_tagged_note_count, set_category_exclude_from_publish,
+    set_category_exclude_from_search, set_category_hidden, set_category_hide_tagged_notes,
+    set_category_private,
+};
 pub use confirmation_delay::{
     cancel_unlock_request, confirmation_delay_elapses_at, finalize_due_unlock_requests,
     note_unlock_request_effective_at, set_note_lock, set_note_lock_at, unlock_request_effective_at,
@@ -86,8 +93,10 @@ pub struct PolicyOverview {
     /// unrelated unlock-delay/fact-check-gate `LockMode` feature.
     pub pin_locked_notes: Vec<NoteRef>,
     pub pending_deletion: Vec<PendingDeletion>,
-    /// Categories whose notes are hidden from default views.
+    /// Categories hidden themselves (sidebar, facets); their notes stay visible.
     pub hidden_categories: Vec<String>,
+    /// Categories whose tagged notes are hidden from default views (`hide_tagged_notes`).
+    pub notes_hidden_categories: Vec<String>,
     /// Categories whose notes are excluded from search + RAG.
     pub search_excluded_categories: Vec<String>,
     /// Categories (and their notes) excluded from the publish.
@@ -161,63 +170,6 @@ pub fn set_note_archived(book: &Book, id: &str, archived: bool) -> CoreResult<No
     edit_note(book, id, |note| note.metadata.lifecycle.archived = archived)
 }
 
-/// Toggle a category's `private` **preset**: turns on (or off) all three independent capabilities at
-/// once for the category — its notes are hidden from default views, excluded from search/RAG, and the
-/// category file plus its notes are excluded from the git publish.
-pub fn set_category_private(book: &Book, name: &str, private: bool) -> CoreResult<()> {
-    edit_category(book, name, |category| {
-        category.hidden = private;
-        category.exclude_from_search = private;
-        category.exclude_from_publish = private;
-    })?;
-    if private {
-        crate::app::search::prune_unsearchable_index_rows(book)?;
-    }
-    Ok(())
-}
-
-/// Toggle a category's `hidden` flag (its notes drop out of the main UI / default views).
-pub fn set_category_hidden(book: &Book, name: &str, hidden: bool) -> CoreResult<()> {
-    edit_category(book, name, |category| category.hidden = hidden)
-}
-
-/// Toggle a category's `exclude_from_search` flag (its notes drop out of search + RAG).
-pub fn set_category_exclude_from_search(book: &Book, name: &str, exclude: bool) -> CoreResult<()> {
-    edit_category(book, name, |category| {
-        category.exclude_from_search = exclude
-    })?;
-    if exclude {
-        crate::app::search::prune_unsearchable_index_rows(book)?;
-    }
-    Ok(())
-}
-
-/// Toggle a category's `exclude_from_publish` flag (the category file + its notes are gitignored and
-/// withheld from the publish).
-pub fn set_category_exclude_from_publish(book: &Book, name: &str, exclude: bool) -> CoreResult<()> {
-    edit_category(book, name, |category| {
-        category.exclude_from_publish = exclude
-    })
-}
-
-/// Load a category (or synthesize a default one when none exists), apply `mutate`, and persist.
-/// The category counterpart of [`edit_note`].
-fn edit_category(
-    book: &Book,
-    name: &str,
-    mutate: impl FnOnce(&mut crate::model::Category),
-) -> CoreResult<()> {
-    // Only a missing file means "new category": any other read/parse error must surface, or the
-    // write below would replace the user's parent/icon/long_name with a blank category.
-    let mut category = match book.store.read_category(name) {
-        Ok(category) => category,
-        Err(CoreError::NotFound(_)) => crate::model::Category::new(name.to_string()),
-        Err(error) => return Err(error),
-    };
-    mutate(&mut category);
-    book.store.write_category(&category)
-}
-
 /// "Mark for deletion": start the deletion-delay window rather than removing the note now
 /// (privacy-security.md "Deletion Delay"). The note stays on disk but drops out of default views
 /// until [`purge_expired`] removes it once the configured delay elapses; [`restore_note`] cancels.
@@ -256,6 +208,7 @@ pub fn policy_overview(book: &Book) -> CoreResult<PolicyOverview> {
         pin_locked_notes: Vec::new(),
         pending_deletion: Vec::new(),
         hidden_categories: Vec::new(),
+        notes_hidden_categories: Vec::new(),
         search_excluded_categories: Vec::new(),
         publish_excluded_categories: Vec::new(),
         unlock_delay_hours: book.config.privacy.unlock_delay_hours,
@@ -307,6 +260,9 @@ pub fn policy_overview(book: &Book) -> CoreResult<PolicyOverview> {
         if category.hidden {
             overview.hidden_categories.push(category.name.clone());
         }
+        if category.hide_tagged_notes {
+            overview.notes_hidden_categories.push(category.name.clone());
+        }
         if category.exclude_from_search {
             overview
                 .search_excluded_categories
@@ -333,6 +289,7 @@ pub fn policy_overview(book: &Book) -> CoreResult<PolicyOverview> {
         .pending_deletion
         .sort_by(|a, b| a.purge_at.cmp(&b.purge_at));
     overview.hidden_categories.sort();
+    overview.notes_hidden_categories.sort();
     overview.search_excluded_categories.sort();
     overview.publish_excluded_categories.sort();
     Ok(overview)

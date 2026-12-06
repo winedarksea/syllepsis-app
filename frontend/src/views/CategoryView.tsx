@@ -1,4 +1,6 @@
-// Shows all notes assigned to a single category. Reads all visible notes filtered client-side.
+// Shows all notes assigned to a single category. Reads all visible notes filtered client-side,
+// plus the notes a category hides (hide_tagged_notes), badged, so a hidden category never looks
+// empty.
 // Includes an inline category editor for icon, long name, heading level, and location.
 
 import { useCallback, useEffect, useState } from 'react';
@@ -8,12 +10,19 @@ import { useStore } from '../lib/store';
 import { Icon } from '../components/Icon';
 import { PageHeader } from '../components/PageHeader';
 import { WorldLocationHelper } from '../components/WorldLocationHelper';
+import { HiddenByCategoryBadge } from '../components/HiddenByCategoryBadge';
+import { CategoryPrivacyToggles } from './CategoryPrivacyToggles';
 import type { NoteDto, Category, CategoryEmbeddingStats } from '../types';
 import './CategoryView.css';
 
 const HEADING_LEVELS = [1, 2, 3, 4, 5, 6];
 
-function CategoryEditor({ cat, onSave, onCancel }: { cat: Category; onSave: (updated: Category) => Promise<void>; onCancel: () => void }) {
+function CategoryEditor({ cat, onSave, onCancel, onPrivacyChanged }: {
+  cat: Category;
+  onSave: (updated: Category) => Promise<void>;
+  onCancel: () => void;
+  onPrivacyChanged: () => Promise<void>;
+}) {
   const [longName, setLongName] = useState(cat.long_name || '');
   const [icon, setIcon] = useState(cat.icon || '');
   const [headingLevel, setHeadingLevel] = useState(cat.heading_level || 2);
@@ -74,6 +83,7 @@ function CategoryEditor({ cat, onSave, onCancel }: { cat: Category; onSave: (upd
         />
         <WorldLocationHelper onApply={setLocation} />
       </div>
+      <CategoryPrivacyToggles cat={cat} onChanged={onPrivacyChanged} />
       {saveError && <div className="cv-error" role="alert">{saveError}</div>}
       <div className="cv-edit-actions">
         <button className="cv-edit-btn" onClick={onCancel} disabled={busy}>Cancel</button>
@@ -98,9 +108,11 @@ export function CategoryView() {
 
   const refresh = useCallback(() => {
     if (!activeCategory) return;
-    api.listNotes()
-      .then((all) => {
-        const filtered = all.filter((n) => n.categories.includes(activeCategory));
+    Promise.all([api.listNotes(), api.listNotes('hidden')])
+      .then(([visible, hidden]) => {
+        // Only category-hidden notes join from the hidden list; note-level hidden ones stay out.
+        const hiddenByCategory = hidden.filter((n) => (n.hidden_by_categories?.length ?? 0) > 0);
+        const filtered = [...visible, ...hiddenByCategory].filter((n) => n.categories.includes(activeCategory));
         setNotes(filtered.sort((a, b) =>
           b.metadata.dates.updated.localeCompare(a.metadata.dates.updated)
         ));
@@ -130,6 +142,13 @@ export function CategoryView() {
     setCategories(cats);
     setEditing(false);
   }, [setCategories]);
+
+  // A privacy toggle changes which notes are hidden: reload categories and the note list, but
+  // keep the editor open.
+  const handlePrivacyChanged = useCallback(async () => {
+    setCategories(await api.allCategories());
+    refresh();
+  }, [refresh, setCategories]);
 
   const handleDelete = useCallback(async () => {
     if (!activeCategory || notes.length > 0 || deleting) return;
@@ -200,7 +219,12 @@ export function CategoryView() {
       </PageHeader>
 
       {editing && cat && (
-        <CategoryEditor cat={cat} onSave={handleSave} onCancel={() => setEditing(false)} />
+        <CategoryEditor
+          cat={cat}
+          onSave={handleSave}
+          onCancel={() => setEditing(false)}
+          onPrivacyChanged={handlePrivacyChanged}
+        />
       )}
 
       {!editing && notes.length === 0 ? (
@@ -219,6 +243,7 @@ export function CategoryView() {
               <div className="cv-card-header">
                 <span className="cv-card-title">{displayTitle(note.title, note.summary, note.body)}</span>
                 {note.pin_locked && <Icon name="lock" size={12} title="PIN-locked" />}
+                <HiddenByCategoryBadge note={note} />
                 <span className="cv-card-type">{note.type}</span>
               </div>
               {note.pin_locked ? (

@@ -8,7 +8,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::error::{CoreError, CoreResult};
-use crate::model::{Note, ObjectType, World, WorldKind, DEFAULT_WORLD_ID};
+use crate::model::{Note, NoteVisibility, ObjectType, World, WorldKind, DEFAULT_WORLD_ID};
 use crate::spatial::{
     build_overlay, resolve_token, LookupEntry, Overlay, ResolvedLocation, WorldRegistry,
 };
@@ -211,15 +211,15 @@ fn world_slug(display_name: &str) -> String {
 }
 
 /// Build the overlay (pins + regions) for one world from the book's visible notes and categories.
-/// Archived and pending-deletion notes are excluded so they never surface on a map/floorplan.
+/// Hidden (directly or by category), archived and pending-deletion notes are excluded so they
+/// never surface on a map/floorplan.
 pub fn world_overlay(book: &Book, world_id: &str) -> CoreResult<Overlay> {
+    let category_privacy = crate::app::search::category_privacy_flags(book)?;
     let notes: Vec<Note> = book
         .store
         .read_all_notes()?
         .into_iter()
-        .filter(|n| {
-            n.object_type != ObjectType::Commentary && n.metadata.is_visible_in_default_views()
-        })
+        .filter(|n| category_privacy.note_matches_visibility(n, NoteVisibility::Active))
         .collect();
     let categories = book.store.categories()?;
     let registry = registry_for(book)?;

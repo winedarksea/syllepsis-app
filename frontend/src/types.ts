@@ -172,6 +172,8 @@ export interface NoteDto {
   // real plaintext only when both are true — otherwise they're blanked placeholders.
   pin_locked?: boolean;
   unlocked?: boolean;
+  /** The note's categories whose hide_tagged_notes hides it ("Hidden by category X" badge). */
+  hidden_by_categories?: string[];
 }
 
 export interface CommentarySummary {
@@ -306,8 +308,10 @@ export interface Category {
   parent?: string;
   location?: string;
   region?: SpatialRegion;
-  /** Notes in this category are not shown in the main UI / default views / exports. */
+  /** The category itself is hidden (sidebar, search facets); its notes stay visible. */
   hidden?: boolean;
+  /** Notes tagged with this category (or a subcategory) are hidden from default views. */
+  hide_tagged_notes?: boolean;
   /** Notes in this category are excluded from search + RAG retrieval. */
   exclude_from_search?: boolean;
   /** This category and its notes are added to .gitignore and excluded from the publish. */
@@ -1168,7 +1172,10 @@ export interface PolicyOverview {
   locked_notes: LockedNote[];
   pin_locked_notes: NoteRef[];
   pending_deletion: PendingDeletion[];
+  /** Categories hidden themselves (their notes stay visible). */
   hidden_categories: string[];
+  /** Categories whose tagged notes are hidden. */
+  notes_hidden_categories: string[];
   search_excluded_categories: string[];
   publish_excluded_categories: string[];
   unlock_delay_hours: number;

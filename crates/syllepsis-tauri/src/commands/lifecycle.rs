@@ -145,7 +145,8 @@ pub fn set_category_private(
     })
 }
 
-/// Toggle a category's `hidden` flag.
+/// Toggle a category's `hidden` flag (the category itself leaves the sidebar and facets; its
+/// notes stay visible).
 #[tauri::command]
 pub fn set_category_hidden(
     state: State<AppState>,
@@ -156,6 +157,29 @@ pub fn set_category_hidden(
         app::set_category_hidden(book, &name, hidden).map_err(|e| e.to_string())?;
         state.invalidate_graph_corpus();
         Ok(())
+    })
+}
+
+/// Toggle a category's `hide_tagged_notes` flag (its tagged notes are hidden from default views,
+/// the graph, exports and the API).
+#[tauri::command]
+pub fn set_category_hide_tagged_notes(
+    state: State<AppState>,
+    name: String,
+    hide: bool,
+) -> Result<(), String> {
+    with_book!(state, book, {
+        app::set_category_hide_tagged_notes(book, &name, hide).map_err(|e| e.to_string())?;
+        state.invalidate_graph_corpus();
+        Ok(())
+    })
+}
+
+/// How many notes `hide_tagged_notes` on `name` would hide, for the confirm dialog.
+#[tauri::command]
+pub fn category_tagged_note_count(state: State<AppState>, name: String) -> Result<usize, String> {
+    with_book!(state, book, {
+        app::category_tagged_note_count(book, &name).map_err(|e| e.to_string())
     })
 }
 

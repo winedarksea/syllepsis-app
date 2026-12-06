@@ -70,3 +70,24 @@ describe('CategoryView editor save', () => {
     expect((await screen.findByRole('alert')).textContent).toContain('reload failed');
   });
 });
+
+describe('CategoryView notes hidden by the category', () => {
+  it('lists notes the category hides with a badge, but not note-level hidden ones', async () => {
+    const note = (id: string, title: string, hiddenBy: string[]) => ({
+      id, title, type: 'note', summary: '', body: '', categories: ['work'], sorted: false,
+      metadata: { dates: { updated: '2026-12-01T00:00:00Z' } }, hidden_by_categories: hiddenBy,
+    });
+    apiMocks.listNotes.mockImplementation((visibility?: string) => Promise.resolve(
+      visibility === 'hidden'
+        ? [note('n2', 'Tucked away', ['work']), note('n3', 'Privately hidden', [])]
+        : [note('n1', 'Visible', [])],
+    ));
+
+    render(<CategoryView />);
+
+    expect(await screen.findByText('Tucked away')).toBeTruthy();
+    expect(screen.getByText('Hidden by category #work')).toBeTruthy();
+    expect(screen.getByText('Visible')).toBeTruthy();
+    expect(screen.queryByText('Privately hidden')).toBeNull();
+  });
+});

@@ -1,4 +1,4 @@
-//! Hidden notes, hidden categories, and sealed commentary never leave the device; bundled
+//! Hidden notes, note-hiding or unreadable categories, and sealed commentary never leave the device; bundled
 //! commentary keeps its id so re-import does not duplicate it.
 
 use super::*;
@@ -41,10 +41,10 @@ fn hidden_note_is_not_exported_even_when_named_or_export_all() {
 }
 
 #[test]
-fn notes_in_a_hidden_category_or_under_a_hidden_ancestor_are_not_exported() {
+fn notes_in_a_note_hiding_category_or_under_its_ancestor_are_not_exported() {
     let (_d, book) = book();
     let mut secret = Category::new("secret");
-    secret.hidden = true;
+    secret.hide_tagged_notes = true;
     book.store.write_category(&secret).unwrap();
     let mut chapter = Category::new("chapter");
     chapter.parent = Some("secret".into());
@@ -59,6 +59,45 @@ fn notes_in_a_hidden_category_or_under_a_hidden_ancestor_are_not_exported() {
 
     assert_eq!(exported_titles(&pack), vec!["Public"]);
     assert!(pack.categories.iter().all(|c| c.name == "garden"));
+}
+
+#[test]
+fn notes_in_a_category_only_hidden_category_are_exported_with_it() {
+    let (_d, book) = book();
+    let mut drafts = Category::new("drafts");
+    drafts.hidden = true;
+    book.store.write_category(&drafts).unwrap();
+    add(&book, "Draft", "x", &["drafts"]);
+
+    let mut everything = spec();
+    everything.export_all = true;
+    let pack = build_pack(&book, &everything).unwrap();
+
+    assert_eq!(exported_titles(&pack), vec!["Draft"]);
+    assert!(pack
+        .categories
+        .iter()
+        .any(|c| c.name == "drafts" && c.hidden));
+}
+
+#[test]
+fn notes_in_an_unreadable_category_are_not_exported() {
+    let (_d, book) = book();
+    book.store.write_category(&Category::new("broken")).unwrap();
+    add(&book, "Public", "fine", &["garden"]);
+    add(&book, "Unknown", "x", &["broken"]);
+    std::fs::write(
+        crate::storage::layout::categories_dir(&book.root).join("broken.md"),
+        "---\nhide_tagged_notes: [not a bool\n---\n",
+    )
+    .unwrap();
+
+    let mut everything = spec();
+    everything.export_all = true;
+    assert_eq!(
+        exported_titles(&build_pack(&book, &everything).unwrap()),
+        vec!["Public"]
+    );
 }
 
 /// A locked parent whose commentary child is sealed, as PIN lock leaves them.

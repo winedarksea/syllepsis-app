@@ -168,7 +168,8 @@ fn warning(
 
 /// Category privacy resolved once per merge.
 struct CategoryDerivedPrivacy {
-    /// Hidden / search-excluded category names, unreadable files failing closed.
+    /// Note-hiding (`hide_tagged_notes`) / search-excluded category names, unreadable files
+    /// failing closed. The category-only `hidden` never makes a merged note hidden.
     tagged_flags: CategoryPrivacyFlags,
     /// Category names (with descendants) withheld from publish.
     publish_withheld_names: BTreeSet<String>,
@@ -189,6 +190,7 @@ impl CategoryDerivedPrivacy {
             .cloned()
             .map(|mut category| {
                 category.hidden = false;
+                category.hide_tagged_notes = false;
                 category.exclude_from_search = false;
                 category.exclude_from_publish = false;
                 category

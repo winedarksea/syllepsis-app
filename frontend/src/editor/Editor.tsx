@@ -53,6 +53,7 @@ import {
   BodyStats, FindBar, NoteModeSwitcher, PinLockedPlaceholder, activityLabel, centerTextareaSelection,
   displayNeighbor, formatRelativeTime, isImageObjectType,
 } from './EditorChrome';
+import { HiddenByCategoryBadge } from '../components/HiddenByCategoryBadge';
 import './Editor.css';
 
 const UNSAVED_TEXT_BLOCKED_ACTION_MESSAGE =
@@ -1116,6 +1117,7 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
             </button>
           </span>
           <NoteModeSwitcher mode={mode} disabled={isImageObject} onChange={switchMode} />
+          <HiddenByCategoryBadge note={note} />
         </div>
         <div className="editor-toolbar-actions">
           <span className="editor-actions-secondary">

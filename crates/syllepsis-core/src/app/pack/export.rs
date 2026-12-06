@@ -1,9 +1,9 @@
 //! Assemble a pack from a book. Privacy rules (privacy-security.md): hidden notes, notes in a
-//! hidden category (or a category under a hidden ancestor), and pending-deletion notes never
-//! leave the device; PIN-locked notes and sealed commentary are skipped unless the user
+//! `hide_tagged_notes` category (or under such an ancestor, or in a category whose file is
+//! unreadable), and pending-deletion notes never leave the device; PIN-locked notes and sealed commentary are skipped unless the user
 //! explicitly chose to decrypt them with a session key. Packs never contain ciphertext.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::BTreeSet;
 use std::path::Path;
 
 use super::{ExportSpec, LockedNoteHandling};
@@ -34,15 +34,17 @@ pub fn build_pack_with_key(
     spec: &ExportSpec,
     key: Option<&BookKey>,
 ) -> CoreResult<(Pack, usize)> {
+    // The same resolution views and search use, so an unreadable category file withholds its
+    // notes here too instead of exporting them with unknown flags.
+    let category_privacy = crate::app::search::category_privacy_flags(book)?;
     let book_categories = book.store.categories()?;
-    let hidden_categories = hidden_category_names(&book_categories);
     let exportable_notes: Vec<Note> = book
         .store
         .read_all_notes()?
         .into_iter()
         .filter(|note| note.object_type != ObjectType::Commentary)
         .filter(|note| note.metadata.lifecycle.marked_for_deletion_at.is_none())
-        .filter(|note| !is_hidden_note(note, &hidden_categories))
+        .filter(|note| !note.metadata.lifecycle.hidden && !category_privacy.hides_note(note))
         .collect();
 
     let matched: Vec<Note> = if spec.export_all {
@@ -86,7 +88,7 @@ pub fn build_pack_with_key(
         .collect();
     let categories: Vec<Category> = book_categories
         .into_iter()
-        .filter(|c| used.contains(&c.name) && !hidden_categories.contains(&c.name))
+        .filter(|c| used.contains(&c.name) && !category_privacy.hides_notes_tagged(&c.name))
         .collect();
 
     let export_kind = if spec.export_all {
@@ -178,39 +180,6 @@ fn bundled_commentary(
         });
     }
     Ok(bundled)
-}
-
-fn is_hidden_note(note: &Note, hidden_categories: &HashSet<String>) -> bool {
-    note.metadata.lifecycle.hidden
-        || note
-            .categories
-            .iter()
-            .any(|c| hidden_categories.contains(c))
-}
-
-/// Categories that are hidden themselves or sit under a hidden ancestor (a subsection is part of
-/// its chapter, as for publish withholding). Cycle-safe.
-fn hidden_category_names(categories: &[Category]) -> HashSet<String> {
-    let by_name: HashMap<&str, &Category> =
-        categories.iter().map(|c| (c.name.as_str(), c)).collect();
-    categories
-        .iter()
-        .filter(|category| {
-            let mut visited: HashSet<&str> = HashSet::new();
-            let mut current = Some(*category);
-            while let Some(cat) = current {
-                if cat.hidden {
-                    return true;
-                }
-                if !visited.insert(cat.name.as_str()) {
-                    return false;
-                }
-                current = cat.parent.as_deref().and_then(|p| by_name.get(p).copied());
-            }
-            false
-        })
-        .map(|c| c.name.clone())
-        .collect()
 }
 
 /// Build a pack and write it to `path`, returning its manifest for a confirmation toast.

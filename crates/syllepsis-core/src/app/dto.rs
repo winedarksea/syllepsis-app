@@ -54,6 +54,12 @@ pub struct NoteDto {
     /// tell the user to check the note: saving it re-encrypts this possibly stale body.
     #[serde(default)]
     pub body_recovered_from_stale_copy: bool,
+    /// The note's categories whose `hide_tagged_notes` hides it (for the "Hidden by category X"
+    /// badge). Filled only by the read paths that show notes to the UI
+    /// ([`Self::with_hidden_by_categories`]); empty from [`Self::from_note`]. Display-only: the
+    /// view gates themselves come from `CategoryPrivacyFlags`, never from this field.
+    #[serde(default)]
+    pub hidden_by_categories: Vec<String>,
     /// Internal-only channel between the tauri boundary and [`into_note`](Self::into_note):
     /// when re-encrypting a locked note's edit via `pinlock::encrypt_for_save`, the resulting
     /// [`EncryptionMeta`] is stashed here before calling this crate's `update_note`. Never
@@ -96,8 +102,19 @@ impl NoteDto {
             pin_locked,
             unlocked: false,
             body_recovered_from_stale_copy: false,
+            hidden_by_categories: Vec::new(),
             encryption: note.encryption.clone(),
         }
+    }
+
+    /// [`Self::from_note`] plus the names of the categories that hide the note.
+    pub fn with_hidden_by_categories(
+        note: &Note,
+        category_privacy: &crate::search::CategoryPrivacyFlags,
+    ) -> NoteDto {
+        let mut dto = NoteDto::from_note(note);
+        dto.hidden_by_categories = category_privacy.categories_hiding_note(note);
+        dto
     }
 
     /// Like [`Self::from_note`] but with `summary`/`body` already decrypted by the caller (the

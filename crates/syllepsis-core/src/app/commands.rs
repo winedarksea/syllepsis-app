@@ -11,6 +11,7 @@ use std::collections::HashMap;
 use std::sync::LazyLock;
 
 use crate::app::dto::NoteDto;
+use crate::app::search::category_privacy_flags;
 use crate::crdt::CrdtBackend as _;
 use crate::embeddings::repository::configured_model_fingerprint;
 use crate::embeddings::{read_sidecar, StoredEmbedding};
@@ -130,13 +131,16 @@ pub fn note_matches_visibility(note: &Note, visibility: NoteVisibility) -> bool 
     }
 }
 
-/// Render all sorted notes as the continuous book view.
+/// Render all sorted notes as the continuous book view. Notes hidden by a category
+/// (`hide_tagged_notes`) are left out like note-level hidden ones; this also drops them from the
+/// markdown/HTML exports built on it.
 pub fn book_view(book: &Book) -> CoreResult<Vec<RenderItem>> {
+    let category_privacy = category_privacy_flags(book)?;
     let (mut notes, removed): (Vec<Note>, Vec<Note>) = book
         .store
         .read_all_notes()?
         .into_iter()
-        .partition(|n| note_matches_visibility(n, NoteVisibility::Active));
+        .partition(|n| category_privacy.note_matches_visibility(n, NoteVisibility::Active));
     // Successors of a hidden/archived/trashed mid-chain note keep their place in the book.
     sort::bridge_priors_over_removed_notes(&mut notes, &removed);
     let categories = book.store.categories()?;
@@ -163,14 +167,17 @@ pub fn export_html(
     ))
 }
 
-/// The unsorted queue: quick captures awaiting organization. Excludes hidden (archived/private)
-/// and marked-for-deletion notes; newest first.
+/// The unsorted queue: quick captures awaiting organization. Excludes hidden (archived/private,
+/// directly or by category) and marked-for-deletion notes; newest first.
 pub fn unsorted_notes(book: &Book) -> CoreResult<Vec<NoteDto>> {
+    let category_privacy = category_privacy_flags(book)?;
     let mut notes: Vec<Note> = book
         .store
         .read_all_notes()?
         .into_iter()
-        .filter(|n| !n.is_sorted() && n.metadata.is_visible_in_default_views())
+        .filter(|n| {
+            !n.is_sorted() && category_privacy.note_matches_visibility(n, NoteVisibility::Active)
+        })
         .collect();
     // ulid is time-ordered; descending gives newest-first.
     notes.sort_by(|a, b| b.id.ulid().cmp(a.id.ulid()));
@@ -195,14 +202,18 @@ pub fn list_notes_with_visibility(
     book: &Book,
     visibility: NoteVisibility,
 ) -> CoreResult<Vec<NoteDto>> {
+    let category_privacy = category_privacy_flags(book)?;
     let mut notes: Vec<Note> = book
         .store
         .read_all_notes()?
         .into_iter()
-        .filter(|n| note_matches_visibility(n, visibility))
+        .filter(|n| category_privacy.note_matches_visibility(n, visibility))
         .collect();
     notes.sort_by(|a, b| a.title.to_lowercase().cmp(&b.title.to_lowercase()));
-    Ok(notes.iter().map(NoteDto::from_note).collect())
+    Ok(notes
+        .iter()
+        .map(|note| NoteDto::with_hidden_by_categories(note, &category_privacy))
+        .collect())
 }
 
 /// Note files that failed to load on the last scan (bad frontmatter, unparseable id or body,
@@ -263,7 +274,11 @@ fn neighbor_summary(book: &Book, id: &NoteId) -> CoreResult<Option<NoteNeighborS
 /// Fetch a single note by id string.
 pub fn get_note(book: &Book, id: &str) -> CoreResult<NoteDto> {
     let id = NoteId::parse(id)?;
-    Ok(NoteDto::from_note(&book.store.read_note(&id)?))
+    let note = book.store.read_note(&id)?;
+    Ok(NoteDto::with_hidden_by_categories(
+        &note,
+        &category_privacy_flags(book)?,
+    ))
 }
 
 /// Create a new unsorted note. If `inherit_from` is given, the new note copies that note's

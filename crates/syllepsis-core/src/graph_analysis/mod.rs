@@ -3,6 +3,8 @@ mod layout;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_category_privacy;
+#[cfg(test)]
 mod tests_stale_vectors;
 mod types;
 
@@ -12,7 +14,7 @@ use sha2::{Digest, Sha256};
 
 use crate::embeddings::{configured_model_fingerprint, load_embedding_corpus, Embedding};
 use crate::error::CoreResult;
-use crate::model::{Category, Note, ObjectType};
+use crate::model::{Category, Note, NoteVisibility};
 use crate::storage::{Book, NoteStore};
 
 use algorithms::{
@@ -43,17 +45,7 @@ pub struct SemanticGraphCorpus {
 
 impl SemanticGraphCorpus {
     pub fn build(book: &Book) -> CoreResult<Self> {
-        let mut notes: Vec<Note> = book
-            .store
-            .read_all_notes()?
-            .into_iter()
-            .filter(|note| {
-                note.object_type != ObjectType::Commentary
-                    && note.metadata.is_visible_in_default_views()
-                    && !note.is_pin_locked()
-            })
-            .collect();
-        notes.sort_by(|left, right| left.id.as_str().cmp(right.id.as_str()));
+        let notes = graph_corpus_notes(book)?;
         let provider_id = configured_model_fingerprint(&book.config.embedding)?.model_id;
         let fingerprint = corpus_fingerprint(book, &notes, &embedding_source_cache_key(book))?;
         let loaded = load_embedding_corpus(book, &notes)?;
@@ -730,18 +722,26 @@ fn graph_analysis_node(inputs: GraphAnalysisNodeInputs<'_>) -> GraphAnalysisNode
 }
 
 pub fn current_corpus_fingerprint(book: &Book) -> CoreResult<String> {
+    let notes = graph_corpus_notes(book)?;
+    corpus_fingerprint(book, &notes, &embedding_source_cache_key(book))
+}
+
+/// The graph's nodes: default-visible notes (category hiding included, so a `hide_tagged_notes`
+/// category's titles never reach the graph view), minus PIN-locked ones, sorted by id. Shared by
+/// the corpus build and its fingerprint so the cache key covers exactly the corpus.
+fn graph_corpus_notes(book: &Book) -> CoreResult<Vec<Note>> {
+    let category_privacy = crate::app::search::category_privacy_flags(book)?;
     let mut notes: Vec<Note> = book
         .store
         .read_all_notes()?
         .into_iter()
         .filter(|note| {
-            note.object_type != ObjectType::Commentary
-                && note.metadata.is_visible_in_default_views()
+            category_privacy.note_matches_visibility(note, NoteVisibility::Active)
                 && !note.is_pin_locked()
         })
         .collect();
-    notes.sort_by(|left, right| left.id.to_string().cmp(&right.id.to_string()));
-    corpus_fingerprint(book, &notes, &embedding_source_cache_key(book))
+    notes.sort_by(|left, right| left.id.as_str().cmp(right.id.as_str()));
+    Ok(notes)
 }
 
 pub fn corpus_fingerprint(book: &Book, notes: &[Note], provider_id: &str) -> CoreResult<String> {

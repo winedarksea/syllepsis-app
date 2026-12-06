@@ -45,6 +45,7 @@ function overview(pendingDeletion: PendingDeletion[]): PolicyOverview {
     pin_locked_notes: [],
     pending_deletion: pendingDeletion,
     hidden_categories: [],
+    notes_hidden_categories: [],
     search_excluded_categories: [],
     publish_excluded_categories: [],
     unlock_delay_hours: 24,

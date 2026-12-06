@@ -9,6 +9,7 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 
 use syllepsis_core::{
+    app::query::withhold_categories_from_api_search,
     app::search::search_with_query_embedding,
     embeddings::Embedding,
     search::{SearchFilter, SearchResults},
@@ -72,13 +73,16 @@ fn search_with_book_released_while_embedding(
     if book.root != book_root {
         return Err(ApiSearchFailure::BookChangedDuringSearch);
     }
-    search_with_query_embedding(
+    let mut results = search_with_query_embedding(
         book,
         query,
         &SearchFilter::default(),
         query_embedding.as_ref(),
     )
-    .map_err(|error| ApiSearchFailure::Search(error.to_string()))
+    .map_err(|error| ApiSearchFailure::Search(error.to_string()))?;
+    withhold_categories_from_api_search(book, &mut results)
+        .map_err(|error| ApiSearchFailure::Search(error.to_string()))?;
+    Ok(results)
 }
 
 #[cfg(test)]
@@ -115,6 +119,33 @@ mod tests {
         .unwrap_or_else(|failure| panic!("{}", failure.message()));
         assert!(embedder_ran);
         assert_eq!(results.hits[0].title, "alpha");
+    }
+
+    #[test]
+    fn api_search_hits_do_not_name_a_hidden_category() {
+        let directory = tempfile::tempdir().unwrap();
+        let book_mutex = open_book_with_models_root(&directory, "Book");
+        {
+            let guard = book_mutex.lock().unwrap();
+            let book = guard.as_ref().unwrap();
+            let mut note = book.new_note(ObjectType::Note, "draft").unwrap();
+            note.body = "alpha draft".into();
+            note.categories = vec!["drafts".into(), "garden".into()];
+            book.save_note(&note).unwrap();
+            syllepsis_core::app::lifecycle::set_category_hidden(book, "drafts", true).unwrap();
+        }
+        let results = search_with_book_released_while_embedding(&book_mutex, "draft", |_, _| None)
+            .unwrap_or_else(|failure| panic!("{}", failure.message()));
+        let hit = results
+            .hits
+            .iter()
+            .find(|hit| hit.title == "draft")
+            .unwrap();
+        assert_eq!(hit.categories, vec!["garden".to_string()]);
+        assert!(results
+            .facets
+            .iter()
+            .all(|facet| facet.category != "drafts"));
     }
 
     #[test]

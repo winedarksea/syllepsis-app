@@ -1,26 +1,32 @@
-//! Category-level privacy flags (`hidden`, `exclude_from_search`) resolved for notes.
+//! Category-level privacy flags (`hide_tagged_notes`, `exclude_from_search`, and the
+//! category-only `hidden`) resolved for notes and category names.
 //!
 //! The category flags live only on the category file; notes keep their own lifecycle flags
-//! untouched. Every read path that hands note content to search, the on-disk index, or the
+//! untouched. Every read path that hands note content to a view, search, the on-disk index, or the
 //! localhost REST/MCP API must therefore combine the note's own flags with its categories' flags.
-//! This module is that single combination, so search corpus, index pruning, and the query API
-//! cannot drift apart. A flag is inherited by subcategories (a subsection is part of its chapter),
-//! matching pack export and publish withholding.
+//! This module is that single combination, so views, search corpus, index pruning, and the query
+//! API cannot drift apart. A flag is inherited by subcategories (a subsection is part of its
+//! chapter), matching pack export and publish withholding.
+//!
+//! `hidden` hides only the category itself (sidebar, facets, API category names); its notes stay
+//! visible. `hide_tagged_notes` is the flag that hides notes.
 //!
 //! Fail closed on unreadable category files: a `_categories/{name}.md` that exists but does not
-//! parse has unknown flags, so `{name}` and every category below it count as both hidden and
-//! excluded from search until the file reads again. Publish and git refuse outright instead
-//! ([`crate::app::publish`]); search and the API stay usable for everything else.
+//! parse has unknown flags, so `{name}` and every category below it count as hidden, hiding their
+//! tagged notes, and excluded from search until the file reads again. Publish and git refuse
+//! outright instead ([`crate::app::publish`]); search and the API stay usable for everything else.
 
 use std::collections::{HashMap, HashSet};
 
 use crate::model::{Category, Note, NoteVisibility};
 
-/// The names of categories whose notes are hidden or excluded from search, each including every
-/// descendant category of a flagged one.
+/// Category names flagged per capability, each including every descendant of a flagged one.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CategoryPrivacyFlags {
-    hidden_category_names: HashSet<String>,
+    /// Categories hidden themselves (category lists, facets, API names); notes unaffected.
+    self_hidden_category_names: HashSet<String>,
+    /// Categories whose tagged notes are hidden (`hide_tagged_notes`).
+    tagged_notes_hidden_category_names: HashSet<String>,
     search_excluded_category_names: HashSet<String>,
 }
 
@@ -30,7 +36,7 @@ impl CategoryPrivacyFlags {
     }
 
     /// `unreadable_category_names`: names whose category file exists but could not be read. They
-    /// and their descendants are withheld as if both hidden and excluded from search.
+    /// and their descendants are withheld as if every flag were set.
     pub fn from_categories_and_unreadable_names(
         categories: &[Category],
         unreadable_category_names: &HashSet<String>,
@@ -42,14 +48,33 @@ impl CategoryPrivacyFlags {
             names
         };
         Self {
-            hidden_category_names: flagged_names(|category| category.hidden),
+            self_hidden_category_names: flagged_names(|category| category.hidden),
+            tagged_notes_hidden_category_names: flagged_names(|category| {
+                category.hide_tagged_notes
+            }),
             search_excluded_category_names: flagged_names(|category| category.exclude_from_search),
         }
     }
 
-    /// The note carries a category that is hidden (directly or through an ancestor).
+    /// The note carries a category that hides its tagged notes (directly or through an ancestor).
     pub fn hides_note(&self, note: &Note) -> bool {
-        note_has_any_category_in(note, &self.hidden_category_names)
+        note_has_any_category_in(note, &self.tagged_notes_hidden_category_names)
+    }
+
+    /// The note's own categories that hide it, in the note's order: the names behind the UI's
+    /// "Hidden by category X" badge. Empty when no category hides the note.
+    pub fn categories_hiding_note(&self, note: &Note) -> Vec<String> {
+        note.categories
+            .iter()
+            .filter(|name| self.tagged_notes_hidden_category_names.contains(*name))
+            .cloned()
+            .collect()
+    }
+
+    /// The category itself is hidden from category lists and facets (directly, through an
+    /// ancestor, or because its file is unreadable). Says nothing about its notes.
+    pub fn hides_category(&self, category_name: &str) -> bool {
+        self.self_hidden_category_names.contains(category_name)
     }
 
     /// The note carries a category that is excluded from search (directly or through an ancestor).
@@ -81,10 +106,11 @@ impl CategoryPrivacyFlags {
         self.note_matches_visibility(note, visibility) && self.note_may_have_search_artifacts(note)
     }
 
-    /// Notes tagged `category_name` are hidden by it (flagged directly, through an ancestor, or
-    /// because its file is unreadable).
+    /// Notes tagged `category_name` are hidden by it (`hide_tagged_notes` directly, through an
+    /// ancestor, or because its file is unreadable). The category-only `hidden` does not count.
     pub fn hides_notes_tagged(&self, category_name: &str) -> bool {
-        self.hidden_category_names.contains(category_name)
+        self.tagged_notes_hidden_category_names
+            .contains(category_name)
     }
 
     /// Notes tagged `category_name` are excluded from search by it (directly, through an ancestor,
@@ -93,10 +119,14 @@ impl CategoryPrivacyFlags {
         self.search_excluded_category_names.contains(category_name)
     }
 
-    /// The category itself is hidden or excluded from search (directly or through an ancestor),
-    /// so the REST/MCP API must not name it, e.g. as a served note's `prior` section.
+    /// The category is hidden itself, hides its tagged notes, or is excluded from search
+    /// (directly or through an ancestor), so the REST/MCP API must not name it, e.g. as a served
+    /// note's `prior` section or in its category list.
     pub fn withholds_category_from_api(&self, category_name: &str) -> bool {
-        self.hidden_category_names.contains(category_name)
+        self.self_hidden_category_names.contains(category_name)
+            || self
+                .tagged_notes_hidden_category_names
+                .contains(category_name)
             || self.search_excluded_category_names.contains(category_name)
     }
 

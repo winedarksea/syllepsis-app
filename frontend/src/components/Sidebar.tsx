@@ -267,7 +267,8 @@ export function Sidebar({
 
       <div className="sidebar-section-header">Categories</div>
       <nav className="sidebar-categories">
-        {categories.map((cat) => (
+        {/* A hidden category (category-only flag) stays out of the list unless it is open. */}
+        {categories.filter((cat) => !cat.hidden || (view === 'category' && activeCategory === cat.name)).map((cat) => (
           <button
             key={cat.name}
             className={`sidebar-item ${view === 'category' && activeCategory === cat.name ? 'active' : ''}`}

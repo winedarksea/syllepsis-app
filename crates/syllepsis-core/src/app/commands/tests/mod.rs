@@ -9,6 +9,7 @@ fn book() -> (tempfile::TempDir, Book) {
 mod book_view_gaps;
 mod categories;
 mod category_cleanup_safety;
+mod category_hidden_views;
 mod code_region_tags;
 mod merge_fork_split;
 mod merge_split_correctness;
