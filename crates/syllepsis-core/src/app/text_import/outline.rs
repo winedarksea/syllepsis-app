@@ -22,6 +22,8 @@ pub(super) const SPLIT_NOTE_MARKER: &str = " (split into its own note)";
 struct OutlineLine {
     depth: usize,
     text: String,
+    /// The trimmed source line with its bullet marker, for places the renderer adds no marker.
+    source_text: String,
     /// A blank line separated this line from the previous non-empty line.
     after_blank: bool,
 }
@@ -29,6 +31,7 @@ struct OutlineLine {
 #[derive(Debug, Clone)]
 struct OutlineNode {
     text: String,
+    source_text: String,
     after_blank: bool,
     children: Vec<OutlineNode>,
 }
@@ -127,6 +130,7 @@ fn normalize_lines(text: &str, warnings: &mut Vec<String>) -> Vec<OutlineLine> {
         lines.push(OutlineLine {
             depth,
             text: outline_line_text(line),
+            source_text: line.trim().to_string(),
             after_blank: pending_blank,
         });
         pending_blank = false;
@@ -216,6 +220,7 @@ fn build_tree(lines: Vec<OutlineLine>, _warnings: &mut Vec<String>) -> Vec<Outli
         stack.truncate(depth);
         let node = OutlineNode {
             text: line.text,
+            source_text: line.source_text,
             after_blank: line.after_blank,
             children: Vec::new(),
         };
@@ -300,10 +305,11 @@ impl<'a> Emitter<'a> {
             return;
         }
         if group.len() == 1 {
-            let text = &group[0].text;
+            // A single loose line is written as-is, so it keeps the author's own list marker.
+            let node = group[0];
             self.items.push(preview_item(
-                title_from_text(text),
-                text.clone(),
+                title_from_text(&node.text),
+                node.source_text.clone(),
                 TextImportBlockKind::Paragraph,
                 None,
                 None,

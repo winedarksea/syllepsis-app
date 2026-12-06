@@ -1,10 +1,15 @@
 //! Session-scoped queues for every in-process model call, served by two lanes (see `lanes`).
 
+mod device_policy;
 mod lanes;
 mod power;
 mod runners;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_device_policy;
+#[cfg(test)]
+mod tests_lane_lifecycle;
 #[cfg(test)]
 mod tests_lanes;
 mod worker_config;
@@ -15,7 +20,7 @@ use std::sync::{mpsc, Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use chrono::Utc;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use syllepsis_core::config::ModelRef;
 use syllepsis_core::embeddings::{stale_or_missing_note_ids, Embedding};
 use syllepsis_core::id::NoteId;
@@ -24,33 +29,18 @@ use syllepsis_core::llm::{LlmTask, Proposal};
 use syllepsis_core::model::Note;
 use syllepsis_core::storage::{Book, NoteStore};
 
+use device_policy::{read_device_policy_file, write_device_policy_file};
+pub use device_policy::{
+    LocalAiDevicePolicy, MODEL_IDLE_UNLOAD_SECONDS_RANGE, NOTE_EMBEDDING_DEBOUNCE_SECONDS_RANGE,
+};
 use lanes::{
-    embedding_lane_loop, generation_lane_loop, lock_worker_state, mark_lane_stopped, Lane,
+    embedding_lane_loop, generation_lane_loop, lock_worker_state, mark_lane_stopped,
+    record_failure, Lane,
 };
 pub use power::PowerSource;
 use power::PowerSourceCache;
 use runners::{EmbeddingLaneRunner, LlmLaneRunner, OnnxEmbeddingRunner, OnnxLlmRunner};
 pub use worker_config::LocalAiWorkerTimings;
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct LocalAiDevicePolicy {
-    pub generate_note_embeddings: bool,
-    pub pause_note_embeddings_on_battery: bool,
-    pub note_embedding_debounce_seconds: u64,
-    pub model_idle_unload_seconds: u64,
-}
-
-impl Default for LocalAiDevicePolicy {
-    fn default() -> Self {
-        LocalAiDevicePolicy {
-            generate_note_embeddings: !cfg!(mobile),
-            pause_note_embeddings_on_battery: false,
-            note_embedding_debounce_seconds: 60,
-            model_idle_unload_seconds: 30,
-        }
-    }
-}
 
 #[derive(Debug, Clone, Serialize)]
 pub struct LocalAiFailure {
@@ -172,23 +162,36 @@ impl LocalAiWorker {
         });
         let generation_shared = Arc::clone(&shared);
         spawn_lane(&shared, Lane::Generation, move || {
-            generation_lane_loop(generation_shared, make_llm_runner())
+            generation_lane_loop(generation_shared, make_llm_runner)
         });
         let embedding_shared = Arc::clone(&shared);
         spawn_lane(&shared, Lane::Embedding, move || {
-            embedding_lane_loop(embedding_shared, make_embedding_runner())
+            embedding_lane_loop(embedding_shared, make_embedding_runner)
         });
         LocalAiWorker { shared }
     }
 
+    /// Load the device policy stored at `path`. A missing file keeps the defaults; an unreadable,
+    /// unparseable or out-of-range file also keeps the defaults but is recorded as a visible
+    /// failure and left on disk untouched for the user to fix.
     pub fn configure_preferences_path(&self, path: PathBuf) {
-        let policy = std::fs::read_to_string(&path)
-            .ok()
-            .and_then(|json| serde_json::from_str(&json).ok())
-            .unwrap_or_default();
+        let loaded = read_device_policy_file(&path);
         let mut state = lock_worker_state(&self.shared);
         state.preferences_path = Some(path);
-        state.policy = policy;
+        match loaded {
+            Ok(stored_policy) => state.policy = stored_policy.unwrap_or_default(),
+            Err(message) => {
+                tracing::error!(error = %message, "local AI device preferences ignored");
+                state.policy = LocalAiDevicePolicy::default();
+                let capacity = self.shared.timings.recent_failure_capacity;
+                record_failure(
+                    &mut state,
+                    "local-ai:device-preferences".into(),
+                    format!("device preferences ignored, defaults in use: {message}"),
+                    capacity,
+                );
+            }
+        }
         self.shared.wake.notify_all();
     }
 
@@ -196,25 +199,22 @@ impl LocalAiWorker {
         lock_worker_state(&self.shared).policy.clone()
     }
 
+    /// Validate, persist, then apply. The live policy changes only after the preferences write
+    /// succeeded, so a failed save never leaves workers running a policy Settings reported as
+    /// rejected.
     pub fn update_policy(
         &self,
         policy: LocalAiDevicePolicy,
     ) -> Result<LocalAiDevicePolicy, String> {
-        let path = {
-            let mut state = lock_worker_state(&self.shared);
-            state.policy = policy.clone();
-            state.preferences_path.clone()
-        };
-        if let Some(path) = path {
-            if let Some(parent) = path.parent() {
-                std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
-            }
-            std::fs::write(
-                path,
-                serde_json::to_vec_pretty(&policy).map_err(|error| error.to_string())?,
-            )
-            .map_err(|error| error.to_string())?;
+        policy.validate()?;
+        // The state lock is held across the write so two concurrent updates cannot leave the
+        // file and the live policy describing different saves.
+        let mut state = lock_worker_state(&self.shared);
+        if let Some(path) = &state.preferences_path {
+            write_device_policy_file(path, &policy)?;
         }
+        state.policy = policy.clone();
+        drop(state);
         self.shared.wake.notify_all();
         Ok(policy)
     }

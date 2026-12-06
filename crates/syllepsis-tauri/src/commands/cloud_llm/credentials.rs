@@ -56,6 +56,8 @@ pub(super) fn save_settings(
     settings: CloudLlmProviderSettings,
 ) -> Result<LlmSecret, String> {
     descriptor_for(&settings.provider)?;
+    // Saving is the user's retry after allowing keychain access, so it must reach the keychain.
+    vault.forget_cached_load_failure();
     let mut secret = vault
         .read_llm_secret(store, &settings.provider)?
         .unwrap_or_default();
@@ -171,6 +173,8 @@ pub(super) fn credentials_with_draft_overrides(
     let needs_saved_values = settings.api_key.is_none() || settings.base_url.is_none();
     let saved = if needs_saved_values {
         let mut vault = handles.vault.lock().unwrap();
+        // A connection test is an explicit user action, so it retries a denied keychain read.
+        vault.forget_cached_load_failure();
         let secret = vault
             .read_llm_secret(store, &settings.provider)?
             .unwrap_or_default();

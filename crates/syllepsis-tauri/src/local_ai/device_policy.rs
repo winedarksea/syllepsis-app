@@ -1,0 +1,98 @@
+//! Device-local local-AI policy (not book config): what background work may run on this device,
+//! its accepted numeric ranges, and its preferences file.
+//!
+//! The ranges are enforced on every way a policy reaches the worker (the update command and the
+//! preferences file load). The settings UI mirrors them in
+//! `frontend/src/views/settings/settingsNumberRanges.ts` (`localAiDevicePolicy`); keep the two in
+//! step. Unchecked, `u64::MAX` seconds made `Instant::now() + delay` panic on the note-save
+//! enqueue path, and a huge-but-valid value parked note embeddings for millennia without an error.
+
+use std::ops::RangeInclusive;
+use std::path::Path;
+
+use serde::{Deserialize, Serialize};
+
+const ONE_DAY_IN_SECONDS: u64 = 86_400;
+
+/// Zero is meaningful: embed as soon as a note is saved.
+pub const NOTE_EMBEDDING_DEBOUNCE_SECONDS_RANGE: RangeInclusive<u64> = 0..=ONE_DAY_IN_SECONDS;
+/// Zero is meaningful: unload a model as soon as its lane goes idle.
+pub const MODEL_IDLE_UNLOAD_SECONDS_RANGE: RangeInclusive<u64> = 0..=ONE_DAY_IN_SECONDS;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LocalAiDevicePolicy {
+    pub generate_note_embeddings: bool,
+    pub pause_note_embeddings_on_battery: bool,
+    pub note_embedding_debounce_seconds: u64,
+    pub model_idle_unload_seconds: u64,
+}
+
+impl Default for LocalAiDevicePolicy {
+    fn default() -> Self {
+        LocalAiDevicePolicy {
+            generate_note_embeddings: !cfg!(mobile),
+            pause_note_embeddings_on_battery: false,
+            note_embedding_debounce_seconds: 60,
+            model_idle_unload_seconds: 30,
+        }
+    }
+}
+
+fn require_seconds_within(
+    setting: &str,
+    value: u64,
+    accepted_range: &RangeInclusive<u64>,
+) -> Result<(), String> {
+    if accepted_range.contains(&value) {
+        return Ok(());
+    }
+    Err(format!(
+        "{setting} must be between {} and {} seconds (got {value})",
+        accepted_range.start(),
+        accepted_range.end()
+    ))
+}
+
+impl LocalAiDevicePolicy {
+    pub fn validate(&self) -> Result<(), String> {
+        require_seconds_within(
+            "note_embedding_debounce_seconds",
+            self.note_embedding_debounce_seconds,
+            &NOTE_EMBEDDING_DEBOUNCE_SECONDS_RANGE,
+        )?;
+        require_seconds_within(
+            "model_idle_unload_seconds",
+            self.model_idle_unload_seconds,
+            &MODEL_IDLE_UNLOAD_SECONDS_RANGE,
+        )
+    }
+}
+
+/// The policy stored at `path`. `Ok(None)` only when no preferences file exists yet; an
+/// unreadable, unparseable or out-of-range file is an error so the caller can surface it instead
+/// of silently running a policy the user never chose.
+pub(super) fn read_device_policy_file(path: &Path) -> Result<Option<LocalAiDevicePolicy>, String> {
+    let json = match std::fs::read_to_string(path) {
+        Ok(json) => json,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(format!("read {}: {error}", path.display())),
+    };
+    let policy: LocalAiDevicePolicy = serde_json::from_str(&json)
+        .map_err(|error| format!("parse {}: {error}", path.display()))?;
+    policy
+        .validate()
+        .map_err(|error| format!("{}: {error}", path.display()))?;
+    Ok(Some(policy))
+}
+
+pub(super) fn write_device_policy_file(
+    path: &Path,
+    policy: &LocalAiDevicePolicy,
+) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+    }
+    let json = serde_json::to_vec_pretty(policy).map_err(|error| error.to_string())?;
+    std::fs::write(path, json).map_err(|error| error.to_string())
+}

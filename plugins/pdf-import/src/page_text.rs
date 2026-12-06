@@ -7,21 +7,24 @@ pub fn failed_page_placeholder(page_number: u32) -> String {
     format!("[page {page_number}: text could not be extracted]")
 }
 
-/// Join pages (already in reading order) with blank lines. Failed pages become a placeholder;
-/// pages that extracted to empty text (blank pages) are skipped, since there is nothing to lose.
+/// Text inserted in place of a page that extracted to nothing (a scanned or image-only page), so
+/// a partly scanned document does not import as a shorter text with no hint that pages are missing.
+pub fn empty_page_placeholder(page_number: u32) -> String {
+    format!("[page {page_number}: no extractable text]")
+}
+
+/// Join pages (already in reading order) with blank lines. Every page leaves a trace: failed pages
+/// and pages with no extractable text become a placeholder naming the page.
 pub fn assemble_page_texts<E>(pages: impl IntoIterator<Item = (u32, Result<String, E>)>) -> String {
-    let mut text = String::new();
-    for (page_number, extraction) in pages {
-        let page_text = match extraction {
+    let page_texts: Vec<String> = pages
+        .into_iter()
+        .map(|(page_number, extraction)| match extraction {
+            Ok(extracted) if extracted.trim().is_empty() => empty_page_placeholder(page_number),
             Ok(extracted) => extracted.trim().to_string(),
             Err(_) => failed_page_placeholder(page_number),
-        };
-        if !page_text.is_empty() {
-            text.push_str(&page_text);
-            text.push_str("\n\n");
-        }
-    }
-    text.trim_end().to_string()
+        })
+        .collect();
+    page_texts.join("\n\n")
 }
 
 #[cfg(test)]
@@ -42,9 +45,16 @@ mod tests {
     }
 
     #[test]
-    fn blank_pages_are_skipped() {
-        let pages: Vec<(u32, Result<String, ()>)> =
-            vec![(1, Ok("   ".to_string())), (2, Ok("Body".to_string()))];
-        assert_eq!(assemble_page_texts(pages), "Body");
+    fn pages_with_no_extractable_text_get_a_visible_placeholder() {
+        // lopdf returns Ok("") for scanned or image-only pages, not Err.
+        let pages: Vec<(u32, Result<String, ()>)> = vec![
+            (1, Ok("   ".to_string())),
+            (2, Ok("Body".to_string())),
+            (3, Ok(String::new())),
+        ];
+        assert_eq!(
+            assemble_page_texts(pages),
+            "[page 1: no extractable text]\n\nBody\n\n[page 3: no extractable text]"
+        );
     }
 }

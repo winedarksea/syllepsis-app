@@ -53,7 +53,7 @@ export const SETTING_NUMBER_RANGES = {
     external_edit_skew_secs: wholeNumber(0, 3_600),
   },
   // Device-local policy (not book config). Zero is meaningful for both: embed / unload at once.
-  // The backend does not range-check these yet; the cap keeps a typo from parking work for days.
+  // Mirrors the `*_SECONDS_RANGE` constants in `crates/syllepsis-tauri/src/local_ai/device_policy.rs`.
   localAiDevicePolicy: {
     note_embedding_debounce_seconds: wholeNumber(0, ONE_DAY_IN_SECONDS),
     model_idle_unload_seconds: wholeNumber(0, ONE_DAY_IN_SECONDS),

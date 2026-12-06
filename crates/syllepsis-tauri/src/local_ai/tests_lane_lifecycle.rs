@@ -1,0 +1,157 @@
+//! Lane start-up and idle-unload behaviour: a panicking runner factory must not leave callers
+//! blocked, and unloading a model must not hold the worker state lock.
+
+use std::sync::mpsc::{Receiver, Sender};
+
+use super::runners::{EmbeddingLaneRunner, LlmLaneRunner};
+use super::*;
+
+const TEST_TIMEOUT: Duration = Duration::from_secs(10);
+/// How long a `status()` call may take while a lane is busy unloading; it only needs the lock.
+const STATUS_RESPONSE_DEADLINE: Duration = Duration::from_secs(2);
+
+struct NeverUsedLlmRunner;
+
+impl LlmLaneRunner for NeverUsedLlmRunner {
+    fn run_llm(&mut self, _job: &LlmJob) -> Result<Proposal, String> {
+        Err("not used".into())
+    }
+    fn has_loaded_model(&self) -> bool {
+        false
+    }
+    fn unload_model(&mut self) {}
+}
+
+struct IdleEmbeddingRunner;
+
+impl EmbeddingLaneRunner for IdleEmbeddingRunner {
+    fn embed_query(&mut self, _job: &QueryJob) -> Result<Embedding, String> {
+        Ok(Embedding(vec![1.0]))
+    }
+    fn embed_note(&mut self, _job: &NoteJob) -> Result<(), String> {
+        Ok(())
+    }
+    fn has_loaded_model(&self) -> bool {
+        false
+    }
+    fn unload_model(&mut self) {}
+}
+
+/// Reports a loaded model until unloaded; unloading signals `unload_started` and then blocks on
+/// `unload_gate`, standing in for dropping multi-GB decoder weights.
+struct SlowUnloadLlmRunner {
+    model_loaded: bool,
+    unload_started: Sender<()>,
+    unload_gate: Receiver<()>,
+}
+
+impl LlmLaneRunner for SlowUnloadLlmRunner {
+    fn run_llm(&mut self, _job: &LlmJob) -> Result<Proposal, String> {
+        Err("not used".into())
+    }
+    fn has_loaded_model(&self) -> bool {
+        self.model_loaded
+    }
+    fn unload_model(&mut self) {
+        let _ = self.unload_started.send(());
+        let _ = self.unload_gate.recv_timeout(TEST_TIMEOUT);
+        self.model_loaded = false;
+    }
+}
+
+fn submit_llm_on_thread(worker: &LocalAiWorker) -> Receiver<Result<Proposal, String>> {
+    let (result_tx, result_rx) = mpsc::channel();
+    let submitting_worker = worker.clone();
+    std::thread::spawn(move || {
+        let result = submitting_worker.submit_llm_path(
+            PathBuf::from("/nonexistent/book"),
+            PathBuf::from("/nonexistent/models"),
+            "note".into(),
+            LlmTask::Grammar,
+            None,
+            LlmTaskOptions::default(),
+        );
+        let _ = result_tx.send(result);
+    });
+    result_rx
+}
+
+#[test]
+fn panicking_generation_runner_factory_fails_submissions_instead_of_blocking() {
+    let worker = LocalAiWorker::with_runners(
+        || -> NeverUsedLlmRunner { panic!("model constructor exploded") },
+        || IdleEmbeddingRunner,
+        LocalAiWorkerTimings::default(),
+    );
+
+    let result = submit_llm_on_thread(&worker)
+        .recv_timeout(TEST_TIMEOUT)
+        .expect("submit_llm_path blocked after the runner factory panicked");
+
+    assert!(result.is_err());
+    let after_death = submit_llm_on_thread(&worker)
+        .recv_timeout(TEST_TIMEOUT)
+        .expect("later submission blocked");
+    assert_eq!(after_death.unwrap_err(), Lane::Generation.stopped_message());
+}
+
+#[test]
+fn panicking_embedding_runner_factory_fails_queries_instead_of_blocking() {
+    let worker = LocalAiWorker::with_runners(
+        || NeverUsedLlmRunner,
+        || -> IdleEmbeddingRunner { panic!("embedder constructor exploded") },
+        LocalAiWorkerTimings::default(),
+    );
+    let (result_tx, result_rx) = mpsc::channel();
+    let querying_worker = worker.clone();
+    std::thread::spawn(move || {
+        let result = querying_worker.submit_query_for_roots(
+            PathBuf::from("/nonexistent/book"),
+            PathBuf::from("/nonexistent/models"),
+            "query".into(),
+        );
+        let _ = result_tx.send(result);
+    });
+
+    let result = result_rx
+        .recv_timeout(TEST_TIMEOUT)
+        .expect("submit_query blocked after the runner factory panicked");
+    assert!(result.is_err());
+}
+
+#[test]
+fn idle_unload_does_not_hold_the_worker_state_lock() {
+    let (unload_started_tx, unload_started_rx) = mpsc::channel();
+    let (unload_gate_tx, unload_gate_rx) = mpsc::channel();
+    let worker = LocalAiWorker::with_runners(
+        move || SlowUnloadLlmRunner {
+            model_loaded: true,
+            unload_started: unload_started_tx,
+            unload_gate: unload_gate_rx,
+        },
+        || IdleEmbeddingRunner,
+        LocalAiWorkerTimings::default(),
+    );
+    worker
+        .update_policy(LocalAiDevicePolicy {
+            model_idle_unload_seconds: 0,
+            ..LocalAiDevicePolicy::default()
+        })
+        .unwrap();
+    unload_started_rx
+        .recv_timeout(TEST_TIMEOUT)
+        .expect("idle unload never started");
+
+    let (status_tx, status_rx) = mpsc::channel();
+    let polling_worker = worker.clone();
+    std::thread::spawn(move || {
+        let _ = status_tx.send(polling_worker.status());
+    });
+    let status_answered = status_rx.recv_timeout(STATUS_RESPONSE_DEADLINE).is_ok();
+    unload_gate_tx.send(()).unwrap();
+
+    assert!(
+        status_answered,
+        "status() blocked while the generation lane was unloading its model"
+    );
+}
