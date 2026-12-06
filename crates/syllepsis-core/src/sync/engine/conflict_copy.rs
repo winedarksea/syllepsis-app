@@ -37,13 +37,13 @@ const CONFLICT_PATH_HASH_HEX_DIGITS: usize = 8;
 
 /// A conflict copy ready to write: where it goes (book-relative) and its bytes.
 #[derive(Debug)]
-pub(super) struct ConflictCopy {
-    pub(super) relative_path: String,
-    pub(super) bytes: Vec<u8>,
+pub(in crate::sync) struct ConflictCopy {
+    pub(in crate::sync) relative_path: String,
+    pub(in crate::sync) bytes: Vec<u8>,
 }
 
 /// The conflict copy for `loser_bytes`, the losing variant of the file at `path`.
-pub(super) fn conflict_copy_of_bytes(
+pub(in crate::sync) fn conflict_copy_of_bytes(
     path: &str,
     marker: &str,
     loser_bytes: &[u8],
@@ -140,7 +140,7 @@ fn frontmatter_names_a_note_id(text: &str) -> bool {
 
 /// Build the conflict-copy path for `path`: `{stem}.{marker}-{hash8}.{ext}` next to the original.
 /// The hash makes the name deterministic across devices, so both write the identical copy.
-pub(super) fn conflict_path(path: &str, marker: &str, loser_hash: &str) -> String {
+pub(in crate::sync) fn conflict_path(path: &str, marker: &str, loser_hash: &str) -> String {
     let short = &loser_hash[..loser_hash.len().min(CONFLICT_PATH_HASH_HEX_DIGITS)];
     let p = Path::new(path);
     let stem = p.file_stem().and_then(|s| s.to_str()).unwrap_or("file");

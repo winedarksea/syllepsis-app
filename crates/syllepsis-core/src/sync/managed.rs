@@ -1,10 +1,14 @@
-//! Managed cloud sync over an append-only Loro patch log.
+//! Managed cloud sync over an append-only Loro patch log, plus a whole-note exchange for
+//! PIN-locked notes.
 //!
 //! This engine deliberately does not use [`SyncEngine`](super::SyncEngine): API-backed cloud
-//! stores should not race on one overwritten book file. Each note gets append-only Loro updates
-//! named by timestamp/device id, plus occasional snapshots for cheap bootstrap.
+//! stores should not race on one overwritten book file. Each plaintext note gets append-only Loro
+//! updates named by timestamp/device id, plus occasional snapshots for cheap bootstrap
+//! (`managed_loro.rs`). A PIN-locked note cannot ride that log (see [`excluded_from_loro`]); its
+//! stored file travels whole, as immutable revisions (`managed_whole_note_revisions.rs`,
+//! `managed_locked.rs`).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
@@ -13,102 +17,37 @@ use crate::config::SyncConfig;
 use crate::crdt::{select_crdt_backend, ActorId};
 use crate::error::{CoreError, CoreResult};
 use crate::model::Note;
-use crate::storage::{layout, write_atomic, Book, NoteStore};
-use crate::sync::{actor_id_for, append_activity, content_revision, SyncActivityEvent};
+use crate::storage::{layout, Book, NoteStore};
+use crate::sync::{actor_id_for, append_activity, SyncActivityEvent};
 
+#[path = "managed_embeddings.rs"]
+mod embeddings;
 #[path = "managed_inventory.rs"]
 mod inventory;
+#[path = "managed_keycheck.rs"]
+mod keycheck;
+#[path = "managed_locked.rs"]
+mod locked;
+#[path = "managed_loro.rs"]
+mod loro;
+#[path = "managed_whole_note_revisions.rs"]
+mod revisions;
 #[path = "managed_state.rs"]
 mod state;
+#[path = "managed_store.rs"]
+mod store;
 
 use inventory::LocalNoteInventory;
-pub use state::ManagedCloudSyncState;
+use revisions::{decide_whole_note_exchange, WholeNoteDecision, WholeNoteHistory};
 use state::ManagedStateOrigin;
+pub use state::{ManagedCloudSyncState, WholeNoteBase};
+pub use store::{
+    ManagedObjectEntry, ManagedObjectListDepth, ManagedObjectStore, MemoryManagedObjectStore,
+};
 
 const MANIFEST_PATH: &str = "manifest.json";
 const EMPTY_VERSION_VECTOR_JSON: &str = "{}";
 const SNAPSHOT_DIR_SEGMENT: &str = "/snapshots/";
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ManagedObjectEntry {
-    pub path: String,
-    pub size: u64,
-}
-
-/// How deep `ManagedObjectStore::list` walks below the prefix. Explicit because cloud backends
-/// (OpenDAL) list only immediate children by default; a caller that must see every nested object
-/// (e.g. deleting a notebook's whole prefix) has to ask for `Recursive`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ManagedObjectListDepth {
-    /// Files directly under the prefix; nested directories are not descended into.
-    ImmediateChildren,
-    /// Every file at any depth under the prefix.
-    Recursive,
-}
-
-pub trait ManagedObjectStore {
-    /// Files (never directories) under `prefix`, walked to `depth`.
-    fn list(
-        &self,
-        prefix: &str,
-        depth: ManagedObjectListDepth,
-    ) -> CoreResult<Vec<ManagedObjectEntry>>;
-    fn get(&self, path: &str) -> CoreResult<Vec<u8>>;
-    fn put(&mut self, path: &str, bytes: &[u8]) -> CoreResult<()>;
-    fn delete(&mut self, path: &str) -> CoreResult<()>;
-}
-
-#[derive(Debug, Default, Clone)]
-pub struct MemoryManagedObjectStore {
-    objects: BTreeMap<String, Vec<u8>>,
-}
-
-impl MemoryManagedObjectStore {
-    pub fn objects(&self) -> &BTreeMap<String, Vec<u8>> {
-        &self.objects
-    }
-}
-
-impl ManagedObjectStore for MemoryManagedObjectStore {
-    /// Mirrors OpenDAL semantics: `ImmediateChildren` hides anything below a further `/`.
-    fn list(
-        &self,
-        prefix: &str,
-        depth: ManagedObjectListDepth,
-    ) -> CoreResult<Vec<ManagedObjectEntry>> {
-        Ok(self
-            .objects
-            .iter()
-            .filter(|(path, _)| match path.strip_prefix(prefix) {
-                None => false,
-                Some(remainder) => {
-                    depth == ManagedObjectListDepth::Recursive || !remainder.contains('/')
-                }
-            })
-            .map(|(path, bytes)| ManagedObjectEntry {
-                path: path.clone(),
-                size: bytes.len() as u64,
-            })
-            .collect())
-    }
-
-    fn get(&self, path: &str) -> CoreResult<Vec<u8>> {
-        self.objects
-            .get(path)
-            .cloned()
-            .ok_or_else(|| CoreError::Sync(format!("cloud object not found: {path}")))
-    }
-
-    fn put(&mut self, path: &str, bytes: &[u8]) -> CoreResult<()> {
-        self.objects.insert(path.to_string(), bytes.to_vec());
-        Ok(())
-    }
-
-    fn delete(&mut self, path: &str) -> CoreResult<()> {
-        self.objects.remove(path);
-        Ok(())
-    }
-}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct BookManifest {
@@ -121,9 +60,14 @@ pub struct BookManifest {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CloudNoteRecord {
+    /// Frontmatter only (body cleared). For a locked note that includes its encryption metadata.
     pub note: Note,
     pub note_path: String,
     pub latest_snapshot_path: Option<String>,
+    /// Newest whole-note revision (the stored file, as on disk), if the note was ever exchanged
+    /// whole. For a locked note this, not the Loro log, is how a new device rebuilds it.
+    #[serde(default)]
+    pub whole_note_revision_path: Option<String>,
 }
 
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize)]
@@ -138,8 +82,20 @@ pub struct ManagedCloudReport {
     /// Local notes that exist but failed to parse (or share an id with another file). Managed
     /// sync neither uploads nor overwrites them until the user repairs the file.
     pub skipped_unparseable_notes: Vec<String>,
-    /// PIN-locked notes, left out of the Loro patch log: see [`excluded_from_loro`].
-    pub skipped_pin_locked_notes: Vec<String>,
+    /// Cloud paths of whole-note revisions uploaded (locked notes, and unlocks).
+    pub uploaded_whole_note_revisions: Vec<String>,
+    /// Cloud paths of whole-note revisions written to this device.
+    pub downloaded_whole_note_revisions: Vec<String>,
+    /// Book-relative paths of conflict copies kept for locked notes changed on both sides.
+    pub whole_note_conflict_copies: Vec<String>,
+    /// Book-relative labels of plaintext variants that lost to a locked version and were moved to
+    /// this device's sync trash (`_derived/sync-trash/`).
+    pub plaintext_moved_to_sync_trash: Vec<String>,
+    /// The PIN keycheck (`_pinlock.json`) was uploaded or downloaded.
+    pub pinlock_keycheck_transferred: bool,
+    /// This device and the cloud hold different PIN keychecks, both changed since the last sync.
+    /// Neither was touched; locked notes from the other side will not open with this device's PIN.
+    pub pinlock_keycheck_conflict: bool,
 }
 
 pub struct ManagedCloudSyncEngine<'a, S: ManagedObjectStore> {
@@ -187,19 +143,29 @@ impl<'a, S: ManagedObjectStore> ManagedCloudSyncEngine<'a, S> {
             .iter()
             .map(|id| id.as_str().to_string())
             .collect();
+        // First, so locked notes adopted below can be opened with the book's PIN.
+        self.exchange_pinlock_keycheck(&mut state, &mut report)?;
+        let mut histories = self.load_whole_note_histories()?;
 
-        // Reconstruct notes that exist in cloud but not locally, seeding proper Loro history.
-        self.reconstruct_remote_only_notes(&actor, &inventory, &mut state, &mut report)?;
+        // Notes in the cloud but not here: locked ones whole, the rest from their Loro history.
+        self.reconstruct_remote_only_notes(
+            &actor,
+            &inventory,
+            &histories,
+            &mut state,
+            &mut report,
+        )?;
         // Bring local markdown changes into CRDT sidecars before diffing.
-        self.reconcile_local_notes_to_sidecars(&actor)?;
+        self.reconcile_local_notes_to_sidecars(&actor, &mut state)?;
         // Upload local ops BEFORE downloading remote ones: keeps exported_version_vectors clean
         // and prevents re-uploading remote ops that were just merged into the local doc.
         self.upload_local_patches(&actor, &mut state, &mut report)?;
         // Merge remote patches in; the exported VV is advanced to include the remote frontier so
         // the next upload step only sends genuinely new local ops.
         self.apply_remote_patches(&actor, &mut state, &mut report)?;
+        self.exchange_whole_notes(&actor, &mut histories, &mut state, &mut report)?;
         self.sync_embedding_sidecars(&mut report)?;
-        self.upload_manifest(&state, &inventory)?;
+        self.upload_manifest(&state, &inventory, &histories)?;
 
         state.save(&self.book.root)?;
         self.book.store.refresh()?;
@@ -211,26 +177,26 @@ impl<'a, S: ManagedObjectStore> ManagedCloudSyncEngine<'a, S> {
                 None,
                 format!(
                     "{} uploaded, {} downloaded",
-                    report.uploaded_patches.len(),
-                    report.downloaded_patches.len()
+                    report.uploaded_patches.len() + report.uploaded_whole_note_revisions.len(),
+                    report.downloaded_patches.len() + report.downloaded_whole_note_revisions.len()
                 ),
             ),
         )?;
         Ok(report)
     }
 
+    /// Snapshot each plaintext note's sidecar and delete the patches it supersedes. Locked notes
+    /// are skipped: their sidecar is an LWW register over ciphertext, not a Loro history, and their
+    /// pre-lock plaintext patches stay (see `excluded_from_loro`).
     pub fn compact(&mut self) -> CoreResult<ManagedCloudReport> {
         ensure_loro_enabled(&self.book.config.sync)?;
         let actor = actor_id_for(&self.book.root)?;
         let inventory = LocalNoteInventory::scan(self.book)?;
-        self.reconcile_local_notes_to_sidecars(&actor)?;
         let mut state = self.load_state()?;
+        self.reconcile_local_notes_to_sidecars(&actor, &mut state)?;
         let mut report = ManagedCloudReport::default();
         for note in self.book.store.read_all_notes()? {
             if excluded_from_loro(&note) {
-                report
-                    .skipped_pin_locked_notes
-                    .push(note.id.as_str().to_string());
                 continue;
             }
             let ulid = note.id.ulid().to_string();
@@ -251,7 +217,8 @@ impl<'a, S: ManagedObjectStore> ManagedCloudSyncEngine<'a, S> {
                 state.seen_patches.remove(&entry.path);
             }
         }
-        self.upload_manifest(&state, &inventory)?;
+        let histories = self.load_whole_note_histories()?;
+        self.upload_manifest(&state, &inventory, &histories)?;
         state.save(&self.book.root)?;
         Ok(report)
     }
@@ -311,6 +278,7 @@ impl<'a, S: ManagedObjectStore> ManagedCloudSyncEngine<'a, S> {
         &mut self,
         actor: &ActorId,
         inventory: &LocalNoteInventory,
+        histories: &BTreeMap<String, WholeNoteHistory>,
         state: &mut ManagedCloudSyncState,
         report: &mut ManagedCloudReport,
     ) -> CoreResult<()> {
@@ -323,211 +291,19 @@ impl<'a, S: ManagedObjectStore> ManagedCloudSyncEngine<'a, S> {
             if inventory.has_local_file_for(&self.book.root, &record.note.id) {
                 continue;
             }
-            if excluded_from_loro(&record.note) {
-                report
-                    .skipped_pin_locked_notes
-                    .push(record.note.id.as_str().to_string());
-                continue;
-            }
             let ulid = record.note.id.ulid().to_string();
-            self.reconstruct_note_from_cloud(actor, &record, &ulid, state, report)?;
-        }
-        Ok(())
-    }
-
-    /// Download a note that exists only in the cloud, saving both the markdown and a proper Loro
-    /// sidecar. Using the cloud Loro history rather than starting a fresh local doc prevents the
-    /// two histories from being treated as concurrent and producing duplicated text on merge.
-    fn reconstruct_note_from_cloud(
-        &mut self,
-        actor: &ActorId,
-        record: &CloudNoteRecord,
-        ulid: &str,
-        state: &mut ManagedCloudSyncState,
-        report: &mut ManagedCloudReport,
-    ) -> CoreResult<()> {
-        let backend = select_crdt_backend(&self.book.config.sync);
-        let mut doc = if let Some(path) = &record.latest_snapshot_path {
-            backend.load_document(actor, &self.store.get(path)?)?
-        } else {
-            backend.new_document(actor, "")
-        };
-        let patch_entries = self.patch_entries(ulid)?;
-        for entry in &patch_entries {
-            doc.import_updates(&self.store.get(&entry.path)?)?;
-            state.seen_patches.insert(entry.path.clone());
-        }
-        let mut note = record.note.clone();
-        note.body = doc.text();
-        self.book.save_note(&note)?;
-
-        // Save the Loro sidecar with the cloud history so reconcile sees it as already up-to-date
-        // and upload_local_patches sees no new local ops to emit.
-        let sidecar = layout::crdt_sidecar_path(&self.book.root, &note.id);
-        write_atomic(&sidecar, &doc.snapshot()?)?;
-
-        // Mark the cloud VV as already exported: these ops came from the cloud, no need to
-        // re-upload them.
-        if let Ok(vv) = doc.version_vector_json() {
-            state.exported_version_vectors.insert(ulid.to_string(), vv);
-        }
-        if let Some(snapshot) = &record.latest_snapshot_path {
-            state
-                .latest_snapshots
-                .insert(ulid.to_string(), snapshot.clone());
-        }
-        report
-            .reconstructed_notes
-            .push(note.id.as_str().to_string());
-        append_activity(
-            &self.book.root,
-            &SyncActivityEvent::new(
-                "managed_cloud",
-                "remote_loro_merge",
-                Some(layout::note_filename(&note.id)),
-                "note reconstructed from cloud Loro history",
-            ),
-        )?;
-        Ok(())
-    }
-
-    fn reconcile_local_notes_to_sidecars(&self, actor: &ActorId) -> CoreResult<()> {
-        let backend = select_crdt_backend(&self.book.config.sync);
-        for note in self.book.store.read_all_notes()? {
-            if excluded_from_loro(&note) {
-                continue;
-            }
-            let sidecar = layout::crdt_sidecar_path(&self.book.root, &note.id);
-            let mut doc = if sidecar.exists() {
-                match backend.load_document(actor, &std::fs::read(&sidecar)?) {
-                    Ok(doc) => doc,
-                    // Corrupt sidecar: markdown is the source of truth, rebuild from it.
-                    Err(_) => backend.new_document(actor, &note.body),
-                }
+            let history = histories.get(&ulid);
+            if decide_whole_note_exchange(None, history, None) == WholeNoteDecision::AdoptHead {
+                let head = history.and_then(WholeNoteHistory::head).cloned();
+                let head = head.expect("adopting requires a head");
+                self.adopt_remote_only_whole_note(actor, &ulid, &head, state, report)?;
+            } else if record.note.is_pin_locked() {
+                // Locked in the manifest but never uploaded whole: its Loro log (if any) holds no
+                // decryptable body, so there is nothing safe to rebuild until its owner syncs.
+                tracing::warn!(note = %record.note.id, "locked cloud note has no whole-note revision");
             } else {
-                backend.new_document(actor, &note.body)
-            };
-            if doc.text() != note.body {
-                doc.set_text(&note.body);
+                self.reconstruct_note_from_cloud(actor, &record, state, report)?;
             }
-            write_atomic(&sidecar, &doc.snapshot()?)?;
-        }
-        Ok(())
-    }
-
-    fn apply_remote_patches(
-        &mut self,
-        actor: &ActorId,
-        state: &mut ManagedCloudSyncState,
-        report: &mut ManagedCloudReport,
-    ) -> CoreResult<()> {
-        let backend = select_crdt_backend(&self.book.config.sync);
-        for mut note in self.book.store.read_all_notes()? {
-            if excluded_from_loro(&note) {
-                continue;
-            }
-            let ulid = note.id.ulid().to_string();
-            let sidecar = layout::crdt_sidecar_path(&self.book.root, &note.id);
-            let mut doc = if sidecar.exists() {
-                match backend.load_document(actor, &std::fs::read(&sidecar)?) {
-                    Ok(doc) => doc,
-                    // Corrupt sidecar: markdown is the source of truth, rebuild from it.
-                    Err(_) => backend.new_document(actor, &note.body),
-                }
-            } else {
-                backend.new_document(actor, &note.body)
-            };
-            let mut changed = false;
-            let downloaded_count_before_note = report.downloaded_patches.len();
-            for entry in self.patch_entries(&ulid)? {
-                if state.seen_patches.contains(&entry.path) {
-                    continue;
-                }
-                doc.import_updates(&self.store.get(&entry.path)?)?;
-                state.seen_patches.insert(entry.path.clone());
-                report.downloaded_patches.push(entry.path);
-                changed = true;
-            }
-            if changed {
-                note.body = doc.text();
-                self.book.save_note(&note)?;
-                write_atomic(&sidecar, &doc.snapshot()?)?;
-                // Advance the exported frontier to include the remote peers' ops so the NEXT
-                // upload pass only emits genuinely new local work.
-                if let Ok(vv) = doc.version_vector_json() {
-                    state.exported_version_vectors.insert(ulid, vv);
-                }
-                append_activity(
-                    &self.book.root,
-                    &SyncActivityEvent::new(
-                        "managed_cloud",
-                        "remote_loro_merge",
-                        Some(layout::note_filename(&note.id)),
-                        format!(
-                            "remote Loro merge applied ({} new patch{})",
-                            report.downloaded_patches.len() - downloaded_count_before_note,
-                            if report.downloaded_patches.len() - downloaded_count_before_note == 1 {
-                                ""
-                            } else {
-                                "es"
-                            }
-                        ),
-                    ),
-                )?;
-            }
-        }
-        Ok(())
-    }
-
-    fn upload_local_patches(
-        &mut self,
-        actor: &ActorId,
-        state: &mut ManagedCloudSyncState,
-        report: &mut ManagedCloudReport,
-    ) -> CoreResult<()> {
-        let backend = select_crdt_backend(&self.book.config.sync);
-        for note in self.book.store.read_all_notes()? {
-            if excluded_from_loro(&note) {
-                report
-                    .skipped_pin_locked_notes
-                    .push(note.id.as_str().to_string());
-                continue;
-            }
-            let ulid = note.id.ulid().to_string();
-            let sidecar = layout::crdt_sidecar_path(&self.book.root, &note.id);
-            let doc = if sidecar.exists() {
-                match backend.load_document(actor, &std::fs::read(&sidecar)?) {
-                    Ok(doc) => doc,
-                    // Corrupt sidecar: markdown is the source of truth, rebuild from it.
-                    Err(_) => backend.new_document(actor, &note.body),
-                }
-            } else {
-                backend.new_document(actor, &note.body)
-            };
-            let previous_vv = state
-                .exported_version_vectors
-                .get(&ulid)
-                .map(String::as_str)
-                .unwrap_or(EMPTY_VERSION_VECTOR_JSON);
-            let current_vv = doc.version_vector_json()?;
-            // Skip when the version vector hasn't advanced — more reliable than hashing the
-            // export bytes, which may be non-empty even for a no-op export.
-            if current_vv == previous_vv {
-                report.skipped_notes += 1;
-                continue;
-            }
-            let updates = doc.updates_since_json(previous_vv)?;
-            // Guard against a truly empty export (e.g. backend quirk) to avoid uploading noise.
-            if content_revision(&updates) == content_revision(&[]) {
-                state.exported_version_vectors.insert(ulid, current_vv);
-                report.skipped_notes += 1;
-                continue;
-            }
-            let path = patch_path(self.book.metadata.book_id.as_str(), &ulid, actor);
-            self.store.put(&path, &updates)?;
-            state.seen_patches.insert(path.clone());
-            state.exported_version_vectors.insert(ulid, current_vv);
-            report.uploaded_patches.push(path);
         }
         Ok(())
     }
@@ -536,6 +312,7 @@ impl<'a, S: ManagedObjectStore> ManagedCloudSyncEngine<'a, S> {
         &mut self,
         state: &ManagedCloudSyncState,
         inventory: &LocalNoteInventory,
+        histories: &BTreeMap<String, WholeNoteHistory>,
     ) -> CoreResult<()> {
         let mut notes: Vec<CloudNoteRecord> = self
             .book
@@ -550,15 +327,26 @@ impl<'a, S: ManagedObjectStore> ManagedCloudSyncEngine<'a, S> {
                     note,
                     note_path,
                     latest_snapshot_path: state.latest_snapshots.get(&ulid).cloned(),
+                    whole_note_revision_path: histories
+                        .get(&ulid)
+                        .and_then(WholeNoteHistory::head)
+                        .map(|head| head.path.clone()),
                 }
             })
             .collect();
         // A note this device cannot read still exists; keep its cloud record so other devices
         // are not told it vanished.
+        // The inventory predates this pass's reconstructions, so a note rebuilt in this pass can
+        // still look unreadable to it: skip any record already listed from the store.
         if inventory.has_unreadable_files() {
+            let listed_ulids: std::collections::BTreeSet<String> = notes
+                .iter()
+                .map(|record| record.note.id.ulid().to_string())
+                .collect();
             if let Some(previous) = self.load_manifest()? {
                 notes.extend(previous.notes.into_iter().filter(|record| {
-                    !inventory.is_readable(&record.note.id)
+                    !listed_ulids.contains(record.note.id.ulid())
+                        && !inventory.is_readable(&record.note.id)
                         && inventory.has_local_file_for(&self.book.root, &record.note.id)
                 }));
             }
@@ -576,108 +364,15 @@ impl<'a, S: ManagedObjectStore> ManagedCloudSyncEngine<'a, S> {
             &bytes,
         )
     }
-
-    fn sync_embedding_sidecars(&mut self, report: &mut ManagedCloudReport) -> CoreResult<()> {
-        let local_dir = layout::embeddings_dir(&self.book.root);
-        std::fs::create_dir_all(&local_dir)?;
-        // Includes notes that fail to parse: their embeddings are not orphans.
-        let local_note_ulids = self
-            .book
-            .store
-            .indexed_note_ids_including_unparseable()
-            .iter()
-            .map(|id| id.ulid().to_string())
-            .collect::<BTreeSet<_>>();
-        let remote_prefix = cloud_path(self.book.metadata.book_id.as_str(), "embeddings/");
-        let remote_entries = self
-            .store
-            .list(&remote_prefix, ManagedObjectListDepth::ImmediateChildren)?;
-        let mut remote_by_name = remote_entries
-            .into_iter()
-            .filter_map(|entry| {
-                entry
-                    .path
-                    .strip_prefix(&remote_prefix)
-                    .map(|name| (name.to_string(), entry.path.clone()))
-            })
-            .collect::<BTreeMap<_, _>>();
-
-        for entry in std::fs::read_dir(&local_dir)? {
-            let path = entry?.path();
-            if path.extension().and_then(|extension| extension.to_str()) != Some("svec") {
-                continue;
-            }
-            let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
-                continue;
-            };
-            let ulid = name.strip_suffix(".svec").unwrap_or(name);
-            if !local_note_ulids.contains(ulid) {
-                let _ = std::fs::remove_file(&path);
-                continue;
-            }
-            let local_bytes = std::fs::read(&path)?;
-            let remote_path = remote_by_name.remove(name);
-            match remote_path {
-                None => {
-                    let destination = format!("{remote_prefix}{name}");
-                    self.store.put(&destination, &local_bytes)?;
-                    report.uploaded_embeddings.push(destination);
-                }
-                Some(remote_path) => {
-                    let remote_bytes = self.store.get(&remote_path)?;
-                    let local_rank =
-                        crate::embeddings::sidecar_preference_rank(self.book, &local_bytes);
-                    let remote_rank =
-                        crate::embeddings::sidecar_preference_rank(self.book, &remote_bytes);
-                    if local_rank > remote_rank {
-                        self.store.put(&remote_path, &local_bytes)?;
-                        report.uploaded_embeddings.push(remote_path);
-                    } else if remote_rank > local_rank {
-                        crate::embeddings::write_sidecar_atomic(
-                            &path,
-                            &crate::embeddings::sidecar::decode(&remote_bytes)?,
-                        )?;
-                        report.downloaded_embeddings.push(remote_path);
-                    }
-                }
-            }
-        }
-
-        for (name, remote_path) in remote_by_name {
-            let ulid = name.strip_suffix(".svec").unwrap_or(&name);
-            if !local_note_ulids.contains(ulid) {
-                self.store.delete(&remote_path)?;
-                continue;
-            }
-            let remote_bytes = self.store.get(&remote_path)?;
-            crate::embeddings::write_sidecar_atomic(
-                &local_dir.join(name),
-                &crate::embeddings::sidecar::decode(&remote_bytes)?,
-            )?;
-            report.downloaded_embeddings.push(remote_path);
-        }
-        Ok(())
-    }
-
-    fn patch_entries(&self, ulid: &str) -> CoreResult<Vec<ManagedObjectEntry>> {
-        let prefix = format!(
-            "syllepsis-sync/books/{}/notes/{ulid}/patches/",
-            self.book.metadata.book_id
-        );
-        let mut entries = self
-            .store
-            .list(&prefix, ManagedObjectListDepth::ImmediateChildren)?;
-        entries.sort_by(|a, b| a.path.cmp(&b.path));
-        Ok(entries)
-    }
 }
 
-/// PIN-locked notes stay out of the Loro patch log. Their body is ciphertext whose nonces live
-/// in frontmatter, which this engine does not sync, so a patched body could never be decrypted
-/// on a peer, and a character-level merge of two ciphertexts is garbage. The LWW backend that
-/// `SyncEngine::doc_backend_for` switches to cannot be used here: it has no incremental-update
-/// API, which is all this engine exchanges. Locked notes therefore do not sync through managed
-/// cloud until a whole-note exchange exists; they are reported in `skipped_pin_locked_notes`.
+/// PIN-locked notes stay out of the Loro patch log. Their body is ciphertext whose nonces live in
+/// frontmatter, which the log does not carry, so a patched body could never be decrypted on a
+/// peer, and a character-level merge of two ciphertexts is garbage. They travel as whole stored
+/// files instead (`managed_locked.rs`). Once a note is locked no further Loro patches are uploaded
+/// for it; the plaintext patches uploaded before the lock are left in the cloud (acceptable under
+/// the "safe at rest" threat model, and they are the history an unlocking device rebuilds its
+/// sidecar from), and compaction never snapshots a locked note's sidecar.
 fn excluded_from_loro(note: &Note) -> bool {
     note.is_pin_locked()
 }

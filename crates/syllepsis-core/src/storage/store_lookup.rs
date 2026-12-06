@@ -18,6 +18,14 @@ impl FsNoteStore {
         }
     }
 
+    /// Where `id`'s file lives, or `None` when it is not indexed. For callers that must read or
+    /// replace the stored bytes verbatim (managed sync's whole-note exchange). An id found in more
+    /// than one file is an `Err`: either path would be the wrong one.
+    pub fn indexed_note_file_path(&self, id: &NoteId) -> CoreResult<Option<PathBuf>> {
+        self.refuse_duplicated_id(id)?;
+        Ok(self.path_for(id))
+    }
+
     /// Every note id currently in the index, sorted, including ids whose files fail full
     /// `parse_note` (the index needs only a readable frontmatter id) and ids found in more than
     /// one file (which every per-id operation refuses until resolved, but which do exist).

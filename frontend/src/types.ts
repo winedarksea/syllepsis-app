@@ -945,6 +945,20 @@ export interface ManagedCloudReport {
   uploaded_embeddings: string[];
   downloaded_embeddings: string[];
   skipped_notes: number;
+  /** Local notes that failed to parse; managed sync leaves them untouched. */
+  skipped_unparseable_notes: string[];
+  /** Cloud paths of whole-note revisions uploaded (PIN-locked notes, and unlocks). */
+  uploaded_whole_note_revisions: string[];
+  /** Cloud paths of whole-note revisions written to this device. */
+  downloaded_whole_note_revisions: string[];
+  /** Book-relative conflict copies kept for locked notes changed on both sides. */
+  whole_note_conflict_copies: string[];
+  /** Plaintext variants that lost to a locked version, kept in this device's sync trash. */
+  plaintext_moved_to_sync_trash: string[];
+  /** The PIN keycheck was uploaded or downloaded. */
+  pinlock_keycheck_transferred: boolean;
+  /** This device and the cloud hold different PIN keychecks; neither was touched. */
+  pinlock_keycheck_conflict: boolean;
 }
 
 export interface SyncReport {
