@@ -234,6 +234,11 @@ impl PluginHost {
     /// [`Self::run_import`] with note writes permitted for the duration of the call. Only for an
     /// entry point that runs after the user confirmed the import; no app command calls it today
     /// (plugin imports go through the text importer's preview-then-commit flow instead).
+    ///
+    /// The plugin's writes go through a fresh `Book` (`open_book_for_permitted_write`), whose store
+    /// change log the app's `SearchCorpusCache` never reads. A caller must invalidate the app's
+    /// derived caches with `CacheScope::All` afterwards (the shell's file watcher also reports
+    /// the files, but only while it runs).
     pub fn run_import_with_note_writes(&self, plugin_id: &str, bytes: &[u8]) -> CoreResult<String> {
         self.call_import(plugin_id, bytes, true)
     }

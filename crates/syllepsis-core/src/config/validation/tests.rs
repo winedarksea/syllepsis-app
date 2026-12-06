@@ -72,6 +72,16 @@ fn negative_external_edit_skew_is_refused() {
 }
 
 #[test]
+fn zero_watcher_batch_timings_are_refused() {
+    let mut sync = SyncConfig::default();
+    sync.external_change_watcher.quiet_period_milliseconds = 0;
+    assert_out_of_range(
+        sync.validate(),
+        "sync.external_change_watcher.quiet_period_milliseconds",
+    );
+}
+
+#[test]
 fn local_deletion_guard_fraction_outside_zero_to_one_is_refused() {
     for fraction in [f64::NAN, -0.1, 1.5] {
         let mut sync = SyncConfig::default();

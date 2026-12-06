@@ -135,3 +135,18 @@ fn slug_rename_and_delete_record_the_removed_path_as_own() {
     store.delete_note(&note.id).unwrap();
     assert!(store.is_own_write(&new_relative, None));
 }
+
+#[test]
+fn metadata_rewritten_on_open_is_recorded_as_an_own_write() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("book");
+    crate::storage::Book::create(&root, "Legacy").unwrap();
+    // A pre-book_id `_book.md` makes open persist the generated id.
+    fs::write(layout::book_meta_path(&root), "---\nname: Legacy\n---\n").unwrap();
+
+    let reopened = crate::storage::Book::open(&root).unwrap();
+    let rewritten = fs::read(layout::book_meta_path(&root)).unwrap();
+    assert!(reopened
+        .store
+        .is_own_write(layout::BOOK_META_FILE, Some(&rewritten)));
+}

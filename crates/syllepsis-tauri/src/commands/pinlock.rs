@@ -60,6 +60,8 @@ pub fn start_pin_session_relock_poll(app: AppHandle) {
             forgot_stale_session || relocked_idle
         };
         if relocked {
+            // Drop cached derived corpora with the key, so nothing read while unlocked lingers.
+            state.invalidate_derived_caches(CacheScope::All);
             emit_session_changed(&app);
         }
     });
@@ -252,6 +254,7 @@ fn forget_remembered_key(state: &AppState, book_id: &str) -> Result<(), String> 
 #[tauri::command]
 pub fn lock_book_now(app: AppHandle, state: State<AppState>) -> Result<PinLockStatus, String> {
     state.pin_session.lock().unwrap().lock();
+    state.invalidate_derived_caches(CacheScope::All);
     emit_session_changed(&app);
     status(&state)
 }

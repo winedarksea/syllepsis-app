@@ -12,31 +12,38 @@
 //! save neither reloads the editor that made it nor queues a second embed; the worker's own
 //! sidecar writes only invalidate caches, so nothing loops.
 //!
+//! A rescan flag from the OS (events were dropped) or a whole-folder event takes the book-wide
+//! path: index rescan, everything invalidated, stale notes re-queued, every view refreshed.
+//!
 //! Started from every command that opens or creates a book, replacing the previous book's
-//! watcher. Events are batched (`BookWatcherTimings`) on a thread of their own, so the notify
-//! callback never takes the book lock.
+//! watcher. Events are batched (`sync.external_change_watcher` in the book config) on a thread
+//! of their own, so the notify callback never takes the book lock.
 
+mod apply;
 mod classify;
 mod resolve;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_batching;
 
-use std::collections::BTreeSet;
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use notify::{RecursiveMode, Watcher};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
-use syllepsis_core::embeddings::note_embedding_is_stale;
-use syllepsis_core::id::NoteId;
+use syllepsis_core::config::ExternalChangeWatcherConfig;
+use syllepsis_core::storage::layout;
 use syllepsis_core::sync::{append_activity, SyncActivityEvent};
 
 use crate::book_lock::lock_book;
 use crate::state::AppState;
-use resolve::resolve_external_changes;
+pub(crate) use apply::{apply_external_changes, EventBatch};
 
 /// Tells open views which notes changed outside the app. Mirrored in
 /// `frontend/src/lib/useNotesChangedExternally.ts`.
@@ -51,8 +58,7 @@ pub struct NotesChangedExternallyPayload {
     pub book_wide: bool,
 }
 
-/// Batching for watcher events. A save from another program, or a sync pull, arrives as a burst
-/// of create/modify/rename events; acting once per burst keeps rescans and view refreshes rare.
+/// Batching for watcher events, from the book's `sync.external_change_watcher` config.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BookWatcherTimings {
     /// A batch closes after this long without a new event.
@@ -61,30 +67,48 @@ pub struct BookWatcherTimings {
     pub maximum_batch_delay: Duration,
 }
 
-impl Default for BookWatcherTimings {
-    fn default() -> Self {
+impl BookWatcherTimings {
+    pub fn from_config(config: &ExternalChangeWatcherConfig) -> Self {
         BookWatcherTimings {
-            quiet_period: Duration::from_millis(300),
-            maximum_batch_delay: Duration::from_secs(2),
+            quiet_period: Duration::from_millis(config.quiet_period_milliseconds),
+            maximum_batch_delay: Duration::from_millis(config.maximum_batch_delay_milliseconds),
         }
     }
 }
 
-/// The running watcher. Dropping it stops the notify watcher, which closes the event channel and
-/// ends the batching thread.
+/// The running watcher: the notify watcher plus the thread that batches its events.
 pub struct BookWatcher {
-    _watcher: notify::RecommendedWatcher,
+    watcher: notify::RecommendedWatcher,
+    batch_thread: JoinHandle<()>,
+}
+
+impl BookWatcher {
+    /// Stop delivering events and wait for the batch thread to finish. Dropping the notify
+    /// watcher closes the channel; a batch still being collected is discarded, and one already
+    /// being applied completes before this returns, so nothing writes into the book afterwards.
+    /// Call without holding the book mutex: an in-flight batch needs it to finish.
+    fn stop_and_join(self) {
+        drop(self.watcher);
+        if self.batch_thread.join().is_err() {
+            tracing::error!("book watcher batch thread panicked");
+        }
+    }
 }
 
 /// Watch the currently open book, replacing any previous watcher. A failure is returned for the
 /// caller to log: the book stays open and usable without live external-change detection.
 pub fn start_for_open_book(app: &AppHandle) -> Result<(), String> {
     let state = app.state::<AppState>();
-    // Drop the old watcher first so two never feed events for different books at once.
-    *lock_file_watcher(&state) = None;
-    let book_root = lock_book(&state.book)
+    // Stop the old watcher first so two never feed events for different books at once.
+    stop(&state);
+    let (book_root, timings) = lock_book(&state.book)
         .as_ref()
-        .map(|book| book.root.clone())
+        .map(|book| {
+            (
+                book.root.clone(),
+                BookWatcherTimings::from_config(&book.config.sync.external_change_watcher),
+            )
+        })
         .ok_or_else(|| "no book is open".to_string())?;
     // FSEvents reports canonical paths (`/private/var/...` for `/var/...`); relative paths are
     // taken against both spellings of the root.
@@ -104,28 +128,24 @@ pub fn start_for_open_book(app: &AppHandle) -> Result<(), String> {
         book_root: book_root.clone(),
         canonical_book_root,
     };
-    std::thread::Builder::new()
+    let batch_thread = std::thread::Builder::new()
         .name("syllepsis-book-watcher".into())
         .spawn(move || {
-            process_event_batches(
-                &event_receiver,
-                &roots,
-                &BookWatcherTimings::default(),
-                |relative_paths| {
-                    let state = thread_app.state::<AppState>();
-                    if let Some(payload) =
-                        apply_external_changes(&state, &roots.book_root, relative_paths)
-                    {
-                        if let Err(error) = thread_app.emit(NOTES_CHANGED_EXTERNALLY_EVENT, payload)
-                        {
-                            tracing::warn!(error = %error, "failed to emit notes-changed-externally");
-                        }
+            process_event_batches(&event_receiver, &roots, &timings, |batch| {
+                let state = thread_app.state::<AppState>();
+                if let Some(payload) = apply_external_changes(&state, &roots.book_root, batch) {
+                    if let Err(error) = thread_app.emit(NOTES_CHANGED_EXTERNALLY_EVENT, payload) {
+                        tracing::warn!(error = %error, "failed to emit notes-changed-externally");
                     }
-                },
-            )
+                }
+            })
         })
         .map_err(|error| format!("start file watcher thread: {error}"))?;
-    *lock_file_watcher(&state) = Some(BookWatcher { _watcher: watcher });
+    *lock_file_watcher(&state) = Some(BookWatcher {
+        watcher,
+        batch_thread,
+    });
+    state.search_cache.set_external_changes_unwatched(false);
     Ok(())
 }
 
@@ -136,8 +156,15 @@ pub fn start_for_open_book_or_log(app: &AppHandle) {
     }
 }
 
+/// Stop the watcher and wait for its batch thread (see [`BookWatcher::stop_and_join`]). Until a
+/// watcher runs again, nothing reports other programs' edits, so the search cache stops trusting
+/// itself and rebuilds per call.
 pub fn stop(state: &AppState) {
-    *lock_file_watcher(state) = None;
+    state.search_cache.set_external_changes_unwatched(true);
+    let running = lock_file_watcher(state).take();
+    if let Some(running) = running {
+        running.stop_and_join();
+    }
 }
 
 fn lock_file_watcher(state: &AppState) -> std::sync::MutexGuard<'_, Option<BookWatcher>> {
@@ -153,27 +180,27 @@ struct WatchedRoots {
 }
 
 impl WatchedRoots {
+    /// `Some("")` for the book root itself.
     fn relative_path(&self, path: &Path) -> Option<String> {
         let relative = path
             .strip_prefix(&self.canonical_book_root)
             .or_else(|_| path.strip_prefix(&self.book_root))
             .ok()?;
-        let relative = relative.to_str()?.replace('\\', "/");
-        (!relative.is_empty()).then_some(relative)
+        Some(relative.to_str()?.replace('\\', "/"))
     }
 }
 
-/// Collect events into batches until the channel closes, handing each batch's relative paths to
-/// `handle_batch`.
+/// Collect events into batches until the channel closes, handing each batch to `handle_batch`.
+/// A panicking batch is logged and the thread keeps serving, as the local-AI lanes do.
 fn process_event_batches(
     event_receiver: &Receiver<notify::Result<notify::Event>>,
     roots: &WatchedRoots,
     timings: &BookWatcherTimings,
-    mut handle_batch: impl FnMut(&BTreeSet<String>),
+    mut handle_batch: impl FnMut(&EventBatch),
 ) {
     while let Ok(first_event) = event_receiver.recv() {
-        let mut relative_paths = BTreeSet::new();
-        collect_event_paths(first_event, roots, &mut relative_paths);
+        let mut batch = EventBatch::default();
+        collect_event(first_event, roots, &mut batch);
         let batch_started = Instant::now();
         loop {
             let remaining = timings
@@ -183,32 +210,30 @@ fn process_event_batches(
                 break;
             }
             match event_receiver.recv_timeout(timings.quiet_period.min(remaining)) {
-                Ok(event) => collect_event_paths(event, roots, &mut relative_paths),
+                Ok(event) => collect_event(event, roots, &mut batch),
                 Err(RecvTimeoutError::Timeout) => break,
                 Err(RecvTimeoutError::Disconnected) => return,
             }
         }
-        if !relative_paths.is_empty() {
-            handle_batch(&relative_paths);
+        if batch.is_empty() {
+            continue;
+        }
+        if catch_unwind(AssertUnwindSafe(|| handle_batch(&batch))).is_err() {
+            tracing::error!("book watcher batch panicked; later batches are still handled");
         }
     }
 }
 
-fn collect_event_paths(
+fn collect_event(
     event: notify::Result<notify::Event>,
     roots: &WatchedRoots,
-    relative_paths: &mut BTreeSet<String>,
+    batch: &mut EventBatch,
 ) {
-    match event {
-        Ok(event) => {
-            relative_paths.extend(
-                event
-                    .paths
-                    .iter()
-                    .filter_map(|path| roots.relative_path(path)),
-            );
-        }
+    let event = match event {
+        Ok(event) => event,
         Err(error) => {
+            // Events may have been lost: rescan, which also drops every derived cache.
+            batch.needs_full_rescan = true;
             let _ = append_activity(
                 &roots.book_root,
                 &SyncActivityEvent::new(
@@ -218,81 +243,31 @@ fn collect_event_paths(
                     format!("watch error: {error}"),
                 ),
             );
-        }
-    }
-}
-
-/// Apply one batch to the open book, if it is still the watched one. Returns what to tell the
-/// frontend, or `None` when nothing it shows changed.
-pub(crate) fn apply_external_changes(
-    state: &AppState,
-    watched_book_root: &Path,
-    relative_paths: &BTreeSet<String>,
-) -> Option<NotesChangedExternallyPayload> {
-    let book_guard = lock_book(&state.book);
-    // A batch from a book that has since been closed or swapped belongs to no one.
-    let book = book_guard
-        .as_ref()
-        .filter(|book| book.root == watched_book_root)?;
-    let resolution = match resolve_external_changes(book, relative_paths) {
-        Ok(resolution) => resolution,
-        Err(error) => {
-            tracing::warn!(error = %error, "external change batch could not be read");
-            return None;
+            return;
         }
     };
-    if resolution.is_empty() {
-        return None;
+    if event.need_rescan() {
+        batch.needs_full_rescan = true;
     }
-    state.invalidate_derived_caches(resolution.derived_cache_scope());
-    if resolution.book_wide_change {
-        state.local_ai.invalidate_cached_books();
-        // Category flags may now permit or forbid embedding for many notes; the stale sweep is
-        // gated, so only permitted notes are queued.
-        if let Err(error) = state.local_ai.enqueue_all_stale(book, false) {
-            tracing::warn!(error = %error, "re-queue after external category/config change failed");
-        }
-    }
-    for note_id in &resolution.changed_note_ids {
-        queue_note_if_stale(state, book, note_id);
-    }
-    for (kind, relative_path) in &resolution.activity {
-        let detail = if *kind == "conflict_detected" {
-            "conflict copy detected"
-        } else {
-            "external save detected"
+    for path in &event.paths {
+        let Some(relative_path) = roots.relative_path(path) else {
+            continue;
         };
-        let _ = append_activity(
-            &book.root,
-            &SyncActivityEvent::new("file_watch", *kind, Some(relative_path.clone()), detail),
-        );
+        if path.is_dir() {
+            if folder_may_hold_notes_or_categories(&relative_path) {
+                batch.needs_full_rescan = true;
+            }
+        } else if !relative_path.is_empty() {
+            batch.relative_paths.insert(relative_path);
+        }
     }
-    if !resolution.note_files_changed && !resolution.book_wide_change {
-        return None;
-    }
-    Some(NotesChangedExternallyPayload {
-        book_root: book.root.display().to_string(),
-        note_ids: resolution.changed_note_ids.into_iter().collect(),
-        book_wide: resolution.book_wide_change,
-    })
 }
 
-/// `enqueue_note` applies the privacy gate; the staleness check keeps a sync pull that brought
-/// a fresh sidecar along from queueing a pointless model run.
-fn queue_note_if_stale(state: &AppState, book: &syllepsis_core::storage::Book, note_id: &str) {
-    let Ok(parsed_note_id) = NoteId::parse(note_id) else {
-        return;
-    };
-    let Ok(Some(note)) = book.store.read_note_if_exists(&parsed_note_id) else {
-        return;
-    };
-    if !note_embedding_is_stale(book, &note).unwrap_or(true) {
-        return;
-    }
-    if let Err(error) = state
-        .local_ai
-        .enqueue_note(book, note_id.to_string(), false)
-    {
-        tracing::warn!(error = %error, note_id, "external change could not queue embedding");
-    }
+/// A folder event under a note folder (or `_categories/`, or the book root) may stand for any
+/// number of files inside it. Reserved folders the app writes itself never do.
+fn folder_may_hold_notes_or_categories(relative_path: &str) -> bool {
+    let first_component = relative_path.split('/').next().unwrap_or("");
+    relative_path.is_empty()
+        || first_component == layout::CATEGORIES_DIR
+        || !(layout::is_reserved_dir(first_component) || first_component.starts_with('.'))
 }

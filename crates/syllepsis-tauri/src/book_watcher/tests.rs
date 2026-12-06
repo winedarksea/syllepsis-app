@@ -2,8 +2,6 @@
 
 use std::collections::BTreeSet;
 use std::path::Path;
-use std::sync::mpsc;
-use std::time::Duration;
 
 use syllepsis_core::model::{Category, Note, ObjectType};
 use syllepsis_core::pinlock::{encrypt_note, BookKey};
@@ -19,6 +17,13 @@ const NOTE_FILE: &str = "note-tasks-syllepsis-01KVR92EBCQZQZ4ENNG2HJQ5KB.md";
 
 fn paths(relative_paths: &[&str]) -> BTreeSet<String> {
     relative_paths.iter().map(|path| path.to_string()).collect()
+}
+
+fn batch(relative_paths: &[&str]) -> EventBatch {
+    EventBatch {
+        relative_paths: paths(relative_paths),
+        needs_full_rescan: false,
+    }
 }
 
 fn saved_note(book: &Book, title: &str, configure: impl FnOnce(&mut Note)) -> Note {
@@ -145,7 +150,13 @@ fn the_apps_own_note_category_and_config_writes_are_not_external_changes() {
         ]),
     )
     .unwrap();
-    assert!(resolution.is_empty(), "{resolution:?}");
+    assert!(!resolution.note_files_changed && !resolution.book_wide_change);
+    assert!(resolution.changed_note_ids.is_empty() && resolution.activity.is_empty());
+    // ...but derived caches still drop the note (see `own_write_note_ulids`).
+    assert_eq!(
+        resolution.derived_cache_scope(),
+        CacheScope::Notes(vec![note.id.ulid().to_string()])
+    );
 }
 
 #[test]
@@ -216,7 +227,7 @@ fn external_edit_refreshes_the_cached_search_corpus() {
         edit_externally(book, &note, "rewritten in another app")
     };
 
-    apply_external_changes(&state, &book_root(&state), &paths(&[&edited_path])).unwrap();
+    apply_external_changes(&state, &book_root(&state), &batch(&[&edited_path])).unwrap();
     let guard = lock_book(&state.book);
     let snapshot = state.search_cache.engine(guard.as_ref().unwrap()).unwrap();
     assert_eq!(
@@ -238,7 +249,7 @@ fn external_edit_queues_a_permitted_note_and_tells_the_frontend() {
     };
 
     let payload =
-        apply_external_changes(&state, &book_root(&state), &paths(&[&edited_path])).unwrap();
+        apply_external_changes(&state, &book_root(&state), &batch(&[&edited_path])).unwrap();
     assert_eq!(payload.note_ids, vec![note.id.to_string()]);
     assert!(!payload.book_wide);
     assert_eq!(
@@ -288,7 +299,7 @@ fn external_edits_never_queue_locked_excluded_or_category_hidden_notes() {
     let edited_path_refs: Vec<&str> = edited_paths.iter().map(String::as_str).collect();
 
     let payload =
-        apply_external_changes(&state, &book_root(&state), &paths(&edited_path_refs)).unwrap();
+        apply_external_changes(&state, &book_root(&state), &batch(&edited_path_refs)).unwrap();
     assert_eq!(
         payload.note_ids.len(),
         4,
@@ -309,8 +320,8 @@ fn the_apps_own_save_and_its_sidecar_neither_queue_nor_reach_the_frontend() {
     };
     let sidecar_path = "_embeddings/01KVR92EBCQZQZ4ENNG2HJQ5KB.svec";
 
-    assert!(apply_external_changes(&state, &book_root(&state), &paths(&[&note_path])).is_none());
-    assert!(apply_external_changes(&state, &book_root(&state), &paths(&[sidecar_path])).is_none());
+    assert!(apply_external_changes(&state, &book_root(&state), &batch(&[&note_path])).is_none());
+    assert!(apply_external_changes(&state, &book_root(&state), &batch(&[sidecar_path])).is_none());
     assert!(state.local_ai.pending_note_job_ids().is_empty());
 }
 
@@ -325,48 +336,51 @@ fn a_batch_for_a_book_that_is_no_longer_open_is_dropped() {
         edit_externally(book, &note, "late event")
     };
     let other_root = directory.path().join("another-book");
-    assert!(apply_external_changes(&state, &other_root, &paths(&[&edited_path])).is_none());
+    assert!(apply_external_changes(&state, &other_root, &batch(&[&edited_path])).is_none());
     assert!(state.local_ai.pending_note_job_ids().is_empty());
 }
 
 #[test]
-fn event_batches_collect_a_burst_into_one_set_of_relative_paths() {
+fn a_full_rescan_finds_new_notes_and_refreshes_every_view() {
     let directory = tempfile::tempdir().unwrap();
-    let roots = WatchedRoots {
-        book_root: directory.path().to_path_buf(),
-        canonical_book_root: std::fs::canonicalize(directory.path()).unwrap(),
-    };
-    let (sender, receiver) = mpsc::channel();
-    for name in ["a.md", "b.md", "a.md"] {
-        let event = notify::Event::new(notify::EventKind::Any)
-            .add_path(roots.canonical_book_root.join(name));
-        sender.send(Ok(event)).unwrap();
-    }
-    drop(sender);
-    let timings = BookWatcherTimings {
-        quiet_period: Duration::from_millis(50),
-        maximum_batch_delay: Duration::from_millis(500),
-    };
-    let mut batches = Vec::new();
-    process_event_batches(&receiver, &roots, &timings, |batch| {
-        batches.push(batch.clone())
-    });
-    // The channel closed mid-batch: the watcher is gone, so the batch is not applied.
-    assert!(batches.is_empty());
+    let state = state_with_open_book(directory.path());
+    let root = book_root(&state);
+    let other_process = Book::open(&root).unwrap();
+    let pulled = saved_note(&other_process, "Pulled by git", |_| {});
 
-    let (sender, receiver) = mpsc::channel();
-    for name in ["a.md", "b.md", "a.md"] {
-        let event = notify::Event::new(notify::EventKind::Any).add_path(roots.book_root.join(name));
-        sender.send(Ok(event)).unwrap();
-    }
-    let batching = std::thread::spawn(move || {
-        let mut batches = Vec::new();
-        process_event_batches(&receiver, &roots, &timings, |batch| {
-            batches.push(batch.clone())
-        });
-        batches
-    });
-    std::thread::sleep(Duration::from_millis(200));
-    drop(sender);
-    assert_eq!(batching.join().unwrap(), vec![paths(&["a.md", "b.md"])]);
+    let payload = apply_external_changes(
+        &state,
+        &root,
+        &EventBatch {
+            relative_paths: BTreeSet::new(),
+            needs_full_rescan: true,
+        },
+    )
+    .unwrap();
+    assert!(payload.book_wide);
+    let guard = lock_book(&state.book);
+    assert!(guard
+        .as_ref()
+        .unwrap()
+        .store
+        .read_note_if_exists(&pulled.id)
+        .unwrap()
+        .is_some());
+    drop(guard);
+    assert_eq!(
+        state.local_ai.pending_note_job_ids(),
+        vec![pulled.id.to_string()]
+    );
+}
+
+#[test]
+fn without_a_running_watcher_the_search_cache_rebuilds_every_call() {
+    let directory = tempfile::tempdir().unwrap();
+    let state = state_with_open_book(directory.path());
+    stop(&state);
+    let guard = lock_book(&state.book);
+    let book = guard.as_ref().unwrap();
+    let first = state.search_cache.engine(book).unwrap();
+    let second = state.search_cache.engine(book).unwrap();
+    assert_ne!(first.generation(), second.generation());
 }

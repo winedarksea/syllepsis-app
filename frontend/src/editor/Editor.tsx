@@ -668,10 +668,11 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
     };
   }, [noteId]);
 
-  // Another program changed this note's file. Same handling as an applied AI result: a clean
-  // editor reloads, a dirty one pauses saves and asks.
+  // Another program changed this note's file, or the book's categories/config (which can change
+  // how this note is shown, e.g. hidden by a category). Same handling as an applied AI result: a
+  // clean editor reloads, a dirty one pauses saves and asks.
   useNotesChangedExternally((change) => {
-    if (change.note_ids.includes(noteId)) handleNoteChangedElsewhereRef.current();
+    if (change.book_wide || change.note_ids.includes(noteId)) handleNoteChangedElsewhereRef.current();
   });
 
   // "Keep my version": saves resume; core merges the body against the old baseline.

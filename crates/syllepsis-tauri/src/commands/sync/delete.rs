@@ -56,12 +56,16 @@ pub fn delete_current_book(
         &human_readable_remote_root,
     )?;
 
-    *state.file_watcher.lock().unwrap() = None;
+    // Joins the watcher's batch thread, so no batch writes `_sync/activity.jsonl` (or anything
+    // else) into the folder while it is being removed.
+    crate::book_watcher::stop(&state);
     crate::commands::book::forget_tracked_book(app, book_path.clone())?;
     fs::remove_dir_all(&book_root)
         .map_err(|error| format!("delete notebook folder from disk: {error}"))?;
     *lock_book(&state.book) = None;
     state.invalidate_llm_service();
+    // The deleted book's plaintext corpus must not outlive it in memory.
+    state.invalidate_derived_caches(crate::state::CacheScope::All);
 
     Ok(DeleteCurrentBookReport {
         book_name,

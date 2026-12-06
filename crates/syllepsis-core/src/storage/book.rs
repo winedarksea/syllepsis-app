@@ -146,8 +146,8 @@ impl Book {
         std::fs::create_dir_all(layout::sync_dir(&root))?;
 
         let config = Config::default();
-        write_book_meta(&root, &metadata)?;
-        write_config(&root, &config)?;
+        let serialized_metadata = write_book_meta(&root, &metadata)?;
+        let serialized_config = write_config(&root, &config)?;
         // Git carries only the human-readable markdown ("public, partial rolling release",
         // platform-infra.md): ephemeral caches, device-local sync state, and the binary CRDT
         // sidecars are all kept out of commits. The cloud-drive SyncProvider still carries `_crdt`.
@@ -164,6 +164,11 @@ impl Book {
         )?;
 
         let store = FsNoteStore::open(&root)?;
+        store.record_own_write(
+            &layout::book_meta_path(&root),
+            serialized_metadata.as_bytes(),
+        );
+        store.record_own_write(&layout::config_path(&root), serialized_config.as_bytes());
         Ok(Book {
             root,
             metadata,
@@ -182,14 +187,22 @@ impl Book {
         let open_warning = BookOpenWarning::for_root(&root);
         let (metadata, should_persist_metadata) = read_book_meta(&root)?
             .unwrap_or_else(|| (BookMetadata::new(default_book_name(&root)), false));
+        // Migration writes on open are the app's own: recorded below once the store exists, so
+        // the file watcher does not report them as an external book-wide change.
+        let mut own_writes_during_open = Vec::new();
         if should_persist_metadata && layout::book_meta_path(&root).exists() {
-            write_book_meta(&root, &metadata)?;
+            let serialized = write_book_meta(&root, &metadata)?;
+            own_writes_during_open.push((layout::book_meta_path(&root), serialized));
         }
         let mut config = read_config(&root)?.unwrap_or_default();
         if config.migrate_legacy_values() {
-            write_config(&root, &config)?;
+            let serialized = write_config(&root, &config)?;
+            own_writes_during_open.push((layout::config_path(&root), serialized));
         }
         let store = FsNoteStore::open(&root)?;
+        for (path, serialized) in &own_writes_during_open {
+            store.record_own_write(path, serialized.as_bytes());
+        }
         let note_ids = store.note_ids()?;
         // Bad commentary files are skipped and reported via `store.load_issues()`, so one corrupt
         // file in `_commentary/` cannot make the book unopenable.
@@ -354,7 +367,10 @@ impl Book {
 
     /// Persist book metadata changes.
     pub fn save_metadata(&self) -> CoreResult<()> {
-        write_book_meta(&self.root, &self.metadata)
+        let serialized = write_book_meta(&self.root, &self.metadata)?;
+        self.store
+            .record_own_write(&layout::book_meta_path(&self.root), serialized.as_bytes());
+        Ok(())
     }
 
     /// Persist config changes.
@@ -399,13 +415,12 @@ fn ensure_new_book_root_available(root: &Path) -> CoreResult<()> {
     Ok(())
 }
 
-fn write_book_meta(root: &Path, metadata: &BookMetadata) -> CoreResult<()> {
+/// Returns the bytes written, so a caller can record them as its own write.
+fn write_book_meta(root: &Path, metadata: &BookMetadata) -> CoreResult<String> {
     let yaml = serde_yaml::to_string(metadata)?;
-    write_atomic(
-        &layout::book_meta_path(root),
-        format!("---\n{yaml}---\n").as_bytes(),
-    )?;
-    Ok(())
+    let serialized = format!("---\n{yaml}---\n");
+    write_atomic(&layout::book_meta_path(root), serialized.as_bytes())?;
+    Ok(serialized)
 }
 
 fn read_book_meta(root: &Path) -> CoreResult<Option<(BookMetadata, bool)>> {

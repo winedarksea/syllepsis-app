@@ -267,6 +267,8 @@ pub struct SyncConfig {
     pub author: String,
     /// When one pass may delete local files to match the remote (see [`SyncLocalDeletionGuardConfig`]).
     pub local_deletion_guard: SyncLocalDeletionGuardConfig,
+    /// Batching for the desktop app's watcher of changes made by other programs.
+    pub external_change_watcher: ExternalChangeWatcherConfig,
     #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
     pub extra: BTreeMap<String, serde_yaml::Value>,
 }
@@ -280,6 +282,7 @@ impl Default for SyncConfig {
             external_edit_skew_secs: 2,
             author: String::new(),
             local_deletion_guard: SyncLocalDeletionGuardConfig::default(),
+            external_change_watcher: ExternalChangeWatcherConfig::default(),
             extra: BTreeMap::new(),
         }
     }
@@ -305,6 +308,26 @@ impl Default for SyncLocalDeletionGuardConfig {
         SyncLocalDeletionGuardConfig {
             local_deletions_always_allowed_per_pass: 2,
             max_local_deletion_fraction_per_pass: 0.5,
+        }
+    }
+}
+
+/// A save from another program, or a sync pull, arrives as a burst of file events; the watcher
+/// acts once per burst so rescans and view refreshes stay rare.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ExternalChangeWatcherConfig {
+    /// A batch closes after this long without a new event.
+    pub quiet_period_milliseconds: u64,
+    /// ...or after this long in total, so a continuous stream of writes is still handled.
+    pub maximum_batch_delay_milliseconds: u64,
+}
+
+impl Default for ExternalChangeWatcherConfig {
+    fn default() -> Self {
+        ExternalChangeWatcherConfig {
+            quiet_period_milliseconds: 300,
+            maximum_batch_delay_milliseconds: 2_000,
         }
     }
 }

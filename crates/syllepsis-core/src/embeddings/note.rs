@@ -176,11 +176,20 @@ pub fn embed_note(
         parts.push(provider.embed(&chunk.text));
     }
 
-    let Some(centroid) = Embedding::average(parts.iter()) else {
+    if parts.is_empty() {
         return NoteVectors::without_signal(
             note,
             provider.dimensions(),
             NoteEmbeddingStatus::NoText,
+        );
+    }
+    // Parts of differing widths cannot be averaged. The note has text, so it must never read as
+    // empty: it awaits a consistent embedding instead.
+    let Some(centroid) = Embedding::average(parts.iter()) else {
+        return NoteVectors::without_signal(
+            note,
+            provider.dimensions(),
+            NoteEmbeddingStatus::Awaiting(AwaitingEmbeddingReason::Incompatible),
         );
     };
 
@@ -299,6 +308,39 @@ mod tests {
 
         // A category with no members yields None.
         assert!(category_vector(&Category::new("plumbing"), &pairs).is_none());
+    }
+
+    /// Emits a vector whose width follows the text length, so a note's parts cannot be averaged.
+    struct WidthFollowsTextProvider;
+
+    impl EmbeddingProvider for WidthFollowsTextProvider {
+        fn dimensions(&self) -> usize {
+            4
+        }
+        fn embed(&self, text: &str) -> Embedding {
+            Embedding::new(vec![1.0; text.len().clamp(1, 8)])
+        }
+    }
+
+    impl crate::embeddings::ProviderInfo for WidthFollowsTextProvider {
+        fn name(&self) -> &str {
+            "width-follows-text"
+        }
+    }
+
+    #[test]
+    fn mismatched_part_widths_await_embedding_instead_of_reading_as_empty() {
+        let mut note = Note::new(ObjectType::Note, "Hi", "syllepsis_001");
+        note.body = "a much longer body paragraph".into();
+        let vectors = embed_note(
+            &WidthFollowsTextProvider,
+            &note,
+            &EmbeddingConfig::default(),
+        );
+        assert_eq!(
+            vectors.status,
+            NoteEmbeddingStatus::Awaiting(AwaitingEmbeddingReason::Incompatible)
+        );
     }
 
     fn sidecar_fingerprint() -> crate::embeddings::EmbeddingModelFingerprint {

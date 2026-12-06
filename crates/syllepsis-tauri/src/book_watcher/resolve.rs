@@ -25,6 +25,10 @@ pub(super) struct ExternalChangeResolution {
     pub(super) embedding_sidecar_changed: bool,
     /// File stems of the changed sidecars (`_embeddings/{ulid}.svec`): the notes they belong to.
     pub(super) changed_sidecar_note_ulids: BTreeSet<String>,
+    /// Ulids of notes whose file now holds the app's own last write. No reload, embed or notice
+    /// for these, but derived caches still drop them: restoring the app's bytes (a git checkout,
+    /// a sync revert) after an external version was cached must not leave that version served.
+    pub(super) own_write_note_ulids: BTreeSet<String>,
     /// An external category or config edit: every note's effective flags may have changed.
     pub(super) book_wide_change: bool,
     /// `(kind, relative path)` entries for the sync activity log.
@@ -33,7 +37,10 @@ pub(super) struct ExternalChangeResolution {
 
 impl ExternalChangeResolution {
     pub(super) fn is_empty(&self) -> bool {
-        !self.note_files_changed && !self.embedding_sidecar_changed && !self.book_wide_change
+        !self.note_files_changed
+            && !self.embedding_sidecar_changed
+            && !self.book_wide_change
+            && self.own_write_note_ulids.is_empty()
     }
 
     /// What derived caches must drop: the changed notes and sidecars, or everything after a
@@ -45,11 +52,23 @@ impl ExternalChangeResolution {
         match CacheScope::for_note_ids(self.changed_note_ids.iter().map(String::as_str)) {
             CacheScope::Notes(mut note_ulids) => {
                 note_ulids.extend(self.changed_sidecar_note_ulids.iter().cloned());
+                note_ulids.extend(self.own_write_note_ulids.iter().cloned());
                 CacheScope::Notes(note_ulids)
             }
             CacheScope::All => CacheScope::All,
         }
     }
+}
+
+/// The OS dropped events or reported a whole folder: rescan the index and treat the change as
+/// book-wide, since any note, category or config file may have changed.
+pub(super) fn resolve_full_rescan(book: &Book) -> CoreResult<ExternalChangeResolution> {
+    book.store.refresh()?;
+    Ok(ExternalChangeResolution {
+        note_files_changed: true,
+        book_wide_change: true,
+        ..ExternalChangeResolution::default()
+    })
 }
 
 pub(super) fn resolve_external_changes(
@@ -81,7 +100,17 @@ pub(super) fn resolve_external_changes(
                 }
             }
             WatchedPathKind::NoteFile => {
-                if !is_own_write(book, relative_path) {
+                if is_own_write(book, relative_path) {
+                    if let Some(note_id) = book
+                        .store
+                        .note_id_at_relative_path(relative_path)
+                        .or_else(|| note_id_from_file_name(relative_path))
+                    {
+                        resolution
+                            .own_write_note_ulids
+                            .insert(note_id.ulid().to_string());
+                    }
+                } else {
                     external_note_paths.push(relative_path.clone());
                     resolution
                         .activity

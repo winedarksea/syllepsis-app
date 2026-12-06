@@ -201,3 +201,29 @@ fn search_index_records_the_cache_generation_it_was_written_from() {
         .unwrap();
     assert_eq!(stored, format!("gen:{generation}"));
 }
+
+#[test]
+fn invalidate_all_drops_the_cached_corpus_at_once() {
+    let (_dir, book) = book();
+    add(&book, "Diary", "private plaintext", &[]);
+    let cache = SearchCorpusCache::default();
+    cache.engine(&book).unwrap();
+    cache.invalidate_all();
+    assert!(cache.lock_state().cached.is_none());
+}
+
+#[test]
+fn unwatched_external_changes_rebuild_on_every_call() {
+    let (_dir, book) = book();
+    add(&book, "Compost", "compost soil garden", &[]);
+    let cache = SearchCorpusCache::default();
+    cache.set_external_changes_unwatched(true);
+    let first = cache.engine(&book).unwrap();
+    let second = cache.engine(&book).unwrap();
+    assert_ne!(first.generation(), second.generation());
+
+    cache.set_external_changes_unwatched(false);
+    let third = cache.engine(&book).unwrap();
+    let fourth = cache.engine(&book).unwrap();
+    assert_eq!(third.generation(), fourth.generation());
+}

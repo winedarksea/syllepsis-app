@@ -102,6 +102,7 @@ struct SearchCorpusCacheState {
     cached: Option<CachedSearchCorpus>,
     pending_note_ulids: BTreeSet<String>,
     pending_rebuild_all: bool,
+    external_changes_unwatched: bool,
 }
 
 #[derive(Default)]
@@ -115,7 +116,8 @@ impl SearchCorpusCache {
         let mut state = self.lock_state();
         let config_key = search_cache_config_key(book)?;
         let category_privacy = CategoryPrivacyFlags::for_book(book)?;
-        let rebuild_all = std::mem::take(&mut state.pending_rebuild_all);
+        let rebuild_all =
+            std::mem::take(&mut state.pending_rebuild_all) || state.external_changes_unwatched;
         let mut dirty_note_ulids = std::mem::take(&mut state.pending_note_ulids);
         // Taken out so any error below leaves the cache empty (rebuilt next call), never stale.
         let reusable = state.cached.take().filter(|cached| {
@@ -174,10 +176,20 @@ impl SearchCorpusCache {
         }
     }
 
+    /// Also drops the cached corpus now rather than at the next call, so a closed book's or a
+    /// relocked session's plaintext does not linger in memory.
     pub fn invalidate_all(&self) {
         let mut state = self.lock_state();
+        state.cached = None;
         state.pending_rebuild_all = true;
         state.pending_note_ulids.clear();
+    }
+
+    /// While external changes go unwatched (the shell's file watcher failed to start or stopped),
+    /// nothing reports edits by other programs, so every call rebuilds instead of trusting the
+    /// cache. Cleared once a watcher runs again.
+    pub fn set_external_changes_unwatched(&self, unwatched: bool) {
+        self.lock_state().external_changes_unwatched = unwatched;
     }
 
     fn lock_state(&self) -> MutexGuard<'_, SearchCorpusCacheState> {
