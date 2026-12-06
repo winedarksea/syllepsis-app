@@ -373,6 +373,8 @@ export interface BookInfo {
   name: string;
   path: string;
   open_warning: BookOpenWarningInfo | null;
+  /** Something the open-time sync could not resolve (e.g. two different book PINs). */
+  sync_notice?: string | null;
 }
 
 export interface TrackedBookInfo {
@@ -957,6 +959,8 @@ export interface ManagedCloudReport {
   whole_note_conflict_copies: string[];
   /** Plaintext variants that lost to a locked version, kept in this device's sync trash. */
   plaintext_moved_to_sync_trash: string[];
+  /** Whole-note revisions that failed verification (`path: reason`); nothing was written. */
+  skipped_unverifiable_whole_note_revisions: string[];
   /** The PIN keycheck was uploaded or downloaded. */
   pinlock_keycheck_transferred: boolean;
   /** This device and the cloud hold different PIN keychecks; neither was touched. */

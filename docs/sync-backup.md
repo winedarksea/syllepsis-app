@@ -23,7 +23,9 @@ Notes flagged **excluded from publish** (including via the **Private** preset; s
 PIN-locked notes sync through managed cloud. Their body is ciphertext with nonces in the frontmatter, so they cannot use the Loro patch log. Instead, each change uploads the note's stored file exactly as it is on disk, as an immutable revision (`notes/{ulid}/whole/`). The decrypted body never leaves the device. The book's PIN keycheck (`_pinlock.json`, which holds no note content) syncs too, so a new device can open locked notes with the book PIN. Conflicts:
 - **Both sides locked and both changed**: the newer edit (`updated` date) wins. The older version is kept on the device that resolved the conflict as `<note>.conflict-<hash>.md.txt`. To recover it, rename it back to `.md` once the live note is gone.
 - **Locked on one side, plaintext on the other**: the locked version wins. The plaintext version goes to that device's sync trash (`_derived/sync-trash/`), so it is never re-uploaded.
-- **Unlock**: the unlocking device uploads one plaintext revision. Other devices take it, then the Loro log takes over again.
+- **Unlock**: the unlocking device uploads one plaintext revision. Other devices take it, with the body taken from the Loro log (so edits made after the unlock are kept), then the Loro log takes over again.
+- **PIN set or changed separately on two devices** (keychecks differ): locked notes are not exchanged at all until this is resolved, and the user is told when the notebook is opened.
+- **A revision whose bytes do not match its name** (for example an interrupted upload): nothing is written for that note, the rest of the book keeps syncing, and the device that uploaded it uploads it again.
 
 Plaintext Loro patches uploaded before a note was locked stay in the cloud. This is acceptable because the threat model only requires the cloud to be safe at rest. Those patches are also the history an unlocking device rebuilds from. Compaction never snapshots a locked note.
 

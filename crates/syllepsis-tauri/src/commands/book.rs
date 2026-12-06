@@ -15,6 +15,10 @@ pub struct BookInfo {
     pub name: String,
     pub path: String,
     pub open_warning: Option<BookOpenWarningInfo>,
+    /// Something the open-time sync could not resolve and the user must act on (e.g. two
+    /// different book PINs), shown once after opening.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sync_notice: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -69,6 +73,7 @@ pub fn open_book(app: AppHandle, state: State<AppState>, path: String) -> Result
                 missing_reserved_files: warning.missing_reserved_files.clone(),
                 should_offer_create_here: warning.should_offer_create_here(),
             }),
+        sync_notice: None,
     };
     track_book_path(&app, &book_path)?;
     *lock_book(&state.book) = Some(book);
@@ -199,6 +204,7 @@ fn book_info(book_path: &Path, book: &Book) -> BookInfo {
                 missing_reserved_files: warning.missing_reserved_files.clone(),
                 should_offer_create_here: warning.should_offer_create_here(),
             }),
+        sync_notice: None,
     }
 }
 

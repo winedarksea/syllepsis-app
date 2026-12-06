@@ -7,12 +7,19 @@ const ULID: &str = "01hzzzzzzzzzzzzzzzzzzzzzzz";
 
 fn revision(sha: &str, parent: Option<&str>, pin_locked: bool) -> WholeNoteRevision {
     let path = whole_note_revision_path("b", ULID, &ActorId::new("actor"), pin_locked, sha, parent);
-    group_whole_note_revisions(NOTES_PREFIX, [path])
+    group_whole_note_revisions(NOTES_PREFIX, entries([path]))
         .remove(ULID)
         .unwrap()
         .head()
         .unwrap()
         .clone()
+}
+
+fn entries<const N: usize>(paths: [String; N]) -> Vec<ManagedObjectEntry> {
+    paths
+        .into_iter()
+        .map(|path| ManagedObjectEntry { path, size: 0 })
+        .collect()
 }
 
 fn history(revisions: &[WholeNoteRevision]) -> WholeNoteHistory {
@@ -45,11 +52,11 @@ fn revision_path_round_trips_hash_parent_and_lock_state() {
 fn patches_snapshots_and_malformed_names_are_not_revisions() {
     let grouped = group_whole_note_revisions(
         NOTES_PREFIX,
-        [
+        entries([
             format!("{NOTES_PREFIX}{ULID}/patches/1_actor.loro_patch"),
             format!("{NOTES_PREFIX}{ULID}/snapshots/1.loro_snapshot"),
             format!("{NOTES_PREFIX}{ULID}/whole/not-a-revision.md"),
-        ],
+        ]),
     );
     assert!(grouped.is_empty());
 }

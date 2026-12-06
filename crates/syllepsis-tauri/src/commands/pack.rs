@@ -130,6 +130,7 @@ pub fn import_pack_as_book(
         name: book.metadata.name.clone(),
         path: book_path.to_string_lossy().into(),
         open_warning: None,
+        sync_notice: None,
     };
     track_book_path(&app, &book_path)?;
     *lock_book(&state.book) = Some(book);

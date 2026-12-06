@@ -114,6 +114,9 @@ function BookPicker() {
   }, [reloadTrackedBooks]);
 
   const handleBookCreated = useCallback(async (info: BookInfo) => {
+    if (info.sync_notice) {
+      alert(info.sync_notice);
+    }
     await finishOpeningBook(info);
   }, [finishOpeningBook]);
 

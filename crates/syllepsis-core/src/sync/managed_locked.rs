@@ -22,11 +22,11 @@ use super::revisions::{
 };
 use super::state::WholeNoteBase;
 use super::{
-    cloud_path, ManagedCloudReport, ManagedCloudSyncEngine, ManagedCloudSyncState,
-    ManagedObjectListDepth, ManagedObjectStore,
+    cloud_path, loro::version_vector_includes, ManagedCloudReport, ManagedCloudSyncEngine,
+    ManagedCloudSyncState, ManagedObjectListDepth, ManagedObjectStore, EMPTY_VERSION_VECTOR_JSON,
 };
 use crate::crdt::ActorId;
-use crate::error::{CoreError, CoreResult};
+use crate::error::CoreResult;
 use crate::markdown::frontmatter;
 use crate::model::Note;
 use crate::pinlock::sidecar_hygiene::{purge_embedding_sidecar, reseed_locked_crdt_sidecar};
@@ -61,10 +61,7 @@ impl<S: ManagedObjectStore> ManagedCloudSyncEngine<'_, S> {
         let entries = self
             .store
             .list(&notes_prefix, ManagedObjectListDepth::Recursive)?;
-        Ok(group_whole_note_revisions(
-            &notes_prefix,
-            entries.into_iter().map(|entry| entry.path),
-        ))
+        Ok(group_whole_note_revisions(&notes_prefix, entries))
     }
 
     /// Run the exchange for every readable local note. Runs after the Loro steps so that an unlock's
@@ -96,12 +93,29 @@ impl<S: ManagedObjectStore> ManagedCloudSyncEngine<'_, S> {
             let decision =
                 decide_whole_note_exchange(Some(&local_side), history.as_ref(), base.as_deref());
             let local = LocalNoteFile { path, bytes, note };
+            // Under a keycheck conflict the two sides may hold ciphertext under different keys:
+            // moving whole files either way could leave a note no PIN on the receiving device opens.
+            let moves_whole_files = !matches!(
+                decision,
+                WholeNoteDecision::NotEngaged | WholeNoteDecision::InSync
+            );
+            if moves_whole_files && report.pinlock_keycheck_conflict {
+                continue;
+            }
             match (decision, head) {
                 (WholeNoteDecision::NotEngaged, head) => {
                     // Both plaintext: Loro owns the body, so the head counts as caught up with.
                     if let Some(head) = head {
                         record_base(state, &ulid, &head.file_sha256, head.pin_locked);
                     }
+                }
+                (WholeNoteDecision::InSync, Some(head))
+                    if head.size != local.bytes.len() as u64 =>
+                {
+                    // Same hash in the name, wrong size: an interrupted upload left a truncated
+                    // head that other devices refuse. Only this device holds the right bytes.
+                    let parent = Some(head.file_sha256.clone());
+                    self.upload_whole_note(actor, &local, parent, histories, state, report)?;
                 }
                 (WholeNoteDecision::InSync, _) => {
                     record_base(state, &ulid, &local_side.file_sha256, local_side.pin_locked);
@@ -110,11 +124,15 @@ impl<S: ManagedObjectStore> ManagedCloudSyncEngine<'_, S> {
                     self.upload_whole_note(actor, &local, parent_sha256, histories, state, report)?;
                 }
                 (WholeNoteDecision::AdoptHead, Some(head)) => {
-                    let remote = self.fetch_verified_revision(&ulid, &head)?;
+                    let Some(remote) = self.fetch_verified_revision(&ulid, &head, report)? else {
+                        continue;
+                    };
                     self.adopt_revision(actor, Some(&local), remote, state, report)?;
                 }
                 (WholeNoteDecision::Conflict, Some(head)) => {
-                    let remote = self.fetch_verified_revision(&ulid, &head)?;
+                    let Some(remote) = self.fetch_verified_revision(&ulid, &head, report)? else {
+                        continue;
+                    };
                     self.resolve_whole_note_conflict(
                         actor, &local, remote, histories, state, report,
                     )?;
@@ -136,8 +154,13 @@ impl<S: ManagedObjectStore> ManagedCloudSyncEngine<'_, S> {
         state: &mut ManagedCloudSyncState,
         report: &mut ManagedCloudReport,
     ) -> CoreResult<()> {
-        let remote = self.fetch_verified_revision(ulid, head)?;
-        self.adopt_revision(actor, None, remote, state, report)
+        if report.pinlock_keycheck_conflict {
+            return Ok(());
+        }
+        match self.fetch_verified_revision(ulid, head, report)? {
+            Some(remote) => self.adopt_revision(actor, None, remote, state, report),
+            None => Ok(()),
+        }
     }
 
     fn upload_whole_note(
@@ -169,6 +192,7 @@ impl<S: ManagedObjectStore> ManagedCloudSyncEngine<'_, S> {
                 file_sha256: file_sha256.clone(),
                 parent_sha256,
                 pin_locked,
+                size: local.bytes.len() as u64,
             });
         record_base(state, &ulid, &file_sha256, pin_locked);
         report.uploaded_whole_note_revisions.push(path);
@@ -256,6 +280,31 @@ impl<S: ManagedObjectStore> ManagedCloudSyncEngine<'_, S> {
             .map(Path::to_path_buf)
             .unwrap_or_else(|| self.book.root.clone());
         let target = directory.join(layout::note_filename(&remote.note.id));
+        let ulid = remote.note.id.ulid().to_string();
+        // A plain revision only announces an unlock; once Loro resumes, later edits arrive as
+        // patches while the head stays put, so its body may be stale. The cloud Loro history
+        // already holds the unlock diff (uploaded before the revision) and every later edit: take
+        // the body from it. Writing the revision's body instead would record the rollback of those
+        // edits as a new local op and upload it.
+        let (bytes_to_write, plain_doc) = if remote.note.is_pin_locked() {
+            (remote.bytes.clone(), None)
+        } else {
+            let mut doc = self.seed_loro_document_from_cloud(actor, &ulid, state)?;
+            if version_vector_includes(EMPTY_VERSION_VECTOR_JSON, &doc.version_vector_json()?)? {
+                // No Loro history at all: the revision is the only copy of the text.
+                doc.set_text(&remote.note.body);
+                (remote.bytes.clone(), Some(doc))
+            } else if doc.text() == remote.note.body {
+                (remote.bytes.clone(), Some(doc))
+            } else {
+                let mut current = remote.note.clone();
+                current.body = doc.text();
+                (
+                    frontmatter::serialize_note(&current)?.into_bytes(),
+                    Some(doc),
+                )
+            }
+        };
         if let Some(local) = local {
             if !local.note.is_pin_locked() && remote.note.is_pin_locked() {
                 let relative_path = self.book_relative(&local.path);
@@ -263,27 +312,23 @@ impl<S: ManagedObjectStore> ManagedCloudSyncEngine<'_, S> {
                 report.plaintext_moved_to_sync_trash.push(relative_path);
             }
         }
-        write_atomic(&target, &remote.bytes)?;
+        write_atomic(&target, &bytes_to_write)?;
         if let Some(local) = local {
             if local.path != target && local.path.exists() {
                 std::fs::remove_file(&local.path)?;
             }
         }
         self.book.store.refresh()?;
-        let ulid = remote.note.id.ulid().to_string();
         // The channel bypassed Loro, so the old sidecar is not a history of this body.
-        if remote.note.is_pin_locked() {
-            purge_embedding_sidecar(self.book, &remote.note.id)?;
-            reseed_locked_crdt_sidecar(self.book, &remote.note.id, &remote.note.body)?;
-        } else {
-            let mut doc = self.seed_loro_document_from_cloud(actor, &ulid, state)?;
-            if doc.text() != remote.note.body {
-                doc.set_text(&remote.note.body);
+        match plain_doc {
+            None => {
+                purge_embedding_sidecar(self.book, &remote.note.id)?;
+                reseed_locked_crdt_sidecar(self.book, &remote.note.id, &remote.note.body)?;
             }
-            write_atomic(
+            Some(doc) => write_atomic(
                 &layout::crdt_sidecar_path(&self.book.root, &remote.note.id),
                 &doc.snapshot()?,
-            )?;
+            )?,
         }
         record_base(
             state,
@@ -310,32 +355,31 @@ impl<S: ManagedObjectStore> ManagedCloudSyncEngine<'_, S> {
         Ok(())
     }
 
-    /// Download `revision` and check it is what its name claims, for note `ulid`. A mismatch is an
-    /// error, not a skip: writing it could replace a note with another note's file.
+    /// Download `revision` and check it is what its name claims, for note `ulid`. Unverifiable bytes
+    /// are never written (they could replace a note with a truncated file or another note's file);
+    /// the revision is reported and `None` returned, so this note waits and the rest of the book
+    /// still syncs. A failed download is still an error: retrying the pass can fix it.
     fn fetch_verified_revision(
         &self,
         ulid: &str,
         revision: &WholeNoteRevision,
-    ) -> CoreResult<VerifiedRevision> {
+        report: &mut ManagedCloudReport,
+    ) -> CoreResult<Option<VerifiedRevision>> {
         let bytes = self.store.get(&revision.path)?;
-        let invalid =
-            |reason: &str| CoreError::Sync(format!("cloud revision {} {reason}", revision.path));
-        if content_revision(&bytes) != revision.file_sha256 {
-            return Err(invalid("does not match its content hash"));
+        match verify_revision_bytes(ulid, revision, &bytes) {
+            Ok(note) => Ok(Some(VerifiedRevision {
+                revision: revision.clone(),
+                bytes,
+                note,
+            })),
+            Err(reason) => {
+                tracing::warn!(path = %revision.path, %reason, "skipping unverifiable cloud revision");
+                report
+                    .skipped_unverifiable_whole_note_revisions
+                    .push(format!("{}: {reason}", revision.path));
+                Ok(None)
+            }
         }
-        let text = std::str::from_utf8(&bytes).map_err(|_| invalid("is not UTF-8"))?;
-        let note = frontmatter::parse_note(text).map_err(|e| invalid(&e.to_string()))?;
-        if note.id.ulid() != ulid {
-            return Err(invalid("belongs to a different note"));
-        }
-        if note.is_pin_locked() != revision.pin_locked {
-            return Err(invalid("has a different lock state than its name"));
-        }
-        Ok(VerifiedRevision {
-            revision: revision.clone(),
-            bytes,
-            note,
-        })
     }
 
     /// Keep a remote plaintext variant in this device's sync trash, labelled like a conflict copy.
@@ -373,4 +417,24 @@ fn record_base(state: &mut ManagedCloudSyncState, ulid: &str, file_sha256: &str,
             pin_locked,
         },
     );
+}
+
+/// The note in `bytes`, if they are exactly what `revision`'s name promises for note `ulid`.
+fn verify_revision_bytes(
+    ulid: &str,
+    revision: &WholeNoteRevision,
+    bytes: &[u8],
+) -> Result<Note, String> {
+    if content_revision(bytes) != revision.file_sha256 {
+        return Err("does not match its content hash".into());
+    }
+    let text = std::str::from_utf8(bytes).map_err(|_| "is not UTF-8".to_string())?;
+    let note = frontmatter::parse_note(text).map_err(|e| e.to_string())?;
+    if note.id.ulid() != ulid {
+        return Err("belongs to a different note".into());
+    }
+    if note.is_pin_locked() != revision.pin_locked {
+        return Err("has a different lock state than its name".into());
+    }
+    Ok(note)
 }
