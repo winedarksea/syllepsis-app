@@ -1,0 +1,43 @@
+// Banners at the top of the workspace (and the app root) for problems no view reports itself.
+
+import { useEffect, useState } from 'react';
+import { api } from './lib/api';
+import type { NoteLoadIssue } from './types';
+
+export function NoteLoadIssuesBanner() {
+  const [issues, setIssues] = useState<NoteLoadIssue[]>([]);
+  const [dismissed, setDismissed] = useState(false);
+
+  useEffect(() => {
+    api.noteLoadIssues().then(setIssues).catch(console.error);
+  }, []);
+
+  if (dismissed || issues.length === 0) return null;
+
+  return (
+    <div className="note-load-issues-banner" role="alert">
+      <div className="note-load-issues-banner-text">
+        <strong>{issues.length}</strong> note file{issues.length === 1 ? '' : 's'} could not be
+        read and {issues.length === 1 ? 'was' : 'were'} left untouched on disk:
+        <ul>
+          {issues.map((issue) => (
+            <li key={issue.path}>
+              {issue.path} — {issue.error}
+            </li>
+          ))}
+        </ul>
+      </div>
+      <button type="button" onClick={() => setDismissed(true)}>Dismiss</button>
+    </div>
+  );
+}
+
+// Surfaces failures of fire-and-forget UI actions that have no view of their own to report in.
+export function DismissibleErrorBanner({ message, onDismiss }: { message: string; onDismiss: () => void }) {
+  return (
+    <div className="note-load-issues-banner" role="alert">
+      <div className="note-load-issues-banner-text">{message}</div>
+      <button type="button" onClick={onDismiss}>Dismiss</button>
+    </div>
+  );
+}

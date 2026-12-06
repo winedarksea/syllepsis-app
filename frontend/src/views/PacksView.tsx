@@ -7,6 +7,7 @@ import { api } from '../lib/api';
 import { useStore } from '../lib/store';
 import { PageHeader } from '../components/PageHeader';
 import { usePinLockStore, isPinRequiredError } from '../lib/pinLock';
+import { useWorkspaceNoticeStore } from '../workspaceNoticeStore';
 import type { ImportPreview, ImportReport, BookInfo, NoteResolution, LockedNoteHandling } from '../types';
 import './PacksView.css';
 
@@ -172,7 +173,8 @@ function ExportPanel({ categories, onNotice, onError }: PanelProps & { categorie
 }
 
 function ImportPanel({ localCategories, onNotice, onError }: PanelProps & { localCategories: string[] }) {
-  const { setBook, setCategories } = useStore();
+  const { setBook } = useStore();
+  const showWorkspaceNotice = useWorkspaceNoticeStore((s) => s.showWorkspaceNotice);
   const [path, setPath] = useState<string | null>(null);
   const [preview, setPreview] = useState<ImportPreview | null>(null);
   const [importMode, setImportMode] = useState<'merge' | 'new_book' | null>(null);
@@ -203,16 +205,6 @@ function ImportPanel({ localCategories, onNotice, onError }: PanelProps & { loca
       setBusy(false);
     }
   }, [onError]);
-
-  const resetImport = () => {
-    setPath(null);
-    setPreview(null);
-    setImportMode(null);
-    setSelected(new Set());
-    setMap({});
-    setResolutions({});
-    setReport(null);
-  };
 
   const toggle = (noteId: string) => setSelected((prev) => {
     const next = new Set(prev);
@@ -263,16 +255,16 @@ function ImportPanel({ localCategories, onNotice, onError }: PanelProps & { loca
     try {
       const info: BookInfo = await api.importPackAsBook(path, parentDir, bookName.trim());
       setBook(info);
-      const cats = await api.allCategories();
-      setCategories(cats);
-      onNotice(`Created book "${info.name}" from pack.`);
-      resetImport();
+      // setBook remounts the workspace and leaves this view, so this panel's notice state is
+      // gone; the workspace-level notice survives the swap and shows in the new book.
+      // The new workspace loads its own categories on mount.
+      showWorkspaceNotice(info.path, `Created book "${info.name}" from pack.`);
     } catch (e) {
       onError(String(e));
     } finally {
       setBusy(false);
     }
-  }, [path, preview, setBook, setCategories, onNotice, onError]);
+  }, [path, preview, setBook, showWorkspaceNotice, onError]);
 
   const selectableCount = useMemo(() => preview?.notes.length ?? 0, [preview]);
 

@@ -6,22 +6,30 @@ import DOMPurify, { type Config } from 'dompurify';
 
 // A deliberately broad-but-safe allowlist: enough for rendered code (spans/pre/code) and simple
 // diagrams (inline SVG), while DOMPurify removes scripts, event handlers, and dangerous URLs.
-// DOMPurify's default URI allowlist plus `syllepsis:` so note-to-note links survive for read mode
-// to navigate. Overriding ALLOWED_URI_REGEXP replaces the default wholesale, so the default safe
-// schemes are restated here; schemeless values (relative paths, fragments) stay allowed via the
-// trailing alternatives, while javascript:/data: still fail to match.
-const ALLOWED_LINK_URI_PATTERN =
-  /^(?:(?:(?:f|ht)tps?|mailto|tel|callto|sms|cid|xmpp|matrix|syllepsis):|[^a-z]|[a-z+.-]+(?:[^a-z+.:-]|$))/i;
-
-const CONFIG: Config = {
+const SHARED_CONFIG: Config = {
   USE_PROFILES: { html: true, svg: true },
   ADD_TAGS: ['use'],
   FORBID_TAGS: ['script', 'style', 'iframe', 'object', 'embed', 'form'],
   FORBID_ATTR: ['style'],
-  ALLOWED_URI_REGEXP: ALLOWED_LINK_URI_PATTERN,
 };
 
-/** Sanitize plugin-produced HTML (code blocks, SVG, etc.) into a string safe to inject. */
-export function sanitizeHtml(dirty: string): string {
-  return DOMPurify.sanitize(dirty, CONFIG);
+// DOMPurify's default URI allowlist plus `syllepsis:` so note-to-note links survive for read mode
+// to navigate. Overriding ALLOWED_URI_REGEXP replaces the default wholesale, so the default safe
+// schemes are restated here; schemeless values (relative paths, fragments) stay allowed via the
+// trailing alternatives, while javascript:/data: still fail to match.
+const NOTE_LINK_URI_PATTERN =
+  /^(?:(?:(?:f|ht)tps?|mailto|tel|callto|sms|cid|xmpp|matrix|syllepsis):|[^a-z]|[a-z+.-]+(?:[^a-z+.:-]|$))/i;
+
+const NOTE_CONFIG: Config = { ...SHARED_CONFIG, ALLOWED_URI_REGEXP: NOTE_LINK_URI_PATTERN };
+
+/** Sanitize the backend's rendered note HTML. Keeps `syllepsis:` note links, which the read-mode
+ * click router opens in-app. */
+export function sanitizeNoteHtml(dirty: string): string {
+  return DOMPurify.sanitize(dirty, NOTE_CONFIG);
+}
+
+/** Sanitize untrusted plugin output (code blocks, SVG, etc.). Uses DOMPurify's default URI
+ * allowlist: a plugin has no reason to emit in-app `syllepsis:` navigation links. */
+export function sanitizePluginHtml(dirty: string): string {
+  return DOMPurify.sanitize(dirty, SHARED_CONFIG);
 }

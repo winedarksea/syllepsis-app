@@ -1,0 +1,231 @@
+// Main workspace for an open book: sidebar, view switch, per-book lifecycle (PIN status,
+// plugin languages, sidebar refresh). App mounts it keyed by book path, so a book swap
+// remounts every per-book component.
+
+import { useCallback, useEffect, useState } from 'react';
+import { open as openDialog } from '@tauri-apps/plugin-dialog';
+import { useStore } from './lib/store';
+import { api } from './lib/api';
+import { Sidebar } from './components/Sidebar';
+import { BookView } from './views/BookView';
+import { UnsortedQueue } from './views/UnsortedQueue';
+import { CategoryView } from './views/CategoryView';
+import { SearchView } from './views/SearchView';
+import { GraphView } from './views/GraphView';
+import { WorldView } from './views/WorldView';
+import { PrivacyView } from './views/PrivacyView';
+import { TrashView } from './views/TrashView';
+import { PacksView } from './views/PacksView';
+import { TextImportView } from './views/text-import/TextImportView';
+import { Diagnostics } from './views/Diagnostics';
+import { StatsView } from './views/StatsView';
+import { StyleCardsView } from './views/StyleCardsView';
+import { SettingsView } from './views/SettingsView';
+import { Editor } from './editor/Editor';
+import { Icon } from './components/Icon';
+import { LlmJobTray } from './components/LlmJobTray';
+import { UnlockPinModal } from './components/UnlockPinModal';
+import { UnsavedEditNotice } from './editor/unsavedEditRecovery';
+import { WorkspaceNoticeBanner } from './WorkspaceNoticeBanner';
+import { DismissibleErrorBanner, NoteLoadIssuesBanner } from './workspaceBanners';
+import { usePinLockStore, startPinLockListener } from './lib/pinLock';
+import type { ClassificationKind, ObjectType } from './types';
+
+function readDesktopSidebarShell(): boolean {
+  return typeof window !== 'undefined' && window.matchMedia
+    ? window.matchMedia('(min-width: 901px)').matches
+    : true;
+}
+
+export function Workspace() {
+  const { view, editingNoteId, editingMode, setCategories, setUnsortedCount, openEditor, setPluginRenderLanguages, setPluginsLoaded } = useStore();
+  const mobileSidebarOpen = useStore((s) => s.sidebarOpen);
+  const setMobileSidebarOpen = useStore((s) => s.setSidebarOpen);
+  const desktopSidebarCollapsed = useStore((s) => s.desktopSidebarCollapsed);
+  const setDesktopSidebarCollapsed = useStore((s) => s.setDesktopSidebarCollapsed);
+  const [desktopSidebarShell, setDesktopSidebarShell] = useState(readDesktopSidebarShell);
+  const desktopSidebarHidden = desktopSidebarShell && desktopSidebarCollapsed;
+  const workspaceClassName = [
+    'workspace',
+    mobileSidebarOpen ? 'mobile-sidebar-open' : '',
+    desktopSidebarHidden ? 'desktop-sidebar-collapsed' : '',
+  ].filter(Boolean).join(' ');
+
+  // PIN-lock session status: fetch once on open, then stay current via the shared listener
+  // (unlocks/locks/idle-relock from any command land here). The status store outlives the
+  // workspace, so clear the previous book's status first: `refresh` keeps the old value on error.
+  // On close, cancel any pending unlock prompt so it cannot unlock the next book.
+  const refreshPinLock = usePinLockStore((s) => s.refresh);
+  useEffect(() => {
+    usePinLockStore.setState({ status: null });
+    startPinLockListener();
+    refreshPinLock();
+    return () => {
+      if (usePinLockStore.getState().modalOpen) usePinLockStore.getState().resolveModal(false);
+    };
+  }, [refreshPinLock]);
+
+  // Refresh sidebar data on view change (i.e. when returning from the editor). Entering the
+  // editor itself can't have changed anything yet, so skip the redundant fetch on that
+  // transition — it would otherwise refire on both the way in and the way out of every edit.
+  useEffect(() => {
+    if (view === 'editor') return;
+    api.allCategories().then(setCategories).catch(console.error);
+    api.unsortedNotes().then((ns) => setUnsortedCount(ns.length)).catch(console.error);
+  }, [view, setCategories, setUnsortedCount]);
+
+  useEffect(() => {
+    if (!mobileSidebarOpen) return;
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setMobileSidebarOpen(false);
+    };
+    window.addEventListener('keydown', handleEscape);
+    return () => window.removeEventListener('keydown', handleEscape);
+  }, [mobileSidebarOpen, setMobileSidebarOpen]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mediaQuery = window.matchMedia('(min-width: 901px)');
+    const handleChange = () => setDesktopSidebarShell(mediaQuery.matches);
+    handleChange();
+    mediaQuery.addEventListener('change', handleChange);
+    return () => mediaQuery.removeEventListener('change', handleChange);
+  }, []);
+
+  // Load the set of code languages that render plugins claim (once per workspace).
+  // setPluginsLoaded(true) on both success and error so the editor never waits forever.
+  useEffect(() => {
+    api
+      .listPlugins()
+      .then((plugins) => {
+        const languages = plugins
+          .filter((p) => p.kind === 'code_block_renderer')
+          .flatMap((p) => p.languages.map((l) => l.toLowerCase()));
+        setPluginRenderLanguages([...new Set(languages)]);
+      })
+      .catch(console.error)
+      .finally(() => setPluginsLoaded(true));
+  }, [setPluginRenderLanguages, setPluginsLoaded]);
+
+  const [workspaceActionError, setWorkspaceActionError] = useState<string | null>(null);
+
+  const handleNewNote = useCallback(async (type: ObjectType = 'note', classification?: ClassificationKind) => {
+    try {
+      const note = await api.createNote(type, '', undefined, classification ? { classification } : undefined);
+      openEditor(note.id, 'edit');
+    } catch (error) {
+      setWorkspaceActionError(`Could not create the note: ${String(error)}`);
+    }
+  }, [openEditor]);
+
+  const handleImportImage = useCallback(async () => {
+    try {
+      const selected = await openDialog({
+        multiple: false,
+        title: 'Import Picture or Drawing',
+        filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg'] }],
+      });
+      if (!selected || typeof selected !== 'string') return;
+      const note = await api.importImageObject(selected);
+      openEditor(note.id, 'edit');
+    } catch (error) {
+      setWorkspaceActionError(`Could not import the image: ${String(error)}`);
+    }
+  }, [openEditor]);
+
+  const handleNewDrawing = useCallback(async () => {
+    try {
+      const note = await api.createDrawing('Drawing');
+      openEditor(note.id, 'edit');
+    } catch (error) {
+      setWorkspaceActionError(`Could not create the drawing: ${String(error)}`);
+    }
+  }, [openEditor]);
+
+  return (
+    <div className={workspaceClassName}>
+      <UnlockPinModal />
+      <Sidebar
+        onNewNote={handleNewNote}
+        onImportImage={handleImportImage}
+        onNewDrawing={handleNewDrawing}
+        isMobileOpen={mobileSidebarOpen}
+        onClose={() => setMobileSidebarOpen(false)}
+        isDesktopCollapsed={desktopSidebarHidden}
+        onDesktopCollapse={() => setDesktopSidebarCollapsed(true)}
+      />
+      {desktopSidebarHidden && (
+        <button
+          className="desktop-sidebar-tab"
+          type="button"
+          onClick={() => setDesktopSidebarCollapsed(false)}
+          aria-label="Show navigation"
+          aria-expanded={!desktopSidebarCollapsed}
+        >
+          <Icon name="chevron_right" size={18} />
+        </button>
+      )}
+      {/* The editor and the master–detail Style Cards view have no PageHeader, so they keep the
+          floating toggle. Every other view renders an in-flow menu button via PageHeader. */}
+      {(view === 'editor' || view === 'style_cards') && (
+        <button
+          className="mobile-sidebar-toggle"
+          type="button"
+          onClick={() => setMobileSidebarOpen(true)}
+          aria-label="Open navigation"
+          aria-expanded={mobileSidebarOpen}
+        >
+          <Icon name="menu" size={22} />
+        </button>
+      )}
+      {mobileSidebarOpen && (
+        <button
+          className="mobile-sidebar-backdrop"
+          type="button"
+          aria-label="Close navigation"
+          onClick={() => setMobileSidebarOpen(false)}
+        />
+      )}
+      <main className="workspace-main">
+        <NoteLoadIssuesBanner />
+        <WorkspaceNoticeBanner />
+        {workspaceActionError && (
+          <DismissibleErrorBanner message={workspaceActionError} onDismiss={() => setWorkspaceActionError(null)} />
+        )}
+        {view === 'editor' && editingNoteId ? (
+          <Editor noteId={editingNoteId} initialMode={editingMode} />
+        ) : view === 'book' ? (
+          <BookView />
+        ) : view === 'category' ? (
+          <CategoryView />
+        ) : view === 'search' ? (
+          <SearchView />
+        ) : view === 'graph' ? (
+          <GraphView />
+        ) : view === 'worlds' ? (
+          <WorldView />
+        ) : view === 'privacy' ? (
+          <PrivacyView />
+        ) : view === 'trash' ? (
+          <TrashView />
+        ) : view === 'packs' ? (
+          <PacksView />
+        ) : view === 'text_import' ? (
+          <TextImportView />
+        ) : view === 'stats' ? (
+          <StatsView />
+        ) : view === 'style_cards' ? (
+          <StyleCardsView />
+        ) : view === 'settings' ? (
+          <SettingsView />
+        ) : view === 'diagnostics' ? (
+          <Diagnostics />
+        ) : (
+          <UnsortedQueue />
+        )}
+      </main>
+      <LlmJobTray />
+      <UnsavedEditNotice />
+    </div>
+  );
+}

@@ -26,7 +26,7 @@ iOS is deferred (no Apple developer account currently).
 | CRDT sync | [Loro](https://github.com/loro-dev/loro) (primary, implemented behind the `loro` feature); LWW-register default always compiled; Automerge as backup |
 | Markdown parsing | pulldown-cmark |
 | Serialization | serde_yaml |
-| Git integration | git2 |
+| Git integration | git CLI via `app/git.rs` (no git2 crate) |
 
 Decision: Loro as the primary CRDT, with Automerge as the backup if we run into issues. Markdown is source of truth with CRDT sidecar, per note (perhaps with a book level registry as well).
 For markdown edited externally of the CRDT, last edit timestamp should be checked to make sure this isn't an old change, then the set of diffs pulled in as single new CRDT update.

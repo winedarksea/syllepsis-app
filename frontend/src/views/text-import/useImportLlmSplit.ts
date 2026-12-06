@@ -118,10 +118,10 @@ export function useImportLlmSplit({ backendItems, previewGeneration, onError, on
         if (outcome.kind === 'stale') break;
         const finished = outcome.job;
         setJobs((current) => ({ ...current, [chunk.index]: finished }));
-        if (finished.status === 'complete' && finished.proposed.length > 0) {
-          setProposalChecks((current) =>
-            current[chunk.index] ? current : { ...current, [chunk.index]: finished.proposed.map(() => true) },
-          );
+        if (finished.status === 'complete') {
+          // A (re-)run is a new set of proposals: checks from an earlier run would point at
+          // different proposals and leave new ones without a check, so start every one checked.
+          setProposalChecks((current) => ({ ...current, [chunk.index]: finished.proposed.map(() => true) }));
         }
       }
     } catch (e) {
@@ -165,23 +165,6 @@ export function useImportLlmSplit({ backendItems, previewGeneration, onError, on
     onChoiceEdited();
   }, [jobs, onChoiceEdited]);
 
-  /**
-   * Unchecks proposals that were already saved, so a retry after a partial commit does not save
-   * them again. Does not count as a preview edit: the saved notes are the record of this choice.
-   */
-  const uncheckSavedProposals = useCallback((savedProposals: { chunkIndex: number; proposalIndex: number }[]) => {
-    setProposalChecks((current) => {
-      const next = { ...current };
-      savedProposals.forEach(({ chunkIndex, proposalIndex }) => {
-        const jobProposals = jobs[chunkIndex]?.proposed ?? [];
-        const checks = [...(next[chunkIndex] ?? jobProposals.map(() => true))];
-        checks[proposalIndex] = false;
-        next[chunkIndex] = checks;
-      });
-      return next;
-    });
-  }, [jobs]);
-
   const chunkByPosition = useMemo(() => {
     const map = new Map<number, TextImportLlmChunk>();
     chunks?.forEach((chunk) => chunk.item_indices.forEach((position) => map.set(position, chunk)));
@@ -193,6 +176,6 @@ export function useImportLlmSplit({ backendItems, previewGeneration, onError, on
     promptOverride, setPromptOverride, chunkMaxChars, setChunkMaxChars,
     chunks, jobs, chunkSides, proposalChecks, chunkByPosition,
     running, progress,
-    reset, runAll, runChunk, cancel, setSide, setProposalCheck, uncheckSavedProposals,
+    reset, runAll, runChunk, cancel, setSide, setProposalCheck,
   };
 }

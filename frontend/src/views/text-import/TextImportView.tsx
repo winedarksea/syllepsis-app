@@ -8,7 +8,6 @@ import type {
   NoteDto,
   PluginDescriptor,
   TextImportOptions,
-  TextImportFrontmatter,
   TextImportPlacement,
   TextImportPreview,
   TextImportPreviewItem,
@@ -24,50 +23,20 @@ import {
   type ImportCommitEntry,
 } from './assembleImportCommitItems';
 import * as commitOutcome from './commitOutcome';
+import { remainingItemsAfterPartialCommit } from './partialCommitRemainder';
 import { useImportLlmSplit } from './useImportLlmSplit';
 import {
   toBackendImportItem,
   toEditableImportItems,
   type EditableImportItem,
 } from './previewItemKeys';
+import { DEFAULT_OPTIONS, TEXT_FILTER, frontmatterSummary } from './textImportDefaults';
 import './TextImportView.css';
 
 const DISCARD_PREVIEW_EDITS_PROMPT =
   'Replacing the preview discards your edits to it (titles, bodies, removed notes, categories, AI choices). Continue?';
 const COMMIT_SUCCEEDED_LOCK_REASON =
   'These notes were imported. Re-run the preview to import again.';
-
-/// One-line summary of the file-level frontmatter applied to every imported note, e.g.
-/// "created 2024-01-02 · 3 tags · status done · 2 aliases". Empty string when nothing applies.
-function frontmatterSummary(fm: TextImportFrontmatter | null | undefined): string {
-  if (!fm) return '';
-  const parts: string[] = [];
-  if (fm.created) parts.push(`created ${fm.created.slice(0, 10)}`);
-  if (fm.updated) parts.push(`updated ${fm.updated.slice(0, 10)}`);
-  if (fm.tags.length) parts.push(`${fm.tags.length} tag${fm.tags.length === 1 ? '' : 's'}`);
-  if (fm.status) parts.push(`status ${fm.status.replace(/_/g, ' ')}`);
-  if (fm.aliases.length) parts.push(`${fm.aliases.length} alias${fm.aliases.length === 1 ? '' : 'es'}`);
-  return parts.join(' · ');
-}
-
-const TEXT_FILTER = [
-  { name: 'Text or Markdown', extensions: ['txt', 'md', 'markdown'] },
-  { name: 'All files', extensions: ['*'] },
-];
-
-const DEFAULT_OPTIONS: TextImportOptions = {
-  split_mode: 'smart',
-  detect_headings: true,
-  detect_lists: true,
-  detect_tables: true,
-  detect_code_blocks: true,
-  convert_indented_lists: false,
-  outline_promote_min_lines: 6,
-  outline_promote_min_chars: 400,
-  outline_promote_max_depth: 3,
-  outline_category_min_children: 2,
-  outline_group_loose_lines: true,
-};
 
 /** Previews beyond this many items render compact cards behind a "show all" gate. */
 const LARGE_PREVIEW_THRESHOLD = 800;
@@ -92,7 +61,8 @@ export function TextImportView() {
   /** Bumped per applied preview; keys items and remounts per-preview panels. */
   const [previewGeneration, setPreviewGeneration] = useState(0);
   const [previewHasEdits, setPreviewHasEdits] = useState(false);
-  /** Set only after a fully successful commit: re-committing the same preview would duplicate notes. */
+  /** Set after a fully successful commit, or a part-way one whose saved notes cannot be traced
+   * back to the preview: re-committing would then duplicate notes. */
   const [commitLockReason, setCommitLockReason] = useState<string | null>(null);
 
   useEffect(() => {
@@ -118,7 +88,6 @@ export function TextImportView() {
     onChoiceEdited: markPreviewEdited,
   });
   const resetLlmState = llmSplit.reset;
-  const uncheckSavedProposals = llmSplit.uncheckSavedProposals;
 
   const applyPreview = useCallback((nextPreview: TextImportPreview) => {
     const nextGeneration = previewGeneration + 1;
@@ -268,19 +237,29 @@ export function TextImportView() {
     || (placementMode === 'after_note' && !placementNoteId);
 
   /**
-   * Drops saved items from the preview so a retry cannot save them twice. Editable items are removed
-   * by key and reset the AI split (positions shift); saved AI proposals are only unchecked.
+   * After a part-way failure, keeps exactly the unsaved notes as a fresh, editable preview so a
+   * retry cannot save any note twice (see remainingItemsAfterPartialCommit).
    */
-  const removeSavedCommitEntries = useCallback((savedEntries: ImportCommitEntry[]) => {
-    const { savedItemKeys, savedProposals } = commitOutcome.partitionSavedCommitEntries(savedEntries);
-    if (savedItemKeys.size > 0) {
-      setItems((current) => current.filter((item) => !savedItemKeys.has(item.preview_item_key)));
-      setPreviewHasEdits(true);
-      resetLlmState();
-    } else if (savedProposals.length > 0) {
-      uncheckSavedProposals(savedProposals);
-    }
-  }, [resetLlmState, uncheckSavedProposals]);
+  const replacePreviewWithUnsavedRemainder = useCallback((savedEntries: ImportCommitEntry[]) => {
+    const nextGeneration = previewGeneration + 1;
+    const remainingItems = remainingItemsAfterPartialCommit(
+      {
+        items,
+        chunkByPosition: llmSplit.chunkByPosition,
+        chunkSides: llmSplit.chunkSides,
+        llmJobs: llmSplit.jobs,
+        proposalChecks: llmSplit.proposalChecks,
+      },
+      commitEntries,
+      savedEntries,
+      nextGeneration,
+    );
+    setPreviewGeneration(nextGeneration);
+    setItems(remainingItems);
+    // The remainder cannot be reproduced by re-running the preview, so it counts as edited.
+    setPreviewHasEdits(true);
+    resetLlmState();
+  }, [commitEntries, items, llmSplit.chunkByPosition, llmSplit.chunkSides, llmSplit.jobs, llmSplit.proposalChecks, previewGeneration, resetLlmState]);
 
   const commitImport = useCallback(async () => {
     if (!preview || commitDisabled) return;
@@ -301,12 +280,14 @@ export function TextImportView() {
     }
     const messages: string[] = [];
     try {
-      if (report.failure && commitOutcome.partialCommitLocksPreview(report, commitEntries)) {
-        // Items stay visible: a retry would re-save AI-split text, so only a re-run may import more.
-        setCommitLockReason(commitOutcome.lockedPartialCommitReason(report));
-        messages.push(commitOutcome.lockedPartialImportMessage(report));
+      if (report.failure && report.imported.length > 0) {
+        // Lock before resolving the report: if the saved positions cannot be traced back (the
+        // call below throws), the preview must not stay retryable with saved notes still in it.
+        setCommitLockReason(commitOutcome.unmatchedPartialCommitLockReason(report));
+        replacePreviewWithUnsavedRemainder(savedCommitEntriesFor(report.imported_item_positions, commitEntries));
+        setCommitLockReason(null);
+        messages.push(commitOutcome.partialImportMessage(report));
       } else if (report.failure) {
-        removeSavedCommitEntries(savedCommitEntriesFor(report.imported_item_positions, commitEntries));
         messages.push(commitOutcome.partialImportMessage(report));
       } else {
         // Every item is on disk; another Import of this preview would duplicate all of them.
@@ -331,7 +312,7 @@ export function TextImportView() {
       setError(messages.length > 0 ? messages.join(' ') : null);
       setBusy(false);
     }
-  }, [commitDisabled, commitEntries, commitItems, openEditor, placement, preview, removeSavedCommitEntries, setCategories, setUnsortedCount]);
+  }, [commitDisabled, commitEntries, commitItems, openEditor, placement, preview, replacePreviewWithUnsavedRemainder, setCategories, setUnsortedCount]);
 
   const existingCategoryNames = useMemo(() => categories.map((c) => c.name), [categories]);
   const knownCategoryNames = useMemo(() => {

@@ -1,0 +1,199 @@
+// Commit outcomes that leave part of a preview unsaved, and AI-split choices that feed the payload.
+
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { TextImportView } from './text-import/TextImportView';
+import { useStore } from '../lib/store';
+import { assembleImportCommitItems } from './text-import/assembleImportCommitItems';
+import { remainingItemsAfterPartialCommit } from './text-import/partialCommitRemainder';
+import {
+  AVAILABLE_IMPORT_SPLIT_ROUTE,
+  commitReport,
+  committedTitles,
+  job,
+  preview,
+  previewItem,
+  stubInMemoryLocalStorage,
+  stubTextImportApiDefaults,
+} from './text-import/textImportTestFixtures';
+
+const apiMocks = vi.hoisted(() => ({
+  listNotes: vi.fn(),
+  listPlugins: vi.fn(),
+  llmRouteStatuses: vi.fn(),
+  previewTextImport: vi.fn(),
+  commitTextImport: vi.fn(),
+  suggestTextImportCategories: vi.fn(),
+  chunkTextImportForLlm: vi.fn(),
+  enqueueImportLlmChunk: vi.fn(),
+  getImportLlmJob: vi.fn(),
+  clearImportLlmJobs: vi.fn(),
+  allCategories: vi.fn(),
+  unsortedNotes: vi.fn(),
+}));
+
+vi.mock('../lib/api', () => ({ api: apiMocks }));
+vi.mock('@tauri-apps/plugin-dialog', () => ({ open: vi.fn() }));
+vi.mock('../components/Icon', () => ({
+  Icon: ({ name }: { name: string }) => <span aria-hidden="true">{name}</span>,
+}));
+
+beforeEach(() => {
+  stubInMemoryLocalStorage(vi.stubGlobal);
+  useStore.setState({ categories: [], openEditor: vi.fn() });
+  stubTextImportApiDefaults(apiMocks);
+  apiMocks.llmRouteStatuses.mockResolvedValue([AVAILABLE_IMPORT_SPLIT_ROUTE]);
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  // Reset, not clear: a test that fails early must not leave queued mockResolvedValueOnce values.
+  vi.resetAllMocks();
+  vi.restoreAllMocks();
+});
+
+async function previewText(titles: string[]) {
+  apiMocks.previewTextImport.mockResolvedValueOnce(preview(titles));
+  fireEvent.change(screen.getByPlaceholderText(/Paste plain text/), { target: { value: 'source' } });
+  fireEvent.click(screen.getByRole('button', { name: /Preview import/ }));
+  await screen.findByText(`${titles.length} note${titles.length === 1 ? '' : 's'} ready.`, { exact: false });
+}
+
+/** One chunk per preview item, so chunk N holds exactly item N. */
+function chunkEachItemSeparately(titles: string[]) {
+  apiMocks.chunkTextImportForLlm.mockResolvedValue(
+    titles.map((title, index) => ({ index, heading: null, text: title, item_indices: [index], warnings: [] })),
+  );
+}
+
+function completeJobsProposing(proposalTitles: string[]) {
+  apiMocks.enqueueImportLlmChunk.mockImplementation(async (request: { chunk_index: number }) => ({
+    ...job('complete', proposalTitles),
+    chunk_index: request.chunk_index,
+  }));
+}
+
+async function runAiSplit(expectedChunkCount: number) {
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Enable' }));
+  fireEvent.click(await screen.findByRole('button', { name: /Run AI split/ }));
+  await waitFor(() => expect(screen.getAllByRole('radio', { name: /AI proposal/ })).toHaveLength(expectedChunkCount));
+}
+
+describe('TextImportView AI split re-run', () => {
+  it('commits every proposal of a re-run chunk, even after an earlier run had unchecks', async () => {
+    chunkEachItemSeparately(['Alpha']);
+    completeJobsProposing(['First one', 'First two']);
+    render(<TextImportView />);
+    await previewText(['Alpha']);
+    await runAiSplit(1);
+    fireEvent.click(screen.getByRole('radio', { name: /AI proposal/ }));
+    fireEvent.click(screen.getByRole('checkbox', { name: /First one/ }));
+
+    completeJobsProposing(['Second one', 'Second two', 'Second three']);
+    fireEvent.click(screen.getByRole('button', { name: 'Re-run' }));
+    await screen.findByText(/Second three/);
+    for (const checkbox of screen.getAllByRole('checkbox', { name: /Second/ })) {
+      expect((checkbox as HTMLInputElement).checked).toBe(true);
+    }
+
+    fireEvent.click(screen.getByRole('button', { name: /Import 3 notes/ }));
+    await waitFor(() => expect(apiMocks.commitTextImport).toHaveBeenCalledTimes(1));
+    expect(committedTitles(apiMocks.commitTextImport, 0)).toEqual(['Second one', 'Second two', 'Second three']);
+  });
+});
+
+describe('TextImportView part-way failure with an AI split', () => {
+  it('keeps exactly the unsaved notes editable, so a retry saves no note twice', async () => {
+    chunkEachItemSeparately(['Alpha', 'Beta', 'Gamma']);
+    completeJobsProposing(['Proposal one', 'Proposal two']);
+    apiMocks.commitTextImport
+      .mockResolvedValueOnce(commitReport({
+        imported: ['n1'],
+        imported_item_positions: [0],
+        failure: { item_position: 1, message: 'disk full' },
+      }))
+      .mockResolvedValueOnce(commitReport({ imported: ['n2', 'n3', 'n4'], imported_item_positions: [0, 1, 2] }));
+    render(<TextImportView />);
+    await previewText(['Alpha', 'Beta', 'Gamma']);
+    await runAiSplit(3);
+    // Chunk 0 takes its two AI proposals: payload is [Proposal one, Proposal two, Beta, Gamma].
+    fireEvent.click(screen.getAllByRole('radio', { name: /AI proposal/ })[0]);
+    fireEvent.click(screen.getByRole('button', { name: /Import 4 notes/ }));
+
+    await screen.findByText(/Imported 1 note before the import stopped: disk full/);
+    // The saved proposal is gone; the AI-replaced original must not come back as an importable note.
+    expect(screen.queryByDisplayValue('Proposal one')).toBeNull();
+    expect(screen.queryByDisplayValue('Alpha')).toBeNull();
+    expect(screen.getByDisplayValue('Proposal two')).toBeTruthy();
+    expect(screen.getByDisplayValue('Beta')).toBeTruthy();
+    expect(screen.getByDisplayValue('Gamma')).toBeTruthy();
+    const retryButton = screen.getByRole('button', { name: /Import 3 notes/ });
+    expect(retryButton.hasAttribute('disabled')).toBe(false);
+
+    fireEvent.click(retryButton);
+    await waitFor(() => expect(apiMocks.commitTextImport).toHaveBeenCalledTimes(2));
+    expect(committedTitles(apiMocks.commitTextImport, 1)).toEqual(['Proposal two', 'Beta', 'Gamma']);
+  });
+
+  it('drops chunk originals whose AI side was chosen even when every proposal was saved', async () => {
+    chunkEachItemSeparately(['Alpha', 'Beta']);
+    completeJobsProposing(['Proposal one']);
+    apiMocks.commitTextImport.mockResolvedValueOnce(commitReport({
+      imported: ['n1'],
+      imported_item_positions: [0],
+      failure: { item_position: 1, message: 'disk full' },
+    }));
+    render(<TextImportView />);
+    await previewText(['Alpha', 'Beta']);
+    await runAiSplit(2);
+    fireEvent.click(screen.getAllByRole('radio', { name: /AI proposal/ })[0]);
+    fireEvent.click(screen.getByRole('button', { name: /Import 2 notes/ }));
+
+    await screen.findByText(/Imported 1 note before the import stopped/);
+    expect(screen.queryByDisplayValue('Alpha')).toBeNull();
+    expect(screen.getByDisplayValue('Beta')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Import 1 note/ }).hasAttribute('disabled')).toBe(false);
+  });
+});
+
+describe('TextImportView part-way failure with an unmatched report', () => {
+  it('locks Import when the saved positions cannot be traced back to the preview', async () => {
+    apiMocks.commitTextImport.mockResolvedValueOnce(commitReport({
+      imported: ['n1'],
+      imported_item_positions: [5],
+      failure: { item_position: 1, message: 'disk full' },
+    }));
+    render(<TextImportView />);
+    await previewText(['Alpha', 'Beta']);
+    fireEvent.click(screen.getByRole('button', { name: /Import 2 notes/ }));
+
+    await screen.findByText(/updating the preview failed/);
+    expect(screen.getByRole('button', { name: /Import 2 notes/ }).hasAttribute('disabled')).toBe(true);
+    expect(screen.getByText(/could not be matched to this preview/)).toBeTruthy();
+  });
+});
+
+describe('remainingItemsAfterPartialCommit', () => {
+  it('keeps switched-off items, drops declined proposals, and re-keys under the next generation', () => {
+    const selection = {
+      items: [
+        { ...previewItem(0, 'Alpha'), accepted: true, preview_item_key: '1:0' },
+        { ...previewItem(1, 'Beta'), accepted: false, preview_item_key: '1:1' },
+        { ...previewItem(2, 'Gamma'), accepted: true, preview_item_key: '1:2' },
+      ],
+      chunkByPosition: new Map([[2, { index: 0, heading: null, text: 'Gamma', item_indices: [2], warnings: [] }]]),
+      chunkSides: { 0: 'ai' as const },
+      llmJobs: { 0: job('complete', ['Kept proposal', 'Declined proposal', 'Saved proposal']) },
+      proposalChecks: { 0: [true, false, true] },
+    };
+    const sentEntries = assembleImportCommitItems(selection);
+    expect(sentEntries.map((entry) => entry.item.title)).toEqual(['Alpha', 'Kept proposal', 'Saved proposal']);
+
+    const remaining = remainingItemsAfterPartialCommit(selection, sentEntries, [sentEntries[0], sentEntries[2]], 2);
+    expect(remaining.map((item) => [item.title, item.accepted, item.preview_item_key, item.index])).toEqual([
+      ['Beta', false, '2:0', 0],
+      ['Kept proposal', true, '2:1', 1],
+    ]);
+  });
+});

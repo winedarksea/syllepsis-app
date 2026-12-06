@@ -12,7 +12,7 @@ export interface ImportCommitSelection {
 
 /**
  * Where a payload item came from. The backend's saved-item report names payload positions, and the
- * view needs this link to drop saved items from the preview (or uncheck saved AI proposals).
+ * view needs this link to drop saved items (editable or AI proposal) from the preview.
  */
 export type ImportCommitSource =
   | { kind: 'editable_item'; preview_item_key: string }
@@ -21,6 +21,21 @@ export type ImportCommitSource =
 export interface ImportCommitEntry {
   item: TextImportPreviewItem;
   source: ImportCommitSource;
+}
+
+/**
+ * True when a chunk's checked AI proposals replace its deterministic items: the AI side is
+ * selected and its job completed with at least one proposal.
+ */
+export function chunkTakesAiProposals(
+  chunk: TextImportLlmChunk,
+  chunkSides: Record<number, ChunkSide>,
+  llmJobs: Record<number, ImportLlmJobResult>,
+): boolean {
+  const job = llmJobs[chunk.index];
+  return (chunkSides[chunk.index] ?? 'deterministic') === 'ai'
+    && job?.status === 'complete'
+    && job.proposed.length > 0;
 }
 
 /**
@@ -40,12 +55,7 @@ export function assembleImportCommitItems({
   items.forEach((item, position) => {
     const chunk = chunkByPosition.get(position);
     const job = chunk ? llmJobs[chunk.index] : undefined;
-    const aiWins =
-      chunk !== undefined
-      && (chunkSides[chunk.index] ?? 'deterministic') === 'ai'
-      && job?.status === 'complete'
-      && job.proposed.length > 0;
-    if (chunk && aiWins && job) {
+    if (chunk && job && chunkTakesAiProposals(chunk, chunkSides, llmJobs)) {
       if (consumedChunks.has(chunk.index)) return;
       consumedChunks.add(chunk.index);
       const checks = proposalChecks[chunk.index] ?? job.proposed.map(() => true);

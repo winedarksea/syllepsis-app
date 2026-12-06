@@ -53,12 +53,26 @@ describe('passBiometricGateIfAvailable', () => {
     await expect(passBiometricGateIfAvailable('Unlock this book')).resolves.toBe(false);
   });
 
-  it('lets mobile through when no biometric sensor is present, as documented', async () => {
-    setUserAgent(ANDROID_USER_AGENT);
+  // Any unavailable status on mobile (no sensor, not enrolled, lockout) sends the user to the PIN:
+  // the remembered key is never released without a passed check.
+  it.each([
+    ['no sensor', ANDROID_USER_AGENT, { isAvailable: false, biometryType: 0, errorCode: 'biometryNotAvailable' }],
+    ['no sensor, no error code', ANDROID_USER_AGENT, { isAvailable: false, biometryType: 0 }],
+    ['lockout', IPHONE_USER_AGENT, { isAvailable: false, biometryType: 2, errorCode: 'biometryLockout', error: 'locked' }],
+    ['not enrolled', IPHONE_USER_AGENT, { isAvailable: false, biometryType: 2, errorCode: 'biometryNotEnrolled' }],
+  ])('fails closed on mobile when biometrics are unavailable (%s)', async (_label, userAgent, status) => {
+    setUserAgent(userAgent);
+    biometricPluginMock.checkStatus.mockResolvedValue(status);
+
+    await expect(passBiometricGateIfAvailable('Unlock this book')).resolves.toBe(false);
+    expect(biometricPluginMock.authenticate).not.toHaveBeenCalled();
+  });
+
+  it('lets desktop through when the plugin reports biometrics unavailable', async () => {
+    setUserAgent(DESKTOP_USER_AGENT);
     biometricPluginMock.checkStatus.mockResolvedValue({ isAvailable: false, biometryType: 0 });
 
     await expect(passBiometricGateIfAvailable('Unlock this book')).resolves.toBe(true);
-    expect(biometricPluginMock.authenticate).not.toHaveBeenCalled();
   });
 
   it('passes on mobile when the user authenticates', async () => {
