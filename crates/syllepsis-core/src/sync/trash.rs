@@ -82,12 +82,64 @@ pub fn purge_expired_sync_trash(
         let Some(trashed_at) = trashed_at_from_name(&name) else {
             continue;
         };
-        if now >= trashed_at + retention && entry.file_type()?.is_file() {
+        // A retention past chrono's representable range means "never", not a panic.
+        let Some(purge_due_at) = trashed_at.checked_add_signed(retention) else {
+            continue;
+        };
+        if now >= purge_due_at && entry.file_type()?.is_file() {
             std::fs::remove_file(entry.path())?;
             purged.push(name);
         }
     }
     Ok(purged)
+}
+
+/// One file [`move_to_sync_trash`] put in the sync trash.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SyncTrashEntry {
+    pub path: PathBuf,
+    /// The book-relative path it was trashed from, rebuilt from the flattened file name. Only
+    /// approximate when the original path itself contained the flattening separator.
+    pub original_relative_path: String,
+}
+
+/// Every regular file in the sync trash whose name carries a trash timestamp, so callers that
+/// must not lose track of trashed notes (the orphan-asset sweep) can read them.
+pub fn list_sync_trash_entries(book_root: &Path) -> CoreResult<Vec<SyncTrashEntry>> {
+    let entries = match std::fs::read_dir(sync_trash_dir(book_root)) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(e.into()),
+    };
+    let mut listed = Vec::new();
+    for entry in entries {
+        let entry = entry?;
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if trashed_at_from_name(&name).is_none() || !entry.file_type()?.is_file() {
+            continue;
+        }
+        let Some((_, flattened_path)) = name.split_once('-') else {
+            continue;
+        };
+        listed.push(SyncTrashEntry {
+            path: entry.path(),
+            original_relative_path: without_collision_suffix(flattened_path)
+                .replace(FLATTENED_PATH_SEPARATOR, "/"),
+        });
+    }
+    Ok(listed)
+}
+
+/// Drop the `.<n>` that [`move_to_sync_trash`] appends on a same-millisecond collision.
+fn without_collision_suffix(flattened_path: &str) -> &str {
+    match flattened_path.rsplit_once('.') {
+        Some((stem, suffix))
+            if !suffix.is_empty() && suffix.bytes().all(|byte| byte.is_ascii_digit()) =>
+        {
+            stem
+        }
+        _ => flattened_path,
+    }
 }
 
 fn trashed_at_from_name(name: &str) -> Option<DateTime<Utc>> {
@@ -165,6 +217,27 @@ mod tests {
         assert!(!old.exists());
         assert!(new.exists());
         assert!(foreign.exists());
+    }
+
+    #[test]
+    fn retention_past_the_representable_range_never_purges_and_never_panics() {
+        let dir = tempfile::tempdir().unwrap();
+        let now = Utc::now();
+        std::fs::write(dir.path().join("old.md"), b"old").unwrap();
+        let old = move_to_sync_trash(
+            dir.path(),
+            &dir.path().join("old.md"),
+            "old.md",
+            now - Duration::days(400),
+        )
+        .unwrap();
+        // About 274,000 years: `try_days` accepts it, but `trashed_at + retention` overflows chrono.
+        let retention = Duration::try_days(100_000_000).unwrap();
+
+        let purged = purge_expired_sync_trash(dir.path(), retention, now).unwrap();
+
+        assert!(purged.is_empty());
+        assert!(old.exists());
     }
 
     #[test]

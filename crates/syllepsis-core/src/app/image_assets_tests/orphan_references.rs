@@ -6,7 +6,7 @@ use crate::app::commands::create_note;
 use crate::id::NoteId;
 use crate::model::World;
 
-fn import_png(book: &Book, scratch: &Path, name: &str) -> String {
+pub(super) fn import_png(book: &Book, scratch: &Path, name: &str) -> String {
     let source = scratch.join(name);
     image::DynamicImage::new_rgb8(3, 2)
         .save_with_format(&source, image::ImageFormat::Png)
@@ -16,7 +16,7 @@ fn import_png(book: &Book, scratch: &Path, name: &str) -> String {
         .relative_path
 }
 
-fn note_with_body(book: &Book, title: &str, body: &str) -> Note {
+pub(super) fn note_with_body(book: &Book, title: &str, body: &str) -> Note {
     let dto = create_note(book, ObjectType::Note, title, None).unwrap();
     let mut note = book
         .store
@@ -27,7 +27,7 @@ fn note_with_body(book: &Book, title: &str, body: &str) -> Note {
     note
 }
 
-fn note_path(book: &Book, note: &Note) -> std::path::PathBuf {
+pub(super) fn note_path(book: &Book, note: &Note) -> std::path::PathBuf {
     book.root
         .join(crate::storage::layout::note_filename(&note.id))
 }
@@ -37,7 +37,7 @@ fn sweep_long_after_grace(book: &Book) {
     delete_orphaned_assets_as_of(book, far_future).unwrap();
 }
 
-fn book_key() -> crate::pinlock::BookKey {
+pub(super) fn book_key() -> crate::pinlock::BookKey {
     crate::pinlock::BookKey::new([7u8; 32], "test0001".to_string())
 }
 

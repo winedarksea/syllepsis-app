@@ -11,6 +11,9 @@ use crate::model::{AssetMetadata, Note, ObjectType};
 use crate::storage::{write_atomic, Book, NoteStore};
 use crate::sync::{assign_asset_uuid, AssetRegistry};
 
+mod asset_references;
+use asset_references::{collect_every_asset_reference, AssetReferences};
+
 const ASSETS_DIRECTORY: &str = "assets";
 const SUPPORTED_RASTER_EXTENSIONS: &[&str] = &["png", "jpg", "gif", "webp"];
 
@@ -350,36 +353,15 @@ fn delete_orphaned_assets_as_of(
         });
     }
 
-    let notes = book.store.read_all_notes()?;
-    // `read_all_notes` silently omits files that fail to parse; their references are unknown.
-    let load_issues = book.store.load_issues();
-    if !load_issues.is_empty() {
-        return Ok(OrphanAssetSweep::Skipped {
-            reason: format!("{} note file(s) could not be parsed", load_issues.len()),
-        });
+    let mut references = AssetReferences::default();
+    if let Err(reason) = collect_every_asset_reference(book, &mut references)? {
+        tracing::warn!("orphan asset sweep skipped, nothing deleted: {reason}");
+        return Ok(OrphanAssetSweep::Skipped { reason });
     }
-    // Errors on any unparseable commentary file, which also aborts before deleting anything.
-    let commentary_notes = book.read_all_commentary_notes()?;
-
-    let mut referenced_uuids = std::collections::HashSet::new();
-    let mut referenced_paths = std::collections::HashSet::new();
-    for note in notes.iter().chain(commentary_notes.iter()) {
-        if let Some(asset) = &note.asset {
-            referenced_uuids.insert(asset.uuid.clone());
-        }
-        let Some(inline_paths) = inline_asset_references_of(note) else {
-            return Ok(OrphanAssetSweep::Skipped {
-                reason: format!(
-                    "PIN-locked note '{}' has no recorded asset references",
-                    note.id
-                ),
-            });
-        };
-        referenced_paths.extend(inline_paths);
-    }
-    for world in book.store.worlds()? {
-        referenced_uuids.extend(world.backdrop);
-    }
+    let AssetReferences {
+        uuids: referenced_uuids,
+        paths: referenced_paths,
+    } = references;
 
     let mut deleted_asset_paths = Vec::new();
     for (uuid, relative_path) in registry.entries() {
