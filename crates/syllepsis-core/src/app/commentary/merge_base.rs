@@ -7,6 +7,9 @@
 use base64::Engine as _;
 
 use super::{sha256_hex, ApplyCommentaryOptions};
+use crate::app::commands::crdt_sidecar::{
+    load_stored_crdt_sidecar, warn_unreadable_crdt_sidecar, StoredCrdtSidecar,
+};
 use crate::error::{CoreError, CoreResult};
 use crate::model::{CommentaryMetadata, Note};
 use crate::storage::{layout, write_atomic, Book};
@@ -64,13 +67,16 @@ fn try_crdt_merge_body(
     proposal_doc.set_text(&commentary.body);
 
     let sidecar = layout::crdt_sidecar_path(&book.root, &parent.id);
-    let mut current_doc = if sidecar.exists() {
-        // Corrupt sidecar: markdown is the source of truth, rebuild from it.
-        backend
-            .load_document(&actor, &std::fs::read(sidecar)?)
-            .unwrap_or_else(|_| backend.new_document(&actor, &parent.body))
-    } else {
-        backend.new_document(&actor, &parent.body)
+    // The proposal's base shares history only with the live sidecar. A document rebuilt from text
+    // shares none, and merging two unrelated histories splices both texts together, so without a
+    // readable sidecar there is nothing to merge against: the caller's stale-proposal path decides.
+    let mut current_doc = match load_stored_crdt_sidecar(backend.as_ref(), &actor, &sidecar)? {
+        StoredCrdtSidecar::Loaded(doc) => doc,
+        StoredCrdtSidecar::Missing => return Ok(None),
+        StoredCrdtSidecar::Unreadable(error) => {
+            warn_unreadable_crdt_sidecar(&sidecar, &error, "the proposal is not merged");
+            return Ok(None);
+        }
     };
     // Markdown is the source of truth: an edit that bypassed the sidecar (external editor, a
     // direct save) is folded in as a device edit first, as the next in-app save would do.
@@ -114,21 +120,27 @@ fn loro_merge_base_snapshot(
 ) -> CoreResult<Vec<u8>> {
     let device_actor = crate::sync::actor_id_for(&book.root)?;
     let sidecar = layout::crdt_sidecar_path(&book.root, &parent.id);
-    let stored_sidecar = if sidecar.exists() {
-        Some(std::fs::read(&sidecar)?)
-    } else {
-        None
+    let stored_sidecar_bytes = match std::fs::read(&sidecar) {
+        Ok(bytes) => Some(bytes),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+        Err(error) => return Err(error.into()),
     };
-    let mut live_doc = match stored_sidecar.as_deref() {
-        // Corrupt sidecar: markdown is the source of truth, rebuild from it.
-        Some(bytes) => backend
-            .load_document(&device_actor, bytes)
-            .unwrap_or_else(|_| backend.new_document(&device_actor, &parent.body)),
-        None => backend.new_document(&device_actor, &parent.body),
+    let mut live_doc = match load_stored_crdt_sidecar(backend, &device_actor, &sidecar)? {
+        StoredCrdtSidecar::Loaded(doc) => doc,
+        StoredCrdtSidecar::Missing => backend.new_document(&device_actor, &parent.body),
+        StoredCrdtSidecar::Unreadable(error) => {
+            // Never reseed it under the device peer (see `crdt_sidecar`). A text base under the
+            // derived actor still records the base body; the later apply finds no readable
+            // history and takes the stale-proposal path instead of merging.
+            warn_unreadable_crdt_sidecar(&sidecar, &error, "the proposal base is text-only");
+            return backend
+                .new_document(&merge_base_actor(parent), &parent.body)
+                .snapshot();
+        }
     };
     live_doc.set_text(&parent.body);
     let live_snapshot = live_doc.snapshot()?;
-    if stored_sidecar.as_deref() != Some(live_snapshot.as_slice()) {
+    if stored_sidecar_bytes.as_deref() != Some(live_snapshot.as_slice()) {
         write_atomic(&sidecar, &live_snapshot)?;
     }
     backend

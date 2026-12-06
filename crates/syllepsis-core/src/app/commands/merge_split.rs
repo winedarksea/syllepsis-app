@@ -3,7 +3,7 @@
 //! Both rewrite a note's body outside `update_note`, so each applies the same body-protection
 //! policies itself: PIN-locked notes are refused (their stored body is ciphertext), and a
 //! lifecycle lock (`UnlockDelay` / `FactCheckGate`) is enforced through
-//! [`guard_locked_merge`](crate::app::lifecycle::guard_locked_merge).
+//! [`evaluate_merge_gate`](crate::app::lifecycle::evaluate_merge_gate).
 
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use super::category_maintenance::ensure_categories_declared;
 use super::merge_inline_categories;
 use crate::app::dto::NoteDto;
+use crate::app::lifecycle::{evaluate_merge_gate, MergeGate};
 use crate::error::{CoreError, CoreResult};
 use crate::id::NoteId;
 use crate::model::{Note, PriorEdge, PriorKind, PriorRef};
@@ -32,14 +33,29 @@ pub struct SplitNoteRequest {
 /// Refuse a body rewrite of a lifecycle-locked note. A merge/split is a direct edit made now with
 /// no fact-check attached, so an `UnlockDelay` note refuses (unless the delay is zero) and a
 /// `FactCheckGate` note always refuses; the user unlocks or edits through a proposal instead.
+///
+/// The unlock-delay refusal names no retry time: the delay counts from a proposal, and a direct
+/// edit has none, so any "after <time>" would move forward on every attempt and never arrive.
 fn refuse_body_rewrite_of_lifecycle_locked_note(book: &Book, note: &Note) -> CoreResult<()> {
-    crate::app::lifecycle::guard_locked_merge(
-        note,
-        Utc::now(),
+    let now = Utc::now();
+    match evaluate_merge_gate(
+        note.metadata.lifecycle.lock,
+        now,
         false,
         &book.config.privacy,
-        Utc::now(),
-    )
+        now,
+    ) {
+        MergeGate::Allowed => Ok(()),
+        MergeGate::WaitUntil(_) => Err(CoreError::Locked(format!(
+            "'{}' is locked with an unlock delay, so it cannot be merged or split directly; \
+             remove the lock, or edit it through a proposal",
+            note.title
+        ))),
+        MergeGate::NeedsFactCheck => Err(CoreError::Locked(format!(
+            "'{}' requires a passing fact-check before its body can be rewritten",
+            note.title
+        ))),
+    }
 }
 
 /// Refuses PIN-locked notes on either side of the merge: `book.store.read_note` returns the raw
@@ -107,6 +123,16 @@ fn merge_string_set(target: &mut Vec<String>, source: &[String]) {
 /// failed save can never lose the tail text. If truncating the first note then fails, the second
 /// note is removed again so the original note stays the only copy of its text.
 pub fn split_note(book: &Book, request: SplitNoteRequest) -> CoreResult<(NoteDto, NoteDto)> {
+    split_note_saving_with(book, request, |book, note| book.save_note(note))
+}
+
+/// [`split_note`] with the two note saves routed through `save_note`, so tests can fail either
+/// save and prove the rollback keeps the original text whole.
+pub(super) fn split_note_saving_with(
+    book: &Book,
+    request: SplitNoteRequest,
+    mut save_note: impl FnMut(&Book, &Note) -> CoreResult<()>,
+) -> CoreResult<(NoteDto, NoteDto)> {
     let note_id = NoteId::parse(&request.note_id)?;
     let mut first = book.store.read_note(&note_id)?;
     if first.is_pin_locked() {
@@ -144,13 +170,13 @@ pub fn split_note(book: &Book, request: SplitNoteRequest) -> CoreResult<(NoteDto
     second.metadata.lifecycle = first.metadata.lifecycle.clone();
     second.metadata.packs = first.metadata.packs.clone();
     second.metadata.kanban = first.metadata.kanban.clone();
-    if let Err(save_error) = book.save_note(&second) {
+    if let Err(save_error) = save_note(book, &second) {
         return Err(remove_partial_split_note(book, &second.id, save_error));
     }
 
     first.body = first_body;
     first.metadata.dates.updated = Utc::now();
-    if let Err(save_error) = book.save_note(&first) {
+    if let Err(save_error) = save_note(book, &first) {
         // The first note is untouched on disk (atomic write), so it still holds the whole text.
         return Err(remove_partial_split_note(book, &second.id, save_error));
     }

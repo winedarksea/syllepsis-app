@@ -33,6 +33,11 @@ pub(super) fn empty_table_grid() -> Vec<Vec<String>> {
 pub(super) fn encode_csv(rows: &[Vec<String>]) -> String {
     rows.iter()
         .map(|row| {
+            // A lone empty cell would encode as an empty line, which the decoder reads as the
+            // optional trailing line break when it is last; quoting keeps the row.
+            if matches!(row.as_slice(), [only] if only.is_empty()) {
+                return "\"\"".to_string();
+            }
             row.iter()
                 .map(|cell| {
                     if cell.contains([',', '"', '\n', '\r']) {
@@ -56,8 +61,11 @@ fn decode_csv(text: &str) -> Vec<Vec<String>> {
     let mut cell = String::new();
     let mut chars = text.chars().peekable();
     let mut in_quotes = false;
+    // RFC 4180 allows a line break after the last record; it must not read as one more empty row.
+    let mut last_char_ended_a_row = false;
 
     while let Some(ch) = chars.next() {
+        last_char_ended_a_row = matches!(ch, '\r' | '\n') && !in_quotes;
         match ch {
             '"' if in_quotes => {
                 if chars.peek() == Some(&'"') {
@@ -80,6 +88,9 @@ fn decode_csv(text: &str) -> Vec<Vec<String>> {
             }
             c => cell.push(c),
         }
+    }
+    if last_char_ended_a_row {
+        return rows;
     }
     row.push(cell);
     if !row.iter().all(|c| c.is_empty()) || !rows.is_empty() {

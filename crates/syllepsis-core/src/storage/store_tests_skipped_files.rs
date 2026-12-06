@@ -71,7 +71,7 @@ fn bad_commentary_file_does_not_block_opening_the_book() {
 
 #[cfg(unix)]
 #[test]
-fn symlinked_directory_cycle_is_not_followed_by_the_scan() {
+fn symlinked_directory_cycle_is_scanned_once() {
     let dir = tempfile::tempdir().unwrap();
     let store = FsNoteStore::open(dir.path()).unwrap();
     let mut note = Note::new(ObjectType::Note, "n", "syllepsis_001");
@@ -84,9 +84,9 @@ fn symlinked_directory_cycle_is_not_followed_by_the_scan() {
     // The OS caps symlink resolution depth (ELOOP), so a naive walk terminates on macOS/Linux,
     // but only after collecting the same note once per loop level, which then reads as a
     // duplicate id. Exactly one path proves the walk did not follow the link.
-    let mut collected = Vec::new();
-    collect_note_files(dir.path(), dir.path(), &mut collected).unwrap();
-    assert_eq!(collected.len(), 1, "{collected:?}");
+    let scan = store.scan_note_files().unwrap();
+    assert_eq!(scan.files.len(), 1, "{:?}", scan.files);
+    assert!(scan.unfollowed_folder_issues.is_empty());
 
     store.refresh().unwrap();
     let notes = store.read_all_notes().unwrap();

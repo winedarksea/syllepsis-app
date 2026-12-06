@@ -99,3 +99,24 @@ fn metadata_edit_of_a_pin_locked_note_keeps_its_body_tag_categories() {
 
     assert_eq!(saved.categories, vec!["secret".to_string()]);
 }
+
+/// A broken note added outside the app (git pull, file copy) after the last scan must still block
+/// deletion: the category scan has to look at the disk, not the index built at open.
+#[test]
+fn delete_category_is_refused_for_a_broken_note_added_after_the_last_scan() {
+    let (_dir, book) = book();
+    create_category(&book, Category::new("orphan")).unwrap();
+    std::fs::write(
+        book.root.join("chapter-9.md"),
+        "---\nid: <<<<<<< HEAD\ncategories: [orphan]\n---\nStill mine. #orphan\n",
+    )
+    .unwrap();
+
+    let refused = delete_category(&book, "orphan");
+
+    assert!(
+        matches!(refused, Err(CoreError::InvalidBook(_))),
+        "{refused:?}"
+    );
+    assert!(declared_category_names(&book).contains(&"orphan".to_string()));
+}

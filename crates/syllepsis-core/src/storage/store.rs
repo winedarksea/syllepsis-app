@@ -62,13 +62,6 @@ pub trait NoteStore {
     fn write_location_lookup(&self, lookup: &LocationLookup) -> CoreResult<()>;
 }
 
-/// Minimal frontmatter shape for the index scan — tolerates schema drift in other fields so a
-/// single newer/odd note can never lock the whole book out of being indexed.
-#[derive(Deserialize)]
-struct IdOnly {
-    id: NoteId,
-}
-
 /// One `index` entry: the full id last read from (or written to) the file's frontmatter, kept so
 /// ids can be listed without re-parsing files whose bodies may not parse.
 struct IndexedNoteFile {
@@ -117,11 +110,12 @@ impl FsNoteStore {
     /// [`NoteLoadIssue`] (surfaced via [`load_issues`](Self::load_issues)) rather than failing
     /// the whole scan; so is an id found in more than one file (see `duplicate_note_files`).
     pub fn refresh(&self) -> CoreResult<()> {
-        let mut files = Vec::new();
-        collect_note_files(&self.root, &self.root, &mut files)?;
+        let NoteFileScan {
+            files,
+            unfollowed_folder_issues: mut issues,
+        } = self.scan_note_files()?;
 
         let mut files_by_ulid: HashMap<String, DuplicatedNoteFiles> = HashMap::new();
-        let mut issues = Vec::new();
         for path in files {
             match read_frontmatter_id(&path) {
                 Ok(Some(id)) => {
@@ -156,6 +150,10 @@ impl FsNoteStore {
             .id_scan_issues
             .write()
             .expect("id_scan_issues lock poisoned") = issues;
+        // Category issues are rescanned here too, so a refresh-then-check caller (book-wide PIN
+        // operations) never refuses on a category file fixed since the last `categories()` call,
+        // nor misses one broken since.
+        self.categories()?;
         Ok(())
     }
 
@@ -218,6 +216,10 @@ use duplicates::{split_unique_and_duplicated_ids, DuplicatedNoteFiles};
 mod skipped_files;
 use skipped_files::scan_frontmatter_files;
 
+#[path = "store_scan.rs"]
+mod scan;
+use scan::{read_frontmatter_id, NoteFileScan};
+
 impl NoteStore for FsNoteStore {
     fn note_ids(&self) -> CoreResult<Vec<NoteId>> {
         self.read_all_notes()
@@ -265,11 +267,21 @@ impl NoteStore for FsNoteStore {
     }
 
     fn delete_note(&self, id: &NoteId) -> CoreResult<()> {
-        // Removing one copy would leave the other to resurrect the note on the next scan.
+        // Removing one copy would leave the other to resurrect the note on the next scan. Rescan
+        // first: a copy made while the app runs (Finder duplicate, sync conflict copy) is not in
+        // the index built at open. Saves skip this full scan on purpose: a save into one copy
+        // leaves the other on disk, and the next scan reports both, so nothing is lost.
+        let was_indexed_before_rescan = self.path_for(id).is_some();
+        self.refresh()?;
         self.refuse_duplicated_id(id)?;
-        let path = self
-            .path_for(id)
-            .ok_or_else(|| CoreError::NotFound(id.to_string()))?;
+        let Some(path) = self.path_for(id) else {
+            // Already removed outside the app: deleting an indexed note stays idempotent.
+            return if was_indexed_before_rescan {
+                Ok(())
+            } else {
+                Err(CoreError::NotFound(id.to_string()))
+            };
+        };
         match fs::remove_file(&path) {
             Ok(()) => {}
             Err(error) if error.kind() == ErrorKind::NotFound => {}
@@ -443,56 +455,6 @@ fn paths_equal_ignoring_case(left: &Path, right: &Path) -> bool {
         == right.as_os_str().to_string_lossy().to_lowercase()
 }
 
-/// Read only the frontmatter id of a file (resilient to other fields drifting). `Ok(None)` means
-/// the file has no frontmatter block at all; a malformed id (bad YAML or bad id string) is an
-/// `Err` so the caller can report *why* the scan skipped the file.
-fn read_frontmatter_id(path: &Path) -> CoreResult<Option<NoteId>> {
-    let content = fs::read_to_string(path)?;
-    let Some((frontmatter, _body)) = split_frontmatter(&content) else {
-        return Ok(None);
-    };
-    match serde_yaml::from_str::<IdOnly>(&frontmatter) {
-        Ok(parsed) => Ok(Some(parsed.id)),
-        Err(error) => Err(error.into()),
-    }
-}
-
-/// Recursively collect note files under `dir`, skipping reserved dirs and book files.
-///
-/// Symlinked directories are not followed: a link back to an ancestor would otherwise recurse
-/// until the OS refuses the path, collecting every note once per level (which then reads as a
-/// duplicate id). Symlinked note *files* are still collected.
-fn collect_note_files(dir: &Path, root: &Path, out: &mut Vec<PathBuf>) -> CoreResult<()> {
-    if !dir.exists() {
-        return Ok(());
-    }
-    for entry in fs::read_dir(dir)? {
-        let entry = entry?;
-        let path = entry.path();
-        let name = match path.file_name().and_then(|n| n.to_str()) {
-            Some(n) => n.to_string(),
-            None => continue,
-        };
-        // `DirEntry::file_type` does not follow symlinks, unlike `Path::is_dir`.
-        let entry_type = entry.file_type()?;
-        if entry_type.is_symlink() && path.is_dir() {
-            continue;
-        }
-        if entry_type.is_dir() {
-            if !layout::is_reserved_dir(&name) {
-                collect_note_files(&path, root, out)?;
-            }
-        } else if path.extension().and_then(|e| e.to_str()) == Some("md") {
-            // Skip reserved top-level files (`_book.md`); they are not notes.
-            if dir == root && layout::is_reserved_file(&name) {
-                continue;
-            }
-            out.push(path);
-        }
-    }
-    Ok(())
-}
-
 /// Categories are stored as frontmatter-only markdown files.
 fn serialize_category(category: &Category) -> CoreResult<String> {
     let yaml = serde_yaml::to_string(category)?;
@@ -531,3 +493,7 @@ mod tests_duplicates;
 #[cfg(test)]
 #[path = "store_tests_skipped_files.rs"]
 mod tests_skipped_files;
+
+#[cfg(test)]
+#[path = "store_tests_scan_freshness.rs"]
+mod tests_scan_freshness;

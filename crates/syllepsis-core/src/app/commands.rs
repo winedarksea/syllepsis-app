@@ -11,6 +11,7 @@ use std::collections::HashMap;
 use std::sync::LazyLock;
 
 use crate::app::dto::NoteDto;
+use crate::crdt::CrdtBackend as _;
 use crate::embeddings::repository::configured_model_fingerprint;
 use crate::embeddings::{read_sidecar, StoredEmbedding};
 use crate::error::{CoreError, CoreResult};
@@ -24,45 +25,33 @@ use crate::model::{
 use crate::publish;
 use crate::sort::{self, RenderItem};
 use crate::storage::{layout, write_atomic, Book, NoteStore};
+use crdt_sidecar::{load_stored_crdt_sidecar, warn_unreadable_crdt_sidecar, StoredCrdtSidecar};
 use pulldown_cmark::Options;
 use regex::Regex;
 
+mod book_stats;
 mod category_maintenance;
+pub(crate) mod crdt_sidecar;
 mod merge_split;
+mod note_save;
+mod pin_locked_save;
+mod render;
+mod save_reconcile;
 mod table_csv;
 
+pub use book_stats::{book_stats, BookStats};
 use category_maintenance::{
     cleanup_unused_default_categories, ensure_categories_declared,
     hydrate_categories_from_note_metadata,
 };
 pub use category_maintenance::{create_category, delete_category};
 pub use merge_split::{merge_notes, split_note, MergeNotesRequest, SplitNoteRequest};
+use note_save::merge_inline_categories;
+pub use note_save::update_note;
+pub use pin_locked_save::refuse_stale_pin_locked_editor_save;
+pub use render::render_note_markdown;
 use table_csv::{empty_table_grid, encode_csv};
 pub use table_csv::{read_table_data, save_table_data};
-
-/// Aggregate statistics about a book.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct BookStats {
-    pub total_notes: usize,
-    pub sorted_notes: usize,
-    pub unsorted_notes: usize,
-    pub hidden_notes: usize,
-    pub archived_notes: usize,
-    pub starred_notes: usize,
-    pub notes_by_type: HashMap<String, usize>,
-    pub notes_by_category: HashMap<String, usize>,
-    pub total_categories: usize,
-    pub notes_with_location: usize,
-    pub avg_word_count: usize,
-    pub notes_with_attachments: usize,
-    pub ai_generated_notes: usize,
-    pub uncategorized_notes: usize,
-    pub created_this_week: usize,
-    pub updated_this_week: usize,
-    pub overdue_tasks: usize,
-    pub core_priority_notes: usize,
-    pub scheduled_for_deletion: usize,
-}
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -162,199 +151,6 @@ pub fn export_html(
         &cleaned,
         render_code_block,
     ))
-}
-
-pub fn render_note_markdown(
-    book: &Book,
-    note_id: Option<&str>,
-    markdown: Option<&str>,
-    render_code_block: &dyn Fn(&str, &str) -> Option<String>,
-) -> CoreResult<String> {
-    let body = match (note_id, markdown) {
-        (_, Some(markdown)) => markdown.to_string(),
-        (Some(note_id), None) => get_note(book, note_id)?.body,
-        (None, None) => String::new(),
-    };
-    let cleaned = dialect::strip_comments(&body);
-    let with_clozes = renderable_cloze_markup(&cleaned);
-    let mut options = Options::empty();
-    options.insert(Options::ENABLE_TABLES);
-    options.insert(Options::ENABLE_STRIKETHROUGH);
-    let mut html = String::new();
-    publish::push_html_with_plugins(&mut html, &with_clozes, options, render_code_block);
-    Ok(html)
-}
-
-static CLOZE_MARKUP_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\|\|(.+?)\|\|").unwrap());
-
-fn renderable_cloze_markup(markdown: &str) -> String {
-    CLOZE_MARKUP_RE
-        .replace_all(markdown, |captures: &regex::Captures<'_>| {
-            let cloze = parse_cloze_markup_inner(&captures[1]);
-            let label = cloze
-                .hint
-                .filter(|hint| !hint.trim().is_empty())
-                .unwrap_or_else(|| "show".to_string());
-            format!(
-                "<button type=\"button\" class=\"syl-cloze\" data-hidden=\"{}\">{}</button>",
-                escape_html_attr(&cloze.hidden),
-                escape_html_text(&label)
-            )
-        })
-        .into_owned()
-}
-
-struct ClozeMarkup {
-    hidden: String,
-    hint: Option<String>,
-}
-
-fn parse_cloze_markup_inner(inner: &str) -> ClozeMarkup {
-    let remainder = match inner.split_once("::") {
-        Some((group, rest))
-            if !group.is_empty()
-                && group
-                    .chars()
-                    .all(|ch| ch.is_ascii_alphanumeric() || ch == '_') =>
-        {
-            rest
-        }
-        _ => inner,
-    };
-    match remainder.split_once('|') {
-        Some((hidden, hint)) => ClozeMarkup {
-            hidden: hidden.to_string(),
-            hint: Some(hint.to_string()),
-        },
-        None => ClozeMarkup {
-            hidden: remainder.to_string(),
-            hint: None,
-        },
-    }
-}
-
-fn escape_html_text(value: &str) -> String {
-    value
-        .replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-}
-
-fn escape_html_attr(value: &str) -> String {
-    escape_html_text(value).replace('"', "&quot;")
-}
-
-/// Aggregate statistics about a book.
-pub fn book_stats(book: &Book) -> CoreResult<BookStats> {
-    let all_notes = book.store.read_all_notes()?;
-    let categories = all_categories(book)?;
-    let now = Utc::now();
-    let week_ago = now - Duration::days(7);
-
-    let mut stats = BookStats {
-        total_notes: 0,
-        sorted_notes: 0,
-        unsorted_notes: 0,
-        hidden_notes: 0,
-        archived_notes: 0,
-        starred_notes: 0,
-        notes_by_type: HashMap::new(),
-        notes_by_category: HashMap::new(),
-        total_categories: categories.len(),
-        notes_with_location: 0,
-        avg_word_count: 0,
-        notes_with_attachments: 0,
-        ai_generated_notes: 0,
-        uncategorized_notes: 0,
-        created_this_week: 0,
-        updated_this_week: 0,
-        overdue_tasks: 0,
-        core_priority_notes: 0,
-        scheduled_for_deletion: 0,
-    };
-
-    let mut total_words: usize = 0;
-
-    for note in &all_notes {
-        if note.object_type == ObjectType::Commentary {
-            continue;
-        }
-        if note.metadata.lifecycle.marked_for_deletion_at.is_some() {
-            stats.scheduled_for_deletion += 1;
-            continue;
-        }
-        stats.total_notes += 1;
-        if note.is_sorted() {
-            stats.sorted_notes += 1;
-        } else {
-            stats.unsorted_notes += 1;
-        }
-        if note.metadata.lifecycle.hidden {
-            stats.hidden_notes += 1;
-        }
-        if note.metadata.lifecycle.archived {
-            stats.archived_notes += 1;
-        }
-        if note.metadata.classification.starred {
-            stats.starred_notes += 1;
-        }
-        if note.location.is_some() {
-            stats.notes_with_location += 1;
-        }
-        let type_key = note.object_type.id_prefix().to_string();
-        *stats.notes_by_type.entry(type_key).or_insert(0) += 1;
-        for cat in &note.categories {
-            *stats.notes_by_category.entry(cat.clone()).or_insert(0) += 1;
-        }
-
-        total_words += note.body.split_whitespace().count();
-        if note.asset.is_some() {
-            stats.notes_with_attachments += 1;
-        }
-        if note.metadata.authorship.ai_generated {
-            stats.ai_generated_notes += 1;
-        }
-        if note.categories.is_empty() {
-            stats.uncategorized_notes += 1;
-        }
-        if note.metadata.dates.created >= week_ago {
-            stats.created_this_week += 1;
-        }
-        if note.metadata.dates.updated >= week_ago {
-            stats.updated_this_week += 1;
-        }
-        if note.metadata.classification.priority == Priority::Core {
-            stats.core_priority_notes += 1;
-        }
-        if is_overdue(note, now) {
-            stats.overdue_tasks += 1;
-        }
-    }
-
-    stats.avg_word_count = if stats.total_notes > 0 {
-        total_words / stats.total_notes
-    } else {
-        0
-    };
-
-    Ok(stats)
-}
-
-/// A note is an overdue task when it carries an absolute `due` date in the past and hasn't been
-/// completed. Relative/anchor-based due dates are left undated here, matching the same
-/// simplification `graph_analysis::resolve_note_ms` already makes.
-fn is_overdue(note: &Note, now: DateTime<Utc>) -> bool {
-    let Some(due_date) = note.metadata.dates.due.as_ref().and_then(|d| d.date) else {
-        return false;
-    };
-    if note.metadata.status == Some(NoteStatus::Done) || note.metadata.dates.completed.is_some() {
-        return false;
-    }
-    let Some(due_midnight) = due_date.and_hms_opt(0, 0, 0) else {
-        return false;
-    };
-    let due_utc: DateTime<Utc> = chrono::TimeZone::from_utc_datetime(&Utc, &due_midnight);
-    due_utc < now
 }
 
 /// The unsorted queue: quick captures awaiting organization. Excludes hidden (archived/private)
@@ -524,271 +320,6 @@ fn starter_template_for_classification(classification: ClassificationKind) -> &'
     }
 }
 
-/// Persist edits to a note. Bumps the updated timestamp and folds any inline `#tags` in the
-/// body into the category set (object-types.md: inline categories merge into the loose array).
-///
-/// Two policies are enforced here against the *stored* note: a locked note's body is protected
-/// from direct edits (privacy-security.md — body changes must go through unlock or a proposed
-/// rewrite), and editing a knowledge-pack note marks it `locally_modified` so a later pack-version
-/// re-import will not overwrite the user's change (core-concepts.md).
-///
-/// When `dto.baseline_body` is present (the body the editor loaded), the save is folded through
-/// the CRDT sidecar instead of a blind overwrite — see [`reconcile_crdt_on_save`] — so a stale
-/// editor tab merges against concurrent changes rather than silently destroying them.
-pub fn update_note(book: &Book, dto: NoteDto) -> CoreResult<NoteDto> {
-    let baseline_body = dto.baseline_body.clone();
-    let mut note = dto.into_note(book.config.markdown.dialect_version.clone())?;
-    if matches!(note.object_type, ObjectType::Picture | ObjectType::Drawing)
-        && note.metadata.lifecycle.archived
-    {
-        return Err(CoreError::InvalidBook(
-            "pictures and drawings cannot be archived; delete them instead".to_string(),
-        ));
-    }
-    // Refresh the cosmetic slug so the filename tracks the current title.
-    note.id = note.id.with_regenerated_slug(&note.title);
-    // `update_note` only edits notes that exist: creation goes through `create_note*`. A note
-    // that vanished (deleted by sync) must not be silently recreated without its encryption
-    // metadata, and an unparseable one (e.g. a git conflict in the frontmatter) must not be
-    // overwritten by the next autosave, so both refuse instead of skipping every guard below.
-    let stored = book.store.read_note_if_exists(&note.id)?.ok_or_else(|| {
-        CoreError::NotFound(format!(
-            "note {} no longer exists on disk; refusing to recreate it from an editor save",
-            note.id.as_str()
-        ))
-    })?;
-    // The DTO never carries unknown frontmatter keys; carry the stored ones over so a UI save
-    // does not drop keys written by a newer build, a sync peer, or another editor.
-    note.extra = stored.extra.clone();
-    note.metadata.extra = stored.metadata.extra.clone();
-    // Lock state changes only through `app::lifecycle::set_note_lock`, which enforces the
-    // confirmation delay on removal; a stale or crafted editor DTO must not drop it.
-    note.metadata.lifecycle.lock = stored.metadata.lifecycle.lock;
-    note.metadata.lifecycle.unlock_requested_at = stored.metadata.lifecycle.unlock_requested_at;
-    if stored.is_pin_locked() {
-        // A locked note's summary/body can only change via the pin-lock re-encrypt path
-        // (`pinlock::encrypt_for_save`), which stamps `dto.encryption` with a key_id matching
-        // the note's before calling into this function. Any other caller — a plain
-        // title/category edit while the session is locked, a stale/blanked DTO, a plugin write
-        // — gets the stored ciphertext preserved untouched rather than clobbered with a
-        // placeholder. This is the core-level safety net behind the tauri boundary's own
-        // "session locked" rejection (privacy-security.md "PIN-Locked Notes").
-        //
-        // A genuine re-encrypt keeps a field's stored nonce only together with its stored
-        // ciphertext (`encrypt_for_save` re-encrypts changed fields under a fresh nonce). A
-        // blanked DTO (`NoteDto::from_note` of a locked note) carries the stored `encryption`
-        // but empty fields; matching on `key_id` alone would save those empty strings under the
-        // old nonces and make the note undecryptable.
-        let is_genuine_reencrypt = note.encryption.as_ref().is_some_and(|meta| {
-            stored.encryption.as_ref().is_some_and(|stored_meta| {
-                stored_meta.key_id == meta.key_id
-                    && (meta.summary_nonce != stored_meta.summary_nonce
-                        || note.summary == stored.summary)
-                    && (meta.body_nonce != stored_meta.body_nonce || note.body == stored.body)
-            })
-        });
-        if is_genuine_reencrypt && note.body == stored.body {
-            note.metadata.locked_asset_refs = stored.metadata.locked_asset_refs.clone();
-        }
-        if !is_genuine_reencrypt {
-            note.summary = stored.summary.clone();
-            note.body = stored.body.clone();
-            note.encryption = stored.encryption.clone();
-            // The refs describe the kept ciphertext's plaintext, so they travel with it.
-            note.metadata.locked_asset_refs = stored.metadata.locked_asset_refs.clone();
-        }
-    } else if note.encryption.is_some() {
-        return Err(CoreError::PinLock(
-            "cannot lock a note via update_note; use app::pinlock::set_note_pin_locked".to_string(),
-        ));
-    }
-    if stored.is_pin_locked()
-        && stored.metadata.lifecycle.lock != LockMode::None
-        && stored.body != note.body
-    {
-        // `encrypt_for_save` keeps the stored nonce+ciphertext when the plaintext is unchanged,
-        // so differing ciphertext means a real body edit. The proposal path below cannot take
-        // it: the proposal would hold ciphertext bound to a nonce that is then discarded, and
-        // core has no key to store a plaintext proposal encrypted. Refuse instead.
-        return Err(CoreError::Locked(format!(
-            "'{}' is PIN-locked and has a lifecycle lock; remove one of the locks before \
-             editing its body",
-            stored.title
-        )));
-    }
-    if stored.metadata.lifecycle.lock != LockMode::None && stored.body != note.body {
-        crate::app::commentary::create_commentary(
-            book,
-            stored.id.as_str(),
-            crate::model::CommentaryKind::Proposal,
-            &note.body,
-        )?;
-        note.body = stored.body.clone();
-    }
-    // Remove categories that existed only because of a body #tag that has since been deleted.
-    // A PIN-locked body is ciphertext, so it has no tags to compare or fold in.
-    if !stored.is_pin_locked() {
-        let old_body_cats = dialect::extract_categories(&stored.body);
-        let new_body_cats = dialect::extract_categories(&note.body);
-        let dropped: Vec<String> = old_body_cats
-            .into_iter()
-            .filter(|c| !new_body_cats.contains(c))
-            .collect();
-        note.categories.retain(|c| !dropped.contains(c));
-        merge_inline_categories(&mut note);
-    }
-    // Arm the flag the doc comment above already promises: a body edit to a pack member marks
-    // it so a later re-import doesn't overwrite the change. Defense-in-depth alongside the
-    // manifest-baseline hash check in `pack::note_import_status` — this flag travels with the
-    // note's frontmatter (unlike the device-local `_packs/` manifest), so it survives sync to
-    // a second device even before that device has its own manifest baseline.
-    if !stored.metadata.packs.packs.is_empty() && stored.body != note.body {
-        note.metadata.packs.locally_modified = true;
-    }
-    note.metadata.dates.updated = Utc::now();
-    ensure_categories_declared(book, &note.categories)?;
-    if stored.is_pin_locked() {
-        // The editor's baseline is plaintext while the stored body is ciphertext, so a CRDT merge
-        // would always look stale and merge ciphertext strings. Locked notes are whole-body LWW
-        // (as in the sync engine); just keep that sidecar current with the new ciphertext.
-        refresh_pin_locked_sidecar(book, &note)?;
-    } else if let Some(baseline_body) = baseline_body {
-        reconcile_crdt_on_save(book, &mut note, &stored, &baseline_body)?;
-    }
-    book.save_note(&note)?;
-    cleanup_unused_default_categories(book)?;
-    Ok(NoteDto::from_note(&note))
-}
-
-/// Fold an in-app save through the note's CRDT sidecar rather than a blind last-write-wins
-/// overwrite, so Loro/LWW genuinely mediates concurrent *in-app* edits (not just sync passes).
-///
-/// `baseline_body` is the body the editor loaded. If `stored` still has that same body, this is
-/// the ordinary case: the sidecar is simply kept current so the next sync pass has an accurate
-/// record. If `stored`'s body has since diverged (another window saved, a plugin wrote through
-/// `update_note`, or an external tool edited the file and a refresh picked it up), the body is
-/// first resolved by [`three_way_merge_stale_save`], and only that result is recorded onto the
-/// real sidecar as an ordinary local edit.
-fn reconcile_crdt_on_save(
-    book: &Book,
-    note: &mut Note,
-    stored: &Note,
-    baseline_body: &str,
-) -> CoreResult<()> {
-    let backend = crate::crdt::select_crdt_backend(&book.config.sync);
-    let actor = crate::sync::actor_id_for(&book.root)?;
-    let sidecar_path = layout::crdt_sidecar_path(&book.root, &note.id);
-
-    if stored.body != baseline_body {
-        note.body =
-            three_way_merge_stale_save(book, backend.as_ref(), stored, baseline_body, &note.body)?;
-    }
-
-    // Load the real sidecar (never a text-rebuilt stand-in) so this device's Loro peer continues
-    // its own op counter: a rebuilt history reuses (peer, counter) ids that other replicas already
-    // hold with different content, and their later merges silently drop or misplace ops.
-    let mut live_doc =
-        load_or_rebuild_sidecar(backend.as_ref(), &actor, &sidecar_path, &stored.body)?;
-    live_doc.set_text(&note.body);
-    write_atomic(&sidecar_path, &live_doc.snapshot()?)?;
-    Ok(())
-}
-
-/// Merge the disk body and the editor body against the editor's `baseline_body` ancestor and
-/// return the result. Loro folds both edits together; the LWW default can only pick one
-/// whole-body winner, so the loser is preserved as a commentary `Proposal` rather than discarded.
-///
-/// The ancestor is rebuilt from text, so these replicas must never share a peer with a real
-/// sidecar: every actor derives from a per-merge key, and none of these documents is persisted
-/// or merged into the live sidecar. The `-disk`/`-editor` suffixes keep LWW's actor tie-break
-/// (editor wins a same-millisecond tie).
-fn three_way_merge_stale_save(
-    book: &Book,
-    backend: &dyn crate::crdt::CrdtBackend,
-    stored: &Note,
-    baseline_body: &str,
-    editor_body: &str,
-) -> CoreResult<String> {
-    let merge_key = format!(
-        "reconcile-{}-{}",
-        stored.id.ulid(),
-        sha256_hex_of_parts(&[baseline_body, &stored.body, editor_body])
-    );
-    let ancestor_actor = crate::crdt::ActorId::new(format!("{merge_key}-ancestor"));
-    let ancestor_snapshot = backend
-        .new_document(&ancestor_actor, baseline_body)
-        .snapshot()?;
-
-    let disk_actor = crate::crdt::ActorId::new(format!("{merge_key}-disk"));
-    let mut disk_doc = backend.load_document(&disk_actor, &ancestor_snapshot)?;
-    disk_doc.set_text(&stored.body);
-
-    let editor_actor = crate::crdt::ActorId::new(format!("{merge_key}-editor"));
-    let mut editor_doc = backend.load_document(&editor_actor, &ancestor_snapshot)?;
-    editor_doc.set_text(editor_body);
-
-    disk_doc.merge(&editor_doc.snapshot()?)?;
-    let merged_body = disk_doc.text();
-
-    if backend.name() == crate::crdt::LWW_BACKEND {
-        // Whichever side merge didn't pick lost its edit outright. Preserve that loser as a
-        // proposal so the user can review and reapply it (identical bodies have no loser).
-        let loser_body = if merged_body == editor_body {
-            (stored.body != merged_body).then_some(stored.body.as_str())
-        } else {
-            Some(editor_body)
-        };
-        if let Some(loser_body) = loser_body {
-            crate::app::commentary::create_commentary(
-                book,
-                stored.id.as_str(),
-                crate::model::CommentaryKind::Proposal,
-                loser_body,
-            )?;
-        }
-    }
-    Ok(merged_body)
-}
-
-/// Keep a PIN-locked note's whole-body LWW sidecar in step with its new ciphertext. LWW is used
-/// regardless of the book's backend, matching `pinlock::set_note_pin_locked` and the sync engine.
-fn refresh_pin_locked_sidecar(book: &Book, note: &Note) -> CoreResult<()> {
-    let actor = crate::sync::actor_id_for(&book.root)?;
-    let sidecar_path = layout::crdt_sidecar_path(&book.root, &note.id);
-    let mut doc =
-        load_or_rebuild_sidecar(&crate::crdt::LwwBackend, &actor, &sidecar_path, &note.body)?;
-    doc.set_text(&note.body);
-    write_atomic(&sidecar_path, &doc.snapshot()?)
-}
-
-/// Hex SHA-256 over length-prefixed parts, so different splits of the same bytes never collide.
-fn sha256_hex_of_parts(parts: &[&str]) -> String {
-    use sha2::{Digest, Sha256};
-    let mut hasher = Sha256::new();
-    for part in parts {
-        hasher.update((part.len() as u64).to_le_bytes());
-        hasher.update(part.as_bytes());
-    }
-    format!("{:x}", hasher.finalize())
-}
-
-/// Load the note's CRDT sidecar, or seed a fresh one from `fallback_text` if it's absent or
-/// corrupt (markdown is always the source of truth — see the sync engine's identical fallback).
-fn load_or_rebuild_sidecar(
-    backend: &dyn crate::crdt::CrdtBackend,
-    actor: &crate::crdt::ActorId,
-    sidecar_path: &std::path::Path,
-    fallback_text: &str,
-) -> CoreResult<Box<dyn crate::crdt::NoteCrdt>> {
-    if sidecar_path.exists() {
-        Ok(backend
-            .load_document(actor, &std::fs::read(sidecar_path)?)
-            .unwrap_or_else(|_| backend.new_document(actor, fallback_text)))
-    } else {
-        Ok(backend.new_document(actor, fallback_text))
-    }
-}
-
 /// Metadata-only workflow status update for Kanban interactions. This avoids sending a stale body
 /// copy back through `update_note` when the board only needs to change status/date metadata.
 pub fn set_note_workflow_status(
@@ -850,8 +381,13 @@ pub fn fork_note(book: &Book, id: &str) -> CoreResult<NoteDto> {
 /// Permanently delete a note. (The "mark for deletion" delay and purge are Phase 6; the
 /// `lifecycle.marked_for_deletion_at` field already exists to support it.)
 pub fn delete_note(book: &Book, id: &str) -> CoreResult<()> {
+    let note_id = NoteId::parse(id)?;
+    // Refuse a duplicated id before the commentary goes: the store's own delete rescans and
+    // refuses too, but by then the note's commentary would already be gone.
+    book.store.refresh()?;
+    book.store.indexed_note_file_path(&note_id)?;
     crate::app::commentary::delete_parent_commentary_now(book, id)?;
-    book.delete_note(&NoteId::parse(id)?)
+    book.delete_note(&note_id)
 }
 
 pub fn note_token_count_from_shared_tokenizer(text: &str) -> NoteTokenCount {
@@ -916,15 +452,6 @@ fn stored_vector(stored: &StoredEmbedding) -> Vec<f32> {
 /// book-relative path for an inline Markdown image reference.
 pub fn import_asset(book: &Book, source_path: &str) -> CoreResult<String> {
     Ok(crate::app::image_assets::import_tracked_asset(book, source_path)?.relative_path)
-}
-
-/// Fold inline `#tags` from the body into the note's category array (deduplicated).
-fn merge_inline_categories(note: &mut Note) {
-    for tag in dialect::extract_categories(&note.body) {
-        if !note.categories.contains(&tag) {
-            note.categories.push(tag);
-        }
-    }
 }
 
 #[cfg(test)]

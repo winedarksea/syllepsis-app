@@ -67,6 +67,9 @@ pub(super) fn cleanup_unused_default_categories(book: &Book) -> CoreResult<()> {
 /// Every category name referenced by a note's categories, a note's prior target, or another
 /// category's `parent`. `None` when the scan reported load issues, so the set is incomplete.
 fn scan_referenced_category_names(book: &Book) -> CoreResult<Option<HashSet<String>>> {
+    // Rescan first: a note file added outside the app since the last scan (git pull, a copy) is
+    // not in the index, so neither its categories nor its parse failure would be seen.
+    book.store.refresh()?;
     let mut referenced = HashSet::new();
     for note in book.store.read_all_notes()? {
         if let Some(PriorRef::Category(category)) = note.prior.map(|prior| prior.target) {

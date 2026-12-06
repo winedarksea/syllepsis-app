@@ -39,9 +39,18 @@ pub fn extract_categories(text: &str) -> Vec<String> {
     unique_captures(&CATEGORY_RE, &mask_code_regions(text))
 }
 
+/// Like [`extract_categories`] but also reads tags inside code. Only for recognising categories
+/// that builds before code masking derived from code (`#include` in a fence), so a save can drop
+/// them; never for deriving new categories.
+pub fn extract_categories_including_code_regions(text: &str) -> Vec<String> {
+    unique_captures(&CATEGORY_RE, text)
+}
+
 /// Stand-in for each non-whitespace char inside code. Non-whitespace on purpose: a tag right after
 /// a code span (`` `x`#tag ``) must still fail the leading-boundary check, exactly as unmasked.
-const CODE_MASK_CHAR: char = '_';
+/// Not a tag character (`[\w-]`) either, so a tag right before a code span (`` #rust`cargo` ``)
+/// ends at the span instead of absorbing the mask.
+const CODE_MASK_CHAR: char = '\u{0}';
 
 /// Replace every non-whitespace char inside fenced code blocks and inline code spans with
 /// [`CODE_MASK_CHAR`], keeping whitespace (notably newlines) so the regex boundaries of the
@@ -172,6 +181,21 @@ mod tests {
         assert!(extract_categories("`x`#glued").is_empty());
         // An unterminated fence runs to the end of the document (CommonMark), so it masks too.
         assert!(extract_categories("```\n#include").is_empty());
+    }
+
+    #[test]
+    fn a_tag_directly_followed_by_a_code_span_ends_at_the_span() {
+        assert_eq!(extract_categories("Use #rust`cargo`"), vec!["rust"]);
+        assert_eq!(extract_categories("Use #rust`cargo build`"), vec!["rust"]);
+    }
+
+    #[test]
+    fn including_code_regions_also_returns_tags_inside_code() {
+        let body = "#real\n\n```c\n#include <stdio.h>\n```\n";
+        assert_eq!(
+            extract_categories_including_code_regions(body),
+            vec!["real", "include"]
+        );
     }
 
     #[test]
