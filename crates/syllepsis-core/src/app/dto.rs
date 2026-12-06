@@ -49,6 +49,11 @@ pub struct NoteDto {
     /// the fail-safe default every other core read path uses.
     #[serde(default)]
     pub unlocked: bool,
+    /// True when the decrypted `body` above came from an older plaintext copy because the stored
+    /// ciphertext could not be read (only the tauri `present()` boundary sets it). The UI must
+    /// tell the user to check the note: saving it re-encrypts this possibly stale body.
+    #[serde(default)]
+    pub body_recovered_from_stale_copy: bool,
     /// Internal-only channel between the tauri boundary and [`into_note`](Self::into_note):
     /// when re-encrypting a locked note's edit via `pinlock::encrypt_for_save`, the resulting
     /// [`EncryptionMeta`] is stashed here before calling this crate's `update_note`. Never
@@ -90,6 +95,7 @@ impl NoteDto {
             baseline_body: None,
             pin_locked,
             unlocked: false,
+            body_recovered_from_stale_copy: false,
             encryption: note.encryption.clone(),
         }
     }

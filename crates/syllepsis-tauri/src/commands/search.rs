@@ -6,8 +6,10 @@ use tauri::State;
 
 use syllepsis_core::app::search as app;
 use syllepsis_core::graph_analysis::{GraphAnalysisRequest, GraphAnalysisResult};
-use syllepsis_core::model::{Note, ObjectType};
-use syllepsis_core::search::{EmbeddingDiagnostics, RelatedNote, SearchFilter, SearchResults};
+use syllepsis_core::model::Note;
+use syllepsis_core::search::{
+    CategoryPrivacyFlags, EmbeddingDiagnostics, RelatedNote, SearchFilter, SearchResults,
+};
 use syllepsis_core::storage::{Book, NoteStore};
 
 use crate::book_lock::{lock_book, with_book};
@@ -138,8 +140,14 @@ pub fn search_across_books(
             Ok(n) => n,
             Err(_) => continue,
         };
+        // A book whose categories cannot be read is skipped like an unreadable one: searching it
+        // without its category flags could surface notes the user made private.
+        let category_privacy = match app::category_privacy_flags(&book) {
+            Ok(flags) => flags,
+            Err(_) => continue,
+        };
         for note in notes {
-            if cross_book_note_matches(&note, &q) {
+            if cross_book_note_matches(&note, &category_privacy, &q) {
                 results.push(CrossBookNote {
                     book_name: book.metadata.name.clone(),
                     book_path: path_str.clone(),
@@ -154,11 +162,15 @@ pub fn search_across_books(
 }
 
 /// Whether `note` from another book is a hit for `lowercased_query`. Applies the same corpus rule
-/// as in-book search (`Note::is_searchable`): locked notes would otherwise match on ciphertext and
-/// leak it into the summary, and excluded notes opted out of search entirely.
-fn cross_book_note_matches(note: &Note, lowercased_query: &str) -> bool {
-    note.object_type != ObjectType::Commentary
-        && note.is_searchable()
+/// as in-book search (`CategoryPrivacyFlags::note_is_searchable_by_default`): locked notes would
+/// otherwise match on ciphertext and leak it into the summary, and notes excluded or hidden (by
+/// their own flags or a category's) opted out of search entirely.
+fn cross_book_note_matches(
+    note: &Note,
+    category_privacy: &CategoryPrivacyFlags,
+    lowercased_query: &str,
+) -> bool {
+    category_privacy.note_is_searchable_by_default(note)
         && (note.title.to_lowercase().contains(lowercased_query)
             || note.summary.to_lowercase().contains(lowercased_query)
             || note.body.to_lowercase().contains(lowercased_query))

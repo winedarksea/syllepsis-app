@@ -3,7 +3,8 @@
 
 use super::*;
 use crate::app::lifecycle::{
-    request_deletion, set_note_archived, set_note_exclude_from_search, set_note_hidden,
+    request_deletion, set_category_exclude_from_search, set_category_hidden, set_category_private,
+    set_note_archived, set_note_exclude_from_search, set_note_hidden,
 };
 use crate::app::pinlock::{set_book_pin, set_note_pin_locked};
 use crate::model::ObjectType;
@@ -20,10 +21,14 @@ struct GatedBook {
 }
 
 fn create_core_note_in_shared_category(book: &Book, title: &str) -> String {
+    create_core_note_in_categories(book, title, &[SHARED_CATEGORY])
+}
+
+fn create_core_note_in_categories(book: &Book, title: &str, categories: &[&str]) -> String {
     let mut note = book.new_note(ObjectType::Note, title).unwrap();
     note.summary = format!("{title} summary");
     note.body = format!("{title} body");
-    note.categories = vec![SHARED_CATEGORY.to_string()];
+    note.categories = categories.iter().map(|c| c.to_string()).collect();
     note.metadata.classification.priority = Priority::Core;
     book.save_note(&note).unwrap();
     note.id.as_str().to_string()
@@ -45,6 +50,16 @@ fn gated_book() -> GatedBook {
     let locked = create_core_note_in_shared_category(&book, "locked");
     let key = set_book_pin(&book, "123456", None).unwrap();
     set_note_pin_locked(&book, &locked, true, &key).unwrap();
+    // Category-level flags: the notes' own lifecycle flags stay untouched.
+    let private_category =
+        create_core_note_in_categories(&book, "private category", &[SHARED_CATEGORY, "diary"]);
+    set_category_private(&book, "diary", true).unwrap();
+    let hidden_category =
+        create_core_note_in_categories(&book, "hidden category", &[SHARED_CATEGORY, "vault"]);
+    set_category_hidden(&book, "vault", true).unwrap();
+    let excluded_category =
+        create_core_note_in_categories(&book, "excluded category", &[SHARED_CATEGORY, "journal"]);
+    set_category_exclude_from_search(&book, "journal", true).unwrap();
 
     GatedBook {
         _dir: dir,
@@ -56,6 +71,9 @@ fn gated_book() -> GatedBook {
             ("archived", archived),
             ("trashed", trashed),
             ("locked", locked),
+            ("private-category", private_category),
+            ("hidden-category", hidden_category),
+            ("excluded-category", excluded_category),
         ],
     }
 }

@@ -18,7 +18,7 @@ use crate::storage::{Book, NoteStore};
 /// How a locked note is turned back into plaintext. Injected (rather than called directly)
 /// because the caller that owns recovery-from-plaintext-artifacts lives in the `app` layer above
 /// this module; see `app::pinlock::decrypt_note_with_recovery`.
-pub type LockedNoteDecryptor = fn(&Book, &Note, &BookKey) -> CoreResult<Note>;
+pub type LockedNoteDecryptor<'a> = &'a dyn Fn(&Book, &Note, &BookKey) -> CoreResult<Note>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum LockedObjectKind {

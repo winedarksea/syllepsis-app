@@ -1,30 +1,27 @@
 //! Read helpers behind the localhost REST/MCP API (recent, core, by-category, by-id).
 //!
-//! Every helper here serves only notes that pass [`note_is_served_by_query_api`]: the same gate the
-//! default search corpus applies. The API hands note content to external tools, so a note the user
-//! hid, archived, trashed, excluded from search, or PIN-locked must be as invisible here as it is
-//! to search — including by id, where a gated note is indistinguishable from a missing one.
+//! Every helper here serves only notes that pass
+//! [`CategoryPrivacyFlags::note_is_searchable_by_default`]: the same gate the default search corpus
+//! applies. The API hands note content to external tools, so a note the user hid, archived,
+//! trashed, excluded from search, or PIN-locked (itself or through one of its categories) must be
+//! as invisible here as it is to search — including by id, where a gated note is
+//! indistinguishable from a missing one.
 
-use crate::app::commands::note_matches_visibility;
 use crate::app::dto::NoteDto;
+use crate::app::search::category_privacy_flags;
 use crate::error::CoreResult;
 use crate::id::NoteId;
-use crate::model::{classification::Priority, Note, NoteVisibility};
+use crate::model::{classification::Priority, Note};
+use crate::search::CategoryPrivacyFlags;
 use crate::storage::{Book, NoteStore};
 
-/// Whether the REST/MCP API may return `note`. Mirrors the default (`Active`) search corpus:
-/// default-view visibility (not hidden/archived/trashed, not commentary) plus `Note::is_searchable`
-/// (not excluded from search, not PIN-locked).
-pub fn note_is_served_by_query_api(note: &Note) -> bool {
-    note_matches_visibility(note, NoteVisibility::Active) && note.is_searchable()
-}
-
 fn served_notes(book: &Book) -> CoreResult<Vec<Note>> {
+    let category_privacy = category_privacy_flags(book)?;
     Ok(book
         .store
         .read_all_notes()?
         .into_iter()
-        .filter(note_is_served_by_query_api)
+        .filter(|note| category_privacy.note_is_searchable_by_default(note))
         .collect())
 }
 
@@ -60,11 +57,13 @@ pub fn served_note_by_id(book: &Book, id: &str) -> CoreResult<Option<NoteDto>> {
     let Ok(note_id) = NoteId::parse(id) else {
         return Ok(None);
     };
-    Ok(book
-        .store
-        .read_note_if_exists(&note_id)?
-        .filter(note_is_served_by_query_api)
-        .map(|note| NoteDto::from_note(&note)))
+    let Some(note) = book.store.read_note_if_exists(&note_id)? else {
+        return Ok(None);
+    };
+    let category_privacy: CategoryPrivacyFlags = category_privacy_flags(book)?;
+    Ok(category_privacy
+        .note_is_searchable_by_default(&note)
+        .then(|| NoteDto::from_note(&note)))
 }
 
 #[cfg(test)]

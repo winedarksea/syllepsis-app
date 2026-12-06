@@ -17,6 +17,7 @@ use syllepsis_core::pinlock::BookKey;
 use syllepsis_core::storage::{Book, NoteStore};
 
 use crate::book_lock::{lock_book, with_book};
+use crate::commands::publish::refresh_git_exclusion_after_flag_change;
 use crate::pin_session::PinSession;
 use crate::secrets::{KeyringVaultStore, StoredBookKey, VaultStore};
 use crate::state::AppState;
@@ -255,6 +256,15 @@ pub fn lock_book_now(app: AppHandle, state: State<AppState>) -> Result<PinLockSt
     status(&state)
 }
 
+/// Result of [`change_book_pin`]: the usual status plus the ids of locked notes whose unreadable
+/// body was re-encrypted from an older plaintext copy (the UI should ask the user to check them).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PinChangeStatus {
+    #[serde(flatten)]
+    pub status: PinLockStatus,
+    pub notes_recovered_from_stale_base: Vec<String>,
+}
+
 /// Change the book's PIN (requires the old one). Re-encrypts every locked note under the new key
 /// and drops any remembered device key, since it no longer matches.
 ///
@@ -266,22 +276,25 @@ pub async fn change_book_pin(
     old_pin: String,
     new_pin: String,
     hint: Option<String>,
-) -> Result<PinLockStatus, String> {
+) -> Result<PinChangeStatus, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
-        let (key, book_id) = with_book!(state, book, {
-            let key =
+        let (outcome, book_id) = with_book!(state, book, {
+            let outcome =
                 app::change_book_pin(book, &old_pin, &new_pin, hint).map_err(|e| e.to_string())?;
-            Ok::<_, String>((key, book.metadata.book_id.clone()))
+            Ok::<_, String>((outcome, book.metadata.book_id.clone()))
         })?;
         let _ = forget_remembered_key(&state, &book_id);
         state
             .pin_session
             .lock()
             .unwrap()
-            .unlock(key, book_id, SystemTime::now());
+            .unlock(outcome.new_key, book_id, SystemTime::now());
         emit_session_changed(&app);
-        status(&state)
+        Ok(PinChangeStatus {
+            status: status(&state)?,
+            notes_recovered_from_stale_base: outcome.notes_recovered_from_stale_base,
+        })
     })
     .await
     .map_err(|e| e.to_string())?
@@ -299,6 +312,8 @@ pub async fn remove_book_pin(app: AppHandle, pin: String) -> Result<PinLockStatu
         let book_id = with_book!(state, book, {
             let key = app::unlock_book(book, &pin).map_err(|e| e.to_string())?;
             app::remove_book_pin(book, &key).map_err(|e| e.to_string())?;
+            // Every note is publishable again: keep the git exclusion in step.
+            refresh_git_exclusion_after_flag_change(book)?;
             Ok::<_, String>(book.metadata.book_id.clone())
         })?;
         let _ = forget_remembered_key(&state, &book_id);
@@ -323,7 +338,9 @@ pub fn set_pin_hint(state: State<AppState>, hint: Option<String>) -> Result<PinL
 /// fail-safe blanking. If `dto` isn't PIN-locked, or the session has no key, it's returned
 /// unchanged (still blanked when locked — core itself never leaks past that). A decrypt failure
 /// (tampered/foreign-key ciphertext) also falls back to the blanked DTO rather than erroring the
-/// whole read — the affected note simply keeps showing its locked placeholder.
+/// whole read — the affected note simply keeps showing its locked placeholder. A body restored
+/// from an older plaintext copy is flagged (`body_recovered_from_stale_copy`) so the UI can warn
+/// before an edit re-encrypts it.
 ///
 /// Touches the session's idle clock on a successful decrypt: viewing/editing unlocked content is
 /// activity, same as the explicit note commands. A session bound to another book is cleared here.
@@ -340,10 +357,13 @@ pub fn present(book: &Book, dto: NoteDto, session: &mut PinSession) -> NoteDto {
     let Ok(note) = book.store.read_note(&note_id) else {
         return dto;
     };
-    match syllepsis_core::app::pinlock::decrypt_note_with_recovery(book, &note, &key) {
-        Ok(plain) => {
+    match app::decrypt_note_reporting_recovery(book, &note, &key) {
+        Ok(decrypted) => {
             session.touch(SystemTime::now());
-            NoteDto::from_decrypted(&note, plain.summary, plain.body)
+            let mut presented =
+                NoteDto::from_decrypted(&note, decrypted.note.summary, decrypted.note.body);
+            presented.body_recovered_from_stale_copy = decrypted.recovered_from_stale_base;
+            presented
         }
         Err(_) => dto,
     }
@@ -378,6 +398,9 @@ pub(crate) fn set_note_pin_locked_with_state(
         let mut result =
             app::set_note_pin_locked(book, id, locked, &key).map_err(|e| e.to_string())?;
         state.invalidate_graph_corpus();
+        // A locked note is withheld from a git publish, so the managed `.gitignore` block must
+        // follow every lock state change (as it does every exclude/private flag change).
+        refresh_git_exclusion_after_flag_change(book)?;
         // `app::set_note_pin_locked` always returns the fail-safe blanked DTO (`NoteDto::from_note`).
         // That's correct on its own, but the session right here already holds the key that just did
         // the encrypting, so without `present()` the editor would flip straight to its "locked"
@@ -391,6 +414,10 @@ pub(crate) fn set_note_pin_locked_with_state(
 #[cfg(test)]
 #[path = "tests_pinlock_session.rs"]
 mod tests_session;
+
+#[cfg(test)]
+#[path = "tests_pinlock_recovery_and_git.rs"]
+mod tests_recovery_and_git;
 
 #[cfg(test)]
 mod tests {
