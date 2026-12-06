@@ -60,7 +60,8 @@ pub struct PendingOAuth {
 /// The single app-level state. The open book is behind a Mutex; `None` means no book
 /// is open yet (the user hasn't opened or created one in this session).
 pub struct AppState {
-    pub book: Mutex<Option<Book>>,
+    /// Shared (`Arc`) so a sync pass can hold it as its `BookMutexGate` beyond a borrow of `AppState`.
+    pub book: Arc<Mutex<Option<Book>>>,
     graph_corpus: Mutex<Option<CachedGraphCorpus>>,
     pub file_watcher: Mutex<Option<notify::RecommendedWatcher>>,
     pub local_ai: LocalAiWorker,
@@ -97,7 +98,7 @@ pub struct AppState {
 impl AppState {
     pub fn new() -> Self {
         AppState {
-            book: Mutex::new(None),
+            book: Arc::new(Mutex::new(None)),
             graph_corpus: Mutex::new(None),
             file_watcher: Mutex::new(None),
             local_ai: LocalAiWorker::new(),

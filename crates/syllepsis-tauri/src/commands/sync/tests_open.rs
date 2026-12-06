@@ -1,4 +1,5 @@
 use super::*;
+use syllepsis_core::sync::NoLocalApplyGate;
 use tempfile::tempdir;
 
 #[test]
@@ -93,7 +94,7 @@ fn opening_an_existing_local_copy_with_sync_disabled_never_runs_the_engine() {
     let mut book = Book::create(temp.path().join("Field-Notes"), "Field Notes").unwrap();
     book.config.sync.enabled = false;
 
-    let outcome = sync_existing_local_book_on_open(&book, || {
+    let outcome = sync_existing_local_book_on_open(&book, Arc::new(NoLocalApplyGate), || {
         panic!("the remote must not be contacted when sync is disabled")
     })
     .unwrap();
@@ -108,7 +109,7 @@ fn opening_an_existing_local_copy_with_sync_enabled_runs_the_engine() {
     let remote_dir = temp.path().join("remote");
     fs::create_dir_all(&remote_dir).unwrap();
 
-    let outcome = sync_existing_local_book_on_open(&book, || {
+    let outcome = sync_existing_local_book_on_open(&book, Arc::new(NoLocalApplyGate), || {
         let remote =
             syllepsis_core::sync::LocalFolderSync::open(&remote_dir).map_err(|e| e.to_string())?;
         Ok(Box::new(remote) as Box<dyn SyncProvider>)

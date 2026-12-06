@@ -2,7 +2,8 @@
 
 use super::*;
 use crate::book_lock::lock_book;
-use syllepsis_core::sync::{contained_join, ManagedObjectListDepth};
+use crate::book_mutex_gate::BookMutexGate;
+use syllepsis_core::sync::{contained_join, LocalApplyGate, ManagedObjectListDepth};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CloudBookSummary {
@@ -176,8 +177,13 @@ pub(super) enum OpenTimeSyncOutcome {
 /// Runs the human-readable engine for an already-downloaded notebook, unless the user turned
 /// sync off for it. `connect_remote` is only called when syncing, so a disabled notebook makes
 /// no network calls at all.
+///
+/// `local_apply_gate` serialises the pass's local writes with other writers of the same folder:
+/// the folder being opened may already be the open book, whose editor saves run under the book
+/// mutex.
 pub(super) fn sync_existing_local_book_on_open(
     book: &Book,
+    local_apply_gate: Arc<dyn LocalApplyGate>,
     connect_remote: impl FnOnce() -> Result<Box<dyn SyncProvider>, String>,
 ) -> Result<OpenTimeSyncOutcome, String> {
     if !book.config.sync.enabled {
@@ -198,6 +204,7 @@ pub(super) fn sync_existing_local_book_on_open(
         book.metadata.book_id.clone(),
         author,
     )
+    .with_local_apply_gate(local_apply_gate)
     .sync()
     .map_err(|e| e.to_string())?;
     Ok(OpenTimeSyncOutcome::Synced)
@@ -227,7 +234,9 @@ fn open_human_readable_cloud_book(
                 root.display()
             ));
         }
-        sync_existing_local_book_on_open(&book, || {
+        // `open_cloud_book` holds only `sync_lock` here, never the book mutex, so the gate can take it.
+        let gate = Arc::new(BookMutexGate::new(Arc::clone(&state.book)));
+        sync_existing_local_book_on_open(&book, gate, || {
             let op = opendal_operator_for(
                 state,
                 provider,

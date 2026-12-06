@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::book_lock::lock_book;
+use crate::book_mutex_gate::BookMutexGate;
 
 #[tauri::command]
 pub fn upload_book_to_cloud(
@@ -150,7 +151,9 @@ pub(super) fn upload_book_to_cloud_inner(
     let store = opendal_sync_provider_for(state, provider, &remote_root)?;
 
     verify_remote_book_identity(&store, &book_id)?;
-    // Run the sync with NO book lock held — this is what keeps the UI responsive.
+    // Run the sync with NO book lock held — this is what keeps the UI responsive. Only each local
+    // apply takes the book mutex (`BookMutexGate`), so a concurrent editor save is never
+    // overwritten by bytes computed before it landed.
     let report = SyncEngine::new_human_readable_remote(
         root,
         Box::new(store),
@@ -159,6 +162,7 @@ pub(super) fn upload_book_to_cloud_inner(
         book_id.clone(),
         author,
     )
+    .with_local_apply_gate(Arc::new(BookMutexGate::new(Arc::clone(&state.book))))
     .sync()
     .map_err(|e| e.to_string())?;
 
