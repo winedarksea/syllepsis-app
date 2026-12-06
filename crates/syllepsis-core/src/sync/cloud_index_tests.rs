@@ -130,7 +130,7 @@ fn build_remote_entries_hashes_when_the_index_fingerprint_is_stale() {
 #[test]
 fn build_remote_entries_trusts_this_devices_state_while_its_fingerprint_matches() {
     let mut state = SyncState::new("p");
-    state.mark_synced("note.md", "local", "state-rev", fingerprint(4, 7));
+    state.mark_synced("note.md", "local", "state-rev", Some(fingerprint(4, 7)));
     let hash = |_: &str| Ok("hashed".to_string());
     let matching = build_remote_entries(
         vec![listed("note.md", fingerprint(4, 7))],
@@ -158,7 +158,7 @@ fn build_remote_entries_never_trusts_a_size_only_fingerprint() {
         etag: None,
     };
     let mut state = SyncState::new("p");
-    state.mark_synced("note.md", "local", "state-rev", size_only.clone());
+    state.mark_synced("note.md", "local", "state-rev", Some(size_only.clone()));
     let entries = build_remote_entries(
         vec![listed("note.md", size_only)],
         &CloudIndex::default(),

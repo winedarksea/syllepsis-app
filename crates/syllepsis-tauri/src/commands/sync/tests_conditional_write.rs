@@ -18,7 +18,9 @@ fn fingerprint_keeps_only_what_each_services_lister_reports() {
     let modified = Some("2026-11-30T10:00:00.123Z".parse().unwrap());
     for provider in ["google_drive", "dropbox"] {
         assert_eq!(
-            RemoteFingerprintPolicy::for_provider(provider).project(&listed_metadata()),
+            RemoteFingerprintPolicy::for_provider(provider)
+                .unwrap()
+                .project(&listed_metadata()),
             RemoteFingerprint {
                 size: 12,
                 modified,
@@ -28,7 +30,9 @@ fn fingerprint_keeps_only_what_each_services_lister_reports() {
         );
     }
     assert_eq!(
-        RemoteFingerprintPolicy::for_provider("onedrive").project(&listed_metadata()),
+        RemoteFingerprintPolicy::for_provider("onedrive")
+            .unwrap()
+            .project(&listed_metadata()),
         RemoteFingerprint {
             size: 12,
             modified,
@@ -100,20 +104,51 @@ fn a_create_is_refused_when_the_path_appeared_since_listing() {
 }
 
 #[test]
-fn an_unchanged_file_is_written_and_the_receipt_matches_a_fresh_stat() {
+fn unknown_providers_have_no_fingerprint_policy() {
+    assert!(RemoteFingerprintPolicy::for_provider("memory").is_err());
+}
+
+#[test]
+fn onedrive_if_match_is_used_only_for_simple_uploads() {
+    let policy = RemoteFingerprintPolicy::for_provider("onedrive").unwrap();
+    let listed = RemoteExpectation::Listed(policy.project(&listed_metadata()));
+    assert_eq!(
+        policy.server_side_precondition(&listed, ONEDRIVE_SIMPLE_UPLOAD_MAX_BYTES),
+        Some("\"etag-1\"".to_string())
+    );
+    assert_eq!(
+        policy.server_side_precondition(&listed, ONEDRIVE_SIMPLE_UPLOAD_MAX_BYTES + 1),
+        None,
+        "a chunked upload commits without If-Match: it must be stat-compared instead"
+    );
+    assert_eq!(DRIVE.server_side_precondition(&listed, 1), None);
+}
+
+#[test]
+fn only_a_write_response_tied_to_our_bytes_yields_a_receipt_fingerprint() {
+    let onedrive = RemoteFingerprintPolicy::for_provider("onedrive").unwrap();
+    assert_eq!(
+        onedrive.receipt_fingerprint(&listed_metadata()),
+        Some(onedrive.project(&listed_metadata()))
+    );
+    assert_eq!(onedrive.receipt_fingerprint(&Metadata::default()), None);
+    assert_eq!(DRIVE.receipt_fingerprint(&listed_metadata()), None);
+}
+
+#[test]
+fn an_unchanged_file_is_written_with_a_receipt_that_claims_no_fingerprint() {
     let op = in_memory_blocking_operator_for_tests();
     op.write("a.md", b"listed".to_vec()).unwrap();
     let listed = stat_expectation(&op, "a.md");
 
     let outcome = put_if_remote_unchanged(&op, DRIVE, "a.md", b"ours!", &listed).unwrap();
 
+    // A stat now could report another writer's version; the engine learns it next pass instead.
     assert_eq!(
         outcome,
         PutOutcome::Written(PutReceipt {
             revision: content_revision(b"ours!"),
-            remote_fingerprint: current_remote_fingerprint(&op, DRIVE, "a.md")
-                .unwrap()
-                .unwrap(),
+            remote_fingerprint: None,
         })
     );
     assert_eq!(op.read("a.md").unwrap().to_vec(), b"ours!");

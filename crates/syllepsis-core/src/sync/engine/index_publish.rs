@@ -60,7 +60,11 @@ impl SyncEngine {
         report: &SyncReport,
         published_entries_before_pass: &BTreeMap<String, PublishedEntryIdentity>,
     ) -> CoreResult<()> {
-        let identities = self.index_entry_identities(state, report);
+        // Persisted with the pending flag, so a failed publish retries the tombstones too.
+        state
+            .pending_index_tombstones
+            .extend(report.deleted_remote.iter().cloned());
+        let identities = self.index_entry_identities(state);
         if identities != *published_entries_before_pass {
             state.index_publish_pending = true;
         }
@@ -87,17 +91,18 @@ impl SyncEngine {
         self.provider
             .publish_index(self.actor.as_str(), &self.author, &self.book_id, &entries)?;
         state.index_publish_pending = false;
+        state.pending_index_tombstones.clear();
         state.save(&self.book_root)
     }
 
-    /// The timestamp-free entry set this device would publish for `state` and `report`: one entry per
-    /// live syncable primary file with a recorded fingerprint, overridden by a tombstone for each
-    /// path deleted remotely this pass. A record without a fingerprint (state from before
-    /// fingerprints) is left out: nobody could verify it.
+    /// The timestamp-free entry set this device would publish for `state`: one entry per live
+    /// syncable primary file with a recorded fingerprint, plus a tombstone for each remote delete
+    /// not yet published (unless the path is live again). A record without a fingerprint (old
+    /// state, or a put whose receipt could not be tied to our bytes) is left out: nobody could
+    /// verify it.
     pub(super) fn index_entry_identities(
         &self,
         state: &SyncState,
-        report: &SyncReport,
     ) -> BTreeMap<String, PublishedEntryIdentity> {
         let mut identities: BTreeMap<String, PublishedEntryIdentity> = BTreeMap::new();
         for (path, synced) in &state.files {
@@ -116,7 +121,10 @@ impl SyncEngine {
                 },
             );
         }
-        for path in &report.deleted_remote {
+        for path in &state.pending_index_tombstones {
+            if state.files.contains_key(path) {
+                continue;
+            }
             identities.insert(
                 path.clone(),
                 PublishedEntryIdentity {

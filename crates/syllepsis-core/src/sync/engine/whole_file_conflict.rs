@@ -73,13 +73,16 @@ impl SyncEngine {
             (remote_bytes, local_bytes)
         };
         let copies = [conflict_copy_of_bytes(path, &self.conflict_marker, &loser)?];
-        // A remote loser goes up before the winner's put replaces it (note_merge rule 2).
+        // A remote loser goes up before the winner's put replaces it; a local loser goes to disk
+        // first, outside the hash check (note_merge rule 2).
         let mut marks = Vec::new();
         if local_wins {
             let Some(copy_marks) = self.publish_conflict_copies(&copies)? else {
                 return Ok(REMOTE_CHANGED);
             };
             marks = copy_marks;
+        } else if !self.keep_local_variant_copies_on_disk(&copies)? {
+            return Ok(LOCAL_EDITED);
         }
         let Some(winner_mark) = self.put_bytes_as_listed(path, &winner)? else {
             return Ok(REMOTE_CHANGED);
@@ -87,7 +90,9 @@ impl SyncEngine {
         marks.push(winner_mark);
         let live_path = self.full_contained(path)?;
         let outcome = self.apply_local_if_unchanged(path, Some(&local_hash), &mut || {
-            self.write_conflict_copies_locally(&copies)?;
+            if local_wins {
+                self.write_conflict_copies_locally(&copies)?;
+            }
             write_atomic(&live_path, &winner)
         })?;
         if outcome == LocalApplyOutcome::ChangedDuringPass {

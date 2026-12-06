@@ -159,8 +159,7 @@ impl SyncEngine {
         let mut report = SyncReport::default();
         // What this device would have published *before* doing anything, so `publish_index` can tell
         // an entry set that really changed from a quiet pass that would only restamp `updated_at`.
-        let published_entries_before_pass =
-            self.index_entry_identities(&state, &SyncReport::default());
+        let published_entries_before_pass = self.index_entry_identities(&state);
 
         // 1. List the remote first: reconcile adopts a remote sidecar in place of a lost local one.
         //    Every later put and delete expects what this listing saw.
@@ -181,6 +180,10 @@ impl SyncEngine {
                 continue;
             }
             remote_all.insert(entry.path.clone(), entry.revision.clone());
+            // A put whose receipt had no trustworthy fingerprint learns it here: the listed file
+            // was priced (downloaded and hashed, unless its fingerprint already matched) to the
+            // revision this device recorded, so the listed fingerprint is that revision's.
+            state.learn_remote_fingerprint(&entry.path, &entry.revision, &entry.remote_fingerprint);
             listed_versions.insert(
                 entry.path,
                 ListedRemoteVersion {
@@ -278,9 +281,9 @@ impl SyncEngine {
                 )?;
             }
             SyncAction::DeleteRemote(path) => {
-                // Recreated locally since the fingerprint: deleting it remotely (or its sidecar
-                // here) would act on stale facts.
-                if self.unlink_local_sidecar_if_note_absent(&path)?
+                // Recreated locally since the fingerprint: deleting it remotely would act on
+                // stale facts. A check only; nothing local changes until the remote delete lands.
+                if self.apply_local_if_unchanged(&path, None, &mut || Ok(()))?
                     == LocalApplyOutcome::ChangedDuringPass
                 {
                     report.defer(&path, DeferralReason::LocalEditDuringPass);
@@ -293,6 +296,8 @@ impl SyncEngine {
                     report.defer(&path, DeferralReason::RemoteChangedSinceListing);
                     return Ok(());
                 }
+                // Recreated in the meantime: its sidecar stays, and the next pass pushes it.
+                self.unlink_local_sidecar_if_note_absent(&path)?;
                 self.forget_sidecar(&path, state, true)?;
                 state.forget(&path);
                 report.deleted_remote.push(path);
@@ -305,7 +310,7 @@ impl SyncEngine {
                         &path,
                         lh.clone(),
                         listed.revision,
-                        listed.remote_fingerprint,
+                        Some(listed.remote_fingerprint),
                     );
                 }
                 report.skipped += 1;

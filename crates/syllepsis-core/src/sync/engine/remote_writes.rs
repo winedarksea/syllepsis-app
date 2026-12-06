@@ -108,16 +108,21 @@ impl SyncEngine {
         {
             PutOutcome::Written(receipt) => {
                 // A later write to the same path in this pass must expect what was just written.
-                self.listed_remote_versions
-                    .lock()
-                    .expect("listing lock")
-                    .insert(
+                // Without a fingerprint tied to our bytes there is nothing safe to expect: the
+                // path is dropped from the view, so a later write expects it absent and is
+                // refused (deferred) rather than trusting a possibly foreign fingerprint.
+                let mut listed = self.listed_remote_versions.lock().expect("listing lock");
+                match &receipt.remote_fingerprint {
+                    Some(remote_fingerprint) => listed.insert(
                         rel.to_string(),
                         ListedRemoteVersion {
                             revision: receipt.revision.clone(),
-                            remote_fingerprint: receipt.remote_fingerprint.clone(),
+                            remote_fingerprint: remote_fingerprint.clone(),
                         },
-                    );
+                    ),
+                    None => listed.remove(rel),
+                };
+                drop(listed);
                 Ok(Some(PendingSyncMark::new(rel, bytes, receipt)))
             }
             PutOutcome::RemoteChangedSinceListing => {
@@ -190,7 +195,7 @@ impl SyncEngine {
                     &copy.bytes,
                     PutReceipt {
                         revision: listed.revision,
-                        remote_fingerprint: listed.remote_fingerprint,
+                        remote_fingerprint: Some(listed.remote_fingerprint),
                     },
                 )),
                 Some(_) => None,

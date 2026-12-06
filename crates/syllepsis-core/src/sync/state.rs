@@ -10,7 +10,7 @@
 //! State is device-local (it describes *this* machine's view of the remote) so it lives under
 //! `_sync/` and is never itself synced or committed.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -47,6 +47,10 @@ pub struct SyncState {
     /// saved, cleared only after a publish succeeds, so a failed publish is retried next pass.
     #[serde(default)]
     pub index_publish_pending: bool,
+    /// Paths deleted remotely whose tombstones have not been published yet; kept until a
+    /// publish succeeds, so a failed publish retries them with everything else.
+    #[serde(default)]
+    pub pending_index_tombstones: BTreeSet<String>,
 }
 
 impl SyncState {
@@ -55,6 +59,7 @@ impl SyncState {
             provider: provider.into(),
             files: BTreeMap::new(),
             index_publish_pending: false,
+            pending_index_tombstones: BTreeSet::new(),
         }
     }
 
@@ -80,22 +85,44 @@ impl SyncState {
     }
 
     /// Record that `path` is now in sync at the given local hash and remote revision, which the
-    /// remote reports as `remote_fingerprint`.
+    /// remote reports as `remote_fingerprint` (`None`: not known to belong to these bytes).
     pub fn mark_synced(
         &mut self,
         path: &str,
         local_hash: impl Into<String>,
         remote_revision: impl Into<String>,
-        remote_fingerprint: RemoteFingerprint,
+        remote_fingerprint: Option<RemoteFingerprint>,
     ) {
         self.files.insert(
             path.to_string(),
             SyncedFile {
                 local_hash: local_hash.into(),
                 remote_revision: remote_revision.into(),
-                remote_fingerprint: Some(remote_fingerprint),
+                remote_fingerprint,
             },
         );
+    }
+
+    /// A listing reported `remote_fingerprint` for `path` and the listed file was downloaded and
+    /// hashed to `hashed_revision`. If that is the revision already recorded, the fingerprint now
+    /// provably belongs to it and is recorded; nothing else about the record changes.
+    /// Returns whether the record changed.
+    pub fn learn_remote_fingerprint(
+        &mut self,
+        path: &str,
+        hashed_revision: &str,
+        remote_fingerprint: &RemoteFingerprint,
+    ) -> bool {
+        match self.files.get_mut(path) {
+            Some(synced)
+                if synced.remote_revision == hashed_revision
+                    && synced.remote_fingerprint.as_ref() != Some(remote_fingerprint) =>
+            {
+                synced.remote_fingerprint = Some(remote_fingerprint.clone());
+                true
+            }
+            _ => false,
+        }
     }
 
     /// Forget `path` (it was deleted on both sides).
@@ -124,7 +151,7 @@ mod tests {
             modified: None,
             etag: Some("etag-a".into()),
         };
-        state.mark_synced("a.md", "hash-a", "rev-a", fingerprint.clone());
+        state.mark_synced("a.md", "hash-a", "rev-a", Some(fingerprint.clone()));
         state.index_publish_pending = true;
         state.save(dir.path()).unwrap();
 

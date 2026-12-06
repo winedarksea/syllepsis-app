@@ -8,8 +8,8 @@
 //! 2. A losing variant is durable before anything overwrites the copy it came from. The remote
 //!    file is overwritten first (rule 5), so a copy of a *remote* variant is published before the
 //!    live file is put (a plaintext loser that must never reach the remote goes to this device's
-//!    sync trash instead); a copy of a *local* variant is written in the gated apply that
-//!    overwrites the live file, and published after it.
+//!    sync trash instead); a copy of a *local* variant is written to disk first, outside the
+//!    live file's hash check, so a deferral cannot drop it, and published after the gated write.
 //! 3. Plaintext of a note that is PIN-locked on the other side never goes to the remote, not even
 //!    as a conflict copy: it is kept only in this device's sync trash.
 //! 4. The result is computed outside the gate from the local bytes read earlier; every local write
@@ -174,6 +174,11 @@ impl SyncEngine {
         note.body = doc.text();
         let sidecar_snapshot = doc.snapshot()?;
         let serialized = frontmatter::serialize_note(&note)?;
+        if !self.keep_local_variant_copies_on_disk(&copies.of_local_variants)? {
+            return Ok(BothSidesChangedOutcome::Deferred(
+                DeferralReason::LocalEditDuringPass,
+            ));
+        }
         let Some(marks) = self.put_merge_result_as_listed(
             path,
             &sidecar_rel,
@@ -190,7 +195,6 @@ impl SyncEngine {
         let live_path = self.full_contained(path)?;
         let outcome = self.apply_local_if_unchanged(path, Some(&local_hash), &mut || {
             self.write_conflict_copies_locally(&copies.of_remote_variants)?;
-            self.write_conflict_copies_locally(&copies.of_local_variants)?;
             write_atomic(&sidecar_full, &sidecar_snapshot)?;
             write_atomic(&live_path, serialized.as_bytes())
         })?;
@@ -256,6 +260,37 @@ impl SyncEngine {
             Ok(remote_doc) if remote_doc.text() == remote_body => Some(bytes),
             _ => None,
         })
+    }
+
+    /// Put copies of local variants on disk before anything else of the resolution happens, and
+    /// outside the live file's hash check: if the check then defers (an editor save, or an outside
+    /// writer replacing the file), the losing local bytes must still exist somewhere. They go to
+    /// fresh conflict-copy paths, so they cannot clobber the user's file; a path already holding
+    /// other bytes is never overwritten (`false`: the caller defers before touching anything).
+    /// A copy left behind by a deferral is pushed by the next pass as a new file.
+    pub(super) fn keep_local_variant_copies_on_disk(
+        &self,
+        copies: &[ConflictCopy],
+    ) -> CoreResult<bool> {
+        let mut kept = true;
+        self.apply_local_under_gate(&mut || {
+            for copy in copies {
+                let full = self.full_contained(&copy.relative_path)?;
+                match std::fs::read(&full) {
+                    Ok(existing) if existing == copy.bytes => {}
+                    Ok(_) => {
+                        kept = false;
+                        return Ok(());
+                    }
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                        write_atomic(&full, &copy.bytes)?
+                    }
+                    Err(e) => return Err(e.into()),
+                }
+            }
+            Ok(())
+        })?;
+        Ok(kept)
     }
 
     /// Write conflict copies locally: inside the gated apply, before the live file is overwritten.

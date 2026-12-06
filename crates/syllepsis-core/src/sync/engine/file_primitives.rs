@@ -106,7 +106,7 @@ impl SyncEngine {
                 &sidecar,
                 content_revision(&bytes),
                 listed.revision,
-                listed.remote_fingerprint,
+                Some(listed.remote_fingerprint),
             );
         }
         Ok(())

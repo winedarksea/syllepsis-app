@@ -124,7 +124,7 @@ pub(super) struct OpenDalSyncProvider {
 }
 
 impl OpenDalSyncProvider {
-    fn fingerprint_policy(&self) -> RemoteFingerprintPolicy {
+    fn fingerprint_policy(&self) -> syllepsis_core::CoreResult<RemoteFingerprintPolicy> {
         RemoteFingerprintPolicy::for_provider(&self.provider)
     }
 }
@@ -138,7 +138,7 @@ impl SyncProvider for OpenDalSyncProvider {
         // List recursively (so files in subdirs like `_categories/` are seen) without downloading
         // any content. Index fragments and this device's state carry revisions for files whose
         // listed fingerprint still matches, so most files need no `get()` at all.
-        let policy = self.fingerprint_policy();
+        let policy = self.fingerprint_policy()?;
         let entries = self
             .op
             .list_options(
@@ -185,7 +185,7 @@ impl SyncProvider for OpenDalSyncProvider {
     ) -> syllepsis_core::CoreResult<PutOutcome> {
         conditional_write::put_if_remote_unchanged(
             &self.op,
-            self.fingerprint_policy(),
+            self.fingerprint_policy()?,
             path,
             bytes,
             expected,
@@ -199,7 +199,7 @@ impl SyncProvider for OpenDalSyncProvider {
     ) -> syllepsis_core::CoreResult<DeleteOutcome> {
         conditional_write::delete_if_remote_unchanged(
             &self.op,
-            self.fingerprint_policy(),
+            self.fingerprint_policy()?,
             path,
             expected,
         )

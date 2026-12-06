@@ -21,15 +21,24 @@ use crate::sync::provider::{
     SyncProvider, LOCAL_FOLDER_ID,
 };
 
-/// A change another device makes to the remote, run right before the put of one path.
+/// A change another device makes to the remote around the put of one path.
 type ConcurrentRemoteChange = Box<dyn FnOnce() + Send>;
+
+/// When a [`ConcurrentRemoteChange`] runs relative to the put it is attached to.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ConcurrentChangeTiming {
+    BeforePut,
+    AfterPut,
+}
 
 pub(crate) struct IndexedLocalFolderSync {
     root: PathBuf,
     /// File bodies fetched (fragments are read out of band and not counted): the bandwidth metric.
     get_count: Arc<AtomicUsize>,
     fail_next_publish: Arc<AtomicBool>,
-    change_before_put: Mutex<Option<(String, ConcurrentRemoteChange)>>,
+    concurrent_change: Mutex<Option<(String, ConcurrentChangeTiming, ConcurrentRemoteChange)>>,
+    /// Behave like Drive/Dropbox: receipts carry no fingerprint tied to the bytes written.
+    receipts_without_fingerprint: AtomicBool,
 }
 
 impl IndexedLocalFolderSync {
@@ -40,8 +49,29 @@ impl IndexedLocalFolderSync {
             root,
             get_count: Arc::new(AtomicUsize::new(0)),
             fail_next_publish: Arc::new(AtomicBool::new(false)),
-            change_before_put: Mutex::new(None),
+            concurrent_change: Mutex::new(None),
+            receipts_without_fingerprint: AtomicBool::new(false),
         })
+    }
+
+    /// Return receipts without a fingerprint, as a service whose write response cannot be tied to
+    /// the bytes written does.
+    pub(crate) fn return_receipts_without_fingerprint(&self) {
+        self.receipts_without_fingerprint
+            .store(true, Ordering::SeqCst);
+    }
+
+    /// Run `change` once, right after the put of `path` lands.
+    pub(crate) fn change_remote_after_put_of(
+        &self,
+        path: impl Into<String>,
+        change: impl FnOnce() + Send + 'static,
+    ) {
+        *self.concurrent_change.lock().unwrap() = Some((
+            path.into(),
+            ConcurrentChangeTiming::AfterPut,
+            Box::new(change),
+        ));
     }
 
     /// A shared handle to the content-fetch counter, so a caller that has moved the provider into a
@@ -61,7 +91,11 @@ impl IndexedLocalFolderSync {
         path: impl Into<String>,
         change: impl FnOnce() + Send + 'static,
     ) {
-        *self.change_before_put.lock().unwrap() = Some((path.into(), Box::new(change)));
+        *self.concurrent_change.lock().unwrap() = Some((
+            path.into(),
+            ConcurrentChangeTiming::BeforePut,
+            Box::new(change),
+        ));
     }
 
     fn full(&self, rel: &str) -> PathBuf {
@@ -72,10 +106,13 @@ impl IndexedLocalFolderSync {
         path
     }
 
-    fn run_concurrent_change_before_put_of(&self, path: &str) {
-        let mut pending = self.change_before_put.lock().unwrap();
-        if pending.as_ref().is_some_and(|(target, _)| target == path) {
-            let (_, change) = pending.take().expect("checked above");
+    fn run_concurrent_change(&self, path: &str, timing: ConcurrentChangeTiming) {
+        let mut pending = self.concurrent_change.lock().unwrap();
+        if pending
+            .as_ref()
+            .is_some_and(|(target, when, _)| target == path && *when == timing)
+        {
+            let (_, _, change) = pending.take().expect("checked above");
             drop(pending);
             change();
         }
@@ -113,8 +150,15 @@ impl SyncProvider for IndexedLocalFolderSync {
         bytes: &[u8],
         expected: &RemoteExpectation,
     ) -> CoreResult<PutOutcome> {
-        self.run_concurrent_change_before_put_of(path);
-        put_folder_file_if_unchanged(&self.full(path), path, bytes, expected)
+        self.run_concurrent_change(path, ConcurrentChangeTiming::BeforePut);
+        let mut outcome = put_folder_file_if_unchanged(&self.full(path), path, bytes, expected)?;
+        if let PutOutcome::Written(receipt) = &mut outcome {
+            if self.receipts_without_fingerprint.load(Ordering::SeqCst) {
+                receipt.remote_fingerprint = None;
+            }
+            self.run_concurrent_change(path, ConcurrentChangeTiming::AfterPut);
+        }
+        Ok(outcome)
     }
 
     fn delete_if_remote_unchanged(

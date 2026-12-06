@@ -273,11 +273,15 @@ fn refused_merge_put_leaves_local_untouched_and_unmarked() {
         "{report:?}"
     );
     assert_eq!(std::fs::read(note_file(&b.book, &id)).unwrap(), local_edit);
-    assert_eq!(
-        files_named_after(&b, &id),
-        files_before,
-        "no conflict copy written"
-    );
+    // Only the local variant's copy, written to disk before the refused put (redundant while
+    // the edit is still live, and never a lost variant).
+    let new_files: Vec<String> = files_named_after(&b, &id)
+        .into_iter()
+        .filter(|name| !files_before.contains(name))
+        .collect();
+    assert_eq!(new_files.len(), 1, "{new_files:?}");
+    let copy = std::fs::read_to_string(b.book.root.join(&new_files[0])).unwrap();
+    assert!(copy.ends_with("\n---\nedit from B\n"), "{copy}");
     assert_eq!(synced_record(&b, &rel), record_before, "not marked synced");
     assert_eq!(
         std::fs::read_to_string(b.remote.join(&rel)).unwrap(),
@@ -292,4 +296,102 @@ fn refused_merge_put_leaves_local_untouched_and_unmarked() {
             "third edit, from elsewhere".to_string()
         ]
     );
+}
+
+/// B pushes a local edit while another writer lands on the remote right after B's put. With
+/// receipts tied to B's bytes (folder) or carrying no fingerprint (Drive/Dropbox), the next pass
+/// must not mistake the foreign version for B's: it pulls it, and the foreign edit survives.
+fn foreign_write_right_after_our_put_survives(receipts_without_fingerprint: bool) {
+    let (_tmp, a, b, id, rel) = synced_note("original body");
+    save_body(&b, &id, "local edit on B");
+    let foreign = serialized_with_body(&a.book, &id, "foreign edit landing after B's put, longer");
+    let remote_note = b.remote.join(&rel);
+    let provider = b.indexed_provider();
+    if receipts_without_fingerprint {
+        provider.return_receipts_without_fingerprint();
+    }
+    let written_after_put = foreign.clone();
+    provider.change_remote_after_put_of(rel.clone(), move || {
+        std::fs::write(remote_note, written_after_put).unwrap()
+    });
+    let pushing = b.indexed_engine_over(provider).sync().unwrap();
+    assert!(pushing.pushed.contains(&rel), "{pushing:?}");
+
+    let next = indexed_sync(&b);
+
+    assert!(next.pulled.contains(&rel), "{next:?}");
+    b.book.store.refresh().unwrap();
+    assert_eq!(
+        body_of(&b.book, &id),
+        "foreign edit landing after B's put, longer"
+    );
+    assert_eq!(
+        std::fs::read_to_string(b.remote.join(&rel)).unwrap(),
+        foreign
+    );
+}
+
+#[test]
+fn foreign_write_right_after_a_folder_put_is_pulled_not_trusted() {
+    foreign_write_right_after_our_put_survives(false);
+}
+
+#[test]
+fn foreign_write_right_after_a_put_without_receipt_fingerprint_is_pulled() {
+    foreign_write_right_after_our_put_survives(true);
+}
+
+#[test]
+fn a_receipt_without_fingerprint_is_learned_by_the_next_pass_then_trusted() {
+    let (_tmp, _a, b, id, rel) = synced_note("original body");
+    save_body(&b, &id, "local edit on B");
+    let provider = b.indexed_provider();
+    provider.return_receipts_without_fingerprint();
+    let pushing = b.indexed_engine_over(provider).sync().unwrap();
+    assert!(pushing.pushed.contains(&rel), "{pushing:?}");
+    let pushed_record = synced_record(&b, &rel).unwrap();
+    assert_eq!(pushed_record.remote_fingerprint, None);
+
+    let (engine, fetched) = b.indexed_engine();
+    let learning = engine.sync().unwrap();
+    assert!(
+        learning.is_noop(),
+        "learning marks nothing else: {learning:?}"
+    );
+    assert!(fetched.load(std::sync::atomic::Ordering::Relaxed) >= 1);
+    let learned = synced_record(&b, &rel).unwrap();
+    assert!(learned.remote_fingerprint.is_some());
+    assert_eq!(learned.remote_revision, pushed_record.remote_revision);
+    assert_eq!(learned.local_hash, pushed_record.local_hash);
+
+    let (engine, fetched) = b.indexed_engine();
+    assert!(engine.sync().unwrap().is_noop());
+    assert_eq!(fetched.load(std::sync::atomic::Ordering::Relaxed), 0);
+}
+
+#[test]
+fn tombstones_of_a_failed_publish_are_published_by_the_retry() {
+    let (_tmp, a, _b, id, rel) = synced_note("to be deleted");
+    a.book.delete_note(&id).unwrap();
+    let provider = a.indexed_provider();
+    provider.fail_next_publish();
+    assert!(a.indexed_engine_over(provider).sync().is_err());
+    let pending = SyncState::load(&a.book.root, LOCAL_FOLDER_ID).unwrap();
+    assert!(
+        pending.pending_index_tombstones.contains(&rel),
+        "{pending:?}"
+    );
+
+    indexed_sync(&a);
+
+    let actor = actor_id_for(a.book.root.as_path()).unwrap();
+    let fragment: CloudIndexFragment = serde_json::from_slice(
+        &std::fs::read(a.remote.join(fragment_path(actor.as_str(), actor.as_str()))).unwrap(),
+    )
+    .unwrap();
+    assert!(fragment.entries[&rel].deleted, "{fragment:?}");
+    assert!(SyncState::load(&a.book.root, LOCAL_FOLDER_ID)
+        .unwrap()
+        .pending_index_tombstones
+        .is_empty());
 }

@@ -3,11 +3,12 @@
 //!
 //! A folder file's fingerprint is its size and modification time (nanoseconds where the
 //! filesystem records them), read the same way for listings, the pre-write check and the receipt.
-//! The check and the write are two syscalls apart, so a writer landing exactly between them is
-//! not caught; anything earlier is.
+//! The check and the rename are a few syscalls apart, so a writer landing exactly between them
+//! is not caught; anything earlier is.
 
 use std::fs;
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use chrono::{DateTime, Utc};
 
@@ -48,16 +49,40 @@ pub(crate) fn put_folder_file_if_unchanged(
     if let Some(parent) = full.parent() {
         fs::create_dir_all(parent)?;
     }
-    fs::write(full, bytes).map_err(|e| CoreError::Sync(format!("remote put {rel}: {e}")))?;
-    let remote_fingerprint = folder_file_fingerprint(full)?.ok_or_else(|| {
-        CoreError::Sync(format!(
-            "remote put {rel}: file vanished right after writing"
-        ))
-    })?;
+    // Write a private temp file, fingerprint *it*, then rename it into place: a rename keeps
+    // size and mtime, so the receipt describes exactly our bytes. A stat of the target after
+    // writing could already describe another writer's file (see `PutReceipt`).
+    let staged = staging_path(full);
+    let staged_fingerprint = fs::write(&staged, bytes)
+        .and_then(|()| fs::metadata(&staged))
+        .map(|metadata| folder_fingerprint_from_metadata(&metadata))
+        .and_then(|fingerprint| fs::rename(&staged, full).map(|()| fingerprint));
+    let remote_fingerprint = match staged_fingerprint {
+        Ok(fingerprint) => fingerprint,
+        Err(e) => {
+            let _ = fs::remove_file(&staged);
+            return Err(CoreError::Sync(format!("remote put {rel}: {e}")));
+        }
+    };
     Ok(PutOutcome::Written(PutReceipt {
         revision: content_revision(bytes),
-        remote_fingerprint,
+        remote_fingerprint: Some(remote_fingerprint),
     }))
+}
+
+/// A sibling temp path for a staged put. The `.tmp-` marker keeps a crash leftover out of every
+/// sync plan (`sync::is_local_only`).
+fn staging_path(full: &Path) -> std::path::PathBuf {
+    static NEXT_STAGING_SEQUENCE: AtomicU64 = AtomicU64::new(0);
+    let sequence = NEXT_STAGING_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+    let file_name = full
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    full.with_file_name(format!(
+        "{file_name}.tmp-put-{}-{sequence}",
+        std::process::id()
+    ))
 }
 
 /// Remove `full` (remote path `rel`) only if it still matches `expected`; already gone is fine.
@@ -94,7 +119,7 @@ mod tests {
         else {
             panic!("an absent file accepts a create");
         };
-        let listed = RemoteExpectation::Listed(first.remote_fingerprint.clone());
+        let listed = RemoteExpectation::Listed(first.remote_fingerprint.clone().unwrap());
         assert_eq!(
             put_folder_file_if_unchanged(&full, "a.md", b"x", &RemoteExpectation::Absent).unwrap(),
             PutOutcome::RemoteChangedSinceListing

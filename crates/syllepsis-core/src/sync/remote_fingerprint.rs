@@ -58,7 +58,12 @@ impl RemoteExpectation {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PutReceipt {
     pub revision: RemoteRevision,
-    pub remote_fingerprint: RemoteFingerprint,
+    /// `Some` only when the fingerprint is provably that of *our* bytes (the service's response to
+    /// our own write, or a stat of a private file before it was renamed into place). A stat of the
+    /// target after the write may already describe another writer's file, and recording it with
+    /// our revision would make that file look unchanged; such receipts carry `None`, which is
+    /// never trusted, and the fingerprint is learned on a later pass by download-and-hash.
+    pub remote_fingerprint: Option<RemoteFingerprint>,
 }
 
 /// Result of a conditional write.

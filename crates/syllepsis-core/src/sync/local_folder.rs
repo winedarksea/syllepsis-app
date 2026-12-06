@@ -276,7 +276,7 @@ mod tests {
             panic!("absent path accepts a create");
         };
         assert_eq!(
-            list(&remote)[0].remote_fingerprint,
+            Some(list(&remote)[0].remote_fingerprint.clone()),
             receipt.remote_fingerprint
         );
     }

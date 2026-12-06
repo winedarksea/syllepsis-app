@@ -10,11 +10,16 @@
 //! - OneDrive: etag + size + `lastModifiedDateTime` from list, stat and write alike.
 //!
 //! OneDrive enforces the precondition server-side (`If-Match` on the listed etag, refused with
-//! `ConditionNotMatch`). Elsewhere, and for creates, the file is stat'ed and compared right before
-//! the write: a writer landing inside that one-request window is not caught. On Drive and Dropbox
-//! the receipt fingerprint comes from a stat after the write, for the same reason; a writer landing
-//! between the write and that stat makes this device record the other writer's fingerprint
-//! against its own revision, which only matters if that writer kept the same size and timestamp.
+//! `ConditionNotMatch`), but only for simple uploads: above
+//! [`ONEDRIVE_SIMPLE_UPLOAD_MAX_BYTES`] the upload is chunked and `If-Match` guards only the
+//! session creation, not the commit. Elsewhere, for large OneDrive uploads and for creates, the
+//! file is stat'ed and compared right before the write: a writer landing inside that window is
+//! not caught.
+//!
+//! A receipt carries a fingerprint only when it comes from our own write's response (OneDrive).
+//! Drive and Dropbox return nothing usable, and a stat after the write could report another
+//! writer that landed in between, binding our revision to their bytes; so their receipts carry
+//! none, and the engine learns the fingerprint on a later pass by hashing the listed file.
 
 use chrono::{DateTime, Utc};
 use opendal::blocking::Operator;
@@ -27,6 +32,12 @@ use syllepsis_core::{CoreError, CoreResult};
 
 use super::content_revision;
 
+/// Largest OneDrive upload OpenDAL sends as one simple PUT, which honours `If-Match`. Larger
+/// ones go through an upload session where `If-Match` is sent only on `createUploadSession`
+/// (opendal-service-onedrive 0.57.0: `writer.rs:39` `MAX_SIMPLE_SIZE`, `writer.rs:57` the
+/// switch to chunked, `core.rs:393` the only `If-Match`). Must track that constant.
+pub(super) const ONEDRIVE_SIMPLE_UPLOAD_MAX_BYTES: usize = 4 * 1024 * 1024;
+
 /// Which metadata a service's lister reports, and so what a fingerprint may contain.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum RemoteFingerprintPolicy {
@@ -37,10 +48,15 @@ pub(super) enum RemoteFingerprintPolicy {
 }
 
 impl RemoteFingerprintPolicy {
-    pub(super) fn for_provider(provider: &str) -> RemoteFingerprintPolicy {
+    /// An unknown provider is an error: guessing a policy could make fingerprints from its
+    /// listings and receipts disagree, or trust ones that cannot identify a version.
+    pub(super) fn for_provider(provider: &str) -> CoreResult<RemoteFingerprintPolicy> {
         match provider {
-            "onedrive" => RemoteFingerprintPolicy::EtagSizeAndModified,
-            _ => RemoteFingerprintPolicy::SizeAndModified,
+            "google_drive" | "dropbox" => Ok(RemoteFingerprintPolicy::SizeAndModified),
+            "onedrive" => Ok(RemoteFingerprintPolicy::EtagSizeAndModified),
+            other => Err(CoreError::Sync(format!(
+                "no remote fingerprint policy for sync provider {other:?}"
+            ))),
         }
     }
 
@@ -58,16 +74,35 @@ impl RemoteFingerprintPolicy {
         }
     }
 
-    /// The etag to send as `If-Match`, when the service enforces it and the listing had one.
-    fn server_side_precondition(self, expected: &RemoteExpectation) -> Option<String> {
+    /// The etag to send as `If-Match`, when the service enforces it for a write of
+    /// `write_len` bytes and the listing had one.
+    pub(super) fn server_side_precondition(
+        self,
+        expected: &RemoteExpectation,
+        write_len: usize,
+    ) -> Option<String> {
         match (self, expected) {
             (
                 RemoteFingerprintPolicy::EtagSizeAndModified,
                 RemoteExpectation::Listed(RemoteFingerprint {
                     etag: Some(etag), ..
                 }),
-            ) => Some(etag.clone()),
+            ) if write_len <= ONEDRIVE_SIMPLE_UPLOAD_MAX_BYTES => Some(etag.clone()),
             _ => None,
+        }
+    }
+
+    /// The fingerprint a write's own response proves belongs to the bytes written, if any.
+    /// OneDrive's simple and chunked uploads both answer with the stored item; Drive and
+    /// Dropbox do not report lister-compatible fields. A response without an etag (OpenDAL's
+    /// default metadata when the final chunk is not recognised) proves nothing.
+    pub(super) fn receipt_fingerprint(self, written: &Metadata) -> Option<RemoteFingerprint> {
+        match self {
+            RemoteFingerprintPolicy::EtagSizeAndModified => {
+                let fingerprint = self.project(written);
+                fingerprint.etag.is_some().then_some(fingerprint)
+            }
+            RemoteFingerprintPolicy::SizeAndModified => None,
         }
     }
 }
@@ -104,7 +139,7 @@ pub(super) fn put_if_remote_unchanged(
     bytes: &[u8],
     expected: &RemoteExpectation,
 ) -> CoreResult<PutOutcome> {
-    let written = match policy.server_side_precondition(expected) {
+    let written = match policy.server_side_precondition(expected, bytes.len()) {
         Some(etag) => {
             let options = WriteOptions {
                 if_match: Some(etag),
@@ -124,18 +159,9 @@ pub(super) fn put_if_remote_unchanged(
                 .map_err(|e| CoreError::Sync(format!("opendal write {path}: {e}")))?
         }
     };
-    let remote_fingerprint = match policy {
-        RemoteFingerprintPolicy::EtagSizeAndModified => policy.project(&written),
-        RemoteFingerprintPolicy::SizeAndModified => current_remote_fingerprint(op, policy, path)?
-            .ok_or_else(|| {
-            CoreError::Sync(format!(
-                "opendal write {path}: file missing right after writing"
-            ))
-        })?,
-    };
     Ok(PutOutcome::Written(PutReceipt {
         revision: content_revision(bytes),
-        remote_fingerprint,
+        remote_fingerprint: policy.receipt_fingerprint(&written),
     }))
 }
 

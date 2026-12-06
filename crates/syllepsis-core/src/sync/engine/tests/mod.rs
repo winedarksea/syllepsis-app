@@ -110,7 +110,7 @@ fn fixed_remote_fingerprint() -> RemoteFingerprint {
 fn accepted_put(revision: &str) -> PutOutcome {
     PutOutcome::Written(PutReceipt {
         revision: revision.to_string(),
-        remote_fingerprint: fixed_remote_fingerprint(),
+        remote_fingerprint: Some(fixed_remote_fingerprint()),
     })
 }
 

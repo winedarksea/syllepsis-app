@@ -71,7 +71,7 @@ impl SyncEngine {
             path,
             content_revision(&remote_bytes),
             listed.revision,
-            listed.remote_fingerprint,
+            Some(listed.remote_fingerprint),
         );
         self.pull_sidecar_of(path, state)?;
         report.pulled.push(path.to_string());
