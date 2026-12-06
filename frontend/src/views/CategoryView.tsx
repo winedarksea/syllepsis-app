@@ -1,6 +1,6 @@
-// Shows all notes assigned to a single category. Reads all visible notes filtered client-side,
-// plus the notes a category hides (hide_tagged_notes), badged, so a hidden category never looks
-// empty.
+// Shows all notes assigned to a single category. Reads all visible notes filtered client-side.
+// Notes a category hides (hide_tagged_notes) are never listed here; only their count is shown so
+// the page doesn't look empty. They stay reachable from the hidden-notes view.
 // Includes an inline category editor for icon, long name, heading level, and location.
 
 import { useCallback, useEffect, useState } from 'react';
@@ -10,7 +10,6 @@ import { useStore } from '../lib/store';
 import { Icon } from '../components/Icon';
 import { PageHeader } from '../components/PageHeader';
 import { WorldLocationHelper } from '../components/WorldLocationHelper';
-import { HiddenByCategoryBadge } from '../components/HiddenByCategoryBadge';
 import { CategoryPrivacyToggles } from './CategoryPrivacyToggles';
 import type { NoteDto, Category, CategoryEmbeddingStats } from '../types';
 import './CategoryView.css';
@@ -98,6 +97,7 @@ function CategoryEditor({ cat, onSave, onCancel, onPrivacyChanged }: {
 export function CategoryView() {
   const { activeCategory, openEditor, categories, setCategories, setActiveCategory, setView } = useStore();
   const [notes, setNotes] = useState<NoteDto[]>([]);
+  const [hiddenNoteCount, setHiddenNoteCount] = useState(0);
   const [loadedForCategory, setLoadedForCategory] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
@@ -108,11 +108,10 @@ export function CategoryView() {
 
   const refresh = useCallback(() => {
     if (!activeCategory) return;
-    Promise.all([api.listNotes(), api.listNotes('hidden')])
-      .then(([visible, hidden]) => {
-        // Only category-hidden notes join from the hidden list; note-level hidden ones stay out.
-        const hiddenByCategory = hidden.filter((n) => (n.hidden_by_categories?.length ?? 0) > 0);
-        const filtered = [...visible, ...hiddenByCategory].filter((n) => n.categories.includes(activeCategory));
+    Promise.all([api.listNotes(), api.categoryHiddenNoteCount(activeCategory)])
+      .then(([visible, hiddenCount]) => {
+        setHiddenNoteCount(hiddenCount);
+        const filtered = visible.filter((n) => n.categories.includes(activeCategory));
         setNotes(filtered.sort((a, b) =>
           b.metadata.dates.updated.localeCompare(a.metadata.dates.updated)
         ));
@@ -151,7 +150,7 @@ export function CategoryView() {
   }, [refresh, setCategories]);
 
   const handleDelete = useCallback(async () => {
-    if (!activeCategory || notes.length > 0 || deleting) return;
+    if (!activeCategory || notes.length > 0 || hiddenNoteCount > 0 || deleting) return;
     if (!window.confirm(`Delete the empty category #${activeCategory}? This cannot be undone.`)) {
       return;
     }
@@ -168,7 +167,7 @@ export function CategoryView() {
     } finally {
       setDeleting(false);
     }
-  }, [activeCategory, deleting, notes.length, setActiveCategory, setCategories, setView]);
+  }, [activeCategory, deleting, hiddenNoteCount, notes.length, setActiveCategory, setCategories, setView]);
 
   if (!activeCategory) {
     return <div className="cv-state">Select a category from the sidebar.</div>;
@@ -211,8 +210,8 @@ export function CategoryView() {
         <button
           className="cv-delete-toggle"
           onClick={handleDelete}
-          disabled={!cat || notes.length > 0 || deleting}
-          title={notes.length > 0 ? 'Only empty categories can be deleted' : 'Delete empty category'}
+          disabled={!cat || notes.length > 0 || hiddenNoteCount > 0 || deleting}
+          title={notes.length > 0 || hiddenNoteCount > 0 ? 'Only empty categories can be deleted' : 'Delete empty category'}
         >
           <Icon name="delete" size={15} />
         </button>
@@ -227,9 +226,16 @@ export function CategoryView() {
         />
       )}
 
-      {!editing && notes.length === 0 ? (
+      {!editing && hiddenNoteCount > 0 && (
+        <div className="cv-hidden-count" role="note">
+          {hiddenNoteCount} note{hiddenNoteCount !== 1 ? 's' : ''} hidden by this category
+          (open them from the Hidden notes view).
+        </div>
+      )}
+
+      {!editing && notes.length === 0 && hiddenNoteCount === 0 ? (
         <div className="cv-empty">No notes in this category yet.</div>
-      ) : !editing ? (
+      ) : !editing && notes.length > 0 ? (
         <div className="cv-list selectable">
           {notes.map((note) => (
             <div
@@ -243,7 +249,6 @@ export function CategoryView() {
               <div className="cv-card-header">
                 <span className="cv-card-title">{displayTitle(note.title, note.summary, note.body)}</span>
                 {note.pin_locked && <Icon name="lock" size={12} title="PIN-locked" />}
-                <HiddenByCategoryBadge note={note} />
                 <span className="cv-card-type">{note.type}</span>
               </div>
               {note.pin_locked ? (

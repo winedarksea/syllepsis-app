@@ -47,8 +47,9 @@ fn category_hidden_note_is_visible_only_in_the_hidden_mode() {
     assert!(!flags.note_matches_visibility(&note, NoteVisibility::Trash));
     assert!(flags.note_matches_visibility(&note, NoteVisibility::Hidden));
     assert!(!flags.note_is_searchable_by_default(&note));
-    // Hiding is a view scope, not a search opt-out: the note may still be indexed for Hidden mode.
-    assert!(flags.note_may_have_search_artifacts(&note));
+    // A category hides its notes everywhere: no index rows or sidecars, not even for Hidden mode.
+    assert!(!flags.note_may_have_search_artifacts(&note));
+    assert!(!flags.note_is_searchable_in(&note, NoteVisibility::Hidden));
 }
 
 #[test]

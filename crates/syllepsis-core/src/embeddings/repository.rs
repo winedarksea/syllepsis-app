@@ -17,7 +17,7 @@ use crate::embeddings::EmbeddingProvider;
 use crate::error::{CoreError, CoreResult};
 use crate::model::Note;
 use crate::onnx::manifest::{self, Quantization};
-use crate::search::note_may_have_search_artifacts;
+use crate::search::CategoryPrivacyFlags;
 use crate::storage::{layout, Book, NoteStore};
 
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -161,10 +161,13 @@ fn read_stored_note(book: &Book, note: &Note) -> CoreResult<Option<Note>> {
     book.store.read_note_if_exists(&note.id)
 }
 
+/// Both the queued snapshot and the note as stored now may have search artifacts, with category
+/// flags applied: a note in a hiding or search-excluded category is never embedded.
 fn stored_note_permits_sidecar(book: &Book, note: &Note) -> CoreResult<bool> {
-    Ok(note_may_have_search_artifacts(note)
+    let category_privacy = CategoryPrivacyFlags::for_book(book)?;
+    Ok(category_privacy.note_may_have_search_artifacts(note)
         && read_stored_note(book, note)?
-            .is_some_and(|stored| note_may_have_search_artifacts(&stored)))
+            .is_some_and(|stored| category_privacy.note_may_have_search_artifacts(&stored)))
 }
 
 fn remove_sidecar_if_present(path: &std::path::Path) -> CoreResult<()> {
@@ -177,10 +180,11 @@ fn remove_sidecar_if_present(path: &std::path::Path) -> CoreResult<()> {
 
 pub fn stale_or_missing_note_ids(book: &Book, notes: &[Note]) -> CoreResult<Vec<String>> {
     let expected = configured_model_fingerprint(&book.config.embedding)?;
+    let category_privacy = CategoryPrivacyFlags::for_book(book)?;
     Ok(notes
         .iter()
-        // Locked/excluded notes are never embedded, so they never count as pending work.
-        .filter(|note| note_may_have_search_artifacts(note))
+        // Locked/excluded/category-hidden notes are never embedded, so they are never pending work.
+        .filter(|note| category_privacy.note_may_have_search_artifacts(note))
         .filter(|note| {
             let path = layout::embedding_sidecar_path(&book.root, &note.id);
             let Ok(sidecar) = read_sidecar_for_model_dimensions(&path, expected.dimensions) else {

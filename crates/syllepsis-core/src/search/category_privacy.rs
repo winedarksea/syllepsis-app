@@ -18,7 +18,9 @@
 
 use std::collections::{HashMap, HashSet};
 
+use crate::error::CoreResult;
 use crate::model::{Category, Note, NoteVisibility};
+use crate::storage::{Book, NoteStore};
 
 /// Category names flagged per capability, each including every descendant of a flagged one.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -31,6 +33,17 @@ pub struct CategoryPrivacyFlags {
 }
 
 impl CategoryPrivacyFlags {
+    /// The book's flags resolved through category ancestry, with every category file the scan
+    /// could not parse withheld (with its descendants): its flags are unknown, and a corrupted
+    /// note-hiding category must not turn its notes public.
+    pub fn for_book(book: &Book) -> CoreResult<Self> {
+        let categories = book.store.categories()?;
+        Ok(Self::from_categories_and_unreadable_names(
+            &categories,
+            &unreadable_category_names_from_last_scan(book),
+        ))
+    }
+
     pub fn from_categories(categories: &[Category]) -> Self {
         Self::from_categories_and_unreadable_names(categories, &HashSet::new())
     }
@@ -82,10 +95,14 @@ impl CategoryPrivacyFlags {
         note_has_any_category_in(note, &self.search_excluded_category_names)
     }
 
-    /// Whether the note may have derived search artifacts (index rows, vectors) at all: its own
-    /// flags allow it ([`super::note_may_have_search_artifacts`]) and no category opts it out.
+    /// Whether the note may have derived search artifacts (index rows, embedding sidecars) at
+    /// all: its own flags allow it ([`super::note_may_have_search_artifacts`]) and no category
+    /// excludes it from search or hides it. A category-hidden note is hidden everywhere, so it is
+    /// not searchable even in the Hidden mode and keeps no plaintext-derived copies.
     pub fn note_may_have_search_artifacts(&self, note: &Note) -> bool {
-        super::note_may_have_search_artifacts(note) && !self.excludes_note_from_search(note)
+        super::note_may_have_search_artifacts(note)
+            && !self.excludes_note_from_search(note)
+            && !self.hides_note(note)
     }
 
     /// [`crate::app::commands::note_matches_visibility`] with a category-hidden note treated like a
@@ -136,6 +153,22 @@ impl CategoryPrivacyFlags {
     pub fn note_is_searchable_by_default(&self, note: &Note) -> bool {
         self.note_is_searchable_in(note, NoteVisibility::Active)
     }
+}
+
+/// Names of the category files the most recent `book.store.categories()` scan could not parse.
+/// Call it right after that scan, which refreshes the list. `{name}.md` is the exact filename
+/// contract (`layout::category_filename`), so the stem is the category name.
+pub(crate) fn unreadable_category_names_from_last_scan(book: &Book) -> HashSet<String> {
+    book.store
+        .category_scan_issue_paths()
+        .iter()
+        .filter_map(|path| {
+            std::path::Path::new(path)
+                .file_stem()
+                .and_then(|stem| stem.to_str())
+                .map(str::to_string)
+        })
+        .collect()
 }
 
 fn note_has_any_category_in(note: &Note, flagged_category_names: &HashSet<String>) -> bool {

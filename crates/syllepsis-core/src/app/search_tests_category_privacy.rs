@@ -8,6 +8,7 @@ use crate::app::lifecycle::{
     set_category_exclude_from_search, set_category_hidden, set_category_hide_tagged_notes,
     set_category_private,
 };
+use crate::id::NoteId;
 use crate::model::{Category, ObjectType};
 use crate::storage::Book;
 
@@ -99,16 +100,59 @@ fn private_category_notes_are_absent_from_every_search_mode() {
 }
 
 #[test]
-fn note_hiding_category_notes_leave_default_search_but_appear_in_hidden_mode() {
+fn note_hiding_category_notes_are_absent_from_every_search_mode() {
     let (_d, book) = book();
     add_note(&book, "Secret", "lanternword secret", &["vault"]);
     set_category_hide_tagged_notes(&book, "vault", true).unwrap();
 
-    assert!(hit_titles(&book, "lanternword", NoteVisibility::Active).is_empty());
-    assert_eq!(
-        hit_titles(&book, "lanternword", NoteVisibility::Hidden),
-        vec!["Secret".to_string()]
-    );
+    for visibility in [NoteVisibility::Active, NoteVisibility::Hidden] {
+        assert!(
+            hit_titles(&book, "lanternword", visibility).is_empty(),
+            "{visibility:?}"
+        );
+    }
+}
+
+fn search_sqlite_contains(book: &Book, marker: &str) -> bool {
+    let bytes = std::fs::read(layout::derived_dir(&book.root).join("search.sqlite")).unwrap();
+    bytes
+        .windows(marker.len())
+        .any(|window| window == marker.as_bytes())
+}
+
+#[test]
+fn hiding_tagged_notes_scrubs_their_plaintext_and_sidecars_immediately() {
+    let (_d, book) = book();
+    let secret_id = add_note(&book, "Secret", "hidemarkerqx vault", &["vault"]);
+    search(&book, "hidemarkerqx", &SearchFilter::default()).unwrap();
+    assert!(search_sqlite_contains(&book, "hidemarkerqx"));
+    let notes = book.store.read_all_notes().unwrap();
+    crate::embeddings::repository::write_test_sidecars(&book, &notes);
+    let sidecar = layout::embedding_sidecar_path(&book.root, &NoteId::parse(&secret_id).unwrap());
+    assert!(sidecar.exists());
+
+    set_category_hide_tagged_notes(&book, "vault", true).unwrap();
+
+    assert!(!search_sqlite_contains(&book, "hidemarkerqx"));
+    assert!(!sidecar.exists());
+}
+
+#[test]
+fn saving_a_note_into_a_withholding_category_scrubs_its_index_rows() {
+    let (_d, book) = book();
+    set_category_hide_tagged_notes(&book, "vault", true).unwrap();
+    set_category_exclude_from_search(&book, "journal", true).unwrap();
+    for (marker, category) in [("vaultmarkerqx", "vault"), ("journalmarkerqx", "journal")] {
+        let id = add_note(&book, "Moving", &format!("{marker} body"), &["garden"]);
+        search(&book, marker, &SearchFilter::default()).unwrap();
+        assert!(search_sqlite_contains(&book, marker));
+
+        let mut note = crate::app::commands::get_note(&book, &id).unwrap();
+        note.categories.push(category.to_string());
+        update_note(&book, note).unwrap();
+
+        assert!(!search_sqlite_contains(&book, marker), "{category}");
+    }
 }
 
 #[test]

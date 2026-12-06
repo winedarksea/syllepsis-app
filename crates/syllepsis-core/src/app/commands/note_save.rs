@@ -139,11 +139,12 @@ pub fn update_note(book: &Book, dto: NoteDto) -> CoreResult<NoteDto> {
     }
     book.save_note(&note)?;
     cleanup_unused_default_categories(book)?;
+    let category_privacy = crate::app::search::category_privacy_flags(book)?;
+    // Tagging a note into a hiding or search-excluded category must not leave its plaintext in
+    // the index or its vectors in a synced sidecar until the next prune.
+    crate::app::search::purge_artifacts_if_withheld_by_category(book, &note, &category_privacy)?;
     // Annotated so the editor's "Hidden by category" badge follows a category edit on save.
-    Ok(NoteDto::with_hidden_by_categories(
-        &note,
-        &crate::app::search::category_privacy_flags(book)?,
-    ))
+    Ok(NoteDto::with_hidden_by_categories(&note, &category_privacy))
 }
 
 /// Fold inline `#tags` from the body into the note's category array (deduplicated).

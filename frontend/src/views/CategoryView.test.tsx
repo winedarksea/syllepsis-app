@@ -6,6 +6,7 @@ import type { Category } from '../types';
 
 const apiMocks = vi.hoisted(() => ({
   listNotes: vi.fn(),
+  categoryHiddenNoteCount: vi.fn(),
   categoryEmbeddingStats: vi.fn(),
   createCategory: vi.fn(),
   allCategories: vi.fn(),
@@ -32,6 +33,7 @@ beforeEach(() => {
     openEditor: vi.fn(),
   });
   apiMocks.listNotes.mockResolvedValue([]);
+  apiMocks.categoryHiddenNoteCount.mockResolvedValue(0);
   apiMocks.categoryEmbeddingStats.mockResolvedValue({ total_notes: 0, embedded_notes: 0, has_vector: false });
   apiMocks.createCategory.mockResolvedValue(undefined);
   apiMocks.allCategories.mockResolvedValue([workCategory]);
@@ -72,22 +74,16 @@ describe('CategoryView editor save', () => {
 });
 
 describe('CategoryView notes hidden by the category', () => {
-  it('lists notes the category hides with a badge, but not note-level hidden ones', async () => {
-    const note = (id: string, title: string, hiddenBy: string[]) => ({
-      id, title, type: 'note', summary: '', body: '', categories: ['work'], sorted: false,
-      metadata: { dates: { updated: '2026-12-01T00:00:00Z' } }, hidden_by_categories: hiddenBy,
-    });
-    apiMocks.listNotes.mockImplementation((visibility?: string) => Promise.resolve(
-      visibility === 'hidden'
-        ? [note('n2', 'Tucked away', ['work']), note('n3', 'Privately hidden', [])]
-        : [note('n1', 'Visible', [])],
-    ));
+  it('shows only a count of the notes the category hides, never the notes', async () => {
+    apiMocks.listNotes.mockResolvedValue([]);
+    apiMocks.categoryHiddenNoteCount.mockResolvedValue(3);
 
     render(<CategoryView />);
 
-    expect(await screen.findByText('Tucked away')).toBeTruthy();
-    expect(screen.getByText('Hidden by category #work')).toBeTruthy();
-    expect(screen.getByText('Visible')).toBeTruthy();
-    expect(screen.queryByText('Privately hidden')).toBeNull();
+    expect(await screen.findByText(/3 notes hidden by this category/)).toBeTruthy();
+    expect(screen.queryByText('No notes in this category yet.')).toBeNull();
+    expect(apiMocks.listNotes).toHaveBeenCalledWith();
+    expect(apiMocks.listNotes).not.toHaveBeenCalledWith('hidden');
+    expect((screen.getByTitle('Only empty categories can be deleted') as HTMLButtonElement).disabled).toBe(true);
   });
 });

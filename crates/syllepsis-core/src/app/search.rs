@@ -55,33 +55,13 @@ fn searchable_notes(book: &Book, visibility: NoteVisibility) -> CoreResult<Vec<N
     Ok(notes)
 }
 
-/// The book's category `hidden`/`exclude_from_search` flags, resolved through category ancestry.
-/// Every search, index and REST/MCP read path takes its note gate from this. A category whose file
-/// exists but did not parse is withheld (with its descendants) until it reads again: its flags
-/// are unknown, and a corrupted hidden category must not turn its notes public.
+/// The book's category privacy flags (see [`CategoryPrivacyFlags::for_book`]). Every view,
+/// search, index and REST/MCP read path takes its note gate from this.
 pub fn category_privacy_flags(book: &Book) -> CoreResult<CategoryPrivacyFlags> {
-    let categories = book.store.categories()?;
-    Ok(CategoryPrivacyFlags::from_categories_and_unreadable_names(
-        &categories,
-        &unreadable_category_names_from_last_scan(book),
-    ))
+    CategoryPrivacyFlags::for_book(book)
 }
 
-/// Names of the category files the most recent `book.store.categories()` scan could not parse.
-/// Call it right after that scan, which refreshes the list. `{name}.md` is the exact filename
-/// contract (`layout::category_filename`), so the stem is the category name.
-pub(crate) fn unreadable_category_names_from_last_scan(book: &Book) -> HashSet<String> {
-    book.store
-        .category_scan_issue_paths()
-        .iter()
-        .filter_map(|path| {
-            std::path::Path::new(path)
-                .file_stem()
-                .and_then(|stem| stem.to_str())
-                .map(str::to_string)
-        })
-        .collect()
-}
+pub(crate) use crate::search::category_privacy::unreadable_category_names_from_last_scan;
 
 /// Full search: exact + BM25 + vector fused with RRF, optionally narrowed by `filter`.
 pub fn search(book: &Book, query: &str, filter: &SearchFilter) -> CoreResult<SearchResults> {
@@ -190,23 +170,44 @@ pub fn purge_note_from_index(book: &Book, id: &NoteId) -> CoreResult<()> {
     Ok(())
 }
 
-/// Self-heal the index: drop rows whose note no longer exists or may no longer have search
-/// artifacts (locked or excluded, including via a category). Returns how many notes were dropped.
-/// Suited to book open and to bulk changes such as a category exclusion toggle.
+/// Self-heal derived search artifacts: drop index rows whose note no longer exists or may no
+/// longer have search artifacts (locked, excluded, or hidden by a category), and delete those
+/// notes' embedding sidecars. Returns how many notes' index rows were dropped. Suited to book open
+/// and to bulk changes such as a category exclusion or hide-tagged-notes toggle.
 pub fn prune_unsearchable_index_rows(book: &Book) -> CoreResult<usize> {
+    let category_privacy = category_privacy_flags(book)?;
+    let (indexable_notes, withheld_notes): (Vec<Note>, Vec<Note>) = book
+        .store
+        .read_all_notes()?
+        .into_iter()
+        .partition(|note| category_privacy.note_may_have_search_artifacts(note));
+    // Sidecars are synced plaintext-derived vectors: a withheld note must not keep one.
+    for note in &withheld_notes {
+        crate::pinlock::sidecar_hygiene::purge_embedding_sidecar(book, &note.id)?;
+    }
     let Some(mut index) = SqliteSearchIndex::open_existing(&layout::derived_dir(&book.root))?
     else {
         return Ok(0);
     };
-    let category_privacy = category_privacy_flags(book)?;
-    let indexable_note_ids: HashSet<String> = book
-        .store
-        .read_all_notes()?
+    let indexable_note_ids: HashSet<String> = indexable_notes
         .into_iter()
-        .filter(|note| category_privacy.note_may_have_search_artifacts(note))
         .map(|note| note.id.to_string())
         .collect();
     index.retain_note_rows(|note_id| indexable_note_ids.contains(note_id))
+}
+
+/// Drop one note's index rows and embedding sidecar when its categories withhold it (excluded
+/// from search or hiding it), e.g. right after a save tagged it into such a category.
+pub(crate) fn purge_artifacts_if_withheld_by_category(
+    book: &Book,
+    note: &Note,
+    category_privacy: &CategoryPrivacyFlags,
+) -> CoreResult<()> {
+    if category_privacy.hides_note(note) || category_privacy.excludes_note_from_search(note) {
+        purge_note_from_index(book, &note.id)?;
+        crate::pinlock::sidecar_hygiene::purge_embedding_sidecar(book, &note.id)?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]

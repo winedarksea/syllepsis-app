@@ -183,6 +183,14 @@ pub fn category_tagged_note_count(state: State<AppState>, name: String) -> Resul
     })
 }
 
+/// How many notes tagged `name` a category currently hides (count-only line on the category page).
+#[tauri::command]
+pub fn category_hidden_note_count(state: State<AppState>, name: String) -> Result<usize, String> {
+    with_book!(state, book, {
+        app::category_hidden_note_count(book, &name).map_err(|e| e.to_string())
+    })
+}
+
 /// Toggle a category's `exclude_from_search` flag.
 #[tauri::command]
 pub fn set_category_exclude_from_search(

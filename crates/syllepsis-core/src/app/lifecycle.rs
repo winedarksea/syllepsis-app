@@ -26,7 +26,7 @@ mod confirmation_delay;
 mod image_object_deletion;
 mod trash_purge;
 pub use category_flags::{
-    category_tagged_note_count, set_category_exclude_from_publish,
+    category_hidden_note_count, category_tagged_note_count, set_category_exclude_from_publish,
     set_category_exclude_from_search, set_category_hidden, set_category_hide_tagged_notes,
     set_category_private,
 };

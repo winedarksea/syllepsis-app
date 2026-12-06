@@ -93,3 +93,27 @@ fn locked_and_excluded_notes_are_never_reported_as_needing_embeddings() {
         .is_empty());
     assert_eq!(stale_or_missing_note_ids(&book, &[note]).unwrap().len(), 1);
 }
+
+#[test]
+fn notes_in_hiding_or_excluded_categories_are_never_embedded() {
+    let (_d, book, note) = book_with_note();
+    let mut tagged = note.clone();
+    tagged.categories = vec!["vault".into()];
+    book.save_note(&tagged).unwrap();
+    for (name, hide, exclude) in [("vault", true, false), ("vault", false, true)] {
+        let mut category = crate::model::Category::new(name);
+        category.hide_tagged_notes = hide;
+        category.exclude_from_search = exclude;
+        book.store.write_category(&category).unwrap();
+
+        assert!(
+            stale_or_missing_note_ids(&book, std::slice::from_ref(&tagged))
+                .unwrap()
+                .is_empty()
+        );
+        assert!(generate_note_sidecar(&book, &UnitVectorProvider, &tagged)
+            .unwrap()
+            .is_none());
+        assert!(!layout::embedding_sidecar_path(&book.root, &tagged.id).exists());
+    }
+}

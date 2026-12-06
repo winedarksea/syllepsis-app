@@ -32,10 +32,16 @@ pub fn set_category_hidden(book: &Book, name: &str, hidden: bool) -> CoreResult<
 }
 
 /// Toggle a category's `hide_tagged_notes` flag: every note tagged with it or a subcategory drops
-/// out of default views, exports, the graph, pack export and the API. The UI confirms first with
+/// out of default views, exports, the graph, pack export, search (every mode) and the API. The UI
+/// confirms first with
 /// [`category_tagged_note_count`].
 pub fn set_category_hide_tagged_notes(book: &Book, name: &str, hide: bool) -> CoreResult<()> {
-    edit_category(book, name, |category| category.hide_tagged_notes = hide)
+    edit_category(book, name, |category| category.hide_tagged_notes = hide)?;
+    if hide {
+        // Hidden notes keep no search artifacts: drop their index rows and sidecars now.
+        crate::app::search::prune_unsearchable_index_rows(book)?;
+    }
+    Ok(())
 }
 
 /// Toggle a category's `exclude_from_search` flag (its notes drop out of search + RAG).
@@ -69,6 +75,20 @@ pub fn category_tagged_note_count(book: &Book, name: &str) -> CoreResult<usize> 
         .filter(|note| note.object_type != ObjectType::Commentary)
         .filter(|note| note.metadata.lifecycle.marked_for_deletion_at.is_none())
         .filter(|note| note.categories.iter().any(|c| covered_names.contains(c)))
+        .count())
+}
+
+/// How many notes tagged `name` (directly) a category currently hides: the count-only line on
+/// the category page, which never lists them. Trashed notes are not counted.
+pub fn category_hidden_note_count(book: &Book, name: &str) -> CoreResult<usize> {
+    let category_privacy = crate::app::search::category_privacy_flags(book)?;
+    Ok(book
+        .store
+        .read_all_notes()?
+        .iter()
+        .filter(|note| note.metadata.lifecycle.marked_for_deletion_at.is_none())
+        .filter(|note| note.categories.iter().any(|c| c == name))
+        .filter(|note| category_privacy.hides_note(note))
         .count())
 }
 

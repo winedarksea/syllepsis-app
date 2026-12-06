@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::app::lifecycle::{
-    category_tagged_note_count, request_deletion, set_category_hidden,
+    category_hidden_note_count, category_tagged_note_count, request_deletion, set_category_hidden,
     set_category_hide_tagged_notes,
 };
 
@@ -140,4 +140,10 @@ fn tagged_note_count_covers_subcategories_and_skips_trash_and_commentary() {
 
     assert_eq!(category_tagged_note_count(&book, "journal").unwrap(), 2);
     assert_eq!(category_tagged_note_count(&book, "dreams").unwrap(), 1);
+
+    assert_eq!(category_hidden_note_count(&book, "journal").unwrap(), 0);
+    set_category_hide_tagged_notes(&book, "journal", true).unwrap();
+    // Direct tags only (the page for #dreams counts its own); trash is skipped.
+    assert_eq!(category_hidden_note_count(&book, "journal").unwrap(), 1);
+    assert_eq!(category_hidden_note_count(&book, "dreams").unwrap(), 1);
 }

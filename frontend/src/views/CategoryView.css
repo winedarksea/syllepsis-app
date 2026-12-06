@@ -246,3 +246,9 @@
   width: auto;
   max-width: none;
 }
+
+.cv-hidden-count {
+  padding: var(--sp-2) var(--sp-6) 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-tertiary);
+}

@@ -212,6 +212,8 @@ export const api = {
     invoke<void>('set_category_hide_tagged_notes', { name, hide }),
   categoryTaggedNoteCount: (name: string) =>
     invoke<number>('category_tagged_note_count', { name }),
+  categoryHiddenNoteCount: (name: string) =>
+    invoke<number>('category_hidden_note_count', { name }),
   setCategoryExcludeFromSearch: (name: string, exclude: boolean) =>
     invoke<void>('set_category_exclude_from_search', { name, exclude }),
   setCategoryExcludeFromPublish: (name: string, exclude: boolean) =>

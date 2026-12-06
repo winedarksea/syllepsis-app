@@ -287,6 +287,7 @@ pub fn run() {
             set_category_hidden,
             set_category_hide_tagged_notes,
             category_tagged_note_count,
+            category_hidden_note_count,
             set_category_exclude_from_search,
             set_category_exclude_from_publish,
             request_deletion,
