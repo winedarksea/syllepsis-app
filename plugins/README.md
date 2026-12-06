@@ -35,4 +35,8 @@ built-in with the same id.
 A plugin is a directory containing a `plugin.json` manifest (see
 `syllepsis-core::plugin::manifest`) and its entry `.wasm`. Plugins change notes only through the
 note-write host functions (`create_note`, `replace_body`), which the host routes through the normal
-note-edit path so changes flow into the CRDT sidecar at sync time.
+note-edit path so changes flow into the CRDT sidecar at sync time. Those functions are linked only for a
+plugin declaring the `note_write` capability, and even then a write succeeds only inside an import
+the user has already confirmed: the Note Importer's preview (which runs on every file pick) and
+code-block renders are read-only. An import plugin should return its text for the importer to
+chunk and commit, not write notes itself.

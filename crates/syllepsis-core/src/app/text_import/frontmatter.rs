@@ -3,7 +3,9 @@
 //! The text importer treats its input as plain prose, so a leading `---` frontmatter block would
 //! otherwise become a garbage note or pollute the first note's body. This module strips that block
 //! before the importer splits the text and maps its recognized fields (created/updated dates, tags,
-//! aliases, status) onto every note produced from the file. Unrecognized keys are dropped silently.
+//! aliases, status) onto every note produced from the file. Unrecognized keys beside recognized ones
+//! are dropped with a preview warning naming them; a block with no recognized key is not
+//! frontmatter at all and stays in the text.
 
 use chrono::{DateTime, NaiveDate, NaiveDateTime, TimeZone, Utc};
 use serde::{Deserialize, Serialize};
@@ -26,8 +28,24 @@ pub struct TextImportFrontmatter {
     pub status: Option<NoteStatus>,
 }
 
-/// Lenient parse target: unknown keys are ignored (`#[serde(deny_unknown_fields)]` is deliberately
-/// absent) so unmapped Obsidian keys are stripped silently. Every field is optional.
+/// Every key [`RawFrontmatter`] maps, including its serde aliases. A leading `---` block must
+/// contain at least one of these to count as frontmatter.
+const RECOGNIZED_FRONTMATTER_KEYS: &[&str] = &[
+    "created",
+    "date created",
+    "updated",
+    "modified",
+    "last modified",
+    "tags",
+    "tag",
+    "aliases",
+    "alias",
+    "status",
+];
+
+/// Lenient parse target: unknown keys are ignored by serde (`#[serde(deny_unknown_fields)]` is
+/// deliberately absent); [`extract_frontmatter`] names them in a warning instead. Every field is
+/// optional. Keep [`RECOGNIZED_FRONTMATTER_KEYS`] in step with the names and aliases here.
 #[derive(Debug, Default, Deserialize)]
 #[serde(default)]
 struct RawFrontmatter {
@@ -48,9 +66,11 @@ struct RawFrontmatter {
 /// removed, and any warnings to surface in the preview. When the text does not open with a `---`
 /// fence, or the YAML fails to parse, the original text is returned untouched.
 ///
-/// A leading `---` is only frontmatter when the fenced block is a YAML mapping. Prose, a list, or
-/// nothing between two horizontal rules parses as a scalar, sequence or null; treating that as
-/// frontmatter would delete the user's text, so it is returned untouched without a warning.
+/// A leading `---` is only frontmatter when the fenced block is a YAML mapping with at least one
+/// recognized key. Prose, a list, or nothing between two horizontal rules parses as a scalar,
+/// sequence or null, and a lone `Author: Jane Doe` line parses as a mapping of unknown keys;
+/// treating any of those as frontmatter would delete the user's text, so it is returned untouched
+/// without a warning.
 pub fn extract_frontmatter(text: &str) -> (Option<TextImportFrontmatter>, String, Vec<String>) {
     let Some((yaml, body)) = split_frontmatter(text) else {
         return (None, text.to_string(), Vec::new());
@@ -61,12 +81,28 @@ pub fn extract_frontmatter(text: &str) -> (Option<TextImportFrontmatter>, String
         Ok(_) => return (None, text.to_string(), Vec::new()),
         Err(_) => return unparseable_frontmatter(text),
     };
+    let unmapped_keys: Vec<String> = mapping
+        .keys()
+        .filter_map(|key| {
+            let key_text = yaml_scalar_string(key).unwrap_or_else(|| format!("{key:?}"));
+            (!RECOGNIZED_FRONTMATTER_KEYS.contains(&key_text.as_str())).then_some(key_text)
+        })
+        .collect();
+    if unmapped_keys.len() == mapping.len() {
+        return (None, text.to_string(), Vec::new());
+    }
     let raw: RawFrontmatter = match serde_yaml::from_value(serde_yaml::Value::Mapping(mapping)) {
         Ok(raw) => raw,
         Err(_) => return unparseable_frontmatter(text),
     };
 
     let mut warnings = Vec::new();
+    if !unmapped_keys.is_empty() {
+        warnings.push(format!(
+            "Frontmatter keys not mapped to note fields were dropped: {}.",
+            unmapped_keys.join(", ")
+        ));
+    }
     let created = parse_date_field(raw.created, "created", &mut warnings);
     let updated = parse_date_field(raw.updated, "updated", &mut warnings);
     let tags = parse_string_list(raw.tags)

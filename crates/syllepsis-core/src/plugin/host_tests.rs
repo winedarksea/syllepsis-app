@@ -132,7 +132,7 @@ fn plugin_without_note_write_capability_cannot_link_create_note() {
 }
 
 #[test]
-fn import_hook_with_note_write_capability_can_create_note_and_permission_is_revoked_after() {
+fn confirmed_import_with_note_write_capability_can_create_note_and_permission_is_revoked_after() {
     let fixture = host_with_open_book(
         "declared-writer",
         "import_source",
@@ -142,22 +142,58 @@ fn import_hook_with_note_write_capability_can_create_note_and_permission_is_revo
     );
     assert!(fixture.host.is_loaded("declared-writer"));
     assert_eq!(
-        fixture.host.run_import("declared-writer", b"").unwrap(),
+        fixture
+            .host
+            .run_import_with_note_writes("declared-writer", b"")
+            .unwrap(),
         "ok"
     );
     assert_eq!(note_count(&fixture.book_root), 1);
 
-    // The permission is scoped to the import call: the same plugin's render path is refused.
+    // The permission is scoped to the import call: the same plugin's preview and render are refused.
+    assert!(fixture.host.run_import("declared-writer", b"").is_err());
     let render_error = fixture
         .host
         .run_render("declared-writer", "text", "x")
         .unwrap_err()
         .to_string();
     assert!(
-        render_error.contains("outside an import call"),
+        render_error.contains("outside a confirmed import"),
         "unexpected error: {render_error}"
     );
     assert_eq!(note_count(&fixture.book_root), 1);
+}
+
+#[test]
+fn import_preview_refuses_note_writes_even_with_capability() {
+    let fixture = host_with_open_book(
+        "previewed-writer",
+        "import_source",
+        &[NOTE_WRITE_CAPABILITY],
+        &note_writing_plugin_wat(),
+        &PluginSandboxConfig::default(),
+    );
+    let registry = PluginRegistry::discover(Some(&fixture._dir.path().join("plugins")), None);
+
+    // The Note Importer previews on every file pick; re-picking or cancelling must leave no notes.
+    for _ in 0..2 {
+        let preview_error = crate::app::plugin::import_via_plugin(
+            &fixture.host,
+            &registry,
+            &std::collections::HashSet::new(),
+            "previewed-writer",
+            b"",
+            &crate::app::text_import::TextImportOptions::default(),
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(
+            preview_error.contains("may not call create_note"),
+            "unexpected error: {preview_error}"
+        );
+    }
+    assert!(fixture.host.run_import("previewed-writer", b"").is_err());
+    assert_eq!(note_count(&fixture.book_root), 0);
 }
 
 #[test]
@@ -176,7 +212,7 @@ fn render_hook_cannot_reach_note_writes_even_with_capability() {
         .unwrap_err()
         .to_string();
     assert!(
-        render_error.contains("may not call create_note outside an import call"),
+        render_error.contains("may not call create_note outside a confirmed import"),
         "unexpected error: {render_error}"
     );
     assert_eq!(note_count(&fixture.book_root), 0);

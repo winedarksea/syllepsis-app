@@ -374,7 +374,8 @@ fn delete_migrated_legacy(
 /// vault item) was retried on every secret read, so each sync pass and each LLM call prompted again.
 /// Only an explicit user action retries: every write (saving or clearing LLM credentials, finishing
 /// a sync connect, remembering or forgetting a PIN key) goes through [`Self::update`], which drops
-/// the cached failure and loads again.
+/// the cached failure and loads again; actions whose first step is a read (saving LLM settings,
+/// a connection test) call [`Self::forget_cached_load_failure`] first.
 #[derive(Default)]
 pub struct CachedSecretsVault {
     /// `None` until the first access loads (and possibly migrates) the vault item.
@@ -407,6 +408,13 @@ impl CachedSecretsVault {
             .expect("cached vault was just populated"))
     }
 
+    /// Let the next access load the vault again after a failed load. Called at the start of an
+    /// explicit user action (saving credentials, testing a connection): the action's own first
+    /// step is a read, so without this the cached failure answered it before any retry happened.
+    pub fn forget_cached_load_failure(&mut self) {
+        self.cached_load_failure = None;
+    }
+
     /// Apply `mutate` to a copy of the vault and persist it when it reports a change.
     ///
     /// The store write happens first and the cache is replaced only once it succeeded: a failed
@@ -419,7 +427,7 @@ impl CachedSecretsVault {
         // A write is an explicit user action, so it is the one place a cached load failure is
         // retried. A load that fails again aborts the write: persisting a mutation of an empty
         // stand-in would overwrite every secret already in the keychain item.
-        self.cached_load_failure = None;
+        self.forget_cached_load_failure();
         let mut vault = self.vault(store)?.clone();
         if mutate(&mut vault) {
             save_vault(store, &vault)?;

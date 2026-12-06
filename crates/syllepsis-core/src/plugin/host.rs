@@ -10,9 +10,11 @@
 //! - The note-write host functions (`create_note`, `replace_body`, forwarding into
 //!   [`super::note_write`]) are linked only into plugins whose manifest declares
 //!   [`NOTE_WRITE_CAPABILITY`]. A plugin that imports them without declaring it fails to load.
-//! - Even a plugin holding the capability can write only while inside an `import` call. Render
-//!   calls (which also run during export and publish) are refused at the host function, so a
-//!   code-block renderer can never change notes as a side effect of displaying one.
+//! - Even a plugin holding the capability can write only inside an import the user has already
+//!   confirmed ([`PluginHost::run_import_with_note_writes`]). The preview import
+//!   ([`PluginHost::run_import`], run on every file pick in the Note Importer) and render calls
+//!   (which also run during export and publish) are refused at the host function, so previewing a
+//!   file or displaying a note can never create or change notes.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -58,7 +60,7 @@ type SharedBookRoot = Arc<Mutex<Option<PathBuf>>>;
 struct NoteWriteContext {
     plugin_id: String,
     book_root: SharedBookRoot,
-    /// True only while this plugin is inside a hook allowed to write (import). Set and cleared by
+    /// True only while this plugin is inside a confirmed import. Set and cleared by
     /// the host while it holds the plugin's mutex, so it never leaks into another call.
     writes_permitted_in_current_call: bool,
 }
@@ -85,7 +87,8 @@ fn open_book_for_permitted_write(
         .map_err(|_| host_error("plugin write context lock poisoned".to_string()))?;
     if !context.writes_permitted_in_current_call {
         return Err(host_error(format!(
-            "plugin '{}' may not call {host_function_name} outside an import call",
+            "plugin '{}' may not call {host_function_name} outside a confirmed import \
+             (previews and renders are read-only)",
             context.plugin_id
         )));
     }
@@ -221,12 +224,35 @@ impl PluginHost {
             .unwrap_or_else(std::sync::PoisonError::into_inner) = root;
     }
 
-    /// Run an import-source plugin over raw file bytes, returning the extracted text. The only
-    /// hook during which a plugin holding [`NOTE_WRITE_CAPABILITY`] may write notes.
+    /// Run an import-source plugin over raw file bytes, returning the extracted text. Read-only:
+    /// note writes are refused even for a plugin holding [`NOTE_WRITE_CAPABILITY`], because this
+    /// serves the preview, which runs before the user confirms (and again on every re-pick).
     pub fn run_import(&self, plugin_id: &str, bytes: &[u8]) -> CoreResult<String> {
+        self.call_import(plugin_id, bytes, false)
+    }
+
+    /// [`Self::run_import`] with note writes permitted for the duration of the call. Only for an
+    /// entry point that runs after the user confirmed the import; no app command calls it today
+    /// (plugin imports go through the text importer's preview-then-commit flow instead).
+    pub fn run_import_with_note_writes(&self, plugin_id: &str, bytes: &[u8]) -> CoreResult<String> {
+        self.call_import(plugin_id, bytes, true)
+    }
+
+    fn call_import(
+        &self,
+        plugin_id: &str,
+        bytes: &[u8],
+        permit_note_writes: bool,
+    ) -> CoreResult<String> {
         let loaded = self.loaded_plugin(plugin_id)?;
         let mut plugin = lock_plugin(loaded);
-        let _permission = NoteWritePermissionGuard::grant(loaded.note_write_context.as_ref())?;
+        let _permission = if permit_note_writes {
+            Some(NoteWritePermissionGuard::grant(
+                loaded.note_write_context.as_ref(),
+            )?)
+        } else {
+            None
+        };
         let Json(out): Json<ImportOutput> = plugin
             .call("import", bytes)
             .map_err(|e| CoreError::Plugin(format!("plugin '{plugin_id}' import failed: {e:#}")))?;
@@ -234,7 +260,8 @@ impl PluginHost {
     }
 
     /// Run a code-block-renderer plugin over a fenced block, returning (unsanitized) HTML. Writes
-    /// stay refused for the whole call (the permission flag is only raised by `run_import`).
+    /// stay refused for the whole call (the permission flag is only raised by
+    /// `run_import_with_note_writes`).
     pub fn run_render(&self, plugin_id: &str, language: &str, code: &str) -> CoreResult<String> {
         let loaded = self.loaded_plugin(plugin_id)?;
         let mut plugin = lock_plugin(loaded);

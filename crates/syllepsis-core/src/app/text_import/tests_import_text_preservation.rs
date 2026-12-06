@@ -95,3 +95,65 @@ fn outline_section_children_with_bullets_keep_a_single_marker() {
     assert!(!bodies.contains("- -"), "{bodies}");
     assert!(bodies.contains("- grandchild"), "{bodies}");
 }
+
+#[test]
+fn leading_rules_around_an_unrecognized_key_value_line_keep_the_line() {
+    let input = "---\nAuthor: Jane Doe\n---\nBody.";
+    let preview = preview_text_import(input, &options(TextImportSplitMode::Paragraph));
+    let bodies = all_bodies(&preview);
+    assert!(bodies.contains("Author: Jane Doe"), "{bodies}");
+    assert!(bodies.contains("Body."), "{bodies}");
+    assert!(preview.frontmatter.is_none());
+
+    let (frontmatter, body, _) = frontmatter::extract_frontmatter(input);
+    assert!(frontmatter.is_none());
+    assert_eq!(body, input);
+}
+
+#[test]
+fn unmapped_keys_beside_recognized_frontmatter_are_named_in_a_warning() {
+    let preview = preview_text_import(
+        "---\nstatus: done\nAuthor: Jane Doe\nsource: field notes\n---\nBody.",
+        &options(TextImportSplitMode::Paragraph),
+    );
+    assert!(preview.frontmatter.is_some());
+    assert_eq!(all_bodies(&preview), "Body.");
+    let warning = preview
+        .warnings
+        .iter()
+        .find(|warning| warning.contains("Author"))
+        .unwrap_or_else(|| panic!("no warning names the dropped key: {:?}", preview.warnings));
+    assert!(warning.contains("source"), "{warning}");
+}
+
+#[test]
+fn outline_lone_bulleted_top_level_line_keeps_its_marker() {
+    let preview = preview_text_import(
+        "Intro\n\n- idea\n\nOutro",
+        &options(TextImportSplitMode::Outline),
+    );
+    let bodies: Vec<&str> = preview
+        .items
+        .iter()
+        .map(|item| item.body.as_str())
+        .collect();
+    assert_eq!(bodies, vec!["Intro", "- idea", "Outro"]);
+}
+
+#[test]
+fn outline_ungrouped_bulleted_lines_keep_their_markers() {
+    let preview = preview_text_import(
+        "- first\n* second\n",
+        &TextImportOptions {
+            split_mode: TextImportSplitMode::Outline,
+            outline_group_loose_lines: false,
+            ..TextImportOptions::default()
+        },
+    );
+    let bodies: Vec<&str> = preview
+        .items
+        .iter()
+        .map(|item| item.body.as_str())
+        .collect();
+    assert_eq!(bodies, vec!["- first", "* second"]);
+}

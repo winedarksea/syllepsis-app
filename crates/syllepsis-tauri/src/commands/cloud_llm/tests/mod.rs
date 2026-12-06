@@ -16,6 +16,7 @@ mod credentials_cache;
 mod endpoint_policy;
 mod requests_and_parsing;
 mod settings_storage;
+mod vault_load_retry;
 
 /// Fresh, cold caches (no `AppState`, so no local-AI worker is spun up).
 fn cold_handles() -> CloudLlmStateHandles {
@@ -58,6 +59,17 @@ fn prompt(provider: &str) -> CloudLlmPrompt {
 /// A loopback HTTP server answering every request with a one-model list, for connection tests
 /// that must not touch the network. Returns the base URL (`http://127.0.0.1:<port>/v1`).
 fn spawn_loopback_model_list_server() -> String {
+    let body = r#"{"data":[{"id":"loopback-model"}]}"#;
+    spawn_loopback_server_with_fixed_response(format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\
+         Connection: close\r\n\r\n{body}",
+        body.len()
+    ))
+}
+
+/// A loopback HTTP server answering every request with `response` verbatim. Returns the base URL
+/// (`http://127.0.0.1:<port>/v1`).
+fn spawn_loopback_server_with_fixed_response(response: String) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     std::thread::spawn(move || {
@@ -70,12 +82,6 @@ fn spawn_loopback_model_list_server() -> String {
                     _ => break,
                 }
             }
-            let body = r#"{"data":[{"id":"loopback-model"}]}"#;
-            let response = format!(
-                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\
-                 Connection: close\r\n\r\n{body}",
-                body.len()
-            );
             let _ = connection.write_all(response.as_bytes());
         }
     });

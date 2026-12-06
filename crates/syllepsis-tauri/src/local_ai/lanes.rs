@@ -6,8 +6,9 @@
 //!   queued or running, so background work does not slow down what the user asked for.
 //!
 //! Every job runs under `catch_unwind`: a panicking job answers its caller with an error and the
-//! lane keeps serving. If a lane thread dies anyway, `LaneExitGuard` marks it dead and drops
-//! every queued reply sender, so waiting callers get `Err` from `recv()` instead of blocking.
+//! lane keeps serving. If a lane thread dies anyway (including a panicking runner factory, since
+//! the runner is built after the guard), `LaneExitGuard` marks it dead and drops every queued
+//! reply sender, so waiting callers get `Err` from `recv()` instead of blocking.
 
 use std::collections::HashMap;
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -140,11 +141,17 @@ fn time_until_idle_unload(
     model_loaded.then(|| idle_unload_after.saturating_sub(since_last_job))
 }
 
-pub(super) fn generation_lane_loop(shared: Arc<Shared>, mut runner: impl LlmLaneRunner) {
+/// Runs on the generation lane thread. The runner is built here, after the exit guard exists, so a
+/// panicking factory also marks the lane dead instead of leaving callers blocked on `recv()`.
+pub(super) fn generation_lane_loop<Runner: LlmLaneRunner>(
+    shared: Arc<Shared>,
+    make_runner: impl FnOnce() -> Runner,
+) {
     let _exit_guard = LaneExitGuard {
         shared: Arc::clone(&shared),
         lane: Lane::Generation,
     };
+    let mut runner = make_runner();
     let mut last_job_finished = Instant::now();
     loop {
         let job = {
@@ -161,7 +168,11 @@ pub(super) fn generation_lane_loop(shared: Arc<Shared>, mut runner: impl LlmLane
                     idle_unload_after,
                 );
                 if idle_wait == Some(Duration::ZERO) {
+                    // Freeing model weights can take a while; status polls and submissions must
+                    // not wait on it. The runner belongs to this lane, not to the shared state.
+                    drop(state);
                     runner.unload_model();
+                    state = lock_worker_state(&shared);
                     continue;
                 }
                 let wait = idle_wait
@@ -244,11 +255,17 @@ fn next_ready_note_job(jobs: &HashMap<String, NoteJob>) -> Option<String> {
         .map(|(key, _)| key.clone())
 }
 
-pub(super) fn embedding_lane_loop(shared: Arc<Shared>, mut runner: impl EmbeddingLaneRunner) {
+/// Runs on the embedding lane thread; builds its runner after the exit guard, as the generation
+/// lane does.
+pub(super) fn embedding_lane_loop<Runner: EmbeddingLaneRunner>(
+    shared: Arc<Shared>,
+    make_runner: impl FnOnce() -> Runner,
+) {
     let _exit_guard = LaneExitGuard {
         shared: Arc::clone(&shared),
         lane: Lane::Embedding,
     };
+    let mut runner = make_runner();
     let mut last_job_finished = Instant::now();
     loop {
         let job = {
@@ -274,7 +291,11 @@ pub(super) fn embedding_lane_loop(shared: Arc<Shared>, mut runner: impl Embeddin
                     idle_unload_after,
                 );
                 if idle_wait == Some(Duration::ZERO) {
+                    // Freeing model weights can take a while; status polls and submissions must
+                    // not wait on it. The runner belongs to this lane, not to the shared state.
+                    drop(state);
                     runner.unload_model();
+                    state = lock_worker_state(&shared);
                     continue;
                 }
                 let wait = embedding_lane_wait(
