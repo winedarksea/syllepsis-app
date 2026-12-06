@@ -1056,6 +1056,12 @@ export interface NotesChangedExternally {
   book_wide: boolean;
 }
 
+/** Payload of the `note-embedded` event, sent after the embedding worker writes a note's sidecar. */
+export interface NoteEmbedded {
+  book_root: string;
+  note_id: string;
+}
+
 export interface DeleteBookCloudCleanupOutcome {
   provider: string;
   attempted: boolean;

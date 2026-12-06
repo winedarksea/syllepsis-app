@@ -166,6 +166,10 @@ interface AppStore {
   // Bumped to force a reload of the currently-open note (e.g. after Apply from job tray)
   noteReloadSignal: number;
   bumpNoteReload: () => void;
+  // Bumped after each successful note save, so views that depend on a note's text (related notes)
+  // refetch once the save has landed.
+  noteSavedRevision: number;
+  bumpNoteSaved: () => void;
   // Bumped whenever an LLM job is enqueued. The job tray only polls while work is outstanding, so
   // it needs this cross-component nudge to start polling again after an idle period.
   llmJobSubmittedSignal: number;
@@ -335,6 +339,8 @@ export const useStore = create<AppStore>((set) => ({
   clearCommentaryFocus: () => set({ commentaryFocusId: null }),
   noteReloadSignal: 0,
   bumpNoteReload: () => set((s) => ({ noteReloadSignal: s.noteReloadSignal + 1 })),
+  noteSavedRevision: 0,
+  bumpNoteSaved: () => set((s) => ({ noteSavedRevision: s.noteSavedRevision + 1 })),
   llmJobSubmittedSignal: 0,
   notifyLlmJobSubmitted: () => set((s) => ({ llmJobSubmittedSignal: s.llmJobSubmittedSignal + 1 })),
 

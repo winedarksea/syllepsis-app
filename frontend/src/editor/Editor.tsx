@@ -88,7 +88,7 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
     closeEditor, openEditor, setCategories, setActiveCategory, setView, categories,
     pluginRenderLanguages, pluginsLoaded, noteReloadSignal, commentaryFocusId, clearCommentaryFocus,
     editorFocusMode, setEditorFocusMode, setSidebarOpen, setDesktopSidebarCollapsed,
-    notifyLlmJobSubmitted,
+    notifyLlmJobSubmitted, bumpNoteSaved,
   } = useStore();
 
   // Map plugin-claimed code languages to a rendered PluginBlockNode; all other code fences keep
@@ -486,6 +486,7 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
           setNote(noteWithSentBodyAsBaseline);
           api.allCategories().then(setCategories).catch(() => {});
           lastSaveErrorRef.current = null;
+          bumpNoteSaved();
           return true;
         }
         noteRef.current = updated;
@@ -502,6 +503,7 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
         api.allCategories().then(setCategories).catch(() => {});
       }
       lastSaveErrorRef.current = null;
+      bumpNoteSaved();
       return true;
     } catch (e) {
       const message = noteAtSnapshot.pin_locked && isPinRequiredError(e)
@@ -513,7 +515,7 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
     } finally {
       setSaving(false);
     }
-  }, [noteId, setCategories, applyCurrentBody, readLatestBodyMarkdown]);
+  }, [noteId, setCategories, applyCurrentBody, readLatestBodyMarkdown, bumpNoteSaved]);
 
   const markNoteClean = useCallback(() => {
     setDirty(false);

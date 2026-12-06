@@ -15,6 +15,11 @@ const AWAITING_REASON_LABEL: Record<AwaitingEmbeddingReason, string> = {
   stale: 'edited since embedding',
 };
 
+/** The issue-badge count: duplicates, blind spots and empty notes. Awaiting notes are excluded. */
+function countDiagnosticIssues(diagnostics: EmbeddingDiagnostics): number {
+  return diagnostics.duplicates.length + diagnostics.blind_spots.length + diagnostics.empty_notes.length;
+}
+
 export function Diagnostics() {
   const { openEditor, book, setDiagnosticsIssueCount } = useStore();
   const [diag, setDiag] = useState<EmbeddingDiagnostics | null>(null);
@@ -47,9 +52,9 @@ export function Diagnostics() {
       const now = new Date().toISOString();
       setLastRun(now);
       if (lastRunKey) localStorage.setItem(lastRunKey, now);
-      const total = result.duplicates.length + result.blind_spots.length + result.empty_notes.length;
-      setDiagnosticsIssueCount(total);
-      if (issueCountKey) localStorage.setItem(issueCountKey, String(total));
+      const issueCount = countDiagnosticIssues(result);
+      setDiagnosticsIssueCount(issueCount);
+      if (issueCountKey) localStorage.setItem(issueCountKey, String(issueCount));
     } catch (e) {
       setError(String(e));
     } finally {
@@ -59,7 +64,10 @@ export function Diagnostics() {
 
   useEffect(() => { run(); }, [run]);
 
-  const clean = diag && diag.duplicates.length === 0 && diag.blind_spots.length === 0 && diag.empty_notes.length === 0 && diag.awaiting_embedding.length === 0;
+  // Awaiting notes are a status line, not an issue: the badge leaves them out, so the healthy
+  // message is held back until they are embedded rather than shown beside a pending count.
+  const issueCount = diag ? countDiagnosticIssues(diag) : 0;
+  const awaitingCount = diag?.awaiting_embedding.length ?? 0;
 
   return (
     <div className="dg-root">
@@ -75,7 +83,10 @@ export function Diagnostics() {
       {error && <div className="dg-state dg-error">{error}</div>}
       {!diag && !error && <div className="dg-state">Analysing embeddings…</div>}
 
-      {clean && (
+      {diag && issueCount === 0 && awaitingCount > 0 && (
+        <div className="dg-state">{awaitingCount} awaiting embedding</div>
+      )}
+      {diag && issueCount === 0 && awaitingCount === 0 && (
         <div className="dg-state">No duplicates or blind spots detected. Healthy book.</div>
       )}
 
