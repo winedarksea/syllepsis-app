@@ -2,15 +2,28 @@
 //!
 //! Git is intentionally treated as an installed external tool, not a library dependency or a
 //! bundled runtime. Complex failures are surfaced so users can switch to a terminal.
+//!
+//! Every command except `init` requires the book folder to be its own repository root. A book
+//! nested inside an enclosing repository is refused instead of pathspec-limiting each command:
+//! `push`/`pull` act on the whole enclosing repository and cannot be scoped to a folder, and
+//! `git status` paths there are relative to the enclosing root, so no partial support is safe.
+//! `git init` in the book folder turns such a book into its own repository.
 
-use std::path::Path;
+#[path = "git_privacy.rs"]
+pub mod privacy;
+
+use std::collections::{BTreeSet, HashSet};
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use serde::{Deserialize, Serialize};
 
-use crate::app::publish;
 use crate::error::{CoreError, CoreResult};
 use crate::storage::{layout, Book, NoteStore};
+
+/// Paths passed to one `git rm` invocation, keeping the command line far below Windows' ~32K
+/// character limit even for long note ids.
+const GIT_PATH_ARGUMENTS_PER_INVOCATION: usize = 200;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GitStatusDto {
@@ -54,10 +67,11 @@ pub fn git_init(book: &Book) -> CoreResult<GitCommandReport> {
 }
 
 pub fn git_push(book: &Book) -> CoreResult<GitCommandReport> {
-    run_git_report(&book.root, "git", &["push"])
+    git_push_with_bin(book, "git")
 }
 
 pub fn git_pull(book: &Book) -> CoreResult<GitCommandReport> {
+    ensure_book_is_repository_root(book, "git")?;
     run_git_report(&book.root, "git", &["pull"])
 }
 
@@ -75,25 +89,28 @@ fn git_status_with_bin(book: &Book, git_bin: &str) -> CoreResult<GitStatusDto> {
             });
         }
     };
-    let is_repository = run_git(&book.root, git_bin, &["rev-parse", "--is-inside-work-tree"])
-        .map(|output| output.stdout.trim() == "true")
-        .unwrap_or(false);
-    if !is_repository {
-        return Ok(GitStatusDto {
-            available: true,
-            version: Some(version),
-            is_repository: false,
-            branch: None,
-            changed_files: Vec::new(),
-            error: Some("book folder is not a git repository".to_string()),
-        });
+    let not_own_repository = |error: String| GitStatusDto {
+        available: true,
+        version: Some(version.clone()),
+        is_repository: false,
+        branch: None,
+        changed_files: Vec::new(),
+        error: Some(error),
+    };
+    match repository_toplevel(book, git_bin)? {
+        None => return Ok(not_own_repository(NOT_A_REPOSITORY.to_string())),
+        Some(toplevel) if !same_directory(&toplevel, &book.root) => {
+            return Ok(not_own_repository(nested_repository_message(&toplevel)));
+        }
+        Some(_) => {}
     }
 
     let branch = run_git(&book.root, git_bin, &["branch", "--show-current"])
         .ok()
         .map(|output| output.stdout.trim().to_string())
         .filter(|branch| !branch.is_empty());
-    let ignored_private_paths = publish::refresh_private_gitignore(book)?.excluded_paths;
+    let ignored_private_paths =
+        privacy::refresh_private_gitignore_with_bin(book, git_bin)?.excluded_paths;
     let changed_files = parse_status(
         &run_git(&book.root, git_bin, &["status", "--porcelain=v1"])?.stdout,
         &ignored_private_paths,
@@ -117,14 +134,28 @@ fn git_stage_commit_with_bin(
     if message.trim().is_empty() {
         return Err(CoreError::Sync("git commit message is required".into()));
     }
-    let ignored_private_paths = publish::refresh_private_gitignore(book)?.excluded_paths;
+    ensure_book_is_repository_root(book, git_bin)?;
+    // A conflicted pull leaves conflict markers in the working files; committing them would
+    // publish a half-merged note, so the conflict must be resolved first.
+    let unmerged = unmerged_paths(&book.root, git_bin)?;
+    if !unmerged.is_empty() {
+        return Err(CoreError::Sync(format!(
+            "resolve the merge conflict before committing; still unmerged: {}",
+            unmerged.join(", ")
+        )));
+    }
+    // Refreshing also untracks newly withheld files; their staged removals go into this commit.
+    let ignored_private_paths =
+        privacy::refresh_private_gitignore_with_bin(book, git_bin)?.excluded_paths;
+    let staged_private_removals =
+        staged_deletions_among(&book.root, git_bin, &ignored_private_paths)?;
+    if selected_paths.is_empty() && staged_private_removals.is_empty() {
+        return Err(CoreError::Sync("select at least one path to commit".into()));
+    }
     let ignored_private_paths = ignored_private_paths
         .iter()
         .map(String::as_str)
-        .collect::<std::collections::BTreeSet<_>>();
-    if selected_paths.is_empty() {
-        return Err(CoreError::Sync("select at least one path to commit".into()));
-    }
+        .collect::<BTreeSet<_>>();
 
     let allowed = book
         .store
@@ -136,7 +167,7 @@ fn git_stage_commit_with_bin(
             layout::CONFIG_FILE.to_string(),
             ".gitignore".to_string(),
         ])
-        .collect::<std::collections::BTreeSet<_>>();
+        .collect::<BTreeSet<_>>();
 
     let paths = selected_paths
         .iter()
@@ -145,39 +176,218 @@ fn git_stage_commit_with_bin(
         })
         .cloned()
         .collect::<Vec<_>>();
-    if paths.is_empty() {
+    if paths.is_empty() && staged_private_removals.is_empty() {
         return Err(CoreError::Sync(
             "selected paths did not include any commit-safe note files".into(),
         ));
     }
 
-    let mut add_args = vec!["add", "--"];
-    let path_refs = paths.iter().map(String::as_str).collect::<Vec<_>>();
-    add_args.extend(path_refs.iter().copied());
-    run_git_report(&book.root, git_bin, &add_args)?;
+    if !paths.is_empty() {
+        let mut add_args = vec!["--literal-pathspecs", "add", "--"];
+        add_args.extend(paths.iter().map(String::as_str));
+        run_git_report(&book.root, git_bin, &add_args)?;
+    }
+    // No pathspec on purpose: `git commit -- <paths>` re-adds listed files from the working tree,
+    // which would re-track a just-untracked private note. The repository is the book itself
+    // (checked above), so the index holds only book files.
     run_git_report(&book.root, git_bin, &["commit", "-m", message.trim()])
+}
+
+fn git_push_with_bin(book: &Book, git_bin: &str) -> CoreResult<GitCommandReport> {
+    ensure_book_is_repository_root(book, git_bin)?;
+    let ignored_private_paths =
+        privacy::refresh_private_gitignore_with_bin(book, git_bin)?.excluded_paths;
+    let committed_private_paths =
+        head_tracked_paths_among(&book.root, git_bin, &ignored_private_paths)?;
+    if !committed_private_paths.is_empty() {
+        return Err(CoreError::Sync(format!(
+            "refusing to push: the latest commit still contains private files ({}). They were \
+             removed from the git index (the files stay on disk); commit once so the branch stops \
+             carrying them, then push. Earlier commits keep their old content: git history is not \
+             rewritten.",
+            committed_private_paths.join(", ")
+        )));
+    }
+    run_git_report(&book.root, git_bin, &["push"])
+}
+
+const NOT_A_REPOSITORY: &str = "book folder is not a git repository";
+
+fn nested_repository_message(toplevel: &Path) -> String {
+    format!(
+        "book folder is inside the git repository at {}; Syllepsis only runs git for a book that \
+         is its own repository root, so a commit or push never carries files outside the book. \
+         Run git init in the book folder to give it its own repository.",
+        toplevel.display()
+    )
+}
+
+/// The enclosing work tree's root, or `None` when the book folder is not inside a repository.
+fn repository_toplevel(book: &Book, git_bin: &str) -> CoreResult<Option<PathBuf>> {
+    let output = run_git(&book.root, git_bin, &["rev-parse", "--show-toplevel"])?;
+    if !output.status.success() {
+        return Ok(None);
+    }
+    Ok(Some(PathBuf::from(
+        output.stdout.trim_end_matches(['\n', '\r']),
+    )))
+}
+
+fn same_directory(left: &Path, right: &Path) -> bool {
+    // Git reports the resolved path (e.g. `/private/var/...` on macOS), so compare canonically.
+    matches!(
+        (left.canonicalize(), right.canonicalize()),
+        (Ok(left), Ok(right)) if left == right
+    )
+}
+
+/// True when the book folder is the root of its own git work tree.
+pub(crate) fn book_is_repository_root(book: &Book, git_bin: &str) -> CoreResult<bool> {
+    Ok(repository_toplevel(book, git_bin)?
+        .is_some_and(|toplevel| same_directory(&toplevel, &book.root)))
+}
+
+fn ensure_book_is_repository_root(book: &Book, git_bin: &str) -> CoreResult<()> {
+    match repository_toplevel(book, git_bin)? {
+        None => Err(CoreError::Sync(NOT_A_REPOSITORY.to_string())),
+        Some(toplevel) if same_directory(&toplevel, &book.root) => Ok(()),
+        Some(toplevel) => Err(CoreError::Sync(nested_repository_message(&toplevel))),
+    }
+}
+
+/// Remove every `candidate_paths` entry that is currently tracked from the index (`git rm
+/// --cached`), returning the ones removed. Working files are never touched; `--force` only skips
+/// git's "staged content differs" check, which guards index snapshots, not the file on disk.
+pub(crate) fn remove_tracked_paths_from_index(
+    repository_root: &Path,
+    git_bin: &str,
+    candidate_paths: &[String],
+) -> CoreResult<Vec<String>> {
+    if candidate_paths.is_empty() {
+        return Ok(Vec::new());
+    }
+    let tracked_listing = run_git_report(repository_root, git_bin, &["ls-files", "-z"])?.stdout;
+    let tracked: HashSet<&str> = split_nul_separated(&tracked_listing).collect();
+    let to_untrack: Vec<String> = candidate_paths
+        .iter()
+        .filter(|path| tracked.contains(path.as_str()))
+        .cloned()
+        .collect();
+    for chunk in to_untrack.chunks(GIT_PATH_ARGUMENTS_PER_INVOCATION) {
+        let mut args = vec![
+            "--literal-pathspecs",
+            "rm",
+            "--cached",
+            "--force",
+            "--quiet",
+            "--",
+        ];
+        args.extend(chunk.iter().map(String::as_str));
+        run_git_report(repository_root, git_bin, &args)?;
+    }
+    Ok(to_untrack)
+}
+
+/// Paths with an unresolved merge conflict in the index.
+fn unmerged_paths(repository_root: &Path, git_bin: &str) -> CoreResult<Vec<String>> {
+    let listing = run_git_report(
+        repository_root,
+        git_bin,
+        &["diff", "--name-only", "-z", "--diff-filter=U"],
+    )?
+    .stdout;
+    Ok(split_nul_separated(&listing)
+        .map(str::to_string)
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect())
+}
+
+/// `candidates` whose deletion is staged (in `HEAD`, gone from the index).
+fn staged_deletions_among(
+    repository_root: &Path,
+    git_bin: &str,
+    candidates: &[String],
+) -> CoreResult<Vec<String>> {
+    if !head_exists(repository_root, git_bin)? {
+        return Ok(Vec::new());
+    }
+    let listing = run_git_report(
+        repository_root,
+        git_bin,
+        &["diff", "--cached", "--name-only", "-z", "--diff-filter=D"],
+    )?
+    .stdout;
+    Ok(intersect_listing(&listing, candidates))
+}
+
+/// `candidates` present in the `HEAD` commit's tree.
+fn head_tracked_paths_among(
+    repository_root: &Path,
+    git_bin: &str,
+    candidates: &[String],
+) -> CoreResult<Vec<String>> {
+    if candidates.is_empty() || !head_exists(repository_root, git_bin)? {
+        return Ok(Vec::new());
+    }
+    let listing = run_git_report(
+        repository_root,
+        git_bin,
+        &["ls-tree", "-r", "-z", "--name-only", "HEAD"],
+    )?
+    .stdout;
+    Ok(intersect_listing(&listing, candidates))
+}
+
+fn head_exists(repository_root: &Path, git_bin: &str) -> CoreResult<bool> {
+    Ok(run_git(
+        repository_root,
+        git_bin,
+        &["rev-parse", "--verify", "--quiet", "HEAD"],
+    )?
+    .status
+    .success())
+}
+
+fn intersect_listing(nul_separated_listing: &str, candidates: &[String]) -> Vec<String> {
+    let listed: HashSet<&str> = split_nul_separated(nul_separated_listing).collect();
+    candidates
+        .iter()
+        .filter(|path| listed.contains(path.as_str()))
+        .cloned()
+        .collect()
+}
+
+fn split_nul_separated(listing: &str) -> impl Iterator<Item = &str> {
+    listing.split('\0').filter(|entry| !entry.is_empty())
+}
+
+/// Porcelain v1 `XY` codes of an unresolved merge conflict.
+fn is_unmerged_status(code: &str) -> bool {
+    matches!(code, "DD" | "AU" | "UD" | "UA" | "DU" | "AA" | "UU")
 }
 
 fn parse_status(status: &str, ignored_private_paths: &[String]) -> Vec<GitChangedFile> {
     let ignored = ignored_private_paths
         .iter()
         .map(String::as_str)
-        .collect::<std::collections::BTreeSet<_>>();
+        .collect::<BTreeSet<_>>();
     status
         .lines()
         .filter_map(|line| {
-            if line.len() < 4 {
+            if line.len() < 4 || !line.is_char_boundary(2) {
                 return None;
             }
-            let status = line[..2].trim().to_string();
+            let code = &line[..2];
             let path = line[3..].trim().to_string();
             let stage_by_default = path.ends_with(".md")
                 && !path.starts_with("_")
                 && !path.contains(".conflict-")
+                && !is_unmerged_status(code)
                 && !ignored.contains(path.as_str());
             Some(GitChangedFile {
                 path,
-                status,
+                status: code.trim().to_string(),
                 stage_by_default,
             })
         })
@@ -237,54 +447,13 @@ fn git_hint(stderr: &str) -> Option<String> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::model::ObjectType;
+#[path = "git_test_support.rs"]
+pub(crate) mod test_support;
 
-    #[test]
-    fn unavailable_git_reports_cleanly() {
-        let dir = tempfile::tempdir().unwrap();
-        let book = Book::create(dir.path().join("b"), "B").unwrap();
-        let status = git_status_with_bin(&book, "definitely-not-git").unwrap();
-        assert!(!status.available);
-        assert!(status.error.unwrap().contains("run git"));
-    }
+#[cfg(test)]
+#[path = "git_tests.rs"]
+mod tests;
 
-    #[test]
-    fn selected_note_files_are_committed() {
-        let dir = tempfile::tempdir().unwrap();
-        let book = Book::create(dir.path().join("b"), "B").unwrap();
-        if run_git(&book.root, "git", &["--version"]).is_err() {
-            return;
-        }
-        run_git_report(&book.root, "git", &["init"]).unwrap();
-        run_git_report(
-            &book.root,
-            "git",
-            &["config", "user.email", "test@example.com"],
-        )
-        .unwrap();
-        run_git_report(&book.root, "git", &["config", "user.name", "Test"]).unwrap();
-        let mut note = book.new_note(ObjectType::Note, "public").unwrap();
-        note.body = "body".into();
-        book.save_note(&note).unwrap();
-        let private = book.new_note(ObjectType::Note, "private").unwrap();
-        crate::app::lifecycle::set_note_private(&book, private.id.as_str(), true).unwrap();
-
-        let report = git_stage_commit_with_bin(
-            &book,
-            "git",
-            &[
-                layout::note_filename(&note.id),
-                layout::note_filename(&private.id),
-            ],
-            "snapshot",
-        )
-        .unwrap();
-
-        assert!(report.stdout.contains("snapshot") || report.stderr.is_empty());
-        let tracked = run_git(&book.root, "git", &["ls-files"]).unwrap().stdout;
-        assert!(tracked.contains(&layout::note_filename(&note.id)));
-        assert!(!tracked.contains(&layout::note_filename(&private.id)));
-    }
-}
+#[cfg(test)]
+#[path = "git_tests_safety.rs"]
+mod tests_safety;

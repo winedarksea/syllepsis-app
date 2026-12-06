@@ -17,8 +17,8 @@
 //! link resolution ([`links::LinkMap`]), and the same manifest-based stale-file cleanup so
 //! switching modes on an existing publish folder never leaves orphaned pages behind.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
-use std::path::{Path, PathBuf};
+use std::collections::{HashMap, HashSet};
+use std::path::Path;
 
 use chrono::{DateTime, Utc};
 use pulldown_cmark::Options;
@@ -32,7 +32,13 @@ use crate::model::{Category, Note, ObjectType};
 use crate::publish::links::LinkMap;
 use crate::publish::{self, feed, links, site};
 use crate::sort::{self, ChapterRender, RenderItem, SplitRender};
-use crate::storage::{layout, Book, NoteStore};
+use crate::storage::{Book, NoteStore};
+
+// The git half of publish exclusion lives with the git commands; re-exported here because the
+// static-site publish and the `.gitignore` block share one withheld set.
+pub use crate::app::git::privacy::{
+    refresh_private_gitignore, refresh_private_gitignore_if_git_book, GitignoreReport,
+};
 
 /// Outcome of a static-site publish.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -50,13 +56,6 @@ pub struct PublishReport {
     /// Stale pages from a previous publish (different mode, renamed/removed chapter, ...) that
     /// were removed because a manifest from a prior run was found. `out_dir`-relative.
     pub stale_removed: Vec<String>,
-}
-
-/// Outcome of refreshing the private-content git exclusion.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct GitignoreReport {
-    /// Book-relative paths now excluded from git (private notes + private category files).
-    pub excluded_paths: Vec<String>,
 }
 
 /// Facts about a published note snapshotted before it's consumed into the render tree (which
@@ -795,67 +794,6 @@ fn cleanup_stale_files(out_dir: &Path, new_files: &[String]) -> CoreResult<Vec<S
     };
     std::fs::write(&manifest_path, serde_json::to_string_pretty(&manifest)?)?;
     Ok(removed)
-}
-
-/// Rewrite the managed block of the book's `.gitignore` to exclude every publish-excluded note file
-/// and publish-excluded category file from a git publish. Idempotent; clearing all
-/// `exclude_from_publish` flags removes the block. Returns the excluded paths for display.
-pub fn refresh_private_gitignore(book: &Book) -> CoreResult<GitignoreReport> {
-    let publish_excluded_categories = publish_excluded_category_names(book)?;
-
-    let mut excluded: Vec<String> = Vec::new();
-    for note in book.store.read_all_notes()? {
-        if note.object_type != ObjectType::Commentary
-            && (note.metadata.lifecycle.exclude_from_publish
-                || in_publish_excluded_category(&note, &publish_excluded_categories)
-                || note.is_pin_locked())
-        {
-            // Phase-1 flat layout: a note's file is `{id}.md` at the book root.
-            excluded.push(layout::note_filename(&note.id));
-        }
-    }
-    for name in &publish_excluded_categories {
-        excluded.push(format!(
-            "{}/{}",
-            layout::CATEGORIES_DIR,
-            layout::category_filename(name)?
-        ));
-    }
-    // The PIN-lock keycheck (salt + hint) must never reach a public git publish, unconditionally.
-    if layout::pinlock_path(&book.root).is_file() {
-        excluded.push(layout::PINLOCK_FILE.to_string());
-    }
-    excluded.sort();
-    excluded.dedup();
-
-    let gitignore_path: PathBuf = book.root.join(".gitignore");
-    let existing = std::fs::read_to_string(&gitignore_path).unwrap_or_default();
-    let updated = crate::publish::apply_managed_gitignore(&existing, &excluded);
-    std::fs::write(&gitignore_path, updated)?;
-
-    Ok(GitignoreReport {
-        excluded_paths: excluded,
-    })
-}
-
-/// Names of categories excluded from the publish.
-fn publish_excluded_category_names(book: &Book) -> CoreResult<BTreeSet<String>> {
-    Ok(book
-        .store
-        .categories()?
-        .into_iter()
-        .filter(|c| c.exclude_from_publish)
-        .map(|c| c.name)
-        .collect())
-}
-
-fn in_publish_excluded_category(
-    note: &Note,
-    publish_excluded_categories: &BTreeSet<String>,
-) -> bool {
-    note.categories
-        .iter()
-        .any(|c| publish_excluded_categories.contains(c))
 }
 
 /// The notes and categories a publish withholds (and a git publish must exclude), computed

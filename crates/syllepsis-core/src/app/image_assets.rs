@@ -403,7 +403,7 @@ fn delete_orphaned_assets_as_of(
 
 /// Inline asset paths a note references, or `None` when they cannot be known: a PIN-locked body
 /// is ciphertext, so only the plaintext refs recorded at encryption time count.
-fn inline_asset_references_of(note: &Note) -> Option<Vec<String>> {
+pub(crate) fn inline_asset_references_of(note: &Note) -> Option<Vec<String>> {
     if note.is_pin_locked() {
         note.metadata.locked_asset_refs.clone()
     } else {
