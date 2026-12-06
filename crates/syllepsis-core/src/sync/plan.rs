@@ -13,6 +13,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use crate::config::SyncLocalDeletionGuardConfig;
 use crate::error::{CoreError, CoreResult};
 use crate::sync::state::SyncState;
 
@@ -77,10 +78,9 @@ pub fn plan(
 /// An empty listing is indistinguishable from an unmounted drive, a signed-out cloud client, or a
 /// sync folder newly pointed at an empty directory — and in every one of those the plan would
 /// "honor" the remote's apparent deletion of every quiet note. Deleting *every* file on the remote
-/// side is rare enough to deserve a manual step, so this refuses instead of guessing. A partial
-/// deletion (any primary file still listed) proceeds normally; those DeleteLocal targets go to the
-/// sync trash, so a plain empty-remote check is enough and no "most notes deleted" threshold is
-/// needed to protect the notes.
+/// side is rare enough to deserve a manual step, so this refuses instead of guessing. A remote that
+/// still lists something but would delete most local files is caught separately by
+/// [`refuse_mass_local_deletions`].
 pub fn refuse_local_deletions_against_empty_remote(
     actions: &[SyncAction],
     remote: &BTreeMap<String, String>,
@@ -100,6 +100,39 @@ pub fn refuse_local_deletions_against_empty_remote(
          {local_deletions} local file(s) to match it. If the remote folder was unmounted, signed \
          out or changed, reconnect it; if every file really was deleted remotely, delete them \
          locally instead."
+    )))
+}
+
+/// Fail the whole pass when it would delete more local files than `guard` allows, out of
+/// `local_syncable_file_count` present now.
+///
+/// The empty-remote check misses a remote that holds *something* but none of this book's files:
+/// sync re-pointed at another folder (sync state is kept per provider, not per folder), another
+/// notebook's folder, a half-synced mount. Every quiet synced file then plans as DeleteLocal, and
+/// the sync trash expires after `deletion_delay_days`, so a recoverable-by-hand mass trash is still
+/// a silent loss. A threshold, not a heuristic fix-up: nothing is touched, the user is told.
+pub fn refuse_mass_local_deletions(
+    actions: &[SyncAction],
+    local_syncable_file_count: usize,
+    guard: &SyncLocalDeletionGuardConfig,
+) -> CoreResult<()> {
+    let local_deletions = actions
+        .iter()
+        .filter(|action| matches!(action, SyncAction::DeleteLocal(_)))
+        .count();
+    if local_deletions <= guard.local_deletions_always_allowed_per_pass {
+        return Ok(());
+    }
+    let allowed_by_fraction =
+        guard.max_local_deletion_fraction_per_pass * local_syncable_file_count as f64;
+    if (local_deletions as f64) <= allowed_by_fraction {
+        return Ok(());
+    }
+    Err(CoreError::Sync(format!(
+        "this sync pass would move {local_deletions} of {local_syncable_file_count} local file(s) \
+         to the sync trash because the remote no longer lists them; refusing to delete them. If \
+         sync now points at a different or incomplete folder, point it back at this notebook's \
+         folder; if those files really were deleted on another device, delete them locally too."
     )))
 }
 
@@ -278,6 +311,26 @@ mod tests {
         assert!(
             refuse_local_deletions_against_empty_remote(&partial, &map(&[("b.md", "r")])).is_ok()
         );
+    }
+
+    #[test]
+    fn mass_local_deletion_guard_allows_small_counts_and_refuses_most_of_the_book() {
+        let guard = SyncLocalDeletionGuardConfig {
+            local_deletions_always_allowed_per_pass: 2,
+            max_local_deletion_fraction_per_pass: 0.5,
+        };
+        let deletions = |count: usize| -> Vec<SyncAction> {
+            (0..count)
+                .map(|n| SyncAction::DeleteLocal(format!("{n}.md")))
+                .collect()
+        };
+        // At or under the always-allowed count, even when that is the whole book.
+        assert!(refuse_mass_local_deletions(&deletions(2), 2, &guard).is_ok());
+        // Above it, allowed up to the fraction of local files...
+        assert!(refuse_mass_local_deletions(&deletions(5), 10, &guard).is_ok());
+        // ...and refused past it.
+        assert!(refuse_mass_local_deletions(&deletions(6), 10, &guard).is_err());
+        assert!(refuse_mass_local_deletions(&deletions(3), 3, &guard).is_err());
     }
 
     #[test]

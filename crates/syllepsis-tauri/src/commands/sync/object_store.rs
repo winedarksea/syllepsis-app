@@ -6,6 +6,25 @@ pub(super) struct OpenDalManagedObjectStore {
     op: opendal::blocking::Operator,
 }
 
+#[cfg(test)]
+impl OpenDalManagedObjectStore {
+    /// Wrap an already-built operator (tests use OpenDAL's in-memory backend).
+    pub(super) fn from_blocking_operator(op: opendal::blocking::Operator) -> Self {
+        OpenDalManagedObjectStore { op }
+    }
+}
+
+/// An empty OpenDAL in-memory operator built the way production operators are (timeout layer,
+/// Tauri runtime), so tests exercise the real OpenDAL list/read/error mapping.
+#[cfg(test)]
+pub(super) fn in_memory_blocking_operator_for_tests() -> opendal::blocking::Operator {
+    let op = opendal::Operator::new(opendal::services::Memory::default())
+        .expect("build in-memory OpenDAL operator")
+        .finish();
+    blocking_operator_with_network_timeouts(op, &OPENDAL_NETWORK_TIMING)
+        .expect("wrap in-memory OpenDAL operator")
+}
+
 /// The extra operations listing, opening, and deleting cloud notebooks need beyond
 /// `ManagedObjectStore`. A trait (not inherent methods) so the in-memory test double can run the
 /// same delete/list/download code the OpenDAL store does.
@@ -239,6 +258,22 @@ pub(super) fn opendal_operator_for(
         }
         other => return Err(format!("unknown cloud sync provider: {other}")),
     };
+    blocking_operator_with_network_timeouts(op, &OPENDAL_NETWORK_TIMING)
+}
+
+/// Every cloud operator goes through here. A sync pass holds `sync_lock` for its whole run, and
+/// OpenDAL's default HTTP client has no timeout, so one request stalled on a half-open connection
+/// (after sleep or a network change) would hang the pass and block every later sync until the app
+/// restarts. The timeout layer turns such a stall into an error the pass reports.
+pub(super) fn blocking_operator_with_network_timeouts(
+    op: opendal::Operator,
+    timing: &OpenDalNetworkTimingConfig,
+) -> Result<opendal::blocking::Operator, String> {
+    let op = op.layer(
+        opendal::layers::TimeoutLayer::new()
+            .with_timeout(timing.metadata_operation_timeout)
+            .with_io_timeout(timing.transfer_stall_timeout),
+    );
     let runtime_handle = tauri::async_runtime::handle();
     let _runtime_guard = runtime_handle.inner().enter();
     opendal::blocking::Operator::new(op)

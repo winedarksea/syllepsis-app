@@ -3,9 +3,11 @@
 
 use super::*;
 
-/// How many leading characters of the `book_id` go into the remote folder name. Enough to make
-/// two notebooks with the same name land in different folders, short enough to stay readable.
-const CLOUD_SYNC_FOLDER_BOOK_ID_PREFIX_CHARS: usize = 8;
+/// How many trailing characters of the `book_id` go into the remote folder name. Trailing, not
+/// leading: a ULID's head is its millisecond timestamp, so two notebooks created close together
+/// share it, while the tail is random in both ULIDs and UUIDs. Eight characters keep the name
+/// readable and make a same-name collision vanishingly unlikely.
+const CLOUD_SYNC_FOLDER_BOOK_ID_SUFFIX_CHARS: usize = 8;
 
 /// Folder name used when a notebook name is empty after sanitizing.
 const UNTITLED_BOOK_FOLDER_NAME: &str = "untitled-book";
@@ -23,8 +25,8 @@ pub(super) fn cloud_book_sync_root(book: &Book) -> String {
     cloud_sync_root_for_book_identity(&book.metadata.name, &book.metadata.book_id)
 }
 
-/// `/Syllepsis/{name}-{first 8 chars of book_id}/`. The name keeps Unicode so "Café" and "Caf",
-/// or two all-CJK names, do not collapse onto one folder; the `book_id` prefix separates two
+/// `/Syllepsis/{name}-{last 8 chars of book_id}/`. The name keeps Unicode so "Café" and "Caf",
+/// or two all-CJK names, do not collapse onto one folder; the `book_id` suffix separates two
 /// notebooks that share a name.
 pub(super) fn cloud_sync_root_for_book_identity(book_name: &str, book_id: &str) -> String {
     let name_component = unicode_safe_path_segment(book_name);
@@ -33,11 +35,12 @@ pub(super) fn cloud_sync_root_for_book_identity(book_name: &str, book_id: &str) 
     } else {
         name_component
     };
-    let book_id_prefix: String = book_id
-        .chars()
-        .take(CLOUD_SYNC_FOLDER_BOOK_ID_PREFIX_CHARS)
-        .collect();
-    let book_id_component = unicode_safe_path_segment(&book_id_prefix);
+    let book_id_chars: Vec<char> = book_id.chars().collect();
+    let suffix_start = book_id_chars
+        .len()
+        .saturating_sub(CLOUD_SYNC_FOLDER_BOOK_ID_SUFFIX_CHARS);
+    let book_id_suffix: String = book_id_chars[suffix_start..].iter().collect();
+    let book_id_component = unicode_safe_path_segment(&book_id_suffix);
     format!("/{HUMAN_READABLE_CLOUD_ROOT}{name_component}-{book_id_component}/")
 }
 

@@ -1,4 +1,5 @@
-//! Timing limits for sync passes, the OAuth loopback listener, and OAuth token HTTP calls.
+//! Timing limits for sync passes, cloud storage requests, the OAuth loopback listener, and OAuth
+//! token HTTP calls.
 
 use std::time::Duration;
 
@@ -39,4 +40,19 @@ pub(super) const OAUTH_NETWORK_TIMING: OAuthNetworkTimingConfig = OAuthNetworkTi
     callback_listener_poll_interval: Duration::from_millis(50),
     callback_connection_read_timeout: Duration::from_secs(2),
     callback_port_rebind_wait: Duration::from_secs(2),
+};
+
+/// Bounds on every OpenDAL cloud request (Google Drive, Dropbox, OneDrive). Generous on purpose:
+/// they exist to end a request that has stopped making progress, not to cut off a slow upload.
+pub(super) struct OpenDalNetworkTimingConfig {
+    /// Whole-operation bound for requests that move no file content (list page, stat, delete).
+    pub(super) metadata_operation_timeout: Duration,
+    /// Bound on each wait during a read or write: opening the transfer and every chunk after it. A
+    /// transfer that keeps making progress never hits it, one stalled this long is abandoned.
+    pub(super) transfer_stall_timeout: Duration,
+}
+
+pub(super) const OPENDAL_NETWORK_TIMING: OpenDalNetworkTimingConfig = OpenDalNetworkTimingConfig {
+    metadata_operation_timeout: Duration::from_secs(60),
+    transfer_stall_timeout: Duration::from_secs(120),
 };

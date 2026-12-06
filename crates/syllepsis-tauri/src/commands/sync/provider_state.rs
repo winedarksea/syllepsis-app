@@ -1,7 +1,10 @@
 //! `cloud-provider.json` and `cloud-sync-connected-providers.json` state, managed-cloud state discovery.
 //!
-//! Both files are written atomically, and an unreadable one is treated as absent (with a warning):
-//! these are convenience markers, and a truncated file must never block every cloud command.
+//! Both files are written atomically. One with bad *content* (truncated, not JSON) is treated as
+//! absent with a warning: these are convenience markers, and a damaged file must never block every
+//! cloud command. One that cannot be *read* (permissions, a sharing violation, a directory in its
+//! place) is an error instead: its content may be intact, and rebuilding it from "absent" would
+//! overwrite it, e.g. dropping every other connected provider when one reconnects.
 
 use super::*;
 use crate::book_lock::lock_book;
@@ -21,33 +24,27 @@ fn active_cloud_provider_path(book_root: &Path) -> PathBuf {
     layout::sync_dir(book_root).join(ACTIVE_CLOUD_PROVIDER_FILE)
 }
 
-/// `Ok(None)` for a missing file and for one that cannot be read or parsed (logged), so the
-/// caller's "absent" path rebuilds it. Only the caller knows what absent means for its file.
-fn read_json_state_file_treating_bad_as_absent<T: serde::de::DeserializeOwned>(
+/// `Ok(None)` for a missing file and for one whose content does not parse (logged), so the
+/// caller's "absent" path rebuilds it. Only the caller knows what absent means for its file. Any
+/// other read failure is `Err`: the file may be intact, so nothing may overwrite it.
+fn read_json_state_file_treating_bad_content_as_absent<T: serde::de::DeserializeOwned>(
     path: &Path,
     description: &str,
-) -> Option<T> {
+) -> Result<Option<T>, String> {
     let text = match fs::read_to_string(path) {
         Ok(text) => text,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return None,
-        Err(error) => {
-            tracing::warn!(
-                path = %path.display(),
-                error = %error,
-                "unreadable {description}; treating it as absent"
-            );
-            return None;
-        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(format!("read {description} at {}: {error}", path.display())),
     };
     match serde_json::from_str(&text) {
-        Ok(value) => Some(value),
+        Ok(value) => Ok(Some(value)),
         Err(error) => {
             tracing::warn!(
                 path = %path.display(),
                 error = %error,
                 "unparseable {description}; treating it as absent"
             );
-            None
+            Ok(None)
         }
     }
 }
@@ -67,10 +64,10 @@ pub(super) fn active_cloud_provider_for_book_root(
     book_root: &Path,
 ) -> Result<Option<String>, String> {
     let path = active_cloud_provider_path(book_root);
-    if let Some(marker) = read_json_state_file_treating_bad_as_absent::<ActiveCloudProviderMarker>(
-        &path,
-        "active cloud provider marker",
-    ) {
+    if let Some(marker) = read_json_state_file_treating_bad_content_as_absent::<
+        ActiveCloudProviderMarker,
+    >(&path, "active cloud provider marker")?
+    {
         return Ok(marker.provider);
     }
     let inferred = infer_single_known_cloud_provider_for_book_root(book_root);
@@ -114,13 +111,17 @@ fn infer_single_known_cloud_provider_for_book_root(book_root: &Path) -> Option<S
 }
 
 /// Every provider this notebook may have a cloud copy on: sync-state files of either layout plus
-/// the active-provider marker (read without inference, so this never writes).
-pub(super) fn cloud_providers_with_sync_state_for_book(book_root: &Path) -> Vec<String> {
+/// the active-provider marker (read without inference, so this never writes). An unreadable marker
+/// is an error: guessing without it could skip a provider that still holds a copy.
+pub(super) fn cloud_providers_with_sync_state_for_book(
+    book_root: &Path,
+) -> Result<Vec<String>, String> {
     let mut providers = providers_named_by_sync_state_files(book_root);
-    let active_marker = read_json_state_file_treating_bad_as_absent::<ActiveCloudProviderMarker>(
-        &active_cloud_provider_path(book_root),
-        "active cloud provider marker",
-    );
+    let active_marker =
+        read_json_state_file_treating_bad_content_as_absent::<ActiveCloudProviderMarker>(
+            &active_cloud_provider_path(book_root),
+            "active cloud provider marker",
+        )?;
     if let Some(provider) = active_marker.and_then(|marker| marker.provider) {
         if descriptor_for(&provider).is_ok() {
             providers.push(provider);
@@ -128,7 +129,7 @@ pub(super) fn cloud_providers_with_sync_state_for_book(book_root: &Path) -> Vec<
     }
     providers.sort();
     providers.dedup();
-    providers
+    Ok(providers)
 }
 
 pub(super) fn save_active_cloud_provider_for_book_root(
@@ -191,19 +192,22 @@ fn cloud_sync_connection_markers_path(app: &AppHandle) -> Result<PathBuf, String
 pub(super) fn load_cloud_sync_connection_markers(
     app: &AppHandle,
 ) -> Result<BTreeSet<String>, String> {
-    Ok(load_cloud_sync_connection_markers_from_path(
-        &cloud_sync_connection_markers_path(app)?,
-    ))
+    load_cloud_sync_connection_markers_from_path(&cloud_sync_connection_markers_path(app)?)
 }
 
-/// A bad file reads as "no providers connected": the user reconnects, which rewrites it.
-pub(super) fn load_cloud_sync_connection_markers_from_path(path: &Path) -> BTreeSet<String> {
-    read_json_state_file_treating_bad_as_absent::<CloudSyncConnectionMarkers>(
-        path,
-        "cloud sync connection markers",
+/// A file with bad content reads as "no providers connected": the user reconnects, which rewrites
+/// it. An unreadable file is an error (see the module docs).
+pub(super) fn load_cloud_sync_connection_markers_from_path(
+    path: &Path,
+) -> Result<BTreeSet<String>, String> {
+    Ok(
+        read_json_state_file_treating_bad_content_as_absent::<CloudSyncConnectionMarkers>(
+            path,
+            "cloud sync connection markers",
+        )?
+        .map(|markers| markers.providers)
+        .unwrap_or_default(),
     )
-    .map(|markers| markers.providers)
-    .unwrap_or_default()
 }
 
 pub(super) fn save_cloud_sync_connection_markers_to_path(
@@ -223,12 +227,24 @@ pub(super) fn mark_cloud_sync_provider_connected(
     connected: bool,
 ) -> Result<(), String> {
     descriptor_for(provider)?;
-    let path = cloud_sync_connection_markers_path(app)?;
-    let mut providers = load_cloud_sync_connection_markers_from_path(&path);
+    mark_cloud_sync_provider_connected_at_path(
+        &cloud_sync_connection_markers_path(app)?,
+        provider,
+        connected,
+    )
+}
+
+/// Read-modify-write of the markers file; a read failure aborts before anything is written.
+pub(super) fn mark_cloud_sync_provider_connected_at_path(
+    path: &Path,
+    provider: &str,
+    connected: bool,
+) -> Result<(), String> {
+    let mut providers = load_cloud_sync_connection_markers_from_path(path)?;
     if connected {
         providers.insert(provider.to_string());
     } else {
         providers.remove(provider);
     }
-    save_cloud_sync_connection_markers_to_path(&path, providers)
+    save_cloud_sync_connection_markers_to_path(path, providers)
 }

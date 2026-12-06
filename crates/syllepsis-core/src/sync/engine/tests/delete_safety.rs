@@ -100,6 +100,58 @@ fn empty_remote_with_prior_sync_state_refuses_the_whole_pass() {
     );
 }
 
+/// An engine for `device` whose remote is `remote_folder` instead of the device's usual one. The
+/// folder provider's name (and so its sync state) does not depend on the folder.
+fn engine_for_folder(device: &Device, remote_folder: &Path) -> SyncEngine {
+    let provider = Box::new(LocalFolderSync::open(remote_folder).unwrap());
+    let actor = actor_id_for(device.book.root.as_path()).unwrap();
+    SyncEngine::new(device.book.root.clone(), provider, actor, &device.cfg)
+}
+
+#[test]
+fn unrelated_non_empty_remote_refuses_to_trash_every_synced_note() {
+    let (tmp, a, _b) = two_devices();
+    let ids: Vec<_> = (0..5)
+        .map(|n| add_note(&a, &format!("note {n}"), &format!("body {n}")))
+        .collect();
+    a.sync();
+
+    // Sync re-pointed at another folder that holds one file but none of this book's notes.
+    let unrelated_folder = tmp.path().join("unrelated-remote");
+    std::fs::create_dir_all(&unrelated_folder).unwrap();
+    std::fs::write(unrelated_folder.join("readme.txt"), b"someone else's file").unwrap();
+    let err = engine_for_folder(&a, &unrelated_folder)
+        .sync()
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("refusing to delete"), "{err}");
+
+    for (n, id) in ids.iter().enumerate() {
+        assert_eq!(body_of(&a.book, id), format!("body {n}"));
+    }
+    assert!(
+        !sync_trash_dir(&a.book.root).exists(),
+        "refused, not trashed"
+    );
+}
+
+#[test]
+fn a_few_remote_deletions_in_a_larger_book_still_reach_the_sync_trash() {
+    let (_tmp, a, b) = two_devices();
+    let ids: Vec<_> = (0..6)
+        .map(|n| add_note(&a, &format!("note {n}"), &format!("body {n}")))
+        .collect();
+    a.sync();
+    b.sync();
+
+    a.book.delete_note(&ids[0]).unwrap();
+    a.book.delete_note(&ids[1]).unwrap();
+    a.sync();
+    let report = b.sync();
+
+    assert_eq!(report.deleted_local.len(), 2, "{report:?}");
+}
+
 #[test]
 fn remote_deletion_moves_the_local_note_to_the_sync_trash() {
     let (_tmp, a, b) = two_devices();
@@ -163,6 +215,46 @@ fn editor_save_during_a_pass_is_merged_not_overwritten_by_a_pull() {
             .iter()
             .any(|note| note.id.ulid() != id.ulid() && note.body == "remote edit"),
         "A's losing edit must be kept"
+    );
+}
+
+#[test]
+fn editor_save_during_a_pass_survives_a_planned_merge() {
+    let (_tmp, a, b) = two_devices();
+    let id = add_note(&a, "shared", "base");
+    a.sync();
+    b.sync();
+    b.book.store.refresh().unwrap();
+
+    let mut remote_edit = a.book.store.read_note(&id).unwrap();
+    remote_edit.body = "remote edit".into();
+    a.book.save_note(&remote_edit).unwrap();
+    a.sync();
+
+    // Changed on both sides before the pass, so the plan says Merge; step 1 reconciles this body
+    // into B's sidecar.
+    let mut local_edit = b.book.store.read_note(&id).unwrap();
+    local_edit.body = "local edit before pass".into();
+    b.book.save_note(&local_edit).unwrap();
+
+    let mid_pass = serialized_with_body(&b.book, &id, "local edit during pass");
+    let report = engine_editing_during_list(&b, note_file(&b.book, &id), mid_pass)
+        .sync()
+        .unwrap();
+
+    assert!(!report.pulled.contains(&note_rel(&id)), "{report:?}");
+    b.book.store.refresh().unwrap();
+    let notes = b.book.store.read_all_notes().unwrap();
+    assert!(
+        notes
+            .iter()
+            .any(|note| note.body == "local edit during pass"),
+        "the mid-pass save must not be overwritten by the merge: {:?}",
+        notes.iter().map(|n| &n.body).collect::<Vec<_>>()
+    );
+    assert!(
+        notes.iter().any(|note| note.body == "remote edit"),
+        "A's concurrent edit must be kept"
     );
 }
 

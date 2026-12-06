@@ -71,6 +71,19 @@ fn negative_external_edit_skew_is_refused() {
 }
 
 #[test]
+fn local_deletion_guard_fraction_outside_zero_to_one_is_refused() {
+    for fraction in [f64::NAN, -0.1, 1.5] {
+        let mut sync = SyncConfig::default();
+        sync.local_deletion_guard
+            .max_local_deletion_fraction_per_pass = fraction;
+        assert_out_of_range(
+            sync.validate(),
+            "sync.local_deletion_guard.max_local_deletion_fraction_per_pass",
+        );
+    }
+}
+
+#[test]
 fn non_finite_and_out_of_range_search_floats_are_refused() {
     let nan_bm25 = SearchConfig {
         bm25_b: f32::NAN,

@@ -19,7 +19,7 @@ use serde::Serialize;
 
 use chrono::Utc;
 
-use crate::config::SyncConfig;
+use crate::config::{SyncConfig, SyncLocalDeletionGuardConfig};
 use crate::crdt::{select_crdt_backend, ActorId, CrdtBackend, LwwBackend, NoteCrdt};
 use crate::error::{CoreError, CoreResult};
 use crate::markdown::frontmatter;
@@ -28,7 +28,9 @@ use crate::storage::atomic::write_atomic;
 use crate::sync::cloud_index::{is_cloud_index_path, IndexEntry};
 use crate::sync::local_folder::content_revision;
 use crate::sync::paths::contained_join;
-use crate::sync::plan::{plan, refuse_local_deletions_against_empty_remote, SyncAction};
+use crate::sync::plan::{
+    plan, refuse_local_deletions_against_empty_remote, refuse_mass_local_deletions, SyncAction,
+};
 use crate::sync::provider::SyncProvider;
 use crate::sync::state::SyncState;
 use crate::sync::walk::walk_files_without_cycles;
@@ -93,6 +95,7 @@ pub struct SyncEngine {
     conflict_marker: String,
     sync_crdt_sidecars: bool,
     sync_embedding_sidecars: bool,
+    local_deletion_guard: SyncLocalDeletionGuardConfig,
     /// Book id stamped into the published cloud-index fragment (empty for the local-folder engine,
     /// whose `publish_index` is a no-op).
     book_id: String,
@@ -121,6 +124,7 @@ impl SyncEngine {
             conflict_marker: cfg.conflict_marker.clone(),
             sync_crdt_sidecars: true,
             sync_embedding_sidecars: true,
+            local_deletion_guard: cfg.local_deletion_guard.clone(),
             book_id: String::new(),
             author,
             embedding_preference_book_cache: OnceLock::new(),
@@ -180,10 +184,12 @@ impl SyncEngine {
             .collect();
 
         // 3. Apply the plan — unless it would delete local files to match a remote that lists
-        //    nothing at all, which is far more likely an unmounted/signed-out remote than a real
-        //    delete-everything (see `refuse_local_deletions_against_empty_remote`).
+        //    nothing at all, or would delete most of the book: both are far more likely an
+        //    unmounted, signed-out or wrong remote folder than a real mass delete (see
+        //    `refuse_local_deletions_against_empty_remote` and `refuse_mass_local_deletions`).
         let actions = plan(&local, &remote_primary, &state, is_note_md);
         refuse_local_deletions_against_empty_remote(&actions, &remote_primary)?;
+        refuse_mass_local_deletions(&actions, local.len(), &self.local_deletion_guard)?;
         for action in actions {
             self.apply(
                 action,
@@ -397,7 +403,7 @@ impl SyncEngine {
         let note = match frontmatter::parse_note(&markdown) {
             Ok(note) => note,
             Err(_) => {
-                report.skipped_unparseable.push(rel.to_string());
+                push_once(&mut report.skipped_unparseable, rel);
                 return Ok(());
             }
         };
@@ -414,7 +420,7 @@ impl SyncEngine {
                         // Corrupt sidecar: markdown is the source of truth, rebuild from it. Also
                         // the migration path for a pre-existing Loro sidecar on a note that has
                         // since been locked: it fails to load under LWW and rebuilds here.
-                        report.rebuilt_sidecars.push(rel.to_string());
+                        push_once(&mut report.rebuilt_sidecars, rel);
                         (backend.new_document(&self.actor, &note.body), true)
                     }
                 };
@@ -630,6 +636,14 @@ impl SyncEngine {
             path.push(segment);
         }
         path
+    }
+}
+
+/// Record `path` in a report list unless already there: a note is reconciled in step 1 and again
+/// right before a merge, and must not be reported twice.
+fn push_once(paths: &mut Vec<String>, path: &str) {
+    if !paths.iter().any(|existing| existing == path) {
+        paths.push(path.to_string());
     }
 }
 

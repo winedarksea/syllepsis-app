@@ -38,11 +38,14 @@ pub use cloud_index::{
 pub use engine::{SyncEngine, SyncReport};
 pub use local_folder::{content_revision, LocalFolderSync};
 pub use managed::{
-    BookManifest, ManagedCloudReport, ManagedCloudSyncEngine, ManagedCloudSyncState, WholeNoteBase,
+    BookManifest, ManagedCloudReport, ManagedCloudSyncEngine, ManagedCloudSyncState,
     ManagedObjectEntry, ManagedObjectListDepth, ManagedObjectStore, MemoryManagedObjectStore,
+    WholeNoteBase,
 };
 pub use paths::{contained_join, is_containable_segment};
-pub use plan::{plan, refuse_local_deletions_against_empty_remote, SyncAction};
+pub use plan::{
+    plan, refuse_local_deletions_against_empty_remote, refuse_mass_local_deletions, SyncAction,
+};
 pub use provider::{
     provider_descriptors, RemoteEntry, RemoteRevision, SyncProvider, SyncProviderDescriptor,
     SyncProviderKind, GITHUB_ID, GOOGLE_DRIVE_ID, LOCAL_FOLDER_ID,

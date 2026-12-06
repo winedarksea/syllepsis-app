@@ -287,9 +287,12 @@ pub struct SyncConfig {
     /// always available, deterministic) or `loro` (fine-grained text CRDT — true character-level
     /// merge — which requires the `loro` Cargo feature; absent it, selection falls back to `lww`).
     pub crdt_backend: String,
-    /// Filename marker for conflict copies the engine writes when two devices changed the same
-    /// non-mergeable file (`{name}.conflict-{actor}.{ext}`). Conflict copies are themselves synced
-    /// so every device sees the same set, then the user resolves and deletes them.
+    /// Filename marker for conflict copies the engine writes when both sides changed the same file
+    /// and one variant cannot stay live (`{stem}.{marker}-{hash8}.{ext}`, the hash naming the losing
+    /// bytes; see `sync/engine/conflict_copy.rs`). A plain note's copy also gets a fresh note id;
+    /// a PIN-locked or unparseable note's copy keeps its bytes under an extra `.txt` suffix so the
+    /// note scan never indexes it. Conflict copies are themselves synced so every device sees the same set, then the user
+    /// resolves and deletes them.
     pub conflict_marker: String,
     /// Clock-skew guard: a markdown file whose on-disk mtime leads its sidecar by less than this
     /// many seconds is treated as the same logical edit and not re-ingested as an external change.
@@ -298,6 +301,8 @@ pub struct SyncConfig {
     /// fragment so a file's latest change can be attributed to a person, not just a device. Empty
     /// falls back to the device actor id, so single-user use needs no setup.
     pub author: String,
+    /// When one pass may delete local files to match the remote (see [`SyncLocalDeletionGuardConfig`]).
+    pub local_deletion_guard: SyncLocalDeletionGuardConfig,
 }
 
 impl Default for SyncConfig {
@@ -308,6 +313,31 @@ impl Default for SyncConfig {
             conflict_marker: "conflict".to_string(),
             external_edit_skew_secs: 2,
             author: String::new(),
+            local_deletion_guard: SyncLocalDeletionGuardConfig::default(),
+        }
+    }
+}
+
+/// Limits on how many local files one sync pass may move to the sync trash because the remote no
+/// longer lists them. A remote that holds *none* of the synced files is far more often the wrong
+/// folder (re-pointed sync, another notebook's folder, a half-mounted drive) than a real mass
+/// delete, so a pass whose deletions exceed both limits is refused before anything is touched.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SyncLocalDeletionGuardConfig {
+    /// A pass may always delete up to this many local files, so small books and ordinary deletes
+    /// on another device never trip the guard.
+    pub local_deletions_always_allowed_per_pass: usize,
+    /// Above that count, a pass is refused when it would delete more than this fraction of the
+    /// local syncable files.
+    pub max_local_deletion_fraction_per_pass: f64,
+}
+
+impl Default for SyncLocalDeletionGuardConfig {
+    fn default() -> Self {
+        SyncLocalDeletionGuardConfig {
+            local_deletions_always_allowed_per_pass: 2,
+            max_local_deletion_fraction_per_pass: 0.5,
         }
     }
 }
