@@ -33,7 +33,7 @@ use crate::sync::trash::move_to_sync_trash;
 const PLAINTEXT_TRASH_STAGING_PREFIX: &str = "sync-trash-staging-";
 
 /// Parse `bytes` as a note, or `None` if they are not UTF-8 or not a parseable note.
-fn parse_note_bytes(bytes: &[u8]) -> Option<Note> {
+pub(super) fn parse_note_bytes(bytes: &[u8]) -> Option<Note> {
     std::str::from_utf8(bytes)
         .ok()
         .and_then(|text| frontmatter::parse_note(text).ok())
@@ -57,10 +57,10 @@ impl SyncEngine {
         state: &mut SyncState,
         report: &mut SyncReport,
     ) -> CoreResult<bool> {
-        // Step 1 reconciled the sidecar from the body on disk then; an editor save since would be
+        // Step 2 reconciled the sidecar from the body on disk then; an editor save since would be
         // missing from it, and the merge below renders `doc.text()` over the note file, so fold
         // the current body in first or that save is overwritten and kept nowhere.
-        self.reconcile_note_sidecar(path, report)?;
+        self.reconcile_note_sidecar(path, state, remote_all, report)?;
         let sidecar_rel = sidecar_rel_path(path).expect("merge target is a note");
         let sidecar_full = self.full(&sidecar_rel);
         let local_bytes = std::fs::read(self.full(path))?;
@@ -142,7 +142,7 @@ impl SyncEngine {
     /// The remote sidecar's bytes, only if it loads under `backend` and its text equals the remote
     /// note body. A sidecar out of step with its note (an upload caught between the two puts, or a
     /// stale copy) would merge edits the remote note does not show, or miss ones it does.
-    fn trusted_remote_sidecar(
+    pub(super) fn trusted_remote_sidecar(
         &self,
         sidecar_rel: &str,
         remote_all: &BTreeMap<String, String>,

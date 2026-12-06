@@ -24,10 +24,16 @@ const BODY_CONTAINER: &str = "body";
 const META_CONTAINER: &str = "syllepsis_meta";
 /// Key in [`META_CONTAINER`] holding the document's peer epoch (an `i64`), if it has one.
 ///
-/// A document rebuilt from scratch after its history was destroyed (PIN unlock) gets a fresh
-/// epoch, and every replica derives its Loro peer id from `(actor, epoch)`. So no op of the new
-/// history, by any device, can reuse an op id from the destroyed history that other replicas may
-/// still hold. The map value is a Loro LWW register, so replicas that merge converge on one epoch.
+/// Every replica derives its Loro peer id from `(actor, epoch)`. A new epoch is minted whenever
+/// this device starts a document without its own complete op history: a fresh seed, and a load
+/// that adopts someone else's history after the local sidecar was lost (sync adopting the remote
+/// sidecar, pack import starting from a shared baseline). So the device never resumes an op
+/// counter it can no longer see, on each such reseed or adoption, however often. Gap: a sidecar
+/// that is stale but present (restored from an old backup) loads normally and continues the
+/// device's counter from its own version vector, so it can reuse ids newer ops already took.
+/// The map value is a Loro LWW register, so replicas that merge converge on one epoch (and re-derive their peer). A
+/// document without an epoch (legacy, or seeded with deterministic op ids) derives its peer id
+/// from the actor alone.
 const PEER_EPOCH_KEY: &str = "peer_epoch";
 
 /// A note body as a Loro text CRDT.
@@ -38,44 +44,59 @@ pub struct LoroDocument {
 }
 
 impl LoroDocument {
-    fn new(actor: &ActorId, text: &str) -> CoreResult<LoroDocument> {
-        Self::seeded(actor, text, None)
+    fn with_deterministic_op_ids(actor: &ActorId, text: &str) -> CoreResult<LoroDocument> {
+        let document = Self::empty(actor);
+        set_actor(&document.doc, actor, None)?;
+        document.seed_text(text)?;
+        Ok(document)
     }
 
     fn new_in_fresh_history(actor: &ActorId, text: &str) -> CoreResult<LoroDocument> {
-        // The ulid's 80 random bits make two independently minted epochs distinct in practice.
-        let epoch = ulid::Ulid::new().random() as i64;
-        Self::seeded(actor, text, Some(epoch))
+        let document = Self::empty(actor);
+        document.mint_fresh_peer_epoch()?;
+        document.seed_text(text)?;
+        Ok(document)
     }
 
-    fn seeded(actor: &ActorId, text: &str, peer_epoch: Option<i64>) -> CoreResult<LoroDocument> {
-        let doc = LoroDoc::new();
-        set_actor(&doc, actor, peer_epoch)?;
-        if let Some(epoch) = peer_epoch {
-            doc.get_map(META_CONTAINER)
-                .insert(PEER_EPOCH_KEY, epoch)
-                .map_err(|e| CoreError::Sync(format!("loro seed peer epoch: {e}")))?;
+    fn empty(actor: &ActorId) -> LoroDocument {
+        LoroDocument {
+            doc: LoroDoc::new(),
+            actor: actor.clone(),
         }
-        let body = doc.get_text(BODY_CONTAINER);
+    }
+
+    fn seed_text(&self, text: &str) -> CoreResult<()> {
         if !text.is_empty() {
-            body.update(text, UpdateOptions::default())
+            self.doc
+                .get_text(BODY_CONTAINER)
+                .update(text, UpdateOptions::default())
                 .map_err(|e| CoreError::Sync(format!("loro seed text: {e}")))?;
         }
-        doc.commit();
-        Ok(LoroDocument {
-            doc,
-            actor: actor.clone(),
-        })
+        self.doc.commit();
+        Ok(())
+    }
+
+    /// Move this device onto a never-used peer id and record the epoch in the document, so
+    /// replicas that merge it re-derive their own peers from it too. The epoch op is written
+    /// under the new peer with a Lamport time above everything loaded, so it wins the register.
+    fn mint_fresh_peer_epoch(&self) -> CoreResult<()> {
+        // 64 of the ulid's random bits survive the cast: two minted epochs differ in practice.
+        let epoch = ulid::Ulid::new().random() as i64;
+        set_actor(&self.doc, &self.actor, Some(epoch))?;
+        self.doc
+            .get_map(META_CONTAINER)
+            .insert(PEER_EPOCH_KEY, epoch)
+            .map_err(|e| CoreError::Sync(format!("loro seed peer epoch: {e}")))?;
+        self.doc.commit();
+        Ok(())
     }
 
     fn from_snapshot(actor: &ActorId, snapshot: &[u8]) -> CoreResult<LoroDocument> {
-        let doc = LoroDoc::new();
-        doc.import(snapshot)
+        let document = Self::empty(actor);
+        document
+            .doc
+            .import(snapshot)
             .map_err(|e| CoreError::Sync(format!("loro import sidecar: {e}")))?;
-        let document = LoroDocument {
-            doc,
-            actor: actor.clone(),
-        };
         // Re-stamp the local peer so edits made on this device after loading are attributed here.
         document.restamp_local_peer()?;
         Ok(document)
@@ -164,31 +185,42 @@ impl CrdtBackend for LoroBackend {
     }
 
     fn new_document(&self, actor: &ActorId, text: &str) -> Box<dyn NoteCrdt> {
-        // A construction failure here would only come from a corrupt in-memory seed; fall back to
-        // an empty doc rather than panic, keeping the factory infallible like the LWW one.
-        match LoroDocument::new(actor, text) {
-            Ok(d) => Box::new(d),
-            Err(_) => Box::new(LoroDocument {
-                doc: LoroDoc::new(),
-                actor: actor.clone(),
-            }),
-        }
+        Box::new(
+            LoroDocument::new_in_fresh_history(actor, text).expect(SEEDING_A_FRESH_DOC_CANNOT_FAIL),
+        )
     }
 
-    fn new_document_in_fresh_history(&self, actor: &ActorId, text: &str) -> Box<dyn NoteCrdt> {
-        match LoroDocument::new_in_fresh_history(actor, text) {
-            Ok(d) => Box::new(d),
-            Err(_) => Box::new(LoroDocument {
-                doc: LoroDoc::new(),
-                actor: actor.clone(),
-            }),
-        }
+    fn new_document_with_deterministic_op_ids(
+        &self,
+        actor: &ActorId,
+        text: &str,
+    ) -> Box<dyn NoteCrdt> {
+        Box::new(
+            LoroDocument::with_deterministic_op_ids(actor, text)
+                .expect(SEEDING_A_FRESH_DOC_CANNOT_FAIL),
+        )
     }
 
     fn load_document(&self, actor: &ActorId, snapshot: &[u8]) -> CoreResult<Box<dyn NoteCrdt>> {
         Ok(Box::new(LoroDocument::from_snapshot(actor, snapshot)?))
     }
+
+    fn load_document_in_fresh_history(
+        &self,
+        actor: &ActorId,
+        snapshot: &[u8],
+    ) -> CoreResult<Box<dyn NoteCrdt>> {
+        let document = LoroDocument::from_snapshot(actor, snapshot)?;
+        document.mint_fresh_peer_epoch()?;
+        Ok(Box::new(document))
+    }
 }
+
+/// Seeding touches only a brand-new, attached, in-memory doc: `set_peer_id` fails only for
+/// `PeerID::MAX` (our ids clear the top bit) or mid-transaction (none open), and map insert /
+/// text update fail only on detached containers or an update timeout (none set). A failure is a
+/// Loro bug, and panicking beats writing an empty sidecar over a note's history.
+const SEEDING_A_FRESH_DOC_CANNOT_FAIL: &str = "seeding a fresh in-memory Loro document failed";
 
 /// Loro identifies replicas by a `u64` peer id; our actor ids are ulids. Hash the ulid (plus the
 /// document's peer epoch, see [`PEER_EPOCH_KEY`]) into the peer space (masking the top bit, which
@@ -215,7 +247,7 @@ mod tests {
         let a_actor = ActorId::new("device-a");
         let b_actor = ActorId::new("device-b");
 
-        let mut a = LoroDocument::new(&a_actor, "shared base.").unwrap();
+        let mut a = LoroDocument::new_in_fresh_history(&a_actor, "shared base.").unwrap();
         let base = a.snapshot().unwrap();
         let mut b = LoroDocument::from_snapshot(&b_actor, &base).unwrap();
 
@@ -236,8 +268,55 @@ mod tests {
     #[test]
     fn snapshot_round_trips() {
         let actor = ActorId::new("a");
-        let d = LoroDocument::new(&actor, "hello loro").unwrap();
+        let d = LoroDocument::new_in_fresh_history(&actor, "hello loro").unwrap();
         let reloaded = LoroDocument::from_snapshot(&actor, &d.snapshot().unwrap()).unwrap();
         assert_eq!(reloaded.text(), "hello loro");
+    }
+
+    /// The peer `actor` edits under once `document` is reloaded (the trait hides the `LoroDoc`).
+    fn local_peer_after_reload(actor: &ActorId, document: &dyn NoteCrdt) -> u64 {
+        LoroDocument::from_snapshot(actor, &document.snapshot().unwrap())
+            .unwrap()
+            .doc
+            .peer_id()
+    }
+
+    #[test]
+    fn each_new_document_for_the_same_actor_gets_a_distinct_peer_id() {
+        // A reseed after history loss must not resume the lost history's op-id space.
+        let actor = ActorId::new("device-a");
+        let first = LoroBackend.new_document(&actor, "x");
+        let second = LoroBackend.new_document(&actor, "x");
+        assert_ne!(
+            local_peer_after_reload(&actor, first.as_ref()),
+            local_peer_after_reload(&actor, second.as_ref())
+        );
+    }
+
+    #[test]
+    fn loading_in_fresh_history_keeps_the_text_but_moves_to_a_new_peer() {
+        let actor = ActorId::new("device-a");
+        let shared = LoroBackend
+            .new_document(&actor, "shared")
+            .snapshot()
+            .unwrap();
+        let plain = LoroBackend.load_document(&actor, &shared).unwrap();
+        let adopted = LoroBackend
+            .load_document_in_fresh_history(&actor, &shared)
+            .unwrap();
+        assert_eq!(adopted.text(), "shared");
+        assert_ne!(
+            local_peer_after_reload(&actor, plain.as_ref()),
+            local_peer_after_reload(&actor, adopted.as_ref())
+        );
+    }
+
+    #[test]
+    fn with_deterministic_op_ids_reuses_the_actor_peer_id() {
+        let actor = ActorId::new("device-a");
+        let first = LoroDocument::with_deterministic_op_ids(&actor, "").unwrap();
+        let second = LoroDocument::with_deterministic_op_ids(&actor, "").unwrap();
+        assert_eq!(first.doc.peer_id(), second.doc.peer_id());
+        assert!(peer_epoch_of(&first.doc).is_none());
     }
 }

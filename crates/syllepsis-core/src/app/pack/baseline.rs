@@ -75,9 +75,11 @@ pub(super) fn prepare_baseline(
             sha256_hex(imported.body)
         ));
         let baseline_snapshot = backend
-            .new_document(&baseline_actor, imported.body)
+            .new_document_with_deterministic_op_ids(&baseline_actor, imported.body)
             .snapshot()?;
-        let live_doc = backend.load_document(&device_actor, &baseline_snapshot)?;
+        // The device's own ops on top of the shared seed get a fresh op-id space: this branch
+        // also runs after a lost sidecar, when ops this device minted before are still on peers.
+        let live_doc = backend.load_document_in_fresh_history(&device_actor, &baseline_snapshot)?;
         (baseline_snapshot, live_doc)
     };
     live_doc.set_text(saved_body);

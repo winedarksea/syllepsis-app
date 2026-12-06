@@ -65,6 +65,7 @@ impl SyncEngine {
         &self,
         path: &str,
         planned_local_hash: Option<&String>,
+        remote_all: &BTreeMap<String, String>,
         state: &mut SyncState,
         report: &mut SyncReport,
     ) -> CoreResult<()> {
@@ -73,7 +74,7 @@ impl SyncEngine {
                 if is_note_md(path) {
                     // The sidecar was reconciled before this edit; refresh it so the pushed pair
                     // agrees.
-                    self.reconcile_note_sidecar(path, report)?;
+                    self.reconcile_note_sidecar(path, state, remote_all, report)?;
                 }
                 self.push_file(path, state)?;
                 self.push_sidecar_of(path, state)?;
