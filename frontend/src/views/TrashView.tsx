@@ -6,7 +6,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { api } from '../lib/api';
 import { useStore } from '../lib/store';
 import { PageHeader } from '../components/PageHeader';
-import type { PendingDeletion } from '../types';
+import type { PendingDeletion, TrashPurgeOutcome } from '../types';
 import './TrashView.css';
 
 function daysUntil(iso: string): string {
@@ -14,6 +14,19 @@ function daysUntil(iso: string): string {
   const days = Math.ceil(ms / 86_400_000);
   if (days <= 0) return 'due now';
   return days === 1 ? 'in 1 day' : `in ${days} days`;
+}
+
+function plural(count: number, noun: string): string {
+  return `${count} ${noun}${count !== 1 ? 's' : ''}`;
+}
+
+/** Lock-mode notes trashed within the confirmation delay are skipped, not errors; say so. */
+function purgeNotice(verb: string, outcome: TrashPurgeOutcome): string {
+  const skipped = outcome.skipped_awaiting_confirmation_delay.length;
+  const keptBack = skipped > 0
+    ? ` ${plural(skipped, 'locked note')} kept until the confirmation delay passes.`
+    : '';
+  return `${verb} ${plural(outcome.purged.length, 'note')}.${keptBack}`;
 }
 
 export function TrashView() {
@@ -53,14 +66,14 @@ export function TrashView() {
     <div className="tv-root">
       <PageHeader title="Trash">
         <button className="tv-btn" disabled={busy || pending.length === 0}
-          onClick={() => act(async () => { const ids = await api.purgeExpired(); setNotice(`Swept ${ids.length} expired note${ids.length !== 1 ? 's' : ''}.`); })}>
+          onClick={() => act(async () => { setNotice(purgeNotice('Swept', await api.purgeExpired())); })}>
           Sweep now
         </button>
         {confirmDeleteAll ? (
           <span className="tv-confirm-inline">
             Delete all {pending.length} now?{' '}
             <button className="tv-btn tv-btn--danger" disabled={busy}
-              onClick={() => act(async () => { const ids = await api.purgeAllTrash(); setConfirmDeleteAll(false); setNotice(`Permanently deleted ${ids.length} note${ids.length !== 1 ? 's' : ''}.`); })}>
+              onClick={() => act(async () => { const outcome = await api.purgeAllTrash(); setConfirmDeleteAll(false); setNotice(purgeNotice('Permanently deleted', outcome)); })}>
               Confirm
             </button>
             {' '}

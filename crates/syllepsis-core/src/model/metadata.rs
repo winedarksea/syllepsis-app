@@ -147,6 +147,10 @@ pub struct Lifecycle {
     legacy_private: bool,
     #[serde(skip_serializing_if = "is_default")]
     pub lock: LockMode,
+    /// When removal of [`Self::lock`] was requested. The lock stays in force until
+    /// `privacy.confirmation_delay_hours` has passed (see `app::lifecycle::confirmation_delay`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unlock_requested_at: Option<DateTime<Utc>>,
     /// Hidden from RAG and default views, but toggleable back on.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub archived: bool,

@@ -16,7 +16,7 @@ import type {
   CloudSyncProviderDescriptor, CloudSyncProviderStatus, CloudSyncConnectStart, CloudBookListing,
   SyncReport, DeleteCurrentBookReport,
   World, Overlay, LookupEntry, ResolvedLocation, CreateImageWorldRequest, WorldDeletionImpact,
-  LockMode, PolicyOverview,
+  LockMode, PolicyOverview, TrashPurgeOutcome,
   PinLockStatus,
   ExportSpec, ExportPackResult, PackManifest, ImportPreview, ImportOptions, ImportReport,
   PublishReport, GitignoreReport,
@@ -220,6 +220,9 @@ export const api = {
   setNoteArchived: (id: string, archived: boolean) =>
     invoke<NoteDto>('set_note_archived', { id, archived }),
   setNoteLock: (id: string, mode: LockMode) => invoke<NoteDto>('set_note_lock', { id, mode }),
+  cancelNoteUnlockRequest: (id: string) => invoke<NoteDto>('cancel_note_unlock_request', { id }),
+  noteUnlockEffectiveAt: (id: string) =>
+    invoke<string | null>('note_unlock_effective_at', { id }),
   setCategoryPrivate: (name: string, isPrivate: boolean) =>
     invoke<void>('set_category_private', { name, private: isPrivate }),
   setCategoryHidden: (name: string, hidden: boolean) =>
@@ -230,8 +233,8 @@ export const api = {
     invoke<void>('set_category_exclude_from_publish', { name, exclude }),
   requestDeletion: (id: string) => invoke<NoteDto>('request_deletion', { id }),
   restoreNote: (id: string) => invoke<NoteDto>('restore_note', { id }),
-  purgeExpired: () => invoke<string[]>('purge_expired'),
-  purgeAllTrash: () => invoke<string[]>('purge_all_trash'),
+  purgeExpired: () => invoke<TrashPurgeOutcome>('purge_expired'),
+  purgeAllTrash: () => invoke<TrashPurgeOutcome>('purge_all_trash'),
   deleteImageObjectNow: (id: string) => invoke<void>('delete_image_object_now', { id }),
 
   // PIN-locked notes

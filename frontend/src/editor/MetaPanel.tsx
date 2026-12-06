@@ -9,9 +9,10 @@ import { api } from '../lib/api';
 import { humanize } from '../lib/utils';
 import { Icon } from '../components/Icon';
 import { WorldLocationHelper } from '../components/WorldLocationHelper';
+import { LockModeControl } from './LockModeControl';
 import { usePinLockStore } from '../lib/pinLock';
 import type {
-  NoteDto, Category, LockMode, PriorKind, PriorRef, ClassificationKind, Priority, FlexDate, NoteStatus,
+  NoteDto, Category, PriorKind, PriorRef, ClassificationKind, Priority, FlexDate, NoteStatus,
   NoteEmbeddingDetails,
 } from '../types';
 
@@ -340,19 +341,7 @@ export function MetaPanel({ note, categories, allNotes, embeddingDetails, onChan
                       Archived
                     </button>
                   )}
-                  <select
-                    className="dp-lock-select"
-                    value={note.metadata.lifecycle?.lock ?? 'none'}
-                    onChange={(e) => {
-                      api.setNoteLock(note.id, e.target.value as LockMode)
-                        .then((updated) => onChange(updated))
-                        .catch(() => {});
-                    }}
-                  >
-                    <option value="none">No lock</option>
-                    <option value="unlock_delay">Unlock delay (24 h)</option>
-                    <option value="fact_check_gate">Fact-check gate</option>
-                  </select>
+                  <LockModeControl note={note} onChange={onChange} />
                 </div>
 
                 {isTodo && (

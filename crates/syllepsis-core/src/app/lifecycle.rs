@@ -21,6 +21,18 @@ use crate::model::{Note, ObjectType};
 use crate::storage::{Book, NoteStore};
 use crate::sync::AssetRegistry;
 
+mod confirmation_delay;
+
+mod trash_purge;
+pub use confirmation_delay::{
+    cancel_unlock_request, confirmation_delay_elapses_at, finalize_due_unlock_requests,
+    note_unlock_request_effective_at, set_note_lock, set_note_lock_at, unlock_request_effective_at,
+};
+use trash_purge::{deletion_delay, purge_due_at};
+pub use trash_purge::{
+    purge_all_trash, purge_all_trash_at, purge_expired, purge_expired_now, TrashPurgeOutcome,
+};
+
 /// One note awaiting permanent removal, with the moment its delay elapses so the UI can show a
 /// countdown ("purges in 3 days") and offer restore.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -54,6 +66,8 @@ pub struct LockedNote {
     pub id: String,
     pub title: String,
     pub mode: LockMode,
+    /// When a pending lock removal takes effect (`None` when none is pending or it never can).
+    pub unlock_effective_at: Option<DateTime<Utc>>,
 }
 
 /// The single "what is restricted in this book" snapshot the centralized policy view renders
@@ -79,6 +93,7 @@ pub struct PolicyOverview {
     /// Categories (and their notes) excluded from the publish.
     pub publish_excluded_categories: Vec<String>,
     pub unlock_delay_hours: u32,
+    pub confirmation_delay_hours: u32,
 }
 
 /// Load a note, apply `mutate`, stamp `updated`, persist, and return the API shape. The shared
@@ -144,11 +159,6 @@ pub fn set_note_archived(book: &Book, id: &str, archived: bool) -> CoreResult<No
         ));
     }
     edit_note(book, id, |note| note.metadata.lifecycle.archived = archived)
-}
-
-/// Set a note's lock mode (`None`, `UnlockDelay`, or `FactCheckGate`).
-pub fn set_note_lock(book: &Book, id: &str, mode: LockMode) -> CoreResult<NoteDto> {
-    edit_note(book, id, |note| note.metadata.lifecycle.lock = mode)
 }
 
 /// Toggle a category's `private` **preset**: turns on (or off) all three independent capabilities at
@@ -262,91 +272,6 @@ pub fn restore_note(book: &Book, id: &str) -> CoreResult<NoteDto> {
     Ok(updated)
 }
 
-/// Permanently remove every note whose deletion delay has elapsed or whose `vanish_at` has passed,
-/// as of `now`. This is the scheduled purge the shell runs on startup (and the user can trigger).
-/// Returns the ids actually removed. Driven by `now` rather than [`Utc::now`] so it is testable.
-///
-/// Inline images are left to [`crate::app::image_assets::delete_orphaned_assets`]: forks and
-/// merges share asset files, and only that sweep checks every other note's references.
-pub fn purge_expired(book: &Book, now: DateTime<Utc>) -> CoreResult<Vec<String>> {
-    let delay = deletion_delay(book);
-    let purged = purge_notes_where(book, |note| is_due_for_purge(note, delay, now))?;
-    // Files a sync pass moved aside for a remote deletion share the same retention window; an
-    // unrepresentable delay means "never purge", same as for notes.
-    if let Some(retention) = delay {
-        crate::sync::purge_expired_sync_trash(&book.root, retention, now)?;
-    }
-    Ok(purged)
-}
-
-/// [`purge_expired`] as of the current wall clock — the entry point the shell calls on startup or
-/// from a "sweep now" action.
-pub fn purge_expired_now(book: &Book) -> CoreResult<Vec<String>> {
-    purge_expired(book, Utc::now())
-}
-
-/// Permanently remove every note that is marked for deletion, regardless of whether the
-/// configured delay has elapsed. Used when the user explicitly requests immediate purge.
-pub fn purge_all_trash(book: &Book) -> CoreResult<Vec<String>> {
-    purge_notes_where(book, |note| {
-        note.metadata.lifecycle.marked_for_deletion_at.is_some()
-    })
-}
-
-/// Delete every note (then every commentary note) matching `is_due`. Each note is deleted before
-/// its commentary, so a failure part-way leaves extra content behind for the next run rather than
-/// a surviving note that has lost its commentary.
-fn purge_notes_where(book: &Book, is_due: impl Fn(&Note) -> bool) -> CoreResult<Vec<String>> {
-    let mut purged = Vec::new();
-    for note in book.store.read_all_notes()? {
-        if is_due(&note) {
-            book.delete_note(&note.id)?;
-            purged.push(note.id.to_string());
-            crate::app::commentary::delete_parent_commentary_now(book, note.id.as_str())?;
-        }
-    }
-    // Read after the parent pass, so commentary it already removed is not listed again.
-    for note in book.read_all_commentary_notes()? {
-        if is_due(&note) {
-            book.delete_commentary_note(&note.id)?;
-            purged.push(note.id.to_string());
-        }
-    }
-    if !purged.is_empty() {
-        crate::app::search::prune_unsearchable_index_rows(book)?;
-    }
-    Ok(purged)
-}
-
-/// The configured deletion delay, or `None` when it is too large to represent: such a delay means
-/// "never purge" rather than a panic in the startup purge.
-fn deletion_delay(book: &Book) -> Option<Duration> {
-    Duration::try_days(i64::from(book.config.cleanup.deletion_delay_days))
-}
-
-/// When a note marked at `marked_at` becomes due, or `None` if that instant is unrepresentable
-/// (i.e. never).
-fn purge_due_at(marked_at: DateTime<Utc>, delay: Option<Duration>) -> Option<DateTime<Utc>> {
-    marked_at.checked_add_signed(delay?)
-}
-
-/// Whether a note has passed either expiry clock: the deletion-delay window after a
-/// `marked_for_deletion_at`, or its self-destruct `vanish_at`.
-fn is_due_for_purge(note: &Note, delay: Option<Duration>, now: DateTime<Utc>) -> bool {
-    let deletion_due = note
-        .metadata
-        .lifecycle
-        .marked_for_deletion_at
-        .and_then(|marked| purge_due_at(marked, delay))
-        .is_some_and(|due| now >= due);
-    let vanish_due = note
-        .metadata
-        .lifecycle
-        .vanish_at
-        .is_some_and(|vanish| now >= vanish);
-    deletion_due || vanish_due
-}
-
 /// Aggregate every restriction in the book into one [`PolicyOverview`] for the settings panel.
 pub fn policy_overview(book: &Book) -> CoreResult<PolicyOverview> {
     let delay = deletion_delay(book);
@@ -362,6 +287,7 @@ pub fn policy_overview(book: &Book) -> CoreResult<PolicyOverview> {
         search_excluded_categories: Vec::new(),
         publish_excluded_categories: Vec::new(),
         unlock_delay_hours: book.config.privacy.unlock_delay_hours,
+        confirmation_delay_hours: book.config.privacy.confirmation_delay_hours,
     };
 
     for note in book
@@ -388,6 +314,7 @@ pub fn policy_overview(book: &Book) -> CoreResult<PolicyOverview> {
                 id: note.id.to_string(),
                 title: note.title.clone(),
                 mode: life.lock,
+                unlock_effective_at: unlock_request_effective_at(life, &book.config.privacy),
             });
         }
         if note.is_pin_locked() {

@@ -3,6 +3,7 @@ use crate::app::commands::create_note;
 use crate::app::commentary::{create_commentary, list_commentary};
 use crate::model::{Category, ObjectType};
 
+mod confirmation_delay;
 mod purge_and_category;
 
 fn book() -> (tempfile::TempDir, Book) {
@@ -83,12 +84,12 @@ fn deletion_is_delayed_then_purged() {
 
     // A purge run before the delay elapses removes nothing.
     let just_after = Utc::now() + Duration::hours(1);
-    assert!(purge_expired(&book, just_after).unwrap().is_empty());
+    assert!(purge_expired(&book, just_after).unwrap().purged.is_empty());
 
     // A purge run past the configured delay removes it for good.
     let past_delay =
         Utc::now() + Duration::days(book.config.cleanup.deletion_delay_days as i64 + 1);
-    let purged = purge_expired(&book, past_delay).unwrap();
+    let purged = purge_expired(&book, past_delay).unwrap().purged;
     assert_eq!(purged, vec![note.id.clone()]);
     assert!(crate::app::commands::get_note(&book, &note.id).is_err());
 }
@@ -110,7 +111,7 @@ fn purge_expired_survives_a_corrupt_note() {
 
     let past_delay =
         Utc::now() + Duration::days(book.config.cleanup.deletion_delay_days as i64 + 1);
-    let purged = purge_expired(&book, past_delay).unwrap();
+    let purged = purge_expired(&book, past_delay).unwrap().purged;
     assert_eq!(purged, vec![doomed.id.clone()]);
     // The corrupt file is left completely untouched on disk.
     assert_eq!(
@@ -127,7 +128,7 @@ fn restore_cancels_a_pending_deletion() {
     restore_note(&book, &note.id).unwrap();
 
     let past_delay = Utc::now() + Duration::days(3650);
-    assert!(purge_expired(&book, past_delay).unwrap().is_empty());
+    assert!(purge_expired(&book, past_delay).unwrap().purged.is_empty());
     assert_eq!(crate::app::commands::list_notes(&book).unwrap().len(), 1);
 }
 
@@ -174,9 +175,9 @@ fn vanishing_note_self_destructs_at_its_time() {
     book.save_note(&stored).unwrap();
     note.id = stored.id.to_string();
 
-    assert!(purge_expired(&book, Utc::now()).unwrap().is_empty());
+    assert!(purge_expired(&book, Utc::now()).unwrap().purged.is_empty());
     let after = Utc::now() + Duration::hours(3);
-    assert_eq!(purge_expired(&book, after).unwrap().len(), 1);
+    assert_eq!(purge_expired(&book, after).unwrap().purged.len(), 1);
 }
 
 #[test]
@@ -198,7 +199,7 @@ fn purge_expired_deletes_parent_commentary_for_vanishing_note() {
     book.save_note(&stored).unwrap();
 
     let after = Utc::now() + Duration::hours(2);
-    let purged = purge_expired(&book, after).unwrap();
+    let purged = purge_expired(&book, after).unwrap().purged;
 
     assert_eq!(purged, vec![note.id.clone()]);
     assert!(book.read_all_commentary_notes().unwrap().is_empty());

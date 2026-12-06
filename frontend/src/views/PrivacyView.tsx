@@ -132,7 +132,15 @@ export function PrivacyView() {
             <div key={n.id} className="pv-row">
               <button className="pv-name" onClick={() => openEditor(n.id)}>{n.title || '(untitled)'}</button>
               <span className="pv-tag">{n.mode === 'unlock_delay' ? 'unlock delay' : 'fact-check gate'}</span>
-              <button className="pv-undo" disabled={busy} onClick={() => act(() => api.setNoteLock(n.id, 'none'), 'Unlocked.')}>Unlock</button>
+              {n.unlock_effective_at && (
+                <span className="pv-tag">unlocks {new Date(n.unlock_effective_at).toLocaleString()}</span>
+              )}
+              <button className="pv-undo" disabled={busy} onClick={() => act(
+                () => api.setNoteLock(n.id, 'none'),
+                policy.confirmation_delay_hours === 0
+                  ? 'Unlocked.'
+                  : `Unlock requested; it takes effect ${policy.confirmation_delay_hours} h after the first request.`,
+              )}>Unlock</button>
             </div>
           ))}
         </section>

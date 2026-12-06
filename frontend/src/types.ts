@@ -90,6 +90,8 @@ export interface Lifecycle {
   /** Added to .gitignore and excluded from the static-site publish. */
   exclude_from_publish?: boolean;
   lock?: LockMode;
+  /** When removal of `lock` was requested; it takes effect after `privacy.confirmation_delay_hours`. */
+  unlock_requested_at?: string;
   archived?: boolean;
   vanish_at?: string;
   marked_for_deletion_at?: string;
@@ -1099,6 +1101,16 @@ export interface LockedNote {
   id: string;
   title: string;
   mode: LockMode;
+  /** When a pending lock removal takes effect; null when none is pending (or it never can). */
+  unlock_effective_at: string | null;
+}
+
+/** Outcome of a trash purge: lock-mode notes trashed within the confirmation delay are skipped. */
+export interface TrashPurgeOutcome {
+  purged: string[];
+  skipped_awaiting_confirmation_delay: string[];
+  /** Notes whose pending lock removal became due and was applied by the sweep. */
+  unlocked: string[];
 }
 
 export interface PendingDeletion {
@@ -1120,6 +1132,7 @@ export interface PolicyOverview {
   search_excluded_categories: string[];
   publish_excluded_categories: string[];
   unlock_delay_hours: number;
+  confirmation_delay_hours: number;
 }
 
 // ── PIN-locked notes (mirrors syllepsis_tauri::commands::pinlock) ──

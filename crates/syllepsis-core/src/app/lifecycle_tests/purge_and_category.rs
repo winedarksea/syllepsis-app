@@ -43,7 +43,7 @@ fn purge_keeps_inline_image_still_referenced_by_a_fork() {
         .unwrap();
 
     request_deletion(&book, &original.id).unwrap();
-    let purged = purge_expired(&book, far_past_delay(&book)).unwrap();
+    let purged = purge_expired(&book, far_past_delay(&book)).unwrap().purged;
 
     assert_eq!(purged, vec![original.id.clone()]);
     assert!(book.store.read_note(&fork.id).is_ok());
@@ -64,7 +64,10 @@ fn purge_all_trash_keeps_inline_image_still_referenced_by_a_fork() {
         .unwrap();
 
     request_deletion(&book, &original.id).unwrap();
-    assert_eq!(purge_all_trash(&book).unwrap(), vec![original.id.clone()]);
+    assert_eq!(
+        purge_all_trash(&book).unwrap().purged,
+        vec![original.id.clone()]
+    );
     assert!(book.root.join(&image_path).exists());
 }
 
@@ -94,8 +97,8 @@ fn overflowing_deletion_delay_never_purges_and_never_panics() {
     request_deletion(&book, &note.id).unwrap();
 
     let far_future = Utc::now() + Duration::days(365 * 1000);
-    assert!(purge_expired(&book, far_future).unwrap().is_empty());
-    assert!(purge_expired_now(&book).unwrap().is_empty());
+    assert!(purge_expired(&book, far_future).unwrap().purged.is_empty());
+    assert!(purge_expired_now(&book).unwrap().purged.is_empty());
 
     let overview = policy_overview(&book).unwrap();
     assert_eq!(overview.pending_deletion.len(), 1);
@@ -104,7 +107,7 @@ fn overflowing_deletion_delay_never_purges_and_never_panics() {
         DateTime::<Utc>::MAX_UTC
     );
     // An explicit "empty trash" still works regardless of the delay.
-    assert_eq!(purge_all_trash(&book).unwrap(), vec![note.id]);
+    assert_eq!(purge_all_trash(&book).unwrap().purged, vec![note.id]);
 }
 
 #[test]
@@ -119,7 +122,7 @@ fn vanish_at_still_purges_when_the_deletion_delay_overflows() {
     stored.metadata.lifecycle.vanish_at = Some(Utc::now() - Duration::hours(1));
     book.save_note(&stored).unwrap();
 
-    assert_eq!(purge_expired_now(&book).unwrap(), vec![note.id]);
+    assert_eq!(purge_expired_now(&book).unwrap().purged, vec![note.id]);
 }
 
 #[test]
