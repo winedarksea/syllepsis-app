@@ -3,10 +3,13 @@
 //! (`commands::commentary::apply_commentary`), never by a command here.
 
 mod queued_jobs;
+#[cfg(test)]
+mod tests_job_book_and_cancel;
 
 pub use queued_jobs::*;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, State};
@@ -15,6 +18,7 @@ use syllepsis_core::app::llm::{self as app, LlmRouteStatus, LlmStatus};
 use syllepsis_core::config::ModelRef;
 use syllepsis_core::llm::{LlmTask, LOCAL_PROVIDER};
 use syllepsis_core::onnx::{self, FileIntegrity, ModelCache, ModelCacheStatus, ModelManifest};
+use syllepsis_core::storage::Book;
 
 use crate::book_lock::{lock_book, with_book};
 use crate::commands::cloud_llm::cloud_provider_is_configured;
@@ -60,17 +64,46 @@ pub fn llm_route_statuses(state: State<AppState>) -> Result<Vec<LlmRouteStatus>,
     })
 }
 
-/// The open book's root and models root, read under the book lock and released immediately.
-fn local_ai_paths(state: &AppState) -> Result<(PathBuf, PathBuf), String> {
+/// A queued job binds to the book it was queued in. When another book (or a copy with the same
+/// note ids) is open by the time it runs or finishes, its note must not be read from or written to
+/// that book, so the job fails with this error instead.
+pub(crate) fn require_job_book<'a>(
+    open_book: Option<&'a Book>,
+    job_book_root: &Path,
+) -> Result<&'a Book, String> {
+    let book = open_book.ok_or_else(|| {
+        format!(
+            "the book changed while this job ran: {} is no longer open, so the result was not stored",
+            job_book_root.display()
+        )
+    })?;
+    if book.root != job_book_root {
+        return Err(format!(
+            "the book changed while this job ran: it was queued in {} but {} is open now, so the result was not stored",
+            job_book_root.display(),
+            book.root.display()
+        ));
+    }
+    Ok(book)
+}
+
+/// What the generation lane needs for one job of the book at `job_book_root`, read under the book
+/// lock and released immediately: the book root, the models root, and the job timeout.
+fn local_ai_paths_for_job_book(
+    state: &AppState,
+    job_book_root: &Path,
+) -> Result<(PathBuf, PathBuf, Duration), String> {
     let guard = lock_book(&state.book);
-    let book = guard
-        .as_ref()
-        .ok_or_else(|| "no book is open".to_string())?;
+    let book = require_job_book(guard.as_ref(), job_book_root)?;
     let models_root = book
         .models_root()
         .ok_or_else(|| "local model directory unavailable".to_string())?
         .to_path_buf();
-    Ok((book.root.clone(), models_root))
+    Ok((
+        book.root.clone(),
+        models_root,
+        Duration::from_secs(book.config.llm.local_job_timeout_seconds),
+    ))
 }
 
 pub(crate) fn effective_llm_execution(

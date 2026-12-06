@@ -20,6 +20,7 @@ const mocks = vi.hoisted(() => ({
   listLlmJobs: vi.fn<() => Promise<QueuedLlmJobResult[]>>(),
   listAllLlmJobs: vi.fn<() => Promise<QueuedLlmJobResult[]>>(async () => []),
   dismissLlmJobResult: vi.fn(async () => {}),
+  cancelLlmJob: vi.fn(async () => ({})),
 }));
 
 vi.mock('../lib/api', () => ({
@@ -27,6 +28,7 @@ vi.mock('../lib/api', () => ({
     listLlmJobs: mocks.listLlmJobs,
     listAllLlmJobs: mocks.listAllLlmJobs,
     dismissLlmJobResult: mocks.dismissLlmJobResult,
+    cancelLlmJob: mocks.cancelLlmJob,
   },
 }));
 
@@ -93,6 +95,47 @@ describe('LlmJobTray', () => {
       expect(useStore.getState().editingNoteId).toBe('note-2');
       expect(useStore.getState().commentaryFocusId).toBeNull();
     });
+  });
+
+  it('offers Cancel on a running job and stops it without opening the note', async () => {
+    mocks.listLlmJobs.mockResolvedValue([
+      {
+        job_id: '01j00000000000000000000009',
+        status: 'running',
+        target_note_id: 'note-9',
+        task: 'rewrite',
+        proposal: null,
+        commentary_id: null,
+        error: null,
+      },
+    ]);
+
+    render(<LlmJobTray />);
+
+    expect(screen.queryByTitle('Dismiss')).toBeNull();
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
+
+    await waitFor(() => expect(mocks.cancelLlmJob).toHaveBeenCalledWith('01j00000000000000000000009'));
+    expect(useStore.getState().view).toBe('unsorted');
+  });
+
+  it('offers Dismiss, not Cancel, on a cancelled job', async () => {
+    mocks.listLlmJobs.mockResolvedValue([
+      {
+        job_id: '01j0000000000000000000000a',
+        status: 'cancelled',
+        target_note_id: 'note-10',
+        task: 'rewrite',
+        proposal: null,
+        commentary_id: null,
+        error: null,
+      },
+    ]);
+
+    render(<LlmJobTray />);
+
+    expect(await screen.findByTitle('Dismiss')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
   });
 });
 

@@ -8,6 +8,8 @@ use syllepsis_core::llm::ProposalStatus;
 use super::lanes::embedding_lane_wait;
 use super::runners::{EmbeddingLaneRunner, LlmLaneRunner};
 use super::*;
+use syllepsis_core::llm::prompts::LlmTaskOptions;
+use syllepsis_core::llm::{LlmTask, Proposal};
 
 const TEST_TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -114,6 +116,7 @@ fn submit_llm(worker: &LocalAiWorker, task: LlmTask) -> Result<Proposal, String>
         task,
         None,
         LlmTaskOptions::default(),
+        TEST_TIMEOUT,
     )
 }
 

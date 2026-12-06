@@ -167,6 +167,7 @@ export const api = {
   getLlmJob: (jobId: string) => invoke<QueuedLlmJobResult | null>('get_llm_job', { jobId }),
   dismissLlmJobResult: (jobId: string) =>
     invoke<void>('dismiss_llm_job_result', { jobId }),
+  cancelLlmJob: (jobId: string) => invoke<QueuedLlmJobResult>('cancel_llm_job', { jobId }),
   builtinModelManifests: () => invoke<ModelManifest[]>('builtin_model_manifests'),
   builtinModelCacheStatuses: (verifyHashes = false) =>
     invoke<ModelCacheStatus[]>('builtin_model_cache_statuses', { verifyHashes }),

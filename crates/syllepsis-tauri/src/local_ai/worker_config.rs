@@ -12,6 +12,8 @@ pub struct LocalAiWorkerTimings {
     pub power_source_cache_lifetime: Duration,
     /// Failures kept for the status view.
     pub recent_failure_capacity: usize,
+    /// How often a caller waiting on a still-queued generation re-checks its cancel flag.
+    pub queued_llm_job_cancel_poll_interval: Duration,
 }
 
 impl Default for LocalAiWorkerTimings {
@@ -20,6 +22,7 @@ impl Default for LocalAiWorkerTimings {
             maximum_idle_poll_interval: Duration::from_secs(30),
             power_source_cache_lifetime: Duration::from_secs(30),
             recent_failure_capacity: 10,
+            queued_llm_job_cancel_poll_interval: Duration::from_millis(250),
         }
     }
 }

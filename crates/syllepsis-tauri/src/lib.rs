@@ -231,6 +231,7 @@ pub fn run() {
             list_all_llm_jobs,
             get_llm_job,
             dismiss_llm_job_result,
+            cancel_llm_job,
             builtin_model_manifests,
             builtin_model_cache_statuses,
             download_builtin_model,

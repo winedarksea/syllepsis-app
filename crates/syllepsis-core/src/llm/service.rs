@@ -4,8 +4,9 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::config::{LlmRouting, ModelRef};
+use crate::config::{LlmCategoryReplyLimits, LlmRouting, ModelRef};
 use crate::error::{CoreError, CoreResult};
+pub use crate::llm::category_reply::parse_category_list;
 use crate::llm::prompts::{self, LlmTaskOptions};
 use crate::llm::proposal::Proposal;
 use crate::llm::provider::{LlmProvider, LlmRequest};
@@ -110,6 +111,7 @@ impl LlmService {
             model_ref: model_ref.clone(),
             system,
             user,
+            cancellation: options.cancellation.clone(),
         };
         tracing::info!(
             task = task.as_str(),
@@ -133,41 +135,6 @@ impl LlmService {
         proposal.truncated = response.truncated;
         Ok(proposal)
     }
-
-    /// Convenience over [`generate`] that parses a [`LlmTask::CategorySuggest`] proposal into a
-    /// clean list of category names.
-    pub fn suggest_categories(
-        &self,
-        note: &Note,
-        known_categories: &[String],
-    ) -> CoreResult<Vec<String>> {
-        let proposal = self.generate(LlmTask::CategorySuggest, note, known_categories)?;
-        Ok(parse_category_list(&proposal.content))
-    }
-}
-
-/// Parse a model's comma/newline-separated category reply into normalized tag names: lowercase,
-/// `#` and surrounding punctuation stripped, spaces collapsed to hyphens, deduplicated.
-pub fn parse_category_list(text: &str) -> Vec<String> {
-    let mut out: Vec<String> = Vec::new();
-    for raw in text.split([',', '\n', ';']) {
-        let cleaned: String = raw
-            .trim()
-            .trim_start_matches('#')
-            .trim()
-            .to_lowercase()
-            .split_whitespace()
-            .collect::<Vec<_>>()
-            .join("-");
-        let token: String = cleaned
-            .chars()
-            .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
-            .collect();
-        if !token.is_empty() && !out.contains(&token) {
-            out.push(token);
-        }
-    }
-    out
 }
 
 /// One proposed note from an [`LlmTask::ImportSplit`] response.
@@ -181,9 +148,12 @@ pub struct ProposedImportNote {
 
 /// Parse an import-split reply into proposed notes. Accepts fenced JSON, prose-wrapped arrays
 /// (first `[` to last `]`), and a bare single object. Category names are normalized like
-/// [`parse_category_list`] entries. `Err` carries a message; callers keep the deterministic
-/// items and surface the raw output.
-pub fn parse_import_split_response(text: &str) -> Result<Vec<ProposedImportNote>, String> {
+/// [`parse_category_list`] entries, under the same `category_limits`. `Err` carries a message;
+/// callers keep the deterministic items and surface the raw output.
+pub fn parse_import_split_response(
+    text: &str,
+    category_limits: &LlmCategoryReplyLimits,
+) -> Result<Vec<ProposedImportNote>, String> {
     let stripped = strip_code_fences(text);
     let candidate = match (stripped.find('['), stripped.rfind(']')) {
         (Some(start), Some(end)) if start < end => &stripped[start..=end],
@@ -203,7 +173,7 @@ pub fn parse_import_split_response(text: &str) -> Result<Vec<ProposedImportNote>
             categories: note
                 .categories
                 .iter()
-                .flat_map(|raw| parse_category_list(raw))
+                .flat_map(|raw| parse_category_list(raw, category_limits))
                 .fold(Vec::new(), |mut acc, tag| {
                     if !acc.contains(&tag) {
                         acc.push(tag);
@@ -387,6 +357,35 @@ mod tests {
     }
 
     #[test]
+    fn the_task_options_cancellation_flag_reaches_the_provider() {
+        struct CancellableProvider;
+        impl LlmProvider for CancellableProvider {
+            fn name(&self) -> &str {
+                "local"
+            }
+
+            fn complete(&self, request: &LlmRequest) -> CoreResult<LlmResponse> {
+                request.cancellation.check()?;
+                Ok(LlmResponse {
+                    text: "done".into(),
+                    truncated: false,
+                })
+            }
+        }
+        let svc = LlmService::new(Box::new(CancellableProvider), LlmRouting::default());
+        let options = LlmTaskOptions::default();
+        options.cancellation.cancel();
+
+        let error = svc
+            .generate_with_options(LlmTask::Rewrite, &note("body"), &[], &options)
+            .unwrap_err();
+
+        assert!(error
+            .to_string()
+            .contains(crate::llm::LLM_GENERATION_CANCELLED_MESSAGE));
+    }
+
+    #[test]
     fn live_provider_allows_matching_per_action_override() {
         let svc = LlmService::new(Box::new(LiveProvider), LlmRouting::default());
         let proposal = svc
@@ -405,16 +404,10 @@ mod tests {
     }
 
     #[test]
-    fn category_parser_normalizes_messy_model_output() {
-        let parsed = parse_category_list("#Electrical, Main Panel ; safety\nsafety");
-        assert_eq!(parsed, vec!["electrical", "main-panel", "safety"]);
-    }
-
-    #[test]
     fn import_split_parser_handles_clean_json_array() {
         let raw =
             r#"[{"title": "Hot tub", "body": "Simple concrete wall.", "categories": ["garden"]}]"#;
-        let notes = parse_import_split_response(raw).unwrap();
+        let notes = parse_import_split_response(raw, &LlmCategoryReplyLimits::default()).unwrap();
         assert_eq!(notes.len(), 1);
         assert_eq!(notes[0].title, "Hot tub");
         assert_eq!(notes[0].categories, vec!["garden"]);
@@ -424,7 +417,7 @@ mod tests {
     fn import_split_parser_strips_fences_and_prose() {
         let raw =
             "Here are the notes:\n```json\n[{\"title\": \"A\", \"body\": \"a body\"}]\n```\nDone!";
-        let notes = parse_import_split_response(raw).unwrap();
+        let notes = parse_import_split_response(raw, &LlmCategoryReplyLimits::default()).unwrap();
         assert_eq!(notes.len(), 1);
         assert_eq!(notes[0].body, "a body");
         assert!(notes[0].categories.is_empty());
@@ -433,7 +426,7 @@ mod tests {
     #[test]
     fn import_split_parser_wraps_a_bare_single_object() {
         let raw = r#"{"title": "Solo", "body": "one note", "categories": ["misc"]}"#;
-        let notes = parse_import_split_response(raw).unwrap();
+        let notes = parse_import_split_response(raw, &LlmCategoryReplyLimits::default()).unwrap();
         assert_eq!(notes.len(), 1);
         assert_eq!(notes[0].title, "Solo");
     }
@@ -441,22 +434,26 @@ mod tests {
     #[test]
     fn import_split_parser_accepts_tags_alias_and_normalizes_categories() {
         let raw = r##"[{"title": "T", "body": "b", "tags": ["#Hot Tub", "garden", "garden"]}]"##;
-        let notes = parse_import_split_response(raw).unwrap();
+        let notes = parse_import_split_response(raw, &LlmCategoryReplyLimits::default()).unwrap();
         assert_eq!(notes[0].categories, vec!["hot-tub", "garden"]);
     }
 
     #[test]
     fn import_split_parser_drops_empty_entries() {
         let raw = r#"[{"title": "", "body": ""}, {"title": "Keep", "body": "kept"}]"#;
-        let notes = parse_import_split_response(raw).unwrap();
+        let notes = parse_import_split_response(raw, &LlmCategoryReplyLimits::default()).unwrap();
         assert_eq!(notes.len(), 1);
         assert_eq!(notes[0].title, "Keep");
     }
 
     #[test]
     fn import_split_parser_rejects_garbage_with_error() {
-        assert!(parse_import_split_response("I could not do that.").is_err());
-        assert!(parse_import_split_response("").is_err());
+        assert!(parse_import_split_response(
+            "I could not do that.",
+            &LlmCategoryReplyLimits::default()
+        )
+        .is_err());
+        assert!(parse_import_split_response("", &LlmCategoryReplyLimits::default()).is_err());
     }
 
     #[test]

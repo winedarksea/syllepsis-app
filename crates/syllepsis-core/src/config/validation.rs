@@ -223,12 +223,32 @@ impl SearchConfig {
 
 impl LlmConfig {
     pub const MAX_NEW_TOKENS_RANGE: RangeInclusive<usize> = 1..=131_072;
+    /// Zero words or characters would drop every suggested tag.
+    pub const CATEGORY_WORDS_RANGE: RangeInclusive<usize> = 1..=32;
+    pub const CATEGORY_CHARS_RANGE: RangeInclusive<usize> = 1..=512;
+    /// A zero timeout would fail every job before the model loads.
+    pub const LOCAL_JOB_TIMEOUT_SECONDS_RANGE: RangeInclusive<u64> = 5..=86_400;
 
     pub fn validate(&self) -> Result<(), ConfigValidationError> {
         require_within(
             "llm.max_new_tokens",
             self.max_new_tokens,
             &Self::MAX_NEW_TOKENS_RANGE,
+        )?;
+        require_within(
+            "llm.category_reply_limits.max_words_per_category",
+            self.category_reply_limits.max_words_per_category,
+            &Self::CATEGORY_WORDS_RANGE,
+        )?;
+        require_within(
+            "llm.category_reply_limits.max_chars_per_category",
+            self.category_reply_limits.max_chars_per_category,
+            &Self::CATEGORY_CHARS_RANGE,
+        )?;
+        require_within(
+            "llm.local_job_timeout_seconds",
+            self.local_job_timeout_seconds,
+            &Self::LOCAL_JOB_TIMEOUT_SECONDS_RANGE,
         )
     }
 }

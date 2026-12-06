@@ -7,8 +7,7 @@
 //! as a [`CommentaryReviewWarning`] and keeps the result a proposal.
 
 use crate::app::commentary::{
-    apply_commentary, create_previous_version_commentary, create_proposal_commentary,
-    ApplyCommentaryOptions,
+    apply_commentary, create_proposal_commentary, ApplyCommentaryOptions,
 };
 use crate::app::dto::NoteDto;
 use crate::error::{CoreError, CoreResult};
@@ -115,12 +114,12 @@ fn is_applicable_proposal(task: LlmTask) -> bool {
 }
 
 /// The note changed after the prompt was built. An unknown base counts as stale: it cannot be
-/// shown to be safe to overwrite. A summary result replaces the summary, so an edit to the
-/// summary while the model ran makes it stale as well as an edit to the body it summarizes.
+/// shown to be safe to overwrite. A task that reads or replaces the summary (Summarize,
+/// GenerateFromSummary) is also stale when the summary was edited while the model ran.
 fn base_is_stale(proposal: &Proposal, parent: &Note) -> bool {
     let body_is_stale =
         proposal.base_body_sha256.as_deref() != Some(note_body_sha256_hex(&parent.body).as_str());
-    let summary_is_stale = proposal.task == LlmTask::Summarize
+    let summary_is_stale = proposal.task.result_depends_on_summary()
         && proposal.base_summary_sha256.as_deref()
             != Some(note_body_sha256_hex(&parent.summary).as_str());
     body_is_stale || summary_is_stale
@@ -166,10 +165,7 @@ fn auto_accept_if_allowed(
         tracing::debug!(commentary = %commentary.id, reason, "llm: result kept as a proposal");
         return Ok(None);
     }
-    // A replaced summary is kept by the apply itself (manual applies need it too).
-    if proposal.task.replaces_body() && !parent.body.trim().is_empty() {
-        create_previous_version_commentary(book, parent, &parent.body)?;
-    }
+    // The replaced body or summary is archived by the apply itself (manual applies need it too).
     match apply_commentary(book, &commentary.id, ApplyCommentaryOptions::default()) {
         Ok(updated) => Ok(Some(updated)),
         Err(error) => {

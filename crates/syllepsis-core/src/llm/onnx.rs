@@ -18,6 +18,7 @@ use ort::value::{Outlet, Tensor};
 use serde::Deserialize;
 
 use crate::error::{CoreError, CoreResult};
+use crate::llm::cancellation::LlmCancellationFlag;
 use crate::llm::chat::{build_prompt, strip_thinking, STOP_TOKEN};
 use crate::llm::provider::{LlmProvider, LlmRequest, LlmResponse};
 use crate::onnx::cache::ModelCache;
@@ -208,7 +209,11 @@ impl OnnxLlmProvider {
     /// Greedy autoregressive decode with a threaded KV cache. Returns the generated token ids
     /// (excluding the stop token) and whether decoding ran out of `max_new_tokens` before a stop
     /// token, i.e. the reply is cut off.
-    fn generate(&self, prompt_ids: Vec<i64>) -> CoreResult<(Vec<u32>, bool)> {
+    fn generate(
+        &self,
+        prompt_ids: Vec<i64>,
+        cancellation: &LlmCancellationFlag,
+    ) -> CoreResult<(Vec<u32>, bool)> {
         let layers = self.decoder_past_input_names.len();
         let kv_heads = self.config.num_key_value_heads as i64;
         let cache_head_dims: Vec<usize> = (0..layers)
@@ -228,6 +233,7 @@ impl OnnxLlmProvider {
             .expect("llm decoder session poisoned");
 
         for _ in 0..self.max_new_tokens {
+            cancellation.check()?;
             let seq = current.len();
             let total = past_len + seq;
             let attention_mask: Vec<i64> = vec![1; total];
@@ -608,7 +614,7 @@ impl LlmProvider for OnnxLlmProvider {
         let prompt_ids = self.tokenizer.encode(&prompt, false)?;
         tracing::debug!(model = %self.name, prompt_tokens = prompt_ids.len(), "onnx llm: decoding");
         let started = std::time::Instant::now();
-        let (generated, hit_token_limit) = self.generate(prompt_ids)?;
+        let (generated, hit_token_limit) = self.generate(prompt_ids, &request.cancellation)?;
         let raw = self.tokenizer.decode(&generated, true)?;
         tracing::debug!(
             model = %self.name,

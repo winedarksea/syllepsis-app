@@ -245,7 +245,7 @@ export interface QueuedLlmJobRequest {
   for_proposal_id?: string | null;
 }
 
-export type QueuedLlmJobStatus = 'queued' | 'running' | 'complete' | 'failed';
+export type QueuedLlmJobStatus = 'queued' | 'running' | 'complete' | 'failed' | 'cancelled';
 
 export interface QueuedLlmJobResult {
   job_id: string;
@@ -805,6 +805,15 @@ export interface LlmConfig {
   max_new_tokens: number;
   auto_accept: boolean;
   routing: LlmRouting;
+  category_reply_limits: LlmCategoryReplyLimits;
+  /** Seconds a local-model job may run before it is stopped. */
+  local_job_timeout_seconds: number;
+}
+
+/** Category-suggest reply entries longer than these are dropped (prose, refusals). */
+export interface LlmCategoryReplyLimits {
+  max_words_per_category: number;
+  max_chars_per_category: number;
 }
 
 export interface SyncConfig {

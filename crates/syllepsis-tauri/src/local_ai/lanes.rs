@@ -16,6 +16,7 @@ use std::sync::{Arc, MutexGuard};
 use std::time::{Duration, Instant};
 
 use chrono::Utc;
+use syllepsis_core::llm::LLM_GENERATION_CANCELLED_MESSAGE;
 
 use super::runners::{EmbeddingLaneRunner, LlmLaneRunner};
 use super::{
@@ -183,11 +184,22 @@ pub(super) fn generation_lane_loop<Runner: LlmLaneRunner>(
         };
 
         let label = format!("llm:{}", job.task.as_str());
-        let (result, panicked) = run_job_catching_panics(|| runner.run_llm(&job));
+        let _ = job.started_running_at.set(Instant::now());
+        // A job cancelled while queued is skipped; a cancel or timeout is the user's choice, not
+        // a lane failure, so neither is recorded as one.
+        let (result, panicked) = if job.cancellation().is_cancelled() {
+            (Err(LLM_GENERATION_CANCELLED_MESSAGE.to_string()), false)
+        } else {
+            run_job_catching_panics(|| runner.run_llm(&job))
+        };
         if panicked {
             runner.unload_model();
         }
-        let error = result.as_ref().err().cloned();
+        let error = result
+            .as_ref()
+            .err()
+            .filter(|_| !job.cancellation().is_cancelled())
+            .cloned();
         let _ = job.response.send(result);
         last_job_finished = Instant::now();
         let mut state = lock_worker_state(&shared);

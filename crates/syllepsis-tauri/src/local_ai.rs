@@ -2,6 +2,7 @@
 
 mod device_policy;
 mod lanes;
+mod llm_submission;
 mod power;
 mod runners;
 #[cfg(test)]
@@ -12,6 +13,8 @@ mod tests_device_policy;
 mod tests_lane_lifecycle;
 #[cfg(test)]
 mod tests_lanes;
+#[cfg(test)]
+mod tests_llm_cancel_timeout;
 mod worker_config;
 
 use std::collections::{HashMap, VecDeque};
@@ -21,12 +24,8 @@ use std::time::{Duration, Instant};
 
 use chrono::Utc;
 use serde::Serialize;
-use syllepsis_core::config::ModelRef;
 use syllepsis_core::embeddings::{stale_or_missing_note_ids, Embedding};
 use syllepsis_core::id::NoteId;
-use syllepsis_core::llm::prompts::LlmTaskOptions;
-use syllepsis_core::llm::{LlmTask, Proposal};
-use syllepsis_core::model::Note;
 use syllepsis_core::storage::{Book, NoteStore};
 
 use device_policy::{read_device_policy_file, write_device_policy_file};
@@ -37,6 +36,7 @@ use lanes::{
     embedding_lane_loop, generation_lane_loop, lock_worker_state, mark_lane_stopped,
     record_failure, Lane,
 };
+use llm_submission::{LlmJob, LlmJobPayload};
 pub use power::PowerSource;
 use power::PowerSourceCache;
 use runners::{EmbeddingLaneRunner, LlmLaneRunner, OnnxEmbeddingRunner, OnnxLlmRunner};
@@ -60,23 +60,6 @@ pub struct LocalAiWorkerStatus {
     pub power_source: PowerSource,
     pub policy: LocalAiDevicePolicy,
     pub recent_failures: Vec<LocalAiFailure>,
-}
-
-/// What an LLM job runs over: a note stored in the book (loaded from disk by id when the job
-/// executes) or a transient note carried inline (import chunks that are not stored notes).
-enum LlmJobPayload {
-    Stored(String),
-    Inline(Box<Note>),
-}
-
-struct LlmJob {
-    book_root: PathBuf,
-    models_root: PathBuf,
-    payload: LlmJobPayload,
-    task: LlmTask,
-    model_override: Option<ModelRef>,
-    options: LlmTaskOptions,
-    response: mpsc::SyncSender<Result<Proposal, String>>,
 }
 
 struct QueryJob {
@@ -335,78 +318,6 @@ impl LocalAiWorker {
         response_rx
             .recv()
             .map_err(|_| Lane::Embedding.stopped_message())?
-    }
-
-    /// Takes paths, not `&Book`, so callers release the book lock before blocking on a generation
-    /// that can take minutes; the generation lane opens the book itself.
-    pub fn submit_llm_path(
-        &self,
-        book_root: PathBuf,
-        models_root: PathBuf,
-        note_id: String,
-        task: LlmTask,
-        model_override: Option<ModelRef>,
-        options: LlmTaskOptions,
-    ) -> Result<Proposal, String> {
-        self.submit_llm_job(
-            book_root,
-            models_root,
-            LlmJobPayload::Stored(note_id),
-            task,
-            model_override,
-            options,
-        )
-    }
-
-    /// Run an LLM task over a transient note that is not stored in the book (import chunks).
-    pub fn submit_llm_inline_path(
-        &self,
-        book_root: PathBuf,
-        models_root: PathBuf,
-        note: Note,
-        task: LlmTask,
-        model_override: Option<ModelRef>,
-        options: LlmTaskOptions,
-    ) -> Result<Proposal, String> {
-        self.submit_llm_job(
-            book_root,
-            models_root,
-            LlmJobPayload::Inline(Box::new(note)),
-            task,
-            model_override,
-            options,
-        )
-    }
-
-    fn submit_llm_job(
-        &self,
-        book_root: PathBuf,
-        models_root: PathBuf,
-        payload: LlmJobPayload,
-        task: LlmTask,
-        model_override: Option<ModelRef>,
-        options: LlmTaskOptions,
-    ) -> Result<Proposal, String> {
-        let (response_tx, response_rx) = mpsc::sync_channel(1);
-        {
-            let mut state = lock_worker_state(&self.shared);
-            if !state.generation_lane_alive {
-                return Err(Lane::Generation.stopped_message());
-            }
-            state.llm_jobs.push_back(LlmJob {
-                book_root,
-                models_root,
-                payload,
-                task,
-                model_override,
-                options,
-                response: response_tx,
-            });
-        }
-        self.shared.wake.notify_all();
-        response_rx
-            .recv()
-            .map_err(|_| Lane::Generation.stopped_message())?
     }
 
     pub fn status(&self) -> LocalAiWorkerStatus {

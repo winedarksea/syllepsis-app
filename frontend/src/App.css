@@ -459,6 +459,7 @@
 .llm-job-card.running { border-color: var(--color-secondary); }
 .llm-job-card.failed,
 .llm-job-card.error { border-color: var(--color-error); }
+.llm-job-card.cancelled { opacity: 0.7; }
 
 .llm-job-main {
   display: grid;

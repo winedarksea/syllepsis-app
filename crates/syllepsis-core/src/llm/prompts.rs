@@ -50,6 +50,9 @@ pub struct LlmTaskOptions {
     pub style_overrides: Option<String>,
     pub summary_variant: SummaryVariant,
     pub rewrite_mode: RewriteMode,
+    /// Lets the shell stop a local decode (cancel button or job timeout); never serialized.
+    #[serde(skip)]
+    pub cancellation: crate::llm::cancellation::LlmCancellationFlag,
 }
 
 /// System prompt per task (role + output contract).

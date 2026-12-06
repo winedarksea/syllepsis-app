@@ -15,6 +15,8 @@ mod credentials;
 mod endpoint_policy;
 mod generation;
 
+use std::path::Path;
+
 use serde::{Deserialize, Serialize};
 use tauri::State;
 
@@ -24,6 +26,7 @@ use syllepsis_core::llm::prompts::LlmTaskOptions;
 use syllepsis_core::llm::{LlmTask, Proposal};
 
 use crate::book_lock::lock_book;
+use crate::commands::llm::require_job_book;
 use crate::secrets::{KeyringVaultStore, VaultStore};
 use crate::state::AppState;
 
@@ -163,21 +166,30 @@ pub(crate) fn cloud_provider_is_configured(
     )
 }
 
-/// Blocking: callers must already be off the main thread (queued-job workers).
+/// Blocking: callers must already be off the main thread (queued-job workers). The note is read
+/// from, and the proposal checked against, the book at `job_book_root`; another open book fails.
 pub(crate) fn generate_cloud_proposal_for_state(
     state: &AppState,
+    job_book_root: &Path,
     note_id: String,
     task: LlmTask,
     model_override: Option<ModelRef>,
     options: &LlmTaskOptions,
 ) -> Result<Proposal, String> {
-    let prompt = prepare_prompt_for_stored_note(state, &note_id, task, model_override, options)?;
+    let prompt = prepare_prompt_for_stored_note(
+        state,
+        job_book_root,
+        &note_id,
+        task,
+        model_override,
+        options,
+    )?;
     let generation = generation::execute_cloud_prompt(
         &CloudLlmStateHandles::from_app_state(state),
         &mut KeyringVaultStore::new(),
         &prompt,
     )?;
-    proposal_from_completed_prompt(state, prompt, generation)
+    proposal_from_completed_prompt(state, job_book_root, prompt, generation)
 }
 
 /// Generate a cloud proposal for a transient note that is not stored in the book (import
@@ -217,28 +229,26 @@ pub(crate) fn generate_cloud_proposal_for_inline_note(
 
 fn prepare_prompt_for_stored_note(
     state: &AppState,
+    job_book_root: &Path,
     note_id: &str,
     task: LlmTask,
     model_override: Option<ModelRef>,
     options: &LlmTaskOptions,
 ) -> Result<CloudLlmPrompt, String> {
     let guard = lock_book(&state.book);
-    let book = guard
-        .as_ref()
-        .ok_or_else(|| "no book is open".to_string())?;
+    let book = require_job_book(guard.as_ref(), job_book_root)?;
     app::prepare_cloud_prompt_with_options(book, note_id, task, model_override, options)
         .map_err(|e| e.to_string())
 }
 
 fn proposal_from_completed_prompt(
     state: &AppState,
+    job_book_root: &Path,
     prompt: CloudLlmPrompt,
     generation: CloudLlmGeneration,
 ) -> Result<Proposal, String> {
     let guard = lock_book(&state.book);
-    let book = guard
-        .as_ref()
-        .ok_or_else(|| "no book is open".to_string())?;
+    let book = require_job_book(guard.as_ref(), job_book_root)?;
     app::proposal_from_cloud_completion(book, completion_from_prompt(prompt, generation))
         .map_err(|e| e.to_string())
 }

@@ -5,12 +5,14 @@
 //! client-side: the UI compares proposed notes against the deterministic preview per chunk and
 //! commits whichever side wins through the unchanged `commit_text_import`.
 
+use std::time::Duration;
+
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, State};
 use ulid::Ulid;
 
 use syllepsis_core::app::llm::QueuedLlmJobStatus;
-use syllepsis_core::config::ModelRef;
+use syllepsis_core::config::{LlmCategoryReplyLimits, ModelRef};
 use syllepsis_core::llm::prompts::LlmTaskOptions;
 use syllepsis_core::llm::service::{parse_import_split_response, ProposedImportNote};
 use syllepsis_core::llm::{LlmTask, Proposal};
@@ -104,21 +106,23 @@ async fn run_import_llm_job(app_handle: AppHandle, job_id: String, request: Impo
             job.status = QueuedLlmJobStatus::Running;
         });
         match run_import_llm_job_inner(&state, &request) {
-            Ok(proposal) => match parse_import_split_response(&proposal.content) {
-                Ok(proposed) => update_job(&state, &job_id, |job| {
-                    job.status = QueuedLlmJobStatus::Complete;
-                    job.proposed = proposed;
-                    job.raw_output = Some(proposal.content.clone());
-                    job.error = None;
-                }),
-                // The model answered but the reply did not parse: complete with the raw output
-                // visible so the user can fall back to the deterministic items.
-                Err(parse_error) => update_job(&state, &job_id, |job| {
-                    job.status = QueuedLlmJobStatus::Complete;
-                    job.raw_output = Some(proposal.content.clone());
-                    job.error = Some(parse_error);
-                }),
-            },
+            Ok((proposal, category_limits)) => {
+                match parse_import_split_response(&proposal.content, &category_limits) {
+                    Ok(proposed) => update_job(&state, &job_id, |job| {
+                        job.status = QueuedLlmJobStatus::Complete;
+                        job.proposed = proposed;
+                        job.raw_output = Some(proposal.content.clone());
+                        job.error = None;
+                    }),
+                    // The model answered but the reply did not parse: complete with the raw output
+                    // visible so the user can fall back to the deterministic items.
+                    Err(parse_error) => update_job(&state, &job_id, |job| {
+                        job.status = QueuedLlmJobStatus::Complete;
+                        job.raw_output = Some(proposal.content.clone());
+                        job.error = Some(parse_error);
+                    }),
+                }
+            }
             Err(error) => update_job(&state, &job_id, |job| {
                 job.status = QueuedLlmJobStatus::Failed;
                 job.error = Some(error);
@@ -131,10 +135,12 @@ async fn run_import_llm_job(app_handle: AppHandle, job_id: String, request: Impo
     }
 }
 
+/// Returns the proposal plus the open book's category-reply limits, read when the job started so
+/// the reply is parsed under the same book's settings.
 fn run_import_llm_job_inner(
     state: &AppState,
     request: &ImportLlmChunkRequest,
-) -> Result<Proposal, String> {
+) -> Result<(Proposal, LlmCategoryReplyLimits), String> {
     let options = LlmTaskOptions {
         style_overrides: request
             .prompt_override
@@ -142,43 +148,55 @@ fn run_import_llm_job_inner(
             .filter(|text| !text.trim().is_empty()),
         ..Default::default()
     };
-    let note = transient_chunk_note(state, request)?;
-    match effective_llm_execution(state, LlmTask::ImportSplit, request.model_override.clone())? {
-        EffectiveLlmExecution::Cloud { model_ref } => {
-            cloud_llm::generate_cloud_proposal_for_inline_note(
-                state,
-                &note,
-                LlmTask::ImportSplit,
-                Some(model_ref),
-                &options,
-            )
-        }
-        EffectiveLlmExecution::Local { model_ref } => {
-            let (book_root, models_root) = {
-                let guard = lock_book(&state.book);
-                let book = guard
-                    .as_ref()
-                    .ok_or_else(|| "no book is open".to_string())?;
-                let models_root = book
-                    .models_root()
-                    .ok_or_else(|| "local model directory unavailable".to_string())?
-                    .to_path_buf();
-                (book.root.clone(), models_root)
-            };
-            state.local_ai.submit_llm_inline_path(
-                book_root,
-                models_root,
-                note,
-                LlmTask::ImportSplit,
-                Some(model_ref),
-                options,
-            )
-        }
-    }
+    let (note, category_limits) = transient_chunk_note(state, request)?;
+    let proposal =
+        match effective_llm_execution(state, LlmTask::ImportSplit, request.model_override.clone())?
+        {
+            EffectiveLlmExecution::Cloud { model_ref } => {
+                cloud_llm::generate_cloud_proposal_for_inline_note(
+                    state,
+                    &note,
+                    LlmTask::ImportSplit,
+                    Some(model_ref),
+                    &options,
+                )
+            }
+            EffectiveLlmExecution::Local { model_ref } => {
+                let (book_root, models_root, timeout) = {
+                    let guard = lock_book(&state.book);
+                    let book = guard
+                        .as_ref()
+                        .ok_or_else(|| "no book is open".to_string())?;
+                    let models_root = book
+                        .models_root()
+                        .ok_or_else(|| "local model directory unavailable".to_string())?
+                        .to_path_buf();
+                    (
+                        book.root.clone(),
+                        models_root,
+                        Duration::from_secs(book.config.llm.local_job_timeout_seconds),
+                    )
+                };
+                state.local_ai.submit_llm_inline_path(
+                    book_root,
+                    models_root,
+                    note,
+                    LlmTask::ImportSplit,
+                    Some(model_ref),
+                    options,
+                    timeout,
+                )
+            }
+        }?;
+    Ok((proposal, category_limits))
 }
 
-/// Wrap the chunk text in a note that exists only for prompt construction.
-fn transient_chunk_note(state: &AppState, request: &ImportLlmChunkRequest) -> Result<Note, String> {
+/// Wrap the chunk text in a note that exists only for prompt construction, alongside the book's
+/// category-reply limits.
+fn transient_chunk_note(
+    state: &AppState,
+    request: &ImportLlmChunkRequest,
+) -> Result<(Note, LlmCategoryReplyLimits), String> {
     let guard = lock_book(&state.book);
     let book = guard
         .as_ref()
@@ -194,7 +212,7 @@ fn transient_chunk_note(state: &AppState, request: &ImportLlmChunkRequest) -> Re
         book.config.markdown.dialect_version.clone(),
     );
     note.body = request.text.clone();
-    Ok(note)
+    Ok((note, book.config.llm.category_reply_limits.clone()))
 }
 
 fn update_job(state: &AppState, job_id: &str, apply: impl FnOnce(&mut ImportLlmJobResult)) {

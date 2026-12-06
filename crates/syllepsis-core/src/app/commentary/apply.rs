@@ -106,7 +106,18 @@ fn apply_proposal_commentary(
 
     match target_field {
         CommentaryTargetField::Body => {
-            parent.body = body_after_apply(book, parent, commentary, meta, options)?;
+            let applied_body = body_after_apply(book, parent, commentary, meta, options)?;
+            // Archive here, after every gate passed, so manual and automatic accepts both keep
+            // the replaced text and a refused apply leaves no stray footnote.
+            if !parent.body.trim().is_empty() && parent.body != applied_body {
+                create_previous_field_version_commentary(
+                    book,
+                    parent,
+                    CommentaryTargetField::Body,
+                    &parent.body,
+                )?;
+            }
+            parent.body = applied_body;
             parent.metadata.authorship.ai_generated |= meta.source == CommentarySource::Ai;
         }
         CommentaryTargetField::Summary => {
@@ -122,7 +133,8 @@ fn apply_proposal_commentary(
             parent.summary = commentary.body.clone();
         }
         CommentaryTargetField::Categories => {
-            for tag in parse_category_list(&commentary.body) {
+            for tag in parse_category_list(&commentary.body, &book.config.llm.category_reply_limits)
+            {
                 if !parent.categories.contains(&tag) {
                     parent.categories.push(tag);
                 }

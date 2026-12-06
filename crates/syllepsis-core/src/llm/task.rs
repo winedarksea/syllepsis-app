@@ -70,6 +70,13 @@ impl LlmTask {
             LlmTask::Grammar | LlmTask::Rewrite | LlmTask::GenerateFromSummary
         )
     }
+
+    /// Whether the result is built from (GenerateFromSummary) or replaces (Summarize) the
+    /// summary, so a summary edit during generation makes the result stale. Body-revision tasks
+    /// only show the summary as context and keep their body-only staleness check.
+    pub fn result_depends_on_summary(self) -> bool {
+        matches!(self, LlmTask::Summarize | LlmTask::GenerateFromSummary)
+    }
 }
 
 #[cfg(test)]

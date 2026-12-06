@@ -13,8 +13,12 @@ const HISTORY_POLL_INTERVAL_MS = 3000;
 
 // Only a queued/running job can still change on its own; anything else is settled until the user
 // acts. Polling is gated on this so an idle app stops waking the backend (and the device radio).
+function isJobInFlight(job: QueuedLlmJobResult): boolean {
+  return job.status === 'queued' || job.status === 'running';
+}
+
 function hasJobStillInFlight(jobs: QueuedLlmJobResult[]): boolean {
-  return jobs.some((job) => job.status === 'queued' || job.status === 'running');
+  return jobs.some(isJobInFlight);
 }
 
 const CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
@@ -43,10 +47,12 @@ function relativeTime(jobId: string): string {
 function JobCard({
   job,
   onDismiss,
+  onCancel,
   onOpen,
 }: {
   job: QueuedLlmJobResult;
   onDismiss?: (jobId: string) => void;
+  onCancel: (jobId: string) => void;
   onOpen: (job: QueuedLlmJobResult) => void;
 }) {
   return (
@@ -70,7 +76,12 @@ function JobCard({
         {job.status === 'complete' && job.commentary_id && !job.auto_applied && (
           <button className="llm-job-apply-btn" onClick={() => onOpen(job)}>Review</button>
         )}
-        {(job.status === 'complete' || job.status === 'failed') && onDismiss && (
+        {isJobInFlight(job) && (
+          <button className="llm-job-cancel-btn" title="Stop this job" onClick={() => onCancel(job.job_id)}>
+            Cancel
+          </button>
+        )}
+        {!isJobInFlight(job) && onDismiss && (
           <button title="Dismiss" onClick={() => onDismiss(job.job_id)}>
             <Icon name="close" size={14} />
           </button>
@@ -109,6 +120,15 @@ function LlmJobHistory({ onClose }: { onClose: () => void }) {
     }
   }, [refreshHistory]);
 
+  const cancel = useCallback(async (jobId: string) => {
+    try {
+      await api.cancelLlmJob(jobId);
+      refreshHistory();
+    } catch (e) {
+      setError(String(e));
+    }
+  }, [refreshHistory]);
+
   const openJob = useCallback((job: QueuedLlmJobResult) => {
     // An auto-applied result is already in the note; its commentary is merged and hidden.
     if (job.commentary_id && !job.auto_applied) openCommentary(job.target_note_id, job.commentary_id);
@@ -127,7 +147,8 @@ function LlmJobHistory({ onClose }: { onClose: () => void }) {
         <JobCard
           key={job.job_id}
           job={job}
-          onDismiss={job.status !== 'running' && job.status !== 'queued' ? dismiss : undefined}
+          onDismiss={dismiss}
+          onCancel={cancel}
           onOpen={openJob}
         />
       ))}
@@ -166,6 +187,15 @@ export function LlmJobTray() {
     }
   }, [refresh]);
 
+  const cancel = useCallback(async (jobId: string) => {
+    try {
+      await api.cancelLlmJob(jobId);
+      refresh();
+    } catch (e) {
+      setError(String(e));
+    }
+  }, [refresh]);
+
   const openJob = useCallback((job: QueuedLlmJobResult) => {
     // An auto-applied result is already in the note; its commentary is merged and hidden.
     if (job.commentary_id && !job.auto_applied) openCommentary(job.target_note_id, job.commentary_id);
@@ -187,6 +217,7 @@ export function LlmJobTray() {
             key={job.job_id}
             job={job}
             onDismiss={dismiss}
+            onCancel={cancel}
             onOpen={openJob}
           />
         ))}

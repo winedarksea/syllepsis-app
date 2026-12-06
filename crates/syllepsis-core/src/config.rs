@@ -231,42 +231,6 @@ impl Default for SearchConfig {
     }
 }
 
-/// LLM features. The default is local inference through the bundled ONNX model. If the model is
-/// not cached or loadable, generation returns a clear setup error.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(default)]
-pub struct LlmConfig {
-    /// Master switch for cloud/local LLM calls.
-    pub enabled: bool,
-    /// Identifier of the configured provider: `local` (the bundled ONNX model, feature `onnx`) or
-    /// a cloud/server provider (e.g. `anthropic`, `openai_compatible`).
-    pub provider: String,
-    /// Manifest id of the bundled local model used when `provider = "local"`.
-    pub local_model: String,
-    /// Maximum tokens the local model generates per call (bounds latency on CPU).
-    pub max_new_tokens: usize,
-    /// Accept generated proposals automatically instead of queuing them for review.
-    pub auto_accept: bool,
-    /// Per-task model routing.
-    pub routing: LlmRouting,
-    #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub extra: BTreeMap<String, serde_yaml::Value>,
-}
-
-impl Default for LlmConfig {
-    fn default() -> Self {
-        LlmConfig {
-            enabled: true,
-            provider: crate::llm::selection::LOCAL_PROVIDER.to_string(),
-            local_model: crate::onnx::manifest::BUNDLED_LLM_ID.to_string(),
-            max_new_tokens: 2048,
-            auto_accept: false,
-            routing: LlmRouting::default(),
-            extra: BTreeMap::new(),
-        }
-    }
-}
-
 /// Sync & backup settings (Phase 4, sync-backup.md). Markdown stays the source of truth; a
 /// per-note CRDT sidecar captures the convergent edit history so concurrent edits on different
 /// devices merge instead of clobbering. Sync targets a user-owned cloud store behind the
@@ -418,70 +382,6 @@ impl Default for PluginSandboxConfig {
     }
 }
 
-/// A concrete model on a concrete provider. Routing uses this instead of a bare model string so
-/// "summarize locally, fact-check in cloud" is representable without guessing from model names.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct ModelRef {
-    pub provider: String,
-    pub model: String,
-}
-
-impl ModelRef {
-    pub fn new(provider: impl Into<String>, model: impl Into<String>) -> ModelRef {
-        ModelRef {
-            provider: provider.into(),
-            model: model.into(),
-        }
-    }
-
-    pub fn local_builtin() -> ModelRef {
-        ModelRef::new(
-            crate::llm::selection::LOCAL_PROVIDER,
-            crate::onnx::manifest::BUNDLED_LLM_ID,
-        )
-    }
-}
-
-impl Default for ModelRef {
-    fn default() -> Self {
-        ModelRef::local_builtin()
-    }
-}
-
-/// Which model handles each task (model-router pattern). Reasoning-heavy tasks (fact check,
-/// devil's advocate, rewrites) route to the most capable model; mechanical tasks (summaries,
-/// grammar, category suggestions) route to the fast, inexpensive one.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(default)]
-pub struct LlmRouting {
-    pub summarize: ModelRef,
-    pub fact_check: ModelRef,
-    pub devils_advocate: ModelRef,
-    pub grammar: ModelRef,
-    pub category_suggest: ModelRef,
-    pub rewrite: ModelRef,
-    pub import_split: ModelRef,
-    #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub extra: BTreeMap<String, serde_yaml::Value>,
-}
-
-impl Default for LlmRouting {
-    fn default() -> Self {
-        let local = ModelRef::local_builtin();
-        LlmRouting {
-            summarize: local.clone(),
-            fact_check: local.clone(),
-            devils_advocate: local.clone(),
-            grammar: local.clone(),
-            category_suggest: local.clone(),
-            rewrite: local.clone(),
-            import_split: local,
-            extra: BTreeMap::new(),
-        }
-    }
-}
-
 // Accepted ranges and `validate()` for each sub-config live in a sibling file to keep this one
 // focused on the persisted shape.
 #[cfg(test)]
@@ -489,3 +389,5 @@ mod tests;
 mod unknown_keys;
 mod validation;
 pub use validation::ConfigValidationError;
+mod llm;
+pub use llm::{LlmCategoryReplyLimits, LlmConfig, LlmRouting, ModelRef};

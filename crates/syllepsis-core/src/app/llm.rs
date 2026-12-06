@@ -139,6 +139,8 @@ pub enum QueuedLlmJobStatus {
     Running,
     Complete,
     Failed,
+    /// Stopped by the user before a result was stored; any late result is discarded.
+    Cancelled,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -440,6 +442,8 @@ fn output_contract(task: LlmTask) -> &'static str {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_body_archive_and_summary_staleness;
 #[cfg(test)]
 mod tests_results;
 #[cfg(test)]

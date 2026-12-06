@@ -62,6 +62,7 @@ fn gemma_4_onnx_runs_real_completion() {
             model_ref: ModelRef::new("local", BUNDLED_LLM_ID),
             system: "Answer in one short sentence.".to_string(),
             user: "Summarize: Syllepsis is a local-first note app for organizing books of markdown notes.".to_string(),
+            cancellation: Default::default(),
         })
         .unwrap();
 

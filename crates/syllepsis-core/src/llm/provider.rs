@@ -19,6 +19,10 @@ pub struct LlmRequest {
     pub model_ref: ModelRef,
     pub system: String,
     pub user: String,
+    /// Checked by providers that can stop mid-generation (the local decode loop); never
+    /// serialized.
+    #[serde(skip)]
+    pub cancellation: crate::llm::cancellation::LlmCancellationFlag,
 }
 
 /// A provider's reply. Kept minimal (text only) so the boundary is trivial across providers;

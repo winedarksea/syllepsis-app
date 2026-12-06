@@ -59,6 +59,8 @@ function config(): BookConfig {
         rewrite: localRef,
         import_split: localRef,
       },
+      category_reply_limits: { max_words_per_category: 4, max_chars_per_category: 40 },
+      local_job_timeout_seconds: 600,
     },
     sync: {
       enabled: false,

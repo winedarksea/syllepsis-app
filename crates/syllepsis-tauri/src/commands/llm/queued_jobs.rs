@@ -4,6 +4,8 @@
 //! `store_llm_result_as_commentary`); with `auto_accept` on, core applies it through the same
 //! path as a manual accept. There is no separate "apply the job result" command.
 
+use std::path::{Path, PathBuf};
+
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
 use ulid::Ulid;
@@ -14,7 +16,9 @@ use syllepsis_core::app::llm::{
 use syllepsis_core::llm::prompts::{LlmTaskOptions, PromptStyleCard};
 use syllepsis_core::llm::Proposal;
 
-use super::{effective_llm_execution, local_ai_paths, EffectiveLlmExecution};
+use super::{
+    effective_llm_execution, local_ai_paths_for_job_book, require_job_book, EffectiveLlmExecution,
+};
 use crate::book_lock::lock_book;
 use crate::commands::{cloud_llm, style_cards};
 use crate::state::{AppState, QueuedLlmJobRecord};
@@ -45,6 +49,7 @@ pub fn enqueue_llm_job(
 ) -> Result<QueuedLlmJobResult, String> {
     let state = app_handle.state::<AppState>();
     let job_id = Ulid::new().to_string();
+    let book_root = open_book_root(&state)?;
     let options = task_options_with_style_card(&state, &request)?;
     let initial = QueuedLlmJobResult {
         job_id: job_id.clone(),
@@ -62,10 +67,13 @@ pub fn enqueue_llm_job(
             result: initial.clone(),
             options: options.clone(),
             dismissed: false,
+            book_root: book_root.clone(),
         },
     );
 
-    tauri::async_runtime::spawn(run_queued_llm_job(app_handle, job_id, request, options));
+    tauri::async_runtime::spawn(run_queued_llm_job(
+        app_handle, job_id, request, options, book_root,
+    ));
 
     Ok(initial)
 }
@@ -110,6 +118,45 @@ pub fn get_llm_job(
         .get(&job_id)
         .filter(|record| !record.dismissed)
         .map(|record| record.result.clone()))
+}
+
+/// Stop a queued or running job. A local decode stops within one token; a cloud request cannot
+/// be interrupted, so its reply is discarded when it arrives. Either way nothing is stored.
+#[tauri::command]
+pub fn cancel_llm_job(
+    state: State<AppState>,
+    job_id: String,
+) -> Result<QueuedLlmJobResult, String> {
+    cancel_job_record(&mut state.llm_jobs.lock().unwrap(), &job_id)
+}
+
+pub(super) fn cancel_job_record(
+    jobs: &mut std::collections::HashMap<String, QueuedLlmJobRecord>,
+    job_id: &str,
+) -> Result<QueuedLlmJobResult, String> {
+    let record = jobs
+        .get_mut(job_id)
+        .ok_or_else(|| format!("unknown LLM job: {job_id}"))?;
+    match record.result.status {
+        QueuedLlmJobStatus::Queued | QueuedLlmJobStatus::Running => {
+            record.options.cancellation.cancel();
+            record.result.status = QueuedLlmJobStatus::Cancelled;
+            record.result.error = None;
+            Ok(record.result.clone())
+        }
+        QueuedLlmJobStatus::Cancelled => Ok(record.result.clone()),
+        QueuedLlmJobStatus::Complete | QueuedLlmJobStatus::Failed => Err(format!(
+            "LLM job {job_id} has already finished; dismiss it instead"
+        )),
+    }
+}
+
+fn open_book_root(state: &AppState) -> Result<PathBuf, String> {
+    let guard = lock_book(&state.book);
+    guard
+        .as_ref()
+        .map(|book| book.root.clone())
+        .ok_or_else(|| "no book is open".to_string())
 }
 
 #[tauri::command]
@@ -164,33 +211,38 @@ async fn run_queued_llm_job(
     job_id: String,
     request: QueuedLlmJobRequest,
     options: LlmTaskOptions,
+    book_root: PathBuf,
 ) {
     let failure_app_handle = app_handle.clone();
     let failure_job_id = job_id.clone();
     let result = tauri::async_runtime::spawn_blocking(move || {
         let state = app_handle.state::<AppState>();
         update_job_status(&state, &job_id, QueuedLlmJobStatus::Running, None, None);
-        match run_queued_llm_job_inner(&state, &request, &options) {
-            Ok(proposal) => match store_job_result(&state, &request, &job_id, &proposal) {
-                Ok(stored) => {
-                    let auto_applied_note_id = stored.auto_applied_note_id.clone();
-                    complete_job(&state, &job_id, proposal, stored);
-                    if let Some(note_id) = auto_applied_note_id {
-                        if let Err(error) =
-                            app_handle.emit(NOTE_UPDATED_EVENT, NoteUpdatedPayload { note_id })
-                        {
-                            tracing::warn!(error = %error, "failed to emit note-updated event");
+        match run_queued_llm_job_inner(&state, &request, &options, &book_root) {
+            // A cancel that raced the finish wins: the user asked for nothing to be stored.
+            Ok(_) if options.cancellation.is_cancelled() => {}
+            Ok(proposal) => {
+                match store_job_result(&state, &request, &job_id, &proposal, &book_root) {
+                    Ok(stored) => {
+                        let auto_applied_note_id = stored.auto_applied_note_id.clone();
+                        complete_job(&state, &job_id, proposal, stored);
+                        if let Some(note_id) = auto_applied_note_id {
+                            if let Err(error) =
+                                app_handle.emit(NOTE_UPDATED_EVENT, NoteUpdatedPayload { note_id })
+                            {
+                                tracing::warn!(error = %error, "failed to emit note-updated event");
+                            }
                         }
                     }
+                    Err(error) => update_job_status(
+                        &state,
+                        &job_id,
+                        QueuedLlmJobStatus::Failed,
+                        Some(proposal),
+                        Some(error),
+                    ),
                 }
-                Err(error) => update_job_status(
-                    &state,
-                    &job_id,
-                    QueuedLlmJobStatus::Failed,
-                    Some(proposal),
-                    Some(error),
-                ),
-            },
+            }
             Err(error) => update_job_status(
                 &state,
                 &job_id,
@@ -218,17 +270,22 @@ fn run_queued_llm_job_inner(
     state: &AppState,
     request: &QueuedLlmJobRequest,
     options: &LlmTaskOptions,
+    job_book_root: &Path,
 ) -> Result<Proposal, String> {
+    // Routing reads the open book's config, so it must be the job's book.
+    require_job_book(lock_book(&state.book).as_ref(), job_book_root)?;
     match effective_llm_execution(state, request.task, request.model_override.clone())? {
         EffectiveLlmExecution::Cloud { model_ref } => cloud_llm::generate_cloud_proposal_for_state(
             state,
+            job_book_root,
             request.target_note_id.clone(),
             request.task,
             Some(model_ref),
             options,
         ),
         EffectiveLlmExecution::Local { model_ref } => {
-            let (book_root, models_root) = local_ai_paths(state)?;
+            let (book_root, models_root, timeout) =
+                local_ai_paths_for_job_book(state, job_book_root)?;
             state.local_ai.submit_llm_path(
                 book_root,
                 models_root,
@@ -236,6 +293,7 @@ fn run_queued_llm_job_inner(
                 request.task,
                 Some(model_ref),
                 options.clone(),
+                timeout,
             )
         }
     }
@@ -248,11 +306,10 @@ fn store_job_result(
     request: &QueuedLlmJobRequest,
     job_id: &str,
     proposal: &Proposal,
+    job_book_root: &Path,
 ) -> Result<StoredJobResult, String> {
     let guard = lock_book(&state.book);
-    let book = guard
-        .as_ref()
-        .ok_or_else(|| "no book is open".to_string())?;
+    let book = require_job_book(guard.as_ref(), job_book_root)?;
     let approves_id = request
         .for_proposal_id
         .as_deref()
@@ -278,6 +335,7 @@ fn store_job_result(
 
 fn complete_job(state: &AppState, job_id: &str, proposal: Proposal, stored: StoredJobResult) {
     if let Some(record) = state.llm_jobs.lock().unwrap().get_mut(job_id) {
+        // A cancel after the result was stored still reports where the result went.
         record.result.status = QueuedLlmJobStatus::Complete;
         record.result.proposal = Some(proposal);
         record.result.commentary_id = Some(stored.commentary_id);
@@ -294,6 +352,11 @@ fn update_job_status(
     error: Option<String>,
 ) {
     if let Some(record) = state.llm_jobs.lock().unwrap().get_mut(job_id) {
+        // Cancelled is final: the decode's "cancelled" error or a late failure must not
+        // replace it.
+        if record.result.status == QueuedLlmJobStatus::Cancelled {
+            return;
+        }
         record.result.status = status;
         if proposal.is_some() {
             record.result.proposal = proposal;

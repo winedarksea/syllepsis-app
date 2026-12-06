@@ -27,8 +27,12 @@ struct CachedGraphCorpus {
 
 pub struct QueuedLlmJobRecord {
     pub result: QueuedLlmJobResult,
+    /// Carries the job's cancellation flag (`options.cancellation`), shared with the decode loop.
     pub options: LlmTaskOptions,
     pub dismissed: bool,
+    /// The book the job was queued in. Generation reads from it and the result is stored only
+    /// while that same book is open (see `commands::llm::require_job_book`).
+    pub book_root: PathBuf,
 }
 
 pub struct CachedCloudLlmModels {

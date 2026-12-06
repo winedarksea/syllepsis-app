@@ -5,6 +5,8 @@ use std::sync::mpsc::{Receiver, Sender};
 
 use super::runners::{EmbeddingLaneRunner, LlmLaneRunner};
 use super::*;
+use syllepsis_core::llm::prompts::LlmTaskOptions;
+use syllepsis_core::llm::{LlmTask, Proposal};
 
 const TEST_TIMEOUT: Duration = Duration::from_secs(10);
 /// How long a `status()` call may take while a lane is busy unloading; it only needs the lock.
@@ -70,6 +72,7 @@ fn submit_llm_on_thread(worker: &LocalAiWorker) -> Receiver<Result<Proposal, Str
             LlmTask::Grammar,
             None,
             LlmTaskOptions::default(),
+            TEST_TIMEOUT,
         );
         let _ = result_tx.send(result);
     });

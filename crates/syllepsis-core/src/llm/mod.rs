@@ -7,6 +7,8 @@
 //! in-process, while cloud/server providers execute in the desktop shell and re-enter as
 //! proposals.
 
+pub mod cancellation;
+pub mod category_reply;
 pub mod chat;
 pub mod prompts;
 pub mod proposal;
@@ -18,6 +20,7 @@ pub mod task;
 #[cfg(feature = "onnx")]
 pub mod onnx;
 
+pub use cancellation::{LlmCancellationFlag, LLM_GENERATION_CANCELLED_MESSAGE};
 #[cfg(feature = "onnx")]
 pub use onnx::OnnxLlmProvider;
 pub use proposal::{Proposal, ProposalStatus};
