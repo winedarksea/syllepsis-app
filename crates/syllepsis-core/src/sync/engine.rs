@@ -12,20 +12,17 @@
 //!    which is what stops write loops.
 
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::OnceLock;
 
 use serde::Serialize;
 
-use chrono::Utc;
-
 use crate::config::{SyncConfig, SyncLocalDeletionGuardConfig};
-use crate::crdt::{select_crdt_backend, ActorId, CrdtBackend, LwwBackend, NoteCrdt};
-use crate::error::{CoreError, CoreResult};
+use crate::crdt::{select_crdt_backend, ActorId, CrdtBackend, LwwBackend};
+use crate::error::CoreResult;
 use crate::markdown::frontmatter;
 use crate::model::Note;
-use crate::storage::atomic::write_atomic;
-use crate::sync::cloud_index::{is_cloud_index_path, IndexEntry};
+use crate::sync::cloud_index::is_cloud_index_path;
 use crate::sync::local_folder::content_revision;
 use crate::sync::paths::contained_join;
 use crate::sync::plan::{
@@ -33,11 +30,7 @@ use crate::sync::plan::{
 };
 use crate::sync::provider::SyncProvider;
 use crate::sync::state::SyncState;
-use crate::sync::walk::walk_files_without_cycles;
-use crate::sync::{
-    is_containable_segment, is_embedding_sidecar, is_local_only, is_note_md, is_sidecar,
-    sidecar_rel_path,
-};
+use crate::sync::{is_embedding_sidecar, is_local_only, is_note_md, is_sidecar, sidecar_rel_path};
 
 /// What one sync pass did. The vectors name the affected paths (for the UI's activity log and for
 /// tests); [`is_noop`](SyncReport::is_noop) is the loop-prevention assertion — a second pass with
@@ -73,16 +66,6 @@ impl SyncReport {
             && self.deleted_local.is_empty()
             && self.deleted_remote.is_empty()
     }
-}
-
-/// The timestamp-free identity of one published cloud-index entry: the parts that actually say
-/// *what* is published. [`IndexEntry::updated_at`] is deliberately excluded — it is restamped on
-/// every pass by construction, so comparing whole entries could never distinguish "the entry set
-/// changed" from "only the clock moved" (see [`SyncEngine::publish_index`]).
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct PublishedEntryIdentity {
-    remote_revision: String,
-    deleted: bool,
 }
 
 /// Drives a single book's sync against one provider. Constructed per pass; owns its provider and
@@ -216,80 +199,6 @@ impl SyncEngine {
 
         self.publish_index(&state, &report, &published_entries_before_pass)?;
         Ok(report)
-    }
-
-    /// Publish this device's cloud-index fragment from the just-persisted [`SyncState`]: one entry
-    /// per live syncable primary file (its remote revision) plus a tombstone for each path deleted
-    /// remotely this pass. Written once per pass (not per put) so the fragment is uploaded at most
-    /// once. A no-op for providers without a cheap index (the default `publish_index`).
-    ///
-    /// Uploads nothing when the pass changed nothing *and* would publish the same entry set it
-    /// started with: otherwise every idle auto-sync tick would write a fresh fragment whose only
-    /// difference is `updated_at`, i.e. remote traffic (and, on a real cloud, a new revision of the
-    /// fragment) for a book nobody touched. Skipping is safe because the fragment already on the
-    /// remote carries exactly these entries — it was published by whichever earlier pass last
-    /// changed them — and because the index is only an accelerator: if it were somehow missing or
-    /// stale, readers fall back to download-and-hash, which is always correct (see
-    /// [`cloud_index`](super::cloud_index)).
-    fn publish_index(
-        &self,
-        state: &SyncState,
-        report: &SyncReport,
-        published_entries_before_pass: &BTreeMap<String, PublishedEntryIdentity>,
-    ) -> CoreResult<()> {
-        let identities = self.index_entry_identities(state, report);
-        if report.is_noop() && identities == *published_entries_before_pass {
-            return Ok(());
-        }
-        let now = Utc::now();
-        let entries: BTreeMap<String, IndexEntry> = identities
-            .into_iter()
-            .map(|(path, identity)| {
-                (
-                    path,
-                    IndexEntry {
-                        revision: identity.remote_revision,
-                        updated_at: now,
-                        deleted: identity.deleted,
-                    },
-                )
-            })
-            .collect();
-        self.provider
-            .publish_index(self.actor.as_str(), &self.author, &self.book_id, &entries)
-    }
-
-    /// The timestamp-free entry set this device would publish for `state` and `report`: one entry per
-    /// live syncable primary file, overridden by a tombstone for each path deleted remotely this pass
-    /// (a tombstone always wins over a leftover live entry for the same path).
-    fn index_entry_identities(
-        &self,
-        state: &SyncState,
-        report: &SyncReport,
-    ) -> BTreeMap<String, PublishedEntryIdentity> {
-        let mut identities: BTreeMap<String, PublishedEntryIdentity> = BTreeMap::new();
-        for (path, synced) in &state.files {
-            if !self.is_syncable_primary_path(path) {
-                continue;
-            }
-            identities.insert(
-                path.clone(),
-                PublishedEntryIdentity {
-                    remote_revision: synced.remote_revision.clone(),
-                    deleted: false,
-                },
-            );
-        }
-        for path in &report.deleted_remote {
-            identities.insert(
-                path.clone(),
-                PublishedEntryIdentity {
-                    remote_revision: String::new(),
-                    deleted: true,
-                },
-            );
-        }
-        identities
     }
 
     fn apply(
@@ -479,164 +388,6 @@ impl SyncEngine {
             .get()
             .expect("just initialized"))
     }
-
-    // --- file/sidecar primitives ---------------------------------------------------------------
-
-    fn push_file(&self, rel: &str, state: &mut SyncState) -> CoreResult<()> {
-        let bytes = std::fs::read(self.full_contained(rel)?)?;
-        let rev = self.provider.put(rel, &bytes)?;
-        state.mark_synced(rel, content_revision(&bytes), rev);
-        Ok(())
-    }
-
-    fn push_sidecar_of(&self, note_path: &str, state: &mut SyncState) -> CoreResult<()> {
-        if !self.sync_crdt_sidecars {
-            return Ok(());
-        }
-        if let Some(sidecar) = sidecar_rel_path(note_path) {
-            if self.full_contained(&sidecar)?.exists() {
-                self.push_file(&sidecar, state)?;
-            }
-        }
-        Ok(())
-    }
-
-    fn pull_sidecar_of(
-        &self,
-        note_path: &str,
-        remote_all: &BTreeMap<String, String>,
-        state: &mut SyncState,
-    ) -> CoreResult<()> {
-        if !self.sync_crdt_sidecars {
-            return Ok(());
-        }
-        let Some(sidecar) = sidecar_rel_path(note_path) else {
-            return Ok(());
-        };
-        let Some(rev) = remote_all.get(&sidecar) else {
-            return Ok(());
-        };
-        let bytes = self.provider.get(&sidecar)?;
-        // Only a sidecar describing the note just pulled is kept. One caught mid-upload (sidecar
-        // already new, note still old) would make the next reconcile record the old body as a
-        // fresh local edit and revert the remote change; the local sidecar stays instead and the
-        // matching pair arrives with the next pull of the note.
-        if self.sidecar_describes_local_note(note_path, &bytes)? {
-            self.write_local(&sidecar, &bytes)?;
-            state.mark_synced(&sidecar, content_revision(&bytes), rev);
-        }
-        Ok(())
-    }
-
-    /// True if `sidecar_bytes` load under the note's backend and hold exactly its on-disk body.
-    fn sidecar_describes_local_note(
-        &self,
-        note_path: &str,
-        sidecar_bytes: &[u8],
-    ) -> CoreResult<bool> {
-        let markdown = std::fs::read_to_string(self.full_contained(note_path)?)?;
-        let Ok(note) = frontmatter::parse_note(&markdown) else {
-            return Ok(false);
-        };
-        Ok(self
-            .doc_backend_for(&note)
-            .load_document(&self.actor, sidecar_bytes)
-            .is_ok_and(|doc| doc.text() == note.body))
-    }
-
-    /// Remove a note's sidecar locally and (when `from_remote`) on the remote, forgetting its state.
-    fn drop_sidecar(
-        &self,
-        note_path: &str,
-        state: &mut SyncState,
-        from_remote: bool,
-    ) -> CoreResult<()> {
-        if !is_note_md(note_path) {
-            return Ok(());
-        }
-        if let Some(sidecar) = sidecar_rel_path(note_path) {
-            // The sidecar is derived from the note's markdown, so it is unlinked, not trashed.
-            let _ = std::fs::remove_file(self.full_contained(&sidecar)?);
-            if from_remote {
-                self.provider.delete(&sidecar)?;
-            }
-            state.forget(&sidecar);
-        }
-        Ok(())
-    }
-
-    fn write_sidecar(&self, full: &Path, doc: &dyn NoteCrdt) -> CoreResult<()> {
-        write_atomic(full, &doc.snapshot()?)
-    }
-
-    fn write_local(&self, rel: &str, bytes: &[u8]) -> CoreResult<()> {
-        write_atomic(&self.full_contained(rel)?, bytes)
-    }
-
-    /// All syncable local files: every file under the book except device-local bookkeeping
-    /// (`_sync/`), ephemeral caches (`_derived/`), and the CRDT sidecars (`_crdt/`, handled with
-    /// their notes), each mapped to its content hash.
-    ///
-    /// **Invariant**: this must include *every* on-disk file that isn't excluded above,
-    /// parseable or not — hashed as raw bytes, never opened/parsed. `plan()` treats a path's
-    /// absence here as "deleted locally", so an unparseable note dropping out of this map would
-    /// make sync delete it on the remote. A corrupt note must still show up as present, just
-    /// unmergeable ([`merge_note`](Self::merge_note) and [`reconcile_sidecars`](Self::reconcile_sidecars)
-    /// handle that by falling back to conflict resolution or skipping, never by omission).
-    fn local_fingerprints(&self) -> CoreResult<BTreeMap<String, String>> {
-        let mut map = BTreeMap::new();
-        for rel in self.walk_files()? {
-            if is_local_only(&rel) || is_sidecar(&rel) {
-                continue;
-            }
-            if !self.sync_embedding_sidecars && is_embedding_sidecar(&rel) {
-                continue;
-            }
-            map.insert(
-                rel.clone(),
-                content_revision(&std::fs::read(self.full_contained(&rel)?)?),
-            );
-        }
-        Ok(map)
-    }
-
-    /// Every file under the book root as a book-relative POSIX path, skipping device-local dirs
-    /// (`_sync/`, `_derived/` — the latter holds the sync trash). Cycle-safe, and a missing book
-    /// root is an error: an empty listing would read as "every note was deleted locally".
-    fn walk_files(&self) -> CoreResult<Vec<String>> {
-        Ok(walk_files_without_cycles(&self.book_root, is_local_only)?
-            .into_iter()
-            .map(|file| file.relative_posix_path)
-            .collect())
-    }
-
-    /// Strictly resolve a book-relative POSIX path under the book root, refusing (with an error)
-    /// any path that is not contained — the variant every pull, delete and write goes through.
-    fn full_contained(&self, rel: &str) -> CoreResult<PathBuf> {
-        contained_join(&self.book_root, rel).ok_or_else(|| {
-            CoreError::Sync(format!(
-                "refusing path {rel:?}: not contained in the book root"
-            ))
-        })
-    }
-
-    /// Resolve a book-relative POSIX path against the book root, **containing** it there.
-    ///
-    /// Only the merge/conflict paths still use this lenient form; remote paths reaching them were
-    /// already validated by `sync()` (non-contained entries are refused before planning), so the
-    /// segment dropping below is a second line of defence, not the primary check.
-    ///
-    /// `rel` is often remote-supplied (the remote index names the paths to pull), so a hostile
-    /// index could otherwise write anywhere on disk via `../`. Traversal segments are dropped
-    /// rather than erroring: sync must keep making progress on the rest of a pull, and a dropped
-    /// segment can only ever land the file *inside* the book root.
-    fn full(&self, rel: &str) -> PathBuf {
-        let mut path = self.book_root.clone();
-        for segment in rel.split('/').filter(|s| is_containable_segment(s)) {
-            path.push(segment);
-        }
-        path
-    }
 }
 
 /// Record `path` in a report list unless already there: a note is reconciled in step 1 and again
@@ -649,6 +400,8 @@ fn push_once(paths: &mut Vec<String>, path: &str) {
 
 // Visible to the rest of `sync`: managed cloud sync keeps locked-note conflict copies the same way.
 pub(super) mod conflict_copy;
+mod file_primitives;
+mod index_publish;
 mod local_change_guard;
 mod note_merge;
 
