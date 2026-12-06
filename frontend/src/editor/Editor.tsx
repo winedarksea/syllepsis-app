@@ -215,22 +215,7 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
     loadNoteIntoEditor(initialMode).catch((e) => setError(String(e)));
   }, [initialMode, loadNoteIntoEditor]);
 
-  // PIN-locked notes (privacy-security.md "PIN-Locked Notes"): re-fetch once the session unlocks
-  // while this note's placeholder is showing, so the real content appears without a manual reload.
   const pinLockUnlocked = usePinLockStore((s) => s.status?.unlocked ?? false);
-  useEffect(() => {
-    if (!note || !note.pin_locked || note.unlocked || !pinLockUnlocked) return;
-    api.getNote(noteId).then((n) => {
-      setNote(n);
-      setTitle(n.title);
-      setSummary(n.summary);
-      setBody(n.body);
-      setRawText(n.body);
-      applyCurrentBody(n.body);
-      setEditModeSearchText(n.body);
-      setReloadKey((key) => key + 1);
-    }).catch(() => {});
-  }, [applyCurrentBody, pinLockUnlocked, note, noteId]);
 
   useEffect(() => {
     api.listNotes().then(setAllNotes).catch(() => {});
@@ -364,6 +349,28 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
   // Drawing: getSvg function exposed by DrawingEditor (null when not mounted).
   const drawingSvgRef = useRef<(() => Promise<string | null>) | null>(null);
 
+  // PIN-locked notes (privacy-security.md "PIN-Locked Notes"): re-fetch once the session unlocks
+  // while this note's placeholder is showing, so the real content appears without a manual reload.
+  // Summary and body could not be edited while hidden, so they come from disk; a title typed while
+  // locked is unsaved user text and is kept. A lifecycle-lock draft (kept in localStorage under the
+  // decrypted body) is shown again, as on a normal open.
+  useEffect(() => {
+    if (!note || !note.pin_locked || note.unlocked || !pinLockUnlocked) return;
+    api.getNote(noteId).then((n) => {
+      const restoredDraft = hasLifecycleLock(n) ? readLockedDraft(n) : null;
+      const displayedBody = restoredDraft ?? n.body;
+      setNote(n);
+      if (!dirtyRef.current) setTitle(n.title);
+      setSummary(n.summary);
+      setBody(displayedBody);
+      setRawText(displayedBody);
+      applyCurrentBody(displayedBody);
+      setEditModeSearchText(displayedBody);
+      setProposalDraftDirty(restoredDraft !== null && restoredDraft !== n.body);
+      setReloadKey((key) => key + 1);
+    }).catch(() => {});
+  }, [applyCurrentBody, pinLockUnlocked, note, noteId]);
+
   const titleRef = useRef(title);
   titleRef.current = title;
   const summaryTextRef = useRef(summary);
@@ -438,7 +445,7 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
           ...latestNote,
           title: titleAtSnapshot,
           summary: summaryAtSnapshot,
-          baseline_body: latestNote.body,
+          baseline_body: bodyAsStoredOnDisk(latestNote.body),
         });
         noteRef.current = metaUpdated;
         setNote(metaUpdated);
@@ -457,19 +464,22 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
           body: nextBody,
           // The body this editor last knew to be on disk. If it no longer matches what's
           // actually there, the backend merges through the CRDT layer instead of overwriting.
-          baseline_body: noteAtSnapshot.body,
+          // Normalized because core compares it with the file as read back (one trailing newline
+          // dropped), while the note it returns from a save still carries the body as sent.
+          baseline_body: bodyAsStoredOnDisk(noteAtSnapshot.body),
         });
-        // Core drops one trailing newline on its file round trip; only a real difference means
-        // the backend merged a concurrent change into this save.
-        const backendMergedBody = !isNoteLocked && updated.body !== bodyAsStoredOnDisk(nextBody);
+        // Only a real difference (beyond that newline) means core merged a concurrent change.
+        const backendMergedBody = !isNoteLocked
+          && bodyAsStoredOnDisk(updated.body) !== bodyAsStoredOnDisk(nextBody);
         if (backendMergedBody && editRevisionRef.current !== editRevisionAtSnapshot) {
           // The user typed while this save ran. Showing the merged body would wipe that text, so
-          // keep it on screen (the note stays dirty) and keep the old baseline: the trailing save
-          // then three-way merges the editor text against the merged disk copy, keeping the
-          // concurrent change, this save's text, and the newer typing.
-          const noteWithPreviousBaseline = { ...updated, body: noteAtSnapshot.body };
-          noteRef.current = noteWithPreviousBaseline;
-          setNote(noteWithPreviousBaseline);
+          // keep it on screen (the note stays dirty). The trailing save's ancestor is the text
+          // this save sent: core then merges the disk copy (that text plus the concurrent change)
+          // with the editor (that text plus the newer typing), so each edit lands exactly once.
+          // The pre-save baseline would make this save's own text look new on both sides.
+          const noteWithSentBodyAsBaseline = { ...updated, body: bodyAsStoredOnDisk(nextBody) };
+          noteRef.current = noteWithSentBodyAsBaseline;
+          setNote(noteWithSentBodyAsBaseline);
           api.allCategories().then(setCategories).catch(() => {});
           lastSaveErrorRef.current = null;
           return true;
@@ -654,10 +664,25 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
   }, [setNoteChangedElsewhereWhileDirty]);
 
   // "Load the new version": the typed body is stored as a proposal first, so it is never lost.
+  // Proposals only target the body, so edited title/summary text is kept in a comment beside it.
   const loadOutsideVersionKeepingMineAsProposal = useCallback(async () => {
     const typedBody = modeRef.current === 'source' ? rawTextRef.current : readLatestBodyMarkdown();
+    const noteBeforeOutsideChange = noteRef.current;
+    const typedTitle = titleRef.current;
+    const typedSummary = summaryTextRef.current;
+    const editedFieldLines = [
+      typedTitle !== noteBeforeOutsideChange?.title ? `Title: ${typedTitle}` : null,
+      typedSummary !== noteBeforeOutsideChange?.summary ? `Summary: ${typedSummary}` : null,
+    ].filter((line): line is string => line !== null);
     try {
       await api.createCommentary(noteId, 'proposal', typedBody);
+      if (editedFieldLines.length > 0) {
+        await api.createCommentary(
+          noteId,
+          'comment',
+          ['Unsaved edits kept when the note was reloaded:', ...editedFieldLines].join('\n'),
+        );
+      }
     } catch (proposalError) {
       setError(`Could not keep your text as a proposal, so the note was not reloaded: ${String(proposalError)}`);
       return;
@@ -705,7 +730,8 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
   const requestPinUnlock = usePinLockStore((state) => state.requestUnlock);
 
   const restoreUnsavedEditRecovery = useCallback(() => {
-    if (!pendingRecovery) return;
+    const shownNote = noteRef.current;
+    if (!pendingRecovery || (shownNote?.pin_locked && !shownNote.unlocked)) return;
     setTitle(pendingRecovery.title);
     setSummary(pendingRecovery.summary);
     if (pendingRecovery.body !== null) {
@@ -1183,7 +1209,13 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
             Your last changes to this note could not be saved ({pendingRecovery.failureMessage}).
             {pendingRecovery.body === null && ' Only the title and summary could be kept.'}
           </span>
-          <button type="button" onClick={restoreUnsavedEditRecovery}>Restore unsaved changes</button>
+          {isPinLockedAndHidden ? (
+            // Restored text in a hidden note would be saved as an "unlocked: false" DTO, which
+            // core answers by keeping the stored ciphertext: the restore would vanish.
+            <button type="button" onClick={() => void requestPinUnlock()}>Unlock to restore</button>
+          ) : (
+            <button type="button" onClick={restoreUnsavedEditRecovery}>Restore unsaved changes</button>
+          )}
           <button
             type="button"
             onClick={() => {
