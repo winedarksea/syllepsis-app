@@ -633,14 +633,6 @@
   gap: var(--sp-2);
 }
 
-.llm-tool-checkbox {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-2);
-  font-size: var(--font-size-sm);
-  color: var(--color-text-secondary);
-}
-
 .llm-tool-overrides {
   display: grid;
   gap: var(--sp-2);
@@ -1901,4 +1893,28 @@ pre.plugin-block {
   .dp-task-dates-grid { grid-template-columns: 1fr; }
   .dp-priority-group { display: flex; width: 100%; }
   .dp-priority-btn { flex: 1; }
+}
+
+.editor-dialog-error {
+  color: var(--color-error);
+  font-size: var(--font-size-sm);
+  white-space: pre-wrap;
+}
+
+.pipe-table-block {
+  margin: var(--sp-2) 0;
+}
+
+.pipe-table-source {
+  width: 100%;
+  font-family: var(--font-mono, monospace);
+  font-size: var(--font-size-sm);
+  white-space: pre;
+  overflow-x: auto;
+  resize: vertical;
+  padding: var(--sp-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-raised);
+  color: var(--color-text-primary);
 }

@@ -18,6 +18,9 @@ export interface SerializedSaveDependencies {
   readEditRevision: () => number;
   /** Called after a successful persist with no edits since its snapshot. */
   markClean: () => void;
+  /** Shows an exception `persistLatestContent` threw despite its contract, so a failed save is
+   *  never silent (e.g. a parser bug before the persist's own try block). */
+  reportUnexpectedError: (error: unknown) => void;
 }
 
 export interface SerializedSaver {
@@ -35,7 +38,8 @@ export function createSerializedSaver(dependencies: SerializedSaveDependencies):
     let persisted: boolean;
     try {
       persisted = await dependencies.persistLatestContent();
-    } catch {
+    } catch (error) {
+      dependencies.reportUnexpectedError(error);
       persisted = false;
     }
     if (persisted && dependencies.readEditRevision() === editRevisionAtSnapshot) dependencies.markClean();
@@ -82,6 +86,7 @@ export function useSerializedSave(dependencies: SerializedSaveDependencies): Ser
       persistLatestContent: () => dependenciesRef.current.persistLatestContent(),
       readEditRevision: () => dependenciesRef.current.readEditRevision(),
       markClean: () => dependenciesRef.current.markClean(),
+      reportUnexpectedError: (error) => dependenciesRef.current.reportUnexpectedError(error),
     });
   }
   return saverRef.current;

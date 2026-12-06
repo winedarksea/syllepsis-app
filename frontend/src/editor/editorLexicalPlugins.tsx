@@ -1,0 +1,196 @@
+// Lexical plugins used by the note editor: body initialisation from markdown, Cmd/Ctrl+S, find-in-
+// note selection, and the #category / @note / date-token autocomplete menu.
+
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext';
+import type { Transformer } from '@lexical/markdown';
+import { $createRangeSelection, $getRoot, $getSelection, $isRangeSelection, $setSelection } from 'lexical';
+import { api } from '../lib/api';
+import type { Category, LookupEntry, NoteDto } from '../types';
+import { $importNoteMarkdown } from './noteMarkdown';
+import type { EditorFindMatch } from './find';
+
+export function InitBodyPlugin({ body, transformers }: { body: string; transformers: Transformer[] }) {
+  const [editor] = useLexicalComposerContext();
+  const initialised = useRef(false);
+  useEffect(() => {
+    if (initialised.current) return;
+    initialised.current = true;
+    editor.update(() => {
+      $importNoteMarkdown(body, transformers);
+    }, { tag: 'init-body' });
+  }, [editor, body, transformers]);
+  return null;
+}
+
+export function SaveShortcutPlugin({ onSave }: { onSave: () => void }) {
+  const [editor] = useLexicalComposerContext();
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key === 's') { e.preventDefault(); onSave(); }
+    };
+    editor.getRootElement()?.addEventListener('keydown', handler);
+    return () => editor.getRootElement()?.removeEventListener('keydown', handler);
+  }, [editor, onSave]);
+  return null;
+}
+
+export function LexicalFindPlugin({
+  activeMatch,
+  enabled,
+  navigationRequest,
+}: {
+  activeMatch: EditorFindMatch | null;
+  enabled: boolean;
+  navigationRequest: number;
+}) {
+  const [editor] = useLexicalComposerContext();
+
+  useEffect(() => {
+    if (!enabled || !activeMatch) return;
+
+    editor.update(() => {
+      const textNodes = $getRoot().getAllTextNodes();
+      let cursor = 0;
+      let anchor: { node: (typeof textNodes)[number]; offset: number } | null = null;
+      let focus: { node: (typeof textNodes)[number]; offset: number } | null = null;
+
+      for (const node of textNodes) {
+        const text = node.getTextContent();
+        const start = cursor;
+        const end = start + text.length;
+        if (!anchor && activeMatch.start >= start && activeMatch.start <= end) {
+          anchor = { node, offset: activeMatch.start - start };
+        }
+        if (!focus && activeMatch.end >= start && activeMatch.end <= end) {
+          focus = { node, offset: activeMatch.end - start };
+        }
+        cursor = end;
+        if (anchor && focus) break;
+      }
+
+      if (!anchor || !focus) return;
+      const selection = $createRangeSelection();
+      selection.setTextNodeRange(anchor.node, anchor.offset, focus.node, focus.offset);
+      $setSelection(selection);
+    }, { tag: 'find-navigation' });
+
+    requestAnimationFrame(() => {
+      editor.focus();
+      const selection = window.getSelection();
+      const selectedNode = selection?.rangeCount ? selection.getRangeAt(0).startContainer : null;
+      const element = selectedNode instanceof Element
+        ? selectedNode
+        : selectedNode?.parentElement ?? editor.getRootElement();
+      element?.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'smooth' });
+    });
+  }, [activeMatch, editor, enabled, navigationRequest]);
+
+  return null;
+}
+
+interface CompletionItem {
+  label: string;
+  insert: string;
+}
+
+// Hoisted so the editor's per-keystroke update listener doesn't reconstruct this regex literal
+// on every text change.
+const AUTOCOMPLETE_TOKEN_PATTERN = /(#([\w-]*)|@([\w-]*)|(?:due|start|done|loc|waiting|blocked-by):([\w-]*))$/;
+
+export function AutocompletePlugin({
+  categories,
+  notes,
+}: {
+  categories: Category[];
+  notes: NoteDto[];
+}) {
+  const [editor] = useLexicalComposerContext();
+  const [token, setToken] = useState('');
+  const [locations, setLocations] = useState<LookupEntry[]>([]);
+
+  useEffect(() => {
+    api.locationLookup().then(setLocations).catch(() => setLocations([]));
+  }, []);
+
+  useEffect(() => editor.registerUpdateListener(({ editorState }) => {
+    editorState.read(() => {
+      const selection = $getSelection();
+      if (!$isRangeSelection(selection) || !selection.isCollapsed()) {
+        setToken('');
+        return;
+      }
+      const anchor = selection.anchor;
+      const text = anchor.getNode().getTextContent().slice(0, anchor.offset);
+      const match = text.match(AUTOCOMPLETE_TOKEN_PATTERN);
+      setToken(match?.[0] ?? '');
+    });
+  }), [editor]);
+
+  const completions = useMemo<CompletionItem[]>(() => {
+    if (!token) return [];
+    if (token.startsWith('#')) {
+      const prefix = token.slice(1).toLowerCase();
+      return categories
+        .filter((category) => category.name.toLowerCase().startsWith(prefix))
+        .slice(0, 6)
+        .map((category) => ({ label: `#${category.name}`, insert: `#${category.name}` }));
+    }
+    if (token.startsWith('@')) {
+      const prefix = token.slice(1).toLowerCase();
+      return notes
+        .filter((note) => note.id.toLowerCase().includes(prefix) || note.title.toLowerCase().includes(prefix))
+        .slice(0, 6)
+        .map((note) => ({ label: `${note.title || note.id}`, insert: `@${note.id}` }));
+    }
+    const [kind, value = ''] = token.split(':');
+    const prefix = value.toLowerCase();
+    if (kind === 'loc') {
+      return locations
+        .filter((location) => location.name.toLowerCase().startsWith(prefix))
+        .slice(0, 6)
+        .map((location) => ({ label: `loc:${location.name}`, insert: `loc:${location.name}` }));
+    }
+    if (kind === 'waiting' || kind === 'blocked-by') {
+      return notes
+        .filter((note) => note.metadata.classification.kind === 'todo')
+        .filter((note) => note.id.toLowerCase().includes(prefix) || note.title.toLowerCase().includes(prefix))
+        .slice(0, 6)
+        .map((note) => ({ label: `${kind}:${note.title || note.id}`, insert: `${kind}:${note.id}` }));
+    }
+    if (kind === 'due' || kind === 'start' || kind === 'done') {
+      const today = new Date();
+      const tomorrow = new Date(today.getTime() + 86_400_000);
+      const fmt = (date: Date) => date.toISOString().slice(0, 10);
+      return [
+        { label: `${kind}:${fmt(today)}`, insert: `${kind}:${fmt(today)}` },
+        { label: `${kind}:${fmt(tomorrow)}`, insert: `${kind}:${fmt(tomorrow)}` },
+      ];
+    }
+    return [];
+  }, [categories, locations, notes, token]);
+
+  const applyCompletion = useCallback((completion: CompletionItem) => {
+    editor.update(() => {
+      const selection = $getSelection();
+      if (!$isRangeSelection(selection)) return;
+      selection.insertText(completion.insert.slice(token.length));
+    });
+    setToken('');
+  }, [editor, token]);
+
+  if (completions.length === 0) return null;
+  return (
+    <div className="editor-autocomplete-menu">
+      {completions.map((completion) => (
+        <button
+          key={completion.insert}
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={() => applyCompletion(completion)}
+        >
+          {completion.label}
+        </button>
+      ))}
+    </div>
+  );
+}
