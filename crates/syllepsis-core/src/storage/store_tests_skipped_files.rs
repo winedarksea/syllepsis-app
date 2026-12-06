@@ -1,4 +1,4 @@
-//! One bad commentary or category file must never make the book (or its category view)
+//! One bad commentary, category or world file must never make the book (or its category view)
 //! unopenable: it is skipped, reported through `load_issues`, and left untouched on disk. Also
 //! covers the note scan surviving a symlinked directory cycle.
 
@@ -29,6 +29,31 @@ fn bad_category_file_is_skipped_and_reported() {
     // Fixing the file clears the issue on the next scan.
     fs::remove_file(&bad_path).unwrap();
     store.categories().unwrap();
+    assert!(store.load_issues().is_empty());
+}
+
+#[test]
+fn bad_world_file_is_skipped_and_reported() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = FsNoteStore::open(dir.path()).unwrap();
+    let good = World::image("floor", "Floor", "backdrop-uuid", (3, 2));
+    store.write_world(&good).unwrap();
+    let bad_path = layout::worlds_dir(dir.path()).join("broken.md");
+    fs::write(&bad_path, BAD_FRONTMATTER_BYTES).unwrap();
+
+    assert_eq!(store.worlds().unwrap(), vec![good]);
+    let issues = store.load_issues();
+    assert_eq!(issues.len(), 1, "{issues:?}");
+    assert_eq!(issues[0].path, "_worlds/broken.md");
+    assert_eq!(store.world_scan_issue_count(), 1);
+    assert_eq!(
+        fs::read_to_string(&bad_path).unwrap(),
+        BAD_FRONTMATTER_BYTES
+    );
+
+    // Fixing the file clears the issue on the next scan; `refresh()` rescans worlds too.
+    fs::remove_file(&bad_path).unwrap();
+    store.refresh().unwrap();
     assert!(store.load_issues().is_empty());
 }
 

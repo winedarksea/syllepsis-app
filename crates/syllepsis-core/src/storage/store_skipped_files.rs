@@ -1,4 +1,4 @@
-//! Skip-and-report scans of the flat frontmatter folders (`_categories/`, `_commentary/`).
+//! Skip-and-report scans of the flat frontmatter folders (`_categories/`, `_commentary/`, `_worlds/`).
 //!
 //! Mirrors `read_all_notes`: one unreadable or unparseable file is recorded as a
 //! [`NoteLoadIssue`] (surfaced through `load_issues` and the UI's load-issues banner) and left
@@ -39,6 +39,14 @@ pub(super) fn scan_frontmatter_files<T>(
 }
 
 impl FsNoteStore {
+    /// How many `_worlds/` files failed to load on the last `worlds()` scan.
+    pub fn world_scan_issue_count(&self) -> usize {
+        self.world_scan_issues
+            .read()
+            .expect("world_scan_issues lock poisoned")
+            .len()
+    }
+
     /// Every commentary object in `_commentary/`. Files that fail to load are skipped and
     /// reported via [`load_issues`](Self::load_issues); files of another object type are ignored.
     pub fn read_all_commentary_notes(&self) -> CoreResult<Vec<Note>> {

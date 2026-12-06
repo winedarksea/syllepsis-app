@@ -184,6 +184,14 @@ fn asset_paths_referenced_only_by_withheld(
     for world in book.store.worlds()? {
         public_refs.uuids.extend(world.backdrop);
     }
+    // A skipped world's backdrop stays withheld: that fails toward privacy, but say why.
+    let unreadable_world_files = book.store.world_scan_issue_count();
+    if unreadable_world_files > 0 {
+        tracing::warn!(
+            unreadable_world_files,
+            "world file(s) could not be parsed; their backdrops stay withheld from git if a withheld note also uses them"
+        );
+    }
 
     let registry = AssetRegistry::scan(&book.root)?;
     let public_files = public_refs.resolved_files(&registry);

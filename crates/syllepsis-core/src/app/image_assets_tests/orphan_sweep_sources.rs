@@ -1,6 +1,6 @@
 //! References the orphan sweep must see beyond the live note index: notes a sync pass moved to
-//! `_derived/sync-trash` (still recoverable, so their images must survive) and commentary files
-//! that broke after the last commentary scan.
+//! `_derived/sync-trash` (still recoverable, so their images must survive), and commentary or
+//! world files that broke after their last scan.
 
 use super::orphan_references::{book_key, import_png, note_path, note_with_body};
 use super::*;
@@ -153,6 +153,32 @@ fn sweep_keeps_images_of_commentary_that_broke_after_the_last_commentary_scan() 
     assert!(
         book.root.join(&image).exists(),
         "the unreadable commentary may embed it: {outcome:?}"
+    );
+}
+
+#[test]
+fn sweep_keeps_backdrop_of_world_that_fails_to_parse() {
+    let (directory, book) = book();
+    let source = directory.path().join("floor.png");
+    image::DynamicImage::new_rgb8(3, 2)
+        .save_with_format(&source, image::ImageFormat::Png)
+        .unwrap();
+    let imported = import_tracked_asset(&book, source.to_str().unwrap()).unwrap();
+    book.store
+        .write_world(&World::image("floor", "Floor", &imported.uuid, (3, 2)))
+        .unwrap();
+    let world_path = crate::storage::layout::worlds_dir(&book.root).join("floor.md");
+    // Still names the backdrop, but no longer parses: its reference is unknown, not absent.
+    std::fs::write(
+        &world_path,
+        format!("---\nid: [broken\nbackdrop: {}\n---\n", imported.uuid),
+    )
+    .unwrap();
+
+    let outcome = sweep_long_after_grace_reporting(&book);
+    assert!(
+        book.root.join(&imported.relative_path).exists(),
+        "the unreadable world may use it as backdrop: {outcome:?}"
     );
 }
 
