@@ -1,6 +1,7 @@
 //! Tauri app library: registers state, plugins, and all IPC commands.
 
 pub mod book_lock;
+pub mod book_mutex_gate;
 pub mod commands;
 pub mod local_ai;
 // No `onnx` on Android (Cargo.toml target split), so there is no embedding model to provision.

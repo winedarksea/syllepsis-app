@@ -1,9 +1,11 @@
 use super::*;
 use crate::error::CoreResult;
+use crate::markdown::frontmatter;
 use crate::model::ObjectType;
 use crate::storage::{Book, NoteStore};
 use crate::sync::cloud_index::IndexedLocalFolderSync;
-use crate::sync::{actor_id_for, LocalFolderSync};
+use crate::sync::local_folder::content_revision;
+use crate::sync::{actor_id_for, sidecar_rel_path, LocalFolderSync};
 use chrono::Utc;
 use std::path::Path;
 use std::sync::atomic::Ordering::Relaxed;
@@ -96,9 +98,26 @@ fn add_note(device: &Device, title: &str, body: &str) -> crate::id::NoteId {
     note.id
 }
 
+/// The note's markdown file (notes live at the book root as `{id}.md`).
+fn note_file(book: &Book, id: &crate::id::NoteId) -> PathBuf {
+    book.root.join(format!("{}.md", id.as_str()))
+}
+
+fn note_rel(id: &crate::id::NoteId) -> String {
+    format!("{}.md", id.as_str())
+}
+
+/// A note file's bytes with a new body, the way an editor save landing mid-pass writes it.
+fn serialized_with_body(book: &Book, id: &crate::id::NoteId, body: &str) -> String {
+    let mut note = book.store.read_note(id).unwrap();
+    note.body = body.into();
+    frontmatter::serialize_note(&note).unwrap()
+}
+
 mod basic;
 mod delete_safety;
 mod indexed;
+mod local_apply_gate;
 mod locked;
 mod merge_conflicts;
 mod robustness;

@@ -35,6 +35,8 @@ pub use cloud_index::{
     build_remote_entries, fragment_path, is_cloud_index_path, CloudIndex, CloudIndexFragment,
     IndexEntry, ListedRemoteFile, MergedEntry, CLOUD_INDEX_DIR, CLOUD_INDEX_SCHEMA_VERSION,
 };
+pub use engine::deferral::{DeferralReason, DeferredSyncPath};
+pub use engine::local_apply_gate::{LocalApplyGate, NoLocalApplyGate};
 pub use engine::{SyncEngine, SyncReport};
 pub use local_folder::{content_revision, LocalFolderSync};
 pub use managed::{

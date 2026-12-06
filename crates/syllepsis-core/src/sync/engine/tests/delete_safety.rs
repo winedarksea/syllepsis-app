@@ -6,22 +6,6 @@ use super::*;
 use crate::sync::provider::RemoteEntry;
 use crate::sync::{move_to_sync_trash, sync_trash_dir};
 
-/// The note's markdown file (notes live at the book root as `{id}.md`).
-fn note_file(book: &Book, id: &crate::id::NoteId) -> PathBuf {
-    book.root.join(format!("{}.md", id.as_str()))
-}
-
-fn note_rel(id: &crate::id::NoteId) -> String {
-    format!("{}.md", id.as_str())
-}
-
-/// Write a new body into a note file directly, the way an editor save landing mid-pass would.
-fn serialized_with_body(book: &Book, id: &crate::id::NoteId, body: &str) -> String {
-    let mut note = book.store.read_note(id).unwrap();
-    note.body = body.into();
-    frontmatter::serialize_note(&note).unwrap()
-}
-
 /// A folder remote that runs `during_list` right after listing — i.e. after the engine has taken
 /// its local fingerprints but before it applies the plan: the window an editor save can hit.
 struct EditDuringListRemote {

@@ -8,6 +8,11 @@
 //!    file, so a failure part-way never leaves a local edit only in memory.
 //! 3. Plaintext of a note that is PIN-locked on the other side never goes to the remote, not even
 //!    as a conflict copy: it is kept only in this device's sync trash.
+//! 4. The result is computed outside the gate from the local bytes read earlier; every local write
+//!    of one resolution (copies, trash, sidecar, live file) then runs in one gated apply guarded by
+//!    the hash of those bytes (see [`local_apply_gate`](super::local_apply_gate)). An editor save
+//!    in between defers the path: nothing is written, pushed or marked synced, and the next pass
+//!    resolves again (convergent: CRDT merges and conflict-copy paths are deterministic).
 
 use std::collections::BTreeMap;
 
@@ -16,6 +21,7 @@ use chrono::Utc;
 use super::conflict_copy::{
     conflict_copy_of_bytes, conflict_copy_of_note, conflict_path, ConflictCopy,
 };
+use super::local_apply_gate::LocalApplyOutcome;
 use super::{SyncEngine, SyncReport};
 use crate::crdt::{CrdtBackend, MergeDiscardedSide};
 use crate::error::CoreResult;
@@ -32,6 +38,26 @@ use crate::sync::trash::move_to_sync_trash;
 /// way into the sync trash (which only moves files that already exist).
 const PLAINTEXT_TRASH_STAGING_PREFIX: &str = "sync-trash-staging-";
 
+/// How a path changed on both sides was resolved.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum BothSidesChangedOutcome {
+    Merged,
+    /// Resolved, but a variant was kept as a conflict copy (or the file was not mergeable).
+    Conflicted,
+    /// An editor save landed mid-resolution; nothing was applied (rule 4).
+    Deferred,
+}
+
+impl BothSidesChangedOutcome {
+    /// A whole-file conflict resolution reports as conflicted whenever it applied.
+    pub(super) fn from_conflict_resolution(outcome: LocalApplyOutcome) -> Self {
+        match outcome {
+            LocalApplyOutcome::Applied => Self::Conflicted,
+            LocalApplyOutcome::ChangedDuringPass => Self::Deferred,
+        }
+    }
+}
+
 /// Parse `bytes` as a note, or `None` if they are not UTF-8 or not a parseable note.
 pub(super) fn parse_note_bytes(bytes: &[u8]) -> Option<Note> {
     std::str::from_utf8(bytes)
@@ -44,19 +70,19 @@ impl SyncEngine {
     /// markdown, and push both. Markdown frontmatter takes the local copy (a known POC limitation —
     /// concurrent *metadata* edits last-writer-win).
     ///
-    /// Returns `true` for a clean merge and `false` when the path should be reported as conflicted:
-    /// a body was preserved as a conflict copy, or there was no reliable body to merge against (the
-    /// local note failed to parse, the remote is not valid UTF-8 or fails to parse, or either side
-    /// is PIN-locked) and the file went through [`resolve_conflict`](Self::resolve_conflict). A
-    /// corrupt *local* sidecar is not such a case: markdown is the source of truth, so it is rebuilt
-    /// from the local body (recorded in `report.rebuilt_sidecars`) and the merge proceeds.
+    /// `Merged` is a clean merge. `Conflicted`: a body was preserved as a conflict copy, or there
+    /// was no reliable body to merge against (the local note failed to parse, the remote is not
+    /// valid UTF-8 or fails to parse, or either side is PIN-locked) and the file went through
+    /// [`resolve_conflict`](Self::resolve_conflict). A corrupt *local* sidecar is not such a case:
+    /// markdown is the source of truth, so it is rebuilt from the local body (recorded in
+    /// `report.rebuilt_sidecars`) and the merge proceeds. `Deferred`: see rule 4.
     pub(super) fn merge_note(
         &self,
         path: &str,
         remote_all: &BTreeMap<String, String>,
         state: &mut SyncState,
         report: &mut SyncReport,
-    ) -> CoreResult<bool> {
+    ) -> CoreResult<BothSidesChangedOutcome> {
         // Step 2 reconciled the sidecar from the body on disk then; an editor save since would be
         // missing from it, and the merge below renders `doc.text()` over the note file, so fold
         // the current body in first or that save is overwritten and kept nowhere.
@@ -64,19 +90,20 @@ impl SyncEngine {
         let sidecar_rel = sidecar_rel_path(path).expect("merge target is a note");
         let sidecar_full = self.full(&sidecar_rel);
         let local_bytes = std::fs::read(self.full(path))?;
+        let local_hash = content_revision(&local_bytes);
         let remote_bytes = self.provider.get(path)?;
         let (Some(mut note), Some(remote_note)) = (
             parse_note_bytes(&local_bytes),
             parse_note_bytes(&remote_bytes),
         ) else {
-            self.resolve_conflict_between(path, local_bytes, remote_bytes, state)?;
-            return Ok(false);
+            let outcome = self.resolve_conflict_between(path, local_bytes, remote_bytes, state)?;
+            return Ok(BothSidesChangedOutcome::from_conflict_resolution(outcome));
         };
         if note.is_pin_locked() || remote_note.is_pin_locked() {
             // Whole-file: ciphertext and its nonce-bearing frontmatter must stay paired, and a
             // locked side must beat a plaintext one (see `resolve_lock_state_conflict`).
-            self.resolve_conflict_between(path, local_bytes, remote_bytes, state)?;
-            return Ok(false);
+            let outcome = self.resolve_conflict_between(path, local_bytes, remote_bytes, state)?;
+            return Ok(BothSidesChangedOutcome::from_conflict_resolution(outcome));
         }
 
         let backend = self.doc_backend_for(&note);
@@ -92,8 +119,13 @@ impl SyncEngine {
         } else {
             backend.new_document(&self.actor, &note.body)
         };
+        // The reconcile above skips its write if a save lands right after it; fold the body read
+        // here so the merge always starts from `local_bytes`, the bytes the gate guards.
+        if doc.text() != note.body {
+            doc.set_text(&note.body);
+        }
 
-        let mut preserved_a_conflict_copy = false;
+        let mut conflict_copies = Vec::new();
         match self.trusted_remote_sidecar(&sidecar_rel, remote_all, backend, &remote_note.body)? {
             Some(remote_sidecar) => {
                 if let Some(discarded) =
@@ -104,11 +136,11 @@ impl SyncEngine {
                         MergeDiscardedSide::Incoming => remote_note.clone(),
                     };
                     losing_note.body = discarded.text;
-                    self.write_and_push_conflict_copy(
-                        &conflict_copy_of_note(path, &self.conflict_marker, &losing_note)?,
-                        state,
-                    )?;
-                    preserved_a_conflict_copy = true;
+                    conflict_copies.push(conflict_copy_of_note(
+                        path,
+                        &self.conflict_marker,
+                        &losing_note,
+                    )?);
                 }
             }
             // No sidecar that provably describes the remote body (none published — the
@@ -116,27 +148,35 @@ impl SyncEngine {
             // there is no history to merge through, so the remote body is adopted and a differing
             // local body is kept as a copy rather than replaced.
             None if note.body != remote_note.body => {
-                self.write_and_push_conflict_copy(
-                    &conflict_copy_of_note(path, &self.conflict_marker, &note)?,
-                    state,
-                )?;
+                conflict_copies.push(conflict_copy_of_note(path, &self.conflict_marker, &note)?);
                 doc.set_text(&remote_note.body);
-                preserved_a_conflict_copy = true;
             }
             None => {}
         }
 
         note.body = doc.text();
-        self.write_sidecar(&sidecar_full, doc.as_ref())?;
+        let sidecar_snapshot = doc.snapshot()?;
         let serialized = frontmatter::serialize_note(&note)?;
-        write_atomic(&self.full(path), serialized.as_bytes())?;
+        let outcome = self.apply_local_if_unchanged(path, Some(&local_hash), &mut || {
+            self.write_conflict_copies_locally(&conflict_copies)?;
+            write_atomic(&sidecar_full, &sidecar_snapshot)?;
+            write_atomic(&self.full(path), serialized.as_bytes())
+        })?;
+        if outcome == LocalApplyOutcome::ChangedDuringPass {
+            return Ok(BothSidesChangedOutcome::Deferred);
+        }
 
+        self.push_conflict_copies(&conflict_copies, state)?;
         // Sidecar first: the remote sidecar then never lags its note, and a reader that catches the
         // gap (new sidecar, old note) fails `trusted_remote_sidecar`'s check instead of merging.
         self.push_sidecar_of(path, state)?;
         let note_rev = self.provider.put(path, serialized.as_bytes())?;
         state.mark_synced(path, content_revision(serialized.as_bytes()), note_rev);
-        Ok(!preserved_a_conflict_copy)
+        Ok(if conflict_copies.is_empty() {
+            BothSidesChangedOutcome::Merged
+        } else {
+            BothSidesChangedOutcome::Conflicted
+        })
     }
 
     /// The remote sidecar's bytes, only if it loads under `backend` and its text equals the remote
@@ -162,7 +202,11 @@ impl SyncEngine {
     /// Both sides changed a non-mergeable file: pick a deterministic winner (greater content hash),
     /// keep it live everywhere, and preserve the loser as a `.conflict-{hash}` copy. Because the
     /// winner is a pure function of the two contents, both devices converge on the same pair.
-    pub(super) fn resolve_conflict(&self, path: &str, state: &mut SyncState) -> CoreResult<()> {
+    pub(super) fn resolve_conflict(
+        &self,
+        path: &str,
+        state: &mut SyncState,
+    ) -> CoreResult<LocalApplyOutcome> {
         let local_bytes = std::fs::read(self.full(path))?;
         let remote_bytes = self.provider.get(path)?;
         self.resolve_conflict_between(path, local_bytes, remote_bytes, state)
@@ -174,7 +218,7 @@ impl SyncEngine {
         local_bytes: Vec<u8>,
         remote_bytes: Vec<u8>,
         state: &mut SyncState,
-    ) -> CoreResult<()> {
+    ) -> CoreResult<LocalApplyOutcome> {
         if path.ends_with(".md") {
             if let (Some(local), Some(remote)) = (
                 parse_note_bytes(&local_bytes),
@@ -191,19 +235,24 @@ impl SyncEngine {
                 }
             }
         }
-        let (winner, loser) = if content_revision(&local_bytes) >= content_revision(&remote_bytes) {
+        let local_hash = content_revision(&local_bytes);
+        let (winner, loser) = if local_hash >= content_revision(&remote_bytes) {
             (local_bytes, remote_bytes)
         } else {
             (remote_bytes, local_bytes)
         };
-        self.write_and_push_conflict_copy(
-            &conflict_copy_of_bytes(path, &self.conflict_marker, &loser)?,
-            state,
-        )?;
-        write_atomic(&self.full(path), &winner)?;
+        let copies = [conflict_copy_of_bytes(path, &self.conflict_marker, &loser)?];
+        let outcome = self.apply_local_if_unchanged(path, Some(&local_hash), &mut || {
+            self.write_conflict_copies_locally(&copies)?;
+            write_atomic(&self.full(path), &winner)
+        })?;
+        if outcome == LocalApplyOutcome::ChangedDuringPass {
+            return Ok(outcome);
+        }
+        self.push_conflict_copies(&copies, state)?;
         let win_rev = self.provider.put(path, &winner)?;
         state.mark_synced(path, content_revision(&winner), win_rev);
-        Ok(())
+        Ok(outcome)
     }
 
     /// One side is PIN-locked, the other plaintext. The locked side always wins, whatever the
@@ -221,30 +270,36 @@ impl SyncEngine {
         remote_bytes: Vec<u8>,
         local_is_locked: bool,
         state: &mut SyncState,
-    ) -> CoreResult<()> {
-        if local_is_locked {
-            self.keep_remote_plaintext_in_sync_trash(path, &remote_bytes)?;
+    ) -> CoreResult<LocalApplyOutcome> {
+        let local_hash = content_revision(&local_bytes);
+        let live_note = self.full_contained(path)?;
+        let outcome = self.apply_local_if_unchanged(path, Some(&local_hash), &mut || {
+            if local_is_locked {
+                self.keep_remote_plaintext_in_sync_trash(path, &remote_bytes)
+            } else {
+                // A rename, so the plaintext is never copied anywhere sync could pick it up.
+                move_to_sync_trash(&self.book_root, &live_note, path, Utc::now())?;
+                // The sidecar is derived from the trashed plaintext; the next pass rebuilds it (as
+                // an LWW register) from the locked body.
+                self.unlink_local_sidecar(path)?;
+                self.write_local(path, &remote_bytes)
+            }
+        })?;
+        if outcome == LocalApplyOutcome::ChangedDuringPass {
+            return Ok(outcome);
+        }
+        let live_bytes = if local_is_locked {
             // The local sidecar is the LWW register over the ciphertext; pushing it also replaces
             // any plaintext-derived sidecar the remote holds.
             self.push_sidecar_of(path, state)?;
-            let rev = self.provider.put(path, &local_bytes)?;
-            state.mark_synced(path, content_revision(&local_bytes), rev);
+            local_bytes
         } else {
-            // A rename, so the plaintext is never copied anywhere sync could pick it up.
-            move_to_sync_trash(
-                &self.book_root,
-                &self.full_contained(path)?,
-                path,
-                Utc::now(),
-            )?;
-            // The sidecar is derived from the trashed plaintext; the next pass rebuilds it (as an
-            // LWW register) from the locked body.
-            self.drop_sidecar(path, state, false)?;
-            self.write_local(path, &remote_bytes)?;
-            let rev = self.provider.put(path, &remote_bytes)?;
-            state.mark_synced(path, content_revision(&remote_bytes), rev);
-        }
-        Ok(())
+            self.forget_sidecar(path, state, false)?;
+            remote_bytes
+        };
+        let rev = self.provider.put(path, &live_bytes)?;
+        state.mark_synced(path, content_revision(&live_bytes), rev);
+        Ok(outcome)
     }
 
     /// Put a remote plaintext variant of `path` into the sync trash, labelled like a conflict copy
@@ -259,16 +314,24 @@ impl SyncEngine {
         Ok(())
     }
 
-    /// Write a conflict copy locally, then publish it. Always called before the live file is
-    /// overwritten.
-    fn write_and_push_conflict_copy(
+    /// Write conflict copies locally: inside the gated apply, before the live file is overwritten.
+    fn write_conflict_copies_locally(&self, copies: &[ConflictCopy]) -> CoreResult<()> {
+        for copy in copies {
+            self.write_local(&copy.relative_path, &copy.bytes)?;
+        }
+        Ok(())
+    }
+
+    /// Publish conflict copies already written locally.
+    fn push_conflict_copies(
         &self,
-        copy: &ConflictCopy,
+        copies: &[ConflictCopy],
         state: &mut SyncState,
     ) -> CoreResult<()> {
-        self.write_local(&copy.relative_path, &copy.bytes)?;
-        let rev = self.provider.put(&copy.relative_path, &copy.bytes)?;
-        state.mark_synced(&copy.relative_path, content_revision(&copy.bytes), rev);
+        for copy in copies {
+            let rev = self.provider.put(&copy.relative_path, &copy.bytes)?;
+            state.mark_synced(&copy.relative_path, content_revision(&copy.bytes), rev);
+        }
         Ok(())
     }
 }

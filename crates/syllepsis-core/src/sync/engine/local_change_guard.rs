@@ -1,21 +1,27 @@
-//! The two plan actions that overwrite or remove local bytes — Pull and DeleteLocal — re-check the
-//! local file immediately before acting.
+//! Plan actions that overwrite or remove local bytes, applied so an editor save is never lost.
 //!
-//! The plan is computed from fingerprints taken at the start of the pass, and a sync pass holds no
-//! book lock, so an editor save can land between "fingerprint" and "apply". Acting on the stale
-//! fingerprint would silently overwrite or trash that save. So each action re-hashes the file as
-//! late as possible (after the remote bytes are already downloaded, for Pull) and, if the bytes
-//! moved, takes the path the planner itself would have chosen had it seen the edit:
-//! - Pull + local edit → both sides changed → Merge (notes) or Conflict copy (other files);
-//! - DeleteLocal + local edit → "edited locally since the remote deleted it" → Push (keep our work).
+//! The plan is computed from fingerprints taken at the start of the pass, and the pass reads the
+//! network without holding the host's writer lock, so an editor save can land between
+//! "fingerprint" and "apply". Two checks protect it:
+//! - **Early re-hash** (no lock), after the remote bytes are downloaded: if the file already moved,
+//!   take the path the planner would have chosen had it seen the edit — Pull becomes a both-sides
+//!   merge (notes) or conflict copy (other files); DeleteLocal becomes a Push (keep our work).
+//! - **Gated apply** ([`local_apply_gate`](super::local_apply_gate)): the write itself re-checks
+//!   the hash inside the host's writer lock, so a save is wholly before the check (write skipped)
+//!   or wholly after the write (the save path's stale-baseline merge handles it). This closes the
+//!   check-then-act window the early re-hash leaves.
 //!
-//! A residual window between the re-hash and the write remains; closing it fully needs a book lock
-//! around the pass, which the callers do not take today.
+//! Still exposed: writers that do not take the host's lock — external editors and the local-AI
+//! worker's own `Book` handle (which writes only `_embeddings/`). An external edit inside the
+//! window is still caught by the hash check unless it lands between the check and the rename.
 
 use std::collections::BTreeMap;
 
 use chrono::Utc;
 
+use super::deferral::DeferralReason;
+use super::local_apply_gate::LocalApplyOutcome;
+use super::note_merge::BothSidesChangedOutcome;
 use super::{SyncEngine, SyncReport};
 use crate::error::CoreResult;
 use crate::sync::local_folder::content_revision;
@@ -24,15 +30,6 @@ use crate::sync::trash::move_to_sync_trash;
 use crate::sync::{is_embedding_sidecar, is_note_md};
 
 impl SyncEngine {
-    /// The local file's content hash right now, or `None` if it does not exist.
-    fn current_local_hash(&self, rel: &str) -> CoreResult<Option<String>> {
-        match std::fs::read(self.full_contained(rel)?) {
-            Ok(bytes) => Ok(Some(content_revision(&bytes))),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-            Err(e) => Err(e.into()),
-        }
-    }
-
     /// Pull `path` over the local file, unless the local file changed since the plan's fingerprint
     /// (`planned_local_hash`, `None` if it was absent then); a changed file is merged instead.
     pub(super) fn pull_unless_edited_during_pass(
@@ -47,12 +44,25 @@ impl SyncEngine {
         let remote_revision = remote_primary.get(path).cloned().unwrap_or_default();
         let remote_bytes = self.provider.get(path)?;
         // A file deleted locally mid-pass has nothing to protect: the planner pulls a remote
-        // edit over a local deletion anyway.
-        let current_local_hash = self.current_local_hash(path)?;
-        if current_local_hash.is_some() && current_local_hash.as_ref() != planned_local_hash {
-            return self.merge_edit_made_during_pass(path, remote_all, state, report);
+        // edit over a local deletion anyway. So "still absent" is as good as "still planned".
+        let expected_local_hash = match self.current_local_hash(path)? {
+            None => None,
+            Some(current) if Some(&current) == planned_local_hash => Some(current),
+            Some(_) => return self.resolve_changed_on_both_sides(path, remote_all, state, report),
+        };
+        let outcome =
+            self.apply_local_if_unchanged(path, expected_local_hash.as_deref(), &mut || {
+                self.write_local(path, &remote_bytes)
+            })?;
+        if outcome == LocalApplyOutcome::ChangedDuringPass {
+            // Saved between the early re-hash and the gate: merge like the early case. Removed
+            // instead: nothing to merge against, so let the next pass re-plan it.
+            if self.current_local_hash(path)?.is_some() {
+                return self.resolve_changed_on_both_sides(path, remote_all, state, report);
+            }
+            report.defer(path, DeferralReason::LocalEditDuringPass);
+            return Ok(());
         }
-        self.write_local(path, &remote_bytes)?;
         state.mark_synced(path, content_revision(&remote_bytes), remote_revision);
         self.pull_sidecar_of(path, remote_all, state)?;
         report.pulled.push(path.to_string());
@@ -61,6 +71,10 @@ impl SyncEngine {
 
     /// Move `path` to the sync trash to honor a remote deletion, unless the local file changed
     /// since the plan's fingerprint — then it is re-pushed, keeping the newer local work.
+    ///
+    /// A change caught only inside the gate defers instead of pushing: the file may have been
+    /// edited *or* removed there, and the next pass's fresh fingerprint plans whichever it was
+    /// (Push for an edit). Either way the edited file is never trashed.
     pub(super) fn trash_local_unless_edited_during_pass(
         &self,
         path: &str,
@@ -81,47 +95,54 @@ impl SyncEngine {
                 report.pushed.push(path.to_string());
                 return Ok(());
             }
-            Some(_) => {
-                move_to_sync_trash(
-                    &self.book_root,
-                    &self.full_contained(path)?,
-                    path,
-                    Utc::now(),
-                )?;
+            Some(current) => {
+                let live_note = self.full_contained(path)?;
+                let outcome = self.apply_local_if_unchanged(path, Some(&current), &mut || {
+                    move_to_sync_trash(&self.book_root, &live_note, path, Utc::now())?;
+                    self.unlink_local_sidecar(path)
+                })?;
+                if outcome == LocalApplyOutcome::ChangedDuringPass {
+                    report.defer(path, DeferralReason::LocalEditDuringPass);
+                    return Ok(());
+                }
+                self.forget_sidecar(path, state, true)?;
             }
             // Already gone locally: nothing to trash, only the bookkeeping to drop.
-            None => {}
+            None => self.drop_sidecar(path, state, true)?,
         }
-        self.drop_sidecar(path, state, true)?;
         state.forget(path);
         report.deleted_local.push(path.to_string());
         Ok(())
     }
 
-    /// Route a Pull whose local file was edited mid-pass the way the planner routes "changed on
-    /// both sides": notes merge through their sidecars, embedding records pick the preferred
-    /// record, anything else becomes a conflict copy (both variants kept).
-    fn merge_edit_made_during_pass(
+    /// Route a path changed on both sides — planned that way, or a Pull whose local file was
+    /// edited mid-pass: notes merge through their sidecars, embedding records pick the preferred
+    /// record, anything else becomes a conflict copy (both variants kept). Each records the path
+    /// as merged, conflicted or deferred.
+    pub(super) fn resolve_changed_on_both_sides(
         &self,
         path: &str,
         remote_all: &BTreeMap<String, String>,
         state: &mut SyncState,
         report: &mut SyncReport,
     ) -> CoreResult<()> {
-        if is_note_md(path) {
-            // `merge_note` folds this edit into the sidecar before merging.
-            if self.merge_note(path, remote_all, state, report)? {
-                report.merged.push(path.to_string());
-            } else {
-                report.conflicted.push(path.to_string());
-            }
+        let merge_outcome = if is_note_md(path) {
+            // `merge_note` folds a mid-pass edit into the sidecar before merging.
+            self.merge_note(path, remote_all, state, report)?
         } else {
-            if is_embedding_sidecar(path) {
-                self.resolve_embedding_conflict(path, state)?;
+            let applied = if is_embedding_sidecar(path) {
+                self.resolve_embedding_conflict(path, state)?
             } else {
-                self.resolve_conflict(path, state)?;
+                self.resolve_conflict(path, state)?
+            };
+            BothSidesChangedOutcome::from_conflict_resolution(applied)
+        };
+        match merge_outcome {
+            BothSidesChangedOutcome::Merged => report.merged.push(path.to_string()),
+            BothSidesChangedOutcome::Conflicted => report.conflicted.push(path.to_string()),
+            BothSidesChangedOutcome::Deferred => {
+                report.defer(path, DeferralReason::LocalEditDuringPass)
             }
-            report.conflicted.push(path.to_string());
         }
         Ok(())
     }

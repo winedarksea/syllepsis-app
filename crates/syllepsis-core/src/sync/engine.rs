@@ -13,24 +13,24 @@
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 use serde::Serialize;
 
 use crate::config::{SyncConfig, SyncLocalDeletionGuardConfig};
 use crate::crdt::{select_crdt_backend, ActorId, CrdtBackend, LwwBackend};
 use crate::error::CoreResult;
-use crate::markdown::frontmatter;
 use crate::model::Note;
 use crate::sync::cloud_index::is_cloud_index_path;
-use crate::sync::local_folder::content_revision;
 use crate::sync::paths::contained_join;
 use crate::sync::plan::{
     plan, refuse_local_deletions_against_empty_remote, refuse_mass_local_deletions, SyncAction,
 };
 use crate::sync::provider::SyncProvider;
 use crate::sync::state::SyncState;
-use crate::sync::{is_embedding_sidecar, is_local_only, is_note_md, is_sidecar, sidecar_rel_path};
+use crate::sync::{is_embedding_sidecar, is_local_only, is_note_md, is_sidecar};
+use deferral::DeferredSyncPath;
+use local_apply_gate::{LocalApplyGate, NoLocalApplyGate};
 
 /// What one sync pass did. The vectors name the affected paths (for the UI's activity log and for
 /// tests); [`is_noop`](SyncReport::is_noop) is the loop-prevention assertion — a second pass with
@@ -55,12 +55,16 @@ pub struct SyncReport {
     /// Remote paths that would resolve outside the book root (`..`, absolute, empty segments):
     /// never pulled, deleted or otherwise acted on.
     pub refused_remote_paths: Vec<String>,
+    /// Paths left for the next pass (see [`deferral`]): neither written nor marked synced.
+    pub deferred: Vec<DeferredSyncPath>,
 }
 
 impl SyncReport {
-    /// True if the pass changed nothing on either side (every path was skipped).
+    /// True if the pass changed nothing on either side and left nothing for the next pass (every
+    /// path was skipped).
     pub fn is_noop(&self) -> bool {
-        self.pushed.is_empty()
+        self.deferred.is_empty()
+            && self.pushed.is_empty()
             && self.pulled.is_empty()
             && self.merged.is_empty()
             && self.conflicted.is_empty()
@@ -88,6 +92,8 @@ pub struct SyncEngine {
     /// Pass-scoped cache for [`Self::embedding_preference_book`] — see that method for why the
     /// handle is shared across the pass instead of reopened per conflicting sidecar.
     embedding_preference_book_cache: OnceLock<crate::storage::Book>,
+    /// The critical section local writes run in (see [`local_apply_gate`]).
+    local_apply_gate: Arc<dyn LocalApplyGate>,
 }
 
 impl SyncEngine {
@@ -112,6 +118,7 @@ impl SyncEngine {
             book_id: String::new(),
             author,
             embedding_preference_book_cache: OnceLock::new(),
+            local_apply_gate: Arc::new(NoLocalApplyGate),
         }
     }
 
@@ -231,20 +238,9 @@ impl SyncEngine {
                     report,
                 )?;
             }
-            SyncAction::Merge(path) => {
-                if self.merge_note(&path, remote_all, state, report)? {
-                    report.merged.push(path);
-                } else {
-                    report.conflicted.push(path);
-                }
-            }
-            SyncAction::Conflict(path) => {
-                if is_embedding_sidecar(&path) {
-                    self.resolve_embedding_conflict(&path, state)?;
-                } else {
-                    self.resolve_conflict(&path, state)?;
-                }
-                report.conflicted.push(path);
+            // The planner sends notes to Merge and other files to Conflict; one router handles both.
+            SyncAction::Merge(path) | SyncAction::Conflict(path) => {
+                self.resolve_changed_on_both_sides(&path, remote_all, state, report)?;
             }
             SyncAction::DeleteLocal(path) => {
                 self.trash_local_unless_edited_during_pass(
@@ -299,121 +295,6 @@ impl SyncEngine {
             self.backend.as_ref()
         }
     }
-
-    /// Step 2: ensure every local note has a sidecar whose CRDT text equals its markdown body.
-    /// A note that fails to parse (bad frontmatter) or a sidecar that fails to load (corrupt
-    /// `.crdt` file) must never fail the whole sync pass — the file stays exactly as it is on
-    /// disk (see [`local_fingerprints`]'s invariant) and the issue is reported instead.
-    fn reconcile_sidecars(
-        &self,
-        state: &SyncState,
-        remote_all: &BTreeMap<String, String>,
-        report: &mut SyncReport,
-    ) -> CoreResult<()> {
-        for rel in self.walk_files()? {
-            if is_note_md(&rel) {
-                self.reconcile_note_sidecar(&rel, state, remote_all, report)?;
-            }
-        }
-        Ok(())
-    }
-
-    /// Fold one note's current markdown body into its sidecar (creating or rebuilding it as
-    /// needed). Also used mid-pass when an editor save lands after step 2, so the merge that
-    /// follows starts from the body actually on disk.
-    fn reconcile_note_sidecar(
-        &self,
-        rel: &str,
-        state: &SyncState,
-        remote_all: &BTreeMap<String, String>,
-        report: &mut SyncReport,
-    ) -> CoreResult<()> {
-        let markdown = std::fs::read_to_string(self.full_contained(rel)?)?;
-        let note = match frontmatter::parse_note(&markdown) {
-            Ok(note) => note,
-            Err(_) => {
-                push_once(&mut report.skipped_unparseable, rel);
-                return Ok(());
-            }
-        };
-        let Some(sidecar_rel) = sidecar_rel_path(rel) else {
-            return Ok(());
-        };
-        let sidecar_full = self.full_contained(&sidecar_rel)?;
-        let backend = self.doc_backend_for(&note);
-        if sidecar_full.exists() {
-            let (mut doc, corrupt) =
-                match backend.load_document(&self.actor, &std::fs::read(&sidecar_full)?) {
-                    Ok(doc) => (doc, false),
-                    Err(_) => {
-                        // Corrupt sidecar: markdown is the source of truth, rebuild from it. Also
-                        // the migration path for a pre-existing Loro sidecar on a note that has
-                        // since been locked: it fails to load under LWW and rebuilds here.
-                        push_once(&mut report.rebuilt_sidecars, rel);
-                        (backend.new_document(&self.actor, &note.body), true)
-                    }
-                };
-            if corrupt || doc.text() != note.body {
-                doc.set_text(&note.body); // captures the local/external edit (idempotent if equal)
-                self.write_sidecar(&sidecar_full, doc.as_ref())?;
-            }
-        } else {
-            let doc = if state.files.contains_key(&sidecar_rel) {
-                self.recover_lost_sidecar(rel, &sidecar_rel, &note, backend, remote_all, report)
-            } else {
-                Some(backend.new_document(&self.actor, &note.body))
-            };
-            if let Some(doc) = doc {
-                self.write_sidecar(&sidecar_full, doc.as_ref())?;
-            }
-        }
-        Ok(())
-    }
-
-    fn resolve_embedding_conflict(&self, path: &str, state: &mut SyncState) -> CoreResult<()> {
-        let local_bytes = std::fs::read(self.full(path))?;
-        let remote_bytes = self.provider.get(path)?;
-        let book = self.embedding_preference_book()?;
-        let local_rank = crate::embeddings::sidecar_preference_rank(book, &local_bytes);
-        let remote_rank = crate::embeddings::sidecar_preference_rank(book, &remote_bytes);
-        let winner = if local_rank >= remote_rank {
-            local_bytes
-        } else {
-            remote_bytes
-        };
-        self.write_local(path, &winner)?;
-        let revision = self.provider.put(path, &winner)?;
-        state.mark_synced(path, content_revision(&winner), revision);
-        Ok(())
-    }
-
-    /// The book handle [`Self::resolve_embedding_conflict`] ranks sidecars against, opened at most
-    /// once per pass. `Book::open` re-reads the book metadata and config and rebuilds the note-id
-    /// index over every note file, so opening it per conflicting sidecar made a pass with N
-    /// conflicting embeddings pay N full book opens for one pass-invariant answer.
-    ///
-    /// A lazy `OnceLock` on the engine (rather than an eager open in `new`, or an extra parameter
-    /// threaded through `apply`) fits this structure best: an engine is constructed per pass, so its
-    /// lifetime *is* the pass scope; every existing `&self` signature stays as it is; and the
-    /// overwhelmingly common pass with no embedding conflict still never opens the book at all.
-    /// Opening lazily also keeps the snapshot taken at the same point in the pass as before, since
-    /// plan actions are applied in ascending path order and `_embeddings/` sorts after every note
-    /// (`{ulid}.md`) and after `_categories/`/`_commentary/`: whatever those actions wrote is already
-    /// on disk. Note bodies are re-read from disk per ranking call, so only the id index and config
-    /// are snapshotted, and later actions touch neither.
-    fn embedding_preference_book(&self) -> CoreResult<&crate::storage::Book> {
-        if let Some(book) = self.embedding_preference_book_cache.get() {
-            return Ok(book);
-        }
-        let book = crate::storage::Book::open(&self.book_root)?;
-        // `set` only fails if another caller installed an equivalent handle first; either handle is
-        // an equally valid snapshot, so the loser simply uses the winner's.
-        let _ = self.embedding_preference_book_cache.set(book);
-        Ok(self
-            .embedding_preference_book_cache
-            .get()
-            .expect("just initialized"))
-    }
 }
 
 /// Record `path` in a report list unless already there: a note is reconciled in step 2 and again
@@ -426,11 +307,15 @@ fn push_once(paths: &mut Vec<String>, path: &str) {
 
 // Visible to the rest of `sync`: managed cloud sync keeps locked-note conflict copies the same way.
 pub(super) mod conflict_copy;
+pub mod deferral;
+mod embedding_conflict;
 mod file_primitives;
 mod index_publish;
+pub mod local_apply_gate;
 mod local_change_guard;
 mod lost_sidecar_recovery;
 mod note_merge;
+mod sidecar_reconcile;
 
 #[cfg(test)]
 mod tests;

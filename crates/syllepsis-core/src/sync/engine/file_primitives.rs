@@ -2,10 +2,9 @@
 //! sidecar, local writes, the local fingerprint walk, and book-root path containment.
 
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use super::SyncEngine;
-use crate::crdt::NoteCrdt;
 use crate::error::{CoreError, CoreResult};
 use crate::markdown::frontmatter;
 use crate::storage::atomic::write_atomic;
@@ -57,9 +56,17 @@ impl SyncEngine {
         // Only a sidecar describing the note just pulled is kept. One caught mid-upload (sidecar
         // already new, note still old) would make the next reconcile record the old body as a
         // fresh local edit and revert the remote change; the local sidecar stays instead and the
-        // matching pair arrives with the next pull of the note.
-        if self.sidecar_describes_local_note(note_path, &bytes)? {
-            self.write_local(&sidecar, &bytes)?;
+        // matching pair arrives with the next pull of the note. Checked under the gate, so an
+        // editor save (which rewrites note and sidecar together) cannot slip in between.
+        let mut kept = false;
+        self.apply_local_under_gate(&mut || {
+            kept = self.sidecar_describes_local_note(note_path, &bytes)?;
+            if kept {
+                self.write_local(&sidecar, &bytes)?;
+            }
+            Ok(())
+        })?;
+        if kept {
             state.mark_synced(&sidecar, content_revision(&bytes), rev);
         }
         Ok(())
@@ -88,22 +95,40 @@ impl SyncEngine {
         state: &mut SyncState,
         from_remote: bool,
     ) -> CoreResult<()> {
+        self.unlink_local_sidecar(note_path)?;
+        self.forget_sidecar(note_path, state, from_remote)
+    }
+
+    /// Unlink a note's local sidecar — the local half of [`Self::drop_sidecar`], for gated applies.
+    /// The sidecar is derived from the note's markdown, so it is unlinked, not trashed.
+    pub(super) fn unlink_local_sidecar(&self, note_path: &str) -> CoreResult<()> {
         if !is_note_md(note_path) {
             return Ok(());
         }
         if let Some(sidecar) = sidecar_rel_path(note_path) {
-            // The sidecar is derived from the note's markdown, so it is unlinked, not trashed.
             let _ = std::fs::remove_file(self.full_contained(&sidecar)?);
+        }
+        Ok(())
+    }
+
+    /// Forget a note's sidecar state and (when `from_remote`) delete it remotely — the half of
+    /// [`Self::drop_sidecar`] that leaves local files alone.
+    pub(super) fn forget_sidecar(
+        &self,
+        note_path: &str,
+        state: &mut SyncState,
+        from_remote: bool,
+    ) -> CoreResult<()> {
+        if !is_note_md(note_path) {
+            return Ok(());
+        }
+        if let Some(sidecar) = sidecar_rel_path(note_path) {
             if from_remote {
                 self.provider.delete(&sidecar)?;
             }
             state.forget(&sidecar);
         }
         Ok(())
-    }
-
-    pub(super) fn write_sidecar(&self, full: &Path, doc: &dyn NoteCrdt) -> CoreResult<()> {
-        write_atomic(full, &doc.snapshot()?)
     }
 
     pub(super) fn write_local(&self, rel: &str, bytes: &[u8]) -> CoreResult<()> {
