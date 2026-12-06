@@ -129,8 +129,9 @@ describe('table notes', () => {
 });
 
 describe('saving text notes', () => {
-  it('does not treat the trailing newline core drops as a merged save', async () => {
-    mocks.updateNote.mockImplementation(async (note) => ({ ...note, body: note.body.replace(/\n$/, '') }));
+  // Core's update_note returns the in-memory note (body exactly as sent), while the file it wrote
+  // reads back without the trailing newline. The default mock echoes the body, as core does.
+  it('does not treat a body ending in a newline as a merged save', async () => {
     const { textarea } = await renderSourceNote();
     fireEvent.change(textarea, { target: { value: 'hello\n' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
@@ -138,6 +139,19 @@ describe('saving text notes', () => {
     await waitFor(() => expect(unsavedChangesDot()).toBeNull());
     // A "merge" would switch to read mode and replace the textarea.
     expect((document.querySelector('.editor-raw-textarea') as HTMLTextAreaElement).value).toBe('hello\n');
+  });
+
+  it('sends the baseline as it reads back from disk, so the next save is not a stale merge', async () => {
+    const { textarea } = await renderSourceNote();
+    fireEvent.change(textarea, { target: { value: 'hello\n' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(unsavedChangesDot()).toBeNull());
+
+    fireEvent.change(textarea, { target: { value: 'hello\nworld' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(mocks.updateNote).toHaveBeenCalledTimes(2));
+    expect(mocks.updateNote.mock.calls[1][0].baseline_body).toBe('hello');
   });
 
   it('keeps text typed while a save that the backend merged was in flight', async () => {
@@ -157,8 +171,9 @@ describe('saving text notes', () => {
     expect((document.querySelector('.editor-raw-textarea') as HTMLTextAreaElement).value).toBe('edit one edit two');
     const trailingSave = mocks.updateNote.mock.calls[1][0];
     expect(trailingSave.body).toBe('edit one edit two');
-    // The old baseline makes core three-way merge instead of overwriting the remote line.
-    expect(trailingSave.baseline_body).toBe('baseline body');
+    // The text the first save sent is the common ancestor: core merges the remote line (on disk)
+    // with "edit two" (editor) without applying "edit one" a second time.
+    expect(trailingSave.baseline_body).toBe('edit one');
   });
 });
 
@@ -212,6 +227,24 @@ describe('note changed outside the editor', () => {
     expect(await screen.findByDisplayValue('applied rewrite')).toBeTruthy();
     expect(mocks.createCommentary).toHaveBeenCalledWith(TEXT_NOTE.id, 'proposal', 'typed words');
     expect(unsavedChangesDot()).toBeNull();
+  });
+
+  it('keeps edited title and summary too when loading the new version', async () => {
+    const { textarea } = await renderSourceNote();
+    await waitFor(() => expect(mocks.tauriEventHandlers.has('note-updated')).toBe(true));
+    fireEvent.change(screen.getByPlaceholderText(/One-line summary/), { target: { value: 'my typed summary' } });
+    fireEvent.change(screen.getByDisplayValue('Unlocked'), { target: { value: 'My typed title' } });
+    fireEvent.change(textarea, { target: { value: 'typed words' } });
+    emitNoteUpdated(TEXT_NOTE.id);
+    mocks.getNote.mockResolvedValueOnce({ ...TEXT_NOTE, summary: 'AI summary' });
+
+    fireEvent.click(await screen.findByRole('button', { name: /Load new version/ }));
+
+    expect(await screen.findByDisplayValue('AI summary')).toBeTruthy();
+    const keptTexts = mocks.createCommentary.mock.calls.map((call) => (call as unknown[])[2] as string).join('\n');
+    expect(keptTexts).toContain('typed words');
+    expect(keptTexts).toContain('my typed summary');
+    expect(keptTexts).toContain('My typed title');
   });
 
   it('saves the typed text when the user keeps their version', async () => {
@@ -283,5 +316,56 @@ describe('PIN session relock', () => {
     act(() => usePinLockStore.setState({ status: pinStatus(true) }));
     await waitFor(() => expect(mocks.updateNote).toHaveBeenCalled());
     expect(mocks.updateNote.mock.calls[0][0].body).toBe('decrypted words plus more');
+  });
+
+  it('restores a lifecycle-lock draft after relock and unlock instead of losing it', async () => {
+    const lockedPinNote = {
+      ...PIN_NOTE,
+      metadata: { ...PIN_NOTE.metadata, lifecycle: { lock: 'unlock_delay' as const } },
+    };
+    mocks.getNote.mockImplementation(async () => ({ ...lockedPinNote }));
+    const { textarea } = await renderSourceNote(PIN_NOTE.id, 'decrypted words');
+    fireEvent.change(textarea, { target: { value: 'decrypted words and a draft' } });
+
+    act(() => usePinLockStore.setState({ status: pinStatus(false) }));
+    await screen.findByText(/summary and body are PIN-locked/);
+    act(() => usePinLockStore.setState({ status: pinStatus(true) }));
+
+    expect(await screen.findByDisplayValue('decrypted words and a draft')).toBeTruthy();
+  });
+});
+
+describe('recovery of a PIN-locked note', () => {
+  it('offers unlock instead of a restore that would be saved into the hidden note', async () => {
+    useUnsavedEditRecoveryStore.setState({
+      recoveriesByNoteId: {
+        [PIN_NOTE.id]: {
+          noteId: PIN_NOTE.id, failureMessage: 'book is locked', title: 'Secret',
+          summary: 'typed summary', body: 'typed plaintext', isTableCsv: false,
+        },
+      },
+    });
+    usePinLockStore.setState({ status: pinStatus(false) });
+    mocks.getNote.mockImplementation(async () => ({ ...PIN_NOTE, unlocked: false, body: '', summary: '' }));
+    render(<Editor noteId={PIN_NOTE.id} initialMode="source" />);
+
+    expect(await screen.findByText(/could not be saved/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Restore unsaved changes' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Unlock to restore' })).toBeTruthy();
+    expect(useUnsavedEditRecoveryStore.getState().recoveriesByNoteId[PIN_NOTE.id]).toBeTruthy();
+  });
+
+  it('keeps an unsaved title edit when the note is decrypted on unlock', async () => {
+    usePinLockStore.setState({ status: pinStatus(false) });
+    mocks.getNote.mockResolvedValueOnce({ ...PIN_NOTE, unlocked: false, body: '', summary: '' });
+    render(<Editor noteId={PIN_NOTE.id} initialMode="source" />);
+    await screen.findByText(/summary and body are PIN-locked/);
+    mocks.updateNote.mockRejectedValue(new Error('disk full'));
+    fireEvent.change(screen.getByDisplayValue('Secret'), { target: { value: 'Renamed while locked' } });
+
+    act(() => usePinLockStore.setState({ status: pinStatus(true) }));
+
+    expect(await screen.findByDisplayValue('decrypted words')).toBeTruthy();
+    expect(screen.getByDisplayValue('Renamed while locked')).toBeTruthy();
   });
 });
