@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 
+use super::deferral::DeferralReason;
 use super::local_apply_gate::LocalApplyOutcome;
 use super::{push_once, SyncEngine, SyncReport};
 use crate::crdt::NoteCrdt;
@@ -26,8 +27,14 @@ impl SyncEngine {
         report: &mut SyncReport,
     ) -> CoreResult<()> {
         for rel in self.walk_files()? {
-            if is_note_md(&rel) {
-                self.reconcile_note_sidecar(&rel, state, remote_all, report)?;
+            if is_note_md(&rel)
+                && self.reconcile_note_sidecar(&rel, state, remote_all, report)?
+                    == LocalApplyOutcome::ChangedDuringPass
+            {
+                // `sync` skips deferred paths: the fingerprint would see the new body while the
+                // sidecar still holds the old one, and the CRDT-sidecar engine would push that
+                // torn pair. The next pass reconciles the settled body first.
+                report.defer(&rel, DeferralReason::LocalEditDuringPass);
             }
         }
         Ok(())
@@ -39,14 +46,15 @@ impl SyncEngine {
     ///
     /// The sidecar is written only if the note still holds the bytes it was computed from: an
     /// in-app save in between writes its own, newer sidecar, which a sidecar for the old body
-    /// must not replace. Skipping is enough — the next reconcile sees the new body.
+    /// must not replace; `ChangedDuringPass` is returned and the caller defers the path.
+    /// `Applied` also covers "nothing to write" (sidecar current, note unparseable).
     pub(super) fn reconcile_note_sidecar(
         &self,
         rel: &str,
         state: &SyncState,
         remote_all: &BTreeMap<String, String>,
         report: &mut SyncReport,
-    ) -> CoreResult<()> {
+    ) -> CoreResult<LocalApplyOutcome> {
         let markdown_bytes = std::fs::read(self.full_contained(rel)?)?;
         let markdown_hash = content_revision(&markdown_bytes);
         let markdown = String::from_utf8(markdown_bytes)
@@ -55,11 +63,11 @@ impl SyncEngine {
             Ok(note) => note,
             Err(_) => {
                 push_once(&mut report.skipped_unparseable, rel);
-                return Ok(());
+                return Ok(LocalApplyOutcome::Applied);
             }
         };
         let Some(sidecar_rel) = sidecar_rel_path(rel) else {
-            return Ok(());
+            return Ok(LocalApplyOutcome::Applied);
         };
         let sidecar_full = self.full_contained(&sidecar_rel)?;
         let backend = self.doc_backend_for(&note);
@@ -87,18 +95,11 @@ impl SyncEngine {
             Some(backend.new_document(&self.actor, &note.body))
         };
         let Some(doc) = doc_to_write else {
-            return Ok(());
+            return Ok(LocalApplyOutcome::Applied);
         };
         let snapshot = doc.snapshot()?;
-        let outcome = self.apply_local_if_unchanged(rel, Some(&markdown_hash), &mut || {
+        self.apply_local_if_unchanged(rel, Some(&markdown_hash), &mut || {
             write_atomic(&sidecar_full, &snapshot)
-        })?;
-        if outcome == LocalApplyOutcome::ChangedDuringPass {
-            tracing::debug!(
-                note = rel,
-                "note changed while reconciling its sidecar; the next reconcile folds it in"
-            );
-        }
-        Ok(())
+        })
     }
 }

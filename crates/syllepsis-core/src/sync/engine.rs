@@ -184,6 +184,10 @@ impl SyncEngine {
         refuse_local_deletions_against_empty_remote(&actions, &remote_primary)?;
         refuse_mass_local_deletions(&actions, local.len(), &self.local_deletion_guard)?;
         for action in actions {
+            // Deferred by step 2's reconcile: leave it entirely to the next pass.
+            if report.deferred.iter().any(|d| d.path == action.path()) {
+                continue;
+            }
             self.apply(
                 action,
                 &local,
@@ -252,8 +256,16 @@ impl SyncEngine {
                 )?;
             }
             SyncAction::DeleteRemote(path) => {
+                // Recreated locally since the fingerprint: deleting it remotely (or its sidecar
+                // here) would act on stale facts.
+                if self.unlink_local_sidecar_if_note_absent(&path)?
+                    == local_apply_gate::LocalApplyOutcome::ChangedDuringPass
+                {
+                    report.defer(&path, deferral::DeferralReason::LocalEditDuringPass);
+                    return Ok(());
+                }
                 self.provider.delete(&path)?;
-                self.drop_sidecar(&path, state, true)?;
+                self.forget_sidecar(&path, state, true)?;
                 state.forget(&path);
                 report.deleted_remote.push(path);
             }

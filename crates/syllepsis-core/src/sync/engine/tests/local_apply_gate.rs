@@ -380,7 +380,49 @@ fn app_save_racing_sidecar_reconcile_keeps_its_own_sidecar() {
         sidecar_text, "app save",
         "a sidecar for the old body replaced the save's"
     );
-    assert!(report.pushed.contains(&rel), "{report:?}");
+    // Deferred whole: not pushed with a sidecar torn from its note.
+    assert!(deferred_for_local_edit(&report, &rel), "{report:?}");
+    assert!(!report.pushed.contains(&rel), "{report:?}");
+    assert!(a.sync().pushed.contains(&rel));
     assert_converges(&a, &b, Device::sync);
     assert_eq!(note_bodies(&b), vec!["app save".to_string()]);
+}
+
+#[test]
+fn note_recreated_while_its_remote_delete_waited_is_deferred_not_deleted() {
+    let (_tmp, a, b) = two_devices();
+    let id = add_note(&a, "shared", "base");
+    hr_sync(&a);
+    hr_sync(&b);
+    let rel = note_rel(&id);
+    let recreated = serialized_with_body(&a.book, &id, "recreated while the delete waited");
+    a.book.delete_note(&id).unwrap();
+
+    let report = racing_engine(
+        &a,
+        EngineKind::HumanReadable,
+        InjectWhen::FirstGatedApply,
+        save_file(note_file(&a.book, &id), recreated.clone()),
+    )
+    .sync()
+    .unwrap();
+
+    assert!(report.deleted_remote.is_empty(), "{report:?}");
+    assert!(deferred_for_local_edit(&report, &rel), "{report:?}");
+    assert!(
+        a.remote.join(&rel).exists(),
+        "the remote note must not be deleted"
+    );
+    assert_eq!(
+        std::fs::read_to_string(note_file(&a.book, &id)).unwrap(),
+        recreated
+    );
+
+    // The next pass pushes the recreated note over the stale remote copy.
+    assert!(hr_sync(&a).pushed.contains(&rel));
+    assert_converges(&a, &b, hr_sync);
+    assert_eq!(
+        note_bodies(&b),
+        vec!["recreated while the delete waited".to_string()]
+    );
 }

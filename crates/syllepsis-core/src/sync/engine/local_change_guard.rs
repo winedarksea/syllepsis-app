@@ -85,10 +85,14 @@ impl SyncEngine {
     ) -> CoreResult<()> {
         match self.current_local_hash(path)? {
             Some(current) if Some(&current) != planned_local_hash => {
-                if is_note_md(path) {
-                    // The sidecar was reconciled before this edit; refresh it so the pushed pair
-                    // agrees.
-                    self.reconcile_note_sidecar(path, state, remote_all, report)?;
+                // The sidecar was reconciled before this edit; refresh it so the pushed pair
+                // agrees. Saved again meanwhile: let the next pass push the settled pair.
+                if is_note_md(path)
+                    && self.reconcile_note_sidecar(path, state, remote_all, report)?
+                        == LocalApplyOutcome::ChangedDuringPass
+                {
+                    report.defer(path, DeferralReason::LocalEditDuringPass);
+                    return Ok(());
                 }
                 self.push_file(path, state)?;
                 self.push_sidecar_of(path, state)?;
@@ -107,8 +111,16 @@ impl SyncEngine {
                 }
                 self.forget_sidecar(path, state, true)?;
             }
-            // Already gone locally: nothing to trash, only the bookkeeping to drop.
-            None => self.drop_sidecar(path, state, true)?,
+            // Already gone locally: nothing to trash, only the sidecar and bookkeeping to drop.
+            None => {
+                if self.unlink_local_sidecar_if_note_absent(path)?
+                    == LocalApplyOutcome::ChangedDuringPass
+                {
+                    report.defer(path, DeferralReason::LocalEditDuringPass);
+                    return Ok(());
+                }
+                self.forget_sidecar(path, state, true)?;
+            }
         }
         state.forget(path);
         report.deleted_local.push(path.to_string());

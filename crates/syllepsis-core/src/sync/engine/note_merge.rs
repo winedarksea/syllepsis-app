@@ -86,7 +86,11 @@ impl SyncEngine {
         // Step 2 reconciled the sidecar from the body on disk then; an editor save since would be
         // missing from it, and the merge below renders `doc.text()` over the note file, so fold
         // the current body in first or that save is overwritten and kept nowhere.
-        self.reconcile_note_sidecar(path, state, remote_all, report)?;
+        if self.reconcile_note_sidecar(path, state, remote_all, report)?
+            == LocalApplyOutcome::ChangedDuringPass
+        {
+            return Ok(BothSidesChangedOutcome::Deferred);
+        }
         let sidecar_rel = sidecar_rel_path(path).expect("merge target is a note");
         let sidecar_full = self.full(&sidecar_rel);
         let local_bytes = std::fs::read(self.full(path))?;
@@ -157,10 +161,12 @@ impl SyncEngine {
         note.body = doc.text();
         let sidecar_snapshot = doc.snapshot()?;
         let serialized = frontmatter::serialize_note(&note)?;
+        // Resolved like `current_local_hash`, so the file guarded is the file written.
+        let live_path = self.full_contained(path)?;
         let outcome = self.apply_local_if_unchanged(path, Some(&local_hash), &mut || {
             self.write_conflict_copies_locally(&conflict_copies)?;
             write_atomic(&sidecar_full, &sidecar_snapshot)?;
-            write_atomic(&self.full(path), serialized.as_bytes())
+            write_atomic(&live_path, serialized.as_bytes())
         })?;
         if outcome == LocalApplyOutcome::ChangedDuringPass {
             return Ok(BothSidesChangedOutcome::Deferred);
@@ -242,9 +248,10 @@ impl SyncEngine {
             (remote_bytes, local_bytes)
         };
         let copies = [conflict_copy_of_bytes(path, &self.conflict_marker, &loser)?];
+        let live_path = self.full_contained(path)?;
         let outcome = self.apply_local_if_unchanged(path, Some(&local_hash), &mut || {
             self.write_conflict_copies_locally(&copies)?;
-            write_atomic(&self.full(path), &winner)
+            write_atomic(&live_path, &winner)
         })?;
         if outcome == LocalApplyOutcome::ChangedDuringPass {
             return Ok(outcome);

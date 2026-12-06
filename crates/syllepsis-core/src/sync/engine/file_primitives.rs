@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
+use super::local_apply_gate::LocalApplyOutcome;
 use super::SyncEngine;
 use crate::error::{CoreError, CoreResult};
 use crate::markdown::frontmatter;
@@ -88,19 +89,20 @@ impl SyncEngine {
             .is_ok_and(|doc| doc.text() == note.body))
     }
 
-    /// Remove a note's sidecar locally and (when `from_remote`) on the remote, forgetting its state.
-    pub(super) fn drop_sidecar(
+    /// Unlink the local sidecar of a note that is absent locally, under the gate and only while the
+    /// note is still absent: a sidecar is never removed beside a live note. Non-notes have no
+    /// sidecar, but the absence check still tells the caller whether the file reappeared.
+    pub(super) fn unlink_local_sidecar_if_note_absent(
         &self,
         note_path: &str,
-        state: &mut SyncState,
-        from_remote: bool,
-    ) -> CoreResult<()> {
-        self.unlink_local_sidecar(note_path)?;
-        self.forget_sidecar(note_path, state, from_remote)
+    ) -> CoreResult<LocalApplyOutcome> {
+        self.apply_local_if_unchanged(note_path, None, &mut || {
+            self.unlink_local_sidecar(note_path)
+        })
     }
 
-    /// Unlink a note's local sidecar — the local half of [`Self::drop_sidecar`], for gated applies.
-    /// The sidecar is derived from the note's markdown, so it is unlinked, not trashed.
+    /// Unlink a note's local sidecar. Call only inside a gated apply. The sidecar is derived from
+    /// the note's markdown, so it is unlinked, not trashed.
     pub(super) fn unlink_local_sidecar(&self, note_path: &str) -> CoreResult<()> {
         if !is_note_md(note_path) {
             return Ok(());
@@ -111,8 +113,8 @@ impl SyncEngine {
         Ok(())
     }
 
-    /// Forget a note's sidecar state and (when `from_remote`) delete it remotely — the half of
-    /// [`Self::drop_sidecar`] that leaves local files alone.
+    /// Forget a note's sidecar state and (when `from_remote`) delete it remotely; local files are
+    /// left alone (see [`Self::unlink_local_sidecar`]).
     pub(super) fn forget_sidecar(
         &self,
         note_path: &str,
