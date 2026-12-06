@@ -97,14 +97,20 @@ pub(super) fn read_oauth_callback_request(
         write_http_response(stream, "404 Not Found", "Not found.")?;
         return Ok(None);
     }
-    write_http_response(
-        stream,
-        "200 OK",
-        "Authorization received. You can close this browser tab and return to Syllepsis.",
-    )?;
+    // Read before replying: a socket the browser has already reset may not report it afterwards.
     let local_address = stream
         .local_addr()
         .map_err(|error| format!("read OAuth callback listener address: {error}"))?;
+    // The state matched, so the auth code is ours: a browser that closed the socket before reading
+    // the confirmation page must not cost the user the authorization (it would be discarded and
+    // the flow would only end at the timeout).
+    if let Err(error) = write_http_response(
+        stream,
+        "200 OK",
+        "Authorization received. You can close this browser tab and return to Syllepsis.",
+    ) {
+        tracing::debug!(error = %error, "OAuth callback received; confirmation page not delivered");
+    }
     Ok(Some(format!("http://{local_address}{request_target}")))
 }
 

@@ -108,9 +108,7 @@ impl SyncEngine {
         report: &mut SyncReport,
     ) -> CoreResult<()> {
         if is_note_md(path) {
-            // Step 1 reconciled the sidecar before this edit; fold the edit in first or the merge
-            // would start from the pre-edit body and drop it.
-            self.reconcile_note_sidecar(path, report)?;
+            // `merge_note` folds this edit into the sidecar before merging.
             if self.merge_note(path, remote_all, state, report)? {
                 report.merged.push(path.to_string());
             } else {

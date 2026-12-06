@@ -237,11 +237,20 @@ impl SyncConfig {
     /// Zero disables the skew allowance; negative skew is meaningless.
     pub const EXTERNAL_EDIT_SKEW_SECS_RANGE: RangeInclusive<i64> = 0..=3_600;
 
+    /// A fraction outside 0..=1 (or NaN) would silently disable the mass-deletion guard.
+    pub const MAX_LOCAL_DELETION_FRACTION_RANGE: RangeInclusive<f64> = 0.0..=1.0;
+
     pub fn validate(&self) -> Result<(), ConfigValidationError> {
         require_within(
             "sync.external_edit_skew_secs",
             self.external_edit_skew_secs,
             &Self::EXTERNAL_EDIT_SKEW_SECS_RANGE,
+        )?;
+        require_within(
+            "sync.local_deletion_guard.max_local_deletion_fraction_per_pass",
+            self.local_deletion_guard
+                .max_local_deletion_fraction_per_pass,
+            &Self::MAX_LOCAL_DELETION_FRACTION_RANGE,
         )
     }
 }

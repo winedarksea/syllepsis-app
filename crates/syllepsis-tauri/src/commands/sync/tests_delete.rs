@@ -121,6 +121,44 @@ fn deleting_notebook_removes_human_readable_folder_and_leaves_other_notebooks() 
 }
 
 #[test]
+fn deleting_notebook_also_removes_its_folders_under_earlier_names() {
+    let mut store = store_with_two_notebooks();
+    // Uploaded before `_book.md`'s name was edited, and under the pre-suffix `{name}/` layout.
+    for (path, bytes) in [
+        (
+            "Syllepsis/Trip-book-1aa/_book.md",
+            human_readable_book_file("book-1aa"),
+        ),
+        ("Syllepsis/Trip-book-1aa/Days/one.md", b"old".to_vec()),
+        (
+            "Syllepsis/Field Notes/_book.md",
+            human_readable_book_file("book-1aa"),
+        ),
+        ("Syllepsis/Field Notes/first.md", b"older".to_vec()),
+        // A note file that happens to be called `_book.md` deep inside another notebook is not a
+        // notebook folder of its own.
+        (
+            "Syllepsis/Other-book-2bb/Deep/_book.md",
+            human_readable_book_file("book-1aa"),
+        ),
+    ] {
+        store.put(path, &bytes).unwrap();
+    }
+
+    delete_notebook_cloud_copies(&mut store, "book-1aa", HUMAN_READABLE_ROOT).unwrap();
+
+    let remaining: Vec<&String> = store.objects().keys().collect();
+    assert_eq!(
+        remaining,
+        vec![
+            "Syllepsis/Other-book-2bb/Deep/_book.md",
+            "Syllepsis/Other-book-2bb/_book.md",
+            "syllepsis-sync/books/book-2bb/notes/note-b/patches/1.loro_patch",
+        ]
+    );
+}
+
+#[test]
 fn deleting_notebook_refuses_human_readable_folder_owned_by_another_notebook() {
     let mut store = store_with_two_notebooks();
     store

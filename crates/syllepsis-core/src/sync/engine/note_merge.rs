@@ -57,6 +57,10 @@ impl SyncEngine {
         state: &mut SyncState,
         report: &mut SyncReport,
     ) -> CoreResult<bool> {
+        // Step 1 reconciled the sidecar from the body on disk then; an editor save since would be
+        // missing from it, and the merge below renders `doc.text()` over the note file, so fold
+        // the current body in first or that save is overwritten and kept nowhere.
+        self.reconcile_note_sidecar(path, report)?;
         let sidecar_rel = sidecar_rel_path(path).expect("merge target is a note");
         let sidecar_full = self.full(&sidecar_rel);
         let local_bytes = std::fs::read(self.full(path))?;

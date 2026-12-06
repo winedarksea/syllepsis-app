@@ -86,21 +86,23 @@ pub struct SyncProviderDescriptor {
     pub kind: SyncProviderKind,
     /// Whether connecting needs OAuth / a token (vs. a local path).
     pub requires_auth: bool,
-    /// Whether a working `impl SyncProvider` exists in this build. Only the local folder provider
-    /// is wired into the core today; the cloud HTTP providers are declared here for the UI roadmap
-    /// but not yet implemented (kept honest per AGENTS.md — no pretend fallbacks).
+    /// Whether a working `impl SyncProvider` exists for this target. The core implements only the
+    /// local folder provider; a shell that wires a cloud provider itself (the Tauri app builds
+    /// Google Drive on OpenDAL) sets this to `true` for that id before serving the list, so the
+    /// flag always describes the running build (kept honest per AGENTS.md — no pretend support).
     pub implemented: bool,
 }
 
 /// Stable id of the built-in local-folder sync provider.
 pub const LOCAL_FOLDER_ID: &str = "local_folder";
-/// Stable id of the (planned) Google Drive provider.
+/// Stable id of the Google Drive provider (implemented by the Tauri shell, not the core).
 pub const GOOGLE_DRIVE_ID: &str = "google_drive";
 /// Stable id of the (planned) GitHub provider.
 pub const GITHUB_ID: &str = "github";
 
-/// Every sync target the app advertises. Downloaded/authorized lazily; presence here does not imply
-/// a connection is configured.
+/// Every sync target the app advertises, with `implemented` describing the core alone (see
+/// [`SyncProviderDescriptor::implemented`]). Downloaded/authorized lazily; presence here does not
+/// imply a connection is configured.
 pub fn provider_descriptors() -> Vec<SyncProviderDescriptor> {
     vec![
         SyncProviderDescriptor {
@@ -132,7 +134,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn local_folder_is_the_only_implemented_provider_today() {
+    fn core_implements_only_the_local_folder_provider() {
         let descriptors = provider_descriptors();
         let implemented: Vec<&str> = descriptors
             .iter()
@@ -140,7 +142,8 @@ mod tests {
             .map(|d| d.id.as_str())
             .collect();
         assert_eq!(implemented, vec![LOCAL_FOLDER_ID]);
-        // Cloud providers are advertised for the UI but honestly flagged unimplemented.
+        // Cloud providers are advertised; a shell that wires one flips its flag (Tauri does so
+        // for Google Drive in `commands::sync::folder_sync`).
         assert!(descriptors
             .iter()
             .any(|d| d.id == GOOGLE_DRIVE_ID && !d.implemented));

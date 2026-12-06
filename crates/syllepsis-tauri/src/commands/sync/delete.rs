@@ -1,5 +1,5 @@
 //! Deleting the current notebook and cleaning up its cloud copies (the human-readable
-//! `/Syllepsis/{name}-{id8}/` folder and the legacy `syllepsis-sync/books/{book_id}/` prefix).
+//! `/Syllepsis/{name}-{id tail}/` folder and the legacy `syllepsis-sync/books/{book_id}/` prefix).
 
 use super::*;
 use crate::book_lock::lock_book;
@@ -54,7 +54,7 @@ pub fn delete_current_book(
         &book_root,
         &book_id,
         &human_readable_remote_root,
-    );
+    )?;
 
     *state.file_watcher.lock().unwrap() = None;
     crate::commands::book::forget_tracked_book(app, book_path.clone())?;
@@ -75,8 +75,10 @@ fn delete_cloud_copies_for_providers_with_sync_state(
     book_root: &Path,
     book_id: &str,
     human_readable_remote_root: &str,
-) -> Vec<DeleteBookCloudCleanupOutcome> {
-    cloud_providers_with_sync_state_for_book(book_root)
+) -> Result<Vec<DeleteBookCloudCleanupOutcome>, String> {
+    // Before anything is deleted: an unreadable provider marker must stop the delete, not leave a
+    // cloud copy behind unreported.
+    Ok(cloud_providers_with_sync_state_for_book(book_root)?
         .into_iter()
         .map(|provider| {
             let connected = match credentials_for(state, &provider) {
@@ -121,22 +123,66 @@ fn delete_cloud_copies_for_providers_with_sync_state(
                 },
             }
         })
-        .collect()
+        .collect())
 }
 
 /// Deletes both cloud layouts of one notebook. `human_readable_remote_root` is the
-/// `cloud_book_sync_root` value (`/Syllepsis/{name}-{id8}/`); the store's root is `/`.
+/// `cloud_book_sync_root` value (`/Syllepsis/{name}-{id tail}/`); the store's root is `/`.
+///
+/// The human-readable folder is named from the notebook's *current* name, but `_book.md` is
+/// user-editable and earlier layouts named folders differently, so this notebook may also own
+/// folders under other names. Those are found by identity (their `_book.md` names this
+/// `book_id`), not by recomputing a name; otherwise they would survive the delete and
+/// `list_cloud_books` would keep offering the deleted notebook.
 pub(super) fn delete_notebook_cloud_copies<S: CloudNotebookObjectStore>(
     store: &mut S,
     book_id: &str,
     human_readable_remote_root: &str,
 ) -> Result<usize, String> {
-    // Verify before deleting anything, so a refusal leaves both layouts untouched.
-    let human_readable_prefix =
-        verify_human_readable_cloud_copy_is_ours(store, book_id, human_readable_remote_root)?;
-    let legacy_deleted = delete_legacy_managed_cloud_objects(store, book_id)?;
-    let human_readable_deleted = delete_every_object_under_prefix(store, human_readable_prefix)?;
-    Ok(legacy_deleted + human_readable_deleted)
+    // Verify and discover before deleting anything, so a refusal leaves both layouts untouched.
+    let mut human_readable_prefixes = BTreeSet::from([verify_human_readable_cloud_copy_is_ours(
+        store,
+        book_id,
+        human_readable_remote_root,
+    )?
+    .to_string()]);
+    human_readable_prefixes.extend(human_readable_folders_owned_by_book(store, book_id)?);
+    let mut deleted = delete_legacy_managed_cloud_objects(store, book_id)?;
+    for prefix in &human_readable_prefixes {
+        deleted += delete_every_object_under_prefix(store, prefix)?;
+    }
+    Ok(deleted)
+}
+
+/// Every `Syllepsis/{folder}/` whose `_book.md` names `book_id`. Only a `_book.md` directly inside
+/// a single folder under the cloud root marks a notebook folder; a folder whose `_book.md` is
+/// unparseable or names another notebook is not ours and is left alone. A failed read is an error,
+/// so a network fault cannot make the delete silently skip a copy.
+fn human_readable_folders_owned_by_book<S: CloudNotebookObjectStore>(
+    store: &S,
+    book_id: &str,
+) -> Result<Vec<String>, String> {
+    let entries = store
+        .list(HUMAN_READABLE_CLOUD_ROOT, ManagedObjectListDepth::Recursive)
+        .map_err(|error| {
+            format!("list cloud notebooks under {HUMAN_READABLE_CLOUD_ROOT}: {error}")
+        })?;
+    let mut owned = Vec::new();
+    for entry in entries {
+        let Some(folder_prefix) = entry.path.strip_suffix(HUMAN_READABLE_BOOK_META_SUFFIX) else {
+            continue;
+        };
+        if ensure_single_notebook_folder_under_cloud_root(folder_prefix).is_err() {
+            continue;
+        }
+        let Some(bytes) = store.read_if_exists(&entry.path)? else {
+            continue;
+        };
+        if check_remote_book_identity(Some(&bytes), book_id).is_ok() {
+            owned.push(folder_prefix.to_string());
+        }
+    }
+    Ok(owned)
 }
 
 /// Post-upload legacy cleanup. Does NOT take `sync_lock`: the upload pass calls it while holding it.

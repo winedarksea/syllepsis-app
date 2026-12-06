@@ -1,8 +1,11 @@
 use super::*;
+use crate::error::CoreResult;
 use crate::model::ObjectType;
 use crate::storage::{Book, NoteStore};
 use crate::sync::cloud_index::IndexedLocalFolderSync;
 use crate::sync::{actor_id_for, LocalFolderSync};
+use chrono::Utc;
+use std::path::Path;
 use std::sync::atomic::Ordering::Relaxed;
 
 /// One device: a book dir plus a freshly-built engine sharing the given remote folder.

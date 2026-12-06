@@ -30,7 +30,20 @@ pub fn sync_status(state: State<AppState>) -> Result<SyncStatusDto, String> {
 /// The sync targets the app knows how to offer (for the settings UI). No open book required.
 #[tauri::command]
 pub fn sync_provider_descriptors() -> Vec<SyncProviderDescriptor> {
-    app::provider_descriptors()
+    descriptors_marking_shell_wired_cloud_providers(app::provider_descriptors())
+}
+
+/// The core flags only what the core implements; this shell also wires every provider in
+/// `cloud_descriptors()` through OpenDAL, so those ids are implemented in this build.
+pub(super) fn descriptors_marking_shell_wired_cloud_providers(
+    mut descriptors: Vec<SyncProviderDescriptor>,
+) -> Vec<SyncProviderDescriptor> {
+    for descriptor in &mut descriptors {
+        if descriptor_for(&descriptor.id).is_ok() {
+            descriptor.implemented = true;
+        }
+    }
+    descriptors
 }
 
 #[tauri::command]
