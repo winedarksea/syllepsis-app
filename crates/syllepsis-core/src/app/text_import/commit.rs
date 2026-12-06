@@ -184,7 +184,14 @@ fn plan_text_import_commit(
         );
         note.body = item.body.clone();
         note.categories = categories_for_item(item);
-        apply_frontmatter(&mut note, request.frontmatter.as_ref());
+        // Status and aliases describe the whole source file, so only the first committed note
+        // carries them; the others are fragments of it. Tags and dates apply to every note.
+        let is_first_committed_note = notes.is_empty();
+        apply_frontmatter(
+            &mut note,
+            request.frontmatter.as_ref(),
+            is_first_committed_note,
+        );
         for category in &note.categories {
             category_plan
                 .require(book, category, category, IMPLICIT_CATEGORY_HEADING_LEVEL)
@@ -309,7 +316,13 @@ fn intended_category_start(item: &TextImportPreviewItem) -> Option<String> {
 
 /// Apply mapped Obsidian frontmatter to a note being committed. Falls back to `now` for missing
 /// dates so `created`/`updated` stay populated exactly as before when no frontmatter is present.
-fn apply_frontmatter(note: &mut Note, frontmatter: Option<&TextImportFrontmatter>) {
+/// `is_first_committed_note` gates status and aliases: copying a file-level "Also known as" into
+/// every fragment of a split file would mislabel all of them.
+fn apply_frontmatter(
+    note: &mut Note,
+    frontmatter: Option<&TextImportFrontmatter>,
+    is_first_committed_note: bool,
+) {
     let now = Utc::now();
     let Some(fm) = frontmatter else {
         note.metadata.dates.created = now;
@@ -318,13 +331,16 @@ fn apply_frontmatter(note: &mut Note, frontmatter: Option<&TextImportFrontmatter
     };
     note.metadata.dates.created = fm.created.unwrap_or(now);
     note.metadata.dates.updated = fm.updated.or(fm.created).unwrap_or(now);
-    if fm.status.is_some() {
-        note.metadata.status = fm.status;
-    }
     for tag in &fm.tags {
         if !tag.trim().is_empty() && !note.categories.contains(tag) {
             note.categories.push(tag.clone());
         }
+    }
+    if !is_first_committed_note {
+        return;
+    }
+    if fm.status.is_some() {
+        note.metadata.status = fm.status;
     }
     if !fm.aliases.is_empty() && note.summary.trim().is_empty() {
         note.summary = format!("Also known as: {}", fm.aliases.join(", "));

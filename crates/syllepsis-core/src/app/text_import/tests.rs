@@ -163,7 +163,7 @@ fn commit_merges_extra_item_categories() {
 }
 
 #[test]
-fn commit_applies_frontmatter_to_every_note() {
+fn commit_applies_frontmatter_tags_and_dates_to_every_note() {
     use crate::model::NoteStatus;
     let dir = tempdir().unwrap();
     let book = Book::create(dir.path().join("book"), "Book").unwrap();
@@ -184,7 +184,7 @@ fn commit_applies_frontmatter_to_every_note() {
     )
     .unwrap();
     assert_eq!(report.imported.len(), 2);
-    for id in &report.imported {
+    for (position, id) in report.imported.iter().enumerate() {
         let note = book.store.read_note(&NoteId::parse(id).unwrap()).unwrap();
         assert_eq!(
             note.metadata.dates.created,
@@ -194,10 +194,16 @@ fn commit_applies_frontmatter_to_every_note() {
             note.metadata.dates.updated,
             Utc.with_ymd_and_hms(2023, 6, 2, 0, 0, 0).unwrap()
         );
-        assert_eq!(note.metadata.status, Some(NoteStatus::Active));
         assert!(note.categories.contains(&"project-alpha".to_string()));
         assert!(note.categories.contains(&"idea".to_string()));
-        assert_eq!(note.summary, "Also known as: Alt Name");
+        // Status and aliases are file-level, so only the first note carries them.
+        if position == 0 {
+            assert_eq!(note.metadata.status, Some(NoteStatus::Active));
+            assert_eq!(note.summary, "Also known as: Alt Name");
+        } else {
+            assert_eq!(note.metadata.status, None);
+            assert!(note.summary.is_empty());
+        }
     }
     assert!(report
         .created_categories
@@ -252,4 +258,63 @@ fn commit_chains_imported_notes_in_order() {
         second.prior.as_ref().unwrap().target,
         PriorRef::Note(ref id) if id == &first.id
     ));
+}
+
+#[test]
+fn heading_keeps_hashes_that_are_not_a_closing_sequence() {
+    // "C#" has no space before its trailing hash, so CommonMark keeps it as title text.
+    assert_eq!(
+        parse_heading("# Learning C#"),
+        Some((1, "Learning C#".to_string()))
+    );
+    assert_eq!(parse_heading("## F# ##"), Some((2, "F#".to_string())));
+    assert_eq!(
+        parse_heading("### Title ###  "),
+        Some((3, "Title".to_string()))
+    );
+    assert_eq!(parse_heading("# Tab\t##"), Some((1, "Tab".to_string())));
+}
+
+#[test]
+fn heading_of_only_hashes_is_empty_not_a_stray_hash() {
+    assert_eq!(parse_heading("# #"), Some((1, String::new())));
+    assert_eq!(parse_heading("## ###"), Some((2, String::new())));
+}
+
+#[test]
+fn commit_applies_status_and_aliases_only_to_first_note() {
+    use crate::model::NoteStatus;
+    let dir = tempdir().unwrap();
+    let book = Book::create(dir.path().join("book"), "Book").unwrap();
+    let input = "---\ncreated: 2023-05-01\ntags:\n  - idea\naliases:\n  - Alt Name\nstatus: done\n---\nFirst note.\n\nSecond note.";
+    let preview = preview_text_import(input, &defaults(TextImportSplitMode::Paragraph));
+    let report = commit_text_import(
+        &book,
+        TextImportCommitRequest {
+            items: preview.items,
+            categories: preview.categories,
+            placement: TextImportPlacement::Unsorted,
+            frontmatter: preview.frontmatter,
+        },
+    )
+    .unwrap();
+    assert_eq!(report.imported.len(), 2);
+    let first = book
+        .store
+        .read_note(&NoteId::parse(&report.imported[0]).unwrap())
+        .unwrap();
+    let second = book
+        .store
+        .read_note(&NoteId::parse(&report.imported[1]).unwrap())
+        .unwrap();
+    assert_eq!(first.metadata.status, Some(NoteStatus::Done));
+    assert_eq!(first.summary, "Also known as: Alt Name");
+    // Fragments keep the shared tags and dates but not the file-level status or aliases.
+    assert_eq!(second.metadata.status, None);
+    assert!(second.summary.is_empty());
+    assert!(second.categories.contains(&"idea".to_string()));
+    assert_eq!(
+        second.metadata.dates.created,
+        Utc.with_ymd_and_hms(2023, 5, 1, 0, 0, 0).unwrap()
+    );
 }

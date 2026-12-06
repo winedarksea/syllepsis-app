@@ -548,7 +548,25 @@ fn parse_heading(line: &str) -> Option<(u8, String)> {
     {
         return None;
     }
-    Some((hashes as u8, rest.trim_matches('#').trim().to_string()))
+    Some((hashes as u8, strip_closing_hash_sequence(rest).to_string()))
+}
+
+/// CommonMark only treats trailing `#`s as a closing sequence when a space or tab precedes them
+/// (`# Title ##`). Stripping them unconditionally mangled `# Learning C#` into "Learning C".
+/// `content` is already trimmed; the result is trimmed too.
+fn strip_closing_hash_sequence(content: &str) -> &str {
+    let without_trailing_hashes = content.trim_end_matches('#');
+    if without_trailing_hashes.len() == content.len() {
+        return content;
+    }
+    // A heading made only of hashes ("# #") is empty, not a title of "#".
+    if without_trailing_hashes.is_empty() {
+        return "";
+    }
+    if without_trailing_hashes.ends_with([' ', '\t']) {
+        return without_trailing_hashes.trim_end();
+    }
+    content
 }
 
 fn first_heading(text: &str) -> Option<(u8, String)> {

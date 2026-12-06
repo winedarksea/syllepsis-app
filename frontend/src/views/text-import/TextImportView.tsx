@@ -386,9 +386,15 @@ export function TextImportView() {
                     {preview.categories.length} detected section{preview.categories.length === 1 ? '' : 's'}.
                   </p>
                   {frontmatterSummary(preview.frontmatter) && (
-                    <p className="ti-frontmatter-summary">
-                      Frontmatter: {frontmatterSummary(preview.frontmatter)}
-                    </p>
+                    <>
+                      <p className="ti-frontmatter-summary">
+                        Frontmatter: {frontmatterSummary(preview.frontmatter)}
+                      </p>
+                      <p className="ti-frontmatter-summary">
+                        Tags and dates apply to every note. Status and aliases apply to the first
+                        note only.
+                      </p>
+                    </>
                   )}
                   {commitLockReason && <p className="ti-warning">{commitLockReason}</p>}
                 </div>
