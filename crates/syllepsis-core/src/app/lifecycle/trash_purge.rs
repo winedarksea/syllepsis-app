@@ -19,6 +19,10 @@ pub struct TrashPurgeOutcome {
     pub skipped_awaiting_confirmation_delay: Vec<String>,
     /// Notes whose pending lock removal became due and was applied by the scheduled sweep.
     pub unlocked: Vec<String>,
+    /// Set when `cleanup.deletion_delay_days` failed validation (e.g. a hand-edited 0): the
+    /// delay-based purge of the Trash and the sync trash was refused, and this is the reason.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deletion_delay_rejected: Option<String>,
 }
 
 /// The scheduled lifecycle sweep as of `now`, run on startup (and on demand): applies lock
@@ -33,8 +37,12 @@ pub fn purge_expired(book: &Book, now: DateTime<Utc>) -> CoreResult<TrashPurgeOu
     let delay = deletion_delay(book);
     let mut outcome = purge_notes_where(book, now, |note| is_due_for_purge(note, delay, now))?;
     outcome.unlocked = unlocked;
-    // Files a sync pass moved aside for a remote deletion share the same retention window; an
-    // unrepresentable delay means "never purge", same as for notes.
+    outcome.deletion_delay_rejected = deletion_delay_refusal(book);
+    if let Some(refusal) = &outcome.deletion_delay_rejected {
+        tracing::warn!("trash purge kept every trashed note: {refusal}");
+    }
+    // Files a sync pass moved aside for a remote deletion share the same retention window; a
+    // refused delay means "never purge", same as for notes.
     if let Some(retention) = delay {
         crate::sync::purge_expired_sync_trash(&book.root, retention, now)?;
     }
@@ -111,10 +119,23 @@ fn purge_notes_where(
     Ok(outcome)
 }
 
-/// The configured deletion delay, or `None` when it is too large to represent: such a delay means
-/// "never purge" rather than a panic in the startup purge.
+/// The configured deletion delay, or `None` ("never purge") when it fails validation.
+/// `_config.yaml` is loaded unvalidated, so a hand-edited 0 would otherwise purge the whole Trash
+/// on the next open, and a huge value would overflow chrono's date range.
 pub(super) fn deletion_delay(book: &Book) -> Option<Duration> {
+    if deletion_delay_refusal(book).is_some() {
+        return None;
+    }
     Duration::try_days(i64::from(book.config.cleanup.deletion_delay_days))
+}
+
+/// Why the configured deletion delay is refused, or `None` when it is within the accepted range.
+fn deletion_delay_refusal(book: &Book) -> Option<String> {
+    book.config
+        .cleanup
+        .validate_deletion_delay_days()
+        .err()
+        .map(|error| format!("{error}; the delay-based purge is skipped until it is fixed"))
 }
 
 /// When a note marked at `marked_at` becomes due, or `None` if that instant is unrepresentable
@@ -142,3 +163,7 @@ fn is_due_for_purge(note: &Note, delay: Option<Duration>, now: DateTime<Utc>) ->
         .is_some_and(|vanish| now >= vanish);
     deletion_due || vanish_due
 }
+
+#[cfg(test)]
+#[path = "trash_purge_tests.rs"]
+mod tests;

@@ -1,6 +1,7 @@
 use super::*;
 
 mod orphan_references;
+mod orphan_sweep_sources;
 
 fn book() -> (tempfile::TempDir, Book) {
     let directory = tempfile::tempdir().unwrap();

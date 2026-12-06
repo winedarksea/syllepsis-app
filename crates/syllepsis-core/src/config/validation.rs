@@ -97,15 +97,21 @@ impl CleanupConfig {
             self.default_vanish_days,
             &Self::DEFAULT_VANISH_DAYS_RANGE,
         )?;
-        require_within(
-            "cleanup.deletion_delay_days",
-            self.deletion_delay_days,
-            &Self::DELETION_DELAY_DAYS_RANGE,
-        )?;
+        self.validate_deletion_delay_days()?;
         require_within(
             "cleanup.todo_archive_days",
             self.todo_archive_days,
             &Self::TODO_ARCHIVE_DAYS_RANGE,
+        )
+    }
+
+    /// The deletion delay alone. The trash purge checks it on every run because `_config.yaml`
+    /// is loaded without validation, and a hand-edited bad value must not purge anything.
+    pub fn validate_deletion_delay_days(&self) -> Result<(), ConfigValidationError> {
+        require_within(
+            "cleanup.deletion_delay_days",
+            self.deletion_delay_days,
+            &Self::DELETION_DELAY_DAYS_RANGE,
         )
     }
 }

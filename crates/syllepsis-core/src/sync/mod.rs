@@ -48,7 +48,10 @@ pub use provider::{
     SyncProviderKind, GITHUB_ID, GOOGLE_DRIVE_ID, LOCAL_FOLDER_ID,
 };
 pub use state::{SyncState, SyncedFile};
-pub use trash::{move_to_sync_trash, purge_expired_sync_trash, sync_trash_dir, SYNC_TRASH_DIR};
+pub use trash::{
+    list_sync_trash_entries, move_to_sync_trash, purge_expired_sync_trash, sync_trash_dir,
+    SyncTrashEntry, SYNC_TRASH_DIR,
+};
 
 use std::path::Path;
 
