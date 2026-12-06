@@ -633,7 +633,8 @@ impl SyncEngine {
     }
 }
 
-mod conflict_copy;
+// Visible to the rest of `sync`: managed cloud sync keeps locked-note conflict copies the same way.
+pub(super) mod conflict_copy;
 mod local_change_guard;
 mod note_merge;
 

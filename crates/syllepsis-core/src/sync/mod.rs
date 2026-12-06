@@ -38,7 +38,7 @@ pub use cloud_index::{
 pub use engine::{SyncEngine, SyncReport};
 pub use local_folder::{content_revision, LocalFolderSync};
 pub use managed::{
-    BookManifest, ManagedCloudReport, ManagedCloudSyncEngine, ManagedCloudSyncState,
+    BookManifest, ManagedCloudReport, ManagedCloudSyncEngine, ManagedCloudSyncState, WholeNoteBase,
     ManagedObjectEntry, ManagedObjectListDepth, ManagedObjectStore, MemoryManagedObjectStore,
 };
 pub use paths::{contained_join, is_containable_segment};

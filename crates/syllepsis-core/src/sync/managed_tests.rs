@@ -9,6 +9,18 @@ use std::path::PathBuf;
 #[path = "managed_lock_state_tests.rs"]
 mod lock_state;
 #[cfg(feature = "loro")]
+#[path = "managed_lock_transition_tests.rs"]
+mod lock_transition;
+#[cfg(feature = "loro")]
+#[path = "managed_locked_exchange_tests.rs"]
+mod locked_exchange;
+#[cfg(feature = "loro")]
+#[path = "managed_locked_test_helpers.rs"]
+mod locked_helpers;
+#[cfg(feature = "loro")]
+#[path = "managed_manifest_cache_tests.rs"]
+mod manifest_cache;
+#[cfg(feature = "loro")]
 #[path = "managed_safety_tests.rs"]
 mod safety;
 

@@ -18,6 +18,15 @@ Example configuration:
 
 Notes flagged **excluded from publish** (including via the **Private** preset; see [privacy-security.md](privacy-security.md)) are excluded from the GitHub publish but included in the Google Drive backup.
 
+### PIN-locked notes in managed cloud sync
+
+PIN-locked notes sync through managed cloud. Their body is ciphertext with nonces in the frontmatter, so they cannot use the Loro patch log. Instead, each change uploads the note's stored file exactly as it is on disk, as an immutable revision (`notes/{ulid}/whole/`). The decrypted body never leaves the device. The book's PIN keycheck (`_pinlock.json`, which holds no note content) syncs too, so a new device can open locked notes with the book PIN. Conflicts:
+- **Both sides locked and both changed**: the newer edit (`updated` date) wins. The older version is kept on the device that resolved the conflict as `<note>.conflict-<hash>.md.txt`. To recover it, rename it back to `.md` once the live note is gone.
+- **Locked on one side, plaintext on the other**: the locked version wins. The plaintext version goes to that device's sync trash (`_derived/sync-trash/`), so it is never re-uploaded.
+- **Unlock**: the unlocking device uploads one plaintext revision. Other devices take it, then the Loro log takes over again.
+
+Plaintext Loro patches uploaded before a note was locked stay in the cloud. This is acceptable because the threat model only requires the cloud to be safe at rest. Those patches are also the history an unlocking device rebuilds from. Compaction never snapshots a locked note.
+
 ### Deferred: `exclude_from_cloud_sync`
 
 A fourth capability — opting a note out of the managed cloud sync entirely — is **not yet implemented**. The privacy split intentionally leaves cloud sync untouched: the legacy-`private` migration does **not** set any cloud-sync flag, so legacy private notes keep syncing exactly as they did before.

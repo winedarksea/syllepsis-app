@@ -1,15 +1,10 @@
-//! PIN-locked notes stay out of the Loro patch log; the local state cache is written atomically
-//! and an unreadable cache is rebuilt instead of blocking sync.
+//! PIN-locked notes leave the Loro patch log and travel as whole stored files; the local state
+//! cache is written atomically and an unreadable cache is rebuilt instead of blocking sync.
 
-use super::safety::note_synced_to_second_device;
+use super::locked_helpers::*;
 use super::*;
-use crate::model::ObjectType;
 
-fn test_book_key() -> crate::pinlock::BookKey {
-    crate::pinlock::BookKey::new([7u8; 32], "test0001".to_string())
-}
-
-fn patch_count(remote: &MemoryManagedObjectStore, book: &Book, note: &Note) -> usize {
+pub(super) fn patch_count(remote: &MemoryManagedObjectStore, book: &Book, note: &Note) -> usize {
     let prefix = format!(
         "syllepsis-sync/books/{}/notes/{}/patches/",
         book.metadata.book_id,
@@ -22,59 +17,75 @@ fn patch_count(remote: &MemoryManagedObjectStore, book: &Book, note: &Note) -> u
 }
 
 #[test]
-fn locking_a_synced_note_uploads_no_ciphertext_patch() {
+fn locking_a_synced_note_uploads_its_stored_file_and_no_patch() {
     let tmp = tempfile::tempdir().unwrap();
-    let (a, _b, remote, note) = note_synced_to_second_device(tmp.path());
-    let patches_before_lock = patch_count(&remote, &a, &note);
+    let devices = two_devices(tmp.path());
+    let note = new_plain_note(&devices.a, "before the lock");
+    let remote = sync(&devices.a, MemoryManagedObjectStore::default());
+    let patches_before_lock = patch_count(&remote, &devices.a, &note);
 
-    let mut locked = a.store.read_note(&note.id).unwrap();
-    crate::pinlock::encrypt_note(&mut locked, &test_book_key()).unwrap();
-    a.save_note(&locked).unwrap();
-    let mut engine = ManagedCloudSyncEngine::new(&a, remote, "memory");
-    let report = engine.sync().unwrap();
-    let remote = engine.into_store();
+    lock(&devices.a, &note, &devices.key);
+    edit_locked(&devices.a, &note, &devices.key, "LOCKED-SENTINEL", 1_000);
+    let (report, remote) = sync_reporting(&devices.a, remote);
 
-    assert_eq!(patch_count(&remote, &a, &note), patches_before_lock);
+    assert_eq!(patch_count(&remote, &devices.a, &note), patches_before_lock);
+    assert_eq!(report.uploaded_whole_note_revisions.len(), 1);
+    let uploaded = remote
+        .get(&report.uploaded_whole_note_revisions[0])
+        .unwrap();
     assert_eq!(
-        report.skipped_pin_locked_notes,
-        vec![note.id.as_str().to_string()]
+        uploaded,
+        stored_bytes(&devices.a, &note),
+        "the revision is the stored file, byte for byte"
     );
-    assert_eq!(
-        a.store.read_note(&note.id).unwrap().body,
-        locked.body,
-        "the local ciphertext must be left exactly as saved"
-    );
+    assert!(!cloud_contains(&remote, "LOCKED-SENTINEL"));
 }
 
 #[test]
-fn locked_remote_only_note_is_not_reconstructed_from_loro() {
+fn locked_remote_only_note_is_downloaded_whole_on_a_new_device() {
     let tmp = tempfile::tempdir().unwrap();
-    let a = book_at(tmp.path().join("a"));
-    let mut fresh_device = book_at(tmp.path().join("fresh"));
-    fresh_device.metadata.book_id = a.metadata.book_id.clone();
-    fresh_device.save_metadata().unwrap();
-    let mut note = a.new_note(ObjectType::Note, "diary").unwrap();
-    note.body = "secret".into();
-    crate::pinlock::encrypt_note(&mut note, &test_book_key()).unwrap();
-    a.save_note(&note).unwrap();
+    let devices = two_devices(tmp.path());
+    let note = new_plain_note(&devices.a, "draft");
+    lock(&devices.a, &note, &devices.key);
+    edit_locked(
+        &devices.a,
+        &note,
+        &devices.key,
+        "written while locked",
+        1_000,
+    );
 
-    let remote = ManagedCloudSyncEngine::new(&a, MemoryManagedObjectStore::default(), "memory")
-        .into_store_after_sync()
-        .unwrap();
-    assert_eq!(patch_count(&remote, &a, &note), 0);
-    let mut engine = ManagedCloudSyncEngine::new(&fresh_device, remote, "memory");
-    let report = engine.sync().unwrap();
+    let remote = sync(&devices.a, MemoryManagedObjectStore::default());
+    assert_eq!(patch_count(&remote, &devices.a, &note), 0);
+    let (report, remote) = sync_reporting(&devices.b, remote);
 
     assert!(report.reconstructed_notes.is_empty());
+    assert_eq!(report.downloaded_whole_note_revisions.len(), 1);
+    assert!(report.pinlock_keycheck_transferred);
     assert_eq!(
-        report.skipped_pin_locked_notes,
-        vec![note.id.as_str().to_string()]
+        stored_bytes(&devices.b, &note),
+        stored_bytes(&devices.a, &note)
     );
-    assert!(fresh_device
-        .store
-        .read_note_if_exists(&note.id)
+    // The new device opens it with the book PIN, through the keycheck that came with it.
+    let key_on_b = crate::pinlock::keycheck::verify_pin(&devices.b.root, TEST_PIN).unwrap();
+    assert_eq!(
+        plaintext_on(&devices.b, &note, &key_on_b),
+        "written while locked"
+    );
+    let manifest = ManagedCloudSyncEngine::new(&devices.b, remote, "memory")
+        .load_manifest()
         .unwrap()
-        .is_none());
+        .unwrap();
+    let record = manifest
+        .notes
+        .iter()
+        .find(|record| record.note.id == note.id)
+        .unwrap();
+    assert!(record.note.body.is_empty());
+    assert_eq!(
+        record.whole_note_revision_path.as_deref(),
+        Some(report.downloaded_whole_note_revisions[0].as_str())
+    );
 }
 
 #[test]
