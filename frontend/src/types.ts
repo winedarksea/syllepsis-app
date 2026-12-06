@@ -1445,6 +1445,8 @@ export interface PublishReport {
 
 export interface GitignoreReport {
   excluded_paths: string[];
+  /** Excluded paths just removed from the git index (`git rm --cached`); files stay on disk. */
+  untracked_paths: string[];
 }
 
 // ── Local search API ──

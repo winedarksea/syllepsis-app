@@ -85,7 +85,7 @@ fn commit_is_refused_while_a_merge_conflict_is_unresolved() {
 }
 
 #[test]
-fn note_committed_before_private_is_removed_by_the_next_commit_and_push_waits_for_it() {
+fn note_committed_before_private_is_removed_by_the_next_commit_and_push_still_refuses_its_commit() {
     let Some((_dir, book)) = book_in_own_repository() else {
         return;
     };
@@ -106,9 +106,13 @@ fn note_committed_before_private_is_removed_by_the_next_commit_and_push_waits_fo
     git_stage_commit_with_bin(&book, "git", &[], "drop private note").unwrap();
     assert!(!head_files(&book.root).contains(&diary_file));
     assert!(book.root.join(&diary_file).is_file());
-    // Now push proceeds to git itself (which fails only because there is no remote).
+    // The earlier unpushed commit still carries the note, so push keeps refusing it.
     let error = git_push_with_bin(&book, "git").unwrap_err().to_string();
-    assert!(!error.contains("refusing to push"), "got: {error}");
+    assert!(error.contains("refusing to push"), "got: {error}");
+    assert!(
+        error.contains("\"first\""),
+        "names the carrying commit: {error}"
+    );
 }
 
 #[test]

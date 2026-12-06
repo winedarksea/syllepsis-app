@@ -2,12 +2,13 @@
 //! note preview. One event-stream pipeline serves all three; a [`MarkdownRenderPolicy`] per
 //! surface decides what raw HTML and which link schemes survive ([`super::render_safety`]).
 
-use pulldown_cmark::{html, CodeBlockKind, Event, Options, Parser, Tag, TagEnd};
+use pulldown_cmark::{html, CodeBlockKind, CowStr, Event, Options, Parser, Tag, TagEnd};
 
 use super::links::{self, HeadingIdAllocator, LinkMap};
 use super::render_safety::{
     is_allowed_image_source, is_allowed_link_destination, neutralize_raw_html,
-    sanitize_plugin_html, scrub_unpublished_bare_note_urls, MarkdownRenderPolicy,
+    sanitize_plugin_html, scrub_unpublished_bare_note_urls, strip_heading_attributes,
+    MarkdownRenderPolicy,
 };
 use super::UNPUBLISHED_NOTE_LINK_PLACEHOLDER;
 use crate::config::PageMode;
@@ -172,8 +173,22 @@ fn push_html_with_policy<'a>(
     let mut source_events: Vec<Event<'a>> = Parser::new_ext(markdown, options).collect();
     if policy.escape_raw_html {
         source_events = neutralize_raw_html(source_events, policy.keep_host_note_anchors);
+        source_events = strip_heading_attributes(source_events);
     }
     let is_published_note = |id: &str| link_ctx.is_some_and(|ctx| ctx.resolve(id, None).is_some());
+    // Bare unpublished-note URLs are scrubbed from every text-bearing event a publish emits:
+    // plain text, inline code, and code blocks (before a plugin sees them).
+    let scrub_if_publishing = |text: CowStr<'a>| -> CowStr<'a> {
+        if link_ctx.is_some() {
+            scrub_unpublished_bare_note_urls(
+                text,
+                &is_published_note,
+                UNPUBLISHED_NOTE_LINK_PLACEHOLDER,
+            )
+        } else {
+            text
+        }
+    };
 
     let mut in_code: Option<String> = None; // Some(language) while buffering a fenced block
     let mut code_buf = String::new();
@@ -190,11 +205,8 @@ fn push_html_with_policy<'a>(
                 Event::Text(text) => code_buf.push_str(&text),
                 Event::End(TagEnd::CodeBlock) => {
                     let lang = in_code.take().unwrap_or_default();
-                    events.extend(code_block_events(
-                        lang,
-                        std::mem::take(&mut code_buf),
-                        render_code_block,
-                    ));
+                    let code = scrub_if_publishing(std::mem::take(&mut code_buf).into());
+                    events.extend(code_block_events(lang, code.to_string(), render_code_block));
                 }
                 _ => {} // ignore other events while buffering code
             }
@@ -253,21 +265,14 @@ fn push_html_with_policy<'a>(
                 events.push(Event::End(TagEnd::Heading(level)));
             }
             Event::Text(text) => {
-                let text = if link_ctx.is_some() {
-                    scrub_unpublished_bare_note_urls(
-                        text,
-                        &is_published_note,
-                        UNPUBLISHED_NOTE_LINK_PLACEHOLDER,
-                    )
-                } else {
-                    text
-                };
+                let text = scrub_if_publishing(text);
                 if heading_start_idx.is_some() {
                     heading_text.push_str(&text);
                 }
                 events.push(Event::Text(text));
             }
             Event::Code(text) => {
+                let text = scrub_if_publishing(text);
                 if heading_start_idx.is_some() {
                     heading_text.push_str(&text);
                 }
