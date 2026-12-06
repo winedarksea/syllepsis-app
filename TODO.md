@@ -104,9 +104,9 @@ What is left of the 2026-12-04 and 2026-12-05 review findings after the fix wave
 - **Sync re-hash window (partly fixed).** Pull and DeleteLocal now re-hash the local file first, but a save made between the re-hash and the write can still be lost. The folder pass holds no book lock.
 - **Stale or unreadable cloud-index fragments are still skipped silently** (tauri `commands/sync/object_store.rs`). Puts have no precondition, so a stale index can push over a newer remote edit. Out of scope in every wave.
 - **Loro history after sidecar loss.** Once a sidecar is lost or unreadable, this device's op history is gone. Later device-actor ops on a fresh doc can collide with ids that peers already hold. Fix: give the device a fresh peer id after history loss (sync layer). The folder SyncEngine fallback still reseeds under the device actor.
-- **`worlds()` still fails on one bad file (partly fixed).** Core `storage/store.rs` uses `?` per file. Commentary and categories now skip and report bad files, but worlds do not.
 
 ## Privacy and security
+- **An unreadable category file blocks all git operations** (commit, status, push, pull) and site publish, because its privacy flags are unknown (`app/publish.rs` `categories_refusing_unreadable_files`, added 2026-12-05). This fails closed, but the error says "refusing to publish" even for pull. A pull could also be what repairs the file. Consider a pull-only exemption and clearer wording.
 - **No CSP is set** (`tauri.conf.json` has `"csp": null`). DOMPurify and the picked-file allowlist are the only barriers. Not addressed yet.
 - **Sync can apply a remote lock-mode change directly**, which skips the local confirmation delay. Needs a design decision.
 - **`embeddings/repository.rs` still writes embedding sidecars for notes excluded only through a category.** Fix: use `CategoryPrivacyFlags::note_may_have_search_artifacts`. Pack export also keeps its own copy of the hidden-category logic.
