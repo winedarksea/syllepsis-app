@@ -4,17 +4,25 @@ import type {
   ImportLlmJobResult,
   LlmRouteStatus,
   TextImportLlmChunk,
-  TextImportPreviewItem,
 } from '../../types';
 import type { ChunkSide } from './LlmImportPanel';
 import { pollImportLlmJobUntilDone } from './importLlmJobPolling';
+import {
+  acceptedLlmChunkSource,
+  chunksWithPreviewPositions,
+  keepChunkEntries,
+  unchangedChunkIndices,
+} from './llmChunkSource';
+import type { EditableImportItem } from './previewItemKeys';
 
 const PROMPT_OVERRIDE_KEY = 'syllepsis.import.promptOverride';
 const DEFAULT_CHUNK_MAX_CHARS = 6000;
+/** Re-chunking after a title/body edit waits for typing to pause instead of firing per keystroke. */
+const RECHUNK_AFTER_EDIT_DEBOUNCE_MS = 400;
 
 interface UseImportLlmSplitOptions {
-  /** Current preview items, UI fields stripped. */
-  backendItems: TextImportPreviewItem[];
+  /** Current preview items; only accepted ones are chunked, as currently edited. */
+  items: EditableImportItem[];
   /** Bumped by the view per applied preview; re-chunks even when the item count is unchanged. */
   previewGeneration: number;
   onError: (message: string) => void;
@@ -26,7 +34,7 @@ interface UseImportLlmSplitOptions {
  * AI-assisted chunk splitting for the import preview: chunking, the sequential enqueue+poll run,
  * and the per-chunk side/proposal choices the commit assembly reads.
  */
-export function useImportLlmSplit({ backendItems, previewGeneration, onError, onChoiceEdited }: UseImportLlmSplitOptions) {
+export function useImportLlmSplit({ items, previewGeneration, onError, onChoiceEdited }: UseImportLlmSplitOptions) {
   const [enabled, setEnabled] = useState(false);
   const [routeStatuses, setRouteStatuses] = useState<LlmRouteStatus[]>([]);
   const [promptOverride, setPromptOverride] = useState(
@@ -34,6 +42,10 @@ export function useImportLlmSplit({ backendItems, previewGeneration, onError, on
   );
   const [chunkMaxChars, setChunkMaxChars] = useState(DEFAULT_CHUNK_MAX_CHARS);
   const [chunks, setChunks] = useState<TextImportLlmChunk[] | null>(null);
+  /** The chunk-input key the current `chunks` were built from; null when there are none. */
+  const [chunkedInputKey, setChunkedInputKey] = useState<string | null>(null);
+  /** Mirrors `chunks` for the re-chunk callback, which compares old and new chunk texts. */
+  const chunksRef = useRef<TextImportLlmChunk[] | null>(null);
   const [jobs, setJobs] = useState<Record<number, ImportLlmJobResult>>({});
   const [chunkSides, setChunkSides] = useState<Record<number, ChunkSide>>({});
   const [proposalChecks, setProposalChecks] = useState<Record<number, boolean[]>>({});
@@ -60,7 +72,9 @@ export function useImportLlmSplit({ backendItems, previewGeneration, onError, on
   );
 
   const reset = useCallback(() => {
+    chunksRef.current = null;
     setChunks(null);
+    setChunkedInputKey(null);
     setJobs({});
     setChunkSides({});
     setProposalChecks({});
@@ -71,23 +85,60 @@ export function useImportLlmSplit({ backendItems, previewGeneration, onError, on
     api.clearImportLlmJobs().catch(() => undefined);
   }, []);
 
-  const itemCount = backendItems.length;
+  const chunkSource = useMemo(() => acceptedLlmChunkSource(items), [items]);
+  const chunkInputKey = `${previewGeneration}|${chunkMaxChars}|${chunkSource.signature}`;
+  const acceptedItemCount = chunkSource.backendItems.length;
+  /** True while existing chunks lag behind an edit: commit waits so an AI choice made for the old
+   * text can't override the edit. With no chunks yet, commit takes the plain items and need not wait. */
+  const chunksAreStale = enabled && chunks !== null && chunkedInputKey !== chunkInputKey;
+
+  /** Swap in fresh chunks, keeping AI results only for chunks whose text is unchanged. */
+  const adoptChunks = useCallback((nextChunks: TextImportLlmChunk[], inputKey: string) => {
+    const previousChunks = chunksRef.current;
+    const keptIndices = unchangedChunkIndices(previousChunks, nextChunks);
+    const droppedAnyChunk = (previousChunks ?? []).some((chunk) => !keptIndices.has(chunk.index));
+    if (droppedAnyChunk) {
+      // A run in progress would write results for text that no longer exists; stop it.
+      // Completed unchanged chunks are kept, so "Run all" resumes with only the changed ones.
+      cancelRequestedRef.current = true;
+      generationRef.current += 1;
+      setRunning(false);
+      setProgress(null);
+    }
+    chunksRef.current = nextChunks;
+    setChunks(nextChunks);
+    setChunkedInputKey(inputKey);
+    setJobs((current) => keepChunkEntries(current, keptIndices));
+    setChunkSides((current) => keepChunkEntries(current, keptIndices));
+    setProposalChecks((current) => keepChunkEntries(current, keptIndices));
+  }, []);
+
   useEffect(() => {
-    if (!enabled || itemCount === 0) return;
+    if (!enabled || acceptedItemCount === 0) return;
     let cancelled = false;
-    api
-      .chunkTextImportForLlm(backendItems, chunkMaxChars)
-      .then((nextChunks) => {
-        if (!cancelled) setChunks(nextChunks);
-      })
-      .catch((e) => onError(String(e)));
+    const { backendItems, fullPositions } = chunkSource;
+    const requestChunks = () => {
+      api
+        .chunkTextImportForLlm(backendItems, chunkMaxChars)
+        .then((subsetChunks) => {
+          if (cancelled) return;
+          adoptChunks(chunksWithPreviewPositions(subsetChunks, fullPositions), chunkInputKey);
+        })
+        .catch((e) => { if (!cancelled) onError(String(e)); });
+    };
+    // First chunking (enable, new preview) is immediate; edits to existing chunks wait for a pause.
+    const debounceTimer = chunksRef.current
+      ? setTimeout(requestChunks, RECHUNK_AFTER_EDIT_DEBOUNCE_MS)
+      : null;
+    if (!debounceTimer) requestChunks();
     return () => {
       cancelled = true;
+      if (debounceTimer) clearTimeout(debounceTimer);
     };
-    // Re-chunk only when enabled, the size changes, the item count changes, or a new preview
-    // lands — title/body edits keep positions stable and existing job results meaningful.
+    // chunkInputKey covers everything the chunks depend on (accepted items' text, size, preview);
+    // edits that don't change it (categories) must not re-chunk and drop AI results.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [enabled, chunkMaxChars, itemCount, previewGeneration]);
+  }, [enabled, chunkInputKey]);
 
   const runChunkList = useCallback(async (chunkList: TextImportLlmChunk[]) => {
     if (chunkList.length === 0) return;
@@ -174,7 +225,7 @@ export function useImportLlmSplit({ backendItems, previewGeneration, onError, on
   return {
     enabled, setEnabled, routeStatus,
     promptOverride, setPromptOverride, chunkMaxChars, setChunkMaxChars,
-    chunks, jobs, chunkSides, proposalChecks, chunkByPosition,
+    chunks, jobs, chunkSides, proposalChecks, chunkByPosition, chunksAreStale,
     running, progress,
     reset, runAll, runChunk, cancel, setSide, setProposalCheck,
   };

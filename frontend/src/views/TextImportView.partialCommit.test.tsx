@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TextImportView } from './text-import/TextImportView';
 import { useStore } from '../lib/store';
+import type { TextImportPreviewItem } from '../types';
 import { assembleImportCommitItems } from './text-import/assembleImportCommitItems';
 import { remainingItemsAfterPartialCommit } from './text-import/partialCommitRemainder';
 import {
@@ -60,10 +61,10 @@ async function previewText(titles: string[]) {
   await screen.findByText(`${titles.length} note${titles.length === 1 ? '' : 's'} ready.`, { exact: false });
 }
 
-/** One chunk per preview item, so chunk N holds exactly item N. */
-function chunkEachItemSeparately(titles: string[]) {
-  apiMocks.chunkTextImportForLlm.mockResolvedValue(
-    titles.map((title, index) => ({ index, heading: null, text: title, item_indices: [index], warnings: [] })),
+/** One chunk per sent (accepted) item, so chunk N holds exactly the Nth sent item. */
+function chunkEachItemSeparately() {
+  apiMocks.chunkTextImportForLlm.mockImplementation(async (items: TextImportPreviewItem[]) =>
+    items.map((item, index) => ({ index, heading: null, text: item.title, item_indices: [index], warnings: [] })),
   );
 }
 
@@ -82,7 +83,7 @@ async function runAiSplit(expectedChunkCount: number) {
 
 describe('TextImportView AI split re-run', () => {
   it('commits every proposal of a re-run chunk, even after an earlier run had unchecks', async () => {
-    chunkEachItemSeparately(['Alpha']);
+    chunkEachItemSeparately();
     completeJobsProposing(['First one', 'First two']);
     render(<TextImportView />);
     await previewText(['Alpha']);
@@ -103,9 +104,52 @@ describe('TextImportView AI split re-run', () => {
   });
 });
 
+/** Titles of the items sent in the Nth `chunkTextImportForLlm` call. */
+function chunkedTitles(callIndex: number): string[] {
+  const sentItems = apiMocks.chunkTextImportForLlm.mock.calls[callIndex][0] as TextImportPreviewItem[];
+  return sentItems.map((item) => item.title);
+}
+
+describe('TextImportView AI split input', () => {
+  it('chunks only accepted items and maps chunk positions back to the preview', async () => {
+    chunkEachItemSeparately();
+    completeJobsProposing(['Gamma proposal']);
+    render(<TextImportView />);
+    await previewText(['Alpha', 'Beta', 'Gamma']);
+    fireEvent.click(screen.getAllByTitle('Excluded from import when toggled off')[1]);
+
+    await runAiSplit(2);
+    expect(chunkedTitles(apiMocks.chunkTextImportForLlm.mock.calls.length - 1)).toEqual(['Alpha', 'Gamma']);
+    // Chunk 2 covers Gamma (preview position 2), so its AI side replaces Gamma, not Beta.
+    fireEvent.click(screen.getAllByRole('radio', { name: /AI proposal/ })[1]);
+    fireEvent.click(screen.getByRole('button', { name: /Import 2 notes/ }));
+    await waitFor(() => expect(apiMocks.commitTextImport).toHaveBeenCalledTimes(1));
+    expect(committedTitles(apiMocks.commitTextImport, 0)).toEqual(['Alpha', 'Gamma proposal']);
+  });
+
+  it('re-chunks after a title edit, dropping AI results only for the edited chunk', async () => {
+    chunkEachItemSeparately();
+    completeJobsProposing(['Proposal']);
+    render(<TextImportView />);
+    await previewText(['Alpha', 'Beta']);
+    await runAiSplit(2);
+    fireEvent.click(screen.getAllByRole('radio', { name: /AI proposal/ })[1]);
+
+    fireEvent.change(screen.getByDisplayValue('Beta'), { target: { value: 'Beta edited' } });
+    // Until the re-chunk lands, the AI choice made for the old text must not be committable.
+    expect(screen.getByRole('button', { name: /Import/ }).hasAttribute('disabled')).toBe(true);
+
+    await waitFor(() => expect(screen.getAllByRole('radio', { name: /AI proposal/ })).toHaveLength(1));
+    expect(chunkedTitles(apiMocks.chunkTextImportForLlm.mock.calls.length - 1)).toEqual(['Alpha', 'Beta edited']);
+    fireEvent.click(screen.getByRole('button', { name: /Import 2 notes/ }));
+    await waitFor(() => expect(apiMocks.commitTextImport).toHaveBeenCalledTimes(1));
+    expect(committedTitles(apiMocks.commitTextImport, 0)).toEqual(['Alpha', 'Beta edited']);
+  });
+});
+
 describe('TextImportView part-way failure with an AI split', () => {
   it('keeps exactly the unsaved notes editable, so a retry saves no note twice', async () => {
-    chunkEachItemSeparately(['Alpha', 'Beta', 'Gamma']);
+    chunkEachItemSeparately();
     completeJobsProposing(['Proposal one', 'Proposal two']);
     apiMocks.commitTextImport
       .mockResolvedValueOnce(commitReport({
@@ -137,7 +181,7 @@ describe('TextImportView part-way failure with an AI split', () => {
   });
 
   it('drops chunk originals whose AI side was chosen even when every proposal was saved', async () => {
-    chunkEachItemSeparately(['Alpha', 'Beta']);
+    chunkEachItemSeparately();
     completeJobsProposing(['Proposal one']);
     apiMocks.commitTextImport.mockResolvedValueOnce(commitReport({
       imported: ['n1'],

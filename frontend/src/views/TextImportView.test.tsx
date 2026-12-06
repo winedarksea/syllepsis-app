@@ -2,8 +2,9 @@ import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@t
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TextImportView } from './text-import/TextImportView';
 import { useImportLlmSplit } from './text-import/useImportLlmSplit';
+import { chunksWithPreviewPositions } from './text-import/llmChunkSource';
 import { pollImportLlmJobUntilDone, VANISHED_JOB_ERROR } from './text-import/importLlmJobPolling';
-import { keySuggestionsByItem } from './text-import/previewItemKeys';
+import { keySuggestionsByItem, toEditableImportItems } from './text-import/previewItemKeys';
 import { assembleImportCommitItems, savedCommitEntriesFor } from './text-import/assembleImportCommitItems';
 import { useStore } from '../lib/store';
 import type { TextImportPreviewItem } from '../types';
@@ -98,8 +99,20 @@ describe('keySuggestionsByItem', () => {
   });
 });
 
+describe('chunksWithPreviewPositions', () => {
+  it('translates accepted-subset positions back to preview positions', () => {
+    const chunk = { index: 0, heading: null, text: 'A\n\nC', item_indices: [0, 1], warnings: [] };
+    expect(chunksWithPreviewPositions([chunk], [0, 2])[0].item_indices).toEqual([0, 2]);
+  });
+
+  it('refuses a chunk position that was never sent', () => {
+    const chunk = { index: 0, heading: null, text: 'A', item_indices: [3], warnings: [] };
+    expect(() => chunksWithPreviewPositions([chunk], [0, 2])).toThrow(/not sent/);
+  });
+});
+
 describe('useImportLlmSplit', () => {
-  const items = [previewItem(0, 'A')];
+  const items = toEditableImportItems([previewItem(0, 'A')], 1);
 
   function renderSplit() {
     apiMocks.chunkTextImportForLlm.mockResolvedValue([
@@ -107,7 +120,7 @@ describe('useImportLlmSplit', () => {
     ]);
     apiMocks.enqueueImportLlmChunk.mockResolvedValue(job('queued'));
     return renderHook(() =>
-      useImportLlmSplit({ backendItems: items, previewGeneration: 1, onError: vi.fn(), onChoiceEdited: vi.fn() }),
+      useImportLlmSplit({ items, previewGeneration: 1, onError: vi.fn(), onChoiceEdited: vi.fn() }),
     );
   }
 

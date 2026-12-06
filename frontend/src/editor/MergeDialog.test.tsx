@@ -52,6 +52,38 @@ describe('MergeDialog', () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
+  it('keeps notes selected under an earlier query visible as removable chips', async () => {
+    const onMerge = vi.fn(async () => null);
+    render(
+      <MergeDialog
+        target={TARGET}
+        allNotes={[
+          unlockedNote({ id: 'apple', title: 'Apple notes' }),
+          unlockedNote({ id: 'pear', title: 'Pear notes' }),
+          unlockedNote({ id: 'untitled', title: '', body: '\nFirst line of body\nmore' }),
+        ]}
+        onClose={vi.fn()}
+        onMerge={onMerge}
+      />,
+    );
+
+    const search = screen.getByPlaceholderText('Search notes to merge...');
+    fireEvent.change(search, { target: { value: 'apple' } });
+    fireEvent.click(screen.getByRole('checkbox'));
+    fireEvent.change(search, { target: { value: 'untitled' } });
+    fireEvent.click(screen.getByRole('checkbox'));
+    fireEvent.change(search, { target: { value: 'pear' } });
+
+    const chips = screen.getByLabelText('Notes selected to merge');
+    expect(chips.textContent).toContain('Apple notes');
+    expect(chips.textContent).toContain('First line of body');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Apple notes from merge' }));
+    expect(screen.getByLabelText('Notes selected to merge').textContent).not.toContain('Apple notes');
+    fireEvent.click(screen.getByRole('button', { name: /Merge 1/ }));
+    await waitFor(() => expect(onMerge).toHaveBeenCalledWith(['untitled']));
+  });
+
   it('closes after a successful merge', async () => {
     const onClose = vi.fn();
     render(

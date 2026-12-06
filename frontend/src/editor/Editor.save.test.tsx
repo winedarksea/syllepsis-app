@@ -225,6 +225,31 @@ describe('Editor note switching', () => {
   });
 });
 
+describe('Editor final save on leaving a note', () => {
+  it('tells core editing finished only after the final save lands', async () => {
+    const view = render(<Editor noteId={unlockedNote().id} initialMode="source" />);
+    const textarea = await screen.findByDisplayValue('baseline body');
+    const finalSave = deferred<NoteDto>();
+    mocks.updateNote.mockImplementationOnce(() => finalSave.promise);
+    fireEvent.change(textarea, { target: { value: 'typed just before leaving' } });
+
+    view.unmount();
+    await waitFor(() => expect(mocks.updateNote).toHaveBeenCalledTimes(1));
+    expect(mocks.noteEditingFinished).not.toHaveBeenCalled();
+
+    finalSave.resolve({ ...unlockedNote(), body: 'typed just before leaving' });
+    await waitFor(() => expect(mocks.noteEditingFinished).toHaveBeenCalledWith(unlockedNote().id));
+  });
+
+  it('tells core editing finished right away when nothing is unsaved', async () => {
+    const view = render(<Editor noteId={unlockedNote().id} initialMode="source" />);
+    await screen.findByDisplayValue('baseline body');
+    view.unmount();
+    expect(mocks.noteEditingFinished).toHaveBeenCalledWith(unlockedNote().id);
+    expect(mocks.updateNote).not.toHaveBeenCalled();
+  });
+});
+
 describe('Editor table source mode', () => {
   async function openTableInSourceMode() {
     render(<Editor noteId={TABLE_NOTE_A.id} initialMode="edit" />);

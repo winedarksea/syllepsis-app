@@ -27,6 +27,18 @@ async function renderWithHtml(html: string) {
   return view;
 }
 
+/** Renders inside a clickable parent, like book view's note card that opens its note on click. */
+async function renderInsideClickableParent(html: string, onParentClick: () => void) {
+  mocks.renderedHtml = html;
+  const view = render(
+    <div onClick={onParentClick}>
+      <MarkdownRenderer markdown="ignored" />
+    </div>,
+  );
+  await waitFor(() => expect(view.container.querySelector('.rendered-probe, a, .syl-cloze')).not.toBeNull());
+  return view;
+}
+
 /** For markup the sanitizer may re-serialize: wait until something has been rendered. */
 async function renderSettled(html: string) {
   mocks.renderedHtml = html;
@@ -90,6 +102,34 @@ describe('MarkdownRenderer link clicks', () => {
     expect(mocks.openEditor).toHaveBeenCalledWith('drawing-target');
   });
 
+  it('does not let a note link click bubble to the containing card', async () => {
+    const parentClick = vi.fn();
+    const { container } = await renderInsideClickableParent(
+      '<p><a href="syllepsis://note/link-target">x</a></p>', parentClick,
+    );
+    fireEvent.click(container.querySelector('a')!);
+    expect(mocks.openEditor).toHaveBeenCalledWith('link-target');
+    expect(parentClick).not.toHaveBeenCalled();
+  });
+
+  it('does not let an external link click bubble to the containing card', async () => {
+    const parentClick = vi.fn();
+    const { container } = await renderInsideClickableParent(
+      '<p><a href="https://example.com/">x</a></p>', parentClick,
+    );
+    fireEvent.click(container.querySelector('a')!);
+    expect(parentClick).not.toHaveBeenCalled();
+  });
+
+  it('lets clicks on plain text bubble to the containing card', async () => {
+    const parentClick = vi.fn();
+    const { container } = await renderInsideClickableParent(
+      '<p class="rendered-probe">plain</p>', parentClick,
+    );
+    fireEvent.click(container.querySelector('.rendered-probe')!);
+    expect(parentClick).toHaveBeenCalledTimes(1);
+  });
+
   it('keeps fragment links in place and scrolls to the target heading', async () => {
     const { container } = await renderWithHtml('<p><a href="#later">x</a></p><h2 id="later">Later</h2>');
     expect(clickLink(container)).toBe(false);
@@ -119,5 +159,14 @@ describe('MarkdownRenderer cloze toggling', () => {
 
     fireEvent.click(cloze);
     expect(cloze.textContent).toBe('Paris');
+  });
+
+  it('does not let a cloze click bubble to the containing card', async () => {
+    const parentClick = vi.fn();
+    const { container } = await renderInsideClickableParent(
+      '<p><button type="button" class="syl-cloze" data-hidden="Paris">capital</button></p>', parentClick,
+    );
+    fireEvent.click(container.querySelector('.syl-cloze')!);
+    expect(parentClick).not.toHaveBeenCalled();
   });
 });

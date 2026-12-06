@@ -47,6 +47,8 @@ export function MarkdownRenderer({ markdown, className, findPattern, findMatchIn
         const target = event.target as HTMLElement | null;
         const cloze = target?.closest<HTMLButtonElement>('.syl-cloze');
         if (cloze) {
+          // Reveal in place; don't let book view's container click open the note.
+          event.stopPropagation();
           toggleClozeReveal(cloze);
           return;
         }

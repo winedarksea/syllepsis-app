@@ -1,6 +1,7 @@
 // Merge-into-this-note picker. The dialog stays open while the merge runs and shows the error
 // text when core refuses (lifecycle- or PIN-locked notes, failed save), so a refusal is never
-// mistaken for success.
+// mistaken for success. Every selected note stays visible as a removable chip whatever the
+// search filter or row limit, so nothing is merged (and trashed) without being seen.
 
 import { useMemo, useState } from 'react';
 import { Icon } from '../components/Icon';
@@ -8,6 +9,7 @@ import { isMergeableNote } from './lockedDraft';
 import type { NoteDto } from '../types';
 
 const MERGE_CANDIDATE_LIMIT = 40;
+const MERGE_CHIP_LABEL_MAX_CHARS = 60;
 
 /** Resolves to an error message, or null once the merge succeeded. */
 export type MergeRunner = (sourceIds: string[]) => Promise<string | null>;
@@ -39,6 +41,8 @@ export function MergeDialog({
       .slice(0, MERGE_CANDIDATE_LIMIT);
   }, [allNotes, query, target.id]);
 
+  const notesById = useMemo(() => new Map(allNotes.map((note) => [note.id, note])), [allNotes]);
+
   const toggle = (id: string) => {
     setSelected((current) => current.includes(id)
       ? current.filter((candidate) => candidate !== id)
@@ -65,6 +69,27 @@ export function MergeDialog({
           <div className="editor-dialog-target">
             Target: <strong>{target.title || target.id}</strong>
           </div>
+          {selected.length > 0 && (
+            <div className="meta-chips editor-merge-selected" aria-label="Notes selected to merge">
+              {selected.map((id) => {
+                const label = mergeSourceLabel(notesById.get(id), id);
+                return (
+                  <span key={id} className="meta-chip">
+                    {label}
+                    <button
+                      type="button"
+                      className="meta-chip-x"
+                      onClick={() => toggle(id)}
+                      disabled={merging}
+                      aria-label={`Remove ${label} from merge`}
+                    >
+                      ×
+                    </button>
+                  </span>
+                );
+              })}
+            </div>
+          )}
           <input
             className="editor-dialog-search"
             value={query}
@@ -102,4 +127,13 @@ export function MergeDialog({
       </div>
     </div>
   );
+}
+
+/** Chip label: the title, else the first non-blank body line (untitled notes are common), else
+ * the id when the note is no longer in the list. */
+function mergeSourceLabel(note: NoteDto | undefined, id: string): string {
+  if (!note) return id;
+  if (note.title) return note.title;
+  const firstLine = note.body.split('\n').find((line) => line.trim())?.trim();
+  return firstLine ? firstLine.slice(0, MERGE_CHIP_LABEL_MAX_CHARS) : id;
 }

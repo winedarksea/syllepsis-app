@@ -573,17 +573,23 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
   // Flush a pending save when the editor unmounts (e.g. switching to Settings or another view
   // mid-edit, which clears the autosave debounce). Without this, up to 1.5s of edits could be lost.
   // If that save fails, the typed text goes to the recovery store, since this editor is gone.
+  // noteEditingFinished runs only after that save settles: it expedites the note's embed, which
+  // would otherwise read the previous version, and the newer save would then wait the full debounce.
   useEffect(() => () => {
     flushPendingBody();
-    if (dirtyRef.current) {
-      const recovery = captureUnsavedEditRecovery();
-      void saveRef.current().then((saved) => {
-        if (saved) return;
-        recordFailedFinalSave({ ...recovery, failureMessage: lastSaveErrorRef.current ?? 'the save failed' });
-      });
-    }
     if (bodyComputeTimerRef.current) clearTimeout(bodyComputeTimerRef.current);
-    void api.noteEditingFinished(noteId);
+    const finishEditing = () => { void api.noteEditingFinished(noteId).catch(() => {}); };
+    if (!dirtyRef.current) {
+      finishEditing();
+      return;
+    }
+    const recovery = captureUnsavedEditRecovery();
+    void saveRef.current().then((saved) => {
+      if (!saved) {
+        recordFailedFinalSave({ ...recovery, failureMessage: lastSaveErrorRef.current ?? 'the save failed' });
+      }
+      finishEditing();
+    });
   }, [captureUnsavedEditRecovery, flushPendingBody, noteId, recordFailedFinalSave]);
 
   // Gate for actions that leave or rewrite the note: true when nothing is unsaved or the save

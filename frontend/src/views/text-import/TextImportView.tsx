@@ -82,7 +82,7 @@ export function TextImportView() {
   const itemKeys = useMemo(() => items.map((item) => item.preview_item_key), [items]);
   const markPreviewEdited = useCallback(() => setPreviewHasEdits(true), []);
   const llmSplit = useImportLlmSplit({
-    backendItems,
+    items,
     previewGeneration,
     onError: setError,
     onChoiceEdited: markPreviewEdited,
@@ -230,6 +230,7 @@ export function TextImportView() {
   const commitDisabled =
     busy
     || llmSplit.running
+    || llmSplit.chunksAreStale
     || !preview
     || commitLockReason !== null
     || commitItems.length === 0

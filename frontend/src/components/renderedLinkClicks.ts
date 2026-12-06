@@ -30,14 +30,18 @@ export interface RenderedLinkHandlers {
 }
 
 /** Intercept a click on a rendered link. Returns true when the click was on a link (and its
- * default navigation was prevented), false when it was not a link click. */
+ * default navigation and propagation were stopped), false when it was not a link click.
+ * Propagation is stopped because rendered notes sit inside clickable containers (book view
+ * opens the containing note on click); letting the click bubble would fire a second
+ * `openEditor` that overrides the link's target. */
 export function routeRenderedLinkClick(
-  event: { target: EventTarget | null; preventDefault: () => void },
+  event: { target: EventTarget | null; preventDefault: () => void; stopPropagation: () => void },
   handlers: RenderedLinkHandlers,
 ): boolean {
   const href = hrefOfClickedLink(event.target);
   if (!href) return false;
   event.preventDefault();
+  event.stopPropagation();
   if (href.startsWith(NOTE_LINK_PREFIX)) {
     const noteId = href.slice(NOTE_LINK_PREFIX.length);
     if (noteId) handlers.openNote?.(noteId);
