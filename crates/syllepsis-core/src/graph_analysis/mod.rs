@@ -2,6 +2,8 @@ mod algorithms;
 mod layout;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_stale_vectors;
 mod types;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -55,10 +57,18 @@ impl SemanticGraphCorpus {
         let provider_id = configured_model_fingerprint(&book.config.embedding)?.model_id;
         let fingerprint = corpus_fingerprint(book, &notes, &embedding_source_cache_key(book))?;
         let loaded = load_embedding_corpus(book, &notes)?;
+        // A stale vector describes text the note no longer has (as in search): treat the note as
+        // having no semantic signal until it is re-embedded, rather than placing it by old text.
         let centroids: Vec<Embedding> = loaded
             .vectors
             .into_iter()
-            .map(|vectors| vectors.centroid)
+            .map(|vectors| {
+                if vectors.stale {
+                    Embedding::new(vec![0.0; vectors.centroid.len()])
+                } else {
+                    vectors.centroid
+                }
+            })
             .collect();
         let embedded_note_indices = centroids
             .iter()

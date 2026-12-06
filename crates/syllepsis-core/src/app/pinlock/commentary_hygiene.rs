@@ -61,25 +61,58 @@ pub(super) fn seal_commentary_children(
     Ok(sealed_count)
 }
 
+/// One sealed commentary child of a note being unlocked: the stored sealed copy (kept so a failed
+/// unlock can put it back) and its plaintext.
+pub(super) struct CommentaryUnsealPlan {
+    pub(super) sealed_original: Note,
+    pub(super) unsealed: Note,
+}
+
 /// Plaintext copies of every sealed commentary child, computed before anything is written so a
 /// decrypt failure aborts the unlock with nothing changed.
 pub(super) fn unseal_commentary_children_in_memory(
     book: &Book,
     parent_id: &NoteId,
     key: &BookKey,
-) -> CoreResult<Vec<Note>> {
+) -> CoreResult<Vec<CommentaryUnsealPlan>> {
     commentary_children_of(book, parent_id)?
-        .iter()
+        .into_iter()
         .filter(|commentary| commentary.is_pin_locked())
         .map(|commentary| {
-            unseal_commentary_note(commentary, key).map_err(|error| {
+            let unsealed = unseal_commentary_note(&commentary, key).map_err(|error| {
                 CoreError::PinLock(format!(
                     "commentary {} could not be unsealed: {error}",
                     commentary.id
                 ))
+            })?;
+            Ok(CommentaryUnsealPlan {
+                sealed_original: commentary,
+                unsealed,
             })
         })
         .collect()
+}
+
+/// Undo [`write_unsealed_commentary`] after a failed unlock: write every sealed original back and
+/// reseed its sidecar from the ciphertext, so no plaintext copy of a still-locked note survives.
+/// Keeps going past a failed child (each restored child is one fewer plaintext copy) and returns
+/// the first failure.
+pub(super) fn restore_sealed_commentary(
+    book: &Book,
+    plans: &[CommentaryUnsealPlan],
+) -> CoreResult<()> {
+    let mut first_failure = None;
+    for plan in plans {
+        let sealed = &plan.sealed_original;
+        let restored = book
+            .save_commentary_note(sealed)
+            .and_then(|()| reseed_locked_crdt_sidecar(book, &sealed.id, &sealed.body));
+        if let Err(error) = restored {
+            tracing::error!(commentary = %sealed.id, %error, "re-sealing commentary failed");
+            first_failure.get_or_insert(error);
+        }
+    }
+    first_failure.map_or(Ok(()), Err)
 }
 
 /// Persist unsealed commentary and give each a sidecar under the book's configured backend.

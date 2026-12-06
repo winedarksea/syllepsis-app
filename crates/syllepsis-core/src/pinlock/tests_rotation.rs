@@ -65,7 +65,7 @@ fn rotation_rolls_the_whole_book_back_to_the_old_pin_when_a_note_fails_midway() 
         "1234",
         "5678",
         Some("new hint".to_string()),
-        decrypt_note_with_recovery,
+        &decrypt_note_with_recovery,
         &|_note| {
             if attempts.fetch_add(1, Ordering::SeqCst) == 1 {
                 Err(CoreError::PinLock(
@@ -132,7 +132,7 @@ fn rotation_never_leaves_the_book_without_a_keycheck() {
         "1234",
         "5678",
         None,
-        decrypt_note_with_recovery,
+        &decrypt_note_with_recovery,
         &|_note| {
             assert!(keycheck_path.is_file(), "keycheck vanished mid-rotation");
             Ok(())

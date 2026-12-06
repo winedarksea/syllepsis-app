@@ -1,0 +1,120 @@
+//! Category-level privacy flags (`hidden`, `exclude_from_search`) resolved for notes.
+//!
+//! The category flags live only on the category file; notes keep their own lifecycle flags
+//! untouched. Every read path that hands note content to search, the on-disk index, or the
+//! localhost REST/MCP API must therefore combine the note's own flags with its categories' flags.
+//! This module is that single combination, so search corpus, index pruning, and the query API
+//! cannot drift apart. A flag is inherited by subcategories (a subsection is part of its chapter),
+//! matching pack export and publish withholding.
+
+use std::collections::{HashMap, HashSet};
+
+use crate::model::{Category, Note, NoteVisibility};
+
+/// The names of categories whose notes are hidden or excluded from search, each including every
+/// descendant category of a flagged one.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CategoryPrivacyFlags {
+    hidden_category_names: HashSet<String>,
+    search_excluded_category_names: HashSet<String>,
+}
+
+impl CategoryPrivacyFlags {
+    pub fn from_categories(categories: &[Category]) -> Self {
+        Self {
+            hidden_category_names: names_flagged_through_ancestry(categories, |category| {
+                category.hidden
+            }),
+            search_excluded_category_names: names_flagged_through_ancestry(
+                categories,
+                |category| category.exclude_from_search,
+            ),
+        }
+    }
+
+    /// The note carries a category that is hidden (directly or through an ancestor).
+    pub fn hides_note(&self, note: &Note) -> bool {
+        note_has_any_category_in(note, &self.hidden_category_names)
+    }
+
+    /// The note carries a category that is excluded from search (directly or through an ancestor).
+    pub fn excludes_note_from_search(&self, note: &Note) -> bool {
+        note_has_any_category_in(note, &self.search_excluded_category_names)
+    }
+
+    /// Whether the note may have derived search artifacts (index rows, vectors) at all: its own
+    /// flags allow it ([`super::note_may_have_search_artifacts`]) and no category opts it out.
+    pub fn note_may_have_search_artifacts(&self, note: &Note) -> bool {
+        super::note_may_have_search_artifacts(note) && !self.excludes_note_from_search(note)
+    }
+
+    /// [`crate::app::commands::note_matches_visibility`] with a category-hidden note treated like a
+    /// note-level hidden one: out of `Active`/`Archived`/`Trash`, and in `Hidden` unless trashed.
+    pub fn note_matches_visibility(&self, note: &Note, visibility: NoteVisibility) -> bool {
+        use crate::app::commands::note_matches_visibility as note_level_visibility;
+        if !self.hides_note(note) {
+            return note_level_visibility(note, visibility);
+        }
+        visibility == NoteVisibility::Hidden
+            && note.object_type != crate::model::ObjectType::Commentary
+            && note.metadata.lifecycle.marked_for_deletion_at.is_none()
+    }
+
+    /// The note belongs in the search corpus for `visibility`: visible in that mode (category
+    /// hiding included) and allowed search artifacts (category exclusion included).
+    pub fn note_is_searchable_in(&self, note: &Note, visibility: NoteVisibility) -> bool {
+        self.note_matches_visibility(note, visibility) && self.note_may_have_search_artifacts(note)
+    }
+
+    /// The default (`Active`) search corpus rule, which is also the gate for the REST/MCP API and
+    /// cross-book search: visible by default, not excluded from search, not PIN-locked, not
+    /// commentary, with category flags applied.
+    pub fn note_is_searchable_by_default(&self, note: &Note) -> bool {
+        self.note_is_searchable_in(note, NoteVisibility::Active)
+    }
+}
+
+fn note_has_any_category_in(note: &Note, flagged_category_names: &HashSet<String>) -> bool {
+    !flagged_category_names.is_empty()
+        && note
+            .categories
+            .iter()
+            .any(|name| flagged_category_names.contains(name))
+}
+
+/// Every category for which `is_flagged` holds on itself or on an ancestor via `parent`.
+/// Cycle-safe: a parent loop ends the walk without flagging.
+fn names_flagged_through_ancestry(
+    categories: &[Category],
+    is_flagged: impl Fn(&Category) -> bool,
+) -> HashSet<String> {
+    let category_by_name: HashMap<&str, &Category> = categories
+        .iter()
+        .map(|category| (category.name.as_str(), category))
+        .collect();
+    categories
+        .iter()
+        .filter(|category| {
+            let mut visited: HashSet<&str> = HashSet::new();
+            let mut current = Some(*category);
+            while let Some(category) = current {
+                if is_flagged(category) {
+                    return true;
+                }
+                if !visited.insert(category.name.as_str()) {
+                    return false;
+                }
+                current = category
+                    .parent
+                    .as_deref()
+                    .and_then(|parent| category_by_name.get(parent).copied());
+            }
+            false
+        })
+        .map(|category| category.name.clone())
+        .collect()
+}
+
+#[cfg(test)]
+#[path = "category_privacy_tests.rs"]
+mod tests;

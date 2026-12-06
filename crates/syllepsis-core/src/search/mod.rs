@@ -7,6 +7,7 @@
 //! with FTS5 plus stored vectors for local-first indexing.
 
 pub mod bm25;
+pub mod category_privacy;
 pub mod engine;
 pub mod exact;
 pub mod filter;
@@ -15,6 +16,7 @@ pub mod rrf;
 pub mod snippet;
 pub mod sqlite_index;
 
+pub use category_privacy::CategoryPrivacyFlags;
 pub use engine::SearchEngine;
 pub use filter::SearchFilter;
 pub use results::{

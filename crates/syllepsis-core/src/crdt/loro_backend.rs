@@ -13,39 +13,85 @@
 
 use std::hash::{Hash, Hasher};
 
-use loro::{ExportMode, LoroDoc, UpdateOptions, VersionVector};
+use loro::{ExportMode, LoroDoc, LoroValue, UpdateOptions, ValueOrContainer, VersionVector};
 
 use crate::crdt::{ActorId, CrdtBackend, NoteCrdt};
 use crate::error::{CoreError, CoreResult};
 
 /// The text container holding the note body inside the Loro document.
 const BODY_CONTAINER: &str = "body";
+/// Map container for document-level bookkeeping (never note content).
+const META_CONTAINER: &str = "syllepsis_meta";
+/// Key in [`META_CONTAINER`] holding the document's peer epoch (an `i64`), if it has one.
+///
+/// A document rebuilt from scratch after its history was destroyed (PIN unlock) gets a fresh
+/// epoch, and every replica derives its Loro peer id from `(actor, epoch)`. So no op of the new
+/// history, by any device, can reuse an op id from the destroyed history that other replicas may
+/// still hold. The map value is a Loro LWW register, so replicas that merge converge on one epoch.
+const PEER_EPOCH_KEY: &str = "peer_epoch";
 
 /// A note body as a Loro text CRDT.
 pub struct LoroDocument {
     doc: LoroDoc,
+    /// The local device, kept so the peer id can be re-derived when a merge changes the epoch.
+    actor: ActorId,
 }
 
 impl LoroDocument {
     fn new(actor: &ActorId, text: &str) -> CoreResult<LoroDocument> {
+        Self::seeded(actor, text, None)
+    }
+
+    fn new_in_fresh_history(actor: &ActorId, text: &str) -> CoreResult<LoroDocument> {
+        // The ulid's 80 random bits make two independently minted epochs distinct in practice.
+        let epoch = ulid::Ulid::new().random() as i64;
+        Self::seeded(actor, text, Some(epoch))
+    }
+
+    fn seeded(actor: &ActorId, text: &str, peer_epoch: Option<i64>) -> CoreResult<LoroDocument> {
         let doc = LoroDoc::new();
-        set_actor(&doc, actor)?;
+        set_actor(&doc, actor, peer_epoch)?;
+        if let Some(epoch) = peer_epoch {
+            doc.get_map(META_CONTAINER)
+                .insert(PEER_EPOCH_KEY, epoch)
+                .map_err(|e| CoreError::Sync(format!("loro seed peer epoch: {e}")))?;
+        }
         let body = doc.get_text(BODY_CONTAINER);
         if !text.is_empty() {
             body.update(text, UpdateOptions::default())
                 .map_err(|e| CoreError::Sync(format!("loro seed text: {e}")))?;
         }
         doc.commit();
-        Ok(LoroDocument { doc })
+        Ok(LoroDocument {
+            doc,
+            actor: actor.clone(),
+        })
     }
 
     fn from_snapshot(actor: &ActorId, snapshot: &[u8]) -> CoreResult<LoroDocument> {
         let doc = LoroDoc::new();
         doc.import(snapshot)
             .map_err(|e| CoreError::Sync(format!("loro import sidecar: {e}")))?;
+        let document = LoroDocument {
+            doc,
+            actor: actor.clone(),
+        };
         // Re-stamp the local peer so edits made on this device after loading are attributed here.
-        set_actor(&doc, actor)?;
-        Ok(LoroDocument { doc })
+        document.restamp_local_peer()?;
+        Ok(document)
+    }
+
+    /// Derive the local peer id from the actor and the document's current epoch. Called after
+    /// every import, since merging in a rebuilt history can change the epoch.
+    fn restamp_local_peer(&self) -> CoreResult<()> {
+        set_actor(&self.doc, &self.actor, peer_epoch_of(&self.doc))
+    }
+}
+
+fn peer_epoch_of(doc: &LoroDoc) -> Option<i64> {
+    match doc.get_map(META_CONTAINER).get(PEER_EPOCH_KEY) {
+        Some(ValueOrContainer::Value(LoroValue::I64(epoch))) => Some(epoch),
+        _ => None,
     }
 }
 
@@ -82,7 +128,7 @@ impl NoteCrdt for LoroDocument {
             .import(snapshot)
             .map_err(|e| CoreError::Sync(format!("loro merge sidecar: {e}")))?;
         self.doc.commit();
-        Ok(())
+        self.restamp_local_peer()
     }
 
     fn version_vector_json(&self) -> CoreResult<String> {
@@ -105,7 +151,7 @@ impl NoteCrdt for LoroDocument {
             .import(updates)
             .map_err(|e| CoreError::Sync(format!("loro import updates: {e}")))?;
         self.doc.commit();
-        Ok(())
+        self.restamp_local_peer()
     }
 }
 
@@ -124,6 +170,17 @@ impl CrdtBackend for LoroBackend {
             Ok(d) => Box::new(d),
             Err(_) => Box::new(LoroDocument {
                 doc: LoroDoc::new(),
+                actor: actor.clone(),
+            }),
+        }
+    }
+
+    fn new_document_in_fresh_history(&self, actor: &ActorId, text: &str) -> Box<dyn NoteCrdt> {
+        match LoroDocument::new_in_fresh_history(actor, text) {
+            Ok(d) => Box::new(d),
+            Err(_) => Box::new(LoroDocument {
+                doc: LoroDoc::new(),
+                actor: actor.clone(),
             }),
         }
     }
@@ -133,12 +190,15 @@ impl CrdtBackend for LoroBackend {
     }
 }
 
-/// Loro identifies replicas by a `u64` peer id; our actor ids are ulids. Hash the ulid into the
-/// peer space (masking the top bit, which Loro reserves) — collisions are astronomically unlikely
-/// and only a peer id, not data identity.
-fn set_actor(doc: &LoroDoc, actor: &ActorId) -> CoreResult<()> {
+/// Loro identifies replicas by a `u64` peer id; our actor ids are ulids. Hash the ulid (plus the
+/// document's peer epoch, see [`PEER_EPOCH_KEY`]) into the peer space (masking the top bit, which
+/// Loro reserves) — collisions are astronomically unlikely and only a peer id, not data identity.
+fn set_actor(doc: &LoroDoc, actor: &ActorId, peer_epoch: Option<i64>) -> CoreResult<()> {
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     actor.as_str().hash(&mut hasher);
+    if let Some(epoch) = peer_epoch {
+        epoch.hash(&mut hasher);
+    }
     let peer = hasher.finish() & ((1u64 << 63) - 1);
     doc.set_peer_id(peer)
         .map_err(|e| CoreError::Sync(format!("loro set peer: {e}")))

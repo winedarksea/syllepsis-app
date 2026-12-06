@@ -20,7 +20,9 @@ pub(crate) fn purge_embedding_sidecar(book: &Book, id: &NoteId) -> CoreResult<()
 }
 
 /// Overwrite the note's CRDT sidecar with a brand-new document seeded from `body` under
-/// `backend`. A full replace, not a merge, so no prior history survives.
+/// `backend`. A full replace, not a merge, so no prior history survives. The new history's op ids
+/// are disjoint from the destroyed one's (`new_document_in_fresh_history`): other replicas may
+/// still hold the old history, and an op id reused for different text would make them skip it.
 pub(crate) fn reseed_crdt_sidecar(
     book: &Book,
     id: &NoteId,
@@ -28,7 +30,7 @@ pub(crate) fn reseed_crdt_sidecar(
     backend: &dyn CrdtBackend,
 ) -> CoreResult<()> {
     let actor = crate::sync::actor_id_for(&book.root)?;
-    let doc = backend.new_document(&actor, body);
+    let doc = backend.new_document_in_fresh_history(&actor, body);
     write_atomic(&layout::crdt_sidecar_path(&book.root, id), &doc.snapshot()?)
 }
 

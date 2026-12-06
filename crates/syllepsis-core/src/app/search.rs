@@ -10,7 +10,6 @@ use std::collections::HashSet;
 
 use serde::{Deserialize, Serialize};
 
-use crate::app::commands::note_matches_visibility;
 use crate::embeddings::{
     category_vector, load_embedding_corpus, try_select_embedder, Embedding, EmbeddingCoverage,
     NoteVectors,
@@ -20,7 +19,7 @@ use crate::id::NoteId;
 use crate::model::Note;
 use crate::model::NoteVisibility;
 use crate::search::{
-    note_may_have_search_artifacts, EmbeddingDiagnostics, RelatedNote, SearchEngine, SearchFilter,
+    CategoryPrivacyFlags, EmbeddingDiagnostics, RelatedNote, SearchEngine, SearchFilter,
     SearchResults, SqliteSearchIndex,
 };
 use crate::storage::layout;
@@ -28,7 +27,8 @@ use crate::storage::{Book, NoteStore};
 
 /// Build a search engine over the book's *searchable* notes, using the configured embedding
 /// provider. For the default `Active` corpus this excludes hidden/archived/pending-deletion notes;
-/// every mode excludes PIN-locked and `exclude_from_search` notes (see [`note_matches_searchable`]).
+/// every mode excludes PIN-locked and `exclude_from_search` notes, by their own flags or their
+/// categories' (see [`CategoryPrivacyFlags::note_is_searchable_in`]).
 fn engine_for(
     book: &Book,
     visibility: NoteVisibility,
@@ -44,21 +44,23 @@ fn engine_for(
 /// The book's searchable notes for a given visibility, sorted by id — the shared prelude for both
 /// [`engine_for`] and coverage-only callers.
 fn searchable_notes(book: &Book, visibility: NoteVisibility) -> CoreResult<Vec<Note>> {
+    let category_privacy = category_privacy_flags(book)?;
     let mut notes: Vec<Note> = book
         .store
         .read_all_notes()?
         .into_iter()
-        .filter(|n| note_matches_searchable(n, visibility))
+        .filter(|note| category_privacy.note_is_searchable_in(note, visibility))
         .collect();
     notes.sort_by(|left, right| left.id.as_str().cmp(right.id.as_str()));
     Ok(notes)
 }
 
-/// A note belongs in the search engine for `visibility`. Every mode (including the explicit
-/// `Archived`/`Trash` ones) drops locked notes, whose stored text is ciphertext, and
-/// search-excluded notes, which must not reach the on-disk index at all.
-fn note_matches_searchable(note: &Note, visibility: NoteVisibility) -> bool {
-    note_matches_visibility(note, visibility) && note_may_have_search_artifacts(note)
+/// The book's category `hidden`/`exclude_from_search` flags, resolved through category ancestry.
+/// Every search, index and REST/MCP read path takes its note gate from this.
+pub fn category_privacy_flags(book: &Book) -> CoreResult<CategoryPrivacyFlags> {
+    Ok(CategoryPrivacyFlags::from_categories(
+        &book.store.categories()?,
+    ))
 }
 
 /// Full search: exact + BM25 + vector fused with RRF, optionally narrowed by `filter`.
@@ -171,11 +173,12 @@ pub fn prune_unsearchable_index_rows(book: &Book) -> CoreResult<usize> {
     else {
         return Ok(0);
     };
+    let category_privacy = category_privacy_flags(book)?;
     let indexable_note_ids: HashSet<String> = book
         .store
         .read_all_notes()?
         .into_iter()
-        .filter(note_may_have_search_artifacts)
+        .filter(|note| category_privacy.note_may_have_search_artifacts(note))
         .map(|note| note.id.to_string())
         .collect();
     index.retain_note_rows(|note_id| indexable_note_ids.contains(note_id))
@@ -184,6 +187,14 @@ pub fn prune_unsearchable_index_rows(book: &Book) -> CoreResult<usize> {
 #[cfg(test)]
 #[path = "search_tests_privacy.rs"]
 mod privacy_tests;
+
+#[cfg(test)]
+#[path = "search_tests_category_privacy.rs"]
+mod category_privacy_tests;
+
+#[cfg(test)]
+#[path = "search_tests_stale_vectors.rs"]
+mod stale_vector_tests;
 
 #[cfg(test)]
 mod tests {

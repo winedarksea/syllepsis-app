@@ -5,7 +5,7 @@ use axum::{http::StatusCode, response::Response};
 use serde_json::{json, Value};
 use syllepsis_core::{
     app::{
-        lifecycle::set_note_exclude_from_search,
+        lifecycle::{set_category_private, set_note_exclude_from_search},
         pinlock::{set_book_pin, set_note_pin_locked},
     },
     model::{ObjectType, Priority},
@@ -17,29 +17,36 @@ use super::rest::{category_response, core_response, note_response, recent_respon
 
 const SHARED_CATEGORY: &str = "science";
 
-/// A served note plus an excluded-from-search note and a PIN-locked note, all Core priority and
-/// in one category, so every endpoint would return all three if the gate were missing.
+/// A served note plus an excluded-from-search note, a PIN-locked note, and a note in a private
+/// category, all Core priority and in one shared category, so every endpoint would return all of
+/// them if the gate were missing.
 struct GatedBook {
     _dir: tempfile::TempDir,
     book: Book,
     served_id: String,
     excluded_id: String,
     locked_id: String,
+    private_category_id: String,
 }
 
 impl GatedBook {
-    fn gated_ids(&self) -> [(&'static str, &str); 2] {
+    fn gated_ids(&self) -> [(&'static str, &str); 3] {
         [
             ("excluded", self.excluded_id.as_str()),
             ("locked", self.locked_id.as_str()),
+            ("private-category", self.private_category_id.as_str()),
         ]
     }
 }
 
 fn create_core_note_in_shared_category(book: &Book, title: &str) -> String {
+    create_core_note_in_categories(book, title, &[SHARED_CATEGORY])
+}
+
+fn create_core_note_in_categories(book: &Book, title: &str, categories: &[&str]) -> String {
     let mut note = book.new_note(ObjectType::Note, title).unwrap();
     note.body = format!("{title} body");
-    note.categories = vec![SHARED_CATEGORY.to_string()];
+    note.categories = categories.iter().map(|c| c.to_string()).collect();
     note.metadata.classification.priority = Priority::Core;
     book.save_note(&note).unwrap();
     note.id.as_str().to_string()
@@ -54,12 +61,16 @@ fn gated_book() -> GatedBook {
     let locked_id = create_core_note_in_shared_category(&book, "locked");
     let key = set_book_pin(&book, "123456", None).unwrap();
     set_note_pin_locked(&book, &locked_id, true, &key).unwrap();
+    let private_category_id =
+        create_core_note_in_categories(&book, "diary entry", &[SHARED_CATEGORY, "diary"]);
+    set_category_private(&book, "diary", true).unwrap();
     GatedBook {
         _dir: dir,
         book,
         served_id,
         excluded_id,
         locked_id,
+        private_category_id,
     }
 }
 

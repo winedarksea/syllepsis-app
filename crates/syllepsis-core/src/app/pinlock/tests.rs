@@ -176,7 +176,9 @@ fn change_book_pin_reencrypts_locked_notes_under_new_key() {
     book.save_note(&note).unwrap();
     set_note_pin_locked(&book, note.id.as_str(), true, &key).unwrap();
 
-    let new_key = change_book_pin(&book, "1234", "5678", Some("new hint".into())).unwrap();
+    let new_key = change_book_pin(&book, "1234", "5678", Some("new hint".into()))
+        .unwrap()
+        .new_key;
     assert_ne!(new_key.key_id(), key.key_id());
     assert_eq!(pin_hint(&book).unwrap().as_deref(), Some("new hint"));
 

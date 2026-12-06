@@ -140,6 +140,15 @@ pub trait CrdtBackend: Send + Sync {
     /// note that until now was markdown-only).
     fn new_document(&self, actor: &ActorId, text: &str) -> Box<dyn NoteCrdt>;
 
+    /// A fresh document seeded with `text` whose operation ids can never collide with any earlier
+    /// history of the same note, even one written by this same `actor`. For rebuilding a sidecar
+    /// whose prior history was deliberately destroyed (a PIN-locked note being unlocked): other
+    /// replicas may still hold that history, and reusing its op ids for different text makes them
+    /// silently skip the new ops and diverge. Backends without op ids (LWW) need nothing extra.
+    fn new_document_in_fresh_history(&self, actor: &ActorId, text: &str) -> Box<dyn NoteCrdt> {
+        self.new_document(actor, text)
+    }
+
     /// Rehydrate a document from a persisted sidecar snapshot, attributing future local edits to
     /// `actor`.
     fn load_document(&self, actor: &ActorId, snapshot: &[u8]) -> CoreResult<Box<dyn NoteCrdt>>;

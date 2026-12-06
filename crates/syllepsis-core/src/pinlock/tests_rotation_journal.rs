@@ -45,7 +45,7 @@ fn rotation_interrupted_before(book: &Book, crash_before_index: usize) {
             "1234",
             "5678",
             None,
-            decrypt_note_with_recovery,
+            &decrypt_note_with_recovery,
             &|_note| {
                 if attempts.fetch_add(1, Ordering::SeqCst) == crash_before_index {
                     panic!("simulated crash mid-rotation");
@@ -156,7 +156,7 @@ fn rollback_continues_past_a_failed_restore_and_keeps_the_journal() {
         "1234",
         "5678",
         None,
-        decrypt_note_with_recovery,
+        &decrypt_note_with_recovery,
         &|note| {
             let mut observed = observed_ids.lock().unwrap();
             observed.push(note.id.clone());

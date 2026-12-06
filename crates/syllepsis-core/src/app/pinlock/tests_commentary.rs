@@ -12,16 +12,16 @@ const SECRET_BODY: &str = "the secret diary entry";
 const PROPOSAL_BODY: &str = "a user-written rewrite proposal";
 const PREVIOUS_VERSION_BODY: &str = "an older secret draft";
 
-struct BookWithCommentedNote {
-    _dir: tempfile::TempDir,
-    book: Book,
-    key: BookKey,
-    note_id: NoteId,
+pub(super) struct BookWithCommentedNote {
+    pub(super) _dir: tempfile::TempDir,
+    pub(super) book: Book,
+    pub(super) key: BookKey,
+    pub(super) note_id: NoteId,
 }
 
 /// A PIN-configured book with one note that has a proposal (with merge base) and a previous
 /// version footnote, plus a plaintext CRDT sidecar on the proposal.
-fn book_with_commented_note() -> BookWithCommentedNote {
+pub(super) fn book_with_commented_note() -> BookWithCommentedNote {
     let dir = tempfile::tempdir().unwrap();
     let book = Book::create(dir.path(), "Test").unwrap();
     let key = set_book_pin(&book, "1234", None).unwrap();
@@ -73,7 +73,7 @@ fn commentary_and_sidecar_text(book: &Book) -> String {
     text
 }
 
-fn assert_no_plaintext_copies(book: &Book) {
+pub(super) fn assert_no_plaintext_copies(book: &Book) {
     let on_disk = commentary_and_sidecar_text(book);
     for plaintext in [SECRET_BODY, PROPOSAL_BODY, PREVIOUS_VERSION_BODY] {
         assert!(
@@ -83,7 +83,7 @@ fn assert_no_plaintext_copies(book: &Book) {
     }
 }
 
-fn assert_commentary_restored(book: &Book, note_id: &NoteId) {
+pub(super) fn assert_commentary_restored(book: &Book, note_id: &NoteId) {
     let children = crate::app::commentary::list_commentary(book, note_id.as_str(), true).unwrap();
     assert_eq!(children.len(), 2);
     let bodies = children.iter().map(|c| c.body.as_str()).collect::<Vec<_>>();
@@ -124,7 +124,7 @@ fn rotation_reseals_commentary_under_the_new_key() {
     let book = &fixture.book;
     set_note_pin_locked(book, fixture.note_id.as_str(), true, &fixture.key).unwrap();
 
-    let new_key = change_book_pin(book, "1234", "5678", None).unwrap();
+    let new_key = change_book_pin(book, "1234", "5678", None).unwrap().new_key;
     for child in book.read_all_commentary_notes().unwrap() {
         assert_eq!(child.encryption.as_ref().unwrap().key_id, new_key.key_id());
     }
