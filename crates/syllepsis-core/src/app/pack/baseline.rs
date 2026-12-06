@@ -1,4 +1,4 @@
-//! Import baselines (hash + CRDT seed of what was imported) and the Loro 3-way merge that uses
+//! Import baselines (hash + CRDT ancestor of what was imported) and the Loro 3-way merge that uses
 //! them.
 
 use base64::Engine as _;
@@ -10,34 +10,88 @@ use crate::error::{CoreError, CoreResult};
 use crate::id::NoteId;
 use crate::storage::{layout, write_atomic, Book, NoteStore};
 
-/// Capture a baseline for a note: seed a CRDT doc from the imported body, write its snapshot as
-/// the note's `_crdt/{ulid}.crdt` sidecar (so the live doc descends from the baseline for clean
-/// Loro merges later), and return the `NoteBaseline` to store in the manifest. `imported` is the
-/// pack's version of the tracked fields, which may differ from the note as saved (Merge keeps the
-/// local title), so a later re-import still sees those local differences.
-pub(super) fn capture_baseline(
+/// A baseline ready to record, plus the live sidecar to write once the note itself is saved.
+/// Nothing touches disk until [`PreparedBaseline::write_live_sidecar`], so a failure here (an
+/// unreadable sidecar) stops the import before the note is changed.
+pub(super) struct PreparedBaseline {
+    pub baseline: NoteBaseline,
+    live_sidecar_snapshot: Vec<u8>,
+    sidecar_path: std::path::PathBuf,
+}
+
+impl PreparedBaseline {
+    pub fn write_live_sidecar(&self) -> CoreResult<()> {
+        write_atomic(&self.sidecar_path, &self.live_sidecar_snapshot)
+    }
+}
+
+/// Prepare a baseline for a note whose saved body is `saved_body`. `imported` is the pack's
+/// version of the tracked fields, which may differ from the note as saved (Merge keeps the local
+/// title and merges the body), so a later re-import still sees those local differences.
+///
+/// The baseline snapshot must be an ancestor of the live sidecar, or a later Loro Merge would see
+/// the pack text and the live text as unrelated inserts and duplicate it. So the baseline is
+/// derived *from* the live sidecar (pack body set under a fresh derived peer), merged back into
+/// it, and the saved body is then applied as an ordinary device edit. The live sidecar is
+/// extended, never replaced: replacing it would drop this device's history, and its next edits
+/// would reuse (peer, counter) ids other replicas already hold with different text, so sync would
+/// lose them.
+pub(super) fn prepare_baseline(
     book: &Book,
     id: &NoteId,
     imported: &PackTrackedContent<'_>,
+    saved_body: &str,
     pack_version: &str,
-) -> CoreResult<NoteBaseline> {
+) -> CoreResult<PreparedBaseline> {
     let backend = crate::crdt::select_crdt_backend(&book.config.sync);
-    let body = imported.body;
-    // Seed under a peer derived from the note and the baseline text, not the device actor: a
-    // text-rebuilt seed under the device peer reuses (peer, counter) ids that this device's earlier
-    // history for the note already holds elsewhere. Deterministic, so every device importing the
-    // same pack body produces identical seed ops that merge without duplicating the text.
-    let baseline_actor =
-        crate::crdt::ActorId::new(format!("pack-baseline-{}-{}", id.ulid(), sha256_hex(body)));
-    let doc = backend.new_document(&baseline_actor, body);
-    let snapshot = doc.snapshot()?;
-    let sidecar = layout::crdt_sidecar_path(&book.root, id);
-    write_atomic(&sidecar, &snapshot)?;
-    Ok(NoteBaseline {
-        pack_version: pack_version.to_string(),
-        base_tracked_content_sha256: imported.sha256_hex(),
-        crdt_backend: backend.name().to_string(),
-        base_crdt_snapshot_b64: base64::engine::general_purpose::STANDARD.encode(&snapshot),
+    let device_actor = crate::sync::actor_id_for(&book.root)?;
+    let sidecar_path = layout::crdt_sidecar_path(&book.root, id);
+
+    let (baseline_snapshot, mut live_doc) = if sidecar_path.exists() {
+        // An unreadable sidecar is refused rather than reseeded: a rebuilt history under the
+        // device peer is exactly the op-id reuse this function exists to avoid.
+        let mut live_doc = backend
+            .load_document(&device_actor, &std::fs::read(&sidecar_path)?)
+            .map_err(|error| {
+                CoreError::Sync(format!(
+                    "CRDT sidecar for {id} cannot be read ({error}); refusing to replace it"
+                ))
+            })?;
+        // Fresh per capture: two devices deriving from different histories must never share a
+        // peer, or their (peer, counter) ids would collide with different content.
+        let baseline_actor =
+            crate::crdt::ActorId::new(format!("pack-baseline-{}-{}", id.ulid(), ulid::Ulid::new()));
+        let mut baseline_doc = backend.load_document(&baseline_actor, &live_doc.snapshot()?)?;
+        baseline_doc.set_text(imported.body);
+        let baseline_snapshot = baseline_doc.snapshot()?;
+        live_doc.merge(&baseline_snapshot)?;
+        (baseline_snapshot, live_doc)
+    } else {
+        // No local history to keep. Deterministic seed peer, so every device importing the same
+        // pack body produces identical seed ops that merge without duplicating the text.
+        let baseline_actor = crate::crdt::ActorId::new(format!(
+            "pack-baseline-{}-{}",
+            id.ulid(),
+            sha256_hex(imported.body)
+        ));
+        let baseline_snapshot = backend
+            .new_document(&baseline_actor, imported.body)
+            .snapshot()?;
+        let live_doc = backend.load_document(&device_actor, &baseline_snapshot)?;
+        (baseline_snapshot, live_doc)
+    };
+    live_doc.set_text(saved_body);
+
+    Ok(PreparedBaseline {
+        baseline: NoteBaseline {
+            pack_version: pack_version.to_string(),
+            base_tracked_content_sha256: imported.sha256_hex(),
+            crdt_backend: backend.name().to_string(),
+            base_crdt_snapshot_b64: base64::engine::general_purpose::STANDARD
+                .encode(&baseline_snapshot),
+        },
+        live_sidecar_snapshot: live_doc.snapshot()?,
+        sidecar_path,
     })
 }
 
@@ -66,6 +120,8 @@ pub(super) fn crdt_merge_body(
         ));
     }
     let actor = crate::sync::actor_id_for(&book.root)?;
+    // Never persisted or merged into the live sidecar (only the merged text is kept), so a
+    // per-note actor cannot leak colliding op ids to other replicas.
     let pack_actor = crate::crdt::ActorId::new(format!("pack-import-{raw_id}"));
     let decoded = base64::engine::general_purpose::STANDARD
         .decode(&baseline.base_crdt_snapshot_b64)
@@ -79,11 +135,9 @@ pub(super) fn crdt_merge_body(
     let sidecar = layout::crdt_sidecar_path(&book.root, id);
     let current_note = book.store.read_note(id)?;
     let mut current_doc = if sidecar.exists() {
-        // Corrupt sidecar: markdown is the source of truth, rebuild from it (the equality check
-        // below then folds the current body in, which is a no-op since it's freshly seeded).
-        backend
-            .load_document(&actor, &std::fs::read(&sidecar)?)
-            .unwrap_or_else(|_| backend.new_document(&actor, &current_note.body))
+        // An unreadable sidecar fails the merge: a text-rebuilt stand-in under the device peer
+        // shares no history with the baseline (the merge would duplicate text) and reuses op ids.
+        backend.load_document(&actor, &std::fs::read(&sidecar)?)?
     } else {
         backend.new_document(&actor, &current_note.body)
     };

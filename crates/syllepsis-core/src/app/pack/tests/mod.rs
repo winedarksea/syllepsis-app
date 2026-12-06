@@ -108,8 +108,11 @@ fn option_with_resolution(
     options
 }
 
+mod baseline_sidecar;
 mod export_import;
 mod export_privacy;
+mod import_atomicity;
+mod lifecycle_lock;
 mod local_edit_protection;
 mod locked_and_hostile;
 mod reimport;

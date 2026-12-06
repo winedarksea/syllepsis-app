@@ -1,14 +1,17 @@
 //! Import a pack into a book. Unchanged notes are refreshed; locally-modified ones follow the
 //! user's resolution, but only a resolution that can really be honored is carried out (see
 //! `classify::available_resolutions`) — anything else is skipped and reported, never replaced by
-//! a different action.
+//! a different action. The one rerouting is the lock's own rule: on a lifecycle-locked note a
+//! requested Overwrite/Merge becomes a Commentary proposal, exactly as `update_note` turns a body
+//! edit of such a note into a proposal, so both texts are kept.
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::Path;
 
-use super::baseline::{capture_baseline, crdt_merge_body};
+use super::baseline::{crdt_merge_body, prepare_baseline};
 use super::classify::{
-    available_resolutions, classify_incoming_note, IncomingNoteClassification, PackTrackedContent,
+    available_resolutions, classify_incoming_note, has_lifecycle_lock, IncomingNoteClassification,
+    PackTrackedContent,
 };
 use super::preview::reject_ciphertext_looking_notes;
 use super::{ImportOptions, ImportReport, ImportStatus, NoteResolution};
@@ -22,175 +25,237 @@ use crate::model::{
 use crate::pack::{Pack, PackManifest, PackNote};
 use crate::storage::{layout, Book, NoteStore};
 
+/// One selected pack note, parsed and classified before anything is written.
+struct PlannedNoteImport<'a> {
+    pack_note: &'a PackNote,
+    id: NoteId,
+    mapped_categories: Vec<String>,
+    classification: IncomingNoteClassification,
+}
+
+/// What the write pass accumulates; kept apart from the manifest so the manifest can be saved
+/// even when a write fails part-way.
+#[derive(Default)]
+struct ImportProgress {
+    report: ImportReport,
+    needed_categories: BTreeSet<String>,
+    bundled_commentary_parent_ids: BTreeSet<String>,
+    updated_pack_baseline: bool,
+}
+
 /// Import the selected notes from `pack`, applying the category mapping and honoring the
 /// per-note resolution for locally-modified notes. Auto-overwrites unmodified notes.
 pub fn import_pack(book: &Book, pack: &Pack, options: &ImportOptions) -> CoreResult<ImportReport> {
     reject_ciphertext_looking_notes(pack)?;
     reject_malformed_bundled_commentary_ids(pack)?;
+    let mut manifest = BookPackManifest::load(&book.root, &pack.manifest.id)?;
+    manifest.pack_id = pack.manifest.id.clone();
+
+    // Every selected note is parsed and classified first: an unreadable local note or a hostile
+    // id anywhere in the pack fails the import before any note is written.
+    let planned = plan_selected_note_imports(book, pack, options, &manifest)?;
+
+    let mut progress = ImportProgress::default();
+    let write_result = planned.into_iter().try_for_each(|plan| {
+        import_planned_note(book, pack, options, &mut manifest, &mut progress, plan)
+    });
+    if write_result.is_ok() && progress.updated_pack_baseline {
+        manifest.version = pack.manifest.version.clone();
+        manifest.imported_at = chrono::Utc::now().to_rfc3339();
+    }
+    // Saved even when a write failed part-way, so every note already written keeps the baseline
+    // that protects later local edits.
+    let manifest_saved = manifest.save(&book.root);
+    write_result?;
+    manifest_saved?;
+
+    import_bundled_commentary(book, pack, &progress.bundled_commentary_parent_ids)?;
+    let mut report = progress.report;
+    report.created_categories = ensure_categories(
+        book,
+        &progress.needed_categories,
+        pack,
+        &options.category_map,
+    )?;
+    Ok(report)
+}
+
+fn plan_selected_note_imports<'a>(
+    book: &Book,
+    pack: &'a Pack,
+    options: &ImportOptions,
+    manifest: &BookPackManifest,
+) -> CoreResult<Vec<PlannedNoteImport<'a>>> {
     let selected: BTreeSet<&str> = options
         .selected_note_ids
         .iter()
         .map(String::as_str)
         .collect();
-    let mut report = ImportReport::default();
-    let mut needed_categories: BTreeSet<String> = BTreeSet::new();
-    let mut bundled_commentary_parent_ids: BTreeSet<String> = BTreeSet::new();
-    let mut updated_pack_baseline = false;
-
-    let mut manifest = BookPackManifest::load(&book.root, &pack.manifest.id)?;
-    manifest.pack_id = pack.manifest.id.clone();
-
+    let mut seen_ids: HashSet<&str> = HashSet::new();
+    let mut planned = Vec::new();
     for pack_note in pack
         .notes
         .iter()
         .filter(|n| selected.contains(n.id.as_str()))
     {
-        let id = NoteId::parse(&pack_note.id)?;
-        let mapped = map_categories(&pack_note.categories, &options.category_map);
-        let classification = classify_incoming_note(book, &manifest, &pack_note.id)?;
+        // A second copy would be classified against the state before the first was written.
+        if !seen_ids.insert(pack_note.id.as_str()) {
+            return Err(CoreError::InvalidBook(format!(
+                "pack lists note {} more than once",
+                pack_note.id
+            )));
+        }
+        planned.push(PlannedNoteImport {
+            id: NoteId::parse(&pack_note.id)?,
+            mapped_categories: map_categories(&pack_note.categories, &options.category_map),
+            classification: classify_incoming_note(book, manifest, &pack_note.id)?,
+            pack_note,
+        });
+    }
+    Ok(planned)
+}
 
-        let resolution = match classification.status {
-            ImportStatus::New => {
-                let mut note = new_pack_note(book, id.clone(), pack_note);
-                // The prior is already refined at export time; restore it directly.
-                note.prior = pack_note.prior.clone();
-                apply_pack_content(&mut note, pack_note, mapped.clone(), &pack.manifest)?;
-                book.save_note(&note)?;
-                report.imported.push(pack_note.id.clone());
-                None
-            }
-            ImportStatus::Update => {
-                let mut note = existing_note(classification)?;
-                apply_pack_content(&mut note, pack_note, mapped.clone(), &pack.manifest)?;
-                book.save_note(&note)?;
-                report.imported.push(pack_note.id.clone());
-                None
-            }
-            ImportStatus::LocallyModified => {
-                let requested = options
-                    .resolutions
-                    .get(&pack_note.id)
-                    .copied()
-                    .unwrap_or(NoteResolution::Skip);
-                let available =
-                    available_resolutions(book, &manifest, &pack_note.id, &classification);
-                if available.contains(&requested) {
-                    Some((requested, classification))
+fn import_planned_note(
+    book: &Book,
+    pack: &Pack,
+    options: &ImportOptions,
+    manifest: &mut BookPackManifest,
+    progress: &mut ImportProgress,
+    plan: PlannedNoteImport<'_>,
+) -> CoreResult<()> {
+    let PlannedNoteImport {
+        pack_note,
+        id,
+        mapped_categories: mapped,
+        classification,
+    } = plan;
+    let raw_id = pack_note.id.clone();
+
+    let resolution = match classification.status {
+        ImportStatus::New | ImportStatus::Update => {
+            let mut note = match classification.status {
+                ImportStatus::New => {
+                    let mut note = new_pack_note(book, id.clone(), pack_note);
+                    // The prior is already refined at export time; restore it directly.
+                    note.prior = pack_note.prior.clone();
+                    note
+                }
+                _ => existing_note(classification)?,
+            };
+            apply_pack_content(&mut note, pack_note, mapped.clone(), &pack.manifest)?;
+            save_with_baseline(book, manifest, &note, pack_note, &mapped, &pack.manifest)?;
+            progress.report.imported.push(raw_id.clone());
+            progress.needed_categories.extend(mapped);
+            progress.updated_pack_baseline = true;
+            progress.bundled_commentary_parent_ids.insert(raw_id);
+            return Ok(());
+        }
+        ImportStatus::LocallyModified => {
+            let requested = options
+                .resolutions
+                .get(&raw_id)
+                .copied()
+                .unwrap_or(NoteResolution::Skip);
+            let lifecycle_locked = classification
+                .existing
+                .as_ref()
+                .is_some_and(has_lifecycle_lock);
+            let resolution = match requested {
+                NoteResolution::Overwrite | NoteResolution::Merge if lifecycle_locked => {
+                    NoteResolution::Commentary
+                }
+                other => other,
+            };
+            let available = available_resolutions(book, manifest, &raw_id, &classification);
+            if !available.contains(&resolution) {
+                let pin_locked = classification
+                    .existing
+                    .as_ref()
+                    .is_some_and(Note::is_pin_locked);
+                if pin_locked {
+                    progress.report.skipped_pin_locked.push(raw_id);
                 } else {
-                    let locked = classification
-                        .existing
-                        .as_ref()
-                        .is_some_and(Note::is_pin_locked);
-                    if locked {
-                        report.skipped_pin_locked.push(pack_note.id.clone());
-                    } else {
-                        report.skipped_merge_unavailable.push(pack_note.id.clone());
-                    }
-                    continue;
+                    progress.report.skipped_merge_unavailable.push(raw_id);
+                }
+                return Ok(());
+            }
+            resolution
+        }
+    };
+
+    match resolution {
+        NoteResolution::Skip => progress.report.skipped_locally_modified.push(raw_id),
+        NoteResolution::Overwrite => {
+            let mut note = existing_note(classification)?;
+            apply_pack_content(&mut note, pack_note, mapped.clone(), &pack.manifest)?;
+            save_with_baseline(book, manifest, &note, pack_note, &mapped, &pack.manifest)?;
+            progress.needed_categories.extend(mapped);
+            progress.updated_pack_baseline = true;
+            progress.report.overwritten.push(raw_id.clone());
+            progress.bundled_commentary_parent_ids.insert(raw_id);
+        }
+        NoteResolution::Merge => {
+            let mut note = existing_note(classification)?;
+            refuse_locked_body_rewrite(&note)?;
+            note.body = crdt_merge_body(book, &id, &raw_id, &pack_note.body, manifest)?;
+            // A merge keeps local category edits and adds the pack's.
+            for category in &mapped {
+                if !note.categories.contains(category) {
+                    note.categories.push(category.clone());
                 }
             }
-        };
+            record_membership(&mut note.metadata, &pack.manifest);
+            note.metadata.dates.updated = chrono::Utc::now();
+            save_with_baseline(book, manifest, &note, pack_note, &mapped, &pack.manifest)?;
+            progress.needed_categories.extend(mapped);
+            progress.updated_pack_baseline = true;
+            progress.report.merged.push(raw_id.clone());
+            progress.bundled_commentary_parent_ids.insert(raw_id);
+        }
+        NoteResolution::Commentary => {
+            // Leave the local note untouched; surface the pack body as a Proposal. The
+            // baseline is unchanged, so the pack change stays pending.
+            crate::app::commentary::create_commentary(
+                book,
+                &raw_id,
+                CommentaryKind::Proposal,
+                &pack_note.body,
+            )?;
+            progress.report.commentary_created.push(raw_id);
+        }
+        NoteResolution::Duplicate => {
+            let new_id = NoteId::generate(pack_note.object_type.id_prefix(), &pack_note.title);
+            let mut duplicate = new_pack_note(book, new_id, pack_note);
+            apply_pack_content(&mut duplicate, pack_note, mapped.clone(), &pack.manifest)?;
+            save_with_baseline(
+                book,
+                manifest,
+                &duplicate,
+                pack_note,
+                &mapped,
+                &pack.manifest,
+            )?;
+            progress.needed_categories.extend(mapped);
+            progress.updated_pack_baseline = true;
 
-        let Some((resolution, classification)) = resolution else {
-            // New / Update wrote the pack's content under the pack's id.
-            needed_categories.extend(mapped.iter().cloned());
-            record_baseline(book, &mut manifest, &id, pack_note, &mapped, &pack.manifest)?;
-            updated_pack_baseline = true;
-            bundled_commentary_parent_ids.insert(pack_note.id.clone());
-            continue;
-        };
-
-        match resolution {
-            NoteResolution::Skip => report.skipped_locally_modified.push(pack_note.id.clone()),
-            NoteResolution::Overwrite => {
-                let mut note = existing_note(classification)?;
-                apply_pack_content(&mut note, pack_note, mapped.clone(), &pack.manifest)?;
-                book.save_note(&note)?;
-                needed_categories.extend(mapped.iter().cloned());
-                record_baseline(book, &mut manifest, &id, pack_note, &mapped, &pack.manifest)?;
-                updated_pack_baseline = true;
-                report.overwritten.push(pack_note.id.clone());
-                bundled_commentary_parent_ids.insert(pack_note.id.clone());
+            // The original leaves the pack and becomes the user's fork. Only membership
+            // metadata changes, so a locked original stays sealed.
+            let mut original = existing_note(classification)?;
+            if original.metadata.packs.packs.contains(&pack.manifest.id) {
+                original
+                    .metadata
+                    .packs
+                    .packs
+                    .retain(|p| p != &pack.manifest.id);
+                original.metadata.packs.pack_version = None;
+                original.metadata.packs.locally_modified = false;
+                book.save_note(&original)?;
             }
-            NoteResolution::Merge => {
-                let merged_body =
-                    crdt_merge_body(book, &id, &pack_note.id, &pack_note.body, &manifest)?;
-                let mut note = existing_note(classification)?;
-                refuse_pin_locked(&note)?;
-                note.body = merged_body;
-                // A merge keeps local category edits and adds the pack's.
-                for category in &mapped {
-                    if !note.categories.contains(category) {
-                        note.categories.push(category.clone());
-                    }
-                }
-                record_membership(&mut note.metadata, &pack.manifest);
-                note.metadata.dates.updated = chrono::Utc::now();
-                book.save_note(&note)?;
-                needed_categories.extend(mapped.iter().cloned());
-                record_baseline(book, &mut manifest, &id, pack_note, &mapped, &pack.manifest)?;
-                updated_pack_baseline = true;
-                report.merged.push(pack_note.id.clone());
-                bundled_commentary_parent_ids.insert(pack_note.id.clone());
-            }
-            NoteResolution::Commentary => {
-                // Leave the local note untouched; surface the pack body as a Proposal. The
-                // baseline is unchanged.
-                crate::app::commentary::create_commentary(
-                    book,
-                    &pack_note.id,
-                    CommentaryKind::Proposal,
-                    &pack_note.body,
-                )?;
-                report.commentary_created.push(pack_note.id.clone());
-            }
-            NoteResolution::Duplicate => {
-                let new_id = NoteId::generate(pack_note.object_type.id_prefix(), &pack_note.title);
-                let mut duplicate = new_pack_note(book, new_id.clone(), pack_note);
-                apply_pack_content(&mut duplicate, pack_note, mapped.clone(), &pack.manifest)?;
-                book.save_note(&duplicate)?;
-                needed_categories.extend(mapped.iter().cloned());
-                record_baseline(
-                    book,
-                    &mut manifest,
-                    &new_id,
-                    pack_note,
-                    &mapped,
-                    &pack.manifest,
-                )?;
-                updated_pack_baseline = true;
-
-                // The original leaves the pack and becomes the user's fork. Only membership
-                // metadata changes, so a locked original stays sealed.
-                let mut original = existing_note(classification)?;
-                if original.metadata.packs.packs.contains(&pack.manifest.id) {
-                    original
-                        .metadata
-                        .packs
-                        .packs
-                        .retain(|p| p != &pack.manifest.id);
-                    original.metadata.packs.pack_version = None;
-                    original.metadata.packs.locally_modified = false;
-                    book.save_note(&original)?;
-                }
-                manifest.notes.remove(&pack_note.id);
-                report.duplicated.push(pack_note.id.clone());
-            }
+            manifest.notes.remove(&raw_id);
+            progress.report.duplicated.push(raw_id);
         }
     }
-
-    if updated_pack_baseline {
-        manifest.version = pack.manifest.version.clone();
-        manifest.imported_at = chrono::Utc::now().to_rfc3339();
-    }
-    // Persist baselines before anything else can fail, so written notes are never left without
-    // the record that protects later local edits.
-    manifest.save(&book.root)?;
-
-    import_bundled_commentary(book, pack, &bundled_commentary_parent_ids)?;
-    report.created_categories =
-        ensure_categories(book, &needed_categories, pack, &options.category_map)?;
-    Ok(report)
+    Ok(())
 }
 
 /// Create a brand-new book at `root` and import every note from `pack` into it.
@@ -214,12 +279,19 @@ fn existing_note(classification: IncomingNoteClassification) -> CoreResult<Note>
     })
 }
 
-/// Writing plaintext into a sealed note would make it impossible to unlock; classification never
-/// offers such a resolution, and this keeps that true for every write path.
-fn refuse_pin_locked(note: &Note) -> CoreResult<()> {
+/// Classification never offers a body rewrite of a locked note; this keeps that true for every
+/// write path. PIN: plaintext in a sealed note could never be unlocked again. Lifecycle lock: the
+/// rewrite would skip the unlock delay or fact-check gate.
+fn refuse_locked_body_rewrite(note: &Note) -> CoreResult<()> {
     if note.is_pin_locked() {
         return Err(CoreError::PinLock(format!(
             "refusing to write pack content into PIN-locked note {}",
+            note.id
+        )));
+    }
+    if has_lifecycle_lock(note) {
+        return Err(CoreError::Locked(format!(
+            "refusing to rewrite lifecycle-locked note {} from a pack; use a proposal",
             note.id
         )));
     }
@@ -233,7 +305,7 @@ fn apply_pack_content(
     mapped_categories: Vec<String>,
     pack_manifest: &PackManifest,
 ) -> CoreResult<()> {
-    refuse_pin_locked(note)?;
+    refuse_locked_body_rewrite(note)?;
     note.title = pack_note.title.clone();
     note.summary = pack_note.summary.clone();
     note.body = pack_note.body.clone();
@@ -243,10 +315,14 @@ fn apply_pack_content(
     Ok(())
 }
 
-fn record_baseline(
+/// Save `note` and record its baseline. The baseline (and the extended live sidecar) is prepared
+/// before the save so an unreadable sidecar stops the import first; the manifest entry is added
+/// only once the sidecar matches it, so a failure leaves the note unbaselined (next import: Skip)
+/// rather than baselined against a sidecar that does not descend from it.
+fn save_with_baseline(
     book: &Book,
     manifest: &mut BookPackManifest,
-    id: &NoteId,
+    note: &Note,
     pack_note: &PackNote,
     mapped_categories: &[String],
     pack_manifest: &PackManifest,
@@ -257,8 +333,18 @@ fn record_baseline(
         categories: mapped_categories,
         body: &pack_note.body,
     };
-    let baseline = capture_baseline(book, id, &imported, &pack_manifest.version)?;
-    manifest.notes.insert(id.to_string(), baseline);
+    let prepared = prepare_baseline(
+        book,
+        &note.id,
+        &imported,
+        &note.body,
+        &pack_manifest.version,
+    )?;
+    book.save_note(note)?;
+    prepared.write_live_sidecar()?;
+    manifest
+        .notes
+        .insert(note.id.to_string(), prepared.baseline);
     Ok(())
 }
 

@@ -80,8 +80,8 @@ pub enum ImportStatus {
     New,
     /// Present from a previous import of this pack and unchanged since — will be overwritten.
     Update,
-    /// Present but not provably unchanged (edited, PIN-locked, or no baseline from this pack) —
-    /// requires an explicit resolution from the user.
+    /// Present but not provably unchanged (edited, PIN-locked, lifecycle-locked, or no baseline
+    /// from this pack) — requires an explicit resolution from the user.
     LocallyModified,
 }
 
@@ -93,7 +93,9 @@ pub struct ImportNotePreview {
     pub status: ImportStatus,
     /// The resolutions [`import_pack`] will honor for this note (empty unless `LocallyModified`).
     /// Merge appears only when a real 3-way merge is possible; a PIN-locked note offers only Skip
-    /// and Duplicate. Any other choice is skipped and reported, never silently substituted.
+    /// and Duplicate; a lifecycle-locked note offers Skip, Commentary and Duplicate (a requested
+    /// Overwrite/Merge becomes a Commentary proposal, as the lock prescribes for any rewrite).
+    /// Any other choice is skipped and reported, never silently substituted.
     pub available_resolutions: Vec<NoteResolution>,
 }
 
