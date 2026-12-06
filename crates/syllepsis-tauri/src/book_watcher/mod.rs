@@ -29,7 +29,9 @@ mod tests_batching;
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
+use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -80,18 +82,19 @@ impl BookWatcherTimings {
 pub struct BookWatcher {
     watcher: notify::RecommendedWatcher,
     batch_thread: JoinHandle<()>,
+    /// Set before the watcher is dropped. The batch thread then skips further work, its stale
+    /// sweep stops between notes, and its exit is not mistaken for the watcher dying.
+    stop_requested: Arc<AtomicBool>,
 }
 
 impl BookWatcher {
-    /// Stop delivering events and wait for the batch thread to finish. Dropping the notify
-    /// watcher closes the channel; a batch still being collected is discarded, and one already
-    /// being applied completes before this returns, so nothing writes into the book afterwards.
-    /// Call without holding the book mutex: an in-flight batch needs it to finish.
-    fn stop_and_join(self) {
+    /// Stop delivering events: dropping the notify watcher closes the channel, so a batch still
+    /// being collected is discarded. Returns the batch thread, which finishes any batch it is
+    /// applying (cut short by `stop_requested`).
+    fn request_stop(self) -> JoinHandle<()> {
+        self.stop_requested.store(true, Ordering::SeqCst);
         drop(self.watcher);
-        if self.batch_thread.join().is_err() {
-            tracing::error!("book watcher batch thread panicked");
-        }
+        self.batch_thread
     }
 }
 
@@ -128,23 +131,42 @@ pub fn start_for_open_book(app: &AppHandle) -> Result<(), String> {
         book_root: book_root.clone(),
         canonical_book_root,
     };
+    let stop_requested = Arc::new(AtomicBool::new(false));
+    let thread_stop_requested = Arc::clone(&stop_requested);
     let batch_thread = std::thread::Builder::new()
         .name("syllepsis-book-watcher".into())
         .spawn(move || {
             process_event_batches(&event_receiver, &roots, &timings, |batch| {
                 let state = thread_app.state::<AppState>();
-                if let Some(payload) = apply_external_changes(&state, &roots.book_root, batch) {
+                let payload =
+                    apply_external_changes(&state, &roots.book_root, batch, &thread_stop_requested);
+                if let Some(payload) = payload {
                     if let Err(error) = thread_app.emit(NOTES_CHANGED_EXTERNALLY_EVENT, payload) {
                         tracing::warn!(error = %error, "failed to emit notes-changed-externally");
                     }
                 }
-            })
+            });
+            if !thread_stop_requested.load(Ordering::SeqCst) {
+                // The channel closed without anyone stopping this watcher (its backend died):
+                // nothing reports outside edits any more, so the search cache must not trust
+                // itself.
+                tracing::warn!("book watcher stopped unexpectedly; search cache revalidates");
+                thread_app
+                    .state::<AppState>()
+                    .search_cache
+                    .set_external_changes_unwatched(true);
+            }
         })
         .map_err(|error| format!("start file watcher thread: {error}"))?;
-    *lock_file_watcher(&state) = Some(BookWatcher {
+    let previous = lock_file_watcher(&state).replace(BookWatcher {
         watcher,
         batch_thread,
+        stop_requested,
     });
+    // A concurrent start may have installed a watcher since `stop` above; never leak it running.
+    if let Some(previous) = previous {
+        drop(previous.request_stop());
+    }
     state.search_cache.set_external_changes_unwatched(false);
     Ok(())
 }
@@ -156,14 +178,29 @@ pub fn start_for_open_book_or_log(app: &AppHandle) {
     }
 }
 
-/// Stop the watcher and wait for its batch thread (see [`BookWatcher::stop_and_join`]). Until a
-/// watcher runs again, nothing reports other programs' edits, so the search cache stops trusting
-/// itself and rebuilds per call.
+/// Stop the watcher without waiting for its batch thread, which finishes on its own (a batch for
+/// a book that is no longer open is dropped, and its sweep stops between notes). Safe on the UI
+/// thread. Until a watcher runs again, nothing reports other programs' edits, so the search
+/// cache stops trusting itself and rebuilds per call.
 pub fn stop(state: &AppState) {
     state.search_cache.set_external_changes_unwatched(true);
     let running = lock_file_watcher(state).take();
     if let Some(running) = running {
-        running.stop_and_join();
+        // Detached: the thread exits once its current batch (if any) is done.
+        drop(running.request_stop());
+    }
+}
+
+/// [`stop`], then wait for the batch thread, so nothing writes into the book folder afterwards
+/// (before deleting it). Blocks: call off the UI thread and without holding the book mutex,
+/// which an in-flight batch needs to finish.
+pub fn stop_and_wait(state: &AppState) {
+    state.search_cache.set_external_changes_unwatched(true);
+    let running = lock_file_watcher(state).take();
+    if let Some(running) = running {
+        if running.request_stop().join().is_err() {
+            tracing::error!("book watcher batch thread panicked");
+        }
     }
 }
 
@@ -253,7 +290,7 @@ fn collect_event(
         let Some(relative_path) = roots.relative_path(path) else {
             continue;
         };
-        if path.is_dir() {
+        if path.is_dir() || is_vanished_folder(&event.kind, path) {
             if folder_may_hold_notes_or_categories(&relative_path) {
                 batch.needs_full_rescan = true;
             }
@@ -261,6 +298,18 @@ fn collect_event(
             batch.relative_paths.insert(relative_path);
         }
     }
+}
+
+/// A removed or renamed-away path that has no extension is almost certainly a folder: it is no
+/// longer on disk to ask, and every file the watcher acts on has one (`.md`, `.svec`, `.yaml`).
+fn is_vanished_folder(kind: &notify::EventKind, path: &Path) -> bool {
+    use notify::event::{ModifyKind, RemoveKind};
+    let removed_or_renamed = match kind {
+        notify::EventKind::Remove(RemoveKind::Folder) => return true,
+        notify::EventKind::Remove(_) | notify::EventKind::Modify(ModifyKind::Name(_)) => true,
+        _ => false,
+    };
+    removed_or_renamed && path.extension().is_none() && !path.exists()
 }
 
 /// A folder event under a note folder (or `_categories/`, or the book root) may stand for any

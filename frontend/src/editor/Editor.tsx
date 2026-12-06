@@ -55,6 +55,7 @@ import {
 } from './EditorChrome';
 import { HiddenByCategoryBadge } from '../components/HiddenByCategoryBadge';
 import { useNotesChangedExternally } from '../lib/useNotesChangedExternally';
+import { storedNoteDiffersFromBaselines } from './externalNoteChange';
 import './Editor.css';
 
 const UNSAVED_TEXT_BLOCKED_ACTION_MESSAGE =
@@ -668,11 +669,24 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
     };
   }, [noteId]);
 
-  // Another program changed this note's file, or the book's categories/config (which can change
-  // how this note is shown, e.g. hidden by a category). Same handling as an applied AI result: a
-  // clean editor reloads, a dirty one pauses saves and asks.
+  // Another program changed this note's file: same handling as an applied AI result (a clean
+  // editor reloads, a dirty one pauses saves and asks). A book-wide change (categories, config,
+  // or a rescan) names no notes, so the stored note is compared with the editor's baseline first
+  // and only a real difference pauses saves; otherwise autosave carries on untouched.
   useNotesChangedExternally((change) => {
-    if (change.book_wide || change.note_ids.includes(noteId)) handleNoteChangedElsewhereRef.current();
+    if (change.note_ids.includes(noteId)) {
+      handleNoteChangedElsewhereRef.current();
+      return;
+    }
+    if (!change.book_wide) return;
+    const baselineAtEvent = noteRef.current;
+    api.getNote(noteId).then((onDisk) => {
+      // A relocked note reads back blanked; the PIN relock path owns that case.
+      if (onDisk.pin_locked && !onDisk.unlocked) return;
+      if (storedNoteDiffersFromBaselines(onDisk, [baselineAtEvent, noteRef.current])) {
+        handleNoteChangedElsewhereRef.current();
+      }
+    }).catch(() => {});
   });
 
   // "Keep my version": saves resume; core merges the body against the old baseline.

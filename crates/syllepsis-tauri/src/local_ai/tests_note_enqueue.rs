@@ -150,3 +150,24 @@ fn only_a_written_sidecar_is_announced_to_the_listener() {
         .recv_timeout(Duration::from_millis(300))
         .is_err());
 }
+
+#[test]
+fn the_stale_sweep_stops_between_notes_once_asked() {
+    let directory = tempfile::tempdir().unwrap();
+    let book = book_with_models_root(directory.path());
+    let worker = worker_that_never_runs_note_jobs();
+    for title in ["One", "Two"] {
+        let mut note = book.new_note(ObjectType::Note, title).unwrap();
+        note.body = format!("{title} body");
+        book.store.write_note(&note).unwrap();
+    }
+    let stopped = std::sync::atomic::AtomicBool::new(true);
+    assert_eq!(
+        worker
+            .enqueue_all_stale_until_stopped(&book, false, &stopped)
+            .unwrap(),
+        0
+    );
+    assert_eq!(worker.enqueue_all_stale(&book, false).unwrap(), 2);
+    assert_eq!(worker.pending_note_job_ids().len(), 2);
+}

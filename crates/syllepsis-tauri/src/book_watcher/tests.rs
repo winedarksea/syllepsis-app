@@ -12,6 +12,7 @@ use super::resolve::resolve_external_changes;
 use super::*;
 use crate::local_ai::LocalAiDevicePolicy;
 use crate::state::CacheScope;
+use std::sync::atomic::AtomicBool;
 
 const NOTE_FILE: &str = "note-tasks-syllepsis-01KVR92EBCQZQZ4ENNG2HJQ5KB.md";
 
@@ -227,7 +228,13 @@ fn external_edit_refreshes_the_cached_search_corpus() {
         edit_externally(book, &note, "rewritten in another app")
     };
 
-    apply_external_changes(&state, &book_root(&state), &batch(&[&edited_path])).unwrap();
+    apply_external_changes(
+        &state,
+        &book_root(&state),
+        &batch(&[&edited_path]),
+        &AtomicBool::new(false),
+    )
+    .unwrap();
     let guard = lock_book(&state.book);
     let snapshot = state.search_cache.engine(guard.as_ref().unwrap()).unwrap();
     assert_eq!(
@@ -248,8 +255,13 @@ fn external_edit_queues_a_permitted_note_and_tells_the_frontend() {
         (note, path)
     };
 
-    let payload =
-        apply_external_changes(&state, &book_root(&state), &batch(&[&edited_path])).unwrap();
+    let payload = apply_external_changes(
+        &state,
+        &book_root(&state),
+        &batch(&[&edited_path]),
+        &AtomicBool::new(false),
+    )
+    .unwrap();
     assert_eq!(payload.note_ids, vec![note.id.to_string()]);
     assert!(!payload.book_wide);
     assert_eq!(
@@ -298,8 +310,13 @@ fn external_edits_never_queue_locked_excluded_or_category_hidden_notes() {
     };
     let edited_path_refs: Vec<&str> = edited_paths.iter().map(String::as_str).collect();
 
-    let payload =
-        apply_external_changes(&state, &book_root(&state), &batch(&edited_path_refs)).unwrap();
+    let payload = apply_external_changes(
+        &state,
+        &book_root(&state),
+        &batch(&edited_path_refs),
+        &AtomicBool::new(false),
+    )
+    .unwrap();
     assert_eq!(
         payload.note_ids.len(),
         4,
@@ -320,8 +337,20 @@ fn the_apps_own_save_and_its_sidecar_neither_queue_nor_reach_the_frontend() {
     };
     let sidecar_path = "_embeddings/01KVR92EBCQZQZ4ENNG2HJQ5KB.svec";
 
-    assert!(apply_external_changes(&state, &book_root(&state), &batch(&[&note_path])).is_none());
-    assert!(apply_external_changes(&state, &book_root(&state), &batch(&[sidecar_path])).is_none());
+    assert!(apply_external_changes(
+        &state,
+        &book_root(&state),
+        &batch(&[&note_path]),
+        &AtomicBool::new(false)
+    )
+    .is_none());
+    assert!(apply_external_changes(
+        &state,
+        &book_root(&state),
+        &batch(&[sidecar_path]),
+        &AtomicBool::new(false)
+    )
+    .is_none());
     assert!(state.local_ai.pending_note_job_ids().is_empty());
 }
 
@@ -336,7 +365,13 @@ fn a_batch_for_a_book_that_is_no_longer_open_is_dropped() {
         edit_externally(book, &note, "late event")
     };
     let other_root = directory.path().join("another-book");
-    assert!(apply_external_changes(&state, &other_root, &batch(&[&edited_path])).is_none());
+    assert!(apply_external_changes(
+        &state,
+        &other_root,
+        &batch(&[&edited_path]),
+        &AtomicBool::new(false)
+    )
+    .is_none());
     assert!(state.local_ai.pending_note_job_ids().is_empty());
 }
 
@@ -355,6 +390,7 @@ fn a_full_rescan_finds_new_notes_and_refreshes_every_view() {
             relative_paths: BTreeSet::new(),
             needs_full_rescan: true,
         },
+        &AtomicBool::new(false),
     )
     .unwrap();
     assert!(payload.book_wide);
@@ -383,4 +419,25 @@ fn without_a_running_watcher_the_search_cache_rebuilds_every_call() {
     let first = state.search_cache.engine(book).unwrap();
     let second = state.search_cache.engine(book).unwrap();
     assert_ne!(first.generation(), second.generation());
+}
+
+#[test]
+fn a_batch_after_the_watcher_was_told_to_stop_is_dropped() {
+    let directory = tempfile::tempdir().unwrap();
+    let state = state_with_open_book(directory.path());
+    let edited_path = {
+        let guard = lock_book(&state.book);
+        let book = guard.as_ref().unwrap();
+        let note = saved_note(book, "Late batch", |_| {});
+        edit_externally(book, &note, "edited while stopping")
+    };
+    let stop_requested = AtomicBool::new(true);
+    assert!(apply_external_changes(
+        &state,
+        &book_root(&state),
+        &batch(&[&edited_path]),
+        &stop_requested
+    )
+    .is_none());
+    assert!(state.local_ai.pending_note_job_ids().is_empty());
 }

@@ -168,3 +168,30 @@ fn a_watcher_error_asks_for_a_full_rescan() {
     assert_eq!(batches.len(), 1);
     assert!(batches[0].needs_full_rescan);
 }
+
+#[test]
+fn a_removed_or_renamed_away_folder_asks_for_a_full_rescan() {
+    use notify::event::{ModifyKind, RemoveKind, RenameMode};
+    let directory = tempfile::tempdir().unwrap();
+    let roots = roots_for(directory.path());
+    let removed_folder = notify::Event::new(notify::EventKind::Remove(RemoveKind::Any))
+        .add_path(roots.book_root.join("chapter"));
+    let renamed_away = notify::Event::new(notify::EventKind::Modify(ModifyKind::Name(
+        RenameMode::From,
+    )))
+    .add_path(roots.book_root.join("part-two"));
+    let removed_note = notify::Event::new(notify::EventKind::Remove(RemoveKind::File))
+        .add_path(roots.book_root.join("gone.md"));
+
+    let batches = batches_for(
+        roots,
+        vec![vec![removed_folder], vec![renamed_away], vec![removed_note]],
+        |_| {},
+    );
+    let rescans: Vec<bool> = batches
+        .iter()
+        .map(|batch| batch.needs_full_rescan)
+        .collect();
+    assert_eq!(rescans, vec![true, true, false]);
+    assert_eq!(batches[2].relative_paths, paths(&["gone.md"]));
+}

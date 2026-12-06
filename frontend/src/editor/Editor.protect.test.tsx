@@ -247,6 +247,46 @@ describe('note changed outside the editor', () => {
     expect(keptTexts).toContain('My typed title');
   });
 
+  describe('book-wide external changes', () => {
+    const OPEN_BOOK = { name: 'Book', path: '/books/open', open_warning: null };
+
+    function emitBookWide() {
+      act(() => mocks.tauriEventHandlers.get('notes-changed-externally')?.({
+        payload: { book_root: OPEN_BOOK.path, note_ids: [], book_wide: true },
+      }));
+    }
+
+    beforeEach(() => {
+      useStore.setState({ book: OPEN_BOOK });
+    });
+
+    it('keeps autosaving typed text when the note itself did not change', async () => {
+      const { textarea } = await renderSourceNote();
+      await waitFor(() => expect(mocks.tauriEventHandlers.has('notes-changed-externally')).toBe(true));
+      fireEvent.change(textarea, { target: { value: 'typed words' } });
+
+      emitBookWide();
+      await waitFor(() => expect(mocks.getNote).toHaveBeenCalledTimes(2));
+
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(mocks.updateNote).toHaveBeenCalledTimes(1));
+      expect(mocks.updateNote.mock.calls[0][0].body).toBe('typed words');
+      expect(screen.queryByText(/changed outside the editor/)).toBeNull();
+    });
+
+    it('pauses saves and asks when the stored note really changed', async () => {
+      const { textarea } = await renderSourceNote();
+      await waitFor(() => expect(mocks.tauriEventHandlers.has('notes-changed-externally')).toBe(true));
+      fireEvent.change(textarea, { target: { value: 'typed words' } });
+      mocks.getNote.mockResolvedValueOnce({ ...TEXT_NOTE, body: 'pulled by sync' });
+
+      emitBookWide();
+
+      expect(await screen.findByText(/changed outside the editor/)).toBeTruthy();
+      expect((document.querySelector('.editor-raw-textarea') as HTMLTextAreaElement).value).toBe('typed words');
+    });
+  });
+
   it('saves the typed text when the user keeps their version', async () => {
     const { textarea } = await renderSourceNote();
     await waitFor(() => expect(mocks.tauriEventHandlers.has('note-updated')).toBe(true));

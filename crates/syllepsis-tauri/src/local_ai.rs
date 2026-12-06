@@ -24,13 +24,13 @@ mod worker_config;
 
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use chrono::Utc;
 use serde::Serialize;
-use syllepsis_core::embeddings::{stale_or_missing_note_ids, Embedding};
+use syllepsis_core::embeddings::{note_embedding_is_stale, Embedding};
 use syllepsis_core::id::NoteId;
 use syllepsis_core::search::CategoryPrivacyFlags;
 use syllepsis_core::storage::{layout, Book, NoteStore};
@@ -329,18 +329,40 @@ impl LocalAiWorker {
     }
 
     pub fn enqueue_all_stale(&self, book: &Book, expedite: bool) -> Result<usize, String> {
+        self.enqueue_all_stale_until_stopped(book, expedite, &AtomicBool::new(false))
+    }
+
+    /// [`Self::enqueue_all_stale`] that gives up between notes once `stop_requested` is set, so
+    /// a background sweep (the file watcher's) never holds up whoever is stopping it.
+    pub fn enqueue_all_stale_until_stopped(
+        &self,
+        book: &Book,
+        expedite: bool,
+        stop_requested: &AtomicBool,
+    ) -> Result<usize, String> {
         let notes = book
             .store
             .read_all_notes()
             .map_err(|error| error.to_string())?;
-        // Already gated: stale_or_missing_note_ids skips notes that may not be embedded.
-        let ids = stale_or_missing_note_ids(book, &notes).map_err(|error| error.to_string())?;
+        // Gated as `stale_or_missing_note_ids` is: locked, excluded or category-hidden notes are
+        // never embedded, so they are never pending work.
+        let category_privacy =
+            CategoryPrivacyFlags::for_book(book).map_err(|error| error.to_string())?;
         lock_worker_state(&self.shared).note_block_reason = None;
-        for id in &ids {
-            let note_id = NoteId::parse(id).map_err(|error| error.to_string())?;
-            self.schedule_permitted_note_job(book, &note_id, expedite)?;
+        let mut queued = 0;
+        for note in &notes {
+            if stop_requested.load(Ordering::SeqCst) {
+                break;
+            }
+            if !category_privacy.note_may_have_search_artifacts(note)
+                || !note_embedding_is_stale(book, note).map_err(|error| error.to_string())?
+            {
+                continue;
+            }
+            self.schedule_permitted_note_job(book, &note.id, expedite)?;
+            queued += 1;
         }
-        Ok(ids.len())
+        Ok(queued)
     }
 
     pub fn submit_query(&self, book: &Book, query: String) -> Result<Embedding, String> {

@@ -21,16 +21,30 @@ pub struct DeleteCurrentBookReport {
     pub cloud_cleanup: Vec<DeleteBookCloudCleanupOutcome>,
 }
 
+/// Async, with the work on a blocking thread: it waits for cloud deletes and for the file
+/// watcher's batch thread, and none of that may freeze the UI thread.
 #[tauri::command]
-pub fn delete_current_book(
+pub async fn delete_current_book(
     app: AppHandle,
-    state: State<AppState>,
+    expected_book_name: String,
+) -> Result<DeleteCurrentBookReport, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        delete_current_book_blocking(&app, &state, expected_book_name)
+    })
+    .await
+    .map_err(|error| format!("delete notebook task failed: {error}"))?
+}
+
+fn delete_current_book_blocking(
+    app: &AppHandle,
+    state: &AppState,
     expected_book_name: String,
 ) -> Result<DeleteCurrentBookReport, String> {
     // Held for the whole delete: an in-flight sync pass could otherwise re-upload the folder we
     // just removed from the cloud. Taken here, not in `delete_cloud_book_prefix`, because the
     // upload pass calls that while already holding the (non-re-entrant) lock.
-    let _sync_guard = acquire_sync_lock_for_user_initiated_sync(&state)?;
+    let _sync_guard = acquire_sync_lock_for_user_initiated_sync(state)?;
     let (book_name, book_path, book_id, book_root, human_readable_remote_root) = {
         let guard = lock_book(&state.book);
         let book = guard
@@ -50,18 +64,25 @@ pub fn delete_current_book(
     }
 
     let cloud_cleanup = delete_cloud_copies_for_providers_with_sync_state(
-        &state,
+        state,
         &book_root,
         &book_id,
         &human_readable_remote_root,
     )?;
 
-    // Joins the watcher's batch thread, so no batch writes `_sync/activity.jsonl` (or anything
-    // else) into the folder while it is being removed.
-    crate::book_watcher::stop(&state);
-    crate::commands::book::forget_tracked_book(app, book_path.clone())?;
-    fs::remove_dir_all(&book_root)
-        .map_err(|error| format!("delete notebook folder from disk: {error}"))?;
+    // Waits for the watcher's batch thread, so no batch writes `_sync/activity.jsonl` (or
+    // anything else) into the folder while it is being removed.
+    crate::book_watcher::stop_and_wait(state);
+    let removed = crate::commands::book::forget_tracked_book(app.clone(), book_path.clone())
+        .and_then(|()| {
+            fs::remove_dir_all(&book_root)
+                .map_err(|error| format!("delete notebook folder from disk: {error}"))
+        });
+    if let Err(error) = removed {
+        // The book stays open, so it must stay watched (and the search cache trusted again).
+        crate::book_watcher::start_for_open_book_or_log(app);
+        return Err(error);
+    }
     *lock_book(&state.book) = None;
     state.invalidate_llm_service();
     // The deleted book's plaintext corpus must not outlive it in memory.

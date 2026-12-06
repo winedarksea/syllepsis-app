@@ -8,6 +8,7 @@
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use syllepsis_core::embeddings::note_embedding_is_stale;
 use syllepsis_core::id::NoteId;
@@ -38,11 +39,17 @@ impl EventBatch {
 
 /// Apply one batch to the open book, if it is still the watched one. Returns what to tell the
 /// frontend, or `None` when nothing it shows changed.
+/// `stop_requested` is the watcher's stop flag: a batch arriving after it is set is dropped, and
+/// the stale sweep gives up between notes.
 pub(crate) fn apply_external_changes(
     state: &AppState,
     watched_book_root: &Path,
     batch: &EventBatch,
+    stop_requested: &AtomicBool,
 ) -> Option<NotesChangedExternallyPayload> {
+    if stop_requested.load(Ordering::SeqCst) {
+        return None;
+    }
     let (resolution, models_root) = {
         let book_guard = lock_book(&state.book);
         // A batch from a book that has since been closed or swapped belongs to no one.
@@ -70,7 +77,7 @@ pub(crate) fn apply_external_changes(
     record_activity(watched_book_root, &resolution);
     if resolution.book_wide_change {
         state.local_ai.invalidate_cached_books();
-        requeue_stale_notes_off_lock(state, watched_book_root, models_root);
+        requeue_stale_notes_off_lock(state, watched_book_root, models_root, stop_requested);
     } else {
         for note_id in &resolution.changed_note_ids {
             queue_note_if_stale(state, watched_book_root, note_id);
@@ -103,10 +110,18 @@ fn record_activity(book_root: &Path, resolution: &ExternalChangeResolution) {
 /// Category flags (or a rescan) may now permit or forbid embedding for many notes. The stale
 /// sweep reads every note, so it runs on a private handle instead of under the app's book mutex;
 /// it is gated, so only permitted notes are queued.
-fn requeue_stale_notes_off_lock(state: &AppState, book_root: &Path, models_root: Option<PathBuf>) {
+fn requeue_stale_notes_off_lock(
+    state: &AppState,
+    book_root: &Path,
+    models_root: Option<PathBuf>,
+    stop_requested: &AtomicBool,
+) {
     let Some(models_root) = models_root else {
         return;
     };
+    if stop_requested.load(Ordering::SeqCst) {
+        return;
+    }
     let sweep_book = match Book::open(book_root) {
         Ok(book) => book.with_models_root(models_root),
         Err(error) => {
@@ -114,7 +129,11 @@ fn requeue_stale_notes_off_lock(state: &AppState, book_root: &Path, models_root:
             return;
         }
     };
-    if let Err(error) = state.local_ai.enqueue_all_stale(&sweep_book, false) {
+    if let Err(error) =
+        state
+            .local_ai
+            .enqueue_all_stale_until_stopped(&sweep_book, false, stop_requested)
+    {
         tracing::warn!(error = %error, "re-queue after an external book-wide change failed");
     }
 }
