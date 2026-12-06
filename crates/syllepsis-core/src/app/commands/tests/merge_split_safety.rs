@@ -102,7 +102,7 @@ fn split_that_cannot_create_the_second_note_keeps_the_whole_original_body() {
 fn split_writes_both_halves_with_the_second_following_the_first() {
     let (_dir, book) = book();
     let note = note_with_body(&book, "whole", "head text. tail text.");
-    let (first, second) = split_note(
+    let SplitNoteOutcome { first, second, .. } = split_note(
         &book,
         SplitNoteRequest {
             note_id: note.id.clone(),

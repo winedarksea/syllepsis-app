@@ -15,7 +15,7 @@ const mocks = vi.hoisted(() => ({
   readTableData: vi.fn<(id: string) => Promise<string[][]>>(),
   listNotes: vi.fn<() => Promise<NoteDto[]>>(),
   noteNeighbors: vi.fn<(id: string) => Promise<NoteNeighbors>>(),
-  mergeNotes: vi.fn<() => Promise<NoteDto>>(),
+  mergeNotes: vi.fn<() => Promise<{ note: NoteDto }>>(),
   splitNote: vi.fn<() => Promise<{ first: NoteDto }>>(),
   noteEditingFinished: vi.fn(async () => {}),
   drawingGetSvg: vi.fn<() => Promise<string | null>>(),
@@ -95,7 +95,7 @@ beforeEach(() => {
   mocks.readTableData.mockImplementation(async (id) => TABLE_ROWS_BY_ID[id].map((row) => [...row]));
   mocks.listNotes.mockResolvedValue([]);
   mocks.noteNeighbors.mockResolvedValue({});
-  mocks.mergeNotes.mockResolvedValue(unlockedNote());
+  mocks.mergeNotes.mockResolvedValue({ note: unlockedNote() });
   mocks.splitNote.mockResolvedValue({ first: unlockedNote() });
   useStore.setState({
     editorFocusMode: false,

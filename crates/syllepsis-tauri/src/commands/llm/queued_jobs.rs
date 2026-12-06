@@ -42,6 +42,14 @@ struct NoteUpdatedPayload {
     note_id: String,
 }
 
+/// Tell open editors that `note_id` changed on disk (see [`NOTE_UPDATED_EVENT`]). A failed emit
+/// is logged: the change itself is already saved.
+pub(crate) fn emit_note_updated(app_handle: &AppHandle, note_id: String) {
+    if let Err(error) = app_handle.emit(NOTE_UPDATED_EVENT, NoteUpdatedPayload { note_id }) {
+        tracing::warn!(error = %error, "failed to emit note-updated event");
+    }
+}
+
 #[tauri::command]
 pub fn enqueue_llm_job(
     app_handle: AppHandle,
@@ -230,11 +238,7 @@ async fn run_queued_llm_job(
                         let auto_applied_note_id = stored.auto_applied_note_id.clone();
                         complete_job(&state, &job_id, proposal, stored);
                         if let Some(note_id) = auto_applied_note_id {
-                            if let Err(error) =
-                                app_handle.emit(NOTE_UPDATED_EVENT, NoteUpdatedPayload { note_id })
-                            {
-                                tracing::warn!(error = %error, "failed to emit note-updated event");
-                            }
+                            emit_note_updated(&app_handle, note_id);
                         }
                     }
                     Err(error) => update_job_status(

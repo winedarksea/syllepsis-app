@@ -61,10 +61,17 @@ fn searchable_notes(book: &Book, visibility: NoteVisibility) -> CoreResult<Vec<N
 /// are unknown, and a corrupted hidden category must not turn its notes public.
 pub fn category_privacy_flags(book: &Book) -> CoreResult<CategoryPrivacyFlags> {
     let categories = book.store.categories()?;
-    // Read right after the scan above, which refreshed it. `{name}.md` is the exact filename
-    // contract (`layout::category_filename`), so the stem is the category name.
-    let unreadable_category_names: HashSet<String> = book
-        .store
+    Ok(CategoryPrivacyFlags::from_categories_and_unreadable_names(
+        &categories,
+        &unreadable_category_names_from_last_scan(book),
+    ))
+}
+
+/// Names of the category files the most recent `book.store.categories()` scan could not parse.
+/// Call it right after that scan, which refreshes the list. `{name}.md` is the exact filename
+/// contract (`layout::category_filename`), so the stem is the category name.
+pub(crate) fn unreadable_category_names_from_last_scan(book: &Book) -> HashSet<String> {
+    book.store
         .category_scan_issue_paths()
         .iter()
         .filter_map(|path| {
@@ -73,11 +80,7 @@ pub fn category_privacy_flags(book: &Book) -> CoreResult<CategoryPrivacyFlags> {
                 .and_then(|stem| stem.to_str())
                 .map(str::to_string)
         })
-        .collect();
-    Ok(CategoryPrivacyFlags::from_categories_and_unreadable_names(
-        &categories,
-        &unreadable_category_names,
-    ))
+        .collect()
 }
 
 /// Full search: exact + BM25 + vector fused with RRF, optionally narrowed by `filter`.

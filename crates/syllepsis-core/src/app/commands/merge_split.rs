@@ -5,16 +5,21 @@
 //! lifecycle lock (`UnlockDelay` / `FactCheckGate`) is enforced through
 //! [`evaluate_merge_gate`](crate::app::lifecycle::evaluate_merge_gate).
 
+use std::collections::HashSet;
+
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
 
 use super::category_maintenance::ensure_categories_declared;
 use super::merge_inline_categories;
+use super::merge_privacy::{strictest_privacy_for_merge, MergedPrivacy};
+use super::placement::insert_note_after;
 use crate::app::dto::NoteDto;
 use crate::app::lifecycle::{evaluate_merge_gate, MergeGate};
 use crate::error::{CoreError, CoreResult};
 use crate::id::NoteId;
-use crate::model::{Note, PriorEdge, PriorKind, PriorRef};
+use crate::model::metadata::PackMembership;
+use crate::model::{Note, PriorEdge, PriorKind};
 use crate::storage::{Book, NoteStore};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -28,6 +33,22 @@ pub struct SplitNoteRequest {
     pub note_id: String,
     pub split_at: usize,
     pub second_title: Option<String>,
+}
+
+/// The merged target plus the privacy it took on, so the UI can show what was inherited.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MergeNotesResult {
+    pub note: NoteDto,
+    pub privacy: MergedPrivacy,
+}
+
+/// Both halves of a split, plus every note whose stored `prior` the tail's placement rewrote
+/// (the tail itself and the original's former successors).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SplitNoteOutcome {
+    pub first: NoteDto,
+    pub second: NoteDto,
+    pub repositioned_note_ids: Vec<String>,
 }
 
 /// Refuse a body rewrite of a lifecycle-locked note. A merge/split is a direct edit made now with
@@ -63,8 +84,13 @@ fn refuse_body_rewrite_of_lifecycle_locked_note(book: &Book, note: &Note) -> Cor
 /// as if it were plaintext would splice ciphertext together with unrelated text, corrupting it —
 /// `B64.decode` (or the AEAD tag) then fails the next time anyone tries to unlock it.
 ///
-/// Only the target's body changes, so only the target's lifecycle lock is checked.
-pub fn merge_notes(book: &Book, request: MergeNotesRequest) -> CoreResult<NoteDto> {
+/// The lifecycle gate runs on the sources as well as the target: their text is being moved (and
+/// they will be trashed once merge follow-through lands), so a locked source refuses too.
+///
+/// The target takes the strictest privacy flags and lock of itself and every source
+/// ([`strictest_privacy_for_merge`]), so a hidden or excluded source's text stays as private
+/// inside the target as it was on its own.
+pub fn merge_notes(book: &Book, request: MergeNotesRequest) -> CoreResult<MergeNotesResult> {
     let target_id = NoteId::parse(&request.target_note_id)?;
     let mut target = book.store.read_note(&target_id)?;
     if target.is_pin_locked() {
@@ -73,20 +99,25 @@ pub fn merge_notes(book: &Book, request: MergeNotesRequest) -> CoreResult<NoteDt
         ));
     }
     refuse_body_rewrite_of_lifecycle_locked_note(book, &target)?;
-    let mut merged_sections = vec![target.body.trim().to_string()]
-        .into_iter()
-        .filter(|section| !section.is_empty())
-        .collect::<Vec<_>>();
-    for source_id in &request.source_note_ids {
-        if source_id == &request.target_note_id {
-            continue;
-        }
-        let source = book.store.read_note(&NoteId::parse(source_id)?)?;
+    let mut sources = Vec::new();
+    for source_id in distinct_source_ids(&target_id, &request.source_note_ids)? {
+        let source = book.store.read_note(&source_id)?;
         if source.is_pin_locked() {
             return Err(CoreError::PinLock(
                 "cannot merge a PIN-locked note; unlock it first".to_string(),
             ));
         }
+        refuse_body_rewrite_of_lifecycle_locked_note(book, &source)?;
+        sources.push(source);
+    }
+    let privacy = strictest_privacy_for_merge(book, &target, &sources)?;
+
+    let original_target_body = target.body.clone();
+    let mut merged_sections = vec![target.body.trim().to_string()]
+        .into_iter()
+        .filter(|section| !section.is_empty())
+        .collect::<Vec<_>>();
+    for source in &sources {
         if !source.summary.trim().is_empty() && target.summary.trim().is_empty() {
             target.summary = source.summary.clone();
         }
@@ -99,11 +130,39 @@ pub fn merge_notes(book: &Book, request: MergeNotesRequest) -> CoreResult<NoteDt
         }
     }
     target.body = merged_sections.join("\n\n---\n\n");
-    target.metadata.dates.updated = Utc::now();
+    let now = Utc::now();
+    privacy.apply_to(&mut target, now);
+    mark_pack_note_locally_modified_if_body_changed(&mut target, &original_target_body);
+    target.metadata.dates.updated = now;
     merge_inline_categories(&mut target);
     ensure_categories_declared(book, &target.categories)?;
     book.save_note(&target)?;
-    Ok(NoteDto::from_note(&target))
+    Ok(MergeNotesResult {
+        note: NoteDto::from_note(&target),
+        privacy,
+    })
+}
+
+/// The requested sources in request order, each once, without the target. Compared by ULID so a
+/// stale slug for the same note (or for the target) cannot append a body twice.
+fn distinct_source_ids(target_id: &NoteId, source_ids: &[String]) -> CoreResult<Vec<NoteId>> {
+    let mut seen_ulids: HashSet<String> = HashSet::from([target_id.ulid().to_string()]);
+    let mut distinct = Vec::new();
+    for source_id in source_ids {
+        let source_id = NoteId::parse(source_id)?;
+        if seen_ulids.insert(source_id.ulid().to_string()) {
+            distinct.push(source_id);
+        }
+    }
+    Ok(distinct)
+}
+
+/// Same rule as `note_save`: a pack note whose body changed must not be overwritten by a later
+/// pack re-import.
+fn mark_pack_note_locally_modified_if_body_changed(note: &mut Note, stored_body: &str) {
+    if !note.metadata.packs.packs.is_empty() && note.body != stored_body {
+        note.metadata.packs.locally_modified = true;
+    }
 }
 
 fn merge_string_set(target: &mut Vec<String>, source: &[String]) {
@@ -119,10 +178,18 @@ fn merge_string_set(target: &mut Vec<String>, source: &[String]) {
 /// splitting it would slice ciphertext at an arbitrary byte offset with no relation to the AEAD
 /// tag or the encoded chunks, corrupting both halves.
 ///
+/// `split_at` is a UTF-8 byte offset into the stored body (the frontend converts from its UTF-16
+/// index), and must fall on a character boundary.
+///
 /// The second note (holding the tail) is fully written before the first note is truncated, so a
 /// failed save can never lose the tail text. If truncating the first note then fails, the second
 /// note is removed again so the original note stays the only copy of its text.
-pub fn split_note(book: &Book, request: SplitNoteRequest) -> CoreResult<(NoteDto, NoteDto)> {
+///
+/// The tail is placed right after the original ([`insert_note_after`]): the original's former
+/// successors move to follow the tail. It joins as a list item of the same kind when the
+/// original is one, else as a new paragraph. It is not a member of the original's packs: no pack
+/// shipped it.
+pub fn split_note(book: &Book, request: SplitNoteRequest) -> CoreResult<SplitNoteOutcome> {
     split_note_saving_with(book, request, |book, note| book.save_note(note))
 }
 
@@ -132,7 +199,7 @@ pub(super) fn split_note_saving_with(
     book: &Book,
     request: SplitNoteRequest,
     mut save_note: impl FnMut(&Book, &Note) -> CoreResult<()>,
-) -> CoreResult<(NoteDto, NoteDto)> {
+) -> CoreResult<SplitNoteOutcome> {
     let note_id = NoteId::parse(&request.note_id)?;
     let mut first = book.store.read_note(&note_id)?;
     if first.is_pin_locked() {
@@ -162,26 +229,48 @@ pub(super) fn split_note_saving_with(
     second.body = second_body;
     second.categories = first.categories.clone();
     second.location = first.location.clone();
-    second.prior = Some(PriorEdge {
-        target: PriorRef::Note(first.id.clone()),
-        kind: PriorKind::NewParagraph,
-    });
+    let tail_join_kind = first
+        .prior
+        .as_ref()
+        .map(|edge| edge.kind)
+        .filter(|kind| kind.is_list_item())
+        .unwrap_or(PriorKind::NewParagraph);
+    // Placed after the original already, so the tail is never unsorted even if the re-pointing
+    // of the original's successors below fails.
+    second.prior = Some(PriorEdge::follows(first.id.clone(), tail_join_kind));
     second.metadata.classification = first.metadata.classification.clone();
     second.metadata.lifecycle = first.metadata.lifecycle.clone();
-    second.metadata.packs = first.metadata.packs.clone();
+    second.metadata.packs = PackMembership::default();
     second.metadata.kanban = first.metadata.kanban.clone();
     if let Err(save_error) = save_note(book, &second) {
         return Err(remove_partial_split_note(book, &second.id, save_error));
     }
 
-    first.body = first_body;
+    let original_body = std::mem::replace(&mut first.body, first_body);
+    mark_pack_note_locally_modified_if_body_changed(&mut first, &original_body);
     first.metadata.dates.updated = Utc::now();
     if let Err(save_error) = save_note(book, &first) {
         // The first note is untouched on disk (atomic write), so it still holds the whole text.
         return Err(remove_partial_split_note(book, &second.id, save_error));
     }
 
-    Ok((NoteDto::from_note(&first), NoteDto::from_note(&second)))
+    // Both halves are saved: a failure from here on is about order only, never text.
+    let repositioned_note_ids = insert_note_after(book, &second.id, &first.id, tail_join_kind)
+        .map_err(|placement_error| {
+            CoreError::InvalidBook(format!(
+                "the note was split and both halves are saved, but moving the original's \
+                 following notes after the new note failed: {placement_error}"
+            ))
+        })?;
+    let second = book.store.read_note(&second.id)?;
+    Ok(SplitNoteOutcome {
+        first: NoteDto::from_note(&first),
+        second: NoteDto::from_note(&second),
+        repositioned_note_ids: repositioned_note_ids
+            .iter()
+            .map(|id| id.as_str().to_string())
+            .collect(),
+    })
 }
 
 /// Roll back the second half of a failed split, returning the error that caused the rollback.

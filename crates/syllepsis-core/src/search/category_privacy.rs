@@ -81,6 +81,18 @@ impl CategoryPrivacyFlags {
         self.note_matches_visibility(note, visibility) && self.note_may_have_search_artifacts(note)
     }
 
+    /// Notes tagged `category_name` are hidden by it (flagged directly, through an ancestor, or
+    /// because its file is unreadable).
+    pub fn hides_notes_tagged(&self, category_name: &str) -> bool {
+        self.hidden_category_names.contains(category_name)
+    }
+
+    /// Notes tagged `category_name` are excluded from search by it (directly, through an ancestor,
+    /// or because its file is unreadable).
+    pub fn excludes_notes_tagged_from_search(&self, category_name: &str) -> bool {
+        self.search_excluded_category_names.contains(category_name)
+    }
+
     /// The category itself is hidden or excluded from search (directly or through an ancestor),
     /// so the REST/MCP API must not name it, e.g. as a served note's `prior` section.
     pub fn withholds_category_from_api(&self, category_name: &str) -> bool {

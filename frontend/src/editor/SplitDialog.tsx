@@ -3,9 +3,11 @@
 
 import { useState } from 'react';
 import { Icon } from '../components/Icon';
+import { snapToCodePointBoundary, utf16IndexToUtf8ByteOffset } from './splitOffset';
 
-/** Resolves to an error message, or null once the split succeeded. */
-export type SplitRunner = (splitAt: number, secondTitle?: string) => Promise<string | null>;
+/** Resolves to an error message, or null once the split succeeded. `splitAtUtf8Byte` is the
+ *  UTF-8 byte offset core expects, converted from the UTF-16 index the preview slices at. */
+export type SplitRunner = (splitAtUtf8Byte: number, secondTitle?: string) => Promise<string | null>;
 
 export function SplitDialog({
   body,
@@ -22,14 +24,14 @@ export function SplitDialog({
   const [secondTitle, setSecondTitle] = useState('');
   const [splitting, setSplitting] = useState(false);
   const [splitError, setSplitError] = useState<string | null>(null);
-  const splitAt = Math.max(0, Math.min(body.length, Number.parseInt(offset, 10) || 0));
+  const splitAt = snapToCodePointBoundary(body, Number.parseInt(offset, 10) || 0);
   const first = body.slice(0, splitAt).trimEnd();
   const second = body.slice(splitAt).trimStart();
 
   const runSplit = async () => {
     setSplitting(true);
     setSplitError(null);
-    const error = await onSplit(splitAt, secondTitle.trim() || undefined);
+    const error = await onSplit(utf16IndexToUtf8ByteOffset(body, splitAt), secondTitle.trim() || undefined);
     setSplitting(false);
     if (error) setSplitError(error);
     else onClose();

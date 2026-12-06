@@ -223,8 +223,32 @@ export interface MergeNotesRequest {
   source_note_ids: string[];
 }
 
+export type MergeInheritedProtection = 'hidden' | 'exclude_from_search' | 'exclude_from_publish' | 'lock';
+
+export interface MergePrivacyWarning {
+  protection: MergeInheritedProtection;
+  source_note_id: string;
+  source_title: string;
+  /** The category the flag comes from; null when it is the source note's own flag or lock. */
+  via_category: string | null;
+  message: string;
+}
+
+export interface MergedPrivacy {
+  flags: { hidden: boolean; exclude_from_search: boolean; exclude_from_publish: boolean };
+  lock: LockMode;
+  warnings: MergePrivacyWarning[];
+}
+
+/** The merged target and the strictest privacy it took on from its sources. */
+export interface MergeNotesResult {
+  note: NoteDto;
+  privacy: MergedPrivacy;
+}
+
 export interface SplitNoteRequest {
   note_id: string;
+  /** UTF-8 byte offset into the stored body (see editor/splitOffset.ts). */
   split_at: number;
   second_title?: string | null;
 }

@@ -4,7 +4,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import type {
   BookInfo, TrackedBookInfo, Category, NoteDto, ObjectType, PriorEdge, RenderItem,
-  NoteNeighbors, NoteTokenCount, NoteEmbeddingDetails, MergeNotesRequest, SplitNoteRequest, SplitNoteResult,
+  NoteNeighbors, NoteTokenCount, NoteEmbeddingDetails, MergeNotesRequest, MergeNotesResult, SplitNoteRequest, SplitNoteResult,
   SearchResults, RelatedNote, EmbeddingDiagnostics, CategoryEmbeddingStats,
   GraphAnalysisRequest, GraphAnalysisResult,
   LlmStatus, LlmRouteStatus, QueuedLlmJobRequest, QueuedLlmJobResult,
@@ -112,7 +112,7 @@ export const api = {
     invoke<NoteTokenCount>('note_token_count', { request }),
   noteEmbeddingDetails: (noteId: string) =>
     invoke<NoteEmbeddingDetails>('note_embedding_details', { noteId }),
-  mergeNotes: (request: MergeNotesRequest) => invoke<NoteDto>('merge_notes', { request }),
+  mergeNotes: (request: MergeNotesRequest) => invoke<MergeNotesResult>('merge_notes', { request }),
   splitNote: (request: SplitNoteRequest) => invoke<SplitNoteResult>('split_note', { request }),
   listCommentary: (parentNoteId: string, includeResolved = false) =>
     invoke<CommentarySummary[]>('list_commentary', { parentNoteId, includeResolved }),

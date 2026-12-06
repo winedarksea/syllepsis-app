@@ -921,7 +921,7 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
     // Merge reads the on-disk body, so unsaved text would be silently left out.
     if (!(await persistBeforeLeaving())) return UNSAVED_TEXT_BLOCKED_ACTION_MESSAGE;
     try {
-      const updated = await api.mergeNotes({
+      const { note: updated } = await api.mergeNotes({
         target_note_id: note.id,
         source_note_ids: sourceIds,
       });
@@ -941,15 +941,16 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
     }
   }, [applyCurrentBody, note, markNoteClean, persistBeforeLeaving, setCategories]);
 
-  const handleSplit = useCallback(async (splitAt: number, secondTitle?: string): Promise<string | null> => {
+  // `splitAtUtf8Byte` arrives already converted from the editor's UTF-16 index (SplitDialog).
+  const handleSplit = useCallback(async (splitAtUtf8Byte: number, secondTitle?: string): Promise<string | null> => {
     if (!note || note.type === 'table' || note.type === 'picture' || note.type === 'drawing') return null;
     flushPendingBody();
-    if (!Number.isFinite(splitAt) || splitAt < 0) return 'Split offset must be a non-negative number.';
+    if (!Number.isFinite(splitAtUtf8Byte) || splitAtUtf8Byte < 0) return 'Split offset must be a non-negative number.';
     // The split offset was computed from the editor text; splitting an older on-disk body would
     // cut at the wrong place.
     if (!(await persistBeforeLeaving())) return UNSAVED_TEXT_BLOCKED_ACTION_MESSAGE;
     try {
-      const result = await api.splitNote({ note_id: note.id, split_at: splitAt, second_title: secondTitle || null });
+      const result = await api.splitNote({ note_id: note.id, split_at: splitAtUtf8Byte, second_title: secondTitle || null });
       setNote(result.first);
       setTitle(result.first.title);
       setSummary(result.first.summary);

@@ -11,6 +11,7 @@ mod categories;
 mod category_cleanup_safety;
 mod code_region_tags;
 mod merge_fork_split;
+mod merge_split_correctness;
 mod merge_split_safety;
 mod note_creation;
 mod pin_locked_stale_save;

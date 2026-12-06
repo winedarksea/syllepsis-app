@@ -552,12 +552,14 @@ pub fn note_embedding_details(
 pub fn merge_notes(
     state: State<AppState>,
     request: app::MergeNotesRequest,
-) -> Result<NoteDto, String> {
+) -> Result<app::MergeNotesResult, String> {
     with_book!(state, book, {
-        let updated = app::merge_notes(book, request).map_err(|e| e.to_string())?;
-        let _ = state.local_ai.enqueue_note(book, updated.id.clone(), false);
+        let merged = app::merge_notes(book, request).map_err(|e| e.to_string())?;
+        let _ = state
+            .local_ai
+            .enqueue_note(book, merged.note.id.clone(), false);
         state.invalidate_graph_corpus();
-        Ok(updated)
+        Ok(merged)
     })
 }
 
@@ -569,15 +571,28 @@ pub struct SplitNoteResult {
 
 #[tauri::command]
 pub fn split_note(
+    app_handle: AppHandle,
     state: State<AppState>,
     request: app::SplitNoteRequest,
 ) -> Result<SplitNoteResult, String> {
     with_book!(state, book, {
-        let (first, second) = app::split_note(book, request).map_err(|e| e.to_string())?;
-        let _ = state.local_ai.enqueue_note(book, first.id.clone(), false);
-        let _ = state.local_ai.enqueue_note(book, second.id.clone(), false);
+        let outcome = app::split_note(book, request).map_err(|e| e.to_string())?;
+        let _ = state
+            .local_ai
+            .enqueue_note(book, outcome.first.id.clone(), false);
+        let _ = state
+            .local_ai
+            .enqueue_note(book, outcome.second.id.clone(), false);
         state.invalidate_graph_corpus();
-        Ok(SplitNoteResult { first, second })
+        // The original's former successors now follow the tail; an editor open on one of them
+        // holds the old `prior` and must reload before it saves.
+        for note_id in outcome.repositioned_note_ids {
+            crate::commands::llm::emit_note_updated(&app_handle, note_id);
+        }
+        Ok(SplitNoteResult {
+            first: outcome.first,
+            second: outcome.second,
+        })
     })
 }
 

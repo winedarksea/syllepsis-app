@@ -89,7 +89,8 @@ fn merge_notes_concatenates_body_and_categories() {
             source_note_ids: vec![source.id],
         },
     )
-    .unwrap();
+    .unwrap()
+    .note;
 
     assert!(merged.body.contains("Target body"));
     assert!(merged.body.contains("Source body"));
@@ -121,7 +122,7 @@ fn split_note_creates_second_note_after_first() {
     note.categories = vec!["topic".into()];
     note = update_note(&book, note).unwrap();
 
-    let (first, second) = split_note(
+    let SplitNoteOutcome { first, second, .. } = split_note(
         &book,
         SplitNoteRequest {
             note_id: note.id.clone(),
@@ -160,7 +161,8 @@ fn merge_notes_uses_hr_separator_between_sections() {
             source_note_ids: vec![source.id],
         },
     )
-    .unwrap();
+    .unwrap()
+    .note;
 
     assert_eq!(merged.body, "first\n\n---\n\nsecond");
 }
@@ -180,7 +182,8 @@ fn merge_notes_skips_empty_source_body() {
             source_note_ids: vec![source.id],
         },
     )
-    .unwrap();
+    .unwrap()
+    .note;
 
     assert_eq!(merged.body, "content");
 }
@@ -200,7 +203,8 @@ fn merge_notes_adopts_source_summary_when_target_has_none() {
             source_note_ids: vec![source.id],
         },
     )
-    .unwrap();
+    .unwrap()
+    .note;
 
     assert_eq!(merged.summary, "source summary");
 }
@@ -222,7 +226,8 @@ fn merge_notes_keeps_target_summary_when_set() {
             source_note_ids: vec![source.id],
         },
     )
-    .unwrap();
+    .unwrap()
+    .note;
 
     assert_eq!(merged.summary, "target summary");
 }
@@ -242,7 +247,8 @@ fn merge_notes_adopts_source_location_when_target_has_none() {
             source_note_ids: vec![source.id],
         },
     )
-    .unwrap();
+    .unwrap()
+    .note;
 
     assert_eq!(merged.location.as_deref(), Some("Paris"));
 }
@@ -261,7 +267,8 @@ fn merge_notes_skips_when_source_id_equals_target_id() {
             source_note_ids: vec![note.id.clone()],
         },
     )
-    .unwrap();
+    .unwrap()
+    .note;
 
     assert_eq!(merged.body, "solo");
 }
@@ -283,7 +290,8 @@ fn merge_notes_deduplicates_categories() {
             source_note_ids: vec![source.id],
         },
     )
-    .unwrap();
+    .unwrap()
+    .note;
 
     let shared_count = merged
         .categories
@@ -315,7 +323,8 @@ fn merge_notes_combines_multiple_sources() {
             source_note_ids: vec![s1.id, s2.id],
         },
     )
-    .unwrap();
+    .unwrap()
+    .note;
 
     assert!(merged.body.contains("A"));
     assert!(merged.body.contains("B"));
@@ -358,7 +367,7 @@ fn split_note_uses_original_title_with_split_suffix_when_no_second_title() {
     note.body = "first\n\nsecond".into();
     note = update_note(&book, note).unwrap();
 
-    let (_, second) = split_note(
+    let SplitNoteOutcome { second, .. } = split_note(
         &book,
         SplitNoteRequest {
             note_id: note.id.clone(),
@@ -378,7 +387,7 @@ fn split_note_clamps_offset_beyond_body_length() {
     note.body = "short".into();
     note = update_note(&book, note).unwrap();
 
-    let (first, second) = split_note(
+    let SplitNoteOutcome { first, second, .. } = split_note(
         &book,
         SplitNoteRequest {
             note_id: note.id.clone(),
@@ -401,7 +410,7 @@ fn split_note_second_inherits_summary_and_location() {
     note.location = Some("London".into());
     note = update_note(&book, note).unwrap();
 
-    let (_, second) = split_note(
+    let SplitNoteOutcome { second, .. } = split_note(
         &book,
         SplitNoteRequest {
             note_id: note.id.clone(),
@@ -443,7 +452,7 @@ fn split_note_trims_whitespace_at_split_boundary() {
     note = update_note(&book, note).unwrap();
 
     let split_at = "first   ".len();
-    let (first, second) = split_note(
+    let SplitNoteOutcome { first, second, .. } = split_note(
         &book,
         SplitNoteRequest {
             note_id: note.id.clone(),

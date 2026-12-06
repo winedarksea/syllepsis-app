@@ -101,6 +101,18 @@ describe('MergeDialog', () => {
 });
 
 describe('SplitDialog', () => {
+  it('sends core a UTF-8 byte offset for the cut the preview shows', async () => {
+    const onSplit = vi.fn(async () => null);
+    const body = 'café ☕ naïve tail';
+    render(<SplitDialog body={body} defaultOffset={'café ☕'.length} onClose={vi.fn()} onSplit={onSplit} />);
+
+    expect(screen.getByText('café ☕')).toBeTruthy();
+    expect(screen.getByText('naïve tail')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Split note' }));
+
+    await waitFor(() => expect(onSplit).toHaveBeenCalledWith(new TextEncoder().encode('café ☕').length, undefined));
+  });
+
   it('stays open and shows the error when core refuses the split', async () => {
     const onClose = vi.fn();
     render(
