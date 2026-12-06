@@ -19,6 +19,8 @@
 
 #[cfg(feature = "loro")]
 mod loro_backend;
+#[cfg(all(test, feature = "loro"))]
+mod loro_tests_history_loss;
 mod lww;
 
 pub use lww::{LwwBackend, LwwTextDocument};
@@ -136,16 +138,28 @@ pub trait NoteCrdt: Send {
 pub trait CrdtBackend: Send + Sync {
     fn name(&self) -> &'static str;
 
-    /// A fresh document for `actor`, seeded with `text` (a brand-new note, or first sidecar for a
-    /// note that until now was markdown-only).
+    /// A fresh document for `actor`, seeded with `text`, whose operation ids can never collide
+    /// with any earlier history of the same note, even one written by this same `actor`. Every
+    /// (re)seed goes through here: a brand-new note, a markdown-only note's first sidecar, and a
+    /// sidecar rebuilt after its history was lost (deleted, corrupt, destroyed by PIN lock).
+    /// Other replicas may still hold the lost history; reusing its op ids for different text makes
+    /// them silently skip the new ops and diverge. Backends without op ids (LWW) need nothing extra.
     fn new_document(&self, actor: &ActorId, text: &str) -> Box<dyn NoteCrdt>;
 
-    /// A fresh document seeded with `text` whose operation ids can never collide with any earlier
-    /// history of the same note, even one written by this same `actor`. For rebuilding a sidecar
-    /// whose prior history was deliberately destroyed (a PIN-locked note being unlocked): other
-    /// replicas may still hold that history, and reusing its op ids for different text makes them
-    /// silently skip the new ops and diverge. Backends without op ids (LWW) need nothing extra.
-    fn new_document_in_fresh_history(&self, actor: &ActorId, text: &str) -> Box<dyn NoteCrdt> {
+    /// A fresh document whose op ids are a pure function of `(actor, text)`: no fresh op-id
+    /// space is minted. Only correct when reusing them is the point:
+    /// - continuing a device's history: the caller immediately imports everything this device
+    ///   ever published (managed cloud: seed empty, then import the whole cloud op log), so op
+    ///   counters resume past every op another replica could hold;
+    /// - a shared seed: an actor unique to this exact content (pack baseline), so every device
+    ///   seeding it produces identical ops that merge without duplicating the text.
+    ///
+    /// Otherwise use [`Self::new_document`]. The default delegates to it (LWW has no op ids).
+    fn new_document_with_deterministic_op_ids(
+        &self,
+        actor: &ActorId,
+        text: &str,
+    ) -> Box<dyn NoteCrdt> {
         self.new_document(actor, text)
     }
 

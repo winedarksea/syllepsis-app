@@ -75,7 +75,7 @@ pub(super) fn prepare_baseline(
             sha256_hex(imported.body)
         ));
         let baseline_snapshot = backend
-            .new_document(&baseline_actor, imported.body)
+            .new_document_with_deterministic_op_ids(&baseline_actor, imported.body)
             .snapshot()?;
         let live_doc = backend.load_document(&device_actor, &baseline_snapshot)?;
         (baseline_snapshot, live_doc)

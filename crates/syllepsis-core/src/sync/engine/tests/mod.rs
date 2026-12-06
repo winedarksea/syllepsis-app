@@ -102,3 +102,4 @@ mod indexed;
 mod locked;
 mod merge_conflicts;
 mod robustness;
+mod sidecar_loss;

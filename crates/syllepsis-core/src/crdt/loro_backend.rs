@@ -24,10 +24,12 @@ const BODY_CONTAINER: &str = "body";
 const META_CONTAINER: &str = "syllepsis_meta";
 /// Key in [`META_CONTAINER`] holding the document's peer epoch (an `i64`), if it has one.
 ///
-/// A document rebuilt from scratch after its history was destroyed (PIN unlock) gets a fresh
-/// epoch, and every replica derives its Loro peer id from `(actor, epoch)`. So no op of the new
-/// history, by any device, can reuse an op id from the destroyed history that other replicas may
-/// still hold. The map value is a Loro LWW register, so replicas that merge converge on one epoch.
+/// Every freshly seeded document gets a random epoch, and every replica derives its Loro peer id
+/// from `(actor, epoch)`. So a sidecar reseeded after its history was lost (deleted, corrupt,
+/// destroyed by PIN lock; once or repeatedly) never reuses an op id from the lost history that
+/// other replicas may still hold. The map value is a Loro LWW register, so replicas that merge
+/// converge on one epoch. A document without an epoch (legacy, or seeded to continue the device's
+/// history) derives its peer id from the actor alone.
 const PEER_EPOCH_KEY: &str = "peer_epoch";
 
 /// A note body as a Loro text CRDT.
@@ -38,7 +40,7 @@ pub struct LoroDocument {
 }
 
 impl LoroDocument {
-    fn new(actor: &ActorId, text: &str) -> CoreResult<LoroDocument> {
+    fn with_deterministic_op_ids(actor: &ActorId, text: &str) -> CoreResult<LoroDocument> {
         Self::seeded(actor, text, None)
     }
 
@@ -164,29 +166,31 @@ impl CrdtBackend for LoroBackend {
     }
 
     fn new_document(&self, actor: &ActorId, text: &str) -> Box<dyn NoteCrdt> {
-        // A construction failure here would only come from a corrupt in-memory seed; fall back to
-        // an empty doc rather than panic, keeping the factory infallible like the LWW one.
-        match LoroDocument::new(actor, text) {
-            Ok(d) => Box::new(d),
-            Err(_) => Box::new(LoroDocument {
-                doc: LoroDoc::new(),
-                actor: actor.clone(),
-            }),
-        }
+        infallible_seed(actor, LoroDocument::new_in_fresh_history(actor, text))
     }
 
-    fn new_document_in_fresh_history(&self, actor: &ActorId, text: &str) -> Box<dyn NoteCrdt> {
-        match LoroDocument::new_in_fresh_history(actor, text) {
-            Ok(d) => Box::new(d),
-            Err(_) => Box::new(LoroDocument {
-                doc: LoroDoc::new(),
-                actor: actor.clone(),
-            }),
-        }
+    fn new_document_with_deterministic_op_ids(
+        &self,
+        actor: &ActorId,
+        text: &str,
+    ) -> Box<dyn NoteCrdt> {
+        infallible_seed(actor, LoroDocument::with_deterministic_op_ids(actor, text))
     }
 
     fn load_document(&self, actor: &ActorId, snapshot: &[u8]) -> CoreResult<Box<dyn NoteCrdt>> {
         Ok(Box::new(LoroDocument::from_snapshot(actor, snapshot)?))
+    }
+}
+
+/// A construction failure would only come from a corrupt in-memory seed; fall back to an empty doc
+/// (Loro picks a random peer) rather than panic, keeping the factory infallible like the LWW one.
+fn infallible_seed(actor: &ActorId, seeded: CoreResult<LoroDocument>) -> Box<dyn NoteCrdt> {
+    match seeded {
+        Ok(d) => Box::new(d),
+        Err(_) => Box::new(LoroDocument {
+            doc: LoroDoc::new(),
+            actor: actor.clone(),
+        }),
     }
 }
 
@@ -215,7 +219,7 @@ mod tests {
         let a_actor = ActorId::new("device-a");
         let b_actor = ActorId::new("device-b");
 
-        let mut a = LoroDocument::new(&a_actor, "shared base.").unwrap();
+        let mut a = LoroDocument::new_in_fresh_history(&a_actor, "shared base.").unwrap();
         let base = a.snapshot().unwrap();
         let mut b = LoroDocument::from_snapshot(&b_actor, &base).unwrap();
 
@@ -236,8 +240,30 @@ mod tests {
     #[test]
     fn snapshot_round_trips() {
         let actor = ActorId::new("a");
-        let d = LoroDocument::new(&actor, "hello loro").unwrap();
+        let d = LoroDocument::new_in_fresh_history(&actor, "hello loro").unwrap();
         let reloaded = LoroDocument::from_snapshot(&actor, &d.snapshot().unwrap()).unwrap();
         assert_eq!(reloaded.text(), "hello loro");
+    }
+
+    #[test]
+    fn each_new_document_for_the_same_actor_gets_a_distinct_peer_id() {
+        // A reseed after history loss must not resume the lost history's op-id space.
+        let actor = ActorId::new("device-a");
+        let first = LoroDocument::new_in_fresh_history(&actor, "x").unwrap();
+        let second = LoroDocument::new_in_fresh_history(&actor, "x").unwrap();
+        assert_ne!(first.doc.peer_id(), second.doc.peer_id());
+        let via_backend = LoroBackend.new_document(&actor, "x").snapshot().unwrap();
+        let reloaded = LoroDocument::from_snapshot(&actor, &via_backend).unwrap();
+        assert_ne!(reloaded.doc.peer_id(), first.doc.peer_id());
+        assert!(peer_epoch_of(&reloaded.doc).is_some());
+    }
+
+    #[test]
+    fn with_deterministic_op_ids_reuses_the_actor_peer_id() {
+        let actor = ActorId::new("device-a");
+        let first = LoroDocument::with_deterministic_op_ids(&actor, "").unwrap();
+        let second = LoroDocument::with_deterministic_op_ids(&actor, "").unwrap();
+        assert_eq!(first.doc.peer_id(), second.doc.peer_id());
+        assert!(peer_epoch_of(&first.doc).is_none());
     }
 }

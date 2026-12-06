@@ -49,7 +49,8 @@ pub struct SyncReport {
     /// participates in the plan as opaque bytes (see [`local_fingerprints`]), so it is never
     /// mistaken for deleted.
     pub skipped_unparseable: Vec<String>,
-    /// Sidecars that were corrupt and got rebuilt fresh from the markdown body (source of truth).
+    /// Notes whose sidecar was corrupt, or missing after a previous sync, and got rebuilt fresh
+    /// from the markdown body (source of truth).
     pub rebuilt_sidecars: Vec<String>,
     /// Remote paths that would resolve outside the book root (`..`, absolute, empty segments):
     /// never pulled, deleted or otherwise acted on.
@@ -147,7 +148,7 @@ impl SyncEngine {
             self.index_entry_identities(&state, &SyncReport::default());
 
         // 1. Markdown → sidecar, so local/external edits are in the CRDT before we diff.
-        self.reconcile_sidecars(&mut report)?;
+        self.reconcile_sidecars(&state, &mut report)?;
 
         // 2. Fingerprint both sides. Sidecars and device-local dirs are excluded from the planned
         //    set — sidecars ride along with their note, never planned independently.
@@ -295,10 +296,10 @@ impl SyncEngine {
     /// A note that fails to parse (bad frontmatter) or a sidecar that fails to load (corrupt
     /// `.crdt` file) must never fail the whole sync pass — the file stays exactly as it is on
     /// disk (see [`local_fingerprints`]'s invariant) and the issue is reported instead.
-    fn reconcile_sidecars(&self, report: &mut SyncReport) -> CoreResult<()> {
+    fn reconcile_sidecars(&self, state: &SyncState, report: &mut SyncReport) -> CoreResult<()> {
         for rel in self.walk_files()? {
             if is_note_md(&rel) {
-                self.reconcile_note_sidecar(&rel, report)?;
+                self.reconcile_note_sidecar(&rel, state, report)?;
             }
         }
         Ok(())
@@ -307,7 +308,12 @@ impl SyncEngine {
     /// Fold one note's current markdown body into its sidecar (creating or rebuilding it as
     /// needed). Also used mid-pass when an editor save lands after step 1, so the merge that
     /// follows starts from the body actually on disk.
-    fn reconcile_note_sidecar(&self, rel: &str, report: &mut SyncReport) -> CoreResult<()> {
+    fn reconcile_note_sidecar(
+        &self,
+        rel: &str,
+        state: &SyncState,
+        report: &mut SyncReport,
+    ) -> CoreResult<()> {
         let markdown = std::fs::read_to_string(self.full_contained(rel)?)?;
         let note = match frontmatter::parse_note(&markdown) {
             Ok(note) => note,
@@ -338,6 +344,11 @@ impl SyncEngine {
                 self.write_sidecar(&sidecar_full, doc.as_ref())?;
             }
         } else {
+            // A sidecar this device once synced is now gone: its history is lost, though peers
+            // still hold it. `new_document` reseeds in a fresh op-id space so the two never clash.
+            if state.files.contains_key(&sidecar_rel) {
+                push_once(&mut report.rebuilt_sidecars, rel);
+            }
             let doc = backend.new_document(&self.actor, &note.body);
             self.write_sidecar(&sidecar_full, doc.as_ref())?;
         }

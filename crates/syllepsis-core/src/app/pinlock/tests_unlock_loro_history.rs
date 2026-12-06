@@ -75,7 +75,7 @@ fn edits_after_merging_a_rebuilt_history_stay_convergent() {
     let device_b = ActorId::new("device-b");
     let old_history = backend.new_document(&device_a, "alpha").snapshot().unwrap();
     let mut replica_b = backend.load_document(&device_b, &old_history).unwrap();
-    let mut replica_a = backend.new_document_in_fresh_history(&device_a, "omega");
+    let mut replica_a = backend.new_document(&device_a, "omega");
 
     exchange_snapshots(replica_a.as_mut(), replica_b.as_mut());
     // Both devices edit again after adopting the merged epoch.

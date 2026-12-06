@@ -73,7 +73,7 @@ impl SyncEngine {
                 if is_note_md(path) {
                     // The sidecar was reconciled before this edit; refresh it so the pushed pair
                     // agrees.
-                    self.reconcile_note_sidecar(path, report)?;
+                    self.reconcile_note_sidecar(path, state, report)?;
                 }
                 self.push_file(path, state)?;
                 self.push_sidecar_of(path, state)?;

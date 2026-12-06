@@ -30,7 +30,7 @@ impl<S: ManagedObjectStore> ManagedCloudSyncEngine<'_, S> {
         let backend = select_crdt_backend(&self.book.config.sync);
         let mut doc = match state.latest_snapshots.get(ulid) {
             Some(path) => backend.load_document(actor, &self.store.get(path)?)?,
-            None => backend.new_document(actor, ""),
+            None => backend.new_document_with_deterministic_op_ids(actor, ""),
         };
         for entry in self.patch_entries(ulid)? {
             doc.import_updates(&self.store.get(&entry.path)?)?;
