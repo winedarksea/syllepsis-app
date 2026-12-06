@@ -1,5 +1,6 @@
 //! OpenDAL-backed managed object store, sync provider, and operator construction.
 
+use super::conditional_write::{self, RemoteFingerprintPolicy};
 use super::*;
 
 pub(super) struct OpenDalManagedObjectStore {
@@ -122,15 +123,22 @@ pub(super) struct OpenDalSyncProvider {
     pub(super) op: opendal::blocking::Operator,
 }
 
+impl OpenDalSyncProvider {
+    fn fingerprint_policy(&self) -> RemoteFingerprintPolicy {
+        RemoteFingerprintPolicy::for_provider(&self.provider)
+    }
+}
+
 impl SyncProvider for OpenDalSyncProvider {
     fn name(&self) -> &str {
         &self.provider
     }
 
-    fn list(&self) -> syllepsis_core::CoreResult<Vec<RemoteEntry>> {
+    fn list(&self, request: &RemoteListingRequest) -> syllepsis_core::CoreResult<RemoteListing> {
         // List recursively (so files in subdirs like `_categories/` are seen) without downloading
-        // any content. Each device's index fragments under `_sync_index/` carry the revisions, so
-        // most files need no `get()` at all — only the ones the planner will actually pull.
+        // any content. Index fragments and this device's state carry revisions for files whose
+        // listed fingerprint still matches, so most files need no `get()` at all.
+        let policy = self.fingerprint_policy();
         let entries = self
             .op
             .list_options(
@@ -143,35 +151,23 @@ impl SyncProvider for OpenDalSyncProvider {
             .map_err(|e| {
                 syllepsis_core::CoreError::Sync(format!("opendal recursive list cloud root: {e}"))
             })?;
-        let mut listed = Vec::new();
-        let mut fragments = Vec::new();
-        for entry in entries {
-            if entry.metadata().mode() != opendal::EntryMode::FILE {
-                continue;
-            }
-            let path = entry.path().trim_start_matches('/').to_string();
-            if path.is_empty() {
-                continue;
-            }
-            if is_cloud_index_path(&path) {
-                if path.ends_with(".json") {
-                    if let Ok(bytes) = self.get(&path) {
-                        if let Ok(fragment) = serde_json::from_slice::<CloudIndexFragment>(&bytes) {
-                            fragments.push(fragment);
-                        }
-                    }
-                }
-                continue;
-            }
-            listed.push(ListedRemoteFile {
-                path,
-                size: entry.metadata().content_length(),
+        let files = entries
+            .into_iter()
+            .filter(|entry| entry.metadata().mode() == opendal::EntryMode::FILE)
+            .filter_map(|entry| {
+                let path = entry.path().trim_start_matches('/').to_string();
+                (!path.is_empty()).then(|| ListedRemoteFile {
+                    path,
+                    remote_fingerprint: policy.project(entry.metadata()),
+                })
             });
-        }
-        let index = CloudIndex::merge(fragments);
-        build_remote_entries(listed, &index, |path| {
-            Ok(content_revision(&self.get(path)?))
-        })
+        // Unreadable fragments come back in the listing (and are logged) instead of vanishing.
+        build_remote_listing(
+            files,
+            request,
+            |path| self.get(path),
+            |path| Ok(content_revision(&self.get(path)?)),
+        )
     }
 
     fn get(&self, path: &str) -> syllepsis_core::CoreResult<Vec<u8>> {
@@ -181,17 +177,32 @@ impl SyncProvider for OpenDalSyncProvider {
             .map_err(|e| syllepsis_core::CoreError::Sync(format!("opendal read {path}: {e}")))
     }
 
-    fn put(&self, path: &str, bytes: &[u8]) -> syllepsis_core::CoreResult<RemoteRevision> {
-        self.op
-            .write(path, bytes.to_vec())
-            .map_err(|e| syllepsis_core::CoreError::Sync(format!("opendal write {path}: {e}")))?;
-        Ok(content_revision(bytes))
+    fn put_if_remote_unchanged(
+        &self,
+        path: &str,
+        bytes: &[u8],
+        expected: &RemoteExpectation,
+    ) -> syllepsis_core::CoreResult<PutOutcome> {
+        conditional_write::put_if_remote_unchanged(
+            &self.op,
+            self.fingerprint_policy(),
+            path,
+            bytes,
+            expected,
+        )
     }
 
-    fn delete(&self, path: &str) -> syllepsis_core::CoreResult<()> {
-        self.op
-            .delete(path)
-            .map_err(|e| syllepsis_core::CoreError::Sync(format!("opendal delete {path}: {e}")))
+    fn delete_if_remote_unchanged(
+        &self,
+        path: &str,
+        expected: &RemoteExpectation,
+    ) -> syllepsis_core::CoreResult<DeleteOutcome> {
+        conditional_write::delete_if_remote_unchanged(
+            &self.op,
+            self.fingerprint_policy(),
+            path,
+            expected,
+        )
     }
 
     fn publish_index(

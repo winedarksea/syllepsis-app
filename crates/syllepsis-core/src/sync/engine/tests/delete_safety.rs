@@ -3,7 +3,6 @@
 //! mid-pass survive Pull and DeleteLocal, symlink cycles terminate, and escaping paths are refused.
 
 use super::*;
-use crate::sync::provider::RemoteEntry;
 use crate::sync::{move_to_sync_trash, sync_trash_dir};
 
 /// A folder remote that runs `during_list` right after listing — i.e. after the engine has taken
@@ -17,19 +16,28 @@ impl SyncProvider for EditDuringListRemote {
     fn name(&self) -> &str {
         self.inner.name()
     }
-    fn list(&self) -> CoreResult<Vec<RemoteEntry>> {
-        let listed = self.inner.list();
+    fn list(&self, request: &RemoteListingRequest) -> CoreResult<RemoteListing> {
+        let listed = self.inner.list(request);
         (self.during_list)();
         listed
     }
     fn get(&self, path: &str) -> CoreResult<Vec<u8>> {
         self.inner.get(path)
     }
-    fn put(&self, path: &str, bytes: &[u8]) -> CoreResult<String> {
-        self.inner.put(path, bytes)
+    fn put_if_remote_unchanged(
+        &self,
+        path: &str,
+        bytes: &[u8],
+        expected: &RemoteExpectation,
+    ) -> CoreResult<PutOutcome> {
+        self.inner.put_if_remote_unchanged(path, bytes, expected)
     }
-    fn delete(&self, path: &str) -> CoreResult<()> {
-        self.inner.delete(path)
+    fn delete_if_remote_unchanged(
+        &self,
+        path: &str,
+        expected: &RemoteExpectation,
+    ) -> CoreResult<DeleteOutcome> {
+        self.inner.delete_if_remote_unchanged(path, expected)
     }
 }
 
@@ -292,25 +300,36 @@ impl SyncProvider for EscapingPathRemote {
     fn name(&self) -> &str {
         crate::sync::provider::LOCAL_FOLDER_ID
     }
-    fn list(&self) -> CoreResult<Vec<RemoteEntry>> {
-        Ok(ESCAPING_REMOTE_PATHS
-            .iter()
-            .chain(["ordinary.txt"].iter())
-            .map(|path| RemoteEntry {
-                path: (*path).to_string(),
-                revision: "rev".to_string(),
-                size: 5,
-            })
-            .collect())
+    fn list(&self, _request: &RemoteListingRequest) -> CoreResult<RemoteListing> {
+        Ok(RemoteListing::from_entries(
+            ESCAPING_REMOTE_PATHS
+                .iter()
+                .chain(["ordinary.txt"].iter())
+                .map(|path| RemoteEntry {
+                    path: (*path).to_string(),
+                    revision: "rev".to_string(),
+                    remote_fingerprint: fixed_remote_fingerprint(),
+                })
+                .collect(),
+        ))
     }
     fn get(&self, _path: &str) -> CoreResult<Vec<u8>> {
         Ok(b"bytes".to_vec())
     }
-    fn put(&self, _path: &str, _bytes: &[u8]) -> CoreResult<String> {
-        Ok("rev".to_string())
+    fn put_if_remote_unchanged(
+        &self,
+        _path: &str,
+        _bytes: &[u8],
+        _expected: &RemoteExpectation,
+    ) -> CoreResult<PutOutcome> {
+        Ok(accepted_put("rev"))
     }
-    fn delete(&self, _path: &str) -> CoreResult<()> {
-        Ok(())
+    fn delete_if_remote_unchanged(
+        &self,
+        _path: &str,
+        _expected: &RemoteExpectation,
+    ) -> CoreResult<DeleteOutcome> {
+        Ok(DeleteOutcome::Deleted)
     }
 }
 

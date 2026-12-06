@@ -3,7 +3,6 @@
 //! merges or defers instead of overwriting. Each test then runs clean passes to show convergence.
 
 use super::*;
-use crate::sync::provider::RemoteEntry;
 use crate::sync::{DeferralReason, DeferredSyncPath, LocalApplyGate};
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::sync::Mutex;
@@ -39,8 +38,8 @@ impl SyncProvider for ArmingRemote {
     fn name(&self) -> &str {
         self.inner.name()
     }
-    fn list(&self) -> CoreResult<Vec<RemoteEntry>> {
-        self.inner.list()
+    fn list(&self, request: &RemoteListingRequest) -> CoreResult<RemoteListing> {
+        self.inner.list(request)
     }
     fn get(&self, path: &str) -> CoreResult<Vec<u8>> {
         if path == self.arm_on_get_of {
@@ -48,11 +47,20 @@ impl SyncProvider for ArmingRemote {
         }
         self.inner.get(path)
     }
-    fn put(&self, path: &str, bytes: &[u8]) -> CoreResult<String> {
-        self.inner.put(path, bytes)
+    fn put_if_remote_unchanged(
+        &self,
+        path: &str,
+        bytes: &[u8],
+        expected: &RemoteExpectation,
+    ) -> CoreResult<PutOutcome> {
+        self.inner.put_if_remote_unchanged(path, bytes, expected)
     }
-    fn delete(&self, path: &str) -> CoreResult<()> {
-        self.inner.delete(path)
+    fn delete_if_remote_unchanged(
+        &self,
+        path: &str,
+        expected: &RemoteExpectation,
+    ) -> CoreResult<DeleteOutcome> {
+        self.inner.delete_if_remote_unchanged(path, expected)
     }
 }
 
@@ -134,7 +142,7 @@ fn assert_not_marked_synced_with(device: &Device, rel: &str, bytes: &str) {
     );
 }
 
-fn note_bodies(device: &Device) -> Vec<String> {
+pub(super) fn note_bodies(device: &Device) -> Vec<String> {
     device.book.store.refresh().unwrap();
     let mut bodies: Vec<String> = device
         .book
@@ -149,7 +157,7 @@ fn note_bodies(device: &Device) -> Vec<String> {
 }
 
 /// Clean passes until both devices agree; the final pass on each must be a no-op.
-fn assert_converges(a: &Device, b: &Device, sync: fn(&Device) -> SyncReport) {
+pub(super) fn assert_converges(a: &Device, b: &Device, sync: fn(&Device) -> SyncReport) {
     sync(b);
     sync(a);
     sync(b);

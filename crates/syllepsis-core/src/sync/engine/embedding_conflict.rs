@@ -1,6 +1,9 @@
 //! Embedding sidecars changed on both sides: keep the record the book prefers, never a copy.
+//! Remote before local, as for note merges (see [`note_merge`](super::note_merge) rule 5).
 
+use super::deferral::DeferralReason;
 use super::local_apply_gate::LocalApplyOutcome;
+use super::note_merge::BothSidesChangedOutcome;
 use super::SyncEngine;
 use crate::error::CoreResult;
 use crate::sync::local_folder::content_revision;
@@ -11,7 +14,7 @@ impl SyncEngine {
         &self,
         path: &str,
         state: &mut SyncState,
-    ) -> CoreResult<LocalApplyOutcome> {
+    ) -> CoreResult<BothSidesChangedOutcome> {
         let local_bytes = std::fs::read(self.full(path))?;
         let local_hash = content_revision(&local_bytes);
         let remote_bytes = self.provider.get(path)?;
@@ -23,15 +26,21 @@ impl SyncEngine {
         } else {
             remote_bytes
         };
+        let Some(mark) = self.put_bytes_as_listed(path, &winner)? else {
+            return Ok(BothSidesChangedOutcome::Deferred(
+                DeferralReason::RemoteChangedSinceListing,
+            ));
+        };
         let outcome = self.apply_local_if_unchanged(path, Some(&local_hash), &mut || {
             self.write_local(path, &winner)
         })?;
         if outcome == LocalApplyOutcome::ChangedDuringPass {
-            return Ok(outcome);
+            return Ok(BothSidesChangedOutcome::Deferred(
+                DeferralReason::LocalEditDuringPass,
+            ));
         }
-        let revision = self.provider.put(path, &winner)?;
-        state.mark_synced(path, content_revision(&winner), revision);
-        Ok(outcome)
+        mark.record(state);
+        Ok(BothSidesChangedOutcome::Conflicted)
     }
 
     /// The book handle [`Self::resolve_embedding_conflict`] ranks sidecars against, opened at most

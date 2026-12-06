@@ -1,7 +1,7 @@
 //! The [`SyncProvider`] seam: a user-owned remote store the book is pushed to and pulled from.
 //!
 //! Syllepsis hosts nothing itself — the user connects their own cloud (Google Drive, GitHub; see
-//! sync-backup.md). Every such target is reduced to four operations over book-relative paths, so
+//! sync-backup.md). Every such target is reduced to a few operations over book-relative paths, so
 //! the [`SyncEngine`](super::engine::SyncEngine) never knows which cloud it is talking to. The
 //! built-in [`LocalFolderSync`](super::local_folder::LocalFolderSync) implements this against a
 //! plain directory, which is exactly how the Google Drive / Dropbox desktop apps expose a synced
@@ -12,7 +12,11 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use crate::error::CoreResult;
-use crate::sync::cloud_index::IndexEntry;
+use crate::sync::cloud_index::{IndexEntry, UnreadableIndexFragment};
+pub use crate::sync::remote_fingerprint::{
+    DeleteOutcome, PutOutcome, PutReceipt, RemoteExpectation, RemoteFingerprint,
+};
+use crate::sync::state::SyncState;
 
 /// An opaque per-file revision token (an etag, a Drive version id, a git blob sha, or — for the
 /// local-folder provider — a content hash). The engine compares these for *equality only*; it
@@ -26,32 +30,73 @@ pub struct RemoteEntry {
     pub path: String,
     /// Revision of the bytes currently at `path`.
     pub revision: RemoteRevision,
-    /// Size in bytes, for progress reporting.
-    pub size: u64,
+    /// What the listing reported about the stored version; writes and deletes expect it.
+    pub remote_fingerprint: RemoteFingerprint,
+}
+
+/// What [`SyncProvider::list`] may use to avoid downloading files.
+pub struct RemoteListingRequest<'a> {
+    /// The book index fragments must belong to; any other fragment is reported, never trusted.
+    pub book_id: &'a str,
+    /// This device's state for this provider. A recorded revision is reused while the listing
+    /// still reports the fingerprint recorded with it.
+    pub synced_state: &'a SyncState,
+}
+
+/// One listing of the remote.
+#[derive(Debug, Clone, Default)]
+pub struct RemoteListing {
+    pub entries: Vec<RemoteEntry>,
+    /// Cloud-index fragments that could not be used (unreadable, unparseable, another book's).
+    /// Skipping them only costs downloads: no revision is trusted without a fingerprint match.
+    pub unreadable_index_fragments: Vec<UnreadableIndexFragment>,
+}
+
+impl RemoteListing {
+    /// A listing from a provider without a cloud index.
+    pub fn from_entries(entries: Vec<RemoteEntry>) -> RemoteListing {
+        RemoteListing {
+            entries,
+            unreadable_index_fragments: Vec::new(),
+        }
+    }
 }
 
 /// A user-owned remote the book syncs to. Implementations return [`CoreError::Sync`] on I/O
 /// failure rather than panicking, so a flaky network never corrupts the local book.
+///
+/// Every write and delete is conditional on what this pass listed ([`RemoteExpectation`]), so a
+/// change another device made after the listing is never overwritten or removed unseen.
 pub trait SyncProvider: Send {
     /// Short identifier for diagnostics and sync state (`local_folder`, `google_drive`, `github`).
     fn name(&self) -> &str;
 
-    /// Every file currently on the remote, with its revision.
-    fn list(&self) -> CoreResult<Vec<RemoteEntry>>;
+    /// Every file currently on the remote, with its revision and fingerprint.
+    fn list(&self, request: &RemoteListingRequest) -> CoreResult<RemoteListing>;
 
     /// Fetch the bytes at `path`.
     fn get(&self, path: &str) -> CoreResult<Vec<u8>>;
 
-    /// Write `bytes` to `path` (creating it if absent), returning the new revision.
-    fn put(&self, path: &str, bytes: &[u8]) -> CoreResult<RemoteRevision>;
+    /// Write `bytes` to `path` only if it still matches `expected`.
+    fn put_if_remote_unchanged(
+        &self,
+        path: &str,
+        bytes: &[u8],
+        expected: &RemoteExpectation,
+    ) -> CoreResult<PutOutcome>;
 
-    /// Remove `path` from the remote. Removing an already-absent path is not an error.
-    fn delete(&self, path: &str) -> CoreResult<()>;
+    /// Remove `path` only if it still matches `expected`. Removing an already-absent path is not
+    /// an error.
+    fn delete_if_remote_unchanged(
+        &self,
+        path: &str,
+        expected: &RemoteExpectation,
+    ) -> CoreResult<DeleteOutcome>;
 
-    /// Publish this device's cloud-index fragment (the revisions it last wrote for each path), so
-    /// other devices can learn revisions from `list()` without downloading every file. Default is a
-    /// no-op: providers that don't support a cheap index (e.g. the plain local folder used in tests)
-    /// simply skip it and fall back to download-and-hash, which stays correct.
+    /// Publish this device's cloud-index fragment (revision and fingerprint of each path as this
+    /// device last synced it), so other devices learn revisions from `list()` without downloading
+    /// every file. The one unconditional write: only this device writes its own fragment. Default
+    /// is a no-op for providers without a cheap index (the plain local folder).
     fn publish_index(
         &self,
         _actor: &str,

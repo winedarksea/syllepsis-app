@@ -92,6 +92,8 @@ pub(crate) fn sync_connected_managed_cloud_providers(
             pulled = report.pulled.len(),
             merged = report.merged.len(),
             conflicted = report.conflicted.len(),
+            deferred = report.deferred.len(),
+            unreadable_index_fragments = report.unreadable_index_fragments.len(),
             "cloud auto-sync complete"
         ),
         Err(error)
@@ -101,6 +103,27 @@ pub(crate) fn sync_connected_managed_cloud_providers(
         Err(error) => return Err(format!("{provider}: {error}")),
     }
     Ok(())
+}
+
+/// Deferred paths are retried by the next pass; a fragment that stays unreadable makes every pass
+/// download the files it would have priced, so both are worth a log line.
+fn log_paths_needing_another_pass(provider: &str, report: &SyncReport) {
+    for deferred in &report.deferred {
+        tracing::info!(
+            provider,
+            path = %deferred.path,
+            reason = ?deferred.reason,
+            "cloud sync left a path for the next pass"
+        );
+    }
+    for unreadable in &report.unreadable_index_fragments {
+        tracing::warn!(
+            provider,
+            path = %unreadable.path,
+            reason = %unreadable.reason,
+            "cloud sync skipped an unreadable index fragment"
+        );
+    }
 }
 
 /// Whether a sync pass was requested by the user (wait for a running pass, then run) or by a
@@ -165,6 +188,7 @@ pub(super) fn upload_book_to_cloud_inner(
     .with_local_apply_gate(Arc::new(BookMutexGate::new(Arc::clone(&state.book))))
     .sync()
     .map_err(|e| e.to_string())?;
+    log_paths_needing_another_pass(provider, &report);
 
     // Legacy managed-cloud cleanup (network I/O, but needs no book lock).
     if let Err(error) = delete_cloud_book_prefix(state, provider, &book_id) {

@@ -101,7 +101,13 @@ Review the key: data storage. Make sure that everything is well design, so users
 What is left of the 2026-12-04 and 2026-12-05 review findings after the fix waves, plus open items found while fixing. Paths are relative to `crates/syllepsis-core/src` (core), `crates/syllepsis-tauri/src` (tauri), or `frontend/src`.
 
 ## Critical: note loss or corruption
-- **Stale or unreadable cloud-index fragments are still skipped silently** (tauri `commands/sync/object_store.rs`). Puts have no precondition, so a stale index can push over a newer remote edit. Out of scope in every wave.
+- (none open) Stale cloud-index fragments and unconditional puts were fixed by WU2 (2026-12-06): see the remote-precondition leftovers below.
+
+## Sync: remote-precondition leftovers (WU2, 2026-12-06)
+- **Drive and Dropbox check before writing, not atomically** (tauri `commands/sync/conditional_write.rs`). A remote write that lands inside the one-request window between the stat and the write is still overwritten; only OneDrive enforces `If-Match` server-side. Deletes are stat-then-delete on every service.
+- **Drive and Dropbox fingerprints are size + modified time.** A same-size rewrite with the same timestamp (Dropbox `client_modified` has one-second precision) looks unchanged, both to the precondition and to index trust. Dropbox lists no content hash through OpenDAL 0.57; exposing `content_hash` would close this.
+- **The in-memory OpenDAL service lists no metadata**, so tauri tests take expectations from `stat`; an end-to-end list-then-put test on a real service shape is missing.
+- **A remote change between listing and download on Pull is not detected** (no conditional read); the next listing's fingerprint re-prices the file, so it converges a pass later.
 
 ## Sync: non-critical leftovers from the critical fixes (2026-12-05)
 - **A lost sidecar can duplicate the note body on the first merge.** It happens when an in-app save reseeds the sidecar first (`app/commands/save_reconcile.rs:35`), or when the local body already differs from the remote. Nothing is lost. Avoiding it needs a three-way merge with the remote sidecar as the base.

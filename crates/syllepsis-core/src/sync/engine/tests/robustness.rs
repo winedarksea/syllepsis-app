@@ -263,24 +263,35 @@ impl SyncProvider for TraversingRemote {
     fn name(&self) -> &str {
         crate::sync::provider::LOCAL_FOLDER_ID
     }
-    fn list(&self) -> CoreResult<Vec<crate::sync::provider::RemoteEntry>> {
-        Ok(TRAVERSING_REMOTE_PATHS
-            .iter()
-            .map(|path| crate::sync::provider::RemoteEntry {
-                path: (*path).to_string(),
-                revision: "hostile-rev-1".to_string(),
-                size: 8,
-            })
-            .collect())
+    fn list(&self, _request: &RemoteListingRequest) -> CoreResult<RemoteListing> {
+        Ok(RemoteListing::from_entries(
+            TRAVERSING_REMOTE_PATHS
+                .iter()
+                .map(|path| RemoteEntry {
+                    path: (*path).to_string(),
+                    revision: "hostile-rev-1".to_string(),
+                    remote_fingerprint: fixed_remote_fingerprint(),
+                })
+                .collect(),
+        ))
     }
     fn get(&self, _path: &str) -> CoreResult<Vec<u8>> {
         Ok(b"pwned!!!".to_vec())
     }
-    fn put(&self, _path: &str, _bytes: &[u8]) -> CoreResult<String> {
-        Ok("hostile-rev-1".to_string())
+    fn put_if_remote_unchanged(
+        &self,
+        _path: &str,
+        _bytes: &[u8],
+        _expected: &RemoteExpectation,
+    ) -> CoreResult<PutOutcome> {
+        Ok(accepted_put("hostile-rev-1"))
     }
-    fn delete(&self, _path: &str) -> CoreResult<()> {
-        Ok(())
+    fn delete_if_remote_unchanged(
+        &self,
+        _path: &str,
+        _expected: &RemoteExpectation,
+    ) -> CoreResult<DeleteOutcome> {
+        Ok(DeleteOutcome::Deleted)
     }
 }
 

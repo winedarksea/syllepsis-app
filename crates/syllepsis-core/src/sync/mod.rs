@@ -17,11 +17,15 @@ mod activity;
 mod assets;
 mod cloud_index;
 mod engine;
+mod folder_remote_files;
+#[cfg(test)]
+mod indexed_local_folder;
 mod local_folder;
 mod managed;
 mod paths;
 mod plan;
 mod provider;
+mod remote_fingerprint;
 mod state;
 mod trash;
 mod walk;
@@ -32,8 +36,9 @@ pub use activity::{
 };
 pub use assets::{assign as assign_asset_uuid, AssetRegistry, AssetSidecar};
 pub use cloud_index::{
-    build_remote_entries, fragment_path, is_cloud_index_path, CloudIndex, CloudIndexFragment,
-    IndexEntry, ListedRemoteFile, MergedEntry, CLOUD_INDEX_DIR, CLOUD_INDEX_SCHEMA_VERSION,
+    build_remote_entries, build_remote_listing, fragment_path, is_cloud_index_path,
+    parse_index_fragment, CloudIndex, CloudIndexFragment, IndexEntry, ListedRemoteFile,
+    MergedEntry, UnreadableIndexFragment, CLOUD_INDEX_DIR, CLOUD_INDEX_SCHEMA_VERSION,
 };
 pub use engine::deferral::{DeferralReason, DeferredSyncPath};
 pub use engine::local_apply_gate::{LocalApplyGate, NoLocalApplyGate};
@@ -49,8 +54,9 @@ pub use plan::{
     plan, refuse_local_deletions_against_empty_remote, refuse_mass_local_deletions, SyncAction,
 };
 pub use provider::{
-    provider_descriptors, RemoteEntry, RemoteRevision, SyncProvider, SyncProviderDescriptor,
-    SyncProviderKind, GITHUB_ID, GOOGLE_DRIVE_ID, LOCAL_FOLDER_ID,
+    provider_descriptors, DeleteOutcome, PutOutcome, PutReceipt, RemoteEntry, RemoteExpectation,
+    RemoteFingerprint, RemoteListing, RemoteListingRequest, RemoteRevision, SyncProvider,
+    SyncProviderDescriptor, SyncProviderKind, GITHUB_ID, GOOGLE_DRIVE_ID, LOCAL_FOLDER_ID,
 };
 pub use state::{SyncState, SyncedFile};
 pub use trash::{

@@ -185,6 +185,15 @@ fn decide(
 mod tests {
     use super::*;
 
+    /// The planner never reads fingerprints; any value will do.
+    fn test_fingerprint() -> crate::sync::RemoteFingerprint {
+        crate::sync::RemoteFingerprint {
+            size: 0,
+            modified: None,
+            etag: None,
+        }
+    }
+
     fn map(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
         pairs
             .iter()
@@ -212,7 +221,7 @@ mod tests {
     #[test]
     fn unchanged_on_both_sides_is_skipped() {
         let mut state = SyncState::new("p");
-        state.mark_synced("a.md", "ha", "ra");
+        state.mark_synced("a.md", "ha", "ra", test_fingerprint());
         let actions = plan(
             &map(&[("a.md", "ha")]),
             &map(&[("a.md", "ra")]),
@@ -225,8 +234,8 @@ mod tests {
     #[test]
     fn one_sided_change_pushes_or_pulls() {
         let mut state = SyncState::new("p");
-        state.mark_synced("a.md", "ha", "ra");
-        state.mark_synced("b.md", "hb", "rb");
+        state.mark_synced("a.md", "ha", "ra", test_fingerprint());
+        state.mark_synced("b.md", "hb", "rb", test_fingerprint());
         // a changed locally only; b changed remotely only.
         let actions = plan(
             &map(&[("a.md", "ha2"), ("b.md", "hb")]),
@@ -241,8 +250,8 @@ mod tests {
     #[test]
     fn both_changed_merges_sidecars_but_conflicts_other_files() {
         let mut state = SyncState::new("p");
-        state.mark_synced("_crdt/x.crdt", "h0", "r0");
-        state.mark_synced("note.md", "h0", "r0");
+        state.mark_synced("_crdt/x.crdt", "h0", "r0", test_fingerprint());
+        state.mark_synced("note.md", "h0", "r0", test_fingerprint());
         let is_sidecar = |p: &str| p.starts_with("_crdt/");
         let actions = plan(
             &map(&[("_crdt/x.crdt", "h1"), ("note.md", "h1")]),
@@ -257,8 +266,8 @@ mod tests {
     #[test]
     fn remote_deletion_removes_local_only_when_local_unchanged() {
         let mut state = SyncState::new("p");
-        state.mark_synced("gone.md", "h0", "r0");
-        state.mark_synced("kept.md", "h0", "r0");
+        state.mark_synced("gone.md", "h0", "r0", test_fingerprint());
+        state.mark_synced("kept.md", "h0", "r0", test_fingerprint());
         // gone.md unchanged locally → delete; kept.md edited locally → resurrect via push.
         let actions = plan(
             &map(&[("gone.md", "h0"), ("kept.md", "h1")]),
@@ -273,8 +282,8 @@ mod tests {
     #[test]
     fn local_deletion_removes_remote_only_when_remote_unchanged() {
         let mut state = SyncState::new("p");
-        state.mark_synced("gone.md", "h0", "r0");
-        state.mark_synced("edited.md", "h0", "r0");
+        state.mark_synced("gone.md", "h0", "r0", test_fingerprint());
+        state.mark_synced("edited.md", "h0", "r0", test_fingerprint());
         // gone.md: remote unchanged → delete remote; edited.md: remote changed → resurrect via pull.
         let actions = plan(
             &map(&[]),
@@ -289,7 +298,7 @@ mod tests {
     #[test]
     fn empty_remote_refuses_planned_local_deletions() {
         let mut state = SyncState::new("p");
-        state.mark_synced("a.md", "h0", "r0");
+        state.mark_synced("a.md", "h0", "r0", test_fingerprint());
         let remote = map(&[]);
         let actions = plan(&map(&[("a.md", "h0")]), &remote, &state, never_mergeable);
         assert_eq!(actions, vec![SyncAction::DeleteLocal("a.md".into())]);
