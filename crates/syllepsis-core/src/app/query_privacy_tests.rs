@@ -133,3 +133,121 @@ fn served_note_by_id_hides_gated_notes_like_missing_ones() {
         .unwrap()
         .is_none());
 }
+
+// ── References inside a served note ───────────────────────────────────────────
+
+fn gated_id<'a>(fixture: &'a GatedBook, reason: &str) -> &'a str {
+    fixture
+        .gated_ids_by_reason
+        .iter()
+        .find(|(gate, _)| *gate == reason)
+        .map(|(_, id)| id.as_str())
+        .unwrap()
+}
+
+fn relative_date(anchor: &str, days: i64) -> crate::model::FlexDate {
+    crate::model::FlexDate {
+        relative_to: Some(NoteId::parse(anchor).unwrap()),
+        relative_days: Some(days),
+        ..Default::default()
+    }
+}
+
+/// A served note whose prior, fork origin and `due` anchor name gated notes, while `scheduled`
+/// is anchored on the served note (a reference that must survive).
+fn save_note_referencing_gated_notes(fixture: &GatedBook) -> String {
+    use crate::model::{ForkInfo, PriorEdge, PriorKind};
+    let book = &fixture.book;
+    let mut note = book.new_note(ObjectType::Note, "referencing").unwrap();
+    note.categories = vec![SHARED_CATEGORY.to_string()];
+    note.prior = Some(PriorEdge::follows(
+        NoteId::parse(gated_id(fixture, "hidden")).unwrap(),
+        PriorKind::NewParagraph,
+    ));
+    note.metadata.fork = Some(ForkInfo {
+        forked_from: NoteId::parse(gated_id(fixture, "locked")).unwrap(),
+        forked_at: chrono::Utc::now(),
+        extra: Default::default(),
+    });
+    note.metadata.dates.due = Some(relative_date(gated_id(fixture, "archived"), 3));
+    note.metadata.dates.scheduled = Some(relative_date(&fixture.served_id, 1));
+    book.save_note(&note).unwrap();
+    note.id.as_str().to_string()
+}
+
+fn assert_gated_references_removed(fixture: &GatedBook, dto: &NoteDto) {
+    assert!(dto.prior.is_none(), "prior named a hidden note");
+    assert!(dto.metadata.fork.is_none(), "fork named a locked note");
+    let due = dto.metadata.dates.due.as_ref().unwrap();
+    assert!(due.relative_to.is_none() && due.relative_days.is_none());
+    let scheduled = dto.metadata.dates.scheduled.as_ref().unwrap();
+    assert_eq!(
+        scheduled.relative_to.as_ref().map(|id| id.as_str()),
+        Some(fixture.served_id.as_str()),
+        "an anchor on a served note must be kept"
+    );
+    let json = serde_json::to_string(dto).unwrap();
+    for (reason, gated) in &fixture.gated_ids_by_reason {
+        assert!(
+            !json.contains(gated.as_str()),
+            "payload named the {reason} note"
+        );
+    }
+}
+
+#[test]
+fn served_note_by_id_drops_references_to_gated_notes() {
+    let fixture = gated_book();
+    let referencing_id = save_note_referencing_gated_notes(&fixture);
+    let dto = served_note_by_id(&fixture.book, &referencing_id)
+        .unwrap()
+        .unwrap();
+    assert_gated_references_removed(&fixture, &dto);
+}
+
+#[test]
+fn list_helpers_drop_references_to_gated_notes() {
+    let fixture = gated_book();
+    let referencing_id = save_note_referencing_gated_notes(&fixture);
+    for (helper, notes) in [
+        ("recent_notes", recent_notes(&fixture.book, 50).unwrap()),
+        (
+            "notes_by_category",
+            notes_by_category(&fixture.book, SHARED_CATEGORY).unwrap(),
+        ),
+    ] {
+        let dto = notes
+            .iter()
+            .find(|note| note.id == referencing_id)
+            .unwrap_or_else(|| panic!("{helper} lost the referencing note"));
+        assert_gated_references_removed(&fixture, dto);
+    }
+}
+
+#[test]
+fn prior_naming_a_withheld_category_is_dropped_but_a_shared_one_is_kept() {
+    use crate::model::PriorEdge;
+    let fixture = gated_book();
+    let book = &fixture.book;
+    let mut starts_hidden_section = book.new_note(ObjectType::Note, "vault start").unwrap();
+    starts_hidden_section.prior = Some(PriorEdge::starts_category("vault"));
+    book.save_note(&starts_hidden_section).unwrap();
+    let mut starts_shared_section = book.new_note(ObjectType::Note, "science start").unwrap();
+    starts_shared_section.prior = Some(PriorEdge::starts_category(SHARED_CATEGORY));
+    book.save_note(&starts_shared_section).unwrap();
+
+    let hidden_section = served_note_by_id(book, starts_hidden_section.id.as_str())
+        .unwrap()
+        .unwrap();
+    assert!(
+        hidden_section.prior.is_none(),
+        "prior named a hidden category"
+    );
+    let shared_section = served_note_by_id(book, starts_shared_section.id.as_str())
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        shared_section.prior,
+        Some(PriorEdge::starts_category(SHARED_CATEGORY))
+    );
+}

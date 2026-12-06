@@ -87,8 +87,10 @@ pub struct AppState {
     /// this; the spawned task checks it after a delay and skips if a newer call has since arrived,
     /// so rapid note navigation collapses into a single trailing sync.
     pub sync_debounce_gen: Arc<AtomicU64>,
-    /// Running search API server instance, if enabled. `None` when the API is off.
-    pub search_api_server: Mutex<Option<ServerHandle>>,
+    /// Running search API server instance, if enabled. `None` when the API is off. An async
+    /// mutex because a restart holds it across awaiting the old server's shutdown, which keeps
+    /// two concurrent toggles from racing for the port.
+    pub search_api_server: tokio::sync::Mutex<Option<ServerHandle>>,
     /// In-memory PIN-lock session for the currently open book (privacy-security.md
     /// "PIN-Locked Notes"). Process-only — never persisted — and cleared whenever the open book
     /// changes (see `open_book`/`create_book`).
@@ -111,7 +113,7 @@ impl AppState {
             pending_oauth: Arc::new(Mutex::new(HashMap::new())),
             sync_lock: Arc::new(Mutex::new(())),
             sync_debounce_gen: Arc::new(AtomicU64::new(0)),
-            search_api_server: Mutex::new(None),
+            search_api_server: tokio::sync::Mutex::new(None),
             pin_session: Mutex::new(PinSession::new()),
         }
     }

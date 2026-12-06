@@ -12,15 +12,15 @@ use syllepsis_core::{
     app::{
         dto::NoteDto,
         query::{core_notes, notes_by_category, recent_notes, served_note_by_id},
-        search::search_with_query_embedding,
     },
     error::CoreResult,
-    search::{SearchFilter, SearchHit},
+    search::SearchHit,
     storage::Book,
 };
 
 use crate::state::AppState;
 
+use super::unlocked_search::{search_open_book_without_holding_lock, ApiSearchFailure};
 use super::ApiState;
 use crate::book_lock::lock_book;
 
@@ -100,27 +100,27 @@ pub async fn search_handler(
     State(api): State<ApiState>,
     Query(params): Query<SearchParams>,
 ) -> Response {
-    let q = params.q.clone();
-    let n = params.n;
     tauri::async_runtime::spawn_blocking(move || {
         let state = api.handle.state::<AppState>();
-        let guard = lock_book(&state.book);
-        let Some(book) = guard.as_ref() else {
-            return no_book();
-        };
-        let filter = SearchFilter::default();
-        let query_embedding = state.local_ai.submit_query(book, q.clone()).ok();
-        match search_with_query_embedding(book, &q, &filter, query_embedding.as_ref()) {
+        match search_open_book_without_holding_lock(&state, &params.q) {
             Ok(results) => {
                 let hits: Vec<ApiSearchHit> = results
                     .hits
                     .iter()
-                    .take(n)
+                    .take(params.n)
                     .map(ApiSearchHit::from_hit)
                     .collect();
                 Json(hits).into_response()
             }
-            Err(e) => internal(e),
+            Err(ApiSearchFailure::NoBookOpen) => no_book(),
+            Err(ApiSearchFailure::BookChangedDuringSearch) => (
+                StatusCode::CONFLICT,
+                Json(serde_json::json!({
+                    "error": ApiSearchFailure::BookChangedDuringSearch.message()
+                })),
+            )
+                .into_response(),
+            Err(failure) => internal(failure.message()),
         }
     })
     .await

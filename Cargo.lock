@@ -6883,6 +6883,7 @@ dependencies = [
  "keyring",
  "notify",
  "opendal",
+ "rand 0.9.4",
  "reqwest",
  "rustls-platform-verifier",
  "serde",

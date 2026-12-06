@@ -28,71 +28,71 @@ pub fn search_api_status(app: AppHandle) -> Result<SearchApiStatus, String> {
     Ok(status_from_cfg(&cfg))
 }
 
+/// Enable or disable the API. Async so awaiting the old listener's shutdown never blocks the UI
+/// thread; the server mutex is held throughout, so concurrent toggles run one after another.
 #[tauri::command]
-pub fn set_search_api_enabled(
+pub async fn set_search_api_enabled(
     app: AppHandle,
-    state: State<AppState>,
+    state: State<'_, AppState>,
     enabled: bool,
 ) -> Result<SearchApiStatus, String> {
     let dir = app_data_dir(&app)?;
+    let mut running_server = state.search_api_server.lock().await;
     let mut cfg = SearchApiConfig::load(&dir);
 
     if enabled && cfg.token.is_none() {
-        cfg.generate_token();
+        cfg.generate_token()?;
     }
     cfg.enabled = enabled;
     cfg.save(&dir)?;
 
-    // Start or stop the server.
-    let mut guard = state.search_api_server.lock().unwrap();
-    if enabled {
-        // Stop any running instance first (port may have changed).
-        if let Some(handle) = guard.take() {
-            handle.stop();
-        }
-        match server::start(app, Arc::new(cfg.clone())) {
-            Ok(handle) => {
-                *guard = Some(handle);
-            }
-            Err(e) => {
-                // Revert enabled state so the UI knows it failed.
-                cfg.enabled = false;
-                cfg.save(&dir)?;
-                return Err(e);
-            }
-        }
-    } else if let Some(handle) = guard.take() {
-        handle.stop();
+    // Stop any running instance first (the port or token may have changed).
+    if let Some(handle) = running_server.take() {
+        handle.stop().await;
     }
-
+    if enabled {
+        *running_server = Some(start_or_record_disabled(app, &dir, &mut cfg)?);
+    }
     Ok(status_from_cfg(&cfg))
 }
 
 #[tauri::command]
-pub fn regenerate_search_api_token(
+pub async fn regenerate_search_api_token(
     app: AppHandle,
-    state: State<AppState>,
+    state: State<'_, AppState>,
 ) -> Result<SearchApiStatus, String> {
     let dir = app_data_dir(&app)?;
+    let mut running_server = state.search_api_server.lock().await;
     let mut cfg = SearchApiConfig::load(&dir);
-    cfg.generate_token();
+    cfg.generate_token()?;
     cfg.save(&dir)?;
 
     // Restart the server with the new token if it's running.
     if cfg.enabled {
-        let mut guard = state.search_api_server.lock().unwrap();
-        if let Some(handle) = guard.take() {
-            handle.stop();
+        if let Some(handle) = running_server.take() {
+            handle.stop().await;
         }
-        match server::start(app, Arc::new(cfg.clone())) {
-            Ok(handle) => {
-                *guard = Some(handle);
-            }
-            Err(e) => return Err(e),
-        }
+        *running_server = Some(start_or_record_disabled(app, &dir, &mut cfg)?);
     }
-
     Ok(status_from_cfg(&cfg))
+}
+
+/// Start the server; when that fails, persist `enabled = false` before returning the error, so
+/// settings never show the API as on while nothing is listening.
+fn start_or_record_disabled(
+    app: AppHandle,
+    dir: &std::path::Path,
+    cfg: &mut SearchApiConfig,
+) -> Result<server::ServerHandle, String> {
+    server::start(app, Arc::new(cfg.clone())).map_err(|start_error| {
+        cfg.enabled = false;
+        match cfg.save(dir) {
+            Ok(()) => start_error,
+            Err(save_error) => {
+                format!("{start_error} (and could not record the API as off: {save_error})")
+            }
+        }
+    })
 }
 
 fn status_from_cfg(cfg: &SearchApiConfig) -> SearchApiStatus {

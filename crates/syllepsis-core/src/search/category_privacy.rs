@@ -66,6 +66,13 @@ impl CategoryPrivacyFlags {
         self.note_matches_visibility(note, visibility) && self.note_may_have_search_artifacts(note)
     }
 
+    /// The category itself is hidden or excluded from search (directly or through an ancestor),
+    /// so the REST/MCP API must not name it, e.g. as a served note's `prior` section.
+    pub fn withholds_category_from_api(&self, category_name: &str) -> bool {
+        self.hidden_category_names.contains(category_name)
+            || self.search_excluded_category_names.contains(category_name)
+    }
+
     /// The default (`Active`) search corpus rule, which is also the gate for the REST/MCP API and
     /// cross-book search: visible by default, not excluded from search, not PIN-locked, not
     /// commentary, with category flags applied.

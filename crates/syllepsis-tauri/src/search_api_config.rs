@@ -5,6 +5,9 @@ use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
+/// Bearer token length before encoding (256 bits).
+const SEARCH_API_TOKEN_BYTES: usize = 32;
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SearchApiConfig {
     pub enabled: bool,
@@ -45,14 +48,17 @@ impl SearchApiConfig {
         std::fs::write(&path, json).map_err(|e| e.to_string())
     }
 
-    /// Generate a 32-byte cryptographically-random base64url token.
-    pub fn generate_token(&mut self) {
-        let mut bytes = [0u8; 32];
-        // Read from the OS entropy source; on macOS/Linux this is /dev/urandom.
-        if let Ok(mut f) = std::fs::File::open("/dev/urandom") {
-            use std::io::Read;
-            let _ = f.read_exact(&mut bytes);
-        }
+    /// Replace the token with 32 bytes from the OS entropy source, base64url-encoded.
+    ///
+    /// Errors instead of falling back: a token built from unread (zeroed) bytes is a fixed,
+    /// guessable credential over the user's whole book.
+    pub fn generate_token(&mut self) -> Result<(), String> {
+        use rand::{rngs::OsRng, TryRngCore};
+        let mut bytes = [0u8; SEARCH_API_TOKEN_BYTES];
+        OsRng.try_fill_bytes(&mut bytes).map_err(|error| {
+            format!("search API: could not read OS randomness for the token: {error}")
+        })?;
         self.token = Some(URL_SAFE_NO_PAD.encode(bytes));
+        Ok(())
     }
 }

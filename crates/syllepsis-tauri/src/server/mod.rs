@@ -1,10 +1,12 @@
 //! Embedded localhost HTTP server — REST + MCP endpoints for the Syllepsis search API.
 //!
-//! Started via `start()` after the Tauri setup hook. Stopped by calling `ServerHandle::stop()`.
+//! Started via `start()` after the Tauri setup hook. Stopped by awaiting `ServerHandle::stop()`,
+//! which returns only once the old listener is gone, so a restart can rebind the same port.
 
 pub mod docs;
 pub mod mcp;
 pub mod rest;
+mod unlocked_search;
 
 #[cfg(test)]
 mod privacy_tests;
@@ -19,7 +21,8 @@ use axum::{
 };
 use std::net::TcpListener;
 use std::sync::Arc;
-use tauri::AppHandle;
+use std::time::Duration;
+use tauri::{async_runtime::JoinHandle, AppHandle};
 use tokio::sync::oneshot;
 
 use crate::search_api_config::SearchApiConfig;
@@ -32,14 +35,35 @@ pub struct ApiState {
     pub token: Arc<String>,
 }
 
-/// Held by the caller to stop the server gracefully.
+/// How long `stop()` lets in-flight requests finish before aborting the server task. A search
+/// can wait behind a long local generation, and a restart must not hang on it.
+const GRACEFUL_SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Held by the caller to stop the server.
 pub struct ServerHandle {
     shutdown_tx: oneshot::Sender<()>,
+    server_task: JoinHandle<()>,
 }
 
 impl ServerHandle {
-    pub fn stop(self) {
-        let _ = self.shutdown_tx.send(());
+    /// Signal shutdown and wait until the server task has ended (aborting it after
+    /// [`GRACEFUL_SHUTDOWN_TIMEOUT`]). Only then is the port free: rebinding right after a bare
+    /// signal raced the old listener and failed with EADDRINUSE.
+    pub async fn stop(self) {
+        let ServerHandle {
+            shutdown_tx,
+            mut server_task,
+        } = self;
+        let _ = shutdown_tx.send(());
+        if tokio::time::timeout(GRACEFUL_SHUTDOWN_TIMEOUT, &mut server_task)
+            .await
+            .is_err()
+        {
+            tracing::warn!("search API: graceful shutdown timed out; aborting the server task");
+            server_task.abort();
+            // An aborted task resolves once its future (and with it the listener) is dropped.
+            let _ = server_task.await;
+        }
     }
 }
 
@@ -52,22 +76,23 @@ pub fn start(app_handle: AppHandle, config: Arc<SearchApiConfig>) -> Result<Serv
     // to start instead, so the failure is loud rather than silently open.
     let token = require_bearer_token(&config)?;
 
-    let addr = format!("127.0.0.1:{}", config.port);
-    let listener = TcpListener::bind(&addr)
+    let state = ApiState {
+        handle: Arc::new(app_handle),
+        token: Arc::new(token),
+    };
+    serve_router_on(&format!("127.0.0.1:{}", config.port), build_router(state))
+}
+
+/// Bind `addr` and serve `router` on the async runtime until the returned handle is stopped.
+fn serve_router_on(addr: &str, router: Router) -> Result<ServerHandle, String> {
+    let listener = TcpListener::bind(addr)
         .map_err(|e| format!("search API: could not bind to {addr}: {e}"))?;
     listener
         .set_nonblocking(true)
         .map_err(|e| format!("search API: set_nonblocking: {e}"))?;
 
-    let state = ApiState {
-        handle: Arc::new(app_handle),
-        token: Arc::new(token),
-    };
-
-    let router = build_router(state);
     let (shutdown_tx, shutdown_rx) = oneshot::channel::<()>();
-
-    tauri::async_runtime::spawn(async move {
+    let server_task = tauri::async_runtime::spawn(async move {
         let tokio_listener =
             tokio::net::TcpListener::from_std(listener).expect("convert TcpListener to tokio");
         axum::serve(tokio_listener, router)
@@ -78,7 +103,10 @@ pub fn start(app_handle: AppHandle, config: Arc<SearchApiConfig>) -> Result<Serv
             .ok();
     });
 
-    Ok(ServerHandle { shutdown_tx })
+    Ok(ServerHandle {
+        shutdown_tx,
+        server_task,
+    })
 }
 
 /// The configured bearer token, or an error when the API has no usable token.
@@ -183,11 +211,42 @@ mod tests {
     #[test]
     fn server_starts_with_a_generated_token() {
         let mut config = config_with_token(None);
-        config.generate_token();
+        config.generate_token().unwrap();
         assert_eq!(
             require_bearer_token(&config).unwrap(),
             config.token.clone().unwrap()
         );
+    }
+
+    #[test]
+    fn generated_tokens_are_random_and_full_length() {
+        use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
+        let mut first = config_with_token(None);
+        first.generate_token().unwrap();
+        let mut second = config_with_token(None);
+        second.generate_token().unwrap();
+        let first_token = first.token.unwrap();
+        assert_ne!(first_token, second.token.unwrap());
+        let decoded = URL_SAFE_NO_PAD.decode(&first_token).unwrap();
+        assert_eq!(decoded.len(), 32);
+        assert!(
+            decoded.iter().any(|byte| *byte != 0),
+            "an all-zero token means the entropy read was skipped"
+        );
+    }
+
+    #[test]
+    fn stopped_server_releases_its_port_for_an_immediate_rebind() {
+        let probe = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = probe.local_addr().unwrap().to_string();
+        drop(probe);
+        tauri::async_runtime::block_on(async {
+            let first = serve_router_on(&addr, Router::new()).unwrap();
+            first.stop().await;
+            let second = serve_router_on(&addr, Router::new())
+                .expect("the old listener must be gone once stop() returns");
+            second.stop().await;
+        });
     }
 
     #[test]

@@ -15,17 +15,14 @@ use serde_json::{json, Value};
 use tauri::Manager;
 
 use syllepsis_core::{
-    app::{
-        query::{core_notes, notes_by_category, recent_notes, served_note_by_id},
-        search::search_with_query_embedding,
-    },
-    search::SearchFilter,
+    app::query::{core_notes, notes_by_category, recent_notes, served_note_by_id},
     storage::Book,
 };
 
 use crate::state::AppState;
 
 use super::rest::NOTE_NOT_FOUND_MESSAGE;
+use super::unlocked_search::search_open_book_without_holding_lock;
 use super::ApiState;
 use crate::book_lock::lock_book;
 
@@ -230,13 +227,14 @@ async fn dispatch_tool(id: Value, tool: String, args: Value, api: ApiState) -> R
     let worker_failure_id = id.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let state = api.handle.state::<AppState>();
-        let guard = lock_book(&state.book);
-        let Some(book) = guard.as_ref() else {
-            return rpc_err(id, JSONRPC_SERVER_ERROR, "no book is open");
-        };
         let outcome = if tool == "search" {
-            call_search_tool(book, &state, &args)
+            // Locks the book itself, releasing it while the query embeds.
+            call_search_tool(&state, &args)
         } else {
+            let guard = lock_book(&state.book);
+            let Some(book) = guard.as_ref() else {
+                return rpc_err(id, JSONRPC_SERVER_ERROR, "no book is open");
+            };
             call_book_tool(book, &tool, &args)
         };
         match outcome {
@@ -272,13 +270,11 @@ fn result_count_argument(args: &Value) -> usize {
         .unwrap_or(DEFAULT_TOOL_RESULT_COUNT) as usize
 }
 
-fn call_search_tool(book: &Book, state: &AppState, args: &Value) -> Result<Value, ToolFailure> {
-    let q = required_string_argument(args, "q")?.to_string();
+fn call_search_tool(state: &AppState, args: &Value) -> Result<Value, ToolFailure> {
+    let q = required_string_argument(args, "q")?;
     let n = result_count_argument(args);
-    let filter = SearchFilter::default();
-    let embedding = state.local_ai.submit_query(book, q.clone()).ok();
-    let results = search_with_query_embedding(book, &q, &filter, embedding.as_ref())
-        .map_err(ToolFailure::server)?;
+    let results = search_open_book_without_holding_lock(state, q)
+        .map_err(|failure| ToolFailure::server(failure.message()))?;
     let items: Vec<Value> = results
         .hits
         .iter()

@@ -187,6 +187,58 @@ fn mcp_get_note_reports_gated_notes_exactly_like_missing_ones() {
     }
 }
 
+// ── References inside served notes ────────────────────────────────────────────
+
+/// A served note whose `prior` names the PIN-locked note and whose fork origin names the
+/// excluded one: both ids embed a title slug, so neither may reach a client.
+fn save_served_note_referencing_gated_notes(fixture: &GatedBook) -> String {
+    use syllepsis_core::model::{ForkInfo, PriorEdge, PriorKind};
+    use syllepsis_core::NoteId;
+    let book = &fixture.book;
+    let mut note = book.new_note(ObjectType::Note, "referencing").unwrap();
+    note.categories = vec![SHARED_CATEGORY.to_string()];
+    note.prior = Some(PriorEdge::follows(
+        NoteId::parse(&fixture.locked_id).unwrap(),
+        PriorKind::NewParagraph,
+    ));
+    note.metadata.fork = Some(ForkInfo {
+        forked_from: NoteId::parse(&fixture.excluded_id).unwrap(),
+        forked_at: chrono::Utc::now(),
+        extra: Default::default(),
+    });
+    book.save_note(&note).unwrap();
+    note.id.as_str().to_string()
+}
+
+fn assert_payload_names_no_gated_note(fixture: &GatedBook, payload: &Value, surface: &str) {
+    let text = payload.to_string();
+    for (reason, gated_id) in fixture.gated_ids() {
+        assert!(
+            !text.contains(gated_id),
+            "{surface} named the {reason} note"
+        );
+    }
+}
+
+#[test]
+fn rest_and_mcp_payloads_drop_references_to_gated_notes() {
+    let fixture = gated_book();
+    let referencing_id = save_served_note_referencing_gated_notes(&fixture);
+    let book = &fixture.book;
+    let rest_note = response_json(note_response(book, &referencing_id));
+    assert!(rest_note["prior"].is_null());
+    assert_payload_names_no_gated_note(&fixture, &rest_note, "REST note");
+    assert_payload_names_no_gated_note(
+        &fixture,
+        &response_json(recent_response(book, 50)),
+        "REST recent",
+    );
+    let mcp_note = mcp_tool_payload(book, "get_note", json!({ "id": referencing_id }));
+    assert_payload_names_no_gated_note(&fixture, &mcp_note, "MCP get_note");
+    let mcp_list = mcp_tool_payload(book, "core_notes", json!({}));
+    assert_payload_names_no_gated_note(&fixture, &mcp_list, "MCP core_notes");
+}
+
 // ── MCP protocol ──────────────────────────────────────────────────────────────
 
 fn json_rpc_message(id: Option<Value>, method: &str) -> JsonRpcRequest {

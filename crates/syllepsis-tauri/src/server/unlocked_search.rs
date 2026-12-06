@@ -1,0 +1,137 @@
+//! Search for the REST and MCP surfaces with the book mutex released while the query embeds.
+//!
+//! The query embedding queues behind other local-AI work (a long local generation included).
+//! Holding the book mutex through that wait stalled every book command in the app, so this
+//! mirrors the in-app `commands::search::search`: snapshot the roots, embed unlocked, re-lock and
+//! search only if the same book is still open.
+
+use std::path::PathBuf;
+use std::sync::Mutex;
+
+use syllepsis_core::{
+    app::search::search_with_query_embedding,
+    embeddings::Embedding,
+    search::{SearchFilter, SearchResults},
+    storage::Book,
+};
+
+use crate::book_lock::lock_book;
+use crate::state::AppState;
+
+/// Why an API search produced no results.
+pub(crate) enum ApiSearchFailure {
+    NoBookOpen,
+    /// Another book was opened while the query embedded; its notes must not answer this query.
+    BookChangedDuringSearch,
+    Search(String),
+}
+
+impl ApiSearchFailure {
+    pub(crate) fn message(&self) -> String {
+        match self {
+            ApiSearchFailure::NoBookOpen => "no book is open".to_string(),
+            ApiSearchFailure::BookChangedDuringSearch => {
+                "the open book changed while the search was running".to_string()
+            }
+            ApiSearchFailure::Search(message) => message.clone(),
+        }
+    }
+}
+
+/// Default-filter search of the open book (the filter keeps gated notes out, as for every
+/// served read). Blocking: call from a blocking worker.
+pub(crate) fn search_open_book_without_holding_lock(
+    state: &AppState,
+    query: &str,
+) -> Result<SearchResults, ApiSearchFailure> {
+    search_with_book_released_while_embedding(&state.book, query, |book_root, models_root| {
+        state
+            .local_ai
+            .submit_query_for_roots(book_root, models_root, query.to_string())
+            .ok()
+    })
+}
+
+/// The lock dance, with the embedder injected so tests can observe the mutex mid-embed.
+/// `embed_query` gets the book and models roots; `None` (no model, or the lane is down) still
+/// runs exact + BM25.
+fn search_with_book_released_while_embedding(
+    book_mutex: &Mutex<Option<Book>>,
+    query: &str,
+    embed_query: impl FnOnce(PathBuf, PathBuf) -> Option<Embedding>,
+) -> Result<SearchResults, ApiSearchFailure> {
+    let (book_root, models_root) = {
+        let guard = lock_book(book_mutex);
+        let book = guard.as_ref().ok_or(ApiSearchFailure::NoBookOpen)?;
+        (book.root.clone(), book.models_root().map(PathBuf::from))
+    };
+    let query_embedding =
+        models_root.and_then(|models_root| embed_query(book_root.clone(), models_root));
+    let guard = lock_book(book_mutex);
+    let book = guard.as_ref().ok_or(ApiSearchFailure::NoBookOpen)?;
+    if book.root != book_root {
+        return Err(ApiSearchFailure::BookChangedDuringSearch);
+    }
+    search_with_query_embedding(
+        book,
+        query,
+        &SearchFilter::default(),
+        query_embedding.as_ref(),
+    )
+    .map_err(|error| ApiSearchFailure::Search(error.to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use syllepsis_core::model::ObjectType;
+
+    fn open_book_with_models_root(
+        directory: &tempfile::TempDir,
+        title: &str,
+    ) -> Mutex<Option<Book>> {
+        let book = Book::create(directory.path(), title)
+            .unwrap()
+            .with_models_root(directory.path().join("models"));
+        let mut note = book.new_note(ObjectType::Note, "alpha").unwrap();
+        note.body = "alpha body".into();
+        book.save_note(&note).unwrap();
+        Mutex::new(Some(book))
+    }
+
+    #[test]
+    fn api_search_releases_the_book_lock_while_the_query_embeds() {
+        let directory = tempfile::tempdir().unwrap();
+        let book_mutex = open_book_with_models_root(&directory, "Book");
+        let mut embedder_ran = false;
+        let results = search_with_book_released_while_embedding(&book_mutex, "alpha", |_, _| {
+            embedder_ran = true;
+            assert!(
+                book_mutex.try_lock().is_ok(),
+                "the book mutex must be free while the query embeds"
+            );
+            None
+        })
+        .unwrap_or_else(|failure| panic!("{}", failure.message()));
+        assert!(embedder_ran);
+        assert_eq!(results.hits[0].title, "alpha");
+    }
+
+    #[test]
+    fn api_search_refuses_when_another_book_opened_during_the_embed() {
+        let first_directory = tempfile::tempdir().unwrap();
+        let second_directory = tempfile::tempdir().unwrap();
+        let book_mutex = open_book_with_models_root(&first_directory, "First");
+        let outcome = search_with_book_released_while_embedding(&book_mutex, "alpha", |_, _| {
+            let replacement = open_book_with_models_root(&second_directory, "Second")
+                .into_inner()
+                .unwrap();
+            *book_mutex.lock().unwrap() = replacement;
+            None
+        });
+        assert!(matches!(
+            outcome,
+            Err(ApiSearchFailure::BookChangedDuringSearch)
+        ));
+    }
+}

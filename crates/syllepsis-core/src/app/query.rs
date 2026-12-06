@@ -6,49 +6,128 @@
 //! trashed, excluded from search, or PIN-locked (itself or through one of its categories) must be
 //! as invisible here as it is to search — including by id, where a gated note is
 //! indistinguishable from a missing one.
+//!
+//! A served note's own references are filtered by the same rule: note ids embed a title slug, so
+//! `prior`, a relative date's anchor, or `fork.forked_from` pointing at a gated note would name
+//! it, and a `prior` category section could name a private category. Such references are dropped
+//! before the DTO leaves (`sorted` stays as is: it says only that the note follows something).
+
+use std::collections::HashSet;
 
 use crate::app::dto::NoteDto;
 use crate::app::search::category_privacy_flags;
 use crate::error::CoreResult;
 use crate::id::NoteId;
-use crate::model::{classification::Priority, Note};
+use crate::model::{classification::Priority, Note, PriorRef};
 use crate::search::CategoryPrivacyFlags;
 use crate::storage::{Book, NoteStore};
 
-fn served_notes(book: &Book) -> CoreResult<Vec<Note>> {
-    let category_privacy = category_privacy_flags(book)?;
-    Ok(book
-        .store
-        .read_all_notes()?
-        .into_iter()
-        .filter(|note| category_privacy.note_is_searchable_by_default(note))
-        .collect())
+/// The served notes plus what is needed to filter the references inside them.
+struct ServedNotes {
+    notes: Vec<Note>,
+    served_note_ids: HashSet<NoteId>,
+    category_privacy: CategoryPrivacyFlags,
+}
+
+impl ServedNotes {
+    fn load(book: &Book) -> CoreResult<Self> {
+        let category_privacy = category_privacy_flags(book)?;
+        let notes: Vec<Note> = book
+            .store
+            .read_all_notes()?
+            .into_iter()
+            .filter(|note| category_privacy.note_is_searchable_by_default(note))
+            .collect();
+        let served_note_ids = notes.iter().map(|note| note.id.clone()).collect();
+        Ok(ServedNotes {
+            notes,
+            served_note_ids,
+            category_privacy,
+        })
+    }
+
+    fn to_dto(&self, note: &Note) -> NoteDto {
+        dto_without_unserved_references(note, &self.category_privacy, &|id| {
+            self.served_note_ids.contains(id)
+        })
+    }
+
+    fn dtos<'a>(&self, notes: impl Iterator<Item = &'a Note>) -> Vec<NoteDto> {
+        notes.map(|note| self.to_dto(note)).collect()
+    }
+}
+
+/// [`NoteDto::from_note`] with every reference to an unserved note or withheld category removed.
+fn dto_without_unserved_references(
+    note: &Note,
+    category_privacy: &CategoryPrivacyFlags,
+    note_id_is_served: &dyn Fn(&NoteId) -> bool,
+) -> NoteDto {
+    let mut dto = NoteDto::from_note(note);
+    let prior_is_servable = dto.prior.as_ref().is_none_or(|prior| match &prior.target {
+        PriorRef::Note(prior_id) => note_id_is_served(prior_id),
+        PriorRef::Category(name) => !category_privacy.withholds_category_from_api(name),
+    });
+    if !prior_is_servable {
+        dto.prior = None;
+    }
+    let fork_is_servable = dto
+        .metadata
+        .fork
+        .as_ref()
+        .is_none_or(|fork| note_id_is_served(&fork.forked_from));
+    if !fork_is_servable {
+        dto.metadata.fork = None;
+    }
+    let dates = &mut dto.metadata.dates;
+    for flex_date in [
+        &mut dates.scheduled,
+        &mut dates.started,
+        &mut dates.due,
+        &mut dates.completed,
+    ]
+    .into_iter()
+    .flatten()
+    {
+        let anchor_is_servable = flex_date.relative_to.as_ref().is_none_or(note_id_is_served);
+        if !anchor_is_servable {
+            // The offset is meaningless without its anchor; an absolute `date` stays.
+            flex_date.relative_to = None;
+            flex_date.relative_days = None;
+        }
+    }
+    dto
 }
 
 /// `n` most recently updated served notes, newest first.
 pub fn recent_notes(book: &Book, n: usize) -> CoreResult<Vec<NoteDto>> {
-    let mut notes = served_notes(book)?;
+    let served = ServedNotes::load(book)?;
+    let mut notes: Vec<&Note> = served.notes.iter().collect();
     notes.sort_by(|a, b| b.metadata.dates.updated.cmp(&a.metadata.dates.updated));
     notes.truncate(n);
-    Ok(notes.iter().map(NoteDto::from_note).collect())
+    Ok(served.dtos(notes.into_iter()))
 }
 
 /// All served notes with `classification.priority == Core`.
 pub fn core_notes(book: &Book) -> CoreResult<Vec<NoteDto>> {
-    Ok(served_notes(book)?
-        .iter()
-        .filter(|note| note.metadata.classification.priority == Priority::Core)
-        .map(NoteDto::from_note)
-        .collect())
+    let served = ServedNotes::load(book)?;
+    Ok(served.dtos(
+        served
+            .notes
+            .iter()
+            .filter(|note| note.metadata.classification.priority == Priority::Core),
+    ))
 }
 
 /// All served notes in `category` (case-sensitive match against the note's category list).
 pub fn notes_by_category(book: &Book, category: &str) -> CoreResult<Vec<NoteDto>> {
-    Ok(served_notes(book)?
-        .iter()
-        .filter(|note| note.categories.iter().any(|c| c == category))
-        .map(NoteDto::from_note)
-        .collect())
+    let served = ServedNotes::load(book)?;
+    Ok(served.dtos(
+        served
+            .notes
+            .iter()
+            .filter(|note| note.categories.iter().any(|c| c == category)),
+    ))
 }
 
 /// The note with `id` if it exists and is served. `Ok(None)` covers a malformed id, a missing
@@ -61,9 +140,22 @@ pub fn served_note_by_id(book: &Book, id: &str) -> CoreResult<Option<NoteDto>> {
         return Ok(None);
     };
     let category_privacy: CategoryPrivacyFlags = category_privacy_flags(book)?;
-    Ok(category_privacy
-        .note_is_searchable_by_default(&note)
-        .then(|| NoteDto::from_note(&note)))
+    if !category_privacy.note_is_searchable_by_default(&note) {
+        return Ok(None);
+    }
+    // Only a handful of references per note, so each is read on demand rather than loading the
+    // whole book. An unreadable referenced note counts as unserved: withholding fails closed.
+    let note_id_is_served = |referenced_id: &NoteId| {
+        matches!(
+            book.store.read_note_if_exists(referenced_id),
+            Ok(Some(referenced)) if category_privacy.note_is_searchable_by_default(&referenced)
+        )
+    };
+    Ok(Some(dto_without_unserved_references(
+        &note,
+        &category_privacy,
+        &note_id_is_served,
+    )))
 }
 
 #[cfg(test)]

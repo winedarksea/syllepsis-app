@@ -130,18 +130,19 @@ pub fn run() {
                 let cfg = search_api_config::SearchApiConfig::load(&app_data_dir);
                 if cfg.enabled {
                     use std::sync::Arc;
-                    match server::start(app.handle().clone(), Arc::new(cfg)) {
-                        Ok(handle) => {
-                            app.state::<AppState>()
-                                .search_api_server
-                                .lock()
-                                .unwrap()
-                                .replace(handle);
+                    let app_handle = app.handle().clone();
+                    tauri::async_runtime::spawn(async move {
+                        let state = app_handle.state::<AppState>();
+                        let mut running_server = state.search_api_server.lock().await;
+                        match server::start(app_handle.clone(), Arc::new(cfg)) {
+                            Ok(handle) => {
+                                running_server.replace(handle);
+                            }
+                            Err(e) => {
+                                tracing::warn!("search API failed to start on boot: {e}");
+                            }
                         }
-                        Err(e) => {
-                            tracing::warn!("search API failed to start on boot: {e}");
-                        }
-                    }
+                    });
                 }
             }
             Ok(())
