@@ -6,6 +6,7 @@ import { MetaPanel } from './MetaPanel';
 vi.mock('../lib/api', () => ({
   api: {
     setNoteLock: vi.fn(async () => undefined),
+    policyOverview: vi.fn(async () => ({ unlock_delay_hours: 24, confirmation_delay_hours: 24 })),
   },
 }));
 
@@ -85,6 +86,8 @@ function renderMetaPanel({
       allNotes={[]}
       embeddingDetails={null}
       onChange={onChange}
+      onPersistedChange={vi.fn()}
+      saveBeforeLockChange={async () => true}
     />,
   );
 }

@@ -25,6 +25,7 @@ import { Editor } from './editor/Editor';
 import { Icon } from './components/Icon';
 import { LlmJobTray } from './components/LlmJobTray';
 import { UnlockPinModal } from './components/UnlockPinModal';
+import { UnsavedEditNotice } from './editor/unsavedEditRecovery';
 import { usePinLockStore, startPinLockListener } from './lib/pinLock';
 import { resolveThemeVars, resolveThemeStyle } from './theme/themes';
 import honeybeeLogo from './assets/honeybee-logo.svg';
@@ -855,6 +856,7 @@ function Workspace() {
         )}
       </main>
       <LlmJobTray />
+      <UnsavedEditNotice />
     </div>
   );
 }

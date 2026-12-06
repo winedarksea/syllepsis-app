@@ -1710,8 +1710,9 @@ function PluginsPanel({ plugins, onPluginInstalled, onPluginsChanged, onError }:
   const addPlugin = useCallback(async () => {
     const selected = await openDialog({
       multiple: false,
-      title: 'Select plugin file',
-      filters: [{ name: 'WASM plugin', extensions: ['wasm'] }],
+      title: 'Select plugin file (.wasm or plugin.json)',
+      // Install reads `plugin.json` from the picked file's folder, so either file of the pair works.
+      filters: [{ name: 'Plugin (WASM module or manifest)', extensions: ['wasm', 'json'] }],
     });
     if (!selected || typeof selected !== 'string') return;
     setInstalling(true);
@@ -1778,6 +1779,10 @@ function PluginsPanel({ plugins, onPluginInstalled, onPluginsChanged, onError }:
           ))}
         </div>
       )}
+      <p className="sv-plugins-text">
+        Pick the plugin's <code>.wasm</code> module or its <code>plugin.json</code>; both files must sit
+        side by side in the same folder.
+      </p>
       <div className="sv-savebar">
         <button className="sv-btn sv-btn-primary" onClick={addPlugin} disabled={installing}>
           {installing ? 'Installing…' : 'Add plugin…'}

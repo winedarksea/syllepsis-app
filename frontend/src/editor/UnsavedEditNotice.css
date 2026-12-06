@@ -1,0 +1,26 @@
+.unsaved-edit-notice {
+  position: fixed;
+  left: var(--sp-4);
+  bottom: var(--sp-4);
+  z-index: 150;
+  display: grid;
+  gap: var(--sp-2);
+  width: min(420px, calc(100vw - var(--sp-8)));
+}
+
+.unsaved-edit-notice-card {
+  display: grid;
+  gap: var(--sp-2);
+  padding: var(--sp-3);
+  border: 1px solid var(--color-error);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-raised);
+  font-size: var(--font-size-sm);
+  color: var(--color-text-primary);
+}
+
+.unsaved-edit-notice-actions {
+  display: flex;
+  gap: var(--sp-2);
+  justify-content: flex-end;
+}

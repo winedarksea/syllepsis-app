@@ -11,339 +11,61 @@ import { HistoryPlugin } from '@lexical/react/LexicalHistoryPlugin';
 import { OnChangePlugin } from '@lexical/react/LexicalOnChangePlugin';
 import { ListPlugin } from '@lexical/react/LexicalListPlugin';
 import { MarkdownShortcutPlugin } from '@lexical/react/LexicalMarkdownShortcutPlugin';
-import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext';
-import { $convertFromMarkdownString, $convertToMarkdownString, TRANSFORMERS } from '@lexical/markdown';
 import type { Transformer } from '@lexical/markdown';
 import { HeadingNode, QuoteNode } from '@lexical/rich-text';
 import { ListNode, ListItemNode } from '@lexical/list';
 import { CodeNode, CodeHighlightNode } from '@lexical/code-core';
 import { LinkNode } from '@lexical/link';
-import { $createRangeSelection, $getRoot, $getSelection, $isRangeSelection, $setSelection } from 'lexical';
+import { $getRoot } from 'lexical';
 import type { EditorState, LexicalEditor } from 'lexical';
 import { CategoryNode } from './nodes/CategoryNode';
 import { ClozeNode } from './nodes/ClozeNode';
 import { PluginBlockNode } from './nodes/PluginBlockNode';
-import { createPluginCodeTransformer } from './pluginCodeTransformer';
+import { PipeTableNode } from './nodes/PipeTableNode';
+import { $exportNoteMarkdown, noteMarkdownTransformers } from './noteMarkdown';
 import { Toolbar } from './Toolbar';
 import { api } from '../lib/api';
 import { useStore } from '../lib/store';
 import { Icon } from '../components/Icon';
 import { MarkdownRenderer } from '../components/MarkdownRenderer';
 import { detectAccidentalWholeNoteCodeFence } from '../lib/wholeNoteFence';
-import { usePinLockStore } from '../lib/pinLock';
-import type { Category, LookupEntry, NoteDto, NoteEmbeddingDetails, NoteNeighbors, NoteScreenMode, NoteSyncActivity } from '../types';
+import { isPinRequiredError, usePinLockStore } from '../lib/pinLock';
+import { listen } from '@tauri-apps/api/event';
+import type { NoteDto, NoteEmbeddingDetails, NoteNeighbors, NoteScreenMode, NoteSyncActivity } from '../types';
 import { RelatedCarousel } from '../components/RelatedCarousel';
 import { MetaPanel } from './MetaPanel';
 import { LlmToolsMenu } from './LlmToolsMenu';
 import { CommentaryPanel } from './CommentaryPanel';
 import { DrawingEditor } from './DrawingEditor';
-import { clampFindIndex, findLiteralMatches, type EditorFindMatch } from './find';
+import { clampFindIndex, findLiteralMatches } from './find';
 import { useSerializedSave } from './serializedSave';
-import { parseCsvForSave } from './tableCsv';
+import { defaultTableRows, parseCsvForSave, rowsToCsv } from './tableCsv';
+import { TableGridEditor } from './TableGridEditor';
+import { MergeDialog } from './MergeDialog';
+import { SplitDialog } from './SplitDialog';
+import { hasLifecycleLock, readLockedDraft, removeLockedDraft, writeLockedDraft } from './lockedDraft';
+import { useUnsavedEditRecoveryStore, type UnsavedEditRecovery } from './unsavedEditRecovery';
+import { bodyAsStoredOnDisk } from './storedBody';
+import {
+  AutocompletePlugin, InitBodyPlugin, LexicalFindPlugin, SaveShortcutPlugin,
+} from './editorLexicalPlugins';
+import {
+  BodyStats, FindBar, NoteModeSwitcher, PinLockedPlaceholder, activityLabel, centerTextareaSelection,
+  displayNeighbor, formatRelativeTime, isImageObjectType,
+} from './EditorChrome';
 import './Editor.css';
 
-// ── CSV helpers for table raw mode ────────────────────────────────────────────
+const UNSAVED_TEXT_BLOCKED_ACTION_MESSAGE =
+  'Your unsaved changes could not be saved, so nothing was changed. Your text is still in the editor.';
 
-function rowsToCsv(rows: string[][]): string {
-  return rows
-    .map((row) =>
-      row
-        .map((cell) => {
-          if (cell.includes(',') || cell.includes('"') || cell.includes('\n')) {
-            return `"${cell.replace(/"/g, '""')}"`;
-          }
-          return cell;
-        })
-        .join(','),
-    )
-    .join('\n');
-}
+const NOTE_CHANGED_ELSEWHERE_MESSAGE =
+  'This note changed outside the editor while you had unsaved changes. Choose a version above before saving.';
 
-function csvToRows(text: string): string[][] {
-  const lines = text.split(/\r?\n/);
-  const parsed = lines.map((line) => {
-    const cells: string[] = [];
-    let cell = '';
-    let inQuotes = false;
-    for (let i = 0; i < line.length; i++) {
-      const ch = line[i];
-      if (ch === '"' && inQuotes) {
-        if (line[i + 1] === '"') { cell += '"'; i++; }
-        else { inQuotes = false; }
-      } else if (ch === '"') {
-        inQuotes = true;
-      } else if (ch === ',' && !inQuotes) {
-        cells.push(cell); cell = '';
-      } else {
-        cell += ch;
-      }
-    }
-    cells.push(cell);
-    return cells;
-  });
-  if (parsed.length === 0 || (parsed.length === 1 && parsed[0].every((c) => !c))) {
-    return defaultTableRows();
-  }
-  const maxCols = Math.max(...parsed.map((r) => r.length));
-  return parsed.map((r) => [...r, ...Array(maxCols - r.length).fill('')]);
-}
+/** Mirrors syllepsis_tauri::commands::llm::queued_jobs::NOTE_UPDATED_EVENT. */
+const NOTE_UPDATED_EVENT = 'note-updated';
 
-const defaultTableRows = (): string[][] => Array(5).fill(null).map(() => Array(3).fill(''));
-
-function tsvToRows(text: string): string[][] {
-  const lines = text.split(/\r?\n/).filter((l) => l.length > 0);
-  if (lines.length === 0) return defaultTableRows();
-  const parsed = lines.map((l) => l.split('\t'));
-  const maxCols = Math.max(...parsed.map((r) => r.length));
-  return parsed.map((r) => [...r, ...Array(maxCols - r.length).fill('')]);
-}
-
-function markdownTableToRows(text: string): string[][] | null {
-  const lines = text.split(/\r?\n/).filter((l) => l.trim().length > 0);
-  if (lines.length < 2) return null;
-  // separator line looks like |---|---| or :---:|
-  const isSeparator = (l: string) => /^\s*\|?[\s|:-]+\|?\s*$/.test(l) && l.includes('-');
-  const tableLines = lines.filter((l) => !isSeparator(l));
-  if (tableLines.length === 0) return null;
-  const parsed = tableLines.map((l) => {
-    const trimmed = l.trim().replace(/^\|/, '').replace(/\|$/, '');
-    return trimmed.split('|').map((c) => c.trim());
-  });
-  const maxCols = Math.max(...parsed.map((r) => r.length));
-  return parsed.map((r) => [...r, ...Array(maxCols - r.length).fill('')]);
-}
-
-function parsePastedTable(text: string): string[][] | null {
-  const trimmed = text.trim();
-  if (!trimmed) return null;
-  const mdResult = markdownTableToRows(trimmed);
-  if (mdResult) return mdResult;
-  if (trimmed.includes('\t')) return tsvToRows(trimmed);
-  if (trimmed.includes('\n')) return csvToRows(trimmed);
-  return null;
-}
-
-// ── Lexical plugins ────────────────────────────────────────────────────────────
-
-function InitBodyPlugin({ body, transformers }: { body: string; transformers: Transformer[] }) {
-  const [editor] = useLexicalComposerContext();
-  const initialised = useRef(false);
-  useEffect(() => {
-    if (initialised.current) return;
-    initialised.current = true;
-    editor.update(() => {
-      $convertFromMarkdownString(body, transformers);
-    }, { tag: 'init-body' });
-  }, [editor, body, transformers]);
-  return null;
-}
-
-function SaveShortcutPlugin({ onSave }: { onSave: () => void }) {
-  const [editor] = useLexicalComposerContext();
-  useEffect(() => {
-    const handler = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key === 's') { e.preventDefault(); onSave(); }
-    };
-    editor.getRootElement()?.addEventListener('keydown', handler);
-    return () => editor.getRootElement()?.removeEventListener('keydown', handler);
-  }, [editor, onSave]);
-  return null;
-}
-
-function LexicalFindPlugin({
-  activeMatch,
-  enabled,
-  navigationRequest,
-}: {
-  activeMatch: EditorFindMatch | null;
-  enabled: boolean;
-  navigationRequest: number;
-}) {
-  const [editor] = useLexicalComposerContext();
-
-  useEffect(() => {
-    if (!enabled || !activeMatch) return;
-
-    editor.update(() => {
-      const textNodes = $getRoot().getAllTextNodes();
-      let cursor = 0;
-      let anchor: { node: (typeof textNodes)[number]; offset: number } | null = null;
-      let focus: { node: (typeof textNodes)[number]; offset: number } | null = null;
-
-      for (const node of textNodes) {
-        const text = node.getTextContent();
-        const start = cursor;
-        const end = start + text.length;
-        if (!anchor && activeMatch.start >= start && activeMatch.start <= end) {
-          anchor = { node, offset: activeMatch.start - start };
-        }
-        if (!focus && activeMatch.end >= start && activeMatch.end <= end) {
-          focus = { node, offset: activeMatch.end - start };
-        }
-        cursor = end;
-        if (anchor && focus) break;
-      }
-
-      if (!anchor || !focus) return;
-      const selection = $createRangeSelection();
-      selection.setTextNodeRange(anchor.node, anchor.offset, focus.node, focus.offset);
-      $setSelection(selection);
-    }, { tag: 'find-navigation' });
-
-    requestAnimationFrame(() => {
-      editor.focus();
-      const selection = window.getSelection();
-      const selectedNode = selection?.rangeCount ? selection.getRangeAt(0).startContainer : null;
-      const element = selectedNode instanceof Element
-        ? selectedNode
-        : selectedNode?.parentElement ?? editor.getRootElement();
-      element?.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'smooth' });
-    });
-  }, [activeMatch, editor, enabled, navigationRequest]);
-
-  return null;
-}
-
-interface CompletionItem {
-  label: string;
-  insert: string;
-}
-
-// Hoisted so the editor's per-keystroke update listener doesn't reconstruct this regex literal
-// on every text change.
-const AUTOCOMPLETE_TOKEN_PATTERN = /(#([\w-]*)|@([\w-]*)|(?:due|start|done|loc|waiting|blocked-by):([\w-]*))$/;
-
-const LOCKED_NOTE_DRAFT_PREFIX = 'syllepsis.lockedDraft';
-
-function editorStorage(): Storage | null {
-  try {
-    return globalThis.localStorage ?? null;
-  } catch {
-    return null;
-  }
-}
-
-function stableTextHash(text: string): string {
-  let hash = 2166136261;
-  for (let index = 0; index < text.length; index++) {
-    hash ^= text.charCodeAt(index);
-    hash = Math.imul(hash, 16777619);
-  }
-  return (hash >>> 0).toString(16);
-}
-
-function lockedDraftKey(note: NoteDto): string {
-  return `${LOCKED_NOTE_DRAFT_PREFIX}.${note.id}.${stableTextHash(note.body)}`;
-}
-
-function readLockedDraft(note: NoteDto): string | null {
-  return editorStorage()?.getItem(lockedDraftKey(note)) ?? null;
-}
-
-function writeLockedDraft(note: NoteDto, draftBody: string) {
-  editorStorage()?.setItem(lockedDraftKey(note), draftBody);
-}
-
-function removeLockedDraft(note: NoteDto) {
-  editorStorage()?.removeItem(lockedDraftKey(note));
-}
-
-function AutocompletePlugin({
-  categories,
-  notes,
-}: {
-  categories: Category[];
-  notes: NoteDto[];
-}) {
-  const [editor] = useLexicalComposerContext();
-  const [token, setToken] = useState('');
-  const [locations, setLocations] = useState<LookupEntry[]>([]);
-
-  useEffect(() => {
-    api.locationLookup().then(setLocations).catch(() => setLocations([]));
-  }, []);
-
-  useEffect(() => editor.registerUpdateListener(({ editorState }) => {
-    editorState.read(() => {
-      const selection = $getSelection();
-      if (!$isRangeSelection(selection) || !selection.isCollapsed()) {
-        setToken('');
-        return;
-      }
-      const anchor = selection.anchor;
-      const text = anchor.getNode().getTextContent().slice(0, anchor.offset);
-      const match = text.match(AUTOCOMPLETE_TOKEN_PATTERN);
-      setToken(match?.[0] ?? '');
-    });
-  }), [editor]);
-
-  const completions = useMemo<CompletionItem[]>(() => {
-    if (!token) return [];
-    if (token.startsWith('#')) {
-      const prefix = token.slice(1).toLowerCase();
-      return categories
-        .filter((category) => category.name.toLowerCase().startsWith(prefix))
-        .slice(0, 6)
-        .map((category) => ({ label: `#${category.name}`, insert: `#${category.name}` }));
-    }
-    if (token.startsWith('@')) {
-      const prefix = token.slice(1).toLowerCase();
-      return notes
-        .filter((note) => note.id.toLowerCase().includes(prefix) || note.title.toLowerCase().includes(prefix))
-        .slice(0, 6)
-        .map((note) => ({ label: `${note.title || note.id}`, insert: `@${note.id}` }));
-    }
-    const [kind, value = ''] = token.split(':');
-    const prefix = value.toLowerCase();
-    if (kind === 'loc') {
-      return locations
-        .filter((location) => location.name.toLowerCase().startsWith(prefix))
-        .slice(0, 6)
-        .map((location) => ({ label: `loc:${location.name}`, insert: `loc:${location.name}` }));
-    }
-    if (kind === 'waiting' || kind === 'blocked-by') {
-      return notes
-        .filter((note) => note.metadata.classification.kind === 'todo')
-        .filter((note) => note.id.toLowerCase().includes(prefix) || note.title.toLowerCase().includes(prefix))
-        .slice(0, 6)
-        .map((note) => ({ label: `${kind}:${note.title || note.id}`, insert: `${kind}:${note.id}` }));
-    }
-    if (kind === 'due' || kind === 'start' || kind === 'done') {
-      const today = new Date();
-      const tomorrow = new Date(today.getTime() + 86_400_000);
-      const fmt = (date: Date) => date.toISOString().slice(0, 10);
-      return [
-        { label: `${kind}:${fmt(today)}`, insert: `${kind}:${fmt(today)}` },
-        { label: `${kind}:${fmt(tomorrow)}`, insert: `${kind}:${fmt(tomorrow)}` },
-      ];
-    }
-    return [];
-  }, [categories, locations, notes, token]);
-
-  const applyCompletion = useCallback((completion: CompletionItem) => {
-    editor.update(() => {
-      const selection = $getSelection();
-      if (!$isRangeSelection(selection)) return;
-      selection.insertText(completion.insert.slice(token.length));
-    });
-    setToken('');
-  }, [editor, token]);
-
-  if (completions.length === 0) return null;
-  return (
-    <div className="editor-autocomplete-menu">
-      {completions.map((completion) => (
-        <button
-          key={completion.insert}
-          onMouseDown={(event) => event.preventDefault()}
-          onClick={() => applyCompletion(completion)}
-        >
-          {completion.label}
-        </button>
-      ))}
-    </div>
-  );
-}
+const PIN_RELOCKED_UNSAVED_MESSAGE =
+  'The PIN session locked before your changes were saved. They are still here: unlock to save them.';
 
 // ── Editor ─────────────────────────────────────────────────────────────────────
 
@@ -369,10 +91,10 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
 
   // Map plugin-claimed code languages to a rendered PluginBlockNode; all other code fences keep
   // the built-in behavior. Used for both import (init) and export (save) so the markdown round-trips.
-  const transformers = useMemo<Transformer[]>(() => {
-    const pluginTransformer = createPluginCodeTransformer(pluginRenderLanguages);
-    return pluginTransformer ? [pluginTransformer, ...TRANSFORMERS] : TRANSFORMERS;
-  }, [pluginRenderLanguages]);
+  const transformers = useMemo<Transformer[]>(
+    () => noteMarkdownTransformers(pluginRenderLanguages),
+    [pluginRenderLanguages],
+  );
   const transformersRef = useRef(transformers);
   transformersRef.current = transformers;
   const [note, setNote] = useState<NoteDto | null>(null);
@@ -428,33 +150,70 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
     typeof window !== 'undefined' && !!window.matchMedia?.('(max-width: 720px)').matches,
   );
 
+  // Set when the table's cells could not be read: the grid stays read-only and saves skip the
+  // cells, because the first edit to an empty stand-in grid would overwrite the real file.
+  const [tableLoadError, setTableLoadError] = useState<string | null>(null);
+  const tableLoadFailedRef = useRef(false);
+  // True after the PIN session relocked while this note had unsaved plaintext edits: the key is
+  // gone, so they cannot be encrypted and saved until the user unlocks again.
+  const [pinRelockedWithUnsavedEdits, setPinRelockedWithUnsavedEdits] = useState(false);
+  // Set when the note changed on disk while this editor had unsaved text; saves pause until the
+  // user keeps their version or loads the new one.
+  const [noteChangedElsewhereWhileDirty, setNoteChangedElsewhereWhileDirtyState] = useState(false);
+  const noteChangedElsewhereWhileDirtyRef = useRef(false);
+  const setNoteChangedElsewhereWhileDirty = useCallback((changed: boolean) => {
+    noteChangedElsewhereWhileDirtyRef.current = changed;
+    setNoteChangedElsewhereWhileDirtyState(changed);
+  }, []);
+  // Edit revision as of the last clean point, so a keystroke React has not rendered yet (dirtyRef
+  // lags a render) still counts as unsaved text.
+  const editRevisionAtLastCleanRef = useRef(0);
+  // Last save failure, read by the unmount flush (whose component can no longer show it).
+  const lastSaveErrorRef = useRef<string | null>(null);
+  const pendingRecovery = useUnsavedEditRecoveryStore((state) => state.recoveriesByNoteId[noteId]);
+  const recordFailedFinalSave = useUnsavedEditRecoveryStore((state) => state.recordFailedFinalSave);
+  const discardRecovery = useUnsavedEditRecoveryStore((state) => state.discardRecovery);
+
+  // Fetches the note (and a table's cells) and shows it, replacing the editor contents. Returns
+  // false without touching the editor when `stillWanted` says the result is no longer wanted.
+  const loadNoteIntoEditor = useCallback(async (
+    modeAfterLoad: NoteScreenMode,
+    stillWanted: () => boolean = () => true,
+  ): Promise<boolean> => {
+    const n = await api.getNote(noteId);
+    let tableRows: string[][] = [];
+    let tableError: string | null = null;
+    if (n.type === 'table') {
+      // Read before the note is shown so the grid is never editable with stand-in rows.
+      try {
+        const data = await api.readTableData(noteId);
+        tableRows = data.length > 0 ? data : defaultTableRows();
+      } catch (loadError) {
+        tableError = String(loadError);
+      }
+    }
+    if (!stillWanted()) return false;
+    const restoredDraft = hasLifecycleLock(n) ? readLockedDraft(n) : null;
+    const displayedBody = restoredDraft ?? n.body;
+    tableLoadFailedRef.current = tableError !== null;
+    setTableLoadError(tableError);
+    setRows(tableRows);
+    setNote(n);
+    setTitle(n.title);
+    setSummary(n.summary);
+    setBody(displayedBody);
+    applyCurrentBody(displayedBody);
+    setEditModeSearchText(displayedBody);
+    // Source mode edits the CSV for tables; a table's note body is empty.
+    setRawText(n.type === 'table' ? rowsToCsv(tableRows) : displayedBody);
+    setProposalDraftDirty(restoredDraft !== null && restoredDraft !== n.body);
+    setMode(modeAfterLoad);
+    return true;
+  }, [applyCurrentBody, noteId]);
+
   useEffect(() => {
-    setNote(null);
-    setRows([]);
-    setMode(initialMode);
-    setRawText('');
-    setDirty(false);
-    setProposalDraftDirty(false);
-    api.getNote(noteId)
-      .then(async (n) => {
-        const locked = !!(n.metadata.lifecycle?.lock && n.metadata.lifecycle.lock !== 'none');
-        const restoredDraft = locked ? readLockedDraft(n) : null;
-        const displayedBody = restoredDraft ?? n.body;
-        setNote(n);
-        setTitle(n.title);
-        setSummary(n.summary);
-        setBody(displayedBody);
-        applyCurrentBody(displayedBody);
-        setEditModeSearchText(displayedBody);
-        if (initialMode === 'source') setRawText(displayedBody);
-        if (restoredDraft !== null && restoredDraft !== n.body) setProposalDraftDirty(true);
-        if (n.type === 'table') {
-          const data = await api.readTableData(noteId);
-          setRows(data.length > 0 ? data : defaultTableRows());
-        }
-      })
-      .catch((e) => setError(String(e)));
-  }, [applyCurrentBody, initialMode, noteId, noteReloadSignal]);
+    loadNoteIntoEditor(initialMode).catch((e) => setError(String(e)));
+  }, [initialMode, loadNoteIntoEditor]);
 
   // PIN-locked notes (privacy-security.md "PIN-Locked Notes"): re-fetch once the session unlocks
   // while this note's placeholder is showing, so the real content appears without a manual reload.
@@ -466,8 +225,10 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
       setTitle(n.title);
       setSummary(n.summary);
       setBody(n.body);
+      setRawText(n.body);
       applyCurrentBody(n.body);
       setEditModeSearchText(n.body);
+      setReloadKey((key) => key + 1);
     }).catch(() => {});
   }, [applyCurrentBody, pinLockUnlocked, note, noteId]);
 
@@ -535,7 +296,7 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
   modeRef.current = mode;
   // Tracks lock state so handleEditorChange can check it without stale closures.
   const isLockedRef = useRef(false);
-  isLockedRef.current = !!(note?.metadata.lifecycle?.lock && note.metadata.lifecycle.lock !== 'none');
+  isLockedRef.current = hasLifecycleLock(note);
 
   // Serializing the whole document to markdown (and walking every text node for the find-in-note
   // index) is O(document size), so doing it synchronously on every keystroke is the dominant cost
@@ -558,13 +319,13 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
     pendingEditorStateRef.current = null;
     let flushedMarkdown: string | null = null;
     state.read(() => {
-      const markdown = $convertToMarkdownString(transformersRef.current);
+      const markdown = $exportNoteMarkdown(transformersRef.current);
       const editorPlainText = $getRoot().getAllTextNodes().map((node) => node.getTextContent()).join('');
       flushedMarkdown = markdown;
       applyCurrentBody(markdown);
       setEditModeSearchText(editorPlainText);
       const currentNote = noteRef.current;
-      if (currentNote?.metadata.lifecycle?.lock && currentNote.metadata.lifecycle.lock !== 'none') {
+      if (currentNote && hasLifecycleLock(currentNote)) {
         writeLockedDraft(currentNote, markdown);
       }
     });
@@ -614,10 +375,16 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
   const persistLatestNoteContent = useCallback(async (): Promise<boolean> => {
     const noteAtSnapshot = noteRef.current;
     if (!noteAtSnapshot) return false;
+    if (noteChangedElsewhereWhileDirtyRef.current) {
+      lastSaveErrorRef.current = NOTE_CHANGED_ELSEWHERE_MESSAGE;
+      setError(NOTE_CHANGED_ELSEWHERE_MESSAGE);
+      return false;
+    }
     // Capture all content synchronously, before the first await: the save queue compares edit
     // revisions against this exact moment to decide whether the note can be marked clean.
     // Flushing guarantees keystrokes the coalescing timer hasn't converted yet are included.
     const latestBodyMarkdown = readLatestBodyMarkdown();
+    const editRevisionAtSnapshot = editRevisionRef.current;
     const titleAtSnapshot = titleRef.current;
     const summaryAtSnapshot = summaryTextRef.current;
     const noteType = noteTypeRef.current;
@@ -628,11 +395,14 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
       // Source mode edits only rawText; saving rowsRef would silently drop the typed CSV.
       const parsedCsv = parseCsvForSave(rawTextAtSnapshot);
       if (!parsedCsv.ok) {
+        lastSaveErrorRef.current = parsedCsv.error;
         setError(parsedCsv.error);
         return false;
       }
       tableRowsAtSnapshot = parsedCsv.rows;
     }
+    // A table whose cells never loaded keeps only its title/summary saveable.
+    const saveTableCells = noteType === 'table' && !tableLoadFailedRef.current;
     const exportDrawingSvg = noteType === 'drawing' ? drawingSvgRef.current : null;
     // Called now (not after an await) so the exporter reads the canvas as of the snapshot. It
     // rejects on export failure, which keeps the drawing dirty via the catch below.
@@ -641,7 +411,7 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
     setError(null);
     try {
       if (noteType === 'table') {
-        await api.saveTableData(noteId, tableRowsAtSnapshot);
+        if (saveTableCells) await api.saveTableData(noteId, tableRowsAtSnapshot);
         const updated = await api.updateNote({
           ...noteAtSnapshot,
           title: titleAtSnapshot,
@@ -650,7 +420,7 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
         });
         noteRef.current = updated;
         setNote(updated);
-        if (editingSourceText) setRows(tableRowsAtSnapshot);
+        if (editingSourceText && saveTableCells) setRows(tableRowsAtSnapshot);
       } else if (drawingSvgExport) {
         const svg = await drawingSvgExport;
         let latestNote = noteAtSnapshot;
@@ -676,7 +446,7 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
         applyCurrentBody(metaUpdated.body);
       } else {
         // Locked notes: send back the stored body so the draft stays local.
-        const isNoteLocked = !!(noteAtSnapshot.metadata.lifecycle?.lock && noteAtSnapshot.metadata.lifecycle.lock !== 'none');
+        const isNoteLocked = hasLifecycleLock(noteAtSnapshot);
         const nextBody = isNoteLocked
           ? noteAtSnapshot.body
           : (editingSourceText ? rawTextAtSnapshot : latestBodyMarkdown);
@@ -689,9 +459,24 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
           // actually there, the backend merges through the CRDT layer instead of overwriting.
           baseline_body: noteAtSnapshot.body,
         });
+        // Core drops one trailing newline on its file round trip; only a real difference means
+        // the backend merged a concurrent change into this save.
+        const backendMergedBody = !isNoteLocked && updated.body !== bodyAsStoredOnDisk(nextBody);
+        if (backendMergedBody && editRevisionRef.current !== editRevisionAtSnapshot) {
+          // The user typed while this save ran. Showing the merged body would wipe that text, so
+          // keep it on screen (the note stays dirty) and keep the old baseline: the trailing save
+          // then three-way merges the editor text against the merged disk copy, keeping the
+          // concurrent change, this save's text, and the newer typing.
+          const noteWithPreviousBaseline = { ...updated, body: noteAtSnapshot.body };
+          noteRef.current = noteWithPreviousBaseline;
+          setNote(noteWithPreviousBaseline);
+          api.allCategories().then(setCategories).catch(() => {});
+          lastSaveErrorRef.current = null;
+          return true;
+        }
         noteRef.current = updated;
         setNote(updated);
-        if (!isNoteLocked && updated.body !== nextBody) {
+        if (backendMergedBody) {
           setBody(updated.body);
           setRawText(updated.body);
           applyCurrentBody(updated.body);
@@ -702,9 +487,14 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
         }
         api.allCategories().then(setCategories).catch(() => {});
       }
+      lastSaveErrorRef.current = null;
       return true;
     } catch (e) {
-      setError(String(e));
+      const message = noteAtSnapshot.pin_locked && isPinRequiredError(e)
+        ? PIN_RELOCKED_UNSAVED_MESSAGE
+        : String(e);
+      lastSaveErrorRef.current = message;
+      setError(message);
       return false;
     } finally {
       setSaving(false);
@@ -714,13 +504,21 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
   const markNoteClean = useCallback(() => {
     setDirty(false);
     dirtyRef.current = false;
+    editRevisionAtLastCleanRef.current = editRevisionRef.current;
   }, []);
   const readEditRevision = useCallback(() => editRevisionRef.current, []);
+  const reportUnexpectedSaveError = useCallback((unexpectedError: unknown) => {
+    const message = `Save failed: ${String(unexpectedError)}`;
+    lastSaveErrorRef.current = message;
+    setError(message);
+    setSaving(false);
+  }, []);
   // Stable for the component's lifetime; resolves true once the latest content is on disk.
   const { save } = useSerializedSave({
     persistLatestContent: persistLatestNoteContent,
     readEditRevision,
     markClean: markNoteClean,
+    reportUnexpectedError: reportUnexpectedSaveError,
   });
   const saveRef = useRef(save);
   saveRef.current = save;
@@ -742,14 +540,41 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
     };
   }, []);
 
+  // Synchronous copy of what the user typed, kept in case the unmount flush fails.
+  const captureUnsavedEditRecovery = useCallback((): Omit<UnsavedEditRecovery, 'failureMessage'> => {
+    const noteType = noteTypeRef.current;
+    const editingSourceText = modeRef.current === 'source';
+    let recoveredBody: string | null = null;
+    if (noteType === 'table') {
+      recoveredBody = editingSourceText ? rawTextRef.current : rowsToCsv(rowsRef.current);
+    } else if (noteType !== 'drawing' && !isLockedRef.current) {
+      // Lifecycle-locked bodies are already kept as a local draft.
+      recoveredBody = editingSourceText ? rawTextRef.current : currentBodyRef.current;
+    }
+    return {
+      noteId,
+      title: titleRef.current,
+      summary: summaryTextRef.current,
+      body: recoveredBody,
+      isTableCsv: noteType === 'table',
+    };
+  }, [noteId]);
+
   // Flush a pending save when the editor unmounts (e.g. switching to Settings or another view
   // mid-edit, which clears the autosave debounce). Without this, up to 1.5s of edits could be lost.
+  // If that save fails, the typed text goes to the recovery store, since this editor is gone.
   useEffect(() => () => {
     flushPendingBody();
-    if (dirtyRef.current) void saveRef.current();
+    if (dirtyRef.current) {
+      const recovery = captureUnsavedEditRecovery();
+      void saveRef.current().then((saved) => {
+        if (saved) return;
+        recordFailedFinalSave({ ...recovery, failureMessage: lastSaveErrorRef.current ?? 'the save failed' });
+      });
+    }
     if (bodyComputeTimerRef.current) clearTimeout(bodyComputeTimerRef.current);
     void api.noteEditingFinished(noteId);
-  }, [flushPendingBody, noteId]);
+  }, [captureUnsavedEditRecovery, flushPendingBody, noteId, recordFailedFinalSave]);
 
   // Gate for actions that leave or rewrite the note: true when nothing is unsaved or the save
   // landed. Callers must abort on false so the user's unsaved text stays in the editor.
@@ -757,6 +582,146 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
     if (!dirtyRef.current) return true;
     return saveRef.current();
   }, []);
+
+  // Lock/PIN toggles and commentary Apply rewrite the stored note on the server. Unsaved text
+  // must reach disk first: Apply would replace it, and once a note is locked the editor's
+  // autosave sends the stored body, so text typed before the lock would never be written.
+  const saveBeforeServerRewrite = useCallback(async (): Promise<boolean> => {
+    flushPendingBody();
+    return persistBeforeLeaving();
+  }, [flushPendingBody, persistBeforeLeaving]);
+
+  // The note changed on disk behind the editor: an AI job auto-applied its result
+  // (NOTE_UPDATED_EVENT) or something bumped noteReloadSignal. A clean editor just reloads; with
+  // unsaved text, reloading would drop it and autosaving would write the stale text over the
+  // change, so saves pause until the user picks a side (see the banner).
+  const reloadFromDisk = useCallback(async () => {
+    const editRevisionBeforeReload = editRevisionRef.current;
+    try {
+      const reloaded = await loadNoteIntoEditor(
+        modeRef.current,
+        () => editRevisionRef.current === editRevisionBeforeReload,
+      );
+      if (!reloaded) {
+        setNoteChangedElsewhereWhileDirty(true);
+        return;
+      }
+      setReloadKey((key) => key + 1);
+      markNoteClean();
+    } catch (reloadError) {
+      setError(String(reloadError));
+    }
+  }, [loadNoteIntoEditor, markNoteClean, setNoteChangedElsewhereWhileDirty]);
+
+  const handleNoteChangedElsewhere = useCallback(() => {
+    flushPendingBody();
+    if (dirtyRef.current || editRevisionRef.current !== editRevisionAtLastCleanRef.current) {
+      setNoteChangedElsewhereWhileDirty(true);
+      return;
+    }
+    void reloadFromDisk();
+  }, [flushPendingBody, reloadFromDisk, setNoteChangedElsewhereWhileDirty]);
+
+  const reloadSignalSeenRef = useRef(noteReloadSignal);
+  useEffect(() => {
+    if (noteReloadSignal === reloadSignalSeenRef.current) return;
+    reloadSignalSeenRef.current = noteReloadSignal;
+    handleNoteChangedElsewhere();
+  }, [handleNoteChangedElsewhere, noteReloadSignal]);
+
+  const handleNoteChangedElsewhereRef = useRef(handleNoteChangedElsewhere);
+  handleNoteChangedElsewhereRef.current = handleNoteChangedElsewhere;
+  useEffect(() => {
+    let stopListening: (() => void) | null = null;
+    let unmounted = false;
+    listen<{ note_id: string }>(NOTE_UPDATED_EVENT, (event) => {
+      if (event.payload.note_id === noteId) handleNoteChangedElsewhereRef.current();
+    })
+      .then((unlisten) => { if (unmounted) unlisten(); else stopListening = unlisten; })
+      // No Tauri runtime (tests, plain browser): there are no backend jobs to hear from.
+      .catch(() => {});
+    return () => {
+      unmounted = true;
+      stopListening?.();
+    };
+  }, [noteId]);
+
+  // "Keep my version": saves resume; core merges the body against the old baseline.
+  const keepEditorVersionAfterOutsideChange = useCallback(() => {
+    setNoteChangedElsewhereWhileDirty(false);
+    setError(null);
+    void saveRef.current();
+  }, [setNoteChangedElsewhereWhileDirty]);
+
+  // "Load the new version": the typed body is stored as a proposal first, so it is never lost.
+  const loadOutsideVersionKeepingMineAsProposal = useCallback(async () => {
+    const typedBody = modeRef.current === 'source' ? rawTextRef.current : readLatestBodyMarkdown();
+    try {
+      await api.createCommentary(noteId, 'proposal', typedBody);
+    } catch (proposalError) {
+      setError(`Could not keep your text as a proposal, so the note was not reloaded: ${String(proposalError)}`);
+      return;
+    }
+    setNoteChangedElsewhereWhileDirty(false);
+    setError(null);
+    api.listCommentary(noteId).then((items) => setCommentaryCount(items.length)).catch(() => {});
+    await reloadFromDisk();
+  }, [noteId, readLatestBodyMarkdown, reloadFromDisk, setNoteChangedElsewhereWhileDirty]);
+
+  // PIN session relock (idle timeout or a lock from elsewhere) while this note shows decrypted
+  // text: clean notes drop the plaintext at once. Dirty ones cannot be saved any more (the key is
+  // gone), so their text stays on screen with a prompt to unlock and save rather than be lost.
+  const pinSessionWasUnlockedRef = useRef(pinLockUnlocked);
+  useEffect(() => {
+    const sessionWasUnlocked = pinSessionWasUnlockedRef.current;
+    pinSessionWasUnlockedRef.current = pinLockUnlocked;
+    const shownNote = noteRef.current;
+    if (!shownNote?.pin_locked || !shownNote.unlocked) return;
+    if (pinLockUnlocked) {
+      if (pinRelockedWithUnsavedEdits) {
+        setPinRelockedWithUnsavedEdits(false);
+        setError(null);
+        void saveRef.current();
+      }
+      return;
+    }
+    if (!sessionWasUnlocked) return;
+    flushPendingBody();
+    if (dirtyRef.current) {
+      setPinRelockedWithUnsavedEdits(true);
+      setError(PIN_RELOCKED_UNSAVED_MESSAGE);
+      return;
+    }
+    pendingEditorStateRef.current = null;
+    setNote({ ...shownNote, unlocked: false, summary: '', body: '' });
+    setSummary('');
+    setBody('');
+    setRawText('');
+    applyCurrentBody('');
+    setEditModeSearchText('');
+    setReloadKey((key) => key + 1);
+  }, [applyCurrentBody, flushPendingBody, pinLockUnlocked, pinRelockedWithUnsavedEdits]);
+
+  const requestPinUnlock = usePinLockStore((state) => state.requestUnlock);
+
+  const restoreUnsavedEditRecovery = useCallback(() => {
+    if (!pendingRecovery) return;
+    setTitle(pendingRecovery.title);
+    setSummary(pendingRecovery.summary);
+    if (pendingRecovery.body !== null) {
+      setRawText(pendingRecovery.body);
+      if (pendingRecovery.isTableCsv) {
+        // The CSV is checked by the strict parser when it is saved or the mode is switched.
+        setMode('source');
+      } else {
+        setBody(pendingRecovery.body);
+        applyCurrentBody(pendingRecovery.body);
+        setReloadKey((key) => key + 1);
+      }
+    }
+    discardRecovery(noteId);
+    markDirty();
+  }, [applyCurrentBody, discardRecovery, markDirty, noteId, pendingRecovery]);
 
   const handleBack = useCallback(async () => {
     if (!(await persistBeforeLeaving())) return;
@@ -796,7 +761,15 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
     const latestBodyMarkdown = readLatestBodyMarkdown();
     if (mode === 'source') {
       if (noteTypeRef.current === 'table') {
-        setRows(csvToRows(rawTextRef.current));
+        if (!tableLoadFailedRef.current) {
+          // The grid shows what will be saved, so malformed CSV keeps the user in source mode.
+          const parsedCsv = parseCsvForSave(rawTextRef.current);
+          if (!parsedCsv.ok) {
+            setError(parsedCsv.error);
+            return;
+          }
+          setRows(parsedCsv.rows);
+        }
       } else {
         const text = rawTextRef.current;
         setBody(text);
@@ -814,56 +787,10 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
     setMode(nextMode);
   }, [applyCurrentBody, mode, readLatestBodyMarkdown]);
 
-  // Table grid callbacks (only used when note.type === 'table')
-  const updateCell = useCallback((r: number, c: number, value: string) => {
-    setRows((prev) => { const next = prev.map((row) => [...row]); next[r][c] = value; return next; });
-    markDirty();
-  }, [markDirty]);
-
-  const addRow = useCallback(() => {
-    setRows((prev) => [...prev, Array(prev[0]?.length ?? 3).fill('')]);
-    markDirty();
-  }, [markDirty]);
-
-  const removeRow = useCallback(() => {
-    setRows((prev) => prev.length > 1 ? prev.slice(0, -1) : prev);
-    markDirty();
-  }, [markDirty]);
-
-  const addCol = useCallback(() => {
-    setRows((prev) => prev.map((row) => [...row, '']));
-    markDirty();
-  }, [markDirty]);
-
-  const removeCol = useCallback(() => {
-    setRows((prev) => (prev[0]?.length ?? 0) > 1 ? prev.map((row) => row.slice(0, -1)) : prev);
-    markDirty();
-  }, [markDirty]);
-
-  const handleCellKeyDown = useCallback((
-    e: React.KeyboardEvent<HTMLInputElement>, r: number, c: number,
-  ) => {
-    const colCount = rowsRef.current[0]?.length ?? 0;
-    const rowCount = rowsRef.current.length;
-    let tr = r, tc = c;
-    if (e.key === 'ArrowRight' && c < colCount - 1) tc = c + 1;
-    else if (e.key === 'ArrowLeft' && c > 0) tc = c - 1;
-    else if (e.key === 'ArrowDown' && r < rowCount - 1) tr = r + 1;
-    else if (e.key === 'ArrowUp' && r > 0) tr = r - 1;
-    else if (e.key === 'Tab') {
-      e.preventDefault();
-      if (e.shiftKey) { if (c > 0) tc = c - 1; else if (r > 0) { tr = r - 1; tc = colCount - 1; } }
-      else { if (c < colCount - 1) tc = c + 1; else if (r < rowCount - 1) { tr = r + 1; tc = 0; } }
-    } else { return; }
-    document.querySelector<HTMLInputElement>(`[data-cell="${tr}-${tc}"]`)?.focus();
-  }, []);
-
-  const handleTablePaste = useCallback((e: React.ClipboardEvent) => {
-    const text = e.clipboardData.getData('text');
-    const parsed = parsePastedTable(text);
-    if (!parsed) return;
-    e.preventDefault();
-    setRows(parsed);
+  // Table grid edits (only used when note.type === 'table').
+  const updateTableRows = useCallback((transform: (previousRows: string[][]) => string[][]) => {
+    if (tableLoadFailedRef.current) return;
+    setRows(transform);
     markDirty();
   }, [markDirty]);
 
@@ -956,11 +883,11 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
     return () => window.removeEventListener('keydown', handler);
   }, []);
 
-  const handleMerge = useCallback(async (sourceIds: string[]) => {
-    if (!note) return;
-    if (sourceIds.length === 0) return;
+  // Merge and Split resolve to the error text MergeDialog/SplitDialog show, or null on success.
+  const handleMerge = useCallback(async (sourceIds: string[]): Promise<string | null> => {
+    if (!note || sourceIds.length === 0) return null;
     // Merge reads the on-disk body, so unsaved text would be silently left out.
-    if (!(await persistBeforeLeaving())) return;
+    if (!(await persistBeforeLeaving())) return UNSAVED_TEXT_BLOCKED_ACTION_MESSAGE;
     try {
       const updated = await api.mergeNotes({
         target_note_id: note.id,
@@ -972,24 +899,23 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
       setBody(updated.body);
       applyCurrentBody(updated.body);
       setReloadKey((key) => key + 1);
-      setDirty(false);
+      markNoteClean();
       setMode('read');
       api.allCategories().then(setCategories).catch(() => {});
-    } catch (error) {
-      setError(String(error));
+      return null;
+    } catch (mergeError) {
+      // Core refuses lifecycle- and PIN-locked notes here (CoreError::Locked).
+      return String(mergeError);
     }
-  }, [applyCurrentBody, note, persistBeforeLeaving, setCategories]);
+  }, [applyCurrentBody, note, markNoteClean, persistBeforeLeaving, setCategories]);
 
-  const handleSplit = useCallback(async (splitAt: number, secondTitle?: string) => {
-    if (!note || note.type === 'table' || note.type === 'picture' || note.type === 'drawing') return;
+  const handleSplit = useCallback(async (splitAt: number, secondTitle?: string): Promise<string | null> => {
+    if (!note || note.type === 'table' || note.type === 'picture' || note.type === 'drawing') return null;
     flushPendingBody();
-    if (!Number.isFinite(splitAt) || splitAt < 0) {
-      setError('Split offset must be a non-negative number.');
-      return;
-    }
+    if (!Number.isFinite(splitAt) || splitAt < 0) return 'Split offset must be a non-negative number.';
     // The split offset was computed from the editor text; splitting an older on-disk body would
     // cut at the wrong place.
-    if (!(await persistBeforeLeaving())) return;
+    if (!(await persistBeforeLeaving())) return UNSAVED_TEXT_BLOCKED_ACTION_MESSAGE;
     try {
       const result = await api.splitNote({ note_id: note.id, split_at: splitAt, second_title: secondTitle || null });
       setNote(result.first);
@@ -998,13 +924,14 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
       setBody(result.first.body);
       applyCurrentBody(result.first.body);
       setReloadKey((key) => key + 1);
-      setDirty(false);
+      markNoteClean();
       setMode('read');
       api.noteNeighbors(note.id).then(setNeighbors).catch(() => {});
-    } catch (error) {
-      setError(String(error));
+      return null;
+    } catch (splitError) {
+      return String(splitError);
     }
-  }, [applyCurrentBody, flushPendingBody, note, persistBeforeLeaving]);
+  }, [applyCurrentBody, flushPendingBody, markNoteClean, note, persistBeforeLeaving]);
 
   const handleFork = useCallback(async () => {
     if (!note || forking) return;
@@ -1021,6 +948,20 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
     }
   }, [forking, note, openEditor, persistBeforeLeaving]);
 
+  // Apply/Replace rewrites the stored body. A lifecycle-locked note's draft lives only in this
+  // editor (and a localStorage key tied to the current body), so it must be submitted or
+  // discarded first rather than silently orphaned.
+  const prepareForCommentaryApply = useCallback(async (): Promise<string | null> => {
+    if (proposalDraftDirty) return 'Submit or discard your draft before applying a proposal.';
+    return (await saveBeforeServerRewrite()) ? null : UNSAVED_TEXT_BLOCKED_ACTION_MESSAGE;
+  }, [proposalDraftDirty, saveBeforeServerRewrite]);
+
+  // Lock/PIN changes come back already persisted, so they replace the note without marking it
+  // dirty; the editor's own text was saved just before (saveBeforeServerRewrite).
+  const handlePersistedMetaChange = useCallback((updated: NoteDto) => {
+    setNote(updated);
+  }, []);
+
   const handleCommentaryApplied = useCallback((updated: NoteDto) => {
     setNote(updated);
     setTitle(updated.title);
@@ -1028,11 +969,11 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
     setBody(updated.body);
     applyCurrentBody(updated.body);
     setReloadKey((key) => key + 1);
-    setDirty(false);
+    markNoteClean();
     setProposalDraftDirty(false);
     setMode('read');
     api.listCommentary(updated.id).then((items) => setCommentaryCount(items.length)).catch(() => {});
-  }, [applyCurrentBody]);
+  }, [applyCurrentBody, markNoteClean]);
 
   const discardDraft = useCallback(() => {
     if (!note) return;
@@ -1091,13 +1032,12 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
 
   const isTable = note.type === 'table';
   const isImageObject = note.type === 'picture' || note.type === 'drawing';
-  const isLocked = !!(note.metadata.lifecycle?.lock && note.metadata.lifecycle.lock !== 'none');
+  const isLocked = hasLifecycleLock(note);
   const isPinLockedAndHidden = !!note.pin_locked && !note.unlocked;
-  const colCount = rows[0]?.length ?? 0;
 
   const editorConfig: InitialConfigType = {
     namespace: `note-${noteId}`,
-    nodes: [CategoryNode, ClozeNode, PluginBlockNode, HeadingNode, QuoteNode, ListNode, ListItemNode, CodeNode, CodeHighlightNode, LinkNode],
+    nodes: [CategoryNode, ClozeNode, PluginBlockNode, PipeTableNode, HeadingNode, QuoteNode, ListNode, ListItemNode, CodeNode, CodeHighlightNode, LinkNode],
     onError: (err) => setError(err.message),
     theme: {
       root: 'lexical-root',
@@ -1157,8 +1097,10 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
             <button
               className="editor-tool-btn"
               onClick={() => setMergeDialogOpen(true)}
-              title={note.pin_locked ? 'PIN-locked notes cannot be merged' : 'Merge another note into this note'}
-              disabled={note.pin_locked}
+              title={note.pin_locked
+                ? 'PIN-locked notes cannot be merged'
+                : isLocked ? 'Locked notes cannot be merged' : 'Merge another note into this note'}
+              disabled={note.pin_locked || isLocked}
             >
               Merge
             </button>
@@ -1178,8 +1120,10 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
                 flushPendingBody();
                 setSplitDialogOpen(true);
               }}
-              title={note.pin_locked ? 'PIN-locked notes cannot be split' : 'Split this note at an offset'}
-              disabled={isTable || isImageObject || note.pin_locked}
+              title={note.pin_locked
+                ? 'PIN-locked notes cannot be split'
+                : isLocked ? 'Locked notes cannot be split' : 'Split this note at an offset'}
+              disabled={isTable || isImageObject || note.pin_locked || isLocked}
             >
               Split
             </button>
@@ -1203,7 +1147,53 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
         </div>
       </div>
 
-      {error && <div className="editor-error-banner">{error}</div>}
+      {error && (
+        <div className="editor-error-banner" role="alert">
+          {error}
+          {pinRelockedWithUnsavedEdits && (
+            <button type="button" className="editor-banner-action" onClick={() => void requestPinUnlock()}>
+              Unlock to save
+            </button>
+          )}
+        </div>
+      )}
+      {noteChangedElsewhereWhileDirty && (
+        <div className="editor-repair-banner" role="alert">
+          <span>
+            This note was changed outside the editor (for example, an AI result was applied) while you
+            had unsaved changes. Your text is kept here; saving is paused until you choose.
+          </span>
+          <button type="button" onClick={keepEditorVersionAfterOutsideChange}>Keep my version</button>
+          {!isTable && !isImageObject && (
+            <button type="button" onClick={() => void loadOutsideVersionKeepingMineAsProposal()}>
+              Load new version (mine saved as a proposal)
+            </button>
+          )}
+        </div>
+      )}
+      {isTable && tableLoadError !== null && (
+        <div className="editor-error-banner" role="alert">
+          The table data could not be loaded ({tableLoadError}). It is read-only so the file on disk
+          is not overwritten; reopen the note to try again.
+        </div>
+      )}
+      {pendingRecovery && (
+        <div className="editor-repair-banner" role="alert">
+          <span>
+            Your last changes to this note could not be saved ({pendingRecovery.failureMessage}).
+            {pendingRecovery.body === null && ' Only the title and summary could be kept.'}
+          </span>
+          <button type="button" onClick={restoreUnsavedEditRecovery}>Restore unsaved changes</button>
+          <button
+            type="button"
+            onClick={() => {
+              if (window.confirm('Discard the unsaved changes? This cannot be undone.')) discardRecovery(noteId);
+            }}
+          >
+            Discard
+          </button>
+        </div>
+      )}
       {findOpen && (
         <FindBar
           pattern={findPattern}
@@ -1271,7 +1261,15 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
             </button>
           ))}
         </div>
-        <MetaPanel note={note} categories={categories} allNotes={allNotes} embeddingDetails={embeddingDetails} onChange={handleMetaChange} />
+        <MetaPanel
+          note={note}
+          categories={categories}
+          allNotes={allNotes}
+          embeddingDetails={embeddingDetails}
+          onChange={handleMetaChange}
+          onPersistedChange={handlePersistedMetaChange}
+          saveBeforeLockChange={saveBeforeServerRewrite}
+        />
       </div>
 
       {/* ── Body / Data area ── */}
@@ -1355,37 +1353,12 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
           />
         </div>
       ) : isTable && mode !== 'source' ? (
-        // Table: spreadsheet grid
-        <div className="table-editor-area">
-          <div className="table-editor-controls">
-            <button className="table-ctrl-btn" onClick={addRow}>+ Row</button>
-            <button className="table-ctrl-btn" onClick={removeRow} disabled={rows.length <= 1}>− Row</button>
-            <div className="table-ctrl-divider" />
-            <button className="table-ctrl-btn" onClick={addCol}>+ Col</button>
-            <button className="table-ctrl-btn" onClick={removeCol} disabled={colCount <= 1}>− Col</button>
-          </div>
-          <div className="table-editor-scroll" onPaste={handleTablePaste}>
-            <table className="table-grid">
-              <tbody>
-                {rows.map((row, r) => (
-                  <tr key={r} className={r === 0 ? 'table-header-row' : ''}>
-                    {row.map((cell, c) => (
-                      <td key={c} className="table-grid-cell">
-                        <input
-                          className="table-cell-input"
-                          value={cell}
-                          data-cell={`${r}-${c}`}
-                          onChange={(e) => updateCell(r, c, e.target.value)}
-                          onKeyDown={(e) => handleCellKeyDown(e, r, c)}
-                        />
-                      </td>
-                    ))}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
+        <TableGridEditor
+          rows={rows}
+          readOnly={tableLoadError !== null}
+          updateRows={updateTableRows}
+          onPasteError={setError}
+        />
       ) : mode === 'source' ? (
         // Raw textarea (markdown for text notes, CSV for table notes)
         <div className="editor-body-wrap">
@@ -1393,6 +1366,7 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
             ref={rawTextareaRef}
             className="editor-raw-textarea"
             value={rawText}
+            readOnly={isTable && tableLoadError !== null}
             onChange={(e) => {
               const value = e.target.value;
               setRawText(value);
@@ -1451,6 +1425,7 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
             clearCommentaryFocus();
           }}
           onApplied={handleCommentaryApplied}
+          prepareForApply={prepareForCommentaryApply}
           onCountChange={setCommentaryCount}
           unlockDelayHours={unlockDelayHours}
         />
@@ -1467,10 +1442,7 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
           target={note}
           allNotes={allNotes}
           onClose={() => setMergeDialogOpen(false)}
-          onMerge={(sourceIds) => {
-            setMergeDialogOpen(false);
-            void handleMerge(sourceIds);
-          }}
+          onMerge={handleMerge}
         />
       )}
       {splitDialogOpen && (
@@ -1478,314 +1450,9 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
           body={currentBody}
           defaultOffset={mode === 'source' ? rawTextareaRef.current?.selectionStart ?? rawText.length : currentBody.length}
           onClose={() => setSplitDialogOpen(false)}
-          onSplit={(splitAt, secondTitle) => {
-            setSplitDialogOpen(false);
-            void handleSplit(splitAt, secondTitle);
-          }}
+          onSplit={handleSplit}
         />
       )}
     </div>
   );
-}
-
-function activityLabel(kind: string) {
-  if (kind === 'external_update') return 'External update';
-  if (kind === 'remote_loro_merge') return 'Remote Loro merge';
-  if (kind === 'conflict_detected') return 'Conflict copy';
-  return kind.replaceAll('_', ' ');
-}
-
-function isImageObjectType(type: string) {
-  return type === 'picture' || type === 'drawing';
-}
-
-function displayNeighbor(neighbor: { title: string; summary: string }) {
-  return neighbor.title || neighbor.summary || '(untitled)';
-}
-
-function centerTextareaSelection(textarea: HTMLTextAreaElement, text: string, offset: number) {
-  const markerTop = measureTextareaOffsetTop(textarea, text, offset);
-  textarea.scrollTop = Math.max(0, markerTop - textarea.clientHeight / 2);
-}
-
-function measureTextareaOffsetTop(textarea: HTMLTextAreaElement, text: string, offset: number): number {
-  const style = getComputedStyle(textarea);
-  const mirror = document.createElement('div');
-  const marker = document.createElement('span');
-  const before = text.slice(0, offset);
-
-  mirror.style.position = 'fixed';
-  mirror.style.left = '-10000px';
-  mirror.style.top = '0';
-  mirror.style.visibility = 'hidden';
-  mirror.style.width = `${textarea.clientWidth}px`;
-  mirror.style.boxSizing = style.boxSizing;
-  mirror.style.padding = style.padding;
-  mirror.style.border = style.border;
-  mirror.style.font = style.font;
-  mirror.style.letterSpacing = style.letterSpacing;
-  mirror.style.lineHeight = style.lineHeight;
-  mirror.style.whiteSpace = 'pre-wrap';
-  mirror.style.overflowWrap = 'break-word';
-  mirror.style.wordBreak = style.wordBreak;
-  mirror.style.tabSize = style.tabSize;
-
-  mirror.append(document.createTextNode(before));
-  marker.textContent = text[offset] ?? '.';
-  mirror.append(marker);
-  document.body.append(mirror);
-  const top = marker.offsetTop;
-  mirror.remove();
-  return top;
-}
-
-function NoteModeSwitcher({
-  mode,
-  disabled,
-  onChange,
-}: {
-  mode: NoteScreenMode;
-  disabled: boolean;
-  onChange: (mode: NoteScreenMode) => void;
-}) {
-  if (disabled) return null;
-  const modes: NoteScreenMode[] = ['read', 'edit', 'source'];
-  return (
-    <div className="editor-mode-switcher" role="tablist" aria-label="Note mode">
-      {modes.map((candidate) => (
-        <button
-          key={candidate}
-          className={candidate === mode ? 'active' : ''}
-          onClick={() => onChange(candidate)}
-          aria-pressed={candidate === mode}
-        >
-          {candidate}
-        </button>
-      ))}
-    </div>
-  );
-}
-
-function FindBar({
-  pattern,
-  matchCount,
-  matchIndex,
-  onPatternChange,
-  onNext,
-  onPrevious,
-  onClose,
-}: {
-  pattern: string;
-  matchCount: number;
-  matchIndex: number;
-  onPatternChange: (pattern: string) => void;
-  onNext: () => void;
-  onPrevious: () => void;
-  onClose: () => void;
-}) {
-  return (
-    <div className="editor-find-bar">
-      <input
-        autoFocus
-        value={pattern}
-        onChange={(event) => onPatternChange(event.target.value)}
-        placeholder="Find in note"
-      />
-      <span className="editor-find-count">
-        {matchCount > 0 ? `${matchIndex + 1}/${matchCount}` : '0/0'}
-      </span>
-      <button onClick={onPrevious} disabled={matchCount === 0} title="Previous match">
-        <Icon name="keyboard_arrow_up" size={16} />
-      </button>
-      <button onClick={onNext} disabled={matchCount === 0} title="Next match">
-        <Icon name="keyboard_arrow_down" size={16} />
-      </button>
-      <button onClick={onClose} title="Close find">
-        <Icon name="close" size={16} />
-      </button>
-    </div>
-  );
-}
-
-function MergeDialog({
-  target,
-  allNotes,
-  onClose,
-  onMerge,
-}: {
-  target: NoteDto;
-  allNotes: NoteDto[];
-  onClose: () => void;
-  onMerge: (sourceIds: string[]) => void;
-}) {
-  const [query, setQuery] = useState('');
-  const [selected, setSelected] = useState<string[]>([]);
-  const candidates = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return allNotes
-      .filter((note) => note.id !== target.id)
-      // PIN-locked notes store ciphertext in summary/body — merging one in (in either direction)
-      // would splice ciphertext together with unrelated text and corrupt it irrecoverably.
-      .filter((note) => !note.pin_locked)
-      .filter((note) => !q || note.id.toLowerCase().includes(q) || note.title.toLowerCase().includes(q) || note.summary.toLowerCase().includes(q))
-      .slice(0, 40);
-  }, [allNotes, query, target.id]);
-
-  const toggle = (id: string) => {
-    setSelected((current) => current.includes(id)
-      ? current.filter((candidate) => candidate !== id)
-      : [...current, id]);
-  };
-
-  return (
-    <div className="editor-dialog-backdrop" role="presentation" onClick={onClose}>
-      <div className="editor-dialog" role="dialog" aria-modal="true" onClick={(event) => event.stopPropagation()}>
-        <div className="editor-dialog-header">
-          <h3>Merge into current note</h3>
-          <button onClick={onClose} aria-label="Close"><Icon name="close" size={16} /></button>
-        </div>
-        <div className="editor-dialog-body">
-          <div className="editor-dialog-target">
-            Target: <strong>{target.title || target.id}</strong>
-          </div>
-          <input
-            className="editor-dialog-search"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder="Search notes to merge..."
-            autoFocus
-          />
-          <div className="editor-merge-list">
-            {candidates.map((note) => (
-              <label key={note.id} className="editor-merge-row">
-                <input
-                  type="checkbox"
-                  checked={selected.includes(note.id)}
-                  onChange={() => toggle(note.id)}
-                />
-                <span className="editor-merge-copy">
-                  <strong>{note.title || note.id}</strong>
-                  <small>{note.summary || note.body.slice(0, 120)}</small>
-                </span>
-              </label>
-            ))}
-          </div>
-        </div>
-        <div className="editor-dialog-actions">
-          <button className="picker-btn picker-btn-secondary" onClick={onClose}>Cancel</button>
-          <button className="picker-btn picker-btn-primary" disabled={selected.length === 0} onClick={() => onMerge(selected)}>
-            Merge {selected.length || ''}
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function SplitDialog({
-  body,
-  defaultOffset,
-  onClose,
-  onSplit,
-}: {
-  body: string;
-  defaultOffset: number;
-  onClose: () => void;
-  onSplit: (splitAt: number, secondTitle?: string) => void;
-}) {
-  const [offset, setOffset] = useState(String(defaultOffset));
-  const [secondTitle, setSecondTitle] = useState('');
-  const splitAt = Math.max(0, Math.min(body.length, Number.parseInt(offset, 10) || 0));
-  const first = body.slice(0, splitAt).trimEnd();
-  const second = body.slice(splitAt).trimStart();
-
-  return (
-    <div className="editor-dialog-backdrop" role="presentation" onClick={onClose}>
-      <div className="editor-dialog editor-split-dialog" role="dialog" aria-modal="true" onClick={(event) => event.stopPropagation()}>
-        <div className="editor-dialog-header">
-          <h3>Split note</h3>
-          <button onClick={onClose} aria-label="Close"><Icon name="close" size={16} /></button>
-        </div>
-        <div className="editor-dialog-body">
-          <label className="editor-dialog-field">
-            <span>Character offset</span>
-            <input value={offset} onChange={(event) => setOffset(event.target.value)} inputMode="numeric" autoFocus />
-          </label>
-          <label className="editor-dialog-field">
-            <span>Second note title</span>
-            <input value={secondTitle} onChange={(event) => setSecondTitle(event.target.value)} placeholder="Optional" />
-          </label>
-          <div className="editor-split-preview">
-            <div>
-              <strong>First note</strong>
-              <pre>{first || '(empty)'}</pre>
-            </div>
-            <div>
-              <strong>Second note</strong>
-              <pre>{second || '(empty)'}</pre>
-            </div>
-          </div>
-        </div>
-        <div className="editor-dialog-actions">
-          <button className="picker-btn picker-btn-secondary" onClick={onClose}>Cancel</button>
-          <button className="picker-btn picker-btn-primary" disabled={!second.trim()} onClick={() => onSplit(splitAt, secondTitle.trim() || undefined)}>
-            Split note
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-// PIN-locked notes (privacy-security.md "PIN-Locked Notes"): shown instead of the summary/body
-// editors while the note is locked and the session hasn't decrypted it. Unlocking here is the
-// same shared modal used everywhere else (Editor's own load effect re-fetches the note once the
-// session flips to unlocked, so there's nothing else for this component to do after the click).
-function PinLockedPlaceholder() {
-  const hint = usePinLockStore((s) => s.status?.hint);
-  const requestUnlock = usePinLockStore((s) => s.requestUnlock);
-  const [busy, setBusy] = useState(false);
-
-  const unlock = async () => {
-    setBusy(true);
-    try {
-      await requestUnlock();
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <div className="editor-body-wrap editor-pinlock-placeholder">
-      <Icon name="lock" size={28} />
-      <p>This note's summary and body are PIN-locked.</p>
-      {hint && <p className="editor-pinlock-hint">Hint: {hint}</p>}
-      <button type="button" onClick={unlock} disabled={busy}>
-        {busy ? 'Unlocking…' : 'Unlock'}
-      </button>
-    </div>
-  );
-}
-
-function BodyStats({ count, visible }: { count: number | null; visible: boolean }) {
-  if (!visible || count === null) return null;
-  const cls = count > 8000 ? ' warning' : count > 6500 ? ' caution' : '';
-  return (
-    <span className={`editor-body-stats${cls}`}>
-      {count.toLocaleString()} chars
-    </span>
-  );
-}
-
-
-function formatRelativeTime(value: string) {
-  const timestamp = new Date(value).getTime();
-  if (Number.isNaN(timestamp)) return value;
-  const seconds = Math.max(0, Math.round((Date.now() - timestamp) / 1000));
-  if (seconds < 60) return 'just now';
-  const minutes = Math.round(seconds / 60);
-  if (minutes < 60) return `${minutes}m ago`;
-  const hours = Math.round(minutes / 60);
-  if (hours < 48) return `${hours}h ago`;
-  return `${Math.round(hours / 24)}d ago`;
 }

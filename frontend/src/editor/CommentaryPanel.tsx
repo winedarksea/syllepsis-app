@@ -17,6 +17,9 @@ interface Props {
   focusId?: string | null;
   onClose: () => void;
   onApplied: (note: NoteDto) => void;
+  /** Runs before Apply/Replace rewrites the note (saving the editor's unsaved text). Resolves to
+   *  an error message to abort with, or null to go ahead. */
+  prepareForApply?: () => Promise<string | null>;
   onCountChange?: (count: number) => void;
   unlockDelayHours?: number;
 }
@@ -84,6 +87,7 @@ export function CommentaryPanel({
   focusId,
   onClose,
   onApplied,
+  prepareForApply,
   onCountChange,
   unlockDelayHours = 24,
 }: Props) {
@@ -156,6 +160,11 @@ export function CommentaryPanel({
     setBusy(true);
     setError(null);
     try {
+      const blockedReason = prepareForApply ? await prepareForApply() : null;
+      if (blockedReason) {
+        setError(blockedReason);
+        return;
+      }
       const updated = await api.applyCommentary(selected.id, {
         force_replace: forceReplace,
         fact_check_passed: false,
@@ -168,7 +177,7 @@ export function CommentaryPanel({
     } finally {
       setBusy(false);
     }
-  }, [onApplied, refresh, selected]);
+  }, [onApplied, prepareForApply, refresh, selected]);
 
   const dismiss = useCallback(async () => {
     if (!selected) return;
@@ -312,6 +321,7 @@ export function CommentaryPanel({
             {gate.reason && (
               <div className="commentary-gate-notice">{gate.reason}</div>
             )}
+            {error && <div className="commentary-gate-notice" role="alert">{error}</div>}
             <div className="commentary-detail-actions">
               <button className="picker-btn picker-btn-secondary" onClick={() => setSelectedId(null)} disabled={busy}>
                 Back

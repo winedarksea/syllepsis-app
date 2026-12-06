@@ -5,7 +5,7 @@
 //! path as a manual accept. There is no separate "apply the job result" command.
 
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 use ulid::Ulid;
 
 use syllepsis_core::app::llm::{
@@ -24,6 +24,18 @@ use crate::state::{AppState, QueuedLlmJobRecord};
 struct StoredJobResult {
     commentary_id: String,
     auto_applied: bool,
+    /// Set when core auto-applied the result to this note.
+    auto_applied_note_id: Option<String>,
+}
+
+/// Emitted with `{ note_id }` after a job auto-applies its result. An editor open on that note
+/// still shows the old text and would autosave it over the applied result, so it must reload
+/// (or, with unsaved edits, ask the user) when it hears this.
+pub const NOTE_UPDATED_EVENT: &str = "note-updated";
+
+#[derive(Clone, Serialize)]
+struct NoteUpdatedPayload {
+    note_id: String,
 }
 
 #[tauri::command]
@@ -160,7 +172,17 @@ async fn run_queued_llm_job(
         update_job_status(&state, &job_id, QueuedLlmJobStatus::Running, None, None);
         match run_queued_llm_job_inner(&state, &request, &options) {
             Ok(proposal) => match store_job_result(&state, &request, &job_id, &proposal) {
-                Ok(stored) => complete_job(&state, &job_id, proposal, stored),
+                Ok(stored) => {
+                    let auto_applied_note_id = stored.auto_applied_note_id.clone();
+                    complete_job(&state, &job_id, proposal, stored);
+                    if let Some(note_id) = auto_applied_note_id {
+                        if let Err(error) =
+                            app_handle.emit(NOTE_UPDATED_EVENT, NoteUpdatedPayload { note_id })
+                        {
+                            tracing::warn!(error = %error, "failed to emit note-updated event");
+                        }
+                    }
+                }
                 Err(error) => update_job_status(
                     &state,
                     &job_id,
@@ -247,6 +269,10 @@ fn store_job_result(
     Ok(StoredJobResult {
         commentary_id: stored.commentary.id,
         auto_applied: stored.auto_applied_note.is_some(),
+        auto_applied_note_id: stored
+            .auto_applied_note
+            .as_ref()
+            .map(|note| note.id.to_string()),
     })
 }
 

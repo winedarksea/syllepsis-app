@@ -1,154 +1,24 @@
 // Collapsible metadata editor for a note: accordion sections with icon headers,
 // chip-based workflow controls, 2×2 dates grid, and privacy toggle chips.
-// Edits are applied to a NoteDto copy via `onChange`; the parent editor persists them
-// through the normal updateNote save path.
+// Field edits are applied to a NoteDto copy via `onChange`; the parent editor persists them
+// through the normal updateNote save path. Lock and PIN changes are persisted by the server
+// right away and come back through `onPersistedChange`.
 
 import { useMemo, useState } from 'react';
 import { useStore } from '../lib/store';
-import { api } from '../lib/api';
 import { humanize } from '../lib/utils';
 import { Icon } from '../components/Icon';
 import { WorldLocationHelper } from '../components/WorldLocationHelper';
 import { LockModeControl } from './LockModeControl';
-import { usePinLockStore } from '../lib/pinLock';
+import { MetaPrivacySection } from './MetaPrivacySection';
+import { AdvancedContent, DateField, SectionHead } from './MetaPanelParts';
+import {
+  CLASSIFICATION_KINDS, NOTE_STATUSES, PRIORITIES, PRIOR_KINDS, formatDateShort, formatTimestamp,
+  localDateString,
+} from './metaPanelOptions';
 import type {
-  NoteDto, Category, PriorKind, PriorRef, ClassificationKind, Priority, FlexDate, NoteStatus,
-  NoteEmbeddingDetails,
+  NoteDto, Category, PriorKind, PriorRef, ClassificationKind, NoteStatus, NoteEmbeddingDetails,
 } from '../types';
-
-const CLASSIFICATION_KINDS: ClassificationKind[] = [
-  'note', 'qa', 'reference', 'quote', 'code', 'todo', 'idea',
-  'hypothesis', 'factual_claim', 'rule_or_requirement', 'principle', 'preference',
-  'procedure', 'context', 'analysis_or_interpretation', 'narrative',
-];
-const PRIORITIES: Priority[] = ['standard', 'important', 'core'];
-const NOTE_STATUSES: NoteStatus[] = [
-  'open', 'active', 'needs_clarification', 'deferred', 'cancelled', 'done',
-];
-const PRIOR_KINDS: PriorKind[] = [
-  'new_paragraph', 'same_paragraph', 'indented_new_paragraph', 'bullet_point', 'numbered_list',
-];
-
-function flexDateValue(d?: FlexDate): string {
-  return d?.date ? d.date.slice(0, 10) : '';
-}
-
-function makeFlexDate(value: string): FlexDate | undefined {
-  return value ? { date: value } : undefined;
-}
-
-function formatTimestamp(iso: string): string {
-  if (!iso) return '—';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
-}
-
-function localDateString(): string {
-  const now = new Date();
-  const month = String(now.getMonth() + 1).padStart(2, '0');
-  const day = String(now.getDate()).padStart(2, '0');
-  return `${now.getFullYear()}-${month}-${day}`;
-}
-
-function formatDateShort(iso?: string): string {
-  if (!iso) return '';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
-}
-
-function VectorPreview({ label, vector }: { label: string; vector: number[] | null }) {
-  if (!vector) return <div>{label}: none</div>;
-  return (
-    <details className="editor-vector-preview">
-      <summary>{label}: {vector.length} values</summary>
-      <code>{vector.map((value) => Number(value).toFixed(4)).join(', ')}</code>
-    </details>
-  );
-}
-
-function AdvancedContent({ embeddingDetails }: { embeddingDetails: NoteEmbeddingDetails | null }) {
-  if (!embeddingDetails) return <div className="editor-advanced-empty">Embedding details unavailable.</div>;
-  return (
-    <div className="editor-embedding-details">
-      <div>Status: {embeddingDetails.status}</div>
-      <div>Model: {embeddingDetails.model_id ?? 'unknown'}</div>
-      <div>Dimensions: {embeddingDetails.dimensions ?? 'unknown'}</div>
-      <VectorPreview label="Summary vector" vector={embeddingDetails.summary_vector ?? null} />
-      <VectorPreview label="Body vector" vector={embeddingDetails.full_note_vector ?? null} />
-    </div>
-  );
-}
-
-interface SectionHeadProps {
-  icon: string;
-  label: string;
-  isOpen: boolean;
-  summary?: string;
-  onToggle: () => void;
-}
-
-function DateField({
-  label,
-  value,
-  onChange,
-}: {
-  label: string;
-  value?: FlexDate;
-  onChange: (d: FlexDate | undefined) => void;
-}) {
-  const [picking, setPicking] = useState(false);
-  const hasValue = Boolean(value?.date);
-
-  if (!hasValue && !picking) {
-    return (
-      <div className="meta-date">
-        <span className="dp-date-label">{label}</span>
-        <button className="dp-date-empty" onClick={() => setPicking(true)}>—</button>
-      </div>
-    );
-  }
-
-  return (
-    <label className="meta-date">
-      <span className="dp-date-label">{label}</span>
-      <div className="dp-date-row">
-        <input
-          autoFocus={picking}
-          type="date"
-          value={flexDateValue(value)}
-          onChange={(e) => onChange(makeFlexDate(e.target.value))}
-          onBlur={() => { if (!value?.date) setPicking(false); }}
-        />
-        {hasValue && (
-          <button
-            className="dp-date-clear"
-            onClick={() => onChange(undefined)}
-            aria-label={`Clear ${label}`}
-          >
-            ×
-          </button>
-        )}
-      </div>
-    </label>
-  );
-}
-
-function SectionHead({ icon, label, isOpen, summary, onToggle }: SectionHeadProps) {
-  return (
-    <button className="dp-section-head" onClick={onToggle} aria-expanded={isOpen}>
-      <Icon name={icon} size={14} className="dp-section-icon" />
-      <span className="meta-label">{label}</span>
-      {!isOpen && summary && <span className="dp-summary-pill">{summary}</span>}
-      <Icon
-        name="chevron_right"
-        size={14}
-        className={`dp-section-chevron${isOpen ? ' dp-section-chevron--open' : ''}`}
-      />
-    </button>
-  );
-}
 
 interface Props {
   note: NoteDto;
@@ -156,9 +26,15 @@ interface Props {
   allNotes: NoteDto[];
   embeddingDetails: NoteEmbeddingDetails | null;
   onChange: (next: NoteDto) => void;
+  /** A note the server already saved (lock/PIN change): shown without marking the editor dirty. */
+  onPersistedChange: (persisted: NoteDto) => void;
+  /** Saves the editor's unsaved text; resolves false (and the change is not made) if that fails. */
+  saveBeforeLockChange: () => Promise<boolean>;
 }
 
-export function MetaPanel({ note, categories, allNotes, embeddingDetails, onChange }: Props) {
+export function MetaPanel({
+  note, categories, allNotes, embeddingDetails, onChange, onPersistedChange, saveBeforeLockChange,
+}: Props) {
   const { setActiveCategory, setView } = useStore();
   const [open, setOpen] = useState(false);
   const [openSections, setOpenSections] = useState<Set<string>>(() => new Set());
@@ -186,39 +62,6 @@ export function MetaPanel({ note, categories, allNotes, embeddingDetails, onChan
       if (next.has(id)) next.delete(id); else next.add(id);
       return next;
     });
-  };
-
-  const { hidden: lcHidden, exclude_from_search: lcNoSearch, exclude_from_publish: lcNoPublish } =
-    note.metadata.lifecycle ?? {};
-  const privacyCount = [lcHidden, lcNoSearch, lcNoPublish].filter(Boolean).length;
-  const allPrivate = privacyCount === 3;
-  const somePrivate = privacyCount > 0 && !allPrivate;
-
-  // PIN-locked notes (privacy-security.md "PIN-Locked Notes"): a separate toggle, not part of the
-  // "Private" preset above. Text notes only in phase 1; needs a book PIN configured first.
-  const pinLockStatus = usePinLockStore((s) => s.status);
-  const requestUnlock = usePinLockStore((s) => s.requestUnlock);
-  const supportsPinLock = !['picture', 'drawing', 'table'].includes(note.type);
-  const pinLockDisabledReason = !pinLockStatus?.configured
-    ? 'Set a PIN in Settings first'
-    : !supportsPinLock
-      ? `${humanize(note.type)} notes can't be PIN-locked yet`
-      : undefined;
-  const togglePinLock = async () => {
-    if (pinLockDisabledReason) {
-      window.alert(pinLockDisabledReason);
-      return;
-    }
-    try {
-      if (!usePinLockStore.getState().status?.unlocked) {
-        const unlocked = await requestUnlock();
-        if (!unlocked) return;
-      }
-      const updated = await api.setNotePinLocked(note.id, !note.pin_locked);
-      onChange(updated);
-    } catch {
-      // Toggle simply stays as-is; the editor's normal error surfaces elsewhere if this matters.
-    }
   };
 
   const addCategory = () => {
@@ -341,7 +184,11 @@ export function MetaPanel({ note, categories, allNotes, embeddingDetails, onChan
                       Archived
                     </button>
                   )}
-                  <LockModeControl note={note} onChange={onChange} />
+                  <LockModeControl
+                    note={note}
+                    onPersistedChange={onPersistedChange}
+                    saveBeforeLockChange={saveBeforeLockChange}
+                  />
                 </div>
 
                 {isTodo && (
@@ -527,70 +374,14 @@ export function MetaPanel({ note, categories, allNotes, embeddingDetails, onChan
             )}
           </section>
 
-          {/* Privacy: toggle chips replacing checkbox/preset pattern */}
-          <section className="meta-section">
-            <SectionHead
-              icon="lock"
-              label="Privacy"
-              isOpen={openSections.has('privacy')}
-              summary={privacyCount > 0 ? `${privacyCount} cap${privacyCount !== 1 ? 's' : ''} set` : undefined}
-              onToggle={() => toggleSection('privacy')}
-            />
-            {openSections.has('privacy') && (
-              <div className="dp-section-body">
-                <div className="meta-row">
-                  <button
-                    className={`dp-privacy-chip dp-privacy-preset${allPrivate ? ' dp-privacy-chip--on' : somePrivate ? ' dp-privacy-chip--partial' : ''}`}
-                    onClick={() => patchMeta({
-                      lifecycle: {
-                        ...note.metadata.lifecycle,
-                        hidden: !allPrivate,
-                        exclude_from_search: !allPrivate,
-                        exclude_from_publish: !allPrivate,
-                      },
-                    })}
-                    title="Set all three — hidden, no search, no publish"
-                  >
-                    Private
-                  </button>
-                  <button
-                    className={`dp-privacy-chip${lcHidden ? ' dp-privacy-chip--on' : ''}`}
-                    onClick={() => patchMeta({
-                      lifecycle: { ...note.metadata.lifecycle, hidden: !lcHidden },
-                    })}
-                    title="Not shown in default views or exports"
-                  >
-                    Hidden
-                  </button>
-                  <button
-                    className={`dp-privacy-chip${lcNoSearch ? ' dp-privacy-chip--on' : ''}`}
-                    onClick={() => patchMeta({
-                      lifecycle: { ...note.metadata.lifecycle, exclude_from_search: !lcNoSearch },
-                    })}
-                    title="Excluded from search and AI retrieval"
-                  >
-                    No search
-                  </button>
-                  <button
-                    className={`dp-privacy-chip${lcNoPublish ? ' dp-privacy-chip--on' : ''}`}
-                    onClick={() => patchMeta({
-                      lifecycle: { ...note.metadata.lifecycle, exclude_from_publish: !lcNoPublish },
-                    })}
-                    title="Withheld from the published site (gitignored)"
-                  >
-                    No publish
-                  </button>
-                  <button
-                    className={`dp-privacy-chip${note.pin_locked ? ' dp-privacy-chip--on' : ''}${pinLockDisabledReason ? ' dp-privacy-chip--disabled' : ''}`}
-                    onClick={togglePinLock}
-                    title={pinLockDisabledReason ?? 'Summary/body are encrypted until the book is unlocked with its PIN'}
-                  >
-                    Locked (PIN)
-                  </button>
-                </div>
-              </div>
-            )}
-          </section>
+          <MetaPrivacySection
+            note={note}
+            isOpen={openSections.has('privacy')}
+            onToggle={() => toggleSection('privacy')}
+            patchMeta={patchMeta}
+            onPersistedChange={onPersistedChange}
+            saveBeforeLockChange={saveBeforeLockChange}
+          />
 
           {/* Advanced: embedding details */}
           <section className="meta-section">

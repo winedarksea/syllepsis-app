@@ -6,6 +6,7 @@ function saverHarness() {
   const pendingPersists: Array<ReturnType<typeof deferred<boolean>>> = [];
   let editRevision = 0;
   const markClean = vi.fn();
+  const reportUnexpectedError = vi.fn();
   const persistLatestContent = vi.fn(() => {
     const pending = deferred<boolean>();
     pendingPersists.push(pending);
@@ -15,11 +16,13 @@ function saverHarness() {
     persistLatestContent,
     readEditRevision: () => editRevision,
     markClean,
+    reportUnexpectedError,
   });
   return {
     saver,
     persistLatestContent,
     markClean,
+    reportUnexpectedError,
     pendingPersists,
     edit: () => { editRevision += 1; },
   };
@@ -70,6 +73,8 @@ describe('createSerializedSaver', () => {
     harness.pendingPersists[0].reject(new Error('io'));
     await expect(save).resolves.toBe(false);
     expect(harness.markClean).not.toHaveBeenCalled();
+    // A throw breaks the "never throws" contract; it must still reach the user, not vanish.
+    expect(harness.reportUnexpectedError).toHaveBeenCalledWith(new Error('io'));
     // The queue is free again after a failure.
     void harness.saver.save();
     expect(harness.persistLatestContent).toHaveBeenCalledTimes(2);
