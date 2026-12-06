@@ -47,6 +47,12 @@ impl SyncProvider for ArmingRemote {
         }
         self.inner.get(path)
     }
+    fn current_fingerprint(
+        &self,
+        path: &str,
+    ) -> CoreResult<Option<crate::sync::provider::RemoteFingerprint>> {
+        self.inner.current_fingerprint(path)
+    }
     fn put_if_remote_unchanged(
         &self,
         path: &str,

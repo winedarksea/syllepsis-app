@@ -24,6 +24,12 @@ impl SyncProvider for EditDuringListRemote {
     fn get(&self, path: &str) -> CoreResult<Vec<u8>> {
         self.inner.get(path)
     }
+    fn current_fingerprint(
+        &self,
+        path: &str,
+    ) -> CoreResult<Option<crate::sync::provider::RemoteFingerprint>> {
+        self.inner.current_fingerprint(path)
+    }
     fn put_if_remote_unchanged(
         &self,
         path: &str,
@@ -315,6 +321,12 @@ impl SyncProvider for EscapingPathRemote {
     }
     fn get(&self, _path: &str) -> CoreResult<Vec<u8>> {
         Ok(b"bytes".to_vec())
+    }
+    fn current_fingerprint(
+        &self,
+        _path: &str,
+    ) -> CoreResult<Option<crate::sync::provider::RemoteFingerprint>> {
+        Ok(None)
     }
     fn put_if_remote_unchanged(
         &self,

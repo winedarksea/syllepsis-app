@@ -177,6 +177,13 @@ impl SyncProvider for OpenDalSyncProvider {
             .map_err(|e| syllepsis_core::CoreError::Sync(format!("opendal read {path}: {e}")))
     }
 
+    fn current_fingerprint(
+        &self,
+        path: &str,
+    ) -> syllepsis_core::CoreResult<Option<syllepsis_core::sync::RemoteFingerprint>> {
+        conditional_write::current_remote_fingerprint(&self.op, self.fingerprint_policy()?, path)
+    }
+
     fn put_if_remote_unchanged(
         &self,
         path: &str,

@@ -278,6 +278,12 @@ impl SyncProvider for TraversingRemote {
     fn get(&self, _path: &str) -> CoreResult<Vec<u8>> {
         Ok(b"pwned!!!".to_vec())
     }
+    fn current_fingerprint(
+        &self,
+        _path: &str,
+    ) -> CoreResult<Option<crate::sync::provider::RemoteFingerprint>> {
+        Ok(None)
+    }
     fn put_if_remote_unchanged(
         &self,
         _path: &str,

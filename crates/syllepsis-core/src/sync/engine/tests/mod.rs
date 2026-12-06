@@ -144,6 +144,7 @@ fn serialized_with_body(book: &Book, id: &crate::id::NoteId, body: &str) -> Stri
 mod basic;
 mod delete_safety;
 mod indexed;
+mod indexed_fingerprint_learning;
 mod indexed_preconditions;
 mod local_apply_gate;
 mod locked;

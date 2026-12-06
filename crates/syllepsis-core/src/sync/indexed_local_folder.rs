@@ -13,12 +13,13 @@ use crate::sync::cloud_index::{
     build_remote_listing, fragment_path, CloudIndexFragment, IndexEntry, ListedRemoteFile,
 };
 use crate::sync::folder_remote_files::{
-    delete_folder_file_if_unchanged, folder_fingerprint_from_metadata, put_folder_file_if_unchanged,
+    delete_folder_file_if_unchanged, folder_file_fingerprint, folder_fingerprint_from_metadata,
+    put_folder_file_if_unchanged,
 };
 use crate::sync::local_folder::content_revision;
 use crate::sync::provider::{
-    DeleteOutcome, PutOutcome, RemoteExpectation, RemoteListing, RemoteListingRequest,
-    SyncProvider, LOCAL_FOLDER_ID,
+    DeleteOutcome, PutOutcome, RemoteExpectation, RemoteFingerprint, RemoteListing,
+    RemoteListingRequest, SyncProvider, LOCAL_FOLDER_ID,
 };
 
 /// A change another device makes to the remote around the put of one path.
@@ -29,6 +30,8 @@ type ConcurrentRemoteChange = Box<dyn FnOnce() + Send>;
 enum ConcurrentChangeTiming {
     BeforePut,
     AfterPut,
+    /// After `list()` enumerated the files, before it downloads this one to price it.
+    BeforeListingDownload,
 }
 
 pub(crate) struct IndexedLocalFolderSync {
@@ -37,7 +40,8 @@ pub(crate) struct IndexedLocalFolderSync {
     get_count: Arc<AtomicUsize>,
     fail_next_publish: Arc<AtomicBool>,
     concurrent_change: Mutex<Option<(String, ConcurrentChangeTiming, ConcurrentRemoteChange)>>,
-    /// Behave like Drive/Dropbox: receipts carry no fingerprint tied to the bytes written.
+    /// Behave like Drive, Dropbox and the plain folder: receipts carry no fingerprint. Otherwise
+    /// receipts behave like OneDrive's, whose write response describes our own bytes.
     receipts_without_fingerprint: AtomicBool,
 }
 
@@ -54,8 +58,7 @@ impl IndexedLocalFolderSync {
         })
     }
 
-    /// Return receipts without a fingerprint, as a service whose write response cannot be tied to
-    /// the bytes written does.
+    /// Return receipts without a fingerprint, as Drive, Dropbox and the plain folder do.
     pub(crate) fn return_receipts_without_fingerprint(&self) {
         self.receipts_without_fingerprint
             .store(true, Ordering::SeqCst);
@@ -67,11 +70,26 @@ impl IndexedLocalFolderSync {
         path: impl Into<String>,
         change: impl FnOnce() + Send + 'static,
     ) {
-        *self.concurrent_change.lock().unwrap() = Some((
-            path.into(),
-            ConcurrentChangeTiming::AfterPut,
-            Box::new(change),
-        ));
+        self.arm_concurrent_change(path, ConcurrentChangeTiming::AfterPut, change);
+    }
+
+    /// Run `change` once, after `list()` enumerated `path` but before it downloads it: the listed
+    /// fingerprint and the hashed bytes then describe different versions.
+    pub(crate) fn change_remote_before_listing_download_of(
+        &self,
+        path: impl Into<String>,
+        change: impl FnOnce() + Send + 'static,
+    ) {
+        self.arm_concurrent_change(path, ConcurrentChangeTiming::BeforeListingDownload, change);
+    }
+
+    fn arm_concurrent_change(
+        &self,
+        path: impl Into<String>,
+        timing: ConcurrentChangeTiming,
+        change: impl FnOnce() + Send + 'static,
+    ) {
+        *self.concurrent_change.lock().unwrap() = Some((path.into(), timing, Box::new(change)));
     }
 
     /// A shared handle to the content-fetch counter, so a caller that has moved the provider into a
@@ -91,11 +109,7 @@ impl IndexedLocalFolderSync {
         path: impl Into<String>,
         change: impl FnOnce() + Send + 'static,
     ) {
-        *self.concurrent_change.lock().unwrap() = Some((
-            path.into(),
-            ConcurrentChangeTiming::BeforePut,
-            Box::new(change),
-        ));
+        self.arm_concurrent_change(path, ConcurrentChangeTiming::BeforePut, change);
     }
 
     fn full(&self, rel: &str) -> PathBuf {
@@ -132,6 +146,7 @@ impl SyncProvider for IndexedLocalFolderSync {
             request,
             |path| Ok(std::fs::read(self.full(path))?),
             |path| {
+                self.run_concurrent_change(path, ConcurrentChangeTiming::BeforeListingDownload);
                 self.get_count.fetch_add(1, Ordering::Relaxed);
                 Ok(content_revision(&std::fs::read(self.full(path))?))
             },
@@ -144,6 +159,10 @@ impl SyncProvider for IndexedLocalFolderSync {
             .map_err(|e| CoreError::Sync(format!("remote get {path}: {e}")))
     }
 
+    fn current_fingerprint(&self, path: &str) -> CoreResult<Option<RemoteFingerprint>> {
+        folder_file_fingerprint(&self.full(path))
+    }
+
     fn put_if_remote_unchanged(
         &self,
         path: &str,
@@ -153,8 +172,10 @@ impl SyncProvider for IndexedLocalFolderSync {
         self.run_concurrent_change(path, ConcurrentChangeTiming::BeforePut);
         let mut outcome = put_folder_file_if_unchanged(&self.full(path), path, bytes, expected)?;
         if let PutOutcome::Written(receipt) = &mut outcome {
-            if self.receipts_without_fingerprint.load(Ordering::SeqCst) {
-                receipt.remote_fingerprint = None;
+            // Like a OneDrive write response, this stat describes our bytes: only this double's
+            // hooks write the folder concurrently, and they run after it.
+            if !self.receipts_without_fingerprint.load(Ordering::SeqCst) {
+                receipt.remote_fingerprint = folder_file_fingerprint(&self.full(path))?;
             }
             self.run_concurrent_change(path, ConcurrentChangeTiming::AfterPut);
         }

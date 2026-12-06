@@ -180,10 +180,7 @@ impl SyncEngine {
                 continue;
             }
             remote_all.insert(entry.path.clone(), entry.revision.clone());
-            // A put whose receipt had no trustworthy fingerprint learns it here: the listed file
-            // was priced (downloaded and hashed, unless its fingerprint already matched) to the
-            // revision this device recorded, so the listed fingerprint is that revision's.
-            state.learn_remote_fingerprint(&entry.path, &entry.revision, &entry.remote_fingerprint);
+            self.learn_confirmed_remote_fingerprint(&entry, &mut state)?;
             listed_versions.insert(
                 entry.path,
                 ListedRemoteVersion {
@@ -303,15 +300,17 @@ impl SyncEngine {
                 report.deleted_remote.push(path);
             }
             SyncAction::Skip(path) => {
-                // Record state for an already-matching file (refreshing its fingerprint) so future
-                // passes recognize it as quiet without downloading it.
+                // Record state for an already-matching file. The listed fingerprint is not bound to
+                // the hashed revision here (the file may have changed between listing and pricing
+                // download), so only a fingerprint already recorded for this revision, possibly
+                // confirmed by `learn_confirmed_remote_fingerprint` this pass, is kept; otherwise
+                // the next pass learns it.
                 if let (Some(lh), Some(listed)) = (local.get(&path), self.listed_version(&path)) {
-                    state.mark_synced(
-                        &path,
-                        lh.clone(),
-                        listed.revision,
-                        Some(listed.remote_fingerprint),
-                    );
+                    let confirmed_fingerprint = state
+                        .get(&path)
+                        .filter(|synced| synced.remote_revision == listed.revision)
+                        .and_then(|synced| synced.remote_fingerprint.clone());
+                    state.mark_synced(&path, lh.clone(), listed.revision, confirmed_fingerprint);
                 }
                 report.skipped += 1;
             }
@@ -360,6 +359,7 @@ pub(super) mod conflict_copy;
 pub mod deferral;
 mod embedding_conflict;
 mod file_primitives;
+mod fingerprint_learning;
 mod index_publish;
 pub mod local_apply_gate;
 mod local_change_guard;

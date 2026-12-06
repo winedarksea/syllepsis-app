@@ -18,12 +18,13 @@ use sha2::{Digest, Sha256};
 
 use crate::error::{CoreError, CoreResult};
 use crate::sync::folder_remote_files::{
-    delete_folder_file_if_unchanged, folder_fingerprint_from_metadata, put_folder_file_if_unchanged,
+    delete_folder_file_if_unchanged, folder_file_fingerprint, folder_fingerprint_from_metadata,
+    put_folder_file_if_unchanged,
 };
 use crate::sync::paths::contained_join;
 use crate::sync::provider::{
-    DeleteOutcome, PutOutcome, RemoteEntry, RemoteExpectation, RemoteListing, RemoteListingRequest,
-    RemoteRevision, SyncProvider, LOCAL_FOLDER_ID,
+    DeleteOutcome, PutOutcome, RemoteEntry, RemoteExpectation, RemoteFingerprint, RemoteListing,
+    RemoteListingRequest, RemoteRevision, SyncProvider, LOCAL_FOLDER_ID,
 };
 use crate::sync::walk::walk_files_without_cycles;
 
@@ -99,6 +100,10 @@ impl SyncProvider for LocalFolderSync {
     fn get(&self, path: &str) -> CoreResult<Vec<u8>> {
         let full = self.full_path(path)?;
         fs::read(&full).map_err(|e| CoreError::Sync(format!("remote get {path}: {e}")))
+    }
+
+    fn current_fingerprint(&self, path: &str) -> CoreResult<Option<RemoteFingerprint>> {
+        folder_file_fingerprint(&self.full_path(path)?)
     }
 
     fn put_if_remote_unchanged(
@@ -266,7 +271,7 @@ mod tests {
     }
 
     #[test]
-    fn listing_and_put_receipt_report_the_same_fingerprint() {
+    fn put_receipt_claims_no_fingerprint_and_a_stat_matches_the_listing() {
         let dir = tempfile::tempdir().unwrap();
         let remote = LocalFolderSync::create(dir.path()).unwrap();
         let PutOutcome::Written(receipt) = remote
@@ -275,9 +280,10 @@ mod tests {
         else {
             panic!("absent path accepts a create");
         };
+        assert_eq!(receipt.remote_fingerprint, None);
         assert_eq!(
             Some(list(&remote)[0].remote_fingerprint.clone()),
-            receipt.remote_fingerprint
+            remote.current_fingerprint("a.md").unwrap()
         );
     }
 

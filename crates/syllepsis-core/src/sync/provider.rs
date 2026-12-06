@@ -77,6 +77,10 @@ pub trait SyncProvider: Send {
     /// Fetch the bytes at `path`.
     fn get(&self, path: &str) -> CoreResult<Vec<u8>>;
 
+    /// The fingerprint `path` has right now (as its listing would report it), or `None` if it
+    /// does not exist. Used to confirm a fingerprint before it is learned.
+    fn current_fingerprint(&self, path: &str) -> CoreResult<Option<RemoteFingerprint>>;
+
     /// Write `bytes` to `path` only if it still matches `expected`.
     fn put_if_remote_unchanged(
         &self,

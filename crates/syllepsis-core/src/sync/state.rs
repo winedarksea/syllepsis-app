@@ -103,26 +103,39 @@ impl SyncState {
         );
     }
 
-    /// A listing reported `remote_fingerprint` for `path` and the listed file was downloaded and
-    /// hashed to `hashed_revision`. If that is the revision already recorded, the fingerprint now
-    /// provably belongs to it and is recorded; nothing else about the record changes.
-    /// Returns whether the record changed.
+    /// Whether `remote_fingerprint` would be new information for `path`'s record, whose remote
+    /// revision is `listed_revision`: it identifies a stored version (the same test the read
+    /// side applies before trusting one) and differs from what is recorded.
+    pub fn could_learn_remote_fingerprint(
+        &self,
+        path: &str,
+        listed_revision: &str,
+        remote_fingerprint: &RemoteFingerprint,
+    ) -> bool {
+        remote_fingerprint.identifies_stored_version()
+            && self.files.get(path).is_some_and(|synced| {
+                synced.remote_revision == listed_revision
+                    && synced.remote_fingerprint.as_ref() != Some(remote_fingerprint)
+            })
+    }
+
+    /// Record `remote_fingerprint` for `path`, which the caller has bound to `listed_revision`:
+    /// the listing reported it, the file was then downloaded and hashed to that revision, and a
+    /// stat taken *after* the download still reports it, so all three describe the same version.
+    /// Only the fingerprint changes. Returns whether the record changed.
     pub fn learn_remote_fingerprint(
         &mut self,
         path: &str,
-        hashed_revision: &str,
+        listed_revision: &str,
         remote_fingerprint: &RemoteFingerprint,
     ) -> bool {
-        match self.files.get_mut(path) {
-            Some(synced)
-                if synced.remote_revision == hashed_revision
-                    && synced.remote_fingerprint.as_ref() != Some(remote_fingerprint) =>
-            {
-                synced.remote_fingerprint = Some(remote_fingerprint.clone());
-                true
-            }
-            _ => false,
+        if !self.could_learn_remote_fingerprint(path, listed_revision, remote_fingerprint) {
+            return false;
         }
+        if let Some(synced) = self.files.get_mut(path) {
+            synced.remote_fingerprint = Some(remote_fingerprint.clone());
+        }
+        true
     }
 
     /// Forget `path` (it was deleted on both sides).
@@ -174,6 +187,31 @@ mod tests {
         let loaded = SyncState::load(dir.path(), "local_folder").unwrap();
         assert_eq!(loaded.get("a.md").unwrap().remote_fingerprint, None);
         assert!(!loaded.index_publish_pending);
+    }
+
+    #[test]
+    fn only_a_version_identifying_fingerprint_of_the_recorded_revision_is_learned() {
+        let mut state = SyncState::new("local_folder");
+        state.mark_synced("a.md", "hash-a", "rev-a", None);
+        let size_only = RemoteFingerprint {
+            size: 3,
+            modified: None,
+            etag: None,
+        };
+        let identifying = RemoteFingerprint {
+            etag: Some("etag-a".into()),
+            ..size_only.clone()
+        };
+        assert!(!state.learn_remote_fingerprint("a.md", "rev-a", &size_only));
+        assert!(!state.learn_remote_fingerprint("a.md", "rev-other", &identifying));
+        assert!(!state.learn_remote_fingerprint("missing.md", "rev-a", &identifying));
+        assert!(state.learn_remote_fingerprint("a.md", "rev-a", &identifying));
+        assert_eq!(
+            state.get("a.md").unwrap().remote_fingerprint,
+            Some(identifying.clone())
+        );
+        assert_eq!(state.get("a.md").unwrap().local_hash, "hash-a");
+        assert!(!state.learn_remote_fingerprint("a.md", "rev-a", &identifying));
     }
 
     #[test]

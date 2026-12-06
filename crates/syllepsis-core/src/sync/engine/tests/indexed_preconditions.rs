@@ -10,12 +10,14 @@ use crate::sync::provider::LOCAL_FOLDER_ID;
 use crate::sync::state::SyncState;
 use crate::sync::{DeferralReason, DeferredSyncPath, CLOUD_INDEX_DIR};
 
-fn indexed_sync(device: &Device) -> SyncReport {
+pub(super) fn indexed_sync(device: &Device) -> SyncReport {
     device.indexed_engine().0.sync().unwrap()
 }
 
 /// Two devices in sync on one note, through the indexed remote.
-fn synced_note(body: &str) -> (tempfile::TempDir, Device, Device, crate::id::NoteId, String) {
+pub(super) fn synced_note(
+    body: &str,
+) -> (tempfile::TempDir, Device, Device, crate::id::NoteId, String) {
     let (tmp, a, b) = two_devices();
     let id = add_note(&a, "shared", body);
     indexed_sync(&a);
@@ -32,7 +34,7 @@ fn edit_remote_outside_syllepsis(device: &Device, id: &crate::id::NoteId, body: 
     bytes
 }
 
-fn save_body(device: &Device, id: &crate::id::NoteId, body: &str) -> Vec<u8> {
+pub(super) fn save_body(device: &Device, id: &crate::id::NoteId, body: &str) -> Vec<u8> {
     device.book.store.refresh().unwrap();
     let mut note = device.book.store.read_note(id).unwrap();
     note.body = body.into();
@@ -40,7 +42,7 @@ fn save_body(device: &Device, id: &crate::id::NoteId, body: &str) -> Vec<u8> {
     std::fs::read(note_file(&device.book, id)).unwrap()
 }
 
-fn synced_record(device: &Device, rel: &str) -> Option<crate::sync::SyncedFile> {
+pub(super) fn synced_record(device: &Device, rel: &str) -> Option<crate::sync::SyncedFile> {
     SyncState::load(&device.book.root, LOCAL_FOLDER_ID)
         .unwrap()
         .get(rel)
@@ -296,77 +298,6 @@ fn refused_merge_put_leaves_local_untouched_and_unmarked() {
             "third edit, from elsewhere".to_string()
         ]
     );
-}
-
-/// B pushes a local edit while another writer lands on the remote right after B's put. With
-/// receipts tied to B's bytes (folder) or carrying no fingerprint (Drive/Dropbox), the next pass
-/// must not mistake the foreign version for B's: it pulls it, and the foreign edit survives.
-fn foreign_write_right_after_our_put_survives(receipts_without_fingerprint: bool) {
-    let (_tmp, a, b, id, rel) = synced_note("original body");
-    save_body(&b, &id, "local edit on B");
-    let foreign = serialized_with_body(&a.book, &id, "foreign edit landing after B's put, longer");
-    let remote_note = b.remote.join(&rel);
-    let provider = b.indexed_provider();
-    if receipts_without_fingerprint {
-        provider.return_receipts_without_fingerprint();
-    }
-    let written_after_put = foreign.clone();
-    provider.change_remote_after_put_of(rel.clone(), move || {
-        std::fs::write(remote_note, written_after_put).unwrap()
-    });
-    let pushing = b.indexed_engine_over(provider).sync().unwrap();
-    assert!(pushing.pushed.contains(&rel), "{pushing:?}");
-
-    let next = indexed_sync(&b);
-
-    assert!(next.pulled.contains(&rel), "{next:?}");
-    b.book.store.refresh().unwrap();
-    assert_eq!(
-        body_of(&b.book, &id),
-        "foreign edit landing after B's put, longer"
-    );
-    assert_eq!(
-        std::fs::read_to_string(b.remote.join(&rel)).unwrap(),
-        foreign
-    );
-}
-
-#[test]
-fn foreign_write_right_after_a_folder_put_is_pulled_not_trusted() {
-    foreign_write_right_after_our_put_survives(false);
-}
-
-#[test]
-fn foreign_write_right_after_a_put_without_receipt_fingerprint_is_pulled() {
-    foreign_write_right_after_our_put_survives(true);
-}
-
-#[test]
-fn a_receipt_without_fingerprint_is_learned_by_the_next_pass_then_trusted() {
-    let (_tmp, _a, b, id, rel) = synced_note("original body");
-    save_body(&b, &id, "local edit on B");
-    let provider = b.indexed_provider();
-    provider.return_receipts_without_fingerprint();
-    let pushing = b.indexed_engine_over(provider).sync().unwrap();
-    assert!(pushing.pushed.contains(&rel), "{pushing:?}");
-    let pushed_record = synced_record(&b, &rel).unwrap();
-    assert_eq!(pushed_record.remote_fingerprint, None);
-
-    let (engine, fetched) = b.indexed_engine();
-    let learning = engine.sync().unwrap();
-    assert!(
-        learning.is_noop(),
-        "learning marks nothing else: {learning:?}"
-    );
-    assert!(fetched.load(std::sync::atomic::Ordering::Relaxed) >= 1);
-    let learned = synced_record(&b, &rel).unwrap();
-    assert!(learned.remote_fingerprint.is_some());
-    assert_eq!(learned.remote_revision, pushed_record.remote_revision);
-    assert_eq!(learned.local_hash, pushed_record.local_hash);
-
-    let (engine, fetched) = b.indexed_engine();
-    assert!(engine.sync().unwrap().is_noop());
-    assert_eq!(fetched.load(std::sync::atomic::Ordering::Relaxed), 0);
 }
 
 #[test]
