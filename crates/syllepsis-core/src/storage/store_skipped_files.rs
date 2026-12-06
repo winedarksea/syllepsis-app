@@ -39,7 +39,8 @@ pub(super) fn scan_frontmatter_files<T>(
 }
 
 /// A skipped world file is invisible to `worlds()`, so a create or update that reuses its id would
-/// silently replace the user's unreadable file. Refuse instead; a missing file is fine.
+/// silently replace the user's unreadable file. Refuse when the file is unreadable at write time
+/// (a missing file is fine); this is a check, not a lock against concurrent writers.
 pub(super) fn refuse_to_overwrite_unreadable_world_file(path: &Path) -> CoreResult<()> {
     let content = match fs::read_to_string(path) {
         Ok(content) => content,
@@ -84,18 +85,21 @@ impl FsNoteStore {
         issues
     }
 
-    /// Book-relative paths of `_categories/`, `_commentary/` and `_worlds/` files skipped on their
-    /// last scan.
-    pub fn skipped_frontmatter_file_paths(&self) -> Vec<String> {
-        [
-            &self.category_scan_issues,
-            &self.commentary_scan_issues,
-            &self.world_scan_issues,
-        ]
-        .into_iter()
-        .flat_map(cloned_issues)
-        .map(|issue| issue.path)
-        .collect()
+    /// Book-relative paths of `_categories/` files skipped on the last `categories()` scan.
+    pub fn category_scan_issue_paths(&self) -> Vec<String> {
+        cloned_issues(&self.category_scan_issues)
+            .into_iter()
+            .map(|issue| issue.path)
+            .collect()
+    }
+
+    /// Book-relative paths of `_commentary/` and `_worlds/` files skipped on their last scan.
+    pub fn commentary_and_world_scan_issue_paths(&self) -> Vec<String> {
+        [&self.commentary_scan_issues, &self.world_scan_issues]
+            .into_iter()
+            .flat_map(cloned_issues)
+            .map(|issue| issue.path)
+            .collect()
     }
 
     /// Every commentary object in `_commentary/`. Files that fail to load are skipped and

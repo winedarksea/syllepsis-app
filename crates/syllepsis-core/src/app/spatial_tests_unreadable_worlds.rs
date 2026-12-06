@@ -1,5 +1,5 @@
-//! A world file that fails to parse is skipped by `list_worlds`, so creating a world must never
-//! reuse its id and overwrite the user's unreadable file.
+//! A world file that fails to parse is skipped by `list_worlds`, so creating a world must not reuse
+//! its id: the store refuses to overwrite a file unreadable at write time (a check, not a lock).
 
 use super::*;
 
@@ -33,7 +33,8 @@ fn creating_an_image_world_named_like_an_unreadable_world_file_keeps_that_file()
     )
     .unwrap();
 
-    assert_ne!(world.id, "floor");
+    assert_eq!(world.id, "floor-2");
+    assert!(list_worlds(&book).unwrap().contains(&world));
     assert_eq!(
         std::fs::read_to_string(&floor_path).unwrap(),
         UNREADABLE_WORLD_BYTES

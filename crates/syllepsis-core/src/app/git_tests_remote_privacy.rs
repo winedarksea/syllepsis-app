@@ -252,16 +252,12 @@ fn unparseable_note_file_is_withheld_from_git() {
 }
 
 #[test]
-fn unparseable_category_commentary_and_world_files_are_withheld_from_git() {
+fn unparseable_commentary_and_world_files_are_withheld_from_git() {
     let Some((_dir, book)) = book_in_own_repository() else {
         return;
     };
     let broken_bytes = "---\nid: [unclosed\n---\nmaybe private\n";
-    let skipped_files = [
-        "_worlds/broken.md",
-        "_categories/broken.md",
-        "_commentary/broken.md",
-    ];
+    let skipped_files = ["_worlds/broken.md", "_commentary/broken.md"];
     for relative in skipped_files {
         let path = book.root.join(relative);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -275,4 +271,29 @@ fn unparseable_category_commentary_and_world_files_are_withheld_from_git() {
             "got: {withheld:?}"
         );
     }
+}
+
+#[test]
+fn commit_is_refused_while_a_category_file_is_unreadable_and_its_note_stays_uncommitted() {
+    let Some((_dir, book)) = book_in_own_repository() else {
+        return;
+    };
+    let mut note = saved_note(&book, "Tagged", "maybe private");
+    note.categories = vec!["broken".to_string()];
+    book.save_note(&note).unwrap();
+    let note_file = layout::note_filename(&note.id);
+    // Its `exclude_from_publish` flag, which would withhold the tagged note, cannot be read.
+    let category_path = layout::categories_dir(&book.root).join("broken.md");
+    std::fs::create_dir_all(category_path.parent().unwrap()).unwrap();
+    std::fs::write(&category_path, "---\nname: [unclosed\n---\n").unwrap();
+
+    let refused =
+        git_stage_commit_with_bin(&book, "git", std::slice::from_ref(&note_file), "publish");
+
+    let error = refused.expect_err("an unreadable category must refuse the publish");
+    assert!(
+        error.to_string().contains("_categories/broken.md"),
+        "{error}"
+    );
+    assert!(!tracked_files(&book.root).contains(&note_file));
 }

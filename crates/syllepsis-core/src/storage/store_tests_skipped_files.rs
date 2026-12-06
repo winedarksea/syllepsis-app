@@ -94,7 +94,7 @@ fn load_issues_excluding_worlds_omits_only_world_files() {
     assert_eq!(store.load_issues().len(), 1);
     assert!(store.load_issues_excluding_worlds().is_empty());
     assert_eq!(
-        store.skipped_frontmatter_file_paths(),
+        store.commentary_and_world_scan_issue_paths(),
         vec!["_worlds/broken.md".to_string()]
     );
 }

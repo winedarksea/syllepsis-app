@@ -120,3 +120,17 @@ fn delete_category_is_refused_for_a_broken_note_added_after_the_last_scan() {
     );
     assert!(declared_category_names(&book).contains(&"orphan".to_string()));
 }
+
+#[test]
+fn delete_category_is_not_blocked_by_an_unreadable_world_file() {
+    let (_dir, book) = book();
+    create_category(&book, Category::new("unused")).unwrap();
+    let worlds_dir = crate::storage::layout::worlds_dir(&book.root);
+    std::fs::create_dir_all(&worlds_dir).unwrap();
+    std::fs::write(worlds_dir.join("broken.md"), "---\nid: [unclosed\n---\n").unwrap();
+    book.store.refresh().unwrap();
+
+    delete_category(&book, "unused").unwrap();
+
+    assert!(!declared_category_names(&book).contains(&"unused".to_string()));
+}
