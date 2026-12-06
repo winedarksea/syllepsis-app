@@ -28,6 +28,7 @@ pub fn set_note_private(
 ) -> Result<NoteDto, String> {
     with_book!(state, book, {
         let updated = app::set_note_private(book, &id, private).map_err(|e| e.to_string())?;
+        crate::commands::publish::refresh_git_exclusion_after_flag_change(book)?;
         state.invalidate_graph_corpus();
         Ok(updated)
     })
@@ -72,7 +73,10 @@ pub fn set_note_exclude_from_publish(
     exclude: bool,
 ) -> Result<NoteDto, String> {
     with_book!(state, book, {
-        app::set_note_exclude_from_publish(book, &id, exclude).map_err(|e| e.to_string())
+        let updated =
+            app::set_note_exclude_from_publish(book, &id, exclude).map_err(|e| e.to_string())?;
+        crate::commands::publish::refresh_git_exclusion_after_flag_change(book)?;
+        Ok(updated)
     })
 }
 
@@ -112,6 +116,7 @@ pub fn set_category_private(
 ) -> Result<(), String> {
     with_book!(state, book, {
         app::set_category_private(book, &name, private).map_err(|e| e.to_string())?;
+        crate::commands::publish::refresh_git_exclusion_after_flag_change(book)?;
         state.invalidate_graph_corpus();
         Ok(())
     })
@@ -153,7 +158,9 @@ pub fn set_category_exclude_from_publish(
     exclude: bool,
 ) -> Result<(), String> {
     with_book!(state, book, {
-        app::set_category_exclude_from_publish(book, &name, exclude).map_err(|e| e.to_string())
+        app::set_category_exclude_from_publish(book, &name, exclude).map_err(|e| e.to_string())?;
+        crate::commands::publish::refresh_git_exclusion_after_flag_change(book)?;
+        Ok(())
     })
 }
 

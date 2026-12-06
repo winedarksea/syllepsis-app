@@ -192,6 +192,12 @@ impl FsNoteStore {
             .unwrap_or_else(|_| path.display().to_string())
     }
 
+    /// Book-relative, `/`-separated path of the file currently holding note `id`, if indexed. Used
+    /// where the real location matters more than the default `{id}.md` (git exclusion).
+    pub fn note_relative_path(&self, id: &NoteId) -> Option<String> {
+        self.path_for(id).map(|path| self.relative_path(&path))
+    }
+
     fn path_for(&self, id: &NoteId) -> Option<PathBuf> {
         self.index
             .read()
