@@ -11,6 +11,7 @@ use std::collections::HashMap;
 use std::sync::LazyLock;
 
 use crate::app::dto::NoteDto;
+use crate::crdt::CrdtBackend as _;
 use crate::embeddings::repository::configured_model_fingerprint;
 use crate::embeddings::{read_sidecar, StoredEmbedding};
 use crate::error::{CoreError, CoreResult};
@@ -24,11 +25,14 @@ use crate::model::{
 use crate::publish;
 use crate::sort::{self, RenderItem};
 use crate::storage::{layout, write_atomic, Book, NoteStore};
+use crdt_sidecar::{load_stored_crdt_sidecar, warn_unreadable_crdt_sidecar, StoredCrdtSidecar};
 use pulldown_cmark::Options;
 use regex::Regex;
 
 mod category_maintenance;
+pub(crate) mod crdt_sidecar;
 mod merge_split;
+mod pin_locked_save;
 mod table_csv;
 
 use category_maintenance::{
@@ -37,6 +41,7 @@ use category_maintenance::{
 };
 pub use category_maintenance::{create_category, delete_category};
 pub use merge_split::{merge_notes, split_note, MergeNotesRequest, SplitNoteRequest};
+pub use pin_locked_save::refuse_stale_pin_locked_editor_save;
 use table_csv::{empty_table_grid, encode_csv};
 pub use table_csv::{read_table_data, save_table_data};
 
@@ -626,9 +631,11 @@ pub fn update_note(book: &Book, dto: NoteDto) -> CoreResult<NoteDto> {
         note.body = stored.body.clone();
     }
     // Remove categories that existed only because of a body #tag that has since been deleted.
-    // A PIN-locked body is ciphertext, so it has no tags to compare or fold in.
+    // A PIN-locked body is ciphertext, so it has no tags to compare or fold in. The stored side
+    // also counts tags inside code: builds before code masking derived categories from them
+    // (`#include` in a fence), and this is what lets the next save drop those.
     if !stored.is_pin_locked() {
-        let old_body_cats = dialect::extract_categories(&stored.body);
+        let old_body_cats = dialect::extract_categories_including_code_regions(&stored.body);
         let new_body_cats = dialect::extract_categories(&note.body);
         let dropped: Vec<String> = old_body_cats
             .into_iter()
@@ -687,8 +694,14 @@ fn reconcile_crdt_on_save(
     // Load the real sidecar (never a text-rebuilt stand-in) so this device's Loro peer continues
     // its own op counter: a rebuilt history reuses (peer, counter) ids that other replicas already
     // hold with different content, and their later merges silently drop or misplace ops.
-    let mut live_doc =
-        load_or_rebuild_sidecar(backend.as_ref(), &actor, &sidecar_path, &stored.body)?;
+    let mut live_doc = match load_stored_crdt_sidecar(backend.as_ref(), &actor, &sidecar_path)? {
+        StoredCrdtSidecar::Loaded(doc) => doc,
+        StoredCrdtSidecar::Missing => backend.new_document(&actor, &stored.body),
+        StoredCrdtSidecar::Unreadable(error) => {
+            warn_unreadable_crdt_sidecar(&sidecar_path, &error, "the note text is still saved");
+            return Ok(());
+        }
+    };
     live_doc.set_text(&note.body);
     write_atomic(&sidecar_path, &live_doc.snapshot()?)?;
     Ok(())
@@ -755,8 +768,15 @@ fn three_way_merge_stale_save(
 fn refresh_pin_locked_sidecar(book: &Book, note: &Note) -> CoreResult<()> {
     let actor = crate::sync::actor_id_for(&book.root)?;
     let sidecar_path = layout::crdt_sidecar_path(&book.root, &note.id);
-    let mut doc =
-        load_or_rebuild_sidecar(&crate::crdt::LwwBackend, &actor, &sidecar_path, &note.body)?;
+    let backend = crate::crdt::LwwBackend;
+    let mut doc = match load_stored_crdt_sidecar(&backend, &actor, &sidecar_path)? {
+        StoredCrdtSidecar::Loaded(doc) => doc,
+        StoredCrdtSidecar::Missing => backend.new_document(&actor, &note.body),
+        StoredCrdtSidecar::Unreadable(error) => {
+            warn_unreadable_crdt_sidecar(&sidecar_path, &error, "the note text is still saved");
+            return Ok(());
+        }
+    };
     doc.set_text(&note.body);
     write_atomic(&sidecar_path, &doc.snapshot()?)
 }
@@ -770,23 +790,6 @@ fn sha256_hex_of_parts(parts: &[&str]) -> String {
         hasher.update(part.as_bytes());
     }
     format!("{:x}", hasher.finalize())
-}
-
-/// Load the note's CRDT sidecar, or seed a fresh one from `fallback_text` if it's absent or
-/// corrupt (markdown is always the source of truth — see the sync engine's identical fallback).
-fn load_or_rebuild_sidecar(
-    backend: &dyn crate::crdt::CrdtBackend,
-    actor: &crate::crdt::ActorId,
-    sidecar_path: &std::path::Path,
-    fallback_text: &str,
-) -> CoreResult<Box<dyn crate::crdt::NoteCrdt>> {
-    if sidecar_path.exists() {
-        Ok(backend
-            .load_document(actor, &std::fs::read(sidecar_path)?)
-            .unwrap_or_else(|_| backend.new_document(actor, fallback_text)))
-    } else {
-        Ok(backend.new_document(actor, fallback_text))
-    }
 }
 
 /// Metadata-only workflow status update for Kanban interactions. This avoids sending a stale body
@@ -850,8 +853,13 @@ pub fn fork_note(book: &Book, id: &str) -> CoreResult<NoteDto> {
 /// Permanently delete a note. (The "mark for deletion" delay and purge are Phase 6; the
 /// `lifecycle.marked_for_deletion_at` field already exists to support it.)
 pub fn delete_note(book: &Book, id: &str) -> CoreResult<()> {
+    let note_id = NoteId::parse(id)?;
+    // Refuse a duplicated id before the commentary goes: the store's own delete rescans and
+    // refuses too, but by then the note's commentary would already be gone.
+    book.store.refresh()?;
+    book.store.indexed_note_file_path(&note_id)?;
     crate::app::commentary::delete_parent_commentary_now(book, id)?;
-    book.delete_note(&NoteId::parse(id)?)
+    book.delete_note(&note_id)
 }
 
 pub fn note_token_count_from_shared_tokenizer(text: &str) -> NoteTokenCount {

@@ -172,6 +172,15 @@ pub fn update_note(state: State<AppState>, note: NoteDto) -> Result<NoteDto, Str
                     session.touch(std::time::SystemTime::now());
                     key
                 };
+                // Locked notes skip core's CRDT stale-save merge (ciphertext), so a stale editor
+                // must be caught here, where the key can decrypt the stored body.
+                app::refuse_stale_pin_locked_editor_save(
+                    &stored,
+                    &note.body,
+                    note.baseline_body.as_deref(),
+                    &key,
+                )
+                .map_err(|e| e.to_string())?;
                 let mut ciphertext_note = stored.clone();
                 syllepsis_core::pinlock::encrypt_for_save(
                     &mut ciphertext_note,

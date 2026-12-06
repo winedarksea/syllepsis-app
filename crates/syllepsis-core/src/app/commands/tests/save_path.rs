@@ -8,7 +8,7 @@ use crate::app::pinlock::{set_book_pin, set_note_pin_locked};
 use crate::pinlock::{decrypt_note, encrypt_for_save, BookKey};
 
 /// A saved note with `body`, then PIN-locked. Returns the note id and the book key.
-fn pin_locked_note_with_body(book: &Book, body: &str) -> (String, BookKey) {
+pub(super) fn pin_locked_note_with_body(book: &Book, body: &str) -> (String, BookKey) {
     let key = set_book_pin(book, "1234", None).unwrap();
     let mut dto = create_note(book, ObjectType::Note, "Diary", None).unwrap();
     dto.body = body.to_string();
@@ -19,7 +19,7 @@ fn pin_locked_note_with_body(book: &Book, body: &str) -> (String, BookKey) {
 
 /// What the tauri boundary sends for an unlocked PIN-locked note: the stored DTO re-encrypted
 /// for `new_body`, with the editor's plaintext `baseline_body`.
-fn editor_save_of_locked_note(
+pub(super) fn editor_save_of_locked_note(
     book: &Book,
     id: &str,
     new_body: &str,
@@ -38,7 +38,7 @@ fn editor_save_of_locked_note(
     dto
 }
 
-fn stored_plaintext_body(book: &Book, id: &str, key: &BookKey) -> String {
+pub(super) fn stored_plaintext_body(book: &Book, id: &str, key: &BookKey) -> String {
     let stored = book.store.read_note(&NoteId::parse(id).unwrap()).unwrap();
     decrypt_note(&stored, key).unwrap().body
 }

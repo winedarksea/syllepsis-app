@@ -61,8 +61,8 @@ fn split_of_a_fact_check_gated_note_is_refused_and_creates_no_second_note() {
 }
 
 /// The second note can only be created at the book root, while the first note keeps its own
-/// subfolder. A read-only root therefore fails the second note's save but not the first's, which
-/// is exactly the order that used to truncate the first note and then lose the tail.
+/// subfolder. A read-only root therefore makes `new_note` fail before either save runs (the
+/// rollback paths are covered by the injected-failure tests below); the original stays whole.
 #[cfg(unix)]
 #[test]
 fn split_that_cannot_create_the_second_note_keeps_the_whole_original_body() {
@@ -150,4 +150,66 @@ fn note_neighbors_never_return_a_pin_locked_neighbours_ciphertext_summary() {
 
     assert_eq!(next.id, second.id);
     assert_eq!(next.summary, "");
+}
+
+/// A direct merge/split has no proposal time to wait from, so the refusal must not promise a
+/// retry time (it used to move forward on every attempt and never arrive).
+#[test]
+fn unlock_delay_refusal_of_a_direct_merge_promises_no_retry_time() {
+    let (_dir, book) = book();
+    let target = note_with_body(&book, "target", "protected text");
+    let source = note_with_body(&book, "source", "incoming text");
+    crate::app::lifecycle::set_note_lock(&book, &target.id, LockMode::UnlockDelay).unwrap();
+    let request = MergeNotesRequest {
+        target_note_id: target.id.clone(),
+        source_note_ids: vec![source.id.clone()],
+    };
+
+    let first = merge_notes(&book, request.clone()).unwrap_err().to_string();
+    let second = merge_notes(&book, request).unwrap_err().to_string();
+
+    assert_eq!(first, second);
+    assert!(!first.contains("merged after"), "{first}");
+    assert!(first.contains("proposal"), "{first}");
+}
+
+/// Split the "head text. tail text." note, failing the `failing_save_number`-th save (1 = the
+/// second note's filled-in save, 2 = truncating the first note).
+fn split_with_failing_save(failing_save_number: usize) -> (tempfile::TempDir, Book, String) {
+    let (dir, book) = book();
+    let note = note_with_body(&book, "whole", "head text. tail text.");
+    let mut save_count = 0;
+    let result = merge_split::split_note_saving_with(
+        &book,
+        SplitNoteRequest {
+            note_id: note.id.clone(),
+            split_at: 10,
+            second_title: Some("tail".into()),
+        },
+        |book, note| {
+            save_count += 1;
+            if save_count == failing_save_number {
+                return Err(CoreError::InvalidBook("injected save failure".into()));
+            }
+            book.save_note(note)
+        },
+    );
+    assert!(result.is_err(), "{result:?}");
+    (dir, book, note.id)
+}
+
+#[test]
+fn split_whose_second_note_save_fails_keeps_the_original_and_removes_the_empty_note() {
+    let (_dir, book, id) = split_with_failing_save(1);
+
+    assert_eq!(stored_body(&book, &id), "head text. tail text.");
+    assert_eq!(book.store.read_all_notes().unwrap().len(), 1);
+}
+
+#[test]
+fn split_whose_first_note_save_fails_keeps_the_original_and_removes_the_second_note() {
+    let (_dir, book, id) = split_with_failing_save(2);
+
+    assert_eq!(stored_body(&book, &id), "head text. tail text.");
+    assert_eq!(book.store.read_all_notes().unwrap().len(), 1);
 }
