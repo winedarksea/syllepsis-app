@@ -4,9 +4,17 @@
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+// Operational constants of the search API server. Not persisted in `search-api.json`: they are
+// tuning, not user settings.
 
 /// Bearer token length before encoding (256 bits).
 const SEARCH_API_TOKEN_BYTES: usize = 32;
+
+/// How long `ServerHandle::stop()` lets in-flight requests finish before aborting the server
+/// task. A search can wait behind a long local generation, and a restart must not hang on it.
+pub const SEARCH_API_GRACEFUL_SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(5);
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SearchApiConfig {

@@ -6,6 +6,11 @@
 //! This module is that single combination, so search corpus, index pruning, and the query API
 //! cannot drift apart. A flag is inherited by subcategories (a subsection is part of its chapter),
 //! matching pack export and publish withholding.
+//!
+//! Fail closed on unreadable category files: a `_categories/{name}.md` that exists but does not
+//! parse has unknown flags, so `{name}` and every category below it count as both hidden and
+//! excluded from search until the file reads again. Publish and git refuse outright instead
+//! ([`crate::app::publish`]); search and the API stay usable for everything else.
 
 use std::collections::{HashMap, HashSet};
 
@@ -21,14 +26,24 @@ pub struct CategoryPrivacyFlags {
 
 impl CategoryPrivacyFlags {
     pub fn from_categories(categories: &[Category]) -> Self {
+        Self::from_categories_and_unreadable_names(categories, &HashSet::new())
+    }
+
+    /// `unreadable_category_names`: names whose category file exists but could not be read. They
+    /// and their descendants are withheld as if both hidden and excluded from search.
+    pub fn from_categories_and_unreadable_names(
+        categories: &[Category],
+        unreadable_category_names: &HashSet<String>,
+    ) -> Self {
+        let flagged_names = |is_flagged: fn(&Category) -> bool| {
+            let mut names =
+                names_flagged_through_ancestry(categories, unreadable_category_names, is_flagged);
+            names.extend(unreadable_category_names.iter().cloned());
+            names
+        };
         Self {
-            hidden_category_names: names_flagged_through_ancestry(categories, |category| {
-                category.hidden
-            }),
-            search_excluded_category_names: names_flagged_through_ancestry(
-                categories,
-                |category| category.exclude_from_search,
-            ),
+            hidden_category_names: flagged_names(|category| category.hidden),
+            search_excluded_category_names: flagged_names(|category| category.exclude_from_search),
         }
     }
 
@@ -89,10 +104,12 @@ fn note_has_any_category_in(note: &Note, flagged_category_names: &HashSet<String
             .any(|name| flagged_category_names.contains(name))
 }
 
-/// Every category for which `is_flagged` holds on itself or on an ancestor via `parent`.
-/// Cycle-safe: a parent loop ends the walk without flagging.
+/// Every category for which `is_flagged` holds on itself or on an ancestor via `parent`, or whose
+/// own name or an ancestor's is unreadable (flags unknown). Cycle-safe: a parent loop ends the
+/// walk without flagging.
 fn names_flagged_through_ancestry(
     categories: &[Category],
+    unreadable_category_names: &HashSet<String>,
     is_flagged: impl Fn(&Category) -> bool,
 ) -> HashSet<String> {
     let category_by_name: HashMap<&str, &Category> = categories
@@ -105,16 +122,17 @@ fn names_flagged_through_ancestry(
             let mut visited: HashSet<&str> = HashSet::new();
             let mut current = Some(*category);
             while let Some(category) = current {
-                if is_flagged(category) {
+                if is_flagged(category) || unreadable_category_names.contains(&category.name) {
                     return true;
                 }
                 if !visited.insert(category.name.as_str()) {
                     return false;
                 }
-                current = category
-                    .parent
-                    .as_deref()
-                    .and_then(|parent| category_by_name.get(parent).copied());
+                let parent_name = category.parent.as_deref();
+                if parent_name.is_some_and(|parent| unreadable_category_names.contains(parent)) {
+                    return true;
+                }
+                current = parent_name.and_then(|parent| category_by_name.get(parent).copied());
             }
             false
         })

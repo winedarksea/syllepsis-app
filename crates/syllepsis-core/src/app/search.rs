@@ -56,10 +56,27 @@ fn searchable_notes(book: &Book, visibility: NoteVisibility) -> CoreResult<Vec<N
 }
 
 /// The book's category `hidden`/`exclude_from_search` flags, resolved through category ancestry.
-/// Every search, index and REST/MCP read path takes its note gate from this.
+/// Every search, index and REST/MCP read path takes its note gate from this. A category whose file
+/// exists but did not parse is withheld (with its descendants) until it reads again: its flags
+/// are unknown, and a corrupted hidden category must not turn its notes public.
 pub fn category_privacy_flags(book: &Book) -> CoreResult<CategoryPrivacyFlags> {
-    Ok(CategoryPrivacyFlags::from_categories(
-        &book.store.categories()?,
+    let categories = book.store.categories()?;
+    // Read right after the scan above, which refreshed it. `{name}.md` is the exact filename
+    // contract (`layout::category_filename`), so the stem is the category name.
+    let unreadable_category_names: HashSet<String> = book
+        .store
+        .category_scan_issue_paths()
+        .iter()
+        .filter_map(|path| {
+            std::path::Path::new(path)
+                .file_stem()
+                .and_then(|stem| stem.to_str())
+                .map(str::to_string)
+        })
+        .collect();
+    Ok(CategoryPrivacyFlags::from_categories_and_unreadable_names(
+        &categories,
+        &unreadable_category_names,
     ))
 }
 

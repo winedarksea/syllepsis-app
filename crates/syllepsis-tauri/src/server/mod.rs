@@ -21,11 +21,10 @@ use axum::{
 };
 use std::net::TcpListener;
 use std::sync::Arc;
-use std::time::Duration;
 use tauri::{async_runtime::JoinHandle, AppHandle};
 use tokio::sync::oneshot;
 
-use crate::search_api_config::SearchApiConfig;
+use crate::search_api_config::{SearchApiConfig, SEARCH_API_GRACEFUL_SHUTDOWN_TIMEOUT};
 
 /// Shared state accessible by all axum handlers.
 #[derive(Clone)]
@@ -35,10 +34,6 @@ pub struct ApiState {
     pub token: Arc<String>,
 }
 
-/// How long `stop()` lets in-flight requests finish before aborting the server task. A search
-/// can wait behind a long local generation, and a restart must not hang on it.
-const GRACEFUL_SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(5);
-
 /// Held by the caller to stop the server.
 pub struct ServerHandle {
     shutdown_tx: oneshot::Sender<()>,
@@ -47,7 +42,7 @@ pub struct ServerHandle {
 
 impl ServerHandle {
     /// Signal shutdown and wait until the server task has ended (aborting it after
-    /// [`GRACEFUL_SHUTDOWN_TIMEOUT`]). Only then is the port free: rebinding right after a bare
+    /// [`SEARCH_API_GRACEFUL_SHUTDOWN_TIMEOUT`]). Only then is the port free: rebinding right after a bare
     /// signal raced the old listener and failed with EADDRINUSE.
     pub async fn stop(self) {
         let ServerHandle {
@@ -55,7 +50,7 @@ impl ServerHandle {
             mut server_task,
         } = self;
         let _ = shutdown_tx.send(());
-        if tokio::time::timeout(GRACEFUL_SHUTDOWN_TIMEOUT, &mut server_task)
+        if tokio::time::timeout(SEARCH_API_GRACEFUL_SHUTDOWN_TIMEOUT, &mut server_task)
             .await
             .is_err()
         {

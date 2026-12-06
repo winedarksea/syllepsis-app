@@ -78,8 +78,8 @@ pub async fn regenerate_search_api_token(
 }
 
 /// Start the server; when that fails, persist `enabled = false` before returning the error, so
-/// settings never show the API as on while nothing is listening.
-fn start_or_record_disabled(
+/// settings never show the API as on while nothing is listening. Also used by the boot path.
+pub(crate) fn start_or_record_disabled(
     app: AppHandle,
     dir: &std::path::Path,
     cfg: &mut SearchApiConfig,

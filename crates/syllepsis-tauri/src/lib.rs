@@ -127,14 +127,18 @@ pub fn run() {
             }
             // Start the search API server if it was enabled when the app was last quit.
             if let Ok(app_data_dir) = app.path().app_data_dir() {
-                let cfg = search_api_config::SearchApiConfig::load(&app_data_dir);
+                let mut cfg = search_api_config::SearchApiConfig::load(&app_data_dir);
                 if cfg.enabled {
-                    use std::sync::Arc;
                     let app_handle = app.handle().clone();
                     tauri::async_runtime::spawn(async move {
                         let state = app_handle.state::<AppState>();
                         let mut running_server = state.search_api_server.lock().await;
-                        match server::start(app_handle.clone(), Arc::new(cfg)) {
+                        // A failed start records the API as off, so settings never claim it runs.
+                        match commands::serve::start_or_record_disabled(
+                            app_handle.clone(),
+                            &app_data_dir,
+                            &mut cfg,
+                        ) {
                             Ok(handle) => {
                                 running_server.replace(handle);
                             }

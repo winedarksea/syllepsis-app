@@ -23,6 +23,8 @@ fn local_category_exists(book: &Book, name: &str) -> CoreResult<bool> {
     match book.store.read_category(name) {
         Ok(_) => Ok(true),
         Err(CoreError::NotFound(_)) => Ok(false),
+        // An invalid name (from `layout::category_filename`) is not an existing file: pass it on.
+        Err(error @ CoreError::InvalidId(_)) => Err(error),
         Err(error) => Err(CoreError::InvalidBook(format!(
             "category \"{name}\" exists but could not be read, so it was not overwritten: {error}"
         ))),
@@ -66,4 +68,19 @@ pub(super) fn ensure_categories(
         created.push(name.clone());
     }
     Ok(created)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn local_category_exists_passes_a_name_validation_error_through_unchanged() {
+        let dir = tempfile::tempdir().unwrap();
+        let book = Book::create(dir.path(), "Test").unwrap();
+
+        let error = local_category_exists(&book, "../escape").unwrap_err();
+
+        assert!(matches!(error, CoreError::InvalidId(_)), "{error:?}");
+    }
 }

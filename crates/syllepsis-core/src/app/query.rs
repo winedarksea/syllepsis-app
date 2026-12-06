@@ -70,6 +70,8 @@ fn dto_without_unserved_references(
     });
     if !prior_is_servable {
         dto.prior = None;
+        // `sorted` mirrors `prior.is_some()` (dto.rs); left true it would hint a withheld prior.
+        dto.sorted = false;
     }
     let fork_is_servable = dto
         .metadata

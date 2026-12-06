@@ -124,3 +124,39 @@ fn prune_drops_rows_of_notes_newly_excluded_through_their_category() {
     assert_eq!(prune_unsearchable_index_rows(&book).unwrap(), 1);
     assert_eq!(indexed_note_count(&book), 0);
 }
+
+#[test]
+fn corrupt_hidden_category_file_keeps_its_notes_out_of_search_and_the_index() {
+    let (_d, book) = book();
+    add_note(&book, "Kept", "lanternword garden", &["garden"]);
+    add_note(&book, "Secret", "lanternword vault", &["vault"]);
+    let mut annex = Category::new("annex");
+    annex.parent = Some("vault".to_string());
+    book.store.write_category(&annex).unwrap();
+    add_note(&book, "Annex", "lanternword annex", &["annex"]);
+    set_category_hidden(&book, "vault", true).unwrap();
+    // A bad sync merge leaves conflict markers: the `hidden` flag can no longer be read.
+    let vault_path = layout::categories_dir(&book.root).join("vault.md");
+    std::fs::write(&vault_path, "<<<<<<< ours\n---\nname: [unclosed\n---\n").unwrap();
+
+    assert_eq!(
+        hit_titles(&book, "lanternword", NoteVisibility::Active),
+        vec!["Kept".to_string()]
+    );
+    assert_eq!(indexed_note_count(&book), 1);
+    // Not even the Hidden view searches them: the category may also be excluded from search.
+    assert!(hit_titles(&book, "lanternword", NoteVisibility::Hidden).is_empty());
+    let corpus_titles: Vec<String> = searchable_notes(&book, NoteVisibility::Active)
+        .unwrap()
+        .into_iter()
+        .map(|note| note.title)
+        .collect();
+    assert_eq!(corpus_titles, vec!["Kept".to_string()]);
+
+    // Readable again: the notes return without any other action.
+    std::fs::remove_file(&vault_path).unwrap();
+    assert_eq!(
+        hit_titles(&book, "lanternword", NoteVisibility::Active).len(),
+        3
+    );
+}

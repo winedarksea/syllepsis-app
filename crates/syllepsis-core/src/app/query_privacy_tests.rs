@@ -177,6 +177,7 @@ fn save_note_referencing_gated_notes(fixture: &GatedBook) -> String {
 
 fn assert_gated_references_removed(fixture: &GatedBook, dto: &NoteDto) {
     assert!(dto.prior.is_none(), "prior named a hidden note");
+    assert!(!dto.sorted, "sorted must mirror the dropped prior");
     assert!(dto.metadata.fork.is_none(), "fork named a locked note");
     let due = dto.metadata.dates.due.as_ref().unwrap();
     assert!(due.relative_to.is_none() && due.relative_days.is_none());
@@ -243,6 +244,7 @@ fn prior_naming_a_withheld_category_is_dropped_but_a_shared_one_is_kept() {
         hidden_section.prior.is_none(),
         "prior named a hidden category"
     );
+    assert!(!hidden_section.sorted);
     let shared_section = served_note_by_id(book, starts_shared_section.id.as_str())
         .unwrap()
         .unwrap();
@@ -250,4 +252,70 @@ fn prior_naming_a_withheld_category_is_dropped_but_a_shared_one_is_kept() {
         shared_section.prior,
         Some(PriorEdge::starts_category(SHARED_CATEGORY))
     );
+}
+
+// ── Unreadable category files fail closed ─────────────────────────────────────
+
+/// Overwrite a category's file with bytes that do not parse (a bad merge, conflict markers).
+fn corrupt_category_file(book: &Book, name: &str) {
+    let path = crate::storage::layout::categories_dir(&book.root)
+        .join(crate::storage::layout::category_filename(name).unwrap());
+    std::fs::write(path, "<<<<<<< ours\n---\nname: [unclosed\n---\n").unwrap();
+}
+
+#[test]
+fn notes_of_a_corrupt_hidden_category_and_its_subcategory_are_withheld_by_every_api_helper() {
+    use crate::model::{Category, PriorEdge};
+    let fixture = gated_book();
+    let book = &fixture.book;
+    let mut subsection = Category::new("vault-annex");
+    subsection.parent = Some("vault".to_string());
+    book.store.write_category(&subsection).unwrap();
+    let in_subsection =
+        create_core_note_in_categories(book, "annex", &[SHARED_CATEGORY, "vault-annex"]);
+    let mut starts_vault_section = book.new_note(ObjectType::Note, "vault start").unwrap();
+    starts_vault_section.categories = vec![SHARED_CATEGORY.to_string()];
+    starts_vault_section.prior = Some(PriorEdge::starts_category("vault"));
+    book.save_note(&starts_vault_section).unwrap();
+    corrupt_category_file(book, "vault");
+
+    let withheld_ids = [
+        gated_id(&fixture, "hidden-category"),
+        in_subsection.as_str(),
+    ];
+    let listings = [
+        ("recent_notes", recent_notes(book, 50).unwrap()),
+        ("core_notes", core_notes(book).unwrap()),
+        (
+            "notes_by_category",
+            notes_by_category(book, SHARED_CATEGORY).unwrap(),
+        ),
+        (
+            "notes_by_category(vault)",
+            notes_by_category(book, "vault").unwrap(),
+        ),
+    ];
+    for (helper, notes) in &listings {
+        for withheld in withheld_ids {
+            assert!(
+                notes.iter().all(|note| note.id.as_str() != withheld),
+                "{helper} served a note of an unreadable hidden category"
+            );
+        }
+    }
+    for withheld in withheld_ids {
+        assert!(served_note_by_id(book, withheld).unwrap().is_none());
+    }
+    let section_start = served_note_by_id(book, starts_vault_section.id.as_str())
+        .unwrap()
+        .unwrap();
+    assert!(
+        section_start.prior.is_none(),
+        "prior named an unreadable category"
+    );
+    assert!(!section_start.sorted);
+    // Unrelated notes are still served.
+    assert!(served_note_by_id(book, &fixture.served_id)
+        .unwrap()
+        .is_some());
 }
