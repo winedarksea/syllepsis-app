@@ -101,13 +101,13 @@ Review the key: data storage. Make sure that everything is well design, so users
 What is left of the 2026-12-04 and 2026-12-05 review findings after the fix waves, plus open items found while fixing. Paths are relative to `crates/syllepsis-core/src` (core), `crates/syllepsis-tauri/src` (tauri), or `frontend/src`.
 
 ## Critical: note loss or corruption
-- **Sync re-hash window (partly fixed).** Pull and DeleteLocal now re-hash the local file first, but a save made between the re-hash and the write can still be lost. The folder pass holds no book lock.
 - **Stale or unreadable cloud-index fragments are still skipped silently** (tauri `commands/sync/object_store.rs`). Puts have no precondition, so a stale index can push over a newer remote edit. Out of scope in every wave.
 
 ## Sync: non-critical leftovers from the critical fixes (2026-12-05)
 - **A lost sidecar can duplicate the note body on the first merge.** It happens when an in-app save reseeds the sidecar first (`app/commands/save_reconcile.rs:35`), or when the local body already differs from the remote. Nothing is lost. Avoiding it needs a three-way merge with the remote sidecar as the base.
 - **A stale but present Loro sidecar can still reuse op ids**, for example one restored from an old backup. It continues the device counter from its own version vector. Detect it, or mint a fresh epoch when its version vector is behind the remote's.
 - **The Loro peer id is derived with `DefaultHasher`** (`crdt/loro_backend.rs`), which std does not guarantee stable across Rust releases. Counters are still safe, but a stable hash would keep peer ids fixed.
+- **Sync local-apply gate does not cover external writers.** Since WU1 (2026-12-06), every local write made by a sync pass re-hashes the file under the book mutex (`sync/engine/local_apply_gate.rs`, tauri `book_mutex_gate.rs`). External editors do not take that mutex, so an external edit that lands between the gated re-hash and the atomic rename can still be overwritten. The local-AI worker's own `Book` writes `_embeddings/` without the mutex, and the legacy `ManagedCloudSyncEngine` writes are ungated.
 
 ## Privacy and security
 - **An unreadable category file blocks all git operations** (commit, status, push, pull) and site publish, because its privacy flags are unknown (`app/publish.rs` `categories_refusing_unreadable_files`, added 2026-12-05). This fails closed, but the error says "refusing to publish" even for pull. A pull could also be what repairs the file. Consider a pull-only exemption and clearer wording.
