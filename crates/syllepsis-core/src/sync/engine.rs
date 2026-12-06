@@ -147,12 +147,7 @@ impl SyncEngine {
         let published_entries_before_pass =
             self.index_entry_identities(&state, &SyncReport::default());
 
-        // 1. Markdown → sidecar, so local/external edits are in the CRDT before we diff.
-        self.reconcile_sidecars(&state, &mut report)?;
-
-        // 2. Fingerprint both sides. Sidecars and device-local dirs are excluded from the planned
-        //    set — sidecars ride along with their note, never planned independently.
-        let local = self.local_fingerprints()?;
+        // 1. List the remote first: reconcile adopts a remote sidecar in place of a lost local one.
         let mut remote_all = BTreeMap::new();
         for entry in self.provider.list()? {
             if contained_join(&self.book_root, &entry.path).is_none() {
@@ -161,13 +156,20 @@ impl SyncEngine {
             }
             remote_all.insert(entry.path, entry.revision);
         }
+
+        // 2. Markdown → sidecar, so local/external edits are in the CRDT before we diff.
+        self.reconcile_sidecars(&state, &remote_all, &mut report)?;
+
+        // 3. Fingerprint the local side. Sidecars and device-local dirs are excluded from the
+        //    planned set — sidecars ride along with their note, never planned independently.
+        let local = self.local_fingerprints()?;
         let remote_primary: BTreeMap<String, String> = remote_all
             .iter()
             .filter(|(p, _)| self.is_syncable_primary_path(p))
             .map(|(p, r)| (p.clone(), r.clone()))
             .collect();
 
-        // 3. Apply the plan — unless it would delete local files to match a remote that lists
+        // 4. Apply the plan — unless it would delete local files to match a remote that lists
         //    nothing at all, or would delete most of the book: both are far more likely an
         //    unmounted, signed-out or wrong remote folder than a real mass delete (see
         //    `refuse_local_deletions_against_empty_remote` and `refuse_mass_local_deletions`).
@@ -185,7 +187,7 @@ impl SyncEngine {
             )?;
         }
 
-        // 4. Forget state for primary files now absent on both sides (deleted everywhere); sidecar
+        // 5. Forget state for primary files now absent on both sides (deleted everywhere); sidecar
         //    state is pruned alongside its note in the delete handlers.
         let stale: Vec<String> = state
             .files
@@ -245,7 +247,13 @@ impl SyncEngine {
                 report.conflicted.push(path);
             }
             SyncAction::DeleteLocal(path) => {
-                self.trash_local_unless_edited_during_pass(&path, local.get(&path), state, report)?;
+                self.trash_local_unless_edited_during_pass(
+                    &path,
+                    local.get(&path),
+                    remote_all,
+                    state,
+                    report,
+                )?;
             }
             SyncAction::DeleteRemote(path) => {
                 self.provider.delete(&path)?;
@@ -292,26 +300,32 @@ impl SyncEngine {
         }
     }
 
-    /// Step 1: ensure every local note has a sidecar whose CRDT text equals its markdown body.
+    /// Step 2: ensure every local note has a sidecar whose CRDT text equals its markdown body.
     /// A note that fails to parse (bad frontmatter) or a sidecar that fails to load (corrupt
     /// `.crdt` file) must never fail the whole sync pass — the file stays exactly as it is on
     /// disk (see [`local_fingerprints`]'s invariant) and the issue is reported instead.
-    fn reconcile_sidecars(&self, state: &SyncState, report: &mut SyncReport) -> CoreResult<()> {
+    fn reconcile_sidecars(
+        &self,
+        state: &SyncState,
+        remote_all: &BTreeMap<String, String>,
+        report: &mut SyncReport,
+    ) -> CoreResult<()> {
         for rel in self.walk_files()? {
             if is_note_md(&rel) {
-                self.reconcile_note_sidecar(&rel, state, report)?;
+                self.reconcile_note_sidecar(&rel, state, remote_all, report)?;
             }
         }
         Ok(())
     }
 
     /// Fold one note's current markdown body into its sidecar (creating or rebuilding it as
-    /// needed). Also used mid-pass when an editor save lands after step 1, so the merge that
+    /// needed). Also used mid-pass when an editor save lands after step 2, so the merge that
     /// follows starts from the body actually on disk.
     fn reconcile_note_sidecar(
         &self,
         rel: &str,
         state: &SyncState,
+        remote_all: &BTreeMap<String, String>,
         report: &mut SyncReport,
     ) -> CoreResult<()> {
         let markdown = std::fs::read_to_string(self.full_contained(rel)?)?;
@@ -344,12 +358,11 @@ impl SyncEngine {
                 self.write_sidecar(&sidecar_full, doc.as_ref())?;
             }
         } else {
-            // A sidecar this device once synced is now gone: its history is lost, though peers
-            // still hold it. `new_document` reseeds in a fresh op-id space so the two never clash.
-            if state.files.contains_key(&sidecar_rel) {
-                push_once(&mut report.rebuilt_sidecars, rel);
-            }
-            let doc = backend.new_document(&self.actor, &note.body);
+            let doc = if state.files.contains_key(&sidecar_rel) {
+                self.recover_lost_sidecar(rel, &sidecar_rel, &note, backend, remote_all, report)?
+            } else {
+                backend.new_document(&self.actor, &note.body)
+            };
             self.write_sidecar(&sidecar_full, doc.as_ref())?;
         }
         Ok(())
@@ -401,7 +414,7 @@ impl SyncEngine {
     }
 }
 
-/// Record `path` in a report list unless already there: a note is reconciled in step 1 and again
+/// Record `path` in a report list unless already there: a note is reconciled in step 2 and again
 /// right before a merge, and must not be reported twice.
 fn push_once(paths: &mut Vec<String>, path: &str) {
     if !paths.iter().any(|existing| existing == path) {
@@ -414,6 +427,7 @@ pub(super) mod conflict_copy;
 mod file_primitives;
 mod index_publish;
 mod local_change_guard;
+mod lost_sidecar_recovery;
 mod note_merge;
 
 #[cfg(test)]

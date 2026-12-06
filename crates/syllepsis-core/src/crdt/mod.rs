@@ -36,6 +36,11 @@ pub const LORO_BACKEND: &str = "loro";
 /// A stable per-device identity. CRDTs need to attribute edits to a replica so concurrent changes
 /// are distinguishable and tie-breaks are deterministic. Persisted once per machine under `_sync/`
 /// (device-local, never synced — every device must have its *own* actor).
+///
+/// The actor alone is not a unique op-id space: a device that loses a note's sidecar no longer
+/// knows which op counters it already used. Backends with op ids (Loro) therefore derive the peer
+/// id from `(actor, epoch)` and mint a new epoch on every reseed (see `PEER_EPOCH_KEY` in
+/// `loro_backend`).
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ActorId(String);
 
@@ -164,8 +169,21 @@ pub trait CrdtBackend: Send + Sync {
     }
 
     /// Rehydrate a document from a persisted sidecar snapshot, attributing future local edits to
-    /// `actor`.
+    /// `actor`. Only for this device's own sidecar (or a peer replica that already tracks this
+    /// device's ops): local edits continue `actor`'s op counter from what the snapshot holds.
     fn load_document(&self, actor: &ActorId, snapshot: &[u8]) -> CoreResult<Box<dyn NoteCrdt>>;
+
+    /// [`Self::load_document`] for history this device adopts without holding its own complete
+    /// op log: a remote sidecar replacing a lost local one, or a shared pack baseline. Local edits
+    /// get a never-used op-id space, since the counters this device minted before the loss are
+    /// unknown and other replicas may hold ops under them. The default (LWW) needs nothing extra.
+    fn load_document_in_fresh_history(
+        &self,
+        actor: &ActorId,
+        snapshot: &[u8],
+    ) -> CoreResult<Box<dyn NoteCrdt>> {
+        self.load_document(actor, snapshot)
+    }
 }
 
 /// Pick the CRDT backend for a book. Mirrors [`llm::select_llm_provider`](crate::llm) and the

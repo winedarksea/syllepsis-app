@@ -73,6 +73,74 @@ fn overwrite_keeps_device_history_so_later_edits_still_sync() {
     assert_eq!(device_b.text(), device_a_text);
 }
 
+/// Op-id peers recorded in a Loro sidecar (the keys of its version vector).
+#[cfg(feature = "loro")]
+fn sidecar_peers(book: &Book, note_id: &str) -> std::collections::BTreeSet<String> {
+    let backend = crate::crdt::select_crdt_backend(&book.config.sync);
+    let doc = backend
+        .load_document(
+            &crate::crdt::ActorId::new("reader"),
+            &sidecar_bytes(book, note_id),
+        )
+        .unwrap();
+    let version_vector: std::collections::BTreeMap<String, serde_json::Value> =
+        serde_json::from_str(&doc.version_vector_json().unwrap()).unwrap();
+    version_vector.into_keys().collect()
+}
+
+/// A pack import with no local sidecar starts the live sidecar from the shared baseline seed. If
+/// the sidecar is lost and the pack imported again, the device's edits on top must not reuse the
+/// op ids its first-import edits (already on device B) used, or B tears or drops them.
+#[cfg(feature = "loro")]
+#[test]
+fn reimport_after_a_lost_sidecar_does_not_reuse_device_op_ids() {
+    let fixture = version_update_fixture();
+    let device_a = &fixture.target;
+    edit_through_the_editor(device_a, &fixture.note_id, "v1 body\nfirst local line");
+    let synced_to_device_b = sidecar_bytes(device_a, &fixture.note_id);
+    let peers_before_loss = sidecar_peers(device_a, &fixture.note_id);
+
+    let id = NoteId::parse(&fixture.note_id).unwrap();
+    std::fs::remove_file(crate::storage::layout::crdt_sidecar_path(
+        &device_a.root,
+        &id,
+    ))
+    .unwrap();
+    let options = option_with_resolution(
+        &fixture.base_options,
+        &fixture.note_id,
+        NoteResolution::Overwrite,
+    );
+    import_pack(device_a, &fixture.pack_v2, &options).unwrap();
+    edit_through_the_editor(device_a, &fixture.note_id, "v1.1 body\nsecond local line");
+
+    let peers_after_loss = sidecar_peers(device_a, &fixture.note_id);
+    assert!(
+        peers_before_loss.is_disjoint(&peers_after_loss),
+        "reused peers: {peers_before_loss:?} vs {peers_after_loss:?}"
+    );
+    let backend = crate::crdt::select_crdt_backend(&device_a.config.sync);
+    let mut device_b = backend
+        .load_document(&crate::crdt::ActorId::new("device-b"), &synced_to_device_b)
+        .unwrap();
+    let mut device_a_doc = backend
+        .load_document(
+            &crate::sync::actor_id_for(&device_a.root).unwrap(),
+            &sidecar_bytes(device_a, &fixture.note_id),
+        )
+        .unwrap();
+    device_b.merge(&device_a_doc.snapshot().unwrap()).unwrap();
+    device_a_doc.merge(&synced_to_device_b).unwrap();
+    let merged = device_b.text();
+    assert_eq!(merged, device_a_doc.text(), "replicas diverged");
+    // The two histories are unrelated (the sidecar was lost), so both texts survive whole.
+    assert!(merged.contains("v1 body\nfirst local line"), "{merged:?}");
+    assert!(
+        merged.contains("v1.1 body\nsecond local line"),
+        "{merged:?}"
+    );
+}
+
 /// A second pack Merge must still be a real 3-way merge: the live sidecar has to descend from the
 /// baseline the first import recorded, or the merge duplicates the shared text.
 #[cfg(feature = "loro")]
