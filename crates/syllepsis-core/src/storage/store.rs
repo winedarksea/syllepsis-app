@@ -161,29 +161,6 @@ impl FsNoteStore {
         Ok(())
     }
 
-    /// Files that could not be loaded on the last scan (bad frontmatter, unparseable id or body,
-    /// duplicate ids, bad category/commentary/world files). The underlying files are left untouched.
-    pub fn load_issues(&self) -> Vec<NoteLoadIssue> {
-        let mut issues = Vec::new();
-        for issue_list in [
-            &self.id_scan_issues,
-            &self.parse_issues,
-            &self.category_scan_issues,
-            &self.commentary_scan_issues,
-            &self.world_scan_issues,
-        ] {
-            issues.extend(
-                issue_list
-                    .read()
-                    .expect("load issue lock poisoned")
-                    .iter()
-                    .cloned(),
-            );
-        }
-        issues.extend(self.duplicate_id_load_issues());
-        issues
-    }
-
     pub(super) fn relative_path(&self, path: &Path) -> String {
         path.strip_prefix(&self.root)
             .map(|rel| {
@@ -219,7 +196,7 @@ use duplicates::{split_unique_and_duplicated_ids, DuplicatedNoteFiles};
 
 #[path = "store_skipped_files.rs"]
 mod skipped_files;
-use skipped_files::scan_frontmatter_files;
+use skipped_files::{refuse_to_overwrite_unreadable_world_file, scan_frontmatter_files};
 
 #[path = "store_scan.rs"]
 mod scan;
@@ -400,6 +377,7 @@ impl NoteStore for FsNoteStore {
         let dir = layout::worlds_dir(&self.root);
         fs::create_dir_all(&dir)?;
         let path = dir.join(filename);
+        refuse_to_overwrite_unreadable_world_file(&path)?;
         write_atomic(&path, serialize_world(world)?.as_bytes())?;
         Ok(())
     }

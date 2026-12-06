@@ -38,13 +38,64 @@ pub(super) fn scan_frontmatter_files<T>(
     Ok((parsed, issues))
 }
 
+/// A skipped world file is invisible to `worlds()`, so a create or update that reuses its id would
+/// silently replace the user's unreadable file. Refuse instead; a missing file is fine.
+pub(super) fn refuse_to_overwrite_unreadable_world_file(path: &Path) -> CoreResult<()> {
+    let content = match fs::read_to_string(path) {
+        Ok(content) => content,
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error.into()),
+    };
+    parse_world(&content).map(|_| ()).map_err(|error| {
+        CoreError::InvalidBook(format!(
+            "refusing to overwrite world file '{}' that cannot be read ({error}); fix or remove it \
+             first",
+            path.display()
+        ))
+    })
+}
+
+fn cloned_issues(issue_list: &RwLock<Vec<NoteLoadIssue>>) -> Vec<NoteLoadIssue> {
+    issue_list.read().expect("load issue lock poisoned").clone()
+}
+
 impl FsNoteStore {
-    /// How many `_worlds/` files failed to load on the last `worlds()` scan.
-    pub fn world_scan_issue_count(&self) -> usize {
-        self.world_scan_issues
-            .read()
-            .expect("world_scan_issues lock poisoned")
-            .len()
+    /// Files that could not be loaded on the last scan (bad frontmatter, unparseable id or body,
+    /// duplicate ids, bad category/commentary/world files). The underlying files are left untouched.
+    pub fn load_issues(&self) -> Vec<NoteLoadIssue> {
+        let mut issues = self.load_issues_excluding_worlds();
+        issues.extend(cloned_issues(&self.world_scan_issues));
+        issues
+    }
+
+    /// [`load_issues`](Self::load_issues) minus `_worlds/` files. For guards whose subject (notes,
+    /// commentary, categories) a world never references, so a broken world must not block them.
+    pub fn load_issues_excluding_worlds(&self) -> Vec<NoteLoadIssue> {
+        let mut issues = Vec::new();
+        for issue_list in [
+            &self.id_scan_issues,
+            &self.parse_issues,
+            &self.category_scan_issues,
+            &self.commentary_scan_issues,
+        ] {
+            issues.extend(cloned_issues(issue_list));
+        }
+        issues.extend(self.duplicate_id_load_issues());
+        issues
+    }
+
+    /// Book-relative paths of `_categories/`, `_commentary/` and `_worlds/` files skipped on their
+    /// last scan.
+    pub fn skipped_frontmatter_file_paths(&self) -> Vec<String> {
+        [
+            &self.category_scan_issues,
+            &self.commentary_scan_issues,
+            &self.world_scan_issues,
+        ]
+        .into_iter()
+        .flat_map(cloned_issues)
+        .map(|issue| issue.path)
+        .collect()
     }
 
     /// Every commentary object in `_commentary/`. Files that fail to load are skipped and

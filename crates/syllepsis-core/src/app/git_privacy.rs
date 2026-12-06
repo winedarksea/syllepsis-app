@@ -98,6 +98,9 @@ pub(crate) fn git_withheld_paths(book: &Book) -> CoreResult<Vec<String>> {
         }
     }
     paths.extend(unparseable_note_paths(book, &notes));
+    // Rescanned here (categories and commentary were just read) so the skipped list is current.
+    book.store.worlds()?;
+    paths.extend(skipped_frontmatter_file_paths_withheld_until_readable(book));
     for child in commentary
         .iter()
         .filter(|child| commentary_parent_is_withheld(child, &withheld))
@@ -147,6 +150,20 @@ fn unparseable_note_paths(book: &Book, readable_notes: &[Note]) -> Vec<String> {
         .collect()
 }
 
+/// Category, commentary and world files that failed to parse: their privacy (a private category,
+/// a withheld commentary parent) is unknown, so withhold them until they parse. A skipped world's
+/// backdrop also stays withheld when a withheld note uses it, which fails toward privacy.
+fn skipped_frontmatter_file_paths_withheld_until_readable(book: &Book) -> Vec<String> {
+    let skipped_paths = book.store.skipped_frontmatter_file_paths();
+    if !skipped_paths.is_empty() {
+        tracing::warn!(
+            skipped_files = ?skipped_paths,
+            "unparseable category/commentary/world files are withheld from git until fixed"
+        );
+    }
+    skipped_paths
+}
+
 fn commentary_parent_is_withheld(child: &Note, withheld: &PublishWithheldSet) -> bool {
     child
         .commentary
@@ -183,14 +200,6 @@ fn asset_paths_referenced_only_by_withheld(
     }
     for world in book.store.worlds()? {
         public_refs.uuids.extend(world.backdrop);
-    }
-    // A skipped world's backdrop stays withheld: that fails toward privacy, but say why.
-    let unreadable_world_files = book.store.world_scan_issue_count();
-    if unreadable_world_files > 0 {
-        tracing::warn!(
-            unreadable_world_files,
-            "world file(s) could not be parsed; their backdrops stay withheld from git if a withheld note also uses them"
-        );
     }
 
     let registry = AssetRegistry::scan(&book.root)?;

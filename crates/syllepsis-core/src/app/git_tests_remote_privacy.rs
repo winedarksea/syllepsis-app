@@ -250,3 +250,29 @@ fn unparseable_note_file_is_withheld_from_git() {
         "got: {withheld:?}"
     );
 }
+
+#[test]
+fn unparseable_category_commentary_and_world_files_are_withheld_from_git() {
+    let Some((_dir, book)) = book_in_own_repository() else {
+        return;
+    };
+    let broken_bytes = "---\nid: [unclosed\n---\nmaybe private\n";
+    let skipped_files = [
+        "_worlds/broken.md",
+        "_categories/broken.md",
+        "_commentary/broken.md",
+    ];
+    for relative in skipped_files {
+        let path = book.root.join(relative);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, broken_bytes).unwrap();
+    }
+
+    let withheld = privacy::git_withheld_paths(&book).unwrap();
+    for relative in skipped_files {
+        assert!(
+            withheld.contains(&relative.to_string()),
+            "got: {withheld:?}"
+        );
+    }
+}

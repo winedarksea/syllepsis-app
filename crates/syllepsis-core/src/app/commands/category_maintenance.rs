@@ -32,7 +32,7 @@ pub fn delete_category(book: &Book, name: &str) -> CoreResult<()> {
     let Some(referenced) = scan_referenced_category_names(book)? else {
         let unreadable_paths: Vec<String> = book
             .store
-            .load_issues()
+            .load_issues_excluding_worlds()
             .into_iter()
             .map(|issue| issue.path)
             .collect();
@@ -82,7 +82,8 @@ fn scan_referenced_category_names(book: &Book) -> CoreResult<Option<HashSet<Stri
             referenced.insert(parent);
         }
     }
-    if !book.store.load_issues().is_empty() {
+    // Worlds never name categories, so a broken world file cannot hide a category user.
+    if !book.store.load_issues_excluding_worlds().is_empty() {
         return Ok(None);
     }
     Ok(Some(referenced))

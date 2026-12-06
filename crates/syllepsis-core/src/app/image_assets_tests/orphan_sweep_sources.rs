@@ -177,6 +177,10 @@ fn sweep_keeps_backdrop_of_world_that_fails_to_parse() {
 
     let outcome = sweep_long_after_grace_reporting(&book);
     assert!(
+        matches!(&outcome, OrphanAssetSweep::Skipped { reason } if reason.contains("_worlds/floor.md")),
+        "{outcome:?}"
+    );
+    assert!(
         book.root.join(&imported.relative_path).exists(),
         "the unreadable world may use it as backdrop: {outcome:?}"
     );
