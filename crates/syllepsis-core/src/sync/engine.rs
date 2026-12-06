@@ -359,11 +359,13 @@ impl SyncEngine {
             }
         } else {
             let doc = if state.files.contains_key(&sidecar_rel) {
-                self.recover_lost_sidecar(rel, &sidecar_rel, &note, backend, remote_all, report)?
+                self.recover_lost_sidecar(rel, &sidecar_rel, &note, backend, remote_all, report)
             } else {
-                backend.new_document(&self.actor, &note.body)
+                Some(backend.new_document(&self.actor, &note.body))
             };
-            self.write_sidecar(&sidecar_full, doc.as_ref())?;
+            if let Some(doc) = doc {
+                self.write_sidecar(&sidecar_full, doc.as_ref())?;
+            }
         }
         Ok(())
     }

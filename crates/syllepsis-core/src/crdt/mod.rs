@@ -40,7 +40,8 @@ pub const LORO_BACKEND: &str = "loro";
 /// The actor alone is not a unique op-id space: a device that loses a note's sidecar no longer
 /// knows which op counters it already used. Backends with op ids (Loro) therefore derive the peer
 /// id from `(actor, epoch)` and mint a new epoch on every reseed (see `PEER_EPOCH_KEY` in
-/// `loro_backend`).
+/// `loro_backend`). A stale-but-present sidecar (an old backup restored) is not detected and can
+/// still reuse op ids.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ActorId(String);
 

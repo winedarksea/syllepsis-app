@@ -28,8 +28,10 @@ const META_CONTAINER: &str = "syllepsis_meta";
 /// this device starts a document without its own complete op history: a fresh seed, and a load
 /// that adopts someone else's history after the local sidecar was lost (sync adopting the remote
 /// sidecar, pack import starting from a shared baseline). So the device never resumes an op
-/// counter it can no longer see, however many times its history is lost. The map value is a Loro
-/// LWW register, so replicas that merge converge on one epoch (and re-derive their peer). A
+/// counter it can no longer see, on each such reseed or adoption, however often. Gap: a sidecar
+/// that is stale but present (restored from an old backup) loads normally and continues the
+/// device's counter from its own version vector, so it can reuse ids newer ops already took.
+/// The map value is a Loro LWW register, so replicas that merge converge on one epoch (and re-derive their peer). A
 /// document without an epoch (legacy, or seeded with deterministic op ids) derives its peer id
 /// from the actor alone.
 const PEER_EPOCH_KEY: &str = "peer_epoch";
@@ -78,7 +80,7 @@ impl LoroDocument {
     /// replicas that merge it re-derive their own peers from it too. The epoch op is written
     /// under the new peer with a Lamport time above everything loaded, so it wins the register.
     fn mint_fresh_peer_epoch(&self) -> CoreResult<()> {
-        // The ulid's 80 random bits make two independently minted epochs distinct in practice.
+        // 64 of the ulid's random bits survive the cast: two minted epochs differ in practice.
         let epoch = ulid::Ulid::new().random() as i64;
         set_actor(&self.doc, &self.actor, Some(epoch))?;
         self.doc

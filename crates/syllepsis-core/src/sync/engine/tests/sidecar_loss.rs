@@ -61,7 +61,8 @@ fn sync_until_converged(a: &Device, b: &Device, id: &crate::id::NoteId) -> Strin
 #[cfg(feature = "loro")]
 #[derive(Clone, Copy, PartialEq)]
 enum SidecarLoss {
-    /// Only A's local sidecar is gone; the remote still has a trusted one for A to adopt.
+    /// Only A's local sidecar is gone and A syncs before editing, so the trusted remote copy
+    /// matches A's body and is adopted.
     RemoteCopyToAdopt,
     /// The remote sidecar is gone too, so A can only reseed from the markdown body.
     RemoteCopyAlsoLost,
@@ -89,6 +90,15 @@ fn lose_a_sidecar_then_edit_on_both_devices(
         );
         std::fs::remove_file(remote_sidecar).unwrap();
     }
+    if loss == SidecarLoss::RemoteCopyToAdopt {
+        let adopting_pass = a.sync();
+        assert!(
+            adopting_pass.rebuilt_sidecars.is_empty(),
+            "adopting the remote sidecar is not a rebuild: {:?}",
+            adopting_pass.rebuilt_sidecars
+        );
+        assert!(sidecar_of(a, id).exists(), "remote sidecar adopted");
+    }
     let a_edit = format!("A-after-loss-{round}");
     let b_edit = format!("B-concurrent-{round}");
     match loss {
@@ -102,12 +112,7 @@ fn lose_a_sidecar_then_edit_on_both_devices(
         .rebuilt_sidecars
         .contains(&crate::storage::layout::note_filename(id));
     match loss {
-        SidecarLoss::RemoteCopyToAdopt => {
-            assert!(
-                !reported_rebuilt,
-                "adopting the remote sidecar is not a rebuild"
-            )
-        }
+        SidecarLoss::RemoteCopyToAdopt => assert!(!reported_rebuilt, "sidecar was already adopted"),
         SidecarLoss::RemoteCopyAlsoLost => assert!(reported_rebuilt, "the reseed must be reported"),
         SidecarLoss::ReseededByInAppSave => {}
     }
@@ -234,8 +239,33 @@ fn a_sidecar_reseeded_by_in_app_saves_twice_still_converges() {
     }
 }
 
+/// B's edit reached the remote; A then lost its sidecar and edited locally. Adopting the remote
+/// sidecar and diffing A's body onto it would delete B's edit, so A must reseed instead: the
+/// merge may duplicate text but keeps both edits.
+#[cfg(feature = "loro")]
 #[test]
-fn a_missing_previously_synced_sidecar_with_no_remote_copy_is_reported_as_rebuilt() {
+fn a_lost_sidecar_with_a_local_edit_never_drops_a_remote_edit_it_has_not_seen() {
+    let (_tmp, a, b, id) = two_loro_devices_sharing_a_note();
+    edit_in_app(&b, &id, |body| format!("{body} B-synced-edit-X"));
+    b.sync();
+    std::fs::remove_file(sidecar_of(&a, &id)).unwrap();
+    edit_externally(&a, &id, |body| format!("A-local-edit {body}"));
+
+    let a_report = a.sync();
+    assert_eq!(
+        a_report.rebuilt_sidecars,
+        vec![crate::storage::layout::note_filename(&id)]
+    );
+    let merged = sync_until_converged(&a, &b, &id);
+    assert!(
+        merged.contains("B-synced-edit-X"),
+        "B's edit lost: {merged:?}"
+    );
+    assert!(merged.contains("A-local-edit"), "A's edit lost: {merged:?}");
+}
+
+#[test]
+fn a_lost_sidecar_matching_the_remote_is_adopted_not_reported_as_rebuilt() {
     let (_tmp, a, _b) = two_devices();
     let id = add_note(&a, "shared", "base.");
     let first = a.sync();
@@ -245,7 +275,6 @@ fn a_missing_previously_synced_sidecar_with_no_remote_copy_is_reported_as_rebuil
         first.rebuilt_sidecars
     );
 
-    // A trusted remote copy is adopted silently (not a rebuild).
     std::fs::remove_file(sidecar_of(&a, &id)).unwrap();
     let adopted = a.sync();
     assert!(
@@ -257,6 +286,13 @@ fn a_missing_previously_synced_sidecar_with_no_remote_copy_is_reported_as_rebuil
         sidecar_of(&a, &id).exists(),
         "sidecar restored from the remote"
     );
+}
+
+#[test]
+fn a_lost_sidecar_with_no_remote_copy_is_reported_as_rebuilt() {
+    let (_tmp, a, _b) = two_devices();
+    let id = add_note(&a, "shared", "base.");
+    a.sync();
 
     let note_rel = crate::storage::layout::note_filename(&id);
     std::fs::remove_file(sidecar_of(&a, &id)).unwrap();
