@@ -25,8 +25,8 @@ pub struct NoteBaseline {
     pub base_tracked_content_sha256: String,
     /// Which CRDT backend was active when the baseline was captured (`lww` or `loro`).
     pub crdt_backend: String,
-    /// Base-64 CRDT snapshot seeded from the imported body. Present when Loro was active; used
-    /// for 3-way merge. May be absent for LWW-captured baselines (empty string = absent).
+    /// Base-64 CRDT snapshot holding the imported body, an ancestor of the note's live sidecar.
+    /// Present when Loro was active; used for 3-way merge. May be absent for LWW-captured baselines (empty string = absent).
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub base_crdt_snapshot_b64: String,
 }

@@ -24,10 +24,10 @@ pub fn serialize_note(note: &Note) -> CoreResult<String> {
     out.push_str(FENCE);
     out.push('\n');
     if !note.body.is_empty() {
+        // Always terminate, even when the body already ends in '\n': `split_frontmatter` drops
+        // exactly one final line break, so this keeps a body's own trailing newlines lossless.
         out.push_str(&note.body);
-        if !note.body.ends_with('\n') {
-            out.push('\n');
-        }
+        out.push('\n');
     }
     Ok(out)
 }
@@ -46,7 +46,8 @@ pub fn parse_note(content: &str) -> CoreResult<Note> {
 }
 
 /// Split a file into `(frontmatter_yaml, body)`. Returns `None` if the file does not open
-/// with a `---` fence or the fence is never closed. Line-based so it tolerates `\r\n`.
+/// with a `---` fence or the fence is never closed. Line-based so it tolerates `\r\n`; the file's
+/// final line break is a file terminator, not body text (see `serialize_note`).
 ///
 /// The closing fence must start at column 0: serde_yaml writes multi-line strings as indented
 /// block scalars, so an indented `---` (a summary or commentary `base_body` containing a
@@ -103,6 +104,35 @@ mod tests {
         assert_eq!(parsed.body, note.body);
         assert_eq!(parsed.categories, note.categories);
         assert_eq!(parsed.prior, note.prior);
+    }
+
+    #[test]
+    fn body_trailing_newlines_round_trip_exactly() {
+        for body in ["", "line", "line\n", "line\n\n", "a\n\nb\n", "\n", "\n\n"] {
+            let mut note = Note::new(ObjectType::Note, "t", "syllepsis_001");
+            note.body = body.into();
+            let serialized = serialize_note(&note).unwrap();
+            assert!(
+                serialized.ends_with('\n'),
+                "{body:?}: file must end in a newline"
+            );
+            assert_eq!(parse_note(&serialized).unwrap().body, body, "{body:?}");
+        }
+    }
+
+    #[test]
+    fn externally_written_files_parse_as_before() {
+        // Editors that end the file with or without a final newline give the same body.
+        assert_eq!(
+            split_frontmatter("---\nid: x\n---\nbody\n").unwrap().1,
+            "body"
+        );
+        assert_eq!(
+            split_frontmatter("---\nid: x\n---\nbody").unwrap().1,
+            "body"
+        );
+        assert_eq!(split_frontmatter("---\nid: x\n---\n").unwrap().1, "");
+        assert_eq!(split_frontmatter("---\nid: x\n---").unwrap().1, "");
     }
 
     #[test]
