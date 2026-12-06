@@ -46,6 +46,12 @@ export function useImportLlmSplit({ items, previewGeneration, onError, onChoiceE
   const [chunkedInputKey, setChunkedInputKey] = useState<string | null>(null);
   /** Mirrors `chunks` for the re-chunk callback, which compares old and new chunk texts. */
   const chunksRef = useRef<TextImportLlmChunk[] | null>(null);
+  /** Bumped by "Retry" after a failed chunking; part of the attempt key so the request re-fires. */
+  const [chunkingAttempt, setChunkingAttempt] = useState(0);
+  /** The last chunking failure, tagged with its attempt key so it hides once input or attempt moves on. */
+  const [chunkingFailure, setChunkingFailure] = useState<{ attemptKey: string; message: string } | null>(null);
+  /** Mirrors `chunksAreStale` for the run loop, which must not send pre-edit or unticked text. */
+  const chunksAreStaleRef = useRef(false);
   const [jobs, setJobs] = useState<Record<number, ImportLlmJobResult>>({});
   const [chunkSides, setChunkSides] = useState<Record<number, ChunkSide>>({});
   const [proposalChecks, setProposalChecks] = useState<Record<number, boolean[]>>({});
@@ -91,6 +97,10 @@ export function useImportLlmSplit({ items, previewGeneration, onError, onChoiceE
   /** True while existing chunks lag behind an edit: commit waits so an AI choice made for the old
    * text can't override the edit. With no chunks yet, commit takes the plain items and need not wait. */
   const chunksAreStale = enabled && chunks !== null && chunkedInputKey !== chunkInputKey;
+  useEffect(() => { chunksAreStaleRef.current = chunksAreStale; }, [chunksAreStale]);
+  const chunkingAttemptKey = `${chunkInputKey}#${chunkingAttempt}`;
+  const chunkingError = chunkingFailure?.attemptKey === chunkingAttemptKey ? chunkingFailure.message : null;
+  const retryChunking = useCallback(() => setChunkingAttempt((attempt) => attempt + 1), []);
 
   /** Swap in fresh chunks, keeping AI results only for chunks whose text is unchanged. */
   const adoptChunks = useCallback((nextChunks: TextImportLlmChunk[], inputKey: string) => {
@@ -108,7 +118,15 @@ export function useImportLlmSplit({ items, previewGeneration, onError, onChoiceE
     chunksRef.current = nextChunks;
     setChunks(nextChunks);
     setChunkedInputKey(inputKey);
-    setJobs((current) => keepChunkEntries(current, keptIndices));
+    setJobs((current) => {
+      const kept = keepChunkEntries(current, keptIndices);
+      if (!droppedAnyChunk) return kept;
+      // The cancelled run stops polling, so a kept chunk's queued/running entry would never
+      // settle; show it as not run instead, and "Run all" picks it up again.
+      return Object.fromEntries(
+        Object.entries(kept).filter(([, job]) => job.status === 'complete' || job.status === 'failed'),
+      ) as Record<number, ImportLlmJobResult>;
+    });
     setChunkSides((current) => keepChunkEntries(current, keptIndices));
     setProposalChecks((current) => keepChunkEntries(current, keptIndices));
   }, []);
@@ -124,7 +142,9 @@ export function useImportLlmSplit({ items, previewGeneration, onError, onChoiceE
           if (cancelled) return;
           adoptChunks(chunksWithPreviewPositions(subsetChunks, fullPositions), chunkInputKey);
         })
-        .catch((e) => { if (!cancelled) onError(String(e)); });
+        .catch((e) => {
+          if (!cancelled) setChunkingFailure({ attemptKey: chunkingAttemptKey, message: String(e) });
+        });
     };
     // First chunking (enable, new preview) is immediate; edits to existing chunks wait for a pause.
     const debounceTimer = chunksRef.current
@@ -135,10 +155,10 @@ export function useImportLlmSplit({ items, previewGeneration, onError, onChoiceE
       cancelled = true;
       if (debounceTimer) clearTimeout(debounceTimer);
     };
-    // chunkInputKey covers everything the chunks depend on (accepted items' text, size, preview);
+    // chunkingAttemptKey (input key + retry count) covers everything the chunks depend on (accepted items' text, size, preview);
     // edits that don't change it (categories) must not re-chunk and drop AI results.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [enabled, chunkInputKey]);
+  }, [enabled, chunkingAttemptKey]);
 
   const runChunkList = useCallback(async (chunkList: TextImportLlmChunk[]) => {
     if (chunkList.length === 0) return;
@@ -148,7 +168,8 @@ export function useImportLlmSplit({ items, previewGeneration, onError, onChoiceE
     cancelRequestedRef.current = false;
     try {
       for (let i = 0; i < chunkList.length; i += 1) {
-        if (cancelRequestedRef.current || isGenerationStale()) break;
+        // Stale chunks hold pre-edit or unticked text; stop rather than send it to the model.
+        if (cancelRequestedRef.current || isGenerationStale() || chunksAreStaleRef.current) break;
         const chunk = chunkList[i];
         setProgress(`chunk ${i + 1}/${chunkList.length}`);
         const enqueued = await api.enqueueImportLlmChunk({
@@ -187,15 +208,16 @@ export function useImportLlmSplit({ items, previewGeneration, onError, onChoiceE
   }, [onError, promptOverride]);
 
   const runAll = useCallback(() => {
-    if (!chunks) return;
+    if (!chunks || chunksAreStale) return;
     const pending = chunks.filter((chunk) => jobs[chunk.index]?.status !== 'complete');
     void runChunkList(pending.length > 0 ? pending : chunks);
-  }, [chunks, jobs, runChunkList]);
+  }, [chunks, chunksAreStale, jobs, runChunkList]);
 
   const runChunk = useCallback((chunkIndex: number) => {
+    if (chunksAreStale) return;
     const chunk = chunks?.find((c) => c.index === chunkIndex);
     if (chunk) void runChunkList([chunk]);
-  }, [chunks, runChunkList]);
+  }, [chunks, chunksAreStale, runChunkList]);
 
   const cancel = useCallback(() => {
     cancelRequestedRef.current = true;
@@ -226,6 +248,7 @@ export function useImportLlmSplit({ items, previewGeneration, onError, onChoiceE
     enabled, setEnabled, routeStatus,
     promptOverride, setPromptOverride, chunkMaxChars, setChunkMaxChars,
     chunks, jobs, chunkSides, proposalChecks, chunkByPosition, chunksAreStale,
+    chunkingError, retryChunking,
     running, progress,
     reset, runAll, runChunk, cancel, setSide, setProposalCheck,
   };

@@ -429,6 +429,9 @@ export function TextImportView() {
                   chunkSides={llmSplit.chunkSides}
                   proposalChecks={llmSplit.proposalChecks}
                   running={llmSplit.running}
+                  chunksAreStale={llmSplit.chunksAreStale}
+                  chunkingError={llmSplit.chunkingError}
+                  onRetryChunking={llmSplit.retryChunking}
                   progress={llmSplit.progress}
                   items={items}
                   onRunAll={llmSplit.runAll}

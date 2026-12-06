@@ -121,6 +121,13 @@ describe('MarkdownRenderer link clicks', () => {
     expect(parentClick).not.toHaveBeenCalled();
   });
 
+  it('lets an unhandled relative link click bubble to the containing card', async () => {
+    const parentClick = vi.fn();
+    const { container } = await renderInsideClickableParent('<p><a href="other-note.md">x</a></p>', parentClick);
+    expect(fireEvent.click(container.querySelector('a')!)).toBe(false);
+    expect(parentClick).toHaveBeenCalledTimes(1);
+  });
+
   it('lets clicks on plain text bubble to the containing card', async () => {
     const parentClick = vi.fn();
     const { container } = await renderInsideClickableParent(

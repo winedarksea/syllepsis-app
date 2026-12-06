@@ -146,6 +146,31 @@ describe('useImportLlmSplit', () => {
     expect(result.current.jobs[0]?.status).toBe('failed');
   });
 
+  it('clears a kept chunk\'s unsettled job when an edit to another chunk cancels the run', async () => {
+    const twoItems = toEditableImportItems([previewItem(0, 'A'), previewItem(1, 'B')], 1);
+    apiMocks.chunkTextImportForLlm.mockImplementation(async (sent: TextImportPreviewItem[]) =>
+      sent.map((item, index) => ({ index, heading: null, text: item.title, item_indices: [index], warnings: [] })));
+    apiMocks.enqueueImportLlmChunk.mockResolvedValue(job('queued'));
+    apiMocks.getImportLlmJob.mockResolvedValue(job('running'));
+    const { result, rerender } = renderHook(
+      ({ items: currentItems }) =>
+        useImportLlmSplit({ items: currentItems, previewGeneration: 1, onError: vi.fn(), onChoiceEdited: vi.fn() }),
+      { initialProps: { items: twoItems } },
+    );
+    await startRun(result);
+    expect(result.current.jobs[0]?.status).toBe('queued');
+
+    rerender({ items: [twoItems[0], { ...twoItems[1], title: 'B edited' }] });
+    expect(result.current.chunksAreStale).toBe(true);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+    expect(result.current.chunks?.[1].text).toBe('B edited');
+    expect(result.current.running).toBe(false);
+    // Chunk 0 is unchanged and kept, but its job will never be polled again: it reads as not run.
+    expect(result.current.jobs).toEqual({});
+  });
+
   it('ignores a poll result that arrives after the preview was reset', async () => {
     apiMocks.getImportLlmJob.mockResolvedValue(job('complete', ['Stale proposal']));
     const { result } = renderSplit();

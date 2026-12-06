@@ -136,14 +136,40 @@ describe('TextImportView AI split input', () => {
     fireEvent.click(screen.getAllByRole('radio', { name: /AI proposal/ })[1]);
 
     fireEvent.change(screen.getByDisplayValue('Beta'), { target: { value: 'Beta edited' } });
-    // Until the re-chunk lands, the AI choice made for the old text must not be committable.
+    // Until the re-chunk lands, the AI choice made for the old text must not be committable,
+    // and nothing may be sent to the model: the chunks still hold the pre-edit text.
     expect(screen.getByRole('button', { name: /Import/ }).hasAttribute('disabled')).toBe(true);
+    expect(screen.getByRole('button', { name: /Run AI split/ }).hasAttribute('disabled')).toBe(true);
+    for (const rerun of screen.getAllByRole('button', { name: 'Re-run' })) {
+      expect(rerun.hasAttribute('disabled')).toBe(true);
+    }
 
     await waitFor(() => expect(screen.getAllByRole('radio', { name: /AI proposal/ })).toHaveLength(1));
     expect(chunkedTitles(apiMocks.chunkTextImportForLlm.mock.calls.length - 1)).toEqual(['Alpha', 'Beta edited']);
     fireEvent.click(screen.getByRole('button', { name: /Import 2 notes/ }));
     await waitFor(() => expect(apiMocks.commitTextImport).toHaveBeenCalledTimes(1));
     expect(committedTitles(apiMocks.commitTextImport, 0)).toEqual(['Alpha', 'Beta edited']);
+  });
+});
+
+describe('TextImportView AI chunking failure', () => {
+  it('offers a retry after a failed re-chunk and blocks running until it succeeds', async () => {
+    chunkEachItemSeparately();
+    completeJobsProposing(['Proposal']);
+    render(<TextImportView />);
+    await previewText(['Alpha', 'Beta']);
+    await runAiSplit(2);
+    apiMocks.chunkTextImportForLlm.mockRejectedValueOnce(new Error('chunker offline'));
+
+    fireEvent.change(screen.getByDisplayValue('Beta'), { target: { value: 'Beta edited' } });
+    expect((await screen.findByRole('alert')).textContent).toMatch(/chunker offline/);
+    expect(screen.getByRole('button', { name: /Run AI split/ }).hasAttribute('disabled')).toBe(true);
+    expect(screen.getByRole('button', { name: /Import/ }).hasAttribute('disabled')).toBe(true);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: /Import 2 notes/ }).hasAttribute('disabled')).toBe(false));
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(chunkedTitles(apiMocks.chunkTextImportForLlm.mock.calls.length - 1)).toEqual(['Alpha', 'Beta edited']);
   });
 });
 

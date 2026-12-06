@@ -30,10 +30,10 @@ export interface RenderedLinkHandlers {
 }
 
 /** Intercept a click on a rendered link. Returns true when the click was on a link (and its
- * default navigation and propagation were stopped), false when it was not a link click.
- * Propagation is stopped because rendered notes sit inside clickable containers (book view
- * opens the containing note on click); letting the click bubble would fire a second
- * `openEditor` that overrides the link's target. */
+ * default navigation was prevented), false when it was not a link click.
+ * Propagation is stopped only when the click is handled here: rendered notes sit inside
+ * clickable containers (book view opens the containing note), and a bubbling click would fire a
+ * second `openEditor` that overrides the link's target. Unhandled links still reach the container. */
 export function routeRenderedLinkClick(
   event: { target: EventTarget | null; preventDefault: () => void; stopPropagation: () => void },
   handlers: RenderedLinkHandlers,
@@ -41,16 +41,22 @@ export function routeRenderedLinkClick(
   const href = hrefOfClickedLink(event.target);
   if (!href) return false;
   event.preventDefault();
-  event.stopPropagation();
   if (href.startsWith(NOTE_LINK_PREFIX)) {
     const noteId = href.slice(NOTE_LINK_PREFIX.length);
-    if (noteId) handlers.openNote?.(noteId);
+    if (noteId && handlers.openNote) {
+      event.stopPropagation();
+      handlers.openNote(noteId);
+    }
     return true;
   }
   if (EXTERNAL_LINK_PATTERN.test(href)) {
+    event.stopPropagation();
     void openUrl(href);
     return true;
   }
-  if (href.startsWith('#')) handlers.scrollToFragment?.(href.slice(1));
+  if (href.startsWith('#') && handlers.scrollToFragment) {
+    event.stopPropagation();
+    handlers.scrollToFragment(href.slice(1));
+  }
   return true;
 }

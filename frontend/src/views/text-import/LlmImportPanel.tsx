@@ -26,6 +26,10 @@ interface LlmImportPanelProps {
   proposalChecks: Record<number, boolean[]>;
   running: boolean;
   progress: string | null;
+  /** Chunks lag behind an edit (re-chunk pending or failed): running would send old text. */
+  chunksAreStale: boolean;
+  chunkingError: string | null;
+  onRetryChunking: () => void;
   items: EditableImportItem[];
   onRunAll: () => void;
   onRunChunk: (chunkIndex: number) => void;
@@ -44,7 +48,7 @@ export function LlmImportPanel(props: LlmImportPanelProps) {
     promptOverride, onPromptOverrideChange,
     chunkMaxChars, onChunkMaxCharsChange,
     chunks, jobs, chunkSides, proposalChecks,
-    running, progress, items,
+    running, progress, chunksAreStale, chunkingError, onRetryChunking, items,
     onRunAll, onRunChunk, onCancel, onSideChange, onProposalCheckChange,
   } = props;
 
@@ -96,12 +100,21 @@ export function LlmImportPanel(props: LlmImportPanelProps) {
                 <span>{progress ? `Cancel (${progress})` : 'Cancel'}</span>
               </button>
             ) : (
-              <button className="ti-btn ti-btn-primary" disabled={!routeAvailable || !chunks || chunks.length === 0} onClick={onRunAll}>
+              <button className="ti-btn ti-btn-primary" disabled={!routeAvailable || chunksAreStale || !chunks || chunks.length === 0} onClick={onRunAll}>
                 <Icon name="auto_awesome" size={18} />
                 <span>Run AI split{chunks ? ` (${chunks.length} chunk${chunks.length === 1 ? '' : 's'})` : ''}</span>
               </button>
             )}
           </div>
+          {chunkingError && (
+            <div className="ti-error" role="alert">
+              Could not split the preview into AI chunks: {chunkingError}{' '}
+              <button className="ti-btn ti-btn-small" onClick={onRetryChunking}>Retry</button>
+            </div>
+          )}
+          {chunksAreStale && !chunkingError && (
+            <p className="ti-subtitle">Updating chunks for your edits…</p>
+          )}
           {running && (
             <p className="ti-subtitle">A running chunk cannot be interrupted; cancel stops before the next chunk.</p>
           )}
@@ -114,6 +127,7 @@ export function LlmImportPanel(props: LlmImportPanelProps) {
               side={chunkSides[chunk.index] ?? 'deterministic'}
               checks={proposalChecks[chunk.index]}
               running={running}
+              runBlocked={chunksAreStale}
               routeAvailable={routeAvailable}
               items={items}
               onRun={() => onRunChunk(chunk.index)}
@@ -127,12 +141,13 @@ export function LlmImportPanel(props: LlmImportPanelProps) {
   );
 }
 
-function ChunkReview({ chunk, job, side, checks, running, routeAvailable, items, onRun, onSideChange, onCheckChange }: {
+function ChunkReview({ chunk, job, side, checks, running, runBlocked, routeAvailable, items, onRun, onSideChange, onCheckChange }: {
   chunk: TextImportLlmChunk;
   job: ImportLlmJobResult | undefined;
   side: ChunkSide;
   checks: boolean[] | undefined;
   running: boolean;
+  runBlocked: boolean;
   routeAvailable: boolean;
   items: EditableImportItem[];
   onRun: () => void;
@@ -158,7 +173,7 @@ function ChunkReview({ chunk, job, side, checks, running, routeAvailable, items,
           chunk {chunk.index + 1} · {deterministicItems.length} item{deterministicItems.length === 1 ? '' : 's'} · {statusLabel}
         </span>
         <span className="ti-item-header-spacer" />
-        <button className="ti-btn ti-btn-small" disabled={running || !routeAvailable} onClick={onRun}>
+        <button className="ti-btn ti-btn-small" disabled={running || runBlocked || !routeAvailable} onClick={onRun}>
           {job ? 'Re-run' : 'Run'}
         </button>
       </div>
