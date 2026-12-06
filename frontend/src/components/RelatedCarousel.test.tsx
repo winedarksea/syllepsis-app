@@ -28,6 +28,8 @@ const RELATED_FIXTURE: RelatedNote[] = [{
   shares_category: true,
 }];
 
+const SPACING_MS = 2000;
+
 function emitNoteEmbedded(payload: NoteEmbedded) {
   const handler = listeners.get('note-embedded') as ((event: { payload: NoteEmbedded }) => void) | undefined;
   act(() => handler?.({ payload }));
@@ -36,6 +38,11 @@ function emitNoteEmbedded(payload: NoteEmbedded) {
 /** Lets the mocked listen() registration and relatedNotes() promise settle. */
 async function settle() {
   await act(async () => { await Promise.resolve(); });
+}
+
+async function advancePastSpacing() {
+  await act(async () => { vi.advanceTimersByTime(SPACING_MS); });
+  await settle();
 }
 
 describe('RelatedCarousel', () => {
@@ -59,37 +66,45 @@ describe('RelatedCarousel', () => {
     expect(screen.getByTitle('80% similar')).toBeTruthy();
   });
 
-  it('refetches at once when its own note is embedded', async () => {
+  it('refreshes for its own embedding within the spacing window, not sooner', async () => {
+    vi.useFakeTimers();
     render(<RelatedCarousel noteId="n1" collapsed={false} />);
-    await screen.findByText('80%');
     await settle();
     expect(mocks.relatedNotes).toHaveBeenCalledTimes(1);
+
+    // The mount query was just run, so the own embed is queued for the window's end.
+    emitNoteEmbedded({ book_root: '/books/open', note_id: 'n1' });
+    await settle();
+    expect(mocks.relatedNotes).toHaveBeenCalledTimes(1);
+
+    await advancePastSpacing();
+    expect(mocks.relatedNotes).toHaveBeenCalledTimes(2);
+  });
+
+  it('refreshes at once for an embedding once the window has passed', async () => {
+    vi.useFakeTimers();
+    render(<RelatedCarousel noteId="n1" collapsed={false} />);
+    await settle();
+    await advancePastSpacing();
 
     emitNoteEmbedded({ book_root: '/books/open', note_id: 'n1' });
     await settle();
     expect(mocks.relatedNotes).toHaveBeenCalledTimes(2);
   });
 
-  it('spaces out refetches for other notes being embedded', async () => {
+  it('collapses a burst of embeddings into one query per window', async () => {
     vi.useFakeTimers();
     render(<RelatedCarousel noteId="n1" collapsed={false} />);
     await settle();
+
+    emitNoteEmbedded({ book_root: '/books/open', note_id: 'other-1' });
+    emitNoteEmbedded({ book_root: '/books/open', note_id: 'other-2' });
+    emitNoteEmbedded({ book_root: '/books/open', note_id: 'n1' });
+    await settle();
     expect(mocks.relatedNotes).toHaveBeenCalledTimes(1);
 
-    // First embedding after mount: nothing refreshed recently, so it refetches at once.
-    emitNoteEmbedded({ book_root: '/books/open', note_id: 'other-1' });
-    await settle();
+    await advancePastSpacing();
     expect(mocks.relatedNotes).toHaveBeenCalledTimes(2);
-
-    // A burst inside the spacing window collapses into one trailing refetch.
-    emitNoteEmbedded({ book_root: '/books/open', note_id: 'other-2' });
-    emitNoteEmbedded({ book_root: '/books/open', note_id: 'other-3' });
-    await settle();
-    expect(mocks.relatedNotes).toHaveBeenCalledTimes(2);
-
-    await act(async () => { vi.advanceTimersByTime(2000); });
-    await settle();
-    expect(mocks.relatedNotes).toHaveBeenCalledTimes(3);
   });
 
   it('ignores embeddings reported for another book', async () => {
@@ -102,13 +117,46 @@ describe('RelatedCarousel', () => {
     expect(mocks.relatedNotes).toHaveBeenCalledTimes(1);
   });
 
-  it('refetches after a note save', async () => {
+  it('refreshes after a note save, and a save burst costs one query per window', async () => {
+    vi.useFakeTimers();
     render(<RelatedCarousel noteId="n1" collapsed={false} />);
-    await screen.findByText('80%');
     await settle();
 
     act(() => useStore.getState().bumpNoteSaved());
+    act(() => useStore.getState().bumpNoteSaved());
+    act(() => useStore.getState().bumpNoteSaved());
     await settle();
+    expect(mocks.relatedNotes).toHaveBeenCalledTimes(1);
+
+    await advancePastSpacing();
+    expect(mocks.relatedNotes).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the cards from the last good query when a refresh fails', async () => {
+    vi.useFakeTimers();
+    render(<RelatedCarousel noteId="n1" collapsed={false} />);
+    await settle();
+    expect(screen.getByText('80%')).toBeTruthy();
+
+    mocks.relatedNotes.mockRejectedValueOnce(new Error('transient'));
+    act(() => useStore.getState().bumpNoteSaved());
+    await advancePastSpacing();
+    expect(mocks.relatedNotes).toHaveBeenCalledTimes(2);
+    expect(screen.getByText('80%')).toBeTruthy();
+  });
+
+  it('drops a queued refresh when the note changes', async () => {
+    vi.useFakeTimers();
+    const { rerender } = render(<RelatedCarousel noteId="n1" collapsed={false} />);
+    await settle();
+    emitNoteEmbedded({ book_root: '/books/open', note_id: 'other-1' });
+
+    rerender(<RelatedCarousel noteId="n2" collapsed={false} />);
+    await settle();
+    expect(mocks.relatedNotes).toHaveBeenLastCalledWith('n2');
+    expect(mocks.relatedNotes).toHaveBeenCalledTimes(2);
+
+    await advancePastSpacing();
     expect(mocks.relatedNotes).toHaveBeenCalledTimes(2);
   });
 });

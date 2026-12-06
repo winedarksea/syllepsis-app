@@ -10,10 +10,10 @@ import { useNoteEmbedded } from '../lib/useNoteEmbedded';
 import type { RelatedNote } from '../types';
 import './RelatedCarousel.css';
 
-// A bulk embedding pass emits one note-embedded event per note, and each refetch runs a full
-// related-notes query, so refetches for other notes are spaced at least this far apart. The
-// note's own embedding bypasses the spacing: its vector is what the query is about.
-const RELATED_REFRESH_SPACING_MS = 2000;
+// Every refetch runs a full related-notes query. Triggers arrive in bursts (a bulk embedding pass,
+// autosaves every few seconds), so queries are spaced at least this far apart. A trigger inside
+// the window is queued for its end, which still lands within the spacing of the note's own embed.
+const RELATED_QUERY_SPACING_MS = 2000;
 
 interface Props {
   noteId: string;
@@ -21,70 +21,81 @@ interface Props {
   onCollapsedChange?: (collapsed: boolean) => void;
 }
 
+interface RelatedState {
+  /** The note these notes were fetched for; the loading line shows until it matches. */
+  forNoteId: string | null;
+  notes: RelatedNote[];
+}
+
 export function RelatedCarousel({ noteId, collapsed, onCollapsedChange }: Props) {
   const { openEditor, noteSavedRevision } = useStore();
-  const [related, setRelated] = useState<RelatedNote[]>([]);
-  const [loadedForNoteId, setLoadedForNoteId] = useState<string | null>(null);
+  const [relatedState, setRelatedState] = useState<RelatedState>({ forNoteId: null, notes: [] });
   const [refreshRevision, setRefreshRevision] = useState(0);
-  const lastRefreshAtMsRef = useRef(Number.NEGATIVE_INFINITY);
-  const trailingRefreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastQueryAtMsRef = useRef(Number.NEGATIVE_INFINITY);
+  const pendingRefreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const savedRevisionSeenRef = useRef(noteSavedRevision);
   const [internalCollapsed, setInternalCollapsed] = useState(() =>
     typeof window !== 'undefined' && !!window.matchMedia?.('(max-width: 720px)').matches,
   );
   const isCollapsed = collapsed ?? internalCollapsed;
 
-  const loading = loadedForNoteId !== noteId;
+  const related = relatedState.notes;
+  const loading = relatedState.forNoteId !== noteId;
   const setCollapsedState = (nextCollapsed: boolean) => {
     if (onCollapsedChange) onCollapsedChange(nextCollapsed);
     else setInternalCollapsed(nextCollapsed);
   };
 
-  const refreshNow = useCallback(() => {
-    lastRefreshAtMsRef.current = Date.now();
-    setRefreshRevision((revision) => revision + 1);
+  const cancelPendingRefresh = useCallback(() => {
+    if (pendingRefreshTimerRef.current === null) return;
+    clearTimeout(pendingRefreshTimerRef.current);
+    pendingRefreshTimerRef.current = null;
   }, []);
 
-  const refreshThrottled = useCallback(() => {
-    // A refresh is already queued; it will read the newest embeddings when it runs.
-    if (trailingRefreshTimerRef.current !== null) return;
-    const elapsedMs = Date.now() - lastRefreshAtMsRef.current;
-    if (elapsedMs >= RELATED_REFRESH_SPACING_MS) {
-      refreshNow();
+  const requestRelatedRefresh = useCallback(() => {
+    // A refresh is already queued; it will read the newest embeddings and saved text when it runs.
+    if (pendingRefreshTimerRef.current !== null) return;
+    const elapsedMs = Date.now() - lastQueryAtMsRef.current;
+    if (elapsedMs >= RELATED_QUERY_SPACING_MS) {
+      setRefreshRevision((revision) => revision + 1);
       return;
     }
-    trailingRefreshTimerRef.current = setTimeout(() => {
-      trailingRefreshTimerRef.current = null;
-      refreshNow();
-    }, RELATED_REFRESH_SPACING_MS - elapsedMs);
-  }, [refreshNow]);
-
-  useEffect(() => () => {
-    if (trailingRefreshTimerRef.current !== null) clearTimeout(trailingRefreshTimerRef.current);
+    pendingRefreshTimerRef.current = setTimeout(() => {
+      pendingRefreshTimerRef.current = null;
+      setRefreshRevision((revision) => revision + 1);
+    }, RELATED_QUERY_SPACING_MS - elapsedMs);
   }, []);
 
-  useNoteEmbedded((embedded) => {
-    if (embedded.note_id === noteId) refreshNow();
-    else refreshThrottled();
-  });
+  // A queued refresh belongs to the note it was requested for.
+  useEffect(() => cancelPendingRefresh, [noteId, cancelPendingRefresh]);
 
-  // Refetches keep the current cards on screen; only a change of note shows the loading line.
+  useNoteEmbedded(() => requestRelatedRefresh());
+
+  // Skips the first value: the fetch below already covers mounting.
+  useEffect(() => {
+    if (savedRevisionSeenRef.current === noteSavedRevision) return;
+    savedRevisionSeenRef.current = noteSavedRevision;
+    requestRelatedRefresh();
+  }, [noteSavedRevision, requestRelatedRefresh]);
+
   useEffect(() => {
     let cancelled = false;
+    lastQueryAtMsRef.current = Date.now();
     api.relatedNotes(noteId)
-      .then((r) => {
-        if (!cancelled) {
-          setRelated(r);
-          setLoadedForNoteId(noteId);
-        }
+      .then((notes) => {
+        if (!cancelled) setRelatedState({ forNoteId: noteId, notes });
       })
       .catch(() => {
+        // A transient error keeps the cards from the last good query. Only a note with nothing
+        // loaded yet falls back to an empty list.
         if (!cancelled) {
-          setRelated([]);
-          setLoadedForNoteId(noteId);
+          setRelatedState((previous) => (
+            previous.forNoteId === noteId ? previous : { forNoteId: noteId, notes: [] }
+          ));
         }
       });
     return () => { cancelled = true; };
-  }, [noteId, refreshRevision, noteSavedRevision]);
+  }, [noteId, refreshRevision]);
 
   if (loading) return <div className="rc-state">Finding related notes…</div>;
   if (related.length === 0) return null;
