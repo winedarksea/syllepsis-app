@@ -117,8 +117,12 @@ fn locked_note_direct_body_edit_becomes_commentary_proposal() {
         crate::model::CommentaryStatus::Locked
     );
 
-    // Unlocking first, then editing, is the supported path.
+    // Unlocking first (a request that applies after the confirmation delay), then editing, is
+    // the supported path.
     crate::app::lifecycle::set_note_lock(&book, &note.id, LockMode::None).unwrap();
+    let after_confirmation_delay = Utc::now()
+        + chrono::Duration::hours(i64::from(book.config.privacy.confirmation_delay_hours) + 1);
+    crate::app::lifecycle::finalize_due_unlock_requests(&book, after_confirmation_delay).unwrap();
     let mut edit = get_note(&book, &note.id).unwrap();
     edit.body = "now editable".into();
     assert_eq!(update_note(&book, edit).unwrap().body, "now editable");

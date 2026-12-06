@@ -63,8 +63,8 @@ fn body_change_to_a_pin_locked_note_with_a_lifecycle_lock_is_refused_and_stays_d
     let (_dir, book) = book();
     let mut dto = create_note(&book, ObjectType::Note, "Diary", None).unwrap();
     dto.body = "secret v1".to_string();
-    dto.metadata.lifecycle.lock = LockMode::UnlockDelay;
     let saved = update_note(&book, dto).unwrap();
+    crate::app::lifecycle::set_note_lock(&book, &saved.id, LockMode::UnlockDelay).unwrap();
     let key = set_book_pin(&book, "1234", None).unwrap();
     set_note_pin_locked(&book, &saved.id, true, &key).unwrap();
 

@@ -561,6 +561,10 @@ pub fn update_note(book: &Book, dto: NoteDto) -> CoreResult<NoteDto> {
     // does not drop keys written by a newer build, a sync peer, or another editor.
     note.extra = stored.extra.clone();
     note.metadata.extra = stored.metadata.extra.clone();
+    // Lock state changes only through `app::lifecycle::set_note_lock`, which enforces the
+    // confirmation delay on removal; a stale or crafted editor DTO must not drop it.
+    note.metadata.lifecycle.lock = stored.metadata.lifecycle.lock;
+    note.metadata.lifecycle.unlock_requested_at = stored.metadata.lifecycle.unlock_requested_at;
     if stored.is_pin_locked() {
         // A locked note's summary/body can only change via the pin-lock re-encrypt path
         // (`pinlock::encrypt_for_save`), which stamps `dto.encryption` with a key_id matching

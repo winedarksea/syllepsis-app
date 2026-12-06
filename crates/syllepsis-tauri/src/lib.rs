@@ -278,6 +278,8 @@ pub fn run() {
             set_note_exclude_from_publish,
             set_note_archived,
             set_note_lock,
+            cancel_note_unlock_request,
+            note_unlock_effective_at,
             set_category_private,
             set_category_hidden,
             set_category_exclude_from_search,

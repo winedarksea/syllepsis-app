@@ -4,7 +4,7 @@
 use tauri::State;
 
 use syllepsis_core::app::dto::NoteDto;
-use syllepsis_core::app::lifecycle::{self as app, PolicyOverview};
+use syllepsis_core::app::lifecycle::{self as app, PolicyOverview, TrashPurgeOutcome};
 use syllepsis_core::model::LockMode;
 
 use crate::book_lock::with_book;
@@ -90,7 +90,9 @@ pub fn set_note_archived(
     })
 }
 
-/// Set a note's lock mode (`none`, `unlock_delay`, or `fact_check_gate`).
+/// Set a note's lock mode (`none`, `unlock_delay`, or `fact_check_gate`). `none` on a locked note
+/// records a removal request that applies after `privacy.confirmation_delay_hours` (or at once
+/// when that is 0, or when the existing request is already due).
 #[tauri::command]
 pub fn set_note_lock(
     state: State<AppState>,
@@ -99,6 +101,27 @@ pub fn set_note_lock(
 ) -> Result<NoteDto, String> {
     with_book!(state, book, {
         app::set_note_lock(book, &id, mode).map_err(|e| e.to_string())
+    })
+}
+
+/// Withdraw a pending lock removal; the lock stays in force.
+#[tauri::command]
+pub fn cancel_note_unlock_request(state: State<AppState>, id: String) -> Result<NoteDto, String> {
+    with_book!(state, book, {
+        app::cancel_unlock_request(book, &id).map_err(|e| e.to_string())
+    })
+}
+
+/// When a note's pending lock removal takes effect (RFC 3339), or `None` when none is pending.
+#[tauri::command]
+pub fn note_unlock_effective_at(
+    state: State<AppState>,
+    id: String,
+) -> Result<Option<String>, String> {
+    with_book!(state, book, {
+        app::note_unlock_request_effective_at(book, &id)
+            .map(|effective_at| effective_at.map(|instant| instant.to_rfc3339()))
+            .map_err(|e| e.to_string())
     })
 }
 
@@ -178,27 +201,29 @@ pub fn restore_note(state: State<AppState>, id: String) -> Result<NoteDto, Strin
 }
 
 /// Permanently remove every note whose deletion delay elapsed or `vanish_at` passed; returns the
-/// purged ids. The shell calls this on startup and from an "empty trash" action.
+/// purged ids (plus lock-mode notes kept back by the confirmation delay, and locks whose removal
+/// request became due). The shell calls this on startup and from a "sweep now" action.
 #[tauri::command]
-pub fn purge_expired(state: State<AppState>) -> Result<Vec<String>, String> {
+pub fn purge_expired(state: State<AppState>) -> Result<TrashPurgeOutcome, String> {
     with_book!(state, book, {
-        let purged = app::purge_expired_now(book).map_err(|e| e.to_string())?;
-        if !purged.is_empty() {
+        let outcome = app::purge_expired_now(book).map_err(|e| e.to_string())?;
+        if !outcome.purged.is_empty() {
             state.invalidate_graph_corpus();
         }
-        Ok(purged)
+        Ok(outcome)
     })
 }
 
-/// Permanently remove every note in the trash immediately, ignoring the configured delay.
+/// Permanently remove every note in the trash immediately, ignoring the deletion delay; lock-mode
+/// notes trashed within the confirmation delay are skipped and reported.
 #[tauri::command]
-pub fn purge_all_trash(state: State<AppState>) -> Result<Vec<String>, String> {
+pub fn purge_all_trash(state: State<AppState>) -> Result<TrashPurgeOutcome, String> {
     with_book!(state, book, {
-        let purged = app::purge_all_trash(book).map_err(|e| e.to_string())?;
-        if !purged.is_empty() {
+        let outcome = app::purge_all_trash(book).map_err(|e| e.to_string())?;
+        if !outcome.purged.is_empty() {
             state.invalidate_graph_corpus();
         }
-        Ok(purged)
+        Ok(outcome)
     })
 }
 

@@ -48,7 +48,12 @@ function overview(pendingDeletion: PendingDeletion[]): PolicyOverview {
     search_excluded_categories: [],
     publish_excluded_categories: [],
     unlock_delay_hours: 24,
+    confirmation_delay_hours: 24,
   };
+}
+
+function purgeOutcome(purged: string[], skipped: string[] = []) {
+  return { purged, skipped_awaiting_confirmation_delay: skipped, unlocked: [] };
 }
 
 beforeEach(() => {
@@ -56,8 +61,8 @@ beforeEach(() => {
   apiMocks.policyOverview.mockResolvedValue(overview([pending('n1', 'Doomed Note')]));
   apiMocks.getBookConfig.mockResolvedValue({ cleanup: { deletion_delay_days: 14 } });
   apiMocks.restoreNote.mockResolvedValue({});
-  apiMocks.purgeExpired.mockResolvedValue(['n1']);
-  apiMocks.purgeAllTrash.mockResolvedValue(['n1']);
+  apiMocks.purgeExpired.mockResolvedValue(purgeOutcome(['n1']));
+  apiMocks.purgeAllTrash.mockResolvedValue(purgeOutcome(['n1']));
 });
 
 afterEach(() => {
@@ -94,6 +99,17 @@ describe('TrashView', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
     await waitFor(() => expect(apiMocks.purgeAllTrash).toHaveBeenCalledTimes(1));
+  });
+
+  it('reports lock-mode notes kept back by the confirmation delay', async () => {
+    apiMocks.purgeAllTrash.mockResolvedValue(purgeOutcome([], ['n1']));
+    render(<TrashView />);
+    await screen.findByText('Doomed Note');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete immediately' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+
+    expect(await screen.findByText(/1 locked note kept until the confirmation delay passes/)).toBeTruthy();
   });
 
   it('shows an empty state with the configured delay when trash is empty', async () => {
