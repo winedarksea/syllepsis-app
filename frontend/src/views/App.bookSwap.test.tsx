@@ -164,6 +164,8 @@ describe('swapping the open book', () => {
     expect(usePinLockStore.getState().status).toBeNull();
     expect(mountCounts.sidebar).toBe(2);
     expect(mountCounts.llmJobTray).toBe(2);
+    // The Packs view unmounts with the swap; the confirmation must still reach the new workspace.
+    expect(await screen.findByText('Created book "Book B" from pack.')).toBeTruthy();
   });
 
   it('opening a cloud notebook after closing a book starts clean', async () => {

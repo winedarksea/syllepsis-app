@@ -26,6 +26,7 @@ import { Icon } from './components/Icon';
 import { LlmJobTray } from './components/LlmJobTray';
 import { UnlockPinModal } from './components/UnlockPinModal';
 import { UnsavedEditNotice } from './editor/unsavedEditRecovery';
+import { WorkspaceNoticeBanner } from './WorkspaceNoticeBanner';
 import { usePinLockStore, startPinLockListener } from './lib/pinLock';
 import { resolveThemeVars, resolveThemeStyle } from './theme/themes';
 import honeybeeLogo from './assets/honeybee-logo.svg';
@@ -820,6 +821,7 @@ function Workspace() {
       )}
       <main className="workspace-main">
         <NoteLoadIssuesBanner />
+        <WorkspaceNoticeBanner />
         {workspaceActionError && (
           <DismissibleErrorBanner message={workspaceActionError} onDismiss={() => setWorkspaceActionError(null)} />
         )}
