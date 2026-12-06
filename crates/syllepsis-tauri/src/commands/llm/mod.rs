@@ -11,16 +11,12 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, State};
 
-use syllepsis_core::app::llm::{
-    self as app, CloudLlmCompletion, CloudLlmPrompt, LlmRouteStatus, LlmStatus,
-};
+use syllepsis_core::app::llm::{self as app, LlmRouteStatus, LlmStatus};
 use syllepsis_core::config::ModelRef;
-use syllepsis_core::llm::prompts::LlmTaskOptions;
-use syllepsis_core::llm::{LlmTask, Proposal, LOCAL_PROVIDER};
+use syllepsis_core::llm::{LlmTask, LOCAL_PROVIDER};
 use syllepsis_core::onnx::{self, FileIntegrity, ModelCache, ModelCacheStatus, ModelManifest};
 
 use crate::book_lock::{lock_book, with_book};
-use crate::commands::cloud_llm;
 use crate::commands::cloud_llm::cloud_provider_is_configured;
 use crate::state::{models_root_from_app_data, AppState};
 
@@ -148,69 +144,6 @@ fn ensure_local_model_available(
         ));
     }
     Ok(())
-}
-
-/// Generate (but do not apply) a proposal for a note and task.
-#[tauri::command]
-pub async fn generate_proposal(
-    app: AppHandle,
-    note_id: String,
-    task: LlmTask,
-    model_override: Option<ModelRef>,
-) -> Result<Proposal, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let state = app.state::<AppState>();
-        match effective_llm_execution(&state, task, model_override)? {
-            EffectiveLlmExecution::Cloud { model_ref } => {
-                cloud_llm::generate_cloud_proposal_for_state(
-                    &state,
-                    note_id,
-                    task,
-                    Some(model_ref),
-                    &LlmTaskOptions::default(),
-                )
-            }
-            EffectiveLlmExecution::Local { model_ref } => {
-                // Only the paths are read under the book lock: the worker opens the book itself,
-                // so holding the lock through a multi-minute inference would freeze every command.
-                let (book_root, models_root) = local_ai_paths(&state)?;
-                state.local_ai.submit_llm_path(
-                    book_root,
-                    models_root,
-                    note_id,
-                    task,
-                    Some(model_ref),
-                    LlmTaskOptions::default(),
-                )
-            }
-        }
-    })
-    .await
-    .map_err(|error| format!("LLM worker failed: {error}"))?
-}
-
-/// Prepare a routed prompt for shell-owned cloud/local-server execution.
-#[tauri::command]
-pub fn prepare_cloud_prompt(
-    state: State<AppState>,
-    note_id: String,
-    task: LlmTask,
-    model_override: Option<ModelRef>,
-) -> Result<CloudLlmPrompt, String> {
-    with_book!(state, book, {
-        app::prepare_cloud_prompt(book, &note_id, task, model_override).map_err(|e| e.to_string())
-    })
-}
-
-/// Wrap external provider output into the shared proposal/acceptance flow.
-#[tauri::command]
-pub fn proposal_from_cloud_completion(
-    state: State<AppState>,
-    completion: CloudLlmCompletion,
-) -> Result<Proposal, String> {
-    with_book!(state, book, {
-        app::proposal_from_cloud_completion(book, completion).map_err(|e| e.to_string())
-    })
 }
 
 /// Built-in downloadable model manifests known by this app build.

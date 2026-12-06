@@ -7,7 +7,7 @@ import type {
   NoteNeighbors, NoteTokenCount, NoteEmbeddingDetails, MergeNotesRequest, SplitNoteRequest, SplitNoteResult,
   SearchResults, RelatedNote, EmbeddingDiagnostics, CategoryEmbeddingStats,
   GraphAnalysisRequest, GraphAnalysisResult,
-  LlmStatus, LlmRouteStatus, LlmTask, ModelRef, Proposal, QueuedLlmJobRequest, QueuedLlmJobResult, CloudLlmPrompt, CloudLlmCompletion,
+  LlmStatus, LlmRouteStatus, QueuedLlmJobRequest, QueuedLlmJobResult,
   CloudLlmConnectionTestResult, CloudLlmModel, CloudLlmProviderDescriptor, CloudLlmProviderSettings,
   ModelManifest, ModelCacheStatus, ModelDownloadReport,
   BuildInfo, BookConfig, PrivacyConfig, SyncConfig, SearchConfig, CleanupConfig, LlmConfig, PublishConfig,
@@ -160,18 +160,6 @@ export const api = {
     invoke<CloudLlmConnectionTestResult>('test_cloud_llm_provider_connection', { settings }),
   listCloudLlmProviderModels: (provider: string) =>
     invoke<CloudLlmModel[]>('list_cloud_llm_provider_models', { provider }),
-  generateCloudProposal: (noteId: string, task: LlmTask, modelOverride?: ModelRef) =>
-    invoke<Proposal>('generate_cloud_proposal', {
-      noteId,
-      task,
-      modelOverride: modelOverride ?? null,
-    }),
-  generateProposal: (noteId: string, task: LlmTask, modelOverride?: ModelRef) =>
-    invoke<Proposal>('generate_proposal', {
-      noteId,
-      task,
-      modelOverride: modelOverride ?? null,
-    }),
   enqueueLlmJob: (request: QueuedLlmJobRequest) =>
     invoke<QueuedLlmJobResult>('enqueue_llm_job', { request }),
   listLlmJobs: () => invoke<QueuedLlmJobResult[]>('list_llm_jobs'),
@@ -179,14 +167,6 @@ export const api = {
   getLlmJob: (jobId: string) => invoke<QueuedLlmJobResult | null>('get_llm_job', { jobId }),
   dismissLlmJobResult: (jobId: string) =>
     invoke<void>('dismiss_llm_job_result', { jobId }),
-  prepareCloudPrompt: (noteId: string, task: LlmTask, modelOverride?: ModelRef) =>
-    invoke<CloudLlmPrompt>('prepare_cloud_prompt', {
-      noteId,
-      task,
-      modelOverride: modelOverride ?? null,
-    }),
-  proposalFromCloudCompletion: (completion: CloudLlmCompletion) =>
-    invoke<Proposal>('proposal_from_cloud_completion', { completion }),
   builtinModelManifests: () => invoke<ModelManifest[]>('builtin_model_manifests'),
   builtinModelCacheStatuses: (verifyHashes = false) =>
     invoke<ModelCacheStatus[]>('builtin_model_cache_statuses', { verifyHashes }),

@@ -1007,27 +1007,6 @@ export interface Proposal {
   base_body_sha256?: string | null;
 }
 
-export interface CloudLlmPrompt {
-  target_note_id: string;
-  task: LlmTask;
-  provider: string;
-  model: string;
-  system: string;
-  user: string;
-  output_contract: string;
-  base_body_sha256?: string | null;
-}
-
-export interface CloudLlmCompletion {
-  target_note_id: string;
-  task: LlmTask;
-  provider: string;
-  model: string;
-  content: string;
-  truncated?: boolean;
-  base_body_sha256?: string | null;
-}
-
 export interface ModelManifestFile {
   repo_path: string;
   role: string;

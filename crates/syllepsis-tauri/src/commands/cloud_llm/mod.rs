@@ -129,30 +129,6 @@ pub async fn list_cloud_llm_provider_models(
     .await
 }
 
-/// Generate a proposal through a configured cloud or OpenAI-compatible local server.
-#[tauri::command]
-pub async fn generate_cloud_proposal(
-    state: State<'_, AppState>,
-    note_id: String,
-    task: LlmTask,
-    model_override: Option<ModelRef>,
-) -> Result<Proposal, String> {
-    let prompt = prepare_prompt_for_stored_note(
-        &state,
-        &note_id,
-        task,
-        model_override,
-        &LlmTaskOptions::default(),
-    )?;
-    let handles = CloudLlmStateHandles::from_app_state(&state);
-    let (prompt, generation) = run_on_blocking_thread(move || {
-        generation::execute_cloud_prompt(&handles, &mut KeyringVaultStore::new(), &prompt)
-            .map(|generation| (prompt, generation))
-    })
-    .await?;
-    proposal_from_completed_prompt(&state, prompt, generation)
-}
-
 /// A connection test caches its model list only when it ran on saved credentials: a list fetched
 /// from a typed-but-unsaved host or key does not describe the saved configuration.
 fn test_connection_and_cache_saved_models(
