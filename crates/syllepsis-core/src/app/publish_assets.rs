@@ -6,60 +6,121 @@
 //! public through that note, so it is copied.
 
 use std::collections::BTreeSet;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::app::image_assets::asset_references_in_body;
 use crate::error::CoreResult;
 use crate::sort::{RenderItem, SplitRender};
+
+/// Book folder holding tracked assets; references are `assets/...` relative to the book root.
+const ASSETS_DIRECTORY: &str = "assets";
 
 /// What the asset copy did, as `out_dir`-relative paths (which equal the book-relative paths).
 #[derive(Debug, Default)]
 pub(super) struct PublishedAssets {
     /// Copied into the publish folder; recorded in the manifest so stale cleanup can remove them.
     pub copied: Vec<String>,
-    /// Referenced by a published note but not a regular file in the book (missing, a directory,
-    /// or a symlink, which could point outside the book), so not copied.
+    /// Referenced by a published note but missing or unreadable: absent, not a regular file,
+    /// resolving outside the book's `assets/` folder, or failing to copy. Not copied.
     pub missing: Vec<String>,
 }
 
-/// Copy every asset referenced by `split`'s notes from `book_root` into `out_dir`.
+/// Copy every asset referenced by `split`'s notes from `book_root` into `out_dir`. One asset
+/// failing never aborts the publish: pages are already written and the manifest still has to be
+/// saved, so the asset is reported in `missing` instead.
 pub(super) fn copy_published_assets(
     book_root: &Path,
     out_dir: &Path,
     split: &SplitRender,
 ) -> CoreResult<PublishedAssets> {
     let mut result = PublishedAssets::default();
+    // No assets folder (or an unreadable one) means every reference is missing.
+    let canonical_assets_directory = book_root.join(ASSETS_DIRECTORY).canonicalize().ok();
     for relative_path in referenced_asset_paths(split) {
-        let source = book_root.join(&relative_path);
-        let is_regular_file = std::fs::symlink_metadata(&source)
-            .map(|metadata| metadata.file_type().is_file())
-            .unwrap_or(false);
-        if !is_regular_file {
+        let Some(source) = canonical_assets_directory
+            .as_deref()
+            .and_then(|assets_directory| {
+                contained_regular_file(&book_root.join(&relative_path), assets_directory)
+            })
+        else {
             result.missing.push(relative_path);
             continue;
-        }
+        };
         let destination = out_dir.join(&relative_path);
-        // Publishing into the book folder itself: the page already resolves to the book's own
-        // file. Copying would truncate it (source == destination), and listing it in the
-        // manifest would let a later publish's stale cleanup delete the user's image.
+        // Publishing into the book folder itself (or onto a link to the book's file): the page
+        // already resolves to the book's own file. Listing it in the manifest would let a later
+        // publish's stale cleanup delete the user's image.
         if is_same_existing_file(&source, &destination) {
             continue;
         }
-        if let Some(parent) = destination.parent() {
-            std::fs::create_dir_all(parent)?;
+        match copy_by_rename(&source, &destination) {
+            Ok(()) => result.copied.push(relative_path),
+            Err(_) => result.missing.push(relative_path),
         }
-        std::fs::copy(&source, &destination)?;
-        result.copied.push(relative_path);
     }
     Ok(result)
 }
 
-/// True when both paths exist and resolve to the same file.
+/// The canonical path of `path` if it is a regular file inside `canonical_assets_directory`. The
+/// reference is lexically contained already, but a symlinked file or directory under `assets/`
+/// could still lead outside the book, and that file must never reach the public site.
+fn contained_regular_file(path: &Path, canonical_assets_directory: &Path) -> Option<PathBuf> {
+    let canonical = path.canonicalize().ok()?;
+    let is_regular_file = std::fs::metadata(&canonical).ok()?.is_file();
+    (is_regular_file && canonical.starts_with(canonical_assets_directory)).then_some(canonical)
+}
+
+/// Copy to a temporary name beside `destination`, then rename over it. Renaming replaces a hard
+/// link or symlink at `destination` instead of writing through it, so a link back into the book
+/// can never truncate the book's own image.
+fn copy_by_rename(source: &Path, destination: &Path) -> std::io::Result<()> {
+    let parent = destination
+        .parent()
+        .ok_or_else(|| std::io::Error::other("asset destination has no parent folder"))?;
+    std::fs::create_dir_all(parent)?;
+    let file_name = destination
+        .file_name()
+        .ok_or_else(|| std::io::Error::other("asset destination has no file name"))?
+        .to_string_lossy();
+    let temporary = parent.join(format!(".{file_name}.publishing"));
+    // A leftover temp (or a link planted at its name) is removed, not written through.
+    match std::fs::remove_file(&temporary) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(error),
+        _ => {}
+    }
+    let copied =
+        std::fs::copy(source, &temporary).and_then(|_| std::fs::rename(&temporary, destination));
+    if copied.is_err() {
+        let _ = std::fs::remove_file(&temporary);
+    }
+    copied
+}
+
+/// True when both paths exist and are the same file: same canonical path, or (on unix) the same
+/// device and inode, which also catches a hard link.
 pub(super) fn is_same_existing_file(first: &Path, second: &Path) -> bool {
-    match (first.canonicalize(), second.canonicalize()) {
-        (Ok(first), Ok(second)) => first == second,
+    if let (Ok(first), Ok(second)) = (first.canonicalize(), second.canonicalize()) {
+        if first == second {
+            return true;
+        }
+    }
+    same_inode(first, second)
+}
+
+#[cfg(unix)]
+fn same_inode(first: &Path, second: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    match (std::fs::metadata(first), std::fs::metadata(second)) {
+        (Ok(first), Ok(second)) => first.dev() == second.dev() && first.ino() == second.ino(),
         _ => false,
     }
+}
+
+/// Without inode identity a hard link goes undetected here; [`copy_by_rename`] still replaces it
+/// rather than writing through it.
+#[cfg(not(unix))]
+fn same_inode(_first: &Path, _second: &Path) -> bool {
+    false
 }
 
 /// Book-relative asset paths in every rendered note. `asset_references_in_body` already drops

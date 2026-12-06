@@ -63,8 +63,9 @@ pub struct PublishReport {
     /// Stale pages from a previous publish (different mode, renamed/removed chapter, ...) that
     /// were removed because a manifest from a prior run was found. `out_dir`-relative.
     pub stale_removed: Vec<String>,
-    /// `assets/...` paths a published note references that are not a regular file in the book,
-    /// so they were not copied and will not display on the site.
+    /// `assets/...` paths a published note references that are missing or unreadable (absent,
+    /// not a regular file, outside the book's `assets/` folder, or failing to copy), so they
+    /// were not copied and will not display on the site.
     #[serde(default)]
     pub missing_assets: Vec<String>,
 }
@@ -168,7 +169,7 @@ pub fn publish_site(
         .unwrap_or_else(|| book.metadata.name.clone());
     let lang = book.metadata.language.clone();
 
-    let split = sort::render_split(public, categories);
+    let split = sort::render_split(public, categories, &book.config.book_render);
 
     std::fs::create_dir_all(out_dir)?;
 

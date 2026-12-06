@@ -192,7 +192,7 @@ export function BookView() {
           {publishReport.missing_assets.length > 0 && (
             <p className="bv-publish-report-line bv-publish-missing-assets">
               {publishReport.missing_assets.length} referenced asset{publishReport.missing_assets.length !== 1 ? 's are' : ' is'} missing
-              from the book and will not display on the site: {publishReport.missing_assets.join(', ')}
+              or unreadable and will not display on the site: {publishReport.missing_assets.join(', ')}
             </p>
           )}
         </section>

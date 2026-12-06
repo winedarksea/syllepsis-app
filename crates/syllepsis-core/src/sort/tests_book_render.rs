@@ -1,7 +1,17 @@
 //! Book-view rendering: flattening the sort tree and the markdown it produces.
 
 use super::*;
+use crate::config::BookRenderConfig;
 use crate::model::{ObjectType, PriorEdge};
+
+/// The library functions with the default render limits (shadow the glob import).
+fn render(notes: Vec<Note>, categories: Vec<Category>) -> Vec<RenderItem> {
+    super::render(notes, categories, &BookRenderConfig::default())
+}
+
+fn render_split(notes: Vec<Note>, categories: Vec<Category>) -> SplitRender {
+    super::render_split(notes, categories, &BookRenderConfig::default())
+}
 
 fn note(title: &str, body: &str) -> Note {
     let mut n = Note::new(ObjectType::Note, title, "syllepsis_001");
@@ -298,9 +308,12 @@ fn linear_chain(length: usize, kind: PriorKind) -> Vec<Note> {
 
 #[test]
 fn three_hundred_deep_list_chain_does_not_overflow_list_depth() {
-    let mut notes = linear_chain(301, PriorKind::BulletPoint);
-    notes[0].prior = Some(PriorEdge::starts_category("c"));
-    let items = render(notes, vec![Category::new("c")]);
+    let notes = linear_chain(301, PriorKind::BulletPoint);
+    let uncapped = BookRenderConfig {
+        max_list_nesting_depth: 1_000,
+        ..BookRenderConfig::default()
+    };
+    let items = super::render(notes, vec![Category::new("c")], &uncapped);
     let depths: Vec<u16> = items
         .iter()
         .filter_map(|i| match i {
@@ -330,4 +343,38 @@ fn ten_thousand_note_linear_chain_renders_on_a_small_stack() {
     let (item_count, ends_with_last) = handle.join().expect("render overflowed its stack");
     assert_eq!(item_count, 10_001); // heading + every note
     assert!(ends_with_last);
+}
+
+#[test]
+fn list_nesting_beyond_the_cap_renders_at_the_cap_and_output_stays_linear() {
+    let limits = BookRenderConfig::default();
+    let cap = limits.max_list_nesting_depth;
+    let note_count = 10_000;
+    let items = super::render(
+        linear_chain(note_count + 1, PriorKind::BulletPoint),
+        vec![Category::new("c")],
+        &limits,
+    );
+    let max_depth = items
+        .iter()
+        .filter_map(|i| match i {
+            RenderItem::Note(n) => Some(n.list_depth),
+            _ => None,
+        })
+        .max()
+        .unwrap();
+    assert_eq!(max_depth, cap);
+
+    let markdown = to_markdown(&items);
+    // Each item costs at most its capped indent plus marker and text, never chain-length indent.
+    let per_item_bound = 2 * usize::from(cap) + "- item 10000\n".len();
+    assert!(
+        markdown.len() <= (note_count + 2) * per_item_bound,
+        "markdown grew super-linearly: {} bytes",
+        markdown.len()
+    );
+    assert!(markdown.ends_with(&format!(
+        "{}- item 10000",
+        " ".repeat(2 * (usize::from(cap) - 1))
+    )));
 }

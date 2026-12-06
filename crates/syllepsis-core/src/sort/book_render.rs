@@ -13,6 +13,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::config::BookRenderConfig;
 use crate::id::NoteId;
 use crate::model::{Category, Note, PriorKind};
 use crate::sort::tree::{self, CategoryNode, NoteNode, SortTree};
@@ -61,18 +62,23 @@ pub struct RenderedNote {
 }
 
 /// Convenience: build the tree and flatten it in one call.
-pub fn render(notes: Vec<Note>, categories: Vec<Category>) -> Vec<RenderItem> {
-    flatten(&tree::build(notes, categories))
+pub fn render(
+    notes: Vec<Note>,
+    categories: Vec<Category>,
+    limits: &BookRenderConfig,
+) -> Vec<RenderItem> {
+    flatten(&tree::build(notes, categories), limits)
 }
 
 /// Flatten a prebuilt tree into ordered render items (chapters, then unattached branches).
-pub fn flatten(tree: &SortTree) -> Vec<RenderItem> {
+pub fn flatten(tree: &SortTree, limits: &BookRenderConfig) -> Vec<RenderItem> {
+    let max_list_depth = max_list_depth(limits);
     let mut items = Vec::new();
     for root in &tree.roots {
-        flatten_category(root, &mut items);
+        flatten_category(root, max_list_depth, &mut items);
     }
     // Branches (sorted-but-unplaced clusters) render after the main narrative, no heading.
-    flatten_notes(&tree.branches, 0, &mut items);
+    flatten_notes(&tree.branches, max_list_depth, &mut items);
     items
 }
 
@@ -101,7 +107,12 @@ pub struct SplitRender {
 /// notes. A root category with no notes anywhere in its subtree is skipped entirely — no empty
 /// chapter page. Byte-for-byte, `flatten(&tree)` == concatenating every chapter's items with
 /// `loose`, so [`render`]'s output does not change.
-pub fn render_split(notes: Vec<Note>, categories: Vec<Category>) -> SplitRender {
+pub fn render_split(
+    notes: Vec<Note>,
+    categories: Vec<Category>,
+    limits: &BookRenderConfig,
+) -> SplitRender {
+    let max_list_depth = max_list_depth(limits);
     let tree = tree::build(notes, categories);
     let chapters = tree
         .roots
@@ -109,7 +120,7 @@ pub fn render_split(notes: Vec<Note>, categories: Vec<Category>) -> SplitRender 
         .filter(|root| category_has_notes(root))
         .map(|root| {
             let mut items = Vec::new();
-            flatten_category(root, &mut items);
+            flatten_category(root, max_list_depth, &mut items);
             ChapterRender {
                 category: root.category.name.clone(),
                 heading_text: root.category.heading_text().to_string(),
@@ -119,7 +130,7 @@ pub fn render_split(notes: Vec<Note>, categories: Vec<Category>) -> SplitRender 
         .collect();
 
     let mut loose = Vec::new();
-    flatten_notes(&tree.branches, 0, &mut loose);
+    flatten_notes(&tree.branches, max_list_depth, &mut loose);
 
     SplitRender { chapters, loose }
 }
@@ -129,34 +140,34 @@ fn category_has_notes(node: &CategoryNode) -> bool {
     !node.notes.is_empty() || node.children.iter().any(category_has_notes)
 }
 
-fn flatten_category(node: &CategoryNode, items: &mut Vec<RenderItem>) {
+/// The configured nesting cap; a hand-edited 0 would make list items impossible, so at least 1.
+fn max_list_depth(limits: &BookRenderConfig) -> u16 {
+    limits.max_list_nesting_depth.max(1)
+}
+
+fn flatten_category(node: &CategoryNode, max_list_depth: u16, items: &mut Vec<RenderItem>) {
     let level = node.category.heading_level.clamp(1, MAX_HEADING_LEVEL);
     items.push(RenderItem::Heading {
         level,
         text: node.category.heading_text().to_string(),
         category: node.category.name.clone(),
     });
-    flatten_notes(&node.notes, 0, items);
+    flatten_notes(&node.notes, max_list_depth, items);
     for child in &node.children {
-        flatten_category(child, items);
+        flatten_category(child, max_list_depth, items);
     }
 }
 
-/// Depth-first preorder over a note forest. `parent_list_depth` is the list depth of the
-/// caller node when that node is itself a list item (0 otherwise), so a list item under a
-/// list item nests one deeper. Iterative with an explicit stack: a book chain can be thousands
+/// Depth-first preorder over a note forest. A list item under a list item nests one deeper, up
+/// to `max_list_depth`; deeper items render at the cap as siblings. Iterative with an explicit stack: a book chain can be thousands
 /// of notes long, and callers run on small-stack threads (Tauri main thread, REST/MCP workers).
-fn flatten_notes(nodes: &[NoteNode], parent_list_depth: u16, items: &mut Vec<RenderItem>) {
+fn flatten_notes(nodes: &[NoteNode], max_list_depth: u16, items: &mut Vec<RenderItem>) {
     // Pushed in reverse so the first sibling pops first, preserving document order.
-    let mut pending: Vec<(&NoteNode, u16)> = nodes
-        .iter()
-        .rev()
-        .map(|node| (node, parent_list_depth))
-        .collect();
+    let mut pending: Vec<(&NoteNode, u16)> = nodes.iter().rev().map(|node| (node, 0)).collect();
     while let Some((node, parent_depth)) = pending.pop() {
         let is_list = node.join.is_list_item();
         let list_depth = if is_list {
-            parent_depth.saturating_add(1)
+            parent_depth.saturating_add(1).min(max_list_depth)
         } else {
             0
         };

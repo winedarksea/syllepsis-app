@@ -140,7 +140,7 @@ pub fn book_view(book: &Book) -> CoreResult<Vec<RenderItem>> {
     // Successors of a hidden/archived/trashed mid-chain note keep their place in the book.
     sort::bridge_priors_over_removed_notes(&mut notes, &removed);
     let categories = book.store.categories()?;
-    Ok(sort::render(notes, categories))
+    Ok(sort::render(notes, categories, &book.config.book_render))
 }
 
 /// Export the book view as a single linear markdown manuscript.

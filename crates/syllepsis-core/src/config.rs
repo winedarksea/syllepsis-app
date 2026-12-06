@@ -24,6 +24,7 @@ pub struct Config {
     pub llm: LlmConfig,
     pub sync: SyncConfig,
     pub publish: PublishConfig,
+    pub book_render: BookRenderConfig,
     /// Top-level `_config.yaml` sections this build does not know (written by a newer build, a
     /// sync peer, or the user in another editor). Captured on parse and written back verbatim so
     /// a save never drops them; `BTreeMap` keeps their output order stable across rewrites.
@@ -352,6 +353,27 @@ impl PublishConfig {
             if url.is_empty() {
                 self.base_url = None;
             }
+        }
+    }
+}
+
+/// Book-view rendering limits, shared by the in-app book view, Markdown/HTML export, and publish.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct BookRenderConfig {
+    /// Deepest list nesting rendered. Consecutive bullet notes nest one level each, so an
+    /// imported N-item bullet list is an N-deep chain; uncapped, indentation grows as N² bytes.
+    /// Items past the cap render as siblings at this depth.
+    pub max_list_nesting_depth: u16,
+    #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub extra: BTreeMap<String, serde_yaml::Value>,
+}
+
+impl Default for BookRenderConfig {
+    fn default() -> Self {
+        BookRenderConfig {
+            max_list_nesting_depth: 16,
+            extra: BTreeMap::new(),
         }
     }
 }

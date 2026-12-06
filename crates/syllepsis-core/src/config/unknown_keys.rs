@@ -17,6 +17,7 @@ impl Config {
         self.llm.routing.extra = previous.llm.routing.extra.clone();
         self.sync.extra = previous.sync.extra.clone();
         self.publish.extra = previous.publish.extra.clone();
+        self.book_render.extra = previous.book_render.extra.clone();
         self.extra = previous.extra.clone();
     }
 }

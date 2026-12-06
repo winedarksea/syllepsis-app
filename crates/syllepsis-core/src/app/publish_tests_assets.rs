@@ -134,3 +134,79 @@ fn publishing_into_the_book_folder_never_truncates_or_deletes_its_assets() {
     publish_site(&book, &book_root, &|_, _| None).unwrap();
     assert!(book_root.join(PUBLIC_IMAGE).exists());
 }
+
+#[cfg(unix)]
+mod links_and_permissions {
+    use super::*;
+    use std::os::unix::fs::{symlink, PermissionsExt};
+
+    #[test]
+    fn file_reached_through_a_symlinked_directory_outside_the_book_is_not_copied() {
+        let (dir, book) = book_with_images(PageMode::Single);
+        let outside = dir.path().join("outside");
+        std::fs::create_dir_all(&outside).unwrap();
+        std::fs::write(outside.join("secret.png"), b"outside secret").unwrap();
+        symlink(&outside, book.root.join("assets/linked")).unwrap();
+        note_in_kitchen(&book, "Open", "![s](assets/linked/secret.png)");
+
+        let out = dir.path().join("site");
+        let report = publish_site(&book, &out, &|_, _| None).unwrap();
+        assert!(!out.join("assets/linked/secret.png").exists());
+        assert_eq!(report.missing_assets, vec!["assets/linked/secret.png"]);
+    }
+
+    #[test]
+    fn links_at_the_destination_are_replaced_not_written_through() {
+        let (dir, book) = book_with_images(PageMode::Single);
+        note_in_kitchen(
+            &book,
+            "Open",
+            &format!("![a]({PUBLIC_IMAGE}) ![b]({PRIVATE_IMAGE})"),
+        );
+        let out = dir.path().join("site");
+        std::fs::create_dir_all(out.join("assets")).unwrap();
+        // A hard link back to the book's own image, and a symlink to an unrelated file.
+        std::fs::hard_link(book.root.join(PUBLIC_IMAGE), out.join(PUBLIC_IMAGE)).unwrap();
+        let unrelated = dir.path().join("unrelated.txt");
+        std::fs::write(&unrelated, b"keep me").unwrap();
+        symlink(&unrelated, out.join(PRIVATE_IMAGE)).unwrap();
+
+        publish_site(&book, &out, &|_, _| None).unwrap();
+
+        assert_eq!(
+            std::fs::read(book.root.join(PUBLIC_IMAGE)).unwrap(),
+            PUBLIC_IMAGE.as_bytes()
+        );
+        assert_eq!(std::fs::read(&unrelated).unwrap(), b"keep me");
+        let replaced = std::fs::symlink_metadata(out.join(PRIVATE_IMAGE)).unwrap();
+        assert!(replaced.file_type().is_file());
+        assert_eq!(
+            std::fs::read(out.join(PRIVATE_IMAGE)).unwrap(),
+            PRIVATE_IMAGE.as_bytes()
+        );
+    }
+
+    #[test]
+    fn unreadable_asset_is_reported_and_publish_still_saves_its_manifest() {
+        let (dir, book) = book_with_images(PageMode::Single);
+        let unreadable = book.root.join(PRIVATE_IMAGE);
+        std::fs::set_permissions(&unreadable, std::fs::Permissions::from_mode(0o000)).unwrap();
+        if std::fs::read(&unreadable).is_ok() {
+            return; // running as root: permissions do not block reads
+        }
+        note_in_kitchen(
+            &book,
+            "Open",
+            &format!("![a]({PUBLIC_IMAGE}) ![b]({PRIVATE_IMAGE})"),
+        );
+
+        let out = dir.path().join("site");
+        let report = publish_site(&book, &out, &|_, _| None);
+        std::fs::set_permissions(&unreadable, std::fs::Permissions::from_mode(0o644)).unwrap();
+        let report = report.unwrap();
+        assert_eq!(report.missing_assets, vec![PRIVATE_IMAGE]);
+        assert!(out.join(PUBLIC_IMAGE).exists());
+        let manifest = std::fs::read_to_string(out.join(MANIFEST_FILE)).unwrap();
+        assert!(manifest.contains(PUBLIC_IMAGE));
+    }
+}

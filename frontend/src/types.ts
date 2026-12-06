@@ -1488,7 +1488,7 @@ export interface PublishReport {
   pages_written: string[];
   withheld_notes: NoteRef[];
   stale_removed: string[];
-  /** `assets/...` paths a published note references that are missing, so they were not copied. */
+  /** `assets/...` paths a published note references that are missing or unreadable, so they were not copied. */
   missing_assets: string[];
 }
 
