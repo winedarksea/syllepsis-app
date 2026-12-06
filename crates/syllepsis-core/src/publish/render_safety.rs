@@ -196,6 +196,26 @@ pub(crate) fn sanitize_plugin_html(plugin_html: &str) -> String {
     PLUGIN_HTML_SANITIZER.clean(plugin_html).to_string()
 }
 
+/// Drop `{key=value}` attributes from heading attribute blocks. pulldown-cmark writes their names
+/// verbatim, so `## Hi {onclick=...}` would become an event handler. The `{#id}` and `{.class}`
+/// parts are kept: both are written as escaped values of fixed attribute names.
+pub(crate) fn strip_heading_attributes(events: Vec<Event<'_>>) -> Vec<Event<'_>> {
+    events
+        .into_iter()
+        .map(|event| match event {
+            Event::Start(Tag::Heading {
+                level, id, classes, ..
+            }) => Event::Start(Tag::Heading {
+                level,
+                id,
+                classes,
+                attrs: Vec::new(),
+            }),
+            other => other,
+        })
+        .collect()
+}
+
 /// In a publish, replace every bare `syllepsis://note/<id>` mention in plain text whose target is
 /// unpublished with `placeholder`, so the id's title slug can't leak. `is_published(id)` decides.
 pub(crate) fn scrub_unpublished_bare_note_urls<'a>(

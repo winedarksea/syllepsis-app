@@ -12,6 +12,10 @@
 #[path = "git_privacy.rs"]
 pub mod privacy;
 
+#[path = "git_remote.rs"]
+mod remote;
+use remote::{git_pull_with_bin, git_push_with_bin};
+
 use std::collections::{BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -71,8 +75,7 @@ pub fn git_push(book: &Book) -> CoreResult<GitCommandReport> {
 }
 
 pub fn git_pull(book: &Book) -> CoreResult<GitCommandReport> {
-    ensure_book_is_repository_root(book, "git")?;
-    run_git_report(&book.root, "git", &["pull"])
+    git_pull_with_bin(book, "git")
 }
 
 fn git_status_with_bin(book: &Book, git_bin: &str) -> CoreResult<GitStatusDto> {
@@ -109,8 +112,9 @@ fn git_status_with_bin(book: &Book, git_bin: &str) -> CoreResult<GitStatusDto> {
         .ok()
         .map(|output| output.stdout.trim().to_string())
         .filter(|branch| !branch.is_empty());
-    let ignored_private_paths =
-        privacy::refresh_private_gitignore_with_bin(book, git_bin)?.excluded_paths;
+    // Read-only on purpose: untracking here would turn a conflicted private note (`UU`) into a
+    // plain staged deletion and silently clear the commit guard.
+    let ignored_private_paths = privacy::git_withheld_paths(book)?;
     let changed_files = parse_status(
         &run_git(&book.root, git_bin, &["status", "--porcelain=v1"])?.stdout,
         &ignored_private_paths,
@@ -193,24 +197,6 @@ fn git_stage_commit_with_bin(
     run_git_report(&book.root, git_bin, &["commit", "-m", message.trim()])
 }
 
-fn git_push_with_bin(book: &Book, git_bin: &str) -> CoreResult<GitCommandReport> {
-    ensure_book_is_repository_root(book, git_bin)?;
-    let ignored_private_paths =
-        privacy::refresh_private_gitignore_with_bin(book, git_bin)?.excluded_paths;
-    let committed_private_paths =
-        head_tracked_paths_among(&book.root, git_bin, &ignored_private_paths)?;
-    if !committed_private_paths.is_empty() {
-        return Err(CoreError::Sync(format!(
-            "refusing to push: the latest commit still contains private files ({}). They were \
-             removed from the git index (the files stay on disk); commit once so the branch stops \
-             carrying them, then push. Earlier commits keep their old content: git history is not \
-             rewritten.",
-            committed_private_paths.join(", ")
-        )));
-    }
-    run_git_report(&book.root, git_bin, &["push"])
-}
-
 const NOT_A_REPOSITORY: &str = "book folder is not a git repository";
 
 fn nested_repository_message(toplevel: &Path) -> String {
@@ -255,7 +241,7 @@ fn ensure_book_is_repository_root(book: &Book, git_bin: &str) -> CoreResult<()> 
     }
 }
 
-/// Remove every `candidate_paths` entry that is currently tracked from the index (`git rm
+/// Remove every `candidate_paths` entry that is currently tracked (and not conflicted) from the index (`git rm
 /// --cached`), returning the ones removed. Working files are never touched; `--force` only skips
 /// git's "staged content differs" check, which guards index snapshots, not the file on disk.
 pub(crate) fn remove_tracked_paths_from_index(
@@ -268,9 +254,15 @@ pub(crate) fn remove_tracked_paths_from_index(
     }
     let tracked_listing = run_git_report(repository_root, git_bin, &["ls-files", "-z"])?.stdout;
     let tracked: HashSet<&str> = split_nul_separated(&tracked_listing).collect();
+    // `git rm --cached` drops all three stages of a conflicted file, which would let a commit
+    // conclude the merge without it. A conflicted path stays tracked until it is resolved; the
+    // commit guard refuses meanwhile and push refuses any commit still carrying it.
+    let unmerged: HashSet<String> = unmerged_paths(repository_root, git_bin)?
+        .into_iter()
+        .collect();
     let to_untrack: Vec<String> = candidate_paths
         .iter()
-        .filter(|path| tracked.contains(path.as_str()))
+        .filter(|path| tracked.contains(path.as_str()) && !unmerged.contains(path.as_str()))
         .cloned()
         .collect();
     for chunk in to_untrack.chunks(GIT_PATH_ARGUMENTS_PER_INVOCATION) {
@@ -316,24 +308,6 @@ fn staged_deletions_among(
         repository_root,
         git_bin,
         &["diff", "--cached", "--name-only", "-z", "--diff-filter=D"],
-    )?
-    .stdout;
-    Ok(intersect_listing(&listing, candidates))
-}
-
-/// `candidates` present in the `HEAD` commit's tree.
-fn head_tracked_paths_among(
-    repository_root: &Path,
-    git_bin: &str,
-    candidates: &[String],
-) -> CoreResult<Vec<String>> {
-    if candidates.is_empty() || !head_exists(repository_root, git_bin)? {
-        return Ok(Vec::new());
-    }
-    let listing = run_git_report(
-        repository_root,
-        git_bin,
-        &["ls-tree", "-r", "-z", "--name-only", "HEAD"],
     )?
     .stdout;
     Ok(intersect_listing(&listing, candidates))
@@ -457,3 +431,7 @@ mod tests;
 #[cfg(test)]
 #[path = "git_tests_safety.rs"]
 mod tests_safety;
+
+#[cfg(test)]
+#[path = "git_tests_remote_privacy.rs"]
+mod tests_remote_privacy;

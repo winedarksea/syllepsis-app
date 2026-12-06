@@ -97,6 +97,7 @@ pub(crate) fn git_withheld_paths(book: &Book) -> CoreResult<Vec<String>> {
             paths.insert(format!("{}.csv", note.id.as_str()));
         }
     }
+    paths.extend(unparseable_note_paths(book, &notes));
     for child in commentary
         .iter()
         .filter(|child| commentary_parent_is_withheld(child, &withheld))
@@ -131,6 +132,19 @@ pub(crate) fn git_withheld_paths(book: &Book) -> CoreResult<Vec<String>> {
         )));
     }
     Ok(paths.into_iter().collect())
+}
+
+/// Note files whose flags cannot be read: indexed ids that fail a full parse, and files whose
+/// frontmatter id is unreadable. Either may be private, so they are withheld until they parse.
+fn unparseable_note_paths(book: &Book, readable_notes: &[Note]) -> Vec<String> {
+    let readable_ulids: HashSet<&str> = readable_notes.iter().map(|note| note.id.ulid()).collect();
+    book.store
+        .indexed_note_ids_including_unparseable()
+        .iter()
+        .filter(|id| !readable_ulids.contains(id.ulid()))
+        .filter_map(|id| book.store.note_relative_path(id))
+        .chain(book.store.unparseable_note_paths())
+        .collect()
 }
 
 fn commentary_parent_is_withheld(child: &Note, withheld: &PublishWithheldSet) -> bool {
