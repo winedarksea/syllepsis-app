@@ -1,11 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { openUrl } from '@tauri-apps/plugin-opener';
 import { api } from '../lib/api';
 import { useStore } from '../lib/store';
-import { sanitizeHtml } from '../lib/sanitize';
+import { sanitizeNoteHtml } from '../lib/sanitize';
+import { routeRenderedLinkClick } from './renderedLinkClicks';
 import { findLiteralMatches } from '../editor/find';
-
-const NOTE_LINK_PREFIX = 'syllepsis://note/';
 
 interface Props {
   markdown: string;
@@ -23,7 +21,7 @@ export function MarkdownRenderer({ markdown, className, findPattern, findMatchIn
   useEffect(() => {
     let cancelled = false;
     api.renderNoteMarkdown({ markdown })
-      .then((rendered) => { if (!cancelled) setHtml(sanitizeHtml(rendered)); })
+      .then((rendered) => { if (!cancelled) setHtml(sanitizeNoteHtml(rendered)); })
       .catch(() => { if (!cancelled) setHtml(''); });
     return () => { cancelled = true; };
   }, [markdown]);
@@ -52,24 +50,10 @@ export function MarkdownRenderer({ markdown, className, findPattern, findMatchIn
           toggleClozeReveal(cloze);
           return;
         }
-        const link = target?.closest<HTMLAnchorElement>('a[href]');
-        const href = link?.getAttribute('href');
-        if (!href) return;
-        // Every link click is intercepted: letting the webview follow any href (relative paths,
-        // unknown schemes) unloads the SPA and discards unsaved state.
-        event.preventDefault();
-        if (href.startsWith(NOTE_LINK_PREFIX)) {
-          const id = href.slice(NOTE_LINK_PREFIX.length);
-          if (id) openEditor(id);
-          return;
-        }
-        if (/^(https?:|mailto:)/i.test(href)) {
-          void openUrl(href);
-          return;
-        }
-        if (href.startsWith('#')) {
-          scrollToFragmentTarget(containerRef.current, href.slice(1));
-        }
+        routeRenderedLinkClick(event, {
+          openNote: openEditor,
+          scrollToFragment: (fragment) => scrollToFragmentTarget(containerRef.current, fragment),
+        });
       }}
     />
   );

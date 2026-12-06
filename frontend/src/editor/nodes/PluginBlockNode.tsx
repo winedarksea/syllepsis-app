@@ -8,14 +8,15 @@ import type { SerializedDecoratorBlockNode } from '@lexical/react/LexicalDecorat
 import type { ElementFormatType, LexicalNode, NodeKey, Spread } from 'lexical';
 import { useEffect, useState } from 'react';
 import { api } from '../../lib/api';
-import { sanitizeHtml } from '../../lib/sanitize';
+import { sanitizePluginHtml } from '../../lib/sanitize';
+import { routeRenderedLinkClick } from '../../components/renderedLinkClicks';
 
 export type SerializedPluginBlockNode = Spread<
   { language: string; code: string },
   SerializedDecoratorBlockNode
 >;
 
-function PluginBlock({ language, code }: { language: string; code: string }) {
+export function PluginBlock({ language, code }: { language: string; code: string }) {
   const [html, setHtml] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
 
@@ -25,7 +26,7 @@ function PluginBlock({ language, code }: { language: string; code: string }) {
     setFailed(false);
     api
       .runRenderPlugin(language, code)
-      .then((raw) => { if (active) setHtml(sanitizeHtml(raw)); })
+      .then((raw) => { if (active) setHtml(sanitizePluginHtml(raw)); })
       .catch(() => { if (active) setFailed(true); });
     return () => { active = false; };
   }, [language, code]);
@@ -36,6 +37,9 @@ function PluginBlock({ language, code }: { language: string; code: string }) {
         className="plugin-block"
         data-language={language}
         contentEditable={false}
+        // The block sits inside the editor: a followed link would unload the app and drop the
+        // note being typed, so link clicks are routed (web links open externally) instead.
+        onClick={(event) => { routeRenderedLinkClick(event, {}); }}
         dangerouslySetInnerHTML={{ __html: html }}
       />
     );

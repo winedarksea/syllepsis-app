@@ -27,6 +27,14 @@ async function renderWithHtml(html: string) {
   return view;
 }
 
+/** For markup the sanitizer may re-serialize: wait until something has been rendered. */
+async function renderSettled(html: string) {
+  mocks.renderedHtml = html;
+  const view = render(<MarkdownRenderer markdown="ignored" />);
+  await waitFor(() => expect(view.container.querySelector('svg')).not.toBeNull());
+  return view;
+}
+
 function clickLink(container: HTMLElement): boolean {
   const link = container.querySelector('a');
   if (!link) throw new Error('rendered output has no link');
@@ -59,6 +67,27 @@ describe('MarkdownRenderer link clicks', () => {
     expect(clickLink(container)).toBe(false);
     expect(mocks.openUrl).not.toHaveBeenCalled();
     expect(mocks.openEditor).not.toHaveBeenCalled();
+  });
+
+  it('intercepts SVG anchors that carry only xlink:href so the webview does not navigate', async () => {
+    const svgWithRelativeLink =
+      '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">'
+      + '<a xlink:href="other.md"><rect width="10" height="10"></rect></a></svg>';
+    const { container } = await renderSettled(svgWithRelativeLink);
+    const rect = container.querySelector('rect');
+    if (!rect) throw new Error('sanitized output lost the SVG rect');
+    expect(fireEvent.click(rect)).toBe(false);
+    expect(mocks.openUrl).not.toHaveBeenCalled();
+    expect(mocks.openEditor).not.toHaveBeenCalled();
+  });
+
+  it('opens syllepsis note links inside SVG anchors in-app', async () => {
+    const svgWithNoteLink =
+      '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">'
+      + '<a xlink:href="syllepsis://note/drawing-target"><rect width="10" height="10"></rect></a></svg>';
+    const { container } = await renderSettled(svgWithNoteLink);
+    expect(fireEvent.click(container.querySelector('rect')!)).toBe(false);
+    expect(mocks.openEditor).toHaveBeenCalledWith('drawing-target');
   });
 
   it('keeps fragment links in place and scrolls to the target heading', async () => {
