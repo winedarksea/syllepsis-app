@@ -1,6 +1,7 @@
 //! Global application state threaded through Tauri commands via [`tauri::State`].
 
 use crate::book_lock::lock_book;
+use crate::book_watcher::BookWatcher;
 use crate::commands::text_import_llm::ImportLlmJobResult;
 use crate::local_ai::LocalAiWorker;
 use crate::pin_session::PinSession;
@@ -20,9 +21,15 @@ use syllepsis_core::storage::Book;
 
 pub const MODEL_CACHE_ENV_VAR: &str = "SYLLEPSIS_MODEL_CACHE";
 
+/// Analysis results kept per corpus. umap-rs takes no seed, so recomputing a layout for an
+/// unchanged corpus moves every node; reusing the result keeps the graph still between visits.
+const GRAPH_RESULTS_CACHED_PER_CORPUS: usize = 16;
+
 struct CachedGraphCorpus {
     fingerprint: String,
     corpus: Arc<SemanticGraphCorpus>,
+    /// Keyed by the serialized request, so each mode and parameter set keeps its own layout.
+    results_by_request: HashMap<String, Arc<GraphAnalysisResult>>,
 }
 
 pub struct QueuedLlmJobRecord {
@@ -67,7 +74,8 @@ pub struct AppState {
     /// Shared (`Arc`) so a sync pass can hold it as its `BookMutexGate` beyond a borrow of `AppState`.
     pub book: Arc<Mutex<Option<Book>>>,
     graph_corpus: Mutex<Option<CachedGraphCorpus>>,
-    pub file_watcher: Mutex<Option<notify::RecommendedWatcher>>,
+    /// The open book's external-change watcher (`book_watcher`).
+    pub file_watcher: Mutex<Option<BookWatcher>>,
     pub local_ai: LocalAiWorker,
     pub llm_jobs: Arc<Mutex<HashMap<String, QueuedLlmJobRecord>>>,
     /// Import-split chunk jobs (session-scoped, pre-note flow — never commentary notes).
@@ -132,10 +140,13 @@ impl AppState {
         *self.graph_corpus.lock().unwrap() = None;
     }
 
+    /// Graph analysis for the open book, reusing the result for an unchanged corpus and request
+    /// (see `GRAPH_RESULTS_CACHED_PER_CORPUS`).
     pub fn analyze_graph(
         &self,
         request: &GraphAnalysisRequest,
     ) -> Result<GraphAnalysisResult, String> {
+        let request_key = serde_json::to_string(request).map_err(|error| error.to_string())?;
         let corpus = {
             let book_guard = lock_book(&self.book);
             let book = book_guard
@@ -151,16 +162,31 @@ impl AppState {
                 *cached = Some(CachedGraphCorpus {
                     fingerprint,
                     corpus,
+                    results_by_request: HashMap::new(),
                 });
             }
-            Arc::clone(
-                &cached
-                    .as_ref()
-                    .expect("graph corpus was initialized")
-                    .corpus,
-            )
+            let entry = cached.as_ref().expect("graph corpus was initialized");
+            if let Some(result) = entry.results_by_request.get(&request_key) {
+                return Ok(result.as_ref().clone());
+            }
+            Arc::clone(&entry.corpus)
         };
-        corpus.analyze(request).map_err(|error| error.to_string())
+        // Analysis (UMAP, clustering) runs without any lock held.
+        let result = Arc::new(corpus.analyze(request).map_err(|error| error.to_string())?);
+        let mut cached = self.graph_corpus.lock().unwrap();
+        // Store only if the corpus was not replaced or invalidated while this ran.
+        if let Some(entry) = cached
+            .as_mut()
+            .filter(|entry| entry.fingerprint == corpus.fingerprint())
+        {
+            if entry.results_by_request.len() >= GRAPH_RESULTS_CACHED_PER_CORPUS {
+                entry.results_by_request.clear();
+            }
+            entry
+                .results_by_request
+                .insert(request_key, Arc::clone(&result));
+        }
+        Ok(result.as_ref().clone())
     }
 }
 
@@ -184,6 +210,38 @@ mod tests {
     use std::sync::Mutex;
 
     static ENV_LOCK: Mutex<()> = Mutex::new(());
+
+    fn cached_graph_result_count(state: &AppState) -> usize {
+        state
+            .graph_corpus
+            .lock()
+            .unwrap()
+            .as_ref()
+            .map_or(0, |entry| entry.results_by_request.len())
+    }
+
+    #[test]
+    fn graph_results_are_reused_for_an_unchanged_corpus_until_invalidated() {
+        let directory = tempfile::tempdir().unwrap();
+        let book = Book::create(directory.path().join("book"), "Graph").unwrap();
+        let mut note = book
+            .new_note(syllepsis_core::model::ObjectType::Note, "Graph node")
+            .unwrap();
+        note.body = "node body".into();
+        syllepsis_core::storage::NoteStore::write_note(&book.store, &note).unwrap();
+        let state = AppState::new();
+        *lock_book(&state.book) = Some(book);
+        let request = GraphAnalysisRequest::default();
+
+        let first = state.analyze_graph(&request).unwrap();
+        assert_eq!(cached_graph_result_count(&state), 1);
+        let second = state.analyze_graph(&request).unwrap();
+        assert_eq!(first, second);
+        assert_eq!(cached_graph_result_count(&state), 1);
+
+        state.invalidate_graph_corpus();
+        assert_eq!(cached_graph_result_count(&state), 0);
+    }
 
     #[test]
     fn models_root_prefers_explicit_cache_env_var() {

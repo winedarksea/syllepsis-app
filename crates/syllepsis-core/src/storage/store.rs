@@ -24,6 +24,7 @@ use crate::model::{Category, Note, World};
 use crate::spatial::LocationLookup;
 use crate::storage::atomic::write_atomic;
 use crate::storage::layout;
+use crate::storage::own_write_ledger::OwnWriteLedger;
 
 /// A note file that could not be loaded during a scan (bad frontmatter, unparseable id, etc).
 /// The underlying file is never touched — this is reporting only, so a corrupt file can never be
@@ -89,6 +90,8 @@ pub struct FsNoteStore {
     commentary_scan_issues: RwLock<Vec<NoteLoadIssue>>,
     /// `_worlds/` files that failed to load on the last `worlds()` scan.
     world_scan_issues: RwLock<Vec<NoteLoadIssue>>,
+    /// Note, category and config writes made through this store, for the file watcher.
+    own_writes: OwnWriteLedger,
 }
 
 impl FsNoteStore {
@@ -103,6 +106,7 @@ impl FsNoteStore {
             category_scan_issues: RwLock::new(Vec::new()),
             commentary_scan_issues: RwLock::new(Vec::new()),
             world_scan_issues: RwLock::new(Vec::new()),
+            own_writes: OwnWriteLedger::default(),
         };
         store.refresh()?;
         Ok(store)
@@ -233,12 +237,15 @@ impl NoteStore for FsNoteStore {
         fs::create_dir_all(&dir)?;
         let target = dir.join(layout::note_filename(&note.id));
 
-        write_atomic(&target, frontmatter::serialize_note(note)?.as_bytes())?;
+        let serialized = frontmatter::serialize_note(note)?;
+        write_atomic(&target, serialized.as_bytes())?;
+        self.record_own_write(&target, serialized.as_bytes());
         // If the slug changed, the old filename is stale — remove it so there is one file. A
         // path-string difference alone is not enough: see `refers_to_same_file`.
         if let Some(old) = existing {
             if old != target && !refers_to_same_file(&old, &target) {
-                let _ = fs::remove_file(old);
+                let _ = fs::remove_file(&old);
+                self.record_own_removal(&old);
             }
         }
         self.index.write().expect("index lock poisoned").insert(
@@ -272,6 +279,7 @@ impl NoteStore for FsNoteStore {
             Err(error) if error.kind() == ErrorKind::NotFound => {}
             Err(error) => return Err(error.into()),
         }
+        self.record_own_removal(&path);
         self.index
             .write()
             .expect("index lock poisoned")
@@ -355,13 +363,16 @@ impl NoteStore for FsNoteStore {
         fs::create_dir_all(&dir)?;
         let path = dir.join(filename);
         refuse_to_overwrite_unreadable_category_file(&path)?;
-        write_atomic(&path, serialize_category(category)?.as_bytes())?;
+        let serialized = serialize_category(category)?;
+        write_atomic(&path, serialized.as_bytes())?;
+        self.record_own_write(&path, serialized.as_bytes());
         Ok(())
     }
 
     fn delete_category(&self, name: &str) -> CoreResult<()> {
         let path = layout::categories_dir(&self.root).join(layout::category_filename(name)?);
         fs::remove_file(&path)?;
+        self.record_own_removal(&path);
         Ok(())
     }
 

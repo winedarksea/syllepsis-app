@@ -1,7 +1,8 @@
 //! Model execution for each worker lane. Each lane owns its own runner, so the embedder
 //! (~200 MB) and the multi-GB decoder live in separate slots and never evict each other.
 
-use std::path::Path;
+use std::sync::atomic::AtomicU64;
+use std::sync::Arc;
 
 use syllepsis_core::app;
 use syllepsis_core::embeddings::{
@@ -9,8 +10,9 @@ use syllepsis_core::embeddings::{
 };
 use syllepsis_core::id::NoteId;
 use syllepsis_core::llm::{select_llm_provider, LlmService, Proposal};
-use syllepsis_core::storage::{Book, NoteStore};
+use syllepsis_core::storage::Book;
 
+use super::worker_book_cache::{read_job_note, CachedWorkerBook};
 use super::{LlmJob, LlmJobPayload, NoteJob, QueryJob};
 use crate::pin_session::PinKeySource;
 
@@ -21,10 +23,21 @@ pub(super) trait LlmLaneRunner {
     fn unload_model(&mut self);
 }
 
+/// What a note embedding job did. Only `Embedded` wrote a sidecar worth announcing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum NoteEmbedOutcome {
+    Embedded,
+    /// The note is PIN-locked, hidden or excluded (by itself or a category), so it gets no
+    /// sidecar; any existing one was removed.
+    NotPermitted,
+    /// Deleted (or never written) before the job ran.
+    NoteNoLongerExists,
+}
+
 /// Runs search-query and note-sidecar embedding jobs.
 pub(super) trait EmbeddingLaneRunner {
     fn embed_query(&mut self, job: &QueryJob) -> Result<Embedding, String>;
-    fn embed_note(&mut self, job: &NoteJob) -> Result<(), String>;
+    fn embed_note(&mut self, job: &NoteJob) -> Result<NoteEmbedOutcome, String>;
     fn has_loaded_model(&self) -> bool;
     fn unload_model(&mut self);
 }
@@ -35,14 +48,25 @@ struct CachedModel<T> {
     model: T,
 }
 
-#[derive(Default)]
 pub(super) struct OnnxLlmRunner {
+    worker_book: CachedWorkerBook,
     cached_llm_service: Option<CachedModel<Box<LlmService>>>,
+}
+
+impl OnnxLlmRunner {
+    pub(super) fn new(worker_book_generation: Arc<AtomicU64>) -> Self {
+        OnnxLlmRunner {
+            worker_book: CachedWorkerBook::new(worker_book_generation),
+            cached_llm_service: None,
+        }
+    }
 }
 
 impl LlmLaneRunner for OnnxLlmRunner {
     fn run_llm(&mut self, job: &LlmJob) -> Result<Proposal, String> {
-        let book = open_book(&job.book_root, &job.models_root)?;
+        let book = self
+            .worker_book
+            .book_for(&job.book_root, &job.models_root)?;
         let cache_key = format!(
             "{}\n{}",
             book.root.display(),
@@ -69,7 +93,7 @@ impl LlmLaneRunner for OnnxLlmRunner {
             .model;
         match &job.payload {
             LlmJobPayload::Stored(note_id) => app::llm::generate_proposal_with_service_and_options(
-                &book,
+                book,
                 service.as_ref(),
                 note_id,
                 job.task,
@@ -83,7 +107,7 @@ impl LlmLaneRunner for OnnxLlmRunner {
             ),
             LlmJobPayload::Inline(note) => {
                 app::llm::generate_proposal_for_note_with_service_and_options(
-                    &book,
+                    book,
                     service.as_ref(),
                     note,
                     job.task,
@@ -104,58 +128,73 @@ impl LlmLaneRunner for OnnxLlmRunner {
     }
 }
 
-#[derive(Default)]
 pub(super) struct OnnxEmbeddingRunner {
+    worker_book: CachedWorkerBook,
     cached_embedder: Option<CachedModel<Box<dyn EmbeddingProvider>>>,
 }
 
 impl OnnxEmbeddingRunner {
-    fn embedder_for(&mut self, book: &Book) -> Result<&dyn EmbeddingProvider, String> {
-        let cache_key = format!(
-            "{}\n{}",
-            book.root.display(),
-            serde_json::to_string(&book.config.embedding).map_err(|error| error.to_string())?
-        );
-        if self
-            .cached_embedder
-            .as_ref()
-            .is_none_or(|cached| cached.cache_key != cache_key)
-        {
-            self.cached_embedder = None;
-            let provider = try_select_embedder(book.models_root(), &book.config.embedding)
-                .map_err(|error| error.to_string())?;
-            self.cached_embedder = Some(CachedModel {
-                cache_key,
-                model: provider,
-            });
+    pub(super) fn new(worker_book_generation: Arc<AtomicU64>) -> Self {
+        OnnxEmbeddingRunner {
+            worker_book: CachedWorkerBook::new(worker_book_generation),
+            cached_embedder: None,
         }
-        Ok(self
-            .cached_embedder
-            .as_ref()
-            .expect("embedder was cached above")
-            .model
-            .as_ref())
     }
+}
+
+/// The embedder for `book`'s config, reloaded only when the book or its embedding config changed.
+/// A free function over the cache slot so it can borrow beside the cached book.
+fn embedder_for<'cache>(
+    cached_embedder: &'cache mut Option<CachedModel<Box<dyn EmbeddingProvider>>>,
+    book: &Book,
+) -> Result<&'cache dyn EmbeddingProvider, String> {
+    let cache_key = format!(
+        "{}\n{}",
+        book.root.display(),
+        serde_json::to_string(&book.config.embedding).map_err(|error| error.to_string())?
+    );
+    if cached_embedder
+        .as_ref()
+        .is_none_or(|cached| cached.cache_key != cache_key)
+    {
+        *cached_embedder = None;
+        let provider = try_select_embedder(book.models_root(), &book.config.embedding)
+            .map_err(|error| error.to_string())?;
+        *cached_embedder = Some(CachedModel {
+            cache_key,
+            model: provider,
+        });
+    }
+    Ok(cached_embedder
+        .as_ref()
+        .expect("embedder was cached above")
+        .model
+        .as_ref())
 }
 
 impl EmbeddingLaneRunner for OnnxEmbeddingRunner {
     fn embed_query(&mut self, job: &QueryJob) -> Result<Embedding, String> {
-        let book = open_book(&job.book_root, &job.models_root)?;
-        self.embedder_for(&book)?
+        let book = self
+            .worker_book
+            .book_for(&job.book_root, &job.models_root)?;
+        embedder_for(&mut self.cached_embedder, book)?
             .try_embed_query(&job.query)
             .map_err(|error| error.to_string())
     }
 
-    fn embed_note(&mut self, job: &NoteJob) -> Result<(), String> {
-        let book = open_book(&job.book_root, &job.models_root)?;
-        let note = book
-            .store
-            .read_note(&NoteId::parse(&job.note_id).map_err(|error| error.to_string())?)
-            .map_err(|error| error.to_string())?;
-        let provider = self.embedder_for(&book)?;
-        generate_note_sidecar(&book, provider, &note)
-            .map(|_| ())
-            .map_err(|error| error.to_string())
+    fn embed_note(&mut self, job: &NoteJob) -> Result<NoteEmbedOutcome, String> {
+        let book = self
+            .worker_book
+            .book_for(&job.book_root, &job.models_root)?;
+        let note_id = NoteId::parse(&job.note_id).map_err(|error| error.to_string())?;
+        let Some(note) = read_job_note(book, &note_id)? else {
+            return Ok(NoteEmbedOutcome::NoteNoLongerExists);
+        };
+        let provider = embedder_for(&mut self.cached_embedder, book)?;
+        match generate_note_sidecar(book, provider, &note).map_err(|error| error.to_string())? {
+            Some(_) => Ok(NoteEmbedOutcome::Embedded),
+            None => Ok(NoteEmbedOutcome::NotPermitted),
+        }
     }
 
     fn has_loaded_model(&self) -> bool {
@@ -165,10 +204,4 @@ impl EmbeddingLaneRunner for OnnxEmbeddingRunner {
     fn unload_model(&mut self) {
         self.cached_embedder = None;
     }
-}
-
-fn open_book(root: &Path, models_root: &Path) -> Result<Book, String> {
-    Book::open(root)
-        .map(|book| book.with_models_root(models_root))
-        .map_err(|error| error.to_string())
 }

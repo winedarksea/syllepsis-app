@@ -2,6 +2,7 @@
 
 pub mod book_lock;
 pub mod book_mutex_gate;
+pub mod book_watcher;
 pub mod commands;
 pub mod local_ai;
 // No `onnx` on Android (Cargo.toml target split), so there is no embedding model to provision.
@@ -19,7 +20,7 @@ use commands::{
     spatial::*, style_cards::*, sync::*, text_import::*, text_import_llm::*,
 };
 use state::AppState;
-use tauri::Manager;
+use tauri::{Emitter, Manager};
 
 /// Supply Rustls with the Android application context before any HTTPS request runs.
 ///
@@ -70,6 +71,33 @@ fn init_tracing() {
         .try_init();
 }
 
+/// Emitted as `{ book_root, note_id }` after the embedding lane writes a note's sidecar, so views
+/// that depend on embeddings (related notes, overlap checks) refetch instead of polling.
+pub const NOTE_EMBEDDED_EVENT: &str = "note-embedded";
+
+#[derive(Clone, serde::Serialize)]
+struct NoteEmbeddedPayload {
+    book_root: String,
+    note_id: String,
+}
+
+fn install_note_embedded_listener(app: &tauri::AppHandle) {
+    let listener_app = app.clone();
+    app.state::<AppState>()
+        .local_ai
+        .set_note_embedded_listener(move |event| {
+            // The new vectors change graph layouts and related-note scores.
+            listener_app.state::<AppState>().invalidate_graph_corpus();
+            let payload = NoteEmbeddedPayload {
+                book_root: event.book_root.display().to_string(),
+                note_id: event.note_id.clone(),
+            };
+            if let Err(error) = listener_app.emit(NOTE_EMBEDDED_EVENT, payload) {
+                tracing::warn!(error = %error, "failed to emit note-embedded");
+            }
+        });
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     init_tracing();
@@ -111,6 +139,7 @@ pub fn run() {
                     .local_ai
                     .configure_preferences_path(app_data_dir.join("local-ai-device-policy.json"));
             }
+            install_note_embedded_listener(app.handle());
             commands::sync::start_managed_cloud_auto_sync(app.handle().clone());
             commands::pinlock::start_pin_session_relock_poll(app.handle().clone());
             #[cfg(not(target_os = "android"))]

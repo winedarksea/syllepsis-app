@@ -1,17 +1,16 @@
-//! Sync commands: mounted-folder sync, git snapshots, file-watch observability, and managed cloud
+//! Sync commands: mounted-folder sync, git snapshots, file-watch commands, and managed cloud
 //! patch-log sync.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::BTreeSet;
 use std::fs;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
 use chrono::Utc;
-use notify::{RecursiveMode, Watcher};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
 
@@ -38,7 +37,6 @@ const OAUTH_CALLBACK_TIMEOUT: Duration = Duration::from_secs(300);
 const OAUTH_CLIENT_IDS_LOCAL_FILE: &str = "oauth-client-ids.local.json";
 const GOOGLE_DRIVE_CLIENT_SECRET_ENV_VAR: &str = "SYLLEPSIS_GOOGLE_DRIVE_CLIENT_SECRET";
 const ACTIVITY_RETENTION_DAYS: i64 = 90;
-const WATCH_ACTIVITY_DEBOUNCE: Duration = Duration::from_millis(750);
 const MANAGED_CLOUD_AUTO_SYNC_INTERVAL: Duration = Duration::from_secs(15 * 60);
 const MANAGED_CLOUD_STATE_FILE_PREFIX: &str = "managed-cloud-";
 const MANAGED_CLOUD_STATE_FILE_SUFFIX: &str = ".json";
@@ -83,8 +81,6 @@ pub use sync_lock::*;
 use sync_network_config::*;
 pub use upload::*;
 
-#[cfg(test)]
-mod tests_activity;
 #[cfg(test)]
 mod tests_conditional_write;
 #[cfg(test)]

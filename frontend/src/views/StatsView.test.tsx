@@ -21,6 +21,7 @@ const devicePolicy: LocalAiDevicePolicy = {
   generate_note_embeddings: true,
   pause_note_embeddings_on_battery: true,
   note_embedding_debounce_seconds: 5,
+  first_embedding_debounce_seconds: 3,
   model_idle_unload_seconds: 300,
 };
 

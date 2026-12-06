@@ -784,6 +784,8 @@ export interface LocalAiDevicePolicy {
   generate_note_embeddings: boolean;
   pause_note_embeddings_on_battery: boolean;
   note_embedding_debounce_seconds: number;
+  /** Debounce for a note that has never been embedded (a new capture). */
+  first_embedding_debounce_seconds: number;
   model_idle_unload_seconds: number;
 }
 
@@ -1044,6 +1046,14 @@ export interface CloudSyncFinished {
   provider: string;
   report?: SyncReport;
   error?: string;
+}
+
+/** Payload of the `notes-changed-externally` event: another program changed note files (or, with
+ * `book_wide`, categories or config) in the open book. The app's own saves never send it. */
+export interface NotesChangedExternally {
+  book_root: string;
+  note_ids: string[];
+  book_wide: boolean;
 }
 
 export interface DeleteBookCloudCleanupOutcome {

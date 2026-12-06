@@ -8,7 +8,7 @@ use syllepsis_core::llm::prompts::LlmTaskOptions;
 use syllepsis_core::llm::{LlmCancellationFlag, LlmTask, Proposal, ProposalStatus};
 
 use super::llm_submission::local_job_timeout_message;
-use super::runners::{EmbeddingLaneRunner, LlmLaneRunner};
+use super::runners::{EmbeddingLaneRunner, LlmLaneRunner, NoteEmbedOutcome};
 use super::*;
 
 const TEST_DEADLINE: Duration = Duration::from_secs(10);
@@ -52,8 +52,8 @@ impl EmbeddingLaneRunner for UnusedEmbeddingRunner {
     fn embed_query(&mut self, _job: &QueryJob) -> Result<Embedding, String> {
         Err("unused".into())
     }
-    fn embed_note(&mut self, _job: &NoteJob) -> Result<(), String> {
-        Ok(())
+    fn embed_note(&mut self, _job: &NoteJob) -> Result<NoteEmbedOutcome, String> {
+        Ok(NoteEmbedOutcome::Embedded)
     }
     fn has_loaded_model(&self) -> bool {
         false

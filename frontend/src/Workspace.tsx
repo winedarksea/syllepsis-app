@@ -29,6 +29,7 @@ import { UnsavedEditNotice } from './editor/unsavedEditRecovery';
 import { WorkspaceNoticeBanner } from './WorkspaceNoticeBanner';
 import { DismissibleErrorBanner, NoteLoadIssuesBanner } from './workspaceBanners';
 import { usePinLockStore, startPinLockListener } from './lib/pinLock';
+import { useNotesChangedExternally } from './lib/useNotesChangedExternally';
 import type { ClassificationKind, ObjectType } from './types';
 
 function readDesktopSidebarShell(): boolean {
@@ -73,6 +74,17 @@ export function Workspace() {
     api.allCategories().then(setCategories).catch(console.error);
     api.unsortedNotes().then((ns) => setUnsortedCount(ns.length)).catch(console.error);
   }, [view, setCategories, setUnsortedCount]);
+
+  // Another program (an external editor, a sync pull) changed the book's files: refresh the
+  // sidebar and remount the list views so they refetch. Views holding user input in progress
+  // (search, import, settings) and the on-demand diagnostics pass are left alone; the editor
+  // handles its own note (see Editor).
+  const [externalChangeRevision, setExternalChangeRevision] = useState(0);
+  useNotesChangedExternally(() => {
+    setExternalChangeRevision((revision) => revision + 1);
+    api.allCategories().then(setCategories).catch(console.error);
+    api.unsortedNotes().then((ns) => setUnsortedCount(ns.length)).catch(console.error);
+  });
 
   useEffect(() => {
     if (!mobileSidebarOpen) return;
@@ -195,25 +207,25 @@ export function Workspace() {
         {view === 'editor' && editingNoteId ? (
           <Editor noteId={editingNoteId} initialMode={editingMode} />
         ) : view === 'book' ? (
-          <BookView />
+          <BookView key={externalChangeRevision} />
         ) : view === 'category' ? (
-          <CategoryView />
+          <CategoryView key={externalChangeRevision} />
         ) : view === 'search' ? (
           <SearchView />
         ) : view === 'graph' ? (
-          <GraphView />
+          <GraphView key={externalChangeRevision} />
         ) : view === 'worlds' ? (
           <WorldView />
         ) : view === 'privacy' ? (
           <PrivacyView />
         ) : view === 'trash' ? (
-          <TrashView />
+          <TrashView key={externalChangeRevision} />
         ) : view === 'packs' ? (
           <PacksView />
         ) : view === 'text_import' ? (
           <TextImportView />
         ) : view === 'stats' ? (
-          <StatsView />
+          <StatsView key={externalChangeRevision} />
         ) : view === 'style_cards' ? (
           <StyleCardsView />
         ) : view === 'settings' ? (
@@ -221,7 +233,7 @@ export function Workspace() {
         ) : view === 'diagnostics' ? (
           <Diagnostics />
         ) : (
-          <UnsortedQueue />
+          <UnsortedQueue key={externalChangeRevision} />
         )}
       </main>
       <LlmJobTray />

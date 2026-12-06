@@ -4,6 +4,7 @@
 pub mod atomic;
 pub mod book;
 pub mod layout;
+pub mod own_write_ledger;
 pub mod registry;
 pub mod store;
 

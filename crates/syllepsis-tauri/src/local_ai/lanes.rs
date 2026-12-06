@@ -18,10 +18,10 @@ use std::time::{Duration, Instant};
 use chrono::Utc;
 use syllepsis_core::llm::LLM_GENERATION_CANCELLED_MESSAGE;
 
-use super::runners::{EmbeddingLaneRunner, LlmLaneRunner};
+use super::runners::{EmbeddingLaneRunner, LlmLaneRunner, NoteEmbedOutcome};
 use super::{
-    model_unavailable, note_generation_blocked, note_job_key, LocalAiFailure, NoteJob, PowerSource,
-    QueryJob, Shared, WorkerState,
+    model_unavailable, note_generation_blocked, note_job_key, LocalAiFailure, NoteEmbeddedEvent,
+    NoteJob, PowerSource, QueryJob, Shared, WorkerState,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -213,6 +213,26 @@ pub(super) fn generation_lane_loop<Runner: LlmLaneRunner>(
     }
 }
 
+/// Runs the app's listener outside the worker state lock, so it may take other locks (derived
+/// caches) or emit events without blocking the lanes or status polls.
+fn announce_note_embedded(shared: &Shared, job: &NoteJob) {
+    let listener = shared
+        .note_embedded_listener
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .clone();
+    if let Some(listener) = listener {
+        let event = NoteEmbeddedEvent {
+            book_root: job.book_root.clone(),
+            note_id: job.note_id.clone(),
+        };
+        // A panicking listener must not take the embedding lane down with it.
+        if catch_unwind(AssertUnwindSafe(|| listener(&event))).is_err() {
+            tracing::error!(note_id = %job.note_id, "note-embedded listener panicked");
+        }
+    }
+}
+
 enum EmbeddingLaneJob {
     Query(QueryJob),
     Note(NoteJob),
@@ -336,6 +356,9 @@ pub(super) fn embedding_lane_loop<Runner: EmbeddingLaneRunner>(
                 let (result, panicked) = run_job_catching_panics(|| runner.embed_note(&job));
                 if panicked {
                     runner.unload_model();
+                }
+                if result == Ok(NoteEmbedOutcome::Embedded) {
+                    announce_note_embedded(&shared, &job);
                 }
                 let error = result.err();
                 if error.as_deref().is_some_and(model_unavailable) {

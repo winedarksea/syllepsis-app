@@ -139,6 +139,7 @@ pub fn import_pack_as_book(
     if let Some(book) = lock_book(&state.book).as_ref() {
         let _ = state.local_ai.enqueue_all_stale(book, false);
     }
+    crate::book_watcher::start_for_open_book_or_log(&app);
     Ok(info)
 }
 

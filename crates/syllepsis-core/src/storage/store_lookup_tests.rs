@@ -102,3 +102,36 @@ fn indexed_ids_track_the_current_id_after_a_rename() {
     assert_eq!(listed.len(), 1);
     assert_eq!(listed[0].as_str(), note.id.as_str());
 }
+
+#[test]
+fn own_note_writes_are_recognised_until_the_file_changes_externally() {
+    let (_dir, store) = temp_store();
+    let note = write_saved_note(&store, "watched");
+    let relative = store.note_relative_path(&note.id).unwrap();
+    let path = store.path_for(&note.id).unwrap();
+    let written = fs::read(&path).unwrap();
+    assert!(store.is_own_write(&relative, Some(&written)));
+    assert_eq!(
+        store.note_id_at_relative_path(&relative),
+        Some(note.id.clone())
+    );
+
+    fs::write(&path, b"edited in another program").unwrap();
+    let edited = fs::read(&path).unwrap();
+    assert!(!store.is_own_write(&relative, Some(&edited)));
+}
+
+#[test]
+fn slug_rename_and_delete_record_the_removed_path_as_own() {
+    let (_dir, store) = temp_store();
+    let mut note = write_saved_note(&store, "before rename");
+    let old_relative = store.note_relative_path(&note.id).unwrap();
+    note.id = NoteId::parse(&format!("note-after-rename-{}", note.id.ulid())).unwrap();
+    store.write_note(&note).unwrap();
+    let new_relative = store.note_relative_path(&note.id).unwrap();
+    assert_ne!(old_relative, new_relative);
+    assert!(store.is_own_write(&old_relative, None));
+
+    store.delete_note(&note.id).unwrap();
+    assert!(store.is_own_write(&new_relative, None));
+}

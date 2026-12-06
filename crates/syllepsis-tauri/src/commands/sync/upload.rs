@@ -206,6 +206,8 @@ pub(super) fn upload_book_to_cloud_inner(
     if let Some(book) = guard.as_ref() {
         if book.metadata.book_id == book_id {
             book.store.refresh().map_err(|e| e.to_string())?;
+            // A pass can change categories, config and many notes at once.
+            state.local_ai.invalidate_cached_books();
             let _ = state.local_ai.enqueue_all_stale(book, false);
             state.invalidate_graph_corpus();
         }

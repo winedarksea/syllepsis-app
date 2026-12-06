@@ -1,4 +1,5 @@
 use super::*;
+use std::sync::Mutex;
 
 #[test]
 fn background_sync_while_another_pass_runs_reports_already_running_not_success() {

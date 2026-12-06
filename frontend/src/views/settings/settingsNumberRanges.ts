@@ -57,6 +57,7 @@ export const SETTING_NUMBER_RANGES = {
   // Mirrors the `*_SECONDS_RANGE` constants in `crates/syllepsis-tauri/src/local_ai/device_policy.rs`.
   localAiDevicePolicy: {
     note_embedding_debounce_seconds: wholeNumber(0, ONE_DAY_IN_SECONDS),
+    first_embedding_debounce_seconds: wholeNumber(0, ONE_DAY_IN_SECONDS),
     model_idle_unload_seconds: wholeNumber(0, ONE_DAY_IN_SECONDS),
   },
 } as const satisfies Record<string, Record<string, SettingNumberRange>>;

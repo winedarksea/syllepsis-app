@@ -84,6 +84,34 @@ impl FsNoteStore {
             Err(error) => Err(error.into()),
         }
     }
+
+    /// The indexed note whose file is at `relative_path` (book-relative, `/`-separated), if any.
+    /// For a watcher event on a file whose name does not carry its id.
+    pub fn note_id_at_relative_path(&self, relative_path: &str) -> Option<NoteId> {
+        self.index
+            .read()
+            .expect("index lock poisoned")
+            .values()
+            .find(|entry| self.relative_path(&entry.path) == relative_path)
+            .map(|entry| entry.id.clone())
+    }
+
+    /// Whether the file at `relative_path` is in the state this store last left it in (see
+    /// [`OwnWriteLedger`]); `current_bytes` is `None` when the file is absent.
+    pub fn is_own_write(&self, relative_path: &str, current_bytes: Option<&[u8]>) -> bool {
+        self.own_writes
+            .matches_current_state(relative_path, current_bytes)
+    }
+
+    /// Record a write to a book file made outside the note/category methods (the book config).
+    pub fn record_own_write(&self, path: &Path, bytes: &[u8]) {
+        self.own_writes
+            .record_content(&self.relative_path(path), bytes);
+    }
+
+    pub(super) fn record_own_removal(&self, path: &Path) {
+        self.own_writes.record_removal(&self.relative_path(path));
+    }
 }
 
 #[cfg(test)]

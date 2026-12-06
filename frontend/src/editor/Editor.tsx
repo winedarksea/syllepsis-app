@@ -54,6 +54,7 @@ import {
   displayNeighbor, formatRelativeTime, isImageObjectType,
 } from './EditorChrome';
 import { HiddenByCategoryBadge } from '../components/HiddenByCategoryBadge';
+import { useNotesChangedExternally } from '../lib/useNotesChangedExternally';
 import './Editor.css';
 
 const UNSAVED_TEXT_BLOCKED_ACTION_MESSAGE =
@@ -664,6 +665,12 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
       stopListening?.();
     };
   }, [noteId]);
+
+  // Another program changed this note's file. Same handling as an applied AI result: a clean
+  // editor reloads, a dirty one pauses saves and asks.
+  useNotesChangedExternally((change) => {
+    if (change.note_ids.includes(noteId)) handleNoteChangedElsewhereRef.current();
+  });
 
   // "Keep my version": saves resume; core merges the body against the old baseline.
   const keepEditorVersionAfterOutsideChange = useCallback(() => {

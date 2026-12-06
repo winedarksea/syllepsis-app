@@ -3,7 +3,7 @@
 
 use std::sync::mpsc::{Receiver, Sender};
 
-use super::runners::{EmbeddingLaneRunner, LlmLaneRunner};
+use super::runners::{EmbeddingLaneRunner, LlmLaneRunner, NoteEmbedOutcome};
 use super::*;
 use syllepsis_core::llm::prompts::LlmTaskOptions;
 use syllepsis_core::llm::{LlmTask, Proposal};
@@ -30,8 +30,8 @@ impl EmbeddingLaneRunner for IdleEmbeddingRunner {
     fn embed_query(&mut self, _job: &QueryJob) -> Result<Embedding, String> {
         Ok(Embedding(vec![1.0]))
     }
-    fn embed_note(&mut self, _job: &NoteJob) -> Result<(), String> {
-        Ok(())
+    fn embed_note(&mut self, _job: &NoteJob) -> Result<NoteEmbedOutcome, String> {
+        Ok(NoteEmbedOutcome::Embedded)
     }
     fn has_loaded_model(&self) -> bool {
         false

@@ -359,7 +359,10 @@ impl Book {
 
     /// Persist config changes.
     pub fn save_config(&self) -> CoreResult<()> {
-        write_config(&self.root, &self.config)
+        let serialized = write_config(&self.root, &self.config)?;
+        self.store
+            .record_own_write(&layout::config_path(&self.root), serialized.as_bytes());
+        Ok(())
     }
 }
 
@@ -416,12 +419,11 @@ fn read_book_meta(root: &Path) -> CoreResult<Option<(BookMetadata, bool)>> {
     Ok(Some((serde_yaml::from_str(&frontmatter)?, !had_book_id)))
 }
 
-fn write_config(root: &Path, config: &Config) -> CoreResult<()> {
-    write_atomic(
-        &layout::config_path(root),
-        serde_yaml::to_string(config)?.as_bytes(),
-    )?;
-    Ok(())
+/// Returns the bytes written, so a caller can record them as its own write.
+fn write_config(root: &Path, config: &Config) -> CoreResult<String> {
+    let serialized = serde_yaml::to_string(config)?;
+    write_atomic(&layout::config_path(root), serialized.as_bytes())?;
+    Ok(serialized)
 }
 
 fn read_config(root: &Path) -> CoreResult<Option<Config>> {

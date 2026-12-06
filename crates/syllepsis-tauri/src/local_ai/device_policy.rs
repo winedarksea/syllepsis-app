@@ -16,6 +16,8 @@ const ONE_DAY_IN_SECONDS: u64 = 86_400;
 
 /// Zero is meaningful: embed as soon as a note is saved.
 pub const NOTE_EMBEDDING_DEBOUNCE_SECONDS_RANGE: RangeInclusive<u64> = 0..=ONE_DAY_IN_SECONDS;
+/// Zero is meaningful: a note without any embedding is embedded as soon as it is saved.
+pub const FIRST_EMBEDDING_DEBOUNCE_SECONDS_RANGE: RangeInclusive<u64> = 0..=ONE_DAY_IN_SECONDS;
 /// Zero is meaningful: unload a model as soon as its lane goes idle.
 pub const MODEL_IDLE_UNLOAD_SECONDS_RANGE: RangeInclusive<u64> = 0..=ONE_DAY_IN_SECONDS;
 
@@ -25,6 +27,9 @@ pub struct LocalAiDevicePolicy {
     pub generate_note_embeddings: bool,
     pub pause_note_embeddings_on_battery: bool,
     pub note_embedding_debounce_seconds: u64,
+    /// Debounce for a note that has no embedding sidecar yet (a new capture), so overlap
+    /// detection can run while the user is still writing it rather than a minute later.
+    pub first_embedding_debounce_seconds: u64,
     pub model_idle_unload_seconds: u64,
 }
 
@@ -34,6 +39,7 @@ impl Default for LocalAiDevicePolicy {
             generate_note_embeddings: !cfg!(mobile),
             pause_note_embeddings_on_battery: false,
             note_embedding_debounce_seconds: 60,
+            first_embedding_debounce_seconds: 3,
             model_idle_unload_seconds: 30,
         }
     }
@@ -60,6 +66,11 @@ impl LocalAiDevicePolicy {
             "note_embedding_debounce_seconds",
             self.note_embedding_debounce_seconds,
             &NOTE_EMBEDDING_DEBOUNCE_SECONDS_RANGE,
+        )?;
+        require_seconds_within(
+            "first_embedding_debounce_seconds",
+            self.first_embedding_debounce_seconds,
+            &FIRST_EMBEDDING_DEBOUNCE_SECONDS_RANGE,
         )?;
         require_seconds_within(
             "model_idle_unload_seconds",

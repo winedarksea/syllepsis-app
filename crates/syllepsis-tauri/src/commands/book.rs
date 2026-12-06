@@ -90,6 +90,7 @@ pub fn open_book(app: AppHandle, state: State<AppState>, path: String) -> Result
         let _ = syllepsis_core::app::image_assets::delete_orphaned_assets(book);
         let _ = state.local_ai.enqueue_all_stale(book, true);
     }
+    crate::book_watcher::start_for_open_book_or_log(&app);
     Ok(info)
 }
 
@@ -118,6 +119,7 @@ pub fn create_book(
     if let Some(book) = lock_book(&state.book).as_ref() {
         let _ = state.local_ai.enqueue_all_stale(book, true);
     }
+    crate::book_watcher::start_for_open_book_or_log(&app);
     Ok(info)
 }
 
@@ -147,6 +149,7 @@ pub fn create_book_in_parent(
     if let Some(book) = lock_book(&state.book).as_ref() {
         let _ = state.local_ai.enqueue_all_stale(book, true);
     }
+    crate::book_watcher::start_for_open_book_or_log(&app);
     Ok(info)
 }
 

@@ -1,82 +1,18 @@
-//! File-watch observability, sync activity log, and operational activity summaries.
+//! File-watch commands, sync activity log, and operational activity summaries.
 
 use super::*;
-use crate::book_lock::{lock_book, with_book};
+use crate::book_lock::with_book;
 
+/// Restart the open book's external-change watcher. Opening or creating a book already starts it
+/// (`book_watcher`); this stays for an explicit restart.
 #[tauri::command]
-pub fn start_file_watch(state: State<AppState>) -> Result<(), String> {
-    let (root, models_root) = {
-        let guard = lock_book(&state.book);
-        let book = guard
-            .as_ref()
-            .ok_or_else(|| "no book is open".to_string())?;
-        (
-            book.root.clone(),
-            book.models_root()
-                .ok_or_else(|| "local model directory unavailable".to_string())?
-                .to_path_buf(),
-        )
-    };
-    let watch_root = root.clone();
-    let local_ai = state.local_ai.clone();
-    let recent_watch_activity = Arc::new(Mutex::new(HashMap::<String, Instant>::new()));
-    let mut watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
-        let event = match event {
-            Ok(event) => event,
-            Err(error) => {
-                let _ = syllepsis_core::sync::append_activity(
-                    &watch_root,
-                    &SyncActivityEvent::new(
-                        "file_watch",
-                        "error",
-                        None,
-                        format!("watch error: {error}"),
-                    ),
-                );
-                return;
-            }
-        };
-        for path in event.paths {
-            let Some(rel) = watch_activity_path(&watch_root, &path) else {
-                continue;
-            };
-            if should_debounce_watch_activity(&recent_watch_activity, &rel, Instant::now()) {
-                continue;
-            }
-            let kind = watch_activity_kind(&rel);
-            if let Some(file_name) = path.file_stem().and_then(|name| name.to_str()) {
-                if let Ok(note_id) = NoteId::parse(file_name) {
-                    local_ai.enqueue_note_path(
-                        watch_root.clone(),
-                        models_root.clone(),
-                        note_id.to_string(),
-                        false,
-                    );
-                }
-            }
-            let detail = if kind == "conflict_detected" {
-                "conflict copy detected"
-            } else {
-                "external save detected"
-            };
-            let _ = syllepsis_core::sync::append_activity(
-                &watch_root,
-                &SyncActivityEvent::new("file_watch", kind, Some(rel), detail),
-            );
-        }
-        let _ = prune_activity(&watch_root, ACTIVITY_RETENTION_DAYS);
-    })
-    .map_err(|e| format!("start file watcher: {e}"))?;
-    watcher
-        .watch(&root, RecursiveMode::Recursive)
-        .map_err(|e| format!("watch book folder: {e}"))?;
-    *state.file_watcher.lock().unwrap() = Some(watcher);
-    Ok(())
+pub fn start_file_watch(app: AppHandle) -> Result<(), String> {
+    crate::book_watcher::start_for_open_book(&app)
 }
 
 #[tauri::command]
 pub fn stop_file_watch(state: State<AppState>) -> Result<(), String> {
-    *state.file_watcher.lock().unwrap() = None;
+    crate::book_watcher::stop(&state);
     Ok(())
 }
 
@@ -236,59 +172,4 @@ fn operational_crdt_summary(
         sidecar_count,
         loro_sidecar_coverage_percent,
     })
-}
-
-fn watch_activity_path(root: &Path, path: &Path) -> Option<String> {
-    let rel = path.strip_prefix(root).ok()?;
-    let rel = rel.to_str()?.replace('\\', "/");
-    if should_ignore_watch_rel_path(&rel) {
-        None
-    } else {
-        Some(rel)
-    }
-}
-
-pub(super) fn should_ignore_watch_rel_path(rel: &str) -> bool {
-    let mut components = rel.split('/');
-    let first = components.next().unwrap_or("");
-    if first == "_sync" || first == "_derived" || first == "_crdt" {
-        return true;
-    }
-    rel.split('/').any(is_ignored_watch_file_name)
-}
-
-fn is_ignored_watch_file_name(name: &str) -> bool {
-    name.is_empty()
-        || name.starts_with('.')
-        || name.ends_with('~')
-        || name.ends_with(".tmp")
-        || name.ends_with(".temp")
-        || name.ends_with(".swp")
-        || name.ends_with(".swx")
-        || name.contains(".sb-")
-}
-
-pub(super) fn should_debounce_watch_activity(
-    recent: &Arc<Mutex<HashMap<String, Instant>>>,
-    rel: &str,
-    now: Instant,
-) -> bool {
-    let mut recent = recent.lock().unwrap();
-    let should_skip = recent
-        .get(rel)
-        .map(|previous| now.duration_since(*previous) < WATCH_ACTIVITY_DEBOUNCE)
-        .unwrap_or(false);
-    recent.insert(rel.to_string(), now);
-    if recent.len() > 256 {
-        recent.retain(|_, previous| now.duration_since(*previous) < WATCH_ACTIVITY_DEBOUNCE);
-    }
-    should_skip
-}
-
-pub(super) fn watch_activity_kind(rel: &str) -> &'static str {
-    if rel.contains(".conflict-") || rel.contains("Conflicted copy") {
-        "conflict_detected"
-    } else {
-        "external_update"
-    }
 }

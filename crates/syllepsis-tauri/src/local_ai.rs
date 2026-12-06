@@ -6,6 +6,8 @@ mod llm_submission;
 mod power;
 mod runners;
 #[cfg(test)]
+mod test_support;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod tests_device_policy;
@@ -15,10 +17,14 @@ mod tests_lane_lifecycle;
 mod tests_lanes;
 #[cfg(test)]
 mod tests_llm_cancel_timeout;
+#[cfg(test)]
+mod tests_note_enqueue;
+mod worker_book_cache;
 mod worker_config;
 
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
@@ -26,11 +32,13 @@ use chrono::Utc;
 use serde::Serialize;
 use syllepsis_core::embeddings::{stale_or_missing_note_ids, Embedding};
 use syllepsis_core::id::NoteId;
-use syllepsis_core::storage::{Book, NoteStore};
+use syllepsis_core::search::CategoryPrivacyFlags;
+use syllepsis_core::storage::{layout, Book, NoteStore};
 
 use device_policy::{read_device_policy_file, write_device_policy_file};
 pub use device_policy::{
-    LocalAiDevicePolicy, MODEL_IDLE_UNLOAD_SECONDS_RANGE, NOTE_EMBEDDING_DEBOUNCE_SECONDS_RANGE,
+    LocalAiDevicePolicy, FIRST_EMBEDDING_DEBOUNCE_SECONDS_RANGE, MODEL_IDLE_UNLOAD_SECONDS_RANGE,
+    NOTE_EMBEDDING_DEBOUNCE_SECONDS_RANGE,
 };
 use lanes::{
     embedding_lane_loop, generation_lane_loop, lock_worker_state, mark_lane_stopped,
@@ -92,12 +100,26 @@ struct WorkerState {
     recent_failures: VecDeque<LocalAiFailure>,
 }
 
+/// A note sidecar the embedding lane just wrote. Listeners invalidate derived caches and tell the
+/// frontend, so capture-time views (related notes, overlap) refresh without polling.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NoteEmbeddedEvent {
+    pub book_root: PathBuf,
+    pub note_id: String,
+}
+
+type NoteEmbeddedListener = Arc<dyn Fn(&NoteEmbeddedEvent) + Send + Sync>;
+
 struct Shared {
     state: Mutex<WorkerState>,
     /// One condvar for both lanes: every state change calls `notify_all`.
     wake: Condvar,
     timings: LocalAiWorkerTimings,
     power: PowerSourceCache,
+    /// Bumped when the book changed wholesale (sync pass, external category/config edit) so each
+    /// lane reopens its cached `Book` (see `worker_book_cache`). Shared with the lane runners.
+    worker_book_generation: Arc<AtomicU64>,
+    note_embedded_listener: Mutex<Option<NoteEmbeddedListener>>,
 }
 
 #[derive(Clone)]
@@ -107,18 +129,41 @@ pub struct LocalAiWorker {
 
 impl LocalAiWorker {
     pub fn new() -> LocalAiWorker {
-        Self::with_runners(
-            OnnxLlmRunner::default,
-            OnnxEmbeddingRunner::default,
+        let worker_book_generation = Arc::new(AtomicU64::new(0));
+        let llm_book_generation = Arc::clone(&worker_book_generation);
+        let embedding_book_generation = Arc::clone(&worker_book_generation);
+        Self::with_runners_sharing_book_generation(
+            move || OnnxLlmRunner::new(llm_book_generation),
+            move || OnnxEmbeddingRunner::new(embedding_book_generation),
             LocalAiWorkerTimings::default(),
+            worker_book_generation,
         )
     }
 
-    /// Runners are built on their lane thread because loaded ONNX models are not `Send`.
+    #[cfg(test)]
     fn with_runners<GenerationRunner, EmbeddingRunner>(
         make_llm_runner: impl FnOnce() -> GenerationRunner + Send + 'static,
         make_embedding_runner: impl FnOnce() -> EmbeddingRunner + Send + 'static,
         timings: LocalAiWorkerTimings,
+    ) -> LocalAiWorker
+    where
+        GenerationRunner: LlmLaneRunner,
+        EmbeddingRunner: EmbeddingLaneRunner,
+    {
+        Self::with_runners_sharing_book_generation(
+            make_llm_runner,
+            make_embedding_runner,
+            timings,
+            Arc::new(AtomicU64::new(0)),
+        )
+    }
+
+    /// Runners are built on their lane thread because loaded ONNX models are not `Send`.
+    fn with_runners_sharing_book_generation<GenerationRunner, EmbeddingRunner>(
+        make_llm_runner: impl FnOnce() -> GenerationRunner + Send + 'static,
+        make_embedding_runner: impl FnOnce() -> EmbeddingRunner + Send + 'static,
+        timings: LocalAiWorkerTimings,
+        worker_book_generation: Arc<AtomicU64>,
     ) -> LocalAiWorker
     where
         GenerationRunner: LlmLaneRunner,
@@ -142,6 +187,8 @@ impl LocalAiWorker {
             wake: Condvar::new(),
             power: PowerSourceCache::new(timings.power_source_cache_lifetime),
             timings,
+            worker_book_generation,
+            note_embedded_listener: Mutex::new(None),
         });
         let generation_shared = Arc::clone(&shared);
         spawn_lane(&shared, Lane::Generation, move || {
@@ -202,21 +249,56 @@ impl LocalAiWorker {
         Ok(policy)
     }
 
+    /// Make every lane reopen its cached `Book` before its next job. Call after anything that
+    /// changes the book wholesale: a sync pass, or an external category or config edit.
+    pub fn invalidate_cached_books(&self) {
+        self.shared
+            .worker_book_generation
+            .fetch_add(1, Ordering::SeqCst);
+    }
+
+    /// Called on the embedding lane after each note sidecar it writes. One listener: the app sets
+    /// it once at startup.
+    pub fn set_note_embedded_listener(
+        &self,
+        listener: impl Fn(&NoteEmbeddedEvent) + Send + Sync + 'static,
+    ) {
+        *self
+            .shared
+            .note_embedded_listener
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(Arc::new(listener));
+    }
+
     pub fn enqueue_note(&self, book: &Book, note_id: String, expedite: bool) -> Result<(), String> {
-        // PIN-locked notes never get automatic embedding/summary jobs — this is a defense-in-depth
-        // guard here (not just at the `update_note` call site) so every current and future caller
-        // is covered: no plaintext-derived artifact should be generated from content the session
-        // may not even currently be able to see (privacy-security.md "PIN-Locked Notes").
-        if let Ok(id) = NoteId::parse(&note_id) {
-            if book
-                .store
-                .read_note(&id)
-                .map(|note| note.is_pin_locked())
-                .unwrap_or(false)
-            {
-                return Ok(());
-            }
+        // Notes whose embedding is gated (PIN-locked, excluded, or hidden or excluded by a
+        // category) never get automatic jobs. This guard sits here, not only at call sites, so
+        // every caller (saves, the file watcher, imports) is covered: no plaintext-derived
+        // artifact may be generated for them (privacy-security.md "PIN-Locked Notes").
+        let parsed_note_id = NoteId::parse(&note_id).map_err(|error| error.to_string())?;
+        let Some(note) = book
+            .store
+            .read_note_if_exists(&parsed_note_id)
+            .map_err(|error| error.to_string())?
+        else {
+            return Ok(());
+        };
+        let category_privacy =
+            CategoryPrivacyFlags::for_book(book).map_err(|error| error.to_string())?;
+        if !category_privacy.note_may_have_search_artifacts(&note) {
+            return Ok(());
         }
+        self.schedule_permitted_note_job(book, &parsed_note_id, expedite)
+    }
+
+    /// Queue (or re-time) the job for a note the caller has already checked may be embedded.
+    fn schedule_permitted_note_job(
+        &self,
+        book: &Book,
+        note_id: &NoteId,
+        expedite: bool,
+    ) -> Result<(), String> {
+        let has_any_embedding = layout::embedding_sidecar_path(&book.root, note_id).exists();
         let models_root = book
             .models_root()
             .ok_or_else(|| "local model directory unavailable".to_string())?
@@ -224,9 +306,12 @@ impl LocalAiWorker {
         let mut state = lock_worker_state(&self.shared);
         let delay = if expedite {
             Duration::ZERO
+        } else if !has_any_embedding {
+            Duration::from_secs(state.policy.first_embedding_debounce_seconds)
         } else {
             Duration::from_secs(state.policy.note_embedding_debounce_seconds)
         };
+        let note_id = note_id.to_string();
         let key = note_job_key(&book.root, &note_id);
         state.note_jobs.insert(
             key.clone(),
@@ -243,43 +328,17 @@ impl LocalAiWorker {
         Ok(())
     }
 
-    pub fn enqueue_note_path(
-        &self,
-        book_root: PathBuf,
-        models_root: PathBuf,
-        note_id: String,
-        expedite: bool,
-    ) {
-        let mut state = lock_worker_state(&self.shared);
-        let delay = if expedite {
-            Duration::ZERO
-        } else {
-            Duration::from_secs(state.policy.note_embedding_debounce_seconds)
-        };
-        let key = note_job_key(&book_root, &note_id);
-        state.note_jobs.insert(
-            key.clone(),
-            NoteJob {
-                book_root,
-                models_root,
-                note_id,
-                due_at: Instant::now() + delay,
-            },
-        );
-        state.blocked_note_jobs.remove(&key);
-        state.note_block_reason = None;
-        self.shared.wake.notify_all();
-    }
-
     pub fn enqueue_all_stale(&self, book: &Book, expedite: bool) -> Result<usize, String> {
         let notes = book
             .store
             .read_all_notes()
             .map_err(|error| error.to_string())?;
+        // Already gated: stale_or_missing_note_ids skips notes that may not be embedded.
         let ids = stale_or_missing_note_ids(book, &notes).map_err(|error| error.to_string())?;
         lock_worker_state(&self.shared).note_block_reason = None;
         for id in &ids {
-            self.enqueue_note(book, id.clone(), expedite)?;
+            let note_id = NoteId::parse(id).map_err(|error| error.to_string())?;
+            self.schedule_permitted_note_job(book, &note_id, expedite)?;
         }
         Ok(ids.len())
     }
