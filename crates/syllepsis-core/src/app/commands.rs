@@ -454,7 +454,7 @@ pub fn note_embedding_details(book: &Book, id: &str) -> CoreResult<NoteEmbedding
     };
     let status = if sidecar.note_ulid != note.id.ulid() || !sidecar.is_compatible_with(&expected) {
         "incompatible"
-    } else if !sidecar.summary_is_fresh(&note) || !sidecar.full_note_is_fresh(&note) {
+    } else if !sidecar.is_fully_fresh(&note, &book.config.embedding.passages) {
         "stale"
     } else {
         "fresh"

@@ -3,6 +3,10 @@
 //! The sidecar is deliberately independent of Markdown and SQLite. Markdown remains the user's
 //! source document, while SQLite is a disposable local projection. The binary format keeps the
 //! synced artifact compact and avoids YAML float churn.
+//!
+//! Schema 2 adds the per-paragraph passage set ([`super::sidecar_passages`]). A schema-1 file is
+//! still decoded (without passages): its input policy names v1, so it reads as incompatible and
+//! the note re-embeds once, quietly, rather than as an unreadable file warned about per note.
 
 use std::fs;
 use std::io::{Cursor, Read};
@@ -11,14 +15,21 @@ use std::path::Path;
 use chrono::Utc;
 use sha2::{Digest, Sha256};
 
+use crate::config::PassageConfig;
+use crate::embeddings::sidecar_passages::{
+    passage_body_hash, read_passage_set, validate_passage_set, write_passage_set, StoredPassageSet,
+};
 use crate::embeddings::Embedding;
 use crate::error::{CoreError, CoreResult};
 use crate::model::Note;
 use crate::storage::atomic::write_atomic;
 
 const MAGIC: &[u8; 8] = b"SYLVEC01";
-pub const SIDECAR_SCHEMA_VERSION: u32 = 1;
-pub const INPUT_POLICY_VERSION: &str = "embeddinggemma-head-tail-v1";
+pub const SIDECAR_SCHEMA_VERSION: u32 = 2;
+/// Schema 1 had no passage section; it is decoded so it can be recognized as an old model input
+/// policy instead of reported as corrupt.
+const LEGACY_SCHEMA_VERSION_WITHOUT_PASSAGES: u32 = 1;
+pub const INPUT_POLICY_VERSION: &str = "embeddinggemma-head-tail-v2-passages";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EmbeddingModelFingerprint {
@@ -42,6 +53,8 @@ pub struct NoteEmbeddingSidecar {
     pub model: EmbeddingModelFingerprint,
     pub summary: Option<StoredEmbedding>,
     pub full_note: Option<StoredEmbedding>,
+    /// Per-paragraph vectors (schema 2). `None` only for schema-1 files and test fixtures.
+    pub passage_set: Option<StoredPassageSet>,
 }
 
 impl NoteEmbeddingSidecar {
@@ -69,7 +82,27 @@ impl NoteEmbeddingSidecar {
                     vector,
                 }
             }),
+            passage_set: None,
         }
+    }
+
+    pub fn with_passage_set(mut self, passage_set: StoredPassageSet) -> NoteEmbeddingSidecar {
+        self.passage_set = Some(passage_set);
+        self
+    }
+
+    /// A passage set exists and was segmented from the note's current body with these limits.
+    pub fn passage_set_is_fresh(&self, note: &Note, cfg: &PassageConfig) -> bool {
+        self.passage_set
+            .as_ref()
+            .is_some_and(|set| set.body_hash == passage_body_hash(&note.body, cfg))
+    }
+
+    /// Every stored part describes the note's current text: nothing for the worker to redo.
+    pub fn is_fully_fresh(&self, note: &Note, cfg: &PassageConfig) -> bool {
+        self.summary_is_fresh(note)
+            && self.full_note_is_fresh(note)
+            && self.passage_set_is_fresh(note, cfg)
     }
 
     pub fn is_compatible_with(&self, expected: &EmbeddingModelFingerprint) -> bool {
@@ -150,6 +183,7 @@ pub fn encode(sidecar: &NoteEmbeddingSidecar) -> CoreResult<Vec<u8>> {
     write_string(&mut out, &sidecar.model.input_policy_version)?;
     write_stored_embedding(&mut out, sidecar.summary.as_ref())?;
     write_stored_embedding(&mut out, sidecar.full_note.as_ref())?;
+    write_passage_set(&mut out, sidecar.passage_set.as_ref());
     Ok(out)
 }
 
@@ -178,7 +212,7 @@ fn decode_checked(
         return Err(CoreError::parse("embedding sidecar", "invalid magic"));
     }
     let version = read_u32(&mut cursor)?;
-    if version != SIDECAR_SCHEMA_VERSION {
+    if version != SIDECAR_SCHEMA_VERSION && version != LEGACY_SCHEMA_VERSION_WITHOUT_PASSAGES {
         return Err(CoreError::parse(
             "embedding sidecar",
             format!("unsupported schema version {version}"),
@@ -201,6 +235,11 @@ fn decode_checked(
     let input_policy_version = read_string(&mut cursor)?;
     let summary = read_stored_embedding(&mut cursor, dimensions)?;
     let full_note = read_stored_embedding(&mut cursor, dimensions)?;
+    let passage_set = if version == LEGACY_SCHEMA_VERSION_WITHOUT_PASSAGES {
+        None
+    } else {
+        read_passage_set(&mut cursor, dimensions)?
+    };
     if cursor.position() != bytes.len() as u64 {
         return Err(CoreError::parse(
             "embedding sidecar",
@@ -219,6 +258,7 @@ fn decode_checked(
         },
         summary,
         full_note,
+        passage_set,
     };
     validate_sidecar(&sidecar)?;
     Ok(sidecar)
@@ -241,6 +281,9 @@ fn validate_sidecar(sidecar: &NoteEmbeddingSidecar) -> CoreResult<()> {
                 "vector dimensions do not match model fingerprint",
             ));
         }
+    }
+    if let Some(passage_set) = &sidecar.passage_set {
+        validate_passage_set(passage_set, sidecar.model.dimensions)?;
     }
     Ok(())
 }
@@ -315,8 +358,16 @@ fn read_string(cursor: &mut Cursor<&[u8]>) -> CoreResult<String> {
         .map_err(|error| CoreError::parse("embedding sidecar", error.to_string()))
 }
 
+pub(super) fn sidecar_parse_error(message: impl Into<String>) -> CoreError {
+    CoreError::parse("embedding sidecar", message.into())
+}
+
 /// Reject a declared length that exceeds the bytes left, before allocating for it.
-fn ensure_remaining(cursor: &Cursor<&[u8]>, needed: usize, what: &str) -> CoreResult<()> {
+pub(super) fn ensure_remaining(
+    cursor: &Cursor<&[u8]>,
+    needed: usize,
+    what: &str,
+) -> CoreResult<()> {
     let remaining = cursor
         .get_ref()
         .len()
@@ -332,7 +383,7 @@ fn ensure_remaining(cursor: &Cursor<&[u8]>, needed: usize, what: &str) -> CoreRe
     Ok(())
 }
 
-fn read_u32(cursor: &mut Cursor<&[u8]>) -> CoreResult<u32> {
+pub(super) fn read_u32(cursor: &mut Cursor<&[u8]>) -> CoreResult<u32> {
     let mut bytes = [0u8; 4];
     cursor.read_exact(&mut bytes)?;
     Ok(u32::from_le_bytes(bytes))
@@ -347,6 +398,10 @@ fn read_i64(cursor: &mut Cursor<&[u8]>) -> CoreResult<i64> {
 #[cfg(test)]
 #[path = "sidecar_tests_bounds.rs"]
 mod bounds_tests;
+
+#[cfg(test)]
+#[path = "sidecar_tests_passages.rs"]
+mod passage_tests;
 
 #[cfg(test)]
 mod tests {

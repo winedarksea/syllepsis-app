@@ -12,6 +12,7 @@ impl Config {
         self.cleanup.extra = previous.cleanup.extra.clone();
         self.privacy.extra = previous.privacy.extra.clone();
         self.embedding.extra = previous.embedding.extra.clone();
+        self.embedding.passages.extra = previous.embedding.passages.extra.clone();
         self.search.extra = previous.search.extra.clone();
         self.graph.extra = previous.graph.extra.clone();
         self.llm.extra = previous.llm.extra.clone();

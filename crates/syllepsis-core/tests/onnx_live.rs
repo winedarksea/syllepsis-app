@@ -46,6 +46,41 @@ fn embeddinggemma_onnx_runs_real_inference() {
 }
 
 #[test]
+#[ignore = "requires SYLLEPSIS_MODEL_CACHE with EmbeddingGemma files downloaded"]
+fn embeddinggemma_batched_passages_match_single_passage_runs() {
+    let cache = live_cache();
+    require_cached(&cache, EMBEDDINGGEMMA_ID);
+    let manifest = builtin(EMBEDDINGGEMMA_ID).unwrap();
+    let embedder = OnnxEmbedder::load(&cache, &manifest, &EmbeddingConfig::default()).unwrap();
+    // More passages than one batch; several share a token length (only the digit differs) so
+    // they run together, others differ; input order is shuffled against length order.
+    let passages: Vec<String> = (0..19)
+        .map(|index| {
+            let repeats = (index * 7) % 3 + 1;
+            format!("Paragraph {index} about the kitchen wiring. ").repeat(repeats)
+        })
+        .collect();
+    let passage_refs: Vec<&str> = passages.iter().map(String::as_str).collect();
+
+    let batched = embedder.embed_passages(&passage_refs).unwrap();
+    assert_eq!(batched.len(), passages.len());
+    for (passage, batched_vector) in passage_refs.iter().zip(&batched) {
+        let single = embedder.embed_passages(&[passage]).unwrap().remove(0);
+        assert!(single.magnitude() > 0.99);
+        let largest_difference = single
+            .0
+            .iter()
+            .zip(&batched_vector.0)
+            .map(|(left, right)| (left - right).abs())
+            .fold(0.0_f32, f32::max);
+        assert!(
+            largest_difference < 1e-4,
+            "batched vector differs from batch-of-1 by {largest_difference}"
+        );
+    }
+}
+
+#[test]
 #[ignore = "requires SYLLEPSIS_MODEL_CACHE with Gemma 4 E2B files downloaded"]
 fn gemma_4_onnx_runs_real_completion() {
     let cache = live_cache();

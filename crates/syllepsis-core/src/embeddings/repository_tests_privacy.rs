@@ -117,3 +117,24 @@ fn notes_in_hiding_or_excluded_categories_are_never_embedded() {
         assert!(!layout::embedding_sidecar_path(&book.root, &tagged.id).exists());
     }
 }
+
+#[test]
+fn a_since_locked_multi_paragraph_note_leaves_no_passage_vectors_behind() {
+    let (_d, book, mut snapshot) = book_with_note();
+    let paragraph = |word: &str| vec![word; 30].join(" ");
+    snapshot.body = format!("{}\n\n{}", paragraph("secret"), paragraph("diary"));
+    book.save_note(&snapshot).unwrap();
+    let written = generate_note_sidecar(&book, &UnitVectorProvider, &snapshot).unwrap();
+    assert!(written
+        .unwrap()
+        .passage_set
+        .is_some_and(|set| set.passages.len() == 2));
+
+    let key = set_book_pin(&book, "1234", None).unwrap();
+    set_note_pin_locked(&book, snapshot.id.as_str(), true, &key).unwrap();
+    // A job queued before the lock re-runs with the plaintext snapshot: nothing may be kept.
+    assert!(generate_note_sidecar(&book, &UnitVectorProvider, &snapshot)
+        .unwrap()
+        .is_none());
+    assert!(!layout::embedding_sidecar_path(&book.root, &snapshot.id).exists());
+}

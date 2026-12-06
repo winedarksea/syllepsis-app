@@ -39,7 +39,7 @@ pub enum ConfigValidationError {
 }
 
 /// Range check shared by every setting. NaN is never `contains`-ed, so a NaN float is refused.
-fn require_within<T: PartialOrd + Display>(
+pub(super) fn require_within<T: PartialOrd + Display>(
     setting: &'static str,
     value: T,
     accepted_range: &RangeInclusive<T>,
@@ -174,7 +174,7 @@ impl EmbeddingConfig {
                 &Self::DIMENSIONS_RANGE,
             )?;
         }
-        Ok(())
+        self.passages.validate()
     }
 }
 

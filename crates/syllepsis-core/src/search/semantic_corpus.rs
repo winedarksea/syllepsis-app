@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 
 use crate::config::SearchConfig;
-use crate::embeddings::{Embedding, NoteVectors};
+use crate::embeddings::{Embedding, NoteVectors, PassageVector};
 use crate::model::Note;
 use crate::search::results::RelatedNote;
 
@@ -42,6 +42,12 @@ impl SemanticCorpus {
 
     pub fn index_of(&self, note_id: &str) -> Option<usize> {
         self.note_id_index.get(note_id).copied()
+    }
+
+    /// The note's int8 passage vectors while its stored passage set matches its body (empty for
+    /// a single-paragraph note); `None` while the note awaits (re-)embedding of its passages.
+    pub fn passages_of(&self, index: usize) -> Option<&[PassageVector]> {
+        self.vectors.get(index)?.passages.as_deref()
     }
 
     /// Notes nearest the focused note in embedding space, upweighted when they share a category

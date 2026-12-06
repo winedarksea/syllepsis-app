@@ -37,6 +37,7 @@ pub struct LoadedEmbeddingCorpus {
 
 pub fn load_embedding_corpus(book: &Book, notes: &[Note]) -> CoreResult<LoadedEmbeddingCorpus> {
     let expected = configured_model_fingerprint(&book.config.embedding)?;
+    let passage_cfg = &book.config.embedding.passages;
     let mut coverage = EmbeddingCoverage {
         total_notes: notes.len(),
         ..EmbeddingCoverage::default()
@@ -67,17 +68,19 @@ pub fn load_embedding_corpus(book: &Book, notes: &[Note]) -> CoreResult<LoadedEm
                 continue;
             }
         };
+        // A schema-1 sidecar decodes with its v1 input policy and lands here, silently: a whole
+        // book of them is one expected re-embed, not a warning per note.
         if sidecar.note_ulid != note.id.ulid() || !sidecar.is_compatible_with(&expected) {
             coverage.incompatible_notes += 1;
             vectors.push(awaiting(AwaitingEmbeddingReason::Incompatible));
             continue;
         }
-        if sidecar.summary_is_fresh(note) && sidecar.full_note_is_fresh(note) {
+        if sidecar.is_fully_fresh(note, passage_cfg) {
             coverage.fresh_notes += 1;
         } else {
             coverage.stale_notes += 1;
         }
-        vectors.push(NoteVectors::from_sidecar(note, &sidecar));
+        vectors.push(NoteVectors::from_sidecar(note, &sidecar, passage_cfg));
     }
 
     Ok(LoadedEmbeddingCorpus { vectors, coverage })
@@ -158,5 +161,56 @@ mod tests {
         assert_eq!(loaded.coverage.missing_notes, 1);
         assert_eq!(loaded.coverage.incompatible_notes, 1);
         assert_eq!(loaded.coverage.stale_notes, 1);
+    }
+
+    #[test]
+    fn a_schema_one_sidecar_reads_as_incompatible() {
+        let dir = tempfile::tempdir().unwrap();
+        let book = Book::create(dir.path().join("book"), "Test").unwrap();
+        let note = saved_note(&book, "Old", "", "first paragraph\n\nsecond paragraph");
+        let mut fingerprint = configured_model_fingerprint(&book.config.embedding).unwrap();
+        fingerprint.input_policy_version = "embeddinggemma-head-tail-v1".into();
+        let dimensions = fingerprint.dimensions;
+        let legacy = NoteEmbeddingSidecar::new(
+            &note,
+            fingerprint,
+            None,
+            Some(Embedding::new(vec![1.0; dimensions])),
+        );
+        let mut bytes = crate::embeddings::sidecar::encode(&legacy).unwrap();
+        // Rewrite as a schema-1 writer did: version 1, no passage-section marker.
+        bytes[8..12].copy_from_slice(&1u32.to_le_bytes());
+        bytes.pop();
+        std::fs::write(layout::embedding_sidecar_path(&book.root, &note.id), bytes).unwrap();
+
+        let loaded = load_embedding_corpus(&book, &[note]).unwrap();
+        assert_eq!(
+            loaded.vectors[0].status,
+            NoteEmbeddingStatus::Awaiting(AwaitingEmbeddingReason::Incompatible)
+        );
+        assert_eq!(loaded.coverage.incompatible_notes, 1);
+    }
+
+    #[test]
+    fn passages_load_while_fresh_and_a_body_edit_counts_the_note_stale() {
+        let dir = tempfile::tempdir().unwrap();
+        let book = Book::create(dir.path().join("book"), "Test").unwrap();
+        let paragraph = |word: &str| vec![word; 30].join(" ");
+        let mut note = saved_note(
+            &book,
+            "Long",
+            "a summary",
+            &format!("{}\n\n{}", paragraph("kitchen"), paragraph("garden")),
+        );
+        write_test_sidecars(&book, std::slice::from_ref(&note));
+        let loaded = load_embedding_corpus(&book, std::slice::from_ref(&note)).unwrap();
+        assert_eq!(loaded.coverage.fresh_notes, 1);
+        assert_eq!(loaded.vectors[0].passages.as_ref().map(Vec::len), Some(2));
+
+        note.summary = "a changed summary".into();
+        note.body.push_str(" edited");
+        let loaded = load_embedding_corpus(&book, &[note]).unwrap();
+        assert_eq!(loaded.coverage.stale_notes, 1);
+        assert!(loaded.vectors[0].passages.is_none());
     }
 }

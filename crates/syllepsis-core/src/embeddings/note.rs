@@ -10,6 +10,10 @@
 //!   category vector. It is the fresh full-note vector, else the fresh summary vector, so a
 //!   body-only edit keeps the note findable through its summary until it is re-embedded.
 //!
+//! A v2 sidecar also stores per-paragraph *passage* vectors ([`PassageVector`], int8). They are
+//! kept only while the stored passage set was cut from the note's current body, and are not
+//! parts: they serve passage-level overlap detection, not query ranking.
+//!
 //! [`NoteEmbeddingStatus`] says which of these held, so callers tell "no text to embed" apart
 //! from "awaiting (re-)embedding" instead of reading a zero vector as an empty note.
 //! [`embed_note`] is the in-memory path (tests, provider-built engines): header plus body chunks,
@@ -17,9 +21,10 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::config::EmbeddingConfig;
+use crate::config::{EmbeddingConfig, PassageConfig};
 use crate::embeddings::chunk::chunk_text;
 use crate::embeddings::provider::EmbeddingProvider;
+use crate::embeddings::quantized::QuantizedEmbedding;
 use crate::embeddings::sidecar::NoteEmbeddingSidecar;
 use crate::embeddings::vector::Embedding;
 use crate::id::NoteId;
@@ -50,8 +55,8 @@ pub enum AwaitingEmbeddingReason {
 /// What a note's [`NoteVectors`] can be used for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NoteEmbeddingStatus {
-    /// A fresh centroid exists. `passages_fresh` is false while the body-derived vectors are stale
-    /// (the centroid then comes from the summary).
+    /// A fresh centroid exists. `passages_fresh`: a stored passage set exists and was segmented
+    /// from the current body (it may be empty for a note of one paragraph).
     Embedded {
         centroid_source: CentroidSource,
         passages_fresh: bool,
@@ -67,6 +72,15 @@ pub fn note_has_embeddable_text(note: &Note) -> bool {
     !note.title.trim().is_empty() || !note.summary.trim().is_empty() || !note.body.trim().is_empty()
 }
 
+/// One stored passage vector whose passage set matches the current body. The range indexes the
+/// note body; the vector stays int8 so book-scale corpora hold every passage cheaply.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PassageVector {
+    pub byte_start: u32,
+    pub byte_end: u32,
+    pub vector: QuantizedEmbedding,
+}
+
 /// The multi-resolution embedding of one note.
 #[derive(Debug, Clone)]
 pub struct NoteVectors {
@@ -79,6 +93,8 @@ pub struct NoteVectors {
     pub summary: Option<Embedding>,
     /// Fresh full-note vector, if any.
     pub full_note: Option<Embedding>,
+    /// Passage vectors, `Some` exactly when `status` has `passages_fresh`.
+    pub passages: Option<Vec<PassageVector>>,
     pub status: NoteEmbeddingStatus,
 }
 
@@ -105,13 +121,18 @@ impl NoteVectors {
             parts: Vec::new(),
             summary: None,
             full_note: None,
+            passages: None,
             status,
         }
     }
 
     /// Vectors from a sidecar already checked compatible with the configured model. Freshness is
-    /// judged per vector against the note's current text.
-    pub fn from_sidecar(note: &Note, sidecar: &NoteEmbeddingSidecar) -> NoteVectors {
+    /// judged per vector against the note's current text (passages also against `passage_cfg`).
+    pub fn from_sidecar(
+        note: &Note,
+        sidecar: &NoteEmbeddingSidecar,
+        passage_cfg: &PassageConfig,
+    ) -> NoteVectors {
         if !note_has_embeddable_text(note) {
             return Self::without_signal(
                 note,
@@ -145,6 +166,20 @@ impl NoteVectors {
             .into_iter()
             .flatten()
             .collect();
+        let passages = sidecar
+            .passage_set
+            .as_ref()
+            .filter(|_| sidecar.passage_set_is_fresh(note, passage_cfg))
+            .map(|set| {
+                set.passages
+                    .iter()
+                    .map(|stored| PassageVector {
+                        byte_start: stored.byte_start,
+                        byte_end: stored.byte_end,
+                        vector: stored.vector.clone(),
+                    })
+                    .collect::<Vec<_>>()
+            });
         NoteVectors {
             note_id: note.id.clone(),
             centroid,
@@ -153,8 +188,9 @@ impl NoteVectors {
             full_note,
             status: NoteEmbeddingStatus::Embedded {
                 centroid_source,
-                passages_fresh: full_note_is_fresh,
+                passages_fresh: passages.is_some(),
             },
+            passages,
         }
     }
 }
@@ -199,9 +235,11 @@ pub fn embed_note(
         parts,
         summary: None,
         full_note: None,
+        // The in-memory path chunks the body into `parts` instead of storing passages.
+        passages: None,
         status: NoteEmbeddingStatus::Embedded {
             centroid_source: CentroidSource::PartsMean,
-            passages_fresh: true,
+            passages_fresh: false,
         },
     }
 }
@@ -342,101 +380,8 @@ mod tests {
             NoteEmbeddingStatus::Awaiting(AwaitingEmbeddingReason::Incompatible)
         );
     }
-
-    fn sidecar_fingerprint() -> crate::embeddings::EmbeddingModelFingerprint {
-        crate::embeddings::EmbeddingModelFingerprint {
-            model_id: "test-model".into(),
-            model_revision: "r1".into(),
-            quantization: "fp32".into(),
-            dimensions: 2,
-            input_policy_version: crate::embeddings::INPUT_POLICY_VERSION.into(),
-        }
-    }
-
-    fn embedded_sidecar(note: &Note) -> NoteEmbeddingSidecar {
-        NoteEmbeddingSidecar::new(
-            note,
-            sidecar_fingerprint(),
-            Some(Embedding::new(vec![1.0, 0.0])),
-            Some(Embedding::new(vec![0.0, 1.0])),
-        )
-    }
-
-    fn note_with_summary(summary: &str, body: &str) -> Note {
-        let mut n = note("Title", body, &[]);
-        n.summary = summary.into();
-        n
-    }
-
-    #[test]
-    fn body_only_edit_falls_back_to_the_fresh_summary_vector() {
-        let mut n = note_with_summary("short summary", "original body");
-        let sidecar = embedded_sidecar(&n);
-        n.body = "rewritten body".into();
-        let vectors = NoteVectors::from_sidecar(&n, &sidecar);
-        assert_eq!(
-            vectors.status,
-            NoteEmbeddingStatus::Embedded {
-                centroid_source: CentroidSource::Summary,
-                passages_fresh: false,
-            }
-        );
-        assert_eq!(vectors.centroid, Embedding::new(vec![1.0, 0.0]));
-        assert_eq!(
-            vectors.parts.len(),
-            1,
-            "the stale full-note vector is dropped"
-        );
-        assert!(vectors.full_note.is_none());
-    }
-
-    #[test]
-    fn summary_only_edit_keeps_the_full_note_centroid() {
-        let mut n = note_with_summary("short summary", "body");
-        let sidecar = embedded_sidecar(&n);
-        n.summary = "a different summary".into();
-        let vectors = NoteVectors::from_sidecar(&n, &sidecar);
-        assert_eq!(
-            vectors.status,
-            NoteEmbeddingStatus::Embedded {
-                centroid_source: CentroidSource::FullNote,
-                passages_fresh: true,
-            }
-        );
-        assert_eq!(vectors.centroid, Embedding::new(vec![0.0, 1.0]));
-        assert!(vectors.summary.is_none());
-    }
-
-    #[test]
-    fn body_edit_without_a_summary_awaits_re_embedding() {
-        let mut n = note_with_summary("", "original body");
-        let sidecar = NoteEmbeddingSidecar::new(
-            &n,
-            sidecar_fingerprint(),
-            None,
-            Some(Embedding::new(vec![0.0, 1.0])),
-        );
-        n.body = "rewritten body".into();
-        let vectors = NoteVectors::from_sidecar(&n, &sidecar);
-        assert_eq!(
-            vectors.status,
-            NoteEmbeddingStatus::Awaiting(AwaitingEmbeddingReason::Stale)
-        );
-        assert!(!vectors.has_semantic_signal());
-        assert!(vectors.parts.is_empty());
-    }
-
-    #[test]
-    fn a_note_without_text_is_no_text_whatever_its_sidecar_says() {
-        let mut n = note_with_summary("summary", "body");
-        let sidecar = embedded_sidecar(&n);
-        n.title.clear();
-        n.summary.clear();
-        n.body = "  \n".into();
-        assert_eq!(
-            NoteVectors::from_sidecar(&n, &sidecar).status,
-            NoteEmbeddingStatus::NoText
-        );
-        assert!(!note_has_embeddable_text(&n));
-    }
 }
+
+#[cfg(test)]
+#[path = "note_tests_sidecar.rs"]
+mod sidecar_tests;

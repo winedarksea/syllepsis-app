@@ -162,6 +162,8 @@ pub struct EmbeddingConfig {
     /// each vector (re-normalized) for cheaper storage. `None` keeps the model's native width.
     /// Ignored by the hashing embedder.
     pub matryoshka_dims: Option<usize>,
+    /// Per-paragraph passage segmentation (sidecar v2).
+    pub passages: PassageConfig,
     #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
     pub extra: BTreeMap<String, serde_yaml::Value>,
 }
@@ -174,6 +176,7 @@ impl Default for EmbeddingConfig {
             dimensions: 256,
             model_id: crate::onnx::manifest::EMBEDDINGGEMMA_ID.to_string(),
             matryoshka_dims: Some(256),
+            passages: PassageConfig::default(),
             extra: BTreeMap::new(),
         }
     }
@@ -443,3 +446,5 @@ mod llm;
 pub use llm::{LlmCategoryReplyLimits, LlmConfig, LlmRouting, ModelRef};
 mod graph;
 pub use graph::GraphConfig;
+mod passages;
+pub use passages::{PassageConfig, MAX_STORED_PASSAGES_PER_NOTE};

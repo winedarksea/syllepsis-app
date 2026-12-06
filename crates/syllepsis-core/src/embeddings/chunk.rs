@@ -10,6 +10,8 @@
 //! true tokenizer can override [`chunk_text`] if it needs exact boundaries. Word counting is a
 //! deliberate, dependency-free approximation that keeps the boundary logic testable.
 
+use std::ops::Range;
+
 use crate::config::EmbeddingConfig;
 
 /// One window of a note's text together with its position in the note.
@@ -26,33 +28,40 @@ pub struct Chunk {
 /// yields none. `overlap` is clamped below `limit` so the window always advances.
 pub fn chunk_text(text: &str, cfg: &EmbeddingConfig) -> Vec<Chunk> {
     let words: Vec<&str> = text.split_whitespace().collect();
-    if words.is_empty() {
+    chunk_word_ranges(words.len(), cfg.chunk_token_limit, cfg.chunk_overlap_tokens)
+        .into_iter()
+        .enumerate()
+        .map(|(index, range)| Chunk {
+            index,
+            text: words[range].join(" "),
+        })
+        .collect()
+}
+
+/// Word-index windows of at most `limit` words over `word_count` words, each starting
+/// `limit - overlap` after the previous; the last window ends at `word_count`. Shared by
+/// [`chunk_text`] and passage segmentation (which passes `overlap = 0` for disjoint pieces).
+pub fn chunk_word_ranges(word_count: usize, limit: usize, overlap: usize) -> Vec<Range<usize>> {
+    if word_count == 0 {
         return Vec::new();
     }
-    let limit = cfg.chunk_token_limit.max(1);
-    if words.len() <= limit {
-        return vec![Chunk {
-            index: 0,
-            text: words.join(" "),
-        }];
+    let limit = limit.max(1);
+    if word_count <= limit {
+        return vec![0..word_count];
     }
     // Guarantee forward progress even if a config sets overlap >= limit.
-    let stride = limit.saturating_sub(cfg.chunk_overlap_tokens).max(1);
-
-    let mut chunks = Vec::new();
+    let stride = limit.saturating_sub(overlap).max(1);
+    let mut ranges = Vec::new();
     let mut start = 0;
-    while start < words.len() {
-        let end = (start + limit).min(words.len());
-        chunks.push(Chunk {
-            index: chunks.len(),
-            text: words[start..end].join(" "),
-        });
-        if end == words.len() {
+    while start < word_count {
+        let end = (start + limit).min(word_count);
+        ranges.push(start..end);
+        if end == word_count {
             break;
         }
         start += stride;
     }
-    chunks
+    ranges
 }
 
 #[cfg(test)]
@@ -93,6 +102,12 @@ mod tests {
         assert_eq!(chunks[1].text, "w3 w4 w5 w6");
         assert_eq!(chunks[2].text, "w6 w7 w8 w9");
         assert_eq!(chunks[2].index, 2);
+    }
+
+    #[test]
+    fn disjoint_word_ranges_cover_every_word_once() {
+        assert_eq!(chunk_word_ranges(7, 3, 0), vec![0..3, 3..6, 6..7]);
+        assert!(chunk_word_ranges(0, 3, 0).is_empty());
     }
 
     #[test]

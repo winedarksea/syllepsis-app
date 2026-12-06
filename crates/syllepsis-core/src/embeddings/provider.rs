@@ -62,6 +62,13 @@ pub trait EmbeddingProvider: ProviderInfo {
         Ok(full_note)
     }
 
+    /// Embed note passages as documents, one vector per input, in input order. They carry no
+    /// note title, so the same paragraph in two notes embeds alike (containment detection relies
+    /// on that). The default loops [`embed`](Self::embed); the ONNX provider batches.
+    fn embed_passages(&self, passages: &[&str]) -> CoreResult<Vec<Embedding>> {
+        Ok(passages.iter().map(|text| self.embed(text)).collect())
+    }
+
     /// Embed several documents. The default loops [`embed`]; a model-backed provider overrides
     /// this to batch on the GPU/accelerator.
     fn embed_batch(&self, texts: &[&str]) -> Vec<Embedding> {

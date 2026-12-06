@@ -227,3 +227,28 @@ fn unwatched_external_changes_rebuild_on_every_call() {
     let fourth = cache.engine(&book).unwrap();
     assert_eq!(third.generation(), fourth.generation());
 }
+
+#[test]
+fn cached_corpus_carries_passage_vectors_until_the_body_changes() {
+    let (_dir, book) = book();
+    let paragraph = |word: &str| vec![word; 30].join(" ");
+    let mut note = add(
+        &book,
+        "Chapter",
+        &format!("{}\n\n{}", paragraph("kitchen"), paragraph("garden")),
+        &[],
+    );
+    write_test_sidecars(&book, std::slice::from_ref(&note));
+    let cache = SearchCorpusCache::default();
+    let snapshot = cache.engine(&book).unwrap();
+    let corpus = snapshot.engine().semantic_corpus();
+    let index = corpus.index_of(note.id.as_str()).unwrap();
+    assert_eq!(corpus.passages_of(index).map(<[_]>::len), Some(2));
+
+    note.body.push_str(" more");
+    book.save_note(&note).unwrap();
+    let refreshed = cache.engine(&book).unwrap();
+    let corpus = refreshed.engine().semantic_corpus();
+    let index = corpus.index_of(note.id.as_str()).unwrap();
+    assert!(corpus.passages_of(index).is_none());
+}

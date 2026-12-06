@@ -5,6 +5,7 @@
 use sha2::Digest;
 
 use crate::config::EmbeddingConfig;
+use crate::embeddings::passage_set::build_passage_set;
 use crate::embeddings::sidecar::{
     read_sidecar_for_model_dimensions, write_sidecar_atomic, EmbeddingModelFingerprint,
     NoteEmbeddingSidecar, INPUT_POLICY_VERSION,
@@ -80,6 +81,14 @@ pub fn generate_note_sidecar(
             .map(|stored| stored.vector.clone()),
         _ => provider.embed_full_note(note)?,
     };
+    let passage_set = build_passage_set(
+        provider,
+        note,
+        &book.config.embedding.passages,
+        existing
+            .as_ref()
+            .and_then(|sidecar| sidecar.passage_set.as_ref()),
+    )?;
     // Embedding is slow; the note may have been locked or excluded while it ran. Re-check just
     // before writing, and again after: a lock that saved the note and purged the sidecar between
     // the two would otherwise be undone by this write.
@@ -87,7 +96,9 @@ pub fn generate_note_sidecar(
         remove_sidecar_if_present(&path)?;
         return Ok(None);
     }
-    let sidecar = NoteEmbeddingSidecar::new(note, expected, summary, full_note);
+    // Passages live in the same file, so every gate above and below covers them too.
+    let sidecar =
+        NoteEmbeddingSidecar::new(note, expected, summary, full_note).with_passage_set(passage_set);
     write_sidecar_atomic(&path, &sidecar)?;
     if !stored_note_permits_sidecar(book, note)? {
         remove_sidecar_if_present(&path)?;
@@ -130,8 +141,7 @@ pub fn stale_or_missing_note_ids(book: &Book, notes: &[Note]) -> CoreResult<Vec<
                 return true;
             };
             !sidecar.is_compatible_with(&expected)
-                || !sidecar.summary_is_fresh(note)
-                || !sidecar.full_note_is_fresh(note)
+                || !sidecar.is_fully_fresh(note, &book.config.embedding.passages)
         })
         .map(|note| note.id.to_string())
         .collect())
@@ -144,8 +154,7 @@ pub fn note_embedding_is_stale(book: &Book, note: &Note) -> CoreResult<bool> {
         return Ok(true);
     };
     Ok(!sidecar.is_compatible_with(&expected)
-        || !sidecar.summary_is_fresh(note)
-        || !sidecar.full_note_is_fresh(note))
+        || !sidecar.is_fully_fresh(note, &book.config.embedding.passages))
 }
 
 /// Deterministic preference used when two devices generated the same note's sidecar concurrently.
@@ -166,7 +175,9 @@ pub fn sidecar_preference_rank(book: &Book, bytes: &[u8]) -> (bool, u8, i64, Str
     let fresh_fields = note
         .as_ref()
         .map(|note| {
-            u8::from(sidecar.summary_is_fresh(note)) + u8::from(sidecar.full_note_is_fresh(note))
+            u8::from(sidecar.summary_is_fresh(note))
+                + u8::from(sidecar.full_note_is_fresh(note))
+                + u8::from(sidecar.passage_set_is_fresh(note, &book.config.embedding.passages))
         })
         .unwrap_or(0);
     (
@@ -196,7 +207,10 @@ pub(crate) fn write_test_sidecars(book: &Book, notes: &[Note]) {
     let provider = HashingEmbedder::new(fingerprint.dimensions);
     for note in notes {
         let (summary, full_note) = provider.embed_note_fields(note).unwrap();
-        let sidecar = NoteEmbeddingSidecar::new(note, fingerprint.clone(), summary, full_note);
+        let passage_set =
+            build_passage_set(&provider, note, &book.config.embedding.passages, None).unwrap();
+        let sidecar = NoteEmbeddingSidecar::new(note, fingerprint.clone(), summary, full_note)
+            .with_passage_set(passage_set);
         write_sidecar_atomic(
             &layout::embedding_sidecar_path(&book.root, &note.id),
             &sidecar,
@@ -287,5 +301,63 @@ mod tests {
         generate_note_sidecar(&book, &provider, &note).unwrap();
         assert_eq!(provider.summary_calls.load(Ordering::SeqCst), 2);
         assert_eq!(provider.full_calls.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn generated_sidecar_stores_passages_and_reuses_unchanged_ones() {
+        let dir = tempfile::tempdir().unwrap();
+        let book = Book::create(dir.path().join("book"), "Test").unwrap();
+        let provider = HashingEmbedder::new(256);
+        let fingerprint = configured_model_fingerprint(&book.config.embedding).unwrap();
+        assert_eq!(fingerprint.dimensions, 256);
+        let paragraph = |word: &str| vec![word; 30].join(" ");
+        let mut note = book.new_note(ObjectType::Note, "Title").unwrap();
+        note.body = format!("{}\n\n{}", paragraph("kitchen"), paragraph("garden"));
+        book.save_note(&note).unwrap();
+        let provider = NamedAsConfiguredModel(provider);
+
+        let first = generate_note_sidecar(&book, &provider, &note)
+            .unwrap()
+            .unwrap();
+        let first_set = first
+            .passage_set
+            .clone()
+            .expect("v2 sidecars carry passages");
+        assert_eq!(first_set.passages.len(), 2);
+        assert!(!note_embedding_is_stale(&book, &note).unwrap());
+
+        note.body = format!("{}\n\n{}", paragraph("kitchen"), paragraph("attic"));
+        book.save_note(&note).unwrap();
+        assert!(note_embedding_is_stale(&book, &note).unwrap());
+        let second = generate_note_sidecar(&book, &provider, &note)
+            .unwrap()
+            .unwrap();
+        let second_set = second.passage_set.unwrap();
+        assert_eq!(second_set.passages[0], first_set.passages[0]);
+        assert_ne!(
+            second_set.passages[1].text_hash,
+            first_set.passages[1].text_hash
+        );
+        assert!(stale_or_missing_note_ids(&book, &[note])
+            .unwrap()
+            .is_empty());
+    }
+
+    /// The hashing embedder under the configured model's name, so the generator accepts it.
+    struct NamedAsConfiguredModel(HashingEmbedder);
+
+    impl crate::embeddings::ProviderInfo for NamedAsConfiguredModel {
+        fn name(&self) -> &str {
+            manifest::EMBEDDINGGEMMA_ID
+        }
+    }
+
+    impl EmbeddingProvider for NamedAsConfiguredModel {
+        fn dimensions(&self) -> usize {
+            self.0.dimensions()
+        }
+        fn embed(&self, text: &str) -> crate::embeddings::Embedding {
+            self.0.embed(text)
+        }
     }
 }

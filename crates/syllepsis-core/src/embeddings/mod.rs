@@ -13,11 +13,15 @@ pub mod corpus_loader;
 pub mod hashing;
 pub mod input;
 pub mod note;
+pub mod passage_set;
+pub mod passages;
 pub mod pooling;
 pub mod provider;
+pub mod quantized;
 pub mod repository;
 pub mod selection;
 pub mod sidecar;
+pub mod sidecar_passages;
 pub mod vector;
 
 #[cfg(feature = "onnx")]
@@ -28,9 +32,12 @@ pub use corpus_loader::{load_embedding_corpus, EmbeddingCoverage, LoadedEmbeddin
 pub use hashing::HashingEmbedder;
 pub use note::{
     category_vector, embed_note, embed_notes, note_has_embeddable_text, AwaitingEmbeddingReason,
-    CentroidSource, NoteEmbeddingStatus, NoteVectors,
+    CentroidSource, NoteEmbeddingStatus, NoteVectors, PassageVector,
 };
+pub use passage_set::build_passage_set;
+pub use passages::{segment_passages, PassageSpan};
 pub use provider::{EmbeddingProvider, ProviderInfo};
+pub use quantized::QuantizedEmbedding;
 pub use repository::{
     configured_model_fingerprint, generate_note_sidecar, note_embedding_is_stale,
     sidecar_preference_rank, stale_or_missing_note_ids,
@@ -40,6 +47,7 @@ pub use sidecar::{
     full_note_source_hash, read_sidecar, summary_source_hash, write_sidecar_atomic,
     EmbeddingModelFingerprint, NoteEmbeddingSidecar, StoredEmbedding, INPUT_POLICY_VERSION,
 };
+pub use sidecar_passages::{passage_body_hash, StoredPassage, StoredPassageSet};
 pub use vector::Embedding;
 
 #[cfg(feature = "onnx")]

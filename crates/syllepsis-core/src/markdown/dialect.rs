@@ -117,6 +117,15 @@ pub fn comment_spans(text: &str) -> Vec<&str> {
         .collect()
 }
 
+/// Byte ranges of the `%%comment%%` spans (delimiters included), in order and disjoint. Lets a
+/// caller drop comments while still mapping what remains back to positions in `text`.
+pub fn comment_byte_ranges(text: &str) -> Vec<std::ops::Range<usize>> {
+    COMMENT_RE
+        .find_iter(text)
+        .map(|span| span.range())
+        .collect()
+}
+
 /// Parse the inside of a `||..||` span into its group / hidden / hint parts.
 fn parse_cloze_inner(inner: &str) -> Cloze {
     // Optional `group::` prefix.

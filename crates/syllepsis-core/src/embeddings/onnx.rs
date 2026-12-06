@@ -50,6 +50,8 @@ pub struct OnnxEmbedder {
     document_instruction: Option<String>,
     embedding_output_name: Option<String>,
     max_context_tokens: usize,
+    /// Passages per forward pass in [`embed_passages`](EmbeddingProvider::embed_passages).
+    passage_batch_size: usize,
     /// The model's native output width.
     native_dim: usize,
     /// Matryoshka truncation target (`< native_dim`), or `None` to keep the full vector.
@@ -122,6 +124,7 @@ impl OnnxEmbedder {
             document_instruction: manifest.document_instruction.clone(),
             embedding_output_name: manifest.embedding_output_name.clone(),
             max_context_tokens: manifest.max_context_tokens,
+            passage_batch_size: cfg.passages.passage_batch_size.max(1),
             native_dim: manifest.hidden_size,
             target_dim,
             name: manifest.id.clone(),
@@ -145,15 +148,42 @@ impl OnnxEmbedder {
     }
 
     fn run_ids(&self, ids: Vec<i64>) -> CoreResult<Embedding> {
-        if ids.is_empty() {
-            return Ok(Embedding::zeros(self.dimensions()));
-        }
-        let seq = ids.len();
-        let mask: Vec<i64> = vec![1; seq];
+        let mut vectors = self.run_id_batch(vec![ids])?;
+        Ok(vectors.pop().expect("one vector per sequence"))
+    }
 
-        let input_ids = Tensor::from_array((vec![1_i64, seq as i64], ids)).map_err(map_ort_err)?;
-        let attention =
-            Tensor::from_array((vec![1_i64, seq as i64], mask.clone())).map_err(map_ort_err)?;
+    /// Run several token sequences of one length in a single forward pass. Equal lengths are
+    /// required, not padded: the EmbeddingGemma export lets padding leak into the real tokens'
+    /// hidden states despite a zeroed attention mask (measured ~1e-2 per component), while an
+    /// unpadded batch matches running each row alone exactly. An empty sequence yields a zero
+    /// vector and is not sent.
+    fn run_id_batch(&self, sequences: Vec<Vec<i64>>) -> CoreResult<Vec<Embedding>> {
+        let mut vectors = vec![Embedding::zeros(self.dimensions()); sequences.len()];
+        let runnable: Vec<usize> = (0..sequences.len())
+            .filter(|index| !sequences[*index].is_empty())
+            .collect();
+        if runnable.is_empty() {
+            return Ok(vectors);
+        }
+        let batch = runnable.len();
+        let seq = sequences[runnable[0]].len();
+        if runnable.iter().any(|index| sequences[*index].len() != seq) {
+            return Err(crate::error::CoreError::Model(
+                "an embedding batch must hold token sequences of one length".into(),
+            ));
+        }
+        let shape = vec![batch as i64, seq as i64];
+        let ids: Vec<i64> = runnable
+            .iter()
+            .flat_map(|index| sequences[*index].iter().copied())
+            .collect();
+        let mask = vec![1_i64; batch * seq];
+        let positions: Vec<i64> = (0..batch)
+            .flat_map(|_| (0..seq).map(|position| position as i64))
+            .collect();
+
+        let input_ids = Tensor::from_array((shape.clone(), ids)).map_err(map_ort_err)?;
+        let attention = Tensor::from_array((shape.clone(), mask.clone())).map_err(map_ort_err)?;
         let mut inputs: Vec<(Cow<str>, SessionInputValue)> = vec![
             (self.input_ids_input_name.clone().into(), input_ids.into()),
             (
@@ -162,10 +192,9 @@ impl OnnxEmbedder {
             ),
         ];
         if let Some(name) = &self.position_ids_input_name {
-            let positions: Vec<i64> = (0..seq).map(|position| position as i64).collect();
             inputs.push((
                 name.clone().into(),
-                Tensor::from_array((vec![1_i64, seq as i64], positions))
+                Tensor::from_array((shape.clone(), positions))
                     .map_err(map_ort_err)?
                     .into(),
             ));
@@ -173,16 +202,16 @@ impl OnnxEmbedder {
         if let Some(name) = &self.token_type_ids_input_name {
             inputs.push((
                 name.clone().into(),
-                Tensor::from_array((vec![1_i64, seq as i64], vec![0_i64; seq]))
+                Tensor::from_array((shape.clone(), vec![0_i64; batch * seq]))
                     .map_err(map_ort_err)?
                     .into(),
             ));
         }
         if let Some(name) = &self.cache_position_input_name {
-            let positions: Vec<i64> = (0..seq).map(|position| position as i64).collect();
+            let cache_positions: Vec<i64> = (0..seq).map(|position| position as i64).collect();
             inputs.push((
                 name.clone().into(),
-                Tensor::from_array((vec![seq as i64], positions))
+                Tensor::from_array((vec![seq as i64], cache_positions))
                     .map_err(map_ort_err)?
                     .into(),
             ));
@@ -190,7 +219,7 @@ impl OnnxEmbedder {
         if let Some(cache_config) = &self.cache_config {
             for (key_name, value_name) in &self.past_input_names {
                 let empty_cache = Array4::<f32>::zeros((
-                    1,
+                    batch,
                     cache_config.num_key_value_heads,
                     0,
                     cache_config.head_dim(),
@@ -217,15 +246,34 @@ impl OnnxEmbedder {
             .and_then(|name| outputs.get(name))
             .unwrap_or(&outputs[0]);
         let (shape, data) = output.try_extract_tensor::<f32>().map_err(map_ort_err)?;
-        if shape.len() == 2 && shape[0] == 1 && shape[1] as usize == self.native_dim {
-            return Ok(matryoshka_embedding(data.to_vec(), self.target_dim));
-        }
+        let sentence_vectors =
+            shape.len() == 2 && shape[0] as usize == batch && shape[1] as usize == self.native_dim;
         let hidden_size = shape.last().copied().unwrap_or(0) as usize;
-        let pooled = pool(self.pooling, data, seq, hidden_size, &mask);
-        if pooled.is_empty() {
-            return Ok(Embedding::zeros(self.dimensions()));
+        let row_width = if sentence_vectors {
+            self.native_dim
+        } else {
+            seq * hidden_size
+        };
+        if row_width == 0 || data.len() != batch * row_width {
+            return Err(crate::error::CoreError::Model(format!(
+                "embedder output shape {shape:?} does not match a batch of {batch}"
+            )));
         }
-        Ok(matryoshka_embedding(pooled, self.target_dim))
+        for (row, index) in runnable.iter().enumerate() {
+            let row_data = &data[row * row_width..(row + 1) * row_width];
+            vectors[*index] = if sentence_vectors {
+                matryoshka_embedding(row_data.to_vec(), self.target_dim)
+            } else {
+                let row_mask = &mask[row * seq..(row + 1) * seq];
+                let pooled = pool(self.pooling, row_data, seq, hidden_size, row_mask);
+                if pooled.is_empty() {
+                    Embedding::zeros(self.dimensions())
+                } else {
+                    matryoshka_embedding(pooled, self.target_dim)
+                }
+            };
+        }
+        Ok(vectors)
     }
 
     fn document_ids(&self, title: &str, text: &str, head_tail: bool) -> CoreResult<Vec<i64>> {
@@ -367,6 +415,29 @@ impl EmbeddingProvider for OnnxEmbedder {
             Some(self.run_ids(self.document_ids(&note.title, content, true)?)?)
         };
         Ok(full_note)
+    }
+
+    /// Passages are tokenized as untitled documents and grouped by exact token length (see
+    /// [`run_id_batch`](Self::run_id_batch) for why there is no padding), up to
+    /// `passage_batch_size` per pass, and returned in input order.
+    fn embed_passages(&self, passages: &[&str]) -> CoreResult<Vec<Embedding>> {
+        let mut tokenized: Vec<(usize, Vec<i64>)> = passages
+            .iter()
+            .enumerate()
+            .map(|(index, text)| Ok((index, self.document_ids("", text, true)?)))
+            .collect::<CoreResult<_>>()?;
+        tokenized.sort_by_key(|(_, ids)| ids.len());
+        let mut vectors = vec![Embedding::zeros(self.dimensions()); passages.len()];
+        let equal_length_batches = tokenized
+            .chunk_by(|(_, left), (_, right)| left.len() == right.len())
+            .flat_map(|same_length| same_length.chunks(self.passage_batch_size));
+        for batch in equal_length_batches {
+            let embedded = self.run_id_batch(batch.iter().map(|(_, ids)| ids.clone()).collect())?;
+            for ((index, _), vector) in batch.iter().zip(embedded) {
+                vectors[*index] = vector;
+            }
+        }
+        Ok(vectors)
     }
 }
 

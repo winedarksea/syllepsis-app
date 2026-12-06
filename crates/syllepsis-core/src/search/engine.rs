@@ -136,6 +136,11 @@ impl SearchEngine {
         self.corpus.vectors()
     }
 
+    /// Notes, vectors (passages included) and the id index, without the lexical side.
+    pub fn semantic_corpus(&self) -> &SemanticCorpus {
+        &self.corpus
+    }
+
     pub fn search_config(&self) -> &SearchConfig {
         &self.search_cfg
     }
