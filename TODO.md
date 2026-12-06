@@ -103,7 +103,11 @@ What is left of the 2026-12-04 and 2026-12-05 review findings after the fix wave
 ## Critical: note loss or corruption
 - **Sync re-hash window (partly fixed).** Pull and DeleteLocal now re-hash the local file first, but a save made between the re-hash and the write can still be lost. The folder pass holds no book lock.
 - **Stale or unreadable cloud-index fragments are still skipped silently** (tauri `commands/sync/object_store.rs`). Puts have no precondition, so a stale index can push over a newer remote edit. Out of scope in every wave.
-- **Loro history after sidecar loss.** Once a sidecar is lost or unreadable, this device's op history is gone. Later device-actor ops on a fresh doc can collide with ids that peers already hold. Fix: give the device a fresh peer id after history loss (sync layer). The folder SyncEngine fallback still reseeds under the device actor.
+
+## Sync: non-critical leftovers from the critical fixes (2026-12-05)
+- **A lost sidecar can duplicate the note body on the first merge.** It happens when an in-app save reseeds the sidecar first (`app/commands/save_reconcile.rs:35`), or when the local body already differs from the remote. Nothing is lost. Avoiding it needs a three-way merge with the remote sidecar as the base.
+- **A stale but present Loro sidecar can still reuse op ids**, for example one restored from an old backup. It continues the device counter from its own version vector. Detect it, or mint a fresh epoch when its version vector is behind the remote's.
+- **The Loro peer id is derived with `DefaultHasher`** (`crdt/loro_backend.rs`), which std does not guarantee stable across Rust releases. Counters are still safe, but a stable hash would keep peer ids fixed.
 
 ## Privacy and security
 - **An unreadable category file blocks all git operations** (commit, status, push, pull) and site publish, because its privacy flags are unknown (`app/publish.rs` `categories_refusing_unreadable_files`, added 2026-12-05). This fails closed, but the error says "refusing to publish" even for pull. A pull could also be what repairs the file. Consider a pull-only exemption and clearer wording.
