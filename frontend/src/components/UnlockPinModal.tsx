@@ -8,6 +8,10 @@ import { usePinLockStore } from '../lib/pinLock';
 import { passBiometricGateIfAvailable } from '../lib/biometric';
 import './UnlockPinModal.css';
 
+// The gate also fails when biometrics are unavailable (no sensor, not enrolled, lockout), so the
+// message points at the PIN rather than only reporting a failed prompt.
+const DEVICE_UNLOCK_FAILED_MESSAGE = 'Device unlock did not pass or is unavailable on this device. Enter your PIN instead.';
+
 export function UnlockPinModal() {
   const modalOpen = usePinLockStore((s) => s.modalOpen);
   const status = usePinLockStore((s) => s.status);
@@ -49,7 +53,7 @@ export function UnlockPinModal() {
     setError(null);
     try {
       const passed = await passBiometricGateIfAvailable('Unlock this book');
-      if (!passed) { setError('Biometric authentication failed.'); return; }
+      if (!passed) { setError(DEVICE_UNLOCK_FAILED_MESSAGE); return; }
       await api.unlockBookWithDeviceCredential();
       await refresh();
       resolveModal(true);
