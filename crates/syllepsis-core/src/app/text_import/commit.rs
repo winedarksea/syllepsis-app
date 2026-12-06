@@ -40,7 +40,8 @@ pub struct TextImportCommitRequest {
     pub items: Vec<TextImportPreviewItem>,
     pub categories: Vec<TextImportCategoryPreview>,
     pub placement: TextImportPlacement,
-    /// Frontmatter to apply to every committed note (dates, status, tags, aliases).
+    /// Frontmatter to apply: dates and tags go to every committed note, status and aliases to the
+    /// first committed note only.
     #[serde(default)]
     pub frontmatter: Option<TextImportFrontmatter>,
 }

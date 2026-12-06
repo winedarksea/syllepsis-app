@@ -3,7 +3,8 @@
 //! The text importer treats its input as plain prose, so a leading `---` frontmatter block would
 //! otherwise become a garbage note or pollute the first note's body. This module strips that block
 //! before the importer splits the text and maps its recognized fields (created/updated dates, tags,
-//! aliases, status) onto every note produced from the file. Unrecognized keys beside recognized ones
+//! aliases, status): dates and tags onto every note produced from the file, status and aliases
+//! onto the first note only. Unrecognized keys beside recognized ones
 //! are dropped with a preview warning naming them; a block with no recognized key is not
 //! frontmatter at all and stays in the text.
 
