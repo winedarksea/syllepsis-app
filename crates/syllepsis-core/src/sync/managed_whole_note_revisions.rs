@@ -19,6 +19,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use chrono::Utc;
 
+use super::ManagedObjectEntry;
 use crate::crdt::ActorId;
 
 /// Directory segment of whole-note revisions below `notes/{ulid}/`.
@@ -37,6 +38,9 @@ pub(super) struct WholeNoteRevision {
     pub(super) file_sha256: String,
     pub(super) parent_sha256: Option<String>,
     pub(super) pin_locked: bool,
+    /// Object size from the listing. Lets the uploader notice a truncated head (an interrupted
+    /// put on a provider without atomic writes) without downloading it.
+    pub(super) size: u64,
 }
 
 /// Every revision of one note, oldest first.
@@ -86,17 +90,17 @@ impl WholeNoteHistory {
 /// that are not whole-note revisions (patches, snapshots) or whose name does not parse are ignored.
 pub(super) fn group_whole_note_revisions(
     notes_prefix: &str,
-    paths: impl IntoIterator<Item = String>,
+    entries: impl IntoIterator<Item = ManagedObjectEntry>,
 ) -> BTreeMap<String, WholeNoteHistory> {
     let mut histories: BTreeMap<String, WholeNoteHistory> = BTreeMap::new();
-    for path in paths {
+    for ManagedObjectEntry { path, size } in entries {
         let Some(relative) = path.strip_prefix(notes_prefix) else {
             continue;
         };
         let Some((ulid, name)) = relative.split_once(WHOLE_NOTE_DIR_SEGMENT) else {
             continue;
         };
-        let Some(revision) = parse_revision_name(&path, name) else {
+        let Some(revision) = parse_revision_name(&path, name, size) else {
             continue;
         };
         histories
@@ -107,7 +111,7 @@ pub(super) fn group_whole_note_revisions(
     histories
 }
 
-fn parse_revision_name(path: &str, name: &str) -> Option<WholeNoteRevision> {
+fn parse_revision_name(path: &str, name: &str, size: u64) -> Option<WholeNoteRevision> {
     let stem = name.strip_suffix(REVISION_EXTENSION)?;
     // From the right: the actor id may in principle contain `_`, the fixed fields cannot.
     let mut fields = stem.rsplitn(4, '_');
@@ -129,6 +133,7 @@ fn parse_revision_name(path: &str, name: &str) -> Option<WholeNoteRevision> {
         file_sha256: file_sha256.to_string(),
         parent_sha256: (parent != NO_PARENT_MARKER).then(|| parent.to_string()),
         pin_locked,
+        size,
     })
 }
 

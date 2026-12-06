@@ -18,6 +18,9 @@ mod locked_exchange;
 #[path = "managed_locked_test_helpers.rs"]
 mod locked_helpers;
 #[cfg(feature = "loro")]
+#[path = "managed_locked_review_tests.rs"]
+mod locked_review;
+#[cfg(feature = "loro")]
 #[path = "managed_manifest_cache_tests.rs"]
 mod manifest_cache;
 #[cfg(feature = "loro")]

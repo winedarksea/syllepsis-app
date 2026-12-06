@@ -242,7 +242,7 @@ fn open_human_readable_cloud_book(
     } else {
         download_human_readable_cloud_book(&store, remote_root, &root)?;
     }
-    open_downloaded_cloud_book(app, state, root, provider)
+    open_downloaded_cloud_book(app, state, root, provider, None)
 }
 
 fn open_legacy_managed_cloud_book(
@@ -283,11 +283,23 @@ fn open_legacy_managed_cloud_book(
     book.save_metadata().map_err(|e| e.to_string())?;
     // A freshly created book has sync enabled by default, so this only skips an existing local
     // copy the user turned sync off for.
+    let mut sync_notice = None;
     if book.config.sync.enabled {
         let mut engine = ManagedCloudSyncEngine::new(&book, store, provider);
-        engine.sync().map_err(|e| e.to_string())?;
+        let report = engine.sync().map_err(|e| e.to_string())?;
+        sync_notice = managed_sync_notice(&report);
     }
-    open_downloaded_cloud_book(app, state, root, provider)
+    open_downloaded_cloud_book(app, state, root, provider, sync_notice)
+}
+
+/// What the user must know after a managed-cloud sync, if anything.
+fn managed_sync_notice(report: &syllepsis_core::sync::ManagedCloudReport) -> Option<String> {
+    report.pinlock_keycheck_conflict.then(|| {
+        "The PIN for this notebook was set or changed separately on this device and on another. \
+         PIN-locked notes will not sync until both devices use the same PIN setup. Locked notes \
+         on this device still open with this device's PIN."
+            .to_string()
+    })
 }
 
 fn open_downloaded_cloud_book(
@@ -295,6 +307,7 @@ fn open_downloaded_cloud_book(
     state: &AppState,
     root: PathBuf,
     provider: &str,
+    sync_notice: Option<String>,
 ) -> Result<crate::commands::book::BookInfo, String> {
     let models_root = app
         .path()
@@ -313,6 +326,7 @@ fn open_downloaded_cloud_book(
                 should_offer_create_here: warning.should_offer_create_here(),
             }
         }),
+        sync_notice,
     };
     crate::commands::book::track_book_path(app, &root)?;
     save_active_cloud_provider_for_book_root(&root, Some(provider))?;

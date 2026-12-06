@@ -91,6 +91,10 @@ pub struct ManagedCloudReport {
     /// Book-relative labels of plaintext variants that lost to a locked version and were moved to
     /// this device's sync trash (`_derived/sync-trash/`).
     pub plaintext_moved_to_sync_trash: Vec<String>,
+    /// Whole-note revisions whose bytes did not match their name (hash, note, lock state), as
+    /// `path: reason`. Nothing was written for them; the note waits for a good revision while the
+    /// rest of the book syncs.
+    pub skipped_unverifiable_whole_note_revisions: Vec<String>,
     /// The PIN keycheck (`_pinlock.json`) was uploaded or downloaded.
     pub pinlock_keycheck_transferred: bool,
     /// This device and the cloud hold different PIN keychecks, both changed since the last sync.
