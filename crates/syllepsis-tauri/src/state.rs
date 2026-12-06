@@ -98,7 +98,9 @@ pub struct AppState {
     /// In-memory PIN-lock session for the currently open book (privacy-security.md
     /// "PIN-Locked Notes"). Process-only — never persisted — and cleared whenever the open book
     /// changes (see `open_book`/`create_book`).
-    pub pin_session: Mutex<PinSession>,
+    /// Shared (`Arc`) so a queued local generation can look the key up when the lane picks the
+    /// job up, not when it was queued (`local_ai::PinKeySource`).
+    pub pin_session: Arc<Mutex<PinSession>>,
 }
 
 impl AppState {
@@ -118,7 +120,7 @@ impl AppState {
             sync_lock: Arc::new(Mutex::new(())),
             sync_debounce_gen: Arc::new(AtomicU64::new(0)),
             search_api_server: tokio::sync::Mutex::new(None),
-            pin_session: Mutex::new(PinSession::new()),
+            pin_session: Arc::new(Mutex::new(PinSession::new())),
         }
     }
 

@@ -23,7 +23,9 @@ pub(crate) mod rotation_journal;
 pub mod rotation_resume;
 pub(crate) mod sidecar_hygiene;
 
-pub use commentary_seal::{seal_commentary_note, unseal_commentary_note};
+pub use commentary_seal::{
+    reseal_legacy_summary_hash, seal_commentary_note, unseal_commentary_note,
+};
 pub use keycheck::{
     create_pinlock, load_pinlock, remove_pinlock, verify_pin, KdfParams, KeyCheck, KeyCheckPayload,
 };

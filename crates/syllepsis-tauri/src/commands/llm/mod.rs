@@ -90,11 +90,12 @@ pub(crate) fn require_job_book<'a>(
 }
 
 /// What the generation lane needs for one job of the book at `job_book_root`, read under the book
-/// lock and released immediately: the book root, the models root, and the job timeout.
+/// lock and released immediately: the book root, the models root, the job timeout, and the book id
+/// (the PIN session is checked against it when the lane picks the job up).
 fn local_ai_paths_for_job_book(
     state: &AppState,
     job_book_root: &Path,
-) -> Result<(PathBuf, PathBuf, Duration), String> {
+) -> Result<(PathBuf, PathBuf, Duration, String), String> {
     let guard = lock_book(&state.book);
     let book = require_job_book(guard.as_ref(), job_book_root)?;
     let models_root = book
@@ -105,6 +106,7 @@ fn local_ai_paths_for_job_book(
         book.root.clone(),
         models_root,
         Duration::from_secs(book.config.llm.local_job_timeout_seconds),
+        book.metadata.book_id.clone(),
     ))
 }
 

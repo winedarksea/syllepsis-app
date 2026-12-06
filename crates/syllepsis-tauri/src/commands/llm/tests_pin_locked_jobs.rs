@@ -13,8 +13,9 @@ use syllepsis_core::llm::{LlmTask, Proposal};
 use syllepsis_core::model::ObjectType;
 use syllepsis_core::storage::{Book, NoteStore};
 
-use super::queued_jobs::{job_pin_key, proposal_for_job_record, store_job_result};
+use super::queued_jobs::{proposal_for_job_record, store_job_result};
 use crate::book_lock::lock_book;
+use crate::pin_session::PinKeySource;
 use crate::state::AppState;
 
 const SECRET_BODY: &str = "Okapi ledger: the safe is behind the painting.";
@@ -82,24 +83,59 @@ fn commentary_files(state: &AppState) -> Vec<String> {
     }
 }
 
-#[test]
-fn a_locked_session_gives_the_job_no_key_and_its_result_is_refused() {
-    let (_directory, state, note_id) = state_with_locked_note();
-    let root = book_root(&state);
-    assert!(job_pin_key(&state, &root).is_none());
+fn book_id(state: &AppState) -> String {
+    lock_book(&state.book)
+        .as_ref()
+        .unwrap()
+        .metadata
+        .book_id
+        .clone()
+}
 
-    let error = store_job_result(
-        &state,
-        &rewrite_request(&note_id),
+fn store(state: &AppState, note_id: &str) -> Result<super::queued_jobs::StoredJobResult, String> {
+    store_job_result(
+        state,
+        &rewrite_request(note_id),
         "job",
-        &rewrite_proposal(&note_id),
+        &rewrite_proposal(note_id),
         &LlmTaskOptions::default(),
-        &root,
-        None,
+        &book_root(state),
     )
-    .unwrap_err();
+}
+
+#[test]
+fn a_locked_session_refuses_to_store_a_locked_notes_result() {
+    let (_directory, state, note_id) = state_with_locked_note();
+    let error = store(&state, &note_id).unwrap_err();
     assert!(error.contains("PIN-locked"), "{error}");
     assert!(commentary_files(&state).is_empty());
+}
+
+#[test]
+fn a_relock_after_the_job_started_refuses_the_result() {
+    let (_directory, state, note_id) = state_with_locked_note();
+    unlock_session(&state);
+    // The user relocks while the job is still running.
+    state.pin_session.lock().unwrap().lock();
+    assert!(store(&state, &note_id).is_err());
+    assert!(commentary_files(&state).is_empty());
+}
+
+/// The local lane resolves the key when it picks the job up, so a relock while the job waits in
+/// the queue leaves it with no key (core then refuses the locked note).
+#[test]
+fn the_lane_key_source_follows_the_live_session() {
+    let (_directory, state, _note_id) = state_with_locked_note();
+    let source = PinKeySource::new(std::sync::Arc::clone(&state.pin_session), book_id(&state));
+    assert!(source.current_key().is_none());
+    unlock_session(&state);
+    assert!(source.current_key().is_some());
+    state.pin_session.lock().unwrap().lock();
+    assert!(source.current_key().is_none());
+
+    unlock_session(&state);
+    let other_book = PinKeySource::new(std::sync::Arc::clone(&state.pin_session), "other".into());
+    assert!(other_book.current_key().is_none());
 }
 
 #[test]
@@ -107,18 +143,8 @@ fn an_unlocked_session_stores_the_result_sealed_and_the_record_drops_its_text() 
     let (_directory, state, note_id) = state_with_locked_note();
     unlock_session(&state);
     let root = book_root(&state);
-    let key = job_pin_key(&state, &root).expect("the session is unlocked for this book");
 
-    let stored = store_job_result(
-        &state,
-        &rewrite_request(&note_id),
-        "job",
-        &rewrite_proposal(&note_id),
-        &LlmTaskOptions::default(),
-        &root,
-        Some(&key),
-    )
-    .unwrap();
+    let stored = store(&state, &note_id).unwrap();
     assert!(!stored.auto_applied);
 
     let files = commentary_files(&state);

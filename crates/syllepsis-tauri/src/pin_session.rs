@@ -110,6 +110,31 @@ impl PinSession {
     }
 }
 
+/// Where a queued job gets the PIN key at the moment it reads the note: the live session for one
+/// book. Resolving late means a relock while the job waits in a queue refuses the locked note
+/// instead of decrypting it with a key the user has since put away.
+#[derive(Clone)]
+pub struct PinKeySource {
+    session: std::sync::Arc<std::sync::Mutex<PinSession>>,
+    book_id: String,
+}
+
+impl PinKeySource {
+    pub fn new(session: std::sync::Arc<std::sync::Mutex<PinSession>>, book_id: String) -> Self {
+        PinKeySource { session, book_id }
+    }
+
+    /// The key if the session is unlocked for this book right now (counts as activity).
+    pub fn current_key(&self) -> Option<BookKey> {
+        let mut session = self.session.lock().unwrap();
+        let key = session.key_for_book(&self.book_id).cloned();
+        if key.is_some() {
+            session.touch(SystemTime::now());
+        }
+        key
+    }
+}
+
 impl Default for PinSession {
     fn default() -> Self {
         Self::new()

@@ -70,7 +70,14 @@ pub fn list_commentary_with_pin_key(
     let mut commentary = book
         .read_all_commentary_notes()?
         .into_iter()
-        .map(|note| sealed::readable_for_listing(note, pin_key))
+        .filter(|note| {
+            note.commentary
+                .as_ref()
+                .is_some_and(|metadata| metadata.parent_note_id.same_identity(&parent))
+        })
+        .map(|note| sealed::readable_for_listing(book, note, pin_key))
+        .collect::<CoreResult<Vec<_>>>()?
+        .into_iter()
         .filter_map(|note| summary_if_matches_parent(note, &parent, include_resolved))
         .collect::<Vec<_>>();
     commentary.sort_by(|a, b| b.created.cmp(&a.created));
@@ -209,7 +216,8 @@ pub fn create_proposal_commentary(
     Ok(NoteDto::from_note(&commentary))
 }
 
-/// The commentary for an AI result, built in memory and not saved. `parent` is plaintext; when
+/// The commentary for an AI result, built in memory and never written here (not even as a
+/// placeholder: for a locked parent it already holds plaintext before the caller seals it). `parent` is plaintext; when
 /// `parent_is_pin_locked` the caller seals the result before saving, and the merge base is text
 /// only: a locked note's sidecar holds ciphertext history, and refreshing it from plaintext (as
 /// the Loro base does) would write the note's text in clear.
@@ -262,7 +270,7 @@ pub(crate) fn build_proposal_commentary(
     };
 
     let title = format!("{} proposal for {}", proposal.task.as_str(), parent.title);
-    let mut commentary = book.new_commentary_note(title, metadata)?;
+    let mut commentary = book.unsaved_commentary_note(title, metadata);
     commentary.body = commentary_body;
     commentary.metadata.authorship.ai_generated = true;
     Ok(commentary)
@@ -310,7 +318,7 @@ pub(crate) fn build_previous_field_version_commentary(
             format!("Previous version of {}", parent.title)
         }
     };
-    let mut commentary = book.new_commentary_note(title, metadata)?;
+    let mut commentary = book.unsaved_commentary_note(title, metadata);
     commentary.body = previous_text.to_string();
     commentary.metadata.authorship.ai_generated = true;
     Ok(commentary)

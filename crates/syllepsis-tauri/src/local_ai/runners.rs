@@ -12,6 +12,7 @@ use syllepsis_core::llm::{select_llm_provider, LlmService, Proposal};
 use syllepsis_core::storage::{Book, NoteStore};
 
 use super::{LlmJob, LlmJobPayload, NoteJob, QueryJob};
+use crate::pin_session::PinKeySource;
 
 /// Runs generation jobs. Implementations may panic; the lane catches it per job.
 pub(super) trait LlmLaneRunner {
@@ -74,7 +75,11 @@ impl LlmLaneRunner for OnnxLlmRunner {
                 job.task,
                 job.model_override.clone(),
                 &job.options,
-                job.pin_key.as_ref(),
+                // Looked up now, at pickup: a session relocked while the job waited refuses it.
+                job.pin_key_source
+                    .as_ref()
+                    .and_then(PinKeySource::current_key)
+                    .as_ref(),
             ),
             LlmJobPayload::Inline(note) => {
                 app::llm::generate_proposal_for_note_with_service_and_options(

@@ -341,3 +341,66 @@ fn a_stale_sealed_proposal_needs_an_explicit_replace() {
     assert_eq!(plain.body, AI_REWRITE);
     assert_no_file_contains(dir.path(), &[AI_REWRITE, SECRET_BODY]);
 }
+
+/// The plaintext of a locked note must never be written before it is sealed: building a result or
+/// an archive footnote is purely in memory, so a failed seal or a crash leaves no clear file.
+#[test]
+fn building_commentary_for_a_locked_parent_writes_nothing() {
+    let (dir, book, note, key) = locked_book_and_note();
+    let stored = book
+        .store
+        .read_note(&NoteId::parse(&note.id).unwrap())
+        .unwrap();
+    let plain_parent = decrypt_note(&stored, &key).unwrap();
+    let proposal = generate(&book, &note.id, LlmTask::Rewrite, Some(&key)).unwrap();
+
+    let built = crate::app::commentary::build_proposal_commentary(
+        &book,
+        &plain_parent,
+        true,
+        &proposal,
+        None,
+        None,
+    )
+    .unwrap();
+    assert_eq!(
+        built.commentary.as_ref().unwrap().base_body.as_deref(),
+        Some(SECRET_BODY)
+    );
+    crate::app::commentary::build_previous_field_version_commentary(
+        &book,
+        &plain_parent,
+        CommentaryTargetField::Body,
+        SECRET_BODY,
+    )
+    .unwrap();
+
+    assert!(book.read_all_commentary_notes().unwrap().is_empty());
+    assert_no_file_contains(dir.path(), &[SECRET_BODY, AI_REWRITE]);
+}
+
+#[test]
+fn listing_with_the_key_reseals_a_summary_hash_left_in_clear() {
+    let (_dir, book, note, key) = locked_book_and_note();
+    let proposal = generate(&book, &note.id, LlmTask::Summarize, Some(&key)).unwrap();
+    store_llm_result_as_commentary_with_pin_key(&book, &proposal, None, None, Some(&key)).unwrap();
+    let clear_hash = note_body_sha256_hex(SECRET_SUMMARY);
+    let mut legacy = only_commentary(&book);
+    legacy.commentary.as_mut().unwrap().base_summary_sha256 = Some(clear_hash.clone());
+    book.save_commentary_note(&legacy).unwrap();
+
+    let listed = list_commentary_with_pin_key(&book, &note.id, false, Some(&key)).unwrap();
+    assert_eq!(
+        listed[0].metadata.base_summary_sha256.as_deref(),
+        Some(clear_hash.as_str())
+    );
+    let on_disk = only_commentary(&book);
+    let stored_hash = on_disk
+        .commentary
+        .as_ref()
+        .unwrap()
+        .base_summary_sha256
+        .clone();
+    assert_ne!(stored_hash.as_deref(), Some(clear_hash.as_str()));
+    assert!(stored_hash.unwrap().contains(':'));
+}

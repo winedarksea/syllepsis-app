@@ -247,6 +247,19 @@ impl Book {
         title: impl Into<String>,
         commentary: CommentaryMetadata,
     ) -> CoreResult<Note> {
+        let note = self.unsaved_commentary_note(title, commentary);
+        write_commentary_note_at(&self.root, &note)?;
+        Ok(note)
+    }
+
+    /// A fresh commentary object with a minted id, not written anywhere. For content that must be
+    /// sealed before its first write (commentary of a PIN-locked note): the caller saves it once
+    /// with [`Self::save_commentary_note`].
+    pub fn unsaved_commentary_note(
+        &self,
+        title: impl Into<String>,
+        commentary: CommentaryMetadata,
+    ) -> Note {
         let title = title.into();
         let id = self
             .registry
@@ -260,8 +273,7 @@ impl Book {
         );
         note.id = id;
         note.commentary = Some(commentary);
-        write_commentary_note_at(&self.root, &note)?;
-        Ok(note)
+        note
     }
 
     /// Persist an edited commentary object in `_commentary/`.

@@ -9,7 +9,8 @@ use crate::app::commands::save_reconcile::refresh_pin_locked_sidecar;
 use crate::error::{CoreError, CoreResult};
 use crate::model::Note;
 use crate::pinlock::{
-    decrypt_note, encrypt_for_save, seal_commentary_note, unseal_commentary_note, BookKey,
+    decrypt_note, encrypt_for_save, reseal_legacy_summary_hash, seal_commentary_note,
+    unseal_commentary_note, BookKey,
 };
 use crate::storage::Book;
 
@@ -68,14 +69,22 @@ pub(crate) fn save_pin_locked_parent(
 }
 
 /// Open a sealed commentary for listing when the key is at hand. One that stays sealed (no key, or
-/// a key that does not open it) is blanked like `NoteDto::from_note` blanks a locked note.
-pub(crate) fn readable_for_listing(note: Note, pin_key: Option<&BookKey>) -> (Note, bool) {
+/// a key that does not open it) is blanked like `NoteDto::from_note` blanks a locked note. With
+/// the key, a summary hash an older build left in clear is sealed and saved on the way.
+pub(crate) fn readable_for_listing(
+    book: &Book,
+    mut note: Note,
+    pin_key: Option<&BookKey>,
+) -> CoreResult<(Note, bool)> {
     if !note.is_pin_locked() {
-        return (note, false);
+        return Ok((note, false));
     }
     if let Some(key) = pin_key {
+        if reseal_legacy_summary_hash(&mut note, key)? {
+            book.save_commentary_note(&note)?;
+        }
         match unseal_commentary_note(&note, key) {
-            Ok(unsealed) => return (unsealed, false),
+            Ok(unsealed) => return Ok((unsealed, false)),
             Err(error) => {
                 tracing::warn!(commentary = %note.id, %error, "sealed commentary did not open")
             }
@@ -90,5 +99,5 @@ pub(crate) fn readable_for_listing(note: Note, pin_key: Option<&BookKey>) -> (No
         metadata.base_summary_sha256 = None;
         metadata.base_crdt_snapshot_b64 = None;
     }
-    (blanked, true)
+    Ok((blanked, true))
 }

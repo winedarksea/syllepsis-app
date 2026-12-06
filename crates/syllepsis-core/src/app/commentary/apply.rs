@@ -68,6 +68,10 @@ pub fn apply_commentary_with_pin_key(
         | CommentaryKind::Comment
         | CommentaryKind::Footnote => stored_parent,
     };
+    if let Some(key) = pin_key {
+        // This save is the moment to seal a summary hash an older build left in clear.
+        crate::pinlock::reseal_legacy_summary_hash(&mut commentary, key)?;
+    }
 
     commentary
         .commentary

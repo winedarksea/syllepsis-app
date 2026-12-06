@@ -76,6 +76,36 @@ pub fn seal_commentary_note(commentary: &mut Note, key: &BookKey) -> CoreResult<
     Ok(())
 }
 
+/// Seal a summary hash that an older build left in clear on already-sealed commentary. Returns
+/// whether the note changed (the caller then saves it). Plain commentary is left alone.
+pub fn reseal_legacy_summary_hash(commentary: &mut Note, key: &BookKey) -> CoreResult<bool> {
+    // Sealed under another key, the hash would become unreadable with the note's own key.
+    let sealed_under_this_key = commentary
+        .encryption
+        .as_ref()
+        .is_some_and(|encryption| encryption.key_id == key.key_id());
+    if !sealed_under_this_key {
+        return Ok(false);
+    }
+    let ulid = commentary.id.ulid().to_string();
+    let Some(metadata) = commentary.commentary.as_mut() else {
+        return Ok(false);
+    };
+    let Some(value) = metadata.base_summary_sha256.as_ref() else {
+        return Ok(false);
+    };
+    if !is_legacy_unsealed_summary_hash(SEALED_BASE_SUMMARY_SHA256_FIELD, value) {
+        return Ok(false);
+    }
+    let (nonce, ciphertext) = seal_bytes_under_key(
+        value.as_bytes(),
+        key,
+        &field_aad(&ulid, SEALED_BASE_SUMMARY_SHA256_FIELD),
+    )?;
+    metadata.base_summary_sha256 = Some(format!("{nonce}{SEALED_FIELD_SEPARATOR}{ciphertext}"));
+    Ok(true)
+}
+
 /// Return a plaintext copy of a sealed commentary note (the stored note is untouched).
 pub fn unseal_commentary_note(commentary: &Note, key: &BookKey) -> CoreResult<Note> {
     let mut plain = decrypt_note(commentary, key)?;
@@ -163,6 +193,31 @@ mod tests {
             .unwrap()
             .base_summary_sha256
             .clone();
+        assert_eq!(unseal_commentary_note(&sealed, &key()).unwrap(), original);
+    }
+
+    #[test]
+    fn a_legacy_clear_summary_hash_is_resealed_in_place() {
+        let original = proposal_with_merge_base();
+        let mut sealed = original.clone();
+        seal_commentary_note(&mut sealed, &key()).unwrap();
+        let clear_hash = original
+            .commentary
+            .as_ref()
+            .unwrap()
+            .base_summary_sha256
+            .clone();
+        sealed.commentary.as_mut().unwrap().base_summary_sha256 = clear_hash.clone();
+
+        assert!(reseal_legacy_summary_hash(&mut sealed, &key()).unwrap());
+        let resealed = sealed
+            .commentary
+            .as_ref()
+            .unwrap()
+            .base_summary_sha256
+            .clone();
+        assert_ne!(resealed, clear_hash);
+        assert!(!reseal_legacy_summary_hash(&mut sealed, &key()).unwrap());
         assert_eq!(unseal_commentary_note(&sealed, &key()).unwrap(), original);
     }
 

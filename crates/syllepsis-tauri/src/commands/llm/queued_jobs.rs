@@ -4,11 +4,13 @@
 //! `store_llm_result_as_commentary`); with `auto_accept` on, core applies it through the same
 //! path as a manual accept. There is no separate "apply the job result" command.
 //!
-//! PIN-locked notes (decision 6): the job takes the PIN session key once, when it starts. With it
-//! a locked note is read in memory and its result stored sealed; without it the job fails before
-//! the note is read. A locked note's result text is not kept in the in-memory job record either.
+//! PIN-locked notes (decision 6): each step that touches a locked note looks the PIN session key
+//! up at that moment: the local lane at pickup, the cloud path when it builds the prompt just
+//! before sending, and the store. A session relocked in between makes that step refuse, so a
+//! locked note is never read with a key the user has put away; results are stored sealed. A locked note's result text is not kept in the in-memory job record either.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -19,7 +21,6 @@ use syllepsis_core::app::llm::{
 };
 use syllepsis_core::llm::prompts::{LlmTaskOptions, PromptStyleCard};
 use syllepsis_core::llm::Proposal;
-use syllepsis_core::pinlock::BookKey;
 use syllepsis_core::storage::NoteStore;
 
 use super::{
@@ -28,6 +29,7 @@ use super::{
 use crate::book_lock::lock_book;
 use crate::commands::pinlock::session_key_for_book;
 use crate::commands::{cloud_llm, style_cards};
+use crate::pin_session::PinKeySource;
 use crate::state::{AppState, QueuedLlmJobRecord};
 
 /// Where a finished job's result ended up.
@@ -236,17 +238,12 @@ async fn run_queued_llm_job(
     let result = tauri::async_runtime::spawn_blocking(move || {
         let state = app_handle.state::<AppState>();
         update_job_status(&state, &job_id, QueuedLlmJobStatus::Running, None, None);
-        // Taken once: a result read with this key is sealed with it, even if the session relocks
-        // while a slow provider runs (sealing reveals nothing).
-        let pin_key = job_pin_key(&state, &book_root);
-        let pin_key = pin_key.as_ref();
-        match run_queued_llm_job_inner(&state, &request, &options, &book_root, pin_key) {
+        match run_queued_llm_job_inner(&state, &request, &options, &book_root) {
             // A cancel that raced the finish wins: the user asked for nothing to be stored.
             Ok(_) if options.cancellation.is_cancelled() => {}
             Ok(proposal) => {
-                let stored = store_job_result(
-                    &state, &request, &job_id, &proposal, &options, &book_root, pin_key,
-                );
+                let stored =
+                    store_job_result(&state, &request, &job_id, &proposal, &options, &book_root);
                 let proposal = proposal_for_job_record(&state, &book_root, proposal);
                 match stored {
                     Ok(stored) => {
@@ -288,13 +285,6 @@ async fn run_queued_llm_job(
     }
 }
 
-/// The PIN session key, if the session is unlocked for the job's book (which must still be open).
-pub(super) fn job_pin_key(state: &AppState, job_book_root: &Path) -> Option<BookKey> {
-    let guard = lock_book(&state.book);
-    let book = require_job_book(guard.as_ref(), job_book_root).ok()?;
-    session_key_for_book(state, book)
-}
-
 /// The proposal as the in-memory job record may keep it: `None` for a PIN-locked target, whose
 /// result lives only in its sealed commentary and must not outlive the session in clear.
 pub(super) fn proposal_for_job_record(
@@ -318,7 +308,6 @@ pub(super) fn run_queued_llm_job_inner(
     request: &QueuedLlmJobRequest,
     options: &LlmTaskOptions,
     job_book_root: &Path,
-    pin_key: Option<&BookKey>,
 ) -> Result<Proposal, String> {
     // A job cancelled while queued must not read the note, let alone send it to a provider.
     refuse_cancelled_job(options)?;
@@ -333,11 +322,10 @@ pub(super) fn run_queued_llm_job_inner(
             request.task,
             Some(model_ref),
             options,
-            pin_key,
         ),
         EffectiveLlmExecution::Local { model_ref } => {
             refuse_cancelled_job(options)?;
-            let (book_root, models_root, timeout) =
+            let (book_root, models_root, timeout, book_id) =
                 local_ai_paths_for_job_book(state, job_book_root)?;
             state.local_ai.submit_llm_path(
                 book_root,
@@ -347,7 +335,7 @@ pub(super) fn run_queued_llm_job_inner(
                 Some(model_ref),
                 options.clone(),
                 timeout,
-                pin_key.cloned(),
+                Some(PinKeySource::new(Arc::clone(&state.pin_session), book_id)),
             )
         }
     }
@@ -362,10 +350,11 @@ pub(super) fn store_job_result(
     proposal: &Proposal,
     options: &LlmTaskOptions,
     job_book_root: &Path,
-    pin_key: Option<&BookKey>,
 ) -> Result<StoredJobResult, String> {
     let guard = lock_book(&state.book);
     let book = require_job_book(guard.as_ref(), job_book_root)?;
+    // Looked up now: a session relocked while the job ran refuses to store a locked note's result.
+    let pin_key = session_key_for_book(state, book);
     // Last check before writing; the run loop leaves the job `Cancelled` on this error.
     refuse_cancelled_job(options)?;
     let approves_id = request
@@ -379,7 +368,7 @@ pub(super) fn store_job_result(
         proposal,
         Some(job_id),
         approves_id.as_ref(),
-        pin_key,
+        pin_key.as_ref(),
     )
     .map_err(|error| error.to_string())?;
     if let Some(updated) = &stored.auto_applied_note {

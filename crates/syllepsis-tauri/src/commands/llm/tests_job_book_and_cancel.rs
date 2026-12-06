@@ -117,14 +117,9 @@ fn a_job_cancelled_while_queued_never_reaches_either_route() {
         let options = LlmTaskOptions::default();
         options.cancellation.cancel();
 
-        let error = run_queued_llm_job_inner(
-            &state,
-            &rewrite_request(&note.id),
-            &options,
-            &book_root,
-            None,
-        )
-        .unwrap_err();
+        let error =
+            run_queued_llm_job_inner(&state, &rewrite_request(&note.id), &options, &book_root)
+                .unwrap_err();
 
         assert!(error.contains("cancelled"), "{error}");
     }
