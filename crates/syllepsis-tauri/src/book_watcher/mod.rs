@@ -244,7 +244,7 @@ pub(crate) fn apply_external_changes(
     if resolution.is_empty() {
         return None;
     }
-    state.invalidate_graph_corpus();
+    state.invalidate_derived_caches(resolution.derived_cache_scope());
     if resolution.book_wide_change {
         state.local_ai.invalidate_cached_books();
         // Category flags may now permit or forbid embedding for many notes; the stale sweep is

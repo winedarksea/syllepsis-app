@@ -30,7 +30,7 @@ use crate::book_lock::lock_book;
 use crate::commands::pinlock::session_key_for_book;
 use crate::commands::{cloud_llm, style_cards};
 use crate::pin_session::PinKeySource;
-use crate::state::{AppState, QueuedLlmJobRecord};
+use crate::state::{AppState, CacheScope, QueuedLlmJobRecord};
 
 /// Where a finished job's result ended up.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -373,7 +373,7 @@ pub(super) fn store_job_result(
     .map_err(|error| error.to_string())?;
     if let Some(updated) = &stored.auto_applied_note {
         let _ = state.local_ai.enqueue_note(book, updated.id.clone(), false);
-        state.invalidate_graph_corpus();
+        state.invalidate_derived_caches(CacheScope::for_note_ids([updated.id.as_str()]));
     }
     Ok(StoredJobResult {
         commentary_id: stored.commentary.id,

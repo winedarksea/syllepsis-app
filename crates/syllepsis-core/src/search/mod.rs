@@ -1,8 +1,9 @@
 //! Retrieval: exact + BM25 + vector search fused with Reciprocal Rank Fusion, plus the
 //! category facets, related-notes, and embedding diagnostics built on the same index.
 //!
-//! [`SearchEngine`] is the single entry point; the submodules are its independently testable
-//! pieces ([`bm25`], [`exact`], [`rrf`]) and the embedding vectors come from
+//! [`SearchEngine`] is the single entry point: a [`SemanticCorpus`] plus a lazily built
+//! [`lexical_index`]. The other submodules are its independently testable pieces ([`bm25`],
+//! [`exact`], [`rrf`]) and the embedding vectors come from
 //! [`crate::embeddings`]. [`sqlite_index`] persists the same snapshot into `_derived/search.sqlite`
 //! with FTS5 plus stored vectors for local-first indexing.
 
@@ -11,8 +12,10 @@ pub mod category_privacy;
 pub mod engine;
 pub mod exact;
 pub mod filter;
+pub mod lexical_index;
 pub mod results;
 pub mod rrf;
+pub mod semantic_corpus;
 pub mod snippet;
 pub mod sqlite_index;
 
@@ -23,6 +26,7 @@ pub use results::{
     AwaitingEmbeddingNote, BlindSpot, DuplicatePair, EmbeddingDiagnostics, FacetCount, RelatedNote,
     SearchHit, SearchRankingSignals, SearchResults,
 };
+pub use semantic_corpus::SemanticCorpus;
 pub use sqlite_index::SqliteSearchIndex;
 
 /// Whether a note's **own** flags allow derived search artifacts (index rows, embedding sidecars),

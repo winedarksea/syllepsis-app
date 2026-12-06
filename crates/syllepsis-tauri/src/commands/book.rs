@@ -7,7 +7,7 @@ use tauri::{AppHandle, Manager, State};
 use syllepsis_core::storage::{layout, Book, BookMetadata};
 
 use crate::book_lock::lock_book;
-use crate::state::{models_root_from_app_data, AppState};
+use crate::state::{models_root_from_app_data, AppState, CacheScope};
 
 /// Lightweight summary of the currently-open book sent to the UI on open/create.
 #[derive(Debug, Serialize, Deserialize)]
@@ -79,7 +79,7 @@ pub fn open_book(app: AppHandle, state: State<AppState>, path: String) -> Result
     *lock_book(&state.book) = Some(book);
     state.pin_session.lock().unwrap().lock();
     state.invalidate_llm_service();
-    state.invalidate_graph_corpus();
+    state.invalidate_derived_caches(CacheScope::All);
     if let Some(book) = lock_book(&state.book).as_ref() {
         let _ = syllepsis_core::app::lifecycle::purge_expired_now(book);
         // Clears index rows left from before lock/exclude purged them eagerly.
@@ -115,7 +115,7 @@ pub fn create_book(
     *lock_book(&state.book) = Some(book);
     state.pin_session.lock().unwrap().lock();
     state.invalidate_llm_service();
-    state.invalidate_graph_corpus();
+    state.invalidate_derived_caches(CacheScope::All);
     if let Some(book) = lock_book(&state.book).as_ref() {
         let _ = state.local_ai.enqueue_all_stale(book, true);
     }
@@ -145,7 +145,7 @@ pub fn create_book_in_parent(
     *lock_book(&state.book) = Some(book);
     state.pin_session.lock().unwrap().lock();
     state.invalidate_llm_service();
-    state.invalidate_graph_corpus();
+    state.invalidate_derived_caches(CacheScope::All);
     if let Some(book) = lock_book(&state.book).as_ref() {
         let _ = state.local_ai.enqueue_all_stale(book, true);
     }

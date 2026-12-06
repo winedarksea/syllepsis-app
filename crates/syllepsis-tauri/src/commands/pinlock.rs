@@ -20,7 +20,7 @@ use crate::book_lock::{lock_book, with_book};
 use crate::commands::publish::refresh_git_exclusion_after_flag_change;
 use crate::pin_session::PinSession;
 use crate::secrets::{KeyringVaultStore, StoredBookKey, VaultStore};
-use crate::state::AppState;
+use crate::state::{AppState, CacheScope};
 
 /// Event emitted whenever the session's unlocked/locked state changes (unlock, manual lock, idle
 /// auto-relock, PIN change/removal) so the UI can refresh without polling.
@@ -408,7 +408,7 @@ pub(crate) fn set_note_pin_locked_with_state(
             .ok_or_else(|| "book is locked".to_string())?;
         let mut result =
             app::set_note_pin_locked(book, id, locked, &key).map_err(|e| e.to_string())?;
-        state.invalidate_graph_corpus();
+        state.invalidate_derived_caches(CacheScope::All);
         // A locked note is withheld from a git publish, so the managed `.gitignore` block must
         // follow every lock state change (as it does every exclude/private flag change).
         refresh_git_exclusion_after_flag_change(book)?;

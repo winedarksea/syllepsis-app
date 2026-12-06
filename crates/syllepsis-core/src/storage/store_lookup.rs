@@ -109,6 +109,11 @@ impl FsNoteStore {
             .record_content(&self.relative_path(path), bytes);
     }
 
+    /// Note and category changes made through this store (see [`StoreChangeLog`]).
+    pub fn change_log(&self) -> &crate::storage::store_change_log::StoreChangeLog {
+        &self.change_log
+    }
+
     pub(super) fn record_own_removal(&self, path: &Path) {
         self.own_writes.record_removal(&self.relative_path(path));
     }

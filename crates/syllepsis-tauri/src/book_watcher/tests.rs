@@ -13,6 +13,7 @@ use super::classify::{classify_book_relative_path, watch_activity_kind, WatchedP
 use super::resolve::resolve_external_changes;
 use super::*;
 use crate::local_ai::LocalAiDevicePolicy;
+use crate::state::CacheScope;
 
 const NOTE_FILE: &str = "note-tasks-syllepsis-01KVR92EBCQZQZ4ENNG2HJQ5KB.md";
 
@@ -188,6 +189,10 @@ fn sidecars_only_invalidate_and_external_category_edits_are_book_wide() {
     .unwrap();
     assert!(sidecar.embedding_sidecar_changed);
     assert!(!sidecar.note_files_changed && !sidecar.book_wide_change);
+    assert_eq!(
+        sidecar.derived_cache_scope(),
+        CacheScope::Notes(vec!["01KVR92EBCQZQZ4ENNG2HJQ5KB".into()])
+    );
 
     std::fs::write(
         layout::categories_dir(&book.root).join("synced.md"),
@@ -196,6 +201,28 @@ fn sidecars_only_invalidate_and_external_category_edits_are_book_wide() {
     .unwrap();
     let category = resolve_external_changes(&book, &paths(&["_categories/synced.md"])).unwrap();
     assert!(category.book_wide_change);
+    assert_eq!(category.derived_cache_scope(), CacheScope::All);
+}
+
+#[test]
+fn external_edit_refreshes_the_cached_search_corpus() {
+    let directory = tempfile::tempdir().unwrap();
+    let state = state_with_open_book(directory.path());
+    let edited_path = {
+        let guard = lock_book(&state.book);
+        let book = guard.as_ref().unwrap();
+        let note = saved_note(book, "Cached", |_| {});
+        state.search_cache.engine(book).unwrap();
+        edit_externally(book, &note, "rewritten in another app")
+    };
+
+    apply_external_changes(&state, &book_root(&state), &paths(&[&edited_path])).unwrap();
+    let guard = lock_book(&state.book);
+    let snapshot = state.search_cache.engine(guard.as_ref().unwrap()).unwrap();
+    assert_eq!(
+        snapshot.engine().notes()[0].body,
+        "rewritten in another app"
+    );
 }
 
 #[test]

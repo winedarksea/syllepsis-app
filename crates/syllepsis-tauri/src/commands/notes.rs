@@ -16,7 +16,7 @@ use crate::book_lock::{lock_book, with_book};
 use crate::commands::plugins::PluginRuntime;
 #[cfg(not(target_os = "android"))]
 use crate::state::models_root_from_app_data;
-use crate::state::AppState;
+use crate::state::{AppState, CacheScope};
 
 /// The full sorted book as a sequence of render items.
 #[tauri::command]
@@ -218,7 +218,7 @@ pub fn update_note(state: State<AppState>, note: NoteDto) -> Result<NoteDto, Str
                 .local_ai
                 .enqueue_note(book, updated.id.clone(), false)?;
         }
-        state.invalidate_graph_corpus();
+        state.invalidate_derived_caches(CacheScope::for_note_ids([updated.id.as_str()]));
         // Without this, saving any metadata change on an already-unlocked locked note (including
         // the lock toggle itself, which marks the note dirty and triggers an autosave) would
         // re-blank the response and flip `unlocked` back to false in the UI even though the
@@ -242,7 +242,7 @@ pub fn set_note_workflow_status(
     with_book!(state, book, {
         let updated = app::set_note_workflow_status(book, &id, status, &today_date)
             .map_err(|e| e.to_string())?;
-        state.invalidate_graph_corpus();
+        state.invalidate_derived_caches(CacheScope::for_note_ids([updated.id.as_str()]));
         Ok(updated)
     })
 }
@@ -265,7 +265,7 @@ pub fn fork_note(state: State<AppState>, id: String) -> Result<NoteDto, String> 
     with_book!(state, book, {
         let forked = app::fork_note(book, &id).map_err(|e| e.to_string())?;
         let _ = state.local_ai.enqueue_note(book, forked.id.clone(), false);
-        state.invalidate_graph_corpus();
+        state.invalidate_derived_caches(CacheScope::for_note_ids([forked.id.as_str()]));
         Ok(forked)
     })
 }
@@ -378,7 +378,7 @@ pub fn import_image_object(
         let _ = state
             .local_ai
             .enqueue_note(book, imported.id.clone(), false);
-        state.invalidate_graph_corpus();
+        state.invalidate_derived_caches(CacheScope::for_note_ids([imported.id.as_str()]));
         Ok(imported)
     })
 }
@@ -409,7 +409,7 @@ pub fn create_drawing(state: State<AppState>, title: String) -> Result<NoteDto, 
         let dto = syllepsis_core::app::image_assets::create_drawing_object(book, &title)
             .map_err(|e| e.to_string())?;
         let _ = state.local_ai.enqueue_note(book, dto.id.clone(), false);
-        state.invalidate_graph_corpus();
+        state.invalidate_derived_caches(CacheScope::for_note_ids([dto.id.as_str()]));
         Ok(dto)
     })
 }
@@ -558,7 +558,7 @@ pub fn merge_notes(
         let _ = state
             .local_ai
             .enqueue_note(book, merged.note.id.clone(), false);
-        state.invalidate_graph_corpus();
+        state.invalidate_derived_caches(CacheScope::All);
         Ok(merged)
     })
 }
@@ -585,7 +585,7 @@ pub fn split_note(
         let _ = state
             .local_ai
             .enqueue_note(book, outcome.second.id.clone(), false);
-        state.invalidate_graph_corpus();
+        state.invalidate_derived_caches(CacheScope::All);
         // Both halves changed, and the original's former successors now follow the tail; an
         // editor open on any of them holds stale text or `prior` and must reload before it saves.
         let mut updated_note_ids = vec![outcome.first.id.clone(), outcome.second.id.clone()];

@@ -28,6 +28,7 @@ fn vector_lane_titles(book: &Book, query_embedding: &Embedding) -> Vec<String> {
     // A query with no lexical match, so any hit comes from the vector lane.
     search_with_query_embedding(
         book,
+        &SearchCorpusCache::default(),
         "qqqzzzunmatched",
         &SearchFilter::default(),
         Some(query_embedding),
@@ -80,7 +81,7 @@ fn diagnostics_list_unembedded_notes_as_awaiting_never_as_empty_and_skip_withhel
     note_with(&book, "", "");
     crate::embeddings::repository::write_test_sidecars(&book, &[embedded]);
 
-    let diagnostics = embedding_diagnostics(&book).unwrap();
+    let diagnostics = embedding_diagnostics(&book, &SearchCorpusCache::default()).unwrap();
     let awaiting: Vec<(String, AwaitingEmbeddingReason)> = diagnostics
         .awaiting_embedding
         .iter()

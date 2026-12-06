@@ -341,7 +341,7 @@ fn open_downloaded_cloud_book(
     save_active_cloud_provider_for_book_root(&root, Some(provider))?;
     *lock_book(&state.book) = Some(book);
     state.invalidate_llm_service();
-    state.invalidate_graph_corpus();
+    state.invalidate_derived_caches(crate::state::CacheScope::All);
     if let Some(book) = lock_book(&state.book).as_ref() {
         let _ = syllepsis_core::app::lifecycle::purge_expired_now(book);
         // Clears index rows left from before lock/exclude purged them eagerly.

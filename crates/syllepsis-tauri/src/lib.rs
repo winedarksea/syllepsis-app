@@ -86,8 +86,11 @@ fn install_note_embedded_listener(app: &tauri::AppHandle) {
     app.state::<AppState>()
         .local_ai
         .set_note_embedded_listener(move |event| {
-            // The new vectors change graph layouts and related-note scores.
-            listener_app.state::<AppState>().invalidate_graph_corpus();
+            // The new vectors change graph layouts and related-note scores. The worker writes
+            // sidecars through its own book, so the open book's store cannot see them.
+            listener_app.state::<AppState>().invalidate_derived_caches(
+                state::CacheScope::for_note_ids([event.note_id.as_str()]),
+            );
             let payload = NoteEmbeddedPayload {
                 book_root: event.book_root.display().to_string(),
                 note_id: event.note_id.clone(),

@@ -24,7 +24,7 @@ use syllepsis_core::storage::Book;
 
 use crate::book_lock::{lock_book, with_book};
 use crate::commands::cloud_llm::cloud_provider_is_configured;
-use crate::state::{models_root_from_app_data, AppState};
+use crate::state::{models_root_from_app_data, AppState, CacheScope};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ModelDownloadFileReport {
@@ -244,7 +244,7 @@ fn download_builtin_model_blocking(
         })
         .collect();
     state.invalidate_llm_service();
-    state.invalidate_graph_corpus();
+    state.invalidate_derived_caches(CacheScope::All);
     if manifest.kind == onnx::ModelKind::Embedding {
         if let Some(book) = lock_book(&state.book).as_ref() {
             let _ = state.local_ai.enqueue_all_stale(book, true);

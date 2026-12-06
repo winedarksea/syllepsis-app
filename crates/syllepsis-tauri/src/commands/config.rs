@@ -16,7 +16,7 @@ use syllepsis_core::config::{
 use syllepsis_core::onnx::{self, ModelKind};
 
 use crate::book_lock::lock_book;
-use crate::state::AppState;
+use crate::state::{AppState, CacheScope};
 
 /// Return the open book's full config, or an error if no book is open.
 #[tauri::command]
@@ -127,7 +127,7 @@ fn update_embedding_config_impl(
         ));
     }
     let updated = update_book_config(state, |config| config.embedding = embedding, false)?;
-    state.invalidate_graph_corpus();
+    state.invalidate_derived_caches(CacheScope::All);
     let guard = lock_book(&state.book);
     if let Some(book) = guard.as_ref() {
         let _ = state.local_ai.enqueue_all_stale(book, true);

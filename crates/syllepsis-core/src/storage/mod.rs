@@ -7,6 +7,7 @@ pub mod layout;
 pub mod own_write_ledger;
 pub mod registry;
 pub mod store;
+pub mod store_change_log;
 
 pub use atomic::write_atomic;
 pub use book::{Book, BookMetadata};

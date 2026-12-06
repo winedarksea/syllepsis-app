@@ -11,6 +11,7 @@ use std::sync::Mutex;
 use syllepsis_core::{
     app::query::withhold_categories_from_api_search,
     app::search::search_with_query_embedding,
+    app::search_cache::SearchCorpusCache,
     embeddings::Embedding,
     search::{SearchFilter, SearchResults},
     storage::Book,
@@ -45,12 +46,17 @@ pub(crate) fn search_open_book_without_holding_lock(
     state: &AppState,
     query: &str,
 ) -> Result<SearchResults, ApiSearchFailure> {
-    search_with_book_released_while_embedding(&state.book, query, |book_root, models_root| {
-        state
-            .local_ai
-            .submit_query_for_roots(book_root, models_root, query.to_string())
-            .ok()
-    })
+    search_with_book_released_while_embedding(
+        &state.book,
+        &state.search_cache,
+        query,
+        |book_root, models_root| {
+            state
+                .local_ai
+                .submit_query_for_roots(book_root, models_root, query.to_string())
+                .ok()
+        },
+    )
 }
 
 /// The lock dance, with the embedder injected so tests can observe the mutex mid-embed.
@@ -58,6 +64,7 @@ pub(crate) fn search_open_book_without_holding_lock(
 /// runs exact + BM25.
 fn search_with_book_released_while_embedding(
     book_mutex: &Mutex<Option<Book>>,
+    search_cache: &SearchCorpusCache,
     query: &str,
     embed_query: impl FnOnce(PathBuf, PathBuf) -> Option<Embedding>,
 ) -> Result<SearchResults, ApiSearchFailure> {
@@ -75,6 +82,7 @@ fn search_with_book_released_while_embedding(
     }
     let mut results = search_with_query_embedding(
         book,
+        search_cache,
         query,
         &SearchFilter::default(),
         query_embedding.as_ref(),
@@ -108,14 +116,19 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let book_mutex = open_book_with_models_root(&directory, "Book");
         let mut embedder_ran = false;
-        let results = search_with_book_released_while_embedding(&book_mutex, "alpha", |_, _| {
-            embedder_ran = true;
-            assert!(
-                book_mutex.try_lock().is_ok(),
-                "the book mutex must be free while the query embeds"
-            );
-            None
-        })
+        let results = search_with_book_released_while_embedding(
+            &book_mutex,
+            &SearchCorpusCache::default(),
+            "alpha",
+            |_, _| {
+                embedder_ran = true;
+                assert!(
+                    book_mutex.try_lock().is_ok(),
+                    "the book mutex must be free while the query embeds"
+                );
+                None
+            },
+        )
         .unwrap_or_else(|failure| panic!("{}", failure.message()));
         assert!(embedder_ran);
         assert_eq!(results.hits[0].title, "alpha");
@@ -134,8 +147,13 @@ mod tests {
             book.save_note(&note).unwrap();
             syllepsis_core::app::lifecycle::set_category_hidden(book, "drafts", true).unwrap();
         }
-        let results = search_with_book_released_while_embedding(&book_mutex, "draft", |_, _| None)
-            .unwrap_or_else(|failure| panic!("{}", failure.message()));
+        let results = search_with_book_released_while_embedding(
+            &book_mutex,
+            &SearchCorpusCache::default(),
+            "draft",
+            |_, _| None,
+        )
+        .unwrap_or_else(|failure| panic!("{}", failure.message()));
         let hit = results
             .hits
             .iter()
@@ -153,13 +171,18 @@ mod tests {
         let first_directory = tempfile::tempdir().unwrap();
         let second_directory = tempfile::tempdir().unwrap();
         let book_mutex = open_book_with_models_root(&first_directory, "First");
-        let outcome = search_with_book_released_while_embedding(&book_mutex, "alpha", |_, _| {
-            let replacement = open_book_with_models_root(&second_directory, "Second")
-                .into_inner()
-                .unwrap();
-            *book_mutex.lock().unwrap() = replacement;
-            None
-        });
+        let outcome = search_with_book_released_while_embedding(
+            &book_mutex,
+            &SearchCorpusCache::default(),
+            "alpha",
+            |_, _| {
+                let replacement = open_book_with_models_root(&second_directory, "Second")
+                    .into_inner()
+                    .unwrap();
+                *book_mutex.lock().unwrap() = replacement;
+                None
+            },
+        );
         assert!(matches!(
             outcome,
             Err(ApiSearchFailure::BookChangedDuringSearch)

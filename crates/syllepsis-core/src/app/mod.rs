@@ -15,6 +15,7 @@ pub mod plugin;
 pub mod publish;
 pub mod query;
 pub mod search;
+pub mod search_cache;
 pub mod spatial;
 pub mod sync;
 pub mod text_import;

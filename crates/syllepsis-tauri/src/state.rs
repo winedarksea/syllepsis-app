@@ -13,6 +13,8 @@ use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
 use syllepsis_core::app::llm::QueuedLlmJobResult;
+pub use syllepsis_core::app::search_cache::CacheScope;
+use syllepsis_core::app::search_cache::SearchCorpusCache;
 use syllepsis_core::graph_analysis::{
     current_corpus_fingerprint, GraphAnalysisRequest, GraphAnalysisResult, SemanticGraphCorpus,
 };
@@ -74,6 +76,8 @@ pub struct AppState {
     /// Shared (`Arc`) so a sync pass can hold it as its `BookMutexGate` beyond a borrow of `AppState`.
     pub book: Arc<Mutex<Option<Book>>>,
     graph_corpus: Mutex<Option<CachedGraphCorpus>>,
+    /// The open book's default search corpus, shared by search, related notes and diagnostics.
+    pub search_cache: SearchCorpusCache,
     /// The open book's external-change watcher (`book_watcher`).
     pub file_watcher: Mutex<Option<BookWatcher>>,
     pub local_ai: LocalAiWorker,
@@ -116,6 +120,7 @@ impl AppState {
         AppState {
             book: Arc::new(Mutex::new(None)),
             graph_corpus: Mutex::new(None),
+            search_cache: SearchCorpusCache::default(),
             file_watcher: Mutex::new(None),
             local_ai: LocalAiWorker::new(),
             llm_jobs: Arc::new(Mutex::new(HashMap::new())),
@@ -136,8 +141,16 @@ impl AppState {
     /// serial local-AI worker now keys and switches its own runtime.
     pub fn invalidate_llm_service(&self) {}
 
-    pub fn invalidate_graph_corpus(&self) {
+    /// Drop what derived caches hold for `scope`. The search cache refreshes just the named notes;
+    /// the graph corpus has no per-note granularity, so it is dropped either way (its results are
+    /// also keyed by a corpus fingerprint, so a stale entry could never be served).
+    ///
+    /// Callers pass `Notes` for saves and sidecar writes, and `All` for sync, categories, config,
+    /// PIN changes and book switches. Note writes through the open book's store also reach the
+    /// search cache by the store's change log, so a missed call cannot leave a gated note cached.
+    pub fn invalidate_derived_caches(&self, scope: CacheScope) {
         *self.graph_corpus.lock().unwrap() = None;
+        self.search_cache.invalidate(scope);
     }
 
     /// Graph analysis for the open book, reusing the result for an unchanged corpus and request
@@ -239,7 +252,7 @@ mod tests {
         assert_eq!(first, second);
         assert_eq!(cached_graph_result_count(&state), 1);
 
-        state.invalidate_graph_corpus();
+        state.invalidate_derived_caches(CacheScope::All);
         assert_eq!(cached_graph_result_count(&state), 0);
     }
 

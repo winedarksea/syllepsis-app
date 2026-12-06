@@ -50,8 +50,14 @@ pub async fn search(
             if book.root != book_root {
                 return Err("the open book changed while the search was running".to_string());
             }
-            app::search_with_query_embedding(book, &query, &filter, query_embedding.as_ref())
-                .map_err(|e| e.to_string())
+            app::search_with_query_embedding(
+                book,
+                &state.search_cache,
+                &query,
+                &filter,
+                query_embedding.as_ref(),
+            )
+            .map_err(|e| e.to_string())
         })
     })
     .await
@@ -62,7 +68,7 @@ pub async fn search(
 #[tauri::command]
 pub fn related_notes(state: State<AppState>, id: String) -> Result<Vec<RelatedNote>, String> {
     with_book!(state, book, {
-        app::related_notes(book, &id).map_err(|e| e.to_string())
+        app::related_notes(book, &state.search_cache, &id).map_err(|e| e.to_string())
     })
 }
 
@@ -70,7 +76,7 @@ pub fn related_notes(state: State<AppState>, id: String) -> Result<Vec<RelatedNo
 #[tauri::command]
 pub fn embedding_diagnostics(state: State<AppState>) -> Result<EmbeddingDiagnostics, String> {
     with_book!(state, book, {
-        app::embedding_diagnostics(book).map_err(|e| e.to_string())
+        app::embedding_diagnostics(book, &state.search_cache).map_err(|e| e.to_string())
     })
 }
 

@@ -92,6 +92,8 @@ pub struct FsNoteStore {
     world_scan_issues: RwLock<Vec<NoteLoadIssue>>,
     /// Note, category and config writes made through this store, for the file watcher.
     own_writes: OwnWriteLedger,
+    /// Note and category changes through this store, for in-memory derived caches.
+    change_log: crate::storage::store_change_log::StoreChangeLog,
 }
 
 impl FsNoteStore {
@@ -107,6 +109,7 @@ impl FsNoteStore {
             commentary_scan_issues: RwLock::new(Vec::new()),
             world_scan_issues: RwLock::new(Vec::new()),
             own_writes: OwnWriteLedger::default(),
+            change_log: Default::default(),
         };
         store.refresh()?;
         Ok(store)
@@ -157,6 +160,7 @@ impl FsNoteStore {
             .id_scan_issues
             .write()
             .expect("id_scan_issues lock poisoned") = issues;
+        self.change_log.record_book_wide_change();
         // Category and world issues are rescanned here too, so a refresh-then-check caller
         // (book-wide PIN operations, orphan sweeps) never refuses on a file fixed since the last
         // scan, nor misses one broken since.
@@ -255,6 +259,7 @@ impl NoteStore for FsNoteStore {
                 path: target,
             },
         );
+        self.change_log.record_note_change(note.id.ulid());
         Ok(())
     }
 
@@ -284,6 +289,7 @@ impl NoteStore for FsNoteStore {
             .write()
             .expect("index lock poisoned")
             .remove(id.ulid());
+        self.change_log.record_note_change(id.ulid());
         Ok(())
     }
 
@@ -366,6 +372,7 @@ impl NoteStore for FsNoteStore {
         let serialized = serialize_category(category)?;
         write_atomic(&path, serialized.as_bytes())?;
         self.record_own_write(&path, serialized.as_bytes());
+        self.change_log.record_book_wide_change();
         Ok(())
     }
 
@@ -373,6 +380,7 @@ impl NoteStore for FsNoteStore {
         let path = layout::categories_dir(&self.root).join(layout::category_filename(name)?);
         fs::remove_file(&path)?;
         self.record_own_removal(&path);
+        self.change_log.record_book_wide_change();
         Ok(())
     }
 

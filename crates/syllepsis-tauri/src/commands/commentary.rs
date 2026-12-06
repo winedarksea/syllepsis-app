@@ -11,7 +11,7 @@ use syllepsis_core::model::CommentaryKind;
 
 use crate::book_lock::with_book;
 use crate::commands::pinlock::{present, session_key_for_book};
-use crate::state::AppState;
+use crate::state::{AppState, CacheScope};
 
 #[tauri::command]
 pub fn list_commentary(
@@ -75,7 +75,7 @@ pub fn apply_commentary(
         .map_err(|error| error.to_string())?;
         // Skips PIN-locked notes itself: no embedding is derived from their text.
         let _ = state.local_ai.enqueue_note(book, updated.id.clone(), false);
-        state.invalidate_graph_corpus();
+        state.invalidate_derived_caches(CacheScope::for_note_ids([updated.id.as_str()]));
         // Core returns a PIN-locked parent blanked; the editor needs the unlocked text back.
         let mut session = state.pin_session.lock().unwrap();
         Ok(present(book, updated, &mut session))

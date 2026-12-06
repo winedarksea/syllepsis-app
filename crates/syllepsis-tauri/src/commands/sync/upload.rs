@@ -209,7 +209,7 @@ pub(super) fn upload_book_to_cloud_inner(
             // A pass can change categories, config and many notes at once.
             state.local_ai.invalidate_cached_books();
             let _ = state.local_ai.enqueue_all_stale(book, false);
-            state.invalidate_graph_corpus();
+            state.invalidate_derived_caches(crate::state::CacheScope::All);
         }
     }
     Ok(report)

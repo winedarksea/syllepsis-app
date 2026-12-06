@@ -30,7 +30,7 @@ fn hit_titles(book: &Book, query: &str, visibility: NoteVisibility) -> Vec<Strin
         visibility,
         ..Default::default()
     };
-    search(book, query, &filter)
+    search(book, &SearchCorpusCache::default(), query, &filter)
         .unwrap()
         .hits
         .into_iter()
@@ -124,7 +124,13 @@ fn search_sqlite_contains(book: &Book, marker: &str) -> bool {
 fn hiding_tagged_notes_scrubs_their_plaintext_and_sidecars_immediately() {
     let (_d, book) = book();
     let secret_id = add_note(&book, "Secret", "hidemarkerqx vault", &["vault"]);
-    search(&book, "hidemarkerqx", &SearchFilter::default()).unwrap();
+    search(
+        &book,
+        &SearchCorpusCache::default(),
+        "hidemarkerqx",
+        &SearchFilter::default(),
+    )
+    .unwrap();
     assert!(search_sqlite_contains(&book, "hidemarkerqx"));
     let notes = book.store.read_all_notes().unwrap();
     crate::embeddings::repository::write_test_sidecars(&book, &notes);
@@ -144,7 +150,13 @@ fn saving_a_note_into_a_withholding_category_scrubs_its_index_rows() {
     set_category_exclude_from_search(&book, "journal", true).unwrap();
     for (marker, category) in [("vaultmarkerqx", "vault"), ("journalmarkerqx", "journal")] {
         let id = add_note(&book, "Moving", &format!("{marker} body"), &["garden"]);
-        search(&book, marker, &SearchFilter::default()).unwrap();
+        search(
+            &book,
+            &SearchCorpusCache::default(),
+            marker,
+            &SearchFilter::default(),
+        )
+        .unwrap();
         assert!(search_sqlite_contains(&book, marker));
 
         let mut note = crate::app::commands::get_note(&book, &id).unwrap();
@@ -161,7 +173,13 @@ fn category_only_hidden_category_leaves_the_facets_but_its_notes_still_match() {
     add_note(&book, "Draft", "lanternword draft", &["drafts", "garden"]);
     set_category_hidden(&book, "drafts", true).unwrap();
 
-    let results = search(&book, "lanternword", &SearchFilter::default()).unwrap();
+    let results = search(
+        &book,
+        &SearchCorpusCache::default(),
+        "lanternword",
+        &SearchFilter::default(),
+    )
+    .unwrap();
     assert_eq!(results.hits.len(), 1);
     assert!(results
         .facets
@@ -177,7 +195,13 @@ fn category_only_hidden_category_leaves_the_facets_but_its_notes_still_match() {
 fn prune_drops_rows_of_notes_newly_excluded_through_their_category() {
     let (_d, book) = book();
     add_note(&book, "Entry", "lanternword journal", &["journal"]);
-    search(&book, "lanternword", &SearchFilter::default()).unwrap();
+    search(
+        &book,
+        &SearchCorpusCache::default(),
+        "lanternword",
+        &SearchFilter::default(),
+    )
+    .unwrap();
     assert_eq!(indexed_note_count(&book), 1);
 
     // Flag the category out of band (e.g. a synced category file), then self-heal.
@@ -210,11 +234,15 @@ fn corrupt_hidden_category_file_keeps_its_notes_out_of_search_and_the_index() {
     assert_eq!(indexed_note_count(&book), 1);
     // Not even the Hidden view searches them: the category may also be excluded from search.
     assert!(hit_titles(&book, "lanternword", NoteVisibility::Hidden).is_empty());
-    let corpus_titles: Vec<String> = searchable_notes(&book, NoteVisibility::Active)
-        .unwrap()
-        .into_iter()
-        .map(|note| note.title)
-        .collect();
+    let corpus_titles: Vec<String> = searchable_notes(
+        &book,
+        NoteVisibility::Active,
+        &category_privacy_flags(&book).unwrap(),
+    )
+    .unwrap()
+    .into_iter()
+    .map(|note| note.title)
+    .collect();
     assert_eq!(corpus_titles, vec!["Kept".to_string()]);
 
     // Readable again: the notes return without any other action.

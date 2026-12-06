@@ -57,12 +57,19 @@ fn archived_and_trash_modes_never_index_pin_locked_notes() {
     request_deletion(&book, &trashed.id).unwrap();
 
     for visibility in [NoteVisibility::Archived, NoteVisibility::Trash] {
-        let notes = searchable_notes(&book, visibility).unwrap();
+        let notes =
+            searchable_notes(&book, visibility, &category_privacy_flags(&book).unwrap()).unwrap();
         assert!(
             notes.iter().all(|note| !note.is_pin_locked()),
             "{visibility:?} corpus contains a PIN-locked note"
         );
-        search(&book, "locked", &visibility_filter(visibility)).unwrap();
+        search(
+            &book,
+            &SearchCorpusCache::default(),
+            "locked",
+            &visibility_filter(visibility),
+        )
+        .unwrap();
         let index = SqliteSearchIndex::open(&layout::derived_dir(&book.root)).unwrap();
         assert_eq!(index.persisted_note_count().unwrap(), 0);
     }
@@ -74,7 +81,13 @@ fn purge_note_from_index_scrubs_plaintext_from_the_sqlite_file() {
     let mut note = create_note(&book, ObjectType::Note, "Diary", None).unwrap();
     note.body = "zebracornsecret appears only here".into();
     let note = update_note(&book, note).unwrap();
-    search(&book, "zebracornsecret", &SearchFilter::default()).unwrap();
+    search(
+        &book,
+        &SearchCorpusCache::default(),
+        "zebracornsecret",
+        &SearchFilter::default(),
+    )
+    .unwrap();
     assert!(contains_bytes(
         &search_sqlite_bytes(&book),
         "zebracornsecret"
@@ -106,7 +119,13 @@ fn prune_drops_rows_for_locked_excluded_and_deleted_notes() {
         note.body = body.into();
         ids.push(NoteId::parse(&update_note(&book, note).unwrap().id).unwrap());
     }
-    search(&book, "shared", &SearchFilter::default()).unwrap();
+    search(
+        &book,
+        &SearchCorpusCache::default(),
+        "shared",
+        &SearchFilter::default(),
+    )
+    .unwrap();
 
     set_note_pin_locked(&book, ids[1].as_str(), true, &key).unwrap();
     let mut excluded = book.store.read_note(&ids[2]).unwrap();
@@ -143,11 +162,23 @@ fn rebuild_after_exclusion_scrubs_the_excluded_note_text() {
     let mut note = create_note(&book, ObjectType::Note, "Soon excluded", None).unwrap();
     note.body = "quokkaplaintext body".into();
     let mut note = update_note(&book, note).unwrap();
-    search(&book, "quokkaplaintext", &SearchFilter::default()).unwrap();
+    search(
+        &book,
+        &SearchCorpusCache::default(),
+        "quokkaplaintext",
+        &SearchFilter::default(),
+    )
+    .unwrap();
 
     note.metadata.lifecycle.exclude_from_search = true;
     update_note(&book, note).unwrap();
-    search(&book, "anything", &SearchFilter::default()).unwrap();
+    search(
+        &book,
+        &SearchCorpusCache::default(),
+        "anything",
+        &SearchFilter::default(),
+    )
+    .unwrap();
 
     assert!(!contains_bytes(
         &search_sqlite_bytes(&book),
@@ -160,7 +191,13 @@ fn indexed_note_with_marker(book: &Book, marker: &str) -> String {
     let mut note = create_note(book, ObjectType::Note, "Marker", None).unwrap();
     note.body = format!("{marker} appears only here");
     let note = update_note(book, note).unwrap();
-    search(book, marker, &SearchFilter::default()).unwrap();
+    search(
+        book,
+        &SearchCorpusCache::default(),
+        marker,
+        &SearchFilter::default(),
+    )
+    .unwrap();
     assert!(contains_bytes(&search_sqlite_bytes(book), marker));
     note.id
 }
@@ -198,5 +235,8 @@ fn purging_trash_scrubs_the_purged_note_from_the_index() {
 
     crate::app::lifecycle::purge_all_trash(&book).unwrap();
 
-    assert!(!contains_bytes(&search_sqlite_bytes(&book), "trashmarkerqx"));
+    assert!(!contains_bytes(
+        &search_sqlite_bytes(&book),
+        "trashmarkerqx"
+    ));
 }

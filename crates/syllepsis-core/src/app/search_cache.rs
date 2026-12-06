@@ -1,0 +1,307 @@
+//! [`SearchCorpusCache`]: one built [`SearchEngine`] for the open book's default (`Active`) search
+//! corpus, shared by search, the related carousel and diagnostics, and refreshed note by note.
+//!
+//! Before this, every related-notes call (on every note open) reread and parsed the whole book and
+//! rebuilt BM25. Now a call reuses the cached engine unless something changed:
+//! - notes written or removed through the book's store are picked up from its change log
+//!   ([`StoreChangeLog`](crate::storage::store_change_log::StoreChangeLog)), so an in-process save
+//!   that makes a note private can never leave it in the corpus, even if no caller invalidated;
+//! - changes the store cannot see (embedding sidecars from the worker, edits by other programs) come
+//!   in through [`invalidate`](SearchCorpusCache::invalidate);
+//! - a different book root, search/embedding config, or category privacy flags rebuild everything,
+//!   checked on every call because a category flag can gate many notes at once.
+//!
+//! Dirty notes are reread with `read_note_if_exists` and run through the same corpus gate as a full
+//! build ([`CategoryPrivacyFlags::note_is_searchable_in`]), so a note that became gated drops out.
+
+use std::collections::{BTreeSet, HashMap};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
+
+use crate::app::search::searchable_notes;
+use crate::embeddings::{load_embedding_corpus, NoteVectors};
+use crate::error::{CoreError, CoreResult};
+use crate::id::NoteId;
+use crate::model::{Note, NoteVisibility};
+use crate::search::{CategoryPrivacyFlags, SearchEngine};
+use crate::storage::store_change_log::{StoreChangeCursor, StoreChangesSince};
+use crate::storage::Book;
+
+/// What changed, for [`SearchCorpusCache::invalidate`] (and the Tauri shell's
+/// `invalidate_derived_caches`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CacheScope {
+    /// These notes, by ulid (a note's file or its embedding sidecar changed).
+    Notes(Vec<String>),
+    /// Anything may have changed: sync, categories, config, PIN lock state, book switch.
+    All,
+}
+
+impl CacheScope {
+    pub fn note(id: &NoteId) -> CacheScope {
+        CacheScope::Notes(vec![id.ulid().to_string()])
+    }
+
+    /// Scope for full note id strings (`{type}-{slug}-{ulid}`). An id that does not parse cannot
+    /// name a cached note, so the scope widens to [`All`](CacheScope::All).
+    pub fn for_note_ids<'a>(note_ids: impl IntoIterator<Item = &'a str>) -> CacheScope {
+        let mut note_ulids = Vec::new();
+        for note_id in note_ids {
+            match NoteId::parse(note_id) {
+                Ok(parsed) => note_ulids.push(parsed.ulid().to_string()),
+                Err(_) => return CacheScope::All,
+            }
+        }
+        CacheScope::Notes(note_ulids)
+    }
+}
+
+/// Distinguishes this process's generations from those an earlier run wrote into
+/// `_derived/search.sqlite`, whose counters started at the same numbers.
+static PROCESS_GENERATION_NONCE: LazyLock<String> =
+    LazyLock::new(|| ulid::Ulid::new().to_string().to_lowercase());
+static NEXT_GENERATION: AtomicU64 = AtomicU64::new(1);
+
+/// A built engine and the generation that names its content.
+pub struct CachedSearchEngine {
+    engine: SearchEngine,
+    generation: String,
+}
+
+impl CachedSearchEngine {
+    fn new(engine: SearchEngine) -> CachedSearchEngine {
+        let counter = NEXT_GENERATION.fetch_add(1, Ordering::Relaxed);
+        CachedSearchEngine {
+            engine,
+            generation: format!("{}-{counter}", *PROCESS_GENERATION_NONCE),
+        }
+    }
+
+    pub fn engine(&self) -> &SearchEngine {
+        &self.engine
+    }
+
+    /// Changes whenever the engine's content does, and is never reused, so the SQLite index can
+    /// skip a rewrite when it already holds this generation.
+    pub fn generation(&self) -> &str {
+        &self.generation
+    }
+}
+
+struct CachedSearchCorpus {
+    book_root: PathBuf,
+    store_cursor: StoreChangeCursor,
+    config_key: String,
+    category_privacy: CategoryPrivacyFlags,
+    snapshot: Arc<CachedSearchEngine>,
+}
+
+#[derive(Default)]
+struct SearchCorpusCacheState {
+    cached: Option<CachedSearchCorpus>,
+    pending_note_ulids: BTreeSet<String>,
+    pending_rebuild_all: bool,
+}
+
+#[derive(Default)]
+pub struct SearchCorpusCache {
+    state: Mutex<SearchCorpusCacheState>,
+}
+
+impl SearchCorpusCache {
+    /// The `Active`-visibility engine for `book`, refreshed for whatever changed since last call.
+    pub fn engine(&self, book: &Book) -> CoreResult<Arc<CachedSearchEngine>> {
+        let mut state = self.lock_state();
+        let config_key = search_cache_config_key(book)?;
+        let category_privacy = CategoryPrivacyFlags::for_book(book)?;
+        let rebuild_all = std::mem::take(&mut state.pending_rebuild_all);
+        let mut dirty_note_ulids = std::mem::take(&mut state.pending_note_ulids);
+        // Taken out so any error below leaves the cache empty (rebuilt next call), never stale.
+        let reusable = state.cached.take().filter(|cached| {
+            !rebuild_all
+                && cached.book_root == book.root
+                && cached.config_key == config_key
+                && cached.category_privacy == category_privacy
+        });
+        let rebuilt = match reusable {
+            None => build_full(book, config_key, category_privacy)?,
+            Some(mut cached) => {
+                let (changes, next_cursor) =
+                    book.store.change_log().changes_since(cached.store_cursor);
+                match changes {
+                    StoreChangesSince::BookWide => build_full(book, config_key, category_privacy)?,
+                    StoreChangesSince::NoteUlids(store_note_ulids) => {
+                        dirty_note_ulids.extend(store_note_ulids);
+                        if !dirty_note_ulids.is_empty() {
+                            let engine = refresh_notes(
+                                book,
+                                &cached.snapshot.engine,
+                                &dirty_note_ulids,
+                                &cached.category_privacy,
+                            )?;
+                            cached.snapshot = Arc::new(CachedSearchEngine::new(engine));
+                        }
+                        cached.store_cursor = next_cursor;
+                        cached
+                    }
+                }
+            }
+        };
+        let snapshot = Arc::clone(&rebuilt.snapshot);
+        state.cached = Some(rebuilt);
+        Ok(snapshot)
+    }
+
+    pub fn invalidate(&self, scope: CacheScope) {
+        match scope {
+            CacheScope::Notes(note_ulids) => self.invalidate_notes(note_ulids),
+            CacheScope::All => self.invalidate_all(),
+        }
+    }
+
+    /// Mark notes (by ulid) for rereading on the next [`engine`](Self::engine) call. A string that
+    /// is not a ulid cannot name a cached note, so it marks everything instead.
+    pub fn invalidate_notes(&self, note_ulids: impl IntoIterator<Item = String>) {
+        let mut state = self.lock_state();
+        for note_ulid in note_ulids {
+            if ulid::Ulid::from_string(&note_ulid).is_ok() {
+                state.pending_note_ulids.insert(note_ulid.to_lowercase());
+            } else {
+                tracing::warn!(note_ulid = %note_ulid, "search cache: not a ulid, rebuilding all");
+                state.pending_rebuild_all = true;
+            }
+        }
+    }
+
+    pub fn invalidate_all(&self) {
+        let mut state = self.lock_state();
+        state.pending_rebuild_all = true;
+        state.pending_note_ulids.clear();
+    }
+
+    fn lock_state(&self) -> MutexGuard<'_, SearchCorpusCacheState> {
+        self.state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+}
+
+/// The config the engine bakes in: vector compatibility (embedding) and ranking (search).
+fn search_cache_config_key(book: &Book) -> CoreResult<String> {
+    serde_json::to_string(&(&book.config.embedding, &book.config.search)).map_err(|error| {
+        CoreError::Parse {
+            context: "search cache config key".into(),
+            message: error.to_string(),
+        }
+    })
+}
+
+fn build_full(
+    book: &Book,
+    config_key: String,
+    category_privacy: CategoryPrivacyFlags,
+) -> CoreResult<CachedSearchCorpus> {
+    // The cursor is taken before reading, so a write racing the read shows up next call.
+    let store_cursor = book.store.change_log().cursor();
+    let notes = searchable_notes(book, NoteVisibility::Active, &category_privacy)?;
+    let loaded = load_embedding_corpus(book, &notes)?;
+    let engine = SearchEngine::build_from_vectors(notes, loaded.vectors, &book.config);
+    Ok(CachedSearchCorpus {
+        book_root: book.root.clone(),
+        store_cursor,
+        config_key,
+        category_privacy,
+        snapshot: Arc::new(CachedSearchEngine::new(engine)),
+    })
+}
+
+/// A new engine with the dirty notes reread (or dropped when gone or gated); every other note and
+/// its vectors are carried over. The lexical index is rebuilt lazily by the new engine.
+fn refresh_notes(
+    book: &Book,
+    previous: &SearchEngine,
+    dirty_note_ulids: &BTreeSet<String>,
+    category_privacy: &CategoryPrivacyFlags,
+) -> CoreResult<SearchEngine> {
+    let mut entries: Vec<(Note, NoteVectors)> = previous
+        .notes()
+        .iter()
+        .zip(previous.vectors())
+        .filter(|(note, _)| !dirty_note_ulids.contains(note.id.ulid()))
+        .map(|(note, vectors)| (note.clone(), vectors.clone()))
+        .collect();
+    let cached_ids: HashMap<&str, &NoteId> = previous
+        .notes()
+        .iter()
+        .map(|note| (note.id.ulid(), &note.id))
+        .collect();
+    // Only needed for a dirty note the cache has not seen (newly created or newly ungated).
+    let mut indexed_ids: Option<HashMap<String, NoteId>> = None;
+    for note_ulid in dirty_note_ulids {
+        let note_id = match cached_ids.get(note_ulid.as_str()) {
+            Some(note_id) => (*note_id).clone(),
+            None => {
+                let indexed = indexed_ids.get_or_insert_with(|| indexed_ids_by_ulid(book));
+                match indexed.get(note_ulid) {
+                    Some(note_id) => note_id.clone(),
+                    None => continue,
+                }
+            }
+        };
+        let Some(note) = read_dirty_note(book, &note_id)? else {
+            continue;
+        };
+        if !category_privacy.note_is_searchable_in(&note, NoteVisibility::Active) {
+            continue;
+        }
+        let mut loaded = load_embedding_corpus(book, std::slice::from_ref(&note))?;
+        let vectors = loaded.vectors.pop().expect("one vector set per note");
+        entries.push((note, vectors));
+    }
+    entries.sort_by(|(left, _), (right, _)| left.id.as_str().cmp(right.id.as_str()));
+    let (notes, vectors): (Vec<Note>, Vec<NoteVectors>) = entries.into_iter().unzip();
+    Ok(SearchEngine::build_from_vectors(
+        notes,
+        vectors,
+        &book.config,
+    ))
+}
+
+fn indexed_ids_by_ulid(book: &Book) -> HashMap<String, NoteId> {
+    book.store
+        .indexed_note_ids_including_unparseable()
+        .into_iter()
+        .map(|note_id| (note_id.ulid().to_string(), note_id))
+        .collect()
+}
+
+/// Reread one dirty note. Matches a full build's `read_all_notes`: an I/O failure fails the call,
+/// while a note that does not parse (or whose id is in two files) is left out of the corpus.
+fn read_dirty_note(book: &Book, note_id: &NoteId) -> CoreResult<Option<Note>> {
+    match book.store.read_note_if_exists(note_id) {
+        Ok(note) => Ok(note),
+        Err(CoreError::Io(error)) => Err(CoreError::Io(error)),
+        Err(error) => {
+            tracing::warn!(note = %note_id, error = %error, "search cache: leaving out unreadable note");
+            Ok(None)
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "search_cache_tests.rs"]
+mod tests;
+
+/// Ulids of the notes in a cached engine, for tests.
+#[cfg(test)]
+pub(crate) fn cached_note_ulids(
+    snapshot: &CachedSearchEngine,
+) -> std::collections::HashSet<String> {
+    snapshot
+        .engine
+        .notes()
+        .iter()
+        .map(|note| note.id.ulid().to_string())
+        .collect()
+}

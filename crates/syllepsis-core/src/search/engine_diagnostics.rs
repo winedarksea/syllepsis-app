@@ -19,9 +19,9 @@ impl SearchEngine {
     /// computed once (as a dot product of pre-normalized centroids) and fed to both a duplicate
     /// check and a running per-row max (the nearest-neighbor similarity blind-spot needs).
     pub fn diagnostics(&self) -> EmbeddingDiagnostics {
-        let count = self.vectors.len();
+        let count = self.vectors().len();
         let normalized: Vec<Option<Embedding>> = self
-            .vectors
+            .vectors()
             .iter()
             .map(|v| v.has_semantic_signal().then(|| v.centroid.normalized()))
             .collect();
@@ -35,10 +35,10 @@ impl SearchEngine {
                 let sim = a.dot(b);
                 if sim >= self.search_cfg.duplicate_similarity {
                     duplicates.push(DuplicatePair {
-                        a_id: self.notes[i].id.to_string(),
-                        a_title: self.notes[i].title.clone(),
-                        b_id: self.notes[j].id.to_string(),
-                        b_title: self.notes[j].title.clone(),
+                        a_id: self.notes()[i].id.to_string(),
+                        a_title: self.notes()[i].title.clone(),
+                        b_id: self.notes()[j].id.to_string(),
+                        b_title: self.notes()[j].title.clone(),
                         similarity: sim,
                     });
                 }
@@ -61,8 +61,8 @@ impl SearchEngine {
             // NEG_INFINITY means no other embedded note exists; not a blind spot, just alone.
             if nearest.is_finite() && nearest < self.search_cfg.blind_spot_similarity {
                 blind_spots.push(BlindSpot {
-                    note_id: self.notes[i].id.to_string(),
-                    title: self.notes[i].title.clone(),
+                    note_id: self.notes()[i].id.to_string(),
+                    title: self.notes()[i].title.clone(),
                     nearest_similarity: nearest,
                 });
             }
@@ -71,7 +71,7 @@ impl SearchEngine {
 
         let mut empty_notes = Vec::new();
         let mut awaiting_embedding = Vec::new();
-        for (note, vectors) in self.notes.iter().zip(&self.vectors) {
+        for (note, vectors) in self.notes().iter().zip(self.vectors()) {
             match vectors.status {
                 NoteEmbeddingStatus::NoText => empty_notes.push(EmptyNote {
                     note_id: note.id.to_string(),

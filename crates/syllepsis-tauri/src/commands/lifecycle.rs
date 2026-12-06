@@ -8,7 +8,7 @@ use syllepsis_core::app::lifecycle::{self as app, PolicyOverview, TrashPurgeOutc
 use syllepsis_core::model::LockMode;
 
 use crate::book_lock::with_book;
-use crate::state::AppState;
+use crate::state::{AppState, CacheScope};
 
 /// The "what is restricted in this book" snapshot for the policy panel.
 #[tauri::command]
@@ -29,7 +29,7 @@ pub fn set_note_private(
     with_book!(state, book, {
         let updated = app::set_note_private(book, &id, private).map_err(|e| e.to_string())?;
         crate::commands::publish::refresh_git_exclusion_after_flag_change(book)?;
-        state.invalidate_graph_corpus();
+        state.invalidate_derived_caches(CacheScope::for_note_ids([updated.id.as_str()]));
         Ok(updated)
     })
 }
@@ -44,7 +44,7 @@ pub fn set_note_hidden(
     with_book!(state, book, {
         let updated = app::set_note_hidden(book, &id, hidden).map_err(|e| e.to_string())?;
         // Hiding changes the default corpus the graph/RAG build over.
-        state.invalidate_graph_corpus();
+        state.invalidate_derived_caches(CacheScope::for_note_ids([updated.id.as_str()]));
         Ok(updated)
     })
 }
@@ -59,7 +59,7 @@ pub fn set_note_exclude_from_search(
     with_book!(state, book, {
         let updated =
             app::set_note_exclude_from_search(book, &id, exclude).map_err(|e| e.to_string())?;
-        state.invalidate_graph_corpus();
+        state.invalidate_derived_caches(CacheScope::for_note_ids([updated.id.as_str()]));
         Ok(updated)
     })
 }
@@ -89,7 +89,7 @@ pub fn set_note_archived(
 ) -> Result<NoteDto, String> {
     with_book!(state, book, {
         let updated = app::set_note_archived(book, &id, archived).map_err(|e| e.to_string())?;
-        state.invalidate_graph_corpus();
+        state.invalidate_derived_caches(CacheScope::for_note_ids([updated.id.as_str()]));
         Ok(updated)
     })
 }
@@ -140,7 +140,7 @@ pub fn set_category_private(
     with_book!(state, book, {
         app::set_category_private(book, &name, private).map_err(|e| e.to_string())?;
         crate::commands::publish::refresh_git_exclusion_after_flag_change(book)?;
-        state.invalidate_graph_corpus();
+        state.invalidate_derived_caches(CacheScope::All);
         Ok(())
     })
 }
@@ -155,7 +155,7 @@ pub fn set_category_hidden(
 ) -> Result<(), String> {
     with_book!(state, book, {
         app::set_category_hidden(book, &name, hidden).map_err(|e| e.to_string())?;
-        state.invalidate_graph_corpus();
+        state.invalidate_derived_caches(CacheScope::All);
         Ok(())
     })
 }
@@ -170,7 +170,7 @@ pub fn set_category_hide_tagged_notes(
 ) -> Result<(), String> {
     with_book!(state, book, {
         app::set_category_hide_tagged_notes(book, &name, hide).map_err(|e| e.to_string())?;
-        state.invalidate_graph_corpus();
+        state.invalidate_derived_caches(CacheScope::All);
         Ok(())
     })
 }
@@ -200,7 +200,7 @@ pub fn set_category_exclude_from_search(
 ) -> Result<(), String> {
     with_book!(state, book, {
         app::set_category_exclude_from_search(book, &name, exclude).map_err(|e| e.to_string())?;
-        state.invalidate_graph_corpus();
+        state.invalidate_derived_caches(CacheScope::All);
         Ok(())
     })
 }
@@ -224,7 +224,7 @@ pub fn set_category_exclude_from_publish(
 pub fn request_deletion(state: State<AppState>, id: String) -> Result<NoteDto, String> {
     with_book!(state, book, {
         let updated = app::request_deletion(book, &id).map_err(|e| e.to_string())?;
-        state.invalidate_graph_corpus();
+        state.invalidate_derived_caches(CacheScope::for_note_ids([updated.id.as_str()]));
         Ok(updated)
     })
 }
@@ -234,7 +234,7 @@ pub fn request_deletion(state: State<AppState>, id: String) -> Result<NoteDto, S
 pub fn restore_note(state: State<AppState>, id: String) -> Result<NoteDto, String> {
     with_book!(state, book, {
         let updated = app::restore_note(book, &id).map_err(|e| e.to_string())?;
-        state.invalidate_graph_corpus();
+        state.invalidate_derived_caches(CacheScope::for_note_ids([updated.id.as_str()]));
         Ok(updated)
     })
 }
@@ -247,7 +247,7 @@ pub fn purge_expired(state: State<AppState>) -> Result<TrashPurgeOutcome, String
     with_book!(state, book, {
         let outcome = app::purge_expired_now(book).map_err(|e| e.to_string())?;
         if !outcome.purged.is_empty() {
-            state.invalidate_graph_corpus();
+            state.invalidate_derived_caches(CacheScope::All);
         }
         Ok(outcome)
     })
@@ -260,7 +260,7 @@ pub fn purge_all_trash(state: State<AppState>) -> Result<TrashPurgeOutcome, Stri
     with_book!(state, book, {
         let outcome = app::purge_all_trash(book).map_err(|e| e.to_string())?;
         if !outcome.purged.is_empty() {
-            state.invalidate_graph_corpus();
+            state.invalidate_derived_caches(CacheScope::All);
         }
         Ok(outcome)
     })
@@ -271,7 +271,7 @@ pub fn purge_all_trash(state: State<AppState>) -> Result<TrashPurgeOutcome, Stri
 pub fn delete_image_object_now(state: State<AppState>, id: String) -> Result<(), String> {
     with_book!(state, book, {
         app::delete_image_object_now(book, &id).map_err(|e| e.to_string())?;
-        state.invalidate_graph_corpus();
+        state.invalidate_derived_caches(CacheScope::for_note_ids([id.as_str()]));
         Ok(())
     })
 }

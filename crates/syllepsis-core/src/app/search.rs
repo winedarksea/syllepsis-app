@@ -1,15 +1,16 @@
 //! Application command surface for retrieval (search, related notes, embedding diagnostics).
 //!
 //! Like the rest of [`crate::app`], these are framework-agnostic functions over a [`Book`] that
-//! the Tauri shell wraps as commands. Each builds a [`SearchEngine`] from the book's current
-//! notes and the default local embedder. Search persists the current snapshot into `_derived`
-//! SQLite/FTS5 storage before querying; related/diagnostics reuse the same engine
-//! snapshot directly.
+//! the Tauri shell wraps as commands. The default (`Active`) corpus comes from a
+//! [`SearchCorpusCache`] the caller owns (one per app), so related notes and diagnostics reuse one
+//! built engine; other visibilities build a fresh engine per call. Search persists the engine's
+//! snapshot into `_derived` SQLite/FTS5 storage before querying.
 
 use std::collections::HashSet;
 
 use serde::{Deserialize, Serialize};
 
+use crate::app::search_cache::SearchCorpusCache;
 use crate::embeddings::{
     category_vector, load_embedding_corpus, try_select_embedder, Embedding, EmbeddingCoverage,
     NoteVectors,
@@ -25,15 +26,13 @@ use crate::search::{
 use crate::storage::layout;
 use crate::storage::{Book, NoteStore};
 
-/// Build a search engine over the book's *searchable* notes, using the configured embedding
-/// provider. For the default `Active` corpus this excludes hidden/archived/pending-deletion notes;
-/// every mode excludes PIN-locked and `exclude_from_search` notes, by their own flags or their
-/// categories' (see [`CategoryPrivacyFlags::note_is_searchable_in`]).
+/// Build an uncached search engine over the book's *searchable* notes for `visibility` (see
+/// [`searchable_notes`]). The `Active` corpus is served by [`SearchCorpusCache`] instead.
 fn engine_for(
     book: &Book,
     visibility: NoteVisibility,
 ) -> CoreResult<(SearchEngine, EmbeddingCoverage)> {
-    let notes = searchable_notes(book, visibility)?;
+    let notes = searchable_notes(book, visibility, &category_privacy_flags(book)?)?;
     let loaded = load_embedding_corpus(book, &notes)?;
     Ok((
         SearchEngine::build_from_vectors(notes, loaded.vectors, &book.config),
@@ -41,10 +40,15 @@ fn engine_for(
     ))
 }
 
-/// The book's searchable notes for a given visibility, sorted by id — the shared prelude for both
-/// [`engine_for`] and coverage-only callers.
-fn searchable_notes(book: &Book, visibility: NoteVisibility) -> CoreResult<Vec<Note>> {
-    let category_privacy = category_privacy_flags(book)?;
+/// The book's searchable notes for a given visibility, sorted by id. For the default `Active`
+/// corpus this excludes hidden/archived/pending-deletion notes; every mode excludes PIN-locked and
+/// `exclude_from_search` notes, by their own flags or their categories' (see
+/// [`CategoryPrivacyFlags::note_is_searchable_in`]).
+pub(crate) fn searchable_notes(
+    book: &Book,
+    visibility: NoteVisibility,
+    category_privacy: &CategoryPrivacyFlags,
+) -> CoreResult<Vec<Note>> {
     let mut notes: Vec<Note> = book
         .store
         .read_all_notes()?
@@ -63,25 +67,38 @@ pub fn category_privacy_flags(book: &Book) -> CoreResult<CategoryPrivacyFlags> {
 
 pub(crate) use crate::search::category_privacy::unreadable_category_names_from_last_scan;
 
-/// Full search: exact + BM25 + vector fused with RRF, optionally narrowed by `filter`.
-pub fn search(book: &Book, query: &str, filter: &SearchFilter) -> CoreResult<SearchResults> {
+/// Full search: exact + FTS + vector fused with RRF, optionally narrowed by `filter`.
+pub fn search(
+    book: &Book,
+    cache: &SearchCorpusCache,
+    query: &str,
+    filter: &SearchFilter,
+) -> CoreResult<SearchResults> {
     let query_embedding = try_select_embedder(book.models_root(), &book.config.embedding)
         .and_then(|provider| provider.try_embed_query(query))
         .ok();
-    search_with_query_embedding(book, query, filter, query_embedding.as_ref())
+    search_with_query_embedding(book, cache, query, filter, query_embedding.as_ref())
 }
 
 pub fn search_with_query_embedding(
     book: &Book,
+    cache: &SearchCorpusCache,
     query: &str,
     filter: &SearchFilter,
     query_embedding: Option<&Embedding>,
 ) -> CoreResult<SearchResults> {
     let started = std::time::Instant::now();
-    let (engine, _) = engine_for(book, filter.visibility)?;
     let mut index = SqliteSearchIndex::open(&layout::derived_dir(&book.root))?;
-    index.rebuild_from_engine(&engine)?;
-    let mut results = index.search(&engine, query, filter, query_embedding)?;
+    let mut results = if filter.visibility == NoteVisibility::Active {
+        let cached = cache.engine(book)?;
+        // The index is rewritten only when the cached engine's content changed.
+        index.rebuild_from_engine_for_generation(cached.engine(), cached.generation())?;
+        index.search(cached.engine(), query, filter, query_embedding)?
+    } else {
+        let (engine, _) = engine_for(book, filter.visibility)?;
+        index.rebuild_from_engine(&engine)?;
+        index.search(&engine, query, filter, query_embedding)?
+    };
     // A hidden category is left out of the facet list (decision 8); its notes still match.
     let category_privacy = category_privacy_flags(book)?;
     results
@@ -97,21 +114,27 @@ pub fn search_with_query_embedding(
 }
 
 /// Notes related to `id` for the related carousel (vector neighbors, category-upweighted).
-pub fn related_notes(book: &Book, id: &str) -> CoreResult<Vec<RelatedNote>> {
-    Ok(engine_for(book, NoteVisibility::Active)?.0.related(id))
+pub fn related_notes(
+    book: &Book,
+    cache: &SearchCorpusCache,
+    id: &str,
+) -> CoreResult<Vec<RelatedNote>> {
+    Ok(cache.engine(book)?.engine().related(id))
 }
 
 /// Embedding health report: near-duplicates, blind spots, notes with no text, and notes awaiting
 /// embedding. The corpus is the searchable notes, so a note that may not have search artifacts
 /// (locked, excluded, or withheld by a category) is never listed as awaiting.
-pub fn embedding_diagnostics(book: &Book) -> CoreResult<EmbeddingDiagnostics> {
-    Ok(engine_for(book, NoteVisibility::Active)?.0.diagnostics())
+pub fn embedding_diagnostics(
+    book: &Book,
+    cache: &SearchCorpusCache,
+) -> CoreResult<EmbeddingDiagnostics> {
+    Ok(cache.engine(book)?.engine().diagnostics())
 }
 
 pub fn embedding_coverage(book: &Book) -> CoreResult<EmbeddingCoverage> {
-    // Coverage only needs the loaded vector corpus, not a built engine — skip the BM25 index and
-    // per-doc lowercasing that `engine_for`/`SearchEngine::build_from_vectors` would otherwise do.
-    let notes = searchable_notes(book, NoteVisibility::Active)?;
+    // Coverage only needs the loaded vector corpus, not a built engine.
+    let notes = searchable_notes(book, NoteVisibility::Active, &category_privacy_flags(book)?)?;
     Ok(load_embedding_corpus(book, &notes)?.coverage)
 }
 
@@ -258,7 +281,13 @@ mod tests {
         );
         add(&book, "Garden", "roses and compost", &["garden"]);
 
-        let results = search(&book, "breaker panel", &SearchFilter::default()).unwrap();
+        let results = search(
+            &book,
+            &SearchCorpusCache::default(),
+            "breaker panel",
+            &SearchFilter::default(),
+        )
+        .unwrap();
         assert_eq!(results.hits[0].title, "Kitchen");
         assert!(results.facets.iter().any(|f| f.category == "electrical"));
         assert!(layout::derived_dir(&book.root)
@@ -274,10 +303,15 @@ mod tests {
         n.metadata.lifecycle.archived = true;
         update_note(&book, n).unwrap();
 
-        assert!(search(&book, "breaker panel", &SearchFilter::default())
-            .unwrap()
-            .hits
-            .is_empty());
+        assert!(search(
+            &book,
+            &SearchCorpusCache::default(),
+            "breaker panel",
+            &SearchFilter::default()
+        )
+        .unwrap()
+        .hits
+        .is_empty());
     }
 
     #[test]
@@ -289,10 +323,15 @@ mod tests {
         let n = update_note(&book, n).unwrap();
 
         // Absent from search results...
-        assert!(search(&book, "breaker panel", &SearchFilter::default())
-            .unwrap()
-            .hits
-            .is_empty());
+        assert!(search(
+            &book,
+            &SearchCorpusCache::default(),
+            "breaker panel",
+            &SearchFilter::default()
+        )
+        .unwrap()
+        .hits
+        .is_empty());
         // ...but still listed in default views (not hidden).
         let listed = crate::app::commands::list_notes(&book).unwrap();
         assert!(listed.iter().any(|note| note.id == n.id));
@@ -311,11 +350,18 @@ mod tests {
         let trashed = update_note(&book, trashed).unwrap();
         request_deletion(&book, &trashed.id).unwrap();
 
-        let active = search(&book, "breaker panel", &SearchFilter::default()).unwrap();
+        let active = search(
+            &book,
+            &SearchCorpusCache::default(),
+            "breaker panel",
+            &SearchFilter::default(),
+        )
+        .unwrap();
         assert!(active.hits.is_empty());
 
         let archived = search(
             &book,
+            &SearchCorpusCache::default(),
             "breaker panel",
             &SearchFilter {
                 visibility: NoteVisibility::Archived,
@@ -328,6 +374,7 @@ mod tests {
 
         let trash = search(
             &book,
+            &SearchCorpusCache::default(),
             "breaker panel",
             &SearchFilter {
                 visibility: NoteVisibility::Trash,
@@ -359,9 +406,15 @@ mod tests {
         crate::embeddings::repository::write_test_sidecars(&book, &notes);
 
         // Resolve the id of Compost A.
-        let hits = search(&book, "Compost A", &SearchFilter::default()).unwrap();
+        let hits = search(
+            &book,
+            &SearchCorpusCache::default(),
+            "Compost A",
+            &SearchFilter::default(),
+        )
+        .unwrap();
         let id = &hits.hits[0].note_id;
-        let related = related_notes(&book, id).unwrap();
+        let related = related_notes(&book, &SearchCorpusCache::default(), id).unwrap();
         assert!(related.iter().any(|r| r.title == "Compost B"));
     }
 
@@ -413,11 +466,23 @@ mod tests {
             .collect::<Result<Vec<_>, _>>()
             .unwrap();
 
-        let first = search(&book, "compost", &SearchFilter::default()).unwrap();
+        let first = search(
+            &book,
+            &SearchCorpusCache::default(),
+            "compost",
+            &SearchFilter::default(),
+        )
+        .unwrap();
         let id = first.hits[0].note_id.clone();
-        let _ = search(&book, "compost", &SearchFilter::default()).unwrap();
-        let _ = related_notes(&book, &id).unwrap();
-        let _ = embedding_diagnostics(&book).unwrap();
+        let _ = search(
+            &book,
+            &SearchCorpusCache::default(),
+            "compost",
+            &SearchFilter::default(),
+        )
+        .unwrap();
+        let _ = related_notes(&book, &SearchCorpusCache::default(), &id).unwrap();
+        let _ = embedding_diagnostics(&book, &SearchCorpusCache::default()).unwrap();
 
         let after = paths
             .iter()

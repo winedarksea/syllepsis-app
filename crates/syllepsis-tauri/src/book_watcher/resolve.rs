@@ -4,6 +4,7 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
+use syllepsis_core::app::search_cache::CacheScope;
 use syllepsis_core::error::CoreResult;
 use syllepsis_core::id::NoteId;
 use syllepsis_core::storage::Book;
@@ -17,9 +18,13 @@ pub(super) struct ExternalChangeResolution {
     pub(super) note_files_changed: bool,
     /// Notes whose file another program created, edited, renamed or deleted.
     pub(super) changed_note_ids: BTreeSet<String>,
+    /// A changed note file whose note could not be told (neither indexed nor named by its id).
+    pub(super) unidentified_note_file_changed: bool,
     /// A sidecar changed, from this app's worker or a sync pull: derived caches are stale, but
     /// nothing needs embedding and no view needs reloading for it.
     pub(super) embedding_sidecar_changed: bool,
+    /// File stems of the changed sidecars (`_embeddings/{ulid}.svec`): the notes they belong to.
+    pub(super) changed_sidecar_note_ulids: BTreeSet<String>,
     /// An external category or config edit: every note's effective flags may have changed.
     pub(super) book_wide_change: bool,
     /// `(kind, relative path)` entries for the sync activity log.
@@ -29,6 +34,21 @@ pub(super) struct ExternalChangeResolution {
 impl ExternalChangeResolution {
     pub(super) fn is_empty(&self) -> bool {
         !self.note_files_changed && !self.embedding_sidecar_changed && !self.book_wide_change
+    }
+
+    /// What derived caches must drop: the changed notes and sidecars, or everything after a
+    /// category/config edit or a note file whose note is unknown.
+    pub(super) fn derived_cache_scope(&self) -> CacheScope {
+        if self.book_wide_change || self.unidentified_note_file_changed {
+            return CacheScope::All;
+        }
+        match CacheScope::for_note_ids(self.changed_note_ids.iter().map(String::as_str)) {
+            CacheScope::Notes(mut note_ulids) => {
+                note_ulids.extend(self.changed_sidecar_note_ulids.iter().cloned());
+                CacheScope::Notes(note_ulids)
+            }
+            CacheScope::All => CacheScope::All,
+        }
     }
 }
 
@@ -41,7 +61,17 @@ pub(super) fn resolve_external_changes(
     for relative_path in relative_paths {
         match classify_book_relative_path(relative_path) {
             WatchedPathKind::Ignored | WatchedPathKind::Other => {}
-            WatchedPathKind::EmbeddingSidecar => resolution.embedding_sidecar_changed = true,
+            WatchedPathKind::EmbeddingSidecar => {
+                resolution.embedding_sidecar_changed = true;
+                if let Some(stem) = Path::new(relative_path)
+                    .file_stem()
+                    .and_then(|stem| stem.to_str())
+                {
+                    resolution
+                        .changed_sidecar_note_ulids
+                        .insert(stem.to_string());
+                }
+            }
             WatchedPathKind::BookWideFile => {
                 if !is_own_write(book, relative_path) {
                     resolution.book_wide_change = true;
@@ -78,8 +108,11 @@ pub(super) fn resolve_external_changes(
             .store
             .note_id_at_relative_path(relative_path)
             .or_else(|| note_id_from_file_name(relative_path));
-        if let Some(note_id) = note_id {
-            resolution.changed_note_ids.insert(note_id.to_string());
+        match note_id {
+            Some(note_id) => {
+                resolution.changed_note_ids.insert(note_id.to_string());
+            }
+            None => resolution.unidentified_note_file_changed = true,
         }
     }
     Ok(resolution)

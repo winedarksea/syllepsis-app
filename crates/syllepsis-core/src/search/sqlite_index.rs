@@ -40,9 +40,30 @@ impl SqliteSearchIndex {
         SqliteSearchIndex::open(derived_dir).map(Some)
     }
 
+    /// Rewrite the index from `engine` unless it already holds the same content, judged by
+    /// hashing every document and vector.
     pub fn rebuild_from_engine(&mut self, engine: &SearchEngine) -> CoreResult<()> {
-        let snapshot_hash = engine_snapshot_hash(engine);
-        let existing_hash = self
+        let snapshot_key = engine_snapshot_hash(engine);
+        self.rebuild_unless_snapshot_key_matches(engine, &snapshot_key)
+    }
+
+    /// Rewrite the index from a cached engine unless it was last written from the same cache
+    /// `generation`, skipping the whole-corpus hash. Generations are never reused (see
+    /// `app::search_cache`), and the `gen:` prefix keeps them apart from content hashes.
+    pub fn rebuild_from_engine_for_generation(
+        &mut self,
+        engine: &SearchEngine,
+        generation: &str,
+    ) -> CoreResult<()> {
+        self.rebuild_unless_snapshot_key_matches(engine, &format!("gen:{generation}"))
+    }
+
+    fn rebuild_unless_snapshot_key_matches(
+        &mut self,
+        engine: &SearchEngine,
+        snapshot_key: &str,
+    ) -> CoreResult<()> {
+        let existing_key = self
             .conn
             .query_row(
                 "SELECT value FROM search_meta WHERE key = 'snapshot_hash'",
@@ -50,7 +71,7 @@ impl SqliteSearchIndex {
                 |row| row.get::<_, String>(0),
             )
             .ok();
-        if existing_hash.as_deref() == Some(snapshot_hash.as_str()) {
+        if existing_key.as_deref() == Some(snapshot_key) {
             return Ok(());
         }
         let tx = self.conn.transaction()?;
@@ -106,7 +127,7 @@ impl SqliteSearchIndex {
         }
         tx.execute(
             "INSERT OR REPLACE INTO search_meta(key, value) VALUES ('snapshot_hash', ?1)",
-            params![snapshot_hash],
+            params![snapshot_key],
         )?;
         tx.commit()?;
         Ok(())
