@@ -1,0 +1,9 @@
+<svg version="1.1" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300" width="400" height="300">
+<!-- svg-source:excalidraw -->
+<rect x="0" y="0" width="400" height="300" fill="#ffffff"></rect>
+<g stroke-linecap="round"><path d="M40 60 L180 60 L180 160 L40 160 Z" stroke="#1e1e1e" stroke-width="2" fill="#a5d8ff"></path></g>
+<g stroke-linecap="round"><ellipse cx="290" cy="110" rx="70" ry="50" stroke="#1e1e1e" stroke-width="2" fill="#ffc9c9"></ellipse></g>
+<g stroke-linecap="round"><path d="M180 110 C200 108, 210 112, 220 110" stroke="#1e1e1e" stroke-width="2" fill="none"></path>
+<path d="M210 103 L220 110 L210 117" stroke="#1e1e1e" stroke-width="2" fill="none"></path></g>
+<g stroke-linecap="round"><path d="M60 230 Q200 190 340 240" stroke="#2f9e44" stroke-width="4" fill="none"></path></g>
+</svg>

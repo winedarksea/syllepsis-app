@@ -44,6 +44,31 @@ reliable Rust binding is available, with the vector width pinned to the active m
 - Long full notes retain exact tokenizer IDs from the beginning and end, sharing the remaining 2,048-token
   budget after the document prompt and title.
 
+### EmbeddingGemma 2 adoption measurements (2026-12)
+
+Measured with `scripts/model-reference/embeddinggemma2_reference.py` (onnxruntime 1.32, CPU, Apple
+M-series, 8 cores) against `onnx-community/embeddinggemma-2-ONNX@daa72c5` and the transformers reference
+`google/embeddinggemma-2@f9972ac`. Golden fixtures: `crates/syllepsis-core/tests/fixtures/embeddinggemma2/`.
+
+- **Graphs (S1).** The text graph takes `input_ids`, `attention_mask` and required `image_features`,
+  `video_features`, `audio_features` (`[n, 512]`, zero rows when unused); it outputs an already normalized
+  `sentence_embedding` (768). The vision encoder takes `pixel_values` `[1, max_patches, 768]` and
+  `pixel_position_ids` (padding `-1`) and returns `image_features` `[soft_tokens, 512]` with padding already
+  dropped. The pinned `ort` 2.0.0-rc.12 loads and runs both.
+- **Token layout (S2).** The tokenizer frames every encode as `<bos> … <eos>`. Images are
+  `<bos> <boi> <image>×n <eoi> <eos>` with no prompt prefix (ids 2, 255999, 258880, 258882, 1).
+- **Padding (S4).** Right padding does not leak: padded vs solo cosine 1.0000000 (max diff 9e-8).
+- **Quantization (S6, worst-case cosine to fp32, 40 texts / 20 image runs).** q4: text 0.972, vision 0.975.
+  int8 (`*_quantized`): text 0.9999, vision 0.990. Below the 0.99 bar for q4, so int8 ships.
+- **Latency and peak RSS (S5, int8, CPU).** Text 512 / 2,048 / 4,096 / 8,192 tokens: 0.9 s / 4.8 s / 15 s /
+  74 s, 0.6 / 1.8 / 4.1 / 6.1 GB. Vision 140 / 280 / 560 / 1,120 soft tokens: 3.3 s / 6.7 s / 17 s / 45 s,
+  0.5 / 0.7 / 1.1 / 1.8 GB. No length met the 1.5 s bar for a default above 2,048 tokens, so
+  `max_document_tokens` defaults to 2,048. CoreML cannot run the text graph (it rejects zero-row inputs) and
+  ran the vision encoder slower than CPU, so the provider list stays CUDA / DirectML.
+- **Modality gap (S7, 256 dims).** Caption query → its image 0.77–0.82 (top-1 5/5), → other images 0.57–0.71;
+  caption document → image 0.76–0.83; image ↔ image 0.70–0.81; document ↔ document 0.71–0.82. Image vectors sit
+  in the same range as text, so `related_minimum_similarity` (0.3) needs no image-specific floor.
+
 ### Category Vectors
 A category's vector is computed as an average of its member notes' vectors. This enables category-to-category similarity (duplicate/near-duplicate category detection) and the category upweighting used in the [related carousel](ui-views.md#related-carousel).
 
