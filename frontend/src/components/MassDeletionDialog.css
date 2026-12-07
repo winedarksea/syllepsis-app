@@ -1,0 +1,102 @@
+.mdd-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: grid;
+  place-items: center;
+  padding: var(--sp-6);
+  background: rgba(0, 0, 0, 0.36);
+}
+
+.mdd-panel {
+  width: min(480px, 100%);
+  max-height: min(80vh, 640px);
+  overflow: auto;
+  display: grid;
+  gap: var(--sp-3);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  padding: var(--sp-5);
+  box-shadow: var(--shadow-lg, 0 18px 60px rgba(0, 0, 0, 0.24));
+}
+
+.mdd-panel h2 {
+  margin: 0;
+  font-size: var(--font-size-xl);
+  color: var(--color-heading);
+}
+
+.mdd-facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: var(--sp-1) var(--sp-3);
+  margin: 0;
+  font-size: var(--font-size-sm);
+}
+
+.mdd-facts dt {
+  color: var(--color-text-secondary);
+}
+
+.mdd-facts dd {
+  margin: 0;
+  color: var(--color-text);
+  overflow-wrap: anywhere;
+}
+
+.mdd-reason,
+.mdd-hint {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-secondary);
+}
+
+.mdd-paths {
+  font-size: var(--font-size-sm);
+  color: var(--color-text);
+}
+
+.mdd-paths ul {
+  max-height: 240px;
+  overflow: auto;
+  margin: var(--sp-2) 0 0;
+  padding-left: var(--sp-4);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  overflow-wrap: anywhere;
+}
+
+.mdd-error {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-error);
+}
+
+.mdd-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--sp-2);
+}
+
+.mdd-actions button {
+  font-size: var(--font-size-sm);
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+  cursor: pointer;
+}
+
+.mdd-actions button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.mdd-actions .mdd-danger {
+  color: var(--color-text-inverse);
+  background: var(--color-error);
+  border-color: var(--color-error);
+}

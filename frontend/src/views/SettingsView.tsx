@@ -19,6 +19,10 @@ import { useNumberFieldErrors } from './settings/numberFields';
 import { SETTING_NUMBER_RANGES } from './settings/settingsNumberRanges';
 import { useBookConfig } from './settings/useBookConfig';
 import type { SaveConfigSection } from './settings/useBookConfig';
+import { ForgetSyncStateButton } from './settings/ForgetSyncStateButton';
+import {
+  describeSyncPassFailure, routeSyncPassRejection, useMassDeletionRefusalStore,
+} from '../lib/massDeletionRefusalStore';
 import { useStore } from '../lib/store';
 import type { ThemePref } from '../lib/store';
 import type {
@@ -1281,6 +1285,7 @@ function DeviceCloudSyncPanel({ onError }: { onError: (m: string) => void }) {
   }, [onError]);
 
   const disconnectCloud = useCallback(async (provider: string) => {
+    useMassDeletionRefusalStore.getState().discardPendingRefusal();
     setBusy(provider);
     try {
       const status = await api.disconnectCloudSyncProvider(provider);
@@ -1359,6 +1364,7 @@ function SyncPanel({ value, saveConfig, onSaved, onError }: {
     // below, so we only kick it off here and let busy clear when the event lands.
     setBusy(provider);
     setCloudFeedback((current) => ({ ...current, [provider]: 'Syncing to cloud...' }));
+    const bookPathAtStart = useStore.getState().book?.path ?? null;
     try {
       await api.syncManagedCloudNow(provider);
     } catch (e) {
@@ -1368,7 +1374,8 @@ function SyncPanel({ value, saveConfig, onSaved, onError }: {
         return next;
       });
       setBusy(null);
-      onError(String(e));
+      if (routeSyncPassRejection(e, { kind: 'cloud', provider }, bookPathAtStart)) return;
+      onError(describeSyncPassFailure(e));
     }
   }, [onError]);
 
@@ -1392,10 +1399,17 @@ function SyncPanel({ value, saveConfig, onSaved, onError }: {
         onError(event.payload);
       }),
       listen<CloudSyncFinished>('cloud-sync-finished', (event) => {
-        const { provider, report, error } = event.payload;
+        const { provider, report, error, mass_deletion_refusal } = event.payload;
         // Only react to syncs the user kicked off from this panel (busy === provider); background
         // and note-finished syncs also emit this event but should not steal the UI.
         setBusy((current) => (current === provider ? null : current));
+        if (mass_deletion_refusal) {
+          // The mass-deletion dialog carries the detail and the choice, so this is not an error here.
+          setCloudFeedback((current) => (
+            current[provider] ? { ...current, [provider]: 'Sync paused until you confirm the deletions.' } : current
+          ));
+          return;
+        }
         if (error) {
           setCloudFeedback((current) => {
             const next = { ...current };
@@ -1448,6 +1462,7 @@ function SyncPanel({ value, saveConfig, onSaved, onError }: {
   }, [onError]);
 
   const disconnectCloud = useCallback(async (provider: string) => {
+    useMassDeletionRefusalStore.getState().discardPendingRefusal();
     setBusy(provider);
     try {
       const disconnectedStatus = await api.disconnectCloudSyncProvider(provider);
@@ -1465,6 +1480,8 @@ function SyncPanel({ value, saveConfig, onSaved, onError }: {
   }, [onError]);
 
   const activateCloud = useCallback(async (provider: string) => {
+    // Switching the notebook's sync provider makes any pending mass-deletion refusal stale.
+    useMassDeletionRefusalStore.getState().discardPendingRefusal();
     setBusy(provider);
     try {
       const status = await api.activateCloudSyncProvider(provider);
@@ -1539,6 +1556,7 @@ function SyncPanel({ value, saveConfig, onSaved, onError }: {
                 </button>
                 <button className="sv-btn" disabled={busy === provider.provider} onClick={() => disconnectCloud(provider.provider)}>Disconnect saved</button>
               </div>
+              <ForgetSyncStateButton provider={provider.provider} displayName={provider.display_name} onError={onError} />
               {dirty && status?.active_for_current_book && (
                 <p className="sv-connection-feedback warning">Save sync settings before cloud sync.</p>
               )}

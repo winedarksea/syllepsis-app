@@ -2,6 +2,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import { useStore } from '../lib/store';
 import { api } from '../lib/api';
+import {
+  describeSyncPassFailure,
+  routeSyncPassRejection,
+} from '../lib/massDeletionRefusalStore';
 import type { Category, ClassificationKind, CloudSyncFinished, ObjectType } from '../types';
 import type { SignatureSlot } from '../theme/themes';
 import { Icon } from './Icon';
@@ -104,10 +108,13 @@ export function Sidebar({
     let unlisten: (() => void) | undefined;
     let disposed = false;
     listen<CloudSyncFinished>('cloud-sync-finished', (event) => {
-      const { provider, report, error } = event.payload;
+      const { provider, report, error, mass_deletion_refusal } = event.payload;
       if (provider !== activeProvider) return;
       setSyncing(false);
-      if (error) {
+      if (mass_deletion_refusal) {
+        // The mass-deletion dialog carries the detail and the choice; nothing was synced.
+        showSyncMsg('Sync paused until you confirm the deletions');
+      } else if (error) {
         showSyncMsg(`Sync error: ${error}`);
       } else if (report) {
         const total = report.pushed.length + report.pulled.length + report.merged.length;
@@ -126,6 +133,7 @@ export function Sidebar({
   const handleSync = useCallback(async () => {
     if (syncing) return;
     setSyncing(true);
+    const bookPathAtStart = useStore.getState().book?.path ?? null;
     try {
       if (syncMode === 'cloud' && activeProvider) {
         await api.syncManagedCloudNow(activeProvider);
@@ -141,7 +149,8 @@ export function Sidebar({
       }
     } catch (e) {
       setSyncing(false);
-      showSyncMsg(String(e));
+      if (syncMode === 'cloud' && activeProvider && routeSyncPassRejection(e, { kind: 'cloud', provider: activeProvider }, bookPathAtStart)) return;
+      showSyncMsg(describeSyncPassFailure(e));
     }
   }, [syncing, syncMode, activeProvider, showSyncMsg]);
 

@@ -26,6 +26,7 @@ import { Editor } from './editor/Editor';
 import { Icon } from './components/Icon';
 import { LlmJobTray } from './components/LlmJobTray';
 import { UnlockPinModal } from './components/UnlockPinModal';
+import { MassDeletionDialog } from './components/MassDeletionDialog';
 import { UnsavedEditNotice } from './editor/unsavedEditRecovery';
 import { WorkspaceNoticeBanner } from './WorkspaceNoticeBanner';
 import { DismissibleErrorBanner, NoteLoadIssuesBanner } from './workspaceBanners';
@@ -162,6 +163,7 @@ export function Workspace() {
   return (
     <div className={workspaceClassName}>
       <UnlockPinModal />
+      <MassDeletionDialog />
       <Sidebar
         onNewNote={handleNewNote}
         onImportImage={handleImportImage}
