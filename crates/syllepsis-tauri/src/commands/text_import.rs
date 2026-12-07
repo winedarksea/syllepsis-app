@@ -71,6 +71,7 @@ pub fn commit_text_import(
 ) -> Result<TextImportReport, String> {
     with_book!(state, book, {
         let report = app::commit_text_import(book, request).map_err(|e| e.to_string())?;
+        crate::commands::publish::refresh_git_exclusion_after_flag_change(book)?;
         let _ = state.local_ai.enqueue_all_stale(book, false);
         Ok(report)
     })

@@ -13,6 +13,7 @@ pub fn sync_to_folder(state: State<AppState>, remote_path: String) -> Result<Syn
     with_book!(state, book, {
         let report = app::sync_to_local_folder(book, &remote_path).map_err(|e| e.to_string())?;
         book.store.refresh().map_err(|e| e.to_string())?;
+        crate::commands::publish::refresh_git_exclusion_after_flag_change(book)?;
         // A pass can change categories, config and many notes at once.
         state.local_ai.invalidate_cached_books();
         let _ = state.local_ai.enqueue_all_stale(book, false);

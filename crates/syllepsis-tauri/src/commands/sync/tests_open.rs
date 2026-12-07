@@ -1,4 +1,6 @@
 use super::*;
+use syllepsis_core::model::ObjectType;
+use syllepsis_core::storage::layout;
 use syllepsis_core::sync::NoLocalApplyGate;
 use tempfile::tempdir;
 
@@ -165,5 +167,48 @@ fn cloud_download_writes_nested_files_inside_the_local_notebook_folder() {
     assert_eq!(
         fs::read(local_root.join("Ideas").join("first.md")).unwrap(),
         b"note"
+    );
+}
+
+#[test]
+fn open_time_sync_pass_refreshes_the_git_exclusion_for_a_private_note() {
+    let temp = tempdir().unwrap();
+    let root = temp.path().join("Field-Notes");
+    let book = Book::create(&root, "Field Notes").unwrap();
+    let git_ready = std::process::Command::new("git")
+        .args(["init", "-q"])
+        .current_dir(&root)
+        .status()
+        .is_ok_and(|status| status.success());
+    if !git_ready {
+        return; // no git on this machine
+    }
+    // Saved straight to disk, so the gitignore block is stale until the pass refreshes it.
+    let mut note = book.new_note(ObjectType::Note, "diary").unwrap();
+    note.body = "secret".into();
+    note.metadata.lifecycle.exclude_from_publish = true;
+    book.save_note(&note).unwrap();
+    let note_file = layout::note_filename(&note.id);
+    let gitignore_path = root.join(".gitignore");
+    let before = fs::read_to_string(&gitignore_path).unwrap_or_default();
+    assert!(
+        !before.contains(&note_file),
+        "precondition: note not yet withheld"
+    );
+    let remote_dir = temp.path().join("remote");
+    fs::create_dir_all(&remote_dir).unwrap();
+
+    let outcome = sync_existing_local_book_on_open(&book, Arc::new(NoLocalApplyGate), || {
+        let remote =
+            syllepsis_core::sync::LocalFolderSync::open(&remote_dir).map_err(|e| e.to_string())?;
+        Ok(Box::new(remote) as Box<dyn SyncProvider>)
+    })
+    .unwrap();
+
+    assert_eq!(outcome, OpenTimeSyncOutcome::Synced);
+    let gitignore = fs::read_to_string(&gitignore_path).unwrap_or_default();
+    assert!(
+        gitignore.contains(&note_file),
+        "open-time sync left the private note out of the git exclusion: {gitignore}"
     );
 }

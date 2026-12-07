@@ -364,6 +364,7 @@ pub fn import_image_object(
             title.as_deref(),
         )
         .map_err(|e| e.to_string())?;
+        refresh_git_exclusion_after_flag_change(book)?;
         let _ = state
             .local_ai
             .enqueue_note(book, imported.id.clone(), false);
@@ -397,6 +398,7 @@ pub fn create_drawing(state: State<AppState>, title: String) -> Result<NoteDto, 
     with_book!(state, book, {
         let dto = syllepsis_core::app::image_assets::create_drawing_object(book, &title)
             .map_err(|e| e.to_string())?;
+        refresh_git_exclusion_after_flag_change(book)?;
         let _ = state.local_ai.enqueue_note(book, dto.id.clone(), false);
         state.invalidate_derived_caches(CacheScope::for_note_ids([dto.id.as_str()]));
         Ok(dto)

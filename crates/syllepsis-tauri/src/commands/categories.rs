@@ -32,7 +32,10 @@ pub fn create_category(state: State<AppState>, category: Category) -> Result<(),
 #[tauri::command]
 pub fn delete_category(state: State<AppState>, name: String) -> Result<(), String> {
     with_book!(state, book, {
-        app::delete_category(book, &name).map_err(|e| e.to_string())
+        app::delete_category(book, &name).map_err(|e| e.to_string())?;
+        // Withholding is inherited through category structure, so re-derive it after the change.
+        crate::commands::publish::refresh_git_exclusion_after_flag_change(book)?;
+        Ok(())
     })
 }
 

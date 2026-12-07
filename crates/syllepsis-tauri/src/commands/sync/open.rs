@@ -207,6 +207,7 @@ pub(super) fn sync_existing_local_book_on_open(
     .with_local_apply_gate(local_apply_gate)
     .sync()
     .map_err(|e| e.to_string())?;
+    crate::commands::publish::refresh_git_exclusion_after_flag_change(book)?;
     Ok(OpenTimeSyncOutcome::Synced)
 }
 
