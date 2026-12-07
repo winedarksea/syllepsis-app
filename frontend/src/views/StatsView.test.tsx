@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { StatsView } from './StatsView';
-import type { BookStats, LocalAiDevicePolicy, LocalAiStatus } from '../types';
+import type { BookStats, LocalAiDevicePolicy, LocalAiStatus, LocalModelAvailability } from '../types';
 
 const apiMocks = vi.hoisted(() => ({
   bookStats: vi.fn(),
@@ -25,7 +25,28 @@ const devicePolicy: LocalAiDevicePolicy = {
   model_idle_unload_seconds: 300,
 };
 
-function localAiStatus(modelCached: boolean): LocalAiStatus {
+const EMBEDDING_MODEL_MIN_RAM_MB = 2560;
+
+function modelAvailability(
+  overrides: { onnxCompiled?: boolean; meetsRamRequirement?: boolean } = {},
+): LocalModelAvailability {
+  return {
+    device_total_ram_mb: 2048,
+    onnx_compiled: overrides.onnxCompiled ?? true,
+    models: [{
+      model_id: 'test-embedding-model',
+      display_name: 'Test embedder',
+      kind: 'embedding',
+      min_ram_mb: EMBEDDING_MODEL_MIN_RAM_MB,
+      meets_ram_requirement: overrides.meetsRamRequirement ?? true,
+    }],
+  };
+}
+
+function localAiStatus(
+  modelCached: boolean,
+  availability: LocalModelAvailability = modelAvailability(),
+): LocalAiStatus {
   return {
     worker: {
       current_job: null,
@@ -48,6 +69,7 @@ function localAiStatus(modelCached: boolean): LocalAiStatus {
     },
     embedding_model_id: 'test-embedding-model',
     embedding_model_cached: modelCached,
+    model_availability: availability,
   };
 }
 
@@ -62,8 +84,8 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-async function openLocalAiTab(modelCached: boolean) {
-  apiMocks.localAiStatus.mockResolvedValue(localAiStatus(modelCached));
+async function openLocalAiTab(modelCached: boolean, availability?: LocalModelAvailability) {
+  apiMocks.localAiStatus.mockResolvedValue(localAiStatus(modelCached, availability));
   render(<StatsView />);
   fireEvent.click(screen.getByRole('button', { name: 'Local AI' }));
   return screen.findByRole('button', {
@@ -89,5 +111,21 @@ describe('StatsView Local AI action', () => {
 
     expect((await screen.findByRole('alert')).textContent).toContain('queue locked');
     expect((screen.getByRole('button', { name: 'Queue stale embeddings' }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('disables the download and names the RAM floor on a device that cannot hold the model', async () => {
+    const button = await openLocalAiTab(false, modelAvailability({ meetsRamRequirement: false }));
+
+    expect((button as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText(/Not available on this device \(needs 2\.5 GB RAM\)/)).toBeTruthy();
+    fireEvent.click(button);
+    expect(apiMocks.downloadBuiltinModel).not.toHaveBeenCalled();
+  });
+
+  it('disables the download when the build has no local model runtime', async () => {
+    const button = await openLocalAiTab(false, modelAvailability({ onnxCompiled: false }));
+
+    expect((button as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText(/Not included in this build/)).toBeTruthy();
   });
 });

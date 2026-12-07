@@ -57,6 +57,18 @@ pub enum CoreError {
     #[error("model error: {0}")]
     Model(String),
 
+    /// The device has less total RAM than the model's `min_ram_mb`, so it was neither downloaded
+    /// nor loaded. Separate from [`CoreError::Model`] so the UI can say "not available on this
+    /// device" rather than "not downloaded" (see `onnx/device_memory.rs`).
+    #[error(
+        "model error: {model_id} needs {required_mb} MB of RAM but this device has {device_mb} MB"
+    )]
+    InsufficientDeviceMemory {
+        model_id: String,
+        required_mb: u64,
+        device_mb: u64,
+    },
+
     /// A sync or CRDT operation failed: a cloud-storage provider I/O error, a CRDT
     /// merge/snapshot (de)serialization failure, or sync-state bookkeeping (Phase 4).
     #[error("sync error: {0}")]

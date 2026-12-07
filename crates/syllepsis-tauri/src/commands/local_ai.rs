@@ -20,6 +20,9 @@ pub struct LocalAiStatus {
     pub embedding_coverage: syllepsis_core::embeddings::EmbeddingCoverage,
     pub embedding_model_id: String,
     pub embedding_model_cached: bool,
+    /// Build and device fit of every built-in model, so the status view can explain why the
+    /// embedding model cannot be downloaded instead of offering a download that would fail.
+    pub model_availability: onnx::LocalModelAvailability,
 }
 
 #[tauri::command]
@@ -57,6 +60,7 @@ pub fn local_ai_status(app: AppHandle, state: State<AppState>) -> Result<LocalAi
         embedding_coverage: coverage,
         embedding_model_id,
         embedding_model_cached,
+        model_availability: onnx::local_model_availability(onnx::total_physical_memory_mb()),
     })
 }
 

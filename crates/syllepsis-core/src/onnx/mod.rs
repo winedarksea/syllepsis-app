@@ -20,6 +20,7 @@
 
 mod builtin_models;
 pub mod cache;
+pub mod device_memory;
 pub mod download;
 pub mod execution_provider;
 pub mod manifest;
@@ -36,6 +37,10 @@ pub mod tokenizer;
 use serde::{Deserialize, Serialize};
 
 pub use cache::ModelCache;
+pub use device_memory::{
+    check_model_fits_device_memory, device_meets_ram_requirement, local_model_availability,
+    total_physical_memory_mb, BuiltinModelDeviceFit, LocalModelAvailability, ONNX_RUNTIME_COMPILED,
+};
 pub use download::{download_missing, file_url, plan_download, DownloadItem, ModelFetcher};
 pub use execution_provider::{
     select_execution_provider, ExecutionProvider, ExecutionProviderChoice, Platform,

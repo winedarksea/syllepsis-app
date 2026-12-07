@@ -9,7 +9,7 @@ import type {
   GraphAnalysisRequest, GraphAnalysisResult,
   LlmRouteStatus, QueuedLlmJobRequest, QueuedLlmJobResult,
   CloudLlmConnectionTestResult, CloudLlmModel, CloudLlmProviderDescriptor, CloudLlmProviderSettings,
-  ModelManifest, ModelDownloadReport,
+  ModelManifest, ModelDownloadReport, LocalModelAvailability,
   BuildInfo, BookConfig, PrivacyConfig, SyncConfig, SearchConfig, CleanupConfig, LlmConfig, PublishConfig,
   EmbeddingConfig, LocalAiDevicePolicy, LocalAiStatus,
   GitStatusDto, GitCommandReport, OperationalActivitySummary, NoteSyncActivity,
@@ -200,6 +200,7 @@ export const api = {
     invoke<void>('dismiss_llm_job_result', { jobId }),
   cancelLlmJob: (jobId: string) => invoke<QueuedLlmJobResult>('cancel_llm_job', { jobId }),
   builtinModelManifests: () => invoke<ModelManifest[]>('builtin_model_manifests'),
+  localModelAvailability: () => invoke<LocalModelAvailability>('local_model_availability'),
   downloadBuiltinModel: (modelId: string) =>
     invoke<ModelDownloadReport>('download_builtin_model', { modelId }),
 
