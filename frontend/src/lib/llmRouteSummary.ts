@@ -7,7 +7,7 @@ import type { LlmRouteStatus, LocalModelAvailability } from '../types';
 export const PICK_CLOUD_PROVIDER_HINT = 'Pick a cloud provider under Provider override to run this tool.';
 
 export function llmRouteSummary(
-  route: LlmRouteStatus | undefined,
+  route: LlmRouteStatus | null | undefined,
   availability: LocalModelAvailability | null,
 ): string {
   if (!route) return 'Route unavailable';
