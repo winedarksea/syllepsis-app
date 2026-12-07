@@ -1,5 +1,4 @@
-// Unified settings page (gear icon). Gathers app-level prefs (theme, cloud LLM keys, about) and
-// book-level config (privacy, sync, default model, advanced tuning) into one elegant panel.
+// Settings opened from the book picker or the workspace.
 //
 // Three persistence tiers: theme → localStorage (via the store); cloud API keys → OS keychain
 // (read only for explicit credential actions); book config → _config.yaml via section updaters.
@@ -10,6 +9,7 @@ import { open as openDialog } from '@tauri-apps/plugin-dialog';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { listen } from '@tauri-apps/api/event';
 import { api } from '../lib/api';
+import { SettingsLayout, type SettingsSection } from './settings/SettingsLayout';
 import type { Update } from '@tauri-apps/plugin-updater';
 import { installUpdate } from '../lib/updater';
 import { checkForUpdateReportingFailure } from './settings/updateCheck';
@@ -28,6 +28,7 @@ import {
 import { Field, Toggle } from './settings/SettingsFields';
 import { EmbeddingImageFields } from './settings/EmbeddingImageFields';
 import { ModelUnavailableNotice } from './settings/ModelUnavailableNotice';
+import { modelUnavailableReason } from '../lib/modelAvailability';
 import { useStore } from '../lib/store';
 import type { ThemePref } from '../lib/store';
 import type {
@@ -44,27 +45,11 @@ import {
 } from '../theme/themes';
 import { getIconSet } from '../theme/icons/sets';
 import { Icon } from '../components/Icon';
-import { useThemeStyle } from '../components/useThemeIcons';
 import { PageHeader } from '../components/PageHeader';
 import { CloudLlmModelPicker } from '../components/CloudLlmModelPicker';
 import { usePinLockStore } from '../lib/pinLock';
 import './SettingsView.css';
-
-// Evocative section sub-text, varying by the active theme's flavor language.
-const SUBTITLES = {
-  settings:   { icelandic: 'Stillingar',      latin: 'Ordinatio' },
-  appearance: { icelandic: 'Útlit',           latin: 'Aspectus' },
-  ai:         { icelandic: 'Vélmenni',        latin: 'Machina' },
-  privacy:    { icelandic: 'Vernd',           latin: 'Seclusio' },
-  publishing: { icelandic: 'Útgáfa',          latin: 'Editio' },
-  sync:       { icelandic: 'Samstilling',     latin: 'Concordia' },
-  advanced:   { icelandic: 'Djúpstillingar',  latin: 'Profunda' },
-  book:       { icelandic: 'Bókarstillingar', latin: 'Codex' },
-  plugins:    { icelandic: 'Viðbætur',        latin: 'Additamenta' },
-  api:        { icelandic: 'Leitarviðmót',   latin: 'Retrimentum' },
-  about:      { icelandic: 'Um Syllepsis',    latin: 'De Syllepsi' },
-  delete:     { icelandic: 'Eyða bók',        latin: 'Delere' },
-} as const;
+import './settings/SettingsControls.css';
 
 const THEME_OPTIONS: { value: ThemePref; icon: string; label: string }[] = [
   { value: 'light', icon: 'light_mode', label: 'Light' },
@@ -83,13 +68,11 @@ interface Props {
 
 export function SettingsView({ launchMode = false }: Props) {
   const { book, themePref, setThemePref, closeBook, hideUnsortedBadge, setHideUnsortedBadge } = useStore();
-  const { flavorLang } = useThemeStyle();
   const [build, setBuild] = useState<BuildInfo | null>(null);
   const [descriptors, setDescriptors] = useState<CloudLlmProviderDescriptor[]>([]);
   const [plugins, setPlugins] = useState<PluginDescriptor[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [advancedOpen, setAdvancedOpen] = useState(false);
   const [localAiPolicy, setLocalAiPolicy] = useState<LocalAiDevicePolicy | null>(null);
   const [embeddingModels, setEmbeddingModels] = useState<ModelManifest[]>([]);
   const [localModelAvailability, setLocalModelAvailability] = useState<LocalModelAvailability | null>(null);
@@ -125,28 +108,131 @@ export function SettingsView({ launchMode = false }: Props) {
     onNotice: flash,
     onError: reportError,
   });
+  const configFileError = book && config?.config_file_error;
 
-  return (
-    <div className={`sv-root ${launchMode ? 'sv-modal' : ''}`}>
-      {!launchMode && (
-        <PageHeader
-          title="Settings"
-          secondary={<span className="sv-subtitle">{SUBTITLES.settings[flavorLang]}</span>}
+  const bookSections: SettingsSection[] = book ? [
+    ...(config ? [
+      {
+        id: 'book-ai',
+        title: 'AI defaults',
+        summary: 'Default model and behavior for this book',
+        content: (
+          <LlmDefaultsPanel
+            config={config}
+            providers={descriptors}
+            localModelAvailability={localModelAvailability}
+            saveConfig={saveConfigSection}
+            onSaved={() => { flash('AI defaults saved.'); }}
+            onError={reportConfigSaveError}
+          />
+        ),
+      },
+      {
+        id: 'privacy',
+        title: 'Privacy & PIN',
+        summary: 'Lock private notes and set safety delays',
+        content: (
+          <>
+            <div className="sv-group-card">
+              <PinLockPanel onNotice={flash} onError={reportError} />
+            </div>
+            <div className="sv-group-card">
+              <h4 className="sv-subhead">Lock and confirmation delays</h4>
+              <PrivacyPanel
+                value={config.privacy}
+                saveConfig={saveConfigSection}
+                onSaved={() => { flash('Privacy saved.'); }}
+                onError={reportConfigSaveError}
+              />
+            </div>
+          </>
+        ),
+      },
+      {
+        id: 'sync',
+        title: 'Sync & backup',
+        summary: 'Cloud sync and conflict handling',
+        content: (
+          <SyncPanel
+            value={config.sync}
+            saveConfig={saveConfigSection}
+            onSaved={() => { flash('Sync saved.'); }}
+            onError={reportConfigSaveError}
+          />
+        ),
+      },
+      {
+        id: 'publishing',
+        title: 'Publishing',
+        summary: 'Site title, address, and layout',
+        content: (
+          <PublishPanel
+            value={config.publish}
+            saveConfig={saveConfigSection}
+            onSaved={() => { flash('Publishing settings saved.'); }}
+            onNotice={flash}
+            onError={reportConfigSaveError}
+          />
+        ),
+      },
+      {
+        id: 'advanced',
+        title: 'Advanced',
+        summary: 'Embeddings, search ranking, and retention',
+        content: (
+          <>
+            <div className="sv-group-card">
+              <EmbeddingPanel
+                value={config.embedding}
+                saveConfig={saveConfigSection}
+                models={embeddingModels}
+                localModelAvailability={localModelAvailability}
+                onSaved={() => { flash('Embedding configuration saved.'); }}
+                onError={reportConfigSaveError}
+              />
+            </div>
+            <div className="sv-group-card">
+              <SearchPanel
+                value={config.search}
+                saveConfig={saveConfigSection}
+                onSaved={() => { flash('Search tuning saved.'); }}
+                onError={reportConfigSaveError}
+              />
+            </div>
+            <div className="sv-group-card">
+              <CleanupPanel
+                value={config.cleanup}
+                saveConfig={saveConfigSection}
+                onSaved={() => { flash('Cleanup saved.'); }}
+                onError={reportConfigSaveError}
+              />
+            </div>
+          </>
+        ),
+      },
+    ] : []),
+    {
+      id: 'delete',
+      title: 'Delete Book',
+      summary: 'Permanently remove this book',
+      content: (
+        <DeleteBookPanel
+          bookName={book.name}
+          onDeleted={(report) => announceDeletedBookThenClose(report, closeBook)}
+          onError={reportError}
         />
-      )}
+      ),
+    },
+  ] : [];
 
-      {notice && <div className="sv-notice" onClick={() => setNotice(null)}>{notice}</div>}
-      {error && <SettingsError message={error} onDismiss={() => setError(null)} />}
-      {book && config?.config_file_error && (
-        <p className="sv-error" role="alert">
-          _config.yaml on disk cannot be read, so settings show its last readable version and saves are refused until it is fixed or removed: {config.config_file_error}
-        </p>
-      )}
-
-      <div className="sv-scroll">
-        {/* ── Appearance ── */}
-        <Section title="Appearance" subtitle={SUBTITLES.appearance[flavorLang]}>
-          <Field label="Mode" hint="Follows the system color scheme when set to System.">
+  const deviceSections: SettingsSection[] = [
+    {
+      id: 'appearance',
+      title: 'Appearance',
+      summary: 'Color mode, themes, and sidebar badges',
+      content: (
+        <>
+          <Field label="Color mode" hint="System follows your device’s light or dark mode.">
             <div className="sv-segmented" role="radiogroup" aria-label="Theme mode">
               {THEME_OPTIONS.map((opt) => (
                 <button
@@ -162,177 +248,108 @@ export function SettingsView({ launchMode = false }: Props) {
               ))}
             </div>
           </Field>
-          <ThemePicker onNotice={flash} onError={reportError} />
-          <Field label="Show sidebar badges" hint="Displays count badges on the Notebox and Diagnostics sidebar items. Turn off to reduce visual noise.">
-            <Toggle checked={!hideUnsortedBadge} onChange={(v) => setHideUnsortedBadge(!v)} />
+          <Field label="Show sidebar badges" hint="Show counts beside Notebox and Diagnostics.">
+            <Toggle checked={!hideUnsortedBadge} onChange={(value) => setHideUnsortedBadge(!value)} />
           </Field>
-        </Section>
-
-        {/* ── AI & LLM ── */}
-        <Section title="AI & Language Models" subtitle={SUBTITLES.ai[flavorLang]}>
-          <CloudProvidersPanel
-            descriptors={descriptors}
-            onChanged={flash}
-            onError={reportError}
-          />
+          <ThemePicker onNotice={flash} onError={reportError} />
+        </>
+      ),
+    },
+    {
+      id: 'device-ai',
+      title: 'AI providers & device settings',
+      summary: 'API keys and on-device embeddings',
+      content: (
+        <>
+          <CloudProvidersPanel descriptors={descriptors} onChanged={flash} onError={reportError} />
           {localAiPolicy && (
-            <DeviceEmbeddingPanel
-              value={localAiPolicy}
-              onSaved={(policy) => {
-                setLocalAiPolicy(policy);
-                flash('Device embedding policy saved.');
-              }}
-              onError={reportError}
-            />
-          )}
-          {book ? (
-            config && (
-              <LlmDefaultsPanel
-                config={config}
-                providers={descriptors}
-                localModelAvailability={localModelAvailability}
-                saveConfig={saveConfigSection}
-                onSaved={() => { flash('AI defaults saved.'); }}
-                onError={reportConfigSaveError}
+            <div className="sv-group-card">
+              <DeviceEmbeddingPanel
+                value={localAiPolicy}
+                onSaved={(policy) => {
+                  setLocalAiPolicy(policy);
+                  flash('Device embedding policy saved.');
+                }}
+                onError={reportError}
               />
-            )
-          ) : (
-            <p className="sv-locked">Open a book to set its default model and behavior.</p>
+            </div>
           )}
-        </Section>
-
-        {/* ── Book-level sections ── */}
-        {book ? (
-          config && (
-            <>
-              <Section title="Privacy & Security" subtitle={SUBTITLES.privacy[flavorLang]}>
-                <PrivacyPanel
-                  value={config.privacy}
-                  saveConfig={saveConfigSection}
-                  onSaved={() => { flash('Privacy saved.'); }}
-                  onError={reportConfigSaveError}
-                />
-                <PinLockPanel onNotice={flash} onError={reportError} />
-              </Section>
-
-              <Section title="Publishing" subtitle={SUBTITLES.publishing[flavorLang]}>
-                <PublishPanel
-                  value={config.publish}
-                  saveConfig={saveConfigSection}
-                  onSaved={() => { flash('Publishing settings saved.'); }}
-                  onNotice={flash}
-                  onError={reportConfigSaveError}
-                />
-              </Section>
-
-              <Section title="Sync & Backup" subtitle={SUBTITLES.sync[flavorLang]}>
-                <SyncPanel
-                  value={config.sync}
-                  saveConfig={saveConfigSection}
-                  onSaved={() => { flash('Sync saved.'); }}
-                  onError={reportConfigSaveError}
-                />
-              </Section>
-
-              <section className="sv-section">
-                <button
-                  className="sv-disclosure"
-                  onClick={() => setAdvancedOpen((v) => !v)}
-                  aria-expanded={advancedOpen}
-                >
-                  <Icon name={advancedOpen ? 'expand_more' : 'chevron_right'} size={18} />
-                  <span className="sv-section-title">Advanced</span>
-                  <span className="sv-section-subtitle">{SUBTITLES.advanced[flavorLang]}</span>
-                </button>
-                {advancedOpen && (
-                  <div className="sv-section-body">
-                    <p className="sv-hint">Tuning knobs for search ranking and cleanup timing. Change these only if you know what you're adjusting.</p>
-                    <SearchPanel
-                      value={config.search}
-                      saveConfig={saveConfigSection}
-                      onSaved={() => { flash('Search tuning saved.'); }}
-                      onError={reportConfigSaveError}
-                    />
-                    <EmbeddingPanel
-                      value={config.embedding}
-                      saveConfig={saveConfigSection}
-                      models={embeddingModels}
-                      localModelAvailability={localModelAvailability}
-                      onSaved={() => {
-                        flash('Embedding configuration saved.');
-                      }}
-                      onError={reportConfigSaveError}
-                    />
-                    <CleanupPanel
-                      value={config.cleanup}
-                      saveConfig={saveConfigSection}
-                      onSaved={() => { flash('Cleanup saved.'); }}
-                      onError={reportConfigSaveError}
-                    />
-                  </div>
-                )}
-              </section>
-            </>
-          )
-        ) : (
-          <Section title="Book Settings" subtitle={SUBTITLES.book[flavorLang]}>
-            <p className="sv-locked">Privacy, sync, and advanced tuning are stored per book. Open a book to configure them.</p>
-            <DeviceCloudSyncPanel onError={reportError} />
-          </Section>
-        )}
-
-        {/* ── Plugins ── */}
-        <Section title="Plugins" subtitle={SUBTITLES.plugins[flavorLang]}>
-          <PluginsPanel
-            plugins={plugins}
-            onPluginInstalled={(name) => {
-              flash(`"${name}" installed — restart Syllepsis to load it.`);
-            }}
-            onPluginsChanged={() => {
-              api.listPlugins().then(setPlugins).catch((e) => reportError(String(e)));
-            }}
-            onError={reportError}
-          />
-        </Section>
-
-        {/* ── Local Search API ── */}
-        <Section title="Local Search API" subtitle={SUBTITLES.api[flavorLang]}>
-          {searchApiStatus ? (
-            <SearchApiPanel
-              status={searchApiStatus}
-              onChanged={setSearchApiStatus}
-              onError={reportError}
-            />
-          ) : (
-            <p className="sv-hint">Loading…</p>
-          )}
-        </Section>
-
-        {/* ── About ── */}
-        <Section title="About" subtitle={SUBTITLES.about[flavorLang]}>
+        </>
+      ),
+    },
+    ...(!book ? [{
+      id: 'cloud-accounts',
+      title: 'Cloud accounts',
+      summary: 'Connect a drive to open a book from the cloud',
+      content: <DeviceCloudSyncPanel onError={reportError} />,
+    }] : []),
+    {
+      id: 'plugins',
+      title: 'Plugins',
+      summary: 'Manage extensions',
+      content: (
+        <PluginsPanel
+          plugins={plugins}
+          onPluginInstalled={(name) => {
+            flash(`"${name}" installed — restart Syllepsis to load it.`);
+          }}
+          onPluginsChanged={() => {
+            api.listPlugins().then(setPlugins).catch((e) => reportError(String(e)));
+          }}
+          onError={reportError}
+        />
+      ),
+    },
+    {
+      id: 'api',
+      title: 'Local Search API',
+      summary: 'Connect local search clients',
+      content: searchApiStatus ? (
+        <SearchApiPanel status={searchApiStatus} onChanged={setSearchApiStatus} onError={reportError} />
+      ) : <p className="sv-hint">Loading…</p>,
+    },
+    {
+      id: 'about',
+      title: 'About',
+      summary: 'Version and updates',
+      content: (
+        <>
           <div className="sv-about">
             <div className="sv-about-mark">S</div>
-            <div className="sv-about-text">
+            <div>
               <div className="sv-about-name">Syllepsis</div>
               <div className="sv-about-meta">
                 Version {build?.version ?? '—'} · Built {build?.build_date ?? '—'}
               </div>
-              <p className="sv-about-flavor">A local-first knowledge book</p>
             </div>
           </div>
           <UpdateChecker />
-        </Section>
+        </>
+      ),
+    },
+  ];
 
-        {book && (
-          <Section title="Delete Book" subtitle={SUBTITLES.delete[flavorLang]}>
-            <DeleteBookPanel
-              bookName={book.name}
-              onDeleted={(report) => announceDeletedBookThenClose(report, closeBook)}
-              onError={reportError}
-            />
-          </Section>
-        )}
-      </div>
+  return (
+    <div className="sv-root">
+      {!launchMode && <PageHeader title="Settings" />}
+
+      {(notice || error || configFileError) && (
+        <div className="sv-feedback">
+          {notice && <div className="sv-notice" onClick={() => setNotice(null)}>{notice}</div>}
+          {error && <SettingsError message={error} onDismiss={() => setError(null)} />}
+          {configFileError && (
+            <p className="sv-error" role="alert">
+              _config.yaml on disk cannot be read, so settings show its last readable version and saves are refused until it is fixed or removed: {configFileError}
+            </p>
+          )}
+        </div>
+      )}
+
+      <SettingsLayout
+        bookSections={bookSections}
+        deviceSections={deviceSections}
+        defaultSectionId={book && config ? 'book-ai' : 'appearance'}
+      />
     </div>
   );
 }
@@ -451,21 +468,10 @@ function UpdateChecker() {
   );
 }
 
-function Section({ title, subtitle, children }: { title: string; subtitle: string; children: React.ReactNode }) {
-  return (
-    <section className="sv-section">
-      <div className="sv-section-head">
-        <h3 className="sv-section-title">{title}</h3>
-        <span className="sv-section-subtitle">{subtitle}</span>
-      </div>
-      <div className="sv-section-body">{children}</div>
-    </section>
-  );
-}
-
 function SaveBar({ saving, dirty, disabled = false, onSave }: { saving: boolean; dirty: boolean; disabled?: boolean; onSave: () => void }) {
   return (
-    <div className="sv-savebar">
+    <div className="sv-savebar sv-section-save">
+      {dirty && <span className="sv-save-status" role="status">Unsaved changes</span>}
       <button className="sv-btn sv-btn-primary" disabled={saving || disabled || !dirty} onClick={onSave}>
         {saving ? 'Saving…' : 'Save'}
       </button>
@@ -558,53 +564,53 @@ function ThemePicker({ onNotice, onError }: { onNotice: (m: string) => void; onE
 
   return (
     <div className="sv-themes">
-      <div className="sv-themes-head">
-        <div className="sv-field-label">
-          <span>Theme</span>
-          <span className="sv-field-hint">Each theme brings its own palette, visual style (graph edges, node shapes, dividers, grid), and signature icons. Import a JSON theme file, or copy the current theme as a starting template.</span>
-        </div>
-        <div className="sv-themes-actions">
-          <button className="sv-btn" onClick={copyTemplate}>Copy template</button>
-          <button className="sv-btn sv-btn-primary" onClick={importTheme}>Import theme…</button>
-        </div>
+      <div className="sv-field-label">
+        <span>Themes</span>
+        <span className="sv-field-hint">Choose a palette and visual style. Copy a template or import a JSON file to add your own theme.</span>
       </div>
       <div className="sv-theme-grid">
-        {themes.map((t) => (
-          <button
-            key={t.id}
-            className={`sv-theme-card ${t.id === themeId ? 'active' : ''}`}
-            onClick={() => setThemeId(t.id)}
-            aria-pressed={t.id === themeId}
-          >
-            <div className="sv-swatches">
-              {themeSwatches(t, theme).map((color, i) => (
-                <span key={i} className="sv-swatch" style={{ background: color }} />
-              ))}
-            </div>
-            <div className="sv-theme-meta">
-              <span className="sv-theme-name">{t.name}</span>
-              {t.builtin ? (
-                <span className="sv-theme-tag">Built-in</span>
-              ) : t.author ? (
-                <span className="sv-theme-tag">by {t.author}</span>
-              ) : null}
-              <CardIcons t={t} customThemes={customThemes} />
-            </div>
-            {!t.builtin && (
-              <span
+        {themes.map((themeOption) => {
+          const preview = (
+            <button
+              key={themeOption.id}
+              className={`sv-theme-card ${themeOption.id === themeId ? 'active' : ''}`}
+              onClick={() => setThemeId(themeOption.id)}
+              aria-pressed={themeOption.id === themeId}
+            >
+              <div className="sv-swatches">
+                {themeSwatches(themeOption, theme).map((color, index) => (
+                  <span key={index} className="sv-swatch" style={{ background: color }} />
+                ))}
+              </div>
+              <div className="sv-theme-meta">
+                <span className="sv-theme-name">{themeOption.name}</span>
+                {themeOption.author && <span className="sv-theme-tag">by {themeOption.author}</span>}
+              </div>
+              <CardIcons t={themeOption} customThemes={customThemes} />
+            </button>
+          );
+          return themeOption.builtin ? preview : (
+            <div className="sv-custom-theme" key={themeOption.id}>
+              {preview}
+              <button
+                type="button"
                 className="sv-theme-delete"
-                role="button"
-                tabIndex={0}
-                title="Delete theme"
-                aria-label={`Delete ${t.name}`}
-                onClick={(e) => { e.stopPropagation(); removeCustomTheme(t.id); onNotice(`Removed "${t.name}".`); }}
-                onKeyDown={(e) => { if (e.key === 'Enter') { e.stopPropagation(); removeCustomTheme(t.id); } }}
+                aria-label={`Remove theme ${themeOption.name}`}
+                onClick={() => {
+                  removeCustomTheme(themeOption.id);
+                  onNotice(`Removed "${themeOption.name}".`);
+                }}
               >
                 <Icon name="delete" size={15} />
-              </span>
-            )}
-          </button>
-        ))}
+                Remove
+              </button>
+            </div>
+          );
+        })}
+      </div>
+      <div className="sv-themes-actions">
+        <button className="sv-btn" onClick={copyTemplate}>Copy template</button>
+        <button className="sv-btn" onClick={importTheme}>Import theme…</button>
       </div>
     </div>
   );
@@ -714,18 +720,21 @@ function CloudProvidersPanel({ descriptors, onChanged, onError }: {
 
   return (
     <div className="sv-providers">
-      <p className="sv-hint">API keys are stored in your operating system keychain, never written to the book or synced. Test connection checks the entered or saved credentials by listing models; it does not generate text or consume model tokens.</p>
+      <p className="sv-hint">API keys stay on this device. A connection test lists models and uses no model tokens.</p>
       {descriptors.map((d) => {
         const configured = knownConfigured[d.provider];
         const feedback = connectionFeedback[d.provider];
         return (
-          <div key={d.provider} className="sv-provider">
-            <div className="sv-provider-head">
+          <details key={d.provider} className="sv-provider sv-provider-disclosure">
+            <summary className="sv-provider-head">
               <span className="sv-provider-name">{d.display_name}</span>
-              <span className={`sv-badge ${configured === true ? 'ok' : 'off'}`}>
-                {configured === true ? 'Configured' : configured === false ? 'Cleared' : 'Keychain-backed'}
-              </span>
-            </div>
+              {configured !== undefined && (
+                <span className={`sv-badge ${configured ? 'ok' : 'off'}`}>
+                  {configured ? 'Configured' : 'Cleared'}
+                </span>
+              )}
+              <Icon name="expand_more" size={18} className="sv-provider-chevron" />
+            </summary>
             <div className="sv-provider-fields">
               <input
                 type="password"
@@ -787,7 +796,7 @@ function CloudProvidersPanel({ descriptors, onChanged, onError }: {
                 </button>
               </div>
             </div>
-          </div>
+          </details>
         );
       })}
     </div>
@@ -852,19 +861,20 @@ export function LlmDefaultsPanel({ config, providers, localModelAvailability = n
   }, [provider, model, enabled, autoAccept, maxTokens, llm, saveConfig, onSaved, onError]);
 
   const isLocal = provider === LOCAL_PROVIDER;
+  const localUnavailable = modelUnavailableReason(localModelAvailability, llm.local_model);
   const dirty =
     enabled !== llm.enabled || autoAccept !== llm.auto_accept || maxTokens !== llm.max_new_tokens ||
     provider !== llm.provider || (!isLocal && model.trim() !== llm.routing.summarize.model);
 
   return (
     <div className="sv-subpanel">
-      <Field label="AI features" hint="Master switch for all summarize, fact-check, rewrite, and other AI actions.">
+      <Field label="AI features" hint="Enable actions like summarizing, fact-checking, and rewriting.">
         <Toggle checked={enabled} onChange={setEnabled} />
       </Field>
-      <Field label="Default model" hint="The default for every AI action. Individual tools (fact-check, rewrite…) can override it when you run them.">
+      <Field label="Default model" hint="Used for AI actions unless you choose another model when running a tool.">
         <div className="sv-inline">
-          <select className="sv-input" value={provider} onChange={(e) => setProvider(e.target.value)}>
-            <option value={LOCAL_PROVIDER}>Local (bundled model)</option>
+          <select aria-label="AI provider" className="sv-input" value={provider} onChange={(e) => setProvider(e.target.value)}>
+            <option value={LOCAL_PROVIDER}>{localUnavailable ? 'Local model (unavailable)' : 'Local model'}</option>
             {providers.map((p) => (
               <option key={p.provider} value={p.provider}>{p.display_name}</option>
             ))}
@@ -881,12 +891,17 @@ export function LlmDefaultsPanel({ config, providers, localModelAvailability = n
             />
           )}
         </div>
-        {isLocal && <ModelUnavailableNotice availability={localModelAvailability} modelId={llm.local_model} />}
+        {isLocal && localUnavailable && (
+          <div>
+            <p className="sv-hint sv-model-unavailable" role="note">{localUnavailable}</p>
+            {providers.length > 0 && <p className="sv-field-hint">Choose a cloud provider to use AI on this device.</p>}
+          </div>
+        )}
       </Field>
       <Field label="Auto-accept proposals" hint="Apply generated proposals immediately instead of queuing them for review.">
         <Toggle checked={autoAccept} onChange={setAutoAccept} />
       </Field>
-      <Field label="Max new tokens" hint="Upper bound on local generation length (bounds latency on CPU).">
+      <Field label="Max new tokens" hint="Limits how much text the local model can generate at once.">
         <SettingsNumberInput field="max_new_tokens" range={SETTING_NUMBER_RANGES.llm.max_new_tokens} value={maxTokens} onChange={setMaxTokens} step={64} onFieldValidity={reportFieldValidity} />
       </Field>
       <SaveBar saving={saving} dirty={dirty} disabled={(!isLocal && !model.trim()) || hasInvalidNumberFields} onSave={save} />
@@ -1010,9 +1025,9 @@ function PinLockPanel({ onNotice, onError }: { onNotice: (m: string) => void; on
 
   return (
     <div className="sv-subpanel">
+      <h4 className="sv-subhead">PIN for locked notes</h4>
       <p className="sv-hint">
-        One PIN protects every note you individually lock in this book (toggled per-note in the editor's Privacy section).
-        There is no recovery for a forgotten PIN besides the hint you write here — write it down somewhere safe.
+        Set a PIN for notes you lock from the editor’s Privacy menu. Keep the PIN somewhere safe. It can’t be recovered.
       </p>
 
       {status.configured ? (
@@ -1061,9 +1076,9 @@ function PinLockPanel({ onNotice, onError }: { onNotice: (m: string) => void; on
 
           {mode === 'remove' && (
             <>
-              <p className="sv-hint">Removing the PIN decrypts every currently-locked note back to plaintext.</p>
+              <p className="sv-delete-book-warning">Removing the PIN decrypts every currently locked note.</p>
               <div className="sv-savebar">
-                <button className="sv-btn sv-btn-primary" disabled={busy || !oldPin} onClick={submitRemovePin}>
+                <button className="sv-btn sv-btn-danger" disabled={busy || !oldPin} onClick={submitRemovePin}>
                   {busy ? 'Removing…' : 'Remove PIN'}
                 </button>
               </div>
@@ -1305,7 +1320,6 @@ function DeviceCloudSyncPanel({ onError }: { onError: (m: string) => void }) {
 
   return (
     <div className="sv-subpanel">
-      <div className="sv-subhead">Cloud Sync Accounts</div>
       <p className="sv-hint">Authorize cloud accounts here, then use Load from Cloud on the launch screen to open an existing notebook.</p>
       <div className="sv-providers">
         {cloudProviders.map((provider) => {
@@ -1315,7 +1329,7 @@ function DeviceCloudSyncPanel({ onError }: { onError: (m: string) => void }) {
               <div className="sv-provider-head">
                 <span className="sv-provider-name">{provider.display_name}</span>
                 <span className={`sv-pill ${status?.connected ? 'ok' : ''}`}>
-                  {status?.connected ? 'Connected' : status ? 'Disconnected' : 'Keychain-backed'}
+                  {status?.connected ? 'Connected' : 'Disconnected'}
                 </span>
               </div>
               <div className="sv-actions">
@@ -1533,7 +1547,7 @@ function SyncPanel({ value, saveConfig, onSaved, onError }: {
       <SaveBar saving={saving} dirty={dirty} disabled={hasInvalidNumberFields} onSave={commit} />
 
       <div className="sv-subhead">Cloud Sync</div>
-      <p className="sv-hint">Authorize in your browser. Syllepsis stores account tokens in your operating system keychain and syncs readable notebook files to your drive.</p>
+      <p className="sv-hint">Connect a drive in your browser to sync readable notebook files. Account tokens stay on this device.</p>
       <div className="sv-providers">
         {cloudProviders.map((provider) => {
           const status = cloudStatus(provider.provider);
@@ -1542,7 +1556,7 @@ function SyncPanel({ value, saveConfig, onSaved, onError }: {
               <div className="sv-provider-head">
                 <span className="sv-provider-name">{provider.display_name}</span>
                 <span className={`sv-pill ${status?.active_for_current_book ? 'ok' : status?.connected ? 'warn' : ''}`}>
-                  {status?.active_for_current_book ? 'Active' : status?.connected ? 'Connected' : status ? 'Disconnected' : 'Keychain-backed'}
+                  {status?.active_for_current_book ? 'Active' : status?.connected ? 'Connected' : 'Disconnected'}
                 </span>
               </div>
               <div className="sv-actions">
@@ -1668,7 +1682,7 @@ function EmbeddingPanel({ value, saveConfig, models, localModelAvailability, onS
         hint="Changing models invalidates existing vectors. Only fully supported embedding manifests are listed."
       >
         <select
-          className="sv-select"
+          className="sv-input"
           value={draft.model_id}
           onChange={(event) => setDraft({ ...draft, model_id: event.target.value })}
         >
@@ -1883,7 +1897,7 @@ function DeleteBookPanel({
         hint={`Type exactly: ${bookName}`}
       >
         <input
-          className="sv-input sv-delete-book-input"
+          className="sv-input"
           value={confirmation}
           onChange={(event) => setConfirmation(event.target.value)}
           placeholder={bookName}
@@ -1996,7 +2010,7 @@ function SearchApiPanel({
 
           <Field label="MCP client config" hint="Paste into your MCP client (Claude Desktop, Cursor, etc.).">
             <div className="sv-token-row">
-              <code className="sv-token sv-token-pre">{mcpConfig}</code>
+              <code className="sv-token sv-token-config">{mcpConfig}</code>
               <button className="sv-btn sv-btn-compact" type="button" onClick={() => copy(mcpConfig)}>Copy</button>
             </div>
           </Field>

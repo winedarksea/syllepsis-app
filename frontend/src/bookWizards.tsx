@@ -173,9 +173,14 @@ export function ImportBookWizard({ onCancel, onCreated, onError }: BookWizardPro
   );
 }
 
-export function WizardShell({ title, onCancel, children }: { title: string; onCancel: () => void; children: ReactNode }) {
+export function WizardShell({ title, onCancel, children, className = '' }: {
+  title: string;
+  onCancel: () => void;
+  children: ReactNode;
+  className?: string;
+}) {
   return (
-    <div className="wizard-backdrop" role="presentation">
+    <div className={`wizard-backdrop ${className}`} role="presentation">
       <section className="wizard-panel" role="dialog" aria-modal="true" aria-labelledby="wizard-title">
         <div className="wizard-header">
           <h2 id="wizard-title">{title}</h2>

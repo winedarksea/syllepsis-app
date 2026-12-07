@@ -205,7 +205,7 @@ export function BookPicker() {
       )}
 
       {showSettings && (
-        <WizardShell title="Settings" onCancel={() => setShowSettings(false)}>
+        <WizardShell title="Settings" className="sv-launch" onCancel={() => setShowSettings(false)}>
           <SettingsView launchMode />
         </WizardShell>
       )}

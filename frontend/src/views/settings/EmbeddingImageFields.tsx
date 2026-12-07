@@ -91,7 +91,7 @@ function ImageFields({ images, budgets, onChange, onFieldValidity }: {
             hint="Vision tokens per image. More detail is slower: on CPU about 7 s per image at 280 and 45 s at 1,120. Changing it re-embeds every image."
           >
             <select
-              className="sv-select"
+              className="sv-input"
               aria-label="Image detail"
               value={images.soft_token_budget}
               onChange={(event) => onChange({ soft_token_budget: Number(event.target.value) })}

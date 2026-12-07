@@ -1,13 +1,19 @@
 // Layout primitives shared by the Settings panels.
 
+import { useId } from 'react';
+
 export function Field({ label, hint, children }: { label: string; hint?: React.ReactNode; children: React.ReactNode }) {
+  const titleId = useId();
+  const hintId = useId();
   return (
     <div className="sv-field">
       <div className="sv-field-label">
-        <span>{label}</span>
-        {hint && <span className="sv-field-hint">{hint}</span>}
+        <span id={titleId}>{label}</span>
+        {hint && <span className="sv-field-hint" id={hintId}>{hint}</span>}
       </div>
-      <div className="sv-field-control">{children}</div>
+      <div className="sv-field-control" role="group" aria-labelledby={titleId} aria-describedby={hint ? hintId : undefined}>
+        {children}
+      </div>
     </div>
   );
 }
