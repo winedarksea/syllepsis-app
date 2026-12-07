@@ -46,7 +46,7 @@ Keychain prompts: tokens now live in one keychain item that is read once per ses
 
 Test knowledge pack import/export, and import of a new version of an existing knowledge pack
 
-Consider aligning the types with ts-rs or tauri-specta. tauri-specta requires annotating all ~149 commands and only helps the Tauri boundary (your REST/MCP servers in rest.rs and mcp.rs wouldn't benefit). ts-rs is a smaller change and helps all three boundaries, but leaves the command-wrapper layer hand-typed.
+Boundary types are generated with ts-rs (`--features ts-bindings`, CI checks `frontend/src/generated`); the command-wrapper layer in `api.ts` is still hand-typed. `model/metadata.rs` (528) and `app/llm.rs` (504) went over 500 lines from the derive annotations: split them.
 
 Make the book "cover" (like the category icon) visible in settings. Can be either an emoji character or an SVG. Either way it becomes the favicon/icon of the published site, if published.
 
