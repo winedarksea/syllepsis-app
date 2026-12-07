@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom';
 import { open as openDialog } from '@tauri-apps/plugin-dialog';
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext';
 import {
-  $getNodeByKey, $getRoot, $getSelection, $setSelection, $isRangeSelection, $isTextNode, $isElementNode,
+  $createRangeSelectionFromDom, $getNodeByKey, $getRoot, $getSelection, $setSelection, $isRangeSelection, $isTextNode, $isElementNode,
   $createParagraphNode, FORMAT_TEXT_COMMAND, type RangeSelection,
 } from 'lexical';
 import { $setBlocksType } from '@lexical/selection';
@@ -163,11 +163,30 @@ export function Toolbar({ compact = false }: { compact?: boolean }) {
   const latestWritingSelection = useRef<RangeSelection | null>(null);
 
   const rememberSelection = useCallback(() => {
+    const rootElement = editor.getRootElement();
+    if (rootElement && !rootElement.contains(rootElement.ownerDocument.activeElement)) return;
     const selectedRange = editor.getEditorState().read(() => $getSelection());
     if ($isRangeSelection(selectedRange)) latestWritingSelection.current = selectedRange.clone();
   }, [editor]);
   // Lexical can clear its committed selection by the time a keyboard user reaches the toolbar.
   useEffect(() => editor.registerUpdateListener(rememberSelection), [editor, rememberSelection]);
+
+  const handleToolbarFocus = () => {
+    const rootElement = editor.getRootElement();
+    const domSelection = rootElement?.ownerDocument.getSelection();
+    if (!domSelection || !rootElement?.contains(domSelection.anchorNode) || !rootElement.contains(domSelection.focusNode)) return;
+    const range = editor.getEditorState().read(() => {
+      const lexicalRange = $getSelection();
+      const browserRange = $createRangeSelectionFromDom(domSelection, editor);
+      if ($isRangeSelection(lexicalRange) && (!browserRange || (
+        lexicalRange.anchor.is(browserRange.anchor) && lexicalRange.focus.is(browserRange.focus)
+      ))) return lexicalRange;
+      return browserRange;
+    }, { editor });
+    if (range) latestWritingSelection.current = range.clone();
+    // An outstanding selectionchange can refocus Lexical and send the next toolbar keystroke to the note.
+    domSelection.removeAllRanges();
+  };
 
   const restoreToolbarAction = useCallback((callback: () => void) => {
     rememberSelection();
@@ -271,7 +290,7 @@ export function Toolbar({ compact = false }: { compact?: boolean }) {
   </>;
 
   return (
-    <div className={`editor-format-toolbar${compact ? ' is-compact' : ''}`} onFocusCapture={rememberSelection}>
+    <div className={`editor-format-toolbar${compact ? ' is-compact' : ''}`} onFocusCapture={handleToolbarFocus}>
       {compact ? <>
         {action('Bold (⌘B)', 'format_bold', () => formatText('bold'))}
         {action('Italic (⌘I)', 'format_italic', () => formatText('italic'))}

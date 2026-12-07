@@ -2,7 +2,10 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { useEffect } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { LexicalComposer } from '@lexical/react/LexicalComposer';
+import { ContentEditable } from '@lexical/react/LexicalContentEditable';
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext';
+import { LexicalErrorBoundary } from '@lexical/react/LexicalErrorBoundary';
+import { RichTextPlugin } from '@lexical/react/LexicalRichTextPlugin';
 import { $createParagraphNode, $createTextNode, $getRoot, type LexicalEditor } from 'lexical';
 import { Toolbar } from './Toolbar';
 
@@ -97,6 +100,46 @@ describe('Toolbar Insert image', () => {
 
 
 describe('Toolbar compact formatting', () => {
+  it('applies Format to the browser selection after keyboard focus leaves the body', async () => {
+    render(
+      <LexicalComposer initialConfig={{ namespace: 'toolbar-format-range-test', onError: (error: Error) => { throw error; } }}>
+        <Toolbar compact />
+        <RichTextPlugin contentEditable={<ContentEditable aria-label="Note body" />} ErrorBoundary={LexicalErrorBoundary} />
+        <EditorHandleCapture />
+      </LexicalComposer>,
+    );
+    const editor = editorHolder.editor!;
+    await act(async () => {
+      editor.update(() => {
+        const paragraph = $createParagraphNode();
+        const text = $createTextNode('selected text');
+        $getRoot().clear().append(paragraph.append(text));
+        text.selectEnd();
+      });
+    });
+    const root = editor.getRootElement()!;
+    const domText = root.querySelector('[data-lexical-text]')!.firstChild!;
+    const selection = root.ownerDocument.getSelection()!;
+    root.focus();
+    // The browser can already have the range while Lexical still sees the previous caret.
+    selection.setBaseAndExtent(domText, 0, domText, 'selected'.length);
+    const formatTrigger = screen.getByRole('button', { name: 'Format' });
+    await act(async () => {
+      expect(selection.toString()).toBe('selected');
+      formatTrigger.focus();
+      expect(selection.toString()).toBe('');
+      fireEvent.click(formatTrigger);
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+    });
+    const underline = screen.getByRole('button', { name: 'Underline' });
+    expect(document.activeElement).toBe(underline);
+    await act(async () => { fireEvent.click(underline); });
+    expect(editor.getEditorState().read(() => $getRoot().getAllTextNodes().map((node) => [
+      node.getTextContent(), node.hasFormat('underline'),
+    ]))).toEqual([['selected', true], [' text', false]]);
+    expect(formatTrigger.getAttribute('aria-expanded')).toBe('false');
+  });
+
   it('preserves the selected Lexical range while opening Insert overflow', async () => {
     render(
       <LexicalComposer initialConfig={{ namespace: 'toolbar-compact-test', onError: (error: Error) => { throw error; } }}>
