@@ -3,15 +3,23 @@ name: Release
 # Desktop (Windows / Linux / macOS) build + publish pipeline.
 #
 # Trigger model:
-#   * Push a tag `vX.Y.Z`   -> create a DRAFT GitHub Release, build every platform,
-#                              upload installers + `latest.json` to that draft. A human
-#                              then QAs and publishes it (which fires website.yml).
-#   * workflow_dispatch     -> build every platform and upload the bundles as workflow
-#                              artifacts only (no release touched). Dry-run / QA path.
+#   * Push a tag `vX.Y.Z` or `vX.Y.Z-rc.N`
+#                           -> run the CI gate, check the tag against tauri.conf.json, create a
+#                              DRAFT GitHub Release, build every platform into it, then write
+#                              `latest.json` once. A human QAs and publishes the draft (which
+#                              fires website.yml).
+#   * workflow_dispatch     -> CI gate, then build every platform and upload the bundles as
+#                              workflow artifacts only (no release touched). Dry-run / QA path.
 #
-# Building into a draft (never directly on `release: published`) keeps releases atomic:
-# tauri-action uploads assets and `latest.json` incrementally, and a half-uploaded
-# published release would break the updater endpoint for every installed app.
+# Building into a draft (never directly on `release: published`) keeps releases atomic: a
+# half-uploaded published release would break the updater endpoint for every installed app.
+#
+# `latest.json` has a single writer (the `publish-updater-manifest` job). Letting each matrix
+# leg merge its platform into the asset (tauri-action's includeUpdaterJson) races: two legs read
+# the same old file and the last upload drops the other's platform.
+#
+# Third-party actions are pinned to full commit SHAs; the comment names the tag the SHA was
+# resolved from. Bump both together.
 
 on:
   push:
@@ -25,23 +33,52 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
+  ci:
+    # Same gate as pull requests: no installer is built from a commit that fails fmt, clippy,
+    # the Rust tests or the frontend checks.
+    uses: ./.github/workflows/ci.yml
+
   create-release:
     # Only tag pushes get a release; dispatch runs build to artifacts instead.
     if: startsWith(github.ref, 'refs/tags/v')
+    needs: ci
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     outputs:
       release_id: ${{ steps.create.outputs.release_id }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      # The updater compares the version baked into the binary (tauri.conf.json) with
+      # latest.json's version (taken from the tag). A mismatch would ship installers that
+      # offer themselves as an update forever, or never see the next one.
+      - name: Check tag matches tauri.conf.json version
+        shell: bash
+        env:
+          PUSHED_TAG_NAME: ${{ github.ref_name }}
+          TAURI_CONFIG_PATH: crates/syllepsis-tauri/tauri.conf.json
+        run: |
+          release_tag_pattern='^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$'
+          if [[ ! "$PUSHED_TAG_NAME" =~ $release_tag_pattern ]]; then
+            echo "::error::Tag '$PUSHED_TAG_NAME' is not vX.Y.Z or vX.Y.Z-rc.N"
+            exit 1
+          fi
+          tauri_config_version="$(jq -r '.version' "$TAURI_CONFIG_PATH")"
+          if [ "v$tauri_config_version" != "$PUSHED_TAG_NAME" ]; then
+            echo "::error file=$TAURI_CONFIG_PATH::Tag '$PUSHED_TAG_NAME' does not match tauri.conf.json version '$tauri_config_version'"
+            exit 1
+          fi
+          echo "Tag $PUSHED_TAG_NAME matches $TAURI_CONFIG_PATH"
 
       # Create the draft release ourselves (rather than letting tauri-action do it) so the
       # matrix builds all upload into one pre-existing release instead of racing to create it.
       - name: Create draft release
         id: create
-        uses: actions/github-script@v7
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
         with:
           script: |
             const tag = context.ref.replace('refs/tags/', '');
@@ -57,9 +94,16 @@ jobs:
             core.setOutput('release_id', release.id);
 
   build:
-    needs: create-release
-    # `always()` so dispatch runs (which skip create-release) still execute.
-    if: always() && (needs.create-release.result == 'success' || needs.create-release.result == 'skipped')
+    needs: [ci, create-release]
+    # `always()` so dispatch runs (which skip create-release) still execute; the explicit ci
+    # check keeps the gate, since always() would otherwise run past a failed CI.
+    if: >-
+      always()
+      && needs.ci.result == 'success'
+      && (needs.create-release.result == 'success' || needs.create-release.result == 'skipped')
+    permissions:
+      # tauri-action uploads installers and signatures into the draft release.
+      contents: write
     strategy:
       fail-fast: false
       matrix:
@@ -81,7 +125,7 @@ jobs:
             args: ""
     runs-on: ${{ matrix.platform }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Install Linux dependencies
         if: matrix.platform == 'ubuntu-24.04'
@@ -98,12 +142,12 @@ jobs:
             libfuse2
 
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           targets: ${{ matrix.target }},wasm32-wasip1
 
       - name: Rust cache
-        uses: swatinem/rust-cache@v2
+        uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           # The root workspace plus both out-of-workspace plugin crates.
           workspaces: |
@@ -115,13 +159,13 @@ jobs:
       # The bundled embedding and QAT-mobile LLM downloads are deterministic; cache them so
       # only the first run pays the multi-gigabyte transfer. Key on the prep script + manifest.
       - name: Cache bundled models
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: crates/syllepsis-tauri/bundled-models
           key: bundled-models-${{ hashFiles('scripts/prepare-bundled-models.mjs', 'crates/syllepsis-core/src/onnx/manifest.rs') }}
 
       - name: Set up Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           cache: npm
@@ -144,54 +188,221 @@ jobs:
         run: node scripts/prepare-bundled-models.mjs
 
       - name: Install Tauri CLI
-        uses: taiki-e/install-action@v2
+        uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2.90.16
         with:
           tool: tauri-cli
 
-      # Framework-now-certs-later: export Apple signing vars to the environment ONLY when the
-      # secret is non-empty. Tauri misbehaves when these are set-but-empty, so the guard keeps
-      # first releases unsigned with zero workflow changes once certs are added as secrets.
-      - name: Configure signing environment
+      # Framework-now-certs-later: Tauri misbehaves when the Apple variables are set but empty,
+      # so the Apple-signed build step below runs only once every Apple secret exists. Until
+      # then macOS builds unsigned with zero workflow changes. A partial set is a configuration
+      # mistake and fails here rather than producing a half-signed build.
+      - name: Detect Apple signing secrets
+        id: apple-signing
+        if: runner.os == 'macOS'
         shell: bash
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
-          set_if_present() {
-            local name="$1" value="$2"
-            if [ -n "$value" ]; then
-              echo "$name=$value" >> "$GITHUB_ENV"
+          apple_secret_names=(APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID)
+          missing_apple_secret_names=()
+          for secret_name in "${apple_secret_names[@]}"; do
+            if [ -z "${!secret_name}" ]; then
+              missing_apple_secret_names+=("$secret_name")
             fi
-          }
-          set_if_present APPLE_CERTIFICATE "${{ secrets.APPLE_CERTIFICATE }}"
-          set_if_present APPLE_CERTIFICATE_PASSWORD "${{ secrets.APPLE_CERTIFICATE_PASSWORD }}"
-          set_if_present APPLE_SIGNING_IDENTITY "${{ secrets.APPLE_SIGNING_IDENTITY }}"
-          set_if_present APPLE_ID "${{ secrets.APPLE_ID }}"
-          set_if_present APPLE_PASSWORD "${{ secrets.APPLE_PASSWORD }}"
-          set_if_present APPLE_TEAM_ID "${{ secrets.APPLE_TEAM_ID }}"
+          done
+          if [ "${#missing_apple_secret_names[@]}" -eq 0 ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          elif [ "${#missing_apple_secret_names[@]}" -eq "${#apple_secret_names[@]}" ]; then
+            echo "No Apple signing secrets set; building macOS unsigned."
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "::error::Apple signing secrets are only partly set; missing: ${missing_apple_secret_names[*]}"
+            exit 1
+          fi
 
+      # Two copies of the tauri-action step that differ only in env: GitHub has no way to omit
+      # an env entry conditionally, and the Apple variables must be absent (not empty) when
+      # unsigned. The `with:` inputs are shared through a YAML anchor.
       - name: Build and release
-        uses: tauri-apps/tauri-action@v0
+        if: steps.apple-signing.outputs.configured != 'true'
+        uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5 # v0.6.2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # Baked into the binary via option_env! so shipped installers can complete the
           # Google Drive OAuth token exchange with no runtime configuration.
           SYLLEPSIS_GOOGLE_DRIVE_CLIENT_SECRET: ${{ secrets.GDRIVE_CLIENT_SECRET }}
-          # Updater artifact signing (populated once the secret exists; PR 2 wires the plugin).
+          # Updater artifact signing (createUpdaterArtifacts in tauri.conf.json needs the key).
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-        with:
+        with: &tauri-action-inputs
           projectPath: crates/syllepsis-tauri
           tauriScript: cargo tauri
           # Empty on workflow_dispatch -> tauri-action builds only and we upload artifacts.
           releaseId: ${{ needs.create-release.outputs.release_id }}
           args: ${{ matrix.args }}
-          includeUpdaterJson: true
+          # publish-updater-manifest writes latest.json once, after every platform uploaded.
+          includeUpdaterJson: false
+
+      - name: Build and release (Apple-signed)
+        if: steps.apple-signing.outputs.configured == 'true'
+        uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5 # v0.6.2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SYLLEPSIS_GOOGLE_DRIVE_CLIENT_SECRET: ${{ secrets.GDRIVE_CLIENT_SECRET }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        with: *tauri-action-inputs
 
       # On dispatch (no release) surface the bundles as downloadable workflow artifacts.
       - name: Upload bundles as artifacts
         if: github.event_name == 'workflow_dispatch'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: bundles-${{ matrix.target }}
           if-no-files-found: warn
           path: |
             target/${{ matrix.target }}/release/bundle/**
             target/release/bundle/**
+
+  publish-updater-manifest:
+    # Default success() semantics: runs only when every platform build succeeded, so a failed
+    # leg never yields a latest.json that silently drops that platform.
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [create-release, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      # Builds latest.json in the Tauri v2 updater format with the same platform keys
+      # tauri-action writes: `{os}-{arch}` (read by every updater version) and
+      # `{os}-{arch}-{bundle}` (preferred by newer updaters). URLs use the tag path, not the
+      # draft's `untagged-*` path, so they resolve once the release is published.
+      - name: Assemble and upload latest.json
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
+        env:
+          RELEASE_ID: ${{ needs.create-release.outputs.release_id }}
+          # One key per matrix leg; the job fails if the release's signatures differ from this.
+          EXPECTED_UPDATER_PLATFORM_KEYS: darwin-aarch64 windows-x86_64 linux-x86_64
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const releaseId = Number(process.env.RELEASE_ID);
+            const tagName = context.ref.replace('refs/tags/', '');
+            const updaterManifestAssetName = 'latest.json';
+
+            // Updater bundle signature suffixes produced by createUpdaterArtifacts (v2,
+            // unzipped). The bundle names match tauri-action's `{os}-{arch}-{bundle}` keys.
+            const updaterSignatureSuffixes = [
+              { suffix: '.app.tar.gz.sig', os: 'darwin', bundle: 'app' },
+              { suffix: '-setup.exe.sig', os: 'windows', bundle: 'nsis' },
+              { suffix: '.msi.sig', os: 'windows', bundle: 'msi' },
+              { suffix: '.AppImage.sig', os: 'linux', bundle: 'appimage' },
+            ];
+            // Tauri's file-name arch tokens, normalised the way tauri-action does.
+            const fileNameArchToUpdaterArch = {
+              aarch64: 'aarch64', arm64: 'aarch64',
+              x86_64: 'x86_64', x64: 'x86_64', amd64: 'x86_64',
+              i686: 'i686', x86: 'i686', armv7: 'armv7',
+            };
+            const archTokenPattern = new RegExp(
+              `_(${Object.keys(fileNameArchToUpdaterArch).join('|')})(?=[._-])`,
+            );
+
+            const { data: release } = await github.rest.repos.getRelease({
+              owner, repo, release_id: releaseId,
+            });
+            const releaseAssets = await github.paginate(github.rest.repos.listReleaseAssets, {
+              owner, repo, release_id: releaseId, per_page: 100,
+            });
+            const releaseAssetsByName = new Map(releaseAssets.map((asset) => [asset.name, asset]));
+
+            const updaterPlatforms = {};
+            for (const signatureAsset of releaseAssets) {
+              const signatureKind = updaterSignatureSuffixes.find(({ suffix }) =>
+                signatureAsset.name.endsWith(suffix),
+              );
+              if (!signatureKind) continue;
+
+              const archMatch = signatureAsset.name.match(archTokenPattern);
+              if (!archMatch) {
+                core.setFailed(`No architecture token in updater signature '${signatureAsset.name}'`);
+                return;
+              }
+              const updaterArch = fileNameArchToUpdaterArch[archMatch[1]];
+              const updaterBundleName = signatureAsset.name.slice(0, -'.sig'.length);
+              if (!releaseAssetsByName.has(updaterBundleName)) {
+                core.setFailed(`Signature '${signatureAsset.name}' has no matching '${updaterBundleName}' asset`);
+                return;
+              }
+
+              const { data: signatureBytes } = await github.rest.repos.getReleaseAsset({
+                owner, repo, asset_id: signatureAsset.id,
+                headers: { accept: 'application/octet-stream' },
+              });
+              const platformEntry = {
+                signature: Buffer.from(signatureBytes).toString(),
+                url: `https://github.com/${owner}/${repo}/releases/download/${encodeURIComponent(tagName)}/${encodeURIComponent(updaterBundleName)}`,
+              };
+              const platformKey = `${signatureKind.os}-${updaterArch}`;
+              const bundleSpecificPlatformKey = `${platformKey}-${signatureKind.bundle}`;
+              if (updaterPlatforms[bundleSpecificPlatformKey]) {
+                core.setFailed(`Two updater signatures map to '${bundleSpecificPlatformKey}'`);
+                return;
+              }
+              updaterPlatforms[bundleSpecificPlatformKey] = platformEntry;
+              // Only one bundle per os-arch is built (NSIS on Windows), so the generic key
+              // is unambiguous; a second bundle would need tauri-action's priority rules.
+              if (updaterPlatforms[platformKey]) {
+                core.setFailed(`More than one updater bundle for '${platformKey}'`);
+                return;
+              }
+              updaterPlatforms[platformKey] = platformEntry;
+            }
+
+            const expectedPlatformKeys = process.env.EXPECTED_UPDATER_PLATFORM_KEYS.split(/\s+/).sort();
+            const foundPlatformKeys = Object.keys(updaterPlatforms)
+              .filter((key) => key.split('-').length === 2)
+              .sort();
+            if (JSON.stringify(foundPlatformKeys) !== JSON.stringify(expectedPlatformKeys)) {
+              core.setFailed(
+                `Updater platforms ${JSON.stringify(foundPlatformKeys)} != expected ${JSON.stringify(expectedPlatformKeys)}`,
+              );
+              return;
+            }
+
+            const updaterManifest = {
+              version: tagName.replace(/^v/, ''),
+              notes: release.body ?? '',
+              pub_date: new Date().toISOString(),
+              platforms: updaterPlatforms,
+            };
+            const updaterManifestJson = JSON.stringify(updaterManifest, null, 2);
+
+            // A re-run replaces the earlier manifest rather than failing on the name clash.
+            const previousManifestAsset = releaseAssetsByName.get(updaterManifestAssetName);
+            if (previousManifestAsset) {
+              await github.rest.repos.deleteReleaseAsset({
+                owner, repo, asset_id: previousManifestAsset.id,
+              });
+            }
+            await github.rest.repos.uploadReleaseAsset({
+              owner, repo, release_id: releaseId,
+              name: updaterManifestAssetName,
+              data: updaterManifestJson,
+              headers: {
+                'content-type': 'application/json',
+                'content-length': Buffer.byteLength(updaterManifestJson),
+              },
+            });
+            core.info(updaterManifestJson);
