@@ -20,7 +20,7 @@ fn paths(relative_paths: &[&str]) -> BTreeSet<String> {
     relative_paths.iter().map(|path| path.to_string()).collect()
 }
 
-fn batch(relative_paths: &[&str]) -> EventBatch {
+pub(super) fn batch(relative_paths: &[&str]) -> EventBatch {
     EventBatch {
         relative_paths: paths(relative_paths),
         needs_full_rescan: false,
@@ -49,7 +49,7 @@ fn edit_externally(book: &Book, note: &Note, new_body: &str) -> String {
 }
 
 /// An open-book `AppState` whose worker never runs note jobs, so queued jobs stay inspectable.
-fn state_with_open_book(directory: &Path) -> AppState {
+pub(super) fn state_with_open_book(directory: &Path) -> AppState {
     let book = Book::create(directory.join("book"), "Watched")
         .unwrap()
         .with_models_root(directory.join("models"));
@@ -65,7 +65,7 @@ fn state_with_open_book(directory: &Path) -> AppState {
     state
 }
 
-fn book_root(state: &AppState) -> PathBuf {
+pub(super) fn book_root(state: &AppState) -> PathBuf {
     lock_book(&state.book).as_ref().unwrap().root.clone()
 }
 
@@ -142,8 +142,11 @@ fn the_apps_own_note_category_and_config_writes_are_not_external_changes() {
     let mut book = Book::create(directory.path().join("book"), "Own").unwrap();
     let note = saved_note(&book, "Own save", |_| {});
     book.store.write_category(&Category::new("tasks")).unwrap();
-    book.config.search.related_minimum_similarity = 0.4;
-    book.save_config().unwrap();
+    let revision = book.config_revision().to_string();
+    book.update_config_if_unchanged(&revision, |config| {
+        config.search.related_minimum_similarity = 0.4
+    })
+    .unwrap();
 
     let resolution = resolve_external_changes(
         &book,
@@ -376,44 +379,6 @@ fn a_batch_for_a_book_that_is_no_longer_open_is_dropped() {
     )
     .is_none());
     assert!(state.local_ai.pending_note_job_ids().is_empty());
-}
-
-#[test]
-fn an_external_config_edit_reloads_the_live_config_and_its_revision() {
-    let directory = tempfile::tempdir().unwrap();
-    let state = state_with_open_book(directory.path());
-    let root = book_root(&state);
-    let revision_before = lock_book(&state.book)
-        .as_ref()
-        .unwrap()
-        .config_revision()
-        .to_string();
-    let config_path = layout::config_path(&root);
-    let edited = std::fs::read_to_string(&config_path).unwrap().replacen(
-        "result_limit: ",
-        "result_limit: 4",
-        1,
-    );
-    std::fs::write(&config_path, &edited).unwrap();
-
-    let payload = apply_external_changes(
-        &state,
-        &root,
-        &batch(&[layout::CONFIG_FILE]),
-        &AtomicBool::new(false),
-    )
-    .unwrap();
-
-    assert!(payload.book_wide && payload.config_changed);
-    let guard = lock_book(&state.book);
-    let book = guard.as_ref().unwrap();
-    assert_ne!(book.config_revision(), revision_before);
-    assert_eq!(
-        book.config_revision(),
-        syllepsis_core::storage::config_revision_for_bytes(Some(edited.as_bytes()))
-    );
-    let edited_limit = Book::open(&root).unwrap().config.search.result_limit;
-    assert_eq!(book.config.search.result_limit, edited_limit);
 }
 
 #[test]

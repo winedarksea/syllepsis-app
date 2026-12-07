@@ -12,7 +12,9 @@ pub mod store_change_log;
 
 pub use atomic::write_atomic;
 pub use book::{Book, BookMetadata};
-pub use config_file::{config_revision_for_bytes, ConfigUpdateError, ABSENT_CONFIG_REVISION};
+pub use config_file::{
+    config_revision_for_bytes, ConfigReloadOutcome, ConfigUpdateError, ABSENT_CONFIG_REVISION,
+};
 pub use layout::validate_single_path_component_name;
 pub use registry::IdRegistry;
 pub use store::{FsNoteStore, NoteLoadIssue, NoteStore};

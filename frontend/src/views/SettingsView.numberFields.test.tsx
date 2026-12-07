@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { CleanupPanel } from './SettingsView';
+import type { SaveConfigSection } from './settings/useBookConfig';
 import { parseSettingNumberText } from './settings/numberFields';
 import { SETTING_NUMBER_RANGES } from './settings/settingsNumberRanges';
 import type { CleanupConfig } from '../types';
@@ -47,6 +48,9 @@ describe('parseSettingNumberText', () => {
   });
 });
 
+/** Stands in for Settings' save queue: sends at a fixed revision. */
+const saveAtRevisionOne: SaveConfigSection = (_section, _draft, send) => send('rev-1');
+
 describe('CleanupPanel number validation', () => {
   beforeEach(() => {
     cleanup();
@@ -58,7 +62,7 @@ describe('CleanupPanel number validation', () => {
   }
 
   it('shows an inline error and blocks save when the deletion delay is cleared', async () => {
-    render(<CleanupPanel configRevision="rev-1" value={cleanupDefaults} onSaved={vi.fn()} onError={vi.fn()} />);
+    render(<CleanupPanel saveConfig={saveAtRevisionOne} value={cleanupDefaults} onSaved={vi.fn()} onError={vi.fn()} />);
     const save = screen.getByRole('button', { name: /^save$/i }) as HTMLButtonElement;
 
     fireEvent.change(deletionDelayInput(), { target: { value: '31' } });
@@ -74,7 +78,7 @@ describe('CleanupPanel number validation', () => {
 
   it('blocks save for a zero deletion delay and saves once corrected', async () => {
     const onSaved = vi.fn();
-    render(<CleanupPanel configRevision="rev-1" value={cleanupDefaults} onSaved={onSaved} onError={vi.fn()} />);
+    render(<CleanupPanel saveConfig={saveAtRevisionOne} value={cleanupDefaults} onSaved={onSaved} onError={vi.fn()} />);
     const save = screen.getByRole('button', { name: /^save$/i }) as HTMLButtonElement;
 
     fireEvent.change(deletionDelayInput(), { target: { value: '0' } });
@@ -89,7 +93,7 @@ describe('CleanupPanel number validation', () => {
   });
 
   it('flags an out-of-range value already stored in the config', async () => {
-    render(<CleanupPanel configRevision="rev-1" value={{ ...cleanupDefaults, deletion_delay_days: 0 }} onSaved={vi.fn()} onError={vi.fn()} />);
+    render(<CleanupPanel saveConfig={saveAtRevisionOne} value={{ ...cleanupDefaults, deletion_delay_days: 0 }} onSaved={vi.fn()} onError={vi.fn()} />);
     expect((await screen.findByRole('alert')).textContent).toBe('Must be between 1 and 36500.');
     fireEvent.change(screen.getAllByRole('spinbutton')[0], { target: { value: '90' } });
     expect((screen.getByRole('button', { name: /^save$/i }) as HTMLButtonElement).disabled).toBe(true);

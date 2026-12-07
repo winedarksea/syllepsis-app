@@ -13,6 +13,9 @@ pub struct BookConfigDto {
     #[serde(flatten)]
     pub config: Config,
     pub config_revision: String,
+    /// Why `_config.yaml` on disk does not parse, when it does not: `config` is then the last
+    /// version that did, and every save is refused until the file is fixed or removed.
+    pub config_file_error: Option<String>,
 }
 
 impl BookConfigDto {
@@ -20,6 +23,7 @@ impl BookConfigDto {
         BookConfigDto {
             config: book.config.clone(),
             config_revision: book.config_revision().to_string(),
+            config_file_error: book.config_file_unparseable_reason().map(str::to_string),
         }
     }
 }
@@ -62,6 +66,8 @@ impl From<ConfigUpdateError> for ConfigCommandError {
                 current: Box::new(BookConfigDto {
                     config: *current,
                     config_revision: current_revision,
+                    // The stale path parsed the file to adopt it.
+                    config_file_error: None,
                 }),
             },
             other => ConfigCommandError::failed(other.to_string()),

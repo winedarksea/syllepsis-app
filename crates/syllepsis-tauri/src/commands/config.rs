@@ -299,7 +299,7 @@ mod tests {
         .config;
         assert_eq!(returned.privacy.unlock_delay_hours, 72);
 
-        // Reopen from disk to confirm `save_config` wrote the change.
+        // Reopen from disk to confirm the update wrote the change.
         let reopened = Book::open(&root).unwrap();
         assert_eq!(reopened.config.privacy.unlock_delay_hours, 72);
     }

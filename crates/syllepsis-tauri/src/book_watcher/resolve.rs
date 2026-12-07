@@ -31,8 +31,9 @@ pub(super) struct ExternalChangeResolution {
     pub(super) own_write_note_ulids: BTreeSet<String>,
     /// An external category or config edit: every note's effective flags may have changed.
     pub(super) book_wide_change: bool,
-    /// `_config.yaml` may hold an external edit (or the OS dropped events): the open book must
-    /// re-read it, or the next settings save would be judged against a config it never saw.
+    /// `_config.yaml` was in the batch (own write or not) or the OS dropped events: the open book
+    /// must compare it with its revision, or the next settings save would be judged against a
+    /// config it never saw.
     pub(super) config_file_may_have_changed: bool,
     /// `(kind, relative path)` entries for the sync activity log.
     pub(super) activity: Vec<(&'static str, String)>,
@@ -96,9 +97,12 @@ pub(super) fn resolve_external_changes(
                 }
             }
             WatchedPathKind::BookWideFile => {
+                // The config is reconciled by revision, not ownership: the ledger knows only the
+                // app's last write, so a revert to those bytes after an adopted external edit
+                // looks "own" yet differs from the live config.
+                resolution.config_file_may_have_changed |= relative_path == layout::CONFIG_FILE;
                 if !is_own_write(book, relative_path) {
                     resolution.book_wide_change = true;
-                    resolution.config_file_may_have_changed |= relative_path == layout::CONFIG_FILE;
                     resolution
                         .activity
                         .push(("external_update", relative_path.clone()));

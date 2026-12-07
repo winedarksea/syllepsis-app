@@ -124,8 +124,12 @@ mod tests {
         let second = cache.book_for(&root, &models_root).unwrap() as *const Book;
         assert_eq!(first, second, "an unchanged book must not be reopened");
 
-        opened.config.search.related_minimum_similarity = 0.5;
-        opened.save_config().unwrap();
+        let revision = opened.config_revision().to_string();
+        opened
+            .update_config_if_unchanged(&revision, |config| {
+                config.search.related_minimum_similarity = 0.5
+            })
+            .unwrap();
         let after_config = cache.book_for(&root, &models_root).unwrap();
         assert_eq!(after_config.config.search.related_minimum_similarity, 0.5);
 

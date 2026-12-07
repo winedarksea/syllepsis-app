@@ -131,6 +131,8 @@ pub struct Book {
     /// Digest of the `_config.yaml` bytes `config` was last read from or written as (see
     /// `config_file`); `pub(super)` so that module alone maintains it.
     pub(super) config_revision: String,
+    /// Set while `_config.yaml` on disk does not parse (see `config_file`).
+    pub(super) config_file_unparseable_reason: Option<String>,
 }
 
 impl Book {
@@ -188,6 +190,7 @@ impl Book {
             models_root: None,
             registry: Mutex::new(IdRegistry::default()),
             config_revision: config_revision_for_bytes(Some(serialized_config.as_bytes())),
+            config_file_unparseable_reason: None,
         })
     }
 
@@ -235,6 +238,7 @@ impl Book {
             models_root: None,
             registry: Mutex::new(registry),
             config_revision,
+            config_file_unparseable_reason: None,
         })
     }
 

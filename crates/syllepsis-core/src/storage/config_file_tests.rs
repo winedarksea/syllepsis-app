@@ -139,14 +139,23 @@ fn reload_adopts_external_edits_and_ignores_the_books_own_writes() {
     let revision = book.config_revision().to_string();
     book.update_config_if_unchanged(&revision, |config| config.search.result_limit = 33)
         .unwrap();
-    assert!(!book.reload_config_if_changed_on_disk().unwrap());
+    assert_eq!(
+        book.reload_config_if_changed_on_disk().unwrap(),
+        ConfigReloadOutcome::Unchanged
+    );
 
     let own_revision = book.config_revision().to_string();
     edit_config_externally(&book, "result_limit: 33", "result_limit: 44");
-    assert!(book.reload_config_if_changed_on_disk().unwrap());
+    assert_eq!(
+        book.reload_config_if_changed_on_disk().unwrap(),
+        ConfigReloadOutcome::Reloaded
+    );
     assert_eq!(book.config.search.result_limit, 44);
     assert_ne!(book.config_revision(), own_revision);
-    assert!(!book.reload_config_if_changed_on_disk().unwrap());
+    assert_eq!(
+        book.reload_config_if_changed_on_disk().unwrap(),
+        ConfigReloadOutcome::Unchanged
+    );
 }
 
 #[test]
@@ -164,4 +173,36 @@ fn a_deleted_config_counts_as_a_change_to_the_absent_revision() {
             if current_revision == ABSENT_CONFIG_REVISION
     ));
     assert!(!layout::config_path(&book.root).exists());
+}
+
+#[test]
+fn an_unparseable_reload_keeps_the_live_config_and_reports_until_the_file_parses_again() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut book = new_book(&directory);
+    let path = layout::config_path(&book.root);
+    let good_bytes = std::fs::read(&path).unwrap();
+    let live_revision = book.config_revision().to_string();
+    let live_result_limit = book.config.search.result_limit;
+    std::fs::write(&path, b"search: [unclosed\n").unwrap();
+
+    let outcome = book.reload_config_if_changed_on_disk().unwrap();
+    assert!(
+        matches!(outcome, ConfigReloadOutcome::Unparseable(_)),
+        "{outcome:?}"
+    );
+    assert!(book.config_file_unparseable_reason().is_some());
+    assert_eq!(book.config_revision(), live_revision);
+    assert_eq!(book.config.search.result_limit, live_result_limit);
+
+    // Restored to exactly the bytes last loaded: the config is the same, but the error clears.
+    std::fs::write(&path, &good_bytes).unwrap();
+    assert_eq!(
+        book.reload_config_if_changed_on_disk().unwrap(),
+        ConfigReloadOutcome::Reloaded
+    );
+    assert_eq!(book.config_file_unparseable_reason(), None);
+    assert_eq!(
+        book.reload_config_if_changed_on_disk().unwrap(),
+        ConfigReloadOutcome::Unchanged
+    );
 }

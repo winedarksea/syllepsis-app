@@ -1200,7 +1200,8 @@ export interface NotesChangedExternally {
   book_root: string;
   note_ids: string[];
   book_wide: boolean;
-  /** The open book reloaded an externally edited `_config.yaml`: Settings should refetch it. */
+  /** `_config.yaml` was adopted after an external change, or stopped or resumed parsing:
+   * Settings should refetch it. */
   config_changed: boolean;
 }
 
@@ -1239,6 +1240,9 @@ export interface BookConfig {
   /** Digest of the `_config.yaml` bytes this config came from. Every `update_*_config` call sends
    * it back; a save against an older file is refused with a `stale_config` error. */
   config_revision: string;
+  /** Why `_config.yaml` on disk does not parse, when it does not: this config is then the last
+   * version that did, and every save is refused until the file is fixed or removed. */
+  config_file_error: string | null;
 }
 
 /** Rejection value of an `update_*_config` command (Rust `ConfigCommandError`). */

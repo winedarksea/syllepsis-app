@@ -28,6 +28,8 @@ mod resolve;
 mod tests;
 #[cfg(test)]
 mod tests_batching;
+#[cfg(test)]
+mod tests_config;
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
@@ -60,7 +62,9 @@ pub struct NotesChangedExternallyPayload {
     /// Categories or config changed: every view should refresh, not only those showing
     /// `note_ids`.
     pub book_wide: bool,
-    /// The open book reloaded `_config.yaml` after an external edit: Settings refetches it.
+    /// `_config.yaml` no longer matches what Settings may show: the open book adopted a changed
+    /// file, or the file stopped (or resumed) parsing. Settings refetches the config, whose
+    /// `config_file_error` says when the file on disk is unparseable.
     pub config_changed: bool,
 }
 

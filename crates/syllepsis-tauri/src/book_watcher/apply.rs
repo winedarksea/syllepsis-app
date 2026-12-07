@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use syllepsis_core::embeddings::note_embedding_is_stale;
 use syllepsis_core::id::NoteId;
-use syllepsis_core::storage::Book;
+use syllepsis_core::storage::{Book, ConfigReloadOutcome};
 use syllepsis_core::sync::{append_activity, SyncActivityEvent};
 
 use super::resolve::{resolve_external_changes, resolve_full_rescan, ExternalChangeResolution};
@@ -61,17 +61,22 @@ pub(crate) fn apply_external_changes(
         } else {
             resolve_external_changes(book, &batch.relative_paths)
         };
-        let resolution = match resolved {
+        let mut resolution = match resolved {
             Ok(resolution) => resolution,
             Err(error) => {
                 tracing::warn!(error = %error, "external change batch could not be read");
                 return None;
             }
         };
+        // Before the emptiness check: a config batch that only looks like the app's own write
+        // can still differ from the live config (see `config_file_may_have_changed`).
+        let config_changed =
+            resolution.config_file_may_have_changed && reconcile_config_with_file(book);
+        // A reloaded config may change every note's effective flags, whoever wrote the bytes.
+        resolution.book_wide_change |= config_changed;
         if resolution.is_empty() {
             return None;
         }
-        let config_changed = resolution.config_file_may_have_changed && reload_config_or_log(book);
         state.invalidate_derived_caches(resolution.derived_cache_scope());
         (
             resolution,
@@ -99,14 +104,19 @@ pub(crate) fn apply_external_changes(
     })
 }
 
-/// Adopt an external `_config.yaml` edit so the live config, its revision and what Settings shows
-/// match the file. An unparseable file keeps the previous config live; a settings save then
-/// refuses to overwrite it (see `Book::update_config_if_unchanged`).
-fn reload_config_or_log(book: &mut Book) -> bool {
+/// Bring the live config, its revision and its readability in line with `_config.yaml`. Returns
+/// whether Settings should refetch: the config was adopted, or the file became unparseable (the
+/// DTO then carries the reason and saves are refused) or parseable again.
+fn reconcile_config_with_file(book: &mut Book) -> bool {
     match book.reload_config_if_changed_on_disk() {
-        Ok(changed) => changed,
+        Ok(ConfigReloadOutcome::Unchanged) => false,
+        Ok(ConfigReloadOutcome::Reloaded) => true,
+        Ok(ConfigReloadOutcome::Unparseable(reason)) => {
+            tracing::warn!(reason = %reason, "external _config.yaml edit does not parse");
+            true
+        }
         Err(error) => {
-            tracing::warn!(error = %error, "external _config.yaml edit could not be loaded");
+            tracing::warn!(error = %error, "_config.yaml could not be read after a change");
             false
         }
     }

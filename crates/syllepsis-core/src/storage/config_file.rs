@@ -63,6 +63,17 @@ impl std::fmt::Display for ConfigUpdateError {
 
 impl std::error::Error for ConfigUpdateError {}
 
+/// What [`Book::reload_config_if_changed_on_disk`] found.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ConfigReloadOutcome {
+    /// The file holds the bytes the live config came from.
+    Unchanged,
+    /// The live config (or whether the file parses) changed: views showing it should refetch.
+    Reloaded,
+    /// The file cannot be parsed; the previous config stays live and saves are refused.
+    Unparseable(String),
+}
+
 /// `_config.yaml` as it is on disk now: its parsed config (legacy values migrated in memory) and
 /// its revision. `Ok(None)` config when the file is absent.
 pub(super) struct ConfigOnDisk {
@@ -110,12 +121,10 @@ impl Book {
         &self.config_revision
     }
 
-    /// Persist `self.config` unconditionally. For a book just created or opened by this caller;
-    /// a save on behalf of a form loaded earlier goes through [`Book::update_config_if_unchanged`].
-    pub fn save_config(&mut self) -> CoreResult<()> {
-        let serialized = write_config(&self.root, &self.config)?;
-        self.record_config_write(&serialized);
-        Ok(())
+    /// Why `_config.yaml` on disk could not be parsed at the last reload, or `None` when the last
+    /// read or write of it succeeded. The live config is then the last one that parsed.
+    pub fn config_file_unparseable_reason(&self) -> Option<&str> {
+        self.config_file_unparseable_reason.as_deref()
     }
 
     /// Apply `mutate` to the config on disk and write it, only if `_config.yaml` still holds the
@@ -127,10 +136,15 @@ impl Book {
         expected_revision: &str,
         mutate: impl FnOnce(&mut Config),
     ) -> Result<(), ConfigUpdateError> {
+        // Residual window: an external editor can still write between this read and the atomic
+        // rename below, and that edit is then replaced. Other programs cannot be locked out of
+        // the file, so the check narrows the race to milliseconds rather than closing it.
         let on_disk = match read_config_on_disk(&self.root) {
             Ok(on_disk) => on_disk,
             Err(error @ (CoreError::Yaml(_) | CoreError::InvalidBook(_))) => {
-                return Err(ConfigUpdateError::UnparseableOnDisk(error.to_string()))
+                let reason = error.to_string();
+                self.config_file_unparseable_reason = Some(reason.clone());
+                return Err(ConfigUpdateError::UnparseableOnDisk(reason));
             }
             Err(error) => return Err(ConfigUpdateError::Storage(error)),
         };
@@ -138,6 +152,7 @@ impl Book {
         if on_disk.revision != expected_revision {
             self.config = disk_config.clone();
             self.config_revision = on_disk.revision.clone();
+            self.config_file_unparseable_reason = None;
             return Err(ConfigUpdateError::Stale {
                 current: Box::new(disk_config),
                 current_revision: on_disk.revision,
@@ -154,20 +169,36 @@ impl Book {
         Ok(())
     }
 
-    /// Adopt `_config.yaml` as it is on disk when its bytes differ from this handle's revision
-    /// (an external edit or sync pull). Returns whether the config was replaced. An unparseable
-    /// file is an error and leaves the in-memory config as it was.
-    pub fn reload_config_if_changed_on_disk(&mut self) -> CoreResult<bool> {
-        let on_disk = read_config_on_disk(&self.root)?;
+    /// Reconcile the live config with `_config.yaml` as it is on disk: adopt the file when its
+    /// bytes differ from this handle's revision (an external edit, a sync pull, or a revert to
+    /// any earlier bytes). An unparseable file keeps the previous config live and is reported, not
+    /// returned as an error; only a failed read is an error.
+    pub fn reload_config_if_changed_on_disk(&mut self) -> CoreResult<ConfigReloadOutcome> {
+        let on_disk = match read_config_on_disk(&self.root) {
+            Ok(on_disk) => on_disk,
+            Err(error @ (CoreError::Yaml(_) | CoreError::InvalidBook(_))) => {
+                let reason = error.to_string();
+                self.config_file_unparseable_reason = Some(reason.clone());
+                return Ok(ConfigReloadOutcome::Unparseable(reason));
+            }
+            Err(error) => return Err(error),
+        };
+        let was_unparseable = self.config_file_unparseable_reason.take().is_some();
         if on_disk.revision == self.config_revision {
-            return Ok(false);
+            // Fixed back to the bytes last loaded: the config is unchanged, but its readability is.
+            return Ok(if was_unparseable {
+                ConfigReloadOutcome::Reloaded
+            } else {
+                ConfigReloadOutcome::Unchanged
+            });
         }
         self.config = on_disk.config.unwrap_or_default();
         self.config_revision = on_disk.revision;
-        Ok(true)
+        Ok(ConfigReloadOutcome::Reloaded)
     }
 
     fn record_config_write(&mut self, serialized: &str) {
+        self.config_file_unparseable_reason = None;
         self.store
             .record_own_write(&layout::config_path(&self.root), serialized.as_bytes());
         self.config_revision = config_revision_for_bytes(Some(serialized.as_bytes()));

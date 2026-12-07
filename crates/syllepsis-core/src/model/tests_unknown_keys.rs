@@ -104,9 +104,10 @@ fn book_metadata_and_config_unknown_keys_survive_save() {
     assert_eq!(book.config.extra["telemetry"], yaml("off"));
     assert!(!book.config.extra.contains_key("markdown"));
     book.metadata.name = "Renamed".into();
-    book.config.summary.max_chars += 1;
     book.save_metadata().unwrap();
-    book.save_config().unwrap();
+    let revision = book.config_revision().to_string();
+    book.update_config_if_unchanged(&revision, |config| config.summary.max_chars += 1)
+        .unwrap();
 
     let reopened = Book::open(dir.path()).unwrap();
     assert_eq!(reopened.metadata.name, "Renamed");

@@ -3,16 +3,20 @@
 // `String(error)` reporting keeps working for every other failure.
 
 import type { BookConfig, ConfigCommandError } from '../types';
+import type { UnsavedConfigValue } from './unsavedConfigValues';
 
 /** `_config.yaml` changed outside the app since the settings were loaded; nothing was saved.
- * `current` is the config now live in the backend (with its revision). */
+ * `current` is the config now live in the backend (with its revision); `unsavedValues` are the
+ * user's edits that were refused, filled in by the save queue that knows the draft. */
 export class StaleConfigError extends Error {
   readonly current: BookConfig;
+  readonly unsavedValues: UnsavedConfigValue[];
 
-  constructor(current: BookConfig) {
+  constructor(current: BookConfig, unsavedValues: UnsavedConfigValue[] = []) {
     super('_config.yaml changed outside the app since these settings were loaded');
     this.name = 'StaleConfigError';
     this.current = current;
+    this.unsavedValues = unsavedValues;
   }
 }
 

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BookConfig, NotesChangedExternally } from '../types';
 
@@ -30,6 +30,7 @@ const BOOK = { name: 'Open', path: '/books/open', open_warning: null };
 function bookConfig(revision: string, deletionDelayDays: number): BookConfig {
   return {
     config_revision: revision,
+    config_file_error: null,
     cleanup: { default_vanish_days: 180, deletion_delay_days: deletionDelayDays, todo_archive_days: 14 },
     search: { result_limit: 20 },
   } as unknown as BookConfig;
@@ -38,7 +39,7 @@ function bookConfig(revision: string, deletionDelayDays: number): BookConfig {
 /** Settings' wiring for one panel: the hook owns the config, the panel saves through it. */
 function CleanupSettingsHarness({ onRender }: { onRender: (config: BookConfig | null) => void }) {
   const [message, setMessage] = useState('');
-  const { config, adoptSavedSection, reportConfigSaveError } = useBookConfig({
+  const { config, saveConfigSection, reportConfigSaveError } = useBookConfig({
     bookOpen: BOOK,
     onNotice: setMessage,
     onError: setMessage,
@@ -50,8 +51,8 @@ function CleanupSettingsHarness({ onRender }: { onRender: (config: BookConfig | 
       <p data-testid="message">{message}</p>
       <CleanupPanel
         value={config.cleanup}
-        configRevision={config.config_revision}
-        onSaved={(updated) => adoptSavedSection('cleanup', updated)}
+        saveConfig={saveConfigSection}
+        onSaved={() => {}}
         onError={reportConfigSaveError}
       />
     </>
@@ -73,7 +74,7 @@ describe('useBookConfig', () => {
     useStore.setState({ book: null });
   });
 
-  it('turns a stale-config refusal into the file config plus a re-apply message', async () => {
+  it('turns a stale-config refusal into the file config plus a re-apply message showing the typed value', async () => {
     const loaded = bookConfig('rev-1', 30);
     const onDisk = bookConfig('rev-2', 45);
     mocks.getBookConfig.mockResolvedValue(loaded);
@@ -85,7 +86,10 @@ describe('useBookConfig', () => {
     fireEvent.change(deletionDelayInput(), { target: { value: '7' } });
     fireEvent.click(screen.getByRole('button', { name: /^save$/i }));
 
-    await waitFor(() => expect(screen.getByTestId('message').textContent).toBe(STALE_CONFIG_SAVE_MESSAGE));
+    // The draft resets to the file's value, so the notice keeps what the user had typed.
+    await waitFor(() => expect(screen.getByTestId('message').textContent).toBe(
+      `${STALE_CONFIG_SAVE_MESSAGE} Your unsaved value: cleanup.deletion_delay_days = 7 (the file now says 45).`,
+    ));
     expect(mocks.updateCleanupConfig).toHaveBeenCalledWith(expect.objectContaining({ deletion_delay_days: 7 }), 'rev-1');
     // The draft shows the external value and the next save carries the file's revision.
     await waitFor(() => expect(deletionDelayInput().value).toBe('45'));
@@ -114,6 +118,83 @@ describe('useBookConfig', () => {
 
     await waitFor(() => expect(deletionDelayInput().value).toBe('60'));
     expect(screen.getByTestId('message').textContent).toBe(EXTERNAL_CONFIG_RELOAD_NOTICE);
+  });
+});
+
+describe('useBookConfig ordering', () => {
+  afterEach(() => {
+    vi.clearAllMocks();
+    useStore.setState({ book: null });
+  });
+
+  function renderBookConfig(bookOpen: unknown) {
+    return renderHook(({ open }) => useBookConfig({ bookOpen: open, onNotice: () => {}, onError: () => {} }), {
+      initialProps: { open: bookOpen },
+    });
+  }
+
+  it('runs overlapping saves one after another, each on the revision the previous save left', async () => {
+    mocks.getBookConfig.mockResolvedValue(bookConfig('rev-1', 30));
+    const { result } = renderBookConfig(BOOK);
+    await waitFor(() => expect(result.current.config?.config_revision).toBe('rev-1'));
+    let finishFirst!: (updated: BookConfig) => void;
+    const sendFirst = vi.fn(() => new Promise<BookConfig>((resolve) => { finishFirst = resolve; }));
+    const sendSecond = vi.fn(async () => bookConfig('rev-3', 30));
+
+    let first!: Promise<BookConfig>;
+    let second!: Promise<BookConfig>;
+    act(() => {
+      first = result.current.saveConfigSection('cleanup', bookConfig('', 31).cleanup, sendFirst);
+      second = result.current.saveConfigSection('search', { result_limit: 5 } as BookConfig['search'], sendSecond);
+    });
+    await waitFor(() => expect(sendFirst).toHaveBeenCalledWith('rev-1'));
+    expect(sendSecond).not.toHaveBeenCalled();
+    await act(async () => { finishFirst(bookConfig('rev-2', 31)); await first; await second; });
+
+    expect(sendSecond).toHaveBeenCalledWith('rev-2');
+    expect(result.current.config?.config_revision).toBe('rev-3');
+    expect(result.current.config?.cleanup.deletion_delay_days).toBe(31);
+  });
+
+  it('ignores a config response that arrives after a different book opened', async () => {
+    let answerFirstBook!: (config: BookConfig) => void;
+    mocks.getBookConfig.mockReturnValueOnce(new Promise<BookConfig>((resolve) => { answerFirstBook = resolve; }));
+    const { result, rerender } = renderBookConfig({ path: '/books/first' });
+    mocks.getBookConfig.mockResolvedValueOnce(bookConfig('second-book', 2));
+    rerender({ open: { path: '/books/second' } });
+    await waitFor(() => expect(result.current.config?.config_revision).toBe('second-book'));
+
+    await act(async () => { answerFirstBook(bookConfig('first-book', 1)); });
+
+    expect(result.current.config?.config_revision).toBe('second-book');
+  });
+});
+
+describe('useBookConfig with an unparseable _config.yaml', () => {
+  beforeEach(() => {
+    useStore.setState({ book: BOOK });
+  });
+  afterEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+    listeners.clear();
+    useStore.setState({ book: null });
+  });
+
+  it('refetches to learn the file error and does not announce a reload', async () => {
+    mocks.getBookConfig.mockResolvedValueOnce(bookConfig('rev-1', 30));
+    let rendered: BookConfig | null = null;
+    render(<CleanupSettingsHarness onRender={(config) => { rendered = config; }} />);
+    await waitFor(() => expect(listeners.has(NOTES_CHANGED_EXTERNALLY_EVENT)).toBe(true));
+
+    mocks.getBookConfig.mockResolvedValueOnce({ ...bookConfig('rev-1', 30), config_file_error: 'bad yaml' });
+    const change: NotesChangedExternally = {
+      book_root: BOOK.path, note_ids: [], book_wide: true, config_changed: true,
+    };
+    act(() => listeners.get(NOTES_CHANGED_EXTERNALLY_EVENT)?.({ payload: change }));
+
+    await waitFor(() => expect(rendered!.config_file_error).toBe('bad yaml'));
+    expect(screen.getByTestId('message').textContent).toBe('');
   });
 });
 
