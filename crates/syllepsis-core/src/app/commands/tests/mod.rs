@@ -17,6 +17,7 @@ mod merge_split_correctness;
 mod merge_split_safety;
 mod note_creation;
 mod pin_locked_stale_save;
+mod placement_accept;
 mod save_and_status;
 mod save_path;
 mod table_csv;

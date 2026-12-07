@@ -22,6 +22,7 @@ impl Config {
         self.book_render.extra = previous.book_render.extra.clone();
         self.overlap.extra = previous.overlap.extra.clone();
         self.merge.extra = previous.merge.extra.clone();
+        self.placement.extra = previous.placement.extra.clone();
         self.extra = previous.extra.clone();
     }
 }

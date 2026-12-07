@@ -30,6 +30,8 @@ pub struct Config {
     pub overlap: OverlapConfig,
     /// Merge follow-through (redirects from merged sources to their target).
     pub merge: MergeConfig,
+    /// Similarity-ranked placement suggestions (nearest sorted notes, suggested category).
+    pub placement: PlacementConfig,
     /// Top-level `_config.yaml` sections this build does not know (written by a newer build, a
     /// sync peer, or the user in another editor). Captured on parse and written back verbatim so
     /// a save never drops them; `BTreeMap` keeps their output order stable across rewrites.
@@ -456,3 +458,5 @@ mod overlap;
 pub use overlap::OverlapConfig;
 mod merge;
 pub use merge::MergeConfig;
+mod placement;
+pub use placement::PlacementConfig;

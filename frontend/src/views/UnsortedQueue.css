@@ -300,6 +300,28 @@
   padding: 1px var(--sp-2);
 }
 
+/* Similarity-ranked placement suggestion with one-click accept */
+.uq-card-suggestion {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  font-size: var(--font-size-xs);
+  color: var(--color-text-secondary);
+  margin-bottom: var(--sp-2);
+}
+.uq-card-suggestion-accept {
+  padding: 1px var(--sp-2);
+  font-size: var(--font-size-xs);
+  color: var(--color-accent);
+  background: var(--color-accent-subtle);
+  border: none;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+.uq-card-suggestion-accept:disabled { opacity: 0.6; cursor: default; }
+.uq-card-suggestion-note { flex-basis: 100%; color: var(--color-text-tertiary); }
+
 .uq-card-date {
   font-family: var(--font-mono);
   font-size: var(--font-size-xs);

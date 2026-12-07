@@ -15,6 +15,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use super::{NoteReread, SearchCorpusCache};
+use crate::app::commands::placement_suggestions::prior_note_ulid;
 use crate::config::OverlapConfig;
 use crate::error::CoreResult;
 use crate::model::{Note, NoteVisibility};
@@ -130,6 +131,21 @@ impl OverlapCacheEntry {
         self.positions = None;
     }
 
+    /// Note ulid → ulids of the notes whose stored `prior` names it, over every note in the store
+    /// (removed ones included), for finding a note's descendants.
+    pub(super) fn successor_ulids_by_prior_ulid(&self) -> HashMap<String, Vec<String>> {
+        let mut successors: HashMap<String, Vec<String>> = HashMap::new();
+        for (note_ulid, entry) in &self.book_order_notes {
+            if let Some(prior_ulid) = prior_note_ulid(&entry.note) {
+                successors
+                    .entry(prior_ulid.to_string())
+                    .or_default()
+                    .push(note_ulid.clone());
+            }
+        }
+        successors
+    }
+
     #[cfg(test)]
     pub(super) fn has_cached_scan_and_shingles(&self) -> bool {
         self.scan.is_some() && self.shingles.is_some() && self.notes_changed_since_scan.is_empty()
@@ -152,7 +168,7 @@ impl OverlapCacheEntry {
         Arc::clone(shingles)
     }
 
-    fn ensure_positions(
+    pub(super) fn ensure_positions(
         &mut self,
         book: &Book,
         category_privacy: &CategoryPrivacyFlags,

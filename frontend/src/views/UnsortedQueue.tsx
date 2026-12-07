@@ -8,6 +8,8 @@ import { useStore } from '../lib/store';
 import { Icon } from '../components/Icon';
 import { PageHeader } from '../components/PageHeader';
 import { HiddenByCategoryBadge } from '../components/HiddenByCategoryBadge';
+import { PlacementSuggestionLine } from './PlacementSuggestionLine';
+import { usePlacementSuggestions } from './usePlacementSuggestions';
 import type { ClassificationKind, NoteDto, TimelineDateField } from '../types';
 import './UnsortedQueue.css';
 
@@ -87,6 +89,7 @@ export function UnsortedQueue() {
   const [sortDir, setSortDir] = useState<'desc' | 'asc'>('desc');
   const [classificationFilter, setClassificationFilter] = useState<ClassificationKind | 'all'>('all');
   const [filterOpen, setFilterOpen] = useState(false);
+  const [placementWarnings, setPlacementWarnings] = useState<string[]>([]);
   const filterRef = useRef<HTMLDivElement | null>(null);
 
   // Windowing: the full note list can be large, so only the first `visibleCount` cards render,
@@ -180,7 +183,16 @@ export function UnsortedQueue() {
     return () => observerRef.current?.disconnect();
   }, [sortedNotes, visibleCount]);
 
-  const shownNotes = sortedNotes.slice(0, visibleCount);
+  const shownNotes = useMemo(() => sortedNotes.slice(0, visibleCount), [sortedNotes, visibleCount]);
+  const { suggestionsByNoteId, forgetSuggestion } = usePlacementSuggestions(shownNotes);
+
+  // An accepted suggestion sorts the note, so it leaves the Unsorted list and the badge count.
+  const handleSuggestionAccepted = useCallback((updated: NoteDto, warnings: string[]) => {
+    setNotes((previous) => previous.map((note) => (note.id === updated.id ? updated : note)));
+    forgetSuggestion(updated.id);
+    setPlacementWarnings(warnings);
+    api.unsortedNotes().then((unsorted) => setUnsortedCount(unsorted.length)).catch(() => {});
+  }, [forgetSuggestion, setUnsortedCount]);
 
   if (loading) return <div className="uq-state">Loading…</div>;
   if (error) return <div className="uq-state uq-error">{error}</div>;
@@ -278,6 +290,9 @@ export function UnsortedQueue() {
         </div>
       </PageHeader>
 
+      {placementWarnings.map((warning) => (
+        <p key={warning} className="uq-card-suggestion-note" role="status">{warning}</p>
+      ))}
       {sortedNotes.length === 0 ? (
         <div className="uq-empty">
           {filterMode === 'unsorted' && <p>All caught up! Every note has been organised.</p>}
@@ -326,6 +341,13 @@ export function UnsortedQueue() {
                     <p className="uq-card-body">{note.body.slice(0, 200)}{note.body.length > 200 ? '…' : ''}</p>
                   )}
                 </>
+              )}
+              {suggestionsByNoteId.has(note.id) && !note.sorted && (
+                <PlacementSuggestionLine
+                  noteId={note.id}
+                  suggestion={suggestionsByNoteId.get(note.id)!}
+                  onAccepted={handleSuggestionAccepted}
+                />
               )}
               {note.categories.length > 0 && (
                 <div className="uq-card-tags">

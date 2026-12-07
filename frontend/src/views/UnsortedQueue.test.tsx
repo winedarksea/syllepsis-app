@@ -2,6 +2,7 @@ import { StrictMode } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../lib/api';
+import { placementApi } from '../lib/placementApi';
 import { useStore } from '../lib/store';
 import type { ClassificationKind, NoteDto } from '../types';
 import { UnsortedQueue } from './UnsortedQueue';
@@ -13,7 +14,19 @@ vi.mock('../lib/api', () => ({
   },
 }));
 
+vi.mock('../lib/placementApi', () => ({
+  placementApi: {
+    placementSuggestions: vi.fn(),
+    insertNoteAfter: vi.fn(),
+    addNoteCategory: vi.fn(),
+  },
+}));
+
 beforeEach(() => {
+  vi.mocked(placementApi.placementSuggestions).mockReset();
+  vi.mocked(placementApi.placementSuggestions).mockResolvedValue([]);
+  vi.mocked(placementApi.insertNoteAfter).mockReset();
+  vi.mocked(placementApi.addNoteCategory).mockReset();
   useStore.setState({
     view: 'unsorted',
     unsortedCount: 0,
@@ -154,6 +167,49 @@ describe('UnsortedQueue', () => {
     await act(async () => { pendingActiveResolvers[0]([staleNote]); });
     expect(screen.getByText('Fresh Note')).toBeTruthy();
     expect(screen.queryByText('Stale Note')).toBeNull();
+  });
+});
+
+describe('UnsortedQueue placement suggestions', () => {
+  it('loads suggestions for the visible unsorted cards in one call and accepts one in one click', async () => {
+    const capture = noteDto({ id: 'capture', title: 'Capture', sorted: false });
+    const other = noteDto({ id: 'other', title: 'Other', sorted: false });
+    const alreadySorted = noteDto({ id: 'sorted', title: 'Sorted', sorted: true });
+    mockNotes({ activeNotes: [capture, other, alreadySorted], activeUnsortedNotes: [capture, other] });
+    vi.mocked(placementApi.placementSuggestions).mockResolvedValue([
+      {
+        note_id: 'capture',
+        anchors: [{
+          note_id: 'anchor', title: '', summary: '', body_first_line: 'Fix the sink trap',
+          chapter_path: ['House', 'Plumbing'], similarity: 0.8,
+        }],
+        category: { name: 'plumbing', heading: 'Plumbing', similarity: 0.7 },
+      },
+      { note_id: 'other', anchors: [], category: null },
+    ]);
+    vi.mocked(placementApi.insertNoteAfter).mockResolvedValue({
+      note: { ...capture, sorted: true }, repositioned_note_ids: [], warnings: [],
+    });
+    vi.mocked(placementApi.addNoteCategory).mockResolvedValue({
+      ...capture, sorted: true, categories: ['plumbing'],
+    });
+
+    render(<UnsortedQueue />);
+
+    expect(await screen.findByText(
+      'Suggested: after Fix the sink trap · House › Plumbing · category Plumbing',
+    )).toBeTruthy();
+    expect(placementApi.placementSuggestions).toHaveBeenCalledTimes(1);
+    expect(placementApi.placementSuggestions).toHaveBeenCalledWith(['capture', 'other']);
+
+    vi.mocked(api.unsortedNotes).mockResolvedValue([other]);
+    fireEvent.click(screen.getByRole('button', { name: 'Accept' }));
+
+    await waitFor(() => expect(screen.queryByText('Capture')).toBeNull());
+    expect(placementApi.insertNoteAfter).toHaveBeenCalledWith('capture', 'anchor', 'new_paragraph');
+    expect(placementApi.addNoteCategory).toHaveBeenCalledWith('capture', 'plumbing');
+    expect(useStore.getState().editingNoteId).toBeNull();
+    await waitFor(() => expect(useStore.getState().unsortedCount).toBe(1));
   });
 });
 

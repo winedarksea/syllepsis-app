@@ -72,6 +72,7 @@ impl Config {
         self.graph.validate()?;
         self.overlap.validate()?;
         self.merge.validate()?;
+        self.placement.validate()?;
         self.llm.validate()?;
         self.sync.validate()
     }

@@ -33,6 +33,11 @@ pub use overlap::{CorpusMembership, DiagnosticsJob, OverlapQueryJob};
 #[path = "search_cache_overlap.rs"]
 mod overlap;
 
+pub use placement::PlacementSuggestionJob;
+
+#[path = "search_cache_placement.rs"]
+mod placement;
+
 /// What changed, for [`SearchCorpusCache::invalidate`] (and the Tauri shell's
 /// `invalidate_derived_caches`).
 #[derive(Debug, Clone, PartialEq, Eq)]

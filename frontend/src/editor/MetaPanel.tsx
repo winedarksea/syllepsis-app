@@ -11,13 +11,14 @@ import { Icon } from '../components/Icon';
 import { WorldLocationHelper } from '../components/WorldLocationHelper';
 import { LockModeControl } from './LockModeControl';
 import { MetaPrivacySection } from './MetaPrivacySection';
+import { MetaPositionSection } from './MetaPositionSection';
 import { AdvancedContent, DateField, SectionHead } from './MetaPanelParts';
 import {
-  CLASSIFICATION_KINDS, NOTE_STATUSES, PRIORITIES, PRIOR_KINDS, formatDateShort, formatTimestamp,
+  CLASSIFICATION_KINDS, NOTE_STATUSES, PRIORITIES, formatDateShort, formatTimestamp,
   localDateString,
 } from './metaPanelOptions';
 import type {
-  NoteDto, Category, PriorKind, PriorRef, ClassificationKind, NoteStatus, NoteEmbeddingDetails,
+  NoteDto, Category, ClassificationKind, NoteStatus, NoteEmbeddingDetails,
 } from '../types';
 
 interface Props {
@@ -73,28 +74,6 @@ export function MetaPanel({
   };
   const removeCategory = (name: string) =>
     patch({ categories: note.categories.filter((c) => c !== name) });
-
-  // Sort position
-  const priorMode: 'none' | 'category' | 'note' =
-    !note.prior ? 'none' : 'category' in note.prior.target ? 'category' : 'note';
-
-  const setPriorMode = (mode: 'none' | 'category' | 'note') => {
-    if (mode === 'none') return patch({ prior: undefined });
-    const kind: PriorKind = note.prior?.kind ?? 'new_paragraph';
-    const target: PriorRef =
-      mode === 'category'
-        ? { category: categories[0]?.name ?? '' }
-        : { note: otherNotes[0]?.id ?? '' };
-    patch({ prior: { target, kind } });
-  };
-  const setPriorTarget = (target: PriorRef) => {
-    if (!note.prior) return;
-    patch({ prior: { ...note.prior, target } });
-  };
-  const setPriorKind = (kind: PriorKind) => {
-    if (!note.prior) return;
-    patch({ prior: { ...note.prior, kind } });
-  };
 
   // Summary pills
   const catSummary = note.categories.length
@@ -305,49 +284,16 @@ export function MetaPanel({
             )}
           </section>
 
-          {/* Position */}
-          <section className="meta-section">
-            <SectionHead
-              icon="sort"
-              label="Position"
-              isOpen={openSections.has('position')}
-              onToggle={() => toggleSection('position')}
-            />
-            {openSections.has('position') && (
-              <div className="dp-section-body">
-                <div className="meta-row">
-                  <select value={priorMode} onChange={(e) => setPriorMode(e.target.value as typeof priorMode)}>
-                    <option value="none">Unsorted</option>
-                    <option value="category">Under category</option>
-                    <option value="note">After note</option>
-                  </select>
-                  {priorMode === 'category' && (
-                    <select
-                      value={'category' in note.prior!.target ? note.prior!.target.category : ''}
-                      onChange={(e) => setPriorTarget({ category: e.target.value })}
-                    >
-                      {categories.length === 0 && <option value="">(no categories)</option>}
-                      {categories.map((c) => <option key={c.name} value={c.name}>{c.long_name || c.name}</option>)}
-                    </select>
-                  )}
-                  {priorMode === 'note' && (
-                    <select
-                      value={'note' in note.prior!.target ? note.prior!.target.note : ''}
-                      onChange={(e) => setPriorTarget({ note: e.target.value })}
-                    >
-                      {otherNotes.length === 0 && <option value="">(no other notes)</option>}
-                      {otherNotes.map((n) => <option key={n.id} value={n.id}>{n.title || '(untitled)'}</option>)}
-                    </select>
-                  )}
-                  {priorMode !== 'none' && (
-                    <select value={note.prior!.kind} onChange={(e) => setPriorKind(e.target.value as PriorKind)}>
-                      {PRIOR_KINDS.map((k) => <option key={k} value={k}>{humanize(k)}</option>)}
-                    </select>
-                  )}
-                </div>
-              </div>
-            )}
-          </section>
+          <MetaPositionSection
+            note={note}
+            categories={categories}
+            otherNotes={otherNotes}
+            isOpen={openSections.has('position')}
+            onToggle={() => toggleSection('position')}
+            patch={patch}
+            onPersistedChange={onPersistedChange}
+            saveBeforePlacement={saveBeforeLockChange}
+          />
 
           {/* Classification */}
           <section className="meta-section">

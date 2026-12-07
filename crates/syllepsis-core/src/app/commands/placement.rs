@@ -3,6 +3,7 @@
 use chrono::Utc;
 use std::collections::HashSet;
 
+use crate::app::dto::NoteDto;
 use crate::error::{CoreError, CoreResult};
 use crate::id::NoteId;
 use crate::model::{Note, PriorEdge, PriorKind, PriorRef};
@@ -96,6 +97,28 @@ pub fn insert_note_after(
         }
     }
     Ok(placement)
+}
+
+/// Tag a note with `category_name` (accepting a placement suggestion). Reads the note from disk
+/// and changes only its category list, so a client's stale copy of the note can't overwrite its
+/// text. Already tagged: nothing is written.
+pub fn add_note_category(
+    book: &Book,
+    note_id: &NoteId,
+    category_name: &str,
+) -> CoreResult<NoteDto> {
+    if category_name.is_empty() || category_name.chars().any(char::is_whitespace) {
+        return Err(CoreError::InvalidBook(format!(
+            "'{category_name}' is not a category name (names are non-empty, without spaces)"
+        )));
+    }
+    let mut note = book.store.read_note(note_id)?;
+    if !note.categories.iter().any(|name| name == category_name) {
+        note.categories.push(category_name.to_string());
+        note.metadata.dates.updated = Utc::now();
+        book.save_note(&note)?;
+    }
+    Ok(NoteDto::from_note(&note))
 }
 
 fn prior_note_target(note: &Note) -> Option<&NoteId> {

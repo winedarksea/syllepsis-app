@@ -1,12 +1,20 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FlexDate, NoteDto, NoteStatus } from '../types';
 import { MetaPanel } from './MetaPanel';
+import { placementApi } from '../lib/placementApi';
 
 vi.mock('../lib/api', () => ({
   api: {
     setNoteLock: vi.fn(async () => undefined),
     policyOverview: vi.fn(async () => ({ unlock_delay_hours: 24, confirmation_delay_hours: 24 })),
+  },
+}));
+
+vi.mock('../lib/placementApi', () => ({
+  placementApi: {
+    placementSuggestions: vi.fn(),
+    insertNoteAfter: vi.fn(),
   },
 }));
 
@@ -72,22 +80,114 @@ describe('MetaPanel workflow status dates', () => {
   });
 });
 
+describe('MetaPanel position placement', () => {
+  beforeEach(() => {
+    vi.useRealTimers();
+    vi.mocked(placementApi.placementSuggestions).mockReset();
+    vi.mocked(placementApi.insertNoteAfter).mockReset();
+  });
+
+  it('defaults "After note" to the best suggestion and places through insert_note_after', async () => {
+    const note = noteDto();
+    const untitled = { ...noteDto(), id: 'untitled', title: '', summary: '', body: 'First line here\nmore' };
+    vi.mocked(placementApi.placementSuggestions).mockResolvedValue([{
+      note_id: 'note-1',
+      anchors: [{
+        note_id: 'anchor', title: 'Sink', summary: '', body_first_line: '', chapter_path: ['Plumbing'],
+        similarity: 0.8,
+      }],
+      category: null,
+    }]);
+    vi.mocked(placementApi.insertNoteAfter).mockResolvedValue({
+      note: {
+        ...note,
+        body: 'server copy',
+        sorted: true,
+        prior: { target: { note: 'anchor' }, kind: 'new_paragraph' },
+      },
+      repositioned_note_ids: ['moved'],
+      warnings: [],
+    });
+    const onChange = vi.fn();
+    const onPersistedChange = vi.fn();
+    const saveBeforeLockChange = vi.fn(async () => true);
+    renderMetaPanel({ note, onChange, onPersistedChange, saveBeforeLockChange, allNotes: [note, untitled] });
+
+    openPositionSection();
+    await waitFor(() => expect(placementApi.placementSuggestions).toHaveBeenCalledWith(['note-1']));
+    // Let the suggestions land before switching mode.
+    await act(async () => {});
+    fireEvent.change(screen.getByLabelText('Position'), { target: { value: 'note' } });
+
+    await waitFor(() => expect(onPersistedChange).toHaveBeenCalled());
+    expect(saveBeforeLockChange).toHaveBeenCalled();
+    expect(placementApi.insertNoteAfter).toHaveBeenCalledWith('note-1', 'anchor', 'new_paragraph');
+    const persisted = onPersistedChange.mock.calls[0][0] as NoteDto;
+    expect(persisted.prior).toEqual({ target: { note: 'anchor' }, kind: 'new_paragraph' });
+    expect(persisted.body).toBe('Body');
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('leaves the note unplaced without a suggestion and labels untitled notes by their first line', async () => {
+    const note = noteDto();
+    const untitled = { ...noteDto(), id: 'untitled', title: '', summary: '', body: '# First line here\nmore' };
+    vi.mocked(placementApi.placementSuggestions).mockResolvedValue([
+      { note_id: 'note-1', anchors: [], category: null },
+    ]);
+    vi.mocked(placementApi.insertNoteAfter).mockResolvedValue({
+      note: { ...note, sorted: true, prior: { target: { note: 'untitled' }, kind: 'new_paragraph' } },
+      repositioned_note_ids: [],
+      warnings: ['one successor could not be moved'],
+    });
+    const onChange = vi.fn();
+    renderMetaPanel({ note, onChange, allNotes: [note, untitled] });
+
+    openPositionSection();
+    await waitFor(() => expect(placementApi.placementSuggestions).toHaveBeenCalled());
+    fireEvent.change(screen.getByLabelText('Position'), { target: { value: 'note' } });
+
+    const picker = screen.getByLabelText('After note') as HTMLSelectElement;
+    expect(picker.value).toBe('');
+    expect(within(picker).getByText('Not placed: choose a note')).toBeTruthy();
+    expect(within(picker).getByText('First line here')).toBeTruthy();
+    expect(onChange).not.toHaveBeenCalled();
+    expect(placementApi.insertNoteAfter).not.toHaveBeenCalled();
+
+    fireEvent.change(picker, { target: { value: 'untitled' } });
+    await waitFor(() => expect(placementApi.insertNoteAfter).toHaveBeenCalledWith(
+      'note-1', 'untitled', 'new_paragraph',
+    ));
+    expect(await screen.findByText('one successor could not be moved')).toBeTruthy();
+  });
+});
+
+function openPositionSection() {
+  fireEvent.click(screen.getByRole('button', { name: /details & metadata/i }));
+  fireEvent.click(screen.getByRole('button', { name: /position/i }));
+}
+
 function renderMetaPanel({
   note = noteDto(),
   onChange = vi.fn(),
+  onPersistedChange = vi.fn(),
+  saveBeforeLockChange = async () => true,
+  allNotes = [],
 }: {
   note?: NoteDto;
   onChange?: (next: NoteDto) => void;
+  onPersistedChange?: (next: NoteDto) => void;
+  saveBeforeLockChange?: () => Promise<boolean>;
+  allNotes?: NoteDto[];
 } = {}) {
   return render(
     <MetaPanel
       note={note}
       categories={[]}
-      allNotes={[]}
+      allNotes={allNotes}
       embeddingDetails={null}
       onChange={onChange}
-      onPersistedChange={vi.fn()}
-      saveBeforeLockChange={async () => true}
+      onPersistedChange={onPersistedChange}
+      saveBeforeLockChange={saveBeforeLockChange}
     />,
   );
 }

@@ -40,6 +40,7 @@ mod merge_privacy;
 mod note_save;
 mod pin_locked_save;
 mod placement;
+pub mod placement_suggestions;
 mod render;
 pub(crate) mod save_reconcile;
 mod split;
@@ -60,7 +61,10 @@ pub use merge_privacy::{
 use note_save::merge_inline_categories;
 pub use note_save::update_note;
 pub use pin_locked_save::refuse_stale_pin_locked_editor_save;
-pub use placement::{insert_note_after, NotePlacement};
+pub use placement::{add_note_category, insert_note_after, NotePlacement};
+pub use placement_suggestions::{
+    placement_suggestions, CategorySuggestion, PlacementAnchor, PlacementSuggestions,
+};
 pub use render::render_note_markdown;
 pub use split::{split_note, SplitNoteOutcome, SplitNoteRequest};
 use table_csv::{empty_table_grid, encode_csv};
