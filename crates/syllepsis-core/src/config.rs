@@ -191,8 +191,10 @@ impl Default for EmbeddingConfig {
 }
 
 impl EmbeddingConfig {
+    /// Move a retired embedder id (see `LEGACY_EMBEDDING_MODEL_IDS`) to the current default.
+    /// Dimensions reset to the canonical 256 because the retired models' widths differ.
     pub fn migrate_legacy_model_id(&mut self) -> bool {
-        if self.model_id == crate::onnx::manifest::LEGACY_QWEN3_EMBEDDING_ID {
+        if crate::onnx::manifest::LEGACY_EMBEDDING_MODEL_IDS.contains(&self.model_id.as_str()) {
             self.model_id = crate::onnx::manifest::EMBEDDINGGEMMA_ID.to_string();
             self.dimensions = 256;
             self.matryoshka_dims = Some(256);

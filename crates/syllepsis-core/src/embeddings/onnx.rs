@@ -1,4 +1,4 @@
-//! The model-backed [`EmbeddingProvider`]: EmbeddingGemma 300M on ONNX Runtime (`onnx` feature).
+//! The model-backed [`EmbeddingProvider`]: EmbeddingGemma 2 on ONNX Runtime (`onnx` feature).
 //!
 //! This is the Phase-2 redefinition — the embedder now rides the *same* ONNX stack as the LLM
 //! ([`onnx`](crate::onnx)). It is one forward pass: tokenize, run the graph, pool the hidden

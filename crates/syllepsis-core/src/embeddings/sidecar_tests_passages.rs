@@ -9,7 +9,7 @@ const DIMENSIONS: usize = 3;
 
 fn fingerprint(input_policy_version: &str) -> EmbeddingModelFingerprint {
     EmbeddingModelFingerprint {
-        model_id: "embeddinggemma-300m".into(),
+        model_id: "embeddinggemma-2".into(),
         model_revision: "abc".into(),
         quantization: "q4".into(),
         dimensions: DIMENSIONS,
@@ -67,20 +67,11 @@ fn passage_set_round_trips_and_is_fresh_for_the_same_body() {
 }
 
 #[test]
-fn schema_one_file_decodes_without_passages_and_is_incompatible() {
-    let legacy = NoteEmbeddingSidecar::new(
-        &note(),
-        fingerprint("embeddinggemma-head-tail-v1"),
-        None,
-        Some(Embedding::new(vec![0.0, 1.0, 0.0])),
-    );
-    let mut bytes = encode(&legacy).unwrap();
-    // A schema-1 writer: version 1 and no passage-section marker.
+fn schema_one_file_is_rejected_as_unsupported() {
+    let mut bytes = encode(&sidecar_with_passages(Vec::new())).unwrap();
     bytes[8..12].copy_from_slice(&1u32.to_le_bytes());
-    assert_eq!(bytes.pop(), Some(0));
-    let decoded = decode_for_model_dimensions(&bytes, DIMENSIONS).unwrap();
-    assert!(decoded.passage_set.is_none());
-    assert!(!decoded.is_compatible_with(&fingerprint(INPUT_POLICY_VERSION)));
+    let error = decode(&bytes).unwrap_err();
+    assert!(error.to_string().contains("unsupported schema version 1"), "{error}");
 }
 
 #[test]

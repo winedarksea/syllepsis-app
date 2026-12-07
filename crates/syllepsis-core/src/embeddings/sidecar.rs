@@ -4,9 +4,9 @@
 //! source document, while SQLite is a disposable local projection. The binary format keeps the
 //! synced artifact compact and avoids YAML float churn.
 //!
-//! Schema 2 adds the per-paragraph passage set ([`super::sidecar_passages`]). A schema-1 file is
-//! still decoded (without passages): its input policy names v1, so it reads as incompatible and
-//! the note re-embeds once, quietly, rather than as an unreadable file warned about per note.
+//! Schema 2 adds the per-paragraph passage set ([`super::sidecar_passages`]). Schema-1 files are
+//! no longer decoded: they predate EmbeddingGemma 2, whose input policy makes every older file
+//! incompatible anyway, so they read as unsupported and the note re-embeds.
 
 use std::fs;
 use std::io::{Cursor, Read};
@@ -26,9 +26,6 @@ use crate::storage::atomic::write_atomic;
 
 const MAGIC: &[u8; 8] = b"SYLVEC01";
 pub const SIDECAR_SCHEMA_VERSION: u32 = 2;
-/// Schema 1 had no passage section; it is decoded so it can be recognized as an old model input
-/// policy instead of reported as corrupt.
-const LEGACY_SCHEMA_VERSION_WITHOUT_PASSAGES: u32 = 1;
 pub const INPUT_POLICY_VERSION: &str = "embeddinggemma-head-tail-v2-passages";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -53,7 +50,7 @@ pub struct NoteEmbeddingSidecar {
     pub model: EmbeddingModelFingerprint,
     pub summary: Option<StoredEmbedding>,
     pub full_note: Option<StoredEmbedding>,
-    /// Per-paragraph vectors (schema 2). `None` only for schema-1 files and test fixtures.
+    /// Per-paragraph vectors (schema 2). `None` only in test fixtures.
     pub passage_set: Option<StoredPassageSet>,
 }
 
@@ -212,7 +209,7 @@ fn decode_checked(
         return Err(CoreError::parse("embedding sidecar", "invalid magic"));
     }
     let version = read_u32(&mut cursor)?;
-    if version != SIDECAR_SCHEMA_VERSION && version != LEGACY_SCHEMA_VERSION_WITHOUT_PASSAGES {
+    if version != SIDECAR_SCHEMA_VERSION {
         return Err(CoreError::parse(
             "embedding sidecar",
             format!("unsupported schema version {version}"),
@@ -235,11 +232,7 @@ fn decode_checked(
     let input_policy_version = read_string(&mut cursor)?;
     let summary = read_stored_embedding(&mut cursor, dimensions)?;
     let full_note = read_stored_embedding(&mut cursor, dimensions)?;
-    let passage_set = if version == LEGACY_SCHEMA_VERSION_WITHOUT_PASSAGES {
-        None
-    } else {
-        read_passage_set(&mut cursor, dimensions)?
-    };
+    let passage_set = read_passage_set(&mut cursor, dimensions)?;
     if cursor.position() != bytes.len() as u64 {
         return Err(CoreError::parse(
             "embedding sidecar",
@@ -410,7 +403,7 @@ mod tests {
 
     fn fingerprint() -> EmbeddingModelFingerprint {
         EmbeddingModelFingerprint {
-            model_id: "embeddinggemma-300m".into(),
+            model_id: crate::onnx::manifest::EMBEDDINGGEMMA_ID.into(),
             model_revision: "abc".into(),
             quantization: "q4".into(),
             dimensions: 3,

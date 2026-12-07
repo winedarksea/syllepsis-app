@@ -160,6 +160,7 @@ mod tests {
             query_instruction: None,
             document_instruction: None,
             embedding_output_name: None,
+            vision: None,
         }
     }
 
