@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../lib/api';
 import { useStore } from '../lib/store';
-import type { GraphAnalysisNode, GraphAnalysisRequest, GraphAnalysisResult, NoteDto } from '../types';
+import type { GraphAnalysisNode, GraphAnalysisRequest, GraphAnalysisResult, LocalModelAvailability, NoteDto } from '../types';
 import { GraphCanvas } from './GraphCanvas';
 import { GraphControls } from './GraphControls';
 import { KanbanBoard } from './KanbanBoard';
 import { TimelineCanvas } from './TimelineCanvas';
 import { filterSemanticEdges } from './graphGeometry';
+import { modelUnavailableReason } from '../lib/modelAvailability';
 import './GraphView.css';
 
 const EMBEDDING_COVERAGE_REFRESH_MS = 3_000;
@@ -21,13 +22,22 @@ export function GraphView() {
   const [embeddingModelRevision, setEmbeddingModelRevision] = useState(0);
   // Null until the book config is read, so "Prepare embeddings" cannot download a guessed model.
   const [embeddingModelId, setEmbeddingModelId] = useState<string | null>(null);
+  const [localModelAvailability, setLocalModelAvailability] = useState<LocalModelAvailability | null>(null);
   const requestSequence = useRef(0);
 
   useEffect(() => {
     api.getBookConfig()
       .then((config) => setEmbeddingModelId(config.embedding.model_id))
       .catch((nextError) => setModelDownloadError(String(nextError)));
+    api.localModelAvailability()
+      .then(setLocalModelAvailability)
+      .catch((nextError) => setModelDownloadError(String(nextError)));
   }, []);
+  // Offer the download only where the model can run (Android has no local runtime; small
+  // devices are below its RAM floor): say why instead of a button that can only fail.
+  const embeddingModelUnavailableReason = embeddingModelId === null
+    ? null
+    : modelUnavailableReason(localModelAvailability, embeddingModelId);
 
   const request = useMemo<GraphAnalysisRequest>(() => ({
     mode: store.graphMode,
@@ -145,14 +155,18 @@ export function GraphView() {
               <span>
                 {`Embedding coverage ${result.summary.embedded_note_count}/${result.summary.note_count} · showing category fallback`}
               </span>
-              <button
-                className="gv-model-download"
-                type="button"
-                disabled={modelDownloadInProgress || embeddingModelId === null}
-                onClick={downloadEmbeddingModel}
-              >
-                {modelDownloadInProgress ? 'Preparing EmbeddingGemma…' : 'Prepare embeddings'}
-              </button>
+              {embeddingModelUnavailableReason ? (
+                <span className="gv-model-unavailable">{`Semantic layout: ${embeddingModelUnavailableReason.toLowerCase()}`}</span>
+              ) : (
+                <button
+                  className="gv-model-download"
+                  type="button"
+                  disabled={modelDownloadInProgress || embeddingModelId === null}
+                  onClick={downloadEmbeddingModel}
+                >
+                  {modelDownloadInProgress ? 'Preparing EmbeddingGemma…' : 'Prepare embeddings'}
+                </button>
+              )}
             </>
           )}
       </div>
