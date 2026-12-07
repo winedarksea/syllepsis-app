@@ -46,6 +46,13 @@ describe('paragraphSpanForPassage', () => {
     expect(paragraphSpanForPassage(BODY, match.ranges[0], passage)).toEqual([2, 3]);
   });
 
+  it('keeps a leading byte-order mark in the offset arithmetic', () => {
+    const bodyWithBom = `\uFEFF${BODY}`;
+    // A one-character shift would start this passage inside the separator, in paragraph 1.
+    const match = matchFor(bodyWithBom, 'Second — café paragraph.');
+    expect(paragraphSpanForPassage(bodyWithBom, match.ranges[0], match.texts[0])).toEqual([2, 2]);
+  });
+
   it('returns null when the body changed under the range', () => {
     const match = matchFor(BODY, 'Third paragraph.');
     const edited = `Inserted.\n\n${BODY}`;

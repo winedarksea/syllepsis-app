@@ -6,12 +6,9 @@ import { useEffect, useState } from 'react';
 import { api } from '../lib/api';
 import { displayTitle } from '../lib/utils';
 import { useStore } from '../lib/store';
-import { useSpacedNoteRefresh } from '../lib/useSpacedNoteRefresh';
+import { EMBEDDING_VIEW_QUERY_SPACING_MS, useSpacedNoteRefresh } from '../lib/useSpacedNoteRefresh';
 import type { RelatedNote } from '../types';
 import './RelatedCarousel.css';
-
-// Minimum gap between related-notes queries; any note's embedding or a save requests one.
-const RELATED_QUERY_SPACING_MS = 2000;
 
 interface Props {
   noteId: string;
@@ -30,7 +27,7 @@ export function RelatedCarousel({ noteId, collapsed, onCollapsedChange }: Props)
   const [relatedState, setRelatedState] = useState<RelatedState>({ forNoteId: null, notes: [] });
   const { refreshRevision, recordQueryStarted } = useSpacedNoteRefresh({
     noteId,
-    spacingMs: RELATED_QUERY_SPACING_MS,
+    spacingMs: EMBEDDING_VIEW_QUERY_SPACING_MS,
   });
   const [internalCollapsed, setInternalCollapsed] = useState(() =>
     typeof window !== 'undefined' && !!window.matchMedia?.('(max-width: 720px)').matches,

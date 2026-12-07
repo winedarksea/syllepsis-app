@@ -11,8 +11,10 @@ const CHAPTER_PATH_SEPARATOR = ' › ';
 const PARAGRAPH_SEPARATOR = /\n[ \t]*\n/;
 
 const utf8Encoder = new TextEncoder();
-const utf8Decoder = new TextDecoder();
+// ignoreBOM keeps a leading U+FEFF in the decoded text, so decoded lengths match byte offsets.
+const utf8Decoder = new TextDecoder('utf-8', { ignoreBOM: true });
 
+// Counts paragraphs of the raw body, comments included: that is the text the editor shows.
 /** 1-based paragraph holding character `characterIndex` of `text` (a JS string index). */
 function paragraphNumberAt(text: string, characterIndex: number): number {
   // A sentinel character makes a position right after a separator count as the next paragraph.

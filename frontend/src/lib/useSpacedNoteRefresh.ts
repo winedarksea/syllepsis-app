@@ -9,6 +9,9 @@ import { useStore } from './store';
 import { useNoteEmbedded } from './useNoteEmbedded';
 import type { NoteEmbedded } from '../types';
 
+/** Minimum gap between embedding-derived queries (related notes, overlap) for one note. */
+export const EMBEDDING_VIEW_QUERY_SPACING_MS = 2000;
+
 interface SpacedNoteRefreshOptions {
   noteId: string;
   spacingMs: number;

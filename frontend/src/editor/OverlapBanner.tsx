@@ -3,15 +3,13 @@
 // changed) and after saves (the lexical shingles follow the saved text), spaced like the related
 // carousel because each query compares the note against the whole book.
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { api } from '../lib/api';
 import { useStore } from '../lib/store';
-import { useSpacedNoteRefresh } from '../lib/useSpacedNoteRefresh';
+import { EMBEDDING_VIEW_QUERY_SPACING_MS, useSpacedNoteRefresh } from '../lib/useSpacedNoteRefresh';
 import type { OverlapCandidate } from '../types';
 import { overlapBannerLine } from './overlapBannerText';
 import './OverlapBanner.css';
-
-const OVERLAP_QUERY_SPACING_MS = 2000;
 
 interface Props {
   noteId: string;
@@ -23,6 +21,8 @@ interface OverlapState {
   forNoteId: string | null;
   candidates: OverlapCandidate[];
 }
+
+const NO_CANDIDATES: OverlapCandidate[] = [];
 
 /** Identifies a candidate set, so a dismissal lasts until a different set of notes overlaps. */
 function candidateSetSignature(candidates: OverlapCandidate[]): string {
@@ -36,7 +36,7 @@ export function OverlapBanner({ noteId, savedBody }: Props) {
   const [dismissedSignature, setDismissedSignature] = useState<string | null>(null);
   const { refreshRevision, recordQueryStarted } = useSpacedNoteRefresh({
     noteId,
-    spacingMs: OVERLAP_QUERY_SPACING_MS,
+    spacingMs: EMBEDDING_VIEW_QUERY_SPACING_MS,
     // Only this note's own embedding requeries: during a book-wide embedding pass every other
     // note's event would requery once per window. Other notes' changes show after the next save.
     refreshOnEmbedded: (embedded) => embedded.note_id === noteId,
@@ -60,7 +60,13 @@ export function OverlapBanner({ noteId, savedBody }: Props) {
     return () => { cancelled = true; };
   }, [noteId, refreshRevision, recordQueryStarted]);
 
-  const candidates = overlapState.forNoteId === noteId ? overlapState.candidates : [];
+  const candidates = overlapState.forNoteId === noteId ? overlapState.candidates : NO_CANDIDATES;
+  // Mapping ranges re-encodes the body; recompute only when the result or saved text changes,
+  // not on every keystroke that re-renders the editor.
+  const lines = useMemo(
+    () => candidates.map((candidate) => overlapBannerLine(candidate, savedBody)),
+    [candidates, savedBody],
+  );
   if (candidates.length === 0) return null;
   const signature = `${noteId}#${candidateSetSignature(candidates)}`;
   if (dismissedSignature === signature) return null;
@@ -79,8 +85,8 @@ export function OverlapBanner({ noteId, savedBody }: Props) {
         </button>
       </div>
       <ul className="overlap-banner-list">
-        {candidates.map((candidate) => {
-          const line = overlapBannerLine(candidate, savedBody);
+        {candidates.map((candidate, index) => {
+          const line = lines[index];
           return (
             <li key={candidate.note_id} className="overlap-banner-line">
               {line.before}
