@@ -148,6 +148,17 @@ async fn auth_middleware(State(state): State<ApiState>, req: Request, next: Next
 }
 
 fn build_router(state: ApiState) -> Router {
+    api_routes()
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            auth_middleware,
+        ))
+        .with_state(state)
+}
+
+/// Route table without state, so tests can build it without a live `AppHandle` (axum panics on
+/// conflicting routes while the table is built).
+fn api_routes() -> Router<ApiState> {
     Router::new()
         // Docs — open (no auth check in middleware, path doesn't start with /api or /mcp)
         .route("/", get(docs::index_handler))
@@ -165,11 +176,6 @@ fn build_router(state: ApiState) -> Router {
         .route("/api/notes/{id}/overlaps", get(rest::overlaps_handler))
         // MCP
         .route("/mcp", post(mcp::mcp_handler))
-        .layer(middleware::from_fn_with_state(
-            state.clone(),
-            auth_middleware,
-        ))
-        .with_state(state)
 }
 
 /// Constant-time string equality to mitigate timing attacks on the token.
@@ -249,6 +255,11 @@ mod tests {
                 .expect("the old listener must be gone once stop() returns");
             second.stop().await;
         });
+    }
+
+    #[test]
+    fn full_route_table_builds_without_conflicts() {
+        let _router: Router<ApiState> = api_routes();
     }
 
     #[test]
