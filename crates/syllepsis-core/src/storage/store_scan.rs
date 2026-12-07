@@ -11,6 +11,7 @@
 use std::collections::HashSet;
 
 use super::*;
+use crate::markdown::frontmatter::split_frontmatter;
 
 /// Minimal frontmatter shape for the index scan — tolerates schema drift in other fields so a
 /// single newer/odd note can never lock the whole book out of being indexed.

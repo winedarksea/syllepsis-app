@@ -118,7 +118,12 @@ fn opening_an_existing_local_copy_with_sync_enabled_runs_the_engine() {
     })
     .unwrap();
 
-    assert_eq!(outcome, OpenTimeSyncOutcome::Synced);
+    assert_eq!(
+        outcome,
+        OpenTimeSyncOutcome::Synced {
+            git_exclusion_refresh_failure: None
+        }
+    );
     assert!(
         fs::read_dir(&remote_dir).unwrap().next().is_some(),
         "the engine pushed the local notebook"
@@ -170,19 +175,30 @@ fn cloud_download_writes_nested_files_inside_the_local_notebook_folder() {
     );
 }
 
+fn sync_on_open_with_folder_remote(book: &Book, remote_dir: &Path) -> OpenTimeSyncOutcome {
+    sync_existing_local_book_on_open(book, Arc::new(NoLocalApplyGate), || {
+        let remote =
+            syllepsis_core::sync::LocalFolderSync::open(remote_dir).map_err(|e| e.to_string())?;
+        Ok(Box::new(remote) as Box<dyn SyncProvider>)
+    })
+    .unwrap()
+}
+
+fn assert_synced_without_git_exclusion_failure(outcome: OpenTimeSyncOutcome) {
+    assert_eq!(
+        outcome,
+        OpenTimeSyncOutcome::Synced {
+            git_exclusion_refresh_failure: None
+        }
+    );
+}
+
 #[test]
 fn open_time_sync_pass_refreshes_the_git_exclusion_for_a_private_note() {
     let temp = tempdir().unwrap();
     let root = temp.path().join("Field-Notes");
     let book = Book::create(&root, "Field Notes").unwrap();
-    let git_ready = std::process::Command::new("git")
-        .args(["init", "-q"])
-        .current_dir(&root)
-        .status()
-        .is_ok_and(|status| status.success());
-    if !git_ready {
-        return; // no git on this machine
-    }
+    crate::git_test_support::init_git_repository_or_fail(&root);
     // Saved straight to disk, so the gitignore block is stale until the pass refreshes it.
     let mut note = book.new_note(ObjectType::Note, "diary").unwrap();
     note.body = "secret".into();
@@ -198,17 +214,115 @@ fn open_time_sync_pass_refreshes_the_git_exclusion_for_a_private_note() {
     let remote_dir = temp.path().join("remote");
     fs::create_dir_all(&remote_dir).unwrap();
 
-    let outcome = sync_existing_local_book_on_open(&book, Arc::new(NoLocalApplyGate), || {
-        let remote =
-            syllepsis_core::sync::LocalFolderSync::open(&remote_dir).map_err(|e| e.to_string())?;
-        Ok(Box::new(remote) as Box<dyn SyncProvider>)
-    })
-    .unwrap();
+    assert_synced_without_git_exclusion_failure(sync_on_open_with_folder_remote(
+        &book,
+        &remote_dir,
+    ));
 
-    assert_eq!(outcome, OpenTimeSyncOutcome::Synced);
     let gitignore = fs::read_to_string(&gitignore_path).unwrap_or_default();
     assert!(
         gitignore.contains(&note_file),
         "open-time sync left the private note out of the git exclusion: {gitignore}"
+    );
+}
+
+fn copy_folder_recursively(source: &Path, destination: &Path) {
+    fs::create_dir_all(destination).unwrap();
+    for entry in fs::read_dir(source).unwrap() {
+        let entry = entry.unwrap();
+        let target = destination.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
+            copy_folder_recursively(&entry.path(), &target);
+        } else {
+            fs::copy(entry.path(), &target).unwrap();
+        }
+    }
+}
+
+#[test]
+fn open_time_sync_withholds_a_private_note_it_pulls_from_the_remote() {
+    let temp = tempdir().unwrap();
+    let remote_dir = temp.path().join("remote");
+    fs::create_dir_all(&remote_dir).unwrap();
+    let root = temp.path().join("Field-Notes");
+    let book = Book::create(&root, "Field Notes").unwrap();
+    crate::git_test_support::init_git_repository_or_fail(&root);
+    assert_synced_without_git_exclusion_failure(sync_on_open_with_folder_remote(
+        &book,
+        &remote_dir,
+    ));
+
+    // Another device downloads the notebook, writes a private note and syncs it up.
+    let other_device_root = temp.path().join("other-device");
+    copy_folder_recursively(&remote_dir, &other_device_root);
+    let other_device_book = Book::open(&other_device_root).unwrap();
+    let mut private_note = other_device_book
+        .new_note(ObjectType::Note, "diary")
+        .unwrap();
+    private_note.body = "secret".into();
+    private_note.metadata.lifecycle.exclude_from_publish = true;
+    other_device_book.save_note(&private_note).unwrap();
+    assert_synced_without_git_exclusion_failure(sync_on_open_with_folder_remote(
+        &other_device_book,
+        &remote_dir,
+    ));
+    let note_file = layout::note_filename(&private_note.id);
+    assert!(
+        !root.join(&note_file).exists(),
+        "precondition: the private note is only on the remote"
+    );
+
+    // `book` was opened before the pass, so its in-memory index has never seen the note.
+    assert_synced_without_git_exclusion_failure(sync_on_open_with_folder_remote(
+        &book,
+        &remote_dir,
+    ));
+
+    assert!(root.join(&note_file).exists(), "the pass pulled the note");
+    let gitignore = fs::read_to_string(root.join(".gitignore")).unwrap_or_default();
+    assert!(
+        gitignore.contains(&note_file),
+        "a private note pulled at open is missing from the git exclusion: {gitignore}"
+    );
+    let staged = crate::git_test_support::paths_staged_by_add_all(&root);
+    assert!(
+        !staged.iter().any(|path| path.ends_with(&note_file)),
+        "`git add -A` would commit the pulled private note: {staged:?}"
+    );
+}
+
+#[test]
+fn open_time_sync_reports_a_failed_git_exclusion_refresh_instead_of_failing_the_open() {
+    let temp = tempdir().unwrap();
+    let root = temp.path().join("Field-Notes");
+    let book = Book::create(&root, "Field Notes").unwrap();
+    crate::git_test_support::init_git_repository_or_fail(&root);
+    // An unterminated managed block: the refresh refuses rather than guess where it ends.
+    fs::write(
+        root.join(".gitignore"),
+        format!(
+            "{}\n/old.md\n",
+            syllepsis_core::publish::GITIGNORE_BLOCK_START
+        ),
+    )
+    .unwrap();
+    let remote_dir = temp.path().join("remote");
+    fs::create_dir_all(&remote_dir).unwrap();
+
+    let outcome = sync_on_open_with_folder_remote(&book, &remote_dir);
+
+    let OpenTimeSyncOutcome::Synced {
+        git_exclusion_refresh_failure: Some(message),
+    } = outcome
+    else {
+        panic!("expected a synced pass carrying the refresh failure, got {outcome:?}");
+    };
+    assert!(
+        message.starts_with("notebook synced, but updating the git exclusion failed"),
+        "got: {message}"
+    );
+    assert!(
+        fs::read_dir(&remote_dir).unwrap().next().is_some(),
+        "the pass itself still pushed the notebook"
     );
 }

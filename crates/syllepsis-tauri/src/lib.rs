@@ -4,6 +4,8 @@ pub mod book_lock;
 pub mod book_mutex_gate;
 pub mod book_watcher;
 pub mod commands;
+#[cfg(test)]
+pub(crate) mod git_test_support;
 pub mod local_ai;
 // No `onnx` on Android (Cargo.toml target split), so there is no embedding model to provision.
 #[cfg(not(target_os = "android"))]

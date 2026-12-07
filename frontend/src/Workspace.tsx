@@ -31,6 +31,7 @@ import { WorkspaceNoticeBanner } from './WorkspaceNoticeBanner';
 import { DismissibleErrorBanner, NoteLoadIssuesBanner } from './workspaceBanners';
 import { usePinLockStore, startPinLockListener } from './lib/pinLock';
 import { useNotesChangedExternally } from './lib/useNotesChangedExternally';
+import { useGitExclusionRefreshFailed } from './lib/useGitExclusionRefreshFailed';
 import type { ClassificationKind, ObjectType } from './types';
 
 function readDesktopSidebarShell(): boolean {
@@ -75,6 +76,9 @@ export function Workspace() {
     api.allCategories().then(setCategories).catch(console.error);
     api.unsortedNotes().then((ns) => setUnsortedCount(ns.length)).catch(console.error);
   }, [view, setCategories, setUnsortedCount]);
+
+  // An import, create or sync pass saved, but the git exclusion did not follow: say so.
+  useGitExclusionRefreshFailed();
 
   // Another program (an external editor, a sync pull) changed the book's files: refresh the
   // sidebar and remount the list views so they refetch. Views holding user input in progress

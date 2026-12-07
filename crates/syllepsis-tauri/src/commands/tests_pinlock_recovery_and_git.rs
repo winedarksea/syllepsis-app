@@ -68,21 +68,11 @@ fn present_does_not_flag_a_note_that_decrypts_normally() {
     assert!(!presented.body_recovered_from_stale_copy);
 }
 
-fn git_init(root: &std::path::Path) -> bool {
-    std::process::Command::new("git")
-        .args(["init", "-q"])
-        .current_dir(root)
-        .status()
-        .is_ok_and(|status| status.success())
-}
-
 #[test]
 fn locking_a_note_in_a_git_book_adds_it_to_the_managed_gitignore_block() {
     let dir = tempfile::tempdir().unwrap();
     let book = Book::create(dir.path().join("book"), "Test").unwrap();
-    if !git_init(&book.root) {
-        return; // no git on this machine
-    }
+    crate::git_test_support::init_git_repository_or_fail(&book.root);
     let key = app::set_book_pin(&book, "1234", None).unwrap();
     let mut note = book.new_note(ObjectType::Note, "diary").unwrap();
     note.body = "secret".into();

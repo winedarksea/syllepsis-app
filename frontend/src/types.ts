@@ -1194,6 +1194,13 @@ export interface CloudSyncFinished {
   error?: string;
 }
 
+/** Payload of the `git-exclusion-refresh-failed` event: an import, create or sync pass saved its
+ * changes, but re-deriving the managed `.gitignore` block afterwards failed. */
+export interface GitExclusionRefreshFailed {
+  book_root: string;
+  message: string;
+}
+
 /** Payload of the `notes-changed-externally` event: another program changed note files (or, with
  * `book_wide`, categories or config) in the open book. The app's own saves never send it. */
 export interface NotesChangedExternally {

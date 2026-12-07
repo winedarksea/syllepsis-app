@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::{CoreError, CoreResult};
 use crate::id::NoteId;
-use crate::markdown::frontmatter::{self, split_frontmatter};
+use crate::markdown::frontmatter;
 use crate::model::{Category, Note, World};
 use crate::spatial::LocationLookup;
 use crate::storage::atomic::write_atomic;
@@ -213,6 +213,10 @@ use skipped_files::{
 #[path = "store_scan.rs"]
 mod scan;
 use scan::{read_frontmatter_id, NoteFileScan};
+
+#[path = "store_frontmatter_files.rs"]
+mod frontmatter_files;
+use frontmatter_files::{parse_category, parse_world, serialize_category, serialize_world};
 
 impl NoteStore for FsNoteStore {
     fn note_ids(&self) -> CoreResult<Vec<NoteId>> {
@@ -467,35 +471,6 @@ fn refers_to_same_file(left: &Path, right: &Path) -> bool {
 fn paths_equal_ignoring_case(left: &Path, right: &Path) -> bool {
     left.as_os_str().to_string_lossy().to_lowercase()
         == right.as_os_str().to_string_lossy().to_lowercase()
-}
-
-/// Categories are frontmatter files; any markdown body a user wrote below it is kept verbatim.
-fn serialize_category(category: &Category) -> CoreResult<String> {
-    frontmatter::serialize_frontmatter_document(category, &category.body)
-}
-
-fn parse_category(content: &str) -> CoreResult<Category> {
-    let (frontmatter, body) = split_frontmatter(content)
-        .ok_or_else(|| CoreError::parse("category file", "missing frontmatter"))?;
-    let mut category: Category = serde_yaml::from_str(&frontmatter)?;
-    // Single migration boundary for categories (mirrors `frontmatter::parse_note`).
-    category.normalize();
-    category.body = body;
-    Ok(category)
-}
-
-/// Worlds, like categories, are frontmatter files in `_worlds/`; any markdown body below the
-/// frontmatter is kept verbatim.
-fn serialize_world(world: &World) -> CoreResult<String> {
-    frontmatter::serialize_frontmatter_document(world, &world.body)
-}
-
-fn parse_world(content: &str) -> CoreResult<World> {
-    let (frontmatter, body) = split_frontmatter(content)
-        .ok_or_else(|| CoreError::parse("world file", "missing frontmatter"))?;
-    let mut world: World = serde_yaml::from_str(&frontmatter)?;
-    world.body = body;
-    Ok(world)
 }
 
 #[cfg(test)]

@@ -168,9 +168,13 @@ pub fn open_cloud_book(
 }
 
 /// Whether opening ran the sync engine against an existing local copy.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum OpenTimeSyncOutcome {
-    Synced,
+    /// The pass committed. A failed git-exclusion refresh after it is a message for the user,
+    /// never a failed open: failing would block opening the notebook until `.gitignore` is fixed.
+    Synced {
+        git_exclusion_refresh_failure: Option<String>,
+    },
     SkippedBecauseSyncDisabled,
 }
 
@@ -207,9 +211,24 @@ pub(super) fn sync_existing_local_book_on_open(
     .with_local_apply_gate(local_apply_gate)
     .sync()
     .map_err(|e| e.to_string())?;
-    crate::commands::publish::refresh_git_exclusion_after_flag_change(book)?;
-    Ok(OpenTimeSyncOutcome::Synced)
+    // The withheld set is read from the in-memory index, which predates the pass: re-read it so a
+    // private note the pass pulled is excluded too.
+    let git_exclusion_refresh_failure = match book.store.refresh() {
+        Ok(()) => crate::commands::publish::refresh_git_exclusion_after_committed_writes(
+            book,
+            OPEN_TIME_SYNC_COMPLETED_CHANGE,
+        ),
+        Err(error) => Some(format!(
+            "{OPEN_TIME_SYNC_COMPLETED_CHANGE}, but re-reading it to update the git exclusion \
+             failed: {error}"
+        )),
+    };
+    Ok(OpenTimeSyncOutcome::Synced {
+        git_exclusion_refresh_failure,
+    })
 }
+
+const OPEN_TIME_SYNC_COMPLETED_CHANGE: &str = "notebook synced";
 
 fn open_human_readable_cloud_book(
     app: &AppHandle,
@@ -237,7 +256,7 @@ fn open_human_readable_cloud_book(
         }
         // `open_cloud_book` holds only `sync_lock` here, never the book mutex, so the gate can take it.
         let gate = Arc::new(BookMutexGate::new(Arc::clone(&state.book)));
-        sync_existing_local_book_on_open(&book, gate, || {
+        let outcome = sync_existing_local_book_on_open(&book, gate, || {
             let op = opendal_operator_for(
                 state,
                 provider,
@@ -249,6 +268,14 @@ fn open_human_readable_cloud_book(
             };
             Ok(Box::new(sync_provider) as Box<dyn SyncProvider>)
         })?;
+        // Shown by the book picker as the open's sync notice (the workspace is not mounted yet).
+        if let OpenTimeSyncOutcome::Synced {
+            git_exclusion_refresh_failure: Some(message),
+        } = outcome
+        {
+            tracing::warn!(error = %message, "git exclusion refresh after open-time sync failed");
+            return open_downloaded_cloud_book(app, state, root, provider, Some(message));
+        }
     } else {
         download_human_readable_cloud_book(&store, remote_root, &root)?;
     }

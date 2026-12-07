@@ -23,10 +23,11 @@ pub fn sync_managed_cloud_now(app: AppHandle, provider: String) {
         let result = {
             let state = app.state::<AppState>();
             upload_book_to_cloud_inner(&state, &provider, SyncPassTrigger::UserInitiated).and_then(
-                |report| {
+                |pass| {
+                    notify_git_exclusion_refresh_failure_of_pass(&app, &pass);
                     mark_cloud_sync_provider_connected(&app, &provider, true)?;
                     set_active_cloud_provider_for_current_book(&state, &provider)?;
-                    Ok(report)
+                    Ok(pass.report)
                 },
             )
         };
@@ -74,7 +75,10 @@ pub(crate) fn sync_connected_managed_cloud_providers(
         return Ok(());
     }
     match upload_book_to_cloud_inner(state, &provider, SyncPassTrigger::Background) {
-        Ok(report) => tracing::info!(
+        Ok(pass) => {
+            notify_git_exclusion_refresh_failure_of_pass(app, &pass);
+            let report = pass.report;
+            tracing::info!(
             provider = %provider,
             pushed = report.pushed.len(),
             pulled = report.pulled.len(),
@@ -83,7 +87,8 @@ pub(crate) fn sync_connected_managed_cloud_providers(
             deferred = report.deferred.len(),
             unreadable_index_fragments = report.unreadable_index_fragments.len(),
             "cloud auto-sync complete"
-        ),
+            )
+        }
         Err(error)
             if error == "no book is open"
                 || error == "sync is disabled"
@@ -122,11 +127,35 @@ pub(super) enum SyncPassTrigger {
     Background,
 }
 
+/// A finished cloud pass. Its writes are committed, so a failed git-exclusion refresh after it is
+/// carried here for the caller to show rather than failing the pass.
+#[derive(Debug)]
+pub(super) struct CompletedCloudSyncPass {
+    pub(super) report: SyncReport,
+    pub(super) git_exclusion_refresh_failure: Option<GitExclusionRefreshFailure>,
+}
+
+#[derive(Debug)]
+pub(super) struct GitExclusionRefreshFailure {
+    pub(super) book_root: PathBuf,
+    pub(super) message: String,
+}
+
+fn notify_git_exclusion_refresh_failure_of_pass(app: &AppHandle, pass: &CompletedCloudSyncPass) {
+    if let Some(failure) = &pass.git_exclusion_refresh_failure {
+        crate::commands::publish::notify_git_exclusion_refresh_failed(
+            app,
+            &failure.book_root,
+            failure.message.clone(),
+        );
+    }
+}
+
 pub(super) fn upload_book_to_cloud_inner(
     state: &AppState,
     provider: &str,
     trigger: SyncPassTrigger,
-) -> Result<SyncReport, String> {
+) -> Result<CompletedCloudSyncPass, String> {
     // A dedicated lock no UI command contends on; taken before the book mutex (see `sync_lock`).
     let _sync_guard = match trigger {
         SyncPassTrigger::UserInitiated => acquire_sync_lock_for_user_initiated_sync(state)?,
@@ -190,16 +219,32 @@ pub(super) fn upload_book_to_cloud_inner(
 
     // Re-lock briefly to refresh derived state — but only if the same book is still open (guard
     // against the user switching books mid-sync).
+    let mut git_exclusion_refresh_failure = None;
     let guard = lock_book(&state.book);
     if let Some(book) = guard.as_ref() {
         if book.metadata.book_id == book_id {
+            // The git exclusion below reads the in-memory index, so pulled notes must be in it first.
             book.store.refresh().map_err(|e| e.to_string())?;
-            crate::commands::publish::refresh_git_exclusion_after_flag_change(book)?;
             // A pass can change categories, config and many notes at once.
             state.local_ai.invalidate_cached_books();
             let _ = state.local_ai.enqueue_all_stale(book, false);
             state.invalidate_derived_caches(crate::state::CacheScope::All);
+            // Stays under the lock: it rewrites `.gitignore` and the git index from the book's
+            // current withheld set, so it must not interleave with an editor save changing it.
+            git_exclusion_refresh_failure =
+                crate::commands::publish::refresh_git_exclusion_after_committed_writes(
+                    book,
+                    "sync finished",
+                )
+                .map(|message| GitExclusionRefreshFailure {
+                    book_root: book.root.clone(),
+                    message,
+                });
         }
     }
-    Ok(report)
+    drop(guard);
+    Ok(CompletedCloudSyncPass {
+        report,
+        git_exclusion_refresh_failure,
+    })
 }

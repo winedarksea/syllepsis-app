@@ -9,21 +9,11 @@ use crate::book_lock::lock_book;
 use crate::commands::notes::update_note_with_state;
 use crate::state::AppState;
 
-fn git_init(root: &std::path::Path) -> bool {
-    std::process::Command::new("git")
-        .args(["init", "-q"])
-        .current_dir(root)
-        .status()
-        .is_ok_and(|status| status.success())
-}
-
 #[test]
 fn marking_a_note_private_via_update_note_in_a_git_book_adds_it_to_the_gitignore_block() {
     let dir = tempfile::tempdir().unwrap();
     let book = Book::create(dir.path().join("book"), "Test").unwrap();
-    if !git_init(&book.root) {
-        return; // no git on this machine
-    }
+    crate::git_test_support::init_git_repository_or_fail(&book.root);
     let mut note = book.new_note(ObjectType::Note, "diary").unwrap();
     note.body = "secret".into();
     book.save_note(&note).unwrap();
@@ -68,4 +58,31 @@ fn withholding_inputs_ignore_plain_text_edits_but_see_new_image_references() {
 
     note.body.push_str("\n\n![pic](assets/pic.png)");
     assert_ne!(NoteGitWithholdingInputs::of(&note), before);
+}
+
+#[test]
+fn a_failed_refresh_after_committed_writes_is_a_message_naming_the_completed_change() {
+    let dir = tempfile::tempdir().unwrap();
+    let book = Book::create(dir.path().join("book"), "Test").unwrap();
+    crate::git_test_support::init_git_repository_or_fail(&book.root);
+    std::fs::write(
+        book.root.join(".gitignore"),
+        format!(
+            "{}\n/old.md\n",
+            syllepsis_core::publish::GITIGNORE_BLOCK_START
+        ),
+    )
+    .unwrap();
+
+    let message = super::refresh_git_exclusion_after_committed_writes(&book, "notes imported")
+        .expect("an unterminated managed block fails the refresh");
+    assert!(
+        message.starts_with("notes imported, but updating the git exclusion failed"),
+        "got: {message}"
+    );
+    let flag_error = super::refresh_git_exclusion_after_flag_change(&book).unwrap_err();
+    assert!(
+        flag_error.starts_with("setting saved, but"),
+        "got: {flag_error}"
+    );
 }

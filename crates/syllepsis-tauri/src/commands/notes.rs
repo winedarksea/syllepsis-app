@@ -10,7 +10,10 @@ use syllepsis_core::storage::NoteStore;
 
 use crate::book_lock::with_book;
 use crate::commands::plugins::PluginRuntime;
-use crate::commands::publish::{refresh_git_exclusion_after_flag_change, NoteGitWithholdingInputs};
+use crate::commands::publish::{
+    refresh_git_exclusion_after_flag_change, refresh_git_exclusion_or_notify,
+    NoteGitWithholdingInputs,
+};
 use crate::state::{AppState, CacheScope};
 
 /// The full sorted book as a sequence of render items.
@@ -353,6 +356,7 @@ pub fn import_asset(state: State<AppState>, source_path: String) -> Result<Strin
 /// Import a raster image or SVG as a first-class Picture/Drawing note.
 #[tauri::command]
 pub fn import_image_object(
+    app_handle: AppHandle,
     state: State<AppState>,
     source_path: String,
     title: Option<String>,
@@ -364,11 +368,11 @@ pub fn import_image_object(
             title.as_deref(),
         )
         .map_err(|e| e.to_string())?;
-        refresh_git_exclusion_after_flag_change(book)?;
         let _ = state
             .local_ai
             .enqueue_note(book, imported.id.clone(), false);
         state.invalidate_derived_caches(CacheScope::for_note_ids([imported.id.as_str()]));
+        refresh_git_exclusion_or_notify(&app_handle, book, "image imported");
         Ok(imported)
     })
 }
@@ -394,13 +398,17 @@ pub fn asset_data(state: State<AppState>, asset_uuid: String) -> Result<Option<S
 
 /// Create a new blank Drawing note with an empty Excalidraw canvas as the SVG asset.
 #[tauri::command]
-pub fn create_drawing(state: State<AppState>, title: String) -> Result<NoteDto, String> {
+pub fn create_drawing(
+    app_handle: AppHandle,
+    state: State<AppState>,
+    title: String,
+) -> Result<NoteDto, String> {
     with_book!(state, book, {
         let dto = syllepsis_core::app::image_assets::create_drawing_object(book, &title)
             .map_err(|e| e.to_string())?;
-        refresh_git_exclusion_after_flag_change(book)?;
         let _ = state.local_ai.enqueue_note(book, dto.id.clone(), false);
         state.invalidate_derived_caches(CacheScope::for_note_ids([dto.id.as_str()]));
+        refresh_git_exclusion_or_notify(&app_handle, book, "drawing created");
         Ok(dto)
     })
 }

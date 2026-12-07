@@ -7,17 +7,26 @@ use crate::book_lock::with_book;
 /// The folder must already exist (`LocalFolderSync::open`): a missing one is usually an unmounted
 /// drive or signed-out cloud client, and creating it would sync onto the local disk instead.
 #[tauri::command]
-pub fn sync_to_folder(state: State<AppState>, remote_path: String) -> Result<SyncReport, String> {
+pub fn sync_to_folder(
+    app_handle: AppHandle,
+    state: State<AppState>,
+    remote_path: String,
+) -> Result<SyncReport, String> {
     // Serialize with cloud passes (sync_lock before the book mutex; see `sync_lock`).
     let _sync_guard = acquire_sync_lock_for_user_initiated_sync(&state)?;
     with_book!(state, book, {
         let report = app::sync_to_local_folder(book, &remote_path).map_err(|e| e.to_string())?;
+        // The git exclusion below reads the in-memory index, so pulled notes must be in it first.
         book.store.refresh().map_err(|e| e.to_string())?;
-        crate::commands::publish::refresh_git_exclusion_after_flag_change(book)?;
         // A pass can change categories, config and many notes at once.
         state.local_ai.invalidate_cached_books();
         let _ = state.local_ai.enqueue_all_stale(book, false);
         state.invalidate_derived_caches(crate::state::CacheScope::All);
+        crate::commands::publish::refresh_git_exclusion_or_notify(
+            &app_handle,
+            book,
+            "sync finished",
+        );
         Ok(report)
     })
 }

@@ -1,6 +1,6 @@
 //! Commands for category CRUD.
 
-use tauri::State;
+use tauri::{AppHandle, State};
 
 use syllepsis_core::app::commands as app;
 use syllepsis_core::app::search::{self, CategoryEmbeddingStats};
@@ -30,11 +30,19 @@ pub fn create_category(state: State<AppState>, category: Category) -> Result<(),
 
 /// Delete an unused category.
 #[tauri::command]
-pub fn delete_category(state: State<AppState>, name: String) -> Result<(), String> {
+pub fn delete_category(
+    app_handle: AppHandle,
+    state: State<AppState>,
+    name: String,
+) -> Result<(), String> {
     with_book!(state, book, {
         app::delete_category(book, &name).map_err(|e| e.to_string())?;
         // Withholding is inherited through category structure, so re-derive it after the change.
-        crate::commands::publish::refresh_git_exclusion_after_flag_change(book)?;
+        crate::commands::publish::refresh_git_exclusion_or_notify(
+            &app_handle,
+            book,
+            "category deleted",
+        );
         Ok(())
     })
 }
