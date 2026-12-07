@@ -195,3 +195,28 @@ fn a_removed_or_renamed_away_folder_asks_for_a_full_rescan() {
     assert_eq!(rescans, vec![true, true, false]);
     assert_eq!(batches[2].relative_paths, paths(&["gone.md"]));
 }
+
+#[test]
+fn reads_reported_by_inotify_are_not_changes_but_a_close_after_writing_is() {
+    use notify::event::{AccessKind, AccessMode};
+    let directory = tempfile::tempdir().unwrap();
+    std::fs::write(directory.path().join("note.md"), "body").unwrap();
+    let roots = roots_for(directory.path());
+    let access = |kind: AccessKind, path: std::path::PathBuf| {
+        notify::Event::new(notify::EventKind::Access(kind)).add_path(path)
+    };
+    let reads = vec![
+        // Listing the book folder opens it: before the fix this asked for a full rescan.
+        access(AccessKind::Open(AccessMode::Any), roots.book_root.clone()),
+        access(AccessKind::Open(AccessMode::Any), roots.book_root.join("note.md")),
+        access(AccessKind::Close(AccessMode::Read), roots.book_root.join("note.md")),
+        access(AccessKind::Read, roots.book_root.join("note.md")),
+    ];
+    let write_close = access(
+        AccessKind::Close(AccessMode::Write),
+        roots.book_root.join("note.md"),
+    );
+
+    let batches = batches_for(roots, vec![reads, vec![write_close]], |_| {});
+    assert_eq!(batches, vec![batch(&["note.md"])]);
+}

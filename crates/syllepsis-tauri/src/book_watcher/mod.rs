@@ -297,6 +297,9 @@ fn collect_event(
     if event.need_rescan() {
         batch.needs_full_rescan = true;
     }
+    if is_read_only_access(&event.kind) {
+        return;
+    }
     for path in &event.paths {
         let Some(relative_path) = roots.relative_path(path) else {
             continue;
@@ -309,6 +312,15 @@ fn collect_event(
             batch.relative_paths.insert(relative_path);
         }
     }
+}
+
+/// inotify (Linux, Android) reports reads: opening a file or listing a folder, and closing it
+/// unwritten. FSEvents (macOS) never does. Treating a read as a change loops: the app reads the
+/// book, the watcher reports an outside change, views remount and read again (seen on Android as
+/// views flickering several times a second). Only a close after writing can mean new content.
+fn is_read_only_access(kind: &notify::EventKind) -> bool {
+    use notify::event::{AccessKind, AccessMode};
+    matches!(kind, notify::EventKind::Access(access) if *access != AccessKind::Close(AccessMode::Write))
 }
 
 /// A removed or renamed-away path that has no extension is almost certainly a folder: it is no
