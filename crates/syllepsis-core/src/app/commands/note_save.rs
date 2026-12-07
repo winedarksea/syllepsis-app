@@ -137,6 +137,13 @@ pub fn update_note(book: &Book, dto: NoteDto) -> CoreResult<NoteDto> {
     // on plaintext.
     if is_unchanged_from_stored_note(&note, &stored) {
         let category_privacy = crate::app::search::category_privacy_flags(book)?;
+        // A category may have become hiding or search-excluded since the last edit; a clean save
+        // still clears that note's index and vector artifacts. It writes no note file.
+        crate::app::search::purge_artifacts_if_withheld_by_category(
+            book,
+            &stored,
+            &category_privacy,
+        )?;
         return Ok(NoteDto::with_hidden_by_categories(
             &stored,
             &category_privacy,

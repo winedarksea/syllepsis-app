@@ -148,3 +148,69 @@ fn unchanged_save_of_a_pin_locked_note_is_a_no_op_with_or_without_the_key() {
 
     assert_eq!(snapshot_book_files(&book.root), before);
 }
+
+#[test]
+fn changed_summary_alone_still_writes() {
+    let (_dir, book) = book();
+    let saved = create_note(&book, ObjectType::Note, "Summarised", None).unwrap();
+    let path = note_file_path(&book, &saved.id);
+    let bytes_before = std::fs::read(&path).unwrap();
+    let mut dto = get_note(&book, &saved.id).unwrap();
+    dto.summary = "A new summary.".to_string();
+
+    update_note(&book, dto).unwrap();
+
+    assert_ne!(std::fs::read(&path).unwrap(), bytes_before);
+    let stored = book
+        .store
+        .read_note(&NoteId::parse(&saved.id).unwrap())
+        .unwrap();
+    assert_eq!(stored.summary, "A new summary.");
+}
+
+#[test]
+fn changed_categories_alone_still_write() {
+    let (_dir, book) = book();
+    let saved = create_note(&book, ObjectType::Note, "Categorised", None).unwrap();
+    let path = note_file_path(&book, &saved.id);
+    let bytes_before = std::fs::read(&path).unwrap();
+    let mut dto = get_note(&book, &saved.id).unwrap();
+    dto.categories.push("garden".to_string());
+
+    update_note(&book, dto).unwrap();
+
+    assert_ne!(std::fs::read(&path).unwrap(), bytes_before);
+    let stored = book
+        .store
+        .read_note(&NoteId::parse(&saved.id).unwrap())
+        .unwrap();
+    assert!(stored.categories.contains(&"garden".to_string()));
+}
+
+/// An external editor added a body `#tag` without touching the category array. The editor's
+/// save carries the same body, but folding the tag in changes the categories, so it must write.
+#[test]
+fn body_tag_missing_from_categories_makes_an_otherwise_clean_save_write() {
+    let (_dir, book) = book();
+    let mut dto = create_note(&book, ObjectType::Note, "Tagged", None).unwrap();
+    dto.body = "plain body".to_string();
+    let saved = update_note(&book, dto).unwrap();
+    let path = note_file_path(&book, &saved.id);
+    let on_disk = std::fs::read_to_string(&path).unwrap();
+    std::fs::write(&path, on_disk.replace("plain body", "plain body #orchard")).unwrap();
+    let bytes_before = std::fs::read(&path).unwrap();
+    let opened = get_note(&book, &saved.id).unwrap();
+    assert!(!opened.categories.contains(&"orchard".to_string()));
+
+    let mut editor_save = opened.clone();
+    editor_save.baseline_body = Some(opened.body.clone());
+    update_note(&book, editor_save).unwrap();
+
+    assert_ne!(std::fs::read(&path).unwrap(), bytes_before);
+    let stored = book
+        .store
+        .read_note(&NoteId::parse(&saved.id).unwrap())
+        .unwrap();
+    assert!(stored.categories.contains(&"orchard".to_string()));
+    assert_eq!(stored.body, "plain body #orchard");
+}
