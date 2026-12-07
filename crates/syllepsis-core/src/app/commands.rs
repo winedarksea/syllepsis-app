@@ -457,8 +457,13 @@ pub fn note_embedding_details(book: &Book, id: &str) -> CoreResult<NoteEmbedding
             });
         }
         Err(error) => {
+            let status = if crate::embeddings::sidecar::is_retired_schema_error(&error) {
+                "incompatible".to_string()
+            } else {
+                format!("unreadable: {error}")
+            };
             return Ok(NoteEmbeddingDetails {
-                status: format!("unreadable: {error}"),
+                status,
                 generated_at_unix_ms: None,
                 model_id: Some(expected.model_id),
                 dimensions: Some(expected.dimensions),

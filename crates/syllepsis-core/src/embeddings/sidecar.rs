@@ -5,8 +5,9 @@
 //! synced artifact compact and avoids YAML float churn.
 //!
 //! Schema 2 adds the per-paragraph passage set ([`super::sidecar_passages`]). Schema-1 files are
-//! no longer decoded: they predate EmbeddingGemma 2, whose input policy makes every older file
-//! incompatible anyway, so they read as unsupported and the note re-embeds.
+//! no longer decoded: they predate EmbeddingGemma 2, whose fingerprint makes every older file
+//! incompatible anyway. Their decode error is recognizable ([`is_retired_schema_error`]) so
+//! readers treat them as an expected re-embed, not as corrupt files to warn about.
 
 use std::fs;
 use std::io::{Cursor, Read};
@@ -27,6 +28,8 @@ use crate::storage::atomic::write_atomic;
 
 const MAGIC: &[u8; 8] = b"SYLVEC01";
 pub const SIDECAR_SCHEMA_VERSION: u32 = 2;
+const SIDECAR_PARSE_CONTEXT: &str = "embedding sidecar";
+const RETIRED_SCHEMA_MESSAGE_PREFIX: &str = "retired schema version";
 pub const INPUT_POLICY_VERSION: &str = "embeddinggemma2-head-tail-v3-passages-images";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -122,12 +125,9 @@ impl NoteEmbeddingSidecar {
         if note.title.trim().is_empty() && content_is_empty {
             return self.full_note.is_none();
         }
-        self.full_note
-            .as_ref()
-            .is_some_and(|stored| {
-                stored.source_hash
-                    == full_note_source_hash(note, text_policy.max_document_tokens)
-            })
+        self.full_note.as_ref().is_some_and(|stored| {
+            stored.source_hash == full_note_source_hash(note, text_policy.max_document_tokens)
+        })
     }
 }
 
@@ -217,6 +217,12 @@ fn decode_checked(
         return Err(CoreError::parse("embedding sidecar", "invalid magic"));
     }
     let version = read_u32(&mut cursor)?;
+    if version < SIDECAR_SCHEMA_VERSION {
+        return Err(CoreError::parse(
+            SIDECAR_PARSE_CONTEXT,
+            format!("{RETIRED_SCHEMA_MESSAGE_PREFIX} {version}"),
+        ));
+    }
     if version != SIDECAR_SCHEMA_VERSION {
         return Err(CoreError::parse(
             "embedding sidecar",
@@ -357,6 +363,12 @@ fn read_string(cursor: &mut Cursor<&[u8]>) -> CoreResult<String> {
     cursor.read_exact(&mut bytes)?;
     String::from_utf8(bytes)
         .map_err(|error| CoreError::parse("embedding sidecar", error.to_string()))
+}
+
+/// The error a sidecar from an older schema decodes to: stale by construction, not corrupt.
+pub fn is_retired_schema_error(error: &CoreError) -> bool {
+    matches!(error, CoreError::Parse { context, message }
+        if context == SIDECAR_PARSE_CONTEXT && message.starts_with(RETIRED_SCHEMA_MESSAGE_PREFIX))
 }
 
 pub(super) fn sidecar_parse_error(message: impl Into<String>) -> CoreError {

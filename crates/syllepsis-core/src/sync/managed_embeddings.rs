@@ -68,11 +68,10 @@ impl<S: ManagedObjectStore> ManagedCloudSyncEngine<'_, S> {
                         self.store.put(&remote_path, &local_bytes)?;
                         report.uploaded_embeddings.push(remote_path);
                     } else if remote_rank > local_rank {
-                        crate::embeddings::write_sidecar_atomic(
-                            &path,
-                            &crate::embeddings::sidecar::decode(&remote_bytes)?,
-                        )?;
-                        report.downloaded_embeddings.push(remote_path);
+                        if let Some(remote) = decodable_remote(&remote_path, &remote_bytes) {
+                            crate::embeddings::write_sidecar_atomic(&path, &remote)?;
+                            report.downloaded_embeddings.push(remote_path);
+                        }
                     }
                 }
             }
@@ -85,12 +84,28 @@ impl<S: ManagedObjectStore> ManagedCloudSyncEngine<'_, S> {
                 continue;
             }
             let remote_bytes = self.store.get(&remote_path)?;
-            crate::embeddings::write_sidecar_atomic(
-                &local_dir.join(name),
-                &crate::embeddings::sidecar::decode(&remote_bytes)?,
-            )?;
-            report.downloaded_embeddings.push(remote_path);
+            if let Some(remote) = decodable_remote(&remote_path, &remote_bytes) {
+                crate::embeddings::write_sidecar_atomic(&local_dir.join(name), &remote)?;
+                report.downloaded_embeddings.push(remote_path);
+            }
         }
         Ok(())
+    }
+}
+
+/// A remote sidecar worth adopting. An undecodable one (corrupt, or a retired schema from an
+/// older app version) is skipped rather than failing the whole sync: the note re-embeds locally.
+fn decodable_remote(
+    remote_path: &str,
+    remote_bytes: &[u8],
+) -> Option<crate::embeddings::NoteEmbeddingSidecar> {
+    match crate::embeddings::sidecar::decode(remote_bytes) {
+        Ok(sidecar) => Some(sidecar),
+        Err(error) => {
+            if !crate::embeddings::sidecar::is_retired_schema_error(&error) {
+                tracing::warn!(path = remote_path, error = %error, "skipping undecodable remote embedding sidecar");
+            }
+            None
+        }
     }
 }

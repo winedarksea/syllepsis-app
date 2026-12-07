@@ -24,8 +24,8 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 
 use crate::config::EmbeddingConfig;
-use crate::embeddings::freshness::TextEmbeddingPolicy;
 use crate::embeddings::chunk::chunk_text;
+use crate::embeddings::freshness::TextEmbeddingPolicy;
 use crate::embeddings::passage_vectors::PassageVectors;
 use crate::embeddings::provider::EmbeddingProvider;
 use crate::embeddings::sidecar::NoteEmbeddingSidecar;

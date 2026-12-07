@@ -19,8 +19,8 @@ use ort::value::Tensor;
 use crate::config::EmbeddingConfig;
 use crate::embeddings::input::{fit_document_token_ids, SpecialTokenLayout};
 use crate::embeddings::onnx_graph_inputs::{
-    available_cache_names, feature_rows_tensor, media_feature_inputs, optional_name,
-    outlet_names, parse_embedding_cache_config, required_name, EmbeddingCacheConfig,
+    available_cache_names, feature_rows_tensor, media_feature_inputs, optional_name, outlet_names,
+    parse_embedding_cache_config, required_name, EmbeddingCacheConfig,
 };
 use crate::embeddings::pooling::{format_query, matryoshka_embedding, pool};
 use crate::embeddings::provider::{EmbeddingProvider, ProviderInfo};
@@ -343,7 +343,9 @@ impl OnnxEmbedder {
         let prefix_without_separator = prefix.trim_end();
         let separator = &prefix[prefix_without_separator.len()..];
         let prefix_ids = self.tokenizer.encode(prefix_without_separator, false)?;
-        let content_ids = self.tokenizer.encode(&format!("{separator}{text}"), false)?;
+        let content_ids = self
+            .tokenizer
+            .encode(&format!("{separator}{text}"), false)?;
         Ok(self.special_tokens.wrap(&fit_document_token_ids(
             prefix_ids,
             &content_ids,

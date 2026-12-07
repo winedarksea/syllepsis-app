@@ -18,9 +18,7 @@ impl SpecialTokenLayout {
     pub fn from_encodings(with_special: &[i64], without_special: &[i64]) -> CoreResult<Self> {
         let leading_len = with_special.len().saturating_sub(without_special.len());
         (0..=leading_len)
-            .find(|start| {
-                with_special[*start..].starts_with(without_special)
-            })
+            .find(|start| with_special[*start..].starts_with(without_special))
             .map(|start| SpecialTokenLayout {
                 leading: with_special[..start].to_vec(),
                 trailing: with_special[start + without_special.len()..].to_vec(),

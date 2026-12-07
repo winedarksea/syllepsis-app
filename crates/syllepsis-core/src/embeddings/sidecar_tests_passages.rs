@@ -37,7 +37,9 @@ fn sidecar_with_passages(passages: Vec<StoredPassage>) -> NoteEmbeddingSidecar {
     NoteEmbeddingSidecar::new(
         &note,
         fingerprint(INPUT_POLICY_VERSION),
-        &crate::embeddings::freshness::TextEmbeddingPolicy::from_config(&crate::config::EmbeddingConfig::default()),
+        &crate::embeddings::freshness::TextEmbeddingPolicy::from_config(
+            &crate::config::EmbeddingConfig::default(),
+        ),
         None,
         Some(Embedding::new(vec![0.0, 1.0, 0.0])),
     )
@@ -68,11 +70,17 @@ fn passage_set_round_trips_and_is_fresh_for_the_same_body() {
 }
 
 #[test]
-fn schema_one_file_is_rejected_as_unsupported() {
+fn schema_one_file_is_a_retired_schema_and_a_future_one_is_unsupported() {
     let mut bytes = encode(&sidecar_with_passages(Vec::new())).unwrap();
     bytes[8..12].copy_from_slice(&1u32.to_le_bytes());
+    assert!(is_retired_schema_error(&decode(&bytes).unwrap_err()));
+    bytes[8..12].copy_from_slice(&(SIDECAR_SCHEMA_VERSION + 1).to_le_bytes());
     let error = decode(&bytes).unwrap_err();
-    assert!(error.to_string().contains("unsupported schema version 1"), "{error}");
+    assert!(!is_retired_schema_error(&error));
+    assert!(
+        error.to_string().contains("unsupported schema version"),
+        "{error}"
+    );
 }
 
 #[test]

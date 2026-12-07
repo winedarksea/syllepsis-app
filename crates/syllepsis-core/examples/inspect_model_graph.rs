@@ -55,7 +55,9 @@ fn eg2_smoke(text_graph: &str, vision_graph: &str) -> Result<(), Box<dyn std::er
         vec![1_i64, PATCHES as i64, PATCH_VALUES as i64],
         vec![0.5_f32; PATCHES * PATCH_VALUES],
     ))?;
-    let positions: Vec<i64> = (0..3).flat_map(|y| (0..3).flat_map(move |x| [x, y])).collect();
+    let positions: Vec<i64> = (0..3)
+        .flat_map(|y| (0..3).flat_map(move |x| [x, y]))
+        .collect();
     let position_ids = Tensor::from_array((vec![1_i64, PATCHES as i64, 2], positions))?;
     let vision_out = vision.run(ort::inputs![
         "pixel_values" => pixel_values,

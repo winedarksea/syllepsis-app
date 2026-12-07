@@ -13,7 +13,7 @@ use crate::embeddings::note::{
     note_has_embeddable_text, AwaitingEmbeddingReason, NoteEmbeddingStatus, NoteVectors,
 };
 use crate::embeddings::repository::configured_model_fingerprint;
-use crate::embeddings::sidecar::read_sidecar_for_model_dimensions;
+use crate::embeddings::sidecar::{is_retired_schema_error, read_sidecar_for_model_dimensions};
 use crate::error::{CoreError, CoreResult};
 use crate::model::Note;
 use crate::storage::{layout, Book};
@@ -63,7 +63,9 @@ pub fn load_embedding_corpus(book: &Book, notes: &[Note]) -> CoreResult<LoadedEm
                 continue;
             }
             Err(error) => {
-                tracing::warn!(note = %note.id, error = %error, "ignoring unreadable embedding sidecar");
+                if !is_retired_schema_error(&error) {
+                    tracing::warn!(note = %note.id, error = %error, "ignoring unreadable embedding sidecar");
+                }
                 coverage.incompatible_notes += 1;
                 vectors.push(awaiting(AwaitingEmbeddingReason::Incompatible));
                 continue;

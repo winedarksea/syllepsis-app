@@ -85,8 +85,8 @@ impl ModelCache {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::onnx::manifest::builtin;
     use crate::onnx::manifest::BUNDLED_LLM_ID;
+    use crate::onnx::manifest::{builtin, FileRole};
     use std::fs;
 
     fn touch(path: &Path, size: usize) {
@@ -133,6 +133,31 @@ mod tests {
         touch_expected_size(&cache, &m, &m.files[0]);
         assert!(cache.is_cached(&m));
         assert!(cache.missing_files(&m).is_empty());
+    }
+
+    #[test]
+    fn embeddinggemma_2_is_not_cached_without_its_vision_encoder_and_configs() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = ModelCache::new(dir.path());
+        let m = builtin(crate::onnx::manifest::EMBEDDINGGEMMA_ID).unwrap();
+        let missing: Vec<FileRole> = cache.missing_files(&m).iter().map(|f| f.role).collect();
+        for role in [
+            FileRole::Weights,
+            FileRole::VisionEncoder,
+            FileRole::ProcessorConfig,
+            FileRole::Config,
+            FileRole::Tokenizer,
+        ] {
+            assert!(missing.contains(&role), "{role:?}");
+        }
+        assert_eq!(
+            missing
+                .iter()
+                .filter(|role| **role == FileRole::WeightsData)
+                .count(),
+            2
+        );
+        assert!(!cache.is_cached(&m));
     }
 
     #[test]
