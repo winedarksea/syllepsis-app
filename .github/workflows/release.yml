@@ -119,7 +119,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: crates/syllepsis-tauri/bundled-models
-          key: bundled-models-${{ hashFiles('scripts/prepare-bundled-models.mjs', 'scripts/bundled-model-ids.mjs', 'crates/syllepsis-core/src/onnx/manifest.rs', 'crates/syllepsis-core/src/onnx/builtin_models.rs') }}
+          key: bundled-models-${{ hashFiles('scripts/prepare-bundled-models.mjs', 'scripts/bundled-model-ids.mjs', 'crates/syllepsis-core/src/onnx/manifest.rs', 'crates/syllepsis-core/src/onnx/builtin_models.rs', 'crates/syllepsis-core/examples/download_builtin_models.rs') }}
 
       - name: Set up Node
         uses: actions/setup-node@v4

@@ -150,4 +150,36 @@ describe('EmbeddingImageFields', () => {
     expect((await screen.findByRole('alert')).textContent).toBe('Must be between 2048 and 8192.');
     expect(documentTokens.getAttribute('aria-invalid')).toBe('true');
   });
+
+  it('shows an unsupported stored budget as such and reports it until another is chosen', () => {
+    const onFieldValidity = vi.fn();
+    const draft = { ...embeddingDraft(), images: { ...embeddingDraft().images, soft_token_budget: 300 } };
+    const { rerender } = render(
+      <EmbeddingImageFields draft={draft} model={visionModel} onChange={vi.fn()} onFieldValidity={onFieldValidity} />,
+    );
+    const select = screen.getByRole('combobox', { name: 'Image detail' }) as HTMLSelectElement;
+    expect(select.value).toBe('300');
+    expect(select.options[0].textContent).toBe('300 (not supported by this model)');
+    expect(onFieldValidity).toHaveBeenLastCalledWith('soft_token_budget', 'Choose an image detail this model supports.');
+
+    rerender(
+      <EmbeddingImageFields draft={embeddingDraft()} model={visionModel} onChange={vi.fn()} onFieldValidity={onFieldValidity} />,
+    );
+    expect(onFieldValidity).toHaveBeenLastCalledWith('soft_token_budget', null);
+  });
+
+  it('re-judges a typed document budget when the model cap arrives', async () => {
+    // Before models load the range is the backend-wide 32,768; once the model's 8,192 cap is
+    // known, a value typed in between must turn invalid without being edited again.
+    const { rerender } = render(
+      <EmbeddingImageFields draft={embeddingDraft()} model={undefined} onChange={vi.fn()} onFieldValidity={vi.fn()} />,
+    );
+    fireEvent.change(fieldInput('Document tokens'), { target: { value: '9000' } });
+    expect(screen.queryByRole('alert')).toBeNull();
+
+    rerender(
+      <EmbeddingImageFields draft={embeddingDraft()} model={visionModel} onChange={vi.fn()} onFieldValidity={vi.fn()} />,
+    );
+    expect((await screen.findByRole('alert')).textContent).toBe('Must be between 2048 and 8192.');
+  });
 });
