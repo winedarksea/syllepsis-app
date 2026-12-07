@@ -16,6 +16,8 @@ pub mod pinlock;
 pub mod plugin;
 pub mod publish;
 pub mod query;
+pub mod query_outline;
+pub mod query_semantic;
 pub mod search;
 pub mod search_cache;
 pub mod spatial;

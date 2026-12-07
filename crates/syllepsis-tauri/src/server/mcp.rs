@@ -2,8 +2,8 @@
 //!
 //! Supports: initialize, ping, tools/list, tools/call, and notifications (any message without an
 //! `id`), which get `202 Accepted` with no body as the Streamable HTTP transport requires.
-//! The five read-only tools delegate directly to the core query helpers, which serve only notes
-//! the default search corpus would contain.
+//! The read-only tools delegate to the core query helpers, which serve only notes the default
+//! search corpus would contain; a gated note answers exactly like a missing one.
 
 use axum::{
     extract::State,
@@ -15,13 +15,21 @@ use serde_json::{json, Value};
 use tauri::Manager;
 
 use syllepsis_core::{
-    app::query::{core_notes, notes_by_category, recent_notes, served_note_by_id},
+    app::query::{
+        core_notes, notes_by_category, recent_notes, served_note_by_id, served_unsorted_notes,
+    },
+    app::query_outline::served_book_outline,
     storage::Book,
 };
 
 use crate::state::AppState;
 
+use super::mcp_catalogue::{tools_list, TOOL_NAMES};
 use super::rest::NOTE_NOT_FOUND_MESSAGE;
+use super::semantic_tools::{
+    duplicate_pairs_without_holding_lock, note_overlaps_without_holding_lock,
+    related_notes_for_api, ApiToolFailure,
+};
 use super::unlocked_search::search_open_book_without_holding_lock;
 use super::ApiState;
 use crate::book_lock::lock_book;
@@ -102,72 +110,6 @@ impl ToolFailure {
     }
 }
 
-// ── Tool catalogue ────────────────────────────────────────────────────────────
-
-const TOOL_NAMES: [&str; 5] = [
-    "search",
-    "get_note",
-    "recent_notes",
-    "core_notes",
-    "notes_by_category",
-];
-
-fn tools_list() -> Value {
-    json!({
-        "tools": [
-            {
-                "name": "search",
-                "description": "Full hybrid search (exact + BM25 + vector fused with RRF).",
-                "inputSchema": {
-                    "type": "object",
-                    "properties": {
-                        "q": { "type": "string", "description": "Search query" },
-                        "n": { "type": "integer", "description": "Max results (default 10)" }
-                    },
-                    "required": ["q"]
-                }
-            },
-            {
-                "name": "get_note",
-                "description": "Fetch a single note by its ULID.",
-                "inputSchema": {
-                    "type": "object",
-                    "properties": {
-                        "id": { "type": "string", "description": "Note ULID" }
-                    },
-                    "required": ["id"]
-                }
-            },
-            {
-                "name": "recent_notes",
-                "description": "Most recently updated visible notes.",
-                "inputSchema": {
-                    "type": "object",
-                    "properties": {
-                        "n": { "type": "integer", "description": "Max results (default 10)" }
-                    }
-                }
-            },
-            {
-                "name": "core_notes",
-                "description": "Notes marked as Core priority.",
-                "inputSchema": { "type": "object", "properties": {} }
-            },
-            {
-                "name": "notes_by_category",
-                "description": "All visible notes in a category.",
-                "inputSchema": {
-                    "type": "object",
-                    "properties": {
-                        "category": { "type": "string", "description": "Category name (case-sensitive)" }
-                    },
-                    "required": ["category"]
-                }
-            }
-        ]
-    })
-}
-
 // ── Handler ───────────────────────────────────────────────────────────────────
 
 pub async fn mcp_handler(State(api): State<ApiState>, Json(req): Json<JsonRpcRequest>) -> Response {
@@ -227,15 +169,20 @@ async fn dispatch_tool(id: Value, tool: String, args: Value, api: ApiState) -> R
     let worker_failure_id = id.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let state = api.handle.state::<AppState>();
-        let outcome = if tool == "search" {
+        let outcome = match tool.as_str() {
             // Locks the book itself, releasing it while the query embeds.
-            call_search_tool(&state, &args)
-        } else {
-            let guard = lock_book(&state.book);
-            let Some(book) = guard.as_ref() else {
-                return rpc_err(id, JSONRPC_SERVER_ERROR, "no book is open");
-            };
-            call_book_tool(book, &tool, &args)
+            "search" => call_search_tool(&state, &args),
+            // These lock the book themselves too, releasing it while scoring where that is heavy.
+            "related_notes" | "note_overlaps" | "duplicate_pairs" => {
+                call_semantic_tool(&state, &tool, &args)
+            }
+            _ => {
+                let guard = lock_book(&state.book);
+                let Some(book) = guard.as_ref() else {
+                    return rpc_err(id, JSONRPC_SERVER_ERROR, "no book is open");
+                };
+                call_book_tool(book, &tool, &args)
+            }
         };
         match outcome {
             Ok(result) => rpc_ok(id, result),
@@ -293,7 +240,36 @@ fn call_search_tool(state: &AppState, args: &Value) -> Result<Value, ToolFailure
     Ok(tool_text_result(&items))
 }
 
-/// The book-only tools (everything but `search`, which also needs the local AI query lane).
+/// The tools that also need the shared search cache. A gated or missing note gets the same
+/// failure as `get_note` on one.
+pub(crate) fn call_semantic_tool(
+    state: &AppState,
+    tool: &str,
+    args: &Value,
+) -> Result<Value, ToolFailure> {
+    let n = result_count_argument(args);
+    let outcome = match tool {
+        "related_notes" => related_notes_for_api(state, required_string_argument(args, "id")?, n)
+            .map(|related| tool_text_result(&related)),
+        "note_overlaps" => {
+            note_overlaps_without_holding_lock(state, required_string_argument(args, "id")?, n)
+                .map(|overlaps| tool_text_result(&overlaps))
+        }
+        "duplicate_pairs" => {
+            duplicate_pairs_without_holding_lock(state, n).map(|pairs| tool_text_result(&pairs))
+        }
+        other => {
+            return Err(ToolFailure {
+                code: JSONRPC_METHOD_NOT_FOUND,
+                message: format!("unknown tool: {other}"),
+            })
+        }
+    };
+    outcome.map_err(|failure: ApiToolFailure| ToolFailure::server(failure.message()))
+}
+
+/// The book-only tools (everything but `search` and the semantic tools, which also need the
+/// local AI query lane or the search cache).
 pub(crate) fn call_book_tool(book: &Book, tool: &str, args: &Value) -> Result<Value, ToolFailure> {
     match tool {
         "get_note" => {
@@ -309,6 +285,12 @@ pub(crate) fn call_book_tool(book: &Book, tool: &str, args: &Value) -> Result<Va
             .map_err(ToolFailure::server),
         "core_notes" => core_notes(book)
             .map(|notes| tool_text_result(&notes))
+            .map_err(ToolFailure::server),
+        "unsorted_notes" => served_unsorted_notes(book, result_count_argument(args))
+            .map(|notes| tool_text_result(&notes))
+            .map_err(ToolFailure::server),
+        "book_outline" => served_book_outline(book)
+            .map(|outline| tool_text_result(&outline))
             .map_err(ToolFailure::server),
         "notes_by_category" => {
             let category = required_string_argument(args, "category")?;

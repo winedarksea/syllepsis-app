@@ -8,7 +8,7 @@ use syllepsis_core::{
         lifecycle::{set_category_private, set_note_exclude_from_search},
         pinlock::{set_book_pin, set_note_pin_locked},
     },
-    model::{ObjectType, Priority},
+    model::{ObjectType, PriorEdge, Priority},
     storage::Book,
 };
 
@@ -39,13 +39,25 @@ impl GatedBook {
     }
 }
 
-fn create_core_note_in_shared_category(book: &Book, title: &str) -> String {
-    create_core_note_in_categories(book, title, &[SHARED_CATEGORY])
+/// How each fixture note is written: its body and prior, from its title.
+type NoteShape = dyn Fn(&str) -> (String, Option<PriorEdge>);
+
+fn default_note_shape(title: &str) -> (String, Option<PriorEdge>) {
+    (format!("{title} body"), None)
 }
 
-fn create_core_note_in_categories(book: &Book, title: &str, categories: &[&str]) -> String {
+fn create_core_note_in_shared_category(book: &Book, shape: &NoteShape, title: &str) -> String {
+    create_core_note_in_categories(book, shape, title, &[SHARED_CATEGORY])
+}
+
+fn create_core_note_in_categories(
+    book: &Book,
+    shape: &NoteShape,
+    title: &str,
+    categories: &[&str],
+) -> String {
     let mut note = book.new_note(ObjectType::Note, title).unwrap();
-    note.body = format!("{title} body");
+    (note.body, note.prior) = shape(title);
     note.categories = categories.iter().map(|c| c.to_string()).collect();
     note.metadata.classification.priority = Priority::Core;
     book.save_note(&note).unwrap();
@@ -53,16 +65,20 @@ fn create_core_note_in_categories(book: &Book, title: &str, categories: &[&str])
 }
 
 fn gated_book() -> GatedBook {
+    gated_book_with_shape(&default_note_shape)
+}
+
+fn gated_book_with_shape(shape: &NoteShape) -> GatedBook {
     let dir = tempfile::tempdir().unwrap();
     let book = Book::create(dir.path(), "Test").unwrap();
-    let served_id = create_core_note_in_shared_category(&book, "served");
-    let excluded_id = create_core_note_in_shared_category(&book, "excluded");
+    let served_id = create_core_note_in_shared_category(&book, shape, "served");
+    let excluded_id = create_core_note_in_shared_category(&book, shape, "excluded");
     set_note_exclude_from_search(&book, &excluded_id, true).unwrap();
-    let locked_id = create_core_note_in_shared_category(&book, "locked");
+    let locked_id = create_core_note_in_shared_category(&book, shape, "locked");
     let key = set_book_pin(&book, "123456", None).unwrap();
     set_note_pin_locked(&book, &locked_id, true, &key).unwrap();
     let private_category_id =
-        create_core_note_in_categories(&book, "diary entry", &[SHARED_CATEGORY, "diary"]);
+        create_core_note_in_categories(&book, shape, "diary entry", &[SHARED_CATEGORY, "diary"]);
     set_category_private(&book, "diary", true).unwrap();
     GatedBook {
         _dir: dir,
@@ -192,7 +208,7 @@ fn mcp_get_note_reports_gated_notes_exactly_like_missing_ones() {
 /// A served note whose `prior` names the PIN-locked note and whose fork origin names the
 /// excluded one: both ids embed a title slug, so neither may reach a client.
 fn save_served_note_referencing_gated_notes(fixture: &GatedBook) -> String {
-    use syllepsis_core::model::{ForkInfo, PriorEdge, PriorKind};
+    use syllepsis_core::model::{ForkInfo, PriorKind};
     use syllepsis_core::NoteId;
     let book = &fixture.book;
     let mut note = book.new_note(ObjectType::Note, "referencing").unwrap();
@@ -276,3 +292,8 @@ fn mcp_unknown_request_method_still_gets_method_not_found() {
     assert_eq!(response_json(response)["error"]["code"], -32601);
     assert!(respond_without_book(&json_rpc_message(Some(json!(2)), "tools/call")).is_none());
 }
+
+// ── Semantic and outline tools ────────────────────────────────────────────────
+
+#[path = "privacy_tests_tools.rs"]
+mod tools;

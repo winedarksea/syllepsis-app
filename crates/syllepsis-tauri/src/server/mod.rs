@@ -5,7 +5,9 @@
 
 pub mod docs;
 pub mod mcp;
+mod mcp_catalogue;
 pub mod rest;
+mod semantic_tools;
 mod unlocked_search;
 
 #[cfg(test)]
@@ -154,8 +156,13 @@ fn build_router(state: ApiState) -> Router {
         .route("/api/search", get(rest::search_handler))
         .route("/api/notes/recent", get(rest::recent_handler))
         .route("/api/notes/core", get(rest::core_handler))
+        .route("/api/notes/unsorted", get(rest::unsorted_handler))
+        .route("/api/outline", get(rest::outline_handler))
+        .route("/api/duplicates", get(rest::duplicates_handler))
         .route("/api/notes/category/{cat}", get(rest::category_handler))
         .route("/api/notes/{id}", get(rest::note_handler))
+        .route("/api/notes/{id}/related", get(rest::related_handler))
+        .route("/api/notes/{id}/overlaps", get(rest::overlaps_handler))
         // MCP
         .route("/mcp", post(mcp::mcp_handler))
         .layer(middleware::from_fn_with_state(

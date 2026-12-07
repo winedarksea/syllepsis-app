@@ -153,6 +153,31 @@ pub fn notes_by_category(book: &Book, category: &str) -> CoreResult<Vec<NoteDto>
 /// redirects), and the privacy gate runs on that target. A chain that loops, or that passes
 /// through a merged note that was private, answers `None` like any other unservable id.
 pub fn served_note_by_id(book: &Book, id: &str) -> CoreResult<Option<NoteDto>> {
+    let Some((note, category_privacy)) = resolve_served_note(book, id)? else {
+        return Ok(None);
+    };
+    // Only a handful of references per note, so each is read on demand rather than loading the
+    // whole book. An unreadable referenced note counts as unserved: withholding fails closed.
+    let note_id_is_served = |referenced_id: &NoteId| {
+        matches!(
+            book.store.read_note_if_exists(referenced_id),
+            Ok(Some(referenced)) if category_privacy.note_is_searchable_by_default(&referenced)
+        )
+    };
+    Ok(Some(dto_without_unserved_references(
+        &note,
+        &category_privacy,
+        &note_id_is_served,
+    )))
+}
+
+/// The served note behind `id` (merge redirects followed, see [`served_note_by_id`]) with the
+/// book's category flags, or `None` for any id the API must answer as not found. Every per-note
+/// API tool starts here so all of them share one "not found" rule.
+pub(crate) fn resolve_served_note(
+    book: &Book,
+    id: &str,
+) -> CoreResult<Option<(Note, CategoryPrivacyFlags)>> {
     if NoteId::parse(id).is_err() {
         return Ok(None);
     }
@@ -167,7 +192,7 @@ pub fn served_note_by_id(book: &Book, id: &str) -> CoreResult<Option<NoteDto>> {
         Ok(Some(resolved)) => resolved,
         Ok(None) => return Ok(None),
         Err(CoreError::InvalidBook(reason)) => {
-            tracing::warn!("served_note_by_id: {reason}");
+            tracing::warn!("resolve_served_note: {reason}");
             return Ok(None);
         }
         Err(error) => return Err(error),
@@ -178,19 +203,23 @@ pub fn served_note_by_id(book: &Book, id: &str) -> CoreResult<Option<NoteDto>> {
     if !category_privacy.note_is_searchable_by_default(&note) {
         return Ok(None);
     }
-    // Only a handful of references per note, so each is read on demand rather than loading the
-    // whole book. An unreadable referenced note counts as unserved: withholding fails closed.
-    let note_id_is_served = |referenced_id: &NoteId| {
-        matches!(
-            book.store.read_note_if_exists(referenced_id),
-            Ok(Some(referenced)) if category_privacy.note_is_searchable_by_default(&referenced)
-        )
-    };
-    Ok(Some(dto_without_unserved_references(
-        &note,
-        &category_privacy,
-        &note_id_is_served,
-    )))
+    Ok(Some((note, category_privacy)))
+}
+
+/// The `n` newest served notes of the unsorted queue (no prior). Unlike the in-app queue
+/// ([`crate::app::commands::unsorted_notes`]), search-excluded and PIN-locked captures are left
+/// out too: the API serves only the default search corpus.
+pub fn served_unsorted_notes(book: &Book, n: usize) -> CoreResult<Vec<NoteDto>> {
+    let served = ServedNotes::load(book)?;
+    let mut notes: Vec<&Note> = served
+        .notes
+        .iter()
+        .filter(|note| !note.is_sorted())
+        .collect();
+    // ulid is time-ordered; descending gives newest-first.
+    notes.sort_by(|a, b| b.id.ulid().cmp(a.id.ulid()));
+    notes.truncate(n);
+    Ok(served.dtos(notes.into_iter()))
 }
 
 /// Strip withheld category names from API search hits and facets. The hits themselves already

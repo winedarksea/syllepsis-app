@@ -112,6 +112,14 @@ fn notes_by_category_serves_only_searchable_notes() {
 }
 
 #[test]
+fn served_unsorted_notes_serves_only_searchable_notes() {
+    // Every fixture note has no prior, so all of them sit in the unsorted queue.
+    let fixture = gated_book();
+    let notes = served_unsorted_notes(&fixture.book, 50).unwrap();
+    assert_only_served(&fixture, &notes, "served_unsorted_notes");
+}
+
+#[test]
 fn served_note_by_id_hides_gated_notes_like_missing_ones() {
     let fixture = gated_book();
     let served = served_note_by_id(&fixture.book, &fixture.served_id).unwrap();
