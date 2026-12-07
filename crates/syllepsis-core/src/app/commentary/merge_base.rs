@@ -80,8 +80,10 @@ fn try_crdt_merge_body(
     };
     // A sidecar replaced since the proposal was written (reseeded after a loss, restored from an
     // unrelated copy) holds none of the base's history: merging would splice both texts
-    // together, so the proposal goes through the diff/review path instead.
-    if !current_doc.shares_history_with(&decoded)? {
+    // together, so the proposal goes through the diff/review path instead. At least one common op
+    // is required: a base with none (an op-less sidecar of an empty body, e.g. a deterministic
+    // empty seed) proves nothing about descent and would let any later sidecar through.
+    if !current_doc.shares_common_ops_with(&decoded)? {
         return Ok(None);
     }
     // Markdown is the source of truth: an edit that bypassed the sidecar (external editor, a

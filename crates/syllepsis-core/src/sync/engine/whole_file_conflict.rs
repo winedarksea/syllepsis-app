@@ -3,13 +3,17 @@
 //! rules in [`note_merge`](super::note_merge): losers durable first, remote before local, nothing
 //! marked synced until both sides landed.
 
+use std::collections::BTreeMap;
+
 use chrono::Utc;
 
 use super::conflict_copy::{conflict_copy_of_bytes, conflict_path};
 use super::deferral::DeferralReason;
 use super::file_primitives::SidecarPut;
 use super::local_apply_gate::LocalApplyOutcome;
-use super::note_merge::{parse_note_bytes, BothSidesChangedOutcome};
+use super::note_merge::{
+    not_listed_for_both_sides_change, parse_note_bytes, BothSidesChangedOutcome,
+};
 use super::remote_writes::record_all;
 use super::SyncEngine;
 use crate::error::CoreResult;
@@ -35,10 +39,17 @@ impl SyncEngine {
     pub(super) fn resolve_conflict(
         &self,
         path: &str,
+        remote_all: &BTreeMap<String, String>,
         state: &mut SyncState,
     ) -> CoreResult<BothSidesChangedOutcome> {
         let local_bytes = std::fs::read(self.full(path))?;
-        let remote_bytes = self.provider.get(path)?;
+        // Bound to the listing: the winner and the conflict copy are chosen from these bytes, and
+        // an unlisted newer revision would be judged against a listing that never saw it.
+        let remote_bytes = match self.get_as_listed(path, remote_all) {
+            Ok(Some(bytes)) => bytes,
+            Ok(None) => return Err(not_listed_for_both_sides_change(path)),
+            Err(reason) => return Ok(BothSidesChangedOutcome::Deferred(reason)),
+        };
         self.resolve_conflict_between(path, local_bytes, remote_bytes, state)
     }
 

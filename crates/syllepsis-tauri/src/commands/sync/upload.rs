@@ -109,6 +109,13 @@ fn log_paths_needing_another_pass(provider: &str, report: &SyncReport) {
             "cloud sync left a path for the next pass"
         );
     }
+    for path in &report.persistently_deferred {
+        tracing::warn!(
+            provider,
+            path = %path,
+            "cloud sync has deferred this path pass after pass"
+        );
+    }
     for unreadable in &report.unreadable_index_fragments {
         tracing::warn!(
             provider,

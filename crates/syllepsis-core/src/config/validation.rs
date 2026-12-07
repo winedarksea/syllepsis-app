@@ -287,6 +287,9 @@ impl SyncConfig {
     /// Zero would hand the watcher one event at a time; above a minute views lag visibly.
     pub const WATCHER_BATCH_MILLISECONDS_RANGE: RangeInclusive<u64> = 1..=60_000;
 
+    /// Zero would flag every deferral, even one the next pass settles as designed.
+    pub const PERSISTENTLY_DEFERRED_AFTER_PASSES_RANGE: RangeInclusive<u32> = 1..=1_000;
+
     pub fn validate(&self) -> Result<(), ConfigValidationError> {
         require_within(
             "sync.external_edit_skew_secs",
@@ -309,6 +312,11 @@ impl SyncConfig {
             self.external_change_watcher
                 .maximum_batch_delay_milliseconds,
             &Self::WATCHER_BATCH_MILLISECONDS_RANGE,
+        )?;
+        require_within(
+            "sync.persistently_deferred_after_consecutive_passes",
+            self.persistently_deferred_after_consecutive_passes,
+            &Self::PERSISTENTLY_DEFERRED_AFTER_PASSES_RANGE,
         )
     }
 }

@@ -45,6 +45,10 @@ impl SyncEngine {
         let listed = self.listed_version(path).ok_or_else(|| {
             CoreError::Sync(format!("pull of {path}: not in this pass's remote listing"))
         })?;
+        // Deliberately not bound to the listing (`get_as_listed`): no merge or lineage decision is
+        // made from these bytes. A newer revision is still a real remote state, written over the
+        // local file only through the gated apply, and marked synced under the *listed* revision
+        // and fingerprint, so the next listing differs and re-plans the path from what it holds.
         let remote_bytes = self.provider.get(path)?;
         // A file deleted locally mid-pass has nothing to protect: the planner pulls a remote
         // edit over a local deletion anyway. So "still absent" is as good as "still planned".
@@ -74,7 +78,7 @@ impl SyncEngine {
             listed.revision,
             Some(listed.remote_fingerprint),
         );
-        self.pull_sidecar_of(path, state)?;
+        self.pull_sidecar_of(path, remote_all, state)?;
         report.pulled.push(path.to_string());
         Ok(())
     }
@@ -161,9 +165,9 @@ impl SyncEngine {
             // `merge_note` folds a mid-pass edit into the sidecar before merging.
             self.merge_note(path, remote_all, state, report)?
         } else if is_embedding_sidecar(path) {
-            self.resolve_embedding_conflict(path, state)?
+            self.resolve_embedding_conflict(path, remote_all, state)?
         } else {
-            self.resolve_conflict(path, state)?
+            self.resolve_conflict(path, remote_all, state)?
         };
         match merge_outcome {
             BothSidesChangedOutcome::Merged => report.merged.push(path.to_string()),

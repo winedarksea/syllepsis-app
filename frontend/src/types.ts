@@ -1183,6 +1183,9 @@ export interface SyncReport {
   skipped: number;
   /** Paths left for the next pass (an edit landed mid-pass, here or on the remote). */
   deferred: { path: string; reason: 'LocalEditDuringPass' | 'RemoteChangedSinceListing' | 'RemoteReadFailed' }[];
+  /** Deferred paths that several passes in a row failed to settle (see sync config
+   * `persistently_deferred_after_consecutive_passes`). */
+  persistently_deferred: string[];
   /** Cloud-index fragments that could not be read; their files were downloaded instead. */
   unreadable_index_fragments: { path: string; reason: string }[];
   /** Paths left out of the pass on both sides: symlinks sync did not follow (a book link leaving

@@ -57,6 +57,9 @@ pub struct SyncState {
     /// every pass would list the stale revision and defer the path forever.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub distrusted_listings: BTreeMap<String, RemoteFingerprint>,
+    /// path → how many passes in a row deferred it. Only paths the last pass deferred are kept.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub consecutive_deferrals: BTreeMap<String, u32>,
 }
 
 impl SyncState {
@@ -67,7 +70,31 @@ impl SyncState {
             index_publish_pending: false,
             pending_index_tombstones: BTreeSet::new(),
             distrusted_listings: BTreeMap::new(),
+            consecutive_deferrals: BTreeMap::new(),
         }
+    }
+
+    /// Count this pass's deferrals onto each path's streak (a path not deferred this pass loses
+    /// its streak) and return the paths whose streak reached `report_after_passes`.
+    pub fn record_pass_deferrals<'a>(
+        &mut self,
+        deferred_paths: impl IntoIterator<Item = &'a str>,
+        report_after_passes: u32,
+    ) -> Vec<String> {
+        let deferred_this_pass: BTreeSet<&str> = deferred_paths.into_iter().collect();
+        let previous = std::mem::take(&mut self.consecutive_deferrals);
+        self.consecutive_deferrals = deferred_this_pass
+            .into_iter()
+            .map(|path| {
+                let streak = previous.get(path).copied().unwrap_or(0).saturating_add(1);
+                (path.to_string(), streak)
+            })
+            .collect();
+        self.consecutive_deferrals
+            .iter()
+            .filter(|(_, streak)| **streak >= report_after_passes)
+            .map(|(path, _)| path.clone())
+            .collect()
     }
 
     /// Load the state for `provider` from `_sync/`, or a fresh empty one on first sync.

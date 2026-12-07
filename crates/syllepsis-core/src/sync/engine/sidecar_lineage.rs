@@ -180,6 +180,10 @@ impl SyncEngine {
     }
 
     /// Whether `local` can be merged with `remote_snapshot` through shared history.
+    ///
+    /// Only an op-less *remote* counts as shared (merging it changes nothing). An op-less local
+    /// document against a remote with ops shares nothing, so it takes the lineage path: merging
+    /// after folding the local body into it would duplicate the text the remote already holds.
     pub(super) fn local_sidecar_shares_history(
         local: &LocalSidecar,
         remote_snapshot: &[u8],

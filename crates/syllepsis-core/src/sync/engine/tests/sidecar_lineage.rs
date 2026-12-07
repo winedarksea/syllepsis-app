@@ -429,3 +429,69 @@ fn an_unreadable_local_sidecar_is_kept_in_the_sync_trash_when_replaced() {
         unreadable_bytes
     );
 }
+
+/// An op-less local sidecar (loaded, empty body) is unrelated to a remote with history, so the
+/// merge adopts the remote instead of folding the local body in and duplicating the text; only an
+/// op-less remote counts as shared.
+#[cfg(feature = "loro")]
+#[test]
+fn an_op_less_local_sidecar_shares_history_only_with_an_op_less_remote() {
+    use crate::sync::engine::sidecar_lineage::LocalSidecar;
+    let backend = crate::crdt::select_crdt_backend(&crate::config::SyncConfig {
+        crdt_backend: crate::crdt::LORO_BACKEND.to_string(),
+        ..Default::default()
+    });
+    let actor = crate::crdt::ActorId::new("device-a");
+    let op_less_local = || LocalSidecar::Loaded {
+        document: backend.new_document_with_deterministic_op_ids(&actor, ""),
+        file_hash: String::new(),
+    };
+    let remote_with_history = backend
+        .new_document(&crate::crdt::ActorId::new("device-b"), "remote text")
+        .snapshot()
+        .unwrap();
+    let op_less_remote = backend
+        .new_document_with_deterministic_op_ids(&crate::crdt::ActorId::new("device-b"), "")
+        .snapshot()
+        .unwrap();
+
+    assert!(
+        !SyncEngine::local_sidecar_shares_history(&op_less_local(), &remote_with_history).unwrap()
+    );
+    assert!(SyncEngine::local_sidecar_shares_history(&op_less_local(), &op_less_remote).unwrap());
+}
+
+/// A read that keeps failing defers the path every pass; once the streak reaches the configured
+/// count the report flags it, and the first pass that settles it clears the streak.
+#[test]
+fn a_path_deferred_pass_after_pass_is_flagged_as_persistently_deferred() {
+    let (_tmp, a, _b) = two_devices();
+    let id = add_note(&a, "shared", "base.");
+    a.sync();
+    std::fs::remove_file(sidecar_of(&a, &id)).unwrap();
+    let sidecar_rel = sidecar_rel_path(&note_rel(&id)).unwrap();
+    let flag_after = a.cfg.persistently_deferred_after_consecutive_passes;
+    let failing_pass = || {
+        SyncEngine::new(
+            a.book.root.clone(),
+            Box::new(FailingGetRemote::new(&a, sidecar_rel.clone(), 0)),
+            actor_id_for(a.book.root.as_path()).unwrap(),
+            &a.cfg,
+        )
+        .sync()
+        .unwrap()
+    };
+
+    for _ in 1..flag_after {
+        assert!(failing_pass().persistently_deferred.is_empty());
+    }
+    assert_eq!(failing_pass().persistently_deferred, vec![note_rel(&id)]);
+    let settled = a.sync();
+    assert!(settled.deferred.is_empty() && settled.persistently_deferred.is_empty());
+    let provider_name = LocalFolderSync::open(&a.remote, &a.book.root)
+        .unwrap()
+        .name()
+        .to_string();
+    let state = SyncState::load(&a.book.root, &provider_name).unwrap();
+    assert!(state.consecutive_deferrals.is_empty());
+}

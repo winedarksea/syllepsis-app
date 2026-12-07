@@ -74,6 +74,13 @@ pub(super) fn parse_note_bytes(bytes: &[u8]) -> Option<Note> {
         .and_then(|text| frontmatter::parse_note(text).ok())
 }
 
+/// A path planned as changed on both sides must be in the listing that planned it.
+pub(super) fn not_listed_for_both_sides_change(path: &str) -> CoreError {
+    CoreError::Sync(format!(
+        "{path} was planned as changed on both sides but is not in the remote listing"
+    ))
+}
+
 impl SyncEngine {
     /// Both sides changed a note: merge the two CRDT sidecars, render the merged body back into the
     /// markdown, and push both. Markdown frontmatter takes the local copy (a known POC limitation —
@@ -110,11 +117,7 @@ impl SyncEngine {
         // ancestor check below and the conditional puts both describe the listed revision.
         let remote_bytes = match self.get_as_listed(path, remote_all) {
             Ok(Some(bytes)) => bytes,
-            Ok(None) => {
-                return Err(CoreError::Sync(format!(
-                    "{path} was planned as changed on both sides but is not in the remote listing"
-                )))
-            }
+            Ok(None) => return Err(not_listed_for_both_sides_change(path)),
             Err(reason) => return Ok(BothSidesChangedOutcome::Deferred(reason)),
         };
         let (Some(mut note), Some(remote_note)) = (

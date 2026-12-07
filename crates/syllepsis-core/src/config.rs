@@ -280,6 +280,10 @@ pub struct SyncConfig {
     pub local_deletion_guard: SyncLocalDeletionGuardConfig,
     /// Batching for the desktop app's watcher of changes made by other programs.
     pub external_change_watcher: ExternalChangeWatcherConfig,
+    /// A path deferred by this many passes in a row is listed in the report's
+    /// `persistently_deferred`: a deferral is normally settled by the next pass, so a streak means
+    /// something (an unreadable remote file, a remote that keeps changing) needs attention.
+    pub persistently_deferred_after_consecutive_passes: u32,
     #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
     pub extra: BTreeMap<String, serde_yaml::Value>,
 }
@@ -294,6 +298,7 @@ impl Default for SyncConfig {
             author: String::new(),
             local_deletion_guard: SyncLocalDeletionGuardConfig::default(),
             external_change_watcher: ExternalChangeWatcherConfig::default(),
+            persistently_deferred_after_consecutive_passes: 3,
             extra: BTreeMap::new(),
         }
     }

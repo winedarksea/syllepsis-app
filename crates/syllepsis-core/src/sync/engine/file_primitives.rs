@@ -94,7 +94,14 @@ impl SyncEngine {
         })
     }
 
-    pub(super) fn pull_sidecar_of(&self, note_path: &str, state: &mut SyncState) -> CoreResult<()> {
+    /// Adopt the remote sidecar as the just-pulled note's local history, if it is the listed one
+    /// and describes that note.
+    pub(super) fn pull_sidecar_of(
+        &self,
+        note_path: &str,
+        remote_all: &BTreeMap<String, String>,
+        state: &mut SyncState,
+    ) -> CoreResult<()> {
         if !self.sync_crdt_sidecars {
             return Ok(());
         }
@@ -104,7 +111,14 @@ impl SyncEngine {
         let Some(listed) = self.listed_version(&sidecar) else {
             return Ok(());
         };
-        let bytes = self.provider.get(&sidecar)?;
+        // Bound to the listing (see `listed_remote_read`): these bytes become local lineage and
+        // are marked synced under the listed revision. On a mismatch or a failed read nothing is
+        // adopted; the local sidecar stays, exactly as for a sidecar that does not describe the
+        // note, and the next pass's sidecar reconcile settles it against a fresh listing.
+        let bytes = match self.get_as_listed(&sidecar, remote_all) {
+            Ok(Some(bytes)) => bytes,
+            Ok(None) | Err(_) => return Ok(()),
+        };
         // Only a sidecar describing the note just pulled is kept. One caught mid-upload (sidecar
         // already new, note still old) would make the next reconcile record the old body as a
         // fresh local edit and revert the remote change; the local sidecar stays instead and the

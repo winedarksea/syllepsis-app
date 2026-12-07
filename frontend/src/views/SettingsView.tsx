@@ -1202,7 +1202,10 @@ function cloudSyncReportSummary(report: SyncReport): string {
     `${report.skipped} unchanged`,
   ];
   if (report.deferred.length > 0) {
-    parts.push(`${report.deferred.length} left for the next sync (edited mid-sync)`);
+    parts.push(`${report.deferred.length} left for the next sync`);
+  }
+  if (report.persistently_deferred.length > 0) {
+    parts.push(`${report.persistently_deferred.length} still not syncing after several tries`);
   }
   if (report.unreadable_index_fragments.length > 0) {
     parts.push(`${report.unreadable_index_fragments.length} unreadable sync index file(s)`);

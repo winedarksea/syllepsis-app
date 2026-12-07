@@ -1,9 +1,11 @@
 //! Embedding sidecars changed on both sides: keep the record the book prefers, never a copy.
 //! Remote before local, as for note merges (see [`note_merge`](super::note_merge) rule 5).
 
+use std::collections::BTreeMap;
+
 use super::deferral::DeferralReason;
 use super::local_apply_gate::LocalApplyOutcome;
-use super::note_merge::BothSidesChangedOutcome;
+use super::note_merge::{not_listed_for_both_sides_change, BothSidesChangedOutcome};
 use super::SyncEngine;
 use crate::error::CoreResult;
 use crate::sync::local_folder::content_revision;
@@ -13,11 +15,19 @@ impl SyncEngine {
     pub(super) fn resolve_embedding_conflict(
         &self,
         path: &str,
+        remote_all: &BTreeMap<String, String>,
         state: &mut SyncState,
     ) -> CoreResult<BothSidesChangedOutcome> {
         let local_bytes = std::fs::read(self.full(path))?;
         let local_hash = content_revision(&local_bytes);
-        let remote_bytes = self.provider.get(path)?;
+        // Bound to the listing: the winner is picked from these bytes, and the conditional put
+        // below expects the listed revision, so ranking a newer unlisted record would at best
+        // waste the pass and at worst (an ABA rewrite back to the listed bytes) overwrite it.
+        let remote_bytes = match self.get_as_listed(path, remote_all) {
+            Ok(Some(bytes)) => bytes,
+            Ok(None) => return Err(not_listed_for_both_sides_change(path)),
+            Err(reason) => return Ok(BothSidesChangedOutcome::Deferred(reason)),
+        };
         let book = self.embedding_preference_book()?;
         let local_rank = crate::embeddings::sidecar_preference_rank(book, &local_bytes);
         let remote_rank = crate::embeddings::sidecar_preference_rank(book, &remote_bytes);

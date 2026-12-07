@@ -300,3 +300,41 @@ fn stale_proposal_on_an_unrelated_sidecar_goes_to_diff_review_instead_of_merging
     .unwrap();
     assert_eq!(replaced.body, "first line rewritten\nsecond line");
 }
+
+/// A proposal written against an empty body whose sidecar held no ops has an op-less base, which
+/// proves no common history: a later unrelated live sidecar must not have the proposal spliced
+/// onto its text.
+#[cfg(feature = "loro")]
+#[test]
+fn stale_proposal_with_an_op_less_empty_body_base_is_not_merged_into_an_unrelated_sidecar() {
+    let (_dir, book) = book();
+    let mut parent = note(&book, "");
+    let actor = crate::sync::actor_id_for(&book.root).unwrap();
+    let backend = crate::crdt::select_crdt_backend(&book.config.sync);
+    let sidecar_path = crate::storage::layout::crdt_sidecar_path(&book.root, &parent.id);
+    let op_less_sidecar = backend
+        .new_document_with_deterministic_op_ids(&actor, "")
+        .snapshot()
+        .unwrap();
+    std::fs::write(&sidecar_path, op_less_sidecar).unwrap();
+    let proposal = create_commentary(
+        &book,
+        parent.id.as_str(),
+        CommentaryKind::Proposal,
+        "proposed text",
+    )
+    .unwrap();
+    parent.body = "live text".to_string();
+    book.save_note(&parent).unwrap();
+    let unrelated = backend
+        .new_document(&actor, &parent.body)
+        .snapshot()
+        .unwrap();
+    std::fs::write(&sidecar_path, unrelated).unwrap();
+
+    let error = apply_commentary(&book, &proposal.id, ApplyCommentaryOptions::default())
+        .expect_err("an op-less base shares no history with an unrelated sidecar");
+
+    assert!(error.to_string().contains("review the diff"), "{error}");
+    assert_eq!(book.store.read_note(&parent.id).unwrap().body, "live text");
+}

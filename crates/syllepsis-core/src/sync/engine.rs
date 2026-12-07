@@ -61,6 +61,10 @@ pub struct SyncReport {
     pub refused_remote_paths: Vec<String>,
     /// Paths left for the next pass (see [`deferral`]): neither written nor marked synced.
     pub deferred: Vec<DeferredSyncPath>,
+    /// Deferred paths whose deferral streak reached
+    /// [`SyncConfig::persistently_deferred_after_consecutive_passes`]: the next pass is not
+    /// settling them, so the UI should say so.
+    pub persistently_deferred: Vec<String>,
     /// Cloud-index fragments the listing could not use. Harmless to correctness (their files were
     /// downloaded and hashed instead), but a fragment that stays unreadable costs bandwidth.
     pub unreadable_index_fragments: Vec<UnreadableIndexFragment>,
@@ -93,6 +97,7 @@ pub struct SyncEngine {
     sync_crdt_sidecars: bool,
     sync_embedding_sidecars: bool,
     local_deletion_guard: SyncLocalDeletionGuardConfig,
+    persistently_deferred_after_consecutive_passes: u32,
     /// Book id stamped into the published cloud-index fragment (empty for the local-folder engine,
     /// whose `publish_index` is a no-op).
     book_id: String,
@@ -129,6 +134,8 @@ impl SyncEngine {
             sync_crdt_sidecars: true,
             sync_embedding_sidecars: true,
             local_deletion_guard: cfg.local_deletion_guard.clone(),
+            persistently_deferred_after_consecutive_passes: cfg
+                .persistently_deferred_after_consecutive_passes,
             book_id: String::new(),
             author,
             embedding_preference_book_cache: OnceLock::new(),
@@ -261,6 +268,13 @@ impl SyncEngine {
                 .lock()
                 .expect("contradiction lock"),
         ));
+        report.persistently_deferred = state.record_pass_deferrals(
+            report
+                .deferred
+                .iter()
+                .map(|deferred| deferred.path.as_str()),
+            self.persistently_deferred_after_consecutive_passes,
+        );
         self.save_state_and_publish_index(&mut state, &report, &published_entries_before_pass)?;
         Ok(report)
     }
