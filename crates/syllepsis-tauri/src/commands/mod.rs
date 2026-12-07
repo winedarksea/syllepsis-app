@@ -6,6 +6,7 @@ pub mod config;
 pub mod lifecycle;
 pub mod llm;
 pub mod local_ai;
+pub mod merge;
 pub mod notes;
 pub mod pack;
 pub mod pinlock;

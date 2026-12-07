@@ -79,7 +79,7 @@ fn merge_deduplicates_sources_by_ulid_and_skips_the_target_under_a_stale_slug() 
     )
     .unwrap();
 
-    assert_eq!(merged.note.body, "T\n\n---\n\nS");
+    assert_eq!(merged.note.body, "T\n\n---\n\n**source**\n\nS");
 }
 
 #[test]

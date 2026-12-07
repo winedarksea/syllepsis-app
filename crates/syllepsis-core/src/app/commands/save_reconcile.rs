@@ -118,7 +118,7 @@ pub(crate) fn refresh_pin_locked_sidecar(book: &Book, note: &Note) -> CoreResult
 }
 
 /// Hex SHA-256 over length-prefixed parts, so different splits of the same bytes never collide.
-fn sha256_hex_of_parts(parts: &[&str]) -> String {
+pub(crate) fn sha256_hex_of_parts(parts: &[&str]) -> String {
     use sha2::{Digest, Sha256};
     let mut hasher = Sha256::new();
     for part in parts {

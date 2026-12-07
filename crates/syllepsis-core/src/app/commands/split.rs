@@ -1,21 +1,14 @@
-//! Merge several notes into one, and split one note in two.
-//!
-//! Both rewrite a note's body outside `update_note`, so each applies the same body-protection
-//! policies itself: PIN-locked notes are refused (their stored body is ciphertext), and a
-//! lifecycle lock (`UnlockDelay` / `FactCheckGate`) is enforced through
-//! [`evaluate_merge_gate`](crate::app::lifecycle::evaluate_merge_gate).
-
-use std::collections::HashSet;
+//! Split one note in two: the tail becomes a new note placed right after the original.
 
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
 
-use super::category_maintenance::ensure_categories_declared;
-use super::merge_inline_categories;
-use super::merge_privacy::{strictest_privacy_for_merge, MergedPrivacy};
+use super::body_rewrite_guards::{
+    mark_pack_note_locally_modified_if_body_changed, refuse_body_rewrite_of_lifecycle_locked_note,
+    refuse_pin_locked_body_rewrite,
+};
 use super::placement::insert_note_after;
 use crate::app::dto::NoteDto;
-use crate::app::lifecycle::{evaluate_merge_gate, MergeGate};
 use crate::error::{CoreError, CoreResult};
 use crate::id::NoteId;
 use crate::model::metadata::PackMembership;
@@ -23,23 +16,10 @@ use crate::model::{Note, PriorEdge, PriorKind};
 use crate::storage::{Book, NoteStore};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct MergeNotesRequest {
-    pub target_note_id: String,
-    pub source_note_ids: Vec<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SplitNoteRequest {
     pub note_id: String,
     pub split_at: usize,
     pub second_title: Option<String>,
-}
-
-/// The merged target plus the privacy it took on, so the UI can show what was inherited.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct MergeNotesResult {
-    pub note: NoteDto,
-    pub privacy: MergedPrivacy,
 }
 
 /// Both halves of a split, plus every note whose stored `prior` the tail's placement rewrote
@@ -54,129 +34,7 @@ pub struct SplitNoteOutcome {
     pub placement_warnings: Vec<String>,
 }
 
-/// Refuse a body rewrite of a lifecycle-locked note. A merge/split is a direct edit made now with
-/// no fact-check attached, so an `UnlockDelay` note refuses (unless the delay is zero) and a
-/// `FactCheckGate` note always refuses; the user unlocks or edits through a proposal instead.
-///
-/// The unlock-delay refusal names no retry time: the delay counts from a proposal, and a direct
-/// edit has none, so any "after <time>" would move forward on every attempt and never arrive.
-fn refuse_body_rewrite_of_lifecycle_locked_note(book: &Book, note: &Note) -> CoreResult<()> {
-    let now = Utc::now();
-    match evaluate_merge_gate(
-        note.metadata.lifecycle.lock,
-        now,
-        false,
-        &book.config.privacy,
-        now,
-    ) {
-        MergeGate::Allowed => Ok(()),
-        MergeGate::WaitUntil(_) => Err(CoreError::Locked(format!(
-            "'{}' is locked with an unlock delay, so it cannot be merged or split directly; \
-             remove the lock, or edit it through a proposal",
-            note.title
-        ))),
-        MergeGate::NeedsFactCheck => Err(CoreError::Locked(format!(
-            "'{}' requires a passing fact-check before its body can be rewritten",
-            note.title
-        ))),
-    }
-}
-
-/// Refuses PIN-locked notes on either side of the merge: `book.store.read_note` returns the raw
-/// stored `Note`, which for a locked note means base64 ciphertext in `summary`/`body`. Merging that
-/// as if it were plaintext would splice ciphertext together with unrelated text, corrupting it —
-/// `B64.decode` (or the AEAD tag) then fails the next time anyone tries to unlock it.
-///
-/// The lifecycle gate runs on the sources as well as the target: their text is being moved (and
-/// they will be trashed once merge follow-through lands), so a locked source refuses too.
-///
-/// The target takes the strictest privacy flags and lock of itself and every source
-/// ([`strictest_privacy_for_merge`]), so a hidden or excluded source's text stays as private
-/// inside the target as it was on its own.
-pub fn merge_notes(book: &Book, request: MergeNotesRequest) -> CoreResult<MergeNotesResult> {
-    let target_id = NoteId::parse(&request.target_note_id)?;
-    let mut target = book.store.read_note(&target_id)?;
-    if target.is_pin_locked() {
-        return Err(CoreError::PinLock(
-            "cannot merge into a PIN-locked note; unlock it first".to_string(),
-        ));
-    }
-    refuse_body_rewrite_of_lifecycle_locked_note(book, &target)?;
-    let mut sources = Vec::new();
-    for source_id in distinct_source_ids(&target_id, &request.source_note_ids)? {
-        let source = book.store.read_note(&source_id)?;
-        if source.is_pin_locked() {
-            return Err(CoreError::PinLock(
-                "cannot merge a PIN-locked note; unlock it first".to_string(),
-            ));
-        }
-        refuse_body_rewrite_of_lifecycle_locked_note(book, &source)?;
-        sources.push(source);
-    }
-    let privacy = strictest_privacy_for_merge(book, &target, &sources)?;
-
-    let original_target_body = target.body.clone();
-    let mut merged_sections = vec![target.body.trim().to_string()]
-        .into_iter()
-        .filter(|section| !section.is_empty())
-        .collect::<Vec<_>>();
-    for source in &sources {
-        if !source.summary.trim().is_empty() && target.summary.trim().is_empty() {
-            target.summary = source.summary.clone();
-        }
-        merge_string_set(&mut target.categories, &source.categories);
-        if target.location.is_none() {
-            target.location = source.location.clone();
-        }
-        if !source.body.trim().is_empty() {
-            merged_sections.push(source.body.trim().to_string());
-        }
-    }
-    target.body = merged_sections.join("\n\n---\n\n");
-    let now = Utc::now();
-    privacy.apply_to(&mut target, now);
-    mark_pack_note_locally_modified_if_body_changed(&mut target, &original_target_body);
-    target.metadata.dates.updated = now;
-    merge_inline_categories(&mut target);
-    ensure_categories_declared(book, &target.categories)?;
-    book.save_note(&target)?;
-    Ok(MergeNotesResult {
-        note: NoteDto::from_note(&target),
-        privacy,
-    })
-}
-
-/// The requested sources in request order, each once, without the target. Compared by ULID so a
-/// stale slug for the same note (or for the target) cannot append a body twice.
-fn distinct_source_ids(target_id: &NoteId, source_ids: &[String]) -> CoreResult<Vec<NoteId>> {
-    let mut seen_ulids: HashSet<String> = HashSet::from([target_id.ulid().to_string()]);
-    let mut distinct = Vec::new();
-    for source_id in source_ids {
-        let source_id = NoteId::parse(source_id)?;
-        if seen_ulids.insert(source_id.ulid().to_string()) {
-            distinct.push(source_id);
-        }
-    }
-    Ok(distinct)
-}
-
-/// Same rule as `note_save`: a pack note whose body changed must not be overwritten by a later
-/// pack re-import.
-fn mark_pack_note_locally_modified_if_body_changed(note: &mut Note, stored_body: &str) {
-    if !note.metadata.packs.packs.is_empty() && note.body != stored_body {
-        note.metadata.packs.locally_modified = true;
-    }
-}
-
-fn merge_string_set(target: &mut Vec<String>, source: &[String]) {
-    for item in source {
-        if !target.contains(item) {
-            target.push(item.clone());
-        }
-    }
-}
-
-/// Refuses PIN-locked notes: like [`merge_notes`], the offset and body it operates on come from
+/// Refuses PIN-locked notes: like a merge, the offset and body it operates on come from
 /// `book.store.read_note`'s raw stored representation — base64 ciphertext for a locked note — so
 /// splitting it would slice ciphertext at an arbitrary byte offset with no relation to the AEAD
 /// tag or the encoded chunks, corrupting both halves.
@@ -205,11 +63,7 @@ pub(super) fn split_note_saving_with(
 ) -> CoreResult<SplitNoteOutcome> {
     let note_id = NoteId::parse(&request.note_id)?;
     let mut first = book.store.read_note(&note_id)?;
-    if first.is_pin_locked() {
-        return Err(CoreError::PinLock(
-            "cannot split a PIN-locked note; unlock it first".to_string(),
-        ));
-    }
+    refuse_pin_locked_body_rewrite(&first, "cannot split a PIN-locked note; unlock it first")?;
     refuse_body_rewrite_of_lifecycle_locked_note(book, &first)?;
     let split_at = request.split_at.min(first.body.len());
     if !first.body.is_char_boundary(split_at) {

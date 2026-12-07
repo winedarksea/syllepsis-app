@@ -17,8 +17,9 @@
 use std::collections::HashSet;
 
 use crate::app::dto::NoteDto;
+use crate::app::merge_redirects::resolve_note_redirect;
 use crate::app::search::category_privacy_flags;
-use crate::error::CoreResult;
+use crate::error::{CoreError, CoreResult};
 use crate::id::NoteId;
 use crate::model::{classification::Priority, Note, PriorRef};
 use crate::search::{CategoryPrivacyFlags, SearchResults};
@@ -145,9 +146,22 @@ pub fn notes_by_category(book: &Book, category: &str) -> CoreResult<Vec<NoteDto>
 
 /// The note with `id` if it exists and is served. `Ok(None)` covers a malformed id, a missing
 /// note, and a gated note alike, so callers cannot leak that a private note exists.
+///
+/// An id of a merged note answers with the note it was merged into (`merged_into`, then purged
+/// redirects), and the privacy gate runs on that target. A redirect chain that loops answers
+/// `None` like any other unservable id.
 pub fn served_note_by_id(book: &Book, id: &str) -> CoreResult<Option<NoteDto>> {
-    let Ok(note_id) = NoteId::parse(id) else {
+    if NoteId::parse(id).is_err() {
         return Ok(None);
+    }
+    let note_id = match resolve_note_redirect(book, id) {
+        Ok(Some(resolved)) => resolved,
+        Ok(None) => return Ok(None),
+        Err(CoreError::InvalidBook(reason)) => {
+            tracing::warn!("served_note_by_id: {reason}");
+            return Ok(None);
+        }
+        Err(error) => return Err(error),
     };
     let Some(note) = book.store.read_note_if_exists(&note_id)? else {
         return Ok(None);

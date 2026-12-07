@@ -15,6 +15,7 @@
 //!   _embeddings/      per-note generated embedding sidecars — synced, not human-edited
 //!   _sync/            device-local sync bookkeeping (state, actor id) — never synced
 //!   _derived/         ephemeral caches (vectors, search index) — gitignored, not synced
+//!   _redirects/       {ulid}.json pointers from purged merged notes to their merge target
 //!   note-*.md         notes (and other object types)
 //! ```
 
@@ -37,6 +38,9 @@ pub const SYNC_DIR: &str = "_sync";
 /// Per-pack import manifests (baseline hashes + CRDT snapshots). Device-local: records this
 /// machine's imported baseline, not part of the shared book content.
 pub const PACKS_DIR: &str = "_packs";
+/// `{ulid}.json` redirects for merged notes that were purged from the trash, so links to them
+/// still reach the note they were merged into. Synced with the book; holds ids only, no text.
+pub const REDIRECTS_DIR: &str = "_redirects";
 pub const BOOK_META_FILE: &str = "_book.md";
 pub const CONFIG_FILE: &str = "_config.yaml";
 /// The book's PIN-lock keycheck payload (salt, Argon2id params, AEAD key-check, hint). Lives at
@@ -62,6 +66,7 @@ pub const RESERVED_DIRS: &[&str] = &[
     CRDT_DIR,
     SYNC_DIR,
     PACKS_DIR,
+    REDIRECTS_DIR,
 ];
 
 /// `_categories/` for the given book root.
@@ -72,6 +77,12 @@ pub fn categories_dir(root: &Path) -> PathBuf {
 /// `_commentary/` for the given book root.
 pub fn commentary_dir(root: &Path) -> PathBuf {
     root.join(COMMENTARY_DIR)
+}
+
+/// `_redirects/{ulid}.json`: the purge-time redirect of a merged note (keyed on the ulid, so it
+/// is independent of the note's slug).
+pub fn merge_redirect_path(root: &Path, id: &NoteId) -> PathBuf {
+    root.join(REDIRECTS_DIR).join(format!("{}.json", id.ulid()))
 }
 
 /// `_worlds/` for the given book root.

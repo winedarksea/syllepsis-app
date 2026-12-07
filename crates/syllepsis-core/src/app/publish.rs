@@ -25,6 +25,7 @@ use pulldown_cmark::Options;
 use serde::{Deserialize, Serialize};
 
 use crate::app::lifecycle::NoteRef;
+use crate::app::merge_redirects::merge_redirect_aliases;
 use crate::config::PageMode;
 use crate::error::CoreResult;
 use crate::id;
@@ -112,6 +113,12 @@ pub fn publish_site(
 ) -> CoreResult<PublishReport> {
     let all_notes = book.store.read_all_notes()?;
     let all_categories = categories_refusing_unreadable_files(book)?;
+    // Links to a merged (trashed or purged) source follow it to its merge target's page, when
+    // that target is itself published.
+    let mut link_map = LinkMap::new();
+    for (alias_ulid, target_ulid) in merge_redirect_aliases(book, &all_notes)? {
+        link_map.insert_alias(alias_ulid, target_ulid);
+    }
     // Transitive: descendants of an excluded category and notes positioned inside its section are
     // withheld too (publish::withheld). Shared with the git exclusion so both agree.
     let withheld_set = publish::withheld::compute_publish_withheld_set(&all_notes, &all_categories);
@@ -181,6 +188,7 @@ pub fn publish_site(
             &lang,
             &publish_cfg,
             render_code_block,
+            link_map,
         ),
         PageMode::PerChapter => render_per_chapter(
             &split,
@@ -189,6 +197,7 @@ pub fn publish_site(
             &lang,
             &publish_cfg,
             render_code_block,
+            link_map,
         ),
         PageMode::PerNote => render_per_note(
             &split,
@@ -197,6 +206,7 @@ pub fn publish_site(
             &lang,
             &publish_cfg,
             render_code_block,
+            link_map,
         ),
     };
 

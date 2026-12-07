@@ -179,7 +179,7 @@ fn split_with_failing_save(failing_save_number: usize) -> (tempfile::TempDir, Bo
     let (dir, book) = book();
     let note = note_with_body(&book, "whole", "head text. tail text.");
     let mut save_count = 0;
-    let result = merge_split::split_note_saving_with(
+    let result = split::split_note_saving_with(
         &book,
         SplitNoteRequest {
             note_id: note.id.clone(),

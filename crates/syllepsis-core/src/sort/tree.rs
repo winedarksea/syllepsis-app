@@ -121,14 +121,17 @@ pub fn bridge_priors_over_removed_notes(kept_notes: &mut [Note], removed_notes: 
         if !removed_by_ulid.contains_key(parent.ulid()) {
             continue;
         }
-        if let Some(bridged_target) = nearest_kept_target(parent, &removed_by_ulid) {
+        if let Some(bridged_target) = bridged_prior_for_removed(parent, &removed_by_ulid) {
             edge.target = bridged_target;
         }
     }
 }
 
-/// Follow prior edges from a removed note until the first target that is not itself removed.
-fn nearest_kept_target(
+/// Follow prior edges from a removed note until the first target that is not itself removed: the
+/// prior a kept successor of `removed_parent` takes so it keeps its place. `None` when the removed
+/// chain ends unsorted or loops. Shared by the in-memory render bridging above and the persisted
+/// re-pointing done by merge and trash purge, so all three agree on where a successor lands.
+pub fn bridged_prior_for_removed(
     removed_parent: &NoteId,
     removed_by_ulid: &HashMap<&str, &Note>,
 ) -> Option<PriorRef> {

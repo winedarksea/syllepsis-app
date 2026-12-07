@@ -5,10 +5,14 @@
 use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
 
+use std::collections::HashMap;
+
 use super::confirmation_delay::is_trashed_lock_note_awaiting_confirmation_delay;
 use super::finalize_due_unlock_requests;
+use crate::app::merge_redirects::write_purged_merge_redirect;
 use crate::error::CoreResult;
-use crate::model::Note;
+use crate::model::{Note, PriorEdge, PriorRef};
+use crate::sort;
 use crate::storage::{Book, NoteStore};
 
 /// What a trash purge did. Lock-mode notes trashed less than `privacy.confirmation_delay_hours`
@@ -73,6 +77,10 @@ pub fn purge_all_trash_at(book: &Book, now: DateTime<Utc>) -> CoreResult<TrashPu
 /// inside the confirmation delay, whose commentary is kept with them. Each note is deleted before
 /// its commentary, so a failure part-way leaves extra content behind for the next run rather than
 /// a surviving note that has lost its commentary.
+///
+/// Before anything is deleted, every kept note that follows a purged note is saved with the prior
+/// the render bridging already gave it ([`persist_bridged_priors_over_purged_notes`]), and a
+/// merged note's `merged_into` pointer is written to `_redirects/` before its file goes.
 fn purge_notes_where(
     book: &Book,
     now: DateTime<Utc>,
@@ -80,16 +88,20 @@ fn purge_notes_where(
 ) -> CoreResult<TrashPurgeOutcome> {
     let privacy = &book.config.privacy;
     let mut outcome = TrashPurgeOutcome::default();
-    for note in book.store.read_all_notes()? {
-        if !is_due(&note) {
-            continue;
-        }
-        if is_trashed_lock_note_awaiting_confirmation_delay(&note, privacy, now) {
-            outcome
-                .skipped_awaiting_confirmation_delay
-                .push(note.id.to_string());
-            continue;
-        }
+    let (due, mut kept): (Vec<Note>, Vec<Note>) = book
+        .store
+        .read_all_notes()?
+        .into_iter()
+        .partition(|note| is_due(note));
+    let (kept_back, purgeable): (Vec<Note>, Vec<Note>) = due
+        .into_iter()
+        .partition(|note| is_trashed_lock_note_awaiting_confirmation_delay(note, privacy, now));
+    outcome.skipped_awaiting_confirmation_delay =
+        kept_back.iter().map(|note| note.id.to_string()).collect();
+    kept.extend(kept_back);
+    persist_bridged_priors_over_purged_notes(book, &kept, &purgeable, now)?;
+    for note in purgeable {
+        write_purged_merge_redirect(book, &note, now)?;
         book.delete_note(&note.id)?;
         outcome.purged.push(note.id.to_string());
         crate::app::commentary::delete_parent_commentary_now(book, note.id.as_str())?;
@@ -117,6 +129,46 @@ fn purge_notes_where(
         crate::app::search::prune_unsearchable_index_rows(book)?;
     }
     Ok(outcome)
+}
+
+/// Save each kept note whose prior is a note about to be purged with that note's nearest kept
+/// predecessor (the rule the render bridging applies in memory), so it keeps its place once the
+/// predecessor's file is gone instead of dangling as a branch at the end of the book. A chain that
+/// ends unsorted or loops is left as it is, as the render bridging leaves it. Any failed save
+/// aborts the purge before a single note is deleted.
+fn persist_bridged_priors_over_purged_notes(
+    book: &Book,
+    kept: &[Note],
+    purged: &[Note],
+    now: DateTime<Utc>,
+) -> CoreResult<()> {
+    let purged_by_ulid: HashMap<&str, &Note> = purged.iter().map(|n| (n.id.ulid(), n)).collect();
+    for note in kept {
+        let Some(PriorEdge {
+            target: PriorRef::Note(parent),
+            kind,
+        }) = &note.prior
+        else {
+            continue;
+        };
+        if !purged_by_ulid.contains_key(parent.ulid()) {
+            continue;
+        }
+        let Some(bridged_target) = sort::bridged_prior_for_removed(parent, &purged_by_ulid) else {
+            continue;
+        };
+        if matches!(&bridged_target, PriorRef::Note(id) if id.same_identity(&note.id)) {
+            continue; // the note itself closes the loop; leave it to the render bridging
+        }
+        let mut bridged = note.clone();
+        bridged.prior = Some(PriorEdge {
+            target: bridged_target,
+            kind: *kind,
+        });
+        bridged.metadata.dates.updated = now;
+        book.save_note(&bridged)?;
+    }
+    Ok(())
 }
 
 /// The configured deletion delay, or `None` ("never purge") when it fails validation.

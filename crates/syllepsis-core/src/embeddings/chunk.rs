@@ -47,7 +47,7 @@ pub fn chunk_word_ranges(word_count: usize, limit: usize, overlap: usize) -> Vec
     }
     let limit = limit.max(1);
     if word_count <= limit {
-        return vec![0..word_count];
+        return std::iter::once(0..word_count).collect(); // one window holding every word
     }
     // Guarantee forward progress even if a config sets overlap >= limit.
     let stride = limit.saturating_sub(overlap).max(1);

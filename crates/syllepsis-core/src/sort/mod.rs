@@ -9,4 +9,7 @@ pub use book_render::{
     RenderedNote, SplitRender,
 };
 pub use position_index::{BookPosition, BookPositionIndex};
-pub use tree::{bridge_priors_over_removed_notes, build, CategoryNode, NoteNode, SortTree};
+pub use tree::{
+    bridge_priors_over_removed_notes, bridged_prior_for_removed, build, CategoryNode, NoteNode,
+    SortTree,
+};

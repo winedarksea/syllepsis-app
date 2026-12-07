@@ -11,6 +11,7 @@ mod categories;
 mod category_cleanup_safety;
 mod category_hidden_views;
 mod code_region_tags;
+mod merge_follow_through;
 mod merge_fork_split;
 mod merge_split_correctness;
 mod merge_split_safety;

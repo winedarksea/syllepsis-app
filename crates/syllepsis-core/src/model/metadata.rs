@@ -196,6 +196,11 @@ pub struct Lifecycle {
     /// Start of the deletion-delay window ("mark for deletion").
     #[serde(skip_serializing_if = "Option::is_none")]
     pub marked_for_deletion_at: Option<DateTime<Utc>>,
+    /// The note this one was merged into. Set together with [`Self::marked_for_deletion_at`] when
+    /// a merge trashes its sources, cleared by restore, so links to the source follow the target
+    /// (`app::merge_redirects`). Backend-owned: an editor save keeps the stored value.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub merged_into: Option<NoteId>,
     /// Keys this build does not know (see [`Metadata::extra`]).
     #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
     pub extra: BTreeMap<String, serde_yaml::Value>,

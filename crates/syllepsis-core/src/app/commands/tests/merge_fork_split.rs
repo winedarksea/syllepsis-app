@@ -164,11 +164,11 @@ fn merge_notes_uses_hr_separator_between_sections() {
     .unwrap()
     .note;
 
-    assert_eq!(merged.body, "first\n\n---\n\nsecond");
+    assert_eq!(merged.body, "first\n\n---\n\n**s**\n\nsecond");
 }
 
 #[test]
-fn merge_notes_skips_empty_source_body() {
+fn merge_notes_keeps_only_the_title_of_an_empty_source() {
     let (_dir, book) = book();
     let mut target = create_note(&book, ObjectType::Note, "t", None).unwrap();
     target.body = "content".into();
@@ -185,7 +185,8 @@ fn merge_notes_skips_empty_source_body() {
     .unwrap()
     .note;
 
-    assert_eq!(merged.body, "content");
+    // The source goes to the trash, so its title is the only text it brings.
+    assert_eq!(merged.body, "content\n\n---\n\n**empty**");
 }
 
 #[test]

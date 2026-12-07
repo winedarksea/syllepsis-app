@@ -16,8 +16,8 @@ pub mod state;
 
 use commands::{
     book::*, categories::*, cloud_llm::*, commentary::*, config::*, lifecycle::*, llm::*,
-    local_ai::*, notes::*, pack::*, pinlock::*, plugins::*, publish::*, search::*, serve::*,
-    spatial::*, style_cards::*, sync::*, text_import::*, text_import_llm::*,
+    local_ai::*, merge::*, notes::*, pack::*, pinlock::*, plugins::*, publish::*, search::*,
+    serve::*, spatial::*, style_cards::*, sync::*, text_import::*, text_import_llm::*,
 };
 use state::AppState;
 use tauri::{Emitter, Manager};
@@ -231,6 +231,9 @@ pub fn run() {
             note_token_count,
             note_embedding_details,
             merge_notes,
+            prepare_merge,
+            commit_merge,
+            resolve_note_link,
             split_note,
             set_note_workflow_status,
             list_commentary,

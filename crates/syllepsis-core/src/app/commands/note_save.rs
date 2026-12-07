@@ -45,6 +45,9 @@ pub fn update_note(book: &Book, dto: NoteDto) -> CoreResult<NoteDto> {
     note.metadata
         .lifecycle
         .keep_lock_state_from(&stored.metadata.lifecycle);
+    // The merge redirect is set by a merge and cleared by restore only, so a stale editor DTO
+    // cannot detach a merged source from its target (or forge a redirect).
+    note.metadata.lifecycle.merged_into = stored.metadata.lifecycle.merged_into.clone();
     if stored.is_pin_locked() {
         // A locked note's summary/body can only change via the pin-lock re-encrypt path
         // (`pinlock::encrypt_for_save`), which stamps `dto.encryption` with a key_id matching

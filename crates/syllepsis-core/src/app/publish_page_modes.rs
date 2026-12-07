@@ -1,5 +1,6 @@
 //! The three publish page layouts ([`PageMode`]): one page, one page per chapter, or one page
 //! per note. Each returns a [`RenderOutcome`]; writing files and cleanup stay in the parent.
+//! Each takes a [`LinkMap`] already holding the merge aliases and adds its published notes.
 
 use super::*;
 
@@ -12,8 +13,8 @@ pub(super) fn render_single(
     lang: &str,
     cfg: &crate::config::PublishConfig,
     render_code_block: &dyn Fn(&str, &str) -> Option<String>,
+    mut link_map: LinkMap,
 ) -> RenderOutcome {
-    let mut link_map = LinkMap::new();
     for chapter in &split.chapters {
         for item in &chapter.items {
             if let RenderItem::Note(n) = item {
@@ -91,6 +92,7 @@ pub(super) fn render_per_chapter(
     lang: &str,
     cfg: &crate::config::PublishConfig,
     render_code_block: &dyn Fn(&str, &str) -> Option<String>,
+    mut link_map: LinkMap,
 ) -> RenderOutcome {
     let filenames = chapter_filenames(&split.chapters);
     let chapter_pages: Vec<String> = filenames
@@ -98,7 +100,6 @@ pub(super) fn render_per_chapter(
         .map(|f| format!("chapters/{f}.html"))
         .collect();
 
-    let mut link_map = LinkMap::new();
     for (chapter, page) in split.chapters.iter().zip(&chapter_pages) {
         for item in &chapter.items {
             if let RenderItem::Note(n) = item {
@@ -237,6 +238,7 @@ pub(super) fn render_per_note(
     lang: &str,
     cfg: &crate::config::PublishConfig,
     render_code_block: &dyn Fn(&str, &str) -> Option<String>,
+    mut link_map: LinkMap,
 ) -> RenderOutcome {
     // Linear note order: chapters' notes in document order, then loose notes.
     let mut note_ids: Vec<String> = Vec::new();
@@ -255,7 +257,6 @@ pub(super) fn render_per_note(
 
     let note_page = |id: &str| format!("notes/{id}.html");
 
-    let mut link_map = LinkMap::new();
     for id in &note_ids {
         link_map.insert(links::ulid_tail(id).to_string(), note_page(id), id.clone());
     }

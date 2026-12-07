@@ -30,16 +30,19 @@ use crdt_sidecar::{load_stored_crdt_sidecar, warn_unreadable_crdt_sidecar, Store
 use pulldown_cmark::Options;
 use regex::Regex;
 
+mod body_rewrite_guards;
 mod book_stats;
 mod category_maintenance;
 pub(crate) mod crdt_sidecar;
+mod merge_commit;
+mod merge_draft;
 mod merge_privacy;
-mod merge_split;
 mod note_save;
 mod pin_locked_save;
 mod placement;
 mod render;
 pub(crate) mod save_reconcile;
+mod split;
 mod table_csv;
 
 pub use book_stats::{book_stats, BookStats};
@@ -48,19 +51,18 @@ use category_maintenance::{
     hydrate_categories_from_note_metadata,
 };
 pub use category_maintenance::{create_category, delete_category};
+pub use merge_commit::{commit_merge, merge_notes, MergeCommitRequest, MergeNotesResult};
+pub use merge_draft::{prepare_merge, MergeDraft, MergeNotesRequest, SuccessorRepoint};
 pub use merge_privacy::{
     strictest_privacy_for_merge, MergeInheritedProtection, MergePrivacyWarning, MergedPrivacy,
     MergedPrivacyFlags,
-};
-pub use merge_split::{
-    merge_notes, split_note, MergeNotesRequest, MergeNotesResult, SplitNoteOutcome,
-    SplitNoteRequest,
 };
 use note_save::merge_inline_categories;
 pub use note_save::update_note;
 pub use pin_locked_save::refuse_stale_pin_locked_editor_save;
 pub use placement::{insert_note_after, NotePlacement};
 pub use render::render_note_markdown;
+pub use split::{split_note, SplitNoteOutcome, SplitNoteRequest};
 use table_csv::{empty_table_grid, encode_csv};
 pub use table_csv::{read_table_data, save_table_data};
 

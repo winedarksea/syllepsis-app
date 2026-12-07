@@ -76,6 +76,11 @@ pub enum CoreError {
     /// from [`CoreError::Locked`], which is the unrelated unlock-delay/fact-check-gate feature.
     #[error("pin-lock error: {0}")]
     PinLock(String),
+
+    /// A note changed after the caller read it (e.g. between a merge preview and its commit), so
+    /// the operation was refused rather than overwrite the newer text. Re-read and retry.
+    #[error("conflict: {0}")]
+    Conflict(String),
 }
 
 impl CoreError {

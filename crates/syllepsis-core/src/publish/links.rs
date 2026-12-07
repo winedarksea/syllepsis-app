@@ -22,6 +22,9 @@ use crate::config::PageMode;
 #[derive(Debug, Clone, Default)]
 pub struct LinkMap {
     targets: HashMap<String, LinkTarget>,
+    /// Merged-note ulid → the ulid of the note it was merged into. Consulted only when the ulid
+    /// has no target of its own, and leads somewhere only if that note is published.
+    aliases: HashMap<String, String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -56,6 +59,20 @@ impl LinkMap {
                 anchor: anchor.into(),
             },
         );
+    }
+
+    /// Let links to `alias_ulid` (a merged note) resolve wherever `target_ulid` is published.
+    /// Order-independent: the target may be inserted before or after.
+    pub fn insert_alias(&mut self, alias_ulid: impl Into<String>, target_ulid: impl Into<String>) {
+        self.aliases.insert(alias_ulid.into(), target_ulid.into());
+    }
+
+    fn target_for(&self, ulid: &str) -> Option<&LinkTarget> {
+        self.targets.get(ulid).or_else(|| {
+            self.aliases
+                .get(ulid)
+                .and_then(|target_ulid| self.targets.get(target_ulid))
+        })
     }
 
     pub fn len(&self) -> usize {
@@ -94,7 +111,7 @@ pub fn resolve_link(
     fragment: Option<&str>,
     mode: PageMode,
 ) -> Option<String> {
-    let target = link_map.targets.get(ulid_tail(id_str))?;
+    let target = link_map.target_for(ulid_tail(id_str))?;
     let same_page = target.page == current_page;
 
     Some(match mode {

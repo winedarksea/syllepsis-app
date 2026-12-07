@@ -187,10 +187,12 @@ pub fn request_deletion(book: &Book, id: &str) -> CoreResult<NoteDto> {
     Ok(updated)
 }
 
-/// Cancel a pending deletion, returning the note to active use.
+/// Cancel a pending deletion, returning the note to active use. A merged source stops
+/// redirecting to its merge target: it is a live note of its own again.
 pub fn restore_note(book: &Book, id: &str) -> CoreResult<NoteDto> {
     let updated = edit_note(book, id, |note| {
-        note.metadata.lifecycle.marked_for_deletion_at = None
+        note.metadata.lifecycle.marked_for_deletion_at = None;
+        note.metadata.lifecycle.merged_into = None;
     })?;
     crate::app::commentary::restore_parent_commentary_from_deletion(book, id)?;
     Ok(updated)

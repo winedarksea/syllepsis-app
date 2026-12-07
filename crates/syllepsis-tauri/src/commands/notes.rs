@@ -548,21 +548,6 @@ pub fn note_embedding_details(
     })
 }
 
-#[tauri::command]
-pub fn merge_notes(
-    state: State<AppState>,
-    request: app::MergeNotesRequest,
-) -> Result<app::MergeNotesResult, String> {
-    with_book!(state, book, {
-        let merged = app::merge_notes(book, request).map_err(|e| e.to_string())?;
-        let _ = state
-            .local_ai
-            .enqueue_note(book, merged.note.id.clone(), false);
-        state.invalidate_derived_caches(CacheScope::All);
-        Ok(merged)
-    })
-}
-
 #[derive(Debug, Clone, Serialize)]
 pub struct SplitNoteResult {
     pub first: NoteDto,

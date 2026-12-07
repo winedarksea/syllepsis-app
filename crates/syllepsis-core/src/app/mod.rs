@@ -8,6 +8,7 @@ pub mod git;
 pub mod image_assets;
 pub mod lifecycle;
 pub mod llm;
+pub mod merge_redirects;
 pub mod pack;
 pub mod pack_manifest;
 pub mod pinlock;
