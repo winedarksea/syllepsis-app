@@ -113,6 +113,10 @@ impl SyncProvider for LocalFolderSync {
         LOCAL_FOLDER_ID
     }
 
+    fn resolved_remote_root(&self) -> String {
+        self.root.display().to_string()
+    }
+
     /// Revisions come from this folder's own hash cache; of the request's hints only the listings
     /// this device found contradicted (re-hashed, never memoized) are used.
     fn list(&self, request: &RemoteListingRequest) -> CoreResult<RemoteListing> {

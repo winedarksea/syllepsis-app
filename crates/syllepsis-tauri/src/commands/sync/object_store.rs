@@ -134,6 +134,10 @@ impl SyncProvider for OpenDalSyncProvider {
         &self.provider
     }
 
+    fn resolved_remote_root(&self) -> String {
+        self.op.info().root().to_string()
+    }
+
     fn list(&self, request: &RemoteListingRequest) -> syllepsis_core::CoreResult<RemoteListing> {
         // List recursively (so files in subdirs like `_categories/` are seen) without downloading
         // any content. Index fragments and this device's state carry revisions for files whose

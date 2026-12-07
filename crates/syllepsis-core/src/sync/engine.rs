@@ -18,15 +18,16 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use serde::Serialize;
 
-use crate::config::{SyncConfig, SyncLocalDeletionGuardConfig};
+use crate::config::{SyncConfig, SyncMassDeletionGuardConfig};
 use crate::crdt::{select_crdt_backend, ActorId, CrdtBackend, LwwBackend};
 use crate::error::CoreResult;
 use crate::model::Note;
 use crate::sync::cloud_index::{is_cloud_index_path, UnreadableIndexFragment};
-use crate::sync::paths::contained_join;
-use crate::sync::plan::{
-    plan, refuse_local_deletions_against_empty_remote, refuse_mass_local_deletions, SyncAction,
+use crate::sync::deletion_guard::{
+    guard_planned_deletions, DeletionOverride, MassDeletionDestination, SyncableFileCounts,
 };
+use crate::sync::paths::contained_join;
+use crate::sync::plan::{plan, SyncAction};
 use crate::sync::provider::{RemoteFingerprint, RemoteListingRequest, SyncProvider};
 use crate::sync::state::SyncState;
 use crate::sync::walk::SkippedSyncPath;
@@ -96,11 +97,14 @@ pub struct SyncEngine {
     conflict_marker: String,
     sync_crdt_sidecars: bool,
     sync_embedding_sidecars: bool,
-    local_deletion_guard: SyncLocalDeletionGuardConfig,
+    mass_deletion_guard: SyncMassDeletionGuardConfig,
+    /// How this pass treats deletions the mass-deletion guards would refuse (see
+    /// [`deletion_guard`](crate::sync::deletion_guard)).
+    deletion_override: DeletionOverride,
     persistently_deferred_after_consecutive_passes: u32,
     folder_racy_mtime_window: std::time::Duration,
-    /// Book id stamped into the published cloud-index fragment (empty for the local-folder engine,
-    /// whose `publish_index` is a no-op).
+    /// Book id stamped into the published cloud-index fragment and into mass-deletion refusals
+    /// (empty unless set by [`Self::new_human_readable_remote`] or [`Self::with_book_id`]).
     book_id: String,
     /// Who owns this device's fragment; falls back to the actor id when no author is configured.
     author: String,
@@ -134,7 +138,8 @@ impl SyncEngine {
             conflict_marker: cfg.conflict_marker.clone(),
             sync_crdt_sidecars: true,
             sync_embedding_sidecars: true,
-            local_deletion_guard: cfg.local_deletion_guard.clone(),
+            mass_deletion_guard: cfg.mass_deletion_guard.clone(),
+            deletion_override: DeletionOverride::None,
             persistently_deferred_after_consecutive_passes: cfg
                 .persistently_deferred_after_consecutive_passes,
             folder_racy_mtime_window: std::time::Duration::from_millis(
@@ -170,6 +175,19 @@ impl SyncEngine {
             engine.author = author;
         }
         engine
+    }
+
+    /// Stamp `book_id` into this pass's mass-deletion refusals (the human-readable constructor
+    /// already takes one), so a confirmation cannot be replayed against another book.
+    pub fn with_book_id(mut self, book_id: impl Into<String>) -> Self {
+        self.book_id = book_id.into();
+        self
+    }
+
+    /// Apply `deletion_override` to deletions the mass-deletion guards would refuse this pass.
+    pub fn with_deletion_override(mut self, deletion_override: DeletionOverride) -> Self {
+        self.deletion_override = deletion_override;
+        self
     }
 
     /// Run one sync pass and report what changed.
@@ -241,13 +259,24 @@ impl SyncEngine {
             .collect();
         report.skipped_paths = skipped_paths;
 
-        // 4. Apply the plan — unless it would delete local files to match a remote that lists
-        //    nothing at all, or would delete most of the book: both are far more likely an
-        //    unmounted, signed-out or wrong remote folder than a real mass delete (see
-        //    `refuse_local_deletions_against_empty_remote` and `refuse_mass_local_deletions`).
-        let actions = plan(&local, &remote_primary, &state, is_note_md);
-        refuse_local_deletions_against_empty_remote(&actions, &remote_primary)?;
-        refuse_mass_local_deletions(&actions, local.len(), &self.local_deletion_guard)?;
+        // 4. Apply the plan — unless it would delete files on one side to match an empty other
+        //    side, or would delete most of a side: far more likely an unmounted, signed-out or
+        //    wrong folder (remote or local) than a real mass delete. Refused before any write,
+        //    unless this pass carries the user's answer (see `deletion_guard`).
+        let actions = guard_planned_deletions(
+            plan(&local, &remote_primary, &state, is_note_md),
+            &SyncableFileCounts {
+                local: local.len(),
+                remote: remote_primary.len(),
+            },
+            &MassDeletionDestination {
+                book_id: &self.book_id,
+                provider: self.provider.name(),
+                resolved_remote_root: &self.provider.resolved_remote_root(),
+            },
+            &self.mass_deletion_guard,
+            &self.deletion_override,
+        )?;
         let paths_recorded_before_apply: std::collections::HashSet<String> =
             state.files.keys().cloned().collect();
         for action in actions {

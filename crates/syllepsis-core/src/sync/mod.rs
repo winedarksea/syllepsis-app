@@ -16,6 +16,7 @@
 mod activity;
 mod assets;
 mod cloud_index;
+mod deletion_guard;
 mod engine;
 mod folder_remote_files;
 mod folder_revision_cache;
@@ -42,6 +43,10 @@ pub use cloud_index::{
     parse_index_fragment, CloudIndex, CloudIndexFragment, IndexEntry, ListedRemoteFile,
     MergedEntry, UnreadableIndexFragment, CLOUD_INDEX_DIR, CLOUD_INDEX_SCHEMA_VERSION,
 };
+pub use deletion_guard::{
+    guard_planned_deletions, refusal_fingerprint, DeletionOverride, MassDeletionDestination,
+    MassDeletionDirection, MassDeletionReason, MassDeletionRefusal, SyncableFileCounts,
+};
 pub use engine::deferral::{DeferralReason, DeferredSyncPath};
 pub use engine::local_apply_gate::{LocalApplyGate, NoLocalApplyGate};
 pub use engine::{SyncEngine, SyncReport};
@@ -53,9 +58,7 @@ pub use managed::{
     WholeNoteBase,
 };
 pub use paths::{contained_join, is_containable_segment};
-pub use plan::{
-    plan, refuse_local_deletions_against_empty_remote, refuse_mass_local_deletions, SyncAction,
-};
+pub use plan::{plan, SyncAction};
 pub use provider::{
     provider_descriptors, DeleteOutcome, PutOutcome, PutReceipt, RemoteEntry, RemoteExpectation,
     RemoteFingerprint, RemoteListing, RemoteListingRequest, RemoteRevision, SyncProvider,

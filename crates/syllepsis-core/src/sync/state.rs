@@ -114,6 +114,17 @@ impl SyncState {
         Ok(())
     }
 
+    /// Delete the saved state for `provider`, so its next pass starts from empty state (every file
+    /// on both sides is then new: pushed, pulled, or compared by content, never deleted). Returns
+    /// whether a state file existed.
+    pub fn delete_saved(book_root: &Path, provider: &str) -> CoreResult<bool> {
+        match std::fs::remove_file(state_path(book_root, provider)) {
+            Ok(()) => Ok(true),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+            Err(error) => Err(error.into()),
+        }
+    }
+
     pub fn get(&self, path: &str) -> Option<&SyncedFile> {
         self.files.get(path)
     }

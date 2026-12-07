@@ -282,7 +282,7 @@ impl SyncConfig {
     pub const EXTERNAL_EDIT_SKEW_SECS_RANGE: RangeInclusive<i64> = 0..=3_600;
 
     /// A fraction outside 0..=1 (or NaN) would silently disable the mass-deletion guard.
-    pub const MAX_LOCAL_DELETION_FRACTION_RANGE: RangeInclusive<f64> = 0.0..=1.0;
+    pub const MAX_DELETION_FRACTION_RANGE: RangeInclusive<f64> = 0.0..=1.0;
 
     /// Zero would hand the watcher one event at a time; above a minute views lag visibly.
     pub const WATCHER_BATCH_MILLISECONDS_RANGE: RangeInclusive<u64> = 1..=60_000;
@@ -302,10 +302,9 @@ impl SyncConfig {
             &Self::EXTERNAL_EDIT_SKEW_SECS_RANGE,
         )?;
         require_within(
-            "sync.local_deletion_guard.max_local_deletion_fraction_per_pass",
-            self.local_deletion_guard
-                .max_local_deletion_fraction_per_pass,
-            &Self::MAX_LOCAL_DELETION_FRACTION_RANGE,
+            "sync.mass_deletion_guard.max_deletion_fraction_per_pass",
+            self.mass_deletion_guard.max_deletion_fraction_per_pass,
+            &Self::MAX_DELETION_FRACTION_RANGE,
         )?;
         require_within(
             "sync.external_change_watcher.quiet_period_milliseconds",

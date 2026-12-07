@@ -144,6 +144,10 @@ impl SyncProvider for IndexedLocalFolderSync {
         LOCAL_FOLDER_ID
     }
 
+    fn resolved_remote_root(&self) -> String {
+        self.root.display().to_string()
+    }
+
     fn list(&self, request: &RemoteListingRequest) -> CoreResult<RemoteListing> {
         let mut files = Vec::new();
         collect_files(&self.root, &self.root, &mut files)?;

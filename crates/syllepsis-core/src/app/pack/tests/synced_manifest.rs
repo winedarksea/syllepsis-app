@@ -32,7 +32,12 @@ pub(super) fn two_devices() -> TwoDevices {
 
 /// One pass through the app's folder sync, so the post-pass pack scrub runs as in the app.
 pub(super) fn sync(book: &Book, remote: &std::path::Path) {
-    crate::app::sync::sync_to_local_folder(book, remote.to_str().unwrap()).unwrap();
+    crate::app::sync::sync_to_local_folder(
+        book,
+        remote.to_str().unwrap(),
+        crate::sync::DeletionOverride::None,
+    )
+    .unwrap();
 }
 
 /// A source book with one garden note, its v1 pack, and a v2 pack with a new body.

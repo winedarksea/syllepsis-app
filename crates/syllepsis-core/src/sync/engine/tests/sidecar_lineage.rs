@@ -175,6 +175,9 @@ impl SyncProvider for FailingGetRemote {
     fn name(&self) -> &str {
         self.inner.name()
     }
+    fn resolved_remote_root(&self) -> String {
+        self.inner.resolved_remote_root()
+    }
     fn list(&self, request: &RemoteListingRequest) -> CoreResult<RemoteListing> {
         self.inner.list(request)
     }
@@ -260,6 +263,9 @@ struct ChangedAfterListingRemote {
 impl SyncProvider for ChangedAfterListingRemote {
     fn name(&self) -> &str {
         self.inner.name()
+    }
+    fn resolved_remote_root(&self) -> String {
+        self.inner.resolved_remote_root()
     }
     fn list(&self, request: &RemoteListingRequest) -> CoreResult<RemoteListing> {
         let listing = self.inner.list(request)?;

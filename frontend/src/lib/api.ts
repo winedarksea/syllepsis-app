@@ -14,7 +14,7 @@ import type {
   EmbeddingConfig, LocalAiDevicePolicy, LocalAiStatus,
   GitStatusDto, GitCommandReport, OperationalActivitySummary, NoteSyncActivity,
   CloudSyncProviderDescriptor, CloudSyncProviderStatus, CloudSyncConnectStart, CloudBookListing,
-  DeleteCurrentBookReport,
+  DeleteCurrentBookReport, DeletionOverride, ForgetSyncStateReport, SyncReport,
   World, Overlay, LookupEntry, CreateImageWorldRequest, WorldDeletionImpact,
   LockMode, PolicyOverview, TrashPurgeOutcome, RestoredNote,
   PinLockStatus,
@@ -332,8 +332,13 @@ export const api = {
     invoke<CloudBookListing>('list_cloud_books', { provider }),
   // Fire-and-forget: the sync runs off the IPC worker and reports back via the
   // `cloud-sync-finished` event (see CloudSyncFinished).
-  syncManagedCloudNow: (provider: string) =>
-    invoke<void>('sync_managed_cloud_now', { provider }),
+  syncManagedCloudNow: (provider: string, deletionOverride: DeletionOverride = { kind: 'none' }) =>
+    invoke<void>('sync_managed_cloud_now', { provider, deletionOverride }),
+  // Rejects with a SyncPassFailure (not a string), so a mass-deletion refusal stays structured.
+  syncToFolder: (remotePath: string, deletionOverride: DeletionOverride = { kind: 'none' }) =>
+    invoke<SyncReport>('sync_to_folder', { remotePath, deletionOverride }),
+  forgetSyncState: (provider: string) =>
+    invoke<ForgetSyncStateReport>('forget_sync_state', { provider }),
   openCloudBook: (provider: string, bookId: string, remoteRoot: string, layout: string, parentPath: string) =>
     invoke<BookInfo>('open_cloud_book', { provider, bookId, remoteRoot, layout, parentPath }),
   deleteCurrentBook: (expectedBookName: string) =>

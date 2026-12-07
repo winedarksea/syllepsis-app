@@ -1196,11 +1196,61 @@ export interface SyncReport {
   }[];
 }
 
-/** Payload of the `cloud-sync-finished` event (a backgrounded "Sync now" completing). */
+/** Which side a refused sync pass would have deleted from. */
+export type MassDeletionDirection = 'local' | 'remote';
+
+/** Why a sync pass was refused as a mass deletion: the side being matched lists nothing at all,
+ * or the pass would delete more than the configured count and fraction of a side. */
+export type MassDeletionReason = 'opposite_side_empty' | 'exceeds_deletion_limit';
+
+/** A sync pass refused before touching anything because it would delete most of one side.
+ * `refusal_fingerprint` binds a confirmation to this exact destination and deletion set. */
+export interface MassDeletionRefusal {
+  book_id: string;
+  /** Provider id (`local_folder`, `google_drive`, ...). */
+  provider: string;
+  /** The remote folder the pass ran against, as the provider resolved it. */
+  resolved_remote_root: string;
+  direction: MassDeletionDirection;
+  reason: MassDeletionReason;
+  /** Book-relative paths the pass would have deleted, sorted. */
+  paths: string[];
+  deletion_count: number;
+  /** Syncable files present on the side being deleted from. */
+  syncable_file_count: number;
+  /** Lowercase hex SHA-256 over every field above. */
+  refusal_fingerprint: string;
+}
+
+/** The user's answer to a mass-deletion refusal, sent when retrying the refused pass against the
+ * same target. `keep_files` re-creates the missing side (local deletions become uploads, remote
+ * deletions become downloads); `propagate_confirmed_deletions` lifts the guard only if the pass
+ * recomputes the same fingerprint, otherwise it is refused again with a new refusal. */
+export type DeletionOverride =
+  | { kind: 'none' }
+  | { kind: 'propagate_confirmed_deletions'; refusal_fingerprint: string }
+  | { kind: 'keep_files' };
+
+/** Rejection value of `sync_to_folder`. */
+export type SyncPassFailure =
+  | { kind: 'message'; detail: string }
+  | { kind: 'mass_deletion_refused'; detail: MassDeletionRefusal };
+
+/** Result of `forget_sync_state`. */
+export interface ForgetSyncStateReport {
+  /** Whether a saved sync state existed for the provider. */
+  sync_state_deleted: boolean;
+}
+
+/** Payload of the `cloud-sync-finished` event: a backgrounded "Sync now" completing, or a
+ * background pass refused as a mass deletion. */
 export interface CloudSyncFinished {
   provider: string;
   report?: SyncReport;
+  /** Set on any failure, refusals included (their message). */
   error?: string;
+  /** Set when the pass was refused as a mass deletion; nothing was touched. */
+  mass_deletion_refusal?: MassDeletionRefusal;
 }
 
 /** Payload of the `git-exclusion-refresh-failed` event: an import, create or sync pass saved its

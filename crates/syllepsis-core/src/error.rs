@@ -82,6 +82,12 @@ pub enum CoreError {
     #[error("conflict: {0}")]
     Conflict(String),
 
+    /// A sync pass would delete most of one side (or anything to match an empty side), so nothing
+    /// was touched. The refusal names the destination and every path, for the user to confirm
+    /// (with its fingerprint) or keep the files (see `sync/deletion_guard.rs`).
+    #[error("sync error: {0}")]
+    MassDeletionRefused(Box<crate::sync::MassDeletionRefusal>),
+
     /// A mounted-folder sync target overlaps the book (same folder, inside it, or containing it).
     #[error(
         "sync error: the sync folder {} {overlap} ({}); choose a folder outside the book",

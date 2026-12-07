@@ -291,6 +291,9 @@ impl SyncProvider for TraversingRemote {
     fn name(&self) -> &str {
         crate::sync::provider::LOCAL_FOLDER_ID
     }
+    fn resolved_remote_root(&self) -> String {
+        String::new()
+    }
     fn list(&self, _request: &RemoteListingRequest) -> CoreResult<RemoteListing> {
         Ok(RemoteListing::from_entries(
             TRAVERSING_REMOTE_PATHS

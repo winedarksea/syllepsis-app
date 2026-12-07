@@ -82,6 +82,10 @@ pub trait SyncProvider: Send {
     /// Short identifier for diagnostics and sync state (`local_folder`, `google_drive`, `github`).
     fn name(&self) -> &str;
 
+    /// Where this provider's files live (a folder path, a cloud root), as resolved for this pass.
+    /// Stamped into mass-deletion refusals so a confirmation binds to this exact destination.
+    fn resolved_remote_root(&self) -> String;
+
     /// Every file currently on the remote, with its revision and fingerprint.
     fn list(&self, request: &RemoteListingRequest) -> CoreResult<RemoteListing>;
 

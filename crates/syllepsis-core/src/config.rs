@@ -276,8 +276,9 @@ pub struct SyncConfig {
     /// fragment so a file's latest change can be attributed to a person, not just a device. Empty
     /// falls back to the device actor id, so single-user use needs no setup.
     pub author: String,
-    /// When one pass may delete local files to match the remote (see [`SyncLocalDeletionGuardConfig`]).
-    pub local_deletion_guard: SyncLocalDeletionGuardConfig,
+    /// When one pass may delete files on either side to match the other (see
+    /// [`SyncMassDeletionGuardConfig`]).
+    pub mass_deletion_guard: SyncMassDeletionGuardConfig,
     /// Batching for the desktop app's watcher of changes made by other programs.
     pub external_change_watcher: ExternalChangeWatcherConfig,
     /// A path deferred by this many passes in a row is listed in the report's
@@ -301,7 +302,7 @@ impl Default for SyncConfig {
             conflict_marker: "conflict".to_string(),
             external_edit_skew_secs: 2,
             author: String::new(),
-            local_deletion_guard: SyncLocalDeletionGuardConfig::default(),
+            mass_deletion_guard: SyncMassDeletionGuardConfig::default(),
             external_change_watcher: ExternalChangeWatcherConfig::default(),
             persistently_deferred_after_consecutive_passes: 3,
             folder_listing_racy_mtime_window_milliseconds: 2_000,
@@ -310,26 +311,29 @@ impl Default for SyncConfig {
     }
 }
 
-/// Limits on how many local files one sync pass may move to the sync trash because the remote no
-/// longer lists them. A remote that holds *none* of the synced files is far more often the wrong
-/// folder (re-pointed sync, another notebook's folder, a half-mounted drive) than a real mass
-/// delete, so a pass whose deletions exceed both limits is refused before anything is touched.
+/// Limits on how many files one sync pass may delete on either side because the other side no
+/// longer has them. A side that holds *none* of the synced files is far more often the wrong
+/// folder (re-pointed sync, another notebook's folder, a half-mounted drive, a vanished local notes
+/// folder) than a real mass delete, so a pass whose deletions in one direction exceed both limits
+/// is refused before anything is touched (see `sync/deletion_guard.rs`). The same limits apply to
+/// local deletions (counted against the local syncable files) and remote deletions (counted against
+/// the remote's).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
-pub struct SyncLocalDeletionGuardConfig {
-    /// A pass may always delete up to this many local files, so small books and ordinary deletes
-    /// on another device never trip the guard.
-    pub local_deletions_always_allowed_per_pass: usize,
+pub struct SyncMassDeletionGuardConfig {
+    /// A pass may always delete up to this many files on one side, so small books and ordinary
+    /// deletes never trip the guard.
+    pub deletions_always_allowed_per_pass: usize,
     /// Above that count, a pass is refused when it would delete more than this fraction of the
-    /// local syncable files.
-    pub max_local_deletion_fraction_per_pass: f64,
+    /// syncable files on the side it deletes from.
+    pub max_deletion_fraction_per_pass: f64,
 }
 
-impl Default for SyncLocalDeletionGuardConfig {
+impl Default for SyncMassDeletionGuardConfig {
     fn default() -> Self {
-        SyncLocalDeletionGuardConfig {
-            local_deletions_always_allowed_per_pass: 2,
-            max_local_deletion_fraction_per_pass: 0.5,
+        SyncMassDeletionGuardConfig {
+            deletions_always_allowed_per_pass: 2,
+            max_deletion_fraction_per_pass: 0.5,
         }
     }
 }

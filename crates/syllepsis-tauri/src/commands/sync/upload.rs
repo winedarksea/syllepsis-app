@@ -3,49 +3,81 @@
 use super::*;
 use crate::book_lock::lock_book;
 use crate::book_mutex_gate::BookMutexGate;
+use syllepsis_core::sync::{DeletionOverride, MassDeletionRefusal};
 
-/// Payload of the `cloud-sync-finished` event emitted when a backgrounded "Sync now" completes.
+/// Payload of the `cloud-sync-finished` event, emitted when a backgrounded "Sync now" completes
+/// and when a background pass is refused as a mass deletion (the user must answer that one).
 #[derive(Debug, Clone, Serialize)]
 pub struct CloudSyncFinished {
     pub provider: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub report: Option<SyncReport>,
+    /// Set on any failure, refusals included (their message), so existing error displays work.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    /// Set when the pass was refused as a mass deletion: nothing was touched.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mass_deletion_refusal: Option<Box<MassDeletionRefusal>>,
 }
 
+impl CloudSyncFinished {
+    pub(super) fn from_pass_result(
+        provider: &str,
+        result: Result<SyncReport, SyncPassFailure>,
+    ) -> Self {
+        match result {
+            Ok(report) => CloudSyncFinished {
+                provider: provider.to_string(),
+                report: Some(report),
+                error: None,
+                mass_deletion_refusal: None,
+            },
+            Err(failure) => CloudSyncFinished {
+                provider: provider.to_string(),
+                report: None,
+                error: Some(failure.to_string()),
+                mass_deletion_refusal: match failure {
+                    SyncPassFailure::MassDeletionRefused(refusal) => Some(refusal),
+                    SyncPassFailure::Message(_) => None,
+                },
+            },
+        }
+    }
+}
+
+fn emit_cloud_sync_finished(app: &AppHandle, payload: CloudSyncFinished) {
+    if let Err(error) = app.emit("cloud-sync-finished", payload) {
+        tracing::warn!(error = %error, "failed to emit cloud-sync-finished");
+    }
+}
+
+/// `deletion_override` is the user's answer to an earlier mass-deletion refusal for this provider.
 #[tauri::command]
-pub fn sync_managed_cloud_now(app: AppHandle, provider: String) {
+pub fn sync_managed_cloud_now(
+    app: AppHandle,
+    provider: String,
+    deletion_override: DeletionOverride,
+) {
     // Run off the IPC worker so a slow network (or waiting for an in-flight pass) never ties it up;
     // the book lock is released during I/O (see `upload_book_to_cloud_inner`), so the UI stays
     // responsive. Report back via an event instead of a return value.
     tauri::async_runtime::spawn_blocking(move || {
         let result = {
             let state = app.state::<AppState>();
-            upload_book_to_cloud_inner(&state, &provider, SyncPassTrigger::UserInitiated).and_then(
-                |pass| {
-                    notify_git_exclusion_refresh_failure_of_pass(&app, &pass);
-                    mark_cloud_sync_provider_connected(&app, &provider, true)?;
-                    set_active_cloud_provider_for_current_book(&state, &provider)?;
-                    Ok(pass.report)
-                },
+            upload_book_to_cloud_inner(
+                &state,
+                &provider,
+                SyncPassTrigger::UserInitiated,
+                deletion_override,
             )
+            .and_then(|pass| {
+                notify_git_exclusion_refresh_failure_of_pass(&app, &pass);
+                mark_cloud_sync_provider_connected(&app, &provider, true)?;
+                set_active_cloud_provider_for_current_book(&state, &provider)?;
+                Ok(pass.report)
+            })
         };
-        let payload = match result {
-            Ok(report) => CloudSyncFinished {
-                provider: provider.clone(),
-                report: Some(report),
-                error: None,
-            },
-            Err(error) => CloudSyncFinished {
-                provider: provider.clone(),
-                report: None,
-                error: Some(error),
-            },
-        };
-        if let Err(error) = app.emit("cloud-sync-finished", payload) {
-            tracing::debug!(error = %error, "failed to emit cloud-sync-finished");
-        }
+        emit_cloud_sync_finished(&app, CloudSyncFinished::from_pass_result(&provider, result));
     });
 }
 
@@ -74,7 +106,13 @@ pub(crate) fn sync_connected_managed_cloud_providers(
     if !connected_provider_ids.contains(&provider) {
         return Ok(());
     }
-    match upload_book_to_cloud_inner(state, &provider, SyncPassTrigger::Background) {
+    let result = upload_book_to_cloud_inner(
+        state,
+        &provider,
+        SyncPassTrigger::Background,
+        DeletionOverride::None,
+    );
+    match result {
         Ok(pass) => {
             notify_git_exclusion_refresh_failure_of_pass(app, &pass);
             let report = pass.report;
@@ -89,11 +127,23 @@ pub(crate) fn sync_connected_managed_cloud_providers(
                 "cloud auto-sync complete"
             )
         }
-        Err(error)
+        // Nothing was touched, and the user must answer before this provider syncs again, so the
+        // UI is told even though nobody pressed "Sync now".
+        Err(SyncPassFailure::MassDeletionRefused(refusal)) => {
+            tracing::warn!(provider = %provider, %refusal, "cloud auto-sync refused a mass deletion");
+            emit_cloud_sync_finished(
+                app,
+                CloudSyncFinished::from_pass_result(
+                    &provider,
+                    Err(SyncPassFailure::MassDeletionRefused(refusal)),
+                ),
+            );
+        }
+        Err(SyncPassFailure::Message(error))
             if error == "no book is open"
                 || error == "sync is disabled"
                 || error == SYNC_ALREADY_RUNNING_ERROR => {}
-        Err(error) => return Err(format!("{provider}: {error}")),
+        Err(SyncPassFailure::Message(error)) => return Err(format!("{provider}: {error}")),
     }
     Ok(())
 }
@@ -158,11 +208,14 @@ fn notify_git_exclusion_refresh_failure_of_pass(app: &AppHandle, pass: &Complete
     }
 }
 
+/// One human-readable cloud pass for the open book. The legacy managed engine never runs here (it
+/// has its own deletion rules), so `deletion_override` applies to the folder-style engine only.
 pub(super) fn upload_book_to_cloud_inner(
     state: &AppState,
     provider: &str,
     trigger: SyncPassTrigger,
-) -> Result<CompletedCloudSyncPass, String> {
+    deletion_override: DeletionOverride,
+) -> Result<CompletedCloudSyncPass, SyncPassFailure> {
     // A dedicated lock no UI command contends on; taken before the book mutex (see `sync_lock`).
     let _sync_guard = match trigger {
         SyncPassTrigger::UserInitiated => acquire_sync_lock_for_user_initiated_sync(state)?,
@@ -178,7 +231,7 @@ pub(super) fn upload_book_to_cloud_inner(
             .as_ref()
             .ok_or_else(|| "no book is open".to_string())?;
         if !book.config.sync.enabled {
-            return Err("sync is disabled".to_string());
+            return Err("sync is disabled".to_string().into());
         }
         let actor = syllepsis_core::sync::actor_id_for(&book.root).map_err(|e| e.to_string())?;
         let author = if book.config.sync.author.trim().is_empty() {
@@ -210,8 +263,8 @@ pub(super) fn upload_book_to_cloud_inner(
         author,
     )
     .with_local_apply_gate(Arc::new(BookMutexGate::new(Arc::clone(&state.book))))
-    .sync()
-    .map_err(|e| e.to_string())?;
+    .with_deletion_override(deletion_override)
+    .sync()?;
     log_paths_needing_another_pass(provider, &report);
 
     // Legacy managed-cloud cleanup (network I/O, but needs no book lock).

@@ -5,6 +5,8 @@
 use super::*;
 use crate::sync::{move_to_sync_trash, sync_trash_dir};
 
+mod mass_deletion_refusal;
+
 /// A folder remote that runs `during_list` right after listing — i.e. after the engine has taken
 /// its local fingerprints but before it applies the plan: the window an editor save can hit.
 struct EditDuringListRemote {
@@ -15,6 +17,9 @@ struct EditDuringListRemote {
 impl SyncProvider for EditDuringListRemote {
     fn name(&self) -> &str {
         self.inner.name()
+    }
+    fn resolved_remote_root(&self) -> String {
+        self.inner.resolved_remote_root()
     }
     fn list(&self, request: &RemoteListingRequest) -> CoreResult<RemoteListing> {
         let listed = self.inner.list(request);
@@ -305,6 +310,9 @@ const ESCAPING_REMOTE_PATHS: &[&str] = &["../escape.txt", "/abs/escape.txt", "a/
 impl SyncProvider for EscapingPathRemote {
     fn name(&self) -> &str {
         crate::sync::provider::LOCAL_FOLDER_ID
+    }
+    fn resolved_remote_root(&self) -> String {
+        String::new()
     }
     fn list(&self, _request: &RemoteListingRequest) -> CoreResult<RemoteListing> {
         Ok(RemoteListing::from_entries(

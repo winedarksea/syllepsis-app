@@ -2,39 +2,58 @@
 
 use super::*;
 use crate::book_lock::with_book;
+use syllepsis_core::sync::DeletionOverride;
 
 /// Run one sync pass against a local/mounted folder (a cloud-drive mount or plain directory).
 /// The folder must already exist (`LocalFolderSync::open`): a missing one is usually an unmounted
 /// drive or signed-out cloud client, and creating it would sync onto the local disk instead.
+/// `deletion_override` is the user's answer to an earlier mass-deletion refusal for this folder.
 #[tauri::command]
 pub fn sync_to_folder(
     app_handle: AppHandle,
     state: State<AppState>,
     remote_path: String,
-) -> Result<SyncReport, String> {
+    deletion_override: DeletionOverride,
+) -> Result<SyncReport, SyncPassFailure> {
     // Serialize with cloud passes (sync_lock before the book mutex; see `sync_lock`).
     let _sync_guard = acquire_sync_lock_for_user_initiated_sync(&state)?;
+    let guard = crate::book_lock::lock_book(&state.book);
+    let book = guard
+        .as_ref()
+        .ok_or_else(|| "no book is open".to_string())?;
+    let report = app::sync_to_local_folder(book, &remote_path, deletion_override)?;
+    // The pass's writes have committed, so the index re-read and exclusion refresh report a
+    // failure as a notice instead of failing the command; the cache work below runs anyway.
+    let git_exclusion_refresh_failure =
+        crate::commands::publish::refresh_index_then_git_exclusion_after_committed_writes(
+            book,
+            "sync finished",
+        );
+    // A pass can change categories, config and many notes at once.
+    state.local_ai.invalidate_cached_books();
+    let _ = state.local_ai.enqueue_all_stale(book, false);
+    state.invalidate_derived_caches(crate::state::CacheScope::All);
+    if let Some(message) = git_exclusion_refresh_failure {
+        crate::commands::publish::notify_git_exclusion_refresh_failed(
+            &app_handle,
+            &book.root,
+            message,
+        );
+    }
+    Ok(report)
+}
+
+/// Forget this device's sync state for `provider` (`local_folder` or a cloud provider id) in the
+/// open book: the next pass treats both sides as new and never deletes. Waits for any running
+/// pass, which would otherwise save its state back.
+#[tauri::command]
+pub fn forget_sync_state(
+    state: State<AppState>,
+    provider: String,
+) -> Result<app::ForgetSyncStateReport, String> {
+    let _sync_guard = acquire_sync_lock_for_user_initiated_sync(&state)?;
     with_book!(state, book, {
-        let report = app::sync_to_local_folder(book, &remote_path).map_err(|e| e.to_string())?;
-        // The pass's writes have committed, so the index re-read and exclusion refresh report a
-        // failure as a notice instead of failing the command; the cache work below runs anyway.
-        let git_exclusion_refresh_failure =
-            crate::commands::publish::refresh_index_then_git_exclusion_after_committed_writes(
-                book,
-                "sync finished",
-            );
-        // A pass can change categories, config and many notes at once.
-        state.local_ai.invalidate_cached_books();
-        let _ = state.local_ai.enqueue_all_stale(book, false);
-        state.invalidate_derived_caches(crate::state::CacheScope::All);
-        if let Some(message) = git_exclusion_refresh_failure {
-            crate::commands::publish::notify_git_exclusion_refresh_failed(
-                &app_handle,
-                &book.root,
-                message,
-            );
-        }
-        Ok(report)
+        app::forget_sync_state(book, &provider).map_err(|e| e.to_string())
     })
 }
 

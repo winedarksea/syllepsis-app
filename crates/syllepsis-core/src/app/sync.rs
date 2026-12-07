@@ -10,7 +10,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::{CoreError, CoreResult};
 use crate::storage::Book;
-use crate::sync::{self, LocalFolderSync, SyncEngine, SyncProviderDescriptor, SyncReport};
+use crate::sync::{
+    self, DeletionOverride, LocalFolderSync, SyncEngine, SyncProviderDescriptor, SyncReport,
+    SyncState,
+};
 
 /// A snapshot of the book's sync configuration for the settings UI.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -43,7 +46,13 @@ pub fn sync_status(book: &Book) -> CoreResult<SyncStatusDto> {
 /// Run one sync pass against a local/mounted folder at `remote_path` (a cloud-drive mount, an
 /// external disk, or a plain directory). Refreshes the note store afterward so pulled notes are
 /// immediately visible. A folder that is the book, lies inside it, or contains it is refused.
-pub fn sync_to_local_folder(book: &Book, remote_path: &str) -> CoreResult<SyncReport> {
+/// `deletion_override` is the user's answer to an earlier mass-deletion refusal for this folder
+/// (see [`DeletionOverride`]).
+pub fn sync_to_local_folder(
+    book: &Book,
+    remote_path: &str,
+    deletion_override: DeletionOverride,
+) -> CoreResult<SyncReport> {
     if !book.config.sync.enabled {
         return Err(CoreError::Sync(
             "sync is disabled in this book's config".into(),
@@ -52,11 +61,43 @@ pub fn sync_to_local_folder(book: &Book, remote_path: &str) -> CoreResult<SyncRe
     sync::refuse_sync_folder_overlapping_book(&book.root, std::path::Path::new(remote_path))?;
     let provider = Box::new(LocalFolderSync::open(remote_path, &book.root)?);
     let actor = sync::actor_id_for(&book.root)?;
-    let report = SyncEngine::new(book.root.clone(), provider, actor, &book.config.sync).sync()?;
+    let report = SyncEngine::new(book.root.clone(), provider, actor, &book.config.sync)
+        .with_book_id(book.metadata.book_id.clone())
+        .with_deletion_override(deletion_override)
+        .sync()?;
     // A pull may have written new note files; rebuild the id index so they resolve.
     book.store.refresh()?;
     scrub_pack_history_after_sync_pass(book, &report);
     Ok(report)
+}
+
+/// What [`forget_sync_state`] removed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ForgetSyncStateReport {
+    /// Whether a saved sync state existed for the provider.
+    pub sync_state_deleted: bool,
+}
+
+/// Forget everything this device remembers about syncing `book` with `provider`: the next pass
+/// treats both sides as new, so it pushes, pulls or compares by content and never deletes. The
+/// recovery for a pass refused as a mass deletion when the remote really is a different folder.
+///
+/// The caller must hold the sync lock (no pass may be running, or it would save its state back).
+/// Hook (WU11): the provider's saved remote root in `_sync/cloud-provider.json` is to be forgotten
+/// here too, once it exists.
+pub fn forget_sync_state(book: &Book, provider: &str) -> CoreResult<ForgetSyncStateReport> {
+    let is_provider_id = !provider.is_empty()
+        && provider
+            .bytes()
+            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_');
+    if !is_provider_id {
+        return Err(CoreError::Sync(format!(
+            "not a sync provider id: {provider:?}"
+        )));
+    }
+    Ok(ForgetSyncStateReport {
+        sync_state_deleted: SyncState::delete_saved(&book.root, provider)?,
+    })
 }
 
 /// Every caller of a sync pass runs this once the pass has committed and the store has been
@@ -110,8 +151,8 @@ mod tests {
         n.body = "panel".into();
         a.save_note(&n).unwrap();
 
-        sync_to_local_folder(&a, remote).unwrap();
-        let report = sync_to_local_folder(&b, remote).unwrap();
+        sync_to_local_folder(&a, remote, DeletionOverride::None).unwrap();
+        let report = sync_to_local_folder(&b, remote, DeletionOverride::None).unwrap();
         assert!(report.pulled.iter().any(|p| p.ends_with(".md")));
         assert_eq!(b.store.read_note(&note.id).unwrap().body, "panel");
     }
@@ -123,7 +164,8 @@ mod tests {
         let inside = book.root.join("mirror");
         std::fs::create_dir_all(&inside).unwrap();
         for remote in [&book.root, &inside, &dir.path().to_path_buf()] {
-            let err = sync_to_local_folder(&book, remote.to_str().unwrap()).unwrap_err();
+            let err = sync_to_local_folder(&book, remote.to_str().unwrap(), DeletionOverride::None)
+                .unwrap_err();
             assert!(
                 matches!(err, CoreError::SyncFolderOverlapsBook { .. }),
                 "{err}"
@@ -133,11 +175,48 @@ mod tests {
     }
 
     #[test]
+    fn forgetting_sync_state_lets_the_next_pass_start_fresh() {
+        let dir = tempfile::tempdir().unwrap();
+        let remote = dir.path().join("remote");
+        std::fs::create_dir_all(&remote).unwrap();
+        let book = book_at(dir.path().join("b"));
+        sync_to_local_folder(&book, remote.to_str().unwrap(), DeletionOverride::None).unwrap();
+        let provider = sync::LOCAL_FOLDER_ID;
+        assert!(!SyncState::load(&book.root, provider)
+            .unwrap()
+            .files
+            .is_empty());
+
+        let forgotten = forget_sync_state(&book, provider).unwrap();
+        assert!(forgotten.sync_state_deleted);
+        assert!(SyncState::load(&book.root, provider)
+            .unwrap()
+            .files
+            .is_empty());
+        assert!(
+            !forget_sync_state(&book, provider)
+                .unwrap()
+                .sync_state_deleted
+        );
+        for not_an_id in ["", "../config", "Local Folder"] {
+            assert!(
+                forget_sync_state(&book, not_an_id).is_err(),
+                "{not_an_id:?}"
+            );
+        }
+    }
+
+    #[test]
     fn sync_errors_clearly_when_disabled() {
         let dir = tempfile::tempdir().unwrap();
         let mut book = book_at(dir.path().join("b"));
         book.config.sync.enabled = false;
-        let err = sync_to_local_folder(&book, dir.path().join("r").to_str().unwrap()).unwrap_err();
+        let err = sync_to_local_folder(
+            &book,
+            dir.path().join("r").to_str().unwrap(),
+            DeletionOverride::None,
+        )
+        .unwrap_err();
         assert!(matches!(err, CoreError::Sync(_)));
     }
 }

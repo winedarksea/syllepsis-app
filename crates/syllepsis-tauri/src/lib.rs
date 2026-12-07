@@ -276,6 +276,7 @@ pub fn run() {
             download_builtin_model,
             // sync (Phase 4)
             sync_to_folder,
+            forget_sync_state,
             sync_status,
             sync_provider_descriptors,
             git_status,

@@ -62,6 +62,7 @@ mod provider_state;
 mod providers;
 mod sync_lock;
 mod sync_network_config;
+mod sync_pass_failure;
 mod upload;
 
 pub use activity::*;
@@ -78,6 +79,7 @@ use provider_state::*;
 pub use providers::*;
 pub use sync_lock::*;
 use sync_network_config::*;
+pub use sync_pass_failure::*;
 pub use upload::*;
 
 #[cfg(test)]
