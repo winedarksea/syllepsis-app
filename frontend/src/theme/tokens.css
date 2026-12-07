@@ -48,4 +48,12 @@
 
   /* Sidebar width */
   --sidebar-width: 220px;
+
+  /* Stacking for floating chrome that must stay *under* modal dialogs. Existing ladder: content
+     popovers 20–30, view dialogs 30–35, LLM progress/modal 95–100, editor dialogs 120, the
+     mobile drawer 160–170, PIN/mass-deletion modals 1000. The phone menu toggle and the LLM job
+     tray used to sit above every dialog, so they floated over the modal a user was reading. */
+  --z-mobile-sidebar-toggle: 25;
+  --z-llm-job-history-panel: 88;
+  --z-llm-job-tray: 90;
 }

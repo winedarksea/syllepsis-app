@@ -6,8 +6,9 @@ import { api } from '../lib/api';
 import { useStore } from '../lib/store';
 import { Icon } from '../components/Icon';
 import { CloudLlmModelPicker } from '../components/CloudLlmModelPicker';
+import { llmRouteSummary } from '../lib/llmRouteSummary';
 import type {
-  CloudLlmProviderDescriptor, LlmRouteStatus, LlmTask, ModelRef, QueuedLlmJobResult,
+  CloudLlmProviderDescriptor, LlmRouteStatus, LlmTask, LocalModelAvailability, ModelRef, QueuedLlmJobResult,
   RewriteMode, StyleCard, StylePerspective, StyleReadingLevel, StyleVerbosity, StyleVoice,
   SummaryVariant,
 } from '../types';
@@ -70,12 +71,15 @@ export function LlmToolsMenu({ noteId, onQueued, disabledReason }: Props) {
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [localModelAvailability, setLocalModelAvailability] = useState<LocalModelAvailability | null>(null);
 
   useEffect(() => {
     if (!open) return;
     api.llmRouteStatuses().then(setRoutes).catch((e) => setError(String(e)));
     api.cloudLlmProviderDescriptors().then(setDescriptors).catch(() => setDescriptors([]));
     api.listStyleCards().then(setStyleCards).catch(() => setStyleCards([]));
+    // Only refines the not-ready message; without it the summary stays generic.
+    api.localModelAvailability().then(setLocalModelAvailability).catch(() => setLocalModelAvailability(null));
   }, [open]);
 
   const route = useMemo(
@@ -196,9 +200,7 @@ export function LlmToolsMenu({ noteId, onQueued, disabledReason }: Props) {
                 </select>
               </label>
               <div className="llm-route-summary">
-                {route
-                  ? `${route.execution_mode} route · ${route.available ? 'available' : 'not ready'}`
-                  : 'Route unavailable'}
+                {llmRouteSummary(route, localModelAvailability)}
               </div>
 
               <label className="llm-tool-field">

@@ -189,6 +189,11 @@
   background: var(--color-accent);
   color: var(--color-text-inverse);
 }
+.picker-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
 .picker-btn-primary:hover {
   background: var(--color-accent-hover);
 }
@@ -451,7 +456,7 @@
   position: fixed;
   right: var(--sp-4);
   bottom: var(--sp-4);
-  z-index: 140;
+  z-index: var(--z-llm-job-tray);
   display: grid;
   gap: var(--sp-2);
   width: min(360px, calc(100vw - var(--sp-8)));
@@ -544,7 +549,7 @@
   position: fixed;
   right: var(--sp-4);
   bottom: calc(var(--sp-4) + 24px);
-  z-index: 138;
+  z-index: var(--z-llm-job-history-panel);
   width: min(420px, calc(100vw - var(--sp-8)));
   max-height: 60vh;
   overflow-y: auto;
@@ -709,7 +714,7 @@
     position: fixed;
     top: max(var(--sp-3), env(safe-area-inset-top));
     left: max(var(--sp-3), env(safe-area-inset-left));
-    z-index: 190;
+    z-index: var(--z-mobile-sidebar-toggle);
     align-items: center;
     justify-content: center;
     width: 44px;

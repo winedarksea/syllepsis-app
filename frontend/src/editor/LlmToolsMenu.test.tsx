@@ -41,6 +41,7 @@ vi.mock('../lib/api', () => ({
       },
     ]),
     listCloudLlmProviderModels: mocks.listCloudLlmProviderModels,
+    localModelAvailability: vi.fn(async () => null),
     listStyleCards: vi.fn(async () => [
       {
         id: 'style-1',
