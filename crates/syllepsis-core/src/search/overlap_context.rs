@@ -35,6 +35,11 @@ impl ComparablePassage<'_> {
         self.byte_end - self.byte_start
     }
 
+    /// The leading components the prefilter and LSH signatures look at.
+    pub fn prefix(&self, dimensions: usize) -> &[i8] {
+        &self.values[..dimensions.min(self.values.len())]
+    }
+
     pub fn vector(&self) -> QuantizedView<'_> {
         QuantizedView {
             scale: self.scale,
@@ -94,35 +99,43 @@ impl<'a> OverlapContext<'a> {
         vectors[left].centroid.dot(&vectors[right].centroid)
     }
 
-    /// Every other note worth scoring exactly against `query`: a close centroid, enough shared
-    /// shingles, or a passage pair passing the truncated-vector prefilter. Symmetric, so the scan
-    /// can split pairs between rows. Sorted, without `query` itself.
+    /// Every other note worth scoring exactly against `query`, found by comparing its passages
+    /// with every passage of the corpus (the truncated-vector prefilter) plus shared shingles.
+    /// Linear in corpus passages: right for one note, too slow for every note (the whole-book
+    /// scan uses LSH buckets instead, `overlap_lsh`). Symmetric; sorted, without `query`.
+    ///
+    /// No centroid route: a pair can only be flagged through passage matches (which the prefilter
+    /// finds; a one-paragraph note's centroid is its passage) or lexical containment (which needs
+    /// shared shingles), so close centroids alone would only add pairs that are never flagged.
     pub fn candidate_partners(&self, query: usize) -> Vec<usize> {
         let mut partners: Vec<usize> = Vec::new();
-        for other in 0..self.corpus.notes().len() {
-            if other == query {
-                continue;
-            }
-            if self.centroid_similarity(query, other) >= self.cfg.candidate_centroid_similarity
-                || self.any_passage_passes_prefilter(query, other)
-            {
-                partners.push(other);
+        if !self.passages[query].is_empty() {
+            for other in 0..self.corpus.notes().len() {
+                if other != query && self.any_passage_passes_prefilter(query, other) {
+                    partners.push(other);
+                }
             }
         }
-        for (other_ulid, shared) in self.shingles.co_posting_counts(self.note_ulid(query)) {
-            if shared < self.cfg.minimum_shared_shingles {
-                continue;
-            }
-            if let Some(other) = self.index_by_ulid.get(other_ulid) {
-                partners.push(*other);
-            }
-        }
+        partners.extend(self.shingle_partners(query));
         partners.sort_unstable();
         partners.dedup();
         partners
     }
 
-    fn any_passage_passes_prefilter(&self, left: usize, right: usize) -> bool {
+    /// Notes sharing at least `minimum_shared_shingles` informative shingles with `query`.
+    pub fn shingle_partners(&self, query: usize) -> impl Iterator<Item = usize> + '_ {
+        self.shingles
+            .co_posting_counts(self.note_ulid(query))
+            .into_iter()
+            .filter(|(_, shared)| *shared >= self.cfg.minimum_shared_shingles)
+            .filter_map(|(other_ulid, _)| self.index_by_ulid.get(other_ulid).copied())
+    }
+
+    pub fn prefilter_dimensions(&self) -> usize {
+        self.prefilter_dimensions
+    }
+
+    pub fn any_passage_passes_prefilter(&self, left: usize, right: usize) -> bool {
         let threshold = self.cfg.passage_prefilter_similarity;
         self.passages[left].iter().any(|left_passage| {
             self.passages[right]

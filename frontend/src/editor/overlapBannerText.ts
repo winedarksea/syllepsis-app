@@ -74,7 +74,7 @@ export interface OverlapBannerLine {
  * null when none can be placed in `body`. */
 function queryParagraphPhrase(candidate: OverlapCandidate, body: string): string | null {
   const spans = candidate.matches
-    .map((match) => paragraphSpanForPassage(body, match.ranges[0], match.texts[0]))
+    .map((match) => paragraphSpanForPassage(body, match.ranges[0], match.query_text))
     .filter((span): span is [number, number] => span !== null);
   if (spans.length === 0) return null;
   const runs = formatParagraphRuns(spans);

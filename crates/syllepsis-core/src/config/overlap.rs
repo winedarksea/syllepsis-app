@@ -17,8 +17,6 @@ use super::validation::{require_within, ConfigValidationError};
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct OverlapConfig {
-    /// Two notes whose centroids are at least this close are always scored exactly.
-    pub candidate_centroid_similarity: f32,
     /// Leading vector dimensions used to prefilter passage pairs before the exact comparison.
     /// Matryoshka-trained models keep most of their signal in the first dimensions.
     pub passage_prefilter_dimensions: usize,
@@ -46,6 +44,21 @@ pub struct OverlapConfig {
     pub minimum_sampled_shingles: usize,
     /// Sampled shingles two notes must share before the pair is scored exactly.
     pub minimum_shared_shingles: usize,
+    /// Whole-book scan candidate generation: random-hyperplane LSH over the passage prefixes.
+    /// Two passages become a candidate pair when all `lsh_bits_per_band` signature bits of any of
+    /// `lsh_bands` bands agree. More bits per band cut unrelated collisions; more bands raise
+    /// recall (about 99% at a prefix cosine of 0.85 with the defaults).
+    pub lsh_bands: usize,
+    pub lsh_bits_per_band: usize,
+    /// A bucket with more passages than this is skipped: boilerplate shared by many notes, which
+    /// would otherwise make the scan quadratic. Lexical containment still sees such copies.
+    pub lsh_max_bucket_size: usize,
+    /// Rescanning at most this many changed notes compares each against every passage directly;
+    /// more changed notes build the LSH buckets instead.
+    pub linear_rescan_note_limit: usize,
+    /// When a note change moves shingles across `shingle_max_document_frequency`, every note
+    /// holding them is rescanned; past this many notes the scan is rebuilt instead.
+    pub shingle_frequency_rescan_note_limit: usize,
     /// Overlap candidates returned for one note, best first.
     pub max_candidates_per_note: usize,
     /// Passage matches returned per candidate.
@@ -57,7 +70,6 @@ pub struct OverlapConfig {
 impl Default for OverlapConfig {
     fn default() -> Self {
         OverlapConfig {
-            candidate_centroid_similarity: 0.80,
             passage_prefilter_dimensions: 64,
             passage_prefilter_similarity: 0.70,
             passage_match_similarity: 0.88,
@@ -69,6 +81,11 @@ impl Default for OverlapConfig {
             shingle_max_document_frequency: 25,
             minimum_sampled_shingles: 4,
             minimum_shared_shingles: 2,
+            lsh_bands: 64,
+            lsh_bits_per_band: 14,
+            lsh_max_bucket_size: 256,
+            linear_rescan_note_limit: 64,
+            shingle_frequency_rescan_note_limit: 512,
             max_candidates_per_note: 10,
             max_matches_per_candidate: 16,
             extra: BTreeMap::new(),
@@ -84,13 +101,14 @@ impl OverlapConfig {
     pub const MAX_DOCUMENT_FREQUENCY_RANGE: RangeInclusive<usize> = 2..=1_000_000;
     pub const SHINGLE_COUNT_RANGE: RangeInclusive<usize> = 1..=10_000;
     pub const RESULT_LIMIT_RANGE: RangeInclusive<usize> = 1..=1_000;
+    pub const LSH_BANDS_RANGE: RangeInclusive<usize> = 1..=512;
+    /// Band keys are packed into the low bits of a u64 next to the band index.
+    pub const LSH_BITS_PER_BAND_RANGE: RangeInclusive<usize> = 1..=48;
+    pub const LSH_MAX_BUCKET_SIZE_RANGE: RangeInclusive<usize> = 2..=1_000_000;
+    pub const RESCAN_NOTE_LIMIT_RANGE: RangeInclusive<usize> = 1..=1_000_000;
 
     pub fn validate(&self) -> Result<(), ConfigValidationError> {
         for (setting, value) in [
-            (
-                "overlap.candidate_centroid_similarity",
-                self.candidate_centroid_similarity,
-            ),
             (
                 "overlap.passage_prefilter_similarity",
                 self.passage_prefilter_similarity,
@@ -147,7 +165,37 @@ impl OverlapConfig {
             "overlap.max_matches_per_candidate",
             self.max_matches_per_candidate,
             &Self::RESULT_LIMIT_RANGE,
-        )
+        )?;
+        require_within("overlap.lsh_bands", self.lsh_bands, &Self::LSH_BANDS_RANGE)?;
+        require_within(
+            "overlap.lsh_bits_per_band",
+            self.lsh_bits_per_band,
+            &Self::LSH_BITS_PER_BAND_RANGE,
+        )?;
+        require_within(
+            "overlap.lsh_max_bucket_size",
+            self.lsh_max_bucket_size,
+            &Self::LSH_MAX_BUCKET_SIZE_RANGE,
+        )?;
+        require_within(
+            "overlap.linear_rescan_note_limit",
+            self.linear_rescan_note_limit,
+            &Self::RESCAN_NOTE_LIMIT_RANGE,
+        )?;
+        require_within(
+            "overlap.shingle_frequency_rescan_note_limit",
+            self.shingle_frequency_rescan_note_limit,
+            &Self::RESCAN_NOTE_LIMIT_RANGE,
+        )?;
+        // "Mutual" means both directions are contained; below the flag threshold it could label
+        // a pair mutual that is not flagged at all.
+        if self.mutual_containment < self.minimum_containment {
+            return Err(ConfigValidationError::MutualContainmentBelowMinimum {
+                mutual: self.mutual_containment,
+                minimum: self.minimum_containment,
+            });
+        }
+        Ok(())
     }
 }
 
@@ -164,6 +212,17 @@ mod tests {
         };
         let error = zero_modulus.validate().unwrap_err().to_string();
         assert!(error.contains("overlap.shingle_sample_modulus"), "{error}");
+    }
+
+    #[test]
+    fn mutual_containment_below_the_flag_threshold_is_refused() {
+        let inverted = OverlapConfig {
+            mutual_containment: 0.4,
+            minimum_containment: 0.5,
+            ..OverlapConfig::default()
+        };
+        let error = inverted.validate().unwrap_err().to_string();
+        assert!(error.contains("overlap.mutual_containment"), "{error}");
     }
 
     #[test]

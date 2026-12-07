@@ -72,3 +72,27 @@ fn shingles_above_the_document_frequency_cap_are_ignored() {
     assert!(index.informative_shingles("a").is_empty());
     assert_eq!(index.containment("a", "b", 1), 0.0);
 }
+
+#[test]
+fn upsert_and_remove_report_shingles_crossing_the_frequency_cap() {
+    let cfg = OverlapConfig {
+        shingle_max_document_frequency: 2,
+        ..OverlapConfig::default()
+    };
+    let shared = distinct_paragraph(3);
+    let mut index = ShingleIndex::build(
+        ShingleSettings::from_config(&cfg),
+        [("a", shared.as_str()), ("b", shared.as_str())],
+    );
+    let crossed_up = index.upsert_note("c", &shared);
+    assert_eq!(crossed_up, sampled_shingles(&shared, index.settings()));
+    let mut holders: Vec<&str> = index.holders_of(crossed_up[0]).collect();
+    holders.sort();
+    assert_eq!(holders, ["a", "b", "c"]);
+    assert_eq!(
+        index.remove_note("c"),
+        crossed_up,
+        "falling back to the cap crosses too"
+    );
+    assert!(index.upsert_note("d", &distinct_paragraph(4)).is_empty());
+}

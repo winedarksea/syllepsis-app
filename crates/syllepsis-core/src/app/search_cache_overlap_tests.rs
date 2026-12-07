@@ -162,3 +162,114 @@ fn edits_update_the_cached_scan_per_note() {
     let overlap = &state.cached.as_ref().unwrap().overlap;
     assert!(overlap.has_cached_scan_and_shingles());
 }
+
+/// Unembedded notes, so pairs come from lexical containment alone and the cap decides them.
+fn add_unembedded(book: &Book, title: &str, body: &str) -> Note {
+    let mut note = book.new_note(ObjectType::Note, title).unwrap();
+    note.body = body.to_string();
+    book.save_note(&note).unwrap();
+    note
+}
+
+fn pair_keys(book: &Book, cache: &SearchCorpusCache) -> Vec<(String, String, String)> {
+    let mut keys: Vec<_> = containment_pairs(book, cache)
+        .into_iter()
+        .map(|pair| {
+            (
+                pair.a_id,
+                pair.b_id,
+                format!("{:?}{:.4}", pair.direction, pair.score),
+            )
+        })
+        .collect();
+    keys.sort();
+    keys
+}
+
+#[test]
+fn incremental_scan_matches_a_full_rebuild_when_shingles_cross_the_frequency_cap() {
+    let (_dir, mut book) = book();
+    book.config.overlap.shingle_max_document_frequency = 2;
+    let cache = SearchCorpusCache::default();
+    let shared = body_of_paragraphs(0..4);
+    add_unembedded(&book, "First", &shared);
+    add_unembedded(&book, "Second", &shared);
+    add_unembedded(&book, "Bystander", &body_of_paragraphs(40..44));
+    assert_eq!(
+        pair_keys(&book, &cache).len(),
+        1,
+        "two holders: under the cap"
+    );
+
+    // A third holder pushes every shared shingle over the cap: the first pair must go, though
+    // neither of its notes changed.
+    let mut third = add_unembedded(&book, "Third", &shared);
+    let after_crossing = pair_keys(&book, &cache);
+    assert_eq!(
+        after_crossing,
+        pair_keys(&book, &SearchCorpusCache::default())
+    );
+    assert!(after_crossing.is_empty());
+
+    // Rewriting the third note drops the shingles back under the cap: the pair returns.
+    third.body = body_of_paragraphs(80..84);
+    book.save_note(&third).unwrap();
+    let after_falling_back = pair_keys(&book, &cache);
+    assert_eq!(
+        after_falling_back,
+        pair_keys(&book, &SearchCorpusCache::default())
+    );
+    assert_eq!(after_falling_back.len(), 1);
+}
+
+#[test]
+fn a_diagnostics_scan_finished_after_a_save_is_returned_but_not_kept() {
+    let (_dir, book) = book();
+    let cache = SearchCorpusCache::default();
+    add_embedded(&book, &cache, "Long", &body_of_paragraphs(0..30));
+    add_embedded(&book, &cache, "Short", &body_of_paragraphs([3, 4, 5]));
+    let job = cache.prepare_embedding_diagnostics(&book).unwrap();
+    // The cache stays usable while the job is out (no lock is held), and a save moves it on.
+    add_embedded(&book, &cache, "Later", &body_of_paragraphs(500..503));
+    cache.engine(&book).unwrap();
+    let diagnostics = cache.finish_embedding_diagnostics(job);
+    assert_eq!(
+        diagnostics
+            .duplicates
+            .iter()
+            .filter(|pair| pair.kind == DuplicateKind::Containment)
+            .count(),
+        1
+    );
+    let state = cache.lock_state();
+    assert!(!state
+        .cached
+        .as_ref()
+        .unwrap()
+        .overlap
+        .has_cached_scan_and_shingles());
+}
+
+#[test]
+fn membership_drops_notes_that_left_the_corpus_after_a_job_ran() {
+    let (_dir, book) = book();
+    let cache = SearchCorpusCache::default();
+    let long = add_embedded(&book, &cache, "Long", &body_of_paragraphs(0..30));
+    let short = add_embedded(&book, &cache, "Short", &body_of_paragraphs([3, 4, 5]));
+    let job = cache
+        .prepare_overlap_candidates(&book, short.id.as_str())
+        .unwrap();
+    let candidates = job.run();
+    assert_eq!(candidates.len(), 1);
+    set_note_hidden(&book, long.id.as_str(), true).unwrap();
+    let membership = cache.current_corpus_membership(&book).unwrap();
+    assert!(membership
+        .retain_in_candidates(short.id.as_str(), candidates.clone())
+        .is_empty());
+    set_note_hidden(&book, long.id.as_str(), false).unwrap();
+    set_note_hidden(&book, short.id.as_str(), true).unwrap();
+    let membership = cache.current_corpus_membership(&book).unwrap();
+    assert!(membership
+        .retain_in_candidates(short.id.as_str(), candidates)
+        .is_empty());
+}

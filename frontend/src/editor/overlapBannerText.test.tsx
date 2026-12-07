@@ -11,7 +11,7 @@ function matchFor(body: string, passage: string): PassageMatch {
   const byteEnd = byteStart + utf8.encode(passage).length;
   return {
     ranges: [{ byte_start: byteStart, byte_end: byteEnd }, { byte_start: 0, byte_end: 1 }],
-    texts: [passage, 'x'],
+    query_text: passage,
     similarity: 0.97,
   };
 }
@@ -37,7 +37,7 @@ const BODY = 'First paragraph.\n\nSecond — café paragraph.\n\n  \nThird parag
 describe('paragraphSpanForPassage', () => {
   it('maps UTF-8 byte ranges after multi-byte characters to the right paragraph', () => {
     const match = matchFor(BODY, 'Third paragraph.');
-    expect(paragraphSpanForPassage(BODY, match.ranges[0], match.texts[0])).toEqual([3, 3]);
+    expect(paragraphSpanForPassage(BODY, match.ranges[0], match.query_text)).toEqual([3, 3]);
   });
 
   it('reports a passage spanning merged paragraphs as a range', () => {
@@ -50,13 +50,13 @@ describe('paragraphSpanForPassage', () => {
     const bodyWithBom = `\uFEFF${BODY}`;
     // A one-character shift would start this passage inside the separator, in paragraph 1.
     const match = matchFor(bodyWithBom, 'Second — café paragraph.');
-    expect(paragraphSpanForPassage(bodyWithBom, match.ranges[0], match.texts[0])).toEqual([2, 2]);
+    expect(paragraphSpanForPassage(bodyWithBom, match.ranges[0], match.query_text)).toEqual([2, 2]);
   });
 
   it('returns null when the body changed under the range', () => {
     const match = matchFor(BODY, 'Third paragraph.');
     const edited = `Inserted.\n\n${BODY}`;
-    expect(paragraphSpanForPassage(edited, match.ranges[0], match.texts[0])).toBeNull();
+    expect(paragraphSpanForPassage(edited, match.ranges[0], match.query_text)).toBeNull();
   });
 });
 

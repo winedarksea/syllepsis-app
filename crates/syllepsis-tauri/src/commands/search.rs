@@ -74,23 +74,83 @@ pub fn related_notes(state: State<AppState>, id: String) -> Result<Vec<RelatedNo
 }
 
 /// Embedding health report (near-duplicates, containment pairs, blind spots, empty and awaiting
-/// notes).
+/// notes). The overlap scan can take seconds on a large book, so it runs on a blocking worker
+/// with neither the book lock nor the search cache lock held.
 #[tauri::command]
-pub fn embedding_diagnostics(state: State<AppState>) -> Result<EmbeddingDiagnostics, String> {
-    with_book!(state, book, {
-        app::embedding_diagnostics(book, &state.search_cache).map_err(|e| e.to_string())
+pub async fn embedding_diagnostics(
+    app_handle: tauri::AppHandle,
+) -> Result<EmbeddingDiagnostics, String> {
+    use tauri::Manager;
+    tauri::async_runtime::spawn_blocking(move || {
+        embedding_diagnostics_off_lock(&app_handle.state::<AppState>())
     })
+    .await
+    .map_err(|error| format!("diagnostics worker failed: {error}"))?
 }
 
 /// Notes that repeat (part of) note `id` or that it repeats, with matched passages and book
-/// positions (the editor's "possibly already in the book" banner).
+/// positions (the editor's "possibly already in the book" banner). Scored off the locks like
+/// the diagnostics.
 #[tauri::command]
-pub fn overlap_candidates(
-    state: State<AppState>,
+pub async fn overlap_candidates(
+    app_handle: tauri::AppHandle,
     id: String,
 ) -> Result<Vec<OverlapCandidate>, String> {
+    use tauri::Manager;
+    tauri::async_runtime::spawn_blocking(move || {
+        overlap_candidates_off_lock(&app_handle.state::<AppState>(), &id)
+    })
+    .await
+    .map_err(|error| format!("overlap worker failed: {error}"))?
+}
+
+/// Prepare under the book lock, scan with no lock, then re-check under the book lock: the same
+/// book is still open, and every listed note is still in the (privacy-gated) corpus.
+pub(crate) fn embedding_diagnostics_off_lock(
+    state: &AppState,
+) -> Result<EmbeddingDiagnostics, String> {
+    let (book_root, job) = with_book!(state, book, {
+        let job = state
+            .search_cache
+            .prepare_embedding_diagnostics(book)
+            .map_err(|e| e.to_string())?;
+        Ok((book.root.clone(), job))
+    })?;
+    let mut diagnostics = state.search_cache.finish_embedding_diagnostics(job);
     with_book!(state, book, {
-        app::overlap_candidates(book, &state.search_cache, &id).map_err(|e| e.to_string())
+        if book.root != book_root {
+            return Err("the open book changed while the diagnostics were running".to_string());
+        }
+        let membership = state
+            .search_cache
+            .current_corpus_membership(book)
+            .map_err(|e| e.to_string())?;
+        membership.retain_in_diagnostics(&mut diagnostics);
+        Ok(diagnostics)
+    })
+}
+
+pub(crate) fn overlap_candidates_off_lock(
+    state: &AppState,
+    id: &str,
+) -> Result<Vec<OverlapCandidate>, String> {
+    let (book_root, job) = with_book!(state, book, {
+        let job = state
+            .search_cache
+            .prepare_overlap_candidates(book, id)
+            .map_err(|e| e.to_string())?;
+        Ok((book.root.clone(), job))
+    })?;
+    let candidates = job.run();
+    with_book!(state, book, {
+        if book.root != book_root {
+            return Err("the open book changed while the overlap query was running".to_string());
+        }
+        let membership = state
+            .search_cache
+            .current_corpus_membership(book)
+            .map_err(|e| e.to_string())?;
+        Ok(membership.retain_in_candidates(id, candidates))
     })
 }
 

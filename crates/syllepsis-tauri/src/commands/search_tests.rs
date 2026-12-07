@@ -84,3 +84,61 @@ fn note_in_a_private_category_is_not_a_cross_book_hit() {
         "breaker"
     ));
 }
+
+fn repeated_paragraphs(seed: usize, count: usize) -> String {
+    (0..count)
+        .map(|paragraph| {
+            (0..40)
+                .map(|word| format!("w{seed}x{paragraph}y{word}"))
+                .collect::<Vec<_>>()
+                .join(" ")
+        })
+        .collect::<Vec<_>>()
+        .join("\n\n")
+}
+
+#[test]
+fn overlap_and_diagnostics_commands_run_off_lock_and_drop_notes_hidden_meanwhile() {
+    let dir = tempfile::tempdir().unwrap();
+    let book = Book::create(dir.path().join("book"), "Overlap").unwrap();
+    let mut long = book.new_note(ObjectType::Note, "Long").unwrap();
+    long.body = repeated_paragraphs(1, 8);
+    book.save_note(&long).unwrap();
+    let mut copy = book.new_note(ObjectType::Note, "Copy").unwrap();
+    // Unembedded notes: the copy is found through lexical containment alone.
+    copy.body = long
+        .body
+        .split("\n\n")
+        .take(3)
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    book.save_note(&copy).unwrap();
+    let state = AppState::new();
+    assert_eq!(
+        overlap_candidates_off_lock(&state, copy.id.as_str()).unwrap_err(),
+        "no book is open"
+    );
+    *lock_book(&state.book) = Some(book);
+
+    let candidates = overlap_candidates_off_lock(&state, copy.id.as_str()).unwrap();
+    assert_eq!(candidates.len(), 1);
+    assert_eq!(candidates[0].note_id, long.id.to_string());
+    let diagnostics = embedding_diagnostics_off_lock(&state).unwrap();
+    assert_eq!(diagnostics.duplicates.len(), 1);
+
+    copy.metadata.lifecycle.exclude_from_search = true;
+    with_book!(state, book, {
+        book.save_note(&copy).map_err(|e| e.to_string())
+    })
+    .unwrap();
+    assert!(overlap_candidates_off_lock(&state, copy.id.as_str())
+        .unwrap()
+        .is_empty());
+    assert!(overlap_candidates_off_lock(&state, long.id.as_str())
+        .unwrap()
+        .is_empty());
+    assert!(embedding_diagnostics_off_lock(&state)
+        .unwrap()
+        .duplicates
+        .is_empty());
+}

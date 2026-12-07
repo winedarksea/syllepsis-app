@@ -554,11 +554,11 @@ export interface PassageRange {
   byte_end: number;
 }
 
-/** One passage of the queried note matched to one of the candidate: index 0 of `ranges` and
- * `texts` is the queried note, index 1 the candidate. */
+/** One passage of the queried note matched to one of the candidate: index 0 of `ranges` is the
+ * queried note, index 1 the candidate. Only the queried note's passage text is included. */
 export interface PassageMatch {
   ranges: [PassageRange, PassageRange];
-  texts: [string, string];
+  query_text: string;
   similarity: number;
 }
 
@@ -1153,7 +1153,6 @@ export interface BookConfig {
 
 /** Passage-level overlap thresholds (a top-level config section; no settings panel yet). */
 export interface OverlapConfig {
-  candidate_centroid_similarity: number;
   passage_prefilter_dimensions: number;
   passage_prefilter_similarity: number;
   passage_match_similarity: number;
@@ -1165,6 +1164,11 @@ export interface OverlapConfig {
   shingle_max_document_frequency: number;
   minimum_sampled_shingles: number;
   minimum_shared_shingles: number;
+  lsh_bands: number;
+  lsh_bits_per_band: number;
+  lsh_max_bucket_size: number;
+  linear_rescan_note_limit: number;
+  shingle_frequency_rescan_note_limit: number;
   max_candidates_per_note: number;
   max_matches_per_candidate: number;
 }

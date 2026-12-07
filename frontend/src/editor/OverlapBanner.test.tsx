@@ -35,7 +35,7 @@ const CANDIDATE: OverlapCandidate = {
       { byte_start: PASSAGE_START, byte_end: PASSAGE_START + PASSAGE.length },
       { byte_start: 0, byte_end: PASSAGE.length },
     ],
-    texts: [PASSAGE, PASSAGE],
+    query_text: PASSAGE,
     similarity: 0.98,
   }],
   query_position: null,

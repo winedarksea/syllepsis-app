@@ -33,6 +33,7 @@ impl ShingleSettings {
     }
 }
 
+#[derive(Clone)]
 pub struct ShingleIndex {
     settings: ShingleSettings,
     /// note ulid -> its sampled shingles, sorted and deduplicated.
@@ -66,32 +67,54 @@ impl ShingleIndex {
         self.settings
     }
 
-    /// Replace the note's shingles with those of `body`.
-    pub fn upsert_note(&mut self, note_ulid: &str, body: &str) {
-        self.remove_note(note_ulid);
+    /// Replace the note's shingles with those of `body`. Returns the shingles whose document
+    /// frequency crossed `max_document_frequency` (either way), which changes every holder's
+    /// containment scores, not only this note's.
+    pub fn upsert_note(&mut self, note_ulid: &str, body: &str) -> Vec<u64> {
+        let mut crossed = self.remove_note(note_ulid);
         let shingles = sampled_shingles(body, self.settings);
+        let cap = self.settings.max_document_frequency;
         for shingle in &shingles {
-            self.postings
-                .entry(*shingle)
-                .or_default()
-                .insert(note_ulid.to_string());
+            let holders = self.postings.entry(*shingle).or_default();
+            holders.insert(note_ulid.to_string());
+            if holders.len() == cap + 1 {
+                crossed.push(*shingle);
+            }
         }
         self.shingles_by_note
             .insert(note_ulid.to_string(), shingles);
+        crossed.sort_unstable();
+        crossed.dedup();
+        crossed
     }
 
-    pub fn remove_note(&mut self, note_ulid: &str) {
+    /// Drop the note's shingles; returns those whose document frequency fell back to the cap.
+    pub fn remove_note(&mut self, note_ulid: &str) -> Vec<u64> {
+        let mut crossed = Vec::new();
         let Some(shingles) = self.shingles_by_note.remove(note_ulid) else {
-            return;
+            return crossed;
         };
+        let cap = self.settings.max_document_frequency;
         for shingle in shingles {
             if let Some(holders) = self.postings.get_mut(&shingle) {
                 holders.remove(note_ulid);
+                if holders.len() == cap {
+                    crossed.push(shingle);
+                }
                 if holders.is_empty() {
                     self.postings.remove(&shingle);
                 }
             }
         }
+        crossed
+    }
+
+    /// Ulids of the notes holding `shingle`.
+    pub fn holders_of(&self, shingle: u64) -> impl Iterator<Item = &str> {
+        self.postings
+            .get(&shingle)
+            .into_iter()
+            .flat_map(|holders| holders.iter().map(String::as_str))
     }
 
     pub fn contains_note(&self, note_ulid: &str) -> bool {

@@ -2,6 +2,10 @@
 //! [`OverlapScan`] and the [`BookPositionIndex`]. All three follow the corpus note by note, so an
 //! overlap query after a save costs one note's update, not a rebuild.
 //!
+//! The cache mutex is held only to refresh and to take `Arc`s of what a query needs; the scoring
+//! and the scan run unlocked on those snapshots ([`OverlapQueryJob`], [`DiagnosticsJob`] in
+//! `search_cache_overlap_jobs.rs`), so search and related notes never wait behind a scan.
+//!
 //! Privacy: shingles are built only from corpus notes (the gated `Active` search corpus), so a
 //! gated note can never be a candidate or have its text matched. The book order keeps every
 //! note's prior and visibility (no text) because bridging over removed notes needs them; it only
@@ -14,15 +18,16 @@ use super::{NoteReread, SearchCorpusCache};
 use crate::config::OverlapConfig;
 use crate::error::CoreResult;
 use crate::model::{Note, NoteVisibility};
-use crate::search::overlap::{overlap_candidates, OverlapCandidate};
-use crate::search::overlap_context::OverlapContext;
 use crate::search::overlap_scan::OverlapScan;
 use crate::search::shingles::{ShingleIndex, ShingleSettings};
-use crate::search::{
-    CategoryPrivacyFlags, DuplicateKind, DuplicatePair, EmbeddingDiagnostics, SemanticCorpus,
-};
+use crate::search::{CategoryPrivacyFlags, SemanticCorpus};
 use crate::sort::BookPositionIndex;
 use crate::storage::{Book, NoteStore};
+
+pub use jobs::{CorpusMembership, DiagnosticsJob, OverlapQueryJob};
+
+#[path = "search_cache_overlap_jobs.rs"]
+mod jobs;
 
 /// A note reduced to what the book order needs: id, prior and lifecycle, with no text.
 struct BookOrderNote {
@@ -46,13 +51,14 @@ impl BookOrderNote {
 pub(super) struct OverlapCacheEntry {
     /// Every note in the store, by ulid.
     book_order_notes: HashMap<String, BookOrderNote>,
-    /// Built on the first overlap request, then updated per changed note.
-    shingles: Option<ShingleIndex>,
+    /// Built on the first overlap request, then updated per changed note (copied on write while
+    /// an unlocked job still holds the previous one).
+    shingles: Option<Arc<ShingleIndex>>,
     /// Built on the first diagnostics request, then updated per changed note.
     scan: Option<OverlapScan>,
     notes_changed_since_scan: BTreeSet<String>,
     /// Rebuilt from `book_order_notes` (in memory) after any note change.
-    positions: Option<BookPositionIndex>,
+    positions: Option<Arc<BookPositionIndex>>,
 }
 
 impl OverlapCacheEntry {
@@ -83,6 +89,7 @@ impl OverlapCacheEntry {
         rereads: &[NoteReread],
         corpus: &SemanticCorpus,
         category_privacy: &CategoryPrivacyFlags,
+        cfg: &OverlapConfig,
     ) {
         for (note_ulid, reread) in rereads {
             match reread {
@@ -99,13 +106,24 @@ impl OverlapCacheEntry {
             self.notes_changed_since_scan.insert(note_ulid.clone());
         }
         if let Some(shingles) = self.shingles.as_mut() {
+            let shingles = Arc::make_mut(shingles);
             let changed: HashSet<&str> = rereads.iter().map(|(ulid, _)| ulid.as_str()).collect();
+            let mut crossed_frequency_cap: Vec<u64> = Vec::new();
             for (note_ulid, _) in rereads {
-                shingles.remove_note(note_ulid);
+                crossed_frequency_cap.extend(shingles.remove_note(note_ulid));
             }
             for note in corpus.notes() {
                 if changed.contains(note.id.ulid()) {
-                    shingles.upsert_note(note.id.ulid(), &note.body);
+                    crossed_frequency_cap.extend(shingles.upsert_note(note.id.ulid(), &note.body));
+                }
+            }
+            if self.scan.is_some() {
+                match holders_of_crossed_shingles(shingles, crossed_frequency_cap, cfg) {
+                    Some(holders) => self.notes_changed_since_scan.extend(holders),
+                    None => {
+                        self.scan = None;
+                        self.notes_changed_since_scan.clear();
+                    }
                 }
             }
         }
@@ -117,25 +135,30 @@ impl OverlapCacheEntry {
         self.scan.is_some() && self.shingles.is_some() && self.notes_changed_since_scan.is_empty()
     }
 
-    fn ensure_shingles(&mut self, corpus: &SemanticCorpus, cfg: &OverlapConfig) {
-        if self.shingles.is_none() {
-            self.shingles = Some(ShingleIndex::build(
+    fn ensure_shingles(
+        &mut self,
+        corpus: &SemanticCorpus,
+        cfg: &OverlapConfig,
+    ) -> Arc<ShingleIndex> {
+        let shingles = self.shingles.get_or_insert_with(|| {
+            Arc::new(ShingleIndex::build(
                 ShingleSettings::from_config(cfg),
                 corpus
                     .notes()
                     .iter()
                     .map(|note| (note.id.ulid(), note.body.as_str())),
-            ));
-        }
+            ))
+        });
+        Arc::clone(shingles)
     }
 
     fn ensure_positions(
         &mut self,
         book: &Book,
         category_privacy: &CategoryPrivacyFlags,
-    ) -> CoreResult<()> {
-        if self.positions.is_some() {
-            return Ok(());
+    ) -> CoreResult<Arc<BookPositionIndex>> {
+        if let Some(positions) = &self.positions {
+            return Ok(Arc::clone(positions));
         }
         let mut book_view_notes = Vec::new();
         let mut removed_notes = Vec::new();
@@ -147,120 +170,121 @@ impl OverlapCacheEntry {
             }
         }
         let categories = book.store.categories()?;
-        self.positions = Some(BookPositionIndex::build(
+        let positions = Arc::new(BookPositionIndex::build(
             book_view_notes,
             &removed_notes,
             categories,
             |name| category_privacy.hides_category(name),
         ));
-        Ok(())
+        self.positions = Some(Arc::clone(&positions));
+        Ok(positions)
     }
 }
 
 impl SearchCorpusCache {
+    /// Refresh, then take what an overlap query for `note_id` needs. Run the job with no lock.
+    pub fn prepare_overlap_candidates(
+        &self,
+        book: &Book,
+        note_id: &str,
+    ) -> CoreResult<OverlapQueryJob> {
+        let mut state = self.refreshed_state(book)?;
+        let cached = state
+            .cached
+            .as_mut()
+            .expect("refreshed state holds a corpus");
+        let snapshot = Arc::clone(&cached.snapshot);
+        let cfg = book.config.overlap.clone();
+        let entry = &mut cached.overlap;
+        let shingles = entry.ensure_shingles(snapshot.engine().semantic_corpus(), &cfg);
+        let positions = entry.ensure_positions(book, &cached.category_privacy)?;
+        Ok(OverlapQueryJob::new(
+            snapshot, shingles, positions, cfg, note_id,
+        ))
+    }
+
     /// Notes in the cached `Active` corpus that overlap `note_id` (see
     /// [`crate::search::overlap`]). Empty for a note outside the corpus.
     pub fn overlap_candidates(
         &self,
         book: &Book,
         note_id: &str,
-    ) -> CoreResult<Vec<OverlapCandidate>> {
-        let mut state = self.refreshed_state(book)?;
-        let cached = state
-            .cached
-            .as_mut()
-            .expect("refreshed state holds a corpus");
-        let snapshot = Arc::clone(&cached.snapshot);
-        let corpus = snapshot.engine().semantic_corpus();
-        if corpus.index_of(note_id).is_none() {
-            return Ok(Vec::new());
-        }
-        let cfg = &book.config.overlap;
-        let entry = &mut cached.overlap;
-        entry.ensure_shingles(corpus, cfg);
-        entry.ensure_positions(book, &cached.category_privacy)?;
-        let shingles = entry.shingles.as_ref().expect("shingles were just built");
-        let positions = entry.positions.as_ref().expect("positions were just built");
-        let context = OverlapContext::new(corpus, shingles, cfg);
-        Ok(overlap_candidates(&context, positions, note_id))
+    ) -> CoreResult<Vec<crate::search::OverlapCandidate>> {
+        Ok(self.prepare_overlap_candidates(book, note_id)?.run())
     }
 
-    /// The embedding health report plus containment pairs from the overlap scan. A pair that is
-    /// already a near-duplicate is listed once, as a near-duplicate.
-    pub fn embedding_diagnostics(&self, book: &Book) -> CoreResult<EmbeddingDiagnostics> {
+    /// Refresh, then take what the diagnostics need (the corpus, shingles, and the previous scan
+    /// with the notes changed since). Finish with [`finish_embedding_diagnostics`] unlocked.
+    ///
+    /// [`finish_embedding_diagnostics`]: SearchCorpusCache::finish_embedding_diagnostics
+    pub fn prepare_embedding_diagnostics(&self, book: &Book) -> CoreResult<DiagnosticsJob> {
         let mut state = self.refreshed_state(book)?;
         let cached = state
             .cached
             .as_mut()
             .expect("refreshed state holds a corpus");
         let snapshot = Arc::clone(&cached.snapshot);
-        let engine = snapshot.engine();
-        let corpus = engine.semantic_corpus();
-        let cfg = &book.config.overlap;
+        let cfg = book.config.overlap.clone();
         let entry = &mut cached.overlap;
-        entry.ensure_shingles(corpus, cfg);
-        let shingles = entry.shingles.as_ref().expect("shingles were just built");
-        let context = OverlapContext::new(corpus, shingles, cfg);
-        match entry.scan.as_mut() {
-            None => entry.scan = Some(OverlapScan::full(&context)),
-            Some(scan) => scan.refresh_notes(&context, &entry.notes_changed_since_scan),
-        }
-        entry.notes_changed_since_scan.clear();
-        let scan = entry.scan.as_ref().expect("scan was just built");
+        let shingles = entry.ensure_shingles(snapshot.engine().semantic_corpus(), &cfg);
+        Ok(DiagnosticsJob::new(
+            snapshot,
+            shingles,
+            entry.scan.clone(),
+            entry.notes_changed_since_scan.clone(),
+            cfg,
+        ))
+    }
 
-        let mut diagnostics = engine.diagnostics();
-        let near_duplicate_ulids: HashSet<(String, String)> = diagnostics
-            .duplicates
-            .iter()
-            .map(|pair| ordered_ulids(&pair.a_id, &pair.b_id))
-            .collect();
-        for pair in scan.pairs() {
-            if near_duplicate_ulids.contains(&(pair.a_ulid.clone(), pair.b_ulid.clone())) {
-                continue;
+    /// Run the diagnostics job (no lock held while scanning), then keep its scan for next time if
+    /// the cache still holds the corpus it was computed from; otherwise the result is returned
+    /// for that corpus but not kept, and the next call scans the newer corpus.
+    pub fn finish_embedding_diagnostics(&self, job: DiagnosticsJob) -> EmbeddingDiagnostics {
+        let (diagnostics, snapshot, scan) = job.run();
+        let mut state = self.lock_state();
+        if let Some(cached) = state.cached.as_mut() {
+            if Arc::ptr_eq(&cached.snapshot, &snapshot) {
+                cached.overlap.scan = Some(scan);
+                cached.overlap.notes_changed_since_scan.clear();
             }
-            let (Some(a_index), Some(b_index)) = (
-                context.index_by_ulid.get(pair.a_ulid.as_str()),
-                context.index_by_ulid.get(pair.b_ulid.as_str()),
-            ) else {
-                continue;
-            };
-            let a_note = &corpus.notes()[*a_index];
-            let b_note = &corpus.notes()[*b_index];
-            diagnostics.duplicates.push(DuplicatePair {
-                a_id: a_note.id.to_string(),
-                a_title: a_note.title.clone(),
-                b_id: b_note.id.to_string(),
-                b_title: b_note.title.clone(),
-                similarity: pair.centroid_similarity,
-                kind: DuplicateKind::Containment,
-                score: pair.score,
-                direction: pair.direction,
-            });
         }
-        diagnostics.duplicates.sort_by(|left, right| {
-            right
-                .score
-                .total_cmp(&left.score)
-                .then_with(|| left.a_id.cmp(&right.a_id))
-                .then_with(|| left.b_id.cmp(&right.b_id))
-        });
-        Ok(diagnostics)
+        diagnostics
+    }
+
+    /// The embedding health report plus containment pairs from the overlap scan.
+    pub fn embedding_diagnostics(&self, book: &Book) -> CoreResult<EmbeddingDiagnostics> {
+        let job = self.prepare_embedding_diagnostics(book)?;
+        Ok(self.finish_embedding_diagnostics(job))
+    }
+
+    /// Which notes are in the corpus now: for dropping, after an unlocked job, any note that left
+    /// the corpus (became gated) while the job ran.
+    pub fn current_corpus_membership(&self, book: &Book) -> CoreResult<CorpusMembership> {
+        Ok(CorpusMembership::new(self.engine(book)?))
     }
 }
 
-/// The two notes' ulids, lower first, from full note id strings.
-fn ordered_ulids(left_id: &str, right_id: &str) -> (String, String) {
-    let ulid_of = |id: &str| {
-        crate::id::NoteId::parse(id)
-            .map(|parsed| parsed.ulid().to_string())
-            .unwrap_or_else(|_| id.to_string())
-    };
-    let (left, right) = (ulid_of(left_id), ulid_of(right_id));
-    if left <= right {
-        (left, right)
-    } else {
-        (right, left)
+use crate::search::EmbeddingDiagnostics;
+
+/// A shingle whose document frequency crossed the cap became (or stopped being) boilerplate,
+/// which changes the lexical containment of every note holding it with every partner, so those
+/// notes must be rescanned too. `None` past `shingle_frequency_rescan_note_limit`: rebuild the
+/// scan instead.
+fn holders_of_crossed_shingles(
+    shingles: &ShingleIndex,
+    mut crossed_frequency_cap: Vec<u64>,
+    cfg: &OverlapConfig,
+) -> Option<BTreeSet<String>> {
+    crossed_frequency_cap.sort_unstable();
+    crossed_frequency_cap.dedup();
+    let mut holders: BTreeSet<String> = BTreeSet::new();
+    for shingle in crossed_frequency_cap {
+        holders.extend(shingles.holders_of(shingle).map(str::to_string));
+        if holders.len() > cfg.shingle_frequency_rescan_note_limit {
+            return None;
+        }
     }
+    Some(holders)
 }
 
 #[cfg(test)]

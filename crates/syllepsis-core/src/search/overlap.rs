@@ -10,7 +10,9 @@
 //! the reverse is 10%), so each pair is scored both ways and reported with a direction.
 //!
 //! Only notes of the corpus passed in (the cached `Active` search corpus, already privacy-gated)
-//! are ever candidates, and matched texts are sliced from those notes' in-memory bodies.
+//! are ever candidates. A match carries only the queried note's own passage text (sliced from its
+//! in-memory body); the candidate's side is a byte range, which the caller resolves against a note
+//! it may open anyway, so no other note's plaintext rides along in the result.
 
 use serde::{Deserialize, Serialize};
 
@@ -37,11 +39,12 @@ pub struct PassageRange {
 }
 
 /// One passage of the queried note matched to one passage of the candidate. Index 0 of `ranges`
-/// and `texts` is the queried note, index 1 the candidate.
+/// is the queried note, index 1 the candidate.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PassageMatch {
     pub ranges: [PassageRange; 2],
-    pub texts: [String; 2],
+    /// The queried note's passage text, so a client can check the range still matches its body.
+    pub query_text: String,
     pub similarity: f32,
 }
 
@@ -217,7 +220,7 @@ pub fn passage_matches(
             let candidate_passage = &context.passages[candidate][column_index];
             // Ranges were checked against these bodies when the context was built; `get` keeps a
             // mismatch from panicking or splitting a character all the same.
-            let (Some(query_text), Some(candidate_text)) = (
+            let (Some(query_text), Some(_)) = (
                 query_body.get(query_passage.byte_start as usize..query_passage.byte_end as usize),
                 candidate_body.get(
                     candidate_passage.byte_start as usize..candidate_passage.byte_end as usize,
@@ -236,7 +239,7 @@ pub fn passage_matches(
                         byte_end: candidate_passage.byte_end,
                     },
                 ],
-                texts: [query_text.to_string(), candidate_text.to_string()],
+                query_text: query_text.to_string(),
                 similarity,
             });
         }

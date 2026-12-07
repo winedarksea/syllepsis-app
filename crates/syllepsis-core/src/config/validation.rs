@@ -36,6 +36,11 @@ pub enum ConfigValidationError {
          embedding.chunk_token_limit ({limit})"
     )]
     ChunkOverlapNotBelowLimit { overlap: usize, limit: usize },
+    #[error(
+        "overlap.mutual_containment ({mutual}) must be at least \
+         overlap.minimum_containment ({minimum})"
+    )]
+    MutualContainmentBelowMinimum { mutual: f32, minimum: f32 },
 }
 
 /// Range check shared by every setting. NaN is never `contains`-ed, so a NaN float is refused.

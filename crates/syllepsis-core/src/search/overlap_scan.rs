@@ -1,15 +1,19 @@
 //! [`OverlapScan`]: every flagged overlap pair in the corpus, for the diagnostics view and the
 //! duplicate review queue.
 //!
-//! Comparing every passage of every note exactly is quadratic in passages, so each note first
-//! gathers candidate partners cheaply ([`OverlapContext::candidate_partners`]: close centroids,
-//! shared shingles, passage pairs passing a truncated-vector prefilter) and only those pairs are
-//! scored exactly. Rows are split across cores with `std::thread::scope`.
+//! Comparing every passage of every note exactly is quadratic in passages, so candidate partners
+//! come first, cheaply, and only those pairs are scored exactly:
+//! - a full scan uses LSH buckets over all passages ([`lsh_partners_by_note`]) plus shared
+//!   shingles;
+//! - a rescan of a few changed notes compares their passages directly with every passage
+//!   ([`OverlapContext::candidate_partners`]), which is cheaper than building the buckets.
+//!
+//! Rows are split across cores with [`parallel_map`].
 //!
 //! The scan is kept between calls and updated per changed note: a changed note's pairs are
-//! dropped and its row rescanned against the whole corpus. Pairs between two unchanged notes are
-//! kept as they were, which can leave a lexical score slightly stale when a change moved a
-//! shingle across the document-frequency cap; a full rescan happens on any book-wide change.
+//! dropped and its row rescanned against the whole corpus. The cache also marks as changed every
+//! note holding a shingle whose document frequency crossed the cap, since that shifts their
+//! lexical scores with every partner.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
@@ -17,6 +21,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::search::overlap::{score_pair, OverlapDirection, PairScore};
 use crate::search::overlap_context::OverlapContext;
+use crate::search::overlap_lsh::lsh_partners_by_note;
+use crate::search::parallel::parallel_map;
 
 /// Which note of a pair holds the other. `a`/`b` are ordered by note ulid.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -39,7 +45,7 @@ pub struct OverlapPair {
     pub centroid_similarity: f32,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub struct OverlapScan {
     /// (a ulid, b ulid) -> pair, a < b.
     pairs: HashMap<(String, String), OverlapPair>,
@@ -48,13 +54,19 @@ pub struct OverlapScan {
 impl OverlapScan {
     pub fn full(context: &OverlapContext) -> OverlapScan {
         let rows: Vec<usize> = (0..context.corpus.notes().len()).collect();
+        let lsh_partners = lsh_partners_by_note(context);
         let mut scan = OverlapScan::default();
-        scan.insert_all(scan_rows(context, &rows));
+        scan.insert_all(scan_rows(context, &rows, |row| {
+            let mut partners = lsh_partners[row].clone();
+            partners.extend(context.shingle_partners(row));
+            partners
+        }));
         scan
     }
 
     /// Drop every pair involving a changed note, then rescan the changed notes still in the
-    /// corpus. A note that left the corpus (deleted or gated) simply loses its pairs.
+    /// corpus. A note that left the corpus (deleted or gated) simply loses its pairs. Many changed
+    /// notes take the full scan's bucket route; a few compare directly.
     pub fn refresh_notes(&mut self, context: &OverlapContext, changed_ulids: &BTreeSet<String>) {
         if changed_ulids.is_empty() {
             return;
@@ -66,7 +78,17 @@ impl OverlapScan {
             .iter()
             .filter_map(|ulid| context.index_by_ulid.get(ulid.as_str()).copied())
             .collect();
-        self.insert_all(scan_rows(context, &rows));
+        let pairs = if rows.len() <= context.cfg.linear_rescan_note_limit {
+            scan_rows(context, &rows, |row| context.candidate_partners(row))
+        } else {
+            let lsh_partners = lsh_partners_by_note(context);
+            scan_rows(context, &rows, |row| {
+                let mut partners = lsh_partners[row].clone();
+                partners.extend(context.shingle_partners(row));
+                partners
+            })
+        };
+        self.insert_all(pairs);
     }
 
     pub fn pairs(&self) -> impl Iterator<Item = &OverlapPair> {
@@ -81,64 +103,32 @@ impl OverlapScan {
     }
 }
 
-/// Flagged pairs for `rows` against the whole corpus. A pair of two rows is scored once (from
+/// Flagged pairs for `rows` against `partners_of(row)`. A pair of two rows is scored once (from
 /// the lower index); partner selection is symmetric so nothing is missed.
-fn scan_rows(context: &OverlapContext, rows: &[usize]) -> Vec<OverlapPair> {
-    if rows.is_empty() {
-        return Vec::new();
-    }
+fn scan_rows(
+    context: &OverlapContext,
+    rows: &[usize],
+    partners_of: impl Fn(usize) -> Vec<usize> + Sync,
+) -> Vec<OverlapPair> {
     let row_set: HashSet<usize> = rows.iter().copied().collect();
-    let worker_count = std::thread::available_parallelism()
-        .map(|count| count.get())
-        .unwrap_or(1)
-        .min(rows.len());
-    if worker_count <= 1 {
-        return rows
-            .iter()
-            .flat_map(|row| scan_row(context, *row, &row_set))
-            .collect();
-    }
-    std::thread::scope(|scope| {
-        let row_set = &row_set;
-        let workers: Vec<_> = (0..worker_count)
-            .map(|worker| {
-                // Interleaved so long and short notes spread evenly over the workers.
-                let worker_rows: Vec<usize> = rows
-                    .iter()
-                    .copied()
-                    .skip(worker)
-                    .step_by(worker_count)
-                    .collect();
-                scope.spawn(move || {
-                    worker_rows
-                        .into_iter()
-                        .flat_map(|row| scan_row(context, row, row_set))
-                        .collect::<Vec<_>>()
-                })
-            })
-            .collect();
-        workers
+    parallel_map(rows, |row| {
+        let mut partners = partners_of(row);
+        partners.sort_unstable();
+        partners.dedup();
+        partners
             .into_iter()
-            .flat_map(|worker| match worker.join() {
-                Ok(pairs) => pairs,
-                Err(panic) => std::panic::resume_unwind(panic),
+            .filter(|partner| *partner != row && !(row_set.contains(partner) && *partner < row))
+            .filter_map(|partner| {
+                let score = score_pair(context, row, partner);
+                score
+                    .flagged
+                    .then(|| ordered_pair(context, row, partner, score))
             })
-            .collect()
+            .collect::<Vec<_>>()
     })
-}
-
-fn scan_row(context: &OverlapContext, row: usize, row_set: &HashSet<usize>) -> Vec<OverlapPair> {
-    context
-        .candidate_partners(row)
-        .into_iter()
-        .filter(|partner| !(row_set.contains(partner) && *partner < row))
-        .filter_map(|partner| {
-            let score = score_pair(context, row, partner);
-            score
-                .flagged
-                .then(|| ordered_pair(context, row, partner, score))
-        })
-        .collect()
+    .into_iter()
+    .flatten()
+    .collect()
 }
 
 /// The pair with `a` the lower ulid and the direction translated from query/candidate to a/b.
@@ -172,3 +162,7 @@ fn ordered_pair(
         centroid_similarity: score.centroid_similarity,
     }
 }
+
+#[cfg(test)]
+#[path = "overlap_scan_tests.rs"]
+mod tests;

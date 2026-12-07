@@ -36,11 +36,11 @@ fn three_paragraphs_inside_a_thirty_paragraph_note_are_flagged_with_passages() {
     assert!(candidate.centroid_similarity < config.search.duplicate_similarity);
     assert_eq!(candidate.matches.len(), 3);
     let first = &candidate.matches[0];
-    assert_eq!(first.texts[0], first.texts[1]);
     let long_body = &long.body;
     assert_eq!(
         &long_body[first.ranges[1].byte_start as usize..first.ranges[1].byte_end as usize],
-        first.texts[1]
+        first.query_text,
+        "the candidate range points at the same paragraph in the long note"
     );
 
     let from_long = overlap_candidates(&context, &positions, long.id.as_str());

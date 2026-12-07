@@ -28,6 +28,7 @@ use crate::storage::store_change_log::{StoreChangeCursor, StoreChangesSince};
 use crate::storage::{Book, NoteStore};
 
 use overlap::OverlapCacheEntry;
+pub use overlap::{CorpusMembership, DiagnosticsJob, OverlapQueryJob};
 
 #[path = "search_cache_overlap.rs"]
 mod overlap;
@@ -162,6 +163,7 @@ impl SearchCorpusCache {
                                 &rereads,
                                 engine.semantic_corpus(),
                                 &cached.category_privacy,
+                                &book.config.overlap,
                             );
                             cached.snapshot = Arc::new(CachedSearchEngine::new(engine));
                         }
