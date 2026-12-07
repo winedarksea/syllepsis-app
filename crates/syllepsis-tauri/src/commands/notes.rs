@@ -348,38 +348,6 @@ mod tests {
     }
 }
 
-/// Copy an external file into the book's `assets/` folder; returns the book-relative path.
-#[tauri::command]
-pub fn import_asset(state: State<AppState>, source_path: String) -> Result<String, String> {
-    with_book!(state, book, {
-        app::import_asset(book, &source_path).map_err(|e| e.to_string())
-    })
-}
-
-/// Import a raster image or SVG as a first-class Picture/Drawing note.
-#[tauri::command]
-pub fn import_image_object(
-    app_handle: AppHandle,
-    state: State<AppState>,
-    source_path: String,
-    title: Option<String>,
-) -> Result<NoteDto, String> {
-    with_book!(state, book, {
-        let imported = syllepsis_core::app::image_assets::import_image_object(
-            book,
-            &source_path,
-            title.as_deref(),
-        )
-        .map_err(|e| e.to_string())?;
-        let _ = state
-            .local_ai
-            .enqueue_note(book, imported.id.clone(), false);
-        state.invalidate_derived_caches(CacheScope::for_note_ids([imported.id.as_str()]));
-        refresh_git_exclusion_or_notify(&app_handle, book, "image imported");
-        Ok(imported)
-    })
-}
-
 /// Serve a tracked image asset as a self-contained data URL.
 #[tauri::command]
 pub fn asset_data(state: State<AppState>, asset_uuid: String) -> Result<Option<String>, String> {

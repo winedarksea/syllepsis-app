@@ -1,0 +1,292 @@
+//! Turn the string a webview file pick returned into a local file path the commands can read.
+//!
+//! Desktop dialogs return filesystem paths; those pass through untouched. Android's pickers (the
+//! system photo picker, DocumentsUI) return `content://` URIs instead. The dialog plugin cannot
+//! map those to a path, so it emits no fs-scope event and `std::fs` cannot open them. For those,
+//! the content is streamed through the fs plugin's ContentResolver bridge into a private copy
+//! under the app cache dir, and the command reads the copy instead of the URI.
+//!
+//! Consent: Android lets this app read a picker URI only because the user picked it (the picker
+//! grants this app temporary access to that one URI), so the copy carries the same consent as a
+//! desktop dialog pick and is recorded in [`PickedFileAllowlist`]. A URI the user did not pick
+//! fails to open unless its provider is world-readable, with one exception: this app's own
+//! FileProvider always lets this app in, so URIs on the app's own authority are refused (an
+//! injected script must not reach cache or external-storage files through it).
+//!
+//! Each copy lives in its own folder and is deleted when the command drops the
+//! [`LocalPickedFile`]; the whole copies folder is also cleared at startup in case the app died
+//! mid-command. Commands re-localize the URI each time (the pack flow previews and later imports
+//! the same URI), so no copy needs to outlive its command.
+
+use std::fs;
+use std::io::{self, Read, Write};
+use std::path::{Path, PathBuf};
+
+use tauri::{AppHandle, Manager, Runtime};
+
+use crate::commands::text_import::PickedFileAllowlist;
+
+const CONTENT_URI_SCHEME_PREFIX: &str = "content://";
+/// Subfolder of the app cache dir holding in-flight copies; owned entirely by this module.
+const PICKED_FILE_COPIES_DIRECTORY_NAME: &str = "picked-file-copies";
+/// Picker URIs carry no file name (getting `DISPLAY_NAME` needs JNI), so copies get neutral
+/// names. The image stem becomes the default title and `original_filename` of an imported
+/// picture, hence a human-readable one.
+const PICKED_IMAGE_COPY_FILE_STEM: &str = "Picked image";
+const PICKED_DOCUMENT_COPY_FILE_NAME: &str = "picked-file";
+/// Covers every raster signature below and a typical SVG prolog before `<svg`.
+const IMAGE_SNIFF_PREFIX_LENGTH: usize = 512;
+
+const PNG_SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
+const JPEG_SIGNATURE: &[u8] = b"\xFF\xD8\xFF";
+const GIF87A_SIGNATURE: &[u8] = b"GIF87a";
+const GIF89A_SIGNATURE: &[u8] = b"GIF89a";
+const RIFF_CONTAINER_SIGNATURE: &[u8] = b"RIFF";
+const WEBP_FORM_TYPE: &[u8] = b"WEBP";
+/// The RIFF form type follows the 4-byte tag and 4-byte chunk size.
+const RIFF_FORM_TYPE_OFFSET: usize = 8;
+const SVG_ROOT_ELEMENT_OPENING: &[u8] = b"<svg";
+
+/// What the command does with the file, which decides the copy's name. Core's image import
+/// detects the format from the bytes, so the sniffed extension only makes the stored
+/// `original_filename` look like a real file name; pack, text and theme readers ignore names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PickedFileConsumer {
+    Image,
+    Document,
+}
+
+/// A readable local path for a picked file. A temporary copy is deleted on drop, so keep this
+/// alive until the command has finished reading `path()`.
+#[derive(Debug)]
+pub struct LocalPickedFile {
+    local_path: String,
+    temporary_copy_directory: Option<PathBuf>,
+}
+
+impl LocalPickedFile {
+    pub fn path(&self) -> &str {
+        &self.local_path
+    }
+
+    fn passed_through(picked: &str) -> Self {
+        Self {
+            local_path: picked.to_string(),
+            temporary_copy_directory: None,
+        }
+    }
+}
+
+impl Drop for LocalPickedFile {
+    fn drop(&mut self) {
+        let Some(copy_directory) = &self.temporary_copy_directory else {
+            return;
+        };
+        if let Err(error) = fs::remove_dir_all(copy_directory) {
+            if error.kind() != io::ErrorKind::NotFound {
+                tracing::warn!(
+                    "could not remove picked-file copy {}: {error}",
+                    copy_directory.display()
+                );
+            }
+        }
+    }
+}
+
+/// Resolve the string a file dialog returned to a local path. Ordinary paths pass through
+/// unchanged; a `content://` URI is copied into the cache (Android only) and the copy recorded
+/// as picked. Any allowlist check the command already does should run on the returned path.
+pub fn localize_picked_file<R: Runtime>(
+    app: &AppHandle<R>,
+    picked_files: &PickedFileAllowlist,
+    picked: &str,
+    consumer: PickedFileConsumer,
+) -> Result<LocalPickedFile, String> {
+    localize_picked_file_with(
+        picked,
+        &app.config().identifier,
+        picked_files,
+        consumer,
+        |content_uri| open_content_uri_for_reading(app, content_uri),
+        || picked_file_copies_root(app),
+    )
+}
+
+/// [`localize_picked_file`] with the platform pieces (opening the URI, locating the cache)
+/// injected, so the whole flow is testable on desktop.
+pub(crate) fn localize_picked_file_with<ContentSource: Read>(
+    picked: &str,
+    app_identifier: &str,
+    picked_files: &PickedFileAllowlist,
+    consumer: PickedFileConsumer,
+    open_content_uri: impl FnOnce(&str) -> io::Result<ContentSource>,
+    locate_copies_root: impl FnOnce() -> Result<PathBuf, String>,
+) -> Result<LocalPickedFile, String> {
+    if !is_content_uri(picked) {
+        return Ok(LocalPickedFile::passed_through(picked));
+    }
+    refuse_own_app_content_uri(picked, app_identifier)?;
+    let source =
+        open_content_uri(picked).map_err(|error| format!("open picked file {picked}: {error}"))?;
+    let copies_root = locate_copies_root()?;
+    let local_copy = copy_picked_stream_into_cache(source, &copies_root, consumer)
+        .map_err(|error| format!("copy picked file {picked}: {error}"))?;
+    picked_files.record_picked_path(Path::new(local_copy.path()));
+    Ok(local_copy)
+}
+
+/// Delete copies a previous run left behind (the app died before a command dropped one).
+pub fn clear_stale_picked_file_copies<R: Runtime>(app: &AppHandle<R>) {
+    let Ok(copies_root) = picked_file_copies_root(app) else {
+        return;
+    };
+    if let Err(error) = remove_picked_file_copies_directory(&copies_root) {
+        tracing::warn!(
+            "could not clear picked-file copies {}: {error}",
+            copies_root.display()
+        );
+    }
+}
+
+fn picked_file_copies_root<R: Runtime>(app: &AppHandle<R>) -> Result<PathBuf, String> {
+    app.path()
+        .app_cache_dir()
+        .map(|cache_dir| cache_dir.join(PICKED_FILE_COPIES_DIRECTORY_NAME))
+        .map_err(|error| format!("resolve app cache dir: {error}"))
+}
+
+#[cfg(target_os = "android")]
+fn open_content_uri_for_reading<R: Runtime>(
+    app: &AppHandle<R>,
+    content_uri: &str,
+) -> io::Result<fs::File> {
+    use tauri_plugin_fs::{FilePath, FsExt, OpenOptions};
+
+    let file_path: FilePath = match content_uri.parse() {
+        Ok(file_path) => file_path,
+        Err(never) => match never {},
+    };
+    let mut read_only = OpenOptions::new();
+    read_only.read(true);
+    app.fs().open(file_path, read_only)
+}
+
+/// Desktop dialogs never return content URIs, so one arriving here did not come from a pick.
+#[cfg(not(target_os = "android"))]
+fn open_content_uri_for_reading<R: Runtime>(
+    _app: &AppHandle<R>,
+    _content_uri: &str,
+) -> io::Result<fs::File> {
+    Err(io::Error::new(
+        io::ErrorKind::Unsupported,
+        "content:// URIs are only readable on Android",
+    ))
+}
+
+pub(crate) fn is_content_uri(picked: &str) -> bool {
+    picked.starts_with(CONTENT_URI_SCHEME_PREFIX)
+}
+
+/// The `<authority>` of `content://<authority>/<path>`.
+fn content_uri_authority(content_uri: &str) -> &str {
+    let after_scheme = content_uri
+        .strip_prefix(CONTENT_URI_SCHEME_PREFIX)
+        .unwrap_or(content_uri);
+    after_scheme.split('/').next().unwrap_or_default()
+}
+
+/// Refuse URIs served by this app's own providers (authorities are `<identifier>` or
+/// `<identifier>.<suffix>`, e.g. the Tauri template's `<identifier>.fileprovider`).
+pub(crate) fn refuse_own_app_content_uri(
+    content_uri: &str,
+    app_identifier: &str,
+) -> Result<(), String> {
+    let authority = content_uri_authority(content_uri);
+    let served_by_this_app = authority == app_identifier
+        || authority
+            .strip_prefix(app_identifier)
+            .is_some_and(|suffix| suffix.starts_with('.'));
+    if served_by_this_app {
+        Err(format!(
+            "refusing to read {content_uri}: it is served by this app, not chosen in a file dialog"
+        ))
+    } else {
+        Ok(())
+    }
+}
+
+/// Stream `source` into a fresh folder under `copies_root`. Only a short prefix is buffered (to
+/// name image copies), so large files are never held in memory.
+pub(crate) fn copy_picked_stream_into_cache(
+    mut source: impl Read,
+    copies_root: &Path,
+    consumer: PickedFileConsumer,
+) -> io::Result<LocalPickedFile> {
+    let mut prefix = Vec::with_capacity(IMAGE_SNIFF_PREFIX_LENGTH);
+    source
+        .by_ref()
+        .take(IMAGE_SNIFF_PREFIX_LENGTH as u64)
+        .read_to_end(&mut prefix)?;
+
+    let copy_directory = copies_root.join(ulid::Ulid::new().to_string().to_lowercase());
+    fs::create_dir_all(&copy_directory)?;
+    let copy_path = copy_directory.join(picked_copy_file_name(consumer, &prefix));
+    // Built before writing so a failed copy is removed by `Drop`.
+    let local_copy = LocalPickedFile {
+        local_path: copy_path
+            .to_str()
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "cache path is not UTF-8"))?
+            .to_string(),
+        temporary_copy_directory: Some(copy_directory),
+    };
+    let mut destination = fs::File::create(&copy_path)?;
+    destination.write_all(&prefix)?;
+    io::copy(&mut source, &mut destination)?;
+    destination.flush()?;
+    Ok(local_copy)
+}
+
+pub(crate) fn picked_copy_file_name(consumer: PickedFileConsumer, prefix: &[u8]) -> String {
+    match consumer {
+        PickedFileConsumer::Image => match sniff_image_extension(prefix) {
+            Some(extension) => format!("{PICKED_IMAGE_COPY_FILE_STEM}.{extension}"),
+            None => PICKED_IMAGE_COPY_FILE_STEM.to_string(),
+        },
+        PickedFileConsumer::Document => PICKED_DOCUMENT_COPY_FILE_NAME.to_string(),
+    }
+}
+
+/// Extension for the formats core's image import accepts; `None` leaves the copy without one
+/// (core still sniffs the bytes and rejects unsupported data with its own message).
+pub(crate) fn sniff_image_extension(prefix: &[u8]) -> Option<&'static str> {
+    let is_webp = prefix.starts_with(RIFF_CONTAINER_SIGNATURE)
+        && prefix.get(RIFF_FORM_TYPE_OFFSET..RIFF_FORM_TYPE_OFFSET + WEBP_FORM_TYPE.len())
+            == Some(WEBP_FORM_TYPE);
+    if prefix.starts_with(PNG_SIGNATURE) {
+        Some("png")
+    } else if prefix.starts_with(JPEG_SIGNATURE) {
+        Some("jpg")
+    } else if prefix.starts_with(GIF87A_SIGNATURE) || prefix.starts_with(GIF89A_SIGNATURE) {
+        Some("gif")
+    } else if is_webp {
+        Some("webp")
+    } else if prefix
+        .windows(SVG_ROOT_ELEMENT_OPENING.len())
+        .any(|window| window == SVG_ROOT_ELEMENT_OPENING)
+    {
+        Some("svg")
+    } else {
+        None
+    }
+}
+
+pub(crate) fn remove_picked_file_copies_directory(copies_root: &Path) -> io::Result<()> {
+    match fs::remove_dir_all(copies_root) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+        other => other,
+    }
+}
+
+#[cfg(test)]
+#[path = "picked_file_localizer_tests.rs"]
+mod tests;

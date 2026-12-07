@@ -11,6 +11,7 @@ use syllepsis_core::app::text_import::{
 };
 
 use crate::book_lock::with_book;
+use crate::commands::picked_file_localizer::{localize_picked_file, PickedFileConsumer};
 use crate::state::AppState;
 
 pub mod duplicate_check;
@@ -27,10 +28,13 @@ pub use picked_file_allowlist::{install_picked_file_allowlist, PickedFileAllowli
 /// path is refused; see [`picked_file_allowlist`].
 #[tauri::command]
 pub fn read_text_import_file(
+    app: AppHandle,
     picked_files: State<PickedFileAllowlist>,
     path: String,
 ) -> Result<String, String> {
-    read_picked_text_file(&picked_files, &path)
+    let local_file =
+        localize_picked_file(&app, &picked_files, &path, PickedFileConsumer::Document)?;
+    read_picked_text_file(&picked_files, local_file.path())
 }
 
 fn read_picked_text_file(picked_files: &PickedFileAllowlist, path: &str) -> Result<String, String> {

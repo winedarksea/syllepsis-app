@@ -13,6 +13,7 @@ use syllepsis_core::pack::{Pack, PackManifest};
 
 use crate::book_lock::{lock_book, with_book};
 use crate::commands::book::{folder_name_for_book, track_book_path, BookInfo};
+use crate::commands::picked_file_localizer::{localize_picked_file, PickedFileConsumer};
 use crate::commands::text_import::PickedFileAllowlist;
 use crate::state::{models_root_from_app_data, AppState};
 
@@ -57,11 +58,14 @@ pub fn export_pack(
 /// Only a file the user picked in a dialog is read (see `PickedFileAllowlist`).
 #[tauri::command]
 pub fn preview_pack(
+    app: AppHandle,
     state: State<AppState>,
     picked_files: State<PickedFileAllowlist>,
     path: String,
 ) -> Result<ImportPreview, String> {
-    let canonical_path = picked_files.require_picked_file(&path)?;
+    let local_pack =
+        localize_picked_file(&app, &picked_files, &path, PickedFileConsumer::Document)?;
+    let canonical_path = picked_files.require_picked_file(local_pack.path())?;
     with_book!(state, book, {
         let pack = app::read_pack(&canonical_path).map_err(|e| e.to_string())?;
         app::preview_import(book, &pack).map_err(|e| e.to_string())
@@ -72,10 +76,13 @@ pub fn preview_pack(
 /// open.
 #[tauri::command]
 pub fn read_pack_manifest(
+    app: AppHandle,
     picked_files: State<PickedFileAllowlist>,
     path: String,
 ) -> Result<PackManifest, String> {
-    let canonical_path = picked_files.require_picked_file(&path)?;
+    let local_pack =
+        localize_picked_file(&app, &picked_files, &path, PickedFileConsumer::Document)?;
+    let canonical_path = picked_files.require_picked_file(local_pack.path())?;
     let pack = app::read_pack(&canonical_path).map_err(|e| e.to_string())?;
     Ok(pack.manifest)
 }
@@ -91,12 +98,15 @@ fn read_picked_pack(picked_files: &PickedFileAllowlist, path: &str) -> Result<Pa
 /// mapping.
 #[tauri::command]
 pub fn import_pack(
+    app: AppHandle,
     state: State<AppState>,
     picked_files: State<PickedFileAllowlist>,
     path: String,
     options: ImportOptions,
 ) -> Result<ImportReport, String> {
-    let pack = read_picked_pack(&picked_files, &path)?;
+    let local_pack =
+        localize_picked_file(&app, &picked_files, &path, PickedFileConsumer::Document)?;
+    let pack = read_picked_pack(&picked_files, local_pack.path())?;
     with_book!(state, book, {
         let report = app::import_pack(book, &pack, &options).map_err(|e| e.to_string())?;
         let _ = state.local_ai.enqueue_all_stale(book, false);
@@ -114,7 +124,14 @@ pub fn import_pack_as_book(
     parent_path: String,
     book_name: String,
 ) -> Result<BookInfo, String> {
-    let pack = read_picked_pack(&picked_files, &pack_path)?;
+    let local_pack = localize_picked_file(
+        &app,
+        &picked_files,
+        &pack_path,
+        PickedFileConsumer::Document,
+    )?;
+    let pack = read_picked_pack(&picked_files, local_pack.path())?;
+    drop(local_pack);
     let folder_name = folder_name_for_book(&book_name);
     let book_path = Path::new(&parent_path).join(&folder_name);
 

@@ -18,9 +18,9 @@ pub mod state;
 
 use commands::{
     book::*, categories::*, cloud_llm::*, commentary::*, config::*, duplicate_review::*,
-    lifecycle::*, llm::*, local_ai::*, merge::*, merge_unify_llm::*, notes::*, pack::*, pinlock::*,
-    placement::*, platform_books_folder::*, plugins::*, publish::*, search::*, serve::*,
-    spatial::*, style_cards::*, sync::*, table_data::*, text_import::*, text_import_llm::*,
+    image_import::*, lifecycle::*, llm::*, local_ai::*, merge::*, merge_unify_llm::*, notes::*,
+    pack::*, pinlock::*, placement::*, platform_books_folder::*, plugins::*, publish::*, search::*,
+    serve::*, spatial::*, style_cards::*, sync::*, table_data::*, text_import::*, text_import_llm::*,
 };
 use state::AppState;
 use tauri::{Emitter, Manager};
@@ -133,6 +133,7 @@ pub fn run() {
         .manage(commands::text_import::ImportDuplicateCheckScope::default())
         .setup(|app| {
             commands::text_import::install_picked_file_allowlist(app.handle());
+            commands::picked_file_localizer::clear_stale_picked_file_copies(app.handle());
             // Discover and load WASM plugins once at startup, then share them as app state.
             let (builtin_dir, user_dir) = commands::plugins::plugin_dirs(app.handle());
             let prefs_path = app
