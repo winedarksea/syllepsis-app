@@ -249,7 +249,9 @@ function ImportPanel({ localCategories, onNotice, onError }: PanelProps & { loca
   }, [path, selected, map, resolutions, onNotice, onError]);
 
   const runImportAsBook = useCallback(async () => {
-    if (!path || !preview) return;
+    // Until the platform answer arrives (undefined) we cannot tell a phone, which has no folder
+    // picker, from a desktop; opening the picker on a phone would fail silently.
+    if (!path || !preview || platformBooksFolder === undefined) return;
     // Phones have no folder picker: the new book goes in the app's books folder.
     const parentDir = platformBooksFolder
       ?? await openDialog({ directory: true, title: 'Choose folder for new book' });
@@ -301,7 +303,7 @@ function ImportPanel({ localCategories, onNotice, onError }: PanelProps & { loca
           </div>
 
           {importMode === 'new_book' ? (
-            <button className="pk-btn pk-btn-primary" disabled={busy} onClick={runImportAsBook}>
+            <button className="pk-btn pk-btn-primary" disabled={busy || platformBooksFolder === undefined} onClick={runImportAsBook}>
               Create new book from this pack…
             </button>
           ) : (

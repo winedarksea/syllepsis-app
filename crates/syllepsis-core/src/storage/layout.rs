@@ -217,6 +217,12 @@ pub fn table_companion_csv_path(root: &Path, id: &NoteId) -> PathBuf {
 /// [`validate_single_path_component_name`]).
 pub fn category_filename(name: &str) -> CoreResult<String> {
     validate_single_path_component_name(name, "category name")?;
+    // Scans skip `._*` as macOS metadata, so such a category would be written and then vanish.
+    if is_platform_metadata_file(name) {
+        return Err(CoreError::InvalidId(format!(
+            "category name cannot start with {APPLEDOUBLE_PREFIX}: {name}"
+        )));
+    }
     Ok(format!("{name}.md"))
 }
 
@@ -296,6 +302,12 @@ mod tests {
         assert!(is_platform_metadata_file("._travel.md"));
         assert!(!is_platform_metadata_file("note-a-01kxzaym279kkvscwgv6z40epn.md"));
         assert!(!is_platform_metadata_file("_book.md"));
+    }
+
+    #[test]
+    fn a_category_name_scans_would_skip_as_appledouble_is_refused() {
+        assert!(category_filename("._travel").is_err());
+        assert_eq!(category_filename("_travel").unwrap(), "_travel.md");
     }
 
     #[test]

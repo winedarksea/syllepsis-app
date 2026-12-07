@@ -2,7 +2,9 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { StyleCardsView } from './StyleCardsView';
 import { answerConfirmDialog, queryConfirmDialog, renderConfirmDialogHost } from '../components/confirmDialogTestHelpers';
-import type { StyleCard } from '../types';
+import type { BookInfo, StyleCard } from '../types';
+import { useStore } from '../lib/store';
+import { takeUnsavedStyleCardDraft } from '../lib/styleCardDraftStash';
 
 const apiMocks = vi.hoisted(() => ({
   listStyleCards: vi.fn(),
@@ -103,5 +105,45 @@ describe('StyleCardsView editor', () => {
 
     expect(await screen.findByRole('heading', { name: 'Card B' })).toBeTruthy();
     expect(queryConfirmDialog()).toBeNull();
+  });
+});
+
+describe('StyleCardsView unsaved draft across view changes', () => {
+  // The view only stashes drafts for an open book.
+  function openBook(path: string) {
+    useStore.setState({ book: { path, name: path } as BookInfo });
+  }
+
+  // Unmounting a still-dirty editor stashes its draft again; drain it so tests stay independent.
+  afterEach(() => {
+    cleanup();
+    takeUnsavedStyleCardDraft('/books/a');
+    useStore.setState({ book: null });
+  });
+
+  it('restores an unsaved draft when the user comes back after leaving through the sidebar', async () => {
+    openBook('/books/a');
+    const { unmount } = render(<StyleCardsView />);
+    await openCardForEditing('Card A');
+    fireEvent.change(nameInput(), { target: { value: 'Card A edited' } });
+    unmount();
+
+    render(<StyleCardsView />);
+    expect(await screen.findByText('Edit style card')).toBeTruthy();
+    expect(nameInput().value).toBe('Card A edited');
+    expect(apiMocks.saveStyleCard).not.toHaveBeenCalled();
+  });
+
+  it('does not carry a draft into a different book', async () => {
+    openBook('/books/a');
+    const { unmount } = render(<StyleCardsView />);
+    await openCardForEditing('Card A');
+    fireEvent.change(nameInput(), { target: { value: 'Card A edited' } });
+    unmount();
+
+    openBook('/books/b');
+    render(<StyleCardsView />);
+    expect(await screen.findByText('Select a style card or create a new one.')).toBeTruthy();
+    expect(screen.queryByPlaceholderText(NAME_PLACEHOLDER)).toBeNull();
   });
 });

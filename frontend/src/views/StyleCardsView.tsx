@@ -1,8 +1,10 @@
 // Style cards: capture writing style for LLM-driven rewrites and style grading.
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../lib/api';
 import { requestConfirmation } from '../lib/confirmDialogStore';
+import { useStore } from '../lib/store';
+import { stashUnsavedStyleCardDraft, takeUnsavedStyleCardDraft } from '../lib/styleCardDraftStash';
 import type { StyleCard, StyleVerbosity, StylePerspective, StyleReadingLevel, StyleVoice } from '../types';
 import './StyleCardsView.css';
 import { SidebarMenuButton } from '../components/PageHeader';
@@ -49,13 +51,17 @@ const blankCard = (): StyleCard => ({
 
 interface CardEditorProps {
   initial: StyleCard;
+  // Edits stashed when the view last unmounted mid-edit; they start out unsaved against `initial`.
+  restoredDraft?: StyleCard;
   onSave: (card: StyleCard) => void;
   onCancel: () => void;
   onUnsavedChangesChange: (hasUnsavedChanges: boolean) => void;
+  onDraftChange: (draft: StyleCard) => void;
 }
 
-function CardEditor({ initial, onSave, onCancel, onUnsavedChangesChange }: CardEditorProps) {
-  const [card, setCard] = useState<StyleCard>(initial);
+function CardEditor({ initial, restoredDraft, onSave, onCancel, onUnsavedChangesChange, onDraftChange }: CardEditorProps) {
+  const [card, setCard] = useState<StyleCard>(restoredDraft ?? initial);
+  useEffect(() => { onDraftChange(card); }, [card, onDraftChange]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -278,11 +284,33 @@ export function StyleCardsView() {
   // this, React reuses the instance and its state keeps the previous card's id and draft.
   const [editorSessionKey, setEditorSessionKey] = useState(0);
   const [editorHasUnsavedChanges, setEditorHasUnsavedChanges] = useState(false);
+  const [restoredDraft, setRestoredDraft] = useState<StyleCard | undefined>(undefined);
+  const bookPath = useStore((s) => s.book?.path ?? null);
+  // Read by the unmount cleanup, which must see the latest editor state, not the first render's.
+  const editingRef = useRef<StyleCard | null>(null);
+  const latestDraftRef = useRef<StyleCard | null>(null);
+  useEffect(() => { editingRef.current = editing; }, [editing]);
+  const handleDraftChange = useCallback((draft: StyleCard) => { latestDraftRef.current = draft; }, []);
 
-  const openEditor = useCallback((card: StyleCard) => {
+  const openEditor = useCallback((card: StyleCard, draft?: StyleCard) => {
+    latestDraftRef.current = draft ?? card;
+    setRestoredDraft(draft);
     setEditorSessionKey((previousKey) => previousKey + 1);
     setEditing(card);
   }, []);
+
+  useEffect(() => {
+    if (!bookPath) return undefined;
+    const stashed = takeUnsavedStyleCardDraft(bookPath);
+    if (stashed) openEditor(stashed.editedCard, stashed.draft);
+    return () => {
+      const editedCard = editingRef.current;
+      const draft = latestDraftRef.current;
+      if (editedCard && draft && JSON.stringify(draft) !== JSON.stringify(editedCard)) {
+        stashUnsavedStyleCardDraft({ bookPath, editedCard, draft });
+      }
+    };
+  }, [bookPath, openEditor]);
 
   // Switching away from the editor discards its draft, so confirm first when there is one.
   const canLeaveEditorWithoutLosingChanges = async () =>
@@ -407,9 +435,11 @@ export function StyleCardsView() {
           <CardEditor
             key={editorSessionKey}
             initial={editing}
+            restoredDraft={restoredDraft}
             onSave={handleSave}
             onCancel={() => setEditing(null)}
             onUnsavedChangesChange={setEditorHasUnsavedChanges}
+            onDraftChange={handleDraftChange}
           />
         ) : selectedCard ? (
           <CardDetail
