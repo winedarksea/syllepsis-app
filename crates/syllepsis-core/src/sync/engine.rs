@@ -64,7 +64,7 @@ pub struct SyncReport {
     /// Cloud-index fragments the listing could not use. Harmless to correctness (their files were
     /// downloaded and hashed instead), but a fragment that stays unreadable costs bandwidth.
     pub unreadable_index_fragments: Vec<UnreadableIndexFragment>,
-    /// Book paths left out of the pass entirely (symlinks leaving the book root), with why.
+    /// Paths left out of the pass entirely (symlinks either side did not follow), with why.
     pub skipped_paths: Vec<SkippedSyncPath>,
 }
 
@@ -171,6 +171,7 @@ impl SyncEngine {
             book_id: &self.book_id,
             synced_state: &state,
         })?;
+        let remote_skipped_paths = listing.skipped_paths;
         self.note_unreadable_index_fragments(
             listing.unreadable_index_fragments,
             &mut state,
@@ -200,12 +201,15 @@ impl SyncEngine {
 
         // 3. Fingerprint the local side. Sidecars and device-local dirs are excluded from the
         //    planned set — sidecars ride along with their note, never planned independently.
-        //    A symlink leaving the book is never followed: its paths are dropped from the remote
-        //    side as well, so a remote copy is neither pulled through the link nor deleted.
+        //    A symlink either walk did not follow (a book link leaving the book or dangling, a
+        //    remote link into the book or dangling) drops its paths from both sides: nothing is
+        //    pulled or pushed through it, and the files it hides are not mistaken for deletions.
         let LocalFingerprints {
-            fingerprints: local,
-            skipped_paths,
+            fingerprints: mut local,
+            mut skipped_paths,
         } = self.local_fingerprints()?;
+        skipped_paths.extend(remote_skipped_paths);
+        local.retain(|p, _| !is_under_skipped_path(p, &skipped_paths));
         let remote_primary: BTreeMap<String, String> = remote_all
             .iter()
             .filter(|(p, _)| {

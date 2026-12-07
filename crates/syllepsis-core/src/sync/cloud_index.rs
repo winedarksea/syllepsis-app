@@ -253,6 +253,7 @@ pub fn build_remote_listing(
     Ok(RemoteListing {
         entries: build_remote_entries(user_files, &index, request.synced_state, hash_remote_file)?,
         unreadable_index_fragments,
+        skipped_paths: Vec::new(),
     })
 }
 

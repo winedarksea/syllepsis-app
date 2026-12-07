@@ -19,8 +19,8 @@ use crate::sync::{
     sidecar_rel_path,
 };
 
-/// The local side of a pass: each syncable file's content hash, and the book paths left out
-/// because they are symlinks leaving the book root.
+/// The local side of a pass: each syncable file's content hash, and the book symlinks not
+/// followed (leaving the book root, or unresolvable).
 pub(super) struct LocalFingerprints {
     pub fingerprints: BTreeMap<String, String>,
     pub skipped_paths: Vec<SkippedSyncPath>,
@@ -248,7 +248,7 @@ impl SyncEngine {
             .collect())
     }
 
-    fn walk_book(&self) -> CoreResult<crate::sync::walk::ContainedBookListing> {
+    fn walk_book(&self) -> CoreResult<crate::sync::walk::SyncWalkListing> {
         walk_book_files_contained(&self.book_root, is_local_only)
     }
 

@@ -1185,8 +1185,12 @@ export interface SyncReport {
   deferred: { path: string; reason: 'LocalEditDuringPass' | 'RemoteChangedSinceListing' | 'RemoteReadFailed' }[];
   /** Cloud-index fragments that could not be read; their files were downloaded instead. */
   unreadable_index_fragments: { path: string; reason: string }[];
-  /** Book paths left out of the pass: symlinks whose target is outside the book root. */
-  skipped_paths: { path: string; reason: 'SymlinkLeavesBookRoot' }[];
+  /** Paths left out of the pass on both sides: symlinks sync did not follow (a book link leaving
+   * the book, a remote link to/into/around the book, or a link whose target is unavailable). */
+  skipped_paths: {
+    path: string;
+    reason: 'SymlinkLeavesBookRoot' | 'SymlinkTargetUnavailable' | 'RemoteSymlinkOverlapsBook';
+  }[];
 }
 
 /** Payload of the `cloud-sync-finished` event (a backgrounded "Sync now" completing). */

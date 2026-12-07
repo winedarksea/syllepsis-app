@@ -97,7 +97,7 @@ fn racing_engine(
         InjectWhen::AfterGetOf(path) => path,
     };
     let provider = Box::new(ArmingRemote {
-        inner: LocalFolderSync::open(&device.remote).unwrap(),
+        inner: LocalFolderSync::open(&device.remote, &device.book.root).unwrap(),
         arm_on_get_of,
         armed: armed.clone(),
     });
@@ -136,7 +136,7 @@ fn deferred_for_local_edit(report: &SyncReport, rel: &str) -> bool {
 }
 
 fn assert_not_marked_synced_with(device: &Device, rel: &str, bytes: &str) {
-    let provider_name = LocalFolderSync::open(&device.remote)
+    let provider_name = LocalFolderSync::open(&device.remote, &device.book.root)
         .unwrap()
         .name()
         .to_string();

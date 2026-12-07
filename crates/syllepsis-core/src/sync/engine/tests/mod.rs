@@ -23,12 +23,12 @@ struct Device {
 
 impl Device {
     fn engine(&self) -> SyncEngine {
-        let provider = Box::new(LocalFolderSync::open(&self.remote).unwrap());
+        let provider = Box::new(LocalFolderSync::open(&self.remote, &self.book.root).unwrap());
         let actor = actor_id_for(self.book.root.as_path()).unwrap();
         SyncEngine::new(self.book.root.clone(), provider, actor, &self.cfg)
     }
     fn human_readable_engine(&self) -> SyncEngine {
-        let provider = Box::new(LocalFolderSync::open(&self.remote).unwrap());
+        let provider = Box::new(LocalFolderSync::open(&self.remote, &self.book.root).unwrap());
         let actor = actor_id_for(self.book.root.as_path()).unwrap();
         SyncEngine::new_human_readable_remote(
             self.book.root.clone(),
@@ -48,7 +48,7 @@ impl Device {
     }
     /// The fragment-aware double over this device's remote, for a test to set hooks on.
     fn indexed_provider(&self) -> IndexedLocalFolderSync {
-        IndexedLocalFolderSync::open(&self.remote).unwrap()
+        IndexedLocalFolderSync::open(&self.remote, &self.book.root).unwrap()
     }
     fn indexed_engine_over(&self, provider: IndexedLocalFolderSync) -> SyncEngine {
         let actor = actor_id_for(self.book.root.as_path()).unwrap();

@@ -50,7 +50,7 @@ pub fn sync_to_local_folder(book: &Book, remote_path: &str) -> CoreResult<SyncRe
         ));
     }
     sync::refuse_sync_folder_overlapping_book(&book.root, std::path::Path::new(remote_path))?;
-    let provider = Box::new(LocalFolderSync::open(remote_path)?);
+    let provider = Box::new(LocalFolderSync::open(remote_path, &book.root)?);
     let actor = sync::actor_id_for(&book.root)?;
     let report = SyncEngine::new(book.root.clone(), provider, actor, &book.config.sync).sync()?;
     // A pull may have written new note files; rebuild the id index so they resolve.

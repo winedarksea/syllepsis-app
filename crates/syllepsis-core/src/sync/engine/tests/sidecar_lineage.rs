@@ -202,7 +202,7 @@ fn a_failed_remote_sidecar_read_defers_the_lost_sidecar_to_the_next_pass() {
     let failing = SyncEngine::new(
         a.book.root.clone(),
         Box::new(FailingGetRemote {
-            inner: LocalFolderSync::open(&a.remote).unwrap(),
+            inner: LocalFolderSync::open(&a.remote, &a.book.root).unwrap(),
             failing_path: sidecar_rel,
         }),
         actor_id_for(a.book.root.as_path()).unwrap(),

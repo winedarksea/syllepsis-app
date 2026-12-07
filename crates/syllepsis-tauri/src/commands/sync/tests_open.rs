@@ -112,8 +112,8 @@ fn opening_an_existing_local_copy_with_sync_enabled_runs_the_engine() {
     fs::create_dir_all(&remote_dir).unwrap();
 
     let outcome = sync_existing_local_book_on_open(&book, Arc::new(NoLocalApplyGate), || {
-        let remote =
-            syllepsis_core::sync::LocalFolderSync::open(&remote_dir).map_err(|e| e.to_string())?;
+        let remote = syllepsis_core::sync::LocalFolderSync::open(&remote_dir, &book.root)
+            .map_err(|e| e.to_string())?;
         Ok(Box::new(remote) as Box<dyn SyncProvider>)
     })
     .unwrap();
@@ -177,8 +177,8 @@ fn cloud_download_writes_nested_files_inside_the_local_notebook_folder() {
 
 fn sync_on_open_with_folder_remote(book: &Book, remote_dir: &Path) -> OpenTimeSyncOutcome {
     sync_existing_local_book_on_open(book, Arc::new(NoLocalApplyGate), || {
-        let remote =
-            syllepsis_core::sync::LocalFolderSync::open(remote_dir).map_err(|e| e.to_string())?;
+        let remote = syllepsis_core::sync::LocalFolderSync::open(remote_dir, &book.root)
+            .map_err(|e| e.to_string())?;
         Ok(Box::new(remote) as Box<dyn SyncProvider>)
     })
     .unwrap()
@@ -372,8 +372,8 @@ fn open_time_git_exclusion_refresh_runs_inside_the_local_apply_gate() {
     });
 
     let outcome = sync_existing_local_book_on_open(&book, gate.clone(), || {
-        let remote =
-            syllepsis_core::sync::LocalFolderSync::open(&remote_dir).map_err(|e| e.to_string())?;
+        let remote = syllepsis_core::sync::LocalFolderSync::open(&remote_dir, &book.root)
+            .map_err(|e| e.to_string())?;
         Ok(Box::new(remote) as Box<dyn SyncProvider>)
     })
     .unwrap();

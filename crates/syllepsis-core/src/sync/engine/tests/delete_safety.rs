@@ -49,7 +49,7 @@ impl SyncProvider for EditDuringListRemote {
 
 fn engine_editing_during_list(device: &Device, file: PathBuf, contents: String) -> SyncEngine {
     let provider = EditDuringListRemote {
-        inner: LocalFolderSync::open(&device.remote).unwrap(),
+        inner: LocalFolderSync::open(&device.remote, &device.book.root).unwrap(),
         during_list: Box::new(move || std::fs::write(&file, &contents).unwrap()),
     };
     let actor = actor_id_for(device.book.root.as_path()).unwrap();
@@ -70,7 +70,7 @@ fn missing_remote_root_fails_the_pass_and_keeps_every_note() {
     let engine = a.engine(); // opened while the folder is still mounted
     std::fs::remove_dir_all(&a.remote).unwrap(); // ...then the drive goes away
     assert!(engine.sync().is_err());
-    assert!(LocalFolderSync::open(&a.remote).is_err());
+    assert!(LocalFolderSync::open(&a.remote, &a.book.root).is_err());
     assert!(
         !a.remote.exists(),
         "opening must not create a stand-in folder"
@@ -101,7 +101,7 @@ fn empty_remote_with_prior_sync_state_refuses_the_whole_pass() {
 /// An engine for `device` whose remote is `remote_folder` instead of the device's usual one. The
 /// folder provider's name (and so its sync state) does not depend on the folder.
 fn engine_for_folder(device: &Device, remote_folder: &Path) -> SyncEngine {
-    let provider = Box::new(LocalFolderSync::open(remote_folder).unwrap());
+    let provider = Box::new(LocalFolderSync::open(remote_folder, &device.book.root).unwrap());
     let actor = actor_id_for(device.book.root.as_path()).unwrap();
     SyncEngine::new(device.book.root.clone(), provider, actor, &device.cfg)
 }

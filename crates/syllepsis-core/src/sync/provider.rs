@@ -17,6 +17,7 @@ pub use crate::sync::remote_fingerprint::{
     DeleteOutcome, PutOutcome, PutReceipt, RemoteExpectation, RemoteFingerprint,
 };
 use crate::sync::state::SyncState;
+use crate::sync::walk::SkippedSyncPath;
 
 /// An opaque per-file revision token (an etag, a Drive version id, a git blob sha, or — for the
 /// local-folder provider — a content hash). The engine compares these for *equality only*; it
@@ -50,6 +51,10 @@ pub struct RemoteListing {
     /// Cloud-index fragments that could not be used (unreadable, unparseable, another book's).
     /// Skipping them only costs downloads: no revision is trusted without a fingerprint match.
     pub unreadable_index_fragments: Vec<UnreadableIndexFragment>,
+    /// Remote symlinks the listing did not follow (see [`walk`](super::walk)). The engine leaves
+    /// paths under them out of the pass on both sides, so nothing is pulled through them and the
+    /// files they hide are not mistaken for remote deletions.
+    pub skipped_paths: Vec<SkippedSyncPath>,
 }
 
 impl RemoteListing {
@@ -58,6 +63,7 @@ impl RemoteListing {
         RemoteListing {
             entries,
             unreadable_index_fragments: Vec::new(),
+            skipped_paths: Vec::new(),
         }
     }
 }

@@ -36,6 +36,8 @@ enum ConcurrentChangeTiming {
 
 pub(crate) struct IndexedLocalFolderSync {
     root: PathBuf,
+    /// As for the plain folder provider: no write or delete may resolve into the book.
+    canonical_book_root: PathBuf,
     /// File bodies fetched (fragments are read out of band and not counted): the bandwidth metric.
     get_count: Arc<AtomicUsize>,
     fail_next_publish: Arc<AtomicBool>,
@@ -46,11 +48,15 @@ pub(crate) struct IndexedLocalFolderSync {
 }
 
 impl IndexedLocalFolderSync {
-    pub(crate) fn open(root: impl Into<PathBuf>) -> CoreResult<IndexedLocalFolderSync> {
+    pub(crate) fn open(
+        root: impl Into<PathBuf>,
+        book_root: &Path,
+    ) -> CoreResult<IndexedLocalFolderSync> {
         let root = root.into();
         std::fs::create_dir_all(&root)?;
         Ok(IndexedLocalFolderSync {
             root,
+            canonical_book_root: book_root.canonicalize()?,
             get_count: Arc::new(AtomicUsize::new(0)),
             fail_next_publish: Arc::new(AtomicBool::new(false)),
             concurrent_change: Mutex::new(None),
@@ -170,7 +176,13 @@ impl SyncProvider for IndexedLocalFolderSync {
         expected: &RemoteExpectation,
     ) -> CoreResult<PutOutcome> {
         self.run_concurrent_change(path, ConcurrentChangeTiming::BeforePut);
-        let mut outcome = put_folder_file_if_unchanged(&self.full(path), path, bytes, expected)?;
+        let mut outcome = put_folder_file_if_unchanged(
+            &self.full(path),
+            path,
+            bytes,
+            expected,
+            &self.canonical_book_root,
+        )?;
         if let PutOutcome::Written(receipt) = &mut outcome {
             // Like a OneDrive write response, this stat describes our bytes: only this double's
             // hooks write the folder concurrently, and they run after it.
@@ -187,7 +199,7 @@ impl SyncProvider for IndexedLocalFolderSync {
         path: &str,
         expected: &RemoteExpectation,
     ) -> CoreResult<DeleteOutcome> {
-        delete_folder_file_if_unchanged(&self.full(path), path, expected)
+        delete_folder_file_if_unchanged(&self.full(path), path, expected, &self.canonical_book_root)
     }
 
     fn publish_index(
