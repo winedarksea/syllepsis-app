@@ -9,7 +9,7 @@ use syllepsis_core::app::dto::NoteDto;
 use syllepsis_core::id::NoteId;
 use syllepsis_core::model::PriorKind;
 use syllepsis_core::search::CategoryPrivacyFlags;
-use syllepsis_core::storage::NoteStore;
+use syllepsis_core::storage::{Book, NoteStore};
 
 use crate::book_lock::with_book;
 use crate::state::{AppState, CacheScope};
@@ -36,7 +36,7 @@ pub(crate) fn placement_suggestions_off_lock(
     state: &AppState,
     ids: &[String],
 ) -> Result<Vec<app::PlacementSuggestions>, String> {
-    let (book_root, job) = with_book!(state, book, {
+    let (book_root, mut job) = with_book!(state, book, {
         let job = state
             .search_cache
             .prepare_placement_suggestions(book, ids)
@@ -55,6 +55,7 @@ pub(crate) fn placement_suggestions_off_lock(
             .current_corpus_membership(book)
             .map_err(|e| e.to_string())?;
         let category_privacy = CategoryPrivacyFlags::for_book(book).map_err(|e| e.to_string())?;
+        state.search_cache.keep_placement_positions(&job);
         Ok(membership.retain_in_placement_suggestions(suggestions, &category_privacy))
     })
 }
@@ -71,6 +72,10 @@ pub struct InsertNoteAfterResult {
 
 /// Put note `id` directly after `after_id`, moving `after_id`'s former successors to follow it.
 /// The caller saves any unsaved editor text first: this writes the note from disk.
+///
+/// `anchor_from_suggestion`: the anchor came from `placement_suggestions` rather than the user's
+/// own pick, so it must still be in the default search corpus (it may have been hidden, excluded
+/// or PIN-locked since). A note the user picks from the full list may legitimately be hidden.
 #[tauri::command]
 pub fn insert_note_after(
     app_handle: AppHandle,
@@ -78,8 +83,12 @@ pub fn insert_note_after(
     id: String,
     after_id: String,
     kind: PriorKind,
+    anchor_from_suggestion: Option<bool>,
 ) -> Result<InsertNoteAfterResult, String> {
     with_book!(state, book, {
+        if anchor_from_suggestion.unwrap_or(false) {
+            refuse_gated_suggested_anchor(book, &after_id)?;
+        }
         let result = insert_note_after_in_book(book, &id, &after_id, kind)?;
         let mut changed_note_ids = vec![result.note.id.clone()];
         changed_note_ids.extend(result.repositioned_note_ids.iter().cloned());
@@ -114,8 +123,27 @@ pub fn add_note_category(
     })
 }
 
+/// A suggested anchor that left the default search corpus since it was suggested is refused, so
+/// accepting a stale suggestion never sorts a note next to a now-private one.
+pub(crate) fn refuse_gated_suggested_anchor(book: &Book, after_id: &str) -> Result<(), String> {
+    let after_note_id = NoteId::parse(after_id).map_err(|e| e.to_string())?;
+    let anchor = book
+        .store
+        .read_note(&after_note_id)
+        .map_err(|e| e.to_string())?;
+    let category_privacy = CategoryPrivacyFlags::for_book(book).map_err(|e| e.to_string())?;
+    if category_privacy.note_is_searchable_by_default(&anchor) {
+        return Ok(());
+    }
+    Err(
+        "the suggested note is no longer visible (hidden, locked or excluded from search); \
+         choose where to place this note from the list"
+            .to_string(),
+    )
+}
+
 pub(crate) fn insert_note_after_in_book(
-    book: &syllepsis_core::storage::Book,
+    book: &Book,
     id: &str,
     after_id: &str,
     kind: PriorKind,

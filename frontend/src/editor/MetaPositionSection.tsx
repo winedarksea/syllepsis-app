@@ -72,7 +72,8 @@ export function MetaPositionSection({
     try {
       if (!(await saveBeforePlacement())) return;
       const kind: PriorKind = note.prior?.kind ?? 'new_paragraph';
-      const result = await placementApi.insertNoteAfter(note.id, afterId, kind);
+      const anchorFromSuggestion = anchors.some((anchor) => anchor.note_id === afterId);
+      const result = await placementApi.insertNoteAfter(note.id, afterId, kind, anchorFromSuggestion);
       // Only the placement is taken from the server copy. The editor applies it to its current
       // note: `note` here predates the save above, and its body would be a stale save baseline.
       onPersistedPlacement({ prior: result.note.prior, updated: result.note.metadata.dates.updated });

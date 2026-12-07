@@ -58,7 +58,10 @@ pub fn placement_suggestions(
     book: &Book,
     note_ids: &[String],
 ) -> CoreResult<Vec<PlacementSuggestions>> {
-    Ok(cache.prepare_placement_suggestions(book, note_ids)?.run())
+    let mut job = cache.prepare_placement_suggestions(book, note_ids)?;
+    let suggestions = job.run();
+    cache.keep_placement_positions(&job);
+    Ok(suggestions)
 }
 
 /// Everything the ranking reads, all snapshots so it can run with no lock held.

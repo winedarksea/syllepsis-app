@@ -14,6 +14,9 @@ import type { PlacementSuggestions } from '../types/placement';
 const NOTE_UPDATED_EVENT = 'note-updated';
 /** Embedding a batch sends one event per note: refetch at most this often. */
 export const PLACEMENT_SUGGESTION_REFRESH_THROTTLE_MS = 5_000;
+/** Most ids per call: within the server's `placement.suggestion_batch_note_limit` (100 by
+ * default), and one Notebox page, so a refetch of many visible cards is split into pages. */
+export const PLACEMENT_SUGGESTION_REQUEST_PAGE_SIZE = 30;
 /** One automatic retry after a failed page; later failures wait for the next page or change. */
 export const PLACEMENT_SUGGESTION_RETRY_DELAY_MS = 3_000;
 
@@ -84,29 +87,33 @@ export function usePlacementSuggestions(visibleNotes: NoteDto[]) {
   useEffect(() => {
     const requestedNoteIds = requestedNoteIdsRef.current;
     const generation = generationRef.current;
-    const pageNoteIds = visibleNotes
+    const requestPage = (pageNoteIds: string[]) => {
+      pageNoteIds.forEach((id) => requestedNoteIds.add(id));
+      placementApi.placementSuggestions(pageNoteIds)
+        .then((page) => {
+          if (!mountedRef.current || generation !== generationRef.current) return;
+          retryUsedRef.current = false;
+          setSuggestionsByNoteId((previous) => {
+            const next = new Map(previous);
+            page.forEach((entry) => next.set(entry.note_id, entry));
+            return next;
+          });
+        })
+        .catch(() => {
+          if (generation !== generationRef.current) return;
+          // Asked again on the next page or change, and once after a delay.
+          pageNoteIds.forEach((id) => requestedNoteIds.delete(id));
+          if (retryUsedRef.current) return;
+          retryUsedRef.current = true;
+          schedule(() => setRequestRound((round) => round + 1), PLACEMENT_SUGGESTION_RETRY_DELAY_MS);
+        });
+    };
+    const unrequestedNoteIds = visibleNotes
       .filter((note) => wantsPlacementSuggestion(note) && !requestedNoteIds.has(note.id))
       .map((note) => note.id);
-    if (pageNoteIds.length === 0) return;
-    pageNoteIds.forEach((id) => requestedNoteIds.add(id));
-    placementApi.placementSuggestions(pageNoteIds)
-      .then((page) => {
-        if (!mountedRef.current || generation !== generationRef.current) return;
-        retryUsedRef.current = false;
-        setSuggestionsByNoteId((previous) => {
-          const next = new Map(previous);
-          page.forEach((entry) => next.set(entry.note_id, entry));
-          return next;
-        });
-      })
-      .catch(() => {
-        if (generation !== generationRef.current) return;
-        // Asked again on the next page or change, and once after a delay.
-        pageNoteIds.forEach((id) => requestedNoteIds.delete(id));
-        if (retryUsedRef.current) return;
-        retryUsedRef.current = true;
-        schedule(() => setRequestRound((round) => round + 1), PLACEMENT_SUGGESTION_RETRY_DELAY_MS);
-      });
+    for (let start = 0; start < unrequestedNoteIds.length; start += PLACEMENT_SUGGESTION_REQUEST_PAGE_SIZE) {
+      requestPage(unrequestedNoteIds.slice(start, start + PLACEMENT_SUGGESTION_REQUEST_PAGE_SIZE));
+    }
   }, [visibleNotes, requestRound, schedule]);
 
   const forgetSuggestion = useCallback((noteId: string) => {

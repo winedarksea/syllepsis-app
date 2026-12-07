@@ -88,9 +88,20 @@ describe('MergePreviewDialog', () => {
           via_category: 'diary', message: "Hidden, from 'Source note' via category 'diary'",
         }],
       },
-      successor_repoints: [{
-        note_id: 'follower', note_title: 'Follower note', source_note_id: 'source', new_prior: { note: 'target' },
-      }],
+      successor_repoints: [
+        {
+          note_id: 'follower', note_title: 'Follower note', title_withheld: false, hidden_by_categories: [],
+          source_note_id: 'source', new_prior: { note: 'target' },
+        },
+        {
+          note_id: 'private-follower', note_title: '', title_withheld: true, hidden_by_categories: ['diary'],
+          source_note_id: 'source', new_prior: { note: 'target' },
+        },
+        {
+          note_id: 'locked-follower', note_title: '', title_withheld: true, hidden_by_categories: [],
+          source_note_id: 'source', new_prior: { note: 'target' },
+        },
+      ],
     }));
     renderPreview();
 
@@ -98,7 +109,11 @@ describe('MergePreviewDialog', () => {
     expect(mocks.prepareMerge).toHaveBeenCalledWith(REQUEST);
     expect(screen.getByText("Hidden, from 'Source note' via category 'diary'")).toBeTruthy();
     expect(screen.getByLabelText('Notes moved to the trash').textContent).toContain('Source note');
-    expect(screen.getByLabelText('Notes that move').textContent).toMatch(/Follower note.*after “Target note”/);
+    const moved = screen.getByLabelText('Notes that move').textContent ?? '';
+    expect(moved).toMatch(/Follower note.*after “Target note”/);
+    expect(moved).toContain('A note hidden by category diary follows');
+    expect(moved).toContain('A hidden note follows');
+    expect(moved).not.toContain('private-follower');
   });
 
   it('commits the edited text with the draft hashes and closes', async () => {

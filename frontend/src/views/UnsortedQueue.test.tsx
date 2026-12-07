@@ -207,7 +207,7 @@ describe('UnsortedQueue placement suggestions', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Accept' }));
 
     await waitFor(() => expect(screen.queryByText('Capture')).toBeNull());
-    expect(placementApi.insertNoteAfter).toHaveBeenCalledWith('capture', 'anchor', 'new_paragraph');
+    expect(placementApi.insertNoteAfter).toHaveBeenCalledWith('capture', 'anchor', 'new_paragraph', true);
     expect(placementApi.addNoteCategory).toHaveBeenCalledWith('capture', 'plumbing');
     expect(useStore.getState().editingNoteId).toBeNull();
     await waitFor(() => expect(useStore.getState().unsortedCount).toBe(1));

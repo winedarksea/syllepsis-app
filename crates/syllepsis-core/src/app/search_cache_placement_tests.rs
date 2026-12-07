@@ -255,7 +255,7 @@ fn notes_gated_while_an_unlocked_job_ran_are_dropped_afterwards() {
         &["plumbing"],
     );
     let capture = add_embedded(&book, &cache, "", PLUMBING_VARIANT_TEXT, None, &[]);
-    let job = cache
+    let mut job = cache
         .prepare_placement_suggestions(&book, &[capture.id.to_string()])
         .unwrap();
     let suggestions = job.run();
@@ -269,4 +269,61 @@ fn notes_gated_while_an_unlocked_job_ran_are_dropped_afterwards() {
     let kept = membership.retain_in_placement_suggestions(suggestions, &category_privacy);
     assert!(kept[0].anchors.is_empty());
     assert_eq!(kept[0].category, None);
+}
+
+fn cache_holds_positions(cache: &SearchCorpusCache) -> bool {
+    cache
+        .lock_state()
+        .cached
+        .as_ref()
+        .is_some_and(|cached| cached.overlap.has_cached_positions())
+}
+
+#[test]
+fn positions_built_off_lock_are_kept_only_for_the_corpus_they_describe() {
+    let (_dir, book) = book();
+    write_category(&book, "plumbing", "Plumbing");
+    let cache = SearchCorpusCache::default();
+    add_embedded(
+        &book,
+        &cache,
+        "Sink",
+        PLUMBING_TEXT,
+        Some(PriorEdge::starts_category("plumbing")),
+        &[],
+    );
+    let capture = add_embedded(&book, &cache, "", PLUMBING_VARIANT_TEXT, None, &[]);
+    let ids = vec![capture.id.to_string()];
+
+    let mut job = cache.prepare_placement_suggestions(&book, &ids).unwrap();
+    job.run();
+    // A note changed while the job ran: its positions describe an older corpus.
+    add_embedded(&book, &cache, "Late", GARDEN_TEXT, None, &[]);
+    cache.engine(&book).unwrap();
+    cache.keep_placement_positions(&job);
+    assert!(!cache_holds_positions(&cache));
+
+    placement_suggestions(&cache, &book, &ids).unwrap();
+    assert!(cache_holds_positions(&cache));
+}
+
+#[test]
+fn a_batch_over_the_note_limit_is_refused() {
+    let (_dir, mut book) = book();
+    book.config.placement.suggestion_batch_note_limit = 2;
+    let cache = SearchCorpusCache::default();
+    let ids: Vec<String> = (0..3)
+        .map(|index| {
+            add_embedded(&book, &cache, &format!("N{index}"), GARDEN_TEXT, None, &[])
+                .id
+                .to_string()
+        })
+        .collect();
+    assert!(placement_suggestions(&cache, &book, &ids).is_err());
+    assert_eq!(
+        placement_suggestions(&cache, &book, &ids[..2])
+            .unwrap()
+            .len(),
+        2
+    );
 }

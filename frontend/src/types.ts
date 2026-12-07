@@ -249,7 +249,12 @@ export interface MergedPrivacy {
 /** A note that follows a merge source and will follow `new_prior` once the source is trashed. */
 export interface SuccessorRepoint {
   note_id: string;
+  /** Empty when `title_withheld`. */
   note_title: string;
+  /** A hidden, search-excluded or PIN-locked successor: show only that a hidden note moves. */
+  title_withheld: boolean;
+  /** Categories that hide the successor, for "Hidden by category X". */
+  hidden_by_categories: string[];
   /** The source it follows today. */
   source_note_id: string;
   new_prior: PriorRef;
@@ -1316,7 +1321,12 @@ export interface TrashPurgeOutcome {
   skipped_awaiting_confirmation_delay: string[];
   /** Notes whose pending lock removal became due and was applied by the sweep. */
   unlocked: string[];
+  /** Note files that could not be read during the purge (any of them may still be in trash). */
+  unreadable_note_file_count?: number;
 }
+
+/** `restore_note`: the restored note plus a notice (e.g. a restored merged source is not re-placed). */
+export type RestoredNote = NoteDto & { restore_notice: string | null };
 
 export interface PendingDeletion {
   id: string;

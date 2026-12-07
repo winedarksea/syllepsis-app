@@ -35,7 +35,9 @@ export function PlacementSuggestionLine({ noteId, suggestion, onAccepted }: Prop
         onAccepted(await placementApi.addNoteCategory(noteId, category!.name), []);
         return;
       }
-      const placed = await placementApi.insertNoteAfter(noteId, anchor.note_id, ACCEPTED_PLACEMENT_JOIN);
+      const placed = await placementApi.insertNoteAfter(
+        noteId, anchor.note_id, ACCEPTED_PLACEMENT_JOIN, true,
+      );
       if (!category) {
         onAccepted(placed.note, placed.warnings);
         return;

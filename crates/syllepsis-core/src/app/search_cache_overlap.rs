@@ -147,6 +147,11 @@ impl OverlapCacheEntry {
     }
 
     #[cfg(test)]
+    pub(super) fn has_cached_positions(&self) -> bool {
+        self.positions.is_some()
+    }
+
+    #[cfg(test)]
     pub(super) fn has_cached_scan_and_shingles(&self) -> bool {
         self.scan.is_some() && self.shingles.is_some() && self.notes_changed_since_scan.is_empty()
     }
@@ -173,27 +178,74 @@ impl OverlapCacheEntry {
         book: &Book,
         category_privacy: &CategoryPrivacyFlags,
     ) -> CoreResult<Arc<BookPositionIndex>> {
-        if let Some(positions) = &self.positions {
-            return Ok(Arc::clone(positions));
-        }
-        let mut book_view_notes = Vec::new();
-        let mut removed_notes = Vec::new();
-        for entry in self.book_order_notes.values() {
-            if entry.in_book_view {
-                book_view_notes.push(entry.note.clone());
-            } else {
-                removed_notes.push(entry.note.clone());
+        match self.positions_or_inputs(book, category_privacy)? {
+            BookPositions::Ready(positions) => Ok(positions),
+            BookPositions::ToBuild(inputs) => {
+                let positions = Arc::new(inputs.build());
+                self.positions = Some(Arc::clone(&positions));
+                Ok(positions)
             }
         }
-        let categories = book.store.categories()?;
-        let positions = Arc::new(BookPositionIndex::build(
-            book_view_notes,
-            &removed_notes,
-            categories,
+    }
+
+    /// The cached positions, or what building them needs (copied out, so the build can run with
+    /// no lock held; hand the result back with [`keep_positions`](Self::keep_positions)).
+    pub(super) fn positions_or_inputs(
+        &self,
+        book: &Book,
+        category_privacy: &CategoryPrivacyFlags,
+    ) -> CoreResult<BookPositions> {
+        if let Some(positions) = &self.positions {
+            return Ok(BookPositions::Ready(Arc::clone(positions)));
+        }
+        let mut inputs = BookPositionInputs {
+            category_privacy: category_privacy.clone(),
+            categories: book.store.categories()?,
+            ..BookPositionInputs::default()
+        };
+        for entry in self.book_order_notes.values() {
+            if entry.in_book_view {
+                inputs.book_view_notes.push(entry.note.clone());
+            } else {
+                inputs.removed_notes.push(entry.note.clone());
+            }
+        }
+        Ok(BookPositions::ToBuild(inputs))
+    }
+
+    /// Keep positions built off-lock. Callers check first that the corpus they were built for is
+    /// still the cached one (any note change replaces the snapshot and clears the positions).
+    pub(super) fn keep_positions(&mut self, positions: Arc<BookPositionIndex>) {
+        if self.positions.is_none() {
+            self.positions = Some(positions);
+        }
+    }
+}
+
+/// Book positions, cached or still to build.
+pub(super) enum BookPositions {
+    Ready(Arc<BookPositionIndex>),
+    ToBuild(BookPositionInputs),
+}
+
+/// Everything [`BookPositionIndex::build`] reads; text-free (book-order notes are stripped).
+#[derive(Default)]
+pub(super) struct BookPositionInputs {
+    book_view_notes: Vec<Note>,
+    removed_notes: Vec<Note>,
+    categories: Vec<crate::model::Category>,
+    category_privacy: CategoryPrivacyFlags,
+}
+
+impl BookPositionInputs {
+    pub(super) fn build(self) -> BookPositionIndex {
+        let category_privacy = self.category_privacy;
+        BookPositionIndex::build(
+            self.book_view_notes,
+            &self.removed_notes,
+            self.categories,
             |name| category_privacy.hides_category(name),
-        ));
-        self.positions = Some(Arc::clone(&positions));
-        Ok(positions)
+        )
     }
 }
 

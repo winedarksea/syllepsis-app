@@ -82,6 +82,26 @@ describe('TrashView', () => {
     await waitFor(() => expect(apiMocks.restoreNote).toHaveBeenCalledWith('n1'));
   });
 
+  it('shows the restore notice for a restored merged source', async () => {
+    apiMocks.restoreNote.mockResolvedValue({ restore_notice: 'It was merged into Target; place it again.' });
+    render(<TrashView />);
+    await screen.findByText('Doomed Note');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Restore' }));
+
+    expect(await screen.findByText('Restored. It was merged into Target; place it again.')).toBeTruthy();
+  });
+
+  it('reports unreadable note files left by a purge', async () => {
+    apiMocks.purgeExpired.mockResolvedValue({ ...purgeOutcome(['n1']), unreadable_note_file_count: 2 });
+    render(<TrashView />);
+    await screen.findByText('Doomed Note');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Sweep now' }));
+
+    expect(await screen.findByText(/2 note files could not be read and were left alone/)).toBeTruthy();
+  });
+
   it('sweeps expired notes via purgeExpired', async () => {
     render(<TrashView />);
     await screen.findByText('Doomed Note');

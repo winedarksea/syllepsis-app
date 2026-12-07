@@ -2,7 +2,7 @@
 // Each is shown before commit so nothing (inherited privacy, trashed notes, moved notes) happens
 // unseen.
 
-import type { MergeDraft, PriorRef } from '../../types';
+import type { MergeDraft, PriorRef, SuccessorRepoint } from '../../types';
 import { MERGE_EDITABLE_FIELDS, type MergeConflictNotice, type MergeEditableField } from './mergeDraftReconcile';
 
 type NoteLabelLookup = (noteId: string) => string;
@@ -43,6 +43,13 @@ function priorLabel(prior: PriorRef, noteLabel: NoteLabelLookup): string {
   return 'note' in prior ? `after “${noteLabel(prior.note)}”` : `at the start of “${prior.category}”`;
 }
 
+/** A private successor's title is withheld by core: never look it up locally either. */
+function withheldRepointLabel(repoint: SuccessorRepoint): string {
+  return repoint.hidden_by_categories.length > 0
+    ? `A note hidden by category ${repoint.hidden_by_categories.join(', ')}`
+    : 'A hidden note';
+}
+
 export function MergeRepointsSection({ draft, noteLabel }: { draft: MergeDraft; noteLabel: NoteLabelLookup }) {
   if (draft.successor_repoints.length === 0) return null;
   return (
@@ -51,7 +58,10 @@ export function MergeRepointsSection({ draft, noteLabel }: { draft: MergeDraft; 
       <ul role="list">
         {draft.successor_repoints.map((repoint) => (
           <li key={repoint.note_id}>
-            “{repoint.note_title || noteLabel(repoint.note_id)}” follows “{noteLabel(repoint.source_note_id)}”
+            {repoint.title_withheld
+              ? withheldRepointLabel(repoint)
+              : `“${repoint.note_title || noteLabel(repoint.note_id)}”`}
+            {' '}follows “{noteLabel(repoint.source_note_id)}”
             {' '}today and will sit {priorLabel(repoint.new_prior, noteLabel)}.
           </li>
         ))}

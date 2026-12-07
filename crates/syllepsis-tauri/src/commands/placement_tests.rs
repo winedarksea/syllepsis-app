@@ -74,3 +74,17 @@ fn insert_note_after_reports_the_moved_successors_and_refuses_a_loop() {
     )
     .is_err());
 }
+
+#[test]
+fn a_suggested_anchor_that_became_hidden_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let book = Book::create(dir.path().join("book"), "Placement").unwrap();
+    let mut anchor = book.new_note(ObjectType::Note, "Anchor").unwrap();
+    anchor.prior = Some(PriorEdge::starts_category("plumbing"));
+    book.save_note(&anchor).unwrap();
+    assert!(refuse_gated_suggested_anchor(&book, anchor.id.as_str()).is_ok());
+
+    anchor.metadata.lifecycle.hidden = true;
+    book.save_note(&anchor).unwrap();
+    assert!(refuse_gated_suggested_anchor(&book, anchor.id.as_str()).is_err());
+}

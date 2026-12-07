@@ -123,7 +123,7 @@ describe('MetaPanel position placement', () => {
 
     await waitFor(() => expect(onPersistedPlacement).toHaveBeenCalled());
     expect(saveBeforeLockChange).toHaveBeenCalled();
-    expect(placementApi.insertNoteAfter).toHaveBeenCalledWith('note-1', 'anchor', 'new_paragraph');
+    expect(placementApi.insertNoteAfter).toHaveBeenCalledWith('note-1', 'anchor', 'new_paragraph', true);
     // Only the placement: the server copy's text never reaches the editor.
     expect(onPersistedPlacement).toHaveBeenCalledWith({
       prior: { target: { note: 'anchor' }, kind: 'new_paragraph' },
@@ -159,7 +159,7 @@ describe('MetaPanel position placement', () => {
 
     fireEvent.change(picker, { target: { value: 'untitled' } });
     await waitFor(() => expect(placementApi.insertNoteAfter).toHaveBeenCalledWith(
-      'note-1', 'untitled', 'new_paragraph',
+      'note-1', 'untitled', 'new_paragraph', false,
     ));
     expect(await screen.findByText('one successor could not be moved')).toBeTruthy();
   });

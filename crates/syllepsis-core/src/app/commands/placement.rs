@@ -99,9 +99,14 @@ pub fn insert_note_after(
     Ok(placement)
 }
 
-/// Tag a note with `category_name` (accepting a placement suggestion). Reads the note from disk
-/// and changes only its category list, so a client's stale copy of the note can't overwrite its
-/// text. Already tagged: nothing is written.
+/// Tag a note with `category_name` (accepting a placement suggestion). Refuses a category the API
+/// may not name (hidden, hiding its notes, or excluded from search): suggestions never offer one,
+/// and tagging with it would hide or exclude the note as a side effect.
+///
+/// The edit goes through [`update_note`](super::update_note) built from the stored note with only
+/// the category list changed, so it gets the same category declaration, artifact purge and
+/// PIN-lock protections as an editor save, and a client's stale copy can't overwrite the text.
+/// Already tagged: nothing is written.
 pub fn add_note_category(
     book: &Book,
     note_id: &NoteId,
@@ -112,13 +117,25 @@ pub fn add_note_category(
             "'{category_name}' is not a category name (names are non-empty, without spaces)"
         )));
     }
-    let mut note = book.store.read_note(note_id)?;
-    if !note.categories.iter().any(|name| name == category_name) {
-        note.categories.push(category_name.to_string());
-        note.metadata.dates.updated = Utc::now();
-        book.save_note(&note)?;
+    let category_privacy = crate::app::search::category_privacy_flags(book)?;
+    if category_privacy.withholds_category_from_api(category_name) {
+        return Err(CoreError::InvalidBook(format!(
+            "#{category_name} is hidden or excluded from search; add it from the note's \
+             categories if you mean to"
+        )));
     }
-    Ok(NoteDto::from_note(&note))
+    let stored = book.store.read_note(note_id)?;
+    if stored.categories.iter().any(|name| name == category_name) {
+        return Ok(NoteDto::with_hidden_by_categories(
+            &stored,
+            &category_privacy,
+        ));
+    }
+    let mut edit = NoteDto::from_note(&stored);
+    edit.categories.push(category_name.to_string());
+    // The stored body is the baseline, so the CRDT reconcile sees no text change.
+    edit.baseline_body = Some(stored.body.clone());
+    super::update_note(book, edit)
 }
 
 fn prior_note_target(note: &Note) -> Option<&NoteId> {

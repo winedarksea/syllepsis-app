@@ -16,7 +16,7 @@ import type {
   CloudSyncProviderDescriptor, CloudSyncProviderStatus, CloudSyncConnectStart, CloudBookListing,
   SyncReport, DeleteCurrentBookReport,
   World, Overlay, LookupEntry, ResolvedLocation, CreateImageWorldRequest, WorldDeletionImpact,
-  LockMode, PolicyOverview, TrashPurgeOutcome,
+  LockMode, PolicyOverview, TrashPurgeOutcome, RestoredNote,
   PinLockStatus,
   ExportSpec, ExportPackResult, PackManifest, ImportPreview, ImportOptions, ImportReport,
   PublishReport, GitignoreReport,
@@ -224,7 +224,7 @@ export const api = {
   setCategoryExcludeFromPublish: (name: string, exclude: boolean) =>
     invoke<void>('set_category_exclude_from_publish', { name, exclude }),
   requestDeletion: (id: string) => invoke<NoteDto>('request_deletion', { id }),
-  restoreNote: (id: string) => invoke<NoteDto>('restore_note', { id }),
+  restoreNote: (id: string) => invoke<RestoredNote>('restore_note', { id }),
   purgeExpired: () => invoke<TrashPurgeOutcome>('purge_expired'),
   purgeAllTrash: () => invoke<TrashPurgeOutcome>('purge_all_trash'),
   deleteImageObjectNow: (id: string) => invoke<void>('delete_image_object_now', { id }),

@@ -26,7 +26,11 @@ function purgeNotice(verb: string, outcome: TrashPurgeOutcome): string {
   const keptBack = skipped > 0
     ? ` ${plural(skipped, 'locked note')} kept until the confirmation delay passes.`
     : '';
-  return `${verb} ${plural(outcome.purged.length, 'note')}.${keptBack}`;
+  const unreadable = outcome.unreadable_note_file_count ?? 0;
+  const unreadableNotice = unreadable > 0
+    ? ` ${plural(unreadable, 'note file')} could not be read and ${unreadable !== 1 ? 'were' : 'was'} left alone.`
+    : '';
+  return `${verb} ${plural(outcome.purged.length, 'note')}.${keptBack}${unreadableNotice}`;
 }
 
 export function TrashView() {
@@ -105,7 +109,10 @@ export function TrashView() {
             <div key={p.id} className="tv-row">
               <button className="tv-name" onClick={() => openEditor(p.id)}>{p.title || '(untitled)'}</button>
               <span className="tv-meta">purges {daysUntil(p.purge_at)}</span>
-              <button className="tv-undo" disabled={busy} onClick={() => act(() => api.restoreNote(p.id), 'Restored.')}>Restore</button>
+              <button className="tv-undo" disabled={busy} onClick={() => act(async () => {
+                const restored = await api.restoreNote(p.id);
+                setNotice(restored.restore_notice ? `Restored. ${restored.restore_notice}` : 'Restored.');
+              })}>Restore</button>
             </div>
           ))}
         </section>
