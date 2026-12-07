@@ -12,7 +12,8 @@ use super::{
 
 impl SemanticGraphCorpus {
     pub(super) fn embedding_coverage_fallback(&self, mode: GraphMode) -> GraphAnalysisResult {
-        let (positions, labels, outliers) = category_layout_for_notes(&self.notes);
+        let (positions, labels, outliers) =
+            category_layout_for_notes(&self.notes, &self.graph_config.layout_geometry);
         let clusters =
             cluster_descriptions(mode, &self.notes, &labels, &self.category_display_names);
         let nodes = self

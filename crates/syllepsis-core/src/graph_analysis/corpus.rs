@@ -64,7 +64,7 @@ impl SemanticGraphCorpus {
             category_display_names,
             provider_id,
             embedding_coverage,
-            graph_config: book.config.graph.clone(),
+            graph_config: book.config.graph.sanitized(),
         })
     }
 }

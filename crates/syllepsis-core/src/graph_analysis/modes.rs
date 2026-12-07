@@ -126,7 +126,11 @@ impl SemanticGraphCorpus {
             }
         };
         let requested_neighbors = if request.automatic_cluster_defaults {
-            automatic_neighbor_count(request.mode, embedded_count)
+            automatic_neighbor_count(
+                request.mode,
+                embedded_count,
+                &self.graph_config.automatic_layout,
+            )
         } else if request.umap_neighbors == 0 {
             default_neighbors
         } else {
@@ -157,7 +161,7 @@ impl SemanticGraphCorpus {
                     umap_epochs,
                 )?;
                 let requested_k = if request.automatic_cluster_defaults {
-                    automatic_theme_count(embedded_count)
+                    automatic_theme_count(embedded_count, &self.graph_config.automatic_layout)
                 } else {
                     request.kmeans_k
                 };
@@ -170,7 +174,11 @@ impl SemanticGraphCorpus {
                 let optional_labels: Vec<Option<usize>> =
                     labels.iter().copied().map(Some).collect();
                 Ok((
-                    ensure_useful_cluster_layout(positions, &optional_labels),
+                    ensure_useful_cluster_layout(
+                        positions,
+                        &optional_labels,
+                        &self.graph_config.layout_geometry,
+                    ),
                     optional_labels,
                     vec![false; embedded_count],
                 ))
@@ -182,8 +190,11 @@ impl SemanticGraphCorpus {
                     requested_neighbors,
                     umap_epochs,
                 )?;
-                let mut labels =
-                    louvain_labels(&distances, requested_neighbors, request.louvain_resolution);
+                let mut labels = louvain_labels(
+                    &distances,
+                    requested_neighbors,
+                    semantic_layout.clamp_louvain_resolution(request.louvain_resolution),
+                );
                 if request.automatic_cluster_defaults
                     && embedded_count >= semantic_layout.louvain_kmeans_fallback_minimum_notes
                     && labels.iter().copied().collect::<HashSet<_>>().len() < 2
@@ -194,13 +205,17 @@ impl SemanticGraphCorpus {
                     // informative. Manual mode always exposes the raw Louvain parameters.
                     labels = deterministic_kmeans(
                         embedded_vectors,
-                        automatic_theme_count(embedded_count),
+                        automatic_theme_count(embedded_count, &self.graph_config.automatic_layout),
                     );
                 }
                 let optional_labels: Vec<Option<usize>> =
                     labels.iter().copied().map(Some).collect();
                 Ok((
-                    ensure_useful_cluster_layout(positions, &optional_labels),
+                    ensure_useful_cluster_layout(
+                        positions,
+                        &optional_labels,
+                        &self.graph_config.layout_geometry,
+                    ),
                     optional_labels,
                     vec![false; embedded_count],
                 ))
@@ -213,7 +228,10 @@ impl SemanticGraphCorpus {
                     umap_epochs,
                 )?;
                 let minimum_cluster_size = if request.automatic_cluster_defaults {
-                    automatic_minimum_cluster_size(embedded_count)
+                    automatic_minimum_cluster_size(
+                        embedded_count,
+                        &self.graph_config.automatic_layout,
+                    )
                 } else {
                     request.hdbscan_min_cluster_size
                 };
@@ -223,7 +241,11 @@ impl SemanticGraphCorpus {
                 )?;
                 let outliers = labels.iter().map(Option::is_none).collect();
                 Ok((
-                    ensure_useful_cluster_layout(positions, &labels),
+                    ensure_useful_cluster_layout(
+                        positions,
+                        &labels,
+                        &self.graph_config.layout_geometry,
+                    ),
                     labels,
                     outliers,
                 ))

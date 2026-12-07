@@ -5,6 +5,7 @@ use std::ops::RangeInclusive;
 
 use serde::{Deserialize, Serialize};
 
+use super::sanitize_within;
 use crate::config::validation::{require_within, ConfigValidationError};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -58,5 +59,21 @@ impl GraphUnembeddedPlacementConfig {
             require_within(setting, value, &Self::CANVAS_FRACTION_RANGE)?;
         }
         Ok(())
+    }
+
+    /// See `GraphConfig::sanitized`.
+    pub(super) fn sanitize(&mut self) {
+        let defaults = Self::default();
+        for (value, default) in [
+            (&mut self.peer_offset, defaults.peer_offset),
+            (&mut self.no_peer_lane_x, defaults.no_peer_lane_x),
+            (
+                &mut self.no_peer_lane_first_y,
+                defaults.no_peer_lane_first_y,
+            ),
+            (&mut self.no_peer_lane_step_y, defaults.no_peer_lane_step_y),
+        ] {
+            sanitize_within(value, &Self::CANVAS_FRACTION_RANGE, default);
+        }
     }
 }

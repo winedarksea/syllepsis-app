@@ -274,6 +274,10 @@ impl WeightedGraph for SimilarityGraph {
     }
 }
 
+/// Fixed seed ("SYLL") so the same corpus always yields the same communities.
+const LOUVAIN_SEED: u64 = 0x53594c4c;
+
+/// `resolution` arrives already clamped to `graph.semantic_layout`'s Louvain bounds.
 pub(super) fn louvain_labels(
     distances: &[Vec<f32>],
     requested_neighbors: usize,
@@ -307,11 +311,7 @@ pub(super) fn louvain_labels(
             })
             .collect(),
     };
-    renumber_labels(louvain_weighted_seeded(
-        &graph,
-        resolution.clamp(0.25, 2.0),
-        0x53594c4c,
-    ))
+    renumber_labels(louvain_weighted_seeded(&graph, resolution, LOUVAIN_SEED))
 }
 
 pub(super) fn hdbscan_labels(

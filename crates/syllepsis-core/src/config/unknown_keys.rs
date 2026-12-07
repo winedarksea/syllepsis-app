@@ -16,6 +16,8 @@ impl Config {
         self.search.extra = previous.search.extra.clone();
         self.graph.extra = previous.graph.extra.clone();
         self.graph.semantic_layout.extra = previous.graph.semantic_layout.extra.clone();
+        self.graph.automatic_layout.extra = previous.graph.automatic_layout.extra.clone();
+        self.graph.layout_geometry.extra = previous.graph.layout_geometry.extra.clone();
         self.graph.timeline_layout.extra = previous.graph.timeline_layout.extra.clone();
         self.graph.unembedded_note_placement.extra =
             previous.graph.unembedded_note_placement.extra.clone();

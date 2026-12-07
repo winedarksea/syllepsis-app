@@ -185,8 +185,7 @@ impl SemanticGraphCorpus {
                 boundaries.push(cursor);
                 cursor = next_bucket(cursor, granularity);
             }
-            // `_config.yaml` is not validated on book open; a hand-edited zero must not panic.
-            let stride = (boundaries.len() / timeline_layout.maximum_axis_ticks.max(1)).max(1);
+            let stride = (boundaries.len() / timeline_layout.maximum_axis_ticks).max(1);
             let ticks = boundaries
                 .iter()
                 .enumerate()
@@ -203,7 +202,7 @@ impl SemanticGraphCorpus {
             sorted.sort_unstable();
             let percentile = |q: f32| -> i64 {
                 let idx = ((sorted.len() - 1) as f32 * q).round() as usize;
-                sorted[idx.min(sorted.len() - 1)]
+                sorted[idx]
             };
             let focus_start_bucket = step_bucket_back(
                 floor_to_bucket(

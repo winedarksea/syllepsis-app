@@ -59,8 +59,8 @@ pub(super) fn place_timeline_collision_lanes<F: Fn(i64) -> f32>(
     } = inputs;
     let column_top_y = timeline_layout.column_top_y;
     let column_bottom_y = timeline_layout.column_bottom_y;
-    // `_config.yaml` is not validated on book open; a hand-edited zero must not divide by zero.
-    let minimum_lane_gap_axis_divisor = timeline_layout.minimum_lane_gap_axis_divisor.max(1);
+    // Never zero: the corpus holds a sanitized config.
+    let minimum_lane_gap_axis_divisor = timeline_layout.minimum_lane_gap_axis_divisor;
 
     let axis_span = (axis_end_ms - axis_start_ms).max(1);
     let minimum_lane_gap_ms = (axis_span / minimum_lane_gap_axis_divisor).max(MS_PER_HOUR);

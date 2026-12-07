@@ -26,6 +26,8 @@ mod tests_embedding_coverage;
 mod tests_graph_config;
 #[cfg(test)]
 mod tests_stale_vectors;
+#[cfg(test)]
+mod tests_timeline;
 mod timeline;
 mod timeline_buckets;
 mod types;
@@ -70,7 +72,8 @@ pub struct SemanticGraphCorpus {
     category_display_names: HashMap<String, String>,
     provider_id: String,
     embedding_coverage: GraphEmbeddingCoverage,
-    /// Snapshot of `book.config.graph`; it is part of `fingerprint`, so it never goes stale.
+    /// `book.config.graph.sanitized()`: the raw config is part of `fingerprint`, so this never goes
+    /// stale, and sanitizing keeps a hand-edited `_config.yaml` from panicking or stalling a layout.
     graph_config: GraphConfig,
 }
 

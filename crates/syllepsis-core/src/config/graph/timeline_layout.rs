@@ -5,7 +5,7 @@ use std::ops::RangeInclusive;
 
 use serde::{Deserialize, Serialize};
 
-use super::require_lower_bound_not_above_upper;
+use super::{require_lower_bound_not_above_upper, sanitize_bound_pair, sanitize_within};
 use crate::config::validation::{require_within, ConfigValidationError};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -168,5 +168,86 @@ impl GraphTimelineLayoutConfig {
             self.minimum_lane_gap_axis_divisor,
             &Self::LANE_GAP_AXIS_DIVISOR_RANGE,
         )
+    }
+
+    /// See `GraphConfig::sanitized`.
+    pub(super) fn sanitize(&mut self) {
+        let defaults = Self::default();
+        for (value, default) in [
+            (
+                &mut self.undated_lane_reserved_width,
+                defaults.undated_lane_reserved_width,
+            ),
+            (&mut self.undated_lane_x, defaults.undated_lane_x),
+            (&mut self.minimum_focus_width, defaults.minimum_focus_width),
+            (
+                &mut self.maximum_column_row_step,
+                defaults.maximum_column_row_step,
+            ),
+        ] {
+            sanitize_within(value, &Self::CANVAS_FRACTION_RANGE, default);
+        }
+        sanitize_bound_pair(
+            &mut self.focus_start_percentile,
+            &mut self.focus_end_percentile,
+            &Self::CANVAS_FRACTION_RANGE,
+            (
+                defaults.focus_start_percentile,
+                defaults.focus_end_percentile,
+            ),
+        );
+        sanitize_bound_pair(
+            &mut self.column_top_y,
+            &mut self.column_bottom_y,
+            &Self::CANVAS_FRACTION_RANGE,
+            (defaults.column_top_y, defaults.column_bottom_y),
+        );
+        for (value, default) in [
+            (
+                &mut self.axis_padding_buckets_before,
+                defaults.axis_padding_buckets_before,
+            ),
+            (
+                &mut self.axis_padding_buckets_after,
+                defaults.axis_padding_buckets_after,
+            ),
+            (
+                &mut self.focus_padding_buckets_before,
+                defaults.focus_padding_buckets_before,
+            ),
+            (
+                &mut self.focus_padding_buckets_after,
+                defaults.focus_padding_buckets_after,
+            ),
+        ] {
+            sanitize_within(value, &Self::PADDING_BUCKETS_RANGE, default);
+        }
+        sanitize_within(
+            &mut self.maximum_axis_ticks,
+            &Self::MAXIMUM_AXIS_TICKS_RANGE,
+            defaults.maximum_axis_ticks,
+        );
+        sanitize_bound_pair(
+            &mut self.day_granularity_below_span_days,
+            &mut self.month_granularity_below_span_days,
+            &Self::GRANULARITY_SPAN_DAYS_RANGE,
+            (
+                defaults.day_granularity_below_span_days,
+                defaults.month_granularity_below_span_days,
+            ),
+        );
+        sanitize_within(
+            &mut self.hour_granularity_below_span_days,
+            &Self::GRANULARITY_SPAN_DAYS_RANGE,
+            defaults.hour_granularity_below_span_days,
+        );
+        self.hour_granularity_below_span_days = self
+            .hour_granularity_below_span_days
+            .min(self.day_granularity_below_span_days);
+        sanitize_within(
+            &mut self.minimum_lane_gap_axis_divisor,
+            &Self::LANE_GAP_AXIS_DIVISOR_RANGE,
+            defaults.minimum_lane_gap_axis_divisor,
+        );
     }
 }
