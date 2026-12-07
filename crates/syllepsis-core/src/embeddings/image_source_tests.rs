@@ -126,3 +126,26 @@ fn a_same_length_rewrite_with_its_old_mtime_is_rehashed() {
         .unwrap();
     assert_ne!(cache.content_sha256(&path).unwrap(), before);
 }
+
+#[test]
+fn changed_asset_paths_map_to_their_picture_notes() {
+    let dir = tempfile::tempdir().unwrap();
+    let book = Book::create(dir.path().join("book"), "Test").unwrap();
+    let (red, red_path) = picture_note(&book, [200, 0, 0], 16, 16);
+    let (_blue, _) = picture_note(&book, [0, 0, 200], 16, 16);
+    let relative = |path: &std::path::Path| {
+        path.strip_prefix(&book.root)
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .replace('\\', "/")
+    };
+    let changed = BTreeSet::from([relative(&red_path), "notes/unrelated.png".to_string()]);
+    assert_eq!(
+        image_note_ids_for_asset_paths(&book, &changed).unwrap(),
+        vec![red.id]
+    );
+    assert!(image_note_ids_for_asset_paths(&book, &BTreeSet::new())
+        .unwrap()
+        .is_empty());
+}

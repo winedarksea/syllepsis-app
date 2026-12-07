@@ -15,7 +15,10 @@ pub(super) enum WatchedPathKind {
     EmbeddingSidecar,
     /// `_categories/*.md` or `_config.yaml`: changes what every note's flags and the config mean.
     BookWideFile,
-    /// Anything else (commentary, worlds, assets, book metadata): no watcher action.
+    /// An image or SVG file that may be a Picture/Drawing note's image (its `.uuid` sidecar is not:
+    /// re-pointing an id does not change the bytes an image vector describes).
+    TrackedAsset,
+    /// Anything else (commentary, worlds, book metadata): no watcher action.
     Other,
 }
 
@@ -50,6 +53,9 @@ pub(super) fn classify_book_relative_path(relative_path: &str) -> WatchedPathKin
         } else {
             WatchedPathKind::Other
         };
+    }
+    if syllepsis_core::sync::is_asset_path(relative_path) {
+        return WatchedPathKind::TrackedAsset;
     }
     // Mirrors the note scan: no reserved folder at any depth, no reserved top-level file.
     let folders = &components[..components.len() - 1];

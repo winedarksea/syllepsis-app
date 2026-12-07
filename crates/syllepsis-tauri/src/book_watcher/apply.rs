@@ -79,7 +79,10 @@ pub(crate) fn apply_external_changes(
         state.local_ai.invalidate_cached_books();
         requeue_stale_notes_off_lock(state, watched_book_root, models_root, stop_requested);
     } else {
-        for note_id in &resolution.changed_note_ids {
+        for note_id in resolution
+            .changed_note_ids
+            .union(&resolution.asset_changed_note_ids)
+        {
             queue_note_if_stale(state, watched_book_root, note_id);
         }
     }

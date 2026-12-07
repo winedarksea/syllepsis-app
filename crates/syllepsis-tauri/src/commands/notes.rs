@@ -411,8 +411,13 @@ pub fn save_drawing_svg(
     svg: String,
 ) -> Result<NoteDto, String> {
     with_book!(state, book, {
-        syllepsis_core::app::image_assets::save_drawing_svg(book, &note_id, &svg)
-            .map_err(|e| e.to_string())
+        let dto = syllepsis_core::app::image_assets::save_drawing_svg(book, &note_id, &svg)
+            .map_err(|e| e.to_string())?;
+        // The drawing's pixels are its image vector's source: re-embed, and drop cached
+        // vectors so search stops serving the old drawing's centroid meanwhile.
+        let _ = state.local_ai.enqueue_note(book, dto.id.clone(), false);
+        state.invalidate_derived_caches(CacheScope::for_note_ids([dto.id.as_str()]));
+        Ok(dto)
     })
 }
 

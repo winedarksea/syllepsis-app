@@ -10,7 +10,7 @@
 //! [`NoteImageExpectation::Unavailable`]: nothing is queued for it and a stored vector of the same
 //! asset is kept, because the bytes that would judge it are not here to look at.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -19,7 +19,10 @@ use std::time::SystemTime;
 use sha2::{Digest, Sha256};
 
 use crate::config::ImageEmbeddingConfig;
+use crate::error::CoreResult;
+use crate::id::NoteId;
 use crate::model::{Note, ObjectType};
+use crate::storage::{Book, NoteStore};
 use crate::sync::AssetRegistry;
 
 /// Bump when image preprocessing changes what the encoder sees for the same bytes and settings
@@ -219,6 +222,39 @@ impl ImageSourceResolver {
             }
         }
     }
+}
+
+/// The Picture/Drawing notes whose image is one of `changed_asset_paths` (book-relative, as the
+/// file watcher reports them), with one registry scan. A deleted asset maps to no note: its note
+/// then reads [`NoteImageExpectation::Unavailable`] and keeps its vector, so nothing is lost.
+pub fn image_note_ids_for_asset_paths(
+    book: &Book,
+    changed_asset_paths: &BTreeSet<String>,
+) -> CoreResult<Vec<NoteId>> {
+    if changed_asset_paths.is_empty() {
+        return Ok(Vec::new());
+    }
+    let registry = AssetRegistry::scan(&book.root)?;
+    let changed_uuids: BTreeSet<&str> = registry
+        .entries()
+        .filter(|(_, path)| changed_asset_paths.contains(*path))
+        .map(|(uuid, _)| uuid)
+        .collect();
+    if changed_uuids.is_empty() {
+        return Ok(Vec::new());
+    }
+    Ok(book
+        .store
+        .read_all_notes()?
+        .into_iter()
+        .filter(note_is_image_object)
+        .filter(|note| {
+            note.asset
+                .as_ref()
+                .is_some_and(|asset| changed_uuids.contains(asset.uuid.as_str()))
+        })
+        .map(|note| note.id)
+        .collect())
 }
 
 #[cfg(test)]

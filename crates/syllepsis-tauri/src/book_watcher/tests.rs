@@ -20,7 +20,7 @@ fn paths(relative_paths: &[&str]) -> BTreeSet<String> {
     relative_paths.iter().map(|path| path.to_string()).collect()
 }
 
-fn batch(relative_paths: &[&str]) -> EventBatch {
+pub(super) fn batch(relative_paths: &[&str]) -> EventBatch {
     EventBatch {
         relative_paths: paths(relative_paths),
         needs_full_rescan: false,
@@ -49,7 +49,7 @@ fn edit_externally(book: &Book, note: &Note, new_body: &str) -> String {
 }
 
 /// An open-book `AppState` whose worker never runs note jobs, so queued jobs stay inspectable.
-fn state_with_open_book(directory: &Path) -> AppState {
+pub(super) fn state_with_open_book(directory: &Path) -> AppState {
     let book = Book::create(directory.join("book"), "Watched")
         .unwrap()
         .with_models_root(directory.join("models"));
@@ -65,7 +65,7 @@ fn state_with_open_book(directory: &Path) -> AppState {
     state
 }
 
-fn book_root(state: &AppState) -> PathBuf {
+pub(super) fn book_root(state: &AppState) -> PathBuf {
     lock_book(&state.book).as_ref().unwrap().root.clone()
 }
 
@@ -110,10 +110,17 @@ fn classify_recognises_notes_sidecars_and_book_wide_files() {
         classify_book_relative_path("_config.yaml"),
         WatchedPathKind::BookWideFile
     );
+    for asset in ["assets/a.png", "drawings/sketch.SVG", "photo.jpeg"] {
+        assert_eq!(
+            classify_book_relative_path(asset),
+            WatchedPathKind::TrackedAsset,
+            "{asset}"
+        );
+    }
     for other in [
         "_commentary/x.md",
         "_book.md",
-        "assets/a.png",
+        "assets/a.png.uuid",
         "chapter/_worlds/w.md",
         // Review-queue dismissals: synced bookkeeping, never notes; the queue rereads them.
         "_review/duplicate_dismissals/01KVR92EBCQZQZ4ENNG2HJQ5KB_01KVR92EBCQZQZ4ENNG2HJQ5KC.json",

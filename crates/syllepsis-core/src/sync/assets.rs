@@ -119,7 +119,9 @@ fn sidecar_full_path(book_root: &Path, asset_rel: &str) -> CoreResult<std::path:
 }
 
 /// True if a book-relative path has an asset extension.
-fn is_asset(rel: &str) -> bool {
+/// Whether a book-relative path names a file that gets an asset id (by extension; `.uuid`
+/// sidecars themselves are not assets).
+pub fn is_asset(rel: &str) -> bool {
     rel.rsplit('.')
         .next()
         .map(|ext| ASSET_EXTENSIONS.contains(&ext.to_ascii_lowercase().as_str()))
