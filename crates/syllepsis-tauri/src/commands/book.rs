@@ -68,7 +68,7 @@ pub fn open_book(app: AppHandle, state: State<AppState>, path: String) -> Result
     let book_path = PathBuf::from(&path);
     let models_root = models_root(&app)?;
     let book = Book::open(&book_path)
-        .map(|book| book.with_models_root(models_root))
+        .map(|book| book.with_models_root(models_root.clone()))
         .map_err(|e| e.to_string())?;
     let info = BookInfo {
         name: book.metadata.name.clone(),
@@ -95,9 +95,12 @@ pub fn open_book(app: AppHandle, state: State<AppState>, path: String) -> Result
             tracing::warn!(error = %error, "search index prune on open failed");
         }
         let _ = syllepsis_core::app::image_assets::cleanup_stale_imports(book);
-        let _ = syllepsis_core::app::image_assets::delete_orphaned_assets(book);
-        let _ = state.local_ai.enqueue_all_stale(book, true);
     }
+    super::book_open_maintenance::spawn_deferred_open_maintenance(
+        &app,
+        book_path.clone(),
+        models_root,
+    );
     crate::book_watcher::start_for_open_book_or_log(&app);
     Ok(info)
 }

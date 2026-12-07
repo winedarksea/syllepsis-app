@@ -302,6 +302,9 @@ impl LocalAiWorker {
         note_id: &NoteId,
         expedite: bool,
     ) -> Result<(), String> {
+        if !syllepsis_core::onnx::ONNX_RUNTIME_COMPILED {
+            return Ok(());
+        }
         let has_any_embedding = layout::embedding_sidecar_path(&book.root, note_id).exists();
         let models_root = book
             .models_root()
@@ -344,6 +347,11 @@ impl LocalAiWorker {
         expedite: bool,
         stop_requested: &AtomicBool,
     ) -> Result<usize, String> {
+        // Without a runtime (Android builds) every queued job could only fail, and the sweep
+        // itself reads the whole book: skip it rather than pay for no work.
+        if !syllepsis_core::onnx::ONNX_RUNTIME_COMPILED {
+            return Ok(0);
+        }
         let notes = book
             .store
             .read_all_notes()
