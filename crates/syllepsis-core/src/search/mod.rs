@@ -19,8 +19,8 @@ pub mod overlap_lsh;
 pub mod overlap_scan;
 #[cfg(test)]
 pub(crate) mod overlap_test_support;
-pub mod results;
 pub mod parallel;
+pub mod results;
 pub mod rrf;
 pub mod semantic_corpus;
 pub mod shingles;

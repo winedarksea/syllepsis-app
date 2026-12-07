@@ -181,7 +181,7 @@ impl OverlapCacheEntry {
         match self.positions_or_inputs(book, category_privacy)? {
             BookPositions::Ready(positions) => Ok(positions),
             BookPositions::ToBuild(inputs) => {
-                let positions = Arc::new(inputs.build());
+                let positions = Arc::new((*inputs).build());
                 self.positions = Some(Arc::clone(&positions));
                 Ok(positions)
             }
@@ -210,7 +210,7 @@ impl OverlapCacheEntry {
                 inputs.removed_notes.push(entry.note.clone());
             }
         }
-        Ok(BookPositions::ToBuild(inputs))
+        Ok(BookPositions::ToBuild(Box::new(inputs)))
     }
 
     /// Keep positions built off-lock. Callers check first that the corpus they were built for is
@@ -225,7 +225,8 @@ impl OverlapCacheEntry {
 /// Book positions, cached or still to build.
 pub(super) enum BookPositions {
     Ready(Arc<BookPositionIndex>),
-    ToBuild(BookPositionInputs),
+    // Boxed: the inputs are large and the cached `Ready` case is the common one.
+    ToBuild(Box<BookPositionInputs>),
 }
 
 /// Everything [`BookPositionIndex::build`] reads; text-free (book-order notes are stripped).

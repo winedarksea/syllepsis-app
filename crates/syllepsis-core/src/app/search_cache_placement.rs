@@ -48,7 +48,7 @@ impl PlacementSuggestionJob {
     fn resolved_positions(&mut self) -> Arc<BookPositionIndex> {
         let positions = match &mut self.positions {
             BookPositions::Ready(positions) => return Arc::clone(positions),
-            BookPositions::ToBuild(inputs) => Arc::new(std::mem::take(inputs).build()),
+            BookPositions::ToBuild(inputs) => Arc::new((*std::mem::take(inputs)).build()),
         };
         self.positions = BookPositions::Ready(Arc::clone(&positions));
         self.built_positions = Some(Arc::clone(&positions));
