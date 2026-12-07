@@ -9,7 +9,7 @@ const DIMENSIONS: usize = 3;
 
 fn fingerprint(input_policy_version: &str) -> EmbeddingModelFingerprint {
     EmbeddingModelFingerprint {
-        model_id: "embeddinggemma-300m".into(),
+        model_id: "embeddinggemma-2".into(),
         model_revision: "abc".into(),
         quantization: "q4".into(),
         dimensions: DIMENSIONS,
@@ -37,6 +37,9 @@ fn sidecar_with_passages(passages: Vec<StoredPassage>) -> NoteEmbeddingSidecar {
     NoteEmbeddingSidecar::new(
         &note,
         fingerprint(INPUT_POLICY_VERSION),
+        &crate::embeddings::freshness::TextEmbeddingPolicy::from_config(
+            &crate::config::EmbeddingConfig::default(),
+        ),
         None,
         Some(Embedding::new(vec![0.0, 1.0, 0.0])),
     )
@@ -67,20 +70,17 @@ fn passage_set_round_trips_and_is_fresh_for_the_same_body() {
 }
 
 #[test]
-fn schema_one_file_decodes_without_passages_and_is_incompatible() {
-    let legacy = NoteEmbeddingSidecar::new(
-        &note(),
-        fingerprint("embeddinggemma-head-tail-v1"),
-        None,
-        Some(Embedding::new(vec![0.0, 1.0, 0.0])),
-    );
-    let mut bytes = encode(&legacy).unwrap();
-    // A schema-1 writer: version 1 and no passage-section marker.
+fn schema_one_file_is_a_retired_schema_and_a_future_one_is_unsupported() {
+    let mut bytes = encode(&sidecar_with_passages(Vec::new())).unwrap();
     bytes[8..12].copy_from_slice(&1u32.to_le_bytes());
-    assert_eq!(bytes.pop(), Some(0));
-    let decoded = decode_for_model_dimensions(&bytes, DIMENSIONS).unwrap();
-    assert!(decoded.passage_set.is_none());
-    assert!(!decoded.is_compatible_with(&fingerprint(INPUT_POLICY_VERSION)));
+    assert!(is_retired_schema_error(&decode(&bytes).unwrap_err()));
+    bytes[8..12].copy_from_slice(&(SIDECAR_SCHEMA_VERSION + 1).to_le_bytes());
+    let error = decode(&bytes).unwrap_err();
+    assert!(!is_retired_schema_error(&error));
+    assert!(
+        error.to_string().contains("unsupported schema version"),
+        "{error}"
+    );
 }
 
 #[test]
@@ -127,4 +127,16 @@ fn passage_vector_length_must_equal_the_model_dimensions() {
     let mut wide = passage(0, 5, [1.0, 0.0, 0.0]);
     wide.vector.values = vec![1, 2, 3, 4].into_boxed_slice();
     assert!(encode(&sidecar_with_passages(vec![wide])).is_err());
+}
+
+#[test]
+fn a_document_budget_change_stales_only_the_full_note_vector() {
+    let sidecar = sidecar_with_passages(vec![passage(0, 15, [1.0, 0.0, 0.0])]);
+    let note = note();
+    let mut config = crate::config::EmbeddingConfig::default();
+    config.max_document_tokens *= 2;
+    let doubled = crate::embeddings::freshness::TextEmbeddingPolicy::from_config(&config);
+    assert!(!sidecar.full_note_is_fresh(&note, &doubled));
+    assert!(sidecar.summary_is_fresh(&note));
+    assert!(sidecar.passage_set_is_fresh(&note, &doubled.passages));
 }

@@ -189,6 +189,21 @@ fn update_embedding_config_impl(
             manifest.hidden_size
         )));
     }
+    if embedding.max_document_tokens > manifest.max_context_tokens {
+        return Err(ConfigCommandError::failed(format!(
+            "embedding.max_document_tokens must be at most {} for {}",
+            manifest.max_context_tokens, manifest.id
+        )));
+    }
+    if let Some(vision) = &manifest.vision {
+        let budget = embedding.images.soft_token_budget;
+        if !vision.allowed_soft_token_budgets.contains(&budget) {
+            return Err(ConfigCommandError::failed(format!(
+                "embedding.images.soft_token_budget must be one of {:?} for {}",
+                vision.allowed_soft_token_budgets, manifest.id
+            )));
+        }
+    }
     let updated = update_book_config(
         state,
         expected,

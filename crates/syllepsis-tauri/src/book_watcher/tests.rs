@@ -27,7 +27,7 @@ pub(super) fn batch(relative_paths: &[&str]) -> EventBatch {
     }
 }
 
-fn saved_note(book: &Book, title: &str, configure: impl FnOnce(&mut Note)) -> Note {
+pub(super) fn saved_note(book: &Book, title: &str, configure: impl FnOnce(&mut Note)) -> Note {
     let mut note = book.new_note(ObjectType::Note, title).unwrap();
     note.body = format!("{title} body");
     configure(&mut note);
@@ -40,7 +40,7 @@ fn relative_note_path(book: &Book, note: &Note) -> String {
 }
 
 /// Rewrite the note's body the way another editor would: plain write, not through the store.
-fn edit_externally(book: &Book, note: &Note, new_body: &str) -> String {
+pub(super) fn edit_externally(book: &Book, note: &Note, new_body: &str) -> String {
     let relative_path = relative_note_path(book, note);
     let full_path = book.root.join(&relative_path);
     let content = std::fs::read_to_string(&full_path).unwrap();
@@ -110,10 +110,17 @@ fn classify_recognises_notes_sidecars_and_book_wide_files() {
         classify_book_relative_path("_config.yaml"),
         WatchedPathKind::BookWideFile
     );
+    for asset in ["assets/a.png", "drawings/sketch.SVG", "photo.jpeg"] {
+        assert_eq!(
+            classify_book_relative_path(asset),
+            WatchedPathKind::TrackedAsset,
+            "{asset}"
+        );
+    }
     for other in [
         "_commentary/x.md",
         "_book.md",
-        "assets/a.png",
+        "assets/a.png.uuid",
         "chapter/_worlds/w.md",
         // Review-queue dismissals: synced bookkeeping, never notes; the queue rereads them.
         "_review/duplicate_dismissals/01KVR92EBCQZQZ4ENNG2HJQ5KB_01KVR92EBCQZQZ4ENNG2HJQ5KC.json",

@@ -4,9 +4,13 @@
 //! source document, while SQLite is a disposable local projection. The binary format keeps the
 //! synced artifact compact and avoids YAML float churn.
 //!
-//! Schema 2 adds the per-paragraph passage set ([`super::sidecar_passages`]). A schema-1 file is
-//! still decoded (without passages): its input policy names v1, so it reads as incompatible and
-//! the note re-embeds once, quietly, rather than as an unreadable file warned about per note.
+//! Schema 2 adds the per-paragraph passage set ([`super::sidecar_passages`]); schema 3 the image
+//! vector of a Picture or Drawing note ([`super::sidecar_images`]). Schema 2 still decodes, with
+//! no image: a text note's file stays fresh, and an image note's reads as missing its image, so
+//! only image notes re-embed (their fresh text vectors are reused). Schema-1 files are
+//! no longer decoded: they predate EmbeddingGemma 2, whose fingerprint makes every older file
+//! incompatible anyway. Their decode error is recognizable ([`is_retired_schema_error`]) so
+//! readers treat them as an expected re-embed, not as corrupt files to warn about.
 
 use std::fs;
 use std::io::{Cursor, Read};
@@ -16,6 +20,11 @@ use chrono::Utc;
 use sha2::{Digest, Sha256};
 
 use crate::config::PassageConfig;
+use crate::embeddings::freshness::{EmbeddingFreshnessContext, TextEmbeddingPolicy};
+use crate::embeddings::image_source::NoteImageExpectation;
+use crate::embeddings::sidecar_images::{
+    read_image_embedding, validate_image_embedding, write_image_embedding, StoredImageEmbedding,
+};
 use crate::embeddings::sidecar_passages::{
     passage_body_hash, read_passage_set, validate_passage_set, write_passage_set, StoredPassageSet,
 };
@@ -25,11 +34,12 @@ use crate::model::Note;
 use crate::storage::atomic::write_atomic;
 
 const MAGIC: &[u8; 8] = b"SYLVEC01";
-pub const SIDECAR_SCHEMA_VERSION: u32 = 2;
-/// Schema 1 had no passage section; it is decoded so it can be recognized as an old model input
-/// policy instead of reported as corrupt.
-const LEGACY_SCHEMA_VERSION_WITHOUT_PASSAGES: u32 = 1;
-pub const INPUT_POLICY_VERSION: &str = "embeddinggemma-head-tail-v2-passages";
+pub const SIDECAR_SCHEMA_VERSION: u32 = 3;
+/// The oldest schema still decoded (it lacks the image section).
+const OLDEST_DECODED_SCHEMA_VERSION: u32 = 2;
+const SIDECAR_PARSE_CONTEXT: &str = "embedding sidecar";
+const RETIRED_SCHEMA_MESSAGE_PREFIX: &str = "retired schema version";
+pub const INPUT_POLICY_VERSION: &str = "embeddinggemma2-head-tail-v3-passages-images";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EmbeddingModelFingerprint {
@@ -53,14 +63,18 @@ pub struct NoteEmbeddingSidecar {
     pub model: EmbeddingModelFingerprint,
     pub summary: Option<StoredEmbedding>,
     pub full_note: Option<StoredEmbedding>,
-    /// Per-paragraph vectors (schema 2). `None` only for schema-1 files and test fixtures.
+    /// Per-paragraph vectors (schema 2). `None` only in test fixtures.
     pub passage_set: Option<StoredPassageSet>,
+    /// The note's image vector or unembeddable verdict (schema 3); `None` for a note without an
+    /// embeddable image, and for every schema-2 file.
+    pub image: Option<StoredImageEmbedding>,
 }
 
 impl NoteEmbeddingSidecar {
     pub fn new(
         note: &Note,
         model: EmbeddingModelFingerprint,
+        text_policy: &TextEmbeddingPolicy,
         summary: Option<Embedding>,
         full_note: Option<Embedding>,
     ) -> NoteEmbeddingSidecar {
@@ -78,12 +92,18 @@ impl NoteEmbeddingSidecar {
             full_note: full_note.map(|mut vector| {
                 vector.normalize();
                 StoredEmbedding {
-                    source_hash: full_note_source_hash(note),
+                    source_hash: full_note_source_hash(note, text_policy.max_document_tokens),
                     vector,
                 }
             }),
             passage_set: None,
+            image: None,
         }
+    }
+
+    pub fn with_image(mut self, image: Option<StoredImageEmbedding>) -> NoteEmbeddingSidecar {
+        self.image = image;
+        self
     }
 
     pub fn with_passage_set(mut self, passage_set: StoredPassageSet) -> NoteEmbeddingSidecar {
@@ -98,11 +118,29 @@ impl NoteEmbeddingSidecar {
             .is_some_and(|set| set.body_hash == passage_body_hash(&note.body, cfg))
     }
 
-    /// Every stored part describes the note's current text: nothing for the worker to redo.
-    pub fn is_fully_fresh(&self, note: &Note, cfg: &PassageConfig) -> bool {
+    /// Every stored part describes the note's current content: nothing for the worker to redo.
+    pub fn is_fully_fresh(&self, note: &Note, context: &EmbeddingFreshnessContext) -> bool {
         self.summary_is_fresh(note)
-            && self.full_note_is_fresh(note)
-            && self.passage_set_is_fresh(note, cfg)
+            && self.full_note_is_fresh(note, &context.text)
+            && self.passage_set_is_fresh(note, &context.text.passages)
+            && self.image_is_fresh(&context.image_expectation(note))
+    }
+
+    /// The stored image part matches what the note's image now is. An image whose bytes are not
+    /// here yet cannot be judged: a stored part of the same asset is kept as fresh, one of another
+    /// asset (the picture was replaced) is not.
+    pub fn image_is_fresh(&self, expected: &NoteImageExpectation) -> bool {
+        match expected {
+            NoteImageExpectation::NotApplicable => self.image.is_none(),
+            NoteImageExpectation::Unavailable { asset_uuid } => self
+                .image
+                .as_ref()
+                .is_none_or(|stored| &stored.asset_uuid == asset_uuid),
+            NoteImageExpectation::Available(source) => self
+                .image
+                .as_ref()
+                .is_some_and(|stored| stored.source_hash == source.source_hash),
+        }
     }
 
     pub fn is_compatible_with(&self, expected: &EmbeddingModelFingerprint) -> bool {
@@ -118,14 +156,14 @@ impl NoteEmbeddingSidecar {
             .is_some_and(|stored| stored.source_hash == summary_source_hash(note))
     }
 
-    pub fn full_note_is_fresh(&self, note: &Note) -> bool {
+    pub fn full_note_is_fresh(&self, note: &Note, text_policy: &TextEmbeddingPolicy) -> bool {
         let content_is_empty = note.body.trim().is_empty() && note.summary.trim().is_empty();
         if note.title.trim().is_empty() && content_is_empty {
             return self.full_note.is_none();
         }
-        self.full_note
-            .as_ref()
-            .is_some_and(|stored| stored.source_hash == full_note_source_hash(note))
+        self.full_note.as_ref().is_some_and(|stored| {
+            stored.source_hash == full_note_source_hash(note, text_policy.max_document_tokens)
+        })
     }
 }
 
@@ -133,13 +171,16 @@ pub fn summary_source_hash(note: &Note) -> [u8; 32] {
     hash_fields(&[note.title.as_bytes(), note.summary.as_bytes()])
 }
 
-pub fn full_note_source_hash(note: &Note) -> [u8; 32] {
+/// The full-note vector's inputs: title, content, and the token budget its head and tail were cut
+/// to, so a budget change re-embeds this vector (and only this one).
+pub fn full_note_source_hash(note: &Note, max_document_tokens: usize) -> [u8; 32] {
     let content = if note.body.trim().is_empty() {
         note.summary.as_bytes()
     } else {
         note.body.as_bytes()
     };
-    hash_fields(&[note.title.as_bytes(), content])
+    let budget = (max_document_tokens as u64).to_le_bytes();
+    hash_fields(&[note.title.as_bytes(), content, &budget])
 }
 
 fn hash_fields(fields: &[&[u8]]) -> [u8; 32] {
@@ -184,6 +225,7 @@ pub fn encode(sidecar: &NoteEmbeddingSidecar) -> CoreResult<Vec<u8>> {
     write_stored_embedding(&mut out, sidecar.summary.as_ref())?;
     write_stored_embedding(&mut out, sidecar.full_note.as_ref())?;
     write_passage_set(&mut out, sidecar.passage_set.as_ref());
+    write_image_embedding(&mut out, sidecar.image.as_ref());
     Ok(out)
 }
 
@@ -212,7 +254,13 @@ fn decode_checked(
         return Err(CoreError::parse("embedding sidecar", "invalid magic"));
     }
     let version = read_u32(&mut cursor)?;
-    if version != SIDECAR_SCHEMA_VERSION && version != LEGACY_SCHEMA_VERSION_WITHOUT_PASSAGES {
+    if version < OLDEST_DECODED_SCHEMA_VERSION {
+        return Err(CoreError::parse(
+            SIDECAR_PARSE_CONTEXT,
+            format!("{RETIRED_SCHEMA_MESSAGE_PREFIX} {version}"),
+        ));
+    }
+    if version > SIDECAR_SCHEMA_VERSION {
         return Err(CoreError::parse(
             "embedding sidecar",
             format!("unsupported schema version {version}"),
@@ -235,10 +283,11 @@ fn decode_checked(
     let input_policy_version = read_string(&mut cursor)?;
     let summary = read_stored_embedding(&mut cursor, dimensions)?;
     let full_note = read_stored_embedding(&mut cursor, dimensions)?;
-    let passage_set = if version == LEGACY_SCHEMA_VERSION_WITHOUT_PASSAGES {
-        None
+    let passage_set = read_passage_set(&mut cursor, dimensions)?;
+    let image = if version >= SIDECAR_SCHEMA_VERSION {
+        read_image_embedding(&mut cursor, dimensions)?
     } else {
-        read_passage_set(&mut cursor, dimensions)?
+        None
     };
     if cursor.position() != bytes.len() as u64 {
         return Err(CoreError::parse(
@@ -259,6 +308,7 @@ fn decode_checked(
         summary,
         full_note,
         passage_set,
+        image,
     };
     validate_sidecar(&sidecar)?;
     Ok(sidecar)
@@ -284,6 +334,9 @@ fn validate_sidecar(sidecar: &NoteEmbeddingSidecar) -> CoreResult<()> {
     }
     if let Some(passage_set) = &sidecar.passage_set {
         validate_passage_set(passage_set, sidecar.model.dimensions)?;
+    }
+    if let Some(image) = &sidecar.image {
+        validate_image_embedding(image, sidecar.model.dimensions)?;
     }
     Ok(())
 }
@@ -358,6 +411,12 @@ fn read_string(cursor: &mut Cursor<&[u8]>) -> CoreResult<String> {
         .map_err(|error| CoreError::parse("embedding sidecar", error.to_string()))
 }
 
+/// The error a sidecar from an older schema decodes to: stale by construction, not corrupt.
+pub fn is_retired_schema_error(error: &CoreError) -> bool {
+    matches!(error, CoreError::Parse { context, message }
+        if context == SIDECAR_PARSE_CONTEXT && message.starts_with(RETIRED_SCHEMA_MESSAGE_PREFIX))
+}
+
 pub(super) fn sidecar_parse_error(message: impl Into<String>) -> CoreError {
     CoreError::parse("embedding sidecar", message.into())
 }
@@ -404,47 +463,5 @@ mod bounds_tests;
 mod passage_tests;
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::model::ObjectType;
-
-    fn fingerprint() -> EmbeddingModelFingerprint {
-        EmbeddingModelFingerprint {
-            model_id: "embeddinggemma-300m".into(),
-            model_revision: "abc".into(),
-            quantization: "q4".into(),
-            dimensions: 3,
-            input_policy_version: INPUT_POLICY_VERSION.into(),
-        }
-    }
-
-    #[test]
-    fn binary_sidecar_round_trips() {
-        let mut note = Note::new(ObjectType::Note, "Title", "syllepsis_001");
-        note.summary = "Summary".into();
-        note.body = "Body".into();
-        let sidecar = NoteEmbeddingSidecar::new(
-            &note,
-            fingerprint(),
-            Some(Embedding::new(vec![1.0, 0.0, 0.0])),
-            Some(Embedding::new(vec![0.0, 1.0, 0.0])),
-        );
-        assert_eq!(decode(&encode(&sidecar).unwrap()).unwrap(), sidecar);
-    }
-
-    #[test]
-    fn title_changes_invalidate_both_vectors() {
-        let mut note = Note::new(ObjectType::Note, "Title", "syllepsis_001");
-        note.summary = "Summary".into();
-        note.body = "Body".into();
-        let sidecar = NoteEmbeddingSidecar::new(
-            &note,
-            fingerprint(),
-            Some(Embedding::new(vec![1.0, 0.0, 0.0])),
-            Some(Embedding::new(vec![0.0, 1.0, 0.0])),
-        );
-        note.title = "Changed".into();
-        assert!(!sidecar.summary_is_fresh(&note));
-        assert!(!sidecar.full_note_is_fresh(&note));
-    }
-}
+#[path = "sidecar_tests_basic.rs"]
+mod tests;

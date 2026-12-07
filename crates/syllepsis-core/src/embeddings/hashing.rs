@@ -10,8 +10,11 @@
 
 use std::hash::{Hash, Hasher};
 
-use crate::embeddings::provider::{EmbeddingProvider, ProviderInfo};
+use crate::config::ImageEmbeddingConfig;
+use crate::embeddings::image_input::ImageInput;
+use crate::embeddings::provider::{EmbeddingProvider, ImageEmbeddingOutcome, ProviderInfo};
 use crate::embeddings::vector::Embedding;
+use crate::error::CoreResult;
 use crate::text::tokenize;
 
 /// Feature-hashing embedder at a fixed dimensionality.
@@ -43,6 +46,24 @@ impl EmbeddingProvider for HashingEmbedder {
         self.dimensions
     }
 
+    /// Offline stand-in for image embedding: a deterministic vector keyed by the image's content
+    /// hash, so identical bytes embed alike and the freshness/reuse logic is fully exercisable
+    /// without a model. It carries no visual meaning.
+    fn embed_image(
+        &self,
+        image: &ImageInput,
+        _config: &ImageEmbeddingConfig,
+    ) -> CoreResult<ImageEmbeddingOutcome> {
+        let hex: String = image
+            .content_sha256
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        Ok(ImageEmbeddingOutcome::Embedded(
+            self.embed(&format!("image {hex}")),
+        ))
+    }
+
     fn embed(&self, text: &str) -> Embedding {
         let mut values = vec![0.0f32; self.dimensions];
         for token in tokenize(text) {
@@ -70,6 +91,21 @@ impl ProviderInfo for HashingEmbedder {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn image_vectors_are_keyed_by_content() {
+        let embedder = HashingEmbedder::new(64);
+        let config = ImageEmbeddingConfig::default();
+        let vector = |bytes: &[u8]| match embedder
+            .embed_image(&ImageInput::from_bytes(bytes.to_vec()), &config)
+            .unwrap()
+        {
+            ImageEmbeddingOutcome::Embedded(vector) => vector,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(vector(b"same"), vector(b"same"));
+        assert_ne!(vector(b"same"), vector(b"other"));
+    }
 
     #[test]
     fn is_deterministic() {

@@ -8,11 +8,12 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::embeddings::freshness::EmbeddingFreshnessContext;
 use crate::embeddings::note::{
-    note_has_embeddable_text, AwaitingEmbeddingReason, NoteEmbeddingStatus, NoteVectors,
+    note_has_embeddable_content, AwaitingEmbeddingReason, NoteEmbeddingStatus, NoteVectors,
 };
 use crate::embeddings::repository::configured_model_fingerprint;
-use crate::embeddings::sidecar::read_sidecar_for_model_dimensions;
+use crate::embeddings::sidecar::{is_retired_schema_error, read_sidecar_for_model_dimensions};
 use crate::error::{CoreError, CoreResult};
 use crate::model::Note;
 use crate::storage::{layout, Book};
@@ -37,7 +38,7 @@ pub struct LoadedEmbeddingCorpus {
 
 pub fn load_embedding_corpus(book: &Book, notes: &[Note]) -> CoreResult<LoadedEmbeddingCorpus> {
     let expected = configured_model_fingerprint(&book.config.embedding)?;
-    let passage_cfg = &book.config.embedding.passages;
+    let freshness = EmbeddingFreshnessContext::for_book(book);
     let mut coverage = EmbeddingCoverage {
         total_notes: notes.len(),
         ..EmbeddingCoverage::default()
@@ -45,8 +46,9 @@ pub fn load_embedding_corpus(book: &Book, notes: &[Note]) -> CoreResult<LoadedEm
     let mut vectors = Vec::with_capacity(notes.len());
 
     for note in notes {
+        let image_expectation = freshness.image_expectation(note);
         let awaiting = |reason| {
-            let status = if note_has_embeddable_text(note) {
+            let status = if note_has_embeddable_content(note, &image_expectation) {
                 NoteEmbeddingStatus::Awaiting(reason)
             } else {
                 NoteEmbeddingStatus::NoText
@@ -62,25 +64,32 @@ pub fn load_embedding_corpus(book: &Book, notes: &[Note]) -> CoreResult<LoadedEm
                 continue;
             }
             Err(error) => {
-                tracing::warn!(note = %note.id, error = %error, "ignoring unreadable embedding sidecar");
+                if !is_retired_schema_error(&error) {
+                    tracing::warn!(note = %note.id, error = %error, "ignoring unreadable embedding sidecar");
+                }
                 coverage.incompatible_notes += 1;
                 vectors.push(awaiting(AwaitingEmbeddingReason::Incompatible));
                 continue;
             }
         };
-        // A schema-1 sidecar decodes with its v1 input policy and lands here, silently: a whole
-        // book of them is one expected re-embed, not a warning per note.
+        // A sidecar from an older model or input policy lands here, silently: a whole book of
+        // them is one expected re-embed, not a warning per note.
         if sidecar.note_ulid != note.id.ulid() || !sidecar.is_compatible_with(&expected) {
             coverage.incompatible_notes += 1;
             vectors.push(awaiting(AwaitingEmbeddingReason::Incompatible));
             continue;
         }
-        if sidecar.is_fully_fresh(note, passage_cfg) {
+        if sidecar.is_fully_fresh(note, &freshness) {
             coverage.fresh_notes += 1;
         } else {
             coverage.stale_notes += 1;
         }
-        vectors.push(NoteVectors::from_sidecar(note, &sidecar, passage_cfg));
+        vectors.push(NoteVectors::from_sidecar(
+            note,
+            &sidecar,
+            &freshness.text,
+            &image_expectation,
+        ));
     }
 
     Ok(LoadedEmbeddingCorpus { vectors, coverage })
@@ -131,6 +140,7 @@ mod tests {
         let foreign = NoteEmbeddingSidecar::new(
             &foreign_model,
             fingerprint,
+            &crate::embeddings::TextEmbeddingPolicy::from_config(&book.config.embedding),
             None,
             Some(Embedding::new(vec![1.0; dimensions])),
         );
@@ -174,6 +184,7 @@ mod tests {
         let legacy = NoteEmbeddingSidecar::new(
             &note,
             fingerprint,
+            &crate::embeddings::TextEmbeddingPolicy::from_config(&book.config.embedding),
             None,
             Some(Embedding::new(vec![1.0; dimensions])),
         );

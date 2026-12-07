@@ -38,7 +38,9 @@ pub use activity::{
     append_activity, latest_note_activity, list_activity, prune_activity, summarize_activity,
     NoteSyncActivity, SyncActivityEvent, SyncActivitySummary,
 };
-pub use assets::{assign as assign_asset_uuid, AssetRegistry, AssetSidecar};
+pub use assets::{
+    assign as assign_asset_uuid, is_asset as is_asset_path, AssetRegistry, AssetSidecar,
+};
 pub use cloud_index::{
     build_remote_entries, build_remote_listing, fragment_path, is_cloud_index_path,
     parse_index_fragment, CloudIndex, CloudIndexFragment, IndexEntry, ListedRemoteFile,

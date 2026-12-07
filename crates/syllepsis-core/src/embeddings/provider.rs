@@ -8,9 +8,20 @@
 //! merely a stub: it is genuinely useful offline (deterministic, instant, dependency free) and is
 //! what the tests run against so similarity behavior is reproducible.
 
+use crate::config::ImageEmbeddingConfig;
+use crate::embeddings::image_input::ImageInput;
 use crate::embeddings::vector::Embedding;
-use crate::error::CoreResult;
+use crate::error::{CoreError, CoreResult};
 use crate::model::Note;
+
+/// The result of embedding one image.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ImageEmbeddingOutcome {
+    Embedded(Embedding),
+    /// The image itself cannot be embedded (undecodable, over the pixel limit, degenerate
+    /// size). Stored in the sidecar and not retried until the image's bytes change.
+    Unembeddable(String),
+}
 
 /// Produces an [`Embedding`] for a piece of text.
 ///
@@ -67,6 +78,21 @@ pub trait EmbeddingProvider: ProviderInfo {
     /// on that). The default loops [`embed`](Self::embed); the ONNX provider batches.
     fn embed_passages(&self, passages: &[&str]) -> CoreResult<Vec<Embedding>> {
         Ok(passages.iter().map(|text| self.embed(text)).collect())
+    }
+
+    /// Embed an image (a Picture or Drawing note's asset) into the same space as text, with no
+    /// prompt. Runtime failures are `Err` so the note's job fails and retries; faults of the
+    /// image itself are `Ok(Unembeddable)`. The default is an error, never a silent `Ok`, so a
+    /// text-only provider cannot leave a Picture note looking done or retrying forever unseen.
+    fn embed_image(
+        &self,
+        _image: &ImageInput,
+        _config: &ImageEmbeddingConfig,
+    ) -> CoreResult<ImageEmbeddingOutcome> {
+        Err(CoreError::Model(format!(
+            "embedding provider {} does not embed images",
+            self.name()
+        )))
     }
 
     /// Embed several documents. The default loops [`embed`]; a model-backed provider overrides

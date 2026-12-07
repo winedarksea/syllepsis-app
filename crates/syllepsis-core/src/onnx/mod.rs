@@ -18,6 +18,7 @@
 //! offline. Embeddings still have an offline hashing implementation; LLM generation requires a
 //! real local or cloud/server model.
 
+mod builtin_models;
 pub mod cache;
 pub mod download;
 pub mod execution_provider;

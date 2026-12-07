@@ -109,7 +109,7 @@ mod tests {
         // A models dir that exists but holds no files still yields the fallback.
         let dir = tempfile::tempdir().unwrap();
         let cfg = EmbeddingConfig {
-            model_id: "embeddinggemma-300m".to_string(),
+            model_id: "embeddinggemma-2".to_string(),
             ..Default::default()
         };
         let provider = select_embedder(Some(dir.path()), &cfg);

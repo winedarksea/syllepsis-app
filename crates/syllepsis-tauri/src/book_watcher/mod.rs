@@ -27,6 +27,8 @@ mod resolve;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_assets;
+#[cfg(test)]
 mod tests_batching;
 #[cfg(test)]
 mod tests_config;

@@ -1,4 +1,4 @@
-//! The model-backed [`EmbeddingProvider`]: EmbeddingGemma 300M on ONNX Runtime (`onnx` feature).
+//! The model-backed [`EmbeddingProvider`]: EmbeddingGemma 2 on ONNX Runtime (`onnx` feature).
 //!
 //! This is the Phase-2 redefinition — the embedder now rides the *same* ONNX stack as the LLM
 //! ([`onnx`](crate::onnx)). It is one forward pass: tokenize, run the graph, pool the hidden
@@ -12,21 +12,26 @@
 use std::borrow::Cow;
 use std::sync::Mutex;
 
-use ndarray::Array4;
 use ort::session::Session;
 use ort::session::SessionInputValue;
-use ort::value::{Outlet, Tensor};
-use serde::Deserialize;
+use ort::value::Tensor;
 
-use crate::config::EmbeddingConfig;
-use crate::embeddings::input::fit_document_token_ids;
+use crate::config::{EmbeddingConfig, ImageEmbeddingConfig};
+use crate::embeddings::image_input::ImageInput;
+use crate::embeddings::input::{fit_document_token_ids, SpecialTokenLayout};
+use crate::embeddings::onnx_graph_inputs::{
+    available_cache_names, media_feature_inputs, media_feature_tensors, optional_name,
+    outlet_names, parse_embedding_cache_config, required_name, EmbeddingCacheConfig,
+};
+use crate::embeddings::onnx_image::ImageEmbeddingPath;
+use crate::embeddings::onnx_vision::ImageFeatures;
 use crate::embeddings::pooling::{format_query, matryoshka_embedding, pool};
-use crate::embeddings::provider::{EmbeddingProvider, ProviderInfo};
+use crate::embeddings::provider::{EmbeddingProvider, ImageEmbeddingOutcome, ProviderInfo};
 use crate::embeddings::vector::Embedding;
-use crate::error::CoreResult;
+use crate::error::{CoreError, CoreResult};
 use crate::model::Note;
 use crate::onnx::cache::ModelCache;
-use crate::onnx::manifest::{FileRole, ModelManifest, PoolingStrategy};
+use crate::onnx::manifest::{ModelManifest, PoolingStrategy};
 use crate::onnx::session::{map_ort_err, ModelSession};
 use crate::onnx::tokenizer::ModelTokenizer;
 use crate::onnx::RuntimeDiagnostics;
@@ -37,11 +42,15 @@ pub struct OnnxEmbedder {
     // behind a shared `Box<dyn EmbeddingProvider>` while keeping inference serialized per session.
     session: Mutex<Session>,
     tokenizer: ModelTokenizer,
+    special_tokens: SpecialTokenLayout,
     input_ids_input_name: String,
     attention_mask_input_name: String,
     position_ids_input_name: Option<String>,
     token_type_ids_input_name: Option<String>,
     cache_position_input_name: Option<String>,
+    /// Media feature inputs (name, row width) a multimodal text graph requires; text passes send
+    /// zero rows.
+    media_feature_inputs: Vec<(String, usize)>,
     past_input_names: Vec<(String, String)>,
     cache_config: Option<EmbeddingCacheConfig>,
     pooling: PoolingStrategy,
@@ -49,13 +58,18 @@ pub struct OnnxEmbedder {
     query_instruction: Option<String>,
     document_instruction: Option<String>,
     embedding_output_name: Option<String>,
+    /// The export's context; bounds queries, summaries and passages.
     max_context_tokens: usize,
+    /// `min(config budget, context)`; bounds the full-note vector's head and tail.
+    max_document_tokens: usize,
     /// Passages per forward pass in [`embed_passages`](EmbeddingProvider::embed_passages).
     passage_batch_size: usize,
     /// The model's native output width.
     native_dim: usize,
     /// Matryoshka truncation target (`< native_dim`), or `None` to keep the full vector.
     target_dim: Option<usize>,
+    /// Image support of a multimodal manifest; `None` for a text-only model.
+    image_path: Option<ImageEmbeddingPath>,
     name: String,
     diagnostics: RuntimeDiagnostics,
 }
@@ -71,15 +85,20 @@ impl OnnxEmbedder {
     ) -> CoreResult<OnnxEmbedder> {
         let weights = manifest
             .weights_file()
-            .ok_or_else(|| crate::error::CoreError::Model("manifest has no weights".into()))?;
+            .ok_or_else(|| CoreError::Model("manifest has no weights".into()))?;
         let tok_file = manifest
             .tokenizer_file()
-            .ok_or_else(|| crate::error::CoreError::Model("manifest has no tokenizer".into()))?;
-        let config_file = manifest.files.iter().find(|f| f.role == FileRole::Config);
+            .ok_or_else(|| CoreError::Model("manifest has no tokenizer".into()))?;
 
         let loaded = ModelSession::load(&cache.file_path(manifest, weights), manifest)?;
         let input_names = outlet_names(loaded.session.inputs());
+        let media_feature_inputs = media_feature_inputs(loaded.session.inputs())?;
+        let image_path = ImageEmbeddingPath::from_manifest(cache, manifest, &media_feature_inputs)?;
         let tokenizer = ModelTokenizer::from_file(&cache.file_path(manifest, tok_file))?;
+        let special_tokens = SpecialTokenLayout::from_encodings(
+            &tokenizer.encode("frame probe", true)?,
+            &tokenizer.encode("frame probe", false)?,
+        )?;
         let past_input_names = available_cache_names(
             &input_names,
             &["past_key_values.{i}.key"],
@@ -88,8 +107,8 @@ impl OnnxEmbedder {
         let cache_config = if past_input_names.is_empty() {
             None
         } else {
-            let config_file = config_file.ok_or_else(|| {
-                crate::error::CoreError::Model(
+            let config_file = manifest.config_file().ok_or_else(|| {
+                CoreError::Model(
                     "embedder graph has cache inputs but manifest has no config.json".into(),
                 )
             })?;
@@ -104,6 +123,7 @@ impl OnnxEmbedder {
         let embedder = OnnxEmbedder {
             session: Mutex::new(loaded.session),
             tokenizer,
+            special_tokens,
             input_ids_input_name: required_name(
                 &input_names,
                 &["input_ids"],
@@ -117,6 +137,7 @@ impl OnnxEmbedder {
             position_ids_input_name: optional_name(&input_names, &["position_ids"]),
             token_type_ids_input_name: optional_name(&input_names, &["token_type_ids"]),
             cache_position_input_name: optional_name(&input_names, &["cache_position"]),
+            media_feature_inputs,
             past_input_names,
             cache_config,
             pooling: manifest.pooling.unwrap_or(PoolingStrategy::LastToken),
@@ -124,9 +145,11 @@ impl OnnxEmbedder {
             document_instruction: manifest.document_instruction.clone(),
             embedding_output_name: manifest.embedding_output_name.clone(),
             max_context_tokens: manifest.max_context_tokens,
+            max_document_tokens: cfg.max_document_tokens.min(manifest.max_context_tokens),
             passage_batch_size: cfg.passages.passage_batch_size.max(1),
             native_dim: manifest.hidden_size,
             target_dim,
+            image_path,
             name: manifest.id.clone(),
             diagnostics: loaded.diagnostics,
         };
@@ -140,11 +163,16 @@ impl OnnxEmbedder {
         &self.diagnostics
     }
 
-    /// Tokenize, run the graph, pool, truncate, normalize. Empty input ⇒ a zero vector.
+    /// Tokenize, run the graph, pool, truncate, normalize. An over-long input keeps its head and
+    /// its closing special tokens.
     fn run(&self, text: &str) -> CoreResult<Embedding> {
-        let mut ids = self.tokenizer.encode(text, true)?;
-        ids.truncate(self.max_context_tokens);
-        self.run_ids(ids)
+        let ids = self.tokenizer.encode(text, true)?;
+        if ids.len() <= self.max_context_tokens {
+            return self.run_ids(ids);
+        }
+        let mut inner = self.tokenizer.encode(text, false)?;
+        inner.truncate(self.special_tokens.inner_budget(self.max_context_tokens));
+        self.run_ids(self.special_tokens.wrap(&inner))
     }
 
     fn run_ids(&self, ids: Vec<i64>) -> CoreResult<Embedding> {
@@ -153,10 +181,10 @@ impl OnnxEmbedder {
     }
 
     /// Run several token sequences of one length in a single forward pass. Equal lengths are
-    /// required, not padded: the EmbeddingGemma export lets padding leak into the real tokens'
-    /// hidden states despite a zeroed attention mask (measured ~1e-2 per component), while an
-    /// unpadded batch matches running each row alone exactly. An empty sequence yields a zero
-    /// vector and is not sent.
+    /// required, not padded: EmbeddingGemma 300M let padding leak into real tokens' hidden
+    /// states. The WU0 spike measured no leak for EmbeddingGemma 2 (padded == solo to 1e-7), so
+    /// padded batching is a possible speed-up (TODO.md). An empty sequence yields a zero vector
+    /// and is not sent.
     fn run_id_batch(&self, sequences: Vec<Vec<i64>>) -> CoreResult<Vec<Embedding>> {
         let mut vectors = vec![Embedding::zeros(self.dimensions()); sequences.len()];
         let runnable: Vec<usize> = (0..sequences.len())
@@ -165,23 +193,35 @@ impl OnnxEmbedder {
         if runnable.is_empty() {
             return Ok(vectors);
         }
-        let batch = runnable.len();
         let seq = sequences[runnable[0]].len();
         if runnable.iter().any(|index| sequences[*index].len() != seq) {
-            return Err(crate::error::CoreError::Model(
+            return Err(CoreError::Model(
                 "an embedding batch must hold token sequences of one length".into(),
             ));
         }
-        let shape = vec![batch as i64, seq as i64];
         let ids: Vec<i64> = runnable
             .iter()
             .flat_map(|index| sequences[*index].iter().copied())
             .collect();
-        let mask = vec![1_i64; batch * seq];
-        let positions: Vec<i64> = (0..batch)
-            .flat_map(|_| (0..seq).map(|position| position as i64))
-            .collect();
+        let pooled = self.run_graph(runnable.len(), seq, ids, None)?;
+        for (vector, index) in pooled.into_iter().zip(&runnable) {
+            vectors[*index] = vector;
+        }
+        Ok(vectors)
+    }
 
+    /// One forward pass over `batch` unpadded sequences of `seq` tokens. `image_features` fills
+    /// the graph's `image_features` input (one row per image placeholder token); every other
+    /// media input gets zero rows.
+    pub(super) fn run_graph(
+        &self,
+        batch: usize,
+        seq: usize,
+        ids: Vec<i64>,
+        image_features: Option<ImageFeatures>,
+    ) -> CoreResult<Vec<Embedding>> {
+        let shape = vec![batch as i64, seq as i64];
+        let mask = vec![1_i64; batch * seq];
         let input_ids = Tensor::from_array((shape.clone(), ids)).map_err(map_ort_err)?;
         let attention = Tensor::from_array((shape.clone(), mask.clone())).map_err(map_ort_err)?;
         let mut inputs: Vec<(Cow<str>, SessionInputValue)> = vec![
@@ -192,6 +232,9 @@ impl OnnxEmbedder {
             ),
         ];
         if let Some(name) = &self.position_ids_input_name {
+            let positions: Vec<i64> = (0..batch)
+                .flat_map(|_| (0..seq).map(|position| position as i64))
+                .collect();
             inputs.push((
                 name.clone().into(),
                 Tensor::from_array((shape.clone(), positions))
@@ -216,24 +259,19 @@ impl OnnxEmbedder {
                     .into(),
             ));
         }
+        let image_input_name = self
+            .image_path
+            .as_ref()
+            .map(|path| path.features_input_name());
+        for (name, value) in
+            media_feature_tensors(&self.media_feature_inputs, image_input_name, image_features)?
+        {
+            inputs.push((name.into(), value));
+        }
         if let Some(cache_config) = &self.cache_config {
             for (key_name, value_name) in &self.past_input_names {
-                let empty_cache = Array4::<f32>::zeros((
-                    batch,
-                    cache_config.num_key_value_heads,
-                    0,
-                    cache_config.head_dim(),
-                ));
-                inputs.push((
-                    key_name.clone().into(),
-                    Tensor::from_array(empty_cache.clone())
-                        .map_err(map_ort_err)?
-                        .into(),
-                ));
-                inputs.push((
-                    value_name.clone().into(),
-                    Tensor::from_array(empty_cache).map_err(map_ort_err)?.into(),
-                ));
+                inputs.push((key_name.clone().into(), cache_config.empty_cache(batch)?));
+                inputs.push((value_name.clone().into(), cache_config.empty_cache(batch)?));
             }
         }
 
@@ -255,13 +293,14 @@ impl OnnxEmbedder {
             seq * hidden_size
         };
         if row_width == 0 || data.len() != batch * row_width {
-            return Err(crate::error::CoreError::Model(format!(
+            return Err(CoreError::Model(format!(
                 "embedder output shape {shape:?} does not match a batch of {batch}"
             )));
         }
-        for (row, index) in runnable.iter().enumerate() {
+        let mut vectors = Vec::with_capacity(batch);
+        for row in 0..batch {
             let row_data = &data[row * row_width..(row + 1) * row_width];
-            vectors[*index] = if sentence_vectors {
+            vectors.push(if sentence_vectors {
                 matryoshka_embedding(row_data.to_vec(), self.target_dim)
             } else {
                 let row_mask = &mask[row * seq..(row + 1) * seq];
@@ -271,99 +310,60 @@ impl OnnxEmbedder {
                 } else {
                     matryoshka_embedding(pooled, self.target_dim)
                 }
-            };
+            });
         }
         Ok(vectors)
     }
 
-    fn document_ids(&self, title: &str, text: &str, head_tail: bool) -> CoreResult<Vec<i64>> {
+    /// Token ids of `title`/`text` in the manifest's document template, at most `max_tokens`.
+    /// A document that fits is tokenized in one pass, exactly as the reference does. Only an
+    /// over-long one is split: the prompt prefix (its trailing separator moved onto the content,
+    /// where a single pass would have merged it) plus the content cut to fit, inside one frame of
+    /// special tokens — never a frame per piece, which would put an `<eos>` mid-sequence.
+    fn document_ids(
+        &self,
+        title: &str,
+        text: &str,
+        max_tokens: usize,
+        head_tail: bool,
+    ) -> CoreResult<Vec<i64>> {
         let title = if title.trim().is_empty() {
             "none"
         } else {
             title
         };
         let template = self.document_instruction.as_deref().unwrap_or("{text}");
-        let prefix = template.replace("{title}", title).replace("{text}", "");
-        let prefix_ids = self.tokenizer.encode(&prefix, true)?;
-        let text_ids = self.tokenizer.encode(text, false)?;
-        Ok(fit_document_token_ids(
-            prefix_ids,
-            &text_ids,
-            self.max_context_tokens,
-            head_tail,
-        ))
-    }
-}
-
-fn outlet_names(outlets: &[Outlet]) -> Vec<String> {
-    outlets
-        .iter()
-        .map(|outlet| outlet.name().to_string())
-        .collect()
-}
-
-#[derive(Debug, Clone, Deserialize)]
-struct EmbeddingCacheConfig {
-    num_key_value_heads: usize,
-    num_attention_heads: usize,
-    hidden_size: usize,
-    #[serde(default)]
-    head_dim: Option<usize>,
-}
-
-impl EmbeddingCacheConfig {
-    fn head_dim(&self) -> usize {
-        self.head_dim
-            .unwrap_or_else(|| self.hidden_size / self.num_attention_heads.max(1))
-    }
-}
-
-fn parse_embedding_cache_config(config_text: &str) -> CoreResult<EmbeddingCacheConfig> {
-    serde_json::from_str(config_text)
-        .map_err(|e| crate::error::CoreError::Model(format!("config.json parse: {e}")))
-}
-
-fn required_name(names: &[String], candidates: &[&str], label: &str) -> CoreResult<String> {
-    optional_name(names, candidates).ok_or_else(|| {
-        crate::error::CoreError::Model(format!(
-            "missing {label}; tried {candidates:?}; available names: {names:?}"
-        ))
-    })
-}
-
-fn optional_name(names: &[String], candidates: &[&str]) -> Option<String> {
-    candidates
-        .iter()
-        .find(|candidate| names.iter().any(|name| name == **candidate))
-        .map(|candidate| (*candidate).to_string())
-}
-
-fn available_cache_names(
-    names: &[String],
-    key_patterns: &[&str],
-    value_patterns: &[&str],
-) -> Vec<(String, String)> {
-    let mut out = Vec::new();
-    for layer in 0.. {
-        let key_name = optional_pattern_name(names, key_patterns, layer);
-        let value_name = optional_pattern_name(names, value_patterns, layer);
-        match (key_name, value_name) {
-            (Some(key_name), Some(value_name)) => out.push((key_name, value_name)),
-            (None, None) => break,
-            _ => break,
+        // Split at `{text}` before filling `{title}`, so a title containing "{text}" stays literal.
+        let (before_text, after_text) = template.split_once("{text}").unwrap_or((template, ""));
+        let (before_text, after_text) = (
+            before_text.replace("{title}", title),
+            after_text.replace("{title}", title),
+        );
+        let whole = format!("{before_text}{text}{after_text}");
+        let ids = self.tokenizer.encode(&whole, true)?;
+        if ids.len() <= max_tokens {
+            return Ok(ids);
         }
+        let prefix = format!("{before_text}{after_text}");
+        let prefix_without_separator = prefix.trim_end();
+        let separator = &prefix[prefix_without_separator.len()..];
+        let prefix_ids = self.tokenizer.encode(prefix_without_separator, false)?;
+        let content_ids = self
+            .tokenizer
+            .encode(&format!("{separator}{text}"), false)?;
+        Ok(self.special_tokens.wrap(&fit_document_token_ids(
+            prefix_ids,
+            &content_ids,
+            self.special_tokens.inner_budget(max_tokens),
+            head_tail,
+        )))
     }
-    out
-}
 
-fn optional_pattern_name(names: &[String], patterns: &[&str], layer: usize) -> Option<String> {
-    let candidates: Vec<String> = patterns
-        .iter()
-        .map(|pattern| pattern.replace("{i}", &layer.to_string()))
-        .collect();
-    candidates
-        .into_iter()
-        .find(|candidate| names.iter().any(|name| name == candidate))
+    /// The token ids a full-note vector of `title`/`text` is computed from (live tests pin these
+    /// against the reference tokenization).
+    pub fn full_note_token_ids(&self, title: &str, text: &str) -> CoreResult<Vec<i64>> {
+        self.document_ids(title, text, self.max_document_tokens, true)
+    }
 }
 
 impl EmbeddingProvider for OnnxEmbedder {
@@ -398,7 +398,12 @@ impl EmbeddingProvider for OnnxEmbedder {
         let summary = if note.summary.trim().is_empty() {
             None
         } else {
-            Some(self.run_ids(self.document_ids(&note.title, &note.summary, false)?)?)
+            Some(self.run_ids(self.document_ids(
+                &note.title,
+                &note.summary,
+                self.max_context_tokens,
+                false,
+            )?)?)
         };
         Ok(summary)
     }
@@ -412,9 +417,33 @@ impl EmbeddingProvider for OnnxEmbedder {
         let full_note = if note.title.trim().is_empty() && content.trim().is_empty() {
             None
         } else {
-            Some(self.run_ids(self.document_ids(&note.title, content, true)?)?)
+            Some(self.run_ids(self.document_ids(
+                &note.title,
+                content,
+                self.max_document_tokens,
+                true,
+            )?)?)
         };
         Ok(full_note)
+    }
+
+    fn embed_image(
+        &self,
+        image: &ImageInput,
+        config: &ImageEmbeddingConfig,
+    ) -> CoreResult<ImageEmbeddingOutcome> {
+        let Some(image_path) = &self.image_path else {
+            return Err(CoreError::Model(format!(
+                "embedding model {} does not embed images",
+                self.name
+            )));
+        };
+        image_path.embed(image, config, &self.special_tokens, |ids, features| {
+            // One `<image>` placeholder per feature row: the graph scatters rows onto them.
+            let seq = ids.len();
+            let mut vectors = self.run_graph(1, seq, ids, Some(features))?;
+            Ok(vectors.pop().expect("one vector per sequence"))
+        })
     }
 
     /// Passages are tokenized as untitled documents and grouped by exact token length (see
@@ -424,7 +453,12 @@ impl EmbeddingProvider for OnnxEmbedder {
         let mut tokenized: Vec<(usize, Vec<i64>)> = passages
             .iter()
             .enumerate()
-            .map(|(index, text)| Ok((index, self.document_ids("", text, true)?)))
+            .map(|(index, text)| {
+                Ok((
+                    index,
+                    self.document_ids("", text, self.max_context_tokens, true)?,
+                ))
+            })
             .collect::<CoreResult<_>>()?;
         tokenized.sort_by_key(|(_, ids)| ids.len());
         let mut vectors = vec![Embedding::zeros(self.dimensions()); passages.len()];

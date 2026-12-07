@@ -185,13 +185,16 @@ fn note_neighbors_follow_book_order() {
 }
 
 #[test]
-fn shared_token_count_warns_above_two_thousand_tokens() {
-    let text = (0..2001)
-        .map(|index| format!("word{index}"))
-        .collect::<Vec<_>>()
-        .join(" ");
-    let count = note_token_count_from_shared_tokenizer(&text);
-    assert_eq!(count.count, 2001);
-    assert_eq!(count.method, NoteTokenCountMethod::SharedTokenizer);
-    assert!(count.warning);
+fn shared_token_count_warns_above_the_document_token_budget() {
+    let words = |count: usize| {
+        (0..count)
+            .map(|index| format!("word{index}"))
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    let over = note_token_count_from_shared_tokenizer(&words(2_049), 2_048);
+    assert_eq!(over.count, 2_049);
+    assert_eq!(over.method, NoteTokenCountMethod::SharedTokenizer);
+    assert!(over.warning);
+    assert!(!note_token_count_from_shared_tokenizer(&words(2_048), 2_048).warning);
 }

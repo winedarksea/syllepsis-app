@@ -10,7 +10,12 @@
 
 pub mod chunk;
 pub mod corpus_loader;
+pub mod freshness;
 pub mod hashing;
+pub mod image_input;
+pub mod image_preprocess;
+mod image_resample;
+pub mod image_source;
 pub mod input;
 pub mod note;
 pub mod passage_set;
@@ -22,27 +27,42 @@ pub mod quantized;
 pub mod repository;
 pub mod selection;
 pub mod sidecar;
+pub mod sidecar_images;
 pub mod sidecar_passages;
+#[cfg(test)]
+pub(crate) mod test_images;
+#[cfg(test)]
+pub(crate) mod test_providers;
 pub mod vector;
 
 #[cfg(feature = "onnx")]
 pub mod onnx;
+#[cfg(feature = "onnx")]
+mod onnx_graph_inputs;
+#[cfg(feature = "onnx")]
+mod onnx_image;
+#[cfg(feature = "onnx")]
+mod onnx_vision;
+#[cfg(feature = "onnx")]
+mod svg_raster;
 
 pub use chunk::{chunk_text, Chunk};
 pub use corpus_loader::{load_embedding_corpus, EmbeddingCoverage, LoadedEmbeddingCorpus};
+pub use freshness::{EmbeddingFreshnessContext, TextEmbeddingPolicy};
 pub use hashing::HashingEmbedder;
 pub use note::{
-    category_vector, embed_note, embed_notes, note_has_embeddable_text, AwaitingEmbeddingReason,
-    CentroidSource, NoteEmbeddingStatus, NoteVectors,
+    category_vector, embed_note, embed_notes, note_has_embeddable_content,
+    note_has_embeddable_text, AwaitingEmbeddingReason, CentroidSource, NoteEmbeddingStatus,
+    NoteVectors,
 };
 pub use passage_set::build_passage_set;
 pub use passage_vectors::{PassageRef, PassageVectors};
 pub use passages::{segment_passages, PassageSpan};
-pub use provider::{EmbeddingProvider, ProviderInfo};
+pub use provider::{EmbeddingProvider, ImageEmbeddingOutcome, ProviderInfo};
 pub use quantized::{QuantizedEmbedding, QuantizedView};
 pub use repository::{
     configured_model_fingerprint, generate_note_sidecar, note_embedding_is_stale,
-    sidecar_preference_rank, stale_or_missing_note_ids,
+    note_embedding_is_stale_in, sidecar_preference_rank, stale_or_missing_note_ids,
 };
 pub use selection::{select_embedder, try_select_embedder};
 pub use sidecar::{

@@ -3,12 +3,13 @@
 //! (collision backstop), and exposes the create/fork/save operations the command layer calls.
 
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
 
 use crate::config::Config;
+use crate::embeddings::image_source::AssetContentHashCache;
 use crate::error::{CoreError, CoreResult};
 use crate::id::NoteId;
 use crate::markdown::frontmatter::{self, split_frontmatter};
@@ -133,6 +134,8 @@ pub struct Book {
     pub(super) config_revision: String,
     /// Set while `_config.yaml` on disk does not parse (see `config_file`).
     pub(super) config_file_unparseable_reason: Option<String>,
+    /// Image content hashes for embedding freshness, kept while files are unchanged.
+    pub asset_content_hashes: Arc<AssetContentHashCache>,
 }
 
 impl Book {
@@ -191,6 +194,7 @@ impl Book {
             registry: Mutex::new(IdRegistry::default()),
             config_revision: config_revision_for_bytes(Some(serialized_config.as_bytes())),
             config_file_unparseable_reason: None,
+            asset_content_hashes: Arc::default(),
         })
     }
 
@@ -239,6 +243,7 @@ impl Book {
             registry: Mutex::new(registry),
             config_revision,
             config_file_unparseable_reason: None,
+            asset_content_hashes: Arc::default(),
         })
     }
 
@@ -471,27 +476,32 @@ mod tests {
     }
 
     #[test]
-    fn open_migrates_legacy_qwen_embedding_config_to_embeddinggemma() {
-        let dir = tempfile::tempdir().unwrap();
-        let book = Book::create(dir.path(), "B").unwrap();
-        drop(book);
+    fn open_migrates_every_legacy_embedding_model_id_and_persists_it() {
+        for legacy_id in crate::onnx::manifest::LEGACY_EMBEDDING_MODEL_IDS {
+            let dir = tempfile::tempdir().unwrap();
+            let book = Book::create(dir.path(), "B").unwrap();
+            drop(book);
 
-        let config_path = layout::config_path(dir.path());
-        let legacy_config = std::fs::read_to_string(&config_path).unwrap().replace(
-            "model_id: embeddinggemma-300m",
-            "model_id: qwen3-embedding-0.6b",
-        );
-        std::fs::write(&config_path, legacy_config).unwrap();
+            let config_path = layout::config_path(dir.path());
+            let current = format!("model_id: {}", crate::onnx::manifest::EMBEDDINGGEMMA_ID);
+            let config_text = std::fs::read_to_string(&config_path).unwrap();
+            assert!(config_text.contains(&current));
+            std::fs::write(
+                &config_path,
+                config_text.replace(&current, &format!("model_id: {legacy_id}")),
+            )
+            .unwrap();
 
-        let opened = Book::open(dir.path()).unwrap();
-        assert_eq!(
-            opened.config.embedding.model_id,
-            crate::onnx::manifest::EMBEDDINGGEMMA_ID
-        );
-        assert_eq!(opened.config.embedding.matryoshka_dims, Some(256));
-        let persisted = std::fs::read_to_string(config_path).unwrap();
-        assert!(persisted.contains("model_id: embeddinggemma-300m"));
-        assert!(!persisted.contains("qwen3-embedding-0.6b"));
+            let opened = Book::open(dir.path()).unwrap();
+            assert_eq!(
+                opened.config.embedding.model_id,
+                crate::onnx::manifest::EMBEDDINGGEMMA_ID
+            );
+            assert_eq!(opened.config.embedding.matryoshka_dims, Some(256));
+            let persisted = std::fs::read_to_string(config_path).unwrap();
+            assert!(persisted.contains(&current), "{legacy_id}");
+            assert!(!persisted.contains(&format!("model_id: {legacy_id}")));
+        }
     }
 
     #[test]

@@ -193,7 +193,10 @@ pub fn import_duplicate_matches(
 
 /// Best of the note's chunk vectors and its paragraph passages (an item repeating one paragraph
 /// of a long note is diluted in that note's chunks, so every passage is compared; int8 dots are
-/// cheap next to the query embedding itself).
+/// cheap next to the query embedding itself). A picture's image part is among the chunk vectors;
+/// text against an image scored at most 0.82 even for the image's own caption (EmbeddingGemma 2
+/// adoption measurements, S7), under `minimum_semantic_similarity`, so pixels alone never flag a
+/// text item as already imported.
 fn best_semantic_similarity(vectors: &NoteVectors, unit_query: &Embedding) -> f32 {
     if !vectors.has_semantic_signal() {
         return 0.0;

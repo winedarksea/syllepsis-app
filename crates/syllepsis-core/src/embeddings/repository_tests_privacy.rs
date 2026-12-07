@@ -2,36 +2,8 @@
 
 use super::*;
 use crate::app::pinlock::{set_book_pin, set_note_pin_locked};
-use crate::embeddings::Embedding;
+use crate::embeddings::test_providers::ConfiguredModelProvider;
 use crate::model::ObjectType;
-
-struct UnitVectorProvider;
-
-impl crate::embeddings::ProviderInfo for UnitVectorProvider {
-    fn name(&self) -> &str {
-        manifest::EMBEDDINGGEMMA_ID
-    }
-}
-
-impl EmbeddingProvider for UnitVectorProvider {
-    fn dimensions(&self) -> usize {
-        256
-    }
-
-    fn embed(&self, _text: &str) -> Embedding {
-        Embedding::zeros(256)
-    }
-
-    fn embed_note_summary(&self, _note: &Note) -> CoreResult<Option<Embedding>> {
-        Ok(None)
-    }
-
-    fn embed_full_note(&self, _note: &Note) -> CoreResult<Option<Embedding>> {
-        let mut values = vec![0.0; 256];
-        values[0] = 1.0;
-        Ok(Some(Embedding::new(values)))
-    }
-}
 
 fn book_with_note() -> (tempfile::TempDir, Book, Note) {
     let dir = tempfile::tempdir().unwrap();
@@ -49,7 +21,12 @@ fn queued_job_for_a_since_locked_note_writes_no_sidecar() {
     set_note_pin_locked(&book, snapshot_before_lock.id.as_str(), true, &key).unwrap();
 
     // The job still carries the plaintext snapshot it read before the lock.
-    let written = generate_note_sidecar(&book, &UnitVectorProvider, &snapshot_before_lock).unwrap();
+    let written = generate_note_sidecar(
+        &book,
+        &ConfiguredModelProvider::new(),
+        &snapshot_before_lock,
+    )
+    .unwrap();
     assert!(written.is_none());
     assert!(!layout::embedding_sidecar_path(&book.root, &snapshot_before_lock.id).exists());
 }
@@ -57,7 +34,7 @@ fn queued_job_for_a_since_locked_note_writes_no_sidecar() {
 #[test]
 fn queued_job_for_a_since_excluded_note_removes_its_existing_sidecar() {
     let (_d, book, snapshot) = book_with_note();
-    generate_note_sidecar(&book, &UnitVectorProvider, &snapshot)
+    generate_note_sidecar(&book, &ConfiguredModelProvider::new(), &snapshot)
         .unwrap()
         .expect("searchable note is embedded");
     let path = layout::embedding_sidecar_path(&book.root, &snapshot.id);
@@ -67,9 +44,11 @@ fn queued_job_for_a_since_excluded_note_removes_its_existing_sidecar() {
     excluded.metadata.lifecycle.exclude_from_search = true;
     book.save_note(&excluded).unwrap();
 
-    assert!(generate_note_sidecar(&book, &UnitVectorProvider, &snapshot)
-        .unwrap()
-        .is_none());
+    assert!(
+        generate_note_sidecar(&book, &ConfiguredModelProvider::new(), &snapshot)
+            .unwrap()
+            .is_none()
+    );
     assert!(!path.exists());
 }
 
@@ -77,9 +56,11 @@ fn queued_job_for_a_since_excluded_note_removes_its_existing_sidecar() {
 fn queued_job_for_a_deleted_note_writes_no_sidecar() {
     let (_d, book, snapshot) = book_with_note();
     book.delete_note(&snapshot.id).unwrap();
-    assert!(generate_note_sidecar(&book, &UnitVectorProvider, &snapshot)
-        .unwrap()
-        .is_none());
+    assert!(
+        generate_note_sidecar(&book, &ConfiguredModelProvider::new(), &snapshot)
+            .unwrap()
+            .is_none()
+    );
     assert!(!layout::embedding_sidecar_path(&book.root, &snapshot.id).exists());
 }
 
@@ -111,9 +92,11 @@ fn notes_in_hiding_or_excluded_categories_are_never_embedded() {
                 .unwrap()
                 .is_empty()
         );
-        assert!(generate_note_sidecar(&book, &UnitVectorProvider, &tagged)
-            .unwrap()
-            .is_none());
+        assert!(
+            generate_note_sidecar(&book, &ConfiguredModelProvider::new(), &tagged)
+                .unwrap()
+                .is_none()
+        );
         assert!(!layout::embedding_sidecar_path(&book.root, &tagged.id).exists());
     }
 }
@@ -124,7 +107,7 @@ fn a_since_locked_multi_paragraph_note_leaves_no_passage_vectors_behind() {
     let paragraph = |word: &str| vec![word; 30].join(" ");
     snapshot.body = format!("{}\n\n{}", paragraph("secret"), paragraph("diary"));
     book.save_note(&snapshot).unwrap();
-    let written = generate_note_sidecar(&book, &UnitVectorProvider, &snapshot).unwrap();
+    let written = generate_note_sidecar(&book, &ConfiguredModelProvider::new(), &snapshot).unwrap();
     assert!(written
         .unwrap()
         .passage_set
@@ -133,8 +116,10 @@ fn a_since_locked_multi_paragraph_note_leaves_no_passage_vectors_behind() {
     let key = set_book_pin(&book, "1234", None).unwrap();
     set_note_pin_locked(&book, snapshot.id.as_str(), true, &key).unwrap();
     // A job queued before the lock re-runs with the plaintext snapshot: nothing may be kept.
-    assert!(generate_note_sidecar(&book, &UnitVectorProvider, &snapshot)
-        .unwrap()
-        .is_none());
+    assert!(
+        generate_note_sidecar(&book, &ConfiguredModelProvider::new(), &snapshot)
+            .unwrap()
+            .is_none()
+    );
     assert!(!layout::embedding_sidecar_path(&book.root, &snapshot.id).exists());
 }

@@ -64,6 +64,7 @@ pub(crate) fn embedded_vectors(note: &Note, config: &Config) -> NoteVectors {
         parts: vec![centroid],
         summary: None,
         full_note: None,
+        image: None,
         passages: Some(std::sync::Arc::new(passages)),
         status: NoteEmbeddingStatus::Embedded {
             centroid_source: CentroidSource::FullNote,

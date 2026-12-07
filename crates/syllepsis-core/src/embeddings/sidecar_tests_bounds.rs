@@ -5,7 +5,7 @@ use crate::model::ObjectType;
 
 fn fingerprint(dimensions: usize) -> EmbeddingModelFingerprint {
     EmbeddingModelFingerprint {
-        model_id: "embeddinggemma-300m".into(),
+        model_id: "embeddinggemma-2".into(),
         model_revision: "abc".into(),
         quantization: "q4".into(),
         dimensions,
@@ -21,6 +21,9 @@ fn valid_sidecar_bytes(dimensions: usize) -> Vec<u8> {
     let sidecar = NoteEmbeddingSidecar::new(
         &note,
         fingerprint(dimensions),
+        &crate::embeddings::freshness::TextEmbeddingPolicy::from_config(
+            &crate::config::EmbeddingConfig::default(),
+        ),
         None,
         Some(Embedding::new(values)),
     );
@@ -33,7 +36,7 @@ fn header_claiming(dimensions: u32) -> Vec<u8> {
     out.extend_from_slice(MAGIC);
     out.extend_from_slice(&SIDECAR_SCHEMA_VERSION.to_le_bytes());
     out.extend_from_slice(&0i64.to_le_bytes());
-    for value in ["ulid", "embeddinggemma-300m", "abc", "q4"] {
+    for value in ["ulid", "embeddinggemma-2", "abc", "q4"] {
         write_string(&mut out, value).unwrap();
     }
     out.extend_from_slice(&dimensions.to_le_bytes());

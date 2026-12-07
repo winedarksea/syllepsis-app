@@ -222,6 +222,10 @@ export interface NoteEmbeddingDetails {
   dimensions?: number | null;
   summary_vector?: number[] | null;
   full_note_vector?: number[] | null;
+  /** Absent for notes without an embeddable image; otherwise `embedded`, `stale`, `awaiting
+   * embedding`, `awaiting asset` or `unembeddable: <reason>`. */
+  image_status?: string | null;
+  image_vector?: number[] | null;
 }
 
 export interface MergeNotesRequest {
@@ -913,7 +917,19 @@ export interface EmbeddingConfig {
   dimensions: number;
   model_id: string;
   matryoshka_dims: number | null;
+  /** Full-note token budget (head and tail of a longer body); capped by the model's context. */
+  max_document_tokens: number;
   passages: PassageConfig;
+  images: ImageEmbeddingConfig;
+}
+
+/** How Picture and Drawing notes' images are embedded (multimodal embedders only). */
+export interface ImageEmbeddingConfig {
+  enabled: boolean;
+  /** Vision soft tokens per image; must be one of the model's `vision.allowed_soft_token_budgets`. */
+  soft_token_budget: number;
+  /** Larger images are not decoded (stored as unembeddable). */
+  max_decoded_megapixels: number;
 }
 
 /** How note bodies are cut into passages for per-paragraph vectors. */
@@ -1420,6 +1436,14 @@ export interface ModelManifest {
   preferred_execution_providers: string[];
   pooling?: string;
   query_instruction?: string;
+  /** Image support of a multimodal embedder; absent or null for text-only models. */
+  vision?: VisionManifestSpec | null;
+}
+
+export interface VisionManifestSpec {
+  allowed_soft_token_budgets: number[];
+  vision_output_name: string;
+  image_features_input_name: string;
 }
 
 export interface ModelDownloadFileReport {

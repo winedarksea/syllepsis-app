@@ -11,6 +11,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::onnx::builtin_models;
 use crate::onnx::execution_provider::ExecutionProvider;
 
 /// What a model is for. The runtime is identical; the consuming seam differs (embeddings vs LLM).
@@ -74,6 +75,10 @@ pub enum FileRole {
     Config,
     /// `generation_config.json` — default decoding parameters for LLMs.
     GenerationConfig,
+    /// Image encoder graph of a multimodal embedder; its features feed the text graph.
+    VisionEncoder,
+    /// `processor_config.json` — image preprocessing parameters (patch size, pooling, rescale).
+    ProcessorConfig,
 }
 
 /// One file to fetch for a model, relative to its repo root.
@@ -94,7 +99,12 @@ pub struct ModelFile {
 }
 
 impl ModelFile {
-    fn pinned(repo_path: &str, role: FileRole, sha256: &str, size_bytes: u64) -> ModelFile {
+    pub(super) fn pinned(
+        repo_path: &str,
+        role: FileRole,
+        sha256: &str,
+        size_bytes: u64,
+    ) -> ModelFile {
         ModelFile {
             repo_path: repo_path.to_string(),
             role,
@@ -147,6 +157,23 @@ pub struct ModelManifest {
     /// Preferred named embedding output. Some exports return the pooled sentence vector directly.
     #[serde(default)]
     pub embedding_output_name: Option<String>,
+    /// Image support of a multimodal embedder. `None` for text-only models and LLMs.
+    #[serde(default)]
+    pub vision: Option<VisionManifestSpec>,
+}
+
+/// What the runtime needs to know about a multimodal embedder's image path that the model's own
+/// config files do not say. Architecture values (patch size, pooling kernel, rescale factor,
+/// image token ids) are read at load from `processor_config.json` and `config.json`: the pinned
+/// revision already fingerprints them, so a second copy here could only drift.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VisionManifestSpec {
+    /// Soft-token budgets the export was trained for; the image budget setting must be one.
+    pub allowed_soft_token_budgets: Vec<usize>,
+    /// Name of the vision encoder's output tensor (one row per soft token).
+    pub vision_output_name: String,
+    /// Name of the text graph input that receives those rows.
+    pub image_features_input_name: String,
 }
 
 impl ModelManifest {
@@ -176,19 +203,42 @@ impl ModelManifest {
     pub fn tokenizer_file(&self) -> Option<&ModelFile> {
         self.files.iter().find(|f| f.role == FileRole::Tokenizer)
     }
+
+    /// `config.json` (`FileRole::Config`).
+    pub fn config_file(&self) -> Option<&ModelFile> {
+        self.files.iter().find(|f| f.role == FileRole::Config)
+    }
+
+    /// The image encoder graph of a multimodal embedder (`FileRole::VisionEncoder`).
+    pub fn vision_encoder_file(&self) -> Option<&ModelFile> {
+        self.files
+            .iter()
+            .find(|f| f.role == FileRole::VisionEncoder)
+    }
+
+    /// `processor_config.json` (`FileRole::ProcessorConfig`).
+    pub fn processor_config_file(&self) -> Option<&ModelFile> {
+        self.files
+            .iter()
+            .find(|f| f.role == FileRole::ProcessorConfig)
+    }
 }
 
 /// All models the app ships knowledge of. Downloaded lazily on first use; nothing here implies
 /// the bytes are present (see [`ModelCache`](super::cache::ModelCache)).
 pub fn builtin_manifests() -> Vec<ModelManifest> {
-    vec![embeddinggemma_300m(), gemma_4_e2b()]
+    vec![
+        builtin_models::embeddinggemma_2(),
+        builtin_models::gemma_4_e2b(),
+    ]
 }
 
 /// Look up a built-in manifest by its [`ModelManifest::id`].
 pub fn builtin(id: &str) -> Option<ModelManifest> {
-    let canonical_id = match id {
-        LEGACY_QWEN3_EMBEDDING_ID => EMBEDDINGGEMMA_ID,
-        _ => id,
+    let canonical_id = if LEGACY_EMBEDDING_MODEL_IDS.contains(&id) {
+        EMBEDDINGGEMMA_ID
+    } else {
+        id
     };
     builtin_manifests()
         .into_iter()
@@ -198,134 +248,14 @@ pub fn builtin(id: &str) -> Option<ModelManifest> {
 /// Stable id of the bundled local LLM (Phase 3).
 pub const BUNDLED_LLM_ID: &str = "gemma-4-e2b";
 /// Stable id of the default ONNX embedder (Phase 2).
-pub const EMBEDDINGGEMMA_ID: &str = "embeddinggemma-300m";
-/// Previous default retained only as a read-time alias so an old book never loses search/graph
+pub const EMBEDDINGGEMMA_ID: &str = "embeddinggemma-2";
+/// Earlier defaults, retained only as read-time aliases so an old book never loses search/graph
 /// functionality before its config migration is persisted.
 pub const LEGACY_QWEN3_EMBEDDING_ID: &str = "qwen3-embedding-0.6b";
-
-/// EmbeddingGemma 300M Q4: 768 native dimensions, 2k context, direct sentence-vector output, and
-/// Matryoshka truncation to the configured 256 dimensions.
-fn embeddinggemma_300m() -> ModelManifest {
-    ModelManifest {
-        id: EMBEDDINGGEMMA_ID.to_string(),
-        display_name: "EmbeddingGemma 300M".to_string(),
-        repo: "onnx-community/embeddinggemma-300m-ONNX".to_string(),
-        revision: "5090578d9565bb06545b4552f76e6bc2c93e4a66".to_string(),
-        kind: ModelKind::Embedding,
-        quantization: Quantization::Q4,
-        files: vec![
-            ModelFile::pinned(
-                "onnx/model_q4.onnx",
-                FileRole::Weights,
-                "ad1dfee81a70f7944b9b9d1cc6e48075b832881cf33fab2f2b248be78f3f0043",
-                519_322,
-            ),
-            ModelFile::pinned(
-                "onnx/model_q4.onnx_data",
-                FileRole::WeightsData,
-                "599962c3143b040de2dd05e5975be3e9091dd067cacc6a8f7186e3203bab9e02",
-                196_725_760,
-            ),
-            ModelFile::pinned(
-                "tokenizer.json",
-                FileRole::Tokenizer,
-                "4dda02faaf32bc91031dc8c88457ac272b00c1016cc679757d1c441b248b9c47",
-                20_323_312,
-            ),
-        ],
-        hidden_size: 768,
-        max_context_tokens: 2_048,
-        min_ram_mb: 512,
-        preferred_execution_providers: vec![ExecutionProvider::Cuda, ExecutionProvider::DirectMl],
-        pooling: Some(PoolingStrategy::Mean),
-        query_instruction: Some("task: search result | query: {query}".to_string()),
-        document_instruction: Some("title: {title} | text: {text}".to_string()),
-        embedding_output_name: Some("sentence_embedding".to_string()),
-    }
-}
-
-/// [Gemma 4 E2B IT QAT mobile](https://huggingface.co/onnx-community/gemma-4-E2B-it-qat-mobile-ONNX):
-/// the bundled local LLM (Phase 3). The text path is a split ORT export: token ids first pass
-/// through `embed_tokens_q2f16.onnx`, then embeddings feed `decoder_model_merged_q2f16.onnx`.
-/// The mobile QAT export carries per-layer embeddings and uses fp16 activations around its 2-bit
-/// decoder weights. Both graphs have external `.onnx_data` files.
-///
-/// Rollback: to use the general desktop export again, change `repo`, `quantization`,
-/// `hidden_size`, and every pinned file/hash/size below together to the corresponding values from
-/// `onnx-community/gemma-4-E2B-it-ONNX` (`*_q4.onnx`). Keeping the stable `id` preserves existing
-/// book configs; changed file names make the cache re-download the selected variant.
-fn gemma_4_e2b() -> ModelManifest {
-    ModelManifest {
-        id: BUNDLED_LLM_ID.to_string(),
-        display_name: "Gemma 4 E2B".to_string(),
-        repo: "onnx-community/gemma-4-E2B-it-qat-mobile-ONNX".to_string(),
-        revision: "main".to_string(),
-        kind: ModelKind::Llm,
-        quantization: Quantization::Q2F16,
-        files: vec![
-            ModelFile::pinned(
-                "onnx/embed_tokens_q2f16.onnx",
-                FileRole::TokenEmbeddings,
-                "ee1b97a04187ba19a23a8ca1761bcd5f241e37ef9ed29ccedb4c1f15e54ec114",
-                5_491,
-            ),
-            ModelFile::pinned(
-                "onnx/embed_tokens_q2f16.onnx_data",
-                FileRole::WeightsData,
-                "a4e548ba02cabd151b9aea983c0338d8ce80b34b00a02a17a3fff50509f03076",
-                1_296_564_224,
-            ),
-            ModelFile::pinned(
-                "onnx/decoder_model_merged_q2f16.onnx",
-                FileRole::Decoder,
-                "c0e72ee12b6715bc968621a09ee695e232f6e5f1190f4fae6d02ba2c5319ddee",
-                807_184,
-            ),
-            ModelFile::pinned(
-                "onnx/decoder_model_merged_q2f16.onnx_data",
-                FileRole::WeightsData,
-                "9b9e8d541335ccdd0226c697882a84a1cb77ac2726ce097e5847589b1e632bcc",
-                994_621_440,
-            ),
-            ModelFile::pinned(
-                "tokenizer.json",
-                FileRole::Tokenizer,
-                "cc8d3a0ce36466ccc1278bf987df5f71db1719b9ca6b4118264f45cb627bfe0f",
-                32_169_626,
-            ),
-            ModelFile::pinned(
-                "tokenizer_config.json",
-                FileRole::TokenizerConfig,
-                "68e2ea668d2b18a3c9b2868cccc1911e3c3b432c8f786557b17f164b346d9667",
-                2_095,
-            ),
-            ModelFile::pinned(
-                "config.json",
-                FileRole::Config,
-                "2387efbdf9d703a03f5e18f5de054eaff7956bb9dbce392bc576e38974f93654",
-                6_673,
-            ),
-            ModelFile::pinned(
-                "generation_config.json",
-                FileRole::GenerationConfig,
-                "fb53f4c64e58896a63472e8eb304397db4a39453e1da0f5d57625ec5a8c1050e",
-                209,
-            ),
-        ],
-        hidden_size: 1536,
-        max_context_tokens: 8_192,
-        min_ram_mb: 3_072,
-        preferred_execution_providers: vec![
-            ExecutionProvider::CoreMl,
-            ExecutionProvider::Cuda,
-            ExecutionProvider::DirectMl,
-        ],
-        pooling: None,
-        query_instruction: None,
-        document_instruction: None,
-        embedding_output_name: None,
-    }
-}
+pub const LEGACY_EMBEDDINGGEMMA_300M_ID: &str = "embeddinggemma-300m";
+/// Every retired embedder id that resolves to [`EMBEDDINGGEMMA_ID`].
+pub const LEGACY_EMBEDDING_MODEL_IDS: &[&str] =
+    &[LEGACY_QWEN3_EMBEDDING_ID, LEGACY_EMBEDDINGGEMMA_300M_ID];
 
 #[cfg(test)]
 mod tests {
@@ -348,10 +278,9 @@ mod tests {
         let m = builtin(BUNDLED_LLM_ID).expect("bundled llm present");
         assert_eq!(m.kind, ModelKind::Llm);
         assert_eq!(m.quantization, Quantization::Q2F16);
-        assert_eq!(
-            builtin(LEGACY_QWEN3_EMBEDDING_ID).unwrap().id,
-            EMBEDDINGGEMMA_ID
-        );
+        for legacy_id in LEGACY_EMBEDDING_MODEL_IDS {
+            assert_eq!(builtin(legacy_id).unwrap().id, EMBEDDINGGEMMA_ID);
+        }
         assert!(builtin("no-such-model").is_none());
     }
 
@@ -362,7 +291,24 @@ mod tests {
         assert!(m.query_instruction.as_ref().unwrap().contains("{query}"));
         assert!(m.document_instruction.as_ref().unwrap().contains("{text}"));
         assert_eq!(m.hidden_size, 768);
-        assert_eq!(m.max_context_tokens, 2048);
+        assert_eq!(m.max_context_tokens, 8_192);
+    }
+
+    #[test]
+    fn embeddinggemma_2_ships_a_vision_encoder_and_its_configs() {
+        let m = builtin(EMBEDDINGGEMMA_ID).unwrap();
+        let vision = m.vision.as_ref().expect("multimodal embedder");
+        assert_eq!(vision.allowed_soft_token_budgets, [70, 140, 280, 560, 1120]);
+        assert!(m.vision_encoder_file().is_some());
+        assert!(m.processor_config_file().is_some());
+        assert!(m.config_file().is_some());
+        assert_eq!(
+            m.files
+                .iter()
+                .filter(|f| f.role == FileRole::WeightsData)
+                .count(),
+            2
+        );
     }
 
     #[test]
@@ -436,7 +382,7 @@ mod tests {
     #[test]
     fn manifest_serializes_to_yaml_round_trip() {
         // Manifests live in config, so they must survive a serde round trip cleanly.
-        let m = gemma_4_e2b();
+        let m = builtin(BUNDLED_LLM_ID).unwrap();
         let yaml = serde_yaml::to_string(&m).unwrap();
         let back: ModelManifest = serde_yaml::from_str(&yaml).unwrap();
         assert_eq!(m, back);

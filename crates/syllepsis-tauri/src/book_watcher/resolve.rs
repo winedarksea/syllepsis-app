@@ -29,6 +29,9 @@ pub(super) struct ExternalChangeResolution {
     /// for these, but derived caches still drop them: restoring the app's bytes (a git checkout,
     /// a sync revert) after an external version was cached must not leave that version served.
     pub(super) own_write_note_ulids: BTreeSet<String>,
+    /// Image/SVG files that changed. Mapping them to their Picture/Drawing notes walks the assets
+    /// and reads every note, so it runs after the book mutex is released (see `apply`).
+    pub(super) changed_asset_paths: BTreeSet<String>,
     /// An external category or config edit: every note's effective flags may have changed.
     pub(super) book_wide_change: bool,
     /// `_config.yaml` was in the batch (own write or not) or the OS dropped events: the open book
@@ -45,6 +48,7 @@ impl ExternalChangeResolution {
             && !self.embedding_sidecar_changed
             && !self.book_wide_change
             && self.own_write_note_ulids.is_empty()
+            && self.changed_asset_paths.is_empty()
     }
 
     /// What derived caches must drop: the changed notes and sidecars, or everything after a
@@ -85,6 +89,11 @@ pub(super) fn resolve_external_changes(
     for relative_path in relative_paths {
         match classify_book_relative_path(relative_path) {
             WatchedPathKind::Ignored | WatchedPathKind::Other => {}
+            // The app's own asset writes are not filtered: the command that wrote one queued its
+            // note already, and the staleness check makes a second queue a no-op.
+            WatchedPathKind::TrackedAsset => {
+                resolution.changed_asset_paths.insert(relative_path.clone());
+            }
             WatchedPathKind::EmbeddingSidecar => {
                 resolution.embedding_sidecar_changed = true;
                 if let Some(stem) = Path::new(relative_path)

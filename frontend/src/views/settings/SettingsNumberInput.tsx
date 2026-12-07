@@ -24,6 +24,7 @@ export function SettingsNumberInput({ field, value, range, step, onChange, onFie
   // A stored value can already be out of range (hand-edited `_config.yaml`), so validate it too.
   const [validationMessage, setValidationMessage] = useState(() => validationMessageFor(String(value), range));
   const [lastSeenValue, setLastSeenValue] = useState(value);
+  const [lastSeenRange, setLastSeenRange] = useState(range);
 
   // When the value changes from outside (draft reset after save, config reload) rather than as the
   // echo of this field's own valid edit, show the new value and drop any stale error.
@@ -34,6 +35,13 @@ export function SettingsNumberInput({ field, value, range, step, onChange, onFie
       setText(String(value));
       setValidationMessage(validationMessageFor(String(value), range));
     }
+  }
+
+  // A range can depend on other fields (the document-token cap follows the selected model, and
+  // is wider until models load): judge what is typed against the range in force now.
+  if (range.minimum !== lastSeenRange.minimum || range.maximum !== lastSeenRange.maximum) {
+    setLastSeenRange(range);
+    setValidationMessage(validationMessageFor(text, range));
   }
 
   useEffect(() => {

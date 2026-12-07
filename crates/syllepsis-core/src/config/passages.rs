@@ -45,10 +45,11 @@ impl Default for PassageConfig {
 /// `max_passages_per_note` (never this) rather than form a passage too long to embed whole.
 pub const MAX_STORED_PASSAGES_PER_NOTE: usize = 1_024;
 
-/// No passage is longer than this many words, whatever the merges: the bundled embedder reads
-/// 2048 tokens, and at a conservative 2 tokens per word (English averages ~1.3) plus the document
-/// prompt a 1000-word passage still fits, so its vector covers its whole byte range instead of
-/// a truncated head and tail.
+/// No passage is longer than this many words, whatever the merges: passages are embedded within
+/// the model context but should also fit the *smallest* allowed full-note budget
+/// (`EmbeddingConfig::MAX_DOCUMENT_TOKENS_RANGE` starts at 2,048), so at a conservative 2 tokens
+/// per word (English averages ~1.3) plus the document prompt a 1000-word passage is embedded
+/// whole and its vector covers its entire byte range.
 pub const MAX_PASSAGE_WORDS_WITHIN_CONTEXT: usize = 1_000;
 
 impl PassageConfig {
@@ -113,14 +114,14 @@ mod tests {
     }
 
     #[test]
-    fn word_ceiling_fits_the_default_embedder_context_at_two_tokens_per_word() {
+    fn word_ceiling_fits_the_smallest_document_budget_at_two_tokens_per_word() {
         let manifest = crate::onnx::manifest::builtin(crate::onnx::manifest::EMBEDDINGGEMMA_ID)
             .expect("bundled embedder manifest");
         let document_prompt_allowance = 32;
-        assert!(
-            MAX_PASSAGE_WORDS_WITHIN_CONTEXT * 2 + document_prompt_allowance
-                <= manifest.max_context_tokens
-        );
+        let smallest_budget = *crate::config::EmbeddingConfig::MAX_DOCUMENT_TOKENS_RANGE.start();
+        let passage_tokens = MAX_PASSAGE_WORDS_WITHIN_CONTEXT * 2 + document_prompt_allowance;
+        assert!(passage_tokens <= smallest_budget);
+        assert!(smallest_budget <= manifest.max_context_tokens);
         let too_long = PassageConfig {
             max_passage_words: MAX_PASSAGE_WORDS_WITHIN_CONTEXT + 1,
             ..PassageConfig::default()

@@ -5,12 +5,17 @@
 use sha2::Digest;
 
 use crate::config::EmbeddingConfig;
+use crate::embeddings::freshness::EmbeddingFreshnessContext;
+use crate::embeddings::image_input::ImageInput;
+use crate::embeddings::image_source::{image_source_hash, NoteImageExpectation};
 use crate::embeddings::passage_set::build_passage_set;
 use crate::embeddings::sidecar::{
     read_sidecar_for_model_dimensions, write_sidecar_atomic, EmbeddingModelFingerprint,
     NoteEmbeddingSidecar, INPUT_POLICY_VERSION,
 };
+use crate::embeddings::sidecar_images::StoredImageEmbedding;
 use crate::embeddings::EmbeddingProvider;
+use crate::embeddings::ImageEmbeddingOutcome;
 use crate::error::{CoreError, CoreResult};
 use crate::model::Note;
 use crate::onnx::manifest::{self, Quantization};
@@ -60,6 +65,8 @@ pub fn generate_note_sidecar(
             expected.dimensions
         )));
     }
+    let freshness = EmbeddingFreshnessContext::for_book(book);
+    let text_policy = &freshness.text;
     let path = layout::embedding_sidecar_path(&book.root, &note.id);
     if !stored_note_permits_sidecar(book, note)? {
         remove_sidecar_if_present(&path)?;
@@ -75,7 +82,7 @@ pub fn generate_note_sidecar(
         _ => provider.embed_note_summary(note)?,
     };
     let full_note = match existing.as_ref() {
-        Some(sidecar) if sidecar.full_note_is_fresh(note) => sidecar
+        Some(sidecar) if sidecar.full_note_is_fresh(note, text_policy) => sidecar
             .full_note
             .as_ref()
             .map(|stored| stored.vector.clone()),
@@ -90,6 +97,12 @@ pub fn generate_note_sidecar(
             .as_ref()
             .and_then(|sidecar| sidecar.passage_set.as_ref()),
     )?;
+    let image = note_image_embedding(
+        provider,
+        &freshness,
+        note,
+        existing.as_ref().and_then(|sidecar| sidecar.image.as_ref()),
+    )?;
     // Embedding is slow; the note may have been locked or excluded while it ran. Re-check just
     // before writing, and again after: a lock that saved the note and purged the sidecar between
     // the two would otherwise be undone by this write.
@@ -98,14 +111,64 @@ pub fn generate_note_sidecar(
         return Ok(None);
     }
     // Passages live in the same file, so every gate above and below covers them too.
-    let sidecar =
-        NoteEmbeddingSidecar::new(note, expected, summary, full_note).with_passage_set(passage_set);
+    let sidecar = NoteEmbeddingSidecar::new(note, expected, text_policy, summary, full_note)
+        .with_passage_set(passage_set)
+        .with_image(image);
     write_sidecar_atomic(&path, &sidecar)?;
     if !stored_note_permits_sidecar(book, note)? {
         remove_sidecar_if_present(&path)?;
         return Ok(None);
     }
     Ok(Some(sidecar))
+}
+
+/// The image part to store: a fresh stored part is reused, otherwise the image is embedded. Its
+/// source hash is taken from the bytes actually embedded, so a file replaced mid-job is judged
+/// by what the vector describes. An image not on disk keeps a stored part of the same asset.
+fn note_image_embedding(
+    provider: &dyn EmbeddingProvider,
+    freshness: &EmbeddingFreshnessContext,
+    note: &Note,
+    existing: Option<&StoredImageEmbedding>,
+) -> CoreResult<Option<StoredImageEmbedding>> {
+    let keep_if_same_asset = |asset_uuid: &str| {
+        existing
+            .filter(|stored| stored.asset_uuid == asset_uuid)
+            .cloned()
+    };
+    let source = match freshness.image_expectation(note) {
+        NoteImageExpectation::NotApplicable => return Ok(None),
+        NoteImageExpectation::Unavailable { asset_uuid } => {
+            return Ok(keep_if_same_asset(&asset_uuid))
+        }
+        NoteImageExpectation::Available(source) => source,
+    };
+    if let Some(stored) = existing.filter(|stored| stored.source_hash == source.source_hash) {
+        // Same bytes under a new asset (re-imported, say): re-key the part to the current asset,
+        // or it would be dropped as another asset's while the current one is still syncing.
+        return Ok(Some(StoredImageEmbedding {
+            asset_uuid: source.asset_uuid.clone(),
+            ..stored.clone()
+        }));
+    }
+    let bytes = match std::fs::read(&source.path) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(keep_if_same_asset(&source.asset_uuid))
+        }
+        Err(error) => return Err(error.into()),
+    };
+    let config = freshness.images.config();
+    let image = ImageInput::from_bytes(bytes);
+    let source_hash = image_source_hash(&image.content_sha256, config);
+    Ok(Some(match provider.embed_image(&image, config)? {
+        ImageEmbeddingOutcome::Embedded(vector) => {
+            StoredImageEmbedding::vector(&source.asset_uuid, source_hash, vector)
+        }
+        ImageEmbeddingOutcome::Unembeddable(reason) => {
+            StoredImageEmbedding::unembeddable(&source.asset_uuid, source_hash, &reason)
+        }
+    }))
 }
 
 fn read_stored_note(book: &Book, note: &Note) -> CoreResult<Option<Note>> {
@@ -131,6 +194,7 @@ fn remove_sidecar_if_present(path: &std::path::Path) -> CoreResult<()> {
 
 pub fn stale_or_missing_note_ids(book: &Book, notes: &[Note]) -> CoreResult<Vec<String>> {
     let expected = configured_model_fingerprint(&book.config.embedding)?;
+    let freshness = EmbeddingFreshnessContext::for_book(book);
     let category_privacy = CategoryPrivacyFlags::for_book(book)?;
     Ok(notes
         .iter()
@@ -141,21 +205,29 @@ pub fn stale_or_missing_note_ids(book: &Book, notes: &[Note]) -> CoreResult<Vec<
             let Ok(sidecar) = read_sidecar_for_model_dimensions(&path, expected.dimensions) else {
                 return true;
             };
-            !sidecar.is_compatible_with(&expected)
-                || !sidecar.is_fully_fresh(note, &book.config.embedding.passages)
+            !sidecar.is_compatible_with(&expected) || !sidecar.is_fully_fresh(note, &freshness)
         })
         .map(|note| note.id.to_string())
         .collect())
 }
 
 pub fn note_embedding_is_stale(book: &Book, note: &Note) -> CoreResult<bool> {
+    note_embedding_is_stale_in(book, note, &EmbeddingFreshnessContext::for_book(book))
+}
+
+/// [`note_embedding_is_stale`] for a sweep over many notes: one context means one asset-registry
+/// scan for the whole sweep instead of one per image note.
+pub fn note_embedding_is_stale_in(
+    book: &Book,
+    note: &Note,
+    freshness: &EmbeddingFreshnessContext,
+) -> CoreResult<bool> {
     let expected = configured_model_fingerprint(&book.config.embedding)?;
     let path = layout::embedding_sidecar_path(&book.root, &note.id);
     let Ok(sidecar) = read_sidecar_for_model_dimensions(&path, expected.dimensions) else {
         return Ok(true);
     };
-    Ok(!sidecar.is_compatible_with(&expected)
-        || !sidecar.is_fully_fresh(note, &book.config.embedding.passages))
+    Ok(!sidecar.is_compatible_with(&expected) || !sidecar.is_fully_fresh(note, freshness))
 }
 
 /// Deterministic preference used when two devices generated the same note's sidecar concurrently.
@@ -173,12 +245,14 @@ pub fn sidecar_preference_rank(book: &Book, bytes: &[u8]) -> (bool, u8, i64, Str
             .into_iter()
             .find(|note| note.id.ulid() == sidecar.note_ulid)
     });
+    let freshness = EmbeddingFreshnessContext::for_book(book);
     let fresh_fields = note
         .as_ref()
         .map(|note| {
             u8::from(sidecar.summary_is_fresh(note))
-                + u8::from(sidecar.full_note_is_fresh(note))
-                + u8::from(sidecar.passage_set_is_fresh(note, &book.config.embedding.passages))
+                + u8::from(sidecar.full_note_is_fresh(note, &freshness.text))
+                + u8::from(sidecar.passage_set_is_fresh(note, &freshness.text.passages))
+                + u8::from(sidecar.image_is_fresh(&freshness.image_expectation(note)))
         })
         .unwrap_or(0);
     (
@@ -206,6 +280,7 @@ pub(crate) fn write_test_sidecars(book: &Book, notes: &[Note]) {
 
     let fingerprint = configured_model_fingerprint(&book.config.embedding).unwrap();
     let provider = HashingEmbedder::new(fingerprint.dimensions);
+    let freshness = EmbeddingFreshnessContext::for_book(book);
     for note in notes {
         let (summary, full_note) = provider.embed_note_fields(note).unwrap();
         let passage_set = build_passage_set(
@@ -216,8 +291,15 @@ pub(crate) fn write_test_sidecars(book: &Book, notes: &[Note]) {
             None,
         )
         .unwrap();
-        let sidecar = NoteEmbeddingSidecar::new(note, fingerprint.clone(), summary, full_note)
-            .with_passage_set(passage_set);
+        let sidecar = NoteEmbeddingSidecar::new(
+            note,
+            fingerprint.clone(),
+            &freshness.text,
+            summary,
+            full_note,
+        )
+        .with_passage_set(passage_set)
+        .with_image(note_image_embedding(&provider, &freshness, note, None).unwrap());
         write_sidecar_atomic(
             &layout::embedding_sidecar_path(&book.root, &note.id),
             &sidecar,
@@ -231,11 +313,15 @@ pub(crate) fn write_test_sidecars(book: &Book, notes: &[Note]) {
 mod privacy_tests;
 
 #[cfg(test)]
+#[path = "repository_image_tests.rs"]
+mod image_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
+    use crate::embeddings::test_providers::{ConfiguredModelProvider, TEST_BOOK_DIMENSIONS};
     use crate::embeddings::HashingEmbedder;
     use crate::model::ObjectType;
-    use std::sync::atomic::{AtomicUsize, Ordering};
 
     #[test]
     fn incompatible_provider_cannot_write_canonical_sidecar() {
@@ -244,49 +330,6 @@ mod tests {
         let note = Note::new(ObjectType::Note, "Title", "syllepsis_001");
         let provider = HashingEmbedder::new(256);
         assert!(generate_note_sidecar(&book, &provider, &note).is_err());
-    }
-
-    struct CountingProvider {
-        summary_calls: AtomicUsize,
-        full_calls: AtomicUsize,
-    }
-
-    impl crate::embeddings::ProviderInfo for CountingProvider {
-        fn name(&self) -> &str {
-            manifest::EMBEDDINGGEMMA_ID
-        }
-    }
-
-    impl EmbeddingProvider for CountingProvider {
-        fn dimensions(&self) -> usize {
-            256
-        }
-
-        fn embed(&self, _text: &str) -> crate::embeddings::Embedding {
-            crate::embeddings::Embedding::zeros(256)
-        }
-
-        fn embed_note_summary(
-            &self,
-            note: &Note,
-        ) -> CoreResult<Option<crate::embeddings::Embedding>> {
-            self.summary_calls.fetch_add(1, Ordering::SeqCst);
-            Ok((!note.summary.is_empty()).then(|| unit_vector(0)))
-        }
-
-        fn embed_full_note(
-            &self,
-            _note: &Note,
-        ) -> CoreResult<Option<crate::embeddings::Embedding>> {
-            self.full_calls.fetch_add(1, Ordering::SeqCst);
-            Ok(Some(unit_vector(1)))
-        }
-    }
-
-    fn unit_vector(index: usize) -> crate::embeddings::Embedding {
-        let mut values = vec![0.0; 256];
-        values[index] = 1.0;
-        crate::embeddings::Embedding::new(values)
     }
 
     #[test]
@@ -298,30 +341,26 @@ mod tests {
         note.summary = "first".into();
         note.body = "body".into();
         book.save_note(&note).unwrap();
-        let provider = CountingProvider {
-            summary_calls: AtomicUsize::new(0),
-            full_calls: AtomicUsize::new(0),
-        };
+        let provider = ConfiguredModelProvider::new();
         generate_note_sidecar(&book, &provider, &note).unwrap();
         note.summary = "second".into();
         book.save_note(&note).unwrap();
         generate_note_sidecar(&book, &provider, &note).unwrap();
-        assert_eq!(provider.summary_calls.load(Ordering::SeqCst), 2);
-        assert_eq!(provider.full_calls.load(Ordering::SeqCst), 1);
+        assert_eq!(provider.summary_calls(), 2);
+        assert_eq!(provider.full_note_calls(), 1);
     }
 
     #[test]
     fn generated_sidecar_stores_passages_and_reuses_unchanged_ones() {
         let dir = tempfile::tempdir().unwrap();
         let book = Book::create(dir.path().join("book"), "Test").unwrap();
-        let provider = HashingEmbedder::new(256);
         let fingerprint = configured_model_fingerprint(&book.config.embedding).unwrap();
-        assert_eq!(fingerprint.dimensions, 256);
+        assert_eq!(fingerprint.dimensions, TEST_BOOK_DIMENSIONS);
         let paragraph = |word: &str| vec![word; 30].join(" ");
         let mut note = book.new_note(ObjectType::Note, "Title").unwrap();
         note.body = format!("{}\n\n{}", paragraph("kitchen"), paragraph("garden"));
         book.save_note(&note).unwrap();
-        let provider = NamedAsConfiguredModel(provider);
+        let provider = ConfiguredModelProvider::new();
 
         let first = generate_note_sidecar(&book, &provider, &note)
             .unwrap()
@@ -348,23 +387,5 @@ mod tests {
         assert!(stale_or_missing_note_ids(&book, &[note])
             .unwrap()
             .is_empty());
-    }
-
-    /// The hashing embedder under the configured model's name, so the generator accepts it.
-    struct NamedAsConfiguredModel(HashingEmbedder);
-
-    impl crate::embeddings::ProviderInfo for NamedAsConfiguredModel {
-        fn name(&self) -> &str {
-            manifest::EMBEDDINGGEMMA_ID
-        }
-    }
-
-    impl EmbeddingProvider for NamedAsConfiguredModel {
-        fn dimensions(&self) -> usize {
-            self.0.dimensions()
-        }
-        fn embed(&self, text: &str) -> crate::embeddings::Embedding {
-            self.0.embed(text)
-        }
     }
 }
