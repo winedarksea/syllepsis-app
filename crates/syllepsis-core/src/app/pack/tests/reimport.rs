@@ -274,9 +274,9 @@ fn reimport_overwrites_unmodified_but_protects_local_edits() {
 
 #[test]
 fn missing_manifest_defaults_existing_pack_note_to_locally_modified() {
-    // `_packs/` is device-local and never synced, so a second device importing this book has
-    // no manifest baseline even though the note carries `garden-pack` membership in its
-    // frontmatter (which *does* sync). The fallback must not trust the eager flag alone.
+    // A second device whose synced `_packs/` manifest has not arrived yet has no baseline even
+    // though the note carries `garden-pack` membership in its frontmatter. The fallback must not
+    // trust the eager flag alone.
     let (_d, source) = book();
     let note_id = add(&source, "Compost", "v1 body", &["garden"]);
     let pack_v1 = build_pack(&source, &spec()).unwrap();

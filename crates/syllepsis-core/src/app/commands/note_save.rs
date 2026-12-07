@@ -126,8 +126,8 @@ pub fn update_note(book: &Book, dto: NoteDto) -> CoreResult<NoteDto> {
     // Arm the flag the doc comment above already promises: a body edit to a pack member marks
     // it so a later re-import doesn't overwrite the change. Defense-in-depth alongside the
     // manifest-baseline hash check in `pack::note_import_status` — this flag travels with the
-    // note's frontmatter (unlike the device-local `_packs/` manifest), so it survives sync to
-    // a second device even before that device has its own manifest baseline.
+    // note's own frontmatter, so it protects the edit on a second device even before the synced
+    // `_packs/` manifest reaches it.
     if !stored.metadata.packs.packs.is_empty() && stored.body != note.body {
         note.metadata.packs.locally_modified = true;
     }

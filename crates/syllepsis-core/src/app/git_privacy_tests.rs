@@ -226,3 +226,53 @@ fn note_committed_before_marked_private_leaves_the_index_but_stays_on_disk() {
         .untracked_paths
         .is_empty());
 }
+
+#[test]
+fn pack_manifests_naming_a_withheld_note_are_withheld_with_their_conflict_copies() {
+    use crate::app::pack_manifest::{BookPackManifest, NoteBaseline};
+    let (_dir, book) = plain_book();
+    let public = note_with(&book, "Public", "shared text", &[], None);
+    let secret = note_with(&book, "Secret", "private text", &[], None);
+    let baseline = NoteBaseline {
+        pack_version: "1".into(),
+        base_tracked_content_sha256: "hash".into(),
+        crdt_backend: "lww".into(),
+        base_crdt_snapshot_b64: "c25hcHNob3Q=".into(),
+    };
+    let mut naming_secret = BookPackManifest::new("mixed-pack", "1");
+    for note in [&public, &secret] {
+        naming_secret
+            .notes
+            .insert(note.id.to_string(), baseline.clone());
+    }
+    naming_secret.save(&book.root).unwrap();
+    std::fs::copy(
+        book.root.join("_packs/mixed-pack.json"),
+        book.root.join("_packs/mixed-pack.conflict-0123abcd.json"),
+    )
+    .unwrap();
+    let mut public_only = BookPackManifest::new("public-pack", "1");
+    public_only
+        .notes
+        .insert(public.id.to_string(), baseline.clone());
+    public_only.save(&book.root).unwrap();
+    std::fs::write(book.root.join("_packs/broken.json"), b"{ not json").unwrap();
+    set_note_private(&book, secret.id.as_str(), true).unwrap();
+
+    let excluded = refresh_private_gitignore(&book).unwrap().excluded_paths;
+
+    for expected in [
+        "_packs/mixed-pack.json",
+        "_packs/mixed-pack.conflict-0123abcd.json",
+        "_packs/broken.json",
+    ] {
+        assert!(
+            excluded.contains(&expected.to_string()),
+            "missing {expected}: {excluded:?}"
+        );
+    }
+    assert!(
+        !excluded.contains(&"_packs/public-pack.json".to_string()),
+        "a manifest naming only public notes stays committable: {excluded:?}"
+    );
+}

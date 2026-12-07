@@ -12,6 +12,7 @@ pub mod llm;
 pub mod merge_redirects;
 pub mod pack;
 pub mod pack_manifest;
+pub mod pack_manifest_privacy;
 pub mod pinlock;
 pub mod plugin;
 pub mod publish;

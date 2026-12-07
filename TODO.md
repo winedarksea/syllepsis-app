@@ -171,7 +171,7 @@ What the 2026-12-06 plan run (WU1-WU26) left open. Paths use the same prefixes a
 - **Image object notes are neither rendered nor copied by publish.**
 
 ## Sync, git and packs
-- **The sync status of `_packs/` is unconfirmed.** Check whether packs should sync across devices, and whether git and cloud should carry them.
+- **`_packs/` syncs (cloud and git); a lock racing an import can leave a snapshot.** PIN lock scrubs the note's snapshots from this device's manifests and conflict copies (WU9), and an import drops snapshots of notes already locked here. But a device that imports before the lock reaches it can sync back a manifest (or a conflict copy) with a fresh snapshot, and nothing scrubs it until that device imports again. Cloud-provider file history also keeps old manifest versions.
 - **Dismissal files may resurrect through sync conflicts** (`_review/duplicate_dismissals/`). Accepted risk, see below.
 - **Git publish withholds all of `_review/`**, so git-synced books no longer carry duplicate dismissals.
 - **Git exclusion is refreshed only by app commands** (`update_note`, create/fork/split, merge, placement, category create, publish/PIN toggles; 3d637b3). Notes written by incoming sync, text import, drawing and image creation aren't excluded until the next refresh. `delete_category` doesn't refresh (over-excludes only).

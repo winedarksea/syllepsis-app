@@ -5,7 +5,8 @@
 //! ([`publish_withheld_set`](crate::app::publish::publish_withheld_set): excluded notes, PIN-locked
 //! notes, excluded categories and their descendants, notes inside withheld sections), plus every
 //! file that carries the same content: a Table note's `{id}.csv`, the withheld notes' commentary
-//! (sealed or not), assets only withheld notes reference, and the PIN keycheck. Note,
+//! (sealed or not), assets only withheld notes reference, pack manifests (and their conflict
+//! copies) that name a withheld note or cannot be read, and the PIN keycheck. Note,
 //! commentary and world files that fail to parse are withheld too (their privacy is unknown);
 //! an unreadable category file refuses the whole computation, since its flags govern other files.
 //!
@@ -131,6 +132,19 @@ pub(crate) fn git_withheld_paths(book: &Book) -> CoreResult<Vec<String>> {
         &withheld,
     )?);
     paths.extend(review_dir_file_paths(book)?);
+    // Defence in depth: a PIN-locked note's snapshots are scrubbed at lock time, but any
+    // withheld note's baseline is still a copy of its imported body.
+    let withheld_note_ids: HashSet<&str> = notes
+        .iter()
+        .filter(|note| withheld.withholds_note(note))
+        .map(|note| note.id.as_str())
+        .collect();
+    paths.extend(
+        crate::app::pack_manifest_privacy::pack_manifest_paths_naming_withheld_notes(
+            &book.root,
+            &withheld_note_ids,
+        )?,
+    );
     // The PIN-lock keycheck (salt + hint) must never reach a public git publish, unconditionally.
     if layout::pinlock_path(&book.root).is_file() {
         paths.insert(layout::PINLOCK_FILE.to_string());

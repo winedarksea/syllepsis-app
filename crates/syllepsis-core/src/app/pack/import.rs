@@ -70,6 +70,7 @@ pub fn import_pack(book: &Book, pack: &Pack, options: &ImportOptions) -> CoreRes
         manifest.version = pack.manifest.version.clone();
         manifest.imported_at = chrono::Utc::now().to_rfc3339();
     }
+    crate::app::pack_manifest_privacy::drop_snapshots_of_pin_locked_notes(book, &mut manifest);
     // Saved even when a write failed part-way, so every note already written keeps the baseline
     // that protects later local edits.
     let manifest_saved = manifest.save(&book.root);

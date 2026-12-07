@@ -43,6 +43,17 @@ pub(super) fn prepare_baseline(
     saved_body: &str,
     pack_version: &str,
 ) -> CoreResult<PreparedBaseline> {
+    // `_packs/` syncs, so a snapshot here would be a plaintext copy of a sealed note. Import never
+    // rewrites a locked note (`refuse_locked_body_rewrite`); this keeps every capture path honest.
+    if book
+        .store
+        .read_note_if_exists(id)?
+        .is_some_and(|note| note.is_pin_locked())
+    {
+        return Err(CoreError::PinLock(format!(
+            "refusing to record a pack baseline for PIN-locked note {id}"
+        )));
+    }
     let backend = crate::crdt::select_crdt_backend(&book.config.sync);
     let device_actor = crate::sync::actor_id_for(&book.root)?;
     let sidecar_path = layout::crdt_sidecar_path(&book.root, id);

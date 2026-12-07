@@ -145,3 +145,21 @@ fn import_rejects_a_pack_category_name_that_escapes_the_book_root() {
         "a hostile category name must not create a file outside the book root"
     );
 }
+
+#[test]
+fn no_pack_baseline_is_ever_captured_for_a_pin_locked_note() {
+    let (_d, book) = book();
+    locked_note(&book, "Secret", "garden", "hush");
+    let locked = book
+        .store
+        .read_all_notes()
+        .unwrap()
+        .into_iter()
+        .find(|note| note.is_pin_locked())
+        .unwrap();
+    let imported = super::super::classify::PackTrackedContent::of_note(&locked);
+
+    let refused = super::super::baseline::prepare_baseline(&book, &locked.id, &imported, "x", "1");
+
+    assert!(matches!(refused, Err(CoreError::PinLock(_))));
+}

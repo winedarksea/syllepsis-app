@@ -176,7 +176,8 @@ fn ensure_key_matches_book_keycheck(book: &Book, key: &BookKey) -> CoreResult<()
 ///
 /// **Lock** hygiene (privacy-security.md): encrypt summary+body, seal every commentary child
 /// (their bodies and merge bases are plaintext copies of this note), purge the embedding sidecar,
-/// and destroy the plaintext CRDT history by reseeding a fresh LWW document from the ciphertext.
+/// scrub the note's snapshots from the synced pack manifests, and destroy the plaintext CRDT
+/// history by reseeding a fresh LWW document from the ciphertext.
 /// The note file is written *last*: it is the commit point, so a failure in any earlier step
 /// leaves the note plaintext and the lock can simply be retried.
 ///
@@ -211,6 +212,8 @@ pub fn set_note_pin_locked(
         // Before the commit point: losing a dismissal only brings the pair back to the queue,
         // while a kept one would go on (synced) relating the sealed note to another.
         purge_duplicate_dismissals(book, &note.id)?;
+        // `_packs/` syncs: its baseline snapshots of this note are plaintext copies of the body.
+        crate::app::pack_manifest_privacy::scrub_pack_history_for_pin_lock(&book.root, &note.id)?;
         reseed_locked_crdt_sidecar(book, &note.id, &note.body)?;
         book.save_note(&note)?;
         // After the save (the commit point): a failed purge leaves a locked note whose stale rows

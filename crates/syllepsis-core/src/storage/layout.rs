@@ -17,6 +17,7 @@
 //!   _derived/         ephemeral caches (vectors, search index) — gitignored, not synced
 //!   _redirects/       {ulid}.json pointers from purged merged notes to their merge target
 //!   _review/          review-queue decisions (duplicate_dismissals/{ulidA}_{ulidB}.json) — synced
+//!   _packs/           per-pack import manifests (baselines) — synced, scrubbed on PIN lock
 //!   note-*.md         notes (and other object types)
 //! ```
 
@@ -36,9 +37,12 @@ pub const CRDT_DIR: &str = "_crdt";
 /// Device-local sync bookkeeping (per-provider state, this device's actor id). Never synced and
 /// gitignored: it records *this* machine's view of the remote, which is meaningless elsewhere.
 pub const SYNC_DIR: &str = "_sync";
-/// Per-pack import manifests (baseline hashes + CRDT snapshots). Device-local: records this
-/// machine's imported baseline, not part of the shared book content.
+/// Per-pack import manifests (baseline hashes + CRDT snapshots). Synced (cloud and git) so every
+/// device shares the baselines; scrubbed of a note's snapshots when it is PIN-locked.
 pub const PACKS_DIR: &str = "_packs";
+/// Under `_sync/` (so never synced and git-ignored): copies of bookkeeping files that could not be
+/// read and were about to be overwritten, e.g. `unreadable/_packs/{pack_id}-{ulid}.json`.
+pub const UNREADABLE_BACKUP_SUBDIR: &str = "unreadable";
 /// `{ulid}.json` redirects for merged notes that were purged from the trash, so links to them
 /// still reach the note they were merged into. Synced with the book; holds ids only, no text.
 pub const REDIRECTS_DIR: &str = "_redirects";
@@ -153,9 +157,16 @@ pub fn sync_dir(root: &Path) -> PathBuf {
     root.join(SYNC_DIR)
 }
 
-/// `_packs/` for the given book root (per-pack import manifests, device-local).
+/// `_packs/` for the given book root (per-pack import manifests, synced).
 pub fn packs_dir(root: &Path) -> PathBuf {
     root.join(PACKS_DIR)
+}
+
+/// `_sync/unreadable/_packs/`: device-local backups of unreadable pack manifests.
+pub fn unreadable_pack_manifest_backup_dir(root: &Path) -> PathBuf {
+    sync_dir(root)
+        .join(UNREADABLE_BACKUP_SUBDIR)
+        .join(PACKS_DIR)
 }
 
 /// The manifest file for a specific pack: `_packs/{pack_id}.json`.

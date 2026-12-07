@@ -92,7 +92,8 @@ pub(super) fn classify_incoming_note(
         });
     };
     // No baseline covers: a re-import of the user's own export, a fork left by a Duplicate
-    // resolution, a note owned by another pack, and a second device (`_packs/` is device-local).
+    // resolution, a note owned by another pack, a second device whose synced manifest has not
+    // arrived yet, and a note only a manifest conflict copy names (copies are never loaded).
     // None of these is provably unchanged, so they all need an explicit choice (default Skip).
     // A PIN-locked note's fields are ciphertext and can never match a plaintext baseline. A
     // lifecycle-locked note turns every rewrite into a proposal, so it is never auto-updated.

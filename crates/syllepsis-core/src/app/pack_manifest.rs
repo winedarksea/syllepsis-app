@@ -2,14 +2,22 @@
 //! what baseline content was imported (hash + CRDT snapshot) so re-import can detect local edits
 //! without relying on an eager flag.
 //!
-//! Each pack gets its own file at `_packs/{pack_id}.json` (device-local, never synced — mirrors
-//! the pattern of `_sync/` state files).
+//! Each pack gets its own file at `_packs/{pack_id}.json`. `_packs/` syncs (cloud and git) like
+//! any other book file, so a second device sees the baselines and can update an unmodified note
+//! instead of asking. Because it travels, it must not leak locked or withheld notes: PIN lock
+//! scrubs a note's snapshots from every manifest and conflict copy, and git withholds manifests
+//! that name withheld notes (see [`pack_manifest_privacy`](super::pack_manifest_privacy)).
+//!
+//! A sync conflict leaves `_packs/{pack_id}.{marker}-{hash}.json` copies. They are never loaded:
+//! a file is used only if its `pack_id` field names the requested pack, so the notes only a
+//! copy covers have no baseline and fall back to an explicit choice (default Skip).
 
 use std::collections::BTreeMap;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
+use crate::app::pack_manifest_privacy::back_up_unreadable_pack_manifest;
 use crate::error::CoreResult;
 use crate::storage::atomic::write_atomic;
 use crate::storage::layout;
@@ -52,36 +60,47 @@ impl BookPackManifest {
     }
 
     /// Load the manifest for `pack_id` from `book_root/_packs/{pack_id}.json`. Returns a fresh
-    /// default manifest when the file does not exist yet, *or* when it exists but fails to parse
-    /// (device-local bookkeeping, not user content — a corrupt manifest must not hard-fail an
-    /// import; `note_import_status`'s no-baseline fallback already treats a missing/empty
-    /// manifest safely, so this degrades to that same safe path).
+    /// default manifest when the file does not exist yet, fails to parse, or describes another
+    /// pack (a conflict copy whose stem was chosen as a pack id): a corrupt manifest must not
+    /// hard-fail an import, and the no-baseline path is the safe one (every existing note needs
+    /// an explicit choice). [`save`](Self::save) backs such a file up before replacing it.
     pub fn load(book_root: &Path, pack_id: &str) -> CoreResult<Self> {
         // A pack id is attacker-controlled (it is read straight out of the pack file), so an
         // unsafe id is a hard error on both load and save rather than a degraded-but-continue
         // case: importing under a traversing id must not proceed at all.
         let path = layout::pack_manifest_path(book_root, pack_id)?;
-        if !path.exists() {
-            return Ok(BookPackManifest {
-                pack_id: pack_id.to_string(),
-                ..Default::default()
-            });
-        }
         let fresh = || BookPackManifest {
             pack_id: pack_id.to_string(),
             ..Default::default()
         };
-        Ok(std::fs::read_to_string(&path)
+        Ok(std::fs::read(&path)
             .ok()
-            .and_then(|json| serde_json::from_str(&json).ok())
+            .and_then(|bytes| parse_manifest_for_pack(&bytes, pack_id))
             .unwrap_or_else(fresh))
     }
 
     /// Persist the manifest to `book_root/_packs/{pack_id}.json`, creating the `_packs/`
-    /// directory if it doesn't exist yet.
+    /// directory if it doesn't exist yet. A file there that is not a readable manifest for this
+    /// pack is first copied to the device-local backup directory (see
+    /// [`back_up_unreadable_pack_manifest`]), so overwriting it never destroys the only copy.
     pub fn save(&self, book_root: &Path) -> CoreResult<()> {
         let path = layout::pack_manifest_path(book_root, &self.pack_id)?;
+        match std::fs::read(&path) {
+            Ok(existing) if parse_manifest_for_pack(&existing, &self.pack_id).is_none() => {
+                back_up_unreadable_pack_manifest(book_root, &self.pack_id, &existing)?;
+            }
+            Ok(_) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error.into()),
+        }
         write_atomic(&path, serde_json::to_string_pretty(self)?.as_bytes())?;
         Ok(())
     }
+}
+
+/// `bytes` as the manifest of `pack_id`, or `None` if they do not parse or name another pack.
+fn parse_manifest_for_pack(bytes: &[u8], pack_id: &str) -> Option<BookPackManifest> {
+    serde_json::from_slice::<BookPackManifest>(bytes)
+        .ok()
+        .filter(|manifest| manifest.pack_id == pack_id)
 }
