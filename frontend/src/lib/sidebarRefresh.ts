@@ -1,0 +1,32 @@
+// When the workspace refetches sidebar data (categories, Notebox count) on a view change. Each
+// refetch scans every note file, which takes seconds on a low-end phone.
+
+import { api } from './api';
+import { useStore, type View } from './store';
+
+/** Views that leave the sidebar current when you leave them: they never change categories or
+ *  which notes are sorted, or (Notebox) they refresh the sidebar themselves after their only
+ *  write, accepting a placement. Leave a view out unless that is certain: a view missing here
+ *  only costs a redundant refresh. (Worlds is out: importing an image there creates a note.) */
+const VIEWS_THAT_LEAVE_SIDEBAR_DATA_CURRENT: ReadonlySet<View> = new Set<View>([
+  'book', 'search', 'graph', 'stats', 'style_cards', 'diagnostics', 'unsorted',
+]);
+
+/** Refetch the sidebar's categories and Notebox count (one scan of every note file). */
+export function refreshSidebarSummary(): void {
+  api.sidebarSummary()
+    .then((summary) => {
+      const { setCategories, setUnsortedCount } = useStore.getState();
+      setCategories(summary.categories);
+      setUnsortedCount(summary.unsorted_note_count);
+    })
+    .catch(console.error);
+}
+
+/** `previousView` is null on the workspace's first render, which always fetches. Entering the
+ *  editor can't have changed anything yet; leaving it is what usually needs the refresh. */
+export function shouldRefreshSidebarOnViewChange(previousView: View | null, view: View): boolean {
+  if (view === 'editor') return false;
+  if (previousView === null) return true;
+  return !VIEWS_THAT_LEAVE_SIDEBAR_DATA_CURRENT.has(previousView);
+}

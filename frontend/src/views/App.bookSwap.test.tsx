@@ -19,6 +19,7 @@ const apiMocks = vi.hoisted(() => ({
   getPinLockStatus: vi.fn(),
   allCategories: vi.fn(),
   unsortedNotes: vi.fn(),
+  sidebarSummary: vi.fn(),
   listPlugins: vi.fn(),
   noteLoadIssues: vi.fn(),
   listTrackedBooks: vi.fn(),
@@ -119,6 +120,7 @@ describe('swapping the open book', () => {
     usePinLockStore.setState({ status: null, modalOpen: false });
     apiMocks.allCategories.mockResolvedValue([]);
     apiMocks.unsortedNotes.mockResolvedValue([]);
+    apiMocks.sidebarSummary.mockResolvedValue({ categories: [], unsorted_note_count: 0 });
     apiMocks.listPlugins.mockResolvedValue([]);
     apiMocks.listTrackedBooks.mockResolvedValue([]);
     apiMocks.noteLoadIssues.mockImplementation(() =>

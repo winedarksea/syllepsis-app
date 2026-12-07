@@ -4,23 +4,23 @@
 //! note the user unlocked can be read and applied (decision 6); without a key core refuses or
 //! blanks it.
 
-use tauri::State;
+use tauri::{AppHandle, State};
 
 use syllepsis_core::app::{commentary as app, dto::NoteDto};
 use syllepsis_core::model::CommentaryKind;
 
-use crate::book_lock::with_book;
+use crate::book_lock::{with_book, with_book_on_worker};
 use crate::commands::pinlock::{present, session_key_for_book};
 use crate::state::{AppState, CacheScope};
 
 #[tauri::command]
-pub fn list_commentary(
-    state: State<AppState>,
+pub async fn list_commentary(
+    app_handle: AppHandle,
     parent_note_id: String,
     include_resolved: Option<bool>,
 ) -> Result<Vec<app::CommentarySummary>, String> {
-    with_book!(state, book, {
-        let pin_key = session_key_for_book(&state, book);
+    with_book_on_worker(app_handle, move |_, state, book| {
+        let pin_key = session_key_for_book(state, book);
         app::list_commentary_with_pin_key(
             book,
             &parent_note_id,
@@ -29,6 +29,7 @@ pub fn list_commentary(
         )
         .map_err(|error| error.to_string())
     })
+    .await
 }
 
 #[tauri::command]

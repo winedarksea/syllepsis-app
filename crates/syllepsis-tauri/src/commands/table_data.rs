@@ -4,20 +4,21 @@
 //! `frontend/src/lib/tableDataSaveErrors.ts`.
 
 use serde::Serialize;
-use tauri::State;
+use tauri::{AppHandle, State};
 
 use syllepsis_core::app::commands::{self as app, TableData, TableDataSaveOutcome};
 
-use crate::book_lock::{lock_book, with_book};
+use crate::book_lock::{lock_book, with_book_on_worker};
 use crate::state::AppState;
 
 /// Read the CSV companion file for a Table note and its revision. An absent file reads as an
 /// empty 5×3 grid.
 #[tauri::command]
-pub fn read_table_data(state: State<AppState>, note_id: String) -> Result<TableData, String> {
-    with_book!(state, book, {
+pub async fn read_table_data(app_handle: AppHandle, note_id: String) -> Result<TableData, String> {
+    with_book_on_worker(app_handle, move |_, _, book| {
         app::read_table_data(book, &note_id).map_err(|e| e.to_string())
     })
+    .await
 }
 
 /// A table save's failure. `StaleTableData` is typed so the editor keeps the draft and offers

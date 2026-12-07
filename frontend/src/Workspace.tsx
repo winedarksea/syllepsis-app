@@ -2,9 +2,9 @@
 // plugin languages, sidebar refresh). App mounts it keyed by book path, so a book swap
 // remounts every per-book component.
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { open as openDialog } from '@tauri-apps/plugin-dialog';
-import { useStore } from './lib/store';
+import { useStore, type View } from './lib/store';
 import { api } from './lib/api';
 import { Sidebar } from './components/Sidebar';
 import { BookView } from './views/BookView';
@@ -34,6 +34,7 @@ import { usePinLockStore, startPinLockListener } from './lib/pinLock';
 import { useConfirmDialogStore } from './lib/confirmDialogStore';
 import { useNotesChangedExternally } from './lib/useNotesChangedExternally';
 import { useGitExclusionRefreshFailed } from './lib/useGitExclusionRefreshFailed';
+import { refreshSidebarSummary, shouldRefreshSidebarOnViewChange } from './lib/sidebarRefresh';
 import type { ClassificationKind, ObjectType } from './types';
 
 const DESKTOP_SIDEBAR_QUERY = '(width > 900px)';
@@ -45,7 +46,7 @@ function readDesktopSidebarShell(): boolean {
 }
 
 export function Workspace() {
-  const { view, editingNoteId, editingMode, setCategories, setUnsortedCount, openEditor, setPluginRenderLanguages, setPluginsLoaded } = useStore();
+  const { view, editingNoteId, editingMode, openEditor, setPluginRenderLanguages, setPluginsLoaded } = useStore();
   const mobileSidebarOpen = useStore((s) => s.sidebarOpen);
   const setMobileSidebarOpen = useStore((s) => s.setSidebarOpen);
   const desktopSidebarCollapsed = useStore((s) => s.desktopSidebarCollapsed);
@@ -76,14 +77,14 @@ export function Workspace() {
   // after the book closed: accepting it then would act on whatever is open next.
   useEffect(() => () => useConfirmDialogStore.getState().cancelAllPendingRequests(), []);
 
-  // Refresh sidebar data on view change (i.e. when returning from the editor). Entering the
-  // editor itself can't have changed anything yet, so skip the redundant fetch on that
-  // transition — it would otherwise refire on both the way in and the way out of every edit.
+  // Refresh sidebar data on view change, mainly when returning from the editor
+  // (rules in shouldRefreshSidebarOnViewChange).
+  const previousViewRef = useRef<View | null>(null);
   useEffect(() => {
-    if (view === 'editor') return;
-    api.allCategories().then(setCategories).catch(console.error);
-    api.unsortedNotes().then((ns) => setUnsortedCount(ns.length)).catch(console.error);
-  }, [view, setCategories, setUnsortedCount]);
+    const previousView = previousViewRef.current;
+    previousViewRef.current = view;
+    if (shouldRefreshSidebarOnViewChange(previousView, view)) refreshSidebarSummary();
+  }, [view]);
 
   // An import, create or sync pass saved, but the git exclusion did not follow: say so.
   useGitExclusionRefreshFailed();
@@ -95,8 +96,7 @@ export function Workspace() {
   const [externalChangeRevision, setExternalChangeRevision] = useState(0);
   useNotesChangedExternally(() => {
     setExternalChangeRevision((revision) => revision + 1);
-    api.allCategories().then(setCategories).catch(console.error);
-    api.unsortedNotes().then((ns) => setUnsortedCount(ns.length)).catch(console.error);
+    refreshSidebarSummary();
   });
 
   useEffect(() => {

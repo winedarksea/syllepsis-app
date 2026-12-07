@@ -14,7 +14,7 @@
 //! The `_impl` helpers take `&AppState` (not `tauri::State`) so they can be unit-tested against a
 //! real `AppState` holding a temp `Book`.
 
-use tauri::State;
+use tauri::{AppHandle, State};
 
 use syllepsis_core::config::{
     CleanupConfig, Config, EmbeddingConfig, LlmConfig, PrivacyConfig, PublishConfig, SearchConfig,
@@ -23,15 +23,16 @@ use syllepsis_core::config::{
 use syllepsis_core::onnx::{self, ModelKind};
 
 use super::config_dto::{BookConfigDto, ConfigCommandError, ConfigSaveExpectation};
-use crate::book_lock::lock_book;
+use crate::book_lock::{lock_book, with_book_on_worker};
 use crate::state::{AppState, CacheScope};
 
 type ConfigCommandResult = Result<BookConfigDto, ConfigCommandError>;
 
 /// Return the open book's full config and its revision, or an error if no book is open.
 #[tauri::command]
-pub fn get_book_config(state: State<AppState>) -> Result<BookConfigDto, String> {
-    get_book_config_impl(&state)
+pub async fn get_book_config(app_handle: AppHandle) -> Result<BookConfigDto, String> {
+    // Off the main thread: views call this on open, often while a whole-book scan holds the lock.
+    with_book_on_worker(app_handle, |_, _, book| Ok(BookConfigDto::of_book(book))).await
 }
 
 #[tauri::command]
@@ -218,6 +219,9 @@ fn update_embedding_config_impl(
     Ok(updated)
 }
 
+/// What `get_book_config` returns, read from `state` (the tests' entry point; the command builds
+/// the same DTO on a worker that already holds the lock).
+#[cfg(test)]
 fn get_book_config_impl(state: &AppState) -> Result<BookConfigDto, String> {
     let guard = lock_book(&state.book);
     let book = guard

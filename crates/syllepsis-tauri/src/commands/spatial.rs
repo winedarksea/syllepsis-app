@@ -1,22 +1,23 @@
 //! Commands for Phase 5 spatial worlds: the worlds registry, the text→coordinate lookup table,
 //! `loc:` token resolution, and building a world's overlay of pins and regions.
 
-use tauri::State;
+use tauri::{AppHandle, State};
 
 use syllepsis_core::app::spatial as app;
 use syllepsis_core::app::spatial::{CreateImageWorldRequest, WorldDeletionImpact};
 use syllepsis_core::model::World;
 use syllepsis_core::spatial::{LookupEntry, Overlay};
 
-use crate::book_lock::with_book;
+use crate::book_lock::{with_book, with_book_on_worker};
 use crate::state::AppState;
 
 /// All worlds in the open book (`earth` first).
 #[tauri::command]
-pub fn list_worlds(state: State<AppState>) -> Result<Vec<World>, String> {
-    with_book!(state, book, {
+pub async fn list_worlds(app_handle: AppHandle) -> Result<Vec<World>, String> {
+    with_book_on_worker(app_handle, |_, _, book| {
         app::list_worlds(book).map_err(|e| e.to_string())
     })
+    .await
 }
 
 #[tauri::command]
@@ -49,26 +50,31 @@ pub fn delete_world(state: State<AppState>, id: String) -> Result<(), String> {
 
 /// Build the overlay (note/category pins and category regions) for one world.
 #[tauri::command]
-pub fn world_overlay(state: State<AppState>, world_id: String) -> Result<Overlay, String> {
-    with_book!(state, book, {
+pub async fn world_overlay(app_handle: AppHandle, world_id: String) -> Result<Overlay, String> {
+    with_book_on_worker(app_handle, move |_, _, book| {
         app::world_overlay(book, &world_id).map_err(|e| e.to_string())
     })
+    .await
 }
 
 /// Every row of the text→coordinate lookup table.
 #[tauri::command]
-pub fn location_lookup(state: State<AppState>) -> Result<Vec<LookupEntry>, String> {
-    with_book!(state, book, {
+pub async fn location_lookup(app_handle: AppHandle) -> Result<Vec<LookupEntry>, String> {
+    with_book_on_worker(app_handle, |_, _, book| {
         app::location_lookup(book).map_err(|e| e.to_string())
     })
+    .await
 }
 
 /// Serve an image world's backdrop as a self-contained `data:` URL the overlay view draws behind
 /// its pins/regions. `None` ⇒ no backdrop to draw (geo world, unset, or asset not on disk yet).
 /// A data URL keeps this dependency-free of the Tauri asset protocol and its CSP scope.
 #[tauri::command]
-pub fn world_backdrop(state: State<AppState>, world_id: String) -> Result<Option<String>, String> {
-    with_book!(state, book, {
+pub async fn world_backdrop(
+    app_handle: AppHandle,
+    world_id: String,
+) -> Result<Option<String>, String> {
+    with_book_on_worker(app_handle, move |_, _, book| {
         let Some(backdrop) = app::world_backdrop(book, &world_id).map_err(|e| e.to_string())?
         else {
             return Ok(None);
@@ -80,6 +86,7 @@ pub fn world_backdrop(state: State<AppState>, world_id: String) -> Result<Option
             base64_encode(&bytes)
         )))
     })
+    .await
 }
 
 /// Standard base64 of `bytes` (no line wrapping). Local helper so serving a backdrop image does

@@ -1,6 +1,7 @@
 //! Cloud provider descriptors, connection statuses, disconnect, and activation commands.
 
 use super::*;
+use crate::book_lock::run_on_worker;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
@@ -35,12 +36,21 @@ pub fn cloud_sync_provider_descriptors() -> Vec<CloudSyncProviderDescriptor> {
 }
 
 #[tauri::command]
-pub fn cloud_sync_provider_statuses(
-    app: AppHandle,
-    state: State<AppState>,
+pub async fn cloud_sync_provider_statuses(
+    app_handle: AppHandle,
 ) -> Result<Vec<CloudSyncProviderStatus>, String> {
-    let connected_provider_ids = load_cloud_sync_connection_markers(&app)?;
-    let active_provider = active_cloud_provider_for_current_book(&state)?;
+    run_on_worker(app_handle, |app, state| {
+        cloud_sync_provider_statuses_now(app, state)
+    })
+    .await
+}
+
+fn cloud_sync_provider_statuses_now(
+    app: &AppHandle,
+    state: &AppState,
+) -> Result<Vec<CloudSyncProviderStatus>, String> {
+    let connected_provider_ids = load_cloud_sync_connection_markers(app)?;
+    let active_provider = active_cloud_provider_for_current_book(state)?;
     cloud_descriptors()
         .into_iter()
         .map(|descriptor| {

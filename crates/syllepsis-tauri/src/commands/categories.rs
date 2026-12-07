@@ -6,15 +6,16 @@ use syllepsis_core::app::commands as app;
 use syllepsis_core::app::search::{self, CategoryEmbeddingStats};
 use syllepsis_core::model::Category;
 
-use crate::book_lock::with_book;
+use crate::book_lock::{with_book, with_book_on_worker};
 use crate::state::AppState;
 
 /// All categories defined in the open book.
 #[tauri::command]
-pub fn all_categories(state: State<AppState>) -> Result<Vec<Category>, String> {
-    with_book!(state, book, {
+pub async fn all_categories(app_handle: AppHandle) -> Result<Vec<Category>, String> {
+    with_book_on_worker(app_handle, |_, _, book| {
         app::all_categories(book).map_err(|e| e.to_string())
     })
+    .await
 }
 
 /// Create or overwrite a category.
@@ -49,11 +50,12 @@ pub fn delete_category(
 
 /// Embedding coverage stats for a single category.
 #[tauri::command]
-pub fn category_embedding_stats(
-    state: State<AppState>,
+pub async fn category_embedding_stats(
+    app_handle: AppHandle,
     name: String,
 ) -> Result<CategoryEmbeddingStats, String> {
-    with_book!(state, book, {
+    with_book_on_worker(app_handle, move |_, _, book| {
         search::category_embedding_stats(book, &name).map_err(|e| e.to_string())
     })
+    .await
 }

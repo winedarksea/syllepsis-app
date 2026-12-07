@@ -13,7 +13,7 @@ use syllepsis_core::search::{
 };
 use syllepsis_core::storage::{Book, NoteStore};
 
-use crate::book_lock::{lock_book, with_book};
+use crate::book_lock::{lock_book, with_book, with_book_on_worker};
 use crate::state::{models_root_from_app_data, AppState};
 
 /// A note stub from another book — title + id, enough to build a cross-book link.
@@ -68,10 +68,14 @@ pub async fn search(
 
 /// Notes related to `id` for the related carousel.
 #[tauri::command]
-pub fn related_notes(state: State<AppState>, id: String) -> Result<Vec<RelatedNote>, String> {
-    with_book!(state, book, {
+pub async fn related_notes(
+    app_handle: tauri::AppHandle,
+    id: String,
+) -> Result<Vec<RelatedNote>, String> {
+    with_book_on_worker(app_handle, move |_, state, book| {
         app::related_notes(book, &state.search_cache, &id).map_err(|e| e.to_string())
     })
+    .await
 }
 
 /// Embedding health report (near-duplicates, containment pairs, blind spots, empty and awaiting

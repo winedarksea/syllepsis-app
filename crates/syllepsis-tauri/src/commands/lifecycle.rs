@@ -1,13 +1,13 @@
 //! Commands for the privacy & lifecycle policy (Phase 6, privacy-security.md): private/archived/
 //! locked toggles, the delayed-deletion flow with its purge, and the centralized policy overview.
 
-use tauri::State;
+use tauri::{AppHandle, State};
 
 use syllepsis_core::app::dto::NoteDto;
 use syllepsis_core::app::lifecycle::{self as app, PolicyOverview, TrashPurgeOutcome};
 use syllepsis_core::model::LockMode;
 
-use crate::book_lock::with_book;
+use crate::book_lock::{with_book, with_book_on_worker};
 use crate::state::{AppState, CacheScope};
 
 /// The "what is restricted in this book" snapshot for the policy panel.
@@ -145,18 +145,26 @@ pub fn set_category_hide_tagged_notes(
 
 /// How many notes `hide_tagged_notes` on `name` would hide, for the confirm dialog.
 #[tauri::command]
-pub fn category_tagged_note_count(state: State<AppState>, name: String) -> Result<usize, String> {
-    with_book!(state, book, {
+pub async fn category_tagged_note_count(
+    app_handle: AppHandle,
+    name: String,
+) -> Result<usize, String> {
+    with_book_on_worker(app_handle, move |_, _, book| {
         app::category_tagged_note_count(book, &name).map_err(|e| e.to_string())
     })
+    .await
 }
 
 /// How many notes tagged `name` a category currently hides (count-only line on the category page).
 #[tauri::command]
-pub fn category_hidden_note_count(state: State<AppState>, name: String) -> Result<usize, String> {
-    with_book!(state, book, {
+pub async fn category_hidden_note_count(
+    app_handle: AppHandle,
+    name: String,
+) -> Result<usize, String> {
+    with_book_on_worker(app_handle, move |_, _, book| {
         app::category_hidden_note_count(book, &name).map_err(|e| e.to_string())
     })
+    .await
 }
 
 /// Toggle a category's `exclude_from_search` flag.

@@ -7,6 +7,9 @@
 
 use std::sync::{Mutex, MutexGuard};
 use syllepsis_core::storage::Book;
+use tauri::{AppHandle, Manager};
+
+use crate::state::AppState;
 
 /// Lock the open-book mutex, recovering (and clearing) poison left by a panicked command.
 ///
@@ -40,6 +43,39 @@ macro_rules! with_book {
     }};
 }
 pub(crate) use with_book;
+
+/// Run `body` with the open book on a blocking worker thread rather than the main thread.
+///
+/// Tauri runs sync commands on the main thread, and on Android the WebView's JS thread waits in
+/// the IPC bridge until the command returns, so a command that reads every note froze the UI for
+/// its whole run (2–8 s each on a low-end phone with a 1.5k-note book). Use this for commands
+/// that scan the book. The book mutex is still taken, so writes stay serialized with it.
+pub async fn with_book_on_worker<T, F>(app_handle: AppHandle, body: F) -> Result<T, String>
+where
+    T: Send + 'static,
+    F: FnOnce(&AppHandle, &AppState, &Book) -> Result<T, String> + Send + 'static,
+{
+    run_on_worker(app_handle, move |app_handle, state| {
+        with_book!(state, book, { body(app_handle, state, book) })
+    })
+    .await
+}
+
+/// [`with_book_on_worker`] without taking the book lock, for commands that take it themselves
+/// (or take it more than once). A sync command that only waits for the lock freezes the UI too:
+/// on Android it waits on the main thread while a worker's whole-book scan holds the lock.
+pub async fn run_on_worker<T, F>(app_handle: AppHandle, body: F) -> Result<T, String>
+where
+    T: Send + 'static,
+    F: FnOnce(&AppHandle, &AppState) -> Result<T, String> + Send + 'static,
+{
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app_handle.state::<AppState>();
+        body(&app_handle, &state)
+    })
+    .await
+    .map_err(|error| format!("book worker failed: {error}"))?
+}
 
 #[cfg(test)]
 #[path = "book_lock_tests.rs"]

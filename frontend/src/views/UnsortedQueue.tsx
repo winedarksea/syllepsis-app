@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../lib/api';
 import { displayTitle } from '../lib/utils';
 import { useStore } from '../lib/store';
+import { refreshSidebarSummary } from '../lib/sidebarRefresh';
 import { Icon } from '../components/Icon';
 import { PageHeader } from '../components/PageHeader';
 import { HiddenByCategoryBadge } from '../components/HiddenByCategoryBadge';
@@ -110,11 +111,13 @@ export function UnsortedQueue() {
     setError(null);
     const archivedNotesPromise = includeArchived ? api.listNotes('archived') : Promise.resolve([]);
     const privateNotesPromise = includePrivate ? api.listNotes('hidden') : Promise.resolve([]);
-    Promise.all([api.listNotes('active'), archivedNotesPromise, privateNotesPromise, api.unsortedNotes()])
-      .then(([activeNotes, archivedNotes, privateNotes, activeUnsortedNotes]) => {
+    Promise.all([api.listNotes('active'), archivedNotesPromise, privateNotesPromise])
+      .then(([activeNotes, archivedNotes, privateNotes]) => {
         if (isSuperseded()) return;
         setNotes(mergeNotesById(mergeNotesById(activeNotes, archivedNotes), privateNotes));
-        setUnsortedCount(activeUnsortedNotes.length);
+        // `unsorted_notes` is exactly the active list minus sorted notes; counting here saves a
+        // second scan of every note file.
+        setUnsortedCount(activeNotes.filter((note) => !note.sorted).length);
       })
       .catch((e) => {
         if (!isSuperseded()) setError(String(e));
@@ -186,13 +189,15 @@ export function UnsortedQueue() {
   const shownNotes = useMemo(() => sortedNotes.slice(0, visibleCount), [sortedNotes, visibleCount]);
   const { suggestionsByNoteId, forgetSuggestion } = usePlacementSuggestions(shownNotes);
 
-  // An accepted suggestion sorts the note, so it leaves the Unsorted list and the badge count.
+  // An accepted suggestion sorts the note (it leaves the Unsorted list and the badge count) and
+  // may tag it with a new category. This is the Notebox's only write, and the workspace relies
+  // on it refreshing the sidebar (sidebarRefresh.ts skips the refresh on leaving the Notebox).
   const handleSuggestionAccepted = useCallback((updated: NoteDto, notices: string[]) => {
     setNotes((previous) => previous.map((note) => (note.id === updated.id ? updated : note)));
     forgetSuggestion(updated.id);
     setPlacementWarnings(notices);
-    api.unsortedNotes().then((unsorted) => setUnsortedCount(unsorted.length)).catch(() => {});
-  }, [forgetSuggestion, setUnsortedCount]);
+    refreshSidebarSummary();
+  }, [forgetSuggestion]);
 
   if (loading) return <div className="uq-state">Loading…</div>;
   if (error) return <div className="uq-state uq-error">{error}</div>;

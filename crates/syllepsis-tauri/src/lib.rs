@@ -212,6 +212,7 @@ pub fn run() {
             // notes
             book_view,
             unsorted_notes,
+            sidebar_summary,
             get_note,
             render_note_markdown,
             note_neighbors,

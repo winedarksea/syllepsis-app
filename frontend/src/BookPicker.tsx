@@ -19,7 +19,7 @@ function missingBookFilesMessage(info: BookInfo): string {
 }
 
 export function BookPicker() {
-  const { setBook, setCategories } = useStore();
+  const { setBook } = useStore();
   const [trackedBooks, setTrackedBooks] = useState<TrackedBookInfo[]>([]);
   const [loading, setLoading] = useState(true);
   const [busyPath, setBusyPath] = useState<string | null>(null);
@@ -45,11 +45,11 @@ export function BookPicker() {
     reloadTrackedBooks();
   }, [reloadTrackedBooks]);
 
+  // The workspace mounts on setBook and fetches the sidebar (categories included) itself; a
+  // fetch here too was a second scan of every note file on every book open.
   const finishOpeningBook = useCallback(async (info: BookInfo) => {
     setBook(info);
-    const cats = await api.allCategories();
-    setCategories(cats);
-  }, [setBook, setCategories]);
+  }, [setBook]);
 
   const openExistingPath = useCallback(async (path: string) => {
     setBusyPath(path);

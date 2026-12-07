@@ -20,7 +20,7 @@ import type {
   PinLockStatus, PinChangeStatus,
   ExportSpec, ExportPackResult, PackManifest, ImportPreview, ImportOptions, ImportReport,
   PublishReport, GitignoreReport,
-  BookStats, StyleCard, CrossBookNote, SearchFilter, CreateNoteOptions, NoteVisibility, NoteLoadIssue,
+  BookStats, SidebarSummary, StyleCard, CrossBookNote, SearchFilter, CreateNoteOptions, NoteVisibility, NoteLoadIssue,
   TextImportOptions, TextImportPreview, TextImportCommitRequest, TextImportReport,
   TextImportPreviewItem, TextImportCategorySuggestion, TextImportLlmChunk,
   ImportDuplicateCheckItem, ImportDuplicateCheckReport,
@@ -100,6 +100,8 @@ export const api = {
 
   bookView: () => invoke<RenderItem[]>('book_view'),
   unsortedNotes: () => invoke<NoteDto[]>('unsorted_notes'),
+  /** Categories plus the Notebox count from one note scan; what the sidebar refresh needs. */
+  sidebarSummary: () => invoke<SidebarSummary>('sidebar_summary'),
   getNote: (id: string) => invoke<NoteDto>('get_note', { id }),
   renderNoteMarkdown: (request: RenderNoteMarkdownRequest) =>
     invoke<string>('render_note_markdown', { request }),

@@ -2,9 +2,9 @@
 
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
-use tauri::State;
+use tauri::{AppHandle, State};
 
-use crate::book_lock::lock_book;
+use crate::book_lock::{lock_book, with_book_on_worker};
 use crate::state::AppState;
 
 /// A style card stored on disk: the card data plus a unique id.
@@ -284,11 +284,14 @@ pub(crate) fn style_card_for_book(
 
 /// List all style cards: built-ins first, then user cards from the open book.
 #[tauri::command]
-pub fn list_style_cards(state: State<AppState>) -> Result<Vec<StyleCardEntry>, String> {
-    let mut cards: Vec<StyleCardEntry> = builtin_style_cards();
+pub async fn list_style_cards(app_handle: AppHandle) -> Result<Vec<StyleCardEntry>, String> {
+    with_book_on_worker(app_handle, |_, _, book| list_style_cards_in(book)).await
+}
 
-    let guard = lock_book(&state.book);
-    let book = guard.as_ref().ok_or("no book is open")?;
+fn list_style_cards_in(
+    book: &syllepsis_core::storage::Book,
+) -> Result<Vec<StyleCardEntry>, String> {
+    let mut cards: Vec<StyleCardEntry> = builtin_style_cards();
     let dir = cards_dir(&book.root);
     if dir.exists() {
         for entry in std::fs::read_dir(&dir).map_err(|e| e.to_string())? {

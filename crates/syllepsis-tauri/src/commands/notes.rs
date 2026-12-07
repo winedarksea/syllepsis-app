@@ -1,14 +1,14 @@
 //! Commands for note CRUD, the unsorted queue, and the continuous book view.
 
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Manager, State};
 
 use syllepsis_core::app::{commands as app, dto::NoteDto};
 use syllepsis_core::model::{NoteStatus, NoteVisibility, ObjectType};
 use syllepsis_core::sort::RenderItem;
 use syllepsis_core::storage::NoteStore;
 
-use crate::book_lock::with_book;
+use crate::book_lock::{with_book, with_book_on_worker};
 use crate::commands::plugins::PluginRuntime;
 use crate::commands::publish::{
     refresh_git_exclusion_after_flag_change, refresh_git_exclusion_or_notify,
@@ -18,16 +18,17 @@ use crate::state::{AppState, CacheScope};
 
 /// The full sorted book as a sequence of render items.
 #[tauri::command]
-pub fn book_view(state: State<AppState>) -> Result<Vec<RenderItem>, String> {
-    with_book!(state, book, {
+pub async fn book_view(app_handle: AppHandle) -> Result<Vec<RenderItem>, String> {
+    with_book_on_worker(app_handle, |_, _, book| {
         app::book_view(book).map_err(|e| e.to_string())
     })
+    .await
 }
 
 /// Notes awaiting categorization, newest first.
 #[tauri::command]
-pub fn unsorted_notes(state: State<AppState>) -> Result<Vec<NoteDto>, String> {
-    with_book!(state, book, {
+pub async fn unsorted_notes(app_handle: AppHandle) -> Result<Vec<NoteDto>, String> {
+    with_book_on_worker(app_handle, |_, state, book| {
         let dtos = app::unsorted_notes(book).map_err(|e| e.to_string())?;
         let mut session = state.pin_session.lock().unwrap();
         Ok(dtos
@@ -35,16 +36,27 @@ pub fn unsorted_notes(state: State<AppState>) -> Result<Vec<NoteDto>, String> {
             .map(|dto| crate::commands::pinlock::present(book, dto, &mut session))
             .collect())
     })
+    .await
+}
+
+/// The sidebar's categories and Notebox count from one note scan (see `SidebarSummary`).
+#[tauri::command]
+pub async fn sidebar_summary(app_handle: AppHandle) -> Result<app::SidebarSummary, String> {
+    with_book_on_worker(app_handle, |_, _, book| {
+        app::sidebar_summary(book).map_err(|e| e.to_string())
+    })
+    .await
 }
 
 /// Fetch a single note by id string.
 #[tauri::command]
-pub fn get_note(state: State<AppState>, id: String) -> Result<NoteDto, String> {
-    with_book!(state, book, {
+pub async fn get_note(app_handle: AppHandle, id: String) -> Result<NoteDto, String> {
+    with_book_on_worker(app_handle, move |_, state, book| {
         let dto = app::get_note(book, &id).map_err(|e| e.to_string())?;
         let mut session = state.pin_session.lock().unwrap();
         Ok(crate::commands::pinlock::present(book, dto, &mut session))
     })
+    .await
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -57,13 +69,15 @@ pub struct RenderNoteMarkdownRequest {
     pub markdown: Option<String>,
 }
 
+/// Async because Book View calls it once per note as notes scroll into view; on the main thread
+/// each call held the Android WebView's JS thread mid-scroll.
 #[tauri::command]
-pub fn render_note_markdown(
-    state: State<AppState>,
-    plugins: State<PluginRuntime>,
+pub async fn render_note_markdown(
+    app_handle: AppHandle,
     request: RenderNoteMarkdownRequest,
 ) -> Result<String, String> {
-    with_book!(state, book, {
+    with_book_on_worker(app_handle, move |app_handle, _, book| {
+        let plugins = app_handle.state::<PluginRuntime>();
         plugins.set_book_root(Some(book.root.clone()));
         app::render_note_markdown(
             book,
@@ -73,25 +87,27 @@ pub fn render_note_markdown(
         )
         .map_err(|e| e.to_string())
     })
+    .await
 }
 
 #[tauri::command]
-pub fn note_neighbors(
-    state: State<AppState>,
+pub async fn note_neighbors(
+    app_handle: AppHandle,
     note_id: String,
 ) -> Result<app::NoteNeighbors, String> {
-    with_book!(state, book, {
+    with_book_on_worker(app_handle, move |_, _, book| {
         app::note_neighbors(book, &note_id).map_err(|e| e.to_string())
     })
+    .await
 }
 
 /// Every visible note, title-sorted (backs the graph view).
 #[tauri::command]
-pub fn list_notes(
-    state: State<AppState>,
+pub async fn list_notes(
+    app_handle: AppHandle,
     visibility: Option<NoteVisibility>,
 ) -> Result<Vec<NoteDto>, String> {
-    with_book!(state, book, {
+    with_book_on_worker(app_handle, move |_, state, book| {
         let dtos = app::list_notes_with_visibility(book, visibility.unwrap_or_default())
             .map_err(|e| e.to_string())?;
         let mut session = state.pin_session.lock().unwrap();
@@ -100,16 +116,17 @@ pub fn list_notes(
             .map(|dto| crate::commands::pinlock::present(book, dto, &mut session))
             .collect())
     })
+    .await
 }
 
 /// Note files that failed to load on the last scan (bad frontmatter, unparseable id or body).
 /// Call after `list_notes`/`unsorted_notes`, which populate this; the affected files are left
 /// untouched on disk.
 #[tauri::command]
-pub fn note_load_issues(
-    state: State<AppState>,
+pub async fn note_load_issues(
+    app_handle: AppHandle,
 ) -> Result<Vec<syllepsis_core::storage::NoteLoadIssue>, String> {
-    with_book!(state, book, { Ok(app::note_load_issues(book)) })
+    with_book_on_worker(app_handle, |_, _, book| Ok(app::note_load_issues(book))).await
 }
 
 /// Create a new note, optionally inheriting categories from `inherit_from`.
@@ -350,8 +367,11 @@ mod tests {
 
 /// Serve a tracked image asset as a self-contained data URL.
 #[tauri::command]
-pub fn asset_data(state: State<AppState>, asset_uuid: String) -> Result<Option<String>, String> {
-    with_book!(state, book, {
+pub async fn asset_data(
+    app_handle: AppHandle,
+    asset_uuid: String,
+) -> Result<Option<String>, String> {
+    with_book_on_worker(app_handle, move |_, _, book| {
         let Some((path, media_type)) =
             syllepsis_core::app::image_assets::asset_file(book, &asset_uuid)
                 .map_err(|e| e.to_string())?
@@ -365,6 +385,7 @@ pub fn asset_data(state: State<AppState>, asset_uuid: String) -> Result<Option<S
             base64::engine::general_purpose::STANDARD.encode(bytes)
         )))
     })
+    .await
 }
 
 /// Create a new blank Drawing note with an empty Excalidraw canvas as the SVG asset.
@@ -404,21 +425,23 @@ pub fn save_drawing_svg(
 
 /// Return the raw SVG text for a Drawing note's asset, used to seed the Excalidraw editor.
 #[tauri::command]
-pub fn read_drawing_svg(state: State<AppState>, note_id: String) -> Result<String, String> {
-    with_book!(state, book, {
+pub async fn read_drawing_svg(app_handle: AppHandle, note_id: String) -> Result<String, String> {
+    with_book_on_worker(app_handle, move |_, _, book| {
         syllepsis_core::app::image_assets::read_drawing_svg(book, &note_id)
             .map_err(|e| e.to_string())
     })
+    .await
 }
 
 #[tauri::command]
-pub fn note_embedding_details(
-    state: State<AppState>,
+pub async fn note_embedding_details(
+    app_handle: AppHandle,
     note_id: String,
 ) -> Result<app::NoteEmbeddingDetails, String> {
-    with_book!(state, book, {
+    with_book_on_worker(app_handle, move |_, _, book| {
         app::note_embedding_details(book, &note_id).map_err(|e| e.to_string())
     })
+    .await
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -468,8 +491,9 @@ pub fn split_note(
 
 /// Aggregate statistics about the open book.
 #[tauri::command]
-pub fn book_stats(state: State<AppState>) -> Result<app::BookStats, String> {
-    with_book!(state, book, {
+pub async fn book_stats(app_handle: AppHandle) -> Result<app::BookStats, String> {
+    with_book_on_worker(app_handle, |_, _, book| {
         app::book_stats(book).map_err(|e| e.to_string())
     })
+    .await
 }

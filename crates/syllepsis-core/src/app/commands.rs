@@ -42,13 +42,14 @@ mod placement;
 pub mod placement_suggestions;
 mod render;
 pub(crate) mod save_reconcile;
+mod sidebar_summary;
 mod split;
 mod table_csv;
 
 pub use book_stats::{book_stats, BookStats};
 use category_maintenance::{
     cleanup_unused_default_categories, ensure_categories_declared,
-    hydrate_categories_from_note_metadata,
+    hydrate_categories_from_note_metadata, hydrate_categories_from_notes,
 };
 pub use category_maintenance::{create_category, delete_category};
 pub use embedding_details::{note_embedding_details, NoteEmbeddingDetails};
@@ -67,6 +68,7 @@ pub use placement_suggestions::{
     placement_suggestions, CategorySuggestion, PlacementAnchor, PlacementSuggestions,
 };
 pub use render::render_note_markdown;
+pub use sidebar_summary::{sidebar_summary, SidebarSummary};
 pub use split::{split_note, SplitNoteOutcome, SplitNoteRequest};
 use table_csv::{empty_table_grid, encode_csv};
 pub use table_csv::{
@@ -183,18 +185,29 @@ pub fn unsorted_notes(book: &Book) -> CoreResult<Vec<NoteDto>> {
         .store
         .read_all_notes()?
         .into_iter()
-        .filter(|n| {
-            !n.is_sorted() && category_privacy.note_matches_visibility(n, NoteVisibility::Active)
-        })
+        .filter(|n| is_active_unsorted_note(n, &category_privacy))
         .collect();
     // ulid is time-ordered; descending gives newest-first.
     notes.sort_by(|a, b| b.id.ulid().cmp(a.id.ulid()));
     Ok(notes.iter().map(NoteDto::from_note).collect())
 }
 
+/// A note the Notebox lists: not yet placed in the book, and visible in default views.
+fn is_active_unsorted_note(
+    note: &Note,
+    category_privacy: &crate::search::category_privacy::CategoryPrivacyFlags,
+) -> bool {
+    !note.is_sorted() && category_privacy.note_matches_visibility(note, NoteVisibility::Active)
+}
+
 /// All categories defined in the book.
 pub fn all_categories(book: &Book) -> CoreResult<Vec<Category>> {
     hydrate_categories_from_note_metadata(book)?;
+    declared_categories_by_name(book)
+}
+
+/// Declared categories, case-insensitively by name (the sidebar order).
+fn declared_categories_by_name(book: &Book) -> CoreResult<Vec<Category>> {
     let mut categories = book.store.categories()?;
     categories.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
     Ok(categories)

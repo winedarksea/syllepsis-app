@@ -327,16 +327,25 @@ Fixed during the pass:
 - Opening a book: warm reopen went from 9.5 s to about 3 s (housekeeping now runs in the background).
 
 Still open:
-- [ ] **Opening Book View blocks the UI for about 8.5 s.** Book View is now windowed
-  (2026-12-07): only blocks near the viewport mount. Measured on the A03s stress book (1,070
-  items): about 500 DOM nodes and 9 notes mounted. Scroll frames went from a 115 ms median and a
-  9.4 s stall when markdown filled in to a 25 ms median and a 73 ms worst frame. A Contents jump
-  went from 9.5 s to 0.5 s. A CDP CPU profile shows the remaining open stall is IPC, not render:
-  `book_view` (3.3 s, 6 MB JSON), `unsorted_notes` (2.7 s) and `all_categories` (2.3 s) are
-  sync `fn` commands, so they run on the main thread and hold the WebView JS thread inside
-  `sendIpcMessage`. Next: make them `async` + `spawn_blocking` (as `search` does), find out
-  why Book View's open triggers the other two, and shrink `book_view` (send `summary` only when
-  `body` is empty, or page it).
+- [ ] **Content is slow to appear on a big book, though the UI no longer freezes.** Fixed
+  2026-12-07: Book View is windowed, and the slow commands run on workers
+  (`with_book_on_worker`/`run_on_worker` in `book_lock.rs`). Sync commands ran on the main
+  thread, and on Android the WebView JS thread waits for each one. That includes waiting for the
+  book lock while a scan holds it. A03s stress book: on the cold path (open the book, Notebox,
+  Book View, open a note), no freeze is longer than 0.3 s; before, single freezes reached 10 s. On
+  a tour of every view, no IPC call holds the JS thread longer than 31 ms; before, calls took up to
+  8 s. Calls removed: the sidebar refresh is one `sidebar_summary` scan and is skipped after
+  read-only views. The Notebox derives its count from `list_notes`. The picker no longer fetches
+  categories (the workspace does). The editor refetches categories only when a save names a new
+  one. Still open:
+  - Time to content is bound by whole-book scans, which take the book lock one at a time
+    (about 3–4 s each on the A03s; `open_book` about 10 s). Open book to Notebox: 15 s. Notebox
+    to Book View: 9 s while the open's scans drain, 3.8 s when idle. A shared in-memory note
+    snapshot, or fewer scans per view, would fix this. `book_view` also sends 6 MB (summary and
+    body for every note).
+  - Writes stay sync on purpose, because sync commands run in call order. A write issued while a
+    worker scans still freezes until the scan ends. So do the remaining ~70 sync commands that
+    take the book lock (mostly user actions).
 - [ ] **Typing can be lost on a hard kill.** If the app is killed in the foreground during the
   1.5 s autosave delay, the last edits are lost. Backgrounding first saves them. A draft journal
   would close this.

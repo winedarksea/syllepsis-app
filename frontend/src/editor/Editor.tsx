@@ -26,6 +26,7 @@ import { $exportNoteMarkdown, noteMarkdownTransformers } from './noteMarkdown';
 import { Toolbar } from './Toolbar';
 import { api } from '../lib/api';
 import { useStore } from '../lib/store';
+import { refreshCategoriesIfNoteNamesNewOne } from '../lib/categoryRefreshAfterSave';
 import { SidebarMenuButton } from '../components/PageHeader';
 import { EditorHeader } from './EditorHeader';
 import { EditorHeading } from './EditorHeading';
@@ -559,7 +560,7 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
           const noteWithSentBodyAsBaseline = { ...updated, body: bodyAsStoredOnDisk(nextBody) };
           noteRef.current = noteWithSentBodyAsBaseline;
           setNote(noteWithSentBodyAsBaseline);
-          api.allCategories().then(setCategories).catch(() => {});
+          refreshCategoriesIfNoteNamesNewOne(updated);
           lastSaveErrorRef.current = null;
           bumpNoteSaved();
           return true;
@@ -575,7 +576,7 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
           setCommentaryOpen(true);
           api.listCommentary(noteId).then((items) => setCommentaryCount(items.length)).catch(() => {});
         }
-        api.allCategories().then(setCategories).catch(() => {});
+        refreshCategoriesIfNoteNamesNewOne(updated);
       }
       lastSaveErrorRef.current = null;
       bumpNoteSaved();
@@ -592,7 +593,7 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
     } finally {
       setSaving(false);
     }
-  }, [noteId, setCategories, applyCurrentBody, applyRawText, readLatestBodyMarkdown, bumpNoteSaved,
+  }, [noteId, applyCurrentBody, applyRawText, readLatestBodyMarkdown, bumpNoteSaved,
     snapshotCellsForSave, recordCellsSaved, setStaleTableConflict]);
 
   const markNoteClean = useCallback(() => {

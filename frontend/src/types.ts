@@ -15,6 +15,7 @@ export type { BookInfo } from './generated/BookInfo';
 export type { BookOpenWarningInfo } from './generated/BookOpenWarningInfo';
 export type { BookPosition } from './generated/BookPosition';
 export type { BookStats } from './generated/BookStats';
+export type { SidebarSummary } from './generated/SidebarSummary';
 export type { BuildInfo } from './generated/BuildInfo';
 export type { BuiltinModelDeviceFit } from './generated/BuiltinModelDeviceFit';
 export type { Category } from './generated/Category';

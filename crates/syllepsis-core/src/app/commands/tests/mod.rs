@@ -21,6 +21,7 @@ mod pin_locked_stale_save;
 mod placement_accept;
 mod save_and_status;
 mod save_path;
+mod sidebar_summary;
 mod table_csv;
 mod unknown_keys;
 mod unreadable_sidecar;

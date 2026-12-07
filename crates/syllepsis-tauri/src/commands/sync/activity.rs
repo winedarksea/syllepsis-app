@@ -1,7 +1,7 @@
 //! File-watch commands, sync activity log, and operational activity summaries.
 
 use super::*;
-use crate::book_lock::with_book;
+use crate::book_lock::with_book_on_worker;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
@@ -43,16 +43,15 @@ pub struct OperationalActivitySummary {
 }
 
 #[tauri::command]
-pub fn operational_activity_summary(
-    app: AppHandle,
-    state: State<AppState>,
+pub async fn operational_activity_summary(
+    app_handle: AppHandle,
 ) -> Result<OperationalActivitySummary, String> {
-    with_book!(state, book, {
+    with_book_on_worker(app_handle, |app, _, book| {
         prune_activity(&book.root, ACTIVITY_RETENTION_DAYS).map_err(|e| e.to_string())?;
         let events = list_activity(&book.root).map_err(|e| e.to_string())?;
         let activity = summarize_activity(&events, Utc::now());
         let git = operational_git_summary(book);
-        let cloud = operational_cloud_summary(&app);
+        let cloud = operational_cloud_summary(app);
         let crdt = operational_crdt_summary(book).map_err(|e| e.to_string())?;
         Ok(OperationalActivitySummary {
             activity,
@@ -61,19 +60,21 @@ pub fn operational_activity_summary(
             crdt,
         })
     })
+    .await
 }
 
 #[tauri::command]
-pub fn note_sync_activity(
-    state: State<AppState>,
+pub async fn note_sync_activity(
+    app_handle: AppHandle,
     note_id: String,
 ) -> Result<Option<NoteSyncActivity>, String> {
-    with_book!(state, book, {
+    with_book_on_worker(app_handle, move |_, _, book| {
         let note_id = NoteId::parse(&note_id).map_err(|e| e.to_string())?;
         prune_activity(&book.root, ACTIVITY_RETENTION_DAYS).map_err(|e| e.to_string())?;
         let events = list_activity(&book.root).map_err(|e| e.to_string())?;
         Ok(latest_note_activity(&events, &note_id, Utc::now()))
     })
+    .await
 }
 
 fn operational_git_summary(book: &Book) -> OperationalGitSummary {

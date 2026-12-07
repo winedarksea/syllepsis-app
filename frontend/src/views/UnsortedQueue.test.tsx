@@ -4,14 +4,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../lib/api';
 import { placementApi } from '../lib/placementApi';
 import { useStore } from '../lib/store';
-import type { BookConfig, ClassificationKind, NoteDto } from '../types';
+import type { BookConfig, Category, ClassificationKind, NoteDto } from '../types';
 import { UnsortedQueue } from './UnsortedQueue';
 import { PLACEMENT_SUGGESTION_RETRY_DELAY_MS } from '../lib/useSpacedNoteRefresh';
 
 vi.mock('../lib/api', () => ({
   api: {
     listNotes: vi.fn(),
-    unsortedNotes: vi.fn(),
+    sidebarSummary: vi.fn(),
     getBookConfig: vi.fn(),
   },
 }));
@@ -37,7 +37,7 @@ beforeEach(() => {
     editingNoteId: null,
   });
   vi.mocked(api.listNotes).mockReset();
-  vi.mocked(api.unsortedNotes).mockReset();
+  vi.mocked(api.sidebarSummary).mockReset();
 });
 
 afterEach(() => {
@@ -47,7 +47,7 @@ afterEach(() => {
 describe('UnsortedQueue', () => {
   it('renders the simplified topbar without duplicate creation or lifecycle mode controls', async () => {
     const activeNote = noteDto({ id: 'active-unsorted', title: 'Active Unsorted Note', sorted: false });
-    mockNotes({ activeNotes: [activeNote], activeUnsortedNotes: [activeNote] });
+    mockNotes({ activeNotes: [activeNote] });
 
     render(<UnsortedQueue />);
 
@@ -71,7 +71,6 @@ describe('UnsortedQueue', () => {
         noteDto({ id: 'note-kind', title: 'Plain Note', classification: 'note', sorted: false }),
         noteDto({ id: 'quote-kind', title: 'Quote Note', classification: 'quote', sorted: false }),
       ],
-      activeUnsortedNotes: [],
     });
 
     render(<UnsortedQueue />);
@@ -103,7 +102,6 @@ describe('UnsortedQueue', () => {
     mockNotes({
       activeNotes: [activeSortedNote],
       archivedNotes: [archivedUnsortedNote],
-      activeUnsortedNotes: [],
     });
 
     render(<UnsortedQueue />);
@@ -130,7 +128,7 @@ describe('UnsortedQueue', () => {
 
   it('includes hidden notes when Include private is toggled in the Filter popover', async () => {
     const privateNote = noteDto({ id: 'private-note', title: 'Private Note', sorted: false, hidden: true });
-    mockNotes({ activeNotes: [], privateNotes: [privateNote], activeUnsortedNotes: [] });
+    mockNotes({ activeNotes: [], privateNotes: [privateNote] });
 
     render(<UnsortedQueue />);
 
@@ -158,7 +156,6 @@ describe('UnsortedQueue', () => {
         ? new Promise<NoteDto[]>((resolve) => { pendingActiveResolvers.push(resolve); })
         : Promise.resolve([])
     ));
-    vi.mocked(api.unsortedNotes).mockResolvedValue([]);
     const staleNote = noteDto({ id: 'stale-note', title: 'Stale Note', sorted: false });
     const freshNote = noteDto({ id: 'fresh-note', title: 'Fresh Note', sorted: false });
 
@@ -179,7 +176,7 @@ describe('UnsortedQueue placement suggestions', () => {
     const capture = noteDto({ id: 'capture', title: 'Capture', sorted: false });
     const other = noteDto({ id: 'other', title: 'Other', sorted: false });
     const alreadySorted = noteDto({ id: 'sorted', title: 'Sorted', sorted: true });
-    mockNotes({ activeNotes: [capture, other, alreadySorted], activeUnsortedNotes: [capture, other] });
+    mockNotes({ activeNotes: [capture, other, alreadySorted] });
     vi.mocked(placementApi.placementSuggestions).mockResolvedValue([
       {
         note_id: 'capture',
@@ -205,22 +202,27 @@ describe('UnsortedQueue placement suggestions', () => {
     )).toBeTruthy();
     expect(placementApi.placementSuggestions).toHaveBeenCalledTimes(1);
     expect(placementApi.placementSuggestions).toHaveBeenCalledWith(['capture', 'other']);
+    // The badge count comes from the active list (sorted notes excluded), with no second scan.
+    expect(useStore.getState().unsortedCount).toBe(2);
 
-    vi.mocked(api.unsortedNotes).mockResolvedValue([other]);
+    const plumbing = { name: 'plumbing', long_name: 'Plumbing', heading_level: 2 } as Category;
+    vi.mocked(api.sidebarSummary).mockResolvedValue({ categories: [plumbing], unsorted_note_count: 1 });
     fireEvent.click(screen.getByRole('button', { name: 'Accept' }));
 
     await waitFor(() => expect(screen.queryByText('Capture')).toBeNull());
     expect(placementApi.insertNoteAfter).toHaveBeenCalledWith('capture', 'anchor', 'new_paragraph', true);
     expect(placementApi.addNoteCategory).toHaveBeenCalledWith('capture', 'plumbing');
     expect(useStore.getState().editingNoteId).toBeNull();
+    // The accept may add a category, so the whole sidebar (count and categories) is refreshed.
     await waitFor(() => expect(useStore.getState().unsortedCount).toBe(1));
+    expect(useStore.getState().categories.map((category) => category.name)).toEqual(['plumbing']);
   });
 });
 
 describe('UnsortedQueue placement accept failures', () => {
   it('reports a saved placement even when adding the category fails', async () => {
     const capture = noteDto({ id: 'capture', title: 'Capture', sorted: false });
-    mockNotes({ activeNotes: [capture], activeUnsortedNotes: [capture] });
+    mockNotes({ activeNotes: [capture] });
     vi.mocked(placementApi.placementSuggestions).mockResolvedValue([{
       note_id: 'capture',
       anchors: [{
@@ -244,7 +246,7 @@ describe('UnsortedQueue placement accept failures', () => {
     vi.mocked(api.getBookConfig).mockResolvedValue(bookConfigWithBatchLimit(1));
     const first = noteDto({ id: 'first', title: 'First', sorted: false });
     const second = noteDto({ id: 'second', title: 'Second', sorted: false });
-    mockNotes({ activeNotes: [first, second], activeUnsortedNotes: [first, second] });
+    mockNotes({ activeNotes: [first, second] });
 
     render(<UnsortedQueue />);
 
@@ -257,7 +259,7 @@ describe('UnsortedQueue placement accept failures', () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
       const capture = noteDto({ id: 'capture', title: 'Capture', sorted: false });
-      mockNotes({ activeNotes: [capture], activeUnsortedNotes: [capture] });
+      mockNotes({ activeNotes: [capture] });
       vi.mocked(placementApi.placementSuggestions)
         .mockRejectedValueOnce('busy')
         .mockResolvedValueOnce([{ note_id: 'capture', anchors: [], category: { name: 'p', heading: 'Plumbing', similarity: 0.7 } }]);
@@ -282,17 +284,14 @@ function mockNotes({
   activeNotes,
   archivedNotes = [],
   privateNotes = [],
-  activeUnsortedNotes,
 }: {
   activeNotes: NoteDto[];
   archivedNotes?: NoteDto[];
   privateNotes?: NoteDto[];
-  activeUnsortedNotes: NoteDto[];
 }) {
   vi.mocked(api.listNotes).mockImplementation(async (visibility) => (
     visibility === 'archived' ? archivedNotes : visibility === 'hidden' ? privateNotes : activeNotes
   ));
-  vi.mocked(api.unsortedNotes).mockResolvedValue(activeUnsortedNotes);
 }
 
 function noteDto({

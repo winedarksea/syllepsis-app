@@ -9,7 +9,7 @@
 use std::collections::{BTreeSet, HashSet};
 
 use crate::error::{CoreError, CoreResult};
-use crate::model::{Category, PriorRef};
+use crate::model::{Category, Note, PriorRef};
 use crate::storage::{Book, NoteStore};
 
 /// Create or overwrite a category.
@@ -126,16 +126,23 @@ pub(super) fn ensure_categories_declared(book: &Book, categories: &[String]) -> 
 }
 
 pub(super) fn hydrate_categories_from_note_metadata(book: &Book) -> CoreResult<()> {
+    hydrate_categories_from_notes(book, &book.store.read_all_notes()?)
+}
+
+/// [`hydrate_categories_from_note_metadata`] over notes the caller already read, so a command
+/// that needs the notes anyway scans the book once.
+pub(super) fn hydrate_categories_from_notes(book: &Book, notes: &[Note]) -> CoreResult<()> {
     let mut referenced_categories = BTreeSet::new();
-    for note in book.store.read_all_notes()? {
+    for note in notes {
         referenced_categories.extend(
             note.categories
-                .into_iter()
-                .filter(|category| !category.trim().is_empty()),
+                .iter()
+                .filter(|category: &&String| !category.trim().is_empty())
+                .cloned(),
         );
-        if let Some(PriorRef::Category(category)) = note.prior.map(|prior| prior.target) {
+        if let Some(PriorRef::Category(category)) = note.prior.as_ref().map(|prior| &prior.target) {
             if !category.trim().is_empty() {
-                referenced_categories.insert(category);
+                referenced_categories.insert(category.clone());
             }
         }
     }

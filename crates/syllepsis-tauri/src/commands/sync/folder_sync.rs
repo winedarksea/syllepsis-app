@@ -1,7 +1,7 @@
 //! Mounted-folder sync, sync status, and git snapshot commands.
 
 use super::*;
-use crate::book_lock::with_book;
+use crate::book_lock::{with_book, with_book_on_worker};
 use syllepsis_core::sync::DeletionOverride;
 
 /// Run one sync pass against a local/mounted folder (a cloud-drive mount or plain directory).
@@ -64,10 +64,11 @@ pub fn forget_sync_state(
 
 /// This book's sync configuration and this device's actor identity.
 #[tauri::command]
-pub fn sync_status(state: State<AppState>) -> Result<SyncStatusDto, String> {
-    with_book!(state, book, {
+pub async fn sync_status(app_handle: AppHandle) -> Result<SyncStatusDto, String> {
+    with_book_on_worker(app_handle, |_, _, book| {
         app::sync_status(book).map_err(|e| e.to_string())
     })
+    .await
 }
 
 /// The sync targets the app knows how to offer (for the settings UI). No open book required.
@@ -90,10 +91,11 @@ pub(super) fn descriptors_marking_shell_wired_cloud_providers(
 }
 
 #[tauri::command]
-pub fn git_status(state: State<AppState>) -> Result<git_app::GitStatusDto, String> {
-    with_book!(state, book, {
+pub async fn git_status(app_handle: AppHandle) -> Result<git_app::GitStatusDto, String> {
+    with_book_on_worker(app_handle, |_, _, book| {
         git_app::git_status(book).map_err(|e| e.to_string())
     })
+    .await
 }
 
 #[tauri::command]

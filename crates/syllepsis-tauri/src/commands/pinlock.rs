@@ -16,7 +16,7 @@ use syllepsis_core::app::pinlock as app;
 use syllepsis_core::pinlock::BookKey;
 use syllepsis_core::storage::{Book, NoteStore};
 
-use crate::book_lock::{lock_book, with_book};
+use crate::book_lock::{lock_book, run_on_worker, with_book};
 use crate::commands::publish::refresh_git_exclusion_after_flag_change;
 use crate::pin_session::PinSession;
 use crate::secrets::{KeyringVaultStore, StoredBookKey, VaultStore};
@@ -113,8 +113,8 @@ fn status_with_vault_store(
 
 /// The session's current status (for the settings card and the unlock modal).
 #[tauri::command]
-pub fn get_pin_lock_status(state: State<AppState>) -> Result<PinLockStatus, String> {
-    status(&state)
+pub async fn get_pin_lock_status(app_handle: AppHandle) -> Result<PinLockStatus, String> {
+    run_on_worker(app_handle, |_, state| status(state)).await
 }
 
 /// Set the book's PIN for the first time.

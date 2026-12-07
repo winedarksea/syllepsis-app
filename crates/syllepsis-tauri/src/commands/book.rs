@@ -6,7 +6,7 @@ use tauri::{AppHandle, Manager, State};
 
 use syllepsis_core::storage::{layout, Book, BookMetadata};
 
-use crate::book_lock::lock_book;
+use crate::book_lock::{lock_book, run_on_worker};
 use crate::state::{models_root_from_app_data, AppState, CacheScope};
 
 /// Lightweight summary of the currently-open book sent to the UI on open/create.
@@ -62,11 +62,27 @@ struct TrackedBookPaths {
     paths: Vec<String>,
 }
 
-/// Open an existing Syllepsis book at `path`.
+/// Serializes [`open_book`]. As a sync command it ran one at a time on the main thread; on a
+/// worker, two quick opens could otherwise interleave and run open-time maintenance on the
+/// wrong book.
+static BOOK_OPEN_SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Open an existing Syllepsis book at `path`. Runs on a worker: the index build and open-time
+/// purges took 10 s on a low-end phone, all of it a frozen UI on the main thread.
 #[tauri::command]
-pub fn open_book(app: AppHandle, state: State<AppState>, path: String) -> Result<BookInfo, String> {
+pub async fn open_book(app_handle: AppHandle, path: String) -> Result<BookInfo, String> {
+    run_on_worker(app_handle, move |app, state| {
+        let _serial = BOOK_OPEN_SERIAL
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        open_book_now(app, state, path)
+    })
+    .await
+}
+
+fn open_book_now(app: &AppHandle, state: &AppState, path: String) -> Result<BookInfo, String> {
     let book_path = PathBuf::from(&path);
-    let models_root = models_root(&app)?;
+    let models_root = models_root(app)?;
     let book = Book::open(&book_path)
         .map(|book| book.with_models_root(models_root.clone()))
         .map_err(|e| e.to_string())?;
@@ -83,7 +99,7 @@ pub fn open_book(app: AppHandle, state: State<AppState>, path: String) -> Result
             }),
         sync_notice: None,
     };
-    track_book_path(&app, &book_path)?;
+    track_book_path(app, &book_path)?;
     *lock_book(&state.book) = Some(book);
     state.pin_session.lock().unwrap().lock();
     state.invalidate_llm_service();
@@ -97,11 +113,11 @@ pub fn open_book(app: AppHandle, state: State<AppState>, path: String) -> Result
         let _ = syllepsis_core::app::image_assets::cleanup_stale_imports(book);
     }
     super::book_open_maintenance::spawn_deferred_open_maintenance(
-        &app,
+        app,
         book_path.clone(),
         models_root,
     );
-    crate::book_watcher::start_for_open_book_or_log(&app);
+    crate::book_watcher::start_for_open_book_or_log(app);
     Ok(info)
 }
 
