@@ -30,6 +30,7 @@ fn vectors_for(note: &Note, vector: Embedding, stale: bool) -> NoteVectors {
         parts: vec![vector.clone()],
         summary: None,
         full_note: Some(vector),
+        image: None,
         passages: Some(std::sync::Arc::new(
             crate::embeddings::PassageVectors::with_capacity(0, 0),
         )),

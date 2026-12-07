@@ -6,6 +6,9 @@
 //!   the other note's passages is at least `passage_match_similarity`;
 //! - **lexical containment**: the share of one note's sampled shingles found in the other.
 //!
+//! Only passage vectors take part: a picture's image part is a whole-note signal with no byte
+//! range to point at, so it never enters the overlap scan or its LSH buckets.
+//!
 //! Containment is directional (a 3-paragraph note can be fully inside a 30-paragraph one while
 //! the reverse is 10%), so each pair is scored both ways and reported with a direction.
 //!

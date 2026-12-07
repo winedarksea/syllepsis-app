@@ -46,8 +46,9 @@ pub fn load_embedding_corpus(book: &Book, notes: &[Note]) -> CoreResult<LoadedEm
     let mut vectors = Vec::with_capacity(notes.len());
 
     for note in notes {
+        let image_expectation = freshness.image_expectation(note);
         let awaiting = |reason| {
-            let status = if note_has_embeddable_content(note, &freshness.image_expectation(note)) {
+            let status = if note_has_embeddable_content(note, &image_expectation) {
                 NoteEmbeddingStatus::Awaiting(reason)
             } else {
                 NoteEmbeddingStatus::NoText
@@ -83,7 +84,12 @@ pub fn load_embedding_corpus(book: &Book, notes: &[Note]) -> CoreResult<LoadedEm
         } else {
             coverage.stale_notes += 1;
         }
-        vectors.push(NoteVectors::from_sidecar(note, &sidecar, &freshness.text));
+        vectors.push(NoteVectors::from_sidecar(
+            note,
+            &sidecar,
+            &freshness.text,
+            &image_expectation,
+        ));
     }
 
     Ok(LoadedEmbeddingCorpus { vectors, coverage })

@@ -1,14 +1,18 @@
 //! Turning a [`Note`] (and a set of notes) into the vectors search and diagnostics consume.
 //!
-//! A note loaded from its synced sidecar carries up to two vectors: the **summary** vector
-//! (title + summary) and the **full-note** vector (title + body, head and tail of a long body).
-//! Each has its own source hash, so after an edit one may still describe the current text while
-//! the other does not. Only fresh vectors are kept:
-//! - *parts* are the fresh vectors, so a query matches the note's closest current text.
+//! A note loaded from its synced sidecar carries up to three vectors: the **summary** vector
+//! (title + summary), the **full-note** vector (title + body, head and tail of a long body) and,
+//! for a Picture or Drawing, the **image** vector. Each has its own source hash, so after an edit
+//! one may still describe the current content while another does not. Only fresh vectors are kept:
+//! - *parts* are the fresh vectors, so a query matches the note's closest current content (a
+//!   text query finds a picture through its image part: both live in one embedding space).
 //! - the *centroid* is the note's one representative point, used for note-to-note similarity
-//!   (the related carousel, duplicate/blind-spot diagnostics, the graph) and for averaging into a
-//!   category vector. It is the fresh full-note vector, else the fresh summary vector, so a
-//!   body-only edit keeps the note findable through its summary until it is re-embedded.
+//!   (the related carousel, duplicate/blind-spot diagnostics, the graph, placement) and for
+//!   averaging into a category vector. Its text side is the fresh full-note vector, else the
+//!   fresh summary vector, so a body-only edit keeps the note findable through its summary until
+//!   it is re-embedded. A fresh image vector is averaged in with equal weight (user decision:
+//!   a picture's caption and its pixels describe the note equally); an image-only note's
+//!   centroid is its image vector.
 //!
 //! A v2 sidecar also stores per-paragraph *passage* vectors ([`PassageVectors`], int8). They are
 //! kept only while the stored passage set was cut from the note's current body, and are not
@@ -17,7 +21,8 @@
 //! [`NoteEmbeddingStatus`] says which of these held, so callers tell "no text to embed" apart
 //! from "awaiting (re-)embedding" instead of reading a zero vector as an empty note.
 //! [`embed_note`] is the in-memory path (tests, provider-built engines): header plus body chunks,
-//! averaged into the centroid.
+//! averaged into the centroid. It stays text-only: it has no book to resolve a note's image in,
+//! and the engines built this way index text.
 
 use std::sync::Arc;
 
@@ -42,6 +47,10 @@ pub enum CentroidSource {
     Summary,
     /// In-memory embedding: the mean of header and body-chunk vectors.
     PartsMean,
+    /// No fresh text vector; the image vector alone.
+    Image,
+    /// The normalized mean of the text-side vector (full note, else summary) and the image vector.
+    TextAndImage,
 }
 
 /// Why a note with text has no usable vector yet. The embedding worker clears all three.
@@ -94,6 +103,8 @@ pub struct NoteVectors {
     pub summary: Option<Embedding>,
     /// Fresh full-note vector, if any.
     pub full_note: Option<Embedding>,
+    /// Fresh image vector of a Picture/Drawing note, if any (not for unembeddable images).
+    pub image: Option<Embedding>,
     /// Passage vectors, `Some` exactly when `status` has `passages_fresh`. Shared, so cloning
     /// the note's vectors never copies the int8 arena.
     pub passages: Option<Arc<PassageVectors>>,
@@ -123,19 +134,22 @@ impl NoteVectors {
             parts: Vec::new(),
             summary: None,
             full_note: None,
+            image: None,
             passages: None,
             status,
         }
     }
 
     /// Vectors from a sidecar already checked compatible with the configured model. Freshness is
-    /// judged per vector against the note's current text and the book's `text_policy`.
+    /// judged per vector against the note's current content, the book's `text_policy`, and the
+    /// image the note is expected to carry.
     pub fn from_sidecar(
         note: &Note,
         sidecar: &NoteEmbeddingSidecar,
         text_policy: &TextEmbeddingPolicy,
+        image_expectation: &NoteImageExpectation,
     ) -> NoteVectors {
-        if !note_has_embeddable_text(note) {
+        if !note_has_embeddable_content(note, image_expectation) {
             return Self::without_signal(
                 note,
                 sidecar.model.dimensions,
@@ -153,18 +167,33 @@ impl NoteVectors {
             .as_ref()
             .filter(|_| full_note_is_fresh)
             .map(|stored| stored.vector.clone());
-        let (centroid, centroid_source) = match (&full_note, &summary) {
-            (Some(full), _) => (full.clone(), CentroidSource::FullNote),
-            (None, Some(summary)) => (summary.clone(), CentroidSource::Summary),
-            (None, None) => {
-                return Self::without_signal(
-                    note,
-                    sidecar.model.dimensions,
-                    NoteEmbeddingStatus::Awaiting(AwaitingEmbeddingReason::Stale),
-                )
-            }
+        let image = sidecar
+            .image
+            .as_ref()
+            .filter(|_| sidecar.image_is_fresh(image_expectation))
+            .and_then(|stored| stored.embedding().cloned());
+        let text_side = match (&full_note, &summary) {
+            (Some(full), _) => Some((full, CentroidSource::FullNote)),
+            (None, Some(summary)) => Some((summary, CentroidSource::Summary)),
+            (None, None) => None,
         };
-        let parts = [summary.clone(), full_note.clone()]
+        let centroid = match (text_side, &image) {
+            (Some((text, source)), None) => Some((text.clone(), source)),
+            (None, Some(image)) => Some((image.clone(), CentroidSource::Image)),
+            // Widths always match (both validated against the fingerprint), so averaging succeeds.
+            (Some((text, _)), Some(image)) => {
+                Embedding::average([text, image]).map(|mean| (mean, CentroidSource::TextAndImage))
+            }
+            (None, None) => None,
+        };
+        let Some((centroid, centroid_source)) = centroid else {
+            return Self::without_signal(
+                note,
+                sidecar.model.dimensions,
+                NoteEmbeddingStatus::Awaiting(AwaitingEmbeddingReason::Stale),
+            );
+        };
+        let parts = [summary.clone(), full_note.clone(), image.clone()]
             .into_iter()
             .flatten()
             .collect();
@@ -186,6 +215,7 @@ impl NoteVectors {
             parts,
             summary,
             full_note,
+            image,
             status: NoteEmbeddingStatus::Embedded {
                 centroid_source,
                 passages_fresh: passages.is_some(),
@@ -235,6 +265,7 @@ pub fn embed_note(
         parts,
         summary: None,
         full_note: None,
+        image: None,
         // The in-memory path chunks the body into `parts` instead of storing passages.
         passages: None,
         status: NoteEmbeddingStatus::Embedded {
