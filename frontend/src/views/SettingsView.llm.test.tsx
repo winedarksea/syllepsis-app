@@ -31,14 +31,16 @@ function config(): BookConfig {
       chunk_token_limit: 512,
       chunk_overlap_tokens: 64,
       dimensions: 768,
-      model_id: 'embeddinggemma-300m',
+      model_id: 'embeddinggemma-2',
       matryoshka_dims: null,
+      max_document_tokens: 2048,
       passages: {
         min_passage_words: 25,
         max_passage_words: 220,
         max_passages_per_note: 64,
         passage_batch_size: 8,
       },
+      images: { enabled: true, soft_token_budget: 280, max_decoded_megapixels: 40 },
     },
     search: {
       rrf_k: 60,

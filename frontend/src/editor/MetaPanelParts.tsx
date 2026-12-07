@@ -32,6 +32,13 @@ export function AdvancedContent({ embeddingDetails }: { embeddingDetails: NoteEm
       <div>Dimensions: {embeddingDetails.dimensions ?? 'unknown'}</div>
       <VectorPreview label="Summary vector" vector={embeddingDetails.summary_vector ?? null} />
       <VectorPreview label="Body vector" vector={embeddingDetails.full_note_vector ?? null} />
+      {/* Only Picture and Drawing notes have an image; other notes leave image_status unset. */}
+      {embeddingDetails.image_status != null && (
+        <>
+          <div>Image: {embeddingDetails.image_status}</div>
+          <VectorPreview label="Image vector" vector={embeddingDetails.image_vector ?? null} />
+        </>
+      )}
     </div>
   );
 }

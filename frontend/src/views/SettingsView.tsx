@@ -17,6 +17,8 @@ import { announceDeletedBookThenClose } from './settings/deletedBookOutcome';
 import { SettingsNumberInput } from './settings/SettingsNumberInput';
 import { useNumberFieldErrors } from './settings/numberFields';
 import { SETTING_NUMBER_RANGES } from './settings/settingsNumberRanges';
+import { Field, Toggle } from './settings/SettingsFields';
+import { EmbeddingImageFields } from './settings/EmbeddingImageFields';
 import { useStore } from '../lib/store';
 import type { ThemePref } from '../lib/store';
 import type {
@@ -434,18 +436,6 @@ function Section({ title, subtitle, children }: { title: string; subtitle: strin
       </div>
       <div className="sv-section-body">{children}</div>
     </section>
-  );
-}
-
-function Field({ label, hint, children }: { label: string; hint?: React.ReactNode; children: React.ReactNode }) {
-  return (
-    <div className="sv-field">
-      <div className="sv-field-label">
-        <span>{label}</span>
-        {hint && <span className="sv-field-hint">{hint}</span>}
-      </div>
-      <div className="sv-field-control">{children}</div>
-    </div>
   );
 }
 
@@ -1635,6 +1625,12 @@ function EmbeddingPanel({ value, models, onSaved, onError }: {
           onFieldValidity={reportFieldValidity}
         />
       </Field>
+      <EmbeddingImageFields
+        draft={draft}
+        model={models.find((model) => model.id === draft.model_id)}
+        onChange={setDraft}
+        onFieldValidity={reportFieldValidity}
+      />
       <SaveBar saving={saving} dirty={dirty} disabled={hasInvalidNumberFields} onSave={commit} />
     </div>
   );
@@ -1688,21 +1684,6 @@ export function CleanupPanel({ value, onSaved, onError }: {
       <Field label="Todo archive (days)" hint="How long a done/cancelled todo lingers before archiving."><SettingsNumberInput field="todo_archive_days" range={SETTING_NUMBER_RANGES.cleanup.todo_archive_days} value={draft.todo_archive_days} onChange={(n) => setDraft({ ...draft, todo_archive_days: n })} onFieldValidity={reportFieldValidity} /></Field>
       <SaveBar saving={saving} dirty={dirty} disabled={hasInvalidNumberFields} onSave={commit} />
     </div>
-  );
-}
-
-// ── Toggle ───────────────────────────────────────────────────────────────────────
-
-function Toggle({ checked, onChange }: { checked: boolean; onChange: (b: boolean) => void }) {
-  return (
-    <button
-      role="switch"
-      aria-checked={checked}
-      className={`sv-toggle ${checked ? 'on' : ''}`}
-      onClick={() => onChange(!checked)}
-    >
-      <span className="sv-toggle-knob" />
-    </button>
   );
 }
 

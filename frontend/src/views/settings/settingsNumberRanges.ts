@@ -49,6 +49,11 @@ export const SETTING_NUMBER_RANGES = {
   embedding: {
     // The backend further caps this at the chosen model's native width.
     matryoshka_dims: wholeNumber(1, 8_192),
+    // The backend further caps this at the chosen model's context length.
+    max_document_tokens: wholeNumber(2_048, 32_768),
+  },
+  embeddingImages: {
+    max_decoded_megapixels: wholeNumber(1, 400),
   },
   sync: {
     external_edit_skew_secs: wholeNumber(0, 3_600),

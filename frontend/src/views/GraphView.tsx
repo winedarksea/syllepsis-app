@@ -9,7 +9,6 @@ import { TimelineCanvas } from './TimelineCanvas';
 import { filterSemanticEdges } from './graphGeometry';
 import './GraphView.css';
 
-const EMBEDDINGGEMMA_MODEL_ID = 'embeddinggemma-300m';
 const EMBEDDING_COVERAGE_REFRESH_MS = 3_000;
 
 export function GraphView() {
@@ -20,7 +19,15 @@ export function GraphView() {
   const [modelDownloadError, setModelDownloadError] = useState<string | null>(null);
   const [modelDownloadInProgress, setModelDownloadInProgress] = useState(false);
   const [embeddingModelRevision, setEmbeddingModelRevision] = useState(0);
+  // Null until the book config is read, so "Prepare embeddings" cannot download a guessed model.
+  const [embeddingModelId, setEmbeddingModelId] = useState<string | null>(null);
   const requestSequence = useRef(0);
+
+  useEffect(() => {
+    api.getBookConfig()
+      .then((config) => setEmbeddingModelId(config.embedding.model_id))
+      .catch((nextError) => setModelDownloadError(String(nextError)));
+  }, []);
 
   const request = useMemo<GraphAnalysisRequest>(() => ({
     mode: store.graphMode,
@@ -88,10 +95,11 @@ export function GraphView() {
   }, [result]);
 
   const downloadEmbeddingModel = async () => {
+    if (embeddingModelId === null) return;
     setModelDownloadInProgress(true);
     setModelDownloadError(null);
     try {
-      await api.downloadBuiltinModel(EMBEDDINGGEMMA_MODEL_ID);
+      await api.downloadBuiltinModel(embeddingModelId);
       setEmbeddingModelRevision((revision) => revision + 1);
     } catch (nextError) {
       setModelDownloadError(String(nextError));
@@ -140,7 +148,7 @@ export function GraphView() {
               <button
                 className="gv-model-download"
                 type="button"
-                disabled={modelDownloadInProgress}
+                disabled={modelDownloadInProgress || embeddingModelId === null}
                 onClick={downloadEmbeddingModel}
               >
                 {modelDownloadInProgress ? 'Preparing EmbeddingGemma…' : 'Prepare embeddings'}
