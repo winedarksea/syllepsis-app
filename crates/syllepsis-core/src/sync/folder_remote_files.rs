@@ -1,8 +1,9 @@
 //! Fingerprints and conditional writes for a remote that is a plain directory
 //! ([`LocalFolderSync`](super::local_folder::LocalFolderSync) and the indexed test double).
 //!
-//! A folder file's fingerprint is its size and modification time (nanoseconds where the
-//! filesystem records them), read the same way for listings and the pre-write check.
+//! A folder file's fingerprint is its size, modification time (nanoseconds where the filesystem
+//! records them) and, where the platform exposes one, a change token (see
+//! [`folder_change_token`]), read the same way for listings and the pre-write check.
 //!
 //! The check is a stat right before an in-place write, as on Drive and Dropbox: a writer landing
 //! between that stat and the end of the write is not caught; anything earlier is. Receipts carry
@@ -30,7 +31,30 @@ pub(crate) fn folder_fingerprint_from_metadata(metadata: &fs::Metadata) -> Remot
     RemoteFingerprint {
         size: metadata.len(),
         modified: metadata.modified().ok().map(DateTime::<Utc>::from),
-        etag: None,
+        etag: folder_change_token(metadata),
+    }
+}
+
+/// What any rewrite changes even when size and mtime are preserved (`rsync -t`, `cp -p`, a backup
+/// restore): the inode change time, which user tools cannot set, plus device and inode so a
+/// replace-by-rename shows too. `None` where the platform does not expose them; size and mtime
+/// then stand alone, as before.
+pub(crate) fn folder_change_token(metadata: &fs::Metadata) -> Option<String> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        Some(format!(
+            "{}:{}:{}.{}",
+            metadata.dev(),
+            metadata.ino(),
+            metadata.ctime(),
+            metadata.ctime_nsec()
+        ))
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = metadata;
+        None
     }
 }
 

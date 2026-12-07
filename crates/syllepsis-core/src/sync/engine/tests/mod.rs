@@ -152,4 +152,5 @@ mod merge_conflicts;
 mod robustness;
 mod sidecar_lineage;
 mod sidecar_loss;
+mod stale_listing;
 mod sync_scope;

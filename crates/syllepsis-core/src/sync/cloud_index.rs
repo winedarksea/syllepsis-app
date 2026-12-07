@@ -296,7 +296,9 @@ fn trusted_revision(
     index: &CloudIndex,
     synced_state: &SyncState,
 ) -> Option<RemoteRevision> {
-    if !file.remote_fingerprint.identifies_stored_version() {
+    if !file.remote_fingerprint.identifies_stored_version()
+        || synced_state.distrusts_listing(&file.path, &file.remote_fingerprint)
+    {
         return None;
     }
     let from_state = synced_state

@@ -151,6 +151,34 @@ fn build_remote_entries_trusts_this_devices_state_while_its_fingerprint_matches(
 }
 
 #[test]
+fn build_remote_entries_hashes_a_contradicted_listing_that_state_and_index_vouch_for() {
+    let index = CloudIndex::merge([fragment(
+        "alice",
+        "actor-a",
+        &[(
+            "note.md",
+            IndexEntry {
+                remote_fingerprint: fingerprint(4, 7),
+                ..entry("indexed-rev", 7, false)
+            },
+        )],
+    )]);
+    let mut state = SyncState::new("p");
+    state.mark_synced("note.md", "local", "state-rev", Some(fingerprint(4, 7)));
+    state
+        .distrusted_listings
+        .insert("note.md".into(), fingerprint(4, 7));
+    let entries = build_remote_entries(
+        vec![listed("note.md", fingerprint(4, 7))],
+        &index,
+        &state,
+        |_| Ok("hashed".to_string()),
+    )
+    .unwrap();
+    assert_eq!(entries[0].revision, "hashed");
+}
+
+#[test]
 fn build_remote_entries_never_trusts_a_size_only_fingerprint() {
     let size_only = RemoteFingerprint {
         size: 4,

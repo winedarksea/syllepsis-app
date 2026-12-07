@@ -40,6 +40,14 @@ impl SyncEngine {
                 path = rel,
                 "the remote file changed after this pass listed it; leaving it to the next pass"
             );
+            // The listing itself may be the stale side (a memoized or index-vouched revision the
+            // fingerprint did not invalidate), so the next listing must re-derive it.
+            if let Some(listed) = self.listed_version(rel) {
+                self.contradicted_listings
+                    .lock()
+                    .expect("contradiction lock")
+                    .insert(rel.to_string(), listed.remote_fingerprint);
+            }
             return Err(DeferralReason::RemoteChangedSinceListing);
         }
         Ok(Some(bytes))

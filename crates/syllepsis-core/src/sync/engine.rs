@@ -27,7 +27,7 @@ use crate::sync::paths::contained_join;
 use crate::sync::plan::{
     plan, refuse_local_deletions_against_empty_remote, refuse_mass_local_deletions, SyncAction,
 };
-use crate::sync::provider::{RemoteListingRequest, SyncProvider};
+use crate::sync::provider::{RemoteFingerprint, RemoteListingRequest, SyncProvider};
 use crate::sync::state::SyncState;
 use crate::sync::walk::SkippedSyncPath;
 use crate::sync::{is_embedding_sidecar, is_local_only, is_note_md, is_sidecar};
@@ -105,6 +105,9 @@ pub struct SyncEngine {
     local_apply_gate: Arc<dyn LocalApplyGate>,
     /// This pass's view of the remote, which every put and delete expects (see [`remote_writes`]).
     listed_remote_versions: Mutex<BTreeMap<String, ListedRemoteVersion>>,
+    /// Listings this pass found contradicted by the bytes read, recorded into
+    /// [`SyncState::distrusted_listings`] when the pass saves its state.
+    contradicted_listings: Mutex<BTreeMap<String, RemoteFingerprint>>,
 }
 
 impl SyncEngine {
@@ -131,6 +134,7 @@ impl SyncEngine {
             embedding_preference_book_cache: OnceLock::new(),
             local_apply_gate: Arc::new(NoLocalApplyGate),
             listed_remote_versions: Mutex::new(BTreeMap::new()),
+            contradicted_listings: Mutex::new(BTreeMap::new()),
         }
     }
 
@@ -194,6 +198,12 @@ impl SyncEngine {
                 },
             );
         }
+        // A contradicted listing stays distrusted only while the remote still reports it.
+        state.distrusted_listings.retain(|path, fingerprint| {
+            listed_versions
+                .get(path)
+                .is_some_and(|listed| &listed.remote_fingerprint == fingerprint)
+        });
         self.remember_listing(listed_versions);
 
         // 2. Markdown → sidecar, so local/external edits are in the CRDT before we diff.
@@ -245,6 +255,12 @@ impl SyncEngine {
         for path in stale {
             state.forget(&path);
         }
+        state.distrusted_listings.extend(std::mem::take(
+            &mut *self
+                .contradicted_listings
+                .lock()
+                .expect("contradiction lock"),
+        ));
         self.save_state_and_publish_index(&mut state, &report, &published_entries_before_pass)?;
         Ok(report)
     }

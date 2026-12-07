@@ -8,12 +8,11 @@
 //! The revision token is the content hash (sha256), so a file's revision changes if and only if its
 //! bytes change. That is what gives the engine precise, loop-free change detection.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::UNIX_EPOCH;
+use std::time::SystemTime;
 
-use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::error::{CoreError, CoreResult};
@@ -21,19 +20,15 @@ use crate::sync::folder_remote_files::{
     delete_folder_file_if_unchanged, folder_file_fingerprint, folder_fingerprint_from_metadata,
     put_folder_file_if_unchanged,
 };
+use crate::sync::folder_revision_cache::{RevisionCache, REVISION_CACHE_DIR};
 use crate::sync::is_git_metadata_path;
 use crate::sync::paths::contained_join;
 use crate::sync::provider::{
     DeleteOutcome, PutOutcome, RemoteEntry, RemoteExpectation, RemoteFingerprint, RemoteListing,
     RemoteListingRequest, RemoteRevision, SyncProvider, LOCAL_FOLDER_ID,
 };
+use crate::sync::state::SyncState;
 use crate::sync::walk::{walk_remote_folder_avoiding_book, SkippedSyncPath};
-
-/// Reserved directory (excluded from `list()`/scanning) holding this device's memoized file
-/// hashes for `root`. Lives inside `root` so it travels with a relocated/renamed remote folder,
-/// but `collect()` skips it explicitly so it is never mistaken for synced book content.
-const REVISION_CACHE_DIR: &str = ".syllepsis_sync_cache";
-const REVISION_CACHE_FILE: &str = "revision_cache.json";
 
 pub struct LocalFolderSync {
     root: PathBuf,
@@ -89,8 +84,9 @@ impl SyncProvider for LocalFolderSync {
         LOCAL_FOLDER_ID
     }
 
-    /// Revisions come from this folder's own hash cache, so the request's hints are not needed.
-    fn list(&self, _request: &RemoteListingRequest) -> CoreResult<RemoteListing> {
+    /// Revisions come from this folder's own hash cache; of the request's hints only the listings
+    /// this device found contradicted (re-hashed, never memoized) are used.
+    fn list(&self, request: &RemoteListingRequest) -> CoreResult<RemoteListing> {
         let mut cache = RevisionCache::load(&self.root);
         let mut entries = Vec::new();
         let skipped_paths = collect(
@@ -98,6 +94,7 @@ impl SyncProvider for LocalFolderSync {
             &self.canonical_book_root,
             &mut entries,
             &mut cache,
+            request.synced_state,
         )?;
         entries.sort_by(|a, b| a.path.cmp(&b.path));
         let live_paths: HashSet<&str> = entries.iter().map(|e| e.path.as_str()).collect();
@@ -159,55 +156,9 @@ pub fn content_revision(bytes: &[u8]) -> RemoteRevision {
     format!("{:x}", hasher.finalize())
 }
 
-/// One file's memoized fingerprint: if `(mtime, size)` still match on disk, `sha256` is reused
-/// rather than re-reading and re-hashing the file's bytes.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct CachedRevision {
-    mtime_secs: u64,
-    mtime_nanos: u32,
-    size: u64,
-    sha256: String,
-}
-
-/// Per-remote-root memoization of `content_revision`, so an unchanged file across sync passes
-/// skips a full read + hash. Purely a cache: every value is re-derivable from the file's bytes,
-/// so a stale, corrupt, or missing cache degrades to the pre-cache behavior, never to wrong
-/// output — the mtime+size guard exists to catch overwrites, not to be a source of truth.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-struct RevisionCache {
-    entries: BTreeMap<String, CachedRevision>,
-}
-
-impl RevisionCache {
-    fn load(root: &Path) -> RevisionCache {
-        let path = cache_path(root);
-        fs::read(&path)
-            .ok()
-            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-            .unwrap_or_default()
-    }
-
-    fn save(&self, root: &Path) -> CoreResult<()> {
-        let dir = root.join(REVISION_CACHE_DIR);
-        fs::create_dir_all(&dir)?;
-        let bytes = serde_json::to_vec(self)?;
-        fs::write(cache_path(root), bytes)?;
-        Ok(())
-    }
-}
-
-fn cache_path(root: &Path) -> PathBuf {
-    root.join(REVISION_CACHE_DIR).join(REVISION_CACHE_FILE)
-}
-
-fn mtime_key(metadata: &fs::Metadata) -> Option<(u64, u32)> {
-    let modified = metadata.modified().ok()?;
-    let since_epoch = modified.duration_since(UNIX_EPOCH).ok()?;
-    Some((since_epoch.as_secs(), since_epoch.subsec_nanos()))
-}
-
 /// Gather every file under `root` as root-relative POSIX entries, reusing `cache` for any file
-/// whose `(mtime, size)` haven't changed since it was last hashed, and return the symlinks not
+/// whose `(mtime, size)` haven't changed since it was last hashed (see
+/// [`folder_revision_cache`](crate::sync::folder_revision_cache)), and return the symlinks not
 /// followed. A missing root is an error (see [`walk_remote_folder_avoiding_book`]), never an
 /// empty listing.
 fn collect(
@@ -215,6 +166,7 @@ fn collect(
     canonical_book_root: &Path,
     out: &mut Vec<RemoteEntry>,
     cache: &mut RevisionCache,
+    synced_state: &SyncState,
 ) -> CoreResult<Vec<SkippedSyncPath>> {
     // Git metadata is never synced (`is_local_only`), so don't hash a remote repository's objects.
     let skip_directory = |rel: &str| rel == REVISION_CACHE_DIR || is_git_metadata_path(rel);
@@ -222,38 +174,24 @@ fn collect(
     for file in listing.files {
         let rel_posix = file.relative_posix_path;
         let metadata = fs::metadata(&file.absolute_path)?;
-        let size = metadata.len();
-        let mtime = mtime_key(&metadata);
-
-        let cached_hit = mtime.and_then(|(secs, nanos)| {
-            cache.entries.get(&rel_posix).filter(|cached| {
-                cached.size == size && cached.mtime_secs == secs && cached.mtime_nanos == nanos
-            })
-        });
-
-        let revision = if let Some(cached) = cached_hit {
-            cached.sha256.clone()
-        } else {
-            let bytes = fs::read(&file.absolute_path)?;
-            let hash = content_revision(&bytes);
-            if let Some((secs, nanos)) = mtime {
-                cache.entries.insert(
-                    rel_posix.clone(),
-                    CachedRevision {
-                        mtime_secs: secs,
-                        mtime_nanos: nanos,
-                        size,
-                        sha256: hash.clone(),
-                    },
-                );
+        let remote_fingerprint = folder_fingerprint_from_metadata(&metadata);
+        let memoized = cache
+            .memoized_revision(&rel_posix, &metadata)
+            .filter(|_| !synced_state.distrusts_listing(&rel_posix, &remote_fingerprint));
+        let revision = match memoized {
+            Some(memoized) => memoized.to_string(),
+            None => {
+                let hashed_at = SystemTime::now();
+                let hash = content_revision(&fs::read(&file.absolute_path)?);
+                cache.memoize_unless_racy(&rel_posix, &metadata, hashed_at, &hash);
+                hash
             }
-            hash
         };
 
         out.push(RemoteEntry {
             path: rel_posix,
             revision,
-            remote_fingerprint: folder_fingerprint_from_metadata(&metadata),
+            remote_fingerprint,
         });
     }
     Ok(listing.skipped_paths)
@@ -263,6 +201,7 @@ fn collect(
 mod tests {
     use super::*;
     use crate::sync::folder_remote_files::folder_file_fingerprint;
+    use crate::sync::folder_revision_cache::cache_path;
     use crate::sync::state::SyncState;
 
     fn request(state: &SyncState) -> RemoteListingRequest<'_> {
@@ -296,6 +235,12 @@ mod tests {
             PutOutcome::Written(receipt) => receipt.revision,
             PutOutcome::RemoteChangedSinceListing => panic!("nothing raced this put"),
         }
+    }
+
+    /// Set `path`'s mtime to one fixed instant long past the racy window, so its hash may be
+    /// memoized; calling it again after a rewrite forces the mtime back to that same instant.
+    fn force_old_mtime(remote: &LocalFolderSync, path: &str) {
+        crate::sync::folder_revision_cache::force_fixed_old_mtime(&remote.full_path(path).unwrap());
     }
 
     fn delete(remote: &LocalFolderSync, path: &str) {
@@ -419,6 +364,7 @@ mod tests {
         let book = tempfile::tempdir().unwrap();
         let remote = LocalFolderSync::create(dir.path(), book.path()).unwrap();
         let real_rev = put(&remote, "a.md", b"hello");
+        force_old_mtime(&remote, "a.md");
 
         let first = list(&remote);
         assert_eq!(first[0].revision, real_rev);
@@ -452,5 +398,61 @@ mod tests {
         let listed = list(&remote);
         assert_eq!(listed[0].revision, new_rev);
         assert_eq!(listed[0].revision, content_revision(b"goodbye"));
+    }
+
+    #[test]
+    fn a_just_modified_file_is_never_memoized() {
+        let dir = tempfile::tempdir().unwrap();
+        let book = tempfile::tempdir().unwrap();
+        let remote = LocalFolderSync::create(dir.path(), book.path()).unwrap();
+        put(&remote, "a.md", b"hello");
+        list(&remote);
+
+        // A same-size rewrite inside the mtime granularity is indistinguishable by stat, so the
+        // first hash must not have been memoized.
+        assert!(!RevisionCache::load(dir.path()).entries.contains_key("a.md"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_same_size_rewrite_with_a_restored_mtime_is_rehashed() {
+        let dir = tempfile::tempdir().unwrap();
+        let book = tempfile::tempdir().unwrap();
+        let remote = LocalFolderSync::create(dir.path(), book.path()).unwrap();
+        put(&remote, "a.md", b"first");
+        force_old_mtime(&remote, "a.md");
+        assert_eq!(list(&remote)[0].revision, content_revision(b"first"));
+        // `rsync -t` / `cp -p`: same size, mtime put back. Only the change time moves.
+        fs::write(remote.full_path("a.md").unwrap(), b"other").unwrap();
+        force_old_mtime(&remote, "a.md");
+
+        assert_eq!(list(&remote)[0].revision, content_revision(b"other"));
+    }
+
+    #[test]
+    fn a_distrusted_listing_is_rehashed_despite_a_matching_memo() {
+        let dir = tempfile::tempdir().unwrap();
+        let book = tempfile::tempdir().unwrap();
+        let remote = LocalFolderSync::create(dir.path(), book.path()).unwrap();
+        put(&remote, "a.md", b"first");
+        force_old_mtime(&remote, "a.md");
+        list(&remote);
+        // A memo stat cannot tell is stale (a platform without a change token).
+        crate::sync::folder_revision_cache::pin_memo_to_current_metadata(
+            dir.path(),
+            &remote.full_path("a.md").unwrap(),
+            "a.md",
+            "stale-revision",
+        );
+        let stale = list(&remote);
+        assert_eq!(stale[0].revision, "stale-revision", "fixture: memo reused");
+        let mut state = SyncState::default();
+        state
+            .distrusted_listings
+            .insert("a.md".into(), stale[0].remote_fingerprint.clone());
+
+        let relisted = remote.list(&request(&state)).unwrap().entries;
+
+        assert_eq!(relisted[0].revision, content_revision(b"first"));
     }
 }

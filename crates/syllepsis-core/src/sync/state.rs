@@ -51,6 +51,12 @@ pub struct SyncState {
     /// publish succeeds, so a failed publish retries them with everything else.
     #[serde(default)]
     pub pending_index_tombstones: BTreeSet<String>,
+    /// Listed fingerprints whose fetched bytes did not hash to the revision listed with them (a
+    /// memoized or index-vouched revision gone stale). While a listing still reports that
+    /// fingerprint for the path, its revision is derived from the bytes, never reused; otherwise
+    /// every pass would list the stale revision and defer the path forever.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub distrusted_listings: BTreeMap<String, RemoteFingerprint>,
 }
 
 impl SyncState {
@@ -60,6 +66,7 @@ impl SyncState {
             files: BTreeMap::new(),
             index_publish_pending: false,
             pending_index_tombstones: BTreeSet::new(),
+            distrusted_listings: BTreeMap::new(),
         }
     }
 
@@ -93,6 +100,8 @@ impl SyncState {
         remote_revision: impl Into<String>,
         remote_fingerprint: Option<RemoteFingerprint>,
     ) {
+        // The revision recorded now was verified against bytes this pass read or wrote.
+        self.distrusted_listings.remove(path);
         self.files.insert(
             path.to_string(),
             SyncedFile {
@@ -141,6 +150,13 @@ impl SyncState {
     /// Forget `path` (it was deleted on both sides).
     pub fn forget(&mut self, path: &str) {
         self.files.remove(path);
+        self.distrusted_listings.remove(path);
+    }
+
+    /// Whether `path`'s revision must be re-derived from its bytes while it lists as `fingerprint`
+    /// (see [`Self::distrusted_listings`]).
+    pub fn distrusts_listing(&self, path: &str, fingerprint: &RemoteFingerprint) -> bool {
+        self.distrusted_listings.get(path) == Some(fingerprint)
     }
 }
 

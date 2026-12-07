@@ -18,6 +18,7 @@ mod assets;
 mod cloud_index;
 mod engine;
 mod folder_remote_files;
+mod folder_revision_cache;
 mod folder_root_guard;
 #[cfg(test)]
 mod indexed_local_folder;
