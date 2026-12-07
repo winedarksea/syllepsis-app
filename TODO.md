@@ -123,7 +123,6 @@ What is left of the 2026-12-04 and 2026-12-05 review findings after the fix wave
 - **An unreadable category file blocks all git operations** (commit, status, push, pull) and site publish, because its privacy flags are unknown (`app/publish.rs` `categories_refusing_unreadable_files`, added 2026-12-05). This fails closed, but the error says "refusing to publish" even for pull. A pull could also be what repairs the file. Consider a pull-only exemption and clearer wording.
 - **No CSP is set** (`tauri.conf.json` has `"csp": null`). DOMPurify and the picked-file allowlist are the only barriers. Not addressed yet.
 - **Sync can apply a remote lock-mode change directly**, which skips the local confirmation delay. Needs a design decision.
-- **`embeddings/repository.rs` still writes embedding sidecars for notes excluded only through a category.** Fix: use `CategoryPrivacyFlags::note_may_have_search_artifacts`. Pack export also keeps its own copy of the hidden-category logic.
 - **`unlock_book` silently recovers stale bodies when it resumes an interrupted rotation.** The other recovery paths now report this.
 
 ## Functional bugs
@@ -165,74 +164,69 @@ What is left of the 2026-12-04 and 2026-12-05 review findings after the fix wave
 - A single Enter in the editor is now saved as a single newline (a line break, not a new paragraph), because blank lines are preserved. Confirm that this is the markdown behaviour we want.
 - The UnsortedQueue "Include private" test failed once under heavy machine load and passed on rerun, so it is timing-sensitive.
 
-# OPEN AFTER 2026-12-06 REVIEW (unification, merge/split, publish, import, API)
-An outside review, with every item re-checked against the code on 2026-12-06. Paths use the same prefixes as above. Dropped from the review: section links in single/per-chapter publish point to the note rather than the section. That is deliberate (`publish/links.rs:10-15`, heading ids get de-duplication suffixes) and would need a per-note heading-id map. Print styling for the site is also dropped, because the single-file HTML export already prints.
+# OPEN AFTER 2026-12-06 PLAN RUN
+What the 2026-12-06 plan run (WU1-WU26) left open. Paths use the same prefixes as above. Items the run finished were removed from this list and from the 2026-12-05 list.
 
-## Near-duplicate unification workflow (roadmap)
-Detection, merge and placement each exist but don't connect.
-1. **Partial overlap is invisible.** Duplicates, related notes and the graph compare one centroid per note (`embeddings/note.rs` `from_sidecar`: full-note vector, else summary). The full-note embedding keeps only the head and tail of a long note (`embeddings/input.rs`), so a short capture repeating a middle paragraph never reaches `duplicate_similarity` (0.92). Chunk embedding (`embed_note`, `chunk_text`) is reached only from tests. The `note.rs` module doc still describes chunk parts and is out of date. There is no lexical signal.
-   - Plan: per-paragraph vectors in the sidecar, best-passage matching, a shingle-containment check, and results that carry the matching passage and its book position.
-2. **Nothing checks at capture.** `RelatedCarousel.tsx` fetches once per `noteId` (while a new note is still empty) and never refetches. Each save restarts the 60 s embed debounce (tauri `local_ai.rs` `enqueue_note`). Leaving the note does expedite (`note_editing_finished`), but only after the user has finished the capture.
-   - Plan: expedite the first embed of a new note. When it lands, run a per-note "overlap candidates" query and show "possibly already in the book".
-3. **Pair review is slow and never ends.** Diagnostics duplicates (`views/Diagnostics.tsx`) show two titles and a percentage: no content, no side-by-side, no dismiss. `MergeDialog` filters only on id, title and summary, never body text, and shows the first 40 by title.
-   - Plan: a review queue showing both notes with the matched passages, and Merge / Link / Dismiss actions. Persist dismissals by id pair plus both content hashes, so a pair returns only if either note changes. Folds in the existing "side by side note comparison" idea above.
-4. **Merge leaves the duplicate in the book** (decided 2026-12-06: trash + pointer). `merge_split.rs` joins bodies with `---` and saves only the target. Sources stay live, so the text appears twice and the pair stays flagged. Source titles are dropped from the merged body.
-   - Plan: show an editable preview first. Once the target write succeeds, trash the sources (recoverable) and record a "merged into" pointer so links and `prior` edges to them resolve.
-   - A "unify A and B" LLM task would fit the accept/reject flow. Today every `LlmTask` takes one note.
-5. **Placement is manual.** The MetaPanel "after note" picker is a title-sorted `<select>` that defaults to `otherNotes[0]`, usually an "(untitled)" note, and untitled entries can't be told apart. UnsortedQueue cards show no suggested category, position or similar notes.
-   - Plan: rank picker targets by similarity, and propose "insert after X" from the nearest already-sorted notes.
-6. **Import and the agent API skip it.** Text import never compares items against existing notes (pack import matches by id only). MCP/REST expose five read-only tools (search, get_note, recent, core, by-category). Add related notes, duplicates, outline and unsorted.
+## Publish and export
+- **Section fragments.** Single-file and per-chapter publish link to the note, not the section (`publish/links.rs:10-15`). That is deliberate, because heading ids get de-duplication suffixes. A fix needs a per-note heading-id map. Print styling was dropped from the review.
+- **Single-file HTML export has broken relative asset images.**
+- **Image object notes are neither rendered nor copied by publish.**
 
-## Merge and split bugs
-- **Merge leaks private text.** Sources' `hidden` / `exclude_from_search` / `exclude_from_publish` flags and category privacy are neither checked nor carried over, so a hidden or excluded source's text becomes searchable and publishable inside the target (`merge_split.rs` ~80-107).
-- **Merge does not de-duplicate source ids**, so the same id twice appends its body twice. The target-among-sources check is an exact string match, so the target under a stale slug (same ULID) gets past it.
-- **Split offset units disagree.** `SplitDialog.tsx` and `Editor.tsx` send a UTF-16 index; core (`merge_split.rs` ~144) treats it as bytes. On non-ASCII text the cut lands early, or the split is refused with a confusing char-boundary error. No text is lost.
-- **The split tail lands after the rest of the chain.** The tail's prior is the original note, but the original's existing successor is not re-pointed. Siblings sort by ULID (`sort/tree.rs` ~163), so the order becomes original → successor subtree → tail. The tail also always joins as `NewParagraph`, even when split from a list item.
-- **Split copies `metadata.packs` onto the new tail**, so a note the pack never shipped claims pack membership. Merge also doesn't set `locally_modified` on pack targets. That flag is unused by pack classification (content hash), but it is inconsistent with `note_save.rs`.
-- **MergeDialog merges hidden selections.** Notes ticked under an earlier query, or pushed past the 40-row limit, stay selected and are merged unseen. Only the "Merge N" count hints at them.
+## Sync, git and packs
+- **The sync status of `_packs/` is unconfirmed.** Check whether packs should sync across devices, and whether git and cloud should carry them.
+- **Dismissal files may resurrect through sync conflicts** (`_review/duplicate_dismissals/`). Accepted risk, see below.
+- **Git publish withholds all of `_review/`**, so git-synced books no longer carry duplicate dismissals.
+- **Changing a note's or category's privacy flags doesn't refresh the git exclusion** (`update_note`, category write). Pre-existing. The doc comment on `create_book` in `tauri/state.rs` (~115) is stale.
+- **`git_init`, `git_push`, `git_stage_commit`** (core `app/git.rs`) and **`set_pin_hint`** (core `app/pinlock.rs`) have no callers. The git push and init UI was removed in b4f2070. Wire them up or delete them.
+- **`docs/sync-backup.md` is stale** about the git push and init UI.
+- **Registered Tauri commands with no frontend caller:** `delete_note`, `sync_status`, `sync_to_folder`, `sync_provider_descriptors`. Decide per command.
 
-## Detection, related notes and graph bugs
-- **Notes without an embedding show as "Empty notes".** Missing, unreadable and model-incompatible sidecars all become `NoteVectors::missing()` (zero vector, `stale: false`), which `search/engine.rs` diagnostics classes as empty. After a model change the whole book reads as empty.
-- **The carousel's "% similar" is the category-boosted score**: `raw × category_upweight (1.25)`, capped at 1.0, so a raw 0.80 shows as 100%. The only cutoff is `raw > 0`, so all 8 slots always fill. Show the raw cosine and add a minimum.
-- **The semantic graph falls back to categories permanently when one note is search-excluded.** `graph_analysis/mod.rs` ~118-131 falls back whenever `embedded_count < embeddable_count`. The corpus keeps `exclude_from_search` notes, which are never embedded. One stale (recently edited) note also triggers the fallback until it is re-embedded.
-- **A body-only edit drops the note from vector search, related notes and the graph until re-embedded** (`embeddings/repository.rs` ~87: stale if either vector is stale). The summary vector has its own hash and is still valid; use it meanwhile.
-- **The final save on leaving a note isn't awaited before `noteEditingFinished`** (`Editor.tsx` ~576-586). The expedited embed can read the previous version, and then the final save waits the full debounce.
+## Config
+- **`read_config` never validates config on open.** This is systemic. Graph values are sanitized when used (`GraphConfig::sanitized`). Other sections are not.
+- **External `_config.yaml` edits are not reloaded** into the in-memory book config, so the next save overwrites them (pre-existing).
+- **No Settings UI for these config sections:** `book_render` (including `max_list_nesting_depth`), `graph`, `overlap`, `placement`, `import_duplicates`, `passages`, `external_change_watcher`, `first_embedding_debounce_seconds` (device policy), the `unify` routing slot, and the LLM local job timeout and input caps.
+- **Untuned thresholds.** `search.related_minimum_similarity` (0.3) and the import `minimum_semantic_similarity` (0.85) are guesses. Tune both on a real book.
 
-## Book, export and publish bugs
-- **Book view note links open the containing note.** `MarkdownRenderer` link clicks bubble to the note's `onClick` in `BookView.tsx` (~224) and the second `openEditor` wins. The same happens to cloze clicks and external links. Fix with `stopPropagation` in `renderedLinkClicks.ts`.
-- **List-item notes are collapsed to one line** (`sort/book_render.rs` ~207 `single_line`), which breaks code fences and multi-paragraph bodies in markdown export, HTML export and every publish mode. The in-app BookView is unaffected.
-- **`list_depth` is a `u8`** (`book_render.rs` ~147). 256+ consecutive list notes panic in debug and wrap in release.
-- **Publish never copies assets**, so `![image](assets/…)` breaks. Pages under `chapters/` and `notes/` also need `../assets` rewriting. Locked and private notes' assets must stay withheld.
-- **Recursion depth equals chain length** in `sort/tree.rs` `build_note` and `book_render.rs` `flatten_notes`. Callers are sync Tauri commands on the main thread (1 MB stack on Windows, 8 MB on macOS); REST/MCP run on ~2 MB blocking threads. A few thousand-note chain likely overflows (not measured). Make both iterative.
-- Docs: `docs/privacy-security.md:15` says hidden notes stay out of "exports". Check that against the code and fix the line. Hidden notes still publishing is intended (decided 2026-12-06).
+## Privacy and API
+- **Free text and wikilinks can name hidden notes** in API bodies. The ids are filtered, the text is not. Needs a decision.
+- **An unparseable gated note returns 500 instead of 404** in the API.
+- **The duplicate queue returns 500 instead of 409** through the API when the book is locked.
+- **`create_commentary` refuses PIN-locked notes**, so the fact-check gate can't run on them, even though the other LLM tools work once unlocked (WU9).
+- **Hidden and search-excluded notes can be sent to LLM tools**, including unify. This matches the existing tools, but confirm it.
+- **Cloud LLM requests can't be cancelled mid-flight.** Cancel is only checked before the request is sent.
+- **Self-hidden categories (`hidden: true`) still appear** in book headings and category pickers.
+- **`category_embedding_stats` counts hidden notes** (`app/search.rs:161`).
 
-## Import bugs
-- **Pack import overwrites a category file it cannot parse** (`app/pack/import.rs` ~463-473: any `read_category` error falls through to `write_category`). This loses user data and can drop `hidden` / `exclude_*` flags, making a private category publishable and git-committable. It is also reported as "created". Refuse on any error but NotFound, as `text_import/commit.rs` ~261-277 already does, and add a store-level guard like `write_world`'s.
-- **The AI side of text import uses unticked and stale items.** Chunks are built from every item, ignoring `accepted` (`TextImportView.tsx` ~81, `previewItemKeys.ts`). They are rebuilt only when the item count or preview changes (`useImportLlmSplit.ts`), so title and body edits are ignored on the AI side.
-- **`# Learning C#` becomes "Learning C"** (`app/text_import.rs` ~551 `trim_matches('#')`). Strip only a CommonMark closing sequence (preceded by a space), and only at the end.
-- **File frontmatter is applied to every split note** (`text_import/commit.rs` ~312-332, by design per `frontmatter.rs`). Tags and dates are fine as provenance. Aliases ("Also known as…" in every empty summary) and status are wrong for fragments. Limit those to the first note, or show the scope in the preview with an opt-out.
+## Detection, related notes and overlap
+- **A cold corpus build runs under the book lock** (API `related_notes`, and the carousel).
+- **The first shingle index build runs under the cache lock.**
+- **The first full overlap scan is unbenchmarked on a real book.** 5.1k notes took 0.3 s with the hashing embedder.
+- **A document-frequency shift doesn't rescore unchanged pairs** (`search/overlap_scan.rs`).
+- **Overlap positions are rebuilt on every change** (`sort/position_index.rs`).
+- **The Diagnostics "awaiting" count is not live.** It refreshes on open, not on embed. It needs a cheap Rust-side count.
+- **Rescans rebuild the whole corpus cache**, the graph cache drops on every notes change, and `embedding_coverage` is uncached.
+- **`insert_note_after` reads every note** to find successors (`app/commands/placement.rs` ~66).
 
-## LLM and local API bugs
-- **The API token is all zeros when `/dev/urandom` can't be read**, which is always the case on Windows (tauri `search_api_config.rs` ~49-56, errors ignored). Use `rand`/`getrandom` and fail loudly.
-- **REST/MCP payloads leak private note ids**: `prior` (`app/dto.rs` ~89), `metadata.relative_to` and `forked_from` are passed unfiltered. Ids embed a title slug. `PriorRef::Category` can name a private category. Filter against the same visibility rule `query.rs` uses.
-- **A category-suggest refusal becomes tags.** `parse_category_list` (`llm/service.rs` ~151-171) turns prose into `i-cannot-determine-the-category`, and auto-accept (off by default) would apply it. Cap token length and word count, and drop prose-like entries.
-- **Manual accept of a body rewrite doesn't archive the old body.** Auto-accept writes a "Previous version" footnote (`app/llm/results.rs` ~169); `commentary/apply.rs` ~108 doesn't.
-- **Cloud LLM gate** (decided 2026-12-06): any note may go to a cloud model when the user explicitly runs the tool on it and is authorised to view it. A locked note that hasn't been unlocked must never be sent. Today `refuse_pin_locked_note` (`app/llm.rs` ~349) refuses PIN-locked notes even after the user unlocks them, because the store holds ciphertext. To allow it, pass the session-decrypted text and re-encrypt any result. The fact-check gate auto-enqueues on proposal submit (`Editor.tsx` ~1024). That is acceptable because the user chose the gate, but it should follow the same rule.
-- **"Generate from summary" is not marked stale when the summary changes** (`app/llm/results.rs` ~120-127 checks the summary hash only for Summarize). `base_summary_sha256` is already captured.
-- **Queued LLM jobs bind to the book that is open when they finish**, not the one they were queued in (tauri `commands/llm/queued_jobs.rs` ~253). Usually this fails as "not found", losing the result. In a copied book or re-imported pack the ULIDs match and the result lands on the other book's note. Record the book root on the job.
-- **Local LLM jobs have no cancel or timeout** (tauri `local_ai.rs` `submit_llm_job`, `queued_jobs.rs`; core `llm/onnx.rs` decode loop bounded only by `max_new_tokens` 2048). Dismiss only hides the result.
-- **API search holds the book lock while waiting for the query embedding** (tauri `server/rest.rs` ~107, `mcp.rs` `call_search_tool`). In-app search releases it (`commands/search.rs`). Every book command stalls behind it.
-- **Regenerating the API token races the old listener.** `ServerHandle::stop` only signals; `start` rebinds the same port immediately, giving EADDRINUSE (tauri `commands/serve.rs` ~84-91). The new token is saved and `enabled` stays true, so the API is down while settings say on. `set_search_api_enabled(true)` on a running server has the same race.
-- **Graph layout changes every run.** umap-rs 0.4.5 takes no seed (OS RNG plus Hogwild threads), and the layout isn't cached (tauri `state.rs` `analyze_graph`). Cache the layout per corpus hash, or switch to a seedable implementation.
+## Merge, split and placement
+- **The split tail renders nested under the original as a list item** (render rule, `sort/book_render.rs`). Check that this is the intended reading.
+- **The merge preview draft store is memory-only.** Drafts are lost on reload (`mergePreviewDraftStore`).
+- **Opening a link from a duplicate or related card confirms, and the preview is lost on navigate.** Needs a read-only peek.
+- **The placement "All notes" picker includes descendants**, which the server then refuses.
 
-## Performance at book scale
-- **Every embed job and query embed calls `Book::open`**, a full read and parse of every note and commentary file (tauri `local_ai/runners.rs` ~136-150). A re-embed sweep is N × N reads, and every search pays one full scan. Keep a cached `Book`/store in the worker.
-- **Related notes and diagnostics rebuild the whole search engine, BM25 included, on every call** (`app/search.rs` `engine_for`), and neither uses BM25. `related_notes` runs on every note open, as a sync command holding the book lock (likely on the UI thread). Diagnostics is an on-demand O(N²·d) pass with an uncapped `duplicates` list.
-- **The vector rank merge is quadratic** (`search/sqlite_index.rs` ~223 `iter_mut().find`). Rows are ordered by `note_index`, so comparing with the last entry makes it linear. Minor.
+## Frontend, tests and code size
+- **Duplicated listener logic:** `useNoteEmbedded` and `useNotesChangedExternally`.
+- **The "Item N exceeds" message counts ticked items only** (`chunks.rs`).
+- **No test for `stop()` aborting after its timeout** (search API server).
+- **Files over 500 lines** (measured 2026-12-06):
+  - Frontend: `views/SettingsView.tsx` (1964), `types.ts` (1766), `editor/Editor.tsx` (1546; its save path is still inline and could move into a hook), `editor/DrawingEditor.tsx` (585), `views/SearchView.tsx` (531).
+  - Core: `app/text_import.rs` (786; split out `headings.rs`), `app/text_import/outline.rs` (666), `llm/onnx.rs` (724), `storage/book.rs` (614), `llm/service.rs` (524).
+  - Tauri: `secrets.rs` (553), `commands/notes.rs` (519), `commands/book.rs` (519).
 
-## Code size (files over 500 lines)
-- `graph_analysis/mod.rs` magic numbers: mode UMAP neighbour defaults 50/8/15 and clamps (2,100), k-means (2,12), HDBSCAN (2,50), Louvain fallback `>= 4`, timeline paddings, percentiles and span cutoffs, no-signal placement offsets, and lane-layout consts duplicated inside two functions. Also `MAX_SEMANTIC_NEIGHBORS`, and `n_epochs` 250 in `algorithms.rs`. Move these into `GraphAnalysisRequest`/config alongside the split below.
-- 23 unused `lib/api.ts` wrappers: builtinModelCacheStatuses, createBook, exportMarkdown, getCommentary, getLlmJob, getVersion, gitInit, gitPush, gitStageCommit, listImportLlmJobs, llmStatus, noteTokenCount, resolveLocation, setCategoryPrivate, setLocationLookupEntry, setNotePrivate, setPinHint, setPrior, startFileWatch, stopFileWatch, syncActivity, updateCommentary, uploadBookToCloud. Some (createBook, git*, setPrior) may be wanted UI that was never built: decide per wrapper whether to wire it up or delete it, together with its Tauri command.
-- Frontend: `views/SettingsView.tsx` (1954), `editor/Editor.tsx` (1490; its save path is still inline and could move into a hook), `types.ts` (1468), `editor/DrawingEditor.tsx` (585), `views/SearchView.tsx` (531).
-- Core: `graph_analysis/mod.rs` (1259), `app/text_import.rs` (768), `llm/onnx.rs` (718), `search/engine.rs` (686), `app/text_import/outline.rs` (666), `storage/book.rs` (584), `llm/service.rs` (527).
-- Tauri: `commands/notes.rs` (615), `secrets.rs` (553), `commands/book.rs` (551).
+## Accepted, kept as designed
+- **Merge and split refuse locked sources.** Lock inheritance applies only with a delay of 0.
+- **Passage embedding batches only equal-length inputs.** Padded batches drifted by about 1e-2.
+- **Hidden-by-category notes have no search artifacts.** They are unsearchable even in hidden-mode search.
+- **Publish ignores `hide_tagged_notes`.** This is consistent with decision 7 (hidden notes still publish).
+- **Category-mean placement** for suggestions, and the missing count includes notes with no text.
+- **Overlap banner refetches only on the note's own embed**, and passage numbering uses the raw body.
+- **The dismissal resurrection risk** through sync conflicts (see above).
