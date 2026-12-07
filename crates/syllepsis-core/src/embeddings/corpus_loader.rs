@@ -8,6 +8,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::embeddings::freshness::TextEmbeddingPolicy;
 use crate::embeddings::note::{
     note_has_embeddable_text, AwaitingEmbeddingReason, NoteEmbeddingStatus, NoteVectors,
 };
@@ -37,7 +38,7 @@ pub struct LoadedEmbeddingCorpus {
 
 pub fn load_embedding_corpus(book: &Book, notes: &[Note]) -> CoreResult<LoadedEmbeddingCorpus> {
     let expected = configured_model_fingerprint(&book.config.embedding)?;
-    let passage_cfg = &book.config.embedding.passages;
+    let text_policy = TextEmbeddingPolicy::from_config(&book.config.embedding);
     let mut coverage = EmbeddingCoverage {
         total_notes: notes.len(),
         ..EmbeddingCoverage::default()
@@ -68,19 +69,19 @@ pub fn load_embedding_corpus(book: &Book, notes: &[Note]) -> CoreResult<LoadedEm
                 continue;
             }
         };
-        // A schema-1 sidecar decodes with its v1 input policy and lands here, silently: a whole
-        // book of them is one expected re-embed, not a warning per note.
+        // A sidecar from an older model or input policy lands here, silently: a whole book of
+        // them is one expected re-embed, not a warning per note.
         if sidecar.note_ulid != note.id.ulid() || !sidecar.is_compatible_with(&expected) {
             coverage.incompatible_notes += 1;
             vectors.push(awaiting(AwaitingEmbeddingReason::Incompatible));
             continue;
         }
-        if sidecar.is_fully_fresh(note, passage_cfg) {
+        if sidecar.is_fully_fresh(note, &text_policy) {
             coverage.fresh_notes += 1;
         } else {
             coverage.stale_notes += 1;
         }
-        vectors.push(NoteVectors::from_sidecar(note, &sidecar, passage_cfg));
+        vectors.push(NoteVectors::from_sidecar(note, &sidecar, &text_policy));
     }
 
     Ok(LoadedEmbeddingCorpus { vectors, coverage })
@@ -131,6 +132,7 @@ mod tests {
         let foreign = NoteEmbeddingSidecar::new(
             &foreign_model,
             fingerprint,
+            &TextEmbeddingPolicy::from_config(&book.config.embedding),
             None,
             Some(Embedding::new(vec![1.0; dimensions])),
         );
@@ -174,6 +176,7 @@ mod tests {
         let legacy = NoteEmbeddingSidecar::new(
             &note,
             fingerprint,
+            &TextEmbeddingPolicy::from_config(&book.config.embedding),
             None,
             Some(Embedding::new(vec![1.0; dimensions])),
         );

@@ -425,12 +425,17 @@ pub fn delete_note(book: &Book, id: &str) -> CoreResult<()> {
     book.delete_note(&note_id)
 }
 
-pub fn note_token_count_from_shared_tokenizer(text: &str) -> NoteTokenCount {
+/// `warning`: the note is longer than the full-note vector's token budget
+/// (`embedding.max_document_tokens`), so that vector covers only its head and tail.
+pub fn note_token_count_from_shared_tokenizer(
+    text: &str,
+    max_document_tokens: usize,
+) -> NoteTokenCount {
     let count = crate::text::tokenize(text).len();
     NoteTokenCount {
         count,
         method: NoteTokenCountMethod::SharedTokenizer,
-        warning: count > 2_000,
+        warning: count > max_document_tokens,
     }
 }
 
@@ -464,7 +469,10 @@ pub fn note_embedding_details(book: &Book, id: &str) -> CoreResult<NoteEmbedding
     };
     let status = if sidecar.note_ulid != note.id.ulid() || !sidecar.is_compatible_with(&expected) {
         "incompatible"
-    } else if !sidecar.is_fully_fresh(&note, &book.config.embedding.passages) {
+    } else if !sidecar.is_fully_fresh(
+        &note,
+        &crate::embeddings::freshness::TextEmbeddingPolicy::from_config(&book.config.embedding),
+    ) {
         "stale"
     } else {
         "fresh"

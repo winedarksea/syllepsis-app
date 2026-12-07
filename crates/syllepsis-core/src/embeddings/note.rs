@@ -23,7 +23,8 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
-use crate::config::{EmbeddingConfig, PassageConfig};
+use crate::config::EmbeddingConfig;
+use crate::embeddings::freshness::TextEmbeddingPolicy;
 use crate::embeddings::chunk::chunk_text;
 use crate::embeddings::passage_vectors::PassageVectors;
 use crate::embeddings::provider::EmbeddingProvider;
@@ -121,11 +122,11 @@ impl NoteVectors {
     }
 
     /// Vectors from a sidecar already checked compatible with the configured model. Freshness is
-    /// judged per vector against the note's current text (passages also against `passage_cfg`).
+    /// judged per vector against the note's current text and the book's `text_policy`.
     pub fn from_sidecar(
         note: &Note,
         sidecar: &NoteEmbeddingSidecar,
-        passage_cfg: &PassageConfig,
+        text_policy: &TextEmbeddingPolicy,
     ) -> NoteVectors {
         if !note_has_embeddable_text(note) {
             return Self::without_signal(
@@ -134,7 +135,7 @@ impl NoteVectors {
                 NoteEmbeddingStatus::NoText,
             );
         }
-        let full_note_is_fresh = sidecar.full_note_is_fresh(note);
+        let full_note_is_fresh = sidecar.full_note_is_fresh(note, text_policy);
         let summary = sidecar
             .summary
             .as_ref()
@@ -163,7 +164,7 @@ impl NoteVectors {
         let passages = sidecar
             .passage_set
             .as_ref()
-            .filter(|_| sidecar.passage_set_is_fresh(note, passage_cfg))
+            .filter(|_| sidecar.passage_set_is_fresh(note, &text_policy.passages))
             .map(|set| {
                 let mut arena =
                     PassageVectors::with_capacity(sidecar.model.dimensions, set.passages.len());

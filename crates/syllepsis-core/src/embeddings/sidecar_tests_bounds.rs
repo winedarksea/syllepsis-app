@@ -21,6 +21,7 @@ fn valid_sidecar_bytes(dimensions: usize) -> Vec<u8> {
     let sidecar = NoteEmbeddingSidecar::new(
         &note,
         fingerprint(dimensions),
+        &crate::embeddings::freshness::TextEmbeddingPolicy::from_config(&crate::config::EmbeddingConfig::default()),
         None,
         Some(Embedding::new(values)),
     );

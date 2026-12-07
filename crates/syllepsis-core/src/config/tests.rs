@@ -12,6 +12,24 @@ mod embedding_config_tests {
     }
 
     #[test]
+    fn document_token_budget_must_stay_within_its_range() {
+        let range = EmbeddingConfig::MAX_DOCUMENT_TOKENS_RANGE;
+        for (budget, valid) in [
+            (*range.start() - 1, false),
+            (*range.start(), true),
+            (*range.end(), true),
+            (*range.end() + 1, false),
+        ] {
+            let config = EmbeddingConfig {
+                max_document_tokens: budget,
+                ..EmbeddingConfig::default()
+            };
+            assert_eq!(config.validate().is_ok(), valid, "{budget}");
+        }
+        assert!(EmbeddingConfig::default().validate().is_ok());
+    }
+
+    #[test]
     fn every_legacy_model_id_migrates_to_embeddinggemma() {
         for legacy_id in crate::onnx::manifest::LEGACY_EMBEDDING_MODEL_IDS {
             let mut config = EmbeddingConfig {

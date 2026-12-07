@@ -5,6 +5,7 @@
 use sha2::Digest;
 
 use crate::config::EmbeddingConfig;
+use crate::embeddings::freshness::TextEmbeddingPolicy;
 use crate::embeddings::passage_set::build_passage_set;
 use crate::embeddings::sidecar::{
     read_sidecar_for_model_dimensions, write_sidecar_atomic, EmbeddingModelFingerprint,
@@ -60,6 +61,7 @@ pub fn generate_note_sidecar(
             expected.dimensions
         )));
     }
+    let text_policy = TextEmbeddingPolicy::from_config(&book.config.embedding);
     let path = layout::embedding_sidecar_path(&book.root, &note.id);
     if !stored_note_permits_sidecar(book, note)? {
         remove_sidecar_if_present(&path)?;
@@ -75,7 +77,7 @@ pub fn generate_note_sidecar(
         _ => provider.embed_note_summary(note)?,
     };
     let full_note = match existing.as_ref() {
-        Some(sidecar) if sidecar.full_note_is_fresh(note) => sidecar
+        Some(sidecar) if sidecar.full_note_is_fresh(note, &text_policy) => sidecar
             .full_note
             .as_ref()
             .map(|stored| stored.vector.clone()),
@@ -98,8 +100,8 @@ pub fn generate_note_sidecar(
         return Ok(None);
     }
     // Passages live in the same file, so every gate above and below covers them too.
-    let sidecar =
-        NoteEmbeddingSidecar::new(note, expected, summary, full_note).with_passage_set(passage_set);
+    let sidecar = NoteEmbeddingSidecar::new(note, expected, &text_policy, summary, full_note)
+        .with_passage_set(passage_set);
     write_sidecar_atomic(&path, &sidecar)?;
     if !stored_note_permits_sidecar(book, note)? {
         remove_sidecar_if_present(&path)?;
@@ -131,6 +133,7 @@ fn remove_sidecar_if_present(path: &std::path::Path) -> CoreResult<()> {
 
 pub fn stale_or_missing_note_ids(book: &Book, notes: &[Note]) -> CoreResult<Vec<String>> {
     let expected = configured_model_fingerprint(&book.config.embedding)?;
+    let text_policy = TextEmbeddingPolicy::from_config(&book.config.embedding);
     let category_privacy = CategoryPrivacyFlags::for_book(book)?;
     Ok(notes
         .iter()
@@ -141,8 +144,7 @@ pub fn stale_or_missing_note_ids(book: &Book, notes: &[Note]) -> CoreResult<Vec<
             let Ok(sidecar) = read_sidecar_for_model_dimensions(&path, expected.dimensions) else {
                 return true;
             };
-            !sidecar.is_compatible_with(&expected)
-                || !sidecar.is_fully_fresh(note, &book.config.embedding.passages)
+            !sidecar.is_compatible_with(&expected) || !sidecar.is_fully_fresh(note, &text_policy)
         })
         .map(|note| note.id.to_string())
         .collect())
@@ -154,8 +156,8 @@ pub fn note_embedding_is_stale(book: &Book, note: &Note) -> CoreResult<bool> {
     let Ok(sidecar) = read_sidecar_for_model_dimensions(&path, expected.dimensions) else {
         return Ok(true);
     };
-    Ok(!sidecar.is_compatible_with(&expected)
-        || !sidecar.is_fully_fresh(note, &book.config.embedding.passages))
+    let text_policy = TextEmbeddingPolicy::from_config(&book.config.embedding);
+    Ok(!sidecar.is_compatible_with(&expected) || !sidecar.is_fully_fresh(note, &text_policy))
 }
 
 /// Deterministic preference used when two devices generated the same note's sidecar concurrently.
@@ -173,12 +175,13 @@ pub fn sidecar_preference_rank(book: &Book, bytes: &[u8]) -> (bool, u8, i64, Str
             .into_iter()
             .find(|note| note.id.ulid() == sidecar.note_ulid)
     });
+    let text_policy = TextEmbeddingPolicy::from_config(&book.config.embedding);
     let fresh_fields = note
         .as_ref()
         .map(|note| {
             u8::from(sidecar.summary_is_fresh(note))
-                + u8::from(sidecar.full_note_is_fresh(note))
-                + u8::from(sidecar.passage_set_is_fresh(note, &book.config.embedding.passages))
+                + u8::from(sidecar.full_note_is_fresh(note, &text_policy))
+                + u8::from(sidecar.passage_set_is_fresh(note, &text_policy.passages))
         })
         .unwrap_or(0);
     (
@@ -216,8 +219,14 @@ pub(crate) fn write_test_sidecars(book: &Book, notes: &[Note]) {
             None,
         )
         .unwrap();
-        let sidecar = NoteEmbeddingSidecar::new(note, fingerprint.clone(), summary, full_note)
-            .with_passage_set(passage_set);
+        let sidecar = NoteEmbeddingSidecar::new(
+            note,
+            fingerprint.clone(),
+            &TextEmbeddingPolicy::from_config(&book.config.embedding),
+            summary,
+            full_note,
+        )
+        .with_passage_set(passage_set);
         write_sidecar_atomic(
             &layout::embedding_sidecar_path(&book.root, &note.id),
             &sidecar,

@@ -126,6 +126,12 @@ fn update_embedding_config_impl(
             manifest.hidden_size
         ));
     }
+    if embedding.max_document_tokens > manifest.max_context_tokens {
+        return Err(format!(
+            "embedding.max_document_tokens must be at most {} for {}",
+            manifest.max_context_tokens, manifest.id
+        ));
+    }
     let updated = update_book_config(state, |config| config.embedding = embedding, false)?;
     state.invalidate_derived_caches(CacheScope::All);
     let guard = lock_book(&state.book);

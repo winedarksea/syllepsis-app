@@ -172,9 +172,18 @@ pub struct EmbeddingConfig {
     pub matryoshka_dims: Option<usize>,
     /// Per-paragraph passage segmentation (sidecar v2).
     pub passages: PassageConfig,
+    /// Token budget of a note's full-note vector; longer notes keep an equal head and tail. The
+    /// embedder uses `min(this, model context)`, and the settings updater caps it at the model's
+    /// context. Changing it re-embeds only full-note vectors (it is part of their source hash).
+    pub max_document_tokens: usize,
     #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
     pub extra: BTreeMap<String, serde_yaml::Value>,
 }
+
+/// Default [`EmbeddingConfig::max_document_tokens`]. The WU0 spike measured EmbeddingGemma 2
+/// (int8, CPU) at 4.8 s for a 2,048-token pass and 15 s / 4 GB RSS at 4,096, against a 1.5 s
+/// budget for the 8k / 4k defaults; 2,048 is the floor that rule falls back to.
+pub const DEFAULT_MAX_DOCUMENT_TOKENS: usize = 2_048;
 
 impl Default for EmbeddingConfig {
     fn default() -> Self {
@@ -185,6 +194,7 @@ impl Default for EmbeddingConfig {
             model_id: crate::onnx::manifest::EMBEDDINGGEMMA_ID.to_string(),
             matryoshka_dims: Some(256),
             passages: PassageConfig::default(),
+            max_document_tokens: DEFAULT_MAX_DOCUMENT_TOKENS,
             extra: BTreeMap::new(),
         }
     }

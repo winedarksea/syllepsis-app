@@ -65,6 +65,25 @@ fn zero_default_vanish_days_and_overflowing_values_are_rejected() {
 }
 
 #[test]
+fn document_token_budget_is_capped_at_the_model_context() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = state_with_book(&dir.path().join("book"));
+    let context = syllepsis_core::onnx::builtin(syllepsis_core::onnx::EMBEDDINGGEMMA_ID)
+        .unwrap()
+        .max_context_tokens;
+
+    let mut embedding = live_config(&state).embedding;
+    embedding.max_document_tokens = context * 2;
+    let error = update_embedding_config_impl(&state, embedding).unwrap_err();
+    assert!(error.contains("max_document_tokens"), "{error}");
+
+    let mut embedding = live_config(&state).embedding;
+    embedding.max_document_tokens = context;
+    let returned = update_embedding_config_impl(&state, embedding).unwrap();
+    assert_eq!(returned.embedding.max_document_tokens, context);
+}
+
+#[test]
 fn zero_confirmation_delay_is_accepted_because_it_means_immediate() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().join("book");

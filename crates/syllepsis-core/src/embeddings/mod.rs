@@ -10,6 +10,7 @@
 
 pub mod chunk;
 pub mod corpus_loader;
+pub mod freshness;
 pub mod hashing;
 pub mod input;
 pub mod note;
@@ -27,9 +28,12 @@ pub mod vector;
 
 #[cfg(feature = "onnx")]
 pub mod onnx;
+#[cfg(feature = "onnx")]
+mod onnx_graph_inputs;
 
 pub use chunk::{chunk_text, Chunk};
 pub use corpus_loader::{load_embedding_corpus, EmbeddingCoverage, LoadedEmbeddingCorpus};
+pub use freshness::TextEmbeddingPolicy;
 pub use hashing::HashingEmbedder;
 pub use note::{
     category_vector, embed_note, embed_notes, note_has_embeddable_text, AwaitingEmbeddingReason,

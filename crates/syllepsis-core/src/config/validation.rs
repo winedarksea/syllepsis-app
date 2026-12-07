@@ -156,6 +156,10 @@ impl PrivacyConfig {
 impl EmbeddingConfig {
     pub const CHUNK_TOKEN_LIMIT_RANGE: RangeInclusive<usize> = 1..=32_768;
     pub const DIMENSIONS_RANGE: RangeInclusive<usize> = 1..=8_192;
+    /// The floor keeps every passage (≤ `MAX_PASSAGE_WORDS_WITHIN_CONTEXT` words) and ordinary
+    /// notes whole; the ceiling is far above any bundled model's context, which the tauri
+    /// updater caps at.
+    pub const MAX_DOCUMENT_TOKENS_RANGE: RangeInclusive<usize> = 2_048..=32_768;
 
     /// `matryoshka_dims` shares `DIMENSIONS_RANGE`; the tauri updater additionally caps it at the
     /// chosen model's native width, which only the model manifest knows.
@@ -183,6 +187,11 @@ impl EmbeddingConfig {
                 &Self::DIMENSIONS_RANGE,
             )?;
         }
+        require_within(
+            "embedding.max_document_tokens",
+            self.max_document_tokens,
+            &Self::MAX_DOCUMENT_TOKENS_RANGE,
+        )?;
         self.passages.validate()
     }
 }

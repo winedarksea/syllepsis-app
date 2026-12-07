@@ -16,6 +16,7 @@ use chrono::Utc;
 use sha2::{Digest, Sha256};
 
 use crate::config::PassageConfig;
+use crate::embeddings::freshness::TextEmbeddingPolicy;
 use crate::embeddings::sidecar_passages::{
     passage_body_hash, read_passage_set, validate_passage_set, write_passage_set, StoredPassageSet,
 };
@@ -26,7 +27,7 @@ use crate::storage::atomic::write_atomic;
 
 const MAGIC: &[u8; 8] = b"SYLVEC01";
 pub const SIDECAR_SCHEMA_VERSION: u32 = 2;
-pub const INPUT_POLICY_VERSION: &str = "embeddinggemma-head-tail-v2-passages";
+pub const INPUT_POLICY_VERSION: &str = "embeddinggemma2-head-tail-v3-passages-images";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EmbeddingModelFingerprint {
@@ -58,6 +59,7 @@ impl NoteEmbeddingSidecar {
     pub fn new(
         note: &Note,
         model: EmbeddingModelFingerprint,
+        text_policy: &TextEmbeddingPolicy,
         summary: Option<Embedding>,
         full_note: Option<Embedding>,
     ) -> NoteEmbeddingSidecar {
@@ -75,7 +77,7 @@ impl NoteEmbeddingSidecar {
             full_note: full_note.map(|mut vector| {
                 vector.normalize();
                 StoredEmbedding {
-                    source_hash: full_note_source_hash(note),
+                    source_hash: full_note_source_hash(note, text_policy.max_document_tokens),
                     vector,
                 }
             }),
@@ -96,10 +98,10 @@ impl NoteEmbeddingSidecar {
     }
 
     /// Every stored part describes the note's current text: nothing for the worker to redo.
-    pub fn is_fully_fresh(&self, note: &Note, cfg: &PassageConfig) -> bool {
+    pub fn is_fully_fresh(&self, note: &Note, text_policy: &TextEmbeddingPolicy) -> bool {
         self.summary_is_fresh(note)
-            && self.full_note_is_fresh(note)
-            && self.passage_set_is_fresh(note, cfg)
+            && self.full_note_is_fresh(note, text_policy)
+            && self.passage_set_is_fresh(note, &text_policy.passages)
     }
 
     pub fn is_compatible_with(&self, expected: &EmbeddingModelFingerprint) -> bool {
@@ -115,14 +117,17 @@ impl NoteEmbeddingSidecar {
             .is_some_and(|stored| stored.source_hash == summary_source_hash(note))
     }
 
-    pub fn full_note_is_fresh(&self, note: &Note) -> bool {
+    pub fn full_note_is_fresh(&self, note: &Note, text_policy: &TextEmbeddingPolicy) -> bool {
         let content_is_empty = note.body.trim().is_empty() && note.summary.trim().is_empty();
         if note.title.trim().is_empty() && content_is_empty {
             return self.full_note.is_none();
         }
         self.full_note
             .as_ref()
-            .is_some_and(|stored| stored.source_hash == full_note_source_hash(note))
+            .is_some_and(|stored| {
+                stored.source_hash
+                    == full_note_source_hash(note, text_policy.max_document_tokens)
+            })
     }
 }
 
@@ -130,13 +135,16 @@ pub fn summary_source_hash(note: &Note) -> [u8; 32] {
     hash_fields(&[note.title.as_bytes(), note.summary.as_bytes()])
 }
 
-pub fn full_note_source_hash(note: &Note) -> [u8; 32] {
+/// The full-note vector's inputs: title, content, and the token budget its head and tail were cut
+/// to, so a budget change re-embeds this vector (and only this one).
+pub fn full_note_source_hash(note: &Note, max_document_tokens: usize) -> [u8; 32] {
     let content = if note.body.trim().is_empty() {
         note.summary.as_bytes()
     } else {
         note.body.as_bytes()
     };
-    hash_fields(&[note.title.as_bytes(), content])
+    let budget = (max_document_tokens as u64).to_le_bytes();
+    hash_fields(&[note.title.as_bytes(), content, &budget])
 }
 
 fn hash_fields(fields: &[&[u8]]) -> [u8; 32] {
@@ -419,6 +427,7 @@ mod tests {
         let sidecar = NoteEmbeddingSidecar::new(
             &note,
             fingerprint(),
+            &TextEmbeddingPolicy::from_config(&crate::config::EmbeddingConfig::default()),
             Some(Embedding::new(vec![1.0, 0.0, 0.0])),
             Some(Embedding::new(vec![0.0, 1.0, 0.0])),
         );
@@ -433,11 +442,13 @@ mod tests {
         let sidecar = NoteEmbeddingSidecar::new(
             &note,
             fingerprint(),
+            &TextEmbeddingPolicy::from_config(&crate::config::EmbeddingConfig::default()),
             Some(Embedding::new(vec![1.0, 0.0, 0.0])),
             Some(Embedding::new(vec![0.0, 1.0, 0.0])),
         );
         note.title = "Changed".into();
         assert!(!sidecar.summary_is_fresh(&note));
-        assert!(!sidecar.full_note_is_fresh(&note));
+        let policy = TextEmbeddingPolicy::from_config(&crate::config::EmbeddingConfig::default());
+        assert!(!sidecar.full_note_is_fresh(&note, &policy));
     }
 }

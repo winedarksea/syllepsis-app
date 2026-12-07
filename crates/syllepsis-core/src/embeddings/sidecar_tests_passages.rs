@@ -37,6 +37,7 @@ fn sidecar_with_passages(passages: Vec<StoredPassage>) -> NoteEmbeddingSidecar {
     NoteEmbeddingSidecar::new(
         &note,
         fingerprint(INPUT_POLICY_VERSION),
+        &crate::embeddings::freshness::TextEmbeddingPolicy::from_config(&crate::config::EmbeddingConfig::default()),
         None,
         Some(Embedding::new(vec![0.0, 1.0, 0.0])),
     )

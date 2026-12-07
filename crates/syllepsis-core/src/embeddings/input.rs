@@ -1,4 +1,50 @@
-//! Token-budget policy for canonical full-note embeddings.
+//! Token-budget policy for canonical full-note embeddings, and the special-token frame a model's
+//! tokenizer puts around every sequence.
+
+use crate::error::{CoreError, CoreResult};
+
+/// The special tokens a tokenizer's post-processor wraps around one sequence (EmbeddingGemma:
+/// `<bos>` before, `<eos>` after). Learned once at load by comparing one encode with and without
+/// special tokens, so a sequence assembled from separately tokenized pieces — a prompt prefix and
+/// a truncated body, or image placeholders — gets exactly one frame, as a single encode would.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SpecialTokenLayout {
+    pub leading: Vec<i64>,
+    pub trailing: Vec<i64>,
+}
+
+impl SpecialTokenLayout {
+    /// `with_special` must be `without_special` plus a frame on either side.
+    pub fn from_encodings(with_special: &[i64], without_special: &[i64]) -> CoreResult<Self> {
+        let leading_len = with_special.len().saturating_sub(without_special.len());
+        (0..=leading_len)
+            .find(|start| {
+                with_special[*start..].starts_with(without_special)
+            })
+            .map(|start| SpecialTokenLayout {
+                leading: with_special[..start].to_vec(),
+                trailing: with_special[start + without_special.len()..].to_vec(),
+            })
+            .ok_or_else(|| {
+                CoreError::Model(
+                    "tokenizer special tokens do not frame the plain encoding".to_string(),
+                )
+            })
+    }
+
+    /// Tokens left for content inside a `max_tokens` sequence once the frame is added.
+    pub fn inner_budget(&self, max_tokens: usize) -> usize {
+        max_tokens.saturating_sub(self.leading.len() + self.trailing.len())
+    }
+
+    pub fn wrap(&self, inner: &[i64]) -> Vec<i64> {
+        let mut ids = Vec::with_capacity(self.leading.len() + inner.len() + self.trailing.len());
+        ids.extend_from_slice(&self.leading);
+        ids.extend_from_slice(inner);
+        ids.extend_from_slice(&self.trailing);
+        ids
+    }
+}
 
 /// Combine already-tokenized prompt/title overhead with content tokens while staying within the
 /// model context. Long content keeps equal-sized beginning and ending windows.
@@ -28,6 +74,16 @@ pub fn fit_document_token_ids(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn special_token_frame_is_recovered_from_one_encode_pair() {
+        let layout = SpecialTokenLayout::from_encodings(&[2, 10, 11, 1], &[10, 11]).unwrap();
+        assert_eq!(layout.leading, vec![2]);
+        assert_eq!(layout.trailing, vec![1]);
+        assert_eq!(layout.inner_budget(8), 6);
+        assert_eq!(layout.wrap(&[7, 8]), vec![2, 7, 8, 1]);
+        assert!(SpecialTokenLayout::from_encodings(&[2, 9, 1], &[10]).is_err());
+    }
 
     #[test]
     fn short_content_is_not_duplicated() {
