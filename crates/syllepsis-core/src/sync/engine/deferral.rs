@@ -17,6 +17,9 @@ pub enum DeferralReason {
     /// The remote file changed (another device, an outside tool) after the pass listed it, so
     /// the planned put or delete would have overwritten or removed that change unseen.
     RemoteChangedSinceListing,
+    /// Reading the remote note or its CRDT sidecar failed while choosing which history the local
+    /// sidecar should carry; deciding without it could duplicate text or keep the wrong history.
+    RemoteReadFailed,
 }
 
 /// One deferred path and why.

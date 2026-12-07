@@ -19,6 +19,8 @@
 
 #[cfg(feature = "loro")]
 mod loro_backend;
+#[cfg(feature = "loro")]
+pub(crate) mod loro_peer;
 #[cfg(all(test, feature = "loro"))]
 mod loro_tests_history_loss;
 mod lww;
@@ -37,11 +39,12 @@ pub const LORO_BACKEND: &str = "loro";
 /// are distinguishable and tie-breaks are deterministic. Persisted once per machine under `_sync/`
 /// (device-local, never synced — every device must have its *own* actor).
 ///
-/// The actor alone is not a unique op-id space: a device that loses a note's sidecar no longer
-/// knows which op counters it already used. Backends with op ids (Loro) therefore derive the peer
-/// id from `(actor, epoch)` and mint a new epoch on every reseed (see `PEER_EPOCH_KEY` in
-/// `loro_backend`). A stale-but-present sidecar (an old backup restored) is not detected and can
-/// still reuse op ids.
+/// The actor alone is not a unique op-id space: a device that loses a note's sidecar, or restores
+/// an older one, no longer knows which op counters it already used. Backends with op ids (Loro)
+/// therefore write local edits under a peer derived from `(actor, epoch, app session)`: a new
+/// epoch on every reseed (see `PEER_EPOCH_KEY` in `loro_backend`) and a nonce minted once per app
+/// launch (see `loro_peer`), so a restored older sidecar edits under a peer no earlier session
+/// used. Cost: one version-vector entry per app session that edits a note.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ActorId(String);
 
@@ -112,6 +115,11 @@ pub trait NoteCrdt: Send {
         self.merge(snapshot)?;
         Ok(None)
     }
+
+    /// Whether `other_snapshot` (another replica of this note) shares history with this document,
+    /// so merging it goes through common ancestry instead of splicing two unrelated texts
+    /// together. Backends without op ids (LWW, a whole-body register) always merge cleanly.
+    fn shares_history_with(&self, other_snapshot: &[u8]) -> CoreResult<bool>;
 
     /// Serialize the document's current version vector as JSON. Backends that cannot produce
     /// incremental updates return a clear sync error.

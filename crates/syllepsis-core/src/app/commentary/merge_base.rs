@@ -78,6 +78,12 @@ fn try_crdt_merge_body(
             return Ok(None);
         }
     };
+    // A sidecar replaced since the proposal was written (reseeded after a loss, restored from an
+    // unrelated copy) holds none of the base's history: merging would splice both texts
+    // together, so the proposal goes through the diff/review path instead.
+    if !current_doc.shares_history_with(&decoded)? {
+        return Ok(None);
+    }
     // Markdown is the source of truth: an edit that bypassed the sidecar (external editor, a
     // direct save) is folded in as a device edit first, as the next in-app save would do.
     current_doc.set_text(&parent.body);

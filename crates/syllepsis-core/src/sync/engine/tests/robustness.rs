@@ -185,9 +185,11 @@ fn corrupt_local_sidecar_is_rebuilt_from_markdown() {
     let note = add_note(&a, "n", "hello");
     a.sync(); // creates a good sidecar
 
-    // Corrupt the sidecar directly on disk.
+    // Corrupt the sidecar directly on disk, with no remote copy to adopt instead.
     let sidecar = crate::storage::layout::crdt_sidecar_path(a.book.root.as_path(), &note);
     std::fs::write(&sidecar, b"not a valid crdt snapshot").unwrap();
+    let note_rel = crate::storage::layout::note_filename(&note);
+    std::fs::remove_file(a.remote.join(sidecar_rel_path(&note_rel).unwrap())).unwrap();
 
     let report = a.engine().sync().unwrap();
     assert!(report.rebuilt_sidecars.iter().any(|p| p.ends_with(".md")));
@@ -201,6 +203,32 @@ fn corrupt_local_sidecar_is_rebuilt_from_markdown() {
         .load_document(&actor, &std::fs::read(&sidecar).unwrap())
         .unwrap();
     assert_eq!(doc.text(), "hello");
+}
+
+#[test]
+fn corrupt_local_sidecar_adopts_the_trusted_remote_copy() {
+    let (_tmp, a, _b) = two_devices();
+    let note = add_note(&a, "n", "hello");
+    a.sync();
+    let sidecar = crate::storage::layout::crdt_sidecar_path(a.book.root.as_path(), &note);
+    let synced_sidecar = std::fs::read(&sidecar).unwrap();
+    std::fs::write(&sidecar, b"not a valid crdt snapshot").unwrap();
+
+    let report = a.engine().sync().unwrap();
+
+    assert!(
+        report.rebuilt_sidecars.is_empty(),
+        "{:?}",
+        report.rebuilt_sidecars
+    );
+    assert_eq!(body_of(&a.book, &note), "hello");
+    let backend = crate::crdt::select_crdt_backend(&a.cfg);
+    let actor = actor_id_for(a.book.root.as_path()).unwrap();
+    let adopted = backend
+        .load_document(&actor, &std::fs::read(&sidecar).unwrap())
+        .unwrap();
+    assert_eq!(adopted.text(), "hello");
+    assert!(adopted.shares_history_with(&synced_sidecar).unwrap());
 }
 
 #[cfg(feature = "loro")]

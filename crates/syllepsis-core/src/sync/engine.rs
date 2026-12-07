@@ -375,9 +375,9 @@ mod fingerprint_learning;
 mod index_publish;
 pub mod local_apply_gate;
 mod local_change_guard;
-mod lost_sidecar_recovery;
 mod note_merge;
 mod remote_writes;
+mod sidecar_lineage;
 mod sidecar_reconcile;
 mod whole_file_conflict;
 

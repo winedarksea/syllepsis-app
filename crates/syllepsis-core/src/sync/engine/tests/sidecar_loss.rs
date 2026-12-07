@@ -7,14 +7,14 @@ use super::*;
 
 /// Enough alternating passes for every merge, pull and re-push between two devices to settle.
 #[cfg(feature = "loro")]
-const SYNC_ROUNDS_TO_QUIESCE: usize = 4;
+pub(super) const SYNC_ROUNDS_TO_QUIESCE: usize = 4;
 
-fn sidecar_of(device: &Device, id: &crate::id::NoteId) -> PathBuf {
+pub(super) fn sidecar_of(device: &Device, id: &crate::id::NoteId) -> PathBuf {
     crate::storage::layout::crdt_sidecar_path(device.book.root.as_path(), id)
 }
 
 #[cfg(feature = "loro")]
-fn edit_in_app(device: &Device, id: &crate::id::NoteId, body: impl Fn(&str) -> String) {
+pub(super) fn edit_in_app(device: &Device, id: &crate::id::NoteId, body: impl Fn(&str) -> String) {
     device.book.store.refresh().unwrap();
     let mut note = device.book.store.read_note(id).unwrap();
     note.body = body(&note.body);
@@ -24,7 +24,11 @@ fn edit_in_app(device: &Device, id: &crate::id::NoteId, body: impl Fn(&str) -> S
 /// Rewrite the body in the markdown file directly, as an external editor would: the app's save
 /// path (which reseeds a missing sidecar itself) never sees it, so the sync engine meets the loss.
 #[cfg(feature = "loro")]
-fn edit_externally(device: &Device, id: &crate::id::NoteId, body: impl Fn(&str) -> String) {
+pub(super) fn edit_externally(
+    device: &Device,
+    id: &crate::id::NoteId,
+    body: impl Fn(&str) -> String,
+) {
     device.book.store.refresh().unwrap();
     let old_body = body_of(&device.book, id);
     let path = device
@@ -46,7 +50,7 @@ fn edit_externally(device: &Device, id: &crate::id::NoteId, body: impl Fn(&str) 
 
 /// Sync both devices until quiet, then return the (asserted equal) body.
 #[cfg(feature = "loro")]
-fn sync_until_converged(a: &Device, b: &Device, id: &crate::id::NoteId) -> String {
+pub(super) fn sync_until_converged(a: &Device, b: &Device, id: &crate::id::NoteId) -> String {
     for _ in 0..SYNC_ROUNDS_TO_QUIESCE {
         a.sync();
         b.sync();
@@ -66,8 +70,8 @@ enum SidecarLoss {
     RemoteCopyToAdopt,
     /// The remote sidecar is gone too, so A can only reseed from the markdown body.
     RemoteCopyAlsoLost,
-    /// Only the local one is gone, but an in-app save reseeds it before sync runs (the save path
-    /// cannot see the remote), so sync never gets the chance to adopt.
+    /// Only the local one is gone, and an in-app save lands before sync runs, so the pass meets
+    /// a local edit on top of the loss while the remote is still what A last synced.
     ReseededByInAppSave,
 }
 
@@ -122,7 +126,16 @@ fn lose_a_sidecar_then_edit_on_both_devices(
         merged.contains(&a_edit),
         "A's post-loss edit lost: {merged:?}"
     );
-    assert!(merged.contains(&b_edit), "B's edit lost: {merged:?}");
+    if loss == SidecarLoss::RemoteCopyAlsoLost {
+        // A's reseed shares no history with B's sidecar and B cannot know which edits A's body
+        // already holds, so B adopts A's history and keeps its own body as a conflict copy.
+        assert!(
+            note_bodies_on(b).iter().any(|body| body.contains(&b_edit)),
+            "B's edit lost: {merged:?}"
+        );
+    } else {
+        assert!(merged.contains(&b_edit), "B's edit lost: {merged:?}");
+    }
 
     let a_later = format!("A-later-{round}");
     let b_later = format!("B-later-{round}");
@@ -151,9 +164,23 @@ fn assert_no_edit_was_torn_apart(body: &str) {
     }
 }
 
+/// Every readable note body on `device` (the live notes and any conflict copies).
+#[cfg(feature = "loro")]
+pub(super) fn note_bodies_on(device: &Device) -> Vec<String> {
+    device.book.store.refresh().unwrap();
+    device
+        .book
+        .store
+        .read_all_notes()
+        .unwrap()
+        .into_iter()
+        .map(|note| note.body)
+        .collect()
+}
+
 /// The text both devices shared before the loss appears exactly once.
 #[cfg(feature = "loro")]
-fn assert_shared_text_not_duplicated(body: &str) {
+pub(super) fn assert_shared_text_not_duplicated(body: &str) {
     for shared in [PRE_LOSS_PREFIX, "base."] {
         assert_eq!(
             body.matches(shared).count(),
@@ -164,10 +191,11 @@ fn assert_shared_text_not_duplicated(body: &str) {
 }
 
 #[cfg(feature = "loro")]
-const PRE_LOSS_PREFIX: &str = "A-before-loss prepended:";
+pub(super) const PRE_LOSS_PREFIX: &str = "A-before-loss prepended:";
 
 #[cfg(feature = "loro")]
-fn two_loro_devices_sharing_a_note() -> (tempfile::TempDir, Device, Device, crate::id::NoteId) {
+pub(super) fn two_loro_devices_sharing_a_note(
+) -> (tempfile::TempDir, Device, Device, crate::id::NoteId) {
     let (tmp, a, b) = two_devices_with(SyncConfig {
         crdt_backend: crate::crdt::LORO_BACKEND.to_string(),
         ..SyncConfig::default()
@@ -221,27 +249,29 @@ fn a_lost_sidecar_with_no_remote_copy_reseeds_and_still_converges() {
     lose_a_sidecar_then_edit_on_both_devices(&a, &b, &id, SidecarLoss::RemoteCopyAlsoLost, "first");
 }
 
-/// The in-app save path reseeds a missing sidecar before sync can adopt the remote one (a known
-/// gap; duplication possible as above). Twice, so the second reseed must not reuse the first's
-/// op ids either.
+/// An in-app save after the loss, before sync runs. The remote is still what A last synced, so
+/// the next pass rebases A's body onto the remote history instead of pushing an unrelated one.
+/// Twice, so the second round must not reuse the first's op ids either.
 #[cfg(feature = "loro")]
 #[test]
-fn a_sidecar_reseeded_by_in_app_saves_twice_still_converges() {
+fn a_sidecar_lost_before_in_app_saves_twice_is_rebased_without_duplicating_text() {
     let (_tmp, a, b, id) = two_loro_devices_sharing_a_note();
     for round in ["first", "second"] {
-        lose_a_sidecar_then_edit_on_both_devices(
+        let body = lose_a_sidecar_then_edit_on_both_devices(
             &a,
             &b,
             &id,
             SidecarLoss::ReseededByInAppSave,
             round,
         );
+        assert_shared_text_not_duplicated(&body);
     }
 }
 
-/// B's edit reached the remote; A then lost its sidecar and edited locally. Adopting the remote
-/// sidecar and diffing A's body onto it would delete B's edit, so A must reseed instead: the
-/// merge may duplicate text but keeps both edits.
+/// B's edit reached the remote; A then lost its sidecar and edited locally. Diffing A's body
+/// onto the remote history would delete B's edit, and reseeding would splice two copies of the
+/// text together; the ancestor is unknown, so A adopts the remote history and keeps its own body
+/// as a conflict copy. Both edits survive, nothing is duplicated, nothing is reported rebuilt.
 #[cfg(feature = "loro")]
 #[test]
 fn a_lost_sidecar_with_a_local_edit_never_drops_a_remote_edit_it_has_not_seen() {
@@ -252,8 +282,13 @@ fn a_lost_sidecar_with_a_local_edit_never_drops_a_remote_edit_it_has_not_seen() 
     edit_externally(&a, &id, |body| format!("A-local-edit {body}"));
 
     let a_report = a.sync();
+    assert!(
+        a_report.rebuilt_sidecars.is_empty(),
+        "{:?}",
+        a_report.rebuilt_sidecars
+    );
     assert_eq!(
-        a_report.rebuilt_sidecars,
+        a_report.conflicted,
         vec![crate::storage::layout::note_filename(&id)]
     );
     let merged = sync_until_converged(&a, &b, &id);
@@ -261,7 +296,15 @@ fn a_lost_sidecar_with_a_local_edit_never_drops_a_remote_edit_it_has_not_seen() 
         merged.contains("B-synced-edit-X"),
         "B's edit lost: {merged:?}"
     );
-    assert!(merged.contains("A-local-edit"), "A's edit lost: {merged:?}");
+    assert_shared_text_not_duplicated(&merged);
+    for device in [&a, &b] {
+        assert!(
+            note_bodies_on(device)
+                .iter()
+                .any(|body| body.starts_with("A-local-edit ")),
+            "A's edit must survive as a conflict copy on both devices"
+        );
+    }
 }
 
 #[test]

@@ -10,11 +10,16 @@
 //! Loro's diffing `update`, so a local edit is recorded as the minimal insert/delete against the
 //! current state — that is what lets two devices' edits coexist after [`merge`](NoteCrdt::merge),
 //! which is a Loro snapshot `import`.
-
-use std::hash::{Hash, Hasher};
+//!
+//! Peer ids (see [`loro_peer`](super::loro_peer)): local edits are written under a *live* peer
+//! derived from `(actor, epoch, app session)`, set again after every load and merge, so a
+//! sidecar restored from an older backup cannot make this device reissue op ids it used in an
+//! earlier session. Seeds that every device must produce identically use the deterministic
+//! `(actor)` peer and switch to the live peer straight after seeding.
 
 use loro::{ExportMode, LoroDoc, LoroValue, UpdateOptions, ValueOrContainer, VersionVector};
 
+use super::loro_peer::{deterministic_peer_id, live_peer_id};
 use crate::crdt::{ActorId, CrdtBackend, NoteCrdt};
 use crate::error::{CoreError, CoreResult};
 
@@ -28,12 +33,11 @@ const META_CONTAINER: &str = "syllepsis_meta";
 /// this device starts a document without its own complete op history: a fresh seed, and a load
 /// that adopts someone else's history after the local sidecar was lost (sync adopting the remote
 /// sidecar, pack import starting from a shared baseline). So the device never resumes an op
-/// counter it can no longer see, on each such reseed or adoption, however often. Gap: a sidecar
-/// that is stale but present (restored from an old backup) loads normally and continues the
-/// device's counter from its own version vector, so it can reuse ids newer ops already took.
-/// The map value is a Loro LWW register, so replicas that merge converge on one epoch (and re-derive their peer). A
-/// document without an epoch (legacy, or seeded with deterministic op ids) derives its peer id
-/// from the actor alone.
+/// counter it can no longer see, on each such reseed or adoption, however often, even within one
+/// app session. A sidecar that is stale but present (restored from an old backup) is covered by
+/// the app-session part of the live peer instead. The map value is a Loro LWW register, so
+/// replicas that merge converge on one epoch (and re-derive their peer). A document without an
+/// epoch (legacy, or seeded with deterministic op ids) derives its peer from the actor alone.
 const PEER_EPOCH_KEY: &str = "peer_epoch";
 
 /// A note body as a Loro text CRDT.
@@ -46,8 +50,10 @@ pub struct LoroDocument {
 impl LoroDocument {
     fn with_deterministic_op_ids(actor: &ActorId, text: &str) -> CoreResult<LoroDocument> {
         let document = Self::empty(actor);
-        set_actor(&document.doc, actor, None)?;
+        set_peer(&document.doc, deterministic_peer_id(actor, None))?;
         document.seed_text(text)?;
+        // Seed ops are shared; anything edited after them is this session's own.
+        document.restamp_local_peer()?;
         Ok(document)
     }
 
@@ -82,7 +88,7 @@ impl LoroDocument {
     fn mint_fresh_peer_epoch(&self) -> CoreResult<()> {
         // 64 of the ulid's random bits survive the cast: two minted epochs differ in practice.
         let epoch = ulid::Ulid::new().random() as i64;
-        set_actor(&self.doc, &self.actor, Some(epoch))?;
+        set_peer(&self.doc, live_peer_id(&self.actor, Some(epoch)))?;
         self.doc
             .get_map(META_CONTAINER)
             .insert(PEER_EPOCH_KEY, epoch)
@@ -102,10 +108,13 @@ impl LoroDocument {
         Ok(document)
     }
 
-    /// Derive the local peer id from the actor and the document's current epoch. Called after
-    /// every import, since merging in a rebuilt history can change the epoch.
+    /// Move local edits onto this session's live peer for the document's current epoch. Called
+    /// after every import, since merging in a rebuilt history can change the epoch.
     fn restamp_local_peer(&self) -> CoreResult<()> {
-        set_actor(&self.doc, &self.actor, peer_epoch_of(&self.doc))
+        set_peer(
+            &self.doc,
+            live_peer_id(&self.actor, peer_epoch_of(&self.doc)),
+        )
     }
 }
 
@@ -150,6 +159,17 @@ impl NoteCrdt for LoroDocument {
             .map_err(|e| CoreError::Sync(format!("loro merge sidecar: {e}")))?;
         self.doc.commit();
         self.restamp_local_peer()
+    }
+
+    fn shares_history_with(&self, other_snapshot: &[u8]) -> CoreResult<bool> {
+        let other = LoroDoc::new();
+        other
+            .import(other_snapshot)
+            .map_err(|e| CoreError::Sync(format!("loro import snapshot to compare: {e}")))?;
+        Ok(version_vectors_share_history(
+            &self.doc.oplog_vv(),
+            &other.oplog_vv(),
+        ))
     }
 
     fn version_vector_json(&self) -> CoreResult<String> {
@@ -222,18 +242,22 @@ impl CrdtBackend for LoroBackend {
 /// Loro bug, and panicking beats writing an empty sidecar over a note's history.
 const SEEDING_A_FRESH_DOC_CANNOT_FAIL: &str = "seeding a fresh in-memory Loro document failed";
 
-/// Loro identifies replicas by a `u64` peer id; our actor ids are ulids. Hash the ulid (plus the
-/// document's peer epoch, see [`PEER_EPOCH_KEY`]) into the peer space (masking the top bit, which
-/// Loro reserves) — collisions are astronomically unlikely and only a peer id, not data identity.
-fn set_actor(doc: &LoroDoc, actor: &ActorId, peer_epoch: Option<i64>) -> CoreResult<()> {
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    actor.as_str().hash(&mut hasher);
-    if let Some(epoch) = peer_epoch {
-        epoch.hash(&mut hasher);
-    }
-    let peer = hasher.finish() & ((1u64 << 63) - 1);
+fn set_peer(doc: &LoroDoc, peer: u64) -> CoreResult<()> {
     doc.set_peer_id(peer)
         .map_err(|e| CoreError::Sync(format!("loro set peer: {e}")))
+}
+
+/// Whether `ours` and `theirs` hold at least one common op, or `theirs` holds none (an empty
+/// history is an ancestor of every document, so merging it changes nothing).
+fn version_vectors_share_history(ours: &VersionVector, theirs: &VersionVector) -> bool {
+    let theirs_is_empty = theirs.iter().all(|(_, counter)| *counter <= 0);
+    theirs_is_empty
+        || ours.iter().any(|(peer, counter)| {
+            *counter > 0
+                && theirs
+                    .get(peer)
+                    .is_some_and(|their_counter| *their_counter > 0)
+        })
 }
 
 #[cfg(test)]
@@ -312,11 +336,75 @@ mod tests {
     }
 
     #[test]
-    fn with_deterministic_op_ids_reuses_the_actor_peer_id() {
+    fn with_deterministic_op_ids_seeds_identical_ops_then_edits_on_the_live_peer() {
         let actor = ActorId::new("device-a");
-        let first = LoroDocument::with_deterministic_op_ids(&actor, "").unwrap();
-        let second = LoroDocument::with_deterministic_op_ids(&actor, "").unwrap();
-        assert_eq!(first.doc.peer_id(), second.doc.peer_id());
+        let first = LoroDocument::with_deterministic_op_ids(&actor, "seed").unwrap();
+        let second = LoroDocument::with_deterministic_op_ids(&actor, "seed").unwrap();
+        assert_eq!(first.doc.oplog_vv(), second.doc.oplog_vv());
+        assert_eq!(first.snapshot().unwrap(), second.snapshot().unwrap());
         assert!(peer_epoch_of(&first.doc).is_none());
+        assert_eq!(first.doc.peer_id(), live_peer_id(&actor, None));
+    }
+
+    #[test]
+    fn a_fork_shares_history_and_an_independent_seed_does_not() {
+        let actor = ActorId::new("device-a");
+        let original = LoroBackend.new_document(&actor, "shared base");
+        let original_snapshot = original.snapshot().unwrap();
+        let mut fork = LoroBackend
+            .load_document(&ActorId::new("device-b"), &original_snapshot)
+            .unwrap();
+        fork.set_text("shared base, edited on the fork");
+        let independent = LoroBackend.new_document(&actor, "shared base");
+
+        assert!(fork.shares_history_with(&original_snapshot).unwrap());
+        assert!(original
+            .shares_history_with(&fork.snapshot().unwrap())
+            .unwrap());
+        assert!(!independent.shares_history_with(&original_snapshot).unwrap());
+        assert!(!original
+            .shares_history_with(&independent.snapshot().unwrap())
+            .unwrap());
+    }
+
+    /// The per-session peer costs one version-vector entry per app session that edits the note;
+    /// saves within a session (each a reload plus an edit) reuse it.
+    #[test]
+    fn version_vector_grows_by_one_peer_per_editing_session_not_per_save() {
+        let actor = ActorId::new("device-a");
+        let mut snapshot = LoroBackend.new_document(&actor, "v0").snapshot().unwrap();
+        let peers_after_seed = LoroDocument::from_snapshot(&actor, &snapshot)
+            .unwrap()
+            .doc
+            .oplog_vv()
+            .len();
+        const EDITING_SESSIONS: usize = 3;
+        const SAVES_PER_SESSION: usize = 5;
+        for session in 0..EDITING_SESSIONS {
+            crate::crdt::loro_peer::simulate_app_relaunch_on_this_thread();
+            for save in 0..SAVES_PER_SESSION {
+                let mut reloaded = LoroDocument::from_snapshot(&actor, &snapshot).unwrap();
+                reloaded.set_text(&format!("v{session}.{save}"));
+                snapshot = reloaded.snapshot().unwrap();
+            }
+        }
+        let peers = LoroDocument::from_snapshot(&actor, &snapshot)
+            .unwrap()
+            .doc
+            .oplog_vv()
+            .len();
+        assert_eq!(peers, peers_after_seed + EDITING_SESSIONS);
+    }
+
+    #[test]
+    fn a_relaunch_moves_edits_of_a_reloaded_sidecar_onto_a_new_peer() {
+        let actor = ActorId::new("device-a");
+        let mut before = LoroBackend.new_document(&actor, "base");
+        before.set_text("base edited");
+        let snapshot = before.snapshot().unwrap();
+        let same_session = local_peer_after_reload(&actor, before.as_ref());
+        crate::crdt::loro_peer::simulate_app_relaunch_on_this_thread();
+        let after_relaunch = LoroDocument::from_snapshot(&actor, &snapshot).unwrap();
+        assert_ne!(after_relaunch.doc.peer_id(), same_session);
     }
 }

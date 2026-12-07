@@ -165,3 +165,48 @@ fn merge_after_local_edits_does_not_duplicate_shared_text() {
     assert_eq!(merged_body.matches("local addition").count(), 1);
     assert!(!merged_body.contains("v1 body\n"), "{merged_body:?}");
 }
+
+/// Merge is a 3-way merge through the baseline's history: a live sidecar that was reseeded
+/// (unrelated) or lost since the import would make it duplicate text, so it is not offered, and
+/// a Merge requested anyway leaves the note untouched.
+#[cfg(feature = "loro")]
+#[test]
+fn merge_is_not_offered_when_the_sidecar_is_unrelated_or_missing() {
+    let fixture = version_update_fixture();
+    edit_through_the_editor(&fixture.target, &fixture.note_id, "v1 body\nlocal addition");
+    let id = NoteId::parse(&fixture.note_id).unwrap();
+    let sidecar = crate::storage::layout::crdt_sidecar_path(&fixture.target.root, &id);
+    let offered = |book: &Book| {
+        preview_import(book, &fixture.pack_v2).unwrap().notes[0]
+            .available_resolutions
+            .contains(&NoteResolution::Merge)
+    };
+    assert!(
+        offered(&fixture.target),
+        "positive control: related sidecar"
+    );
+
+    let backend = crate::crdt::select_crdt_backend(&fixture.target.config.sync);
+    let actor = crate::sync::actor_id_for(&fixture.target.root).unwrap();
+    let local_body = get_note(&fixture.target, &fixture.note_id).unwrap().body;
+    let unrelated = backend
+        .new_document(&actor, &local_body)
+        .snapshot()
+        .unwrap();
+    std::fs::write(&sidecar, unrelated).unwrap();
+    assert!(!offered(&fixture.target), "unrelated sidecar");
+    let options = option_with_resolution(
+        &fixture.base_options,
+        &fixture.note_id,
+        NoteResolution::Merge,
+    );
+    let _ = import_pack(&fixture.target, &fixture.pack_v2, &options);
+    assert_eq!(
+        get_note(&fixture.target, &fixture.note_id).unwrap().body,
+        local_body,
+        "a refused Merge must not change the note"
+    );
+
+    std::fs::remove_file(&sidecar).unwrap();
+    assert!(!offered(&fixture.target), "missing sidecar");
+}

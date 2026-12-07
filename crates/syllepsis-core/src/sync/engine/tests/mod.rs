@@ -150,5 +150,6 @@ mod local_apply_gate;
 mod locked;
 mod merge_conflicts;
 mod robustness;
+mod sidecar_lineage;
 mod sidecar_loss;
 mod sync_scope;

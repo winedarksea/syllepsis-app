@@ -1182,7 +1182,7 @@ export interface SyncReport {
   deleted_remote: string[];
   skipped: number;
   /** Paths left for the next pass (an edit landed mid-pass, here or on the remote). */
-  deferred: { path: string; reason: 'LocalEditDuringPass' | 'RemoteChangedSinceListing' }[];
+  deferred: { path: string; reason: 'LocalEditDuringPass' | 'RemoteChangedSinceListing' | 'RemoteReadFailed' }[];
   /** Cloud-index fragments that could not be read; their files were downloaded instead. */
   unreadable_index_fragments: { path: string; reason: string }[];
   /** Book paths left out of the pass: symlinks whose target is outside the book root. */

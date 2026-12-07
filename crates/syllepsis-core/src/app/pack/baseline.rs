@@ -100,7 +100,8 @@ pub(super) fn prepare_baseline(
 /// 3-way CRDT merge of the body for a locally-modified note. Mirrors `try_crdt_merge_body` in
 /// `commentary.rs`: load the ancestor from the stored baseline snapshot, set the pack body as the
 /// remote edit, merge into the local live sidecar. Errors (never substitutes the pack body) when
-/// no real merge is possible; callers gate on `classify::loro_merge_is_possible` first.
+/// no real merge is possible (no baseline, no sidecar, or a sidecar unrelated to the baseline);
+/// callers gate on `classify::loro_merge_is_possible` first.
 pub(super) fn crdt_merge_body(
     book: &Book,
     id: &NoteId,
@@ -136,13 +137,15 @@ pub(super) fn crdt_merge_body(
     // Load the live local sidecar, fold in the current markdown body, then merge.
     let sidecar = layout::crdt_sidecar_path(&book.root, id);
     let current_note = book.store.read_note(id)?;
-    let mut current_doc = if sidecar.exists() {
-        // An unreadable sidecar fails the merge: a text-rebuilt stand-in under the device peer
-        // shares no history with the baseline (the merge would duplicate text) and reuses op ids.
-        backend.load_document(&actor, &std::fs::read(&sidecar)?)?
-    } else {
-        backend.new_document(&actor, &current_note.body)
-    };
+    // A missing or unreadable sidecar fails the merge: a text-rebuilt stand-in shares no history
+    // with the baseline, so the merge would duplicate text. So does one replaced since import.
+    if !sidecar.exists() {
+        return Err(unavailable());
+    }
+    let mut current_doc = backend.load_document(&actor, &std::fs::read(&sidecar)?)?;
+    if !current_doc.shares_history_with(&decoded)? {
+        return Err(unavailable());
+    }
     if current_doc.text() != current_note.body {
         current_doc.set_text(&current_note.body);
     }

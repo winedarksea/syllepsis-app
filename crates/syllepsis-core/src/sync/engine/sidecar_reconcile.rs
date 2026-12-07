@@ -5,14 +5,23 @@ use std::collections::BTreeMap;
 
 use super::deferral::DeferralReason;
 use super::local_apply_gate::LocalApplyOutcome;
+use super::sidecar_lineage::RemoteSidecarLookup;
 use super::{push_once, SyncEngine, SyncReport};
-use crate::crdt::NoteCrdt;
 use crate::error::CoreResult;
 use crate::markdown::frontmatter;
 use crate::storage::atomic::write_atomic;
 use crate::sync::local_folder::content_revision;
 use crate::sync::state::SyncState;
 use crate::sync::{is_note_md, sidecar_rel_path};
+
+/// Whether one note's sidecar pass finished.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum SidecarReconcileOutcome {
+    /// Written, or nothing to write (sidecar current, note unparseable, history left to the merge).
+    Settled,
+    /// Left for the next pass; the caller defers the path.
+    Deferred(DeferralReason),
+}
 
 impl SyncEngine {
     /// Ensure every local note has a sidecar whose CRDT text equals its markdown body.
@@ -27,34 +36,35 @@ impl SyncEngine {
         report: &mut SyncReport,
     ) -> CoreResult<()> {
         for rel in self.walk_files()? {
-            if is_note_md(&rel)
-                && self.reconcile_note_sidecar(&rel, state, remote_all, report)?
-                    == LocalApplyOutcome::ChangedDuringPass
+            if !is_note_md(&rel) {
+                continue;
+            }
+            // `sync` skips deferred paths. After an edit during the pass, the fingerprint would see
+            // the new body while the sidecar still holds the old one, and the CRDT-sidecar engine
+            // would push that torn pair; after a failed remote read, the history choice is unmade.
+            if let SidecarReconcileOutcome::Deferred(reason) =
+                self.reconcile_note_sidecar(&rel, state, remote_all, report)?
             {
-                // `sync` skips deferred paths: the fingerprint would see the new body while the
-                // sidecar still holds the old one, and the CRDT-sidecar engine would push that
-                // torn pair. The next pass reconciles the settled body first.
-                report.defer(&rel, DeferralReason::LocalEditDuringPass);
+                report.defer(&rel, reason);
             }
         }
         Ok(())
     }
 
-    /// Fold one note's current markdown body into its sidecar (creating or rebuilding it as
-    /// needed). Also used mid-pass when an editor save lands after step 2, so the merge that
-    /// follows starts from the body actually on disk.
+    /// Fold one note's current markdown body into its sidecar (creating, rebuilding or adopting
+    /// it as needed, see [`sidecar_lineage`](super::sidecar_lineage)). Also used mid-pass when an
+    /// editor save lands after step 2, so the merge that follows starts from the body on disk.
     ///
     /// The sidecar is written only if the note still holds the bytes it was computed from: an
     /// in-app save in between writes its own, newer sidecar, which a sidecar for the old body
-    /// must not replace; `ChangedDuringPass` is returned and the caller defers the path.
-    /// `Applied` also covers "nothing to write" (sidecar current, note unparseable).
+    /// must not replace (deferred as `LocalEditDuringPass`).
     pub(super) fn reconcile_note_sidecar(
         &self,
         rel: &str,
         state: &SyncState,
         remote_all: &BTreeMap<String, String>,
         report: &mut SyncReport,
-    ) -> CoreResult<LocalApplyOutcome> {
+    ) -> CoreResult<SidecarReconcileOutcome> {
         let markdown_bytes = std::fs::read(self.full_contained(rel)?)?;
         let markdown_hash = content_revision(&markdown_bytes);
         let markdown = String::from_utf8(markdown_bytes)
@@ -63,43 +73,62 @@ impl SyncEngine {
             Ok(note) => note,
             Err(_) => {
                 push_once(&mut report.skipped_unparseable, rel);
-                return Ok(LocalApplyOutcome::Applied);
+                return Ok(SidecarReconcileOutcome::Settled);
             }
         };
         let Some(sidecar_rel) = sidecar_rel_path(rel) else {
-            return Ok(LocalApplyOutcome::Applied);
+            return Ok(SidecarReconcileOutcome::Settled);
         };
         let sidecar_full = self.full_contained(&sidecar_rel)?;
         let backend = self.doc_backend_for(&note);
-        let doc_to_write: Option<Box<dyn NoteCrdt>> = if sidecar_full.exists() {
-            let (mut doc, corrupt) =
-                match backend.load_document(&self.actor, &std::fs::read(&sidecar_full)?) {
-                    Ok(doc) => (doc, false),
-                    Err(_) => {
-                        // Corrupt sidecar: markdown is the source of truth, rebuild from it. Also
-                        // the migration path for a pre-existing Loro sidecar on a note that has
-                        // since been locked: it fails to load under LWW and rebuilds here.
-                        push_once(&mut report.rebuilt_sidecars, rel);
-                        (backend.new_document(&self.actor, &note.body), true)
-                    }
-                };
-            if corrupt || doc.text() != note.body {
-                doc.set_text(&note.body); // captures the local/external edit (idempotent if equal)
-                Some(doc)
-            } else {
-                None
-            }
-        } else if state.files.contains_key(&sidecar_rel) {
-            self.recover_lost_sidecar(rel, &sidecar_rel, &note, backend, remote_all, report)
+        let local = self.load_local_sidecar(&sidecar_full, backend)?;
+        let remote_lookup = if Self::local_sidecar_needs_lineage_check(
+            rel,
+            &sidecar_rel,
+            &local,
+            state,
+            remote_all,
+        ) {
+            self.lookup_trusted_remote_sidecar(rel, &sidecar_rel, backend, remote_all)
         } else {
-            Some(backend.new_document(&self.actor, &note.body))
+            RemoteSidecarLookup::Unavailable
+        };
+        let doc_to_write = match remote_lookup {
+            RemoteSidecarLookup::ReadFailed => {
+                return Ok(SidecarReconcileOutcome::Deferred(
+                    DeferralReason::RemoteReadFailed,
+                ))
+            }
+            RemoteSidecarLookup::Trusted(remote) => self.reconcile_against_trusted_remote(
+                rel,
+                &note,
+                local,
+                &remote,
+                Self::remote_is_known_ancestor(rel, state, remote_all),
+                backend,
+            )?,
+            RemoteSidecarLookup::Unavailable => self.reconcile_without_remote(
+                rel,
+                &note,
+                local,
+                state.files.contains_key(&sidecar_rel),
+                backend,
+                report,
+            ),
         };
         let Some(doc) = doc_to_write else {
-            return Ok(LocalApplyOutcome::Applied);
+            return Ok(SidecarReconcileOutcome::Settled);
         };
         let snapshot = doc.snapshot()?;
-        self.apply_local_if_unchanged(rel, Some(&markdown_hash), &mut || {
-            write_atomic(&sidecar_full, &snapshot)
-        })
+        Ok(
+            match self.apply_local_if_unchanged(rel, Some(&markdown_hash), &mut || {
+                write_atomic(&sidecar_full, &snapshot)
+            })? {
+                LocalApplyOutcome::Applied => SidecarReconcileOutcome::Settled,
+                LocalApplyOutcome::ChangedDuringPass => {
+                    SidecarReconcileOutcome::Deferred(DeferralReason::LocalEditDuringPass)
+                }
+            },
+        )
     }
 }

@@ -29,8 +29,10 @@ use super::conflict_copy::{conflict_copy_of_note, ConflictCopy};
 use super::deferral::DeferralReason;
 use super::local_apply_gate::LocalApplyOutcome;
 use super::remote_writes::{record_all, PendingSyncMark};
-use super::{SyncEngine, SyncReport};
-use crate::crdt::{CrdtBackend, MergeDiscardedSide};
+use super::sidecar_lineage::{LocalSidecar, SidecarLineage, TrustedRemoteSidecar};
+use super::sidecar_reconcile::SidecarReconcileOutcome;
+use super::{push_once, SyncEngine, SyncReport};
+use crate::crdt::{CrdtBackend, MergeDiscardedSide, NoteCrdt};
 use crate::error::CoreResult;
 use crate::markdown::frontmatter;
 use crate::model::Note;
@@ -80,9 +82,11 @@ impl SyncEngine {
     /// `Merged` is a clean merge. `Conflicted`: a body was preserved as a conflict copy, or there
     /// was no reliable body to merge against (the local note failed to parse, the remote is not
     /// valid UTF-8 or fails to parse, or either side is PIN-locked) and the file went through
-    /// [`resolve_conflict`](Self::resolve_conflict). A corrupt *local* sidecar is not such a case:
-    /// markdown is the source of truth, so it is rebuilt from the local body (recorded in
-    /// `report.rebuilt_sidecars`) and the merge proceeds. `Deferred`: see rule 5.
+    /// [`resolve_conflict`](Self::resolve_conflict). A local sidecar that is missing, corrupt or
+    /// unrelated to a trusted remote one goes through [`sidecar_lineage`](super::sidecar_lineage):
+    /// the remote history is adopted and a local body it does not hold is kept as a conflict
+    /// copy. With no trusted remote sidecar, a corrupt local one is rebuilt from the local body
+    /// (recorded in `report.rebuilt_sidecars`) and the merge proceeds. `Deferred`: see rule 5.
     pub(super) fn merge_note(
         &self,
         path: &str,
@@ -93,12 +97,10 @@ impl SyncEngine {
         // Step 2 reconciled the sidecar from the body on disk then; an editor save since would be
         // missing from it, and the merge below renders `doc.text()` over the note file, so fold
         // the current body in first or that save is overwritten and kept nowhere.
-        if self.reconcile_note_sidecar(path, state, remote_all, report)?
-            == LocalApplyOutcome::ChangedDuringPass
+        if let SidecarReconcileOutcome::Deferred(reason) =
+            self.reconcile_note_sidecar(path, state, remote_all, report)?
         {
-            return Ok(BothSidesChangedOutcome::Deferred(
-                DeferralReason::LocalEditDuringPass,
-            ));
+            return Ok(BothSidesChangedOutcome::Deferred(reason));
         }
         let sidecar_rel = sidecar_rel_path(path).expect("merge target is a note");
         let sidecar_full = self.full(&sidecar_rel);
@@ -118,58 +120,49 @@ impl SyncEngine {
         }
 
         let backend = self.doc_backend_for(&note);
-        let mut doc = if sidecar_full.exists() {
-            match backend.load_document(&self.actor, &std::fs::read(&sidecar_full)?) {
-                Ok(doc) => doc,
-                Err(_) => {
-                    // Corrupt local sidecar: markdown is the source of truth, rebuild from it.
-                    report.rebuilt_sidecars.push(path.to_string());
-                    backend.new_document(&self.actor, &note.body)
-                }
-            }
-        } else {
-            backend.new_document(&self.actor, &note.body)
-        };
-        // The reconcile above skips its write if a save lands right after it; fold the body read
-        // here so the merge always starts from `local_bytes`, the bytes the gate guards.
-        if doc.text() != note.body {
-            doc.set_text(&note.body);
-        }
-
+        let local = self.load_local_sidecar(&sidecar_full, backend)?;
+        let remote_sidecar =
+            self.trusted_remote_sidecar(&sidecar_rel, remote_all, backend, &remote_note.body)?;
         let mut copies = ConflictCopiesByOrigin::default();
-        match self.trusted_remote_sidecar(&sidecar_rel, remote_all, backend, &remote_note.body)? {
-            Some(remote_sidecar) => {
-                if let Some(discarded) =
-                    doc.merge_reporting_discarded_concurrent_edit(&remote_sidecar)?
-                {
-                    let (mut losing_note, origin) = match discarded.side {
-                        MergeDiscardedSide::Local => (note.clone(), &mut copies.of_local_variants),
-                        MergeDiscardedSide::Incoming => {
-                            (remote_note.clone(), &mut copies.of_remote_variants)
-                        }
-                    };
-                    losing_note.body = discarded.text;
-                    origin.push(conflict_copy_of_note(
-                        path,
-                        &self.conflict_marker,
-                        &losing_note,
-                    )?);
+        let doc = match remote_sidecar {
+            Some(snapshot) if !Self::local_sidecar_shares_history(&local, &snapshot)? => {
+                // Missing, unreadable or unrelated local history: merging would splice two copies
+                // of the text together (see `sidecar_lineage`).
+                let remote = TrustedRemoteSidecar {
+                    remote_body: remote_note.body.clone(),
+                    snapshot,
+                };
+                let remote_is_known_ancestor =
+                    Self::remote_is_known_ancestor(path, state, remote_all);
+                match self.resolve_sidecar_lineage(
+                    &note.body,
+                    &remote,
+                    remote_is_known_ancestor,
+                    backend,
+                )? {
+                    SidecarLineage::AdoptedRemote(doc)
+                    | SidecarLineage::LocalBodyRebasedOntoRemote(doc) => doc,
+                    SidecarLineage::UnknownAncestor { adopted_remote } => {
+                        copies.of_local_variants.push(conflict_copy_of_note(
+                            path,
+                            &self.conflict_marker,
+                            &note,
+                        )?);
+                        adopted_remote
+                    }
                 }
             }
-            // No sidecar that provably describes the remote body (none published — the
-            // human-readable engine never publishes them — or corrupt, or torn from its note):
-            // there is no history to merge through, so the remote body is adopted and a differing
-            // local body is kept as a copy rather than replaced.
-            None if note.body != remote_note.body => {
-                copies.of_local_variants.push(conflict_copy_of_note(
-                    path,
-                    &self.conflict_marker,
-                    &note,
-                )?);
-                doc.set_text(&remote_note.body);
-            }
-            None => {}
-        }
+            remote_sidecar => self.merge_through_local_sidecar(
+                path,
+                local,
+                &note,
+                &remote_note,
+                remote_sidecar,
+                backend,
+                &mut copies,
+                report,
+            )?,
+        };
 
         note.body = doc.text();
         let sidecar_snapshot = doc.snapshot()?;
@@ -210,6 +203,71 @@ impl SyncEngine {
         } else {
             BothSidesChangedOutcome::Conflicted
         })
+    }
+
+    /// The ordinary merge: the local sidecar (rebuilt from the body if unreadable) with the local
+    /// body folded in, then the trusted remote sidecar merged in. With none, the remote body is
+    /// adopted and a differing local body kept as a copy.
+    #[allow(clippy::too_many_arguments)]
+    fn merge_through_local_sidecar(
+        &self,
+        path: &str,
+        local: LocalSidecar,
+        note: &Note,
+        remote_note: &Note,
+        remote_sidecar: Option<Vec<u8>>,
+        backend: &dyn CrdtBackend,
+        copies: &mut ConflictCopiesByOrigin,
+        report: &mut SyncReport,
+    ) -> CoreResult<Box<dyn NoteCrdt>> {
+        let mut doc = match local {
+            LocalSidecar::Loaded { document, .. } => document,
+            LocalSidecar::Unreadable => {
+                // Corrupt local sidecar: markdown is the source of truth, rebuild from it.
+                push_once(&mut report.rebuilt_sidecars, path);
+                backend.new_document(&self.actor, &note.body)
+            }
+            LocalSidecar::Missing => backend.new_document(&self.actor, &note.body),
+        };
+        // The reconcile before this skips its write if a save lands right after it; fold the body
+        // read here so the merge always starts from `local_bytes`, the bytes the gate guards.
+        if doc.text() != note.body {
+            doc.set_text(&note.body);
+        }
+        match remote_sidecar {
+            Some(remote_sidecar) => {
+                if let Some(discarded) =
+                    doc.merge_reporting_discarded_concurrent_edit(&remote_sidecar)?
+                {
+                    let (mut losing_note, origin) = match discarded.side {
+                        MergeDiscardedSide::Local => (note.clone(), &mut copies.of_local_variants),
+                        MergeDiscardedSide::Incoming => {
+                            (remote_note.clone(), &mut copies.of_remote_variants)
+                        }
+                    };
+                    losing_note.body = discarded.text;
+                    origin.push(conflict_copy_of_note(
+                        path,
+                        &self.conflict_marker,
+                        &losing_note,
+                    )?);
+                }
+            }
+            // No sidecar that provably describes the remote body (none published — the
+            // human-readable engine never publishes them — or corrupt, or torn from its note):
+            // there is no history to merge through, so the remote body is adopted and a differing
+            // local body is kept as a copy rather than replaced.
+            None if note.body != remote_note.body => {
+                copies.of_local_variants.push(conflict_copy_of_note(
+                    path,
+                    &self.conflict_marker,
+                    note,
+                )?);
+                doc.set_text(&remote_note.body);
+            }
+            None => {}
+        }
+        Ok(doc)
     }
 
     /// The remote half of a merge, in the order rules 2 and 5 need: copies of remote variants,

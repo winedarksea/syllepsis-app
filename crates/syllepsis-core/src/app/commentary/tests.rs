@@ -233,3 +233,70 @@ fn fact_check_gate_applies_only_with_linked_passing_fact_check() {
     let updated = apply_commentary(&book, &proposal.id, ApplyCommentaryOptions::default()).unwrap();
     assert_eq!(updated.body, "checked replacement");
 }
+
+/// A parent edited after the proposal was written, so applying it needs a CRDT merge. Returns
+/// the book, the parent and the proposal id.
+#[cfg(feature = "loro")]
+fn stale_proposal_on_edited_parent() -> (tempfile::TempDir, Book, Note, String) {
+    let (dir, book) = book();
+    let mut parent = note(&book, "first line\nsecond line");
+    let proposal = create_commentary(
+        &book,
+        parent.id.as_str(),
+        CommentaryKind::Proposal,
+        "first line rewritten\nsecond line",
+    )
+    .unwrap();
+    parent.body = "first line\nsecond line\nthird line added later".to_string();
+    book.save_note(&parent).unwrap();
+    (dir, book, parent, proposal.id)
+}
+
+#[cfg(feature = "loro")]
+#[test]
+fn stale_proposal_merges_through_a_sidecar_that_shares_its_base_history() {
+    let (_dir, book, parent, proposal_id) = stale_proposal_on_edited_parent();
+
+    let updated = apply_commentary(&book, &proposal_id, ApplyCommentaryOptions::default()).unwrap();
+
+    assert_eq!(
+        updated.body,
+        "first line rewritten\nsecond line\nthird line added later"
+    );
+    assert_eq!(book.store.read_note(&parent.id).unwrap().body, updated.body);
+}
+
+/// The live sidecar was replaced by an unrelated history (reseeded after a loss) after the
+/// proposal was written: merging would splice both texts, so apply takes the diff/review path.
+#[cfg(feature = "loro")]
+#[test]
+fn stale_proposal_on_an_unrelated_sidecar_goes_to_diff_review_instead_of_merging() {
+    let (_dir, book, parent, proposal_id) = stale_proposal_on_edited_parent();
+    let actor = crate::sync::actor_id_for(&book.root).unwrap();
+    let backend = crate::crdt::select_crdt_backend(&book.config.sync);
+    let unrelated = backend
+        .new_document(&actor, &parent.body)
+        .snapshot()
+        .unwrap();
+    std::fs::write(
+        crate::storage::layout::crdt_sidecar_path(&book.root, &parent.id),
+        unrelated,
+    )
+    .unwrap();
+
+    let error = apply_commentary(&book, &proposal_id, ApplyCommentaryOptions::default())
+        .expect_err("an unrelated sidecar must not be merged");
+
+    assert!(error.to_string().contains("review the diff"), "{error}");
+    assert_eq!(book.store.read_note(&parent.id).unwrap().body, parent.body);
+    let replaced = apply_commentary(
+        &book,
+        &proposal_id,
+        ApplyCommentaryOptions {
+            force_replace: true,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(replaced.body, "first line rewritten\nsecond line");
+}

@@ -23,6 +23,7 @@ use super::deferral::DeferralReason;
 use super::local_apply_gate::LocalApplyOutcome;
 use super::note_merge::BothSidesChangedOutcome;
 use super::remote_writes::RemoteWriteOutcome;
+use super::sidecar_reconcile::SidecarReconcileOutcome;
 use super::{SyncEngine, SyncReport};
 use crate::error::{CoreError, CoreResult};
 use crate::sync::local_folder::content_revision;
@@ -96,12 +97,13 @@ impl SyncEngine {
             Some(current) if Some(&current) != planned_local_hash => {
                 // The sidecar was reconciled before this edit; refresh it so the pushed pair
                 // agrees. Saved again meanwhile: let the next pass push the settled pair.
-                if is_note_md(path)
-                    && self.reconcile_note_sidecar(path, state, remote_all, report)?
-                        == LocalApplyOutcome::ChangedDuringPass
-                {
-                    report.defer(path, DeferralReason::LocalEditDuringPass);
-                    return Ok(());
+                if is_note_md(path) {
+                    if let SidecarReconcileOutcome::Deferred(reason) =
+                        self.reconcile_note_sidecar(path, state, remote_all, report)?
+                    {
+                        report.defer(path, reason);
+                        return Ok(());
+                    }
                 }
                 // Not listed, so these expect the path still absent: recreated remotely
                 // meanwhile, the next pass plans both versions.

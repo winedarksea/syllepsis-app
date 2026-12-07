@@ -188,16 +188,53 @@ fn refuse_unindexed_note_file_for_id(book: &Book, id: &NoteId) -> CoreResult<()>
     Ok(())
 }
 
-/// A 3-way merge needs a Loro ancestor snapshot for this note and Loro active now.
+/// A 3-way merge needs a Loro ancestor snapshot for this note, Loro active now, and a live
+/// sidecar that shares history with that ancestor (a missing, unreadable or since-replaced one
+/// would make the merge duplicate text).
 pub(super) fn loro_merge_is_possible(
     book: &Book,
     manifest: &BookPackManifest,
     raw_id: &str,
 ) -> bool {
-    let baseline_is_loro = manifest.notes.get(raw_id).is_some_and(|baseline| {
+    let Some(baseline) = manifest.notes.get(raw_id).filter(|baseline| {
         !baseline.base_crdt_snapshot_b64.is_empty()
             && baseline.crdt_backend == crate::crdt::LORO_BACKEND
-    });
-    baseline_is_loro
-        && crate::crdt::select_crdt_backend(&book.config.sync).name() == crate::crdt::LORO_BACKEND
+    }) else {
+        return false;
+    };
+    let backend = crate::crdt::select_crdt_backend(&book.config.sync);
+    if backend.name() != crate::crdt::LORO_BACKEND {
+        return false;
+    }
+    live_sidecar_shares_history_with_baseline(book, backend.as_ref(), raw_id, baseline)
+        .unwrap_or_else(|error| {
+            tracing::warn!(note = raw_id, %error, "cannot compare the sidecar with its pack baseline; Merge not offered");
+            false
+        })
+}
+
+fn live_sidecar_shares_history_with_baseline(
+    book: &Book,
+    backend: &dyn crate::crdt::CrdtBackend,
+    raw_id: &str,
+    baseline: &crate::app::pack_manifest::NoteBaseline,
+) -> CoreResult<bool> {
+    use base64::Engine as _;
+    let id = NoteId::parse(raw_id)?;
+    let sidecar = layout::crdt_sidecar_path(&book.root, &id);
+    let live_bytes = match std::fs::read(&sidecar) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(error) => return Err(error.into()),
+    };
+    // Read-only comparison: no op is written, so any actor will do (and the device actor file is
+    // not created by a mere preview).
+    let reader = crate::crdt::ActorId::new("pack-merge-possible-check");
+    let Ok(live_doc) = backend.load_document(&reader, &live_bytes) else {
+        return Ok(false);
+    };
+    let baseline_snapshot = base64::engine::general_purpose::STANDARD
+        .decode(&baseline.base_crdt_snapshot_b64)
+        .map_err(|error| CoreError::InvalidBook(format!("decode pack baseline: {error}")))?;
+    live_doc.shares_history_with(&baseline_snapshot)
 }

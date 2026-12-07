@@ -221,6 +221,11 @@ impl NoteCrdt for LwwTextDocument {
             .map_err(|e| CoreError::Sync(format!("decode lww sidecar: {e}")))?;
         Ok(self.merge_snapshot(other))
     }
+
+    /// A whole-body register has no op ids to splice: any two replicas merge to one winner.
+    fn shares_history_with(&self, _other_snapshot: &[u8]) -> CoreResult<bool> {
+        Ok(true)
+    }
 }
 
 /// Factory for [`LwwTextDocument`]s.
