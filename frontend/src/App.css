@@ -705,7 +705,8 @@
     box-shadow: var(--shadow-md, 0 4px 16px rgba(0, 0, 0, 0.18));
   }
 
-  .mobile-sidebar-open .mobile-sidebar-toggle {
+  .mobile-sidebar-open .mobile-sidebar-toggle,
+  .workspace:has(.workspace-main .page-header-menu) .mobile-sidebar-toggle {
     display: none;
   }
 

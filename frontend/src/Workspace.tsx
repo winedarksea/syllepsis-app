@@ -184,19 +184,18 @@ export function Workspace() {
           <Icon name="chevron_right" size={18} />
         </button>
       )}
-      {/* The editor and the master–detail Style Cards view have no PageHeader, so they keep the
-          floating toggle. Every other view renders an in-flow menu button via PageHeader. */}
-      {(view === 'editor' || view === 'style_cards') && (
-        <button
-          className="mobile-sidebar-toggle"
-          type="button"
-          onClick={() => setMobileSidebarOpen(true)}
-          aria-label="Open navigation"
-          aria-expanded={mobileSidebarOpen}
-        >
-          <Icon name="menu" size={22} />
-        </button>
-      )}
+      {/* Floating toggle for narrow shells. CSS hides it while the view shows PageHeader's
+          in-flow menu button; views without one (editor, Style Cards, and every view's loading,
+          empty and error states) keep it, so a phone user can always navigate away. */}
+      <button
+        className="mobile-sidebar-toggle"
+        type="button"
+        onClick={() => setMobileSidebarOpen(true)}
+        aria-label="Open navigation"
+        aria-expanded={mobileSidebarOpen}
+      >
+        <Icon name="menu" size={22} />
+      </button>
       {mobileSidebarOpen && (
         <button
           className="mobile-sidebar-backdrop"
