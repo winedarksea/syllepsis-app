@@ -172,7 +172,8 @@ enum OpenTagTreatment {
     Suppressed,
 }
 
-fn push_html_with_policy<'a>(
+// `pub(super)` so the publish tests can exercise a policy the named surfaces don't use.
+pub(super) fn push_html_with_policy<'a>(
     output: &mut String,
     markdown: &'a str,
     options: Options,
@@ -287,6 +288,9 @@ fn push_html_with_policy<'a>(
                     heading_text.push_str(&text);
                 }
                 events.push(Event::Code(text));
+            }
+            Event::SoftBreak if policy.soft_breaks_as_hard_breaks => {
+                events.push(Event::HardBreak);
             }
             Event::Start(Tag::Link {
                 link_type,

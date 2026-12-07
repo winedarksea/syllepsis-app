@@ -1,5 +1,6 @@
 //! Rendering behavior of the markdown→HTML pipeline (heading ids, link rewriting, plugin chrome).
 
+use super::render_safety::MarkdownRenderPolicy;
 use super::*;
 use crate::config::PageMode;
 use links::LinkMap;
@@ -157,4 +158,63 @@ fn long_plugin_code_block_preserves_plugin_html_inside_wrapper() {
     assert!(html.contains("data-language=\"python\""));
     assert!(html.contains(long_line));
     assert!(html.contains("<pre class=\"plugin-codeblock\"><code>"));
+}
+
+#[test]
+fn single_newline_renders_as_line_break_on_preview_book_view_and_publish() {
+    let markdown = "a\nb";
+    let mut preview = String::new();
+    push_html_with_plugins(&mut preview, markdown, Options::empty(), &|_, _| None);
+    assert!(preview.contains("a<br />\nb"), "preview: {preview}");
+
+    let book_view = render_site("T", markdown);
+    assert!(book_view.contains("a<br />\nb"), "book view: {book_view}");
+
+    let link_map = LinkMap::new();
+    let ctx = LinkRewriteContext {
+        link_map: &link_map,
+        current_page: "index.html",
+        mode: PageMode::Single,
+    };
+    let mut publish = String::new();
+    push_html_for_publish(
+        &mut publish,
+        markdown,
+        Options::empty(),
+        &|_, _| None,
+        Some(&ctx),
+    );
+    assert!(publish.contains("a<br />\nb"), "publish: {publish}");
+}
+
+#[test]
+fn soft_breaks_stay_plain_newlines_when_policy_disables_them() {
+    let policy = MarkdownRenderPolicy {
+        soft_breaks_as_hard_breaks: false,
+        ..MarkdownRenderPolicy::IN_APP_PREVIEW
+    };
+    let mut html = String::new();
+    render::push_html_with_policy(
+        &mut html,
+        "a\nb",
+        Options::empty(),
+        &|_, _| None,
+        None,
+        policy,
+    );
+    assert!(html.contains("a\nb"), "got: {html}");
+    assert!(!html.contains("<br"), "got: {html}");
+}
+
+#[test]
+fn code_block_newlines_are_not_turned_into_line_breaks() {
+    let mut html = String::new();
+    push_html_with_plugins(
+        &mut html,
+        "```\nline one\nline two\n```",
+        Options::empty(),
+        &|_, _| None,
+    );
+    assert!(html.contains("line one\nline two"), "got: {html}");
+    assert!(!html.contains("<br"), "got: {html}");
 }

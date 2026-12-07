@@ -27,6 +27,9 @@ pub(crate) struct MarkdownRenderPolicy {
     pub keep_host_note_anchors: bool,
     /// Allow `syllepsis:` links (in-app preview only; dead outside the app).
     pub allow_app_scheme_links: bool,
+    /// Render a single newline inside a paragraph as a visible line break (`<br />`), as
+    /// Obsidian does. Notes are written line by line, so the author's line breaks should show.
+    pub soft_breaks_as_hard_breaks: bool,
 }
 
 impl MarkdownRenderPolicy {
@@ -35,18 +38,21 @@ impl MarkdownRenderPolicy {
         escape_raw_html: false,
         keep_host_note_anchors: false,
         allow_app_scheme_links: true,
+        soft_breaks_as_hard_breaks: true,
     };
     /// Standalone HTML export: no raw HTML, no app links.
     pub const STANDALONE_EXPORT: MarkdownRenderPolicy = MarkdownRenderPolicy {
         escape_raw_html: true,
         keep_host_note_anchors: false,
         allow_app_scheme_links: false,
+        soft_breaks_as_hard_breaks: true,
     };
     /// Published site: no raw HTML except host anchors; note links are resolved before filtering.
     pub const PUBLISHED_SITE: MarkdownRenderPolicy = MarkdownRenderPolicy {
         escape_raw_html: true,
         keep_host_note_anchors: true,
         allow_app_scheme_links: false,
+        soft_breaks_as_hard_breaks: true,
     };
 }
 
