@@ -15,64 +15,81 @@ import type { TextNode } from 'lexical';
 /** The characters Lexical's import `unescapeText` strips a preceding backslash from. */
 const BACKSLASH_ESCAPABLE_ASCII_PUNCTUATION = /[!-/:-@[-`{-~]/;
 /** Import decodes these numeric character references, so a literal one needs its `&` encoded. */
-const NUMERIC_CHARACTER_REFERENCE_AT_START = /^&#\d+;/;
+const NUMERIC_CHARACTER_REFERENCE = /&#\d+;/y;
 const ENCODED_AMPERSAND = '&#38;';
+
+function numericCharacterReferenceAt(text: string, index: number): boolean {
+  NUMERIC_CHARACTER_REFERENCE.lastIndex = index;
+  return NUMERIC_CHARACTER_REFERENCE.test(text);
+}
 
 /** True when protecting `text` changes it, i.e. import could alter it. */
 export function textNeedsProtection(text: string): boolean {
   return text.includes('\\') || /&#\d+;/.test(text);
 }
 
-/**
- * One level of protection: text that one `unescapeText` pass turns back into `text`.
- * `escapeSpecialCharacter` picks characters to backslash-escape as markup (`*` and the like); an
- * escaped character's preceding backslashes are doubled first, so the escape stays odd.
- * `endIsLineEnd` says whether only the end of the line follows the text, where a trailing
- * backslash cannot escape anything; elsewhere (closing tags, a link) it is doubled.
- */
-function protectOnce(
-  text: string,
-  endIsLineEnd: boolean,
-  escapeSpecialCharacter: (character: string) => boolean,
-): string {
-  let protectedText = '';
-  for (let index = 0; index < text.length; index++) {
-    const character = text[index];
-    if (character === '\\') {
-      const nextCharacter = text[index + 1];
-      const importWouldEatBackslash = nextCharacter === undefined
-        ? !endIsLineEnd
-        : BACKSLASH_ESCAPABLE_ASCII_PUNCTUATION.test(nextCharacter);
-      protectedText += importWouldEatBackslash ? '\\\\' : '\\';
-    } else if (character === '&' && NUMERIC_CHARACTER_REFERENCE_AT_START.test(text.slice(index))) {
-      protectedText += ENCODED_AMPERSAND;
-    } else {
-      if (escapeSpecialCharacter(character)) protectedText += '\\';
-      protectedText += character;
-    }
-  }
-  return protectedText;
+/** One character of the text being protected, and whether the final pass backslash-escapes it as
+ *  markup. Earlier passes expand units (a backslash becomes two) but keep each flag on the
+ *  character it was set for, so escape choices made on the original text survive every level. */
+interface ProtectionUnit {
+  character: string;
+  escapeAsMarkup: boolean;
 }
 
 /**
- * `text` protected against `protectionLevel` unescape passes, with the chosen markup characters
- * escaped in the final string (which is what Lexical's delimiter scanner sees). Level 0 leaves
- * backslashes and `&` as they are, as Lexical's own export does.
+ * One level of protection: units that one `unescapeText` pass turns back into `units`. In the
+ * final pass a flagged character gets a backslash; its preceding backslashes are doubled already
+ * (they precede punctuation), so the escape stays odd. `endIsLineEnd` says whether only the end of
+ * the line follows the text, where a trailing backslash cannot escape anything; elsewhere (closing
+ * tags, a link) it is doubled.
+ */
+function protectOnce(units: ProtectionUnit[], endIsLineEnd: boolean, isFinalPass: boolean): ProtectionUnit[] {
+  const protectedUnits: ProtectionUnit[] = [];
+  const plain = (character: string): ProtectionUnit => ({ character, escapeAsMarkup: false });
+  // Units hold one UTF-16 code unit each, so indexes into this string are unit indexes.
+  const unitText = units.map((unit) => unit.character).join('');
+  for (let index = 0; index < units.length; index++) {
+    const unit = units[index];
+    if (unit.character === '\\') {
+      const nextUnit = units[index + 1];
+      const importWouldEatBackslash = nextUnit === undefined
+        ? !endIsLineEnd
+        : BACKSLASH_ESCAPABLE_ASCII_PUNCTUATION.test(nextUnit.character);
+      protectedUnits.push(unit);
+      if (importWouldEatBackslash) protectedUnits.push(plain('\\'));
+    } else if (unit.character === '&' && numericCharacterReferenceAt(unitText, index)) {
+      protectedUnits.push(...[...ENCODED_AMPERSAND].map(plain));
+    } else if (isFinalPass && unit.escapeAsMarkup) {
+      protectedUnits.push(plain('\\'), plain(unit.character));
+    } else {
+      protectedUnits.push(unit);
+    }
+  }
+  return protectedUnits;
+}
+
+/**
+ * `text` protected against `protectionLevel` unescape passes, with the characters chosen by
+ * `escapeAsMarkup` (given each character and its index in `text`) backslash-escaped in the final
+ * string, which is what Lexical's delimiter and block scanners see. Level 0 leaves backslashes and
+ * `&` as they are, as Lexical's own export does.
  */
 export function protectTextForImport(
   text: string,
   protectionLevel: number,
   endIsLineEnd: boolean,
-  escapeSpecialCharacter: (character: string) => boolean = () => false,
+  escapeAsMarkup: (character: string, index: number) => boolean = () => false,
 ): string {
   if (protectionLevel === 0) {
     let escapedText = '';
-    for (const character of text) escapedText += (escapeSpecialCharacter(character) ? '\\' : '') + character;
+    for (let index = 0; index < text.length; index++) {
+      escapedText += (escapeAsMarkup(text[index], index) ? '\\' : '') + text[index];
+    }
     return escapedText;
   }
-  let protectedText = text;
-  for (let level = 1; level < protectionLevel; level++) protectedText = protectOnce(protectedText, endIsLineEnd, () => false);
-  return protectOnce(protectedText, endIsLineEnd, escapeSpecialCharacter);
+  let units: ProtectionUnit[] = text.split('').map((character, index) => ({ character, escapeAsMarkup: escapeAsMarkup(character, index) }));
+  for (let level = 1; level <= protectionLevel; level++) units = protectOnce(units, endIsLineEnd, level === protectionLevel);
+  return units.map((unit) => unit.character).join('');
 }
 
 /** True when nothing but the end of a line follows `node` in the export. Must run in a read. */

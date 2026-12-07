@@ -1,33 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { $createParagraphNode, $createTextNode, $getRoot, $getSelection, $isRangeSelection, createEditor } from 'lexical';
-import type { LexicalEditor, ParagraphNode } from 'lexical';
-import { HeadingNode, QuoteNode } from '@lexical/rich-text';
-import { ListItemNode, ListNode } from '@lexical/list';
-import { CodeHighlightNode, CodeNode } from '@lexical/code-core';
-import { LinkNode } from '@lexical/link';
-import { PipeTableNode } from './nodes/PipeTableNode';
-import { PluginBlockNode } from './nodes/PluginBlockNode';
-import { $exportNoteMarkdown, $importNoteMarkdown, noteMarkdownTransformers } from './noteMarkdown';
-
-function createNoteEditor(): LexicalEditor {
-  return createEditor({
-    nodes: [HeadingNode, QuoteNode, ListNode, ListItemNode, CodeNode, CodeHighlightNode, LinkNode, PluginBlockNode, PipeTableNode],
-    onError: (error) => { throw error; },
-  });
-}
-
-function exportEditor(editor: LexicalEditor, transformers = noteMarkdownTransformers([])): string {
-  let exported = '';
-  editor.getEditorState().read(() => { exported = $exportNoteMarkdown(transformers); });
-  return exported;
-}
-
-function roundTrip(markdown: string, pluginRenderLanguages: string[] = []): string {
-  const editor = createNoteEditor();
-  const transformers = noteMarkdownTransformers(pluginRenderLanguages);
-  editor.update(() => $importNoteMarkdown(markdown, transformers), { discrete: true });
-  return exportEditor(editor, transformers);
-}
+import { $createParagraphNode, $createTextNode, $getRoot, $getSelection, $isRangeSelection } from 'lexical';
+import type { ParagraphNode } from 'lexical';
+import { $importNoteMarkdown, noteMarkdownTransformers } from './noteMarkdown';
+import { createNoteEditor, exportEditor, roundTrip } from './noteMarkdownTestHelpers';
 
 /** Types `typed` at the end of a note holding `initial`, via the selection API the Enter and
  *  Shift+Enter commands call. */

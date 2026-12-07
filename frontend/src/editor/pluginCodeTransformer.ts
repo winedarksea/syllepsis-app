@@ -6,6 +6,7 @@
 import type { MultilineElementTransformer } from '@lexical/markdown';
 import { $getState, $setState, createState } from 'lexical';
 import { $createPluginBlockNode, $isPluginBlockNode, PluginBlockNode } from './nodes/PluginBlockNode';
+import { closingFenceRegExp, fenceForCode } from './markdownFences';
 
 /** The code is the lines joined by newlines, which gives '' both for a fence with no lines and for
  *  one holding a single blank line; this flag marks the latter so export writes the blank line. */
@@ -30,7 +31,6 @@ export function createPluginCodeTransformer(
   const alternation = [...claimed].map(escapeRegExp).join('|');
   // Mirrors the built-in CODE start regex but restricted to claimed languages: [1]=fence, [2]=lang.
   const regExpStart = new RegExp(`^([ \\t]*\`{3,})(${alternation})[ \\t]?$`, 'i');
-  const regExpEnd = /^[ \t]*`{3,}$/;
 
   return {
     type: 'multiline-element',
@@ -39,32 +39,35 @@ export function createPluginCodeTransformer(
       if (!$isPluginBlockNode(node)) return null;
       const code = node.getCode();
       const hasCodeLines = code !== '' || $getState(node, pluginFenceHoldsOneBlankLineState);
-      return '```' + node.getLanguage() + (hasCodeLines ? '\n' + code : '') + '\n```';
+      // A code line of only backticks would close a ``` fence early; a longer fence keeps it code.
+      const fence = fenceForCode(code);
+      return fence + node.getLanguage() + (hasCodeLines ? '\n' + code : '') + '\n' + fence;
     },
     regExpStart,
-    regExpEnd: { optional: true, regExp: regExpEnd },
-    replace: (rootNode, children, startMatch, endMatch, linesInBetween) => {
+    regExpEnd: { optional: true, regExp: closingFenceRegExp(3) },
+    // Import is handled here so a fence closes only on a line with at least as many backticks as
+    // it opened with (as Lexical's CODE does), which is what lets export use longer fences.
+    handleImportAfterStartMatch: ({ lines, rootNode, startLineIndex, startMatch }) => {
       const language = (startMatch[2] || '').toLowerCase();
-      if (!claimed.has(language)) return false; // not ours — let the default CODE transformer run.
-      // Only the import path (linesInBetween present, no children) is handled; live typing falls
-      // through to the built-in code behavior.
-      if (children || !linesInBetween) return false;
-
-      // The first entry is the rest of the opening fence line and the last (when the fence is
-      // closed) the text before the closing fence; both regexes anchor to the whole line, so
-      // they are always empty. Dropping exactly those keeps blank lines that belong to the code,
-      // so export reproduces the block byte for byte. An unclosed fence runs to the end of the
-      // note, whose trailing blank lines are not code.
-      const lines = linesInBetween.slice(1, endMatch ? -1 : undefined);
-      if (!endMatch) {
-        while (lines.length > 0 && lines[lines.length - 1].length === 0) lines.pop();
+      if (!claimed.has(language)) return null; // not ours — let the default CODE transformer run.
+      const closingFence = closingFenceRegExp(startMatch[1].trim().length);
+      let closingLineIndex = -1;
+      for (let lineIndex = startLineIndex + 1; lineIndex < lines.length; lineIndex++) {
+        if (closingFence.test(lines[lineIndex])) { closingLineIndex = lineIndex; break; }
       }
-
-      const pluginNode = $createPluginBlockNode(language, lines.join('\n'));
-      if (lines.length === 1 && lines[0] === '') $setState(pluginNode, pluginFenceHoldsOneBlankLineState, true);
-      // $importMultiline creates no paragraphs for the fence lines (it skips past them), so the
-      // block simply goes at the end of what has been imported so far.
+      // Every line between the fences is code, blank ones included, so export reproduces the block
+      // byte for byte. An unclosed fence runs to the end of the note, whose trailing blank lines
+      // are not code.
+      const codeLines = lines.slice(startLineIndex + 1, closingLineIndex === -1 ? undefined : closingLineIndex);
+      if (closingLineIndex === -1) {
+        while (codeLines.length > 0 && codeLines[codeLines.length - 1].length === 0) codeLines.pop();
+      }
+      const pluginNode = $createPluginBlockNode(language, codeLines.join('\n'));
+      if (codeLines.length === 1 && codeLines[0] === '') $setState(pluginNode, pluginFenceHoldsOneBlankLineState, true);
       rootNode.append(pluginNode);
+      return [true, closingLineIndex === -1 ? lines.length - 1 : closingLineIndex];
     },
+    // Live typing falls through to the built-in code behavior.
+    replace: () => false,
   };
 }

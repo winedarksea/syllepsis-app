@@ -12,12 +12,14 @@ import type { ElementNode, LexicalNode } from 'lexical';
 import { $createPipeTableNode, $isPipeTableNode, PipeTableNode } from './nodes/PipeTableNode';
 import { createPluginCodeTransformer } from './pluginCodeTransformer';
 import {
-  candidateRoundTripsToBlockStructure,
   createPlainTextExportTransformer,
+  exportBlockWithLexicalEscaping,
   exportBlockWithMinimalEscaping,
 } from './noteMarkdownEscaping';
-import { $rememberSourcesOfImportedBlocks, rememberedSourceOfUneditedBlock } from './noteBlockSourceMemo';
-import type { CanonicalTopLevelBlockExport } from './noteBlockSourceMemo';
+import { $rememberedSourceOfUneditedBlock, $rememberSourcesOfImportedBlocks } from './noteBlockSourceMemo';
+import type { ExportedTopLevelBlock } from './noteBlockSourceMemo';
+import { $blockStructureSignature } from './noteBlockStructure';
+import { markdownFormatMaskFor, roundTrip } from './noteRoundTripOracle';
 import { $normalizeParagraphSpacingAfterImport, blockSeparatorPrefix } from './noteParagraphSpacing';
 
 const PRESERVE_BLANK_LINES = true;
@@ -58,10 +60,11 @@ export function noteMarkdownTransformers(pluginRenderLanguages: string[]): Trans
 export function $importNoteMarkdown(markdown: string, transformers: Transformer[]) {
   $convertFromMarkdownString(markdown, transformers, undefined, PRESERVE_BLANK_LINES);
   $normalizeParagraphSpacingAfterImport($getRoot());
+  const formatMask = markdownFormatMaskFor(transformers);
   $rememberSourcesOfImportedBlocks(
     markdown,
-    $exportTopLevelBlocksCanonically(transformers),
-    (candidateSource, structureReference) => candidateRoundTripsToBlockStructure(candidateSource, structureReference, transformers),
+    $exportTopLevelBlocksForLineMapping(transformers),
+    (block) => $blockStructureSignature(block, formatMask),
   );
 }
 
@@ -82,9 +85,9 @@ function exportTopLevelBlock(
 }
 
 const exportTransformersByNoteTransformers = new WeakMap<Transformer[], Transformer[]>();
-/** Non-null during `$exportTopLevelBlocksCanonically`: blocks are collected there and exported
- *  canonically instead of as their remembered source. */
-let activeCanonicalBlockCollector: CanonicalTopLevelBlockExport[] | null = null;
+/** Non-null during `$exportTopLevelBlocksForLineMapping`: blocks are collected there with Lexical's
+ *  own (cheap) export, which has the lines of the canonical one. */
+let activeLineMappingBlockCollector: ExportedTopLevelBlock[] | null = null;
 
 /** The note transformers rearranged for export: one element transformer claims every top-level
  *  block, so it can add the paragraph separator and choose escapes per block, and a plain-text
@@ -92,6 +95,7 @@ let activeCanonicalBlockCollector: CanonicalTopLevelBlockExport[] | null = null;
 function exportTransformersFor(transformers: Transformer[]): Transformer[] {
   const cached = exportTransformersByNoteTransformers.get(transformers);
   if (cached) return cached;
+  const formatMask = markdownFormatMaskFor(transformers);
   // Same precedence as Lexical's export: multiline element transformers before element ones.
   const blockTransformers = [
     ...transformers.filter((transformer): transformer is MultilineElementTransformer => transformer.type === 'multiline-element'),
@@ -104,16 +108,18 @@ function exportTransformersFor(transformers: Transformer[]): Transformer[] {
     replace: () => false,
     export: (block, exportChildren) => {
       const separator = blockSeparatorPrefix(block);
-      const { markdown, structureReference } = exportBlockWithMinimalEscaping(
-        block,
-        () => exportTopLevelBlock(block, blockTransformers, exportChildren),
-        transformers,
-      );
-      if (activeCanonicalBlockCollector !== null) {
-        activeCanonicalBlockCollector.push({ block, separator, markdown, structureReference });
-        return separator + markdown;
+      const exportBlock = () => exportTopLevelBlock(block, blockTransformers, exportChildren);
+      if (activeLineMappingBlockCollector !== null) {
+        const lexicalMarkdown = exportBlockWithLexicalEscaping(exportBlock);
+        activeLineMappingBlockCollector.push({ block, separator, lexicalMarkdown });
+        return separator + lexicalMarkdown;
       }
-      return separator + (rememberedSourceOfUneditedBlock(block, markdown) ?? markdown);
+      const rememberedSource = $rememberedSourceOfUneditedBlock(
+        block,
+        () => $blockStructureSignature(block, formatMask),
+        (candidate) => roundTrip(candidate, transformers).blockStructures,
+      );
+      return separator + (rememberedSource ?? exportBlockWithMinimalEscaping(block, exportBlock, transformers));
     },
   };
   const exportTransformers: Transformer[] = [
@@ -125,14 +131,14 @@ function exportTransformersFor(transformers: Transformer[]): Transformer[] {
   return exportTransformers;
 }
 
-/** The canonical export of every top-level block, in order. Must run in a read/update. */
-function $exportTopLevelBlocksCanonically(transformers: Transformer[]): CanonicalTopLevelBlockExport[] {
-  const collectedBlocks: CanonicalTopLevelBlockExport[] = [];
-  activeCanonicalBlockCollector = collectedBlocks;
+/** Lexical's export of every top-level block, in order. Must run in a read/update. */
+function $exportTopLevelBlocksForLineMapping(transformers: Transformer[]): ExportedTopLevelBlock[] {
+  const collectedBlocks: ExportedTopLevelBlock[] = [];
+  activeLineMappingBlockCollector = collectedBlocks;
   try {
     $convertToMarkdownString(exportTransformersFor(transformers), undefined, PRESERVE_BLANK_LINES);
   } finally {
-    activeCanonicalBlockCollector = null;
+    activeLineMappingBlockCollector = null;
   }
   return collectedBlocks;
 }

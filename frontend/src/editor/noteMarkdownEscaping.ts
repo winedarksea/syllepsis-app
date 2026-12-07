@@ -1,31 +1,26 @@
 // Escaping of text on markdown export. Lexical's preserve-mode export backslash-escapes every
 // `*`, `_`, `` ` `` and `~` in unformatted text, so saving an edited note rewrote `snake_case` as
 // `snake\_case` and `2 * 3` as `2 \* 3`. Here such a character is escaped only when leaving it
-// bare would re-import as markup. Round trips are the oracle: a candidate block is accepted when
-// importing it and exporting with Lexical's full escaping gives the same text as exporting the
-// original block with full escaping (that text pins down the block's structure and text). The
-// search works per block and per character (all `*` of a block escaped or none), so a literal
-// `\*word\*` keeps both escapes rather than an odd-looking minimal `*word\*`.
+// bare would re-import as markup. Round trips are the oracle (noteRoundTripOracle): a candidate
+// block is accepted when it imports to a block with the same structural signature as the original
+// (node types, text, formats, link URLs), so a heading-for-paragraph swap is seen even though
+// both export alike. The search works per block and per character (all `*` of a block escaped or
+// none), so a literal `\*word\*` keeps both escapes rather than an odd-looking minimal `*word\*`.
 //
-// Every candidate also protects backslashes and `&#NN;` against import unescaping
-// (noteTextProtection), at a per-node level found by round trips when the default is not enough.
+// Markup shapes that are not one special character (line-start block markers, link-shaped text)
+// are always escaped (noteMarkupShapeEscapes). Every candidate also protects backslashes and
+// `&#NN;` against import unescaping (noteTextProtection), at a per-node level found by round trips
+// when the default is not enough.
 
-import { $convertFromMarkdownString, $convertToMarkdownString } from '@lexical/markdown';
 import type { TextFormatTransformer, TextMatchTransformer, Transformer } from '@lexical/markdown';
-import { $getRoot, $isElementNode, $isTextNode, createEditor } from 'lexical';
-import type { Klass, LexicalEditor, LexicalNode, NodeKey, TextFormatType, TextNode } from 'lexical';
+import { $isElementNode, $isTextNode } from 'lexical';
+import type { LexicalNode, NodeKey, TextFormatType, TextNode } from 'lexical';
+import { $blockStructureSignature } from './noteBlockStructure';
+import { NOTE_MARKDOWN_ESCAPING_CONFIG } from './noteMarkdownEscapingConfig';
+import { $markupShapeEscapes, blockStartPatterns } from './noteMarkupShapeEscapes';
+import { candidateImportsAsBlocks, markdownFormatMaskFor, roundTrip } from './noteRoundTripOracle';
 import { isFollowedByLineEnd, protectTextForImport, textNeedsProtection } from './noteTextProtection';
 
-export const NOTE_MARKDOWN_ESCAPING_CONFIG = {
-  /** Round-trip results cached per transformer set; cleared wholesale when full. */
-  maximumCachedRoundTrips: 2000,
-  /** Highest number of unescape passes a text node is protected against. */
-  maximumProtectionLevel: 4,
-  /** Round trips spent per block adjusting protection levels before settling for the defaults. */
-  maximumProtectionLevelSearchRoundTrips: 24,
-} as const;
-
-const PRESERVE_BLANK_LINES = true;
 /** The characters Lexical's preserve-mode export escapes in plain text. */
 const MARKDOWN_SPECIAL_CHARACTERS: readonly string[] = ['*', '_', '`', '~'];
 
@@ -37,26 +32,19 @@ function defaultProtectionLevel(node: TextNode): number {
 }
 
 /** Which special characters the plain-text exporter escapes during one export pass, which it met,
- *  and the protection levels that differ from the default. `null` means the exporter stands aside
- *  and Lexical's own export applies. */
+ *  whether it met markup shapes, and the protection levels that differ from the default. `null`
+ *  means the exporter stands aside and Lexical's own export applies. */
 interface PlainTextEscapePass {
   escapedCharacters: ReadonlySet<string>;
   specialCharactersSeen: Set<string>;
+  markupShapeSeen: boolean;
   protectionLevels: ProtectionLevels;
 }
 let activePlainTextEscapePass: PlainTextEscapePass | null = null;
 
-interface RoundTripResult {
-  /** The candidate imported and exported again with Lexical's own escaping. */
-  reExported: string;
-  /** The texts of the imported text nodes, in document order. */
-  importedTexts: string[];
+function newEscapePass(escapedCharacters: ReadonlySet<string>, protectionLevels: ProtectionLevels): PlainTextEscapePass {
+  return { escapedCharacters, specialCharactersSeen: new Set(), markupShapeSeen: false, protectionLevels };
 }
-interface RoundTripOracle {
-  scratchEditor: LexicalEditor;
-  resultByCandidate: Map<string, RoundTripResult>;
-}
-const roundTripOracleByTransformers = new WeakMap<Transformer[], RoundTripOracle>();
 
 /** Text-match transformer that exports text nodes with the escapes and protection chosen by the
  *  active pass. Listed last so real text-match transformers (links) keep priority. */
@@ -67,6 +55,7 @@ export function createPlainTextExportTransformer(transformers: Transformer[]): T
       .flatMap((transformer) => transformer.format),
   );
   const hasMarkdownFormat = (node: TextNode) => [...markdownFormats].some((format) => node.hasFormat(format));
+  const startPatterns = blockStartPatterns(transformers);
   return {
     type: 'text-match',
     dependencies: [],
@@ -83,6 +72,8 @@ export function createPlainTextExportTransformer(transformers: Transformer[]): T
         // Lexical adds the tags and its full `*_`~` escaping; closing tags may follow the text.
         return exportFormat(node, protectTextForImport(text, protectionLevel, false));
       }
+      const { escapedIndexes, hasMarkupShape } = $markupShapeEscapes(node, startPatterns);
+      if (hasMarkupShape) pass.markupShapeSeen = true;
       // Exporting empty text emits only the closing tags still owed by earlier formatted siblings
       // and updates Lexical's open-tag bookkeeping exactly as exporting this node would.
       const closingTagsOwedByPreviousSiblings = exportFormat(node, '');
@@ -90,10 +81,12 @@ export function createPlainTextExportTransformer(transformers: Transformer[]): T
         text,
         protectionLevel,
         isFollowedByLineEnd(node),
-        (character) => {
-          if (!MARKDOWN_SPECIAL_CHARACTERS.includes(character)) return false;
-          pass.specialCharactersSeen.add(character);
-          return pass.escapedCharacters.has(character);
+        (character, index) => {
+          if (MARKDOWN_SPECIAL_CHARACTERS.includes(character)) {
+            pass.specialCharactersSeen.add(character);
+            if (pass.escapedCharacters.has(character)) return true;
+          }
+          return escapedIndexes.has(index);
         },
       );
     },
@@ -109,50 +102,10 @@ function runExportPass(exportBlock: () => string, pass: PlainTextEscapePass | nu
   }
 }
 
-function roundTripOracleFor(transformers: Transformer[]): RoundTripOracle {
-  let oracle = roundTripOracleByTransformers.get(transformers);
-  if (!oracle) {
-    const nodeClasses = new Set<Klass<LexicalNode>>(
-      transformers.flatMap((transformer) => (transformer.type === 'text-format' ? [] : transformer.dependencies)),
-    );
-    oracle = {
-      scratchEditor: createEditor({
-        nodes: [...nodeClasses],
-        onError: (error) => { throw error; },
-      }),
-      resultByCandidate: new Map(),
-    };
-    roundTripOracleByTransformers.set(transformers, oracle);
-  }
-  return oracle;
-}
-
-function roundTrip(candidate: string, transformers: Transformer[]): RoundTripResult {
-  const oracle = roundTripOracleFor(transformers);
-  const cachedResult = oracle.resultByCandidate.get(candidate);
-  if (cachedResult !== undefined) return cachedResult;
-  const result: RoundTripResult = { reExported: '', importedTexts: [] };
-  // A separate editor, so the oracle never touches the note being exported. Lexical saves and
-  // restores its active-editor state around this nested update.
-  oracle.scratchEditor.update(() => {
-    $convertFromMarkdownString(candidate, transformers, undefined, PRESERVE_BLANK_LINES);
-    result.reExported = $convertToMarkdownString(transformers, undefined, PRESERVE_BLANK_LINES);
-  }, { discrete: true });
-  // Read after the update so Lexical's normalisation has merged adjacent text nodes, as it has in
-  // the note being exported.
-  oracle.scratchEditor.getEditorState().read(() => {
-    result.importedTexts = $getRoot().getAllTextNodes().map((textNode) => textNode.getTextContent());
-  });
-  if (oracle.resultByCandidate.size >= NOTE_MARKDOWN_ESCAPING_CONFIG.maximumCachedRoundTrips) {
-    oracle.resultByCandidate.clear();
-  }
-  oracle.resultByCandidate.set(candidate, result);
-  return result;
-}
-
-/** True when `candidate` re-imports to a block whose fully escaped export is `reference`. */
-function candidateRoundTripsToReference(candidate: string, reference: string, transformers: Transformer[]): boolean {
-  return roundTrip(candidate, transformers).reExported === reference;
+/** The block exported by Lexical alone (its own escaping, no protection). It has the same lines
+ *  as the canonical export, at a fraction of the cost. */
+export function exportBlockWithLexicalEscaping(exportBlock: () => string): string {
+  return runExportPass(exportBlock, null);
 }
 
 /**
@@ -163,13 +116,14 @@ function candidateRoundTripsToReference(candidate: string, reference: string, tr
 function searchProtectionLevels(
   blockTextNodes: TextNode[],
   exportWithLevels: (levels: ProtectionLevels) => string,
-  structureReference: string,
+  blockStructures: readonly string[],
   transformers: Transformer[],
 ): ProtectionLevels | null {
   const levels = new Map<NodeKey, number>();
   for (let attempt = 0; attempt < NOTE_MARKDOWN_ESCAPING_CONFIG.maximumProtectionLevelSearchRoundTrips; attempt++) {
-    const { reExported, importedTexts } = roundTrip(exportWithLevels(levels), transformers);
-    if (reExported === structureReference) return levels;
+    const candidate = exportWithLevels(levels);
+    if (candidateImportsAsBlocks(candidate, blockStructures, transformers)) return levels;
+    const { importedTexts } = roundTrip(candidate, transformers);
     if (importedTexts.length !== blockTextNodes.length) return null;
     const mismatchIndex = blockTextNodes.findIndex((node, index) => node.getTextContent() !== importedTexts[index]);
     if (mismatchIndex === -1) return null;
@@ -184,68 +138,53 @@ function searchProtectionLevels(
   return null;
 }
 
-/** A block's export, and Lexical's own fully escaped export of it, which pins down its structure
- *  for round-trip checks (`candidateRoundTripsToBlockStructure`). */
-export interface MinimallyEscapedBlockExport {
-  markdown: string;
-  structureReference: string;
-}
-
 /**
  * Export one top-level block so it re-imports exactly, with as few escapes as round trips allow.
  * `exportBlock` runs the block through the export transformers; it is called several times with
- * different escape passes. `transformers` are the plain note transformers, used by the oracle for
- * import and reference. Must run in a read/update.
+ * different escape passes. `transformers` are the plain note transformers, used by the oracle.
+ * Must run in a read/update.
  */
 export function exportBlockWithMinimalEscaping(
   block: LexicalNode,
   exportBlock: () => string,
   transformers: Transformer[],
-): MinimallyEscapedBlockExport {
-  const structureReference = runExportPass(exportBlock, null);
-  const accept = (markdown: string): MinimallyEscapedBlockExport => ({ markdown, structureReference });
+): string {
   const exportWith = (escapedCharacters: ReadonlySet<string>, protectionLevels: ProtectionLevels) =>
-    runExportPass(exportBlock, { escapedCharacters, specialCharactersSeen: new Set(), protectionLevels });
+    runExportPass(exportBlock, newEscapePass(escapedCharacters, protectionLevels));
 
   const blockTextNodes = $isElementNode(block) ? block.getAllTextNodes() : [];
-  const unescapedPass: PlainTextEscapePass = { escapedCharacters: new Set(), specialCharactersSeen: new Set(), protectionLevels: new Map() };
+  const unescapedPass = newEscapePass(new Set(), new Map());
   const unescapedCandidate = runExportPass(exportBlock, unescapedPass);
   const needsProtection = blockTextNodes.some((node) => textNeedsProtection(node.getTextContent()));
-  if (unescapedPass.specialCharactersSeen.size === 0 && !needsProtection) return accept(unescapedCandidate);
-  if (candidateRoundTripsToReference(unescapedCandidate, structureReference, transformers)) return accept(unescapedCandidate);
+  // Nothing in the block's plain text can be read as markup or be unescaped by import.
+  if (unescapedPass.specialCharactersSeen.size === 0 && !unescapedPass.markupShapeSeen && !needsProtection) {
+    return unescapedCandidate;
+  }
+  const blockStructures = [$blockStructureSignature(block, markdownFormatMaskFor(transformers))];
+  if (candidateImportsAsBlocks(unescapedCandidate, blockStructures, transformers)) return unescapedCandidate;
 
   // Fix the protection levels with every special character escaped (the escaping most likely to
   // keep the structure), then drop each character's escapes the oracle shows are unnecessary.
   // When no levels round-trip, full escaping at the default levels is kept: it is Lexical's own
-  // escaping plus protection, the most faithful text available.
+  // escaping plus protection and markup-shape escapes, the most faithful text available.
   const allSpecialCharacters = new Set(unescapedPass.specialCharactersSeen);
   const protectionLevels = searchProtectionLevels(
     blockTextNodes,
     (levels) => exportWith(allSpecialCharacters, levels),
-    structureReference,
+    blockStructures,
     transformers,
   );
-  if (protectionLevels === null) return accept(exportWith(allSpecialCharacters, new Map()));
+  if (protectionLevels === null) return exportWith(allSpecialCharacters, new Map());
   const escapedCharacters = new Set(allSpecialCharacters);
   let acceptedCandidate = exportWith(escapedCharacters, protectionLevels);
   for (const character of allSpecialCharacters) {
     escapedCharacters.delete(character);
     const candidate = exportWith(escapedCharacters, protectionLevels);
-    if (candidateRoundTripsToReference(candidate, structureReference, transformers)) {
+    if (candidateImportsAsBlocks(candidate, blockStructures, transformers)) {
       acceptedCandidate = candidate;
     } else {
       escapedCharacters.add(character);
     }
   }
-  return accept(acceptedCandidate);
-}
-
-/** True when `candidate` (a block's markdown) imports to a block with the given structure
- *  reference, as `exportBlockWithMinimalEscaping` returned it. */
-export function candidateRoundTripsToBlockStructure(
-  candidate: string,
-  structureReference: string,
-  transformers: Transformer[],
-): boolean {
-  return candidateRoundTripsToReference(candidate, structureReference, transformers);
+  return acceptedCandidate;
 }
