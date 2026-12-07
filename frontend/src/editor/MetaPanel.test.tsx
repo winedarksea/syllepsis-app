@@ -219,6 +219,31 @@ describe('MetaPanel placement keeps the editor text current', () => {
     expect(editorNote.metadata.dates.updated).toBe('2026-07-01T00:00:00Z');
   });
 
+  it('re-checks the anchor only when it was picked from the Suggested group', async () => {
+    const note = { ...noteDto(), sorted: true, prior: { target: { note: 'other' }, kind: 'new_paragraph' as const } };
+    const sink = { ...noteDto(), id: 'sink', title: 'Sink' };
+    const other = { ...noteDto(), id: 'other', title: 'Other' };
+    vi.mocked(placementApi.placementSuggestions).mockResolvedValue([{
+      note_id: 'note-1',
+      anchors: [{ note_id: 'sink', title: 'Sink', summary: '', body_first_line: '', chapter_path: [], similarity: 0.8 }],
+      category: null,
+    }]);
+    vi.mocked(placementApi.insertNoteAfter).mockRejectedValue('refused');
+    renderMetaPanel({ note, allNotes: [note, sink, other] });
+    openPositionSection();
+    await act(async () => {});
+    const picker = screen.getByLabelText('After note');
+
+    fireEvent.change(picker, { target: { value: 'suggested:sink' } });
+    await waitFor(() => expect(placementApi.insertNoteAfter).toHaveBeenCalledTimes(1));
+    expect(placementApi.insertNoteAfter).toHaveBeenLastCalledWith('note-1', 'sink', 'new_paragraph', true);
+    await screen.findByText('refused');
+
+    fireEvent.change(picker, { target: { value: 'sink' } });
+    await waitFor(() => expect(placementApi.insertNoteAfter).toHaveBeenCalledTimes(2));
+    expect(placementApi.insertNoteAfter).toHaveBeenLastCalledWith('note-1', 'sink', 'new_paragraph', false);
+  });
+
   it('does not offer the note\'s own descendants after it', async () => {
     const note = noteDto();
     const child = { ...noteDto(), id: 'child', title: 'Child', prior: { target: { note: 'note-1' }, kind: 'new_paragraph' as const } };

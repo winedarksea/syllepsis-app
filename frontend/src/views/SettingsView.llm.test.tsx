@@ -83,6 +83,12 @@ function config(): BookConfig {
       base_url: null,
       page_mode: 'per_chapter',
     },
+    placement: {
+      anchor_suggestion_limit: 3,
+      minimum_anchor_similarity: 0.35,
+      minimum_category_similarity: 0.35,
+      suggestion_batch_note_limit: 100,
+    },
     overlap: {
       passage_prefilter_dimensions: 64,
       passage_prefilter_similarity: 0.7,

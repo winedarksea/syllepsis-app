@@ -4,7 +4,11 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
+import { api } from '../lib/api';
 import { placementApi } from '../lib/placementApi';
+import {
+  PLACEMENT_SUGGESTION_REFRESH_THROTTLE_MS, PLACEMENT_SUGGESTION_RETRY_DELAY_MS,
+} from '../lib/useSpacedNoteRefresh';
 import { useNoteEmbedded } from '../lib/useNoteEmbedded';
 import { useNotesChangedExternally } from '../lib/useNotesChangedExternally';
 import type { NoteDto } from '../types';
@@ -12,13 +16,10 @@ import type { PlacementSuggestions } from '../types/placement';
 
 /** Mirrors syllepsis_tauri::commands::llm::queued_jobs::NOTE_UPDATED_EVENT. */
 const NOTE_UPDATED_EVENT = 'note-updated';
-/** Embedding a batch sends one event per note: refetch at most this often. */
-export const PLACEMENT_SUGGESTION_REFRESH_THROTTLE_MS = 5_000;
-/** Most ids per call: within the server's `placement.suggestion_batch_note_limit` (100 by
- * default), and one Notebox page, so a refetch of many visible cards is split into pages. */
-export const PLACEMENT_SUGGESTION_REQUEST_PAGE_SIZE = 30;
-/** One automatic retry after a failed page; later failures wait for the next page or change. */
-export const PLACEMENT_SUGGESTION_RETRY_DELAY_MS = 3_000;
+/** Most ids per call (one Notebox page), lowered to the book's
+ * `placement.suggestion_batch_note_limit`, so a refetch of many visible cards is split into pages
+ * the server accepts. */
+const PLACEMENT_SUGGESTION_REQUEST_PAGE_SIZE = 30;
 
 /** Unsorted, readable notes are the only ones worth placing (a locked note has no vector). */
 function wantsPlacementSuggestion(note: NoteDto): boolean {
@@ -38,6 +39,19 @@ export function usePlacementSuggestions(visibleNotes: NoteDto[]) {
   const timersRef = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
   const refreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mountedRef = useRef(true);
+  // Null until the book config is read: no request goes out before the server's limit is known.
+  const [requestPageSize, setRequestPageSize] = useState<number | null>(null);
+  useEffect(() => {
+    api.getBookConfig()
+      .then((config) => {
+        if (!mountedRef.current) return;
+        setRequestPageSize(Math.max(1, Math.min(
+          PLACEMENT_SUGGESTION_REQUEST_PAGE_SIZE, config.placement.suggestion_batch_note_limit,
+        )));
+      })
+      // Without the config there is no safe page size; the cards simply show no suggestions.
+      .catch(() => {});
+  }, []);
 
   const schedule = useCallback((run: () => void, delayMs: number) => {
     const timer = setTimeout(() => {
@@ -85,6 +99,7 @@ export function usePlacementSuggestions(visibleNotes: NoteDto[]) {
   }, [markStale]);
 
   useEffect(() => {
+    if (requestPageSize === null) return;
     const requestedNoteIds = requestedNoteIdsRef.current;
     const generation = generationRef.current;
     const requestPage = (pageNoteIds: string[]) => {
@@ -111,10 +126,10 @@ export function usePlacementSuggestions(visibleNotes: NoteDto[]) {
     const unrequestedNoteIds = visibleNotes
       .filter((note) => wantsPlacementSuggestion(note) && !requestedNoteIds.has(note.id))
       .map((note) => note.id);
-    for (let start = 0; start < unrequestedNoteIds.length; start += PLACEMENT_SUGGESTION_REQUEST_PAGE_SIZE) {
-      requestPage(unrequestedNoteIds.slice(start, start + PLACEMENT_SUGGESTION_REQUEST_PAGE_SIZE));
+    for (let start = 0; start < unrequestedNoteIds.length; start += requestPageSize) {
+      requestPage(unrequestedNoteIds.slice(start, start + requestPageSize));
     }
-  }, [visibleNotes, requestRound, schedule]);
+  }, [visibleNotes, requestRound, requestPageSize, schedule]);
 
   const forgetSuggestion = useCallback((noteId: string) => {
     setSuggestionsByNoteId((previous) => {

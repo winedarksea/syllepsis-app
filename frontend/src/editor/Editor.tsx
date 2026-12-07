@@ -58,6 +58,7 @@ import { HiddenByCategoryBadge } from '../components/HiddenByCategoryBadge';
 import { useNotesChangedExternally } from '../lib/useNotesChangedExternally';
 import { storedNoteDiffersFromBaselines } from './externalNoteChange';
 import { applyPersistedPlacement, type PersistedPlacement } from './persistedPlacement';
+import { consumeOwnNoteUpdate } from '../lib/ownNoteUpdates';
 import './Editor.css';
 
 const UNSAVED_TEXT_BLOCKED_ACTION_MESSAGE =
@@ -659,7 +660,10 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
     let stopListening: (() => void) | null = null;
     let unmounted = false;
     listen<{ note_id: string }>(NOTE_UPDATED_EVENT, (event) => {
-      if (event.payload.note_id === noteId) handleNoteChangedElsewhereRef.current();
+      if (event.payload.note_id !== noteId) return;
+      // This editor's own placement: its new `prior` is already applied, nothing changed outside.
+      if (consumeOwnNoteUpdate(noteId)) return;
+      handleNoteChangedElsewhereRef.current();
     })
       .then((unlisten) => { if (unmounted) unlisten(); else stopListening = unlisten; })
       // No Tauri runtime (tests, plain browser): there are no backend jobs to hear from.

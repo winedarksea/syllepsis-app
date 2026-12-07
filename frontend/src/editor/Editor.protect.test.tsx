@@ -4,6 +4,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Editor } from './Editor';
+import { expectOwnNoteUpdate } from '../lib/ownNoteUpdates';
 import { useStore } from '../lib/store';
 import { usePinLockStore } from '../lib/pinLock';
 import { useUnsavedEditRecoveryStore } from './unsavedEditRecovery';
@@ -192,6 +193,22 @@ describe('note changed outside the editor', () => {
 
     expect(await screen.findByDisplayValue('applied rewrite')).toBeTruthy();
     expect(mocks.updateNote).not.toHaveBeenCalled();
+  });
+
+  it('ignores the note-updated event its own placement caused, keeping typed text and autosave', async () => {
+    const { textarea } = await renderSourceNote();
+    await waitFor(() => expect(mocks.tauriEventHandlers.has('note-updated')).toBe(true));
+    fireEvent.change(textarea, { target: { value: 'typed words' } });
+
+    expectOwnNoteUpdate(TEXT_NOTE.id);
+    emitNoteUpdated(TEXT_NOTE.id);
+
+    expect(screen.queryByText(/changed outside the editor/)).toBeNull();
+    expect(mocks.getNote).toHaveBeenCalledTimes(1);
+    expect((document.querySelector('.editor-raw-textarea') as HTMLTextAreaElement).value).toBe('typed words');
+    // A later, genuine outside change is still noticed.
+    emitNoteUpdated(TEXT_NOTE.id);
+    expect(await screen.findByText(/changed outside the editor/)).toBeTruthy();
   });
 
   it('ignores updates to other notes', async () => {

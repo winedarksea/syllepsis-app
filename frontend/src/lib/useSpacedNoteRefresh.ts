@@ -11,6 +11,13 @@ import type { NoteEmbedded } from '../types';
 
 /** Minimum gap between embedding-derived queries (related notes, overlap) for one note. */
 export const EMBEDDING_VIEW_QUERY_SPACING_MS = 2000;
+/** Notebox placement suggestions: embedding a batch sends one event per note, so the visible
+ * cards are refetched at most this often. */
+export const PLACEMENT_SUGGESTION_REFRESH_THROTTLE_MS = 5_000;
+/** Notebox placement suggestions: one automatic retry after a failed page. */
+export const PLACEMENT_SUGGESTION_RETRY_DELAY_MS = 3_000;
+/** How long the editor waits for the `note-updated` event its own placement causes. */
+export const OWN_NOTE_UPDATE_EXPECTATION_MS = 10_000;
 
 interface SpacedNoteRefreshOptions {
   noteId: string;

@@ -1199,6 +1199,16 @@ export interface BookConfig {
   sync: SyncConfig;
   publish: PublishConfig;
   overlap: OverlapConfig;
+  placement: PlacementConfig;
+}
+
+/** Similarity-ranked placement suggestions (no settings panel yet). */
+export interface PlacementConfig {
+  anchor_suggestion_limit: number;
+  minimum_anchor_similarity: number;
+  minimum_category_similarity: number;
+  /** Most notes one `placement_suggestions` call may ask about. */
+  suggestion_batch_note_limit: number;
 }
 
 /** Passage-level overlap thresholds (a top-level config section; no settings panel yet). */

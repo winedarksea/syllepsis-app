@@ -4,14 +4,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../lib/api';
 import { placementApi } from '../lib/placementApi';
 import { useStore } from '../lib/store';
-import type { ClassificationKind, NoteDto } from '../types';
+import type { BookConfig, ClassificationKind, NoteDto } from '../types';
 import { UnsortedQueue } from './UnsortedQueue';
-import { PLACEMENT_SUGGESTION_RETRY_DELAY_MS } from './usePlacementSuggestions';
+import { PLACEMENT_SUGGESTION_RETRY_DELAY_MS } from '../lib/useSpacedNoteRefresh';
 
 vi.mock('../lib/api', () => ({
   api: {
     listNotes: vi.fn(),
     unsortedNotes: vi.fn(),
+    getBookConfig: vi.fn(),
   },
 }));
 
@@ -25,6 +26,8 @@ vi.mock('../lib/placementApi', () => ({
 
 beforeEach(() => {
   vi.mocked(placementApi.placementSuggestions).mockReset();
+  vi.mocked(api.getBookConfig).mockReset();
+  vi.mocked(api.getBookConfig).mockResolvedValue(bookConfigWithBatchLimit(100));
   vi.mocked(placementApi.placementSuggestions).mockResolvedValue([]);
   vi.mocked(placementApi.insertNoteAfter).mockReset();
   vi.mocked(placementApi.addNoteCategory).mockReset();
@@ -237,6 +240,19 @@ describe('UnsortedQueue placement accept failures', () => {
     expect(screen.queryByText('Capture')).toBeNull();
   });
 
+  it('splits requests into pages within the book\'s batch limit', async () => {
+    vi.mocked(api.getBookConfig).mockResolvedValue(bookConfigWithBatchLimit(1));
+    const first = noteDto({ id: 'first', title: 'First', sorted: false });
+    const second = noteDto({ id: 'second', title: 'Second', sorted: false });
+    mockNotes({ activeNotes: [first, second], activeUnsortedNotes: [first, second] });
+
+    render(<UnsortedQueue />);
+
+    await waitFor(() => expect(placementApi.placementSuggestions).toHaveBeenCalledTimes(2));
+    const requestedPages = vi.mocked(placementApi.placementSuggestions).mock.calls.map(([ids]) => ids);
+    expect(requestedPages.sort()).toEqual([['first'], ['second']]);
+  });
+
   it('retries a failed suggestions page once after a delay', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
@@ -257,6 +273,10 @@ describe('UnsortedQueue placement accept failures', () => {
     }
   });
 });
+
+function bookConfigWithBatchLimit(limit: number): BookConfig {
+  return { placement: { suggestion_batch_note_limit: limit } } as BookConfig;
+}
 
 function mockNotes({
   activeNotes,

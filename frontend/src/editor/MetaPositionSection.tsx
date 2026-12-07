@@ -9,6 +9,7 @@ import { humanize, displayTitle } from '../lib/utils';
 import { placementApi } from '../lib/placementApi';
 import { anchorLabel } from '../lib/placementLabels';
 import { descendantNoteIds } from '../lib/noteDescendants';
+import { expectOwnNoteUpdate } from '../lib/ownNoteUpdates';
 import { SectionHead } from './MetaPanelParts';
 import { PRIOR_KINDS } from './metaPanelOptions';
 import type { Category, NoteDto, PriorKind, PriorRef } from '../types';
@@ -16,6 +17,10 @@ import type { PlacementSuggestions } from '../types/placement';
 import type { PersistedPlacement } from './persistedPlacement';
 
 type PriorMode = 'none' | 'category' | 'note';
+
+/** Option values in the Suggested group carry this prefix, so a pick there (and only there) asks
+ * the server to re-check that the suggested anchor is still visible. */
+const SUGGESTED_OPTION_PREFIX = 'suggested:';
 
 interface MetaPositionSectionProps {
   note: NoteDto;
@@ -64,7 +69,7 @@ export function MetaPositionSection({
   const priorMode: PriorMode = choosingNoteTarget && storedMode === 'none' ? 'note' : storedMode;
   const noteTargetId = note.prior && 'note' in note.prior.target ? note.prior.target.note : '';
 
-  const placeAfter = async (afterId: string) => {
+  const placeAfter = async (afterId: string, anchorFromSuggestion: boolean) => {
     if (!afterId || afterId === noteTargetId) return;
     setPlacementError(null);
     setPlacementWarnings([]);
@@ -72,8 +77,14 @@ export function MetaPositionSection({
     try {
       if (!(await saveBeforePlacement())) return;
       const kind: PriorKind = note.prior?.kind ?? 'new_paragraph';
-      const anchorFromSuggestion = anchors.some((anchor) => anchor.note_id === afterId);
-      const result = await placementApi.insertNoteAfter(note.id, afterId, kind, anchorFromSuggestion);
+      const releaseExpectation = expectOwnNoteUpdate(note.id);
+      let result;
+      try {
+        result = await placementApi.insertNoteAfter(note.id, afterId, kind, anchorFromSuggestion);
+      } catch (e) {
+        releaseExpectation();
+        throw e;
+      }
       // Only the placement is taken from the server copy. The editor applies it to its current
       // note: `note` here predates the save above, and its body would be a stale save baseline.
       onPersistedPlacement({ prior: result.note.prior, updated: result.note.metadata.dates.updated });
@@ -91,7 +102,7 @@ export function MetaPositionSection({
     if (mode === 'note') {
       // Default to the best suggestion, never an arbitrary first note; with none, stay unplaced.
       if (anchors.length > 0) {
-        void placeAfter(anchors[0].note_id);
+        void placeAfter(anchors[0].note_id, true);
       } else {
         setChoosingNoteTarget(true);
       }
@@ -139,13 +150,18 @@ export function MetaPositionSection({
                 aria-label="After note"
                 value={noteTargetId}
                 disabled={placing}
-                onChange={(e) => void placeAfter(e.target.value)}
+                onChange={(e) => {
+                  const picked = e.target.value;
+                  void (picked.startsWith(SUGGESTED_OPTION_PREFIX)
+                    ? placeAfter(picked.slice(SUGGESTED_OPTION_PREFIX.length), true)
+                    : placeAfter(picked, false));
+                }}
               >
                 {!noteTargetId && <option value="">Not placed: choose a note</option>}
                 {anchors.length > 0 && (
                   <optgroup label="Suggested">
                     {anchors.map((a) => (
-                      <option key={`suggested-${a.note_id}`} value={a.note_id}>{anchorLabel(a)}</option>
+                      <option key={`suggested-${a.note_id}`} value={`${SUGGESTED_OPTION_PREFIX}${a.note_id}`}>{anchorLabel(a)}</option>
                     ))}
                   </optgroup>
                 )}

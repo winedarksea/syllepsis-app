@@ -4,7 +4,7 @@ import type { NoteDto } from '../types';
 
 /** Note ids end in a 26-character ulid; a `prior` may name a note under an older slug. */
 const ULID_LENGTH = 26;
-const noteIdentity = (noteId: string) => noteId.slice(-ULID_LENGTH).toLowerCase();
+export const noteIdentity = (noteId: string) => noteId.slice(-ULID_LENGTH).toLowerCase();
 
 /** Ids of the notes that follow `noteId` through `prior` edges, among `notes`. Placing the note
  * after one of them would make the order loop (the server refuses it), so they are not offered. */
