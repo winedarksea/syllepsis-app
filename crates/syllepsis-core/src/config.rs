@@ -314,18 +314,21 @@ impl Default for SyncConfig {
 /// Limits on how many files one sync pass may delete on either side because the other side no
 /// longer has them. A side that holds *none* of the synced files is far more often the wrong
 /// folder (re-pointed sync, another notebook's folder, a half-mounted drive, a vanished local notes
-/// folder) than a real mass delete, so a pass whose deletions in one direction exceed both limits
-/// is refused before anything is touched (see `sync/deletion_guard.rs`). The same limits apply to
-/// local deletions (counted against the local syncable files) and remote deletions (counted against
-/// the remote's).
+/// folder) than a real mass delete. A pass is refused before anything is touched (see
+/// `sync/deletion_guard.rs`) when, in either direction, it would delete anything to match an
+/// empty other side, or more than `floor(max_deletion_fraction_per_pass × side)` files, unless
+/// that is at most `deletions_always_allowed_per_pass` files *and* at least that many files
+/// survive on the side. The same limits apply to local deletions (counted against the local
+/// syncable files) and remote deletions (counted against the remote's).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SyncMassDeletionGuardConfig {
-    /// A pass may always delete up to this many files on one side, so small books and ordinary
-    /// deletes never trip the guard.
+    /// A pass may delete up to this many files on one side beyond the fraction, as long as at
+    /// least this many files remain there: ordinary deletes pass, but a tiny book is never
+    /// emptied unasked (3 files, 2 deleted, is refused with the default 2).
     pub deletions_always_allowed_per_pass: usize,
-    /// Above that count, a pass is refused when it would delete more than this fraction of the
-    /// syncable files on the side it deletes from.
+    /// A pass may delete up to `floor(fraction × files on the side it deletes from)`; more is
+    /// refused unless the always-allowed rule above admits it.
     pub max_deletion_fraction_per_pass: f64,
 }
 

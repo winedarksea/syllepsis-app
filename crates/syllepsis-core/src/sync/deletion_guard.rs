@@ -313,9 +313,10 @@ fn refusal_of_planned_deletions(
 /// Why `deletion_count` deletions out of `deleted_side_count` files must be refused, if they must.
 ///
 /// An empty opposite side refuses any deletion: deleting *every* file is rare enough to deserve a
-/// manual step. Otherwise the always-allowed count is capped by the fraction of the side
-/// (`min(always, floor(fraction × side))`), so a tiny book never loses most of itself unasked;
-/// above that, the fraction alone decides. A threshold, not a fix-up: the user is told.
+/// manual step. Otherwise deletions above `floor(fraction × side)` are refused, unless they are
+/// within the always-allowed count *and* at least that many files survive: ordinary deletes in a
+/// book with a lower fraction pass, while a tiny book never loses most of itself unasked (3 notes,
+/// 2 deleted, is refused). A threshold, not a fix-up: the user is told.
 fn deletion_refusal_reason(
     deletion_count: usize,
     deleted_side_count: usize,
@@ -328,15 +329,16 @@ fn deletion_refusal_reason(
     if opposite_side_count == 0 {
         return Some(MassDeletionReason::OppositeSideEmpty);
     }
-    let allowed_by_fraction = guard.max_deletion_fraction_per_pass * deleted_side_count as f64;
-    let always_allowed = guard
-        .deletions_always_allowed_per_pass
-        .min(allowed_by_fraction.floor() as usize);
-    if deletion_count <= always_allowed {
+    let allowed_by_fraction =
+        (guard.max_deletion_fraction_per_pass * deleted_side_count as f64).floor() as usize;
+    if deletion_count <= allowed_by_fraction {
         return None;
     }
-    ((deletion_count as f64) > allowed_by_fraction)
-        .then_some(MassDeletionReason::ExceedsDeletionLimit)
+    let always_allowed = guard.deletions_always_allowed_per_pass;
+    let surviving_files = deleted_side_count.saturating_sub(deletion_count);
+    let within_always_allowed =
+        deletion_count <= always_allowed && surviving_files >= always_allowed;
+    (!within_always_allowed).then_some(MassDeletionReason::ExceedsDeletionLimit)
 }
 
 /// Domain tag hashed first, so this fingerprint never collides with another SHA-256 use. v2: the

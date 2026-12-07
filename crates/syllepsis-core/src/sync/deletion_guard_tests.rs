@@ -96,21 +96,42 @@ fn deletions_within_the_fraction_pass_and_most_of_a_side_is_refused_in_both_dire
 }
 
 #[test]
-fn a_tiny_book_cannot_lose_most_of_itself_under_the_always_allowed_count() {
+fn always_allowed_deletions_apply_only_when_enough_files_survive() {
     let none = DeletionOverride::None;
-    // 3 notes, 2 deleted: within the always-allowed count but above floor(0.5 × 3) = 1.
+    // 3 notes, 2 deleted: above floor(0.5 × 3) = 1, and only 1 would survive (< 2).
     let local = refusal_of(guarded(local_deletions(2), 3, 3, &none));
     assert_eq!(
         local.refused_directions[0].reason,
         MassDeletionReason::ExceedsDeletionLimit
     );
     refusal_of(guarded(remote_deletions(2), 3, 3, &none));
-    // One of three is within the fraction.
-    assert!(guarded(local_deletions(1), 3, 3, &none).is_ok());
-    // The only note of a one-note book: floor(0.5 × 1) = 0.
-    refusal_of(guarded(local_deletions(1), 1, 1, &none));
-    // Four notes, two deleted: exactly the fraction.
+    // 10 notes, 2 deleted.
+    assert!(guarded(local_deletions(2), 10, 10, &none).is_ok());
+    // 4 notes, 2 deleted: exactly floor(0.5 × 4).
     assert!(guarded(local_deletions(2), 4, 4, &none).is_ok());
+    // Large books: the fraction alone decides.
+    assert!(guarded(local_deletions(400), 1000, 1000, &none).is_ok());
+    refusal_of(guarded(local_deletions(600), 1000, 1000, &none));
+    // One of three is within the fraction; the only note of a one-note book is not.
+    assert!(guarded(local_deletions(1), 3, 3, &none).is_ok());
+    refusal_of(guarded(local_deletions(1), 1, 1, &none));
+}
+
+#[test]
+fn always_allowed_deletions_admit_a_few_past_a_low_fraction() {
+    let low_fraction = SyncMassDeletionGuardConfig {
+        deletions_always_allowed_per_pass: 2,
+        max_deletion_fraction_per_pass: 0.1,
+    };
+    let reason = |deletions, side| deletion_refusal_reason(deletions, side, side, &low_fraction);
+    // floor(0.1 × 5) = 0, but 2 deletions leave 3 (>= 2) files.
+    assert_eq!(reason(2, 5), None);
+    // 2 deletions leaving 1 file, and 3 deletions (> always) are refused.
+    assert_eq!(reason(2, 3), Some(MassDeletionReason::ExceedsDeletionLimit));
+    assert_eq!(
+        reason(3, 10),
+        Some(MassDeletionReason::ExceedsDeletionLimit)
+    );
 }
 
 #[test]
