@@ -176,7 +176,7 @@ What the 2026-12-06 plan run (WU1-WU26) left open. Paths use the same prefixes a
 - **The sync status of `_packs/` is unconfirmed.** Check whether packs should sync across devices, and whether git and cloud should carry them.
 - **Dismissal files may resurrect through sync conflicts** (`_review/duplicate_dismissals/`). Accepted risk, see below.
 - **Git publish withholds all of `_review/`**, so git-synced books no longer carry duplicate dismissals.
-- **Changing a note's or category's privacy flags doesn't refresh the git exclusion** (`update_note`, category write). Pre-existing. The doc comment on `create_book` in `tauri/state.rs` (~115) is stale.
+- **Git exclusion is refreshed only by app commands** (`update_note`, create/fork/split, merge, placement, category create, publish/PIN toggles; 3d637b3). Notes written by incoming sync, text import, drawing and image creation aren't excluded until the next refresh. `delete_category` doesn't refresh (over-excludes only).
 - **`git_init`, `git_push`, `git_stage_commit`** (core `app/git.rs`) and **`set_pin_hint`** (core `app/pinlock.rs`) have no callers. The git push and init UI was removed in b4f2070. Wire them up or delete them.
 - **`docs/sync-backup.md` is stale** about the git push and init UI.
 - **Registered Tauri commands with no frontend caller:** `delete_note`, `sync_status`, `sync_to_folder`, `sync_provider_descriptors`. Decide per command.
