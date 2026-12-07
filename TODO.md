@@ -42,11 +42,7 @@ Tree view and recommended view that sorts in a 'proposed' book order (via embedd
 Privacy
 "leave off managed cloud sync" (OpenDAL managed) capability — deferred, see [docs/sync-backup.md](docs/sync-backup.md#deferred-exclude_from_cloud_sync) for why (both sync engines need to become metadata-aware plus a cloud cleanup pass for already-synced notes).
 
-Review what happens if a user, using git and Loro, was to rollback to an earlier commit version of their notes:  If _crdt/ is deleted or a device does a fresh git clone (no sidecars), reconcile calls new_document(body) (engine.rs:290), creating a Loro doc with independent lineage (new peer/op ids). If two such independently-seeded sidecars for the "same" note are ever merged — which only happens over the cloud-drive _crdt SyncProvider, not git — Loro treats them as two independent whole-body inserts and the merge duplicates/concatenates the entire body
-
-It's prompting for use of the keychain all the time (presumably whenever a cloud sync needs to happen), and it's always three requests back to back. Can't we store the token in some way that we don't need to ask permissions to use it every time? We want it to be secure, but if users have to do this more than once per session (ideally never, after first setup of cloud sync) they will not use the app.
-
-Categories and commentary don't get Loro management
+Keychain prompts: tokens now live in one keychain item that is read once per session (`secrets.rs` vault cache). Check on a signed macOS build that sync no longer prompts at all after first setup; unsigned dev builds re-prompt after each rebuild.
 
 Test knowledge pack import/export, and import of a new version of an existing knowledge pack
 
@@ -128,7 +124,7 @@ What is left of the 2026-12-04 and 2026-12-05 review findings after the fix wave
 
 ## Privacy and security
 - **An unreadable category file blocks all git operations** (commit, status, push, pull) and site publish, because its privacy flags are unknown (`app/publish.rs` `categories_refusing_unreadable_files`, added 2026-12-05). This fails closed, but the error says "refusing to publish" even for pull. A pull could also be what repairs the file. Consider a pull-only exemption and clearer wording.
-- **No CSP is set** (`tauri.conf.json` has `"csp": null`). DOMPurify and the picked-file allowlist are the only barriers. Not addressed yet.
+- **The CSP (`tauri.conf.json`) blocks remote https images in notes and Excalidraw embeds.** Decide whether remote images should load (it widens the CSP) or stay blocked.
 - **Sync can apply a remote lock-mode change directly**, which skips the local confirmation delay. Needs a design decision.
 - **`unlock_book` silently recovers stale bodies when it resumes an interrupted rotation.** The other recovery paths now report this.
 
@@ -137,29 +133,19 @@ What is left of the 2026-12-04 and 2026-12-05 review findings after the fix wave
 - **Managed cloud sync only runs in `open_legacy_managed_cloud_book`.** Everyday sync uses the folder SyncEngine, so the whole-file exchange for locked notes only helps the legacy path. Decide whether to keep the legacy managed engine.
 - **The managed sync manifest has no tombstones**, so purged notes come back (legacy managed engine only). The original item's "legacy cleanup deletes patches" half was refuted.
 - **Whole-note cloud revisions are never pruned.** A head with the right size but corrupted bytes is skipped by other devices and never repaired automatically.
-- **Sync folder edge cases:**
-  - There is no "forget sync state" option for when the user points sync at a new, empty remote on purpose.
-  - Renaming a notebook keeps the old remote folder name in use until the notebook is deleted.
-  - SyncState is keyed by provider, not by remote folder.
-  - The mass local-deletion guard (more than 2 files and more than 50% of the book) fails the pass, and the UI has no override.
 - **Locked or unparseable sync conflict losers are kept as verbatim `.conflict-*.md.txt` files** that need manual recovery. Plaintext losers of lock-state conflicts go to the sync trash and expire.
 - **Assets purge (F3): notes locked before `locked_asset_refs` existed keep the orphan sweep disabled.** This is safe and is only logged.
 - **The plugin `note_write` capability has no caller** (`PluginHost::run_import_with_note_writes` is unused). Previews are read-only.
-- **Category and `_book.md` rewrites drop body text below the frontmatter (partly fixed).** Unknown keys, including nested ones, now survive.
+- **Category body leftovers (WU1).** Pack export drops a category's body (a format change). A category body is not PIN-encrypted (same as its frontmatter). `Book.metadata` goes stale after an external `_book.md` edit until the next `save_metadata` (not reachable today).
 - Code that sets `lifecycle.lock` directly (pack import, sync) should go through `set_note_lock_at` so `lock_set_at` and pending-downgrade fields stay consistent.
 - `update_note` runs inline tag extraction over a PIN-locked note's ciphertext body.
 - Re-initialising `gen/android` drops the `allowBackup` setting; re-apply it after any re-init.
 
 ## Release and CI
-- **No CI workflow runs `cargo test`, `clippy`, or the frontend tests.** Release tags build untested code. Add `ci.yml` and make the release job depend on it.
-- **`release.yml` gaps:**
-  - The tag version is not checked against `tauri.conf.json`.
-  - Actions are pinned to tags, not SHAs.
-  - `contents: write` and the signing secrets are available to the whole workflow.
-  - Apple secrets are interpolated into shell source.
-- **The rc updater rehearsal in `docs/release.md` cannot work**, because `releases/latest` excludes prereleases.
-- **The bundled LLM manifest pins `revision: "main"`** (core `onnx/manifest.rs:262`). Models are checked by size only on load, never by sha256.
-- **Unconfirmed: `latest.json` is built by three parallel matrix jobs** that use `includeUpdaterJson` against one draft release, so a platform entry may be lost. Generate it once in a final job.
+- **The release workflow is unverified until the first tag push** (`release.yml`): asset names, the draft-release asset download, the empty environment-name expression on branch dispatch, and Windows `--config` quoting. The user must create the GitHub `release` environment (secrets live there) before tagging.
+- **`android.yml` and `website.yml` still pin actions to tags, not SHAs** (`release.yml` and `ci.yml` are pinned).
+- **The bundled LLM is pinned to HF revision `5cd5514`** (`onnx/builtin_models.rs`), which predates the upstream `tokenizer_config.json` change to the response template and `reasoning_content`. Archives are sha256-verified on extraction. Re-pin and re-verify the hashes if that change is wanted.
+- **`ci.yml` is unverified until its first GitHub run** (the `bundled-models` needs and `frontend/dist`).
 
 ## UI follow-ups
 - PrivacyView says "unlocks <time>" for a pending downgrade to unlock delay.
@@ -168,8 +154,8 @@ What is left of the 2026-12-04 and 2026-12-05 review findings after the fix wave
 - tauri `commands/book.rs` and `sync/open.rs` discard `TrashPurgeOutcome.deletion_delay_rejected` and the orphan-sweep skip reasons with `let _ =`, so they only reach the log.
 - The managed sync report has no UI beyond the keycheck-conflict notice.
 - StatsView `togglePolicy` reverts silently when the device-policy update fails.
-- A single Enter in the editor is now saved as a single newline (a line break, not a new paragraph), because blank lines are preserved. Confirm that this is the markdown behaviour we want.
-- The UnsortedQueue "Include private" test failed once under heavy machine load and passed on rerun, so it is timing-sensitive.
+- **Lexical limits (WU4).** Shift+Enter inside a list item or heading splits it on reload. A paragraph starting or ending with a line break, whitespace at bold edges, and link text containing brackets don't round-trip exactly. A `#` or `-` typed after Shift+Enter re-imports as a block once the note is edited. Old `snake\_case` escapes are rewritten on the next edit of that block.
+- The UnsortedQueue "Include private" test failed once under heavy machine load and passed on rerun, so it is timing-sensitive. `DraftWithAiButton.test.tsx` flakes about 1 run in 5.
 
 # OPEN AFTER 2026-12-06 PLAN RUN
 What the 2026-12-06 plan run (WU1-WU26) left open. Paths use the same prefixes as above. Items the run finished were removed from this list and from the 2026-12-05 list.
@@ -180,17 +166,16 @@ What the 2026-12-06 plan run (WU1-WU26) left open. Paths use the same prefixes a
 - **Image object notes are neither rendered nor copied by publish.**
 
 ## Sync, git and packs
-- **`_packs/` history keeps pre-lock baselines.** PIN lock clears the note's snapshot and hash in every manifest and conflict copy, import never records them for a locked note, and every sync pass that brings in a manifest or note scrubs again (so a device that imported before the lock reached it is cleaned up after its next pass, though its stale copy is on the remote until then). Cloud-provider file history and git history still keep old manifest versions. The legacy managed-cloud engine does not run the post-pass scrub.
+- **`_packs/` history keeps pre-lock baselines.** PIN lock clears the note's snapshot and hash in every manifest and conflict copy, import never records them for a locked note, and every sync pass that brings in a manifest or note scrubs again. A device that imported a pack before the lock reached it can sync its pre-lock snapshot back until that device's next pass scrubs it, and the remote keeps the stale copy until then. Git history and the cloud provider's file history keep old manifest versions (including the pre-lock snapshot). The legacy managed-cloud engine does not run the post-pass scrub.
 - **Dismissal files may resurrect through sync conflicts** (`_review/duplicate_dismissals/`). Accepted risk, see below.
 - **Git publish withholds all of `_review/`**, so git-synced books no longer carry duplicate dismissals.
-- **Git exclusion is refreshed only by app commands** (`update_note`, create/fork/split, merge, placement, category create, publish/PIN toggles; 3d637b3). Notes written by incoming sync, text import, drawing and image creation aren't excluded until the next refresh. `delete_category` doesn't refresh (over-excludes only).
+- **Git exclusion refresh gaps (WU3).** Text import, drawing and image creation, category delete and every sync pass now refresh it, but only the open-time path has a test. `commit_merge`, `create_category` and placement still fail the command if the refresh errors after their writes are committed.
 - **`git_init`, `git_push`, `git_stage_commit`** (core `app/git.rs`) and **`set_pin_hint`** (core `app/pinlock.rs`) have no callers. The git push and init UI was removed in b4f2070. Wire them up or delete them.
 - **`docs/sync-backup.md` is stale** about the git push and init UI.
 - **Registered Tauri commands with no frontend caller:** `delete_note`, `sync_status`, `sync_to_folder`, `sync_provider_descriptors`. Decide per command.
 
 ## Config
 - **`read_config` never validates config on open.** This is systemic. Graph values are sanitized when used (`GraphConfig::sanitized`). Other sections are not.
-- **External `_config.yaml` edits are not reloaded** into the in-memory book config, so the next save overwrites them (pre-existing).
 - **No Settings UI for these config sections:** `book_render` (including `max_list_nesting_depth`), `graph`, `overlap`, `placement`, `import_duplicates`, `passages`, `external_change_watcher`, `first_embedding_debounce_seconds` (device policy), the `unify` routing slot, and the LLM local job timeout and input caps.
 - **Untuned thresholds.** `search.related_minimum_similarity` (0.3) and the import `minimum_semantic_similarity` (0.85) are guesses. Tune both on a real book.
 
@@ -237,3 +222,23 @@ What the 2026-12-06 plan run (WU1-WU26) left open. Paths use the same prefixes a
 - **Category-mean placement** for suggestions, and the missing count includes notes with no text.
 - **Overlap banner refetches only on the note's own embed**, and passage numbering uses the raw body.
 - **The dismissal resurrection risk** through sync conflicts (see above).
+
+# OPEN AFTER THE 2026-12-07 HARDENING BRANCH
+Items the serene-wall work units (WU1-WU16) left open. Paths use the same prefixes as above.
+
+## Sync and deletion guard
+- **Copied notebook folders share a `book_id`**, so they share one cloud folder (marker lookup by `book_id`), and the config `expected_book_id` check cannot tell them apart.
+- **An open-time mass-deletion refusal has no dialog path.** Background and manual passes raise `MassDeletionDialog`; a refusal during open does not. `sync_to_folder` still has no UI caller.
+- **The legacy managed engine deletes without the guard**: `sync/managed_embeddings.rs` deletes are unguarded, and `delete_cloud_book_prefix` runs unconditionally after a pass.
+- **Provider contract is undocumented:** a listing must reflect the provider's successful writes, otherwise the engine's recorded copy becomes `DeleteLocal` to the sync trash. Conflict copies now propagate deletions both ways; more copy tests wanted.
+- **NFS-style attribute caching** can serve a stale mtime, size or inode in the folder change token (dev:inode:ctime plus the racy-mtime window, `sync/folder_remote_files.rs`), so a changed file may look unchanged for a while.
+- **The share check for a restored sidecar is presence-only** (legacy peer ids can collide with a pre-WU8 peer).
+- **A sync-owned directory (`_crdt/`) that is itself a symlink to outside the book** is not contained.
+
+## Tables and notes
+- **`delete_note` leaves `{id}.csv` behind** for a table note.
+- **USER DECISION PENDING: locked tables.** Grid edits on a lifecycle- or PIN-locked table bypass the proposal flow, and a locked table's source-text drafts never resurface in the grid.
+- **`update_note`'s no-op is unreachable when the slug drifts**, and clean saves do not stamp `markdown_version`. An unedited save still writes fix-ups (inline `#tag` not in categories, slug mismatch).
+
+## Embeddings
+- **`embeddings/hashing.rs` uses `DefaultHasher`** (`token_hash`, line 38) for token hashes. std does not promise its output across Rust versions, so hashing-embedder vectors can change after a toolchain bump. Use a fixed hash (the Loro peer code uses SHA-256) if any persisted vector depends on it.
