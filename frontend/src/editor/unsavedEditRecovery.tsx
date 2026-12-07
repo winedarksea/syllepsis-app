@@ -6,6 +6,7 @@
 
 import { create } from 'zustand';
 import { useStore } from '../lib/store';
+import { requestConfirmation } from '../lib/confirmDialogStore';
 import './UnsavedEditNotice.css';
 
 export interface UnsavedEditRecovery {
@@ -56,10 +57,13 @@ export function UnsavedEditNotice() {
           <div className="unsaved-edit-notice-actions">
             <button onClick={() => openEditor(recovery.noteId, 'edit')}>Open to restore</button>
             <button
-              onClick={() => {
-                if (window.confirm('Discard the unsaved changes? This cannot be undone.')) {
-                  discardRecovery(recovery.noteId);
-                }
+              onClick={async () => {
+                const confirmed = await requestConfirmation({
+                  message: 'Discard the unsaved changes? This cannot be undone.',
+                  confirmLabel: 'Discard',
+                  destructive: true,
+                });
+                if (confirmed) discardRecovery(recovery.noteId);
               }}
             >
               Discard

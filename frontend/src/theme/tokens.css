@@ -62,4 +62,7 @@
   --z-book-narrow-toc: 26;
   --z-llm-job-history-panel: 88;
   --z-llm-job-tray: 90;
+  /* In-app confirm/prompt (components/ConfirmDialog): raised from inside editor dialogs and the
+     mobile drawer, so it sits above them; the PIN modal (1000) still covers it when the book locks. */
+  --z-confirm-dialog: 500;
 }

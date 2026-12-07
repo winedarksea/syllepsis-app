@@ -7,7 +7,7 @@ interface DuplicateHintProps {
   onUntick: () => void;
   /** Opening a note leaves the view and drops the preview: true when nothing is lost or the
    * user agreed (the view's discard-edits guard). */
-  confirmLeavePreview: () => boolean;
+  confirmLeavePreview: () => Promise<boolean>;
 }
 
 function matchExplanation(match: ImportDuplicateMatch): string {
@@ -26,8 +26,8 @@ export function DuplicateHint({ matches, accepted, onUntick, confirmLeavePreview
   const openEditor = useStore((state) => state.openEditor);
   if (matches.length === 0) return null;
 
-  const openMatch = (noteId: string) => {
-    if (!confirmLeavePreview()) return;
+  const openMatch = async (noteId: string) => {
+    if (!(await confirmLeavePreview())) return;
     openEditor(noteId);
   };
 

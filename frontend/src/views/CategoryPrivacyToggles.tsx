@@ -4,6 +4,7 @@
 // own command rather than through the category editor's Save.
 import { useState } from 'react';
 import { api } from '../lib/api';
+import { requestConfirmation } from '../lib/confirmDialogStore';
 import { hideTaggedNotesConfirmMessage } from '../lib/categoryPrivacyText';
 import type { Category } from '../types';
 
@@ -31,7 +32,11 @@ export function CategoryPrivacyToggles({ cat, onChanged }: { cat: Category; onCh
   const toggleHideTaggedNotes = (hide: boolean) => run(async () => {
     if (hide) {
       const noteCount = await api.categoryTaggedNoteCount(cat.name);
-      if (!window.confirm(hideTaggedNotesConfirmMessage(cat.name, noteCount))) return false;
+      const confirmed = await requestConfirmation({
+        message: hideTaggedNotesConfirmMessage(cat.name, noteCount),
+        confirmLabel: 'Hide notes',
+      });
+      if (!confirmed) return false;
     }
     await api.setCategoryHideTaggedNotes(cat.name, hide);
     return true;

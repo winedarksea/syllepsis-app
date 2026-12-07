@@ -20,7 +20,7 @@ interface PreviewItemCardProps {
   /** Existing notes this item may repeat (informational; nothing is unticked automatically). */
   duplicateMatches: ImportDuplicateMatch[];
   /** The view's discard-edits guard, asked before a duplicate's open link leaves the view. */
-  confirmLeavePreview: () => boolean;
+  confirmLeavePreview: () => Promise<boolean>;
   onChange: (patch: Partial<EditableImportItem>) => void;
   onRemove: () => void;
 }

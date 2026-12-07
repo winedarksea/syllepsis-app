@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { StyleCardsView } from './StyleCardsView';
+import { answerConfirmDialog, queryConfirmDialog, renderConfirmDialogHost } from '../components/confirmDialogTestHelpers';
 import type { StyleCard } from '../types';
 
 const apiMocks = vi.hoisted(() => ({
@@ -35,13 +36,14 @@ function nameInput(): HTMLInputElement {
 
 async function openCardForEditing(cardName: string) {
   fireEvent.click(await screen.findByRole('button', { name: new RegExp(cardName) }));
-  fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
 }
 
 beforeEach(() => {
   apiMocks.listStyleCards.mockResolvedValue([userCard('user-a', 'Card A'), userCard('user-b', 'Card B')]);
   apiMocks.saveStyleCard.mockImplementation(async (card: StyleCard) => ({ ...card, id: card.id || 'user-new' }));
   apiMocks.deleteStyleCard.mockResolvedValue(undefined);
+  renderConfirmDialogHost();
 });
 
 afterEach(() => {
@@ -52,16 +54,15 @@ afterEach(() => {
 
 describe('StyleCardsView editor', () => {
   it('+ New while editing card A opens a blank card instead of overwriting card A', async () => {
-    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
     render(<StyleCardsView />);
 
     await openCardForEditing('Card A');
     fireEvent.change(nameInput(), { target: { value: 'Card A edited' } });
     fireEvent.click(screen.getByRole('button', { name: '+ New' }));
 
-    expect(confirmSpy).toHaveBeenCalledTimes(1);
+    expect(await answerConfirmDialog(true)).toBe('Discard unsaved changes to this style card?');
+    expect(await screen.findByText('New style card')).toBeTruthy();
     expect(nameInput().value).toBe('');
-    expect(screen.getByText('New style card')).toBeTruthy();
 
     fireEvent.change(nameInput(), { target: { value: 'Fresh' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
@@ -71,39 +72,36 @@ describe('StyleCardsView editor', () => {
   });
 
   it('switching to another card with unsaved edits keeps the editor when the user declines', async () => {
-    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false);
     render(<StyleCardsView />);
 
     await openCardForEditing('Card A');
     fireEvent.change(nameInput(), { target: { value: 'Card A edited' } });
     fireEvent.click(screen.getByRole('button', { name: /Card B/ }));
 
-    expect(confirmSpy).toHaveBeenCalledTimes(1);
+    await answerConfirmDialog(false);
     expect(nameInput().value).toBe('Card A edited');
     expect(apiMocks.saveStyleCard).not.toHaveBeenCalled();
   });
 
   it('switching to another card with unsaved edits discards the draft when the user confirms', async () => {
-    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
     render(<StyleCardsView />);
 
     await openCardForEditing('Card A');
     fireEvent.change(nameInput(), { target: { value: 'Card A edited' } });
     fireEvent.click(screen.getByRole('button', { name: /Card B/ }));
 
-    expect(confirmSpy).toHaveBeenCalledTimes(1);
+    await answerConfirmDialog(true);
+    expect(await screen.findByRole('heading', { name: 'Card B' })).toBeTruthy();
     expect(screen.queryByPlaceholderText(NAME_PLACEHOLDER)).toBeNull();
-    expect(screen.getByRole('heading', { name: 'Card B' })).toBeTruthy();
   });
 
   it('switching cards without edits does not prompt', async () => {
-    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
     render(<StyleCardsView />);
 
     await openCardForEditing('Card A');
     fireEvent.click(screen.getByRole('button', { name: /Card B/ }));
 
-    expect(confirmSpy).not.toHaveBeenCalled();
-    expect(screen.getByRole('heading', { name: 'Card B' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Card B' })).toBeTruthy();
+    expect(queryConfirmDialog()).toBeNull();
   });
 });

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MergePreviewDialog } from './MergePreviewDialog';
 import { useMergePreviewDraftStore } from './mergePreviewDraftStore';
 import { unlockedNote } from '../../editor/editorTestFixtures';
+import { answerConfirmDialog, renderConfirmDialogHost } from '../../components/confirmDialogTestHelpers';
 import type { MergeCommitRequest, MergeDraft, MergeNotesRequest, MergeNotesResult } from '../../types';
 
 const mocks = vi.hoisted(() => ({
@@ -65,6 +66,7 @@ async function bodyEditor(): Promise<HTMLTextAreaElement> {
 }
 
 beforeEach(() => {
+  renderConfirmDialogHost();
   mocks.prepareMerge.mockResolvedValue(mergeDraft());
   mocks.commitMerge.mockResolvedValue(mergeResult());
 });
@@ -239,7 +241,6 @@ describe('MergePreviewDialog', () => {
   });
 
   it('is a real modal: background inert, Escape asks before discarding edits', async () => {
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
     const { onClose } = renderPreview();
     fireEvent.change(await bodyEditor(), { target: { value: 'edited' } });
     const dialog = screen.getByRole('dialog', { name: 'Merge preview' });
@@ -248,12 +249,12 @@ describe('MergePreviewDialog', () => {
     for (const element of background) expect(element.hasAttribute('inert')).toBe(true);
 
     fireEvent.keyDown(dialog, { key: 'Escape' });
-    expect(confirm).toHaveBeenCalledWith('Discard your edits to the merged text?');
+    expect(await answerConfirmDialog(false)).toBe('Discard your edits to the merged text?');
     expect(onClose).not.toHaveBeenCalled();
 
-    confirm.mockReturnValue(true);
     fireEvent.keyDown(screen.getByLabelText('Merged body'), { key: 'Escape' });
-    expect(onClose).toHaveBeenCalledTimes(1);
+    await answerConfirmDialog(true);
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
   });
 
   it('restores edits after being unmounted by navigation, and forgets them on commit', async () => {
@@ -272,12 +273,11 @@ describe('MergePreviewDialog', () => {
   });
 
   it('asks before closing over edits', async () => {
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
     const { onClose } = renderPreview();
     fireEvent.change(await bodyEditor(), { target: { value: 'edited' } });
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
 
-    expect(confirm).toHaveBeenCalled();
+    await answerConfirmDialog(false);
     expect(onClose).not.toHaveBeenCalled();
   });
 

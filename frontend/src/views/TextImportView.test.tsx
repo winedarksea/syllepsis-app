@@ -16,6 +16,7 @@ import {
   stubInMemoryLocalStorage,
   stubTextImportApiDefaults,
 } from './text-import/textImportTestFixtures';
+import { answerConfirmDialog, queryConfirmDialog, renderConfirmDialogHost } from '../components/confirmDialogTestHelpers';
 
 const apiMocks = vi.hoisted(() => ({
   listNotes: vi.fn(),
@@ -237,15 +238,15 @@ describe('TextImportView', () => {
   });
 
   it('asks before a re-run preview discards edits, and only when there are edits', async () => {
-    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    renderConfirmDialogHost();
     render(<TextImportView />);
     await previewText(['Alpha', 'Beta']);
     await previewText(['Alpha', 'Beta']);
-    expect(confirmSpy).not.toHaveBeenCalled();
+    expect(queryConfirmDialog()).toBeNull();
 
     fireEvent.click(screen.getAllByTitle('Remove from import')[0]);
     fireEvent.click(screen.getByRole('button', { name: /Preview import/ }));
-    expect(confirmSpy).toHaveBeenCalledTimes(1);
+    await answerConfirmDialog(false);
     expect(apiMocks.previewTextImport).toHaveBeenCalledTimes(2);
     expect(screen.getByText('1 note ready.', { exact: false })).toBeTruthy();
   });

@@ -7,6 +7,7 @@ import { resolveThemeVars, resolveThemeStyle } from './theme/themes';
 import { BookPicker } from './BookPicker';
 import { Workspace } from './Workspace';
 import { DismissibleErrorBanner } from './workspaceBanners';
+import { ConfirmDialogHost } from './components/ConfirmDialog';
 import './App.css';
 
 export default function App() {
@@ -63,6 +64,8 @@ export default function App() {
       {/* Keyed by path so swapping books (import-as-book) remounts every per-book component:
           load-issues banner, Sidebar sync provider, LLM job tray, PIN status. */}
       {book ? <Workspace key={book.path} /> : <BookPicker />}
+      {/* Outside the keyed Workspace so confirmations work on the BookPicker too. */}
+      <ConfirmDialogHost />
     </div>
   );
 }

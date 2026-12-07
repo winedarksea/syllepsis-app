@@ -4,6 +4,7 @@
 
 import { useState } from 'react';
 import { api } from '../../lib/api';
+import { requestConfirmation } from '../../lib/confirmDialogStore';
 import type { ForgetSyncStateReport } from '../../types';
 
 function forgetSyncStateConfirmMessage(displayName: string): string {
@@ -35,7 +36,12 @@ export function ForgetSyncStateButton({ provider, displayName, onError, onForgot
   const [feedback, setFeedback] = useState<string | null>(null);
 
   const forget = async () => {
-    if (!window.confirm(forgetSyncStateConfirmMessage(displayName))) return;
+    const confirmed = await requestConfirmation({
+      message: forgetSyncStateConfirmMessage(displayName),
+      confirmLabel: 'Forget sync state',
+      destructive: true,
+    });
+    if (!confirmed) return;
     setBusy(true);
     setFeedback(null);
     try {

@@ -9,6 +9,7 @@ import { createPortal } from 'react-dom';
 import { Icon } from '../../components/Icon';
 import { useModalDialog } from '../../components/useModalDialog';
 import { api } from '../../lib/api';
+import { requestConfirmation } from '../../lib/confirmDialogStore';
 import { mergeNoteLabel } from '../../editor/mergeCandidateRanking';
 import type { MergeDraft, MergeNotesRequest, MergeNotesResult, NoteDto } from '../../types';
 import {
@@ -198,10 +199,13 @@ export function MergePreviewDialog({
   const busy = phase === 'loading' || phase === 'committing';
   // Closing is refused only mid-commit (its result must be shown); a late prepare result after a
   // close is ignored.
-  const requestClose = useCallback(() => {
+  const requestClose = useCallback(async () => {
     if (phase === 'committing') return;
     const hasEdits = phase === 'editing' && draft && edited && hasEditsBeyondDraft(draft, edited);
-    if (hasEdits && !window.confirm(DISCARD_MERGE_EDITS_MESSAGE)) return;
+    if (hasEdits) {
+      const confirmed = await requestConfirmation({ message: DISCARD_MERGE_EDITS_MESSAGE, confirmLabel: 'Discard', destructive: true });
+      if (!confirmed) return;
+    }
     clearPendingMergePreview(request.target_note_id);
     onClose();
   }, [clearPendingMergePreview, draft, edited, onClose, phase, request.target_note_id]);

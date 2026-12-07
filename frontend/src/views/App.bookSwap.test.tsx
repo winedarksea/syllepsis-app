@@ -9,6 +9,7 @@ import App from '../App';
 import { useStore } from '../lib/store';
 import { usePinLockStore } from '../lib/pinLock';
 import type { BookInfo, NoteLoadIssue, PinLockStatus } from '../types';
+import { answerTextInputDialog } from '../components/confirmDialogTestHelpers';
 
 const dialogMocks = vi.hoisted(() => ({ openDialog: vi.fn(), saveDialog: vi.fn(), ask: vi.fn() }));
 const mountCounts = vi.hoisted(() => ({ sidebar: 0, llmJobTray: 0 }));
@@ -152,11 +153,11 @@ describe('swapping the open book', () => {
     dialogMocks.openDialog
       .mockResolvedValueOnce('/packs/b.synpack.json')
       .mockResolvedValueOnce('/books');
-    vi.spyOn(window, 'prompt').mockReturnValue('Book B');
 
     fireEvent.click(screen.getByRole('button', { name: 'Import' }));
     fireEvent.click(screen.getByRole('button', { name: /choose pack file/i }));
     fireEvent.click(await screen.findByRole('button', { name: /create new book from this pack/i }));
+    expect(await answerTextInputDialog('Book B')).toBe('Name for the new book:');
 
     await screen.findByText(/b\/broken\.md/);
     expect(useStore.getState().book?.path).toBe(bookB.path);

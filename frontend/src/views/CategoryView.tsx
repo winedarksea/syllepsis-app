@@ -5,6 +5,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../lib/api';
+import { requestConfirmation } from '../lib/confirmDialogStore';
 import { displayTitle } from '../lib/utils';
 import { useStore } from '../lib/store';
 import { Icon } from '../components/Icon';
@@ -151,9 +152,12 @@ export function CategoryView() {
 
   const handleDelete = useCallback(async () => {
     if (!activeCategory || notes.length > 0 || hiddenNoteCount > 0 || deleting) return;
-    if (!window.confirm(`Delete the empty category #${activeCategory}? This cannot be undone.`)) {
-      return;
-    }
+    const confirmed = await requestConfirmation({
+      message: `Delete the empty category #${activeCategory}? This cannot be undone.`,
+      confirmLabel: 'Delete category',
+      destructive: true,
+    });
+    if (!confirmed) return;
     setDeleting(true);
     setError(null);
     try {

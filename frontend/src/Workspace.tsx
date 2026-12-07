@@ -31,6 +31,7 @@ import { UnsavedEditNotice } from './editor/unsavedEditRecovery';
 import { WorkspaceNoticeBanner } from './WorkspaceNoticeBanner';
 import { DismissibleErrorBanner, NoteLoadIssuesBanner } from './workspaceBanners';
 import { usePinLockStore, startPinLockListener } from './lib/pinLock';
+import { useConfirmDialogStore } from './lib/confirmDialogStore';
 import { useNotesChangedExternally } from './lib/useNotesChangedExternally';
 import { useGitExclusionRefreshFailed } from './lib/useGitExclusionRefreshFailed';
 import type { ClassificationKind, ObjectType } from './types';
@@ -68,6 +69,10 @@ export function Workspace() {
       if (usePinLockStore.getState().modalOpen) usePinLockStore.getState().resolveModal(false);
     };
   }, [refreshPinLock]);
+
+  // A confirmation raised in this book (delete note, delete category, ...) must not be answered
+  // after the book closed: accepting it then would act on whatever is open next.
+  useEffect(() => () => useConfirmDialogStore.getState().cancelAllPendingRequests(), []);
 
   // Refresh sidebar data on view change (i.e. when returning from the editor). Entering the
   // editor itself can't have changed anything yet, so skip the redundant fetch on that

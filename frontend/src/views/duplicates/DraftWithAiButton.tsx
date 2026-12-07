@@ -8,6 +8,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../../lib/api';
+import { requestConfirmation } from '../../lib/confirmDialogStore';
 import type { LlmRouteStatus, MergeUnifyJobResult } from '../../types';
 import type { MergeBodyControls } from './MergePreviewDialog';
 
@@ -65,13 +66,16 @@ export function DraftWithAiButton({ controls }: { controls: MergeBodyControls })
     if (jobId) api.discardMergeUnifyJob(jobId).catch(() => undefined);
   }, []);
 
-  const applyDraft = useCallback((draftBody: string) => {
+  const applyDraft = useCallback(async (draftBody: string) => {
     const currentBody = editedBodyRef.current;
     if (currentBody === draftBody) return;
     const userEditedBody = currentBody !== draft.body;
-    if (userEditedBody && !window.confirm(REPLACE_EDITED_BODY_MESSAGE)) {
-      setNotice(DECLINED_DRAFT_NOTICE);
-      return;
+    if (userEditedBody) {
+      const confirmed = await requestConfirmation({ message: REPLACE_EDITED_BODY_MESSAGE, confirmLabel: 'Replace', destructive: true });
+      if (!confirmed) {
+        setNotice(DECLINED_DRAFT_NOTICE);
+        return;
+      }
     }
     setPreviousBody(currentBody);
     setAppliedDraftBody(draftBody);
@@ -103,7 +107,7 @@ export function DraftWithAiButton({ controls }: { controls: MergeBodyControls })
         job = next;
       }
       if (job.status === 'complete' && job.draft_body !== null) {
-        applyDraft(job.draft_body);
+        await applyDraft(job.draft_body);
         if (job.truncated) setNotice(TRUNCATED_DRAFT_NOTICE);
       } else if (job.status === 'failed') {
         setErrorMessage(job.error ?? 'The AI draft failed.');
@@ -127,10 +131,13 @@ export function DraftWithAiButton({ controls }: { controls: MergeBodyControls })
     if (jobId) api.discardMergeUnifyJob(jobId).catch((cancelError) => setErrorMessage(String(cancelError)));
   };
 
-  const restorePreviousBody = () => {
+  const restorePreviousBody = async () => {
     if (previousBody === null) return;
     const editedSinceDraft = editedBodyRef.current !== appliedDraftBody;
-    if (editedSinceDraft && !window.confirm(RESTORE_OVER_EDITS_MESSAGE)) return;
+    if (editedSinceDraft) {
+      const confirmed = await requestConfirmation({ message: RESTORE_OVER_EDITS_MESSAGE, confirmLabel: 'Restore', destructive: true });
+      if (!confirmed) return;
+    }
     replaceEditedBody(previousBody);
     setPreviousBody(null);
     setAppliedDraftBody(null);

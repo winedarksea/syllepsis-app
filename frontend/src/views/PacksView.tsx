@@ -4,6 +4,7 @@
 import { useCallback, useMemo, useState } from 'react';
 import { open as openDialog, save as saveDialog } from '@tauri-apps/plugin-dialog';
 import { api } from '../lib/api';
+import { requestTextInput } from '../lib/confirmDialogStore';
 import { useStore } from '../lib/store';
 import { PageHeader } from '../components/PageHeader';
 import { usePinLockStore, isPinRequiredError } from '../lib/pinLock';
@@ -253,7 +254,11 @@ function ImportPanel({ localCategories, onNotice, onError }: PanelProps & { loca
     const parentDir = platformBooksFolder
       ?? await openDialog({ directory: true, title: 'Choose folder for new book' });
     if (!parentDir || typeof parentDir !== 'string') return;
-    const bookName = prompt('Name for the new book:', preview.manifest.name);
+    const bookName = await requestTextInput({
+      message: 'Name for the new book:',
+      defaultValue: preview.manifest.name,
+      confirmLabel: 'Create book',
+    });
     if (!bookName?.trim()) return;
     setBusy(true);
     try {

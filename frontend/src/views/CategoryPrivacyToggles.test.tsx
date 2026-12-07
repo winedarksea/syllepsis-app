@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CategoryPrivacyToggles } from './CategoryPrivacyToggles';
+import { answerConfirmDialog, queryConfirmDialog, renderConfirmDialogHost } from '../components/confirmDialogTestHelpers';
 import { hideTaggedNotesConfirmMessage } from '../lib/categoryPrivacyText';
 import { HiddenByCategoryBadge } from '../components/HiddenByCategoryBadge';
 import type { Category } from '../types';
@@ -19,6 +20,7 @@ beforeEach(() => {
   apiMocks.setCategoryHidden.mockResolvedValue(undefined);
   apiMocks.setCategoryHideTaggedNotes.mockResolvedValue(undefined);
   apiMocks.categoryTaggedNoteCount.mockResolvedValue(7);
+  renderConfirmDialogHost();
 });
 
 afterEach(() => {
@@ -31,25 +33,25 @@ const hideNotesBox = () => screen.getByRole('checkbox', { name: /Hide notes tagg
 
 describe('CategoryPrivacyToggles', () => {
   it('confirms with the tagged note count before hiding notes', async () => {
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
     const onChanged = vi.fn().mockResolvedValue(undefined);
     render(<CategoryPrivacyToggles cat={journal} onChanged={onChanged} />);
 
     fireEvent.click(hideNotesBox());
 
+    const message = await answerConfirmDialog(true);
     await waitFor(() => expect(apiMocks.setCategoryHideTaggedNotes).toHaveBeenCalledWith('journal', true));
     expect(apiMocks.categoryTaggedNoteCount).toHaveBeenCalledWith('journal');
-    expect(confirm).toHaveBeenCalledWith(hideTaggedNotesConfirmMessage('journal', 7));
-    expect(confirm.mock.calls[0][0]).toContain('7 notes');
+    expect(message).toBe(hideTaggedNotesConfirmMessage('journal', 7));
+    expect(message).toContain('7 notes');
     expect(onChanged).toHaveBeenCalledTimes(1);
   });
 
   it('changes nothing when the confirm dialog is cancelled', async () => {
-    vi.spyOn(window, 'confirm').mockReturnValue(false);
     const onChanged = vi.fn().mockResolvedValue(undefined);
     render(<CategoryPrivacyToggles cat={journal} onChanged={onChanged} />);
 
     fireEvent.click(hideNotesBox());
+    await answerConfirmDialog(false);
 
     await waitFor(() => expect(apiMocks.categoryTaggedNoteCount).toHaveBeenCalled());
     await waitFor(() => expect((hideNotesBox() as HTMLInputElement).disabled).toBe(false));
@@ -58,7 +60,6 @@ describe('CategoryPrivacyToggles', () => {
   });
 
   it('shows tagged notes again without a confirm, and hides the category alone on its own toggle', async () => {
-    const confirm = vi.spyOn(window, 'confirm');
     const onChanged = vi.fn().mockResolvedValue(undefined);
     render(<CategoryPrivacyToggles cat={{ ...journal, hide_tagged_notes: true }} onChanged={onChanged} />);
 
@@ -67,7 +68,7 @@ describe('CategoryPrivacyToggles', () => {
 
     fireEvent.click(screen.getByRole('checkbox', { name: /Hide this category/ }));
     await waitFor(() => expect(apiMocks.setCategoryHidden).toHaveBeenCalledWith('journal', true));
-    expect(confirm).not.toHaveBeenCalled();
+    expect(queryConfirmDialog()).toBeNull();
     expect(apiMocks.setCategoryHideTaggedNotes).toHaveBeenCalledTimes(1);
   });
 });

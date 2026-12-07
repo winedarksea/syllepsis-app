@@ -1,0 +1,76 @@
+/* Follows the MassDeletionDialog panel look; sized to fit a 384px-wide phone with padding. */
+.confirm-dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-confirm-dialog);
+  display: grid;
+  place-items: center;
+  padding: var(--sp-4);
+  background: var(--color-backdrop, rgba(0, 0, 0, 0.36));
+}
+
+.confirm-dialog-panel {
+  width: min(420px, 100%);
+  max-height: 80vh;
+  overflow: auto;
+  display: grid;
+  gap: var(--sp-4);
+  margin: 0;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  padding: var(--sp-5);
+  box-shadow: var(--shadow-lg, 0 18px 60px rgba(0, 0, 0, 0.24));
+}
+
+.confirm-dialog-panel:focus {
+  outline: none;
+}
+
+.confirm-dialog-destructive {
+  border-top: 3px solid var(--color-error);
+}
+
+/* pre-line: some messages carry deliberate line breaks (forget sync state). */
+.confirm-dialog-message {
+  margin: 0;
+  font-size: var(--font-size-base);
+  line-height: var(--line-height-base);
+  color: var(--color-text);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.confirm-dialog-text-input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: var(--sp-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg);
+  color: var(--color-text);
+  font-size: var(--font-size-base);
+}
+
+.confirm-dialog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--sp-2);
+}
+
+.confirm-dialog-actions button {
+  font-size: var(--font-size-sm);
+  padding: var(--sp-2) var(--sp-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+  cursor: pointer;
+}
+
+.confirm-dialog-destructive .confirm-dialog-accept {
+  color: var(--color-text-inverse);
+  background: var(--color-error);
+  border-color: var(--color-error);
+}

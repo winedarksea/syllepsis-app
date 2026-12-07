@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { open as openDialog } from '@tauri-apps/plugin-dialog';
 import { api } from '../lib/api';
+import { requestConfirmation } from '../lib/confirmDialogStore';
 import { useStore } from '../lib/store';
 import { Icon } from '../components/Icon';
 import { PageHeader } from '../components/PageHeader';
@@ -95,7 +96,12 @@ export function WorldView() {
         setError(`Cannot delete ${selectedWorld.display_name}: ${references} saved location reference(s) still use it.`);
         return;
       }
-      if (!window.confirm(`Delete world “${selectedWorld.display_name}”? The image object will be kept.`)) return;
+      const confirmed = await requestConfirmation({
+        message: `Delete world “${selectedWorld.display_name}”? The image object will be kept.`,
+        confirmLabel: 'Delete world',
+        destructive: true,
+      });
+      if (!confirmed) return;
       await api.deleteWorld(selectedWorld.id);
       setActiveWorld('earth');
       await reloadWorlds('earth');

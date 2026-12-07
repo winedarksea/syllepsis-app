@@ -70,6 +70,7 @@ import { useNotesChangedExternally } from '../lib/useNotesChangedExternally';
 import { storedNoteDiffersFromBaselines } from './externalNoteChange';
 import { applyPersistedPlacement, type PersistedPlacement } from './persistedPlacement';
 import { consumeOwnNoteUpdate } from '../lib/ownNoteUpdates';
+import { requestConfirmation } from '../lib/confirmDialogStore';
 import './Editor.css';
 
 const NO_NEIGHBORS: NoteNeighbors = { previous: null, next: null };
@@ -890,7 +891,7 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
     const message = isImageObject
       ? 'Delete this image object and its tracked asset now? This cannot be undone.'
       : 'Move this note to trash? It will be permanently removed after the configured deletion delay.';
-    if (!window.confirm(message)) return;
+    if (!(await requestConfirmation({ message, confirmLabel: isImageObject ? 'Delete' : 'Move to trash', destructive: true }))) return;
     try {
       if (isImageObject) {
         await api.deleteImageObjectNow(noteId);
@@ -1400,8 +1401,13 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
           )}
           <button
             type="button"
-            onClick={() => {
-              if (window.confirm('Discard the unsaved changes? This cannot be undone.')) discardRecovery(noteId);
+            onClick={async () => {
+              const confirmed = await requestConfirmation({
+                message: 'Discard the unsaved changes? This cannot be undone.',
+                confirmLabel: 'Discard',
+                destructive: true,
+              });
+              if (confirmed) discardRecovery(noteId);
             }}
           >
             Discard

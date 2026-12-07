@@ -9,6 +9,7 @@ import type { ImportDuplicateCheckItem, ImportDuplicateCheckReport } from '../ty
 import { DUPLICATE_CHECK_PAGE_SIZE, useImportDuplicateCheck } from './text-import/useImportDuplicateCheck';
 import { toEditableImportItems } from './text-import/previewItemKeys';
 import { preview, stubInMemoryLocalStorage, stubTextImportApiDefaults } from './text-import/textImportTestFixtures';
+import { answerConfirmDialog, queryConfirmDialog, renderConfirmDialogHost } from '../components/confirmDialogTestHelpers';
 
 const apiMocks = vi.hoisted(() => ({
   listNotes: vi.fn(),
@@ -95,19 +96,19 @@ describe('TextImportView duplicate check', () => {
 
   it('opens the matching note at once, and asks first only when the preview has edits', async () => {
     apiMocks.checkTextImportDuplicates.mockImplementation(reportMatching('Alpha body'));
-    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    renderConfirmDialogHost();
     render(<TextImportView />);
     await previewText(['Alpha', 'Beta']);
     const link = await screen.findByRole('button', { name: 'Long note' });
 
     fireEvent.click(link);
-    expect(confirmSpy).not.toHaveBeenCalled();
-    expect(openEditor).toHaveBeenCalledWith('note-long-01');
+    await waitFor(() => expect(openEditor).toHaveBeenCalledWith('note-long-01'));
+    expect(queryConfirmDialog()).toBeNull();
 
     openEditor.mockClear();
     fireEvent.click(screen.getAllByTitle('Remove from import')[1]);
     fireEvent.click(screen.getByRole('button', { name: 'Long note' }));
-    expect(confirmSpy).toHaveBeenCalledTimes(1);
+    await answerConfirmDialog(false);
     expect(openEditor).not.toHaveBeenCalled();
   });
 

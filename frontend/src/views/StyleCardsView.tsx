@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../lib/api';
+import { requestConfirmation } from '../lib/confirmDialogStore';
 import type { StyleCard, StyleVerbosity, StylePerspective, StyleReadingLevel, StyleVoice } from '../types';
 import './StyleCardsView.css';
 import { SidebarMenuButton } from '../components/PageHeader';
@@ -284,11 +285,15 @@ export function StyleCardsView() {
   }, []);
 
   // Switching away from the editor discards its draft, so confirm first when there is one.
-  const canLeaveEditorWithoutLosingChanges = () =>
-    !editorHasUnsavedChanges || window.confirm('Discard unsaved changes to this style card?');
+  const canLeaveEditorWithoutLosingChanges = async () =>
+    !editorHasUnsavedChanges || requestConfirmation({
+      message: 'Discard unsaved changes to this style card?',
+      confirmLabel: 'Discard',
+      destructive: true,
+    });
 
-  const selectCard = (id: string) => {
-    if (!canLeaveEditorWithoutLosingChanges()) return;
+  const selectCard = async (id: string) => {
+    if (!(await canLeaveEditorWithoutLosingChanges())) return;
     setSelected(id);
     setEditing(null);
   };
@@ -313,7 +318,7 @@ export function StyleCardsView() {
   }, [load]);
 
   const handleDelete = useCallback(async (id: string) => {
-    if (!window.confirm('Delete this style card?')) return;
+    if (!(await requestConfirmation({ message: 'Delete this style card?', confirmLabel: 'Delete', destructive: true }))) return;
     try {
       await api.deleteStyleCard(id);
       setCards((prev) => prev.filter((c) => c.id !== id));
@@ -344,8 +349,8 @@ export function StyleCardsView() {
           <h2 className="sc-sidebar-title">Style Cards</h2>
           <button
             className="sc-new-btn"
-            onClick={() => {
-              if (!canLeaveEditorWithoutLosingChanges()) return;
+            onClick={async () => {
+              if (!(await canLeaveEditorWithoutLosingChanges())) return;
               openEditor(blankCard());
               setSelected(null);
             }}

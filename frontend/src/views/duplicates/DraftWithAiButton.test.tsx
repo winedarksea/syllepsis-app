@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   DraftWithAiButton, MERGE_UNIFY_POLL_INTERVAL_MS, REPLACE_EDITED_BODY_MESSAGE, RESTORE_OVER_EDITS_MESSAGE,
 } from './DraftWithAiButton';
+import { answerConfirmDialog, queryConfirmDialog, renderConfirmDialogHost } from '../../components/confirmDialogTestHelpers';
 import type { LlmRouteStatus, MergeDraft, MergeUnifyJobRequest, MergeUnifyJobResult } from '../../types';
 
 const mocks = vi.hoisted(() => ({
@@ -67,6 +68,7 @@ beforeEach(() => {
   mocks.enqueueMergeUnifyJob.mockResolvedValue(job());
   mocks.getMergeUnifyJob.mockResolvedValue(job());
   mocks.discardMergeUnifyJob.mockResolvedValue(undefined);
+  renderConfirmDialogHost();
 });
 
 afterEach(() => {
@@ -78,44 +80,41 @@ afterEach(() => {
 
 describe('DraftWithAiButton', () => {
   it('fills an unedited body with the draft, forgets the job, and can restore the proposal', async () => {
-    const confirm = vi.spyOn(window, 'confirm');
     render(<Harness />);
 
     fireEvent.click(screen.getByRole('button', { name: 'Draft with AI' }));
 
     await waitFor(() => expect(bodyText()).toBe(AI_BODY));
     expect(mocks.enqueueMergeUnifyJob).toHaveBeenCalledWith({ target_note_id: 'target', source_note_ids: ['source'] });
-    expect(confirm).not.toHaveBeenCalled();
+    expect(queryConfirmDialog()).toBeNull();
     expect(mocks.discardMergeUnifyJob).toHaveBeenCalledWith('job-1');
 
     fireEvent.click(screen.getByRole('button', { name: 'Restore previous body' }));
-    expect(bodyText()).toBe(PROPOSED_BODY);
+    await waitFor(() => expect(bodyText()).toBe(PROPOSED_BODY));
   });
 
   it('asks before replacing an edited body and keeps the edits when declined', async () => {
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
     render(<Harness initialBody="my careful edits" />);
 
     fireEvent.click(screen.getByRole('button', { name: 'Draft with AI' }));
 
+    expect(await answerConfirmDialog(false)).toBe(REPLACE_EDITED_BODY_MESSAGE);
     await screen.findByText('AI draft discarded; your text was kept.');
-    expect(confirm).toHaveBeenCalledWith(REPLACE_EDITED_BODY_MESSAGE);
     expect(bodyText()).toBe('my careful edits');
   });
 
   it('keeps the replaced edits one click away when the user accepts the draft', async () => {
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
     render(<Harness initialBody="my careful edits" />);
 
     fireEvent.click(screen.getByRole('button', { name: 'Draft with AI' }));
 
+    await answerConfirmDialog(true);
     await waitFor(() => expect(bodyText()).toBe(AI_BODY));
     fireEvent.click(screen.getByRole('button', { name: 'Restore previous body' }));
-    expect(bodyText()).toBe('my careful edits');
+    await waitFor(() => expect(bodyText()).toBe('my careful edits'));
   });
 
   it('asks before restoring over edits made after the draft, and keeps them when declined', async () => {
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
     render(<Harness />);
     fireEvent.click(screen.getByRole('button', { name: 'Draft with AI' }));
     await waitFor(() => expect(bodyText()).toBe(AI_BODY));
@@ -123,16 +122,15 @@ describe('DraftWithAiButton', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Restore previous body' }));
 
-    expect(confirm).toHaveBeenCalledWith(RESTORE_OVER_EDITS_MESSAGE);
+    expect(await answerConfirmDialog(false)).toBe(RESTORE_OVER_EDITS_MESSAGE);
     expect(bodyText()).toBe(`${AI_BODY} plus my fix`);
-    confirm.mockReturnValue(true);
     fireEvent.click(screen.getByRole('button', { name: 'Restore previous body' }));
-    expect(bodyText()).toBe(PROPOSED_BODY);
+    await answerConfirmDialog(true);
+    await waitFor(() => expect(bodyText()).toBe(PROPOSED_BODY));
   });
 
   it('checks the body as it is when the draft lands, not when it was requested', async () => {
     vi.useFakeTimers();
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
     mocks.enqueueMergeUnifyJob.mockResolvedValue(job({ status: 'running', draft_body: null }));
     render(<Harness />);
 
@@ -141,7 +139,10 @@ describe('DraftWithAiButton', () => {
     fireEvent.change(screen.getByLabelText('Merged body'), { target: { value: 'typed while drafting' } });
     await act(async () => { await vi.advanceTimersByTimeAsync(MERGE_UNIFY_POLL_INTERVAL_MS); });
 
-    expect(confirm).toHaveBeenCalled();
+    expect(queryConfirmDialog()).not.toBeNull();
+    // The dialog helper polls with real timers.
+    vi.useRealTimers();
+    await answerConfirmDialog(false);
     expect(bodyText()).toBe('typed while drafting');
   });
 

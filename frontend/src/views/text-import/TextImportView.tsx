@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { open as openDialog } from '@tauri-apps/plugin-dialog';
 import { api } from '../../lib/api';
+import { requestConfirmation } from '../../lib/confirmDialogStore';
 import { useStore } from '../../lib/store';
 import { Icon } from '../../components/Icon';
 import { PageHeader } from '../../components/PageHeader';
@@ -102,9 +103,13 @@ export function TextImportView() {
     resetLlmState();
   }, [previewGeneration, resetLlmState]);
 
-  /** True when there is nothing to lose, or the user agreed to drop their preview edits. */
+  /** Resolves true when there is nothing to lose, or the user agreed to drop their preview edits. */
   const confirmDiscardPreviewEdits = useCallback(
-    () => !previewHasEdits || window.confirm(DISCARD_PREVIEW_EDITS_PROMPT),
+    async () => !previewHasEdits || requestConfirmation({
+      message: DISCARD_PREVIEW_EDITS_PROMPT,
+      confirmLabel: 'Discard edits',
+      destructive: true,
+    }),
     [previewHasEdits],
   );
 
@@ -130,7 +135,7 @@ export function TextImportView() {
 
   const choosePluginFile = useCallback(async () => {
     if (!activePlugin) return;
-    if (!confirmDiscardPreviewEdits()) return;
+    if (!(await confirmDiscardPreviewEdits())) return;
     const exts = activePlugin.import_extensions.length > 0 ? activePlugin.import_extensions : ['*'];
     const picked = await openDialog({
       multiple: false,
@@ -158,7 +163,7 @@ export function TextImportView() {
       setError('Paste or choose text before previewing.');
       return;
     }
-    if (!confirmDiscardPreviewEdits()) return;
+    if (!(await confirmDiscardPreviewEdits())) return;
     setBusy(true);
     try {
       const nextPreview = await api.previewTextImport(sourceText, options);
@@ -346,8 +351,8 @@ export function TextImportView() {
             source={source}
             importPlugins={importPlugins}
             activePlugin={activePlugin}
-            onSourceChange={(nextSource) => {
-              if (!confirmDiscardPreviewEdits()) return;
+            onSourceChange={async (nextSource) => {
+              if (!(await confirmDiscardPreviewEdits())) return;
               setSource(nextSource);
               setPreviewHasEdits(false);
               setCommitLockReason(null);
