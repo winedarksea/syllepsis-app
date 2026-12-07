@@ -127,6 +127,7 @@ pub fn run() {
     }
     builder
         .manage(AppState::default())
+        .manage(commands::text_import::ImportDuplicateCheckScope::default())
         .setup(|app| {
             commands::text_import::install_picked_file_allowlist(app.handle());
             // Discover and load WASM plugins once at startup, then share them as app state.
@@ -360,6 +361,7 @@ pub fn run() {
             commit_text_import,
             suggest_text_import_categories,
             check_text_import_duplicates,
+            cancel_text_import_duplicate_checks,
             chunk_text_import_for_llm,
             enqueue_import_llm_chunk,
             get_import_llm_job,

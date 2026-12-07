@@ -281,8 +281,10 @@ export const api = {
     invoke<TextImportReport>('commit_text_import', { request }),
   suggestTextImportCategories: (items: TextImportPreviewItem[], max: number) =>
     invoke<TextImportCategorySuggestion[]>('suggest_text_import_categories', { items, max }),
-  checkTextImportDuplicates: (items: ImportDuplicateCheckItem[]) =>
-    invoke<ImportDuplicateCheckReport>('check_text_import_duplicates', { items }),
+  checkTextImportDuplicates: (scopeId: string, items: ImportDuplicateCheckItem[]) =>
+    invoke<ImportDuplicateCheckReport>('check_text_import_duplicates', { scopeId, items }),
+  cancelTextImportDuplicateChecks: (scopeId: string) =>
+    invoke<void>('cancel_text_import_duplicate_checks', { scopeId }),
   chunkTextImportForLlm: (items: TextImportPreviewItem[], maxChars: number) =>
     invoke<TextImportLlmChunk[]>('chunk_text_import_for_llm', { items, maxChars }),
   enqueueImportLlmChunk: (request: ImportLlmChunkRequest) =>

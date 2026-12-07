@@ -19,6 +19,8 @@ interface PreviewItemCardProps {
   compact: boolean;
   /** Existing notes this item may repeat (informational; nothing is unticked automatically). */
   duplicateMatches: ImportDuplicateMatch[];
+  /** The view's discard-edits guard, asked before a duplicate's open link leaves the view. */
+  confirmLeavePreview: () => boolean;
   onChange: (patch: Partial<EditableImportItem>) => void;
   onRemove: () => void;
 }
@@ -27,7 +29,7 @@ interface PreviewItemCardProps {
  * One preview note card. The category add-input references the shared
  * `#ti-known-categories` datalist rendered once by the view.
  */
-export function PreviewItemCard({ item, displayNumber, compact, duplicateMatches, onChange, onRemove }: PreviewItemCardProps) {
+export function PreviewItemCard({ item, displayNumber, compact, duplicateMatches, confirmLeavePreview, onChange, onRemove }: PreviewItemCardProps) {
   const [expanded, setExpanded] = useState(false);
   const [newCategory, setNewCategory] = useState('');
   const editable = !compact || expanded;
@@ -135,6 +137,7 @@ export function PreviewItemCard({ item, displayNumber, compact, duplicateMatches
         matches={duplicateMatches}
         accepted={item.accepted}
         onUntick={() => onChange({ accepted: false })}
+        confirmLeavePreview={confirmLeavePreview}
       />
 
       {item.warnings.map((warning) => (

@@ -466,6 +466,7 @@ export function TextImportView() {
                       displayNumber={position + 1}
                       compact={largePreview}
                       duplicateMatches={duplicateCheck.matchesFor(item)}
+                      confirmLeavePreview={confirmDiscardPreviewEdits}
                       onChange={(patch) => updateItemAt(position, patch)}
                       onRemove={() => removeItemAt(position)}
                     />

@@ -65,6 +65,7 @@ export interface TextImportApiMocks {
   unsortedNotes: MockFn;
   commitTextImport: MockFn;
   checkTextImportDuplicates: MockFn;
+  cancelTextImportDuplicateChecks: MockFn;
 }
 
 /** Default resolved values for a mounted TextImportView; call from `beforeEach`. */
@@ -77,8 +78,9 @@ export function stubTextImportApiDefaults(apiMocks: TextImportApiMocks) {
   apiMocks.allCategories.mockResolvedValue([] as never);
   apiMocks.unsortedNotes.mockResolvedValue([] as never);
   apiMocks.commitTextImport.mockResolvedValue(commitReport({}) as never);
+  apiMocks.cancelTextImportDuplicateChecks.mockResolvedValue(undefined as never);
   apiMocks.checkTextImportDuplicates.mockResolvedValue(
-    { items: [], semantic_unavailable_reason: null, items_past_semantic_limit: 0 } as never,
+    { items: [], semantic_unavailable_reason: null, notes_compared_by_wording_only: 0 } as never,
   );
 }
 

@@ -11,9 +11,9 @@ use crate::config::{ImportDuplicateCheckConfig, OverlapConfig};
 use crate::embeddings::Embedding;
 use crate::error::{CoreError, CoreResult};
 use crate::search::import_duplicates::{
-    import_duplicate_matches, plan_semantic_queries, ImportDuplicateCheckItem,
-    ImportDuplicateCheckReport, ImportDuplicateItemResult, ImportDuplicateScoringInputs,
-    SemanticQueryPlan,
+    import_duplicate_matches, notes_awaiting_embedding, plan_semantic_queries,
+    ImportDuplicateCheckItem, ImportDuplicateCheckReport, ImportDuplicateItemResult,
+    ImportDuplicateScoringInputs, ImportSemanticCoverage, SemanticQueryPlan,
 };
 use crate::search::shingles::ShingleIndex;
 use crate::storage::Book;
@@ -52,6 +52,8 @@ impl ImportDuplicateCheckJob {
             overlap_cfg: &self.overlap_cfg,
             cfg: &self.cfg,
         };
+        let plan = self.semantic_query_plan();
+        let mut any_checked = false;
         let items = self
             .items
             .iter()
@@ -61,17 +63,31 @@ impl ImportDuplicateCheckJob {
                     .embeddings
                     .get(position)
                     .and_then(Option::as_ref);
+                let planned = plan.query_texts.get(position).is_some_and(Option::is_some);
+                let semantic_coverage = match query_embedding {
+                    Some(_) => ImportSemanticCoverage::Checked,
+                    None if planned => ImportSemanticCoverage::Unavailable,
+                    None if item.semantic_query_text(&self.cfg).is_none() => {
+                        ImportSemanticCoverage::TooShort
+                    }
+                    None => ImportSemanticCoverage::PastLimit,
+                };
+                any_checked |= query_embedding.is_some();
                 ImportDuplicateItemResult {
                     item_key: item.item_key.clone(),
                     matches: import_duplicate_matches(&inputs, item, query_embedding),
-                    semantic_checked: query_embedding.is_some(),
+                    semantic_coverage,
                 }
             })
             .collect();
         ImportDuplicateCheckReport {
             items,
             semantic_unavailable_reason: query_embeddings.semantic_unavailable_reason,
-            items_past_semantic_limit: self.semantic_query_plan().items_past_semantic_limit,
+            notes_compared_by_wording_only: if any_checked {
+                notes_awaiting_embedding(inputs.corpus)
+            } else {
+                0
+            },
         }
     }
 }

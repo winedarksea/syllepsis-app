@@ -14,11 +14,13 @@ use crate::book_lock::with_book;
 use crate::state::AppState;
 
 pub mod duplicate_check;
+pub mod duplicate_check_scope;
 pub mod picked_file_allowlist;
 #[cfg(test)]
 mod tests_picked_file_allowlist;
 
-pub use duplicate_check::check_text_import_duplicates;
+pub use duplicate_check::{cancel_text_import_duplicate_checks, check_text_import_duplicates};
+pub use duplicate_check_scope::ImportDuplicateCheckScope;
 pub use picked_file_allowlist::{install_picked_file_allowlist, PickedFileAllowlist};
 
 /// Read a text file the user picked in a file dialog (text import and theme import). Any other

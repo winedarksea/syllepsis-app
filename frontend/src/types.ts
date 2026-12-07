@@ -1584,19 +1584,21 @@ export interface ImportDuplicateMatch {
   semantic_similarity?: number | null;
 }
 
+/** Whether an item was also checked by meaning, and if not, why. */
+export type ImportSemanticCoverage = 'checked' | 'too_short' | 'past_limit' | 'unavailable';
+
 export interface ImportDuplicateItemResult {
   item_key: string;
   matches: ImportDuplicateMatch[];
-  /** False when this item was checked by text only. */
-  semantic_checked: boolean;
+  semantic_coverage: ImportSemanticCoverage;
 }
 
 export interface ImportDuplicateCheckReport {
   items: ImportDuplicateItemResult[];
-  /** Why the meaning check did not run or stopped (no embedding model, worker stopped). */
+  /** Why the meaning check did not run or stopped (no embedding model, worker stopped, superseded). */
   semantic_unavailable_reason?: string | null;
-  /** Long-enough items past the per-request meaning-check limit (text check only). */
-  items_past_semantic_limit: number;
+  /** Notes not yet embedded, compared with meaning-checked items by wording only. */
+  notes_compared_by_wording_only: number;
 }
 
 // Deterministic keyword suggestion over preview items (text_import::keywords).

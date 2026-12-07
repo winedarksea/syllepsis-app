@@ -13,7 +13,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::config::{ImportDuplicateCheckConfig, OverlapConfig};
-use crate::embeddings::{Embedding, NoteVectors};
+use crate::embeddings::{Embedding, NoteEmbeddingStatus, NoteVectors};
 use crate::search::semantic_corpus::SemanticCorpus;
 use crate::search::shingles::ShingleIndex;
 
@@ -61,26 +61,36 @@ impl ImportDuplicateMatch {
     }
 }
 
+/// Whether an item was also checked by meaning, and if not, why.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ImportSemanticCoverage {
+    Checked,
+    /// Below `minimum_item_characters_for_semantic`: wording only, by design.
+    TooShort,
+    /// Long enough, but past `semantic_item_limit` for this request.
+    PastLimit,
+    /// Planned, but no query embedding could be computed (see the report's reason).
+    Unavailable,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ImportDuplicateItemResult {
     pub item_key: String,
     /// Best first, at most `max_matches_per_item`.
     pub matches: Vec<ImportDuplicateMatch>,
-    /// False when the item was checked lexically only (too short, past the semantic item limit,
-    /// or no embedder).
-    pub semantic_checked: bool,
+    pub semantic_coverage: ImportSemanticCoverage,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct ImportDuplicateCheckReport {
     pub items: Vec<ImportDuplicateItemResult>,
     /// Why the semantic check did not run, or stopped part-way (no embedding model, worker
-    /// stopped). `None` when it ran for every planned item; each item's `semantic_checked` says
-    /// which ones it covered.
+    /// stopped, superseded). Items it did not reach are `Unavailable`.
     pub semantic_unavailable_reason: Option<String>,
-    /// Items past `semantic_item_limit` that were long enough for the semantic check but got only
-    /// the lexical one.
-    pub items_past_semantic_limit: usize,
+    /// Notes that have text but no current embedding (awaiting the worker), so a `Checked` item
+    /// was compared with them by wording only. Zero when no item was checked by meaning.
+    pub notes_compared_by_wording_only: usize,
 }
 
 /// Which items get a query embedding: those long enough, up to `semantic_item_limit`, in order.
@@ -200,6 +210,15 @@ fn best_semantic_similarity(vectors: &NoteVectors, unit_query: &Embedding) -> f3
         .filter_map(|index| passages.get(index))
         .map(|passage| passage.vector.dot_embedding(unit_query))
         .fold(best_chunk, f32::max)
+}
+
+/// Notes a semantic query cannot see yet: they have text but no fresh vectors.
+pub fn notes_awaiting_embedding(corpus: &SemanticCorpus) -> usize {
+    corpus
+        .vectors()
+        .iter()
+        .filter(|vectors| matches!(vectors.status, NoteEmbeddingStatus::Awaiting(_)))
+        .count()
 }
 
 fn corpus_index_of_ulid(corpus: &SemanticCorpus, note_ulid: &str) -> Option<usize> {

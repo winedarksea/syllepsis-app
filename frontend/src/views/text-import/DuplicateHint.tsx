@@ -1,14 +1,13 @@
 import { useStore } from '../../lib/store';
 import type { ImportDuplicateMatch } from '../../types';
 
-/** Opening a note leaves this view, and the preview lives only in its state. */
-const LEAVE_PREVIEW_PROMPT =
-  'Opening this note leaves Note Import, and the preview (with any edits to it) is discarded. Continue?';
-
 interface DuplicateHintProps {
   matches: ImportDuplicateMatch[];
   accepted: boolean;
   onUntick: () => void;
+  /** Opening a note leaves the view and drops the preview: true when nothing is lost or the
+   * user agreed (the view's discard-edits guard). */
+  confirmLeavePreview: () => boolean;
 }
 
 function matchExplanation(match: ImportDuplicateMatch): string {
@@ -23,12 +22,12 @@ function matchExplanation(match: ImportDuplicateMatch): string {
 }
 
 /** "Possibly already in the book: X" with an open link per match and a one-click untick. */
-export function DuplicateHint({ matches, accepted, onUntick }: DuplicateHintProps) {
+export function DuplicateHint({ matches, accepted, onUntick, confirmLeavePreview }: DuplicateHintProps) {
   const openEditor = useStore((state) => state.openEditor);
   if (matches.length === 0) return null;
 
   const openMatch = (noteId: string) => {
-    if (!window.confirm(LEAVE_PREVIEW_PROMPT)) return;
+    if (!confirmLeavePreview()) return;
     openEditor(noteId);
   };
 
