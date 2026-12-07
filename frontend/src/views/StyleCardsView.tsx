@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { api } from '../lib/api';
 import type { StyleCard, StyleVerbosity, StylePerspective, StyleReadingLevel, StyleVoice } from '../types';
 import './StyleCardsView.css';
+import { SidebarMenuButton } from '../components/PageHeader';
 
 const VERBOSITIES: StyleVerbosity[] = ['succinct', 'standard', 'expansive'];
 const PERSPECTIVES: StylePerspective[] = [
@@ -339,6 +340,7 @@ export function StyleCardsView() {
       {/* Left: card list */}
       <div className="sc-sidebar">
         <div className="sc-sidebar-header">
+          <SidebarMenuButton />
           <h2 className="sc-sidebar-title">Style Cards</h2>
           <button
             className="sc-new-btn"

@@ -185,8 +185,8 @@ export function Workspace() {
         </button>
       )}
       {/* Floating toggle for narrow shells. CSS hides it while the view shows PageHeader's
-          in-flow menu button; views without one (editor, Style Cards, and every view's loading,
-          empty and error states) keep it, so a phone user can always navigate away. */}
+          in-flow menu button; views without one (the editor, and every view's loading, empty and
+          error states) keep it, so a phone user can always navigate away. */}
       <button
         className="mobile-sidebar-toggle"
         type="button"

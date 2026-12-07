@@ -1689,13 +1689,26 @@ pre.plugin-block {
 }
 
 @media (max-width: 760px) {
-  /* The single toolbar row can wrap on very narrow screens; each item stays usable. */
+  /* Phones: wrap every group instead of scrolling the row sideways. A scrolling row hid
+     Tools, Delete and Save past the right edge with no hint they existed. Nav (back, arrows,
+     mode switch) gets its own line; actions start under it. */
   .editor-toolbar {
     flex-wrap: wrap;
+    overflow-x: visible;
   }
-  .editor-toolbar-actions {
+  .editor-toolbar-nav {
+    flex: 1 1 100%;
     flex-wrap: wrap;
-    justify-content: flex-end;
+    min-width: 0;
+  }
+  .editor-actions-nav {
+    flex-wrap: nowrap;
+  }
+  .editor-toolbar-actions,
+  .editor-actions-secondary {
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    min-width: 0;
   }
   .editor-meta {
     padding: var(--sp-3) var(--sp-4) var(--sp-2);
