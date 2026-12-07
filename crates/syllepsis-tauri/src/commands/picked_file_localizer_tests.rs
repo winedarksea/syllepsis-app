@@ -147,6 +147,10 @@ fn own_app_provider_uris_are_refused() {
     for own_uri in [
         "content://com.example.syllepsis.fileprovider/my_cache_images/secret.txt",
         "content://com.example.syllepsis/anything",
+        // Android drops a `<userId>@` prefix and decodes the authority before the lookup.
+        "content://0@com.example.syllepsis.fileprovider/my_cache_images/secret.txt",
+        "content://com.example.syllepsis%2Efileprovider/my_cache_images/secret.txt",
+        "content://COM.EXAMPLE.SYLLEPSIS.fileprovider/my_cache_images/secret.txt",
     ] {
         let error = localize_from_bytes(
             own_uri,

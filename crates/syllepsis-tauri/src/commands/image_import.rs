@@ -1,5 +1,7 @@
 //! Commands that copy a picked image into the book: inline Markdown images and Picture/Drawing
-//! objects (also the world-backdrop flow, which imports a Picture first).
+//! objects (also the world-backdrop flow, which imports a Picture first). Like the other read
+//! commands, they accept only files the user chose in a dialog: an imported image can be read
+//! back through `asset_data`, so an arbitrary path would let a script read any file.
 
 use tauri::{AppHandle, State};
 
@@ -25,6 +27,7 @@ pub fn import_asset(
         &source_path,
         PickedFileConsumer::Image,
     )?;
+    picked_files.require_picked_file(local_image.path())?;
     with_book!(state, book, {
         app::import_asset(book, local_image.path()).map_err(|e| e.to_string())
     })
@@ -45,6 +48,7 @@ pub fn import_image_object(
         &source_path,
         PickedFileConsumer::Image,
     )?;
+    picked_files.require_picked_file(local_image.path())?;
     with_book!(state, book, {
         let imported = syllepsis_core::app::image_assets::import_image_object(
             book,

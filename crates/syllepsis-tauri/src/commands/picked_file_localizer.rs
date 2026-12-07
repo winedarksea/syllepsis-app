@@ -187,25 +187,44 @@ pub(crate) fn is_content_uri(picked: &str) -> bool {
     picked.starts_with(CONTENT_URI_SCHEME_PREFIX)
 }
 
-/// The `<authority>` of `content://<authority>/<path>`.
-fn content_uri_authority(content_uri: &str) -> &str {
+/// The provider name Android would resolve for `content://<authority>/<path>`, or `None` when
+/// the authority is percent-encoded. Android decodes the authority (`%2E` is `.`) and drops a
+/// `<userId>@` prefix before looking up the provider, so comparing the raw text would let
+/// `content://0@<identifier>.fileprovider/...` or `content://<identifier>%2Efileprovider/...`
+/// reach this app's own provider. Real picker authorities are never encoded.
+fn provider_name_of_content_uri(content_uri: &str) -> Option<String> {
     let after_scheme = content_uri
         .strip_prefix(CONTENT_URI_SCHEME_PREFIX)
         .unwrap_or(content_uri);
-    after_scheme.split('/').next().unwrap_or_default()
+    let authority = after_scheme
+        .split(['/', '?', '#'])
+        .next()
+        .unwrap_or_default();
+    if authority.contains('%') {
+        return None;
+    }
+    let without_user = authority.rsplit('@').next().unwrap_or_default();
+    let without_port = without_user.split(':').next().unwrap_or_default();
+    Some(without_port.to_ascii_lowercase())
 }
 
 /// Refuse URIs served by this app's own providers (authorities are `<identifier>` or
-/// `<identifier>.<suffix>`, e.g. the Tauri template's `<identifier>.fileprovider`).
+/// `<identifier>.<suffix>`, e.g. the Tauri template's `<identifier>.fileprovider`), and any URI
+/// whose provider cannot be read reliably.
 pub(crate) fn refuse_own_app_content_uri(
     content_uri: &str,
     app_identifier: &str,
 ) -> Result<(), String> {
-    let authority = content_uri_authority(content_uri);
-    let served_by_this_app = authority == app_identifier
-        || authority
-            .strip_prefix(app_identifier)
-            .is_some_and(|suffix| suffix.starts_with('.'));
+    let app_identifier = app_identifier.to_ascii_lowercase();
+    let served_by_this_app = match provider_name_of_content_uri(content_uri) {
+        None => true,
+        Some(provider) => {
+            provider == app_identifier
+                || provider
+                    .strip_prefix(app_identifier.as_str())
+                    .is_some_and(|suffix| suffix.starts_with('.'))
+        }
+    };
     if served_by_this_app {
         Err(format!(
             "refusing to read {content_uri}: it is served by this app, not chosen in a file dialog"
