@@ -172,26 +172,44 @@ impl NoteVectors {
             .as_ref()
             .filter(|_| sidecar.image_is_fresh(image_expectation))
             .and_then(|stored| stored.embedding().cloned());
+        // A stale text side with a fresh image keeps the image as the centroid, as a stale full
+        // note falls back to the summary: the note stays findable by what is still current until
+        // the worker re-embeds its text.
         let text_side = match (&full_note, &summary) {
             (Some(full), _) => Some((full, CentroidSource::FullNote)),
             (None, Some(summary)) => Some((summary, CentroidSource::Summary)),
             (None, None) => None,
         };
-        let centroid = match (text_side, &image) {
-            (Some((text, source)), None) => Some((text.clone(), source)),
-            (None, Some(image)) => Some((image.clone(), CentroidSource::Image)),
-            // Widths always match (both validated against the fingerprint), so averaging succeeds.
-            (Some((text, _)), Some(image)) => {
-                Embedding::average([text, image]).map(|mean| (mean, CentroidSource::TextAndImage))
+        let (centroid, centroid_source) = match (text_side, &image) {
+            (Some((text, source)), None) => (text.clone(), source),
+            (None, Some(image)) => (image.clone(), CentroidSource::Image),
+            (Some((text, _)), Some(image)) => match Embedding::average([text, image]) {
+                Some(mean) => (mean, CentroidSource::TextAndImage),
+                // Both are validated against the fingerprint's width, so this means a corrupt
+                // sidecar: treat it like one, as `embed_note` treats mismatched parts.
+                None => {
+                    return Self::without_signal(
+                        note,
+                        sidecar.model.dimensions,
+                        NoteEmbeddingStatus::Awaiting(AwaitingEmbeddingReason::Incompatible),
+                    )
+                }
+            },
+            (None, None) => {
+                // An untitled picture whose image was judged unembeddable has nothing left to
+                // embed: re-running the worker would store the same verdict.
+                let image_verdict_is_final = sidecar
+                    .image
+                    .as_ref()
+                    .is_some_and(|stored| stored.embedding().is_none())
+                    && sidecar.image_is_fresh(image_expectation);
+                let status = if !note_has_embeddable_text(note) && image_verdict_is_final {
+                    NoteEmbeddingStatus::NoText
+                } else {
+                    NoteEmbeddingStatus::Awaiting(AwaitingEmbeddingReason::Stale)
+                };
+                return Self::without_signal(note, sidecar.model.dimensions, status);
             }
-            (None, None) => None,
-        };
-        let Some((centroid, centroid_source)) = centroid else {
-            return Self::without_signal(
-                note,
-                sidecar.model.dimensions,
-                NoteEmbeddingStatus::Awaiting(AwaitingEmbeddingReason::Stale),
-            );
         };
         let parts = [summary.clone(), full_note.clone(), image.clone()]
             .into_iter()

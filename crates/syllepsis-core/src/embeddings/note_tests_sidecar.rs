@@ -311,3 +311,42 @@ fn an_image_still_syncing_keeps_its_stored_vector() {
     );
     assert!(vectors.image.is_some());
 }
+
+#[test]
+fn an_untitled_picture_with_an_unembeddable_image_has_no_text() {
+    let n = picture("");
+    let verdict = StoredImageEmbedding::unembeddable(ASSET, IMAGE_HASH, "too large");
+    let sidecar = NoteEmbeddingSidecar::new(&n, sidecar_fingerprint(), &text_policy(), None, None)
+        .with_image(Some(verdict));
+    // Every part is fresh, so the worker never requeues it: it must not read as awaiting.
+    assert!(sidecar.summary_is_fresh(&n) && sidecar.full_note_is_fresh(&n, &text_policy()));
+    assert!(sidecar.image_is_fresh(&image_present()));
+    let vectors = NoteVectors::from_sidecar(&n, &sidecar, &text_policy(), &image_present());
+    assert_eq!(vectors.status, NoteEmbeddingStatus::NoText);
+    // Not yet synced, nothing stored: it will be embedded once it arrives.
+    let unsynced = NoteEmbeddingSidecar::new(&n, sidecar_fingerprint(), &text_policy(), None, None);
+    let unavailable = NoteImageExpectation::Unavailable {
+        asset_uuid: ASSET.into(),
+    };
+    assert_eq!(
+        NoteVectors::from_sidecar(&n, &unsynced, &text_policy(), &unavailable).status,
+        NoteEmbeddingStatus::Awaiting(AwaitingEmbeddingReason::Stale)
+    );
+}
+
+#[test]
+fn a_picture_with_stale_text_is_found_by_its_image_meanwhile() {
+    let mut n = picture("Sunset");
+    n.body = "original caption".into();
+    let sidecar = picture_sidecar(&n, image_vector());
+    n.body = "rewritten caption".into();
+    let vectors = NoteVectors::from_sidecar(&n, &sidecar, &text_policy(), &image_present());
+    assert!(matches!(
+        vectors.status,
+        NoteEmbeddingStatus::Embedded {
+            centroid_source: CentroidSource::Image,
+            ..
+        }
+    ));
+    assert_eq!(vectors.parts, vec![Embedding::new(vec![1.0, 0.0])]);
+}
