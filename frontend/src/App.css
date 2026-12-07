@@ -380,9 +380,25 @@
   font-size: var(--font-size-sm);
 }
 
+/* min-width: 0 lets the text shrink beside the button; long file paths break anywhere instead of
+   widening the banner past a narrow screen and pushing Dismiss off its edge. */
+.note-load-issues-banner-text,
+.workspace-notice-banner-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.note-load-issues-banner-details summary {
+  margin-top: var(--sp-1);
+  color: var(--color-accent);
+  cursor: pointer;
+}
+
 .note-load-issues-banner-text ul {
+  max-height: 30vh;
   margin: var(--sp-1) 0 0;
   padding-left: var(--sp-4);
+  overflow-y: auto;
 }
 
 .note-load-issues-banner button {

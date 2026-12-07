@@ -19,14 +19,18 @@ export function NoteLoadIssuesBanner() {
       <div className="note-load-issues-banner-text">
         <strong>{issues.length}</strong> file{issues.length === 1 ? '' : 's'} in this book (notes,
         commentary, categories or worlds) could not be read and {issues.length === 1 ? 'was' : 'were'} left
-        untouched on disk:
-        <ul>
-          {issues.map((issue) => (
-            <li key={issue.path}>
-              {issue.path} — {issue.error}
-            </li>
-          ))}
-        </ul>
+        untouched on disk.
+        {/* Collapsed and height-capped: a long list must not push the view off a phone screen. */}
+        <details className="note-load-issues-banner-details">
+          <summary>Show files</summary>
+          <ul>
+            {issues.map((issue) => (
+              <li key={issue.path}>
+                {issue.path} — {issue.error}
+              </li>
+            ))}
+          </ul>
+        </details>
       </div>
       <button type="button" onClick={() => setDismissed(true)}>Dismiss</button>
     </div>

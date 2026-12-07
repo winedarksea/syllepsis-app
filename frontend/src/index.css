@@ -16,6 +16,17 @@ html, body, #root {
   overflow: hidden;
 }
 
+/* Android draws the app edge-to-edge (MainActivity enableEdgeToEdge), so the WebView spans the
+   status and navigation bars and reports them as safe-area insets. Inset the whole shell once
+   here so no header or footer sits under the clock or the nav buttons; insets are 0 on desktop.
+   Fixed-position overlays (sidebar drawer, floating toggle) inset themselves. */
+#root {
+  box-sizing: border-box;
+  padding:
+    env(safe-area-inset-top, 0) env(safe-area-inset-right, 0)
+    env(safe-area-inset-bottom, 0) env(safe-area-inset-left, 0);
+}
+
 body {
   font-family: var(--font-sans);
   font-size: var(--font-size-base);
