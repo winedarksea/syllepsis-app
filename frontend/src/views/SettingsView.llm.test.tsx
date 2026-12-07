@@ -24,6 +24,7 @@ const localRef = { provider: 'local', model: 'gemma-4-e2b' };
 function config(): BookConfig {
   return {
     config_revision: 'rev-1',
+    book_id: 'book-1',
     config_file_error: null,
     markdown: { dialect_version: '1' },
     summary: { max_chars: 400, max_fraction_of_body: 0.2 },
@@ -126,7 +127,7 @@ function renderPanel(panelConfig: BookConfig = config()) {
           base_url_required: true,
         },
       ]}
-      saveConfig={(_section, _draft, send) => send(panelConfig.config_revision)}
+      saveConfig={(_section, _draft, send) => send({ expectedBookId: panelConfig.book_id, expectedConfigRevision: panelConfig.config_revision })}
       onSaved={vi.fn()}
       onError={vi.fn()}
     />,

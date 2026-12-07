@@ -4,7 +4,9 @@
 //! the frontend must send the *complete* sub-config object it read from `get_book_config` —
 //! omitted fields fall back to type defaults, not the on-disk value.
 //!
-//! Every updater also takes the `config_revision` the form was loaded with. The save re-reads
+//! Every updater also takes the `book_id` and `config_revision` the form was loaded with. A save
+//! meant for a book that is no longer open is refused (`OtherBookOpen`): two books with
+//! byte-identical configs share a revision, so the revision alone cannot tell them apart. The save re-reads
 //! `_config.yaml` and is refused with `ConfigCommandError::StaleConfig` when the file changed since
 //! (a hand edit, a sync pull): a stale whole-section assignment would silently undo that edit.
 //! Rejected, not merged; the UI swaps in the returned config and asks the user to re-apply.
@@ -20,7 +22,7 @@ use syllepsis_core::config::{
 };
 use syllepsis_core::onnx::{self, ModelKind};
 
-use super::config_dto::{BookConfigDto, ConfigCommandError};
+use super::config_dto::{BookConfigDto, ConfigCommandError, ConfigSaveExpectation};
 use crate::book_lock::lock_book;
 use crate::state::{AppState, CacheScope};
 
@@ -36,69 +38,78 @@ pub fn get_book_config(state: State<AppState>) -> Result<BookConfigDto, String> 
 pub fn update_privacy_config(
     state: State<AppState>,
     privacy: PrivacyConfig,
+    expected_book_id: String,
     expected_config_revision: String,
 ) -> ConfigCommandResult {
-    update_privacy_config_impl(&state, privacy, &expected_config_revision)
+    let expected = ConfigSaveExpectation::new(&expected_book_id, &expected_config_revision);
+    update_privacy_config_impl(&state, privacy, expected)
 }
 
 #[tauri::command]
 pub fn update_sync_config(
     state: State<AppState>,
     sync: SyncConfig,
+    expected_book_id: String,
     expected_config_revision: String,
 ) -> ConfigCommandResult {
-    update_sync_config_impl(&state, sync, &expected_config_revision)
+    let expected = ConfigSaveExpectation::new(&expected_book_id, &expected_config_revision);
+    update_sync_config_impl(&state, sync, expected)
 }
 
 #[tauri::command]
 pub fn update_publish_config(
     state: State<AppState>,
     mut publish: PublishConfig,
+    expected_book_id: String,
     expected_config_revision: String,
 ) -> ConfigCommandResult {
+    let expected = ConfigSaveExpectation::new(&expected_book_id, &expected_config_revision);
     publish.normalize();
-    update_book_config(
-        &state,
-        &expected_config_revision,
-        |config| config.publish = publish,
-        false,
-    )
+    update_book_config(&state, expected, |config| config.publish = publish, false)
 }
 
 #[tauri::command]
 pub fn update_search_config(
     state: State<AppState>,
     search: SearchConfig,
+    expected_book_id: String,
     expected_config_revision: String,
 ) -> ConfigCommandResult {
-    update_search_config_impl(&state, search, &expected_config_revision)
+    let expected = ConfigSaveExpectation::new(&expected_book_id, &expected_config_revision);
+    update_search_config_impl(&state, search, expected)
 }
 
 #[tauri::command]
 pub fn update_cleanup_config(
     state: State<AppState>,
     cleanup: CleanupConfig,
+    expected_book_id: String,
     expected_config_revision: String,
 ) -> ConfigCommandResult {
-    update_cleanup_config_impl(&state, cleanup, &expected_config_revision)
+    let expected = ConfigSaveExpectation::new(&expected_book_id, &expected_config_revision);
+    update_cleanup_config_impl(&state, cleanup, expected)
 }
 
 #[tauri::command]
 pub fn update_llm_config(
     state: State<AppState>,
     llm: LlmConfig,
+    expected_book_id: String,
     expected_config_revision: String,
 ) -> ConfigCommandResult {
-    update_llm_config_impl(&state, llm, &expected_config_revision)
+    let expected = ConfigSaveExpectation::new(&expected_book_id, &expected_config_revision);
+    update_llm_config_impl(&state, llm, expected)
 }
 
 #[tauri::command]
 pub fn update_embedding_config(
     state: State<AppState>,
     embedding: EmbeddingConfig,
+    expected_book_id: String,
     expected_config_revision: String,
 ) -> ConfigCommandResult {
-    update_embedding_config_impl(&state, embedding, &expected_config_revision)
+    let expected = ConfigSaveExpectation::new(&expected_book_id, &expected_config_revision);
+    update_embedding_config_impl(&state, embedding, expected)
 }
 
 // Each sub-config is range-checked (core `config::validation`) before it can reach disk: an
@@ -112,78 +123,53 @@ fn validation_failure(error: impl std::fmt::Display) -> ConfigCommandError {
 fn update_privacy_config_impl(
     state: &AppState,
     privacy: PrivacyConfig,
-    expected_config_revision: &str,
+    expected: ConfigSaveExpectation,
 ) -> ConfigCommandResult {
     privacy.validate().map_err(validation_failure)?;
-    update_book_config(
-        state,
-        expected_config_revision,
-        |config| config.privacy = privacy,
-        false,
-    )
+    update_book_config(state, expected, |config| config.privacy = privacy, false)
 }
 
 fn update_sync_config_impl(
     state: &AppState,
     sync: SyncConfig,
-    expected_config_revision: &str,
+    expected: ConfigSaveExpectation,
 ) -> ConfigCommandResult {
     sync.validate().map_err(validation_failure)?;
-    update_book_config(
-        state,
-        expected_config_revision,
-        |config| config.sync = sync,
-        false,
-    )
+    update_book_config(state, expected, |config| config.sync = sync, false)
 }
 
 fn update_search_config_impl(
     state: &AppState,
     search: SearchConfig,
-    expected_config_revision: &str,
+    expected: ConfigSaveExpectation,
 ) -> ConfigCommandResult {
     search.validate().map_err(validation_failure)?;
-    update_book_config(
-        state,
-        expected_config_revision,
-        |config| config.search = search,
-        false,
-    )
+    update_book_config(state, expected, |config| config.search = search, false)
 }
 
 fn update_cleanup_config_impl(
     state: &AppState,
     cleanup: CleanupConfig,
-    expected_config_revision: &str,
+    expected: ConfigSaveExpectation,
 ) -> ConfigCommandResult {
     cleanup.validate().map_err(validation_failure)?;
-    update_book_config(
-        state,
-        expected_config_revision,
-        |config| config.cleanup = cleanup,
-        false,
-    )
+    update_book_config(state, expected, |config| config.cleanup = cleanup, false)
 }
 
 fn update_llm_config_impl(
     state: &AppState,
     llm: LlmConfig,
-    expected_config_revision: &str,
+    expected: ConfigSaveExpectation,
 ) -> ConfigCommandResult {
     llm.validate().map_err(validation_failure)?;
     // Changing LLM config invalidates the cached provider so the next call rebuilds from it.
-    update_book_config(
-        state,
-        expected_config_revision,
-        |config| config.llm = llm,
-        true,
-    )
+    update_book_config(state, expected, |config| config.llm = llm, true)
 }
 
 fn update_embedding_config_impl(
     state: &AppState,
     mut embedding: EmbeddingConfig,
-    expected_config_revision: &str,
+    expected: ConfigSaveExpectation,
 ) -> ConfigCommandResult {
     embedding.migrate_legacy_model_id();
     embedding.validate().map_err(validation_failure)?;
@@ -205,7 +191,7 @@ fn update_embedding_config_impl(
     }
     let updated = update_book_config(
         state,
-        expected_config_revision,
+        expected,
         |config| config.embedding = embedding,
         false,
     )?;
@@ -225,13 +211,14 @@ fn get_book_config_impl(state: &AppState) -> Result<BookConfigDto, String> {
     Ok(BookConfigDto::of_book(book))
 }
 
-/// Apply `mutate` to the config on disk and persist it, if `_config.yaml` still holds the bytes of
-/// `expected_config_revision` (see `Book::update_config_if_unchanged`). The live config changes
-/// only once the write succeeded, or, on a stale revision, to the file's current contents. When
-/// `invalidate_llm` is true the cached LLM service is dropped so it rebuilds from the new config.
+/// Apply `mutate` to the config on disk and persist it, if the open book is the one the form was
+/// loaded from and `_config.yaml` still holds the bytes of the expected revision (see
+/// `Book::update_config_if_unchanged`). The live config changes only once the write succeeded, or,
+/// on a stale revision, to the file's current contents. When `invalidate_llm` is true the cached
+/// LLM service is dropped so it rebuilds from the new config.
 fn update_book_config(
     state: &AppState,
-    expected_config_revision: &str,
+    expected: ConfigSaveExpectation,
     mutate: impl FnOnce(&mut Config),
     invalidate_llm: bool,
 ) -> ConfigCommandResult {
@@ -240,9 +227,16 @@ fn update_book_config(
         let book = guard
             .as_mut()
             .ok_or_else(|| ConfigCommandError::failed("no book is open"))?;
-        book.update_config_if_unchanged(expected_config_revision, mutate)
-            .map(|()| BookConfigDto::of_book(book))
-            .map_err(ConfigCommandError::from)
+        if book.metadata.book_id != expected.book_id {
+            return Err(ConfigCommandError::OtherBookOpen {
+                message: "Not saved: these settings belong to a book that is no longer open."
+                    .to_string(),
+            });
+        }
+        match book.update_config_if_unchanged(expected.config_revision, mutate) {
+            Ok(()) => Ok(BookConfigDto::of_book(book)),
+            Err(error) => Err(ConfigCommandError::from_update_error(error, book)),
+        }
     };
     match &outcome {
         Ok(_) => {
@@ -256,7 +250,7 @@ fn update_book_config(
             state.invalidate_llm_service();
             state.invalidate_derived_caches(CacheScope::All);
         }
-        Err(ConfigCommandError::Failed { .. }) => {}
+        Err(_) => {}
     }
     outcome
 }
@@ -287,11 +281,11 @@ mod tests {
         let state = state_with_book(&root);
 
         let loaded = get_book_config_impl(&state).unwrap();
-        let mut privacy = loaded.config.privacy;
+        let mut privacy = loaded.config.privacy.clone();
         privacy.unlock_delay_hours = 72;
         let returned = update_book_config(
             &state,
-            &loaded.config_revision,
+            loaded.save_expectation(),
             |config| config.privacy = privacy,
             false,
         )
@@ -311,12 +305,12 @@ mod tests {
         let state = state_with_book(&root);
 
         let loaded = get_book_config_impl(&state).unwrap();
-        let mut llm = loaded.config.llm;
+        let mut llm = loaded.config.llm.clone();
         llm.provider = "anthropic".to_string();
         llm.max_new_tokens = 1024;
         let returned = update_book_config(
             &state,
-            &loaded.config_revision,
+            loaded.save_expectation(),
             |config| config.llm = llm,
             true,
         )
@@ -347,7 +341,7 @@ mod tests {
         let mut privacy = loaded.config.privacy.clone();
         privacy.unlock_delay_hours += 1;
         let error =
-            update_privacy_config_impl(&state, privacy, &loaded.config_revision).unwrap_err();
+            update_privacy_config_impl(&state, privacy, loaded.save_expectation()).unwrap_err();
 
         let ConfigCommandError::StaleConfig { current } = error else {
             panic!("expected StaleConfig, got {error:?}");
@@ -380,17 +374,72 @@ mod tests {
         let config_path = syllepsis_core::storage::layout::config_path(&root);
         std::fs::write(&config_path, "search: {unclosed").unwrap();
 
-        let error =
-            update_search_config_impl(&state, loaded.config.search, &loaded.config_revision)
-                .unwrap_err();
+        let error = update_search_config_impl(
+            &state,
+            loaded.config.search.clone(),
+            loaded.save_expectation(),
+        )
+        .unwrap_err();
 
-        assert!(
-            matches!(&error, ConfigCommandError::Failed { message } if message.contains("not overwritten")),
-            "{error:?}"
+        // Typed, with the reason, so Settings shows the file-error banner without the watcher.
+        let ConfigCommandError::UnparseableConfig {
+            message,
+            config_file_error,
+        } = &error
+        else {
+            panic!("expected UnparseableConfig, got {error:?}");
+        };
+        assert!(message.contains("not overwritten"), "{message}");
+        assert_eq!(
+            get_book_config_impl(&state)
+                .unwrap()
+                .config_file_error
+                .as_ref(),
+            Some(config_file_error)
         );
+        let serialized = serde_json::to_value(&error).unwrap();
+        assert_eq!(serialized["kind"], "unparseable_config");
         assert_eq!(
             std::fs::read_to_string(&config_path).unwrap(),
             "search: {unclosed"
+        );
+    }
+
+    #[test]
+    fn a_save_meant_for_another_book_is_refused_even_when_the_revisions_match() {
+        let dir = tempfile::tempdir().unwrap();
+        let first_root = dir.path().join("first");
+        let state = state_with_book(&first_root);
+        let first_book_config = get_book_config_impl(&state).unwrap();
+        let second_root = dir.path().join("second");
+        *lock_book(&state.book) = Some(Book::create(&second_root, "Second Book").unwrap());
+        let second_book_config = get_book_config_impl(&state).unwrap();
+        // Default configs are byte-identical, so the revision check alone would let this through.
+        assert_eq!(
+            first_book_config.config_revision,
+            second_book_config.config_revision
+        );
+        assert_ne!(first_book_config.book_id, second_book_config.book_id);
+        let second_config_path = syllepsis_core::storage::layout::config_path(&second_root);
+        let second_file_before = std::fs::read_to_string(&second_config_path).unwrap();
+
+        let mut privacy = first_book_config.config.privacy.clone();
+        privacy.unlock_delay_hours += 1;
+        let error =
+            update_privacy_config_impl(&state, privacy, first_book_config.save_expectation())
+                .unwrap_err();
+
+        assert!(
+            matches!(error, ConfigCommandError::OtherBookOpen { .. }),
+            "{error:?}"
+        );
+        assert_eq!(
+            std::fs::read_to_string(&second_config_path).unwrap(),
+            second_file_before
+        );
+        assert_eq!(
+            serde_json::to_value(&error).unwrap()["kind"],
+            "other_book_open"
         );
     }
 }

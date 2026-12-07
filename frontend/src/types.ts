@@ -1247,6 +1247,9 @@ export interface BookConfig {
   /** Digest of the `_config.yaml` bytes this config came from. Every `update_*_config` call sends
    * it back; a save against an older file is refused with a `stale_config` error. */
   config_revision: string;
+  /** `_book.md`'s `book_id` of the book this config belongs to. Every `update_*_config` call sends
+   * it back; a save meant for a book that is no longer open is refused (`other_book_open`). */
+  book_id: string;
   /** Why `_config.yaml` on disk does not parse, when it does not: this config is then the last
    * version that did, and every save is refused until the file is fixed or removed. */
   config_file_error: string | null;
@@ -1255,6 +1258,8 @@ export interface BookConfig {
 /** Rejection value of an `update_*_config` command (Rust `ConfigCommandError`). */
 export type ConfigCommandError =
   | { kind: 'stale_config'; current: BookConfig }
+  | { kind: 'unparseable_config'; message: string; config_file_error: string }
+  | { kind: 'other_book_open'; message: string }
   | { kind: 'failed'; message: string };
 
 /** Similarity-ranked placement suggestions (no settings panel yet). */

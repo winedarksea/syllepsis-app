@@ -840,7 +840,7 @@ export function LlmDefaultsPanel({ config, providers, saveConfig, onSaved, onErr
     };
     setSaving(true);
     try {
-      onSaved(await saveConfig('llm', next, (revision) => api.updateLlmConfig(next, revision)));
+      onSaved(await saveConfig('llm', next, (expected) => api.updateLlmConfig(next, expected)));
     } catch (e) {
       onError(e);
     } finally {
@@ -897,7 +897,7 @@ function PrivacyPanel({ value, saveConfig, onSaved, onError }: {
 }) {
   const { draft, setDraft, dirty, saving, commit } = useSectionDraft(
     value,
-    async (d) => { onSaved(await saveConfig('privacy', d, (revision) => api.updatePrivacyConfig(d, revision))); },
+    async (d) => { onSaved(await saveConfig('privacy', d, (expected) => api.updatePrivacyConfig(d, expected))); },
     onError,
   );
   const { hasInvalidNumberFields, reportFieldValidity } = useNumberFieldErrors();
@@ -1095,7 +1095,7 @@ function PublishPanel({ value, saveConfig, onSaved, onNotice, onError }: {
 }) {
   const { draft, setDraft, dirty, saving, commit } = useSectionDraft(
     value,
-    async (d) => { onSaved(await saveConfig('publish', d, (revision) => api.updatePublishConfig(d, revision))); },
+    async (d) => { onSaved(await saveConfig('publish', d, (expected) => api.updatePublishConfig(d, expected))); },
     onError,
   );
   const set = (patch: Partial<PublishConfig>) => setDraft({ ...draft, ...patch });
@@ -1333,7 +1333,7 @@ function SyncPanel({ value, saveConfig, onSaved, onError }: {
 
   const { draft, setDraft, dirty, saving, commit } = useSectionDraft(
     value,
-    async (d) => { onSaved(await saveConfig('sync', d, (revision) => api.updateSyncConfig(d, revision))); },
+    async (d) => { onSaved(await saveConfig('sync', d, (expected) => api.updateSyncConfig(d, expected))); },
     onError,
   );
   const { hasInvalidNumberFields, reportFieldValidity } = useNumberFieldErrors();
@@ -1619,7 +1619,7 @@ function EmbeddingPanel({ value, saveConfig, models, onSaved, onError }: {
 }) {
   const { draft, setDraft, dirty, saving, commit } = useSectionDraft(
     value,
-    async (embedding) => { onSaved(await saveConfig('embedding', embedding, (revision) => api.updateEmbeddingConfig(embedding, revision))); },
+    async (embedding) => { onSaved(await saveConfig('embedding', embedding, (expected) => api.updateEmbeddingConfig(embedding, expected))); },
     onError,
   );
   const { hasInvalidNumberFields, reportFieldValidity } = useNumberFieldErrors();
@@ -1661,7 +1661,7 @@ function SearchPanel({ value, saveConfig, onSaved, onError }: {
 }) {
   const { draft, setDraft, dirty, saving, commit } = useSectionDraft(
     value,
-    async (d) => { onSaved(await saveConfig('search', d, (revision) => api.updateSearchConfig(d, revision))); },
+    async (d) => { onSaved(await saveConfig('search', d, (expected) => api.updateSearchConfig(d, expected))); },
     onError,
   );
   const { hasInvalidNumberFields, reportFieldValidity } = useNumberFieldErrors();
@@ -1690,7 +1690,7 @@ export function CleanupPanel({ value, saveConfig, onSaved, onError }: {
 }) {
   const { draft, setDraft, dirty, saving, commit } = useSectionDraft(
     value,
-    async (d) => { onSaved(await saveConfig('cleanup', d, (revision) => api.updateCleanupConfig(d, revision))); },
+    async (d) => { onSaved(await saveConfig('cleanup', d, (expected) => api.updateCleanupConfig(d, expected))); },
     onError,
   );
   const { hasInvalidNumberFields, reportFieldValidity } = useNumberFieldErrors();

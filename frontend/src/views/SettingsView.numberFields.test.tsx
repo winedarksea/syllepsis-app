@@ -49,7 +49,7 @@ describe('parseSettingNumberText', () => {
 });
 
 /** Stands in for Settings' save queue: sends at a fixed revision. */
-const saveAtRevisionOne: SaveConfigSection = (_section, _draft, send) => send('rev-1');
+const saveAtRevisionOne: SaveConfigSection = (_section, _draft, send) => send({ expectedBookId: 'book-1', expectedConfigRevision: 'rev-1' });
 
 describe('CleanupPanel number validation', () => {
   beforeEach(() => {
@@ -88,7 +88,8 @@ describe('CleanupPanel number validation', () => {
     fireEvent.change(deletionDelayInput(), { target: { value: '7' } });
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
     fireEvent.click(save);
-    await waitFor(() => expect(mocks.updateCleanupConfig).toHaveBeenCalledWith({ ...cleanupDefaults, deletion_delay_days: 7 }, 'rev-1'));
+    await waitFor(() => expect(mocks.updateCleanupConfig).toHaveBeenCalledWith({ ...cleanupDefaults, deletion_delay_days: 7 },
+      { expectedBookId: 'book-1', expectedConfigRevision: 'rev-1' }));
     expect(onSaved).toHaveBeenCalled();
   });
 

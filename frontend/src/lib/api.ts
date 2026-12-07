@@ -31,6 +31,13 @@ import type {
 } from '../types';
 import { toConfigUpdateError } from './configUpdateErrors';
 
+/** Sent with every config update: the book and `_config.yaml` revision the form was loaded from
+ * (`BookConfig.book_id` / `config_revision`). */
+export interface ConfigSaveExpectation {
+  expectedBookId: string;
+  expectedConfigRevision: string;
+}
+
 async function invokeConfigUpdate(command: string, args: Record<string, unknown>): Promise<BookConfig> {
   try {
     return await invoke<BookConfig>(command, args);
@@ -44,23 +51,25 @@ export const api = {
 
   // Book config / settings. Updaters replace a whole sub-config — always pass the complete
   // object read from getBookConfig (omitted fields fall back to serde defaults, not disk values) —
-  // and the `config_revision` it came with. A save against a since-changed `_config.yaml` rejects
-  // with `StaleConfigError` (see configUpdateErrors.ts); other failures reject with a message.
+  // and the `book_id` / `config_revision` it came with. A save against a since-changed
+  // `_config.yaml` rejects with `StaleConfigError`, against an unparseable one with
+  // `UnparseableConfigError` (see configUpdateErrors.ts); other failures (including a save meant
+  // for a book that is no longer open) reject with a message.
   getBookConfig: () => invoke<BookConfig>('get_book_config'),
-  updatePrivacyConfig: (privacy: PrivacyConfig, expectedConfigRevision: string) =>
-    invokeConfigUpdate('update_privacy_config', { privacy, expectedConfigRevision }),
-  updateSyncConfig: (sync: SyncConfig, expectedConfigRevision: string) =>
-    invokeConfigUpdate('update_sync_config', { sync, expectedConfigRevision }),
-  updateSearchConfig: (search: SearchConfig, expectedConfigRevision: string) =>
-    invokeConfigUpdate('update_search_config', { search, expectedConfigRevision }),
-  updateCleanupConfig: (cleanup: CleanupConfig, expectedConfigRevision: string) =>
-    invokeConfigUpdate('update_cleanup_config', { cleanup, expectedConfigRevision }),
-  updateLlmConfig: (llm: LlmConfig, expectedConfigRevision: string) =>
-    invokeConfigUpdate('update_llm_config', { llm, expectedConfigRevision }),
-  updateEmbeddingConfig: (embedding: EmbeddingConfig, expectedConfigRevision: string) =>
-    invokeConfigUpdate('update_embedding_config', { embedding, expectedConfigRevision }),
-  updatePublishConfig: (publish: PublishConfig, expectedConfigRevision: string) =>
-    invokeConfigUpdate('update_publish_config', { publish, expectedConfigRevision }),
+  updatePrivacyConfig: (privacy: PrivacyConfig, expected: ConfigSaveExpectation) =>
+    invokeConfigUpdate('update_privacy_config', { privacy, ...expected }),
+  updateSyncConfig: (sync: SyncConfig, expected: ConfigSaveExpectation) =>
+    invokeConfigUpdate('update_sync_config', { sync, ...expected }),
+  updateSearchConfig: (search: SearchConfig, expected: ConfigSaveExpectation) =>
+    invokeConfigUpdate('update_search_config', { search, ...expected }),
+  updateCleanupConfig: (cleanup: CleanupConfig, expected: ConfigSaveExpectation) =>
+    invokeConfigUpdate('update_cleanup_config', { cleanup, ...expected }),
+  updateLlmConfig: (llm: LlmConfig, expected: ConfigSaveExpectation) =>
+    invokeConfigUpdate('update_llm_config', { llm, ...expected }),
+  updateEmbeddingConfig: (embedding: EmbeddingConfig, expected: ConfigSaveExpectation) =>
+    invokeConfigUpdate('update_embedding_config', { embedding, ...expected }),
+  updatePublishConfig: (publish: PublishConfig, expected: ConfigSaveExpectation) =>
+    invokeConfigUpdate('update_publish_config', { publish, ...expected }),
   getLocalAiDevicePolicy: () =>
     invoke<LocalAiDevicePolicy>('get_local_ai_device_policy'),
   updateLocalAiDevicePolicy: (policy: LocalAiDevicePolicy) =>

@@ -14,8 +14,8 @@ fn live_config(state: &AppState) -> Config {
     get_book_config_impl(state).unwrap().config
 }
 
-fn live_revision(state: &AppState) -> String {
-    get_book_config_impl(state).unwrap().config_revision
+fn live(state: &AppState) -> BookConfigDto {
+    get_book_config_impl(state).unwrap()
 }
 
 #[test]
@@ -27,7 +27,8 @@ fn zero_deletion_delay_is_rejected_and_nothing_is_saved() {
 
     let mut cleanup = live_config(&state).cleanup;
     cleanup.deletion_delay_days = 0;
-    let error = update_cleanup_config_impl(&state, cleanup, &live_revision(&state)).unwrap_err();
+    let error =
+        update_cleanup_config_impl(&state, cleanup, live(&state).save_expectation()).unwrap_err();
 
     assert!(
         error.to_string().contains("cleanup.deletion_delay_days"),
@@ -48,27 +49,29 @@ fn zero_default_vanish_days_and_overflowing_values_are_rejected() {
 
     let mut cleanup = live_config(&state).cleanup;
     cleanup.default_vanish_days = 0;
-    assert!(update_cleanup_config_impl(&state, cleanup, &live_revision(&state)).is_err());
+    assert!(update_cleanup_config_impl(&state, cleanup, live(&state).save_expectation()).is_err());
 
     let mut cleanup = live_config(&state).cleanup;
     cleanup.default_vanish_days = u32::MAX;
-    assert!(update_cleanup_config_impl(&state, cleanup, &live_revision(&state)).is_err());
+    assert!(update_cleanup_config_impl(&state, cleanup, live(&state).save_expectation()).is_err());
 
     let mut search = live_config(&state).search;
     search.result_limit = 0;
-    assert!(update_search_config_impl(&state, search, &live_revision(&state)).is_err());
+    assert!(update_search_config_impl(&state, search, live(&state).save_expectation()).is_err());
 
     let mut llm = live_config(&state).llm;
     llm.max_new_tokens = 0;
-    assert!(update_llm_config_impl(&state, llm, &live_revision(&state)).is_err());
+    assert!(update_llm_config_impl(&state, llm, live(&state).save_expectation()).is_err());
 
     let mut sync = live_config(&state).sync;
     sync.external_edit_skew_secs = -5;
-    assert!(update_sync_config_impl(&state, sync, &live_revision(&state)).is_err());
+    assert!(update_sync_config_impl(&state, sync, live(&state).save_expectation()).is_err());
 
     let mut embedding = live_config(&state).embedding;
     embedding.matryoshka_dims = Some(0);
-    assert!(update_embedding_config_impl(&state, embedding, &live_revision(&state)).is_err());
+    assert!(
+        update_embedding_config_impl(&state, embedding, live(&state).save_expectation()).is_err()
+    );
 }
 
 #[test]
@@ -80,7 +83,7 @@ fn zero_confirmation_delay_is_accepted_because_it_means_immediate() {
     let mut privacy = live_config(&state).privacy;
     privacy.confirmation_delay_hours = 0;
     privacy.pin_idle_relock_minutes = 0;
-    let returned = update_privacy_config_impl(&state, privacy, &live_revision(&state))
+    let returned = update_privacy_config_impl(&state, privacy, live(&state).save_expectation())
         .unwrap()
         .config;
 
@@ -104,7 +107,7 @@ fn failed_save_leaves_the_live_config_unchanged() {
 
     let mut privacy = live_config(&state).privacy;
     privacy.unlock_delay_hours = original_unlock_delay + 48;
-    assert!(update_privacy_config_impl(&state, privacy, &live_revision(&state)).is_err());
+    assert!(update_privacy_config_impl(&state, privacy, live(&state).save_expectation()).is_err());
 
     assert_eq!(
         live_config(&state).privacy.unlock_delay_hours,

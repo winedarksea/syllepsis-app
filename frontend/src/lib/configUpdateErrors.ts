@@ -1,6 +1,7 @@
 // Turns an `update_*_config` rejection (Rust `ConfigCommandError`) into what callers handle: a
-// `StaleConfigError` carrying the file's current config, or a plain message string, so existing
-// `String(error)` reporting keeps working for every other failure.
+// `StaleConfigError` carrying the file's current config, an `UnparseableConfigError` carrying the
+// file-error reason, or a plain message string, so existing `String(error)` reporting keeps
+// working for every other failure.
 
 import type { BookConfig, ConfigCommandError } from '../types';
 import type { UnsavedConfigValue } from './unsavedConfigValues';
@@ -20,13 +21,31 @@ export class StaleConfigError extends Error {
   }
 }
 
+/** `_config.yaml` on disk does not parse, so nothing was written. `configFileError` is the reason
+ * the Settings banner shows (the backend now reports it from `get_book_config` too). */
+export class UnparseableConfigError extends Error {
+  readonly configFileError: string;
+
+  constructor(message: string, configFileError: string) {
+    super(message);
+    this.name = 'UnparseableConfigError';
+    this.configFileError = configFileError;
+  }
+}
+
+const CONFIG_COMMAND_ERROR_KINDS = new Set(['stale_config', 'unparseable_config', 'other_book_open', 'failed']);
+
 function isConfigCommandError(error: unknown): error is ConfigCommandError {
   if (typeof error !== 'object' || error === null) return false;
   const kind = (error as { kind?: unknown }).kind;
-  return kind === 'stale_config' || kind === 'failed';
+  return typeof kind === 'string' && CONFIG_COMMAND_ERROR_KINDS.has(kind);
 }
 
 export function toConfigUpdateError(error: unknown): unknown {
   if (!isConfigCommandError(error)) return error;
-  return error.kind === 'stale_config' ? new StaleConfigError(error.current) : error.message;
+  switch (error.kind) {
+    case 'stale_config': return new StaleConfigError(error.current);
+    case 'unparseable_config': return new UnparseableConfigError(error.message, error.config_file_error);
+    default: return error.message;
+  }
 }

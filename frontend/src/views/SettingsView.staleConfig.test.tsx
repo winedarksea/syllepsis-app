@@ -19,7 +19,7 @@ vi.mock('@tauri-apps/api/event', () => ({
 }));
 vi.mock('../lib/api', () => ({ api: mocks }));
 
-import { StaleConfigError, toConfigUpdateError } from '../lib/configUpdateErrors';
+import { StaleConfigError, UnparseableConfigError, toConfigUpdateError } from '../lib/configUpdateErrors';
 import { useStore } from '../lib/store';
 import { NOTES_CHANGED_EXTERNALLY_EVENT } from '../lib/useNotesChangedExternally';
 import { CleanupPanel } from './SettingsView';
@@ -27,9 +27,10 @@ import { EXTERNAL_CONFIG_RELOAD_NOTICE, STALE_CONFIG_SAVE_MESSAGE, useBookConfig
 
 const BOOK = { name: 'Open', path: '/books/open', open_warning: null };
 
-function bookConfig(revision: string, deletionDelayDays: number): BookConfig {
+function bookConfig(revision: string, deletionDelayDays: number, bookId = 'book-1'): BookConfig {
   return {
     config_revision: revision,
+    book_id: bookId,
     config_file_error: null,
     cleanup: { default_vanish_days: 180, deletion_delay_days: deletionDelayDays, todo_archive_days: 14 },
     search: { result_limit: 20 },
@@ -57,6 +58,17 @@ function CleanupSettingsHarness({ onRender }: { onRender: (config: BookConfig | 
       />
     </>
   );
+}
+
+function expectedFor(revision: string, bookId = 'book-1') {
+  return { expectedBookId: bookId, expectedConfigRevision: revision };
+}
+
+function deliverExternalConfigChange() {
+  const change: NotesChangedExternally = {
+    book_root: BOOK.path, note_ids: [], book_wide: true, config_changed: true,
+  };
+  act(() => listeners.get(NOTES_CHANGED_EXTERNALLY_EVENT)?.({ payload: change }));
 }
 
 function deletionDelayInput(): HTMLInputElement {
@@ -90,7 +102,7 @@ describe('useBookConfig', () => {
     await waitFor(() => expect(screen.getByTestId('message').textContent).toBe(
       `${STALE_CONFIG_SAVE_MESSAGE} Your unsaved value: cleanup.deletion_delay_days = 7 (the file now says 45).`,
     ));
-    expect(mocks.updateCleanupConfig).toHaveBeenCalledWith(expect.objectContaining({ deletion_delay_days: 7 }), 'rev-1');
+    expect(mocks.updateCleanupConfig).toHaveBeenCalledWith(expect.objectContaining({ deletion_delay_days: 7 }), expectedFor('rev-1'));
     // The draft shows the external value and the next save carries the file's revision.
     await waitFor(() => expect(deletionDelayInput().value).toBe('45'));
     expect(rendered!.config_revision).toBe('rev-2');
@@ -101,7 +113,7 @@ describe('useBookConfig', () => {
     fireEvent.change(deletionDelayInput(), { target: { value: '8' } });
     fireEvent.click(screen.getByRole('button', { name: /^save$/i }));
     await waitFor(() => expect(rendered!.config_revision).toBe('rev-3'));
-    expect(mocks.updateCleanupConfig).toHaveBeenLastCalledWith(expect.objectContaining({ deletion_delay_days: 8 }), 'rev-2');
+    expect(mocks.updateCleanupConfig).toHaveBeenLastCalledWith(expect.objectContaining({ deletion_delay_days: 8 }), expectedFor('rev-2'));
   });
 
   it('refetches the config when the watcher reports an external config edit', async () => {
@@ -124,6 +136,7 @@ describe('useBookConfig', () => {
 describe('useBookConfig ordering', () => {
   afterEach(() => {
     vi.clearAllMocks();
+    listeners.clear();
     useStore.setState({ book: null });
   });
 
@@ -147,11 +160,11 @@ describe('useBookConfig ordering', () => {
       first = result.current.saveConfigSection('cleanup', bookConfig('', 31).cleanup, sendFirst);
       second = result.current.saveConfigSection('search', { result_limit: 5 } as BookConfig['search'], sendSecond);
     });
-    await waitFor(() => expect(sendFirst).toHaveBeenCalledWith('rev-1'));
+    await waitFor(() => expect(sendFirst).toHaveBeenCalledWith(expectedFor('rev-1')));
     expect(sendSecond).not.toHaveBeenCalled();
     await act(async () => { finishFirst(bookConfig('rev-2', 31)); await first; await second; });
 
-    expect(sendSecond).toHaveBeenCalledWith('rev-2');
+    expect(sendSecond).toHaveBeenCalledWith(expectedFor('rev-2'));
     expect(result.current.config?.config_revision).toBe('rev-3');
     expect(result.current.config?.cleanup.deletion_delay_days).toBe(31);
   });
@@ -167,6 +180,49 @@ describe('useBookConfig ordering', () => {
     await act(async () => { answerFirstBook(bookConfig('first-book', 1)); });
 
     expect(result.current.config?.config_revision).toBe('second-book');
+  });
+
+  it('reports a save that lands after a book switch as saved, without adopting it into the new book', async () => {
+    mocks.getBookConfig.mockResolvedValueOnce(bookConfig('rev-1', 30, 'first-book'));
+    const { result, rerender } = renderBookConfig({ path: '/books/first' });
+    await waitFor(() => expect(result.current.config?.book_id).toBe('first-book'));
+    let finishSave!: (updated: BookConfig) => void;
+    const send = vi.fn(() => new Promise<BookConfig>((resolve) => { finishSave = resolve; }));
+    let save!: Promise<BookConfig>;
+    act(() => { save = result.current.saveConfigSection('cleanup', bookConfig('', 31).cleanup, send); });
+    await waitFor(() => expect(send).toHaveBeenCalledWith(expectedFor('rev-1', 'first-book')));
+
+    mocks.getBookConfig.mockResolvedValueOnce(bookConfig('rev-1', 30, 'second-book'));
+    rerender({ open: { path: '/books/second' } });
+    await waitFor(() => expect(result.current.config?.book_id).toBe('second-book'));
+    const savedToFirstBook = bookConfig('rev-2', 31, 'first-book');
+    await act(async () => { finishSave(savedToFirstBook); });
+
+    await expect(save).resolves.toBe(savedToFirstBook);
+    expect(result.current.config?.book_id).toBe('second-book');
+    expect(result.current.config?.config_revision).toBe('rev-1');
+    expect(result.current.config?.cleanup.deletion_delay_days).toBe(30);
+  });
+
+  it('asks again when a fetch begun before a save is answered after it', async () => {
+    useStore.setState({ book: BOOK });
+    mocks.getBookConfig.mockResolvedValueOnce(bookConfig('rev-1', 30));
+    const { result } = renderBookConfig(BOOK);
+    await waitFor(() => expect(result.current.config?.config_revision).toBe('rev-1'));
+    await waitFor(() => expect(listeners.has(NOTES_CHANGED_EXTERNALLY_EVENT)).toBe(true));
+    let answerEarlyFetch!: (config: BookConfig) => void;
+    mocks.getBookConfig.mockReturnValueOnce(new Promise<BookConfig>((resolve) => { answerEarlyFetch = resolve; }));
+    deliverExternalConfigChange();
+
+    await act(async () => {
+      await result.current.saveConfigSection('cleanup', bookConfig('', 31).cleanup, async () => bookConfig('rev-2', 31));
+    });
+    mocks.getBookConfig.mockResolvedValueOnce(bookConfig('rev-2', 31));
+    await act(async () => { answerEarlyFetch(bookConfig('rev-1', 30)); });
+
+    await waitFor(() => expect(mocks.getBookConfig).toHaveBeenCalledTimes(3));
+    expect(result.current.config?.config_revision).toBe('rev-2');
+    expect(result.current.config?.cleanup.deletion_delay_days).toBe(31);
   });
 });
 
@@ -188,13 +244,25 @@ describe('useBookConfig with an unparseable _config.yaml', () => {
     await waitFor(() => expect(listeners.has(NOTES_CHANGED_EXTERNALLY_EVENT)).toBe(true));
 
     mocks.getBookConfig.mockResolvedValueOnce({ ...bookConfig('rev-1', 30), config_file_error: 'bad yaml' });
-    const change: NotesChangedExternally = {
-      book_root: BOOK.path, note_ids: [], book_wide: true, config_changed: true,
-    };
-    act(() => listeners.get(NOTES_CHANGED_EXTERNALLY_EVENT)?.({ payload: change }));
+    deliverExternalConfigChange();
 
     await waitFor(() => expect(rendered!.config_file_error).toBe('bad yaml'));
     expect(screen.getByTestId('message').textContent).toBe('');
+  });
+
+  it('shows the file error from a refused save without waiting for the watcher', async () => {
+    mocks.getBookConfig.mockResolvedValueOnce(bookConfig('rev-1', 30));
+    mocks.updateCleanupConfig.mockRejectedValue(new UnparseableConfigError('not overwritten', 'bad yaml'));
+    let rendered: BookConfig | null = null;
+    render(<CleanupSettingsHarness onRender={(config) => { rendered = config; }} />);
+    await waitFor(() => expect(deletionDelayInput().value).toBe('30'));
+
+    fireEvent.change(deletionDelayInput(), { target: { value: '7' } });
+    fireEvent.click(screen.getByRole('button', { name: /^save$/i }));
+
+    await waitFor(() => expect(rendered!.config_file_error).toBe('bad yaml'));
+    expect(screen.getByTestId('message').textContent).toBe('not overwritten');
+    expect(mocks.getBookConfig).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -205,6 +273,10 @@ describe('toConfigUpdateError', () => {
     expect(stale).toBeInstanceOf(StaleConfigError);
     expect((stale as StaleConfigError).current).toBe(current);
     expect(toConfigUpdateError({ kind: 'failed', message: 'disk full' })).toBe('disk full');
+    expect(toConfigUpdateError({ kind: 'other_book_open', message: 'other book' })).toBe('other book');
+    const unparseable = toConfigUpdateError({ kind: 'unparseable_config', message: 'not overwritten', config_file_error: 'bad yaml' });
+    expect(unparseable).toBeInstanceOf(UnparseableConfigError);
+    expect((unparseable as UnparseableConfigError).configFileError).toBe('bad yaml');
     expect(toConfigUpdateError('plain')).toBe('plain');
   });
 });
