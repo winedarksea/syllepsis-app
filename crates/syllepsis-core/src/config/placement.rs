@@ -9,6 +9,7 @@ use super::validation::{require_within, ConfigValidationError};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct PlacementConfig {
     /// Most "insert after" anchors suggested per note, best first.
     pub anchor_suggestion_limit: usize,
@@ -22,6 +23,7 @@ pub struct PlacementConfig {
     /// the work done for one request.
     pub suggestion_batch_note_limit: usize,
     #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[cfg_attr(feature = "ts-bindings", ts(skip))]
     pub extra: BTreeMap<String, serde_yaml::Value>,
 }
 

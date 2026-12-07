@@ -17,6 +17,7 @@ use crate::onnx::execution_provider::ExecutionProvider;
 /// What a model is for. The runtime is identical; the consuming seam differs (embeddings vs LLM).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub enum ModelKind {
     /// Produces dense vectors behind [`crate::embeddings::EmbeddingProvider`].
     Embedding,
@@ -28,6 +29,7 @@ pub enum ModelKind {
 /// graph's contrib ops (e.g. `MatMulNBits` for int4) are what tie the export to ONNX Runtime.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub enum Quantization {
     Fp32,
     Fp16,
@@ -44,6 +46,7 @@ pub enum Quantization {
 /// How a transformer's per-token hidden states are reduced to one sentence vector.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub enum PoolingStrategy {
     /// Mean over all non-padding token vectors (bge-style, symmetric models).
     Mean,
@@ -58,6 +61,7 @@ pub enum PoolingStrategy {
 /// the tokenizer, etc. without hard-coding filenames.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub enum FileRole {
     /// A single `.onnx` graph. Embedders usually use this role.
     Weights,
@@ -83,6 +87,7 @@ pub enum FileRole {
 
 /// One file to fetch for a model, relative to its repo root.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct ModelFile {
     /// Path within the Hugging Face repo, e.g. `onnx/model_q4f16.onnx`.
     pub repo_path: String,
@@ -121,6 +126,7 @@ impl ModelFile {
 
 /// The complete, self-contained description of one downloadable model.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct ModelManifest {
     /// Stable local id used in config (`embedding.model_id`, `llm.local_model`) and on disk.
     pub id: String,
@@ -167,6 +173,7 @@ pub struct ModelManifest {
 /// image token ids) are read at load from `processor_config.json` and `config.json`: the pinned
 /// revision already fingerprints them, so a second copy here could only drift.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct VisionManifestSpec {
     /// Soft-token budgets the export was trained for; the image budget setting must be one.
     pub allowed_soft_token_budgets: Vec<usize>,

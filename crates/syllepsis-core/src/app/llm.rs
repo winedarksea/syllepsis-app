@@ -35,6 +35,7 @@ pub use results::{
 
 /// A snapshot of the LLM configuration for the management UI.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct LlmStatus {
     /// Active top-level provider name (e.g. `local`).
     pub provider: String,
@@ -49,6 +50,7 @@ pub struct LlmStatus {
 /// How the UI should execute a routed task.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub enum LlmExecutionMode {
     /// LLM features are disabled at the book level.
     Disabled,
@@ -62,6 +64,7 @@ pub enum LlmExecutionMode {
 
 /// Effective route for one LLM task, including local model cache availability.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct LlmRouteStatus {
     pub task: LlmTask,
     pub provider: String,
@@ -110,21 +113,28 @@ pub struct CloudLlmCompletion {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct QueuedLlmJobRequest {
     pub target_note_id: String,
     pub task: LlmTask,
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     pub model_override: Option<ModelRef>,
     #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     pub style_card_id: Option<String>,
     #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     pub style_overrides: Option<String>,
     #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     pub summary_variant: crate::llm::prompts::SummaryVariant,
     #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     pub rewrite_mode: crate::llm::prompts::RewriteMode,
     /// When set, the stored commentary result will have `approves_commentary_id` pointing at this
     /// proposal. Used to auto-link a fact-check to the proposal it evaluates.
     #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     pub for_proposal_id: Option<String>,
 }
 
@@ -142,6 +152,7 @@ impl QueuedLlmJobRequest {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub enum QueuedLlmJobStatus {
     Queued,
     Running,
@@ -152,6 +163,7 @@ pub enum QueuedLlmJobStatus {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct QueuedLlmJobResult {
     pub job_id: String,
     pub status: QueuedLlmJobStatus,

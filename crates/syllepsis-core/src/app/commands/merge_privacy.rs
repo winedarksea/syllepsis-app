@@ -23,6 +23,7 @@ use crate::storage::{Book, NoteStore};
 /// A protection the merge target inherits from a source.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub enum MergeInheritedProtection {
     Hidden,
     ExcludeFromSearch,
@@ -33,6 +34,7 @@ pub enum MergeInheritedProtection {
 /// One protection the target gains from one source. A flag that several sources carry gives one
 /// warning per source, so the preview can name all of them.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct MergePrivacyWarning {
     pub protection: MergeInheritedProtection,
     pub source_note_id: String,
@@ -43,6 +45,7 @@ pub struct MergePrivacyWarning {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct MergedPrivacyFlags {
     pub hidden: bool,
     pub exclude_from_search: bool,
@@ -51,6 +54,7 @@ pub struct MergedPrivacyFlags {
 
 /// The target's privacy after the merge, plus a warning per newly inherited protection.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct MergedPrivacy {
     pub flags: MergedPrivacyFlags,
     pub lock: LockMode,

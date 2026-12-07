@@ -16,6 +16,7 @@ const DEFAULT_HEADING_LEVEL: u8 = 2;
 
 // No `Eq`: a `region` may carry `f64` normalized coordinates (`SpatialRegion`), which are not `Eq`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct Category {
     /// No-whitespace name used as a hashtag (e.g. `electrical` → `#electrical`). Canonical key.
     pub name: String,
@@ -61,11 +62,13 @@ pub struct Category {
     /// Deserialize-only capture of the legacy single `private` flag. Never written back
     /// (`skip_serializing`); [`Self::normalize`] fans it out to the four flags above at load.
     #[serde(default, skip_serializing, rename = "private")]
+    #[cfg_attr(feature = "ts-bindings", ts(skip))]
     legacy_private: bool,
     /// Category-file keys this build does not know (written by a newer build, a sync peer, or the
     /// user in another editor). Captured on parse and written back verbatim so a save never drops
     /// them; `BTreeMap` keeps their output order stable across rewrites.
     #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[cfg_attr(feature = "ts-bindings", ts(skip))]
     pub extra: BTreeMap<String, serde_yaml::Value>,
     /// Markdown the user wrote below the category frontmatter (a chapter intro, notes). Not a YAML
     /// key and not sent over the API: `store::parse_category` attaches it, `serialize_category`

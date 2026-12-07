@@ -10,6 +10,7 @@ use super::SyncReport;
 
 /// Why a path was deferred.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub enum DeferralReason {
     /// The local file changed (an editor save) after the pass read it, so applying the pass's
     /// result would have overwritten or trashed that change.
@@ -24,6 +25,7 @@ pub enum DeferralReason {
 
 /// One deferred path and why.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct DeferredSyncPath {
     pub path: String,
     pub reason: DeferralReason,

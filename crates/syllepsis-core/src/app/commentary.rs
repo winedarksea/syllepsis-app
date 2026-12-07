@@ -29,6 +29,7 @@ use crate::pinlock::BookKey;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct ApplyCommentaryOptions {
     /// Permit a stale body proposal to replace the current body when CRDT merge is unavailable.
     pub force_replace: bool,
@@ -37,6 +38,7 @@ pub struct ApplyCommentaryOptions {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct CommentarySummary {
     pub id: String,
     pub title: String,

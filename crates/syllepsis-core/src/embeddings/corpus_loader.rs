@@ -19,6 +19,7 @@ use crate::model::Note;
 use crate::storage::{layout, Book};
 
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct EmbeddingCoverage {
     pub total_notes: usize,
     pub fresh_notes: usize,

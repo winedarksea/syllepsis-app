@@ -41,6 +41,7 @@ use crate::sync::plan::SyncAction;
 /// A side a pass deletes from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub enum MassDeletionDirection {
     /// Local files the remote no longer lists.
     Local,
@@ -60,6 +61,7 @@ impl MassDeletionDirection {
 /// Why the guard refused one direction.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub enum MassDeletionReason {
     /// The side being matched lists no syncable files at all (indistinguishable from an unmounted
     /// or wrong folder), yet the pass would delete on the other side.
@@ -85,6 +87,7 @@ impl MassDeletionReason {
 
 /// One direction that tripped a guard, and why.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct RefusedDeletionDirection {
     pub direction: MassDeletionDirection,
     pub reason: MassDeletionReason,
@@ -93,6 +96,7 @@ pub struct RefusedDeletionDirection {
 /// Every deletion a refused pass planned, on both sides, and where. Carried by
 /// [`CoreError::MassDeletionRefused`] to the UI, which asks the user to confirm or keep the set.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct MassDeletionRefusal {
     pub book_id: String,
     /// The provider id (`local_folder`, `google_drive`, ...), which also names the sync state.
@@ -183,6 +187,7 @@ impl fmt::Display for MassDeletionRefusal {
 /// fingerprint (same destination and whole deletion set); any other pass is refused again.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub enum DeletionOverride {
     /// Guards apply as usual.
     #[default]

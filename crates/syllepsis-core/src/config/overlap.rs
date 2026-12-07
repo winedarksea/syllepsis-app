@@ -16,6 +16,7 @@ use super::validation::{require_within, ConfigValidationError};
 /// lexical signal).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct OverlapConfig {
     /// Leading vector dimensions used to prefilter passage pairs before the exact comparison.
     /// Matryoshka-trained models keep most of their signal in the first dimensions.
@@ -64,6 +65,7 @@ pub struct OverlapConfig {
     /// Passage matches returned per candidate.
     pub max_matches_per_candidate: usize,
     #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[cfg_attr(feature = "ts-bindings", ts(skip))]
     pub extra: BTreeMap<String, serde_yaml::Value>,
 }
 

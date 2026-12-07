@@ -31,6 +31,7 @@ const GITIGNORE_FILE: &str = ".gitignore";
 
 /// Outcome of refreshing the private-content git exclusion.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct GitignoreReport {
     /// Book-relative paths now excluded from git (withheld notes and categories, their CSV data,
     /// commentary and withheld-only assets, unparseable note/commentary/world files, the PIN

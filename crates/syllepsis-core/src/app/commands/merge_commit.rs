@@ -33,6 +33,7 @@ use crate::storage::{Book, NoteStore};
 /// A merge draft as the user left it. `base_content_hashes` must come unchanged from
 /// [`super::merge_draft::prepare_merge`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct MergeCommitRequest {
     pub target_note_id: String,
     pub source_note_ids: Vec<String>,
@@ -59,6 +60,7 @@ impl From<MergeDraft> for MergeCommitRequest {
 
 /// The merged target, the privacy it took on, and what the follow-through changed.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct MergeNotesResult {
     pub note: NoteDto,
     pub privacy: MergedPrivacy,

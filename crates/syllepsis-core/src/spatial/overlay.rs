@@ -25,6 +25,7 @@ use crate::spatial::resolve::resolve_token;
 /// pin/region runs the category's filtered-sorted view.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", tag = "kind")]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub enum SpatialTarget {
     Note { id: String, title: String },
     Category { name: String },
@@ -32,6 +33,7 @@ pub enum SpatialTarget {
 
 /// A point on the overlay linking to a note or category.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct Pin {
     pub target: SpatialTarget,
     pub point: WorldPoint,
@@ -40,6 +42,7 @@ pub struct Pin {
 /// A clickable area on the overlay for a category (a room on a floorplan). `anchor` is the
 /// category's `location` point — a label/centroid hint to pair with the geometry.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct OverlayRegion {
     pub category: String,
     pub region: SpatialRegion,
@@ -48,6 +51,7 @@ pub struct OverlayRegion {
 
 /// Everything needed to draw one world's overlay.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct Overlay {
     pub world: World,
     pub pins: Vec<Pin>,

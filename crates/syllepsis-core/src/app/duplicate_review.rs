@@ -32,6 +32,7 @@ pub use link::link_duplicate_pair;
 
 /// One pair of the review queue.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct DuplicateReviewPair {
     #[serde(flatten)]
     pub pair: DuplicatePair,

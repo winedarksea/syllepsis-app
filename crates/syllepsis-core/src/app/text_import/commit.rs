@@ -29,6 +29,7 @@ const IMPLICIT_CATEGORY_HEADING_LEVEL: u8 = 2;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub enum TextImportPlacement {
     Unsorted,
     Category { category: String },
@@ -36,6 +37,7 @@ pub enum TextImportPlacement {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct TextImportCommitRequest {
     pub items: Vec<TextImportPreviewItem>,
     pub categories: Vec<TextImportCategoryPreview>,
@@ -53,6 +55,7 @@ pub struct TextImportCommitRequest {
 /// are on disk and every later item is not. Items with a blank body are never saved and never
 /// listed.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct TextImportReport {
     /// Ids of the saved notes, in save order.
     pub imported: Vec<String>,
@@ -66,6 +69,7 @@ pub struct TextImportReport {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct TextImportCommitFailure {
     /// Position in `request.items` of the item whose save failed (it was not saved).
     pub item_position: usize,

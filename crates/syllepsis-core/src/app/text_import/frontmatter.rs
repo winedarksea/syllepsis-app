@@ -20,6 +20,7 @@ use crate::model::NoteStatus;
 /// commit request can carry it back unchanged.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(default)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct TextImportFrontmatter {
     pub created: Option<DateTime<Utc>>,
     pub updated: Option<DateTime<Utc>>,

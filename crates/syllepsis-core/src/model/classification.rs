@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 /// What kind of note or claim this content represents.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub enum ClassificationKind {
     #[default]
     Note,
@@ -31,6 +32,7 @@ pub enum ClassificationKind {
 /// What the statement rests on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub enum Basis {
     ScienceAndData,
     RegulationOrStandard,
@@ -46,6 +48,7 @@ pub enum Basis {
 /// How verifiable the statement is — drives whether a fact-check makes sense.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub enum Checkability {
     ObjectivelyCheckable,
     PartlyJudgmentBased,
@@ -57,6 +60,7 @@ pub enum Checkability {
 /// How settled the content is expected to be.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub enum Stability {
     Settled,
     #[default]
@@ -67,6 +71,7 @@ pub enum Stability {
 /// Editorial importance (distinct from todo priority `p:0..3`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub enum Priority {
     #[default]
     Standard,
@@ -78,6 +83,7 @@ pub enum Priority {
 /// `Classification::default()` is the no-frontmatter baseline.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(default)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct Classification {
     pub kind: ClassificationKind,
     pub basis: Basis,
@@ -89,6 +95,7 @@ pub struct Classification {
     pub stylistic_elements: Vec<String>,
     /// Keys this build does not know (see [`super::Metadata::extra`]).
     #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[cfg_attr(feature = "ts-bindings", ts(skip))]
     pub extra: BTreeMap<String, serde_yaml::Value>,
 }
 

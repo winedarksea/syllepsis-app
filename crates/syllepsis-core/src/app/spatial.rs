@@ -15,12 +15,14 @@ use crate::spatial::{
 use crate::storage::{Book, NoteStore};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct CreateImageWorldRequest {
     pub display_name: String,
     pub backdrop_asset_uuid: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct WorldDeletionImpact {
     pub note_references: usize,
     pub category_references: usize,

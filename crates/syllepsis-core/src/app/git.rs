@@ -30,6 +30,7 @@ use crate::storage::{layout, Book, NoteStore};
 const GIT_PATH_ARGUMENTS_PER_INVOCATION: usize = 200;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct GitStatusDto {
     pub available: bool,
     pub version: Option<String>,
@@ -40,6 +41,7 @@ pub struct GitStatusDto {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct GitChangedFile {
     pub path: String,
     pub status: String,
@@ -47,6 +49,7 @@ pub struct GitChangedFile {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct GitCommandReport {
     pub command: String,
     pub stdout: String,

@@ -21,6 +21,7 @@ use std::collections::BTreeMap;
 /// The imported file remains untouched. This small record is canonical and travels with the
 /// Markdown note while the UUID sidecar lets the file be renamed or moved independently.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct AssetMetadata {
     pub uuid: String,
     pub media_type: String,

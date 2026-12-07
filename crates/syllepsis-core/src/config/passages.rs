@@ -13,6 +13,7 @@ use super::validation::{require_within, ConfigValidationError};
 /// on its next embedding pass (unchanged passage texts keep their vectors).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct PassageConfig {
     /// A paragraph shorter than this is merged with its neighbour: a one-line paragraph carries
     /// too little meaning to match on alone.
@@ -26,6 +27,7 @@ pub struct PassageConfig {
     /// bundled model's output shifts under padding), so this caps a group; 1 disables batching.
     pub passage_batch_size: usize,
     #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[cfg_attr(feature = "ts-bindings", ts(skip))]
     pub extra: BTreeMap<String, serde_yaml::Value>,
 }
 

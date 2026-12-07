@@ -12,6 +12,7 @@ use super::validation::{require_within, ConfigValidationError};
 /// budget re-embeds only image vectors.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct ImageEmbeddingConfig {
     /// Off: images are not embedded and stored image vectors are dropped from search.
     pub enabled: bool,
@@ -21,6 +22,7 @@ pub struct ImageEmbeddingConfig {
     /// Larger images are not decoded at all (stored as unembeddable), bounding memory use.
     pub max_decoded_megapixels: u32,
     #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[cfg_attr(feature = "ts-bindings", ts(skip))]
     pub extra: BTreeMap<String, serde_yaml::Value>,
 }
 

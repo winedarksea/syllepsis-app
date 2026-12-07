@@ -54,6 +54,7 @@ const STOPWORDS: &[&str] = &[
 /// derived on demand so the struct stays a thin newtype that serializes as a plain string.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct NoteId(String);
 
 impl NoteId {

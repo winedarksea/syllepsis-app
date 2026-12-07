@@ -12,6 +12,7 @@ use crate::config::validation::{require_within, ConfigValidationError};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct GraphAutomaticLayoutConfig {
     /// UMAP neighbours per sqrt(note count), and the clamp, per mode. Pillars looks widest (broad
     /// themes); Communities and Density look closer (local groups).
@@ -32,6 +33,7 @@ pub struct GraphAutomaticLayoutConfig {
     pub minimum_density_cluster_size: usize,
     pub maximum_density_cluster_size: usize,
     #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[cfg_attr(feature = "ts-bindings", ts(skip))]
     pub extra: BTreeMap<String, serde_yaml::Value>,
 }
 

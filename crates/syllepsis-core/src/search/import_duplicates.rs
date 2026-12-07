@@ -19,6 +19,7 @@ use crate::search::shingles::ShingleIndex;
 
 /// One preview item to check, keyed by the frontend's stable preview item key.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct ImportDuplicateCheckItem {
     pub item_key: String,
     pub title: String,
@@ -43,6 +44,7 @@ impl ImportDuplicateCheckItem {
 /// An existing note the item may repeat. A signal is `None` when it was not computed or fell
 /// below its threshold.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct ImportDuplicateMatch {
     pub note_id: String,
     pub title: String,
@@ -64,6 +66,7 @@ impl ImportDuplicateMatch {
 /// Whether an item was also checked by meaning, and if not, why.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub enum ImportSemanticCoverage {
     Checked,
     /// Below `minimum_item_characters_for_semantic`: wording only, by design.
@@ -75,6 +78,7 @@ pub enum ImportSemanticCoverage {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct ImportDuplicateItemResult {
     pub item_key: String,
     /// Best first, at most `max_matches_per_item`.
@@ -83,6 +87,7 @@ pub struct ImportDuplicateItemResult {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct ImportDuplicateCheckReport {
     pub items: Vec<ImportDuplicateItemResult>,
     /// Why the semantic check did not run, or stopped part-way (no embedding model, worker

@@ -11,6 +11,7 @@ use crate::search::overlap_scan::PairDirection;
 
 /// Per-retriever contribution to a hit's final reciprocal-rank-fusion score.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct SearchRankingSignals {
     /// Contribution from exact-match ranking.
     pub exact: f32,
@@ -27,6 +28,7 @@ pub struct SearchRankingSignals {
 
 /// One result row: enough to render a card and open the note, plus its fused relevance score.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct SearchHit {
     pub note_id: String,
     pub title: String,
@@ -91,6 +93,7 @@ impl SearchHit {
 
 /// How many results fall under a category — the facet sidebar of [`SearchResults`].
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct FacetCount {
     pub category: String,
     pub count: usize,
@@ -99,6 +102,7 @@ pub struct FacetCount {
 /// A full search response: ranked hits plus the category facet breakdown of the *unfiltered*
 /// matches, so the UI can show "Electrical (12)" even while a filter is active.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct SearchResults {
     pub hits: Vec<SearchHit>,
     pub facets: Vec<FacetCount>,
@@ -106,6 +110,7 @@ pub struct SearchResults {
 
 /// A neighbor in the related carousel: a note near the focused one in embedding space.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct RelatedNote {
     pub note_id: String,
     pub title: String,
@@ -123,6 +128,7 @@ pub struct RelatedNote {
 /// Why two notes were paired in the diagnostics.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub enum DuplicateKind {
     /// Whole-note centroids at least `search.duplicate_similarity` apart.
     NearDuplicate,
@@ -132,6 +138,7 @@ pub enum DuplicateKind {
 
 /// Two notes that may be duplicates worth merging, or where one repeats part of the other.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct DuplicatePair {
     pub a_id: String,
     pub a_title: String,
@@ -148,6 +155,7 @@ pub struct DuplicatePair {
 
 /// A note so dissimilar from everything else that it may be an orphan idea ("blind spot").
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct BlindSpot {
     pub note_id: String,
     pub title: String,
@@ -158,6 +166,7 @@ pub struct BlindSpot {
 /// A note with no title, summary or body text: nothing to embed, so it is left out of vectors
 /// and every embedding-based feature until text is added.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct EmptyNote {
     pub note_id: String,
     pub title: String,
@@ -166,6 +175,7 @@ pub struct EmptyNote {
 /// A note with text but no usable vector yet: left out of vector search, related notes and these
 /// diagnostics until the embedding worker catches up.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct AwaitingEmbeddingNote {
     pub note_id: String,
     pub title: String,
@@ -175,6 +185,7 @@ pub struct AwaitingEmbeddingNote {
 /// The embedding-health report surfaced in the diagnostics view (llm-ai-features.md: duplication
 /// and reverse-similarity / blind-spot detection).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct EmbeddingDiagnostics {
     pub duplicates: Vec<DuplicatePair>,
     pub blind_spots: Vec<BlindSpot>,

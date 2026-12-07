@@ -43,6 +43,7 @@ pub use trash_purge::{
 /// One note awaiting permanent removal, with the moment its delay elapses so the UI can show a
 /// countdown ("purges in 3 days") and offer restore.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct PendingDeletion {
     pub id: String,
     pub title: String,
@@ -53,6 +54,7 @@ pub struct PendingDeletion {
 /// A lightweight note reference for the policy lists (id + title only; the panel links out to the
 /// full note).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct NoteRef {
     pub id: String,
     pub title: String,
@@ -69,6 +71,7 @@ impl NoteRef {
 
 /// A locked note plus its lock mode, for the policy panel's "locked" section.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct LockedNote {
     pub id: String,
     pub title: String,
@@ -80,6 +83,7 @@ pub struct LockedNote {
 /// The single "what is restricted in this book" snapshot the centralized policy view renders
 /// (privacy-security.md "Centralized Policy View").
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct PolicyOverview {
     /// Notes hidden from the main UI / default views / exports.
     pub hidden_notes: Vec<NoteRef>,
@@ -191,6 +195,7 @@ pub fn request_deletion(book: &Book, id: &str) -> CoreResult<NoteDto> {
 /// flat (the note's fields and `restore_notice`), so a client reading it as a plain note still
 /// works.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct RestoredNote {
     #[serde(flatten)]
     pub note: NoteDto,

@@ -10,6 +10,7 @@ use crate::id::NoteId;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub enum CommentaryKind {
     Proposal,
     FactCheck,
@@ -20,6 +21,7 @@ pub enum CommentaryKind {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub enum CommentaryStatus {
     Locked,
     Open,
@@ -30,6 +32,7 @@ pub enum CommentaryStatus {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub enum CommentarySource {
     Ai,
     User,
@@ -37,6 +40,7 @@ pub enum CommentarySource {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub enum CommentaryTargetField {
     Body,
     Summary,
@@ -45,6 +49,7 @@ pub enum CommentaryTargetField {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub enum FactCheckAssessment {
     StrongEvidence,
     SomeQuestionablePoints,
@@ -55,6 +60,7 @@ pub enum FactCheckAssessment {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct CommentaryMetadata {
     pub parent_note_id: NoteId,
     pub kind: CommentaryKind,
@@ -97,6 +103,7 @@ pub struct CommentaryMetadata {
 /// A reason an AI proposal must be reviewed rather than applied automatically.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub enum CommentaryReviewWarning {
     /// The model stopped at its output-token limit, so the text is incomplete.
     Truncated,

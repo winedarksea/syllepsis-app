@@ -11,6 +11,7 @@ use crate::plugin::{PluginKind, PluginRegistry, PluginSource};
 /// A plugin as presented to the UI (Settings list, editor language map). Flattens the manifest
 /// plus where it came from; deliberately omits the on-disk wasm path.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct PluginDescriptor {
     pub id: String,
     pub name: String,

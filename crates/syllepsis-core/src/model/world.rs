@@ -13,6 +13,7 @@ pub const DEFAULT_WORLD_ID: &str = "earth";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub enum WorldKind {
     /// lat/long on a sphere; backed by map tiles (future).
     Geo,
@@ -22,6 +23,7 @@ pub enum WorldKind {
 
 /// A registry entry describing one world. Stored alongside `_categories/` in the book.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct World {
     pub id: String,
     pub display_name: String,
@@ -81,6 +83,7 @@ impl World {
 /// points use — so a region survives the backdrop being re-exported at a different resolution.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", tag = "shape")]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub enum SpatialRegion {
     /// A named element in an SVG/drawing backdrop (`id="kitchen"`). The vector element *is* the
     /// region, so an imported SVG floorplan gets clickable rooms essentially for free; no stored

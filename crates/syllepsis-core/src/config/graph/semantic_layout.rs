@@ -13,6 +13,7 @@ use crate::config::validation::{require_within, ConfigValidationError};
 /// neighbour count, k-means k and HDBSCAN size is clamped to its min/max pair here.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct GraphSemanticLayoutConfig {
     /// Pillars wants broad themes, so UMAP sees a wide neighbourhood.
     pub pillars_default_umap_neighbors: usize,
@@ -41,6 +42,7 @@ pub struct GraphSemanticLayoutConfig {
     /// (and render cost) on large books.
     pub maximum_semantic_edges_per_note: usize,
     #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[cfg_attr(feature = "ts-bindings", ts(skip))]
     pub extra: BTreeMap<String, serde_yaml::Value>,
 }
 

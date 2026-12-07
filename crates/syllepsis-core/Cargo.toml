@@ -57,6 +57,10 @@ loro = { version = "1.13", optional = true }
 # See crates/syllepsis-core/src/plugin/host.rs.
 extism = { version = "1", optional = true }
 
+# TypeScript bindings for the boundary DTOs (frontend/src/generated). Off in normal builds; the
+# `ts-bindings` feature's per-type `export_bindings_*` tests write the files.
+ts-rs = { version = "12", optional = true, features = ["serde-json-impl", "chrono-impl"] }
+
 [features]
 default = []
 # Enables the real ONNX-backed embedder (EmbeddingGemma 2) and local LLM (Gemma 4 E2B),
@@ -66,6 +70,9 @@ onnx = ["dep:ort", "dep:tokenizers", "dep:reqwest", "dep:resvg"]
 loro = ["dep:loro"]
 # Enables the WASM plugin runtime (plugin::host) so plugins can actually execute.
 extism = ["dep:extism"]
+# Derives ts_rs::TS on the boundary types; `cargo test --features ts-bindings export_bindings`
+# regenerates frontend/src/generated (output dir + number-for-u64 come from .cargo/config.toml).
+ts-bindings = ["dep:ts-rs"]
 
 [dev-dependencies]
 tempfile = "3"

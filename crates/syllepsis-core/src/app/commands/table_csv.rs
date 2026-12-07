@@ -14,6 +14,7 @@ pub const ABSENT_TABLE_CSV_REVISION: &str = "absent";
 /// A Table note's cells plus the revision of the CSV bytes they were decoded from. The editor sends
 /// the revision back with its save so a grid loaded before another write cannot overwrite it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct TableData {
     pub rows: Vec<Vec<String>>,
     pub csv_revision: String,

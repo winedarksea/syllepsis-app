@@ -180,6 +180,7 @@ pub struct ListedRemoteFile {
 
 /// An index fragment a listing could not use, and why.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct UnreadableIndexFragment {
     pub path: String,
     pub reason: String,

@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 /// not cached or loadable, generation returns a clear setup error.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct LlmConfig {
     /// Master switch for cloud/local LLM calls.
     pub enabled: bool,
@@ -33,6 +34,7 @@ pub struct LlmConfig {
     /// worker; a larger one is refused, never truncated, since the merge commit trashes sources.
     pub unify_max_input_chars: usize,
     #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[cfg_attr(feature = "ts-bindings", ts(skip))]
     pub extra: BTreeMap<String, serde_yaml::Value>,
 }
 
@@ -58,6 +60,7 @@ impl Default for LlmConfig {
 /// entry is almost always the model explaining or refusing, and must not be applied as a tag.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct LlmCategoryReplyLimits {
     /// Entries with more whitespace-separated words than this are dropped.
     pub max_words_per_category: usize,
@@ -78,6 +81,7 @@ impl Default for LlmCategoryReplyLimits {
 /// "summarize locally, fact-check in cloud" is representable without guessing from model names.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct ModelRef {
     pub provider: String,
     pub model: String,
@@ -110,6 +114,7 @@ impl Default for ModelRef {
 /// grammar, category suggestions) route to the fast, inexpensive one.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct LlmRouting {
     pub summarize: ModelRef,
     pub fact_check: ModelRef,
@@ -122,6 +127,7 @@ pub struct LlmRouting {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unify: Option<ModelRef>,
     #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[cfg_attr(feature = "ts-bindings", ts(skip))]
     pub extra: BTreeMap<String, serde_yaml::Value>,
 }
 

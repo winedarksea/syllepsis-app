@@ -41,6 +41,7 @@ use remote_writes::{ListedRemoteVersion, RemoteWriteOutcome};
 /// tests); [`is_noop`](SyncReport::is_noop) is the loop-prevention assertion — a second pass with
 /// no real change must be a no-op.
 #[derive(Debug, Default, Clone, Serialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct SyncReport {
     pub pushed: Vec<String>,
     pub pulled: Vec<String>,

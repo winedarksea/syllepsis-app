@@ -50,6 +50,7 @@ pub use crate::app::git::privacy::{
 
 /// Outcome of a static-site publish.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct PublishReport {
     /// Absolute path of the written `index.html`.
     pub index_path: String,

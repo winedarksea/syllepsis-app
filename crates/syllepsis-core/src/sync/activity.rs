@@ -12,6 +12,7 @@ use crate::storage::layout;
 const ACTIVITY_FILE: &str = "activity.jsonl";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct SyncActivityEvent {
     pub happened_at: DateTime<Utc>,
     pub source: String,
@@ -21,6 +22,7 @@ pub struct SyncActivityEvent {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct SyncActivitySummary {
     pub external_updates_24h: usize,
     pub external_updates_7d: usize,
@@ -35,6 +37,7 @@ pub struct SyncActivitySummary {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct NoteSyncActivity {
     pub kind: String,
     pub happened_at: DateTime<Utc>,

@@ -28,6 +28,7 @@ const NUMBERED_MARKER: &str = "1.";
 /// One element of the rendered book, in document order.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub enum RenderItem {
     /// A category rendered as a chapter/section heading.
     Heading {
@@ -41,6 +42,7 @@ pub enum RenderItem {
 
 /// A note positioned in the book, with the layout hints the UI needs.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct RenderedNote {
     pub id: NoteId,
     pub summary: String,

@@ -139,6 +139,7 @@ impl LlmService {
 
 /// One proposed note from an [`LlmTask::ImportSplit`] response.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct ProposedImportNote {
     pub title: String,
     pub body: String,

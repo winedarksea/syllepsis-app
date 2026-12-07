@@ -13,6 +13,7 @@ use crate::onnx::verify::{verify_file, FileIntegrity};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub enum ModelFileCacheState {
     Missing,
     WrongSize,
@@ -23,6 +24,7 @@ pub enum ModelFileCacheState {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct ModelFileCacheStatus {
     pub file_name: String,
     pub repo_path: String,
@@ -36,6 +38,7 @@ pub struct ModelFileCacheStatus {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct ModelCacheStatus {
     pub model_id: String,
     pub display_name: String,

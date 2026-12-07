@@ -30,6 +30,7 @@ use crate::storage::own_write_ledger::OwnWriteLedger;
 /// The underlying file is never touched — this is reporting only, so a corrupt file can never be
 /// mistaken for a deleted one.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct NoteLoadIssue {
     /// Book-relative path (forward-slash separated) of the offending file.
     pub path: String,

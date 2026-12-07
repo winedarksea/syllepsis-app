@@ -1,0 +1,6 @@
+# ts-rs (feature `ts-bindings`): `cargo test --features ts-bindings export_bindings` writes the
+# boundary DTO bindings here. Large ints become `number`: the frontend already treats every
+# u64/i64 the backend sends (sizes, counts, timestamps) as a JS number, none near 2^53.
+[env]
+TS_RS_EXPORT_DIR = { value = "frontend/src/generated", relative = true }
+TS_RS_LARGE_INT = "number"

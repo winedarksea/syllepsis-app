@@ -152,6 +152,7 @@ pub fn embedding_coverage(book: &Book) -> CoreResult<EmbeddingCoverage> {
 
 /// Embedding coverage for a single category.
 #[derive(Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct CategoryEmbeddingStats {
     pub total_notes: usize,
     pub embedded_notes: usize,

@@ -4,6 +4,7 @@ use super::*;
 
 /// Aggregate statistics about a book.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct BookStats {
     pub total_notes: usize,
     pub sorted_notes: usize,

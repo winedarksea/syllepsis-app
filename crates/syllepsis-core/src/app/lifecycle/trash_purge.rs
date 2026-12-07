@@ -20,6 +20,7 @@ use crate::storage::{Book, NoteStore};
 /// What a trash purge did. Lock-mode notes trashed less than `privacy.confirmation_delay_hours`
 /// ago are reported as skipped (not errors) and stay in the trash for a later run.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct TrashPurgeOutcome {
     pub purged: Vec<String>,
     pub skipped_awaiting_confirmation_delay: Vec<String>,

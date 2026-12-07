@@ -29,6 +29,7 @@ use super::validation::{require_within, ConfigValidationError};
 /// each layout.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct GraphConfig {
     /// Share of embeddable notes (with text, allowed search artifacts) that must have a fresh
     /// vector for the semantic modes to lay out by embedding; below it they fall back to the
@@ -46,6 +47,7 @@ pub struct GraphConfig {
     /// Where notes without a fresh vector sit inside a semantic layout.
     pub unembedded_note_placement: GraphUnembeddedPlacementConfig,
     #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[cfg_attr(feature = "ts-bindings", ts(skip))]
     pub extra: BTreeMap<String, serde_yaml::Value>,
 }
 

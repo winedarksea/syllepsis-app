@@ -11,6 +11,7 @@ use crate::config::validation::{require_within, ConfigValidationError};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct GraphLayoutGeometryConfig {
     /// Category groups sit on a ring of this radius around the centre.
     pub category_group_ring_radius: f32,
@@ -24,6 +25,7 @@ pub struct GraphLayoutGeometryConfig {
     /// Each island's members sit within this radius of its point.
     pub cluster_island_member_radius: f32,
     #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[cfg_attr(feature = "ts-bindings", ts(skip))]
     pub extra: BTreeMap<String, serde_yaml::Value>,
 }
 

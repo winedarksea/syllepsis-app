@@ -14,6 +14,7 @@ use crate::sort::tree::{bridge_priors_over_removed_notes, build, CategoryNode, N
 
 /// A note's place in the book view.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct BookPosition {
     /// Heading texts from the top-level chapter down to the section holding the note; empty for a
     /// loose (sorted but unplaced) note. Hidden categories are left out of the path.

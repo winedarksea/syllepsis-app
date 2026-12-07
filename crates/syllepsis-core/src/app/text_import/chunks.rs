@@ -11,6 +11,7 @@ use super::TextImportPreviewItem;
 pub const DEFAULT_CHUNK_MAX_CHARS: usize = 6_000;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct TextImportLlmChunk {
     pub index: usize,
     /// Section heading (category context) shared by the chunk's items, if any.

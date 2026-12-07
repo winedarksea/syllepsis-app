@@ -15,6 +15,7 @@ use crate::model::{
 
 /// A note as sent to / received from the UI. Unlike [`Note`], this includes the body.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct NoteDto {
     pub id: String,
     #[serde(rename = "type")]
@@ -24,12 +25,16 @@ pub struct NoteDto {
     pub body: String,
     pub categories: Vec<String>,
     #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     pub prior: Option<PriorEdge>,
     #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     pub location: Option<String>,
     #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     pub asset: Option<AssetMetadata>,
     #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     pub commentary: Option<CommentaryMetadata>,
     /// Convenience flag for the UI (mirrors `prior.is_some()`).
     pub sorted: bool,
@@ -40,25 +45,30 @@ pub struct NoteDto {
     /// that don't track a baseline (older clients, plugin writes) — those keep the legacy
     /// overwrite behavior untouched.
     #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     pub baseline_body: Option<String>,
     /// True when the note is PIN-locked (`encryption.is_some()` on the stored [`Note`]).
     #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     pub pin_locked: bool,
     /// True when `summary`/`body` above are real plaintext rather than the locked placeholder.
     /// Only ever set by [`NoteDto::from_decrypted`] — never by [`NoteDto::from_note`], which is
     /// the fail-safe default every other core read path uses.
     #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     pub unlocked: bool,
     /// True when the decrypted `body` above came from an older plaintext copy because the stored
     /// ciphertext could not be read (only the tauri `present()` boundary sets it). The UI must
     /// tell the user to check the note: saving it re-encrypts this possibly stale body.
     #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     pub body_recovered_from_stale_copy: bool,
     /// The note's categories whose `hide_tagged_notes` hides it (for the "Hidden by category X"
     /// badge). Filled only by the read paths that show notes to the UI
     /// ([`Self::with_hidden_by_categories`]); empty from [`Self::from_note`]. Display-only: the
     /// view gates themselves come from `CategoryPrivacyFlags`, never from this field.
     #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     pub hidden_by_categories: Vec<String>,
     /// Internal-only channel between the tauri boundary and [`into_note`](Self::into_note):
     /// when re-encrypting a locked note's edit via `pinlock::encrypt_for_save`, the resulting

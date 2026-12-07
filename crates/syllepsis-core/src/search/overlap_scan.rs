@@ -27,6 +27,7 @@ use crate::search::parallel::parallel_map;
 /// Which note of a pair holds the other. `a`/`b` are ordered by note ulid.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub enum PairDirection {
     AInB,
     BInA,

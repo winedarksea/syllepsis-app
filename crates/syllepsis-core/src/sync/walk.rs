@@ -33,6 +33,7 @@ pub(crate) struct WalkedFile {
 
 /// Why sync left a path out of the pass.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub enum SkippedSyncPathReason {
     /// A book symlink whose canonical target is outside the book root: never followed, never
     /// synced.
@@ -48,6 +49,7 @@ pub enum SkippedSyncPathReason {
 /// A path (book- or remote-relative; both sides share one namespace) sync left out of the pass,
 /// and why. Paths under it are neither pushed, pulled nor deleted on either side.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct SkippedSyncPath {
     pub path: String,
     pub reason: SkippedSyncPathReason,

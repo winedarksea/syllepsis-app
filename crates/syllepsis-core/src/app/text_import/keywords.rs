@@ -219,6 +219,7 @@ const STOPWORDS: &[&str] = &[
 ];
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct TextImportCategorySuggestion {
     /// Slug usable directly as a category name.
     pub name: String,

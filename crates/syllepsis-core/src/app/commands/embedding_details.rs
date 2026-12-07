@@ -14,6 +14,7 @@ use crate::id::NoteId;
 use crate::storage::{layout, Book, NoteStore};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct NoteEmbeddingDetails {
     pub status: String,
     pub generated_at_unix_ms: Option<i64>,

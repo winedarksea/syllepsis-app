@@ -21,6 +21,7 @@ pub const PACK_FORMAT: &str = "syllepsis_pack_001";
 /// Whether a pack was exported as a full book archive or a curated subset.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub enum ExportKind {
     #[default]
     Pack,
@@ -31,6 +32,7 @@ pub enum ExportKind {
 /// version number"). `id` is the stable key used for `PackMembership` and version re-imports;
 /// `version` is the user-facing pack version.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct PackManifest {
     pub id: String,
     pub name: String,

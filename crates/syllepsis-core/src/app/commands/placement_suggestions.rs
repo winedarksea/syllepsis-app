@@ -23,6 +23,7 @@ use crate::storage::Book;
 /// Suggestions for one requested note. Empty when the note is not in the corpus (gated, or not
 /// found) or has no fresh embedding yet.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct PlacementSuggestions {
     pub note_id: String,
     /// Sorted notes to insert after, best first.
@@ -31,6 +32,7 @@ pub struct PlacementSuggestions {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct PlacementAnchor {
     pub note_id: String,
     pub title: String,
@@ -44,6 +46,7 @@ pub struct PlacementAnchor {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct CategorySuggestion {
     pub name: String,
     pub heading: String,

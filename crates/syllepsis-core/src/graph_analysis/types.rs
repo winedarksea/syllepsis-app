@@ -5,6 +5,7 @@ use crate::model::{ClassificationKind, NoteStatus, ObjectType, Priority};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub enum GraphMode {
     Categories,
     Pillars,
@@ -17,6 +18,7 @@ pub enum GraphMode {
 /// Which metadata date drives a note's position on the timeline.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub enum TimelineDateField {
     Created,
     Updated,
@@ -29,6 +31,7 @@ pub enum TimelineDateField {
 /// Time-bucket granularity for the timeline. `Auto` is resolved from the date span.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub enum TimelineGranularity {
     Auto,
     Hour,
@@ -40,6 +43,7 @@ pub enum TimelineGranularity {
 /// How timeline nodes are colored.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub enum TimelineColorBy {
     Category,
     Cluster,
@@ -47,6 +51,7 @@ pub enum TimelineColorBy {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct GraphAnalysisRequest {
     pub mode: GraphMode,
     pub automatic_cluster_defaults: bool,
@@ -80,6 +85,7 @@ impl Default for GraphAnalysisRequest {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct GraphAnalysisNode {
     pub id: String,
     #[serde(rename = "type")]
@@ -88,6 +94,7 @@ pub struct GraphAnalysisNode {
     pub summary: String,
     pub categories: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts-bindings", ts(optional))]
     pub status: Option<NoteStatus>,
     pub classification: ClassificationKind,
     pub priority: Priority,
@@ -95,8 +102,10 @@ pub struct GraphAnalysisNode {
     pub created: DateTime<Utc>,
     pub updated: DateTime<Utc>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts-bindings", ts(optional))]
     pub started: Option<NaiveDate>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts-bindings", ts(optional))]
     pub completed: Option<NaiveDate>,
     pub x: f32,
     pub y: f32,
@@ -104,12 +113,15 @@ pub struct GraphAnalysisNode {
     pub outlier: bool,
     pub no_semantic_signal: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts-bindings", ts(optional))]
     pub timeline_date: Option<GraphTimelineNodeDate>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts-bindings", ts(optional))]
     pub timeline_range: Option<GraphTimelineNodeRange>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct GraphTimelineNodeDate {
     pub at_ms: i64,
     pub source_field: TimelineDateField,
@@ -118,6 +130,7 @@ pub struct GraphTimelineNodeDate {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct GraphTimelineNodeRange {
     pub end_date: GraphTimelineNodeDate,
     /// Normalized x on the same scale as `node.x`.
@@ -126,6 +139,7 @@ pub struct GraphTimelineNodeRange {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct GraphCluster {
     pub id: usize,
     pub label: String,
@@ -133,6 +147,7 @@ pub struct GraphCluster {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct GraphSemanticEdge {
     pub source: String,
     pub target: String,
@@ -140,18 +155,21 @@ pub struct GraphSemanticEdge {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct GraphPriorEdge {
     pub source: String,
     pub target: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct GraphProviderMetadata {
     pub id: String,
     pub semantic: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct GraphAnalysisSummary {
     pub note_count: usize,
     pub embedded_note_count: usize,
@@ -163,6 +181,7 @@ pub struct GraphAnalysisSummary {
 
 /// Axis metadata for the timeline mode. `None` for every other mode.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct GraphTimelineMeta {
     /// Epoch millis of the true axis start (earliest dated note's bucket).
     pub start_ms: i64,
@@ -182,6 +201,7 @@ pub struct GraphTimelineMeta {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct GraphTimelineTick {
     pub at_ms: i64,
     pub label: String,
@@ -190,6 +210,7 @@ pub struct GraphTimelineTick {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct GraphAnalysisResult {
     pub mode: GraphMode,
     pub nodes: Vec<GraphAnalysisNode>,
@@ -199,5 +220,6 @@ pub struct GraphAnalysisResult {
     pub provider: GraphProviderMetadata,
     pub summary: GraphAnalysisSummary,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts-bindings", ts(optional))]
     pub timeline: Option<GraphTimelineMeta>,
 }

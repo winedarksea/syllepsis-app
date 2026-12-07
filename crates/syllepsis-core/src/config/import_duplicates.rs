@@ -11,6 +11,7 @@ use super::validation::{require_within, ConfigValidationError};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct ImportDuplicateCheckConfig {
     /// Share of the item's sampled shingles found in one note at or above which the item is
     /// reported as (mostly) contained in it. Shingle settings come from `overlap`.
@@ -32,6 +33,7 @@ pub struct ImportDuplicateCheckConfig {
     /// Matches reported per item, best first.
     pub max_matches_per_item: usize,
     #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[cfg_attr(feature = "ts-bindings", ts(skip))]
     pub extra: BTreeMap<String, serde_yaml::Value>,
 }
 

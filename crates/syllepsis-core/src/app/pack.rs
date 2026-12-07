@@ -31,6 +31,7 @@ pub use preview::preview_import;
 /// "PIN-Locked Notes": packs never contain ciphertext).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub enum LockedNoteHandling {
     /// Leave the note out of the pack entirely (default — no session key required).
     #[default]
@@ -47,6 +48,7 @@ pub enum LockedNoteHandling {
 /// true the category/id filters are ignored and every non-deleted note is included. Hidden notes
 /// (and notes in hidden categories) never leave the device, whatever the selection says.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct ExportSpec {
     pub id: String,
     pub name: String,
@@ -76,6 +78,7 @@ pub fn read_pack(path: &Path) -> CoreResult<Pack> {
 /// What importing one note would do, so the user can deselect before committing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub enum ImportStatus {
     /// Not present in the book — a fresh add.
     New,
@@ -88,6 +91,7 @@ pub enum ImportStatus {
 
 /// One incoming note's preview row.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct ImportNotePreview {
     pub id: String,
     pub title: String,
@@ -103,6 +107,7 @@ pub struct ImportNotePreview {
 /// A suggested mapping of an incoming category onto a local one (auto-suggesting near matches);
 /// `suggested_local` is `None` when nothing matches and the import would create the category.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct CategoryMapping {
     pub incoming: String,
     pub suggested_local: Option<String>,
@@ -110,6 +115,7 @@ pub struct CategoryMapping {
 
 /// The full preview the import view renders before the user commits.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct ImportPreview {
     pub manifest: PackManifest,
     pub notes: Vec<ImportNotePreview>,
@@ -119,6 +125,7 @@ pub struct ImportPreview {
 /// How to handle a locally-modified note when re-importing a pack.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub enum NoteResolution {
     /// Replace the local note's content with the pack's version and reset the baseline.
     Overwrite,
@@ -137,6 +144,7 @@ pub enum NoteResolution {
 /// Choices made in the import UI: which notes to actually import, how to rename incoming
 /// categories onto local ones, and per-note resolutions for locally-modified notes.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct ImportOptions {
     pub selected_note_ids: Vec<String>,
     #[serde(default)]
@@ -148,6 +156,7 @@ pub struct ImportOptions {
 
 /// What an import actually did — per-action counts.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct ImportReport {
     pub imported: Vec<String>,
     pub skipped_locally_modified: Vec<String>,

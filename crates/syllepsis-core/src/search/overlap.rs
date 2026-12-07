@@ -25,6 +25,7 @@ use crate::sort::{BookPosition, BookPositionIndex};
 /// Which note holds the other, relative to the queried note.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub enum OverlapDirection {
     /// The queried note's text is (mostly) inside the candidate.
     QueryInCandidate,
@@ -36,6 +37,7 @@ pub enum OverlapDirection {
 
 /// A byte range into a note body.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct PassageRange {
     pub byte_start: u32,
     pub byte_end: u32,
@@ -44,6 +46,7 @@ pub struct PassageRange {
 /// One passage of the queried note matched to one passage of the candidate. Index 0 of `ranges`
 /// is the queried note, index 1 the candidate.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct PassageMatch {
     pub ranges: [PassageRange; 2],
     /// The queried note's passage text, so a client can check the range still matches its body.
@@ -53,6 +56,7 @@ pub struct PassageMatch {
 
 /// A note that overlaps the queried one.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct OverlapCandidate {
     pub note_id: String,
     pub title: String,

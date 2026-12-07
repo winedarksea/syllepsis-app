@@ -10,6 +10,7 @@ use crate::config::validation::{require_within, ConfigValidationError};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct GraphTimelineLayoutConfig {
     /// Left share of the canvas kept for the undated lane, reserved only when undated notes exist.
     pub undated_lane_reserved_width: f32,
@@ -44,6 +45,7 @@ pub struct GraphTimelineLayoutConfig {
     /// hour), so touching ranges do not share a lane and read as one bar.
     pub minimum_lane_gap_axis_divisor: i64,
     #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[cfg_attr(feature = "ts-bindings", ts(skip))]
     pub extra: BTreeMap<String, serde_yaml::Value>,
 }
 

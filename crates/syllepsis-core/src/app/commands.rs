@@ -76,13 +76,18 @@ pub use table_csv::{
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct CreateNoteOptions {
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     pub vanishing: bool,
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     pub vanish_days: Option<u32>,
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     pub classification: Option<ClassificationKind>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct NoteNeighborSummary {
     pub id: String,
     pub title: String,
@@ -90,6 +95,7 @@ pub struct NoteNeighborSummary {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct NoteNeighbors {
     pub previous: Option<NoteNeighborSummary>,
     pub next: Option<NoteNeighborSummary>,
@@ -97,12 +103,14 @@ pub struct NoteNeighbors {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub enum NoteTokenCountMethod {
     EmbeddingTokenizer,
     SharedTokenizer,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct NoteTokenCount {
     pub count: usize,
     pub method: NoteTokenCountMethod,

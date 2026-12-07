@@ -16,6 +16,7 @@ use crate::model::{Note, PriorEdge, PriorKind};
 use crate::storage::{Book, NoteStore};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct SplitNoteRequest {
     pub note_id: String,
     pub split_at: usize,

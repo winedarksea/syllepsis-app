@@ -40,6 +40,7 @@ pub struct ParsedLocation {
 /// A coordinate resolved against its world's kind. This is the shape the overlay/UI consume.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", tag = "kind")]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub enum WorldPoint {
     /// Latitude/longitude in degrees on a geo world.
     Geo { lat: f64, lon: f64 },
@@ -49,6 +50,7 @@ pub enum WorldPoint {
 
 /// A fully resolved location: a concrete world id plus a coordinate in that world.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct ResolvedLocation {
     pub world: String,
     pub point: WorldPoint,

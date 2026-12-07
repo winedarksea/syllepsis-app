@@ -10,6 +10,7 @@ use crate::model::{ClassificationKind, NoteVisibility, ObjectType};
 /// any category passes; zero object_types/classifications means any type/classification passes.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct SearchFilter {
     /// Which lifecycle bucket to search. Active is the default/RAG-safe corpus.
     pub visibility: NoteVisibility,

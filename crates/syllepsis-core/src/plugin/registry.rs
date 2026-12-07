@@ -14,6 +14,7 @@ use super::manifest::{PluginManifest, MANIFEST_FILE_NAME};
 /// from one they dropped in themselves.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub enum PluginSource {
     /// Shipped with the app (bundled as a Tauri resource).
     Builtin,

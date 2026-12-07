@@ -10,6 +10,7 @@ use crate::config::validation::{require_within, ConfigValidationError};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct GraphUnembeddedPlacementConfig {
     /// Distance from the category peers' centre at which an unembedded note is placed. Small
     /// enough to read as "belongs here", large enough not to overlap.
@@ -19,6 +20,7 @@ pub struct GraphUnembeddedPlacementConfig {
     pub no_peer_lane_first_y: f32,
     pub no_peer_lane_step_y: f32,
     #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[cfg_attr(feature = "ts-bindings", ts(skip))]
     pub extra: BTreeMap<String, serde_yaml::Value>,
 }
 

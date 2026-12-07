@@ -17,6 +17,7 @@ const CSV_HEADER: &str = "name,world,first,second";
 
 /// One row of the lookup table.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct LookupEntry {
     /// The place name (e.g. `kitchen`, `the job site`). Matched case-insensitively.
     pub name: String,

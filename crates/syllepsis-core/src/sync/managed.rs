@@ -71,6 +71,7 @@ pub struct CloudNoteRecord {
 }
 
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct ManagedCloudReport {
     pub uploaded_patches: Vec<String>,
     pub downloaded_patches: Vec<String>,

@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 /// settings save never drops a newer build's knob (see [`Config::restore_nested_unknown_keys_from`]).
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct Config {
     pub markdown: MarkdownConfig,
     pub summary: SummaryConfig,
@@ -38,6 +39,7 @@ pub struct Config {
     /// sync peer, or the user in another editor). Captured on parse and written back verbatim so
     /// a save never drops them; `BTreeMap` keeps their output order stable across rewrites.
     #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[cfg_attr(feature = "ts-bindings", ts(skip))]
     pub extra: BTreeMap<String, serde_yaml::Value>,
 }
 
@@ -54,9 +56,11 @@ impl Config {
 /// outside the app can be traced back to their origin format.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct MarkdownConfig {
     pub dialect_version: String,
     #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[cfg_attr(feature = "ts-bindings", ts(skip))]
     pub extra: BTreeMap<String, serde_yaml::Value>,
 }
 
@@ -72,12 +76,14 @@ impl Default for MarkdownConfig {
 /// Thresholds for the summary/full-description alignment warning.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct SummaryConfig {
     /// Warn if the summary exceeds this many characters...
     pub max_chars: usize,
     /// ...or exceeds this fraction of the full description (whichever limit is larger).
     pub max_fraction_of_body: f32,
     #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[cfg_attr(feature = "ts-bindings", ts(skip))]
     pub extra: BTreeMap<String, serde_yaml::Value>,
 }
 
@@ -94,6 +100,7 @@ impl Default for SummaryConfig {
 /// Timings for archival, vanishing notes, and delayed deletion.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct CleanupConfig {
     /// Default lifespan for a "vanishing" note set at creation.
     pub default_vanish_days: u32,
@@ -102,6 +109,7 @@ pub struct CleanupConfig {
     /// Days a done/cancelled todo line lingers before moving to the todo archive.
     pub todo_archive_days: u32,
     #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[cfg_attr(feature = "ts-bindings", ts(skip))]
     pub extra: BTreeMap<String, serde_yaml::Value>,
 }
 
@@ -119,6 +127,7 @@ impl Default for CleanupConfig {
 /// Self-protection delays for locked/deleted content (protecting the user from themselves).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct PrivacyConfig {
     /// Hours before a proposed rewrite to a locked note may be merged.
     pub unlock_delay_hours: u32,
@@ -129,6 +138,7 @@ pub struct PrivacyConfig {
     /// (`PinSession`, process memory only); this is just the configured timeout.
     pub pin_idle_relock_minutes: u32,
     #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[cfg_attr(feature = "ts-bindings", ts(skip))]
     pub extra: BTreeMap<String, serde_yaml::Value>,
 }
 
@@ -154,6 +164,7 @@ impl Default for PrivacyConfig {
 /// Embedding/chunking parameters for the local vector pipeline.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct EmbeddingConfig {
     /// Notes longer than this many tokens are chunked, one vector per chunk.
     pub chunk_token_limit: usize,
@@ -179,6 +190,7 @@ pub struct EmbeddingConfig {
     /// Picture / Drawing image embedding (multimodal models).
     pub images: ImageEmbeddingConfig,
     #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[cfg_attr(feature = "ts-bindings", ts(skip))]
     pub extra: BTreeMap<String, serde_yaml::Value>,
 }
 
@@ -220,6 +232,7 @@ impl EmbeddingConfig {
 /// Search fusion and ranking parameters.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct SearchConfig {
     /// Reciprocal Rank Fusion constant `k` (smoothing factor over result ranks).
     pub rrf_k: f32,
@@ -243,6 +256,7 @@ pub struct SearchConfig {
     /// does not fill its slots with unrelated notes. Compared before the category upweight.
     pub related_minimum_similarity: f32,
     #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[cfg_attr(feature = "ts-bindings", ts(skip))]
     pub extra: BTreeMap<String, serde_yaml::Value>,
 }
 
@@ -269,6 +283,7 @@ impl Default for SearchConfig {
 /// [`SyncProvider`](crate::sync::SyncProvider) seam — the app hosts nothing itself.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct SyncConfig {
     /// Master switch. When false the sync engine never runs (pure local-file editing); CRDT
     /// sidecars are not maintained.
@@ -306,6 +321,7 @@ pub struct SyncConfig {
     /// coarsest granularity a sync folder plausibly has (FAT/exFAT 2 s; HFS+, network mounts 1 s).
     pub folder_listing_racy_mtime_window_milliseconds: u64,
     #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[cfg_attr(feature = "ts-bindings", ts(skip))]
     pub extra: BTreeMap<String, serde_yaml::Value>,
 }
 
@@ -337,6 +353,7 @@ impl Default for SyncConfig {
 /// syncable files) and remote deletions (counted against the remote's).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct SyncMassDeletionGuardConfig {
     /// A pass may delete up to this many files on one side beyond the fraction, as long as at
     /// least this many files remain there: ordinary deletes pass, but a tiny book is never
@@ -360,6 +377,7 @@ impl Default for SyncMassDeletionGuardConfig {
 /// acts once per burst so rescans and view refreshes stay rare.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct ExternalChangeWatcherConfig {
     /// A batch closes after this long without a new event.
     pub quiet_period_milliseconds: u64,
@@ -379,6 +397,7 @@ impl Default for ExternalChangeWatcherConfig {
 /// Which page layout a static-site publish produces (platform-infra.md "Publishing").
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub enum PageMode {
     /// Everything on one `index.html`, as today.
     Single,
@@ -394,23 +413,29 @@ pub enum PageMode {
 /// canonical/og:url) that only make sense once the site has a real published address.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct PublishConfig {
     /// Site title shown in the header and `<title>`; falls back to [`crate::storage::BookMetadata::name`].
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     pub site_title: Option<String>,
     /// Author name, surfaced in the feed and page metadata.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     pub author: Option<String>,
     /// Meta description for the index page.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     pub description: Option<String>,
     /// Published site's base URL (no trailing slash). When set, canonical/og:url links,
     /// `sitemap.xml`, and `feed.xml` are emitted; when unset those are skipped since a relative
     /// static export has no fixed address to point them at.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     pub base_url: Option<String>,
     pub page_mode: PageMode,
     #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[cfg_attr(feature = "ts-bindings", ts(skip))]
     pub extra: BTreeMap<String, serde_yaml::Value>,
 }
 
@@ -432,12 +457,14 @@ impl PublishConfig {
 /// Book-view rendering limits, shared by the in-app book view, Markdown/HTML export, and publish.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct BookRenderConfig {
     /// Deepest list nesting rendered. Consecutive bullet notes nest one level each, so an
     /// imported N-item bullet list is an N-deep chain; uncapped, indentation grows as N² bytes.
     /// Items past the cap render as siblings at this depth.
     pub max_list_nesting_depth: u16,
     #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[cfg_attr(feature = "ts-bindings", ts(skip))]
     pub extra: BTreeMap<String, serde_yaml::Value>,
 }
 

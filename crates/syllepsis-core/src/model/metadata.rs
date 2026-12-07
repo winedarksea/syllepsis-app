@@ -25,21 +25,27 @@ fn is_default<T: Default + PartialEq>(value: &T) -> bool {
 /// Resolution of the relative form happens at render time against the anchor note.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(default)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct FlexDate {
     /// Absolute date, when known/pinned.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts-bindings", ts(optional))]
     pub date: Option<NaiveDate>,
     /// Anchor note for a relative date.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts-bindings", ts(optional))]
     pub relative_to: Option<NoteId>,
     /// Offset in days from the anchor (may be negative).
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts-bindings", ts(optional))]
     pub relative_days: Option<i64>,
     /// Flag this date as a reminder.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     pub reminder: bool,
     /// Keys this build does not know (see [`Metadata::extra`]).
     #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[cfg_attr(feature = "ts-bindings", ts(skip))]
     pub extra: BTreeMap<String, serde_yaml::Value>,
 }
 
@@ -48,19 +54,25 @@ pub struct FlexDate {
 /// `scheduled` is expected start, `started` is actual start, `due` is expected end, and
 /// `completed` is actual end.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct DateMetadata {
     pub created: DateTime<Utc>,
     pub updated: DateTime<Utc>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts-bindings", ts(optional))]
     pub scheduled: Option<FlexDate>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts-bindings", ts(optional))]
     pub started: Option<FlexDate>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts-bindings", ts(optional))]
     pub due: Option<FlexDate>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts-bindings", ts(optional))]
     pub completed: Option<FlexDate>,
     /// Keys this build does not know (see [`Metadata::extra`]).
     #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[cfg_attr(feature = "ts-bindings", ts(skip))]
     pub extra: BTreeMap<String, serde_yaml::Value>,
 }
 
@@ -98,34 +110,43 @@ impl Default for DateMetadata {
 /// provider (GitHub/Google handle); `ownership` is the one field users reassign in the UI.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(default)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct Authorship {
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts-bindings", ts(optional))]
     pub created_by: Option<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     pub edited_by: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts-bindings", ts(optional))]
     pub ownership: Option<String>,
     /// True when the note's content was produced by an AI rather than a human.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     pub ai_generated: bool,
     /// Keys this build does not know (see [`Metadata::extra`]).
     #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[cfg_attr(feature = "ts-bindings", ts(skip))]
     pub extra: BTreeMap<String, serde_yaml::Value>,
 }
 
 /// Records that this note is a fork of another (forking mints a *new* ulid; this points back).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct ForkInfo {
     pub forked_from: NoteId,
     pub forked_at: DateTime<Utc>,
     /// Keys this build does not know (see [`Metadata::extra`]).
     #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[cfg_attr(feature = "ts-bindings", ts(skip))]
     pub extra: BTreeMap<String, serde_yaml::Value>,
 }
 
 /// Locking mode for self-protection (privacy-security.md).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub enum LockMode {
     /// Freely editable.
     #[default]
@@ -157,52 +178,66 @@ impl LockMode {
 /// legacy notes carrying `private: true` are migrated by [`Self::normalize`] at the load boundary.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(default)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct Lifecycle {
     /// Not shown in the main UI / default views / exports.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     pub hidden: bool,
     /// Excluded from search + RAG retrieval.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     pub exclude_from_search: bool,
     /// Added to `.gitignore` and excluded from the static-site publish.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     pub exclude_from_publish: bool,
     /// Deserialize-only capture of the legacy single `private` flag. Never written back
     /// (`skip_serializing`); [`Self::normalize`] fans it out to the three flags above at load.
     #[serde(default, skip_serializing, rename = "private")]
+    #[cfg_attr(feature = "ts-bindings", ts(skip))]
     legacy_private: bool,
     #[serde(skip_serializing_if = "is_default")]
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     pub lock: LockMode,
     /// When the current [`Self::lock`] took effect. A proposal written before the lock existed
     /// still waits the full unlock delay from this instant. `None` on an unlocked note, and on
     /// notes locked before this field existed (the gate then runs from the proposal's own time).
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts-bindings", ts(optional))]
     pub lock_set_at: Option<DateTime<Utc>>,
     /// When a downgrade of [`Self::lock`] (to [`Self::unlock_request_target`]) was requested. The
     /// current lock stays in force until `privacy.confirmation_delay_hours` has passed (see
     /// `app::lifecycle::confirmation_delay`).
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts-bindings", ts(optional))]
     pub unlock_requested_at: Option<DateTime<Utc>>,
     /// The weaker mode a pending request lowers the lock to; [`LockMode::None`] means removal.
     /// Meaningful only while [`Self::unlock_requested_at`] is set.
     #[serde(skip_serializing_if = "is_default")]
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     pub unlock_request_target: LockMode,
     /// Hidden from RAG and default views, but toggleable back on.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     pub archived: bool,
     /// "Vanishing note": self-deletes at this time (set at creation).
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts-bindings", ts(optional))]
     pub vanish_at: Option<DateTime<Utc>>,
     /// Start of the deletion-delay window ("mark for deletion").
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts-bindings", ts(optional))]
     pub marked_for_deletion_at: Option<DateTime<Utc>>,
     /// The note this one was merged into. Set together with [`Self::marked_for_deletion_at`] when
     /// a merge trashes its sources, cleared by restore, so links to the source follow the target
     /// (`app::merge_redirects`). Backend-owned: an editor save keeps the stored value.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts-bindings", ts(optional))]
     pub merged_into: Option<NoteId>,
     /// Keys this build does not know (see [`Metadata::extra`]).
     #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[cfg_attr(feature = "ts-bindings", ts(skip))]
     pub extra: BTreeMap<String, serde_yaml::Value>,
 }
 
@@ -232,28 +267,37 @@ impl Lifecycle {
 /// protects user edits from being overwritten on a pack version re-import.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(default)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct PackMembership {
     #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     pub packs: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts-bindings", ts(optional))]
     pub pack_version: Option<String>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     pub locally_modified: bool,
     /// Keys this build does not know (see [`Metadata::extra`]).
     #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[cfg_attr(feature = "ts-bindings", ts(skip))]
     pub extra: BTreeMap<String, serde_yaml::Value>,
 }
 
 /// Secondary kanban/scrum fields (lower-priority feature surface).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(default)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct Kanban {
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts-bindings", ts(optional))]
     pub assignee: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts-bindings", ts(optional))]
     pub magnitude: Option<u32>,
     /// Keys this build does not know (see [`Metadata::extra`]).
     #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[cfg_attr(feature = "ts-bindings", ts(skip))]
     pub extra: BTreeMap<String, serde_yaml::Value>,
 }
 
@@ -261,6 +305,7 @@ pub struct Kanban {
 /// whole-note status and line-level task status cannot drift.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub enum NoteStatus {
     Open,
     Active,
@@ -272,6 +317,7 @@ pub enum NoteStatus {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub enum NoteVisibility {
     #[default]
     Active,
@@ -313,20 +359,27 @@ pub fn checkbox_marker_for_status(status: NoteStatus) -> &'static str {
 /// on serialize so a plain note's frontmatter stays minimal.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(default)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct Metadata {
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts-bindings", ts(optional))]
     pub status: Option<NoteStatus>,
     pub classification: Classification,
     pub dates: DateMetadata,
     #[serde(skip_serializing_if = "is_default")]
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     pub authorship: Authorship,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts-bindings", ts(optional))]
     pub fork: Option<ForkInfo>,
     #[serde(skip_serializing_if = "is_default")]
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     pub lifecycle: Lifecycle,
     #[serde(skip_serializing_if = "is_default")]
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     pub packs: PackMembership,
     #[serde(skip_serializing_if = "is_default")]
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     pub kanban: Kanban,
     /// Inline asset paths (`assets/...`) the plaintext body referenced when it was last encrypted.
     /// A PIN-locked body is ciphertext, so the orphan-asset sweep reads this instead. `None` on a
@@ -337,6 +390,7 @@ pub struct Metadata {
     /// user in another editor). Captured on parse and written back verbatim so a save never drops
     /// them; `BTreeMap` keeps their output order stable across rewrites.
     #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[cfg_attr(feature = "ts-bindings", ts(skip))]
     pub extra: BTreeMap<String, serde_yaml::Value>,
 }
 

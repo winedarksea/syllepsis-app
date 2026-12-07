@@ -22,6 +22,7 @@ use crate::onnx::manifest::ModelManifest;
 /// The outcome of checking one file against its expected hash.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub enum FileIntegrity {
     /// Hash present and matched.
     Verified,

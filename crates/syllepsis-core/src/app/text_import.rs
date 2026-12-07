@@ -23,6 +23,7 @@ pub use frontmatter::TextImportFrontmatter;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub enum TextImportSplitMode {
     OneNote,
     NonEmptyLine,
@@ -32,6 +33,7 @@ pub enum TextImportSplitMode {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct TextImportOptions {
     pub split_mode: TextImportSplitMode,
     pub detect_headings: bool,
@@ -99,6 +101,7 @@ impl Default for TextImportOptions {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub enum TextImportBlockKind {
     Paragraph,
     List,
@@ -108,6 +111,7 @@ pub enum TextImportBlockKind {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub enum TextImportPriorPreviewTarget {
     None,
     PreviousImportedNote,
@@ -116,6 +120,7 @@ pub enum TextImportPriorPreviewTarget {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct TextImportPriorPreview {
     pub target: TextImportPriorPreviewTarget,
     pub target_label: Option<String>,
@@ -123,6 +128,7 @@ pub struct TextImportPriorPreview {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct TextImportPreviewItem {
     pub index: usize,
     pub title: String,
@@ -143,6 +149,7 @@ pub struct TextImportPreviewItem {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct TextImportCategoryPreview {
     pub name: String,
     pub long_name: String,
@@ -150,6 +157,7 @@ pub struct TextImportCategoryPreview {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct TextImportPreview {
     pub items: Vec<TextImportPreviewItem>,
     pub categories: Vec<TextImportCategoryPreview>,

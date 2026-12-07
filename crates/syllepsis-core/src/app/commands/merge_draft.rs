@@ -24,6 +24,7 @@ use crate::storage::{Book, NoteStore};
 const MERGED_SECTION_SEPARATOR: &str = "\n\n---\n\n";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct MergeNotesRequest {
     pub target_note_id: String,
     pub source_note_ids: Vec<String>,
@@ -33,6 +34,7 @@ pub struct MergeNotesRequest {
 /// once the source is trashed. The same rule the render bridging applies to trashed notes; when
 /// that predecessor is the target, the note follows the target.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct SuccessorRepoint {
     pub note_id: String,
     /// Empty when [`Self::title_withheld`]: a hidden, search-excluded or PIN-locked successor's
@@ -50,6 +52,7 @@ pub struct SuccessorRepoint {
 /// may change before commit; `privacy` and `successor_repoints` are informational and are
 /// recomputed at commit, so a client can never lower the inherited privacy.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct MergeDraft {
     pub target_note_id: String,
     /// The requested sources, each once, without the target (compared by ULID).

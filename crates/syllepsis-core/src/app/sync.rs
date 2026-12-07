@@ -73,6 +73,7 @@ pub fn sync_to_local_folder(
 
 /// What [`forget_sync_state`] removed.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct ForgetSyncStateReport {
     /// Whether a saved sync state existed for the provider.
     pub sync_state_deleted: bool,

@@ -9,6 +9,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 /// How a note joins onto its prior in the rendered book.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub enum PriorKind {
     /// Standard paragraph break between the two notes (default).
     #[default]
@@ -37,6 +38,12 @@ impl PriorKind {
 /// impls. (serde's externally-tagged derive would render YAML tags like `!category`, which
 /// is ugly in frontmatter read outside the app.)
 #[derive(Debug, Clone, PartialEq, Eq)]
+// TS mirrors the manual serde impls below: `{ note: <id> } | { category: <name> }`.
+#[cfg_attr(
+    feature = "ts-bindings",
+    derive(ts_rs::TS),
+    ts(export, rename_all = "snake_case")
+)]
 pub enum PriorRef {
     /// Follows another note directly.
     Note(NoteId),
@@ -82,6 +89,7 @@ impl<'de> Deserialize<'de> for PriorRef {
 
 /// A complete prior relationship: what the note follows and how it joins.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct PriorEdge {
     pub target: PriorRef,
     #[serde(default)]

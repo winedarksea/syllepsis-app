@@ -19,6 +19,7 @@ use crate::llm::task::LlmTask;
 /// current session.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub enum ProposalStatus {
     Pending,
     Accepted,
@@ -27,6 +28,7 @@ pub enum ProposalStatus {
 
 /// An LLM suggestion for a note.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct Proposal {
     /// Opaque id for this suggestion (so the UI can track accept/reject of a specific one).
     pub id: String,

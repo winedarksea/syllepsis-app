@@ -56,6 +56,7 @@ pub enum CentroidSource {
 /// Why a note with text has no usable vector yet. The embedding worker clears all three.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub enum AwaitingEmbeddingReason {
     /// No sidecar on disk.
     Missing,
