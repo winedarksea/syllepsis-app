@@ -8,7 +8,8 @@ use syllepsis_core::app::search as app;
 use syllepsis_core::graph_analysis::{GraphAnalysisRequest, GraphAnalysisResult};
 use syllepsis_core::model::Note;
 use syllepsis_core::search::{
-    CategoryPrivacyFlags, EmbeddingDiagnostics, RelatedNote, SearchFilter, SearchResults,
+    CategoryPrivacyFlags, EmbeddingDiagnostics, OverlapCandidate, RelatedNote, SearchFilter,
+    SearchResults,
 };
 use syllepsis_core::storage::{Book, NoteStore};
 
@@ -72,11 +73,24 @@ pub fn related_notes(state: State<AppState>, id: String) -> Result<Vec<RelatedNo
     })
 }
 
-/// Embedding health report (near-duplicates, blind spots).
+/// Embedding health report (near-duplicates, containment pairs, blind spots, empty and awaiting
+/// notes).
 #[tauri::command]
 pub fn embedding_diagnostics(state: State<AppState>) -> Result<EmbeddingDiagnostics, String> {
     with_book!(state, book, {
         app::embedding_diagnostics(book, &state.search_cache).map_err(|e| e.to_string())
+    })
+}
+
+/// Notes that repeat (part of) note `id` or that it repeats, with matched passages and book
+/// positions (the editor's "possibly already in the book" banner).
+#[tauri::command]
+pub fn overlap_candidates(
+    state: State<AppState>,
+    id: String,
+) -> Result<Vec<OverlapCandidate>, String> {
+    with_book!(state, book, {
+        app::overlap_candidates(book, &state.search_cache, &id).map_err(|e| e.to_string())
     })
 }
 

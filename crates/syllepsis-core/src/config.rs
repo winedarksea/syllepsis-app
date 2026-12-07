@@ -26,6 +26,8 @@ pub struct Config {
     pub sync: SyncConfig,
     pub publish: PublishConfig,
     pub book_render: BookRenderConfig,
+    /// Passage-level overlap detection thresholds.
+    pub overlap: OverlapConfig,
     /// Top-level `_config.yaml` sections this build does not know (written by a newer build, a
     /// sync peer, or the user in another editor). Captured on parse and written back verbatim so
     /// a save never drops them; `BTreeMap` keeps their output order stable across rewrites.
@@ -448,3 +450,5 @@ mod graph;
 pub use graph::GraphConfig;
 mod passages;
 pub use passages::{PassageConfig, MAX_STORED_PASSAGES_PER_NOTE};
+mod overlap;
+pub use overlap::OverlapConfig;

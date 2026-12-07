@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::embeddings::AwaitingEmbeddingReason;
 use crate::model::{ClassificationKind, NoteStatus, ObjectType};
+use crate::search::overlap_scan::PairDirection;
 
 /// Per-retriever contribution to a hit's final reciprocal-rank-fusion score.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -119,14 +120,30 @@ pub struct RelatedNote {
     pub shares_category: bool,
 }
 
-/// Two notes embedded so closely they may be duplicates worth merging.
+/// Why two notes were paired in the diagnostics.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DuplicateKind {
+    /// Whole-note centroids at least `search.duplicate_similarity` apart.
+    NearDuplicate,
+    /// One note's passages or shingles are (largely) inside the other (`search::overlap`).
+    Containment,
+}
+
+/// Two notes that may be duplicates worth merging, or where one repeats part of the other.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct DuplicatePair {
     pub a_id: String,
     pub a_title: String,
     pub b_id: String,
     pub b_title: String,
+    /// Cosine of the two whole-note centroids (0 when either has none).
     pub similarity: f32,
+    pub kind: DuplicateKind,
+    /// Orders the list: the similarity for a near-duplicate, the containment for a containment.
+    pub score: f32,
+    /// Which note holds the other; always `mutual` for a near-duplicate.
+    pub direction: PairDirection,
 }
 
 /// A note so dissimilar from everything else that it may be an orphan idea ("blind spot").

@@ -65,6 +65,7 @@ impl Config {
         self.embedding.validate()?;
         self.search.validate()?;
         self.graph.validate()?;
+        self.overlap.validate()?;
         self.llm.validate()?;
         self.sync.validate()
     }

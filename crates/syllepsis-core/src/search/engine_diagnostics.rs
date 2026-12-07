@@ -9,8 +9,9 @@
 
 use super::SearchEngine;
 use crate::embeddings::{Embedding, NoteEmbeddingStatus};
+use crate::search::overlap_scan::PairDirection;
 use crate::search::results::{
-    AwaitingEmbeddingNote, BlindSpot, DuplicatePair, EmbeddingDiagnostics, EmptyNote,
+    AwaitingEmbeddingNote, BlindSpot, DuplicateKind, DuplicatePair, EmbeddingDiagnostics, EmptyNote,
 };
 
 impl SearchEngine {
@@ -40,6 +41,9 @@ impl SearchEngine {
                         b_id: self.notes()[j].id.to_string(),
                         b_title: self.notes()[j].title.clone(),
                         similarity: sim,
+                        kind: DuplicateKind::NearDuplicate,
+                        score: sim,
+                        direction: PairDirection::Mutual,
                     });
                 }
                 if sim > nearest[i] {
@@ -50,7 +54,7 @@ impl SearchEngine {
                 }
             }
         }
-        duplicates.sort_by(|a, b| b.similarity.total_cmp(&a.similarity));
+        duplicates.sort_by(|a, b| b.score.total_cmp(&a.score));
 
         let mut blind_spots = Vec::new();
         for i in 0..count {

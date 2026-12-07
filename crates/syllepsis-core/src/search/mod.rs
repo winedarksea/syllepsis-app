@@ -13,18 +13,26 @@ pub mod engine;
 pub mod exact;
 pub mod filter;
 pub mod lexical_index;
+pub mod overlap;
+pub mod overlap_context;
+pub mod overlap_scan;
+#[cfg(test)]
+pub(crate) mod overlap_test_support;
 pub mod results;
 pub mod rrf;
 pub mod semantic_corpus;
+pub mod shingles;
 pub mod snippet;
 pub mod sqlite_index;
 
 pub use category_privacy::CategoryPrivacyFlags;
 pub use engine::SearchEngine;
 pub use filter::SearchFilter;
+pub use overlap::{OverlapCandidate, OverlapDirection, PassageMatch, PassageRange};
+pub use overlap_scan::PairDirection;
 pub use results::{
-    AwaitingEmbeddingNote, BlindSpot, DuplicatePair, EmbeddingDiagnostics, FacetCount, RelatedNote,
-    SearchHit, SearchRankingSignals, SearchResults,
+    AwaitingEmbeddingNote, BlindSpot, DuplicateKind, DuplicatePair, EmbeddingDiagnostics,
+    FacetCount, RelatedNote, SearchHit, SearchRankingSignals, SearchResults,
 };
 pub use semantic_corpus::SemanticCorpus;
 pub use sqlite_index::SqliteSearchIndex;

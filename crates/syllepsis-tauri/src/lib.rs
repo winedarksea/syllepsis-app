@@ -249,6 +249,7 @@ pub fn run() {
             search,
             related_notes,
             embedding_diagnostics,
+            overlap_candidates,
             local_ai_status,
             enqueue_all_stale_embeddings,
             note_editing_finished,

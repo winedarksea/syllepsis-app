@@ -1,4 +1,5 @@
-//! Application command surface for retrieval (search, related notes, embedding diagnostics).
+//! Application command surface for retrieval (search, related notes, overlap candidates,
+//! embedding diagnostics).
 //!
 //! Like the rest of [`crate::app`], these are framework-agnostic functions over a [`Book`] that
 //! the Tauri shell wraps as commands. The default (`Active`) corpus comes from a
@@ -20,8 +21,8 @@ use crate::id::NoteId;
 use crate::model::Note;
 use crate::model::NoteVisibility;
 use crate::search::{
-    CategoryPrivacyFlags, EmbeddingDiagnostics, RelatedNote, SearchEngine, SearchFilter,
-    SearchResults, SqliteSearchIndex,
+    CategoryPrivacyFlags, EmbeddingDiagnostics, OverlapCandidate, RelatedNote, SearchEngine,
+    SearchFilter, SearchResults, SqliteSearchIndex,
 };
 use crate::storage::layout;
 use crate::storage::{Book, NoteStore};
@@ -129,7 +130,18 @@ pub fn embedding_diagnostics(
     book: &Book,
     cache: &SearchCorpusCache,
 ) -> CoreResult<EmbeddingDiagnostics> {
-    Ok(cache.engine(book)?.engine().diagnostics())
+    cache.embedding_diagnostics(book)
+}
+
+/// Notes that repeat (part of) note `id` or that it repeats, with the matched passages and both
+/// notes' book positions. Only notes of the cached `Active` corpus take part, so a gated note is
+/// never a candidate and a gated `id` gets an empty list.
+pub fn overlap_candidates(
+    book: &Book,
+    cache: &SearchCorpusCache,
+    id: &str,
+) -> CoreResult<Vec<OverlapCandidate>> {
+    cache.overlap_candidates(book, id)
 }
 
 pub fn embedding_coverage(book: &Book) -> CoreResult<EmbeddingCoverage> {

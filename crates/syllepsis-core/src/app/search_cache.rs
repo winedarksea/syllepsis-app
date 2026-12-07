@@ -19,14 +19,18 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 
-use crate::app::search::searchable_notes;
 use crate::embeddings::{load_embedding_corpus, NoteVectors};
 use crate::error::{CoreError, CoreResult};
 use crate::id::NoteId;
 use crate::model::{Note, NoteVisibility};
 use crate::search::{CategoryPrivacyFlags, SearchEngine};
 use crate::storage::store_change_log::{StoreChangeCursor, StoreChangesSince};
-use crate::storage::Book;
+use crate::storage::{Book, NoteStore};
+
+use overlap::OverlapCacheEntry;
+
+#[path = "search_cache_overlap.rs"]
+mod overlap;
 
 /// What changed, for [`SearchCorpusCache::invalidate`] (and the Tauri shell's
 /// `invalidate_derived_caches`).
@@ -95,6 +99,8 @@ struct CachedSearchCorpus {
     config_key: String,
     category_privacy: CategoryPrivacyFlags,
     snapshot: Arc<CachedSearchEngine>,
+    /// Shingles, overlap scan and book positions, updated with the same dirty notes.
+    overlap: OverlapCacheEntry,
 }
 
 #[derive(Default)]
@@ -113,6 +119,16 @@ pub struct SearchCorpusCache {
 impl SearchCorpusCache {
     /// The `Active`-visibility engine for `book`, refreshed for whatever changed since last call.
     pub fn engine(&self, book: &Book) -> CoreResult<Arc<CachedSearchEngine>> {
+        let state = self.refreshed_state(book)?;
+        let cached = state
+            .cached
+            .as_ref()
+            .expect("refreshed state holds a corpus");
+        Ok(Arc::clone(&cached.snapshot))
+    }
+
+    /// The locked state with `cached` refreshed for whatever changed since the last call.
+    fn refreshed_state(&self, book: &Book) -> CoreResult<MutexGuard<'_, SearchCorpusCacheState>> {
         let mut state = self.lock_state();
         let config_key = search_cache_config_key(book)?;
         let category_privacy = CategoryPrivacyFlags::for_book(book)?;
@@ -136,12 +152,17 @@ impl SearchCorpusCache {
                     StoreChangesSince::NoteUlids(store_note_ulids) => {
                         dirty_note_ulids.extend(store_note_ulids);
                         if !dirty_note_ulids.is_empty() {
-                            let engine = refresh_notes(
+                            let (engine, rereads) = refresh_notes(
                                 book,
                                 &cached.snapshot.engine,
                                 &dirty_note_ulids,
                                 &cached.category_privacy,
                             )?;
+                            cached.overlap.apply_note_changes(
+                                &rereads,
+                                engine.semantic_corpus(),
+                                &cached.category_privacy,
+                            );
                             cached.snapshot = Arc::new(CachedSearchEngine::new(engine));
                         }
                         cached.store_cursor = next_cursor;
@@ -150,9 +171,8 @@ impl SearchCorpusCache {
                 }
             }
         };
-        let snapshot = Arc::clone(&rebuilt.snapshot);
         state.cached = Some(rebuilt);
-        Ok(snapshot)
+        Ok(state)
     }
 
     pub fn invalidate(&self, scope: CacheScope) {
@@ -199,13 +219,17 @@ impl SearchCorpusCache {
     }
 }
 
-/// The config the engine bakes in: vector compatibility (embedding) and ranking (search).
+/// The config the engine and overlap state bake in: vector compatibility (embedding), ranking
+/// (search) and overlap thresholds (shingle settings shape the cached index).
 fn search_cache_config_key(book: &Book) -> CoreResult<String> {
-    serde_json::to_string(&(&book.config.embedding, &book.config.search)).map_err(|error| {
-        CoreError::Parse {
-            context: "search cache config key".into(),
-            message: error.to_string(),
-        }
+    serde_json::to_string(&(
+        &book.config.embedding,
+        &book.config.search,
+        &book.config.overlap,
+    ))
+    .map_err(|error| CoreError::Parse {
+        context: "search cache config key".into(),
+        message: error.to_string(),
     })
 }
 
@@ -216,7 +240,15 @@ fn build_full(
 ) -> CoreResult<CachedSearchCorpus> {
     // The cursor is taken before reading, so a write racing the read shows up next call.
     let store_cursor = book.store.change_log().cursor();
-    let notes = searchable_notes(book, NoteVisibility::Active, &category_privacy)?;
+    // One read serves both the corpus and the book order (which needs the removed notes' priors
+    // to bridge over them).
+    let all_notes = book.store.read_all_notes()?;
+    let overlap = OverlapCacheEntry::from_all_notes(&all_notes, &category_privacy);
+    let mut notes: Vec<Note> = all_notes
+        .into_iter()
+        .filter(|note| category_privacy.note_is_searchable_in(note, NoteVisibility::Active))
+        .collect();
+    notes.sort_by(|left, right| left.id.as_str().cmp(right.id.as_str()));
     let loaded = load_embedding_corpus(book, &notes)?;
     let engine = SearchEngine::build_from_vectors(notes, loaded.vectors, &book.config);
     Ok(CachedSearchCorpus {
@@ -225,8 +257,13 @@ fn build_full(
         config_key,
         category_privacy,
         snapshot: Arc::new(CachedSearchEngine::new(engine)),
+        overlap,
     })
 }
+
+/// A dirty note's ulid and what rereading it found (`None`: gone or unreadable). Includes notes
+/// the corpus gate leaves out, which the book order still needs.
+pub(super) type NoteReread = (String, Option<Note>);
 
 /// A new engine with the dirty notes reread (or dropped when gone or gated); every other note and
 /// its vectors are carried over. The lexical index is rebuilt lazily by the new engine.
@@ -235,7 +272,7 @@ fn refresh_notes(
     previous: &SearchEngine,
     dirty_note_ulids: &BTreeSet<String>,
     category_privacy: &CategoryPrivacyFlags,
-) -> CoreResult<SearchEngine> {
+) -> CoreResult<(SearchEngine, Vec<NoteReread>)> {
     let mut entries: Vec<(Note, NoteVectors)> = previous
         .notes()
         .iter()
@@ -250,6 +287,7 @@ fn refresh_notes(
         .collect();
     // Only needed for a dirty note the cache has not seen (newly created or newly ungated).
     let mut indexed_ids: Option<HashMap<String, NoteId>> = None;
+    let mut rereads: Vec<NoteReread> = Vec::with_capacity(dirty_note_ulids.len());
     for note_ulid in dirty_note_ulids {
         let note_id = match cached_ids.get(note_ulid.as_str()) {
             Some(note_id) => (*note_id).clone(),
@@ -257,11 +295,16 @@ fn refresh_notes(
                 let indexed = indexed_ids.get_or_insert_with(|| indexed_ids_by_ulid(book));
                 match indexed.get(note_ulid) {
                     Some(note_id) => note_id.clone(),
-                    None => continue,
+                    None => {
+                        rereads.push((note_ulid.clone(), None));
+                        continue;
+                    }
                 }
             }
         };
-        let Some(note) = read_dirty_note(book, &note_id)? else {
+        let note = read_dirty_note(book, &note_id)?;
+        rereads.push((note_ulid.clone(), note.clone()));
+        let Some(note) = note else {
             continue;
         };
         if !category_privacy.note_is_searchable_in(&note, NoteVisibility::Active) {
@@ -273,10 +316,9 @@ fn refresh_notes(
     }
     entries.sort_by(|(left, _), (right, _)| left.id.as_str().cmp(right.id.as_str()));
     let (notes, vectors): (Vec<Note>, Vec<NoteVectors>) = entries.into_iter().unzip();
-    Ok(SearchEngine::build_from_vectors(
-        notes,
-        vectors,
-        &book.config,
+    Ok((
+        SearchEngine::build_from_vectors(notes, vectors, &book.config),
+        rereads,
     ))
 }
 

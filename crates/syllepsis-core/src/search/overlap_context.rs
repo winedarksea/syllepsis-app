@@ -1,0 +1,214 @@
+//! [`OverlapContext`]: one corpus snapshot prepared for overlap scoring, shared by the per-note
+//! query ([`super::overlap`]) and the whole-book scan ([`super::overlap_scan`]).
+//!
+//! Each note gets a list of comparable passages:
+//! - its stored passage vectors, when fresh;
+//! - for a one-paragraph note (fresh but empty passage set), its centroid standing in for the
+//!   whole body, so a short capture can still be found inside a long note's paragraph;
+//! - nothing while its passages await re-embedding (it is then compared lexically and by centroid).
+//!
+//! Passage byte ranges are checked against the in-memory body here, once: the ranges were only
+//! validated against the body at load time, so a range that does not fit or splits a UTF-8
+//! character is dropped rather than sliced.
+
+use std::borrow::Cow;
+use std::collections::HashMap;
+
+use crate::config::OverlapConfig;
+use crate::embeddings::{NoteEmbeddingStatus, QuantizedEmbedding};
+use crate::search::semantic_corpus::SemanticCorpus;
+use crate::search::shingles::ShingleIndex;
+
+/// A passage that can be compared: its byte range in the note body and its int8 vector.
+pub struct ComparablePassage<'a> {
+    pub byte_start: u32,
+    pub byte_end: u32,
+    pub vector: Cow<'a, QuantizedEmbedding>,
+    /// Sum of squares of the prefilter dimensions, for the truncated cosine.
+    prefix_norm_squared: i64,
+}
+
+impl ComparablePassage<'_> {
+    pub fn byte_len(&self) -> u32 {
+        self.byte_end - self.byte_start
+    }
+}
+
+pub struct OverlapContext<'a> {
+    pub corpus: &'a SemanticCorpus,
+    pub shingles: &'a ShingleIndex,
+    pub cfg: &'a OverlapConfig,
+    /// Parallel to the corpus notes.
+    pub passages: Vec<Vec<ComparablePassage<'a>>>,
+    /// note ulid -> corpus index.
+    pub index_by_ulid: HashMap<&'a str, usize>,
+    prefilter_dimensions: usize,
+}
+
+impl<'a> OverlapContext<'a> {
+    pub fn new(
+        corpus: &'a SemanticCorpus,
+        shingles: &'a ShingleIndex,
+        cfg: &'a OverlapConfig,
+    ) -> OverlapContext<'a> {
+        let prefilter_dimensions = cfg.passage_prefilter_dimensions.max(1);
+        let passages = (0..corpus.notes().len())
+            .map(|index| comparable_passages(corpus, index, prefilter_dimensions))
+            .collect();
+        let index_by_ulid = corpus
+            .notes()
+            .iter()
+            .enumerate()
+            .map(|(index, note)| (note.id.ulid(), index))
+            .collect();
+        OverlapContext {
+            corpus,
+            shingles,
+            cfg,
+            passages,
+            index_by_ulid,
+            prefilter_dimensions,
+        }
+    }
+
+    pub fn note_ulid(&self, index: usize) -> &'a str {
+        self.corpus.notes()[index].id.ulid()
+    }
+
+    /// Cosine of the two notes' centroids, or 0 unless both have a fresh one.
+    pub fn centroid_similarity(&self, left: usize, right: usize) -> f32 {
+        let vectors = self.corpus.vectors();
+        if !vectors[left].has_semantic_signal() || !vectors[right].has_semantic_signal() {
+            return 0.0;
+        }
+        // Centroids are unit-length (the providers normalize), so the dot product is the cosine.
+        vectors[left].centroid.dot(&vectors[right].centroid)
+    }
+
+    /// Every other note worth scoring exactly against `query`: a close centroid, enough shared
+    /// shingles, or a passage pair passing the truncated-vector prefilter. Symmetric, so the scan
+    /// can split pairs between rows. Sorted, without `query` itself.
+    pub fn candidate_partners(&self, query: usize) -> Vec<usize> {
+        let mut partners: Vec<usize> = Vec::new();
+        for other in 0..self.corpus.notes().len() {
+            if other == query {
+                continue;
+            }
+            if self.centroid_similarity(query, other) >= self.cfg.candidate_centroid_similarity
+                || self.any_passage_passes_prefilter(query, other)
+            {
+                partners.push(other);
+            }
+        }
+        for (other_ulid, shared) in self.shingles.co_posting_counts(self.note_ulid(query)) {
+            if shared < self.cfg.minimum_shared_shingles {
+                continue;
+            }
+            if let Some(other) = self.index_by_ulid.get(other_ulid) {
+                partners.push(*other);
+            }
+        }
+        partners.sort_unstable();
+        partners.dedup();
+        partners
+    }
+
+    fn any_passage_passes_prefilter(&self, left: usize, right: usize) -> bool {
+        let threshold = self.cfg.passage_prefilter_similarity;
+        self.passages[left].iter().any(|left_passage| {
+            self.passages[right]
+                .iter()
+                .any(|right_passage| self.prefix_cosine(left_passage, right_passage) >= threshold)
+        })
+    }
+
+    /// Cosine over the first `passage_prefilter_dimensions` components, in integers.
+    fn prefix_cosine(&self, left: &ComparablePassage, right: &ComparablePassage) -> f32 {
+        if left.prefix_norm_squared == 0 || right.prefix_norm_squared == 0 {
+            return 0.0;
+        }
+        let dimensions = self.prefilter_dimensions;
+        let integer_dot: i32 = left.vector.values[..dimensions.min(left.vector.len())]
+            .iter()
+            .zip(right.vector.values.iter())
+            .map(|(left, right)| i32::from(*left) * i32::from(*right))
+            .sum();
+        integer_dot as f32
+            / ((left.prefix_norm_squared as f64 * right.prefix_norm_squared as f64).sqrt() as f32)
+    }
+}
+
+fn comparable_passages(
+    corpus: &SemanticCorpus,
+    index: usize,
+    prefilter_dimensions: usize,
+) -> Vec<ComparablePassage<'_>> {
+    let note = &corpus.notes()[index];
+    let vectors = &corpus.vectors()[index];
+    if !matches!(vectors.status, NoteEmbeddingStatus::Embedded { .. }) {
+        return Vec::new();
+    }
+    let Some(stored) = corpus.passages_of(index) else {
+        return Vec::new();
+    };
+    if stored.is_empty() {
+        let Ok(body_len) = u32::try_from(note.body.len()) else {
+            return Vec::new();
+        };
+        if note.body.trim().is_empty() {
+            return Vec::new();
+        }
+        let vector = QuantizedEmbedding::quantize(&vectors.centroid);
+        return vec![comparable(
+            0,
+            body_len,
+            Cow::Owned(vector),
+            prefilter_dimensions,
+        )];
+    }
+    stored
+        .iter()
+        .filter(|passage| {
+            let fits = passage.byte_start < passage.byte_end
+                && note
+                    .body
+                    .get(passage.byte_start as usize..passage.byte_end as usize)
+                    .is_some();
+            if !fits {
+                tracing::warn!(
+                    note = %note.id,
+                    byte_start = passage.byte_start,
+                    byte_end = passage.byte_end,
+                    "overlap: dropping a passage whose range does not fit the note body"
+                );
+            }
+            fits
+        })
+        .map(|passage| {
+            comparable(
+                passage.byte_start,
+                passage.byte_end,
+                Cow::Borrowed(&passage.vector),
+                prefilter_dimensions,
+            )
+        })
+        .collect()
+}
+
+fn comparable(
+    byte_start: u32,
+    byte_end: u32,
+    vector: Cow<'_, QuantizedEmbedding>,
+    prefilter_dimensions: usize,
+) -> ComparablePassage<'_> {
+    let prefix_norm_squared = vector.values[..prefilter_dimensions.min(vector.len())]
+        .iter()
+        .map(|value| i64::from(*value) * i64::from(*value))
+        .sum();
+    ComparablePassage {
+        byte_start,
+        byte_end,
+        vector,
+        prefix_norm_squared,
+    }
+}
