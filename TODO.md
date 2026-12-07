@@ -242,3 +242,64 @@ Items the serene-wall work units (WU1-WU16) left open. Paths use the same prefix
 
 ## Embeddings
 - **`embeddings/hashing.rs` uses `DefaultHasher`** (`token_hash`, line 38) for token hashes. std does not promise its output across Rust versions, so hashing-embedder vectors can change after a toolchain bump. Use a fixed hash (the Loro peer code uses SHA-256) if any persisted vector depends on it.
+
+
+# Production to Android and MacOS
+
+64-bit native binaries must support 16 KB memory page sizes
+Mandatory Console Paperwork: Before you can even push to Closed Testing/Production, we will need:
+
+A Privacy Policy URL and a completed Data Safety form (make sure you accurately disclose Google Drive data handling)[4][13].
+
+Developer identity verification and your Trader status declaration (required in Play Console)[12][14].
+
+Account deletion declaration: Only required if your app lets users create an account inside your app[13]. If users only connect their existing Google account locally to sync files without creating a separate account with you, you do not need an account-deletion portal.
+
+Target Android 12 as a minimum, but our main support just needs to be Android 16 and Android 17
+
+Publishing an Android app with a Google Drive integration in late 2026 involves clearing two separate gates: **Google Play Console** (getting the app into the store) and **Google Cloud / OAuth** (allowing regular users to connect their Google Drive).
+
+### Part 2: Taking Google Drive + OpenDAL Into Production
+
+If you currently have a single developer "account token" (an OAuth access or refresh token you generated while building), that token only authenticates *your* Google Drive. To let end users access their own Drives, you need to set up proper OAuth 2.0 in **Google Cloud Console** and pick your Drive scopes very carefully.
+
+#### 1. Choose Your Drive OAuth Scope Carefully (The Biggest Landmine)
+Google divides Drive permissions ("scopes") into **Non-sensitive**, **Sensitive**, and **Restricted**. Which scope you request will make or break your launch timeline and budget:
+
+* **Non-Sensitive Scopes (Strongly Recommended):**
+  * `https://www.googleapis.com/auth/drive.file` — Gives your app access **only** to files and folders that *your app created* or that the user explicitly selected/shared with your app.
+  * `https://www.googleapis.com/auth/drive.appdata` — Gives your app a hidden, app-only configuration/data folder in the user's Drive.
+  * **Why you want these:** They do **not** trigger Google's heavy restricted-scope security audit. Verification is much faster and free.
+  * **OpenDAL note:** Check how your app uses OpenDAL's `gdrive` backend with `drive.file`. Under `drive.file`, your app cannot freely browse arbitrary existing folders in a user's Drive—it can only list/read/write inside folders *it* created (or files explicitly picked by the user via a picker). Test OpenDAL with `drive.file` before committing to your architecture.
+
+* **Restricted Scopes (Avoid Unless Truly Essential):**
+  * `https://www.googleapis.com/auth/drive` or `drive.readonly` — Grants access to *all* files in a user's Google Drive.
+  * **The catch:**
+    1. You must pass Google's **Restricted Scope Verification** (typically 4–6+ weeks, requiring a YouTube demo video of the OAuth consent flow, a privacy policy, and justification for why `drive.file` won't work—Google limits broad Drive scopes to narrow categories like backup/sync or productivity tools).
+    2. **CASA Security Assessment:** If your app transmits or stores restricted Drive data (or tokens) on **any backend server you run**, Google requires an **annual third-party CASA security audit**, which typically costs **$500 to $4,500+ every year**. *(If your Android app is 100% client-side—talking directly from the user's phone to Google Drive with zero backend servers touching the data—you can generally avoid the paid CASA audit, though you still face the strict restricted-scope verification review.)*
+
+#### 2. How to Authenticate End Users into OpenDAL on Android
+OpenDAL's `gdrive` backend accepts either a short-lived `access_token`, or a `refresh_token` + `client_id` + `client_secret`.
+
+* **Do NOT embed a `client_secret` in your Android app.** In Google Cloud Console (*APIs & Services → Credentials*), create an **Android** OAuth 2.0 Client ID (not a Web or Desktop client). Android OAuth clients don't use a client secret; instead, Google verifies your app using its **package name** and **SHA-1 signing certificate fingerprint**.
+* **The Play App Signing SHA-1 Gotcha:** When you publish via Google Play, Google re-signs your app with its own key. You **must** grab the **App signing key certificate SHA-1** from Play Console (*Test and release → Setup → App signing*) and register an Android OAuth Client ID for it in Google Cloud Console (in addition to your debug/upload SHA-1). Otherwise, Google Drive login will work locally and silently fail for everyone who installs from the Play Store.
+* **Recommended token flow (on-device):** Use Google Play Services' **`AuthorizationClient`** (`com.google.android.gms:play-services-auth`) on Android to request the Drive scope from the user's signed-in Google account. Play Services handles the native consent prompt and token caching/refreshing securely on the device, returning a valid `access_token` that you can pass directly into OpenDAL's `gdrive` `access_token` option (refreshing via `AuthorizationClient` whenever it expires).
+
+#### 3. Moving Google Cloud OAuth from "Testing" to "Production"
+In **Google Cloud Console → Google Auth Platform (OAuth consent screen)**:
+1. **While in Closed Testing on Play Store:** Your OAuth consent screen is likely in **External / Testing** mode. In Testing mode, only up to 100 email addresses explicitly added to your **Test users** list can connect Google Drive, and any refresh tokens expire after **7 days**. *(Remember to add your 12+ Play Store closed testers' Gmail addresses to this list if you haven't published the OAuth screen yet!)*
+2. **Going Live for Regular Users:**
+   * Fill out your **Branding** details (app name, support email, privacy policy link, and authorized domain).
+   * Declare your exact Drive scopes under **Data Access**.
+   * Under **Audience**, change the Publishing Status from **Testing** to **In production**.
+   * **Submit for OAuth App Verification** (required if you use sensitive/restricted scopes, or if you display a custom app logo/homepage on the consent screen). Until verification is approved, public users requesting sensitive/restricted scopes will hit a scary *"Google hasn't verified this app"* block screen and a 100-user cap.
+
+---
+
+### Suggested Order of Operations
+1. **Lock down your Drive scope:** Verify whether `drive.file` or `drive.appdata` works with your OpenDAL `gdrive` logic. Avoiding full `drive` scope will save you weeks of review and potentially thousands of dollars in annual audits.
+2. **Build for API 36 & 16 KB pages:** Ensure your `.aab` targets Android 16 (API 36) and that any native Rust/OpenDAL `.so` binaries are 16 KB page-aligned.
+3. **Register your Play App Signing SHA-1:** Upload your first `.aab` to Closed Testing so Google Play generates your App Signing SHA-1, then add that SHA-1 to an Android OAuth Client ID in Google Cloud Console.
+4. **Run the 14-day Closed Test & OAuth Verification in parallel:** Start your 12+ tester closed test (recruiting ~15–20 people) and submit your Google Cloud OAuth app for production/verification at the same time so you aren't waiting on them sequentially.
+
+### TEST ON A LOWER RESOURCE PHONE TO MAKE SURE IT DOESN'T CRASH
