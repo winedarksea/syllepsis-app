@@ -455,18 +455,18 @@ fn paths_equal_ignoring_case(left: &Path, right: &Path) -> bool {
         == right.as_os_str().to_string_lossy().to_lowercase()
 }
 
-/// Categories are stored as frontmatter-only markdown files.
+/// Categories are frontmatter files; any markdown body a user wrote below it is kept verbatim.
 fn serialize_category(category: &Category) -> CoreResult<String> {
-    let yaml = serde_yaml::to_string(category)?;
-    Ok(format!("---\n{yaml}---\n"))
+    frontmatter::serialize_frontmatter_document(category, &category.body)
 }
 
 fn parse_category(content: &str) -> CoreResult<Category> {
-    let (frontmatter, _body) = split_frontmatter(content)
+    let (frontmatter, body) = split_frontmatter(content)
         .ok_or_else(|| CoreError::parse("category file", "missing frontmatter"))?;
     let mut category: Category = serde_yaml::from_str(&frontmatter)?;
     // Single migration boundary for categories (mirrors `frontmatter::parse_note`).
     category.normalize();
+    category.body = body;
     Ok(category)
 }
 

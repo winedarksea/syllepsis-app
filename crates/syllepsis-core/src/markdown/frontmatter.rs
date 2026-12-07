@@ -5,6 +5,8 @@
 //! module is the single place that splits a file into frontmatter + body and stitches them
 //! back together, so the rest of the crate works with a fully-formed [`Note`].
 
+use serde::Serialize;
+
 use crate::error::{CoreError, CoreResult};
 use crate::model::Note;
 
@@ -13,8 +15,18 @@ const FENCE: &str = "---";
 
 /// Serialize a note to its on-disk markdown representation (`---` frontmatter + body).
 pub fn serialize_note(note: &Note) -> CoreResult<String> {
-    let yaml = serde_yaml::to_string(note)?;
-    let mut out = String::with_capacity(yaml.len() + note.body.len() + 16);
+    serialize_frontmatter_document(note, &note.body)
+}
+
+/// Stitch any frontmatter struct and a markdown body into one file: the shared writer for notes,
+/// categories and `_book.md`, so each keeps the body a user wrote below its frontmatter. An empty
+/// body writes the frontmatter-only form (`---\n{yaml}---\n`).
+pub fn serialize_frontmatter_document<T: Serialize>(
+    frontmatter: &T,
+    body: &str,
+) -> CoreResult<String> {
+    let yaml = serde_yaml::to_string(frontmatter)?;
+    let mut out = String::with_capacity(yaml.len() + body.len() + 16);
     out.push_str(FENCE);
     out.push('\n');
     out.push_str(&yaml);
@@ -23,10 +35,10 @@ pub fn serialize_note(note: &Note) -> CoreResult<String> {
     }
     out.push_str(FENCE);
     out.push('\n');
-    if !note.body.is_empty() {
+    if !body.is_empty() {
         // Always terminate, even when the body already ends in '\n': `split_frontmatter` drops
         // exactly one final line break, so this keeps a body's own trailing newlines lossless.
-        out.push_str(&note.body);
+        out.push_str(body);
         out.push('\n');
     }
     Ok(out)

@@ -121,3 +121,69 @@ fn book_metadata_and_config_unknown_keys_survive_save() {
         yaml("{enabled: true, level: 4}")
     );
 }
+
+/// A user-written body below the frontmatter, with a blank first line and trailing newlines,
+/// so the round trip proves it is kept byte-for-byte.
+const USER_BODY_BELOW_FRONTMATTER: &str = "\nIntro paragraph.\n\n- first point\n";
+
+#[test]
+fn category_body_survives_store_rewrite_byte_identical() {
+    let dir = tempfile::tempdir().unwrap();
+    let book = Book::create(dir.path(), "Test").unwrap();
+    let path = layout::categories_dir(dir.path()).join("kitchen.md");
+    let original = format!(
+        "---\nname: kitchen\nlong_name: Kitchen\nheading_level: 2\n---\n{USER_BODY_BELOW_FRONTMATTER}"
+    );
+    std::fs::write(&path, &original).unwrap();
+
+    let store: &FsNoteStore = &book.store;
+    let mut category = store.read_category("kitchen").unwrap();
+    assert_eq!(format!("{}\n", category.body), USER_BODY_BELOW_FRONTMATTER);
+    store.write_category(&category).unwrap();
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
+
+    category.long_name = "Kitchen & Pantry".into();
+    store.write_category(&category).unwrap();
+    let reread = store.read_category("kitchen").unwrap();
+    assert_eq!(reread.long_name, "Kitchen & Pantry");
+    assert_eq!(reread.body, category.body);
+}
+
+#[test]
+fn bodyless_category_writes_the_frontmatter_only_form() {
+    let dir = tempfile::tempdir().unwrap();
+    let book = Book::create(dir.path(), "Test").unwrap();
+    book.store.write_category(&Category::new("bare")).unwrap();
+    let written =
+        std::fs::read_to_string(layout::categories_dir(dir.path()).join("bare.md")).unwrap();
+    let yaml = serde_yaml::to_string(&Category::new("bare")).unwrap();
+    assert_eq!(written, format!("---\n{yaml}---\n"));
+}
+
+#[test]
+fn book_metadata_body_survives_save_and_open_migration() {
+    let dir = tempfile::tempdir().unwrap();
+    Book::create(dir.path(), "Test").unwrap();
+    let book_meta_path = layout::book_meta_path(dir.path());
+    // No `book_id`: opening rewrites `_book.md` to add one, which must keep the body too.
+    std::fs::write(
+        &book_meta_path,
+        format!("---\nname: Test\n---\n{USER_BODY_BELOW_FRONTMATTER}"),
+    )
+    .unwrap();
+
+    let mut book = Book::open(dir.path()).unwrap();
+    assert_eq!(
+        format!("{}\n", book.metadata.body),
+        USER_BODY_BELOW_FRONTMATTER
+    );
+    assert!(std::fs::read_to_string(&book_meta_path)
+        .unwrap()
+        .ends_with(&format!("---\n{USER_BODY_BELOW_FRONTMATTER}")));
+
+    book.metadata.name = "Renamed".into();
+    book.save_metadata().unwrap();
+    let reopened = Book::open(dir.path()).unwrap();
+    assert_eq!(reopened.metadata.name, "Renamed");
+    assert_eq!(reopened.metadata.body, book.metadata.body);
+}

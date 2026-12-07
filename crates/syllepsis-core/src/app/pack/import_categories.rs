@@ -83,4 +83,34 @@ mod tests {
 
         assert!(matches!(error, CoreError::InvalidId(_)), "{error:?}");
     }
+
+    #[test]
+    fn ensure_categories_leaves_an_existing_category_and_its_body_untouched() {
+        use crate::pack::{ExportKind, PackManifest};
+        let dir = tempfile::tempdir().unwrap();
+        let book = Book::create(dir.path(), "Test").unwrap();
+        let mut local = Category::new("garden");
+        local.body = "Local intro the user wrote.".into();
+        book.store.write_category(&local).unwrap();
+        // The pack defines the same category differently; it must not replace the local file.
+        let mut incoming = Category::new("garden");
+        incoming.long_name = "Pack Garden".into();
+        let pack = Pack::new(
+            PackManifest {
+                id: "pack".into(),
+                name: "Pack".into(),
+                version: "1.0.0".into(),
+                description: String::new(),
+                export_kind: ExportKind::Pack,
+            },
+            Vec::new(),
+            vec![incoming],
+        );
+
+        let needed = BTreeSet::from(["garden".to_string()]);
+        let created = ensure_categories(&book, &needed, &pack, &BTreeMap::new()).unwrap();
+
+        assert!(created.is_empty());
+        assert_eq!(book.store.read_category("garden").unwrap(), local);
+    }
 }

@@ -67,6 +67,11 @@ pub struct Category {
     /// them; `BTreeMap` keeps their output order stable across rewrites.
     #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
     pub extra: BTreeMap<String, serde_yaml::Value>,
+    /// Markdown the user wrote below the category frontmatter (a chapter intro, notes). Not a YAML
+    /// key and not sent over the API: `store::parse_category` attaches it, `serialize_category`
+    /// writes it back, and API overwrites carry the stored one over (like `extra`).
+    #[serde(skip)]
+    pub body: String,
 }
 
 fn default_heading_level() -> u8 {
@@ -91,6 +96,7 @@ impl Category {
             exclude_from_publish: false,
             legacy_private: false,
             extra: BTreeMap::new(),
+            body: String::new(),
         }
     }
 

@@ -14,12 +14,12 @@ use crate::storage::{Book, NoteStore};
 
 /// Create or overwrite a category.
 ///
-/// Unknown category-file keys are backend-owned: an overwrite keeps the stored ones (the client
-/// may have rebuilt the object without them) and a new category starts with none, so stray client
+/// Unknown category-file keys and the markdown body are backend-owned (the API never carries
+/// them): an overwrite keeps the stored ones and a new category starts with none, so stray client
 /// fields are never persisted.
 pub fn create_category(book: &Book, mut category: Category) -> CoreResult<()> {
-    category.extra = match book.store.read_category(&category.name) {
-        Ok(stored) => stored.extra,
+    (category.extra, category.body) = match book.store.read_category(&category.name) {
+        Ok(stored) => (stored.extra, stored.body),
         Err(CoreError::NotFound(_)) => Default::default(),
         Err(error) => return Err(error),
     };
@@ -101,6 +101,8 @@ fn category_has_user_meaningful_fields(category: &Category) -> bool {
         || category.hide_tagged_notes
         || category.exclude_from_search
         || category.exclude_from_publish
+        // A body is user-written text: deleting the file as "unused" would lose it.
+        || !category.body.trim().is_empty()
 }
 
 /// Declare a category file for any category referenced by a note that does not yet have one.

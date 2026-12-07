@@ -83,6 +83,11 @@ pub struct BookMetadata {
         skip_serializing_if = "std::collections::BTreeMap::is_empty"
     )]
     pub extra: std::collections::BTreeMap<String, serde_yaml::Value>,
+    /// Markdown the user wrote below the `_book.md` frontmatter (a preface, notes to self). Not a
+    /// YAML key: `read_book_meta` attaches it and `write_book_meta` writes it back, so a metadata
+    /// save never drops it.
+    #[serde(skip)]
+    pub body: String,
 }
 
 fn default_language() -> String {
@@ -103,6 +108,7 @@ impl BookMetadata {
             cover: None,
             author_aliases: Default::default(),
             extra: Default::default(),
+            body: String::new(),
         }
     }
 }
@@ -418,8 +424,7 @@ fn ensure_new_book_root_available(root: &Path) -> CoreResult<()> {
 
 /// Returns the bytes written, so a caller can record them as its own write.
 fn write_book_meta(root: &Path, metadata: &BookMetadata) -> CoreResult<String> {
-    let yaml = serde_yaml::to_string(metadata)?;
-    let serialized = format!("---\n{yaml}---\n");
+    let serialized = frontmatter::serialize_frontmatter_document(metadata, &metadata.body)?;
     write_atomic(&layout::book_meta_path(root), serialized.as_bytes())?;
     Ok(serialized)
 }
@@ -430,9 +435,11 @@ fn read_book_meta(root: &Path) -> CoreResult<Option<(BookMetadata, bool)>> {
         return Ok(None);
     }
     let content = std::fs::read_to_string(path)?;
-    let (frontmatter, _body) = split_frontmatter(&content).unwrap_or((content, String::new()));
+    let (frontmatter, body) = split_frontmatter(&content).unwrap_or((content, String::new()));
     let had_book_id = frontmatter.contains("book_id:");
-    Ok(Some((serde_yaml::from_str(&frontmatter)?, !had_book_id)))
+    let mut metadata: BookMetadata = serde_yaml::from_str(&frontmatter)?;
+    metadata.body = body;
+    Ok(Some((metadata, !had_book_id)))
 }
 
 /// Returns the bytes written, so a caller can record them as its own write.

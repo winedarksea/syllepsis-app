@@ -6,5 +6,7 @@ pub mod frontmatter;
 pub mod parser;
 
 pub use dialect::Cloze;
-pub use frontmatter::{parse_note, serialize_note, split_frontmatter};
+pub use frontmatter::{
+    parse_note, serialize_frontmatter_document, serialize_note, split_frontmatter,
+};
 pub use parser::{section_anchors, to_html, SectionAnchor};
