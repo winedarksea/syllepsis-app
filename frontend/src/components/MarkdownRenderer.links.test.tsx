@@ -6,10 +6,14 @@ const mocks = vi.hoisted(() => ({
   renderedHtml: '',
   openEditor: vi.fn(),
   openUrl: vi.fn(),
+  resolveNoteLink: vi.fn<(id: string) => Promise<string | null>>(),
 }));
 
 vi.mock('../lib/api', () => ({
-  api: { renderNoteMarkdown: vi.fn(async () => mocks.renderedHtml) },
+  api: {
+    renderNoteMarkdown: vi.fn(async () => mocks.renderedHtml),
+    resolveNoteLink: mocks.resolveNoteLink,
+  },
 }));
 
 vi.mock('../lib/store', () => ({
@@ -59,13 +63,30 @@ describe('MarkdownRenderer link clicks', () => {
     cleanup();
     vi.clearAllMocks();
     Element.prototype.scrollIntoView = vi.fn();
+    mocks.resolveNoteLink.mockImplementation(async (id) => id);
   });
 
   it('opens syllepsis note links in-app', async () => {
     const { container } = await renderWithHtml('<p><a href="syllepsis://note/abc-123">x</a></p>');
     expect(clickLink(container)).toBe(false);
-    expect(mocks.openEditor).toHaveBeenCalledWith('abc-123');
+    await waitFor(() => expect(mocks.openEditor).toHaveBeenCalledWith('abc-123'));
     expect(mocks.openUrl).not.toHaveBeenCalled();
+  });
+
+  it('opens the note a merged note now lives in', async () => {
+    mocks.resolveNoteLink.mockResolvedValue('merged-target');
+    const { container } = await renderWithHtml('<p><a href="syllepsis://note/merged-source">x</a></p>');
+    expect(clickLink(container)).toBe(false);
+    await waitFor(() => expect(mocks.openEditor).toHaveBeenCalledWith('merged-target'));
+    expect(mocks.resolveNoteLink).toHaveBeenCalledWith('merged-source');
+    expect(mocks.openEditor).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens the linked id when nothing resolves, so the editor reports the missing note', async () => {
+    mocks.resolveNoteLink.mockResolvedValue(null);
+    const { container } = await renderWithHtml('<p><a href="syllepsis://note/gone">x</a></p>');
+    clickLink(container);
+    await waitFor(() => expect(mocks.openEditor).toHaveBeenCalledWith('gone'));
   });
 
   it('opens web links externally instead of navigating the webview', async () => {
@@ -99,7 +120,7 @@ describe('MarkdownRenderer link clicks', () => {
       + '<a xlink:href="syllepsis://note/drawing-target"><rect width="10" height="10"></rect></a></svg>';
     const { container } = await renderSettled(svgWithNoteLink);
     expect(fireEvent.click(container.querySelector('rect')!)).toBe(false);
-    expect(mocks.openEditor).toHaveBeenCalledWith('drawing-target');
+    await waitFor(() => expect(mocks.openEditor).toHaveBeenCalledWith('drawing-target'));
   });
 
   it('does not let a note link click bubble to the containing card', async () => {
@@ -108,7 +129,7 @@ describe('MarkdownRenderer link clicks', () => {
       '<p><a href="syllepsis://note/link-target">x</a></p>', parentClick,
     );
     fireEvent.click(container.querySelector('a')!);
-    expect(mocks.openEditor).toHaveBeenCalledWith('link-target');
+    await waitFor(() => expect(mocks.openEditor).toHaveBeenCalledWith('link-target'));
     expect(parentClick).not.toHaveBeenCalled();
   });
 

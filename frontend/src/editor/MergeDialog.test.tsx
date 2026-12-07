@@ -3,12 +3,45 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MergeDialog } from './MergeDialog';
 import { SplitDialog } from './SplitDialog';
 import { lockedNote, unlockedNote } from './editorTestFixtures';
+import type { OverlapCandidate, RelatedNote } from '../types';
+
+const mocks = vi.hoisted(() => ({
+  overlapCandidates: vi.fn<(id: string) => Promise<OverlapCandidate[]>>(async () => []),
+  relatedNotes: vi.fn<(id: string) => Promise<RelatedNote[]>>(async () => []),
+}));
+
+vi.mock('../lib/api', () => ({
+  api: { overlapCandidates: mocks.overlapCandidates, relatedNotes: mocks.relatedNotes },
+}));
 
 vi.mock('../components/Icon', () => ({
   Icon: ({ name }: { name: string }) => <span aria-hidden="true">{name}</span>,
 }));
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  mocks.overlapCandidates.mockReset().mockResolvedValue([]);
+  mocks.relatedNotes.mockReset().mockResolvedValue([]);
+});
+
+function overlapCandidate(noteId: string, score: number): OverlapCandidate {
+  return {
+    note_id: noteId, title: noteId, score, direction: 'mutual', semantic_containment: score,
+    lexical_containment: score, centroid_similarity: score, matches: [],
+    query_position: null, candidate_position: null,
+  };
+}
+
+function relatedNote(noteId: string, similarity: number): RelatedNote {
+  return {
+    note_id: noteId, title: noteId, summary: '', categories: [], similarity,
+    raw_similarity: similarity, shares_category: false,
+  };
+}
+
+function rowLabels(): string[] {
+  return [...document.querySelectorAll('.editor-merge-row strong')].map((row) => row.textContent ?? '');
+}
 
 const TARGET = unlockedNote({ id: 'target', title: 'Target' });
 
@@ -23,7 +56,7 @@ describe('MergeDialog', () => {
         target={TARGET}
         allNotes={[plain, { ...lockedNote(), title: 'Delayed source' }, gated, pinLocked]}
         onClose={vi.fn()}
-        onMerge={vi.fn()}
+        onContinue={vi.fn()}
       />,
     );
 
@@ -35,25 +68,25 @@ describe('MergeDialog', () => {
 
   it('stays open and shows the error when core refuses the merge', async () => {
     const onClose = vi.fn();
-    const onMerge = vi.fn(async () => "Locked: 'Plain source' has a lifecycle lock");
+    const onContinue = vi.fn(async () => "Locked: 'Plain source' has a lifecycle lock");
     render(
       <MergeDialog
         target={TARGET}
         allNotes={[unlockedNote({ id: 'plain', title: 'Plain source' })]}
         onClose={onClose}
-        onMerge={onMerge}
+        onContinue={onContinue}
       />,
     );
 
     fireEvent.click(screen.getByRole('checkbox'));
-    fireEvent.click(screen.getByRole('button', { name: /Merge 1/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Preview merge of 1/ }));
 
     expect((await screen.findByRole('alert')).textContent).toMatch(/Locked: 'Plain source'/);
     expect(onClose).not.toHaveBeenCalled();
   });
 
   it('keeps notes selected under an earlier query visible as removable chips', async () => {
-    const onMerge = vi.fn(async () => null);
+    const onContinue = vi.fn(async () => null);
     render(
       <MergeDialog
         target={TARGET}
@@ -63,7 +96,7 @@ describe('MergeDialog', () => {
           unlockedNote({ id: 'untitled', title: '', body: '\nFirst line of body\nmore' }),
         ]}
         onClose={vi.fn()}
-        onMerge={onMerge}
+        onContinue={onContinue}
       />,
     );
 
@@ -80,8 +113,8 @@ describe('MergeDialog', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Remove Apple notes from merge' }));
     expect(screen.getByLabelText('Notes selected to merge').textContent).not.toContain('Apple notes');
-    fireEvent.click(screen.getByRole('button', { name: /Merge 1/ }));
-    await waitFor(() => expect(onMerge).toHaveBeenCalledWith(['untitled']));
+    fireEvent.click(screen.getByRole('button', { name: /Preview merge of 1/ }));
+    await waitFor(() => expect(onContinue).toHaveBeenCalledWith(['untitled']));
   });
 
   it('closes after a successful merge', async () => {
@@ -91,12 +124,71 @@ describe('MergeDialog', () => {
         target={TARGET}
         allNotes={[unlockedNote({ id: 'plain', title: 'Plain source' })]}
         onClose={onClose}
-        onMerge={async () => null}
+        onContinue={async () => null}
       />,
     );
     fireEvent.click(screen.getByRole('checkbox'));
-    fireEvent.click(screen.getByRole('button', { name: /Merge 1/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Preview merge of 1/ }));
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+  });
+});
+
+describe('MergeDialog candidate ranking and search', () => {
+  it('ranks overlap first, then similarity, then label, and shows why', async () => {
+    mocks.overlapCandidates.mockResolvedValue([overlapCandidate('weak-overlap', 0.4), overlapCandidate('strong-overlap', 0.9)]);
+    mocks.relatedNotes.mockResolvedValue([relatedNote('similar', 0.7), relatedNote('strong-overlap', 0.95)]);
+    render(
+      <MergeDialog
+        target={TARGET}
+        allNotes={[
+          unlockedNote({ id: 'zebra', title: 'Zebra' }),
+          unlockedNote({ id: 'similar', title: 'Similar' }),
+          unlockedNote({ id: 'apple', title: 'Apple' }),
+          unlockedNote({ id: 'weak-overlap', title: 'Weak overlap' }),
+          unlockedNote({ id: 'strong-overlap', title: 'Strong overlap' }),
+        ]}
+        onClose={vi.fn()}
+        onContinue={vi.fn()}
+      />,
+    );
+
+    await waitFor(() => expect(rowLabels()).toEqual(['Strong overlap', 'Weak overlap', 'Similar', 'Apple', 'Zebra']));
+    expect(mocks.overlapCandidates).toHaveBeenCalledWith('target');
+    expect(screen.getByText('90% overlap')).toBeTruthy();
+    expect(screen.getByText('70% similar')).toBeTruthy();
+  });
+
+  it('still lists every note by label when ranking signals are unavailable', async () => {
+    mocks.overlapCandidates.mockRejectedValue(new Error('index busy'));
+    mocks.relatedNotes.mockRejectedValue(new Error('no embeddings'));
+    render(
+      <MergeDialog
+        target={TARGET}
+        allNotes={[unlockedNote({ id: 'b', title: 'Beta' }), unlockedNote({ id: 'a', title: 'Alpha' })]}
+        onClose={vi.fn()}
+        onContinue={vi.fn()}
+      />,
+    );
+    await waitFor(() => expect(mocks.relatedNotes).toHaveBeenCalled());
+    expect(rowLabels()).toEqual(['Alpha', 'Beta']);
+  });
+
+  it('searches body text and labels untitled notes with their first line', () => {
+    render(
+      <MergeDialog
+        target={TARGET}
+        allNotes={[
+          unlockedNote({ id: 'titled', title: 'Garden', body: 'tomatoes and basil' }),
+          unlockedNote({ id: 'untitled-note', title: '', body: '\nOnly a body line\nwith basil inside' }),
+          unlockedNote({ id: 'other', title: 'Kitchen', body: 'knives' }),
+        ]}
+        onClose={vi.fn()}
+        onContinue={vi.fn()}
+      />,
+    );
+
+    fireEvent.change(screen.getByPlaceholderText('Search notes to merge...'), { target: { value: 'basil' } });
+    expect(rowLabels().sort()).toEqual(['Garden', 'Only a body line']);
   });
 });
 

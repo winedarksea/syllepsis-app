@@ -1,45 +1,76 @@
-// Merge-into-this-note picker. The dialog stays open while the merge runs and shows the error
-// text when core refuses (lifecycle- or PIN-locked notes, failed save), so a refusal is never
-// mistaken for success. Every selected note stays visible as a removable chip whatever the
-// search filter or row limit, so nothing is merged (and trashed) without being seen.
+// Merge source picker: chooses the notes to merge into the current one, then hands them to the
+// editable preview (views/duplicates/MergePreviewDialog), which is where the merge is committed.
+// Candidates are ranked by passage overlap, then similarity, then label (mergeCandidateRanking).
+// The dialog stays open and shows the error when the hand-off fails (e.g. the unsaved-text save
+// failed). Every selected note stays visible as a removable chip whatever the search filter or
+// row limit, so nothing is merged (and trashed) without being seen.
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Icon } from '../components/Icon';
+import { api } from '../lib/api';
 import { isMergeableNote } from './lockedDraft';
+import {
+  EMPTY_MERGE_RANKING_SIGNALS,
+  mergeCandidateReasonText,
+  mergeNoteLabel,
+  mergeRankingSignalsFrom,
+  noteMatchesMergeQuery,
+  rankMergeCandidates,
+  type MergeRankingSignals,
+} from './mergeCandidateRanking';
 import type { NoteDto } from '../types';
 
 const MERGE_CANDIDATE_LIMIT = 40;
 const MERGE_CHIP_LABEL_MAX_CHARS = 60;
 
-/** Resolves to an error message, or null once the merge succeeded. */
-export type MergeRunner = (sourceIds: string[]) => Promise<string | null>;
+/** Resolves to an error message, or null once the selection was handed to the preview. */
+export type MergeSourcesHandler = (sourceIds: string[]) => Promise<string | null>;
+
+/** Overlap and similarity for `targetId`. Either may be unavailable (no embeddings yet, index
+ * busy); the picker then ranks by what it has, and every note is still listed and searchable. */
+function useMergeRankingSignals(targetId: string): MergeRankingSignals {
+  const [signals, setSignals] = useState<MergeRankingSignals>(EMPTY_MERGE_RANKING_SIGNALS);
+  useEffect(() => {
+    let cancelled = false;
+    void Promise.allSettled([
+      Promise.resolve().then(() => api.overlapCandidates(targetId)),
+      Promise.resolve().then(() => api.relatedNotes(targetId)),
+    ]).then(([overlap, related]) => {
+      if (cancelled) return;
+      setSignals(mergeRankingSignalsFrom(
+        overlap.status === 'fulfilled' ? overlap.value : [],
+        related.status === 'fulfilled' ? related.value : [],
+      ));
+    });
+    return () => { cancelled = true; };
+  }, [targetId]);
+  return signals;
+}
 
 export function MergeDialog({
   target,
   allNotes,
   onClose,
-  onMerge,
+  onContinue,
 }: {
   target: NoteDto;
   allNotes: NoteDto[];
   onClose: () => void;
-  onMerge: MergeRunner;
+  onContinue: MergeSourcesHandler;
 }) {
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<string[]>([]);
   const [merging, setMerging] = useState(false);
   const [mergeError, setMergeError] = useState<string | null>(null);
+  const rankingSignals = useMergeRankingSignals(target.id);
   const candidates = useMemo(() => {
     const normalizedQuery = query.trim().toLowerCase();
-    return allNotes
+    const matching = allNotes
       .filter((note) => note.id !== target.id)
       .filter(isMergeableNote)
-      .filter((note) => !normalizedQuery
-        || note.id.toLowerCase().includes(normalizedQuery)
-        || note.title.toLowerCase().includes(normalizedQuery)
-        || note.summary.toLowerCase().includes(normalizedQuery))
-      .slice(0, MERGE_CANDIDATE_LIMIT);
-  }, [allNotes, query, target.id]);
+      .filter((note) => noteMatchesMergeQuery(note, normalizedQuery));
+    return rankMergeCandidates(matching, rankingSignals).slice(0, MERGE_CANDIDATE_LIMIT);
+  }, [allNotes, query, rankingSignals, target.id]);
 
   const notesById = useMemo(() => new Map(allNotes.map((note) => [note.id, note])), [allNotes]);
 
@@ -52,7 +83,7 @@ export function MergeDialog({
   const runMerge = async () => {
     setMerging(true);
     setMergeError(null);
-    const error = await onMerge(selected);
+    const error = await onContinue(selected);
     setMerging(false);
     if (error) setMergeError(error);
     else onClose();
@@ -98,19 +129,23 @@ export function MergeDialog({
             autoFocus
           />
           <div className="editor-merge-list">
-            {candidates.map((note) => (
-              <label key={note.id} className="editor-merge-row">
-                <input
-                  type="checkbox"
-                  checked={selected.includes(note.id)}
-                  onChange={() => toggle(note.id)}
-                />
-                <span className="editor-merge-copy">
-                  <strong>{note.title || note.id}</strong>
-                  <small>{note.summary || note.body.slice(0, 120)}</small>
-                </span>
-              </label>
-            ))}
+            {candidates.map(({ note, label, reason }) => {
+              const reasonText = mergeCandidateReasonText(reason);
+              return (
+                <label key={note.id} className="editor-merge-row">
+                  <input
+                    type="checkbox"
+                    checked={selected.includes(note.id)}
+                    onChange={() => toggle(note.id)}
+                  />
+                  <span className="editor-merge-copy">
+                    <strong>{label}</strong>
+                    <small>{note.summary || note.body.slice(0, 120)}</small>
+                  </span>
+                  {reasonText && <span className="editor-merge-reason">{reasonText}</span>}
+                </label>
+              );
+            })}
           </div>
           {mergeError && <div className="editor-dialog-error" role="alert">{mergeError}</div>}
         </div>
@@ -121,7 +156,7 @@ export function MergeDialog({
             disabled={selected.length === 0 || merging}
             onClick={() => void runMerge()}
           >
-            {merging ? 'Merging…' : `Merge ${selected.length || ''}`}
+            {merging ? 'Preparing…' : `Preview merge${selected.length ? ` of ${selected.length}` : ''}`}
           </button>
         </div>
       </div>
@@ -129,11 +164,7 @@ export function MergeDialog({
   );
 }
 
-/** Chip label: the title, else the first non-blank body line (untitled notes are common), else
- * the id when the note is no longer in the list. */
+/** Chip label: the row label, or the id when the note is no longer in the list. */
 function mergeSourceLabel(note: NoteDto | undefined, id: string): string {
-  if (!note) return id;
-  if (note.title) return note.title;
-  const firstLine = note.body.split('\n').find((line) => line.trim())?.trim();
-  return firstLine ? firstLine.slice(0, MERGE_CHIP_LABEL_MAX_CHARS) : id;
+  return note ? mergeNoteLabel(note).slice(0, MERGE_CHIP_LABEL_MAX_CHARS) : id;
 }

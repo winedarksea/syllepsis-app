@@ -1405,7 +1405,7 @@
 
 .editor-merge-row {
   display: grid;
-  grid-template-columns: auto 1fr;
+  grid-template-columns: auto 1fr auto;
   gap: var(--sp-2);
   align-items: start;
   padding: var(--sp-2);
@@ -1423,6 +1423,12 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--color-text-tertiary);
+}
+
+.editor-merge-reason {
+  font-size: var(--font-size-xs, var(--font-size-sm));
+  color: var(--color-text-secondary);
+  white-space: nowrap;
 }
 
 .editor-split-preview {

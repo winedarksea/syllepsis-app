@@ -99,6 +99,8 @@ export interface Lifecycle {
   archived?: boolean;
   vanish_at?: string;
   marked_for_deletion_at?: string;
+  /** Set when the note was merged into another and trashed; links to it follow this id. */
+  merged_into?: string;
 }
 
 export interface PackMembership {
@@ -244,10 +246,53 @@ export interface MergedPrivacy {
   warnings: MergePrivacyWarning[];
 }
 
-/** The merged target and the strictest privacy it took on from its sources. */
+/** A note that follows a merge source and will follow `new_prior` once the source is trashed. */
+export interface SuccessorRepoint {
+  note_id: string;
+  note_title: string;
+  /** The source it follows today. */
+  source_note_id: string;
+  new_prior: PriorRef;
+}
+
+/** An editable merge preview (`prepare_merge`). `title`, `summary`, `body` and `categories` are
+ * proposals; `privacy` and `successor_repoints` are recomputed by core at commit. */
+export interface MergeDraft {
+  target_note_id: string;
+  /** The requested sources, each once, without the target. */
+  source_note_ids: string[];
+  title: string;
+  summary: string;
+  body: string;
+  categories: string[];
+  privacy: MergedPrivacy;
+  /** Note id -> content hash of every participant as read for this draft; commit refuses with a
+   * conflict if any changed since. */
+  base_content_hashes: Record<string, string>;
+  successor_repoints: SuccessorRepoint[];
+}
+
+/** The draft as the user edited it; `base_content_hashes` must come unchanged from the draft. */
+export interface MergeCommitRequest {
+  target_note_id: string;
+  source_note_ids: string[];
+  title: string;
+  summary: string;
+  body: string;
+  categories: string[];
+  base_content_hashes: Record<string, string>;
+}
+
+/** The merged target, the strictest privacy it took on, and what the follow-through changed. */
 export interface MergeNotesResult {
   note: NoteDto;
   privacy: MergedPrivacy;
+  /** Sources now in the trash with `merged_into` set. */
+  trashed_source_note_ids: string[];
+  /** Notes whose stored prior was re-pointed past a source; open editors on them must reload. */
+  repositioned_note_ids: string[];
+  /** Problems after the target was written (e.g. a source not trashed); the merge succeeded. */
+  follow_through_warnings: string[];
 }
 
 export interface SplitNoteRequest {

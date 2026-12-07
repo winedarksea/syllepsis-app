@@ -31,7 +31,7 @@ import { MarkdownRenderer } from '../components/MarkdownRenderer';
 import { detectAccidentalWholeNoteCodeFence } from '../lib/wholeNoteFence';
 import { isPinRequiredError, usePinLockStore } from '../lib/pinLock';
 import { listen } from '@tauri-apps/api/event';
-import type { NoteDto, NoteEmbeddingDetails, NoteNeighbors, NoteScreenMode, NoteSyncActivity } from '../types';
+import type { MergeNotesRequest, MergeNotesResult, NoteDto, NoteEmbeddingDetails, NoteNeighbors, NoteScreenMode, NoteSyncActivity } from '../types';
 import { RelatedCarousel } from '../components/RelatedCarousel';
 import { OverlapBanner } from './OverlapBanner';
 import { MetaPanel } from './MetaPanel';
@@ -43,6 +43,7 @@ import { useSerializedSave } from './serializedSave';
 import { defaultTableRows, parseCsvForSave, rowsToCsv } from './tableCsv';
 import { TableGridEditor } from './TableGridEditor';
 import { MergeDialog } from './MergeDialog';
+import { MergePreviewDialog } from '../views/duplicates/MergePreviewDialog';
 import { SplitDialog } from './SplitDialog';
 import { hasLifecycleLock, readLockedDraft, removeLockedDraft, writeLockedDraft } from './lockedDraft';
 import { useUnsavedEditRecoveryStore, type UnsavedEditRecovery } from './unsavedEditRecovery';
@@ -145,6 +146,7 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
   const [findHasNavigated, setFindHasNavigated] = useState(false);
   const [findNavigationRequest, setFindNavigationRequest] = useState(0);
   const [mergeDialogOpen, setMergeDialogOpen] = useState(false);
+  const [mergePreviewRequest, setMergePreviewRequest] = useState<MergeNotesRequest | null>(null);
   const [splitDialogOpen, setSplitDialogOpen] = useState(false);
   const [forking, setForking] = useState(false);
   const [commentaryOpen, setCommentaryOpen] = useState(false);
@@ -943,31 +945,29 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
     return () => window.removeEventListener('keydown', handler);
   }, []);
 
-  // Merge and Split resolve to the error text MergeDialog/SplitDialog show, or null on success.
-  const handleMerge = useCallback(async (sourceIds: string[]): Promise<string | null> => {
+  // Merge sources and Split resolve to the error text MergeDialog/SplitDialog show, or null on success.
+  const handleMergeSourcesChosen = useCallback(async (sourceIds: string[]): Promise<string | null> => {
     if (!note || sourceIds.length === 0) return null;
-    // Merge reads the on-disk body, so unsaved text would be silently left out.
+    // The merge preview reads the on-disk body, so unsaved text would be silently left out.
     if (!(await persistBeforeLeaving())) return UNSAVED_TEXT_BLOCKED_ACTION_MESSAGE;
-    try {
-      const { note: updated } = await api.mergeNotes({
-        target_note_id: note.id,
-        source_note_ids: sourceIds,
-      });
-      setNote(updated);
-      setTitle(updated.title);
-      setSummary(updated.summary);
-      setBody(updated.body);
-      applyCurrentBody(updated.body);
-      setReloadKey((key) => key + 1);
-      markNoteClean();
-      setMode('read');
-      api.allCategories().then(setCategories).catch(() => {});
-      return null;
-    } catch (mergeError) {
-      // Core refuses lifecycle- and PIN-locked notes here (CoreError::Locked).
-      return String(mergeError);
-    }
-  }, [applyCurrentBody, note, markNoteClean, persistBeforeLeaving, setCategories]);
+    setMergePreviewRequest({ target_note_id: note.id, source_note_ids: sourceIds });
+    return null;
+  }, [note, persistBeforeLeaving]);
+
+  const handleMergeCommitted = useCallback((result: MergeNotesResult) => {
+    const updated = result.note;
+    setNote(updated);
+    setTitle(updated.title);
+    setSummary(updated.summary);
+    setBody(updated.body);
+    applyCurrentBody(updated.body);
+    setReloadKey((key) => key + 1);
+    markNoteClean();
+    setMode('read');
+    api.allCategories().then(setCategories).catch(() => {});
+    // Trashed sources must leave the merge picker and the autocomplete list.
+    api.listNotes().then(setAllNotes).catch(() => {});
+  }, [applyCurrentBody, markNoteClean, setCategories]);
 
   // `splitAtUtf8Byte` arrives already converted from the editor's UTF-16 index (SplitDialog).
   const handleSplit = useCallback(async (splitAtUtf8Byte: number, secondTitle?: string): Promise<string | null> => {
@@ -1531,7 +1531,15 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
           target={note}
           allNotes={allNotes}
           onClose={() => setMergeDialogOpen(false)}
-          onMerge={handleMerge}
+          onContinue={handleMergeSourcesChosen}
+        />
+      )}
+      {mergePreviewRequest && (
+        <MergePreviewDialog
+          request={mergePreviewRequest}
+          notes={allNotes}
+          onCommitted={handleMergeCommitted}
+          onClose={() => setMergePreviewRequest(null)}
         />
       )}
       {splitDialogOpen && (

@@ -3,6 +3,7 @@
 // discards unsaved state, so every link click must be intercepted and routed here.
 
 import { openUrl } from '@tauri-apps/plugin-opener';
+import { api } from '../lib/api';
 
 export const NOTE_LINK_PREFIX = 'syllepsis://note/';
 const XLINK_NAMESPACE = 'http://www.w3.org/1999/xlink';
@@ -22,8 +23,23 @@ export function hrefOfClickedLink(target: EventTarget | null): string | null {
   return null;
 }
 
+/** Open the note a link names, or the note it was merged into (`resolve_note_link` follows
+ * `merged_into` and purge-time redirects). When nothing exists under the id, or the lookup itself
+ * fails, the original id is opened so the editor reports the real problem instead of the click
+ * doing nothing. */
+export async function openLinkedNoteFollowingMerges(noteId: string, openNote: (noteId: string) => void) {
+  let resolvedNoteId: string | null = null;
+  try {
+    resolvedNoteId = await api.resolveNoteLink(noteId);
+  } catch (resolveError) {
+    console.error('resolve_note_link failed', resolveError);
+  }
+  openNote(resolvedNoteId ?? noteId);
+}
+
 export interface RenderedLinkHandlers {
-  /** Called for `syllepsis://note/<id>` links; omit where in-app note navigation is not offered. */
+  /** Called for `syllepsis://note/<id>` links (with the id a merged note now lives under); omit
+   * where in-app note navigation is not offered. */
   openNote?: (noteId: string) => void;
   /** Called for `#fragment` links with the still-encoded fragment. */
   scrollToFragment?: (encodedFragment: string) => void;
@@ -45,7 +61,7 @@ export function routeRenderedLinkClick(
     const noteId = href.slice(NOTE_LINK_PREFIX.length);
     if (noteId && handlers.openNote) {
       event.stopPropagation();
-      handlers.openNote(noteId);
+      void openLinkedNoteFollowingMerges(noteId, handlers.openNote);
     }
     return true;
   }

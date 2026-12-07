@@ -15,7 +15,7 @@ const mocks = vi.hoisted(() => ({
   readTableData: vi.fn<(id: string) => Promise<string[][]>>(),
   listNotes: vi.fn<() => Promise<NoteDto[]>>(),
   noteNeighbors: vi.fn<(id: string) => Promise<NoteNeighbors>>(),
-  mergeNotes: vi.fn<() => Promise<{ note: NoteDto }>>(),
+  prepareMerge: vi.fn(),
   splitNote: vi.fn<() => Promise<{ first: NoteDto; placement_warnings?: string[] }>>(),
   noteEditingFinished: vi.fn(async () => {}),
   drawingGetSvg: vi.fn<() => Promise<string | null>>(),
@@ -30,7 +30,9 @@ vi.mock('../lib/api', () => ({
     saveDrawingSvg: vi.fn(async () => ({})),
     listNotes: mocks.listNotes,
     noteNeighbors: mocks.noteNeighbors,
-    mergeNotes: mocks.mergeNotes,
+    prepareMerge: mocks.prepareMerge,
+    overlapCandidates: vi.fn(async () => []),
+    relatedNotes: vi.fn(async () => []),
     splitNote: mocks.splitNote,
     noteEditingFinished: mocks.noteEditingFinished,
     noteEmbeddingDetails: vi.fn(async () => null),
@@ -96,7 +98,7 @@ beforeEach(() => {
   mocks.readTableData.mockImplementation(async (id) => TABLE_ROWS_BY_ID[id].map((row) => [...row]));
   mocks.listNotes.mockResolvedValue([]);
   mocks.noteNeighbors.mockResolvedValue({});
-  mocks.mergeNotes.mockResolvedValue({ note: unlockedNote() });
+  mocks.prepareMerge.mockReturnValue(new Promise(() => {}));
   mocks.splitNote.mockResolvedValue({ first: unlockedNote() });
   useStore.setState({
     editorFocusMode: false,
@@ -175,10 +177,10 @@ describe('Editor actions abort after a failed save', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Merge' }));
     fireEvent.click(await screen.findByRole('checkbox'));
-    fireEvent.click(screen.getByRole('button', { name: /Merge 1/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Preview merge of 1/ }));
 
     expect(await screen.findByText(/disk full/)).toBeTruthy();
-    expect(mocks.mergeNotes).not.toHaveBeenCalled();
+    expect(mocks.prepareMerge).not.toHaveBeenCalled();
   });
 
   it('Split does not run when the save fails', async () => {

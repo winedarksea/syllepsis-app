@@ -4,7 +4,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import type {
   BookInfo, TrackedBookInfo, Category, NoteDto, ObjectType, PriorEdge, RenderItem,
-  NoteNeighbors, NoteTokenCount, NoteEmbeddingDetails, MergeNotesRequest, MergeNotesResult, SplitNoteRequest, SplitNoteResult,
+  NoteNeighbors, NoteTokenCount, NoteEmbeddingDetails, MergeNotesRequest, MergeNotesResult, MergeDraft, MergeCommitRequest, SplitNoteRequest, SplitNoteResult,
   SearchResults, RelatedNote, EmbeddingDiagnostics, OverlapCandidate, CategoryEmbeddingStats,
   GraphAnalysisRequest, GraphAnalysisResult,
   LlmStatus, LlmRouteStatus, QueuedLlmJobRequest, QueuedLlmJobResult,
@@ -112,7 +112,11 @@ export const api = {
     invoke<NoteTokenCount>('note_token_count', { request }),
   noteEmbeddingDetails: (noteId: string) =>
     invoke<NoteEmbeddingDetails>('note_embedding_details', { noteId }),
-  mergeNotes: (request: MergeNotesRequest) => invoke<MergeNotesResult>('merge_notes', { request }),
+  prepareMerge: (request: MergeNotesRequest) => invoke<MergeDraft>('prepare_merge', { request }),
+  /** Rejects with a `conflict: ...` error when any participant changed since `prepareMerge`. */
+  commitMerge: (request: MergeCommitRequest) => invoke<MergeNotesResult>('commit_merge', { request }),
+  /** The id a link to `id` should open (following `merged_into`), or null when nothing exists. */
+  resolveNoteLink: (id: string) => invoke<string | null>('resolve_note_link', { id }),
   splitNote: (request: SplitNoteRequest) => invoke<SplitNoteResult>('split_note', { request }),
   listCommentary: (parentNoteId: string, includeResolved = false) =>
     invoke<CommentarySummary[]>('list_commentary', { parentNoteId, includeResolved }),
