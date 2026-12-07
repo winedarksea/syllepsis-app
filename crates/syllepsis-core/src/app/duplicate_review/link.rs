@@ -2,9 +2,10 @@
 //! `syllepsis://note/<id>` markdown link in the body, so it renders, publishes and follows merge
 //! redirects like any link the user typed.
 
-use super::read_reviewable_pair_for_action;
+use super::{link_direction, read_reviewable_pair_for_action};
 use crate::app::commands::update_note;
 use crate::app::dto::NoteDto;
+use crate::app::publish::publish_withheld_set;
 use crate::error::CoreResult;
 use crate::model::Note;
 use crate::storage::Book;
@@ -18,13 +19,19 @@ const UNTITLED_LINK_TEXT: &str = "(untitled)";
 /// pack-modified marking). Both notes must pass the review queue's gate, so a PIN-locked or
 /// otherwise withheld note is never linked into or from (it answers as not found). A note that
 /// already links to the other is returned unchanged.
+///
+/// When `to_id` is withheld from publish and `from_id` is not, the link is written the other way
+/// (into `to_id`, pointing at `from_id`): otherwise the publish would show the withheld note's
+/// title and id inside a published page. The returned note is the one actually written.
 pub fn link_duplicate_pair(book: &Book, from_id: &str, to_id: &str) -> CoreResult<NoteDto> {
-    let (from, to) = read_reviewable_pair_for_action(book, from_id, to_id)?;
-    if body_links_to(&from.body, &to) {
-        return Ok(NoteDto::from_note(&from));
+    let (preferred_from, preferred_to) = read_reviewable_pair_for_action(book, from_id, to_id)?;
+    let publish_withheld = publish_withheld_set(book)?;
+    let (from, to) = link_direction(&publish_withheld, &preferred_from, &preferred_to);
+    if body_links_to(&from.body, to) {
+        return Ok(NoteDto::from_note(from));
     }
-    let mut edit = NoteDto::from_note(&from);
-    edit.body = body_with_see_also_link(&from.body, &to);
+    let mut edit = NoteDto::from_note(from);
+    edit.body = body_with_see_also_link(&from.body, to);
     // The stored body is the baseline, so a save racing this one merges rather than being lost.
     edit.baseline_body = Some(from.body.clone());
     update_note(book, edit)

@@ -93,7 +93,11 @@ export function DuplicateReview() {
     setMerge({
       pair,
       notes,
-      request: { target_note_id: pair.merge_target_id, source_note_ids: [pair.link_from_id] },
+      // Not `link_from_id`: the link direction can flip for publish privacy, the merge never does.
+      request: {
+        target_note_id: pair.merge_target_id,
+        source_note_ids: [pair.merge_target_id === pair.a_id ? pair.b_id : pair.a_id],
+      },
     });
   }, []);
 
@@ -112,6 +116,9 @@ export function DuplicateReview() {
       } else if (key === 'ArrowUp' || key === 'k') {
         event.preventDefault();
         setSelectedIndex((index) => Math.max(index - 1, 0));
+      } else if (event.repeat) {
+        // A held key must not dismiss, link or merge a run of pairs.
+        return;
       } else if (key === 'd') {
         dismiss(selected);
       } else if (key === 'l') {

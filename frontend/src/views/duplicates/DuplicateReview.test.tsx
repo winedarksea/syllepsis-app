@@ -134,4 +134,27 @@ describe('DuplicateReview', () => {
     expect(await screen.findByRole('alert')).toBeTruthy();
     expect(screen.getByText('Long note · Short note')).toBeTruthy();
   });
+
+  it('ignores held-key repeats for dismiss, link and merge', async () => {
+    mocks.duplicateReviewQueue.mockResolvedValue([reviewPair(), THIRD_PAIR]);
+    render(<DuplicateReview />);
+    await screen.findByText('Kitchen › Wiring');
+    await waitFor(() => expect(mocks.overlapCandidates).toHaveBeenCalled());
+    act(() => {
+      fireEvent.keyDown(window, { key: 'd', repeat: true });
+      fireEvent.keyDown(window, { key: 'l', repeat: true });
+      fireEvent.keyDown(window, { key: 'm', repeat: true });
+    });
+    expect(mocks.dismissDuplicatePair).not.toHaveBeenCalled();
+    expect(mocks.linkDuplicatePair).not.toHaveBeenCalled();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('merges the non-target note even when the link direction was flipped', async () => {
+    mocks.duplicateReviewQueue.mockResolvedValue([reviewPair({ link_from_id: 'long' })]);
+    render(<DuplicateReview />);
+    await screen.findByText('Kitchen › Wiring');
+    fireEvent.click(screen.getByRole('button', { name: 'Merge…' }));
+    expect(screen.getByText('target long sources short')).toBeTruthy();
+  });
 });

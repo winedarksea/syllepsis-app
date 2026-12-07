@@ -272,29 +272,85 @@ fn purging_or_deleting_a_note_deletes_its_dismissals() {
 }
 
 #[test]
-fn git_publish_withholds_dismissals_naming_a_withheld_note() {
+fn git_publish_withholds_every_review_file() {
     let (_dir, book) = book();
     let first = note_with_body(&book, "First", "one");
     let second = note_with_body(&book, "Second", "two");
-    let excluded = note_with_body(&book, "Excluded", "three");
     dismiss_duplicate_pair(&book, &first, &second).unwrap();
-    dismiss_duplicate_pair(&book, &first, &excluded).unwrap();
-    crate::app::lifecycle::set_note_exclude_from_publish(&book, &excluded, true).unwrap();
+    let path = layout::duplicate_dismissal_path(
+        &book.root,
+        &NoteId::parse(&first).unwrap(),
+        &NoteId::parse(&second).unwrap(),
+    );
+    let relative = path
+        .strip_prefix(&book.root)
+        .unwrap()
+        .to_string_lossy()
+        .replace('\\', "/");
 
     let withheld = crate::app::git::privacy::git_withheld_paths(&book).unwrap();
-    let dismissal_path = |left: &str, right: &str| {
-        let path = layout::duplicate_dismissal_path(
-            &book.root,
-            &NoteId::parse(left).unwrap(),
-            &NoteId::parse(right).unwrap(),
-        );
-        path.strip_prefix(&book.root)
-            .unwrap()
-            .to_string_lossy()
-            .replace('\\', "/")
+    assert!(withheld.contains(&relative), "{withheld:?}");
+}
+
+#[test]
+fn link_never_writes_a_publish_withheld_title_into_a_published_note() {
+    let (_dir, book) = book();
+    let public_long = note_with_body(&book, "Public long", "para one\n\npara two");
+    let withheld_short = note_with_body(&book, "Secret title", "para two");
+    crate::app::lifecycle::set_note_exclude_from_publish(&book, &withheld_short, true).unwrap();
+    let long_is_a =
+        stored(&book, &public_long).id.ulid() < stored(&book, &withheld_short).id.ulid();
+    let direction = if long_is_a {
+        PairDirection::BInA
+    } else {
+        PairDirection::AInB
     };
-    assert!(withheld.contains(&dismissal_path(&first, &excluded)));
-    assert!(!withheld.contains(&dismissal_path(&first, &second)));
+
+    // The contained note would normally get the link; here it is withheld, so it still does
+    // (writing into the withheld note leaks nothing).
+    let entry = queue(
+        &book,
+        vec![pair(&book, &public_long, &withheld_short, direction)],
+    )
+    .remove(0);
+    assert_eq!(entry.merge_target_id, public_long);
+    assert_eq!(entry.link_from_id, withheld_short);
+
+    // Asked to link the other way (public -> withheld), the link is written into the withheld note.
+    let written = link_duplicate_pair(&book, &public_long, &withheld_short).unwrap();
+    assert_eq!(written.id, withheld_short);
+    assert_eq!(stored(&book, &public_long).body, "para one\n\npara two");
+    assert!(stored(&book, &withheld_short)
+        .body
+        .contains(&format!("(syllepsis://note/{public_long})")));
+}
+
+#[test]
+fn queue_flips_the_link_when_the_container_is_publish_withheld() {
+    let (_dir, book) = book();
+    let withheld_long = note_with_body(&book, "Secret long", "para one\n\npara two");
+    let public_short = note_with_body(&book, "Public short", "para two");
+    crate::app::lifecycle::set_note_exclude_from_publish(&book, &withheld_long, true).unwrap();
+    let long_is_a =
+        stored(&book, &withheld_long).id.ulid() < stored(&book, &public_short).id.ulid();
+    let direction = if long_is_a {
+        PairDirection::BInA
+    } else {
+        PairDirection::AInB
+    };
+    let entry = queue(
+        &book,
+        vec![pair(&book, &withheld_long, &public_short, direction)],
+    )
+    .remove(0);
+    assert_eq!(
+        entry.merge_target_id, withheld_long,
+        "the merge target is unchanged"
+    );
+    assert_eq!(
+        entry.link_from_id, withheld_long,
+        "the link goes into the withheld note"
+    );
 }
 
 #[test]

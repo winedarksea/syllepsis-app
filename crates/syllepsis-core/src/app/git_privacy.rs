@@ -130,9 +130,7 @@ pub(crate) fn git_withheld_paths(book: &Book) -> CoreResult<Vec<String>> {
         &worlds,
         &withheld,
     )?);
-    paths.extend(duplicate_dismissals_naming_non_public_notes(
-        book, &notes, &withheld,
-    )?);
+    paths.extend(review_dir_file_paths(book)?);
     // The PIN-lock keycheck (salt + hint) must never reach a public git publish, unconditionally.
     if layout::pinlock_path(&book.root).is_file() {
         paths.insert(layout::PINLOCK_FILE.to_string());
@@ -146,41 +144,39 @@ pub(crate) fn git_withheld_paths(book: &Book) -> CoreResult<Vec<String>> {
     Ok(paths.into_iter().collect())
 }
 
-/// `_review/duplicate_dismissals/` files that name a note other than a readable, published one:
-/// a dismissal records that its two notes are related, which must not be published for a
-/// withheld note (or one whose privacy cannot be read).
-fn duplicate_dismissals_naming_non_public_notes(
-    book: &Book,
-    notes: &[Note],
-    withheld: &PublishWithheldSet,
-) -> CoreResult<Vec<String>> {
-    let directory = layout::duplicate_dismissals_dir(&book.root);
-    let entries = match std::fs::read_dir(&directory) {
-        Ok(entries) => entries,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(error) => return Err(error.into()),
-    };
-    let public_ulids: HashSet<&str> = notes
-        .iter()
-        .filter(|note| !withheld.withholds_note(note))
-        .map(|note| note.id.ulid())
-        .collect();
+/// Every file under `_review/` (book-relative, `/`-separated). Review-queue decisions are app
+/// bookkeeping, never public content, and a duplicate dismissal records that two notes are
+/// related, so none of it goes into a git publish.
+fn review_dir_file_paths(book: &Book) -> CoreResult<Vec<String>> {
     let mut paths = Vec::new();
-    for entry in entries {
-        let file_name = entry?.file_name();
-        let Some(file_name) = file_name.to_str() else {
-            continue;
+    let mut pending_directories = vec![book.root.join(layout::REVIEW_DIR)];
+    while let Some(directory) = pending_directories.pop() {
+        let entries = match std::fs::read_dir(&directory) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(error) => return Err(error.into()),
         };
-        let names_only_public_notes =
-            layout::duplicate_dismissal_ulids(file_name).is_some_and(|(first, second)| {
-                public_ulids.contains(first) && public_ulids.contains(second)
-            });
-        if !names_only_public_notes {
-            paths.push(format!(
-                "{}/{}/{file_name}",
-                layout::REVIEW_DIR,
-                layout::DUPLICATE_DISMISSALS_SUBDIR
-            ));
+        for entry in entries {
+            let entry = entry?;
+            let path = entry.path();
+            if entry.file_type()?.is_dir() {
+                pending_directories.push(path);
+                continue;
+            }
+            let relative = path.strip_prefix(&book.root).map_err(|_| {
+                CoreError::InvalidBook(format!("review file outside the book: {}", path.display()))
+            })?;
+            let components: Option<Vec<&str>> = relative
+                .components()
+                .map(|component| component.as_os_str().to_str())
+                .collect();
+            let Some(components) = components else {
+                return Err(CoreError::InvalidBook(format!(
+                    "cannot exclude a non-UTF-8 review path from git: {}",
+                    path.display()
+                )));
+            };
+            paths.push(components.join("/"));
         }
     }
     Ok(paths)

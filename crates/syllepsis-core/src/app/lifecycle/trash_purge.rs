@@ -133,9 +133,10 @@ fn purge_notes_where(
         if let Some(category_privacy) = &category_privacy {
             write_purged_merge_redirect(book, &note, category_privacy, now)?;
         }
-        book.delete_note(&note.id)?;
-        // After the delete: a failure here leaves only a stale dismissal naming a gone note.
+        // Before the delete: a failure leaves the note in the trash for the next run instead of
+        // aborting the purge after a note is already gone.
         purge_duplicate_dismissals(book, &note.id)?;
+        book.delete_note(&note.id)?;
         outcome.purged.push(note.id.to_string());
         crate::app::commentary::delete_parent_commentary_now(book, note.id.as_str())?;
     }

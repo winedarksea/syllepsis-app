@@ -14,10 +14,12 @@ use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 
+use crate::app::publish::publish_withheld_set;
 use crate::app::search::category_privacy_flags;
 use crate::error::{CoreError, CoreResult};
 use crate::id::NoteId;
 use crate::model::Note;
+use crate::publish::withheld::PublishWithheldSet;
 use crate::search::{CategoryPrivacyFlags, DuplicatePair, PairDirection};
 use crate::sort::{BookPosition, BookPositionIndex};
 use crate::storage::Book;
@@ -37,7 +39,8 @@ pub struct DuplicateReviewPair {
     pub b_position: Option<BookPosition>,
     /// The note a Merge keeps: the container of a containment pair, else the longer body.
     pub merge_target_id: String,
-    /// The note a Link appends "See also" to: the other one (the contained or shorter note).
+    /// The note a Link appends "See also" to: the other one (the contained or shorter note),
+    /// unless that would publish a withheld note's title ([`link_direction`]).
     pub link_from_id: String,
 }
 
@@ -50,6 +53,7 @@ pub fn duplicate_review_queue(
     duplicates: Vec<DuplicatePair>,
 ) -> CoreResult<Vec<DuplicateReviewPair>> {
     let category_privacy = category_privacy_flags(book)?;
+    let publish_withheld = publish_withheld_set(book)?;
     let dismissals = dismissals::read_all_dismissals(book)?;
     let mut reviewable_notes: HashMap<String, Option<Note>> = HashMap::new();
     let mut queue = Vec::new();
@@ -72,11 +76,12 @@ pub fn duplicate_review_queue(
             continue;
         }
         let a_is_merge_target = a_is_merge_target(&pair, a_note, b_note);
-        let (merge_target, link_from) = if a_is_merge_target {
+        let (merge_target, other) = if a_is_merge_target {
             (a_note, b_note)
         } else {
             (b_note, a_note)
         };
+        let (link_from, _) = link_direction(&publish_withheld, other, merge_target);
         queue.push(DuplicateReviewPair {
             a_position: positions.position_of(a_note.id.ulid()).cloned(),
             b_position: positions.position_of(b_note.id.ulid()).cloned(),
@@ -90,6 +95,24 @@ pub fn duplicate_review_queue(
 
 /// Whether note `a` of the pair should be the merge target: it holds `b`, or (no containment
 /// direction) its body is at least as long, so the merge keeps the note with more context.
+/// Which note a Link writes into, given the preferred `(from, to)`: reversed when the preferred
+/// direction would put a publish-withheld note's title and id into a published note (the publish
+/// renders the link text). Writing into the withheld note instead never leaks, so the reverse is
+/// always safe; with both or neither withheld, the preference stands.
+pub(super) fn link_direction<'note>(
+    publish_withheld: &PublishWithheldSet,
+    preferred_from: &'note Note,
+    preferred_to: &'note Note,
+) -> (&'note Note, &'note Note) {
+    let leaks = publish_withheld.withholds_note(preferred_to)
+        && !publish_withheld.withholds_note(preferred_from);
+    if leaks {
+        (preferred_to, preferred_from)
+    } else {
+        (preferred_from, preferred_to)
+    }
+}
+
 fn a_is_merge_target(pair: &DuplicatePair, a_note: &Note, b_note: &Note) -> bool {
     match pair.direction {
         PairDirection::BInA => true,
