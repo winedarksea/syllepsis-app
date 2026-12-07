@@ -123,20 +123,6 @@ pub fn list_all_llm_jobs(state: State<AppState>) -> Vec<QueuedLlmJobResult> {
     jobs
 }
 
-#[tauri::command]
-pub fn get_llm_job(
-    state: State<AppState>,
-    job_id: String,
-) -> Result<Option<QueuedLlmJobResult>, String> {
-    Ok(state
-        .llm_jobs
-        .lock()
-        .unwrap()
-        .get(&job_id)
-        .filter(|record| !record.dismissed)
-        .map(|record| record.result.clone()))
-}
-
 /// Stop a queued or running job. A job cancelled before it starts never reads the note or sends
 /// it anywhere. A running local decode stops within one token; a cloud request already sent
 /// cannot be interrupted, so its reply is discarded. A cancel that lands while the finished

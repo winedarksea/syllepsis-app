@@ -92,19 +92,6 @@ pub fn get_import_llm_job(
     Ok(state.import_llm_jobs.lock().unwrap().get(&job_id).cloned())
 }
 
-#[tauri::command]
-pub fn list_import_llm_jobs(state: State<AppState>) -> Vec<ImportLlmJobResult> {
-    let mut jobs: Vec<ImportLlmJobResult> = state
-        .import_llm_jobs
-        .lock()
-        .unwrap()
-        .values()
-        .cloned()
-        .collect();
-    jobs.sort_by(|a, b| a.job_id.cmp(&b.job_id));
-    jobs
-}
-
 /// Stop a queued or running import chunk job. Queued: it never sends the chunk anywhere. Running
 /// locally: the decode stops within one token. Running in the cloud: the request already sent
 /// finishes, and its reply is discarded. The job keeps `Cancelled`; its chunk keeps the

@@ -32,13 +32,6 @@ pub fn list_commentary(
 }
 
 #[tauri::command]
-pub fn get_commentary(state: State<AppState>, commentary_id: String) -> Result<NoteDto, String> {
-    with_book!(state, book, {
-        app::get_commentary(book, &commentary_id).map_err(|error| error.to_string())
-    })
-}
-
-#[tauri::command]
 pub fn create_commentary(
     state: State<AppState>,
     parent_note_id: String,
@@ -48,13 +41,6 @@ pub fn create_commentary(
     with_book!(state, book, {
         app::create_commentary(book, &parent_note_id, kind, &body)
             .map_err(|error| error.to_string())
-    })
-}
-
-#[tauri::command]
-pub fn update_commentary(state: State<AppState>, commentary: NoteDto) -> Result<NoteDto, String> {
-    with_book!(state, book, {
-        app::update_commentary(book, commentary).map_err(|error| error.to_string())
     })
 }
 

@@ -94,35 +94,6 @@ pub fn open_book(app: AppHandle, state: State<AppState>, path: String) -> Result
     Ok(info)
 }
 
-/// Create a new Syllepsis book at `path` with the given `name`.
-#[tauri::command]
-pub fn create_book(
-    app: AppHandle,
-    state: State<AppState>,
-    path: String,
-    name: String,
-    language: Option<String>,
-    location: Option<String>,
-) -> Result<BookInfo, String> {
-    let book_path = PathBuf::from(&path);
-    let models_root = models_root(&app)?;
-    let metadata = metadata_from_create_details(name, language, location)?;
-    let book = Book::create_with_metadata(&book_path, metadata)
-        .map(|book| book.with_models_root(models_root))
-        .map_err(|e| e.to_string())?;
-    let info = book_info(&book_path, &book);
-    track_book_path(&app, &book_path)?;
-    *lock_book(&state.book) = Some(book);
-    state.pin_session.lock().unwrap().lock();
-    state.invalidate_llm_service();
-    state.invalidate_derived_caches(CacheScope::All);
-    if let Some(book) = lock_book(&state.book).as_ref() {
-        let _ = state.local_ai.enqueue_all_stale(book, true);
-    }
-    crate::book_watcher::start_for_open_book_or_log(&app);
-    Ok(info)
-}
-
 /// Create a new Syllepsis book as a subfolder of `parent_path`.
 #[tauri::command]
 pub fn create_book_in_parent(
@@ -171,12 +142,6 @@ pub fn forget_tracked_book(app: AppHandle, path: String) -> Result<(), String> {
         .app_data_dir()
         .map_err(|e| format!("resolve app data dir: {e}"))?;
     forget_tracked_book_from_app_data(&app_data_dir, Path::new(&path))
-}
-
-/// Return the core library version string (used to verify the IPC bridge is alive).
-#[tauri::command]
-pub fn get_version() -> String {
-    env!("CARGO_PKG_VERSION").to_string()
 }
 
 /// App version and build date for the Settings → About panel. The build date is baked in by

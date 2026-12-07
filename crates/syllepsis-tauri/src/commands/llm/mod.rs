@@ -16,10 +16,10 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, State};
 
-use syllepsis_core::app::llm::{self as app, LlmRouteStatus, LlmStatus};
+use syllepsis_core::app::llm::{self as app, LlmRouteStatus};
 use syllepsis_core::config::ModelRef;
 use syllepsis_core::llm::{LlmTask, LOCAL_PROVIDER};
-use syllepsis_core::onnx::{self, FileIntegrity, ModelCache, ModelCacheStatus, ModelManifest};
+use syllepsis_core::onnx::{self, FileIntegrity, ModelCache, ModelManifest};
 use syllepsis_core::storage::Book;
 
 use crate::book_lock::{lock_book, with_book};
@@ -42,12 +42,6 @@ pub struct ModelDownloadReport {
 pub(crate) enum EffectiveLlmExecution {
     Local { model_ref: ModelRef },
     Cloud { model_ref: ModelRef },
-}
-
-/// Current LLM provider/config status for the management view.
-#[tauri::command]
-pub fn llm_status(state: State<AppState>) -> Result<LlmStatus, String> {
-    with_book!(state, book, { Ok(app::llm_status(book)) })
 }
 
 /// Effective provider/model route for every LLM task.
@@ -187,25 +181,6 @@ fn ensure_local_model_available(
 #[tauri::command]
 pub fn builtin_model_manifests() -> Vec<ModelManifest> {
     onnx::builtin_manifests()
-}
-
-/// Inspect the machine-local cache status for every built-in model.
-#[tauri::command]
-pub fn builtin_model_cache_statuses(
-    app: AppHandle,
-    verify_hashes: bool,
-) -> Result<Vec<ModelCacheStatus>, String> {
-    let app_data_dir = app
-        .path()
-        .app_data_dir()
-        .map_err(|e| format!("resolve app data dir: {e}"))?;
-    let cache = ModelCache::new(models_root_from_app_data(&app_data_dir));
-    onnx::builtin_manifests()
-        .iter()
-        .map(|manifest| {
-            onnx::inspect_model_cache(&cache, manifest, verify_hashes).map_err(|e| e.to_string())
-        })
-        .collect()
 }
 
 /// Download any missing files for a built-in model into the machine-local app-data cache.

@@ -1,21 +1,15 @@
 //! Commands for note CRUD, the unsorted queue, and the continuous book view.
 
 use serde::{Deserialize, Serialize};
-#[cfg(not(target_os = "android"))]
-use tauri::Manager;
 use tauri::{AppHandle, State};
 
 use syllepsis_core::app::{commands as app, dto::NoteDto};
-use syllepsis_core::model::{NoteStatus, NoteVisibility, ObjectType, PriorEdge};
-#[cfg(not(target_os = "android"))]
-use syllepsis_core::onnx::{self, ModelCache};
+use syllepsis_core::model::{NoteStatus, NoteVisibility, ObjectType};
 use syllepsis_core::sort::RenderItem;
 use syllepsis_core::storage::NoteStore;
 
-use crate::book_lock::{lock_book, with_book};
+use crate::book_lock::with_book;
 use crate::commands::plugins::PluginRuntime;
-#[cfg(not(target_os = "android"))]
-use crate::state::models_root_from_app_data;
 use crate::state::{AppState, CacheScope};
 
 /// The full sorted book as a sequence of render items.
@@ -247,18 +241,6 @@ pub fn set_note_workflow_status(
     })
 }
 
-/// Set (or clear) a note's sort position.
-#[tauri::command]
-pub fn set_prior(
-    state: State<AppState>,
-    id: String,
-    prior: Option<PriorEdge>,
-) -> Result<NoteDto, String> {
-    with_book!(state, book, {
-        app::set_prior(book, &id, prior).map_err(|e| e.to_string())
-    })
-}
-
 /// Fork a note: new identity, lineage recorded.
 #[tauri::command]
 pub fn fork_note(state: State<AppState>, id: String) -> Result<NoteDto, String> {
@@ -343,14 +325,6 @@ mod tests {
             .read_note(&syllepsis_core::id::NoteId::parse(&note.id).unwrap())
             .is_err());
     }
-}
-
-/// Export the full book as a single linear markdown manuscript.
-#[tauri::command]
-pub fn export_markdown(state: State<AppState>) -> Result<String, String> {
-    with_book!(state, book, {
-        app::export_markdown(book).map_err(|e| e.to_string())
-    })
 }
 
 /// Copy an external file into the book's `assets/` folder; returns the book-relative path.
@@ -456,85 +430,6 @@ pub fn save_table_data(
 ) -> Result<(), String> {
     with_book!(state, book, {
         app::save_table_data(book, &note_id, rows).map_err(|e| e.to_string())
-    })
-}
-
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct NoteTokenCountRequest {
-    pub note_id: Option<String>,
-    pub text: Option<String>,
-}
-
-#[tauri::command]
-pub fn note_token_count(
-    app_handle: AppHandle,
-    state: State<AppState>,
-    request: NoteTokenCountRequest,
-) -> Result<app::NoteTokenCount, String> {
-    let (text, embedding_model_id) = {
-        let guard = lock_book(&state.book);
-        let book = guard
-            .as_ref()
-            .ok_or_else(|| "no book is open".to_string())?;
-        let text = match (&request.text, &request.note_id) {
-            (Some(text), _) => text.clone(),
-            (None, Some(note_id)) => {
-                let note = app::get_note(book, note_id).map_err(|e| e.to_string())?;
-                note.body
-            }
-            (None, None) => String::new(),
-        };
-        (text, book.config.embedding.model_id.clone())
-    };
-    if let Ok(exact) = exact_embedding_token_count(&app_handle, &embedding_model_id, &text) {
-        return Ok(exact);
-    }
-    Ok(app::note_token_count_from_shared_tokenizer(&text))
-}
-
-/// No `onnx` on Android (Cargo.toml target split) — the caller falls back to the shared-tokenizer
-/// estimate.
-#[cfg(target_os = "android")]
-fn exact_embedding_token_count(
-    _app_handle: &AppHandle,
-    _embedding_model_id: &str,
-    _text: &str,
-) -> Result<app::NoteTokenCount, String> {
-    Err("embedding tokenizer is not available on Android".to_string())
-}
-
-#[cfg(not(target_os = "android"))]
-fn exact_embedding_token_count(
-    app_handle: &AppHandle,
-    embedding_model_id: &str,
-    text: &str,
-) -> Result<app::NoteTokenCount, String> {
-    let manifest = onnx::builtin(embedding_model_id)
-        .ok_or_else(|| format!("unknown embedding model {embedding_model_id}"))?;
-    let tokenizer_file = manifest
-        .tokenizer_file()
-        .ok_or_else(|| format!("embedding model {embedding_model_id} has no tokenizer"))?;
-    let app_data_dir = app_handle
-        .path()
-        .app_data_dir()
-        .map_err(|error| format!("resolve app data dir: {error}"))?;
-    let cache = ModelCache::new(models_root_from_app_data(&app_data_dir));
-    if !cache.is_cached(&manifest) {
-        return Err(format!(
-            "embedding model {embedding_model_id} is not cached"
-        ));
-    }
-    let tokenizer = onnx::ModelTokenizer::from_file(&cache.file_path(&manifest, tokenizer_file))
-        .map_err(|error| error.to_string())?;
-    let count = tokenizer
-        .encode(text, true)
-        .map_err(|error| error.to_string())?
-        .len();
-    Ok(app::NoteTokenCount {
-        count,
-        method: app::NoteTokenCountMethod::EmbeddingTokenizer,
-        warning: count > 2_000,
     })
 }
 

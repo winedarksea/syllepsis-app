@@ -35,20 +35,6 @@ pub fn commit_merge(
     })
 }
 
-/// One-step merge: the unedited preview, committed.
-#[tauri::command]
-pub fn merge_notes(
-    app_handle: AppHandle,
-    state: State<AppState>,
-    request: app::MergeNotesRequest,
-) -> Result<app::MergeNotesResult, String> {
-    with_book!(state, book, {
-        let merged = app::merge_notes(book, request).map_err(|e| e.to_string())?;
-        after_merge(&app_handle, &state, book, &merged);
-        Ok(merged)
-    })
-}
-
 /// The note a link to `id` should open: `id` itself, or the note a merged `id` now lives in.
 /// `None` when nothing exists under `id`.
 #[tauri::command]

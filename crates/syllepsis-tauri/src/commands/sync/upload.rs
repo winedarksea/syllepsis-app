@@ -4,18 +4,6 @@ use super::*;
 use crate::book_lock::lock_book;
 use crate::book_mutex_gate::BookMutexGate;
 
-#[tauri::command]
-pub fn upload_book_to_cloud(
-    app: AppHandle,
-    state: State<AppState>,
-    provider: String,
-) -> Result<SyncReport, String> {
-    let report = upload_book_to_cloud_inner(&state, &provider, SyncPassTrigger::UserInitiated)?;
-    mark_cloud_sync_provider_connected(&app, &provider, true)?;
-    set_active_cloud_provider_for_current_book(&state, &provider)?;
-    Ok(report)
-}
-
 /// Payload of the `cloud-sync-finished` event emitted when a backgrounded "Sync now" completes.
 #[derive(Debug, Clone, Serialize)]
 pub struct CloudSyncFinished {

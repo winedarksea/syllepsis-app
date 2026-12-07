@@ -18,22 +18,6 @@ pub fn policy_overview(state: State<AppState>) -> Result<PolicyOverview, String>
     })
 }
 
-/// Toggle a note's `private` **preset**: turns the three independent capabilities (hidden,
-/// exclude-from-search, exclude-from-publish) on or off together.
-#[tauri::command]
-pub fn set_note_private(
-    state: State<AppState>,
-    id: String,
-    private: bool,
-) -> Result<NoteDto, String> {
-    with_book!(state, book, {
-        let updated = app::set_note_private(book, &id, private).map_err(|e| e.to_string())?;
-        crate::commands::publish::refresh_git_exclusion_after_flag_change(book)?;
-        state.invalidate_derived_caches(CacheScope::for_note_ids([updated.id.as_str()]));
-        Ok(updated)
-    })
-}
-
 /// Toggle a note's `hidden` flag (out of the main UI / default views / exports).
 #[tauri::command]
 pub fn set_note_hidden(
@@ -126,22 +110,6 @@ pub fn note_unlock_effective_at(
         app::note_unlock_request_effective_at(book, &id)
             .map(|effective_at| effective_at.map(|instant| instant.to_rfc3339()))
             .map_err(|e| e.to_string())
-    })
-}
-
-/// Toggle a category's `private` **preset**: turns all three independent capabilities on or off
-/// together for the category.
-#[tauri::command]
-pub fn set_category_private(
-    state: State<AppState>,
-    name: String,
-    private: bool,
-) -> Result<(), String> {
-    with_book!(state, book, {
-        app::set_category_private(book, &name, private).map_err(|e| e.to_string())?;
-        crate::commands::publish::refresh_git_exclusion_after_flag_change(book)?;
-        state.invalidate_derived_caches(CacheScope::All);
-        Ok(())
     })
 }
 

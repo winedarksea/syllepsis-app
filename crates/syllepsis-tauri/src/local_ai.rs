@@ -365,16 +365,8 @@ impl LocalAiWorker {
         Ok(queued)
     }
 
-    pub fn submit_query(&self, book: &Book, query: String) -> Result<Embedding, String> {
-        let models_root = book
-            .models_root()
-            .ok_or_else(|| "local model directory unavailable".to_string())?
-            .to_path_buf();
-        self.submit_query_for_roots(book.root.clone(), models_root, query)
-    }
-
-    /// [`Self::submit_query`] without a `&Book`, so a caller can release the book mutex while
-    /// the query waits behind other local-AI work.
+    /// Takes the book and models roots rather than a `&Book`, so a caller can release the book
+    /// mutex while the query waits behind other local-AI work.
     pub fn submit_query_for_roots(
         &self,
         book_root: PathBuf,

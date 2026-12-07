@@ -3,27 +3,6 @@
 use super::*;
 use crate::book_lock::with_book;
 
-/// Restart the open book's external-change watcher. Opening or creating a book already starts it
-/// (`book_watcher`); this stays for an explicit restart.
-#[tauri::command]
-pub fn start_file_watch(app: AppHandle) -> Result<(), String> {
-    crate::book_watcher::start_for_open_book(&app)
-}
-
-#[tauri::command]
-pub fn stop_file_watch(state: State<AppState>) -> Result<(), String> {
-    crate::book_watcher::stop(&state);
-    Ok(())
-}
-
-#[tauri::command]
-pub fn sync_activity(state: State<AppState>) -> Result<Vec<SyncActivityEvent>, String> {
-    with_book!(state, book, {
-        prune_activity(&book.root, ACTIVITY_RETENTION_DAYS).map_err(|e| e.to_string())?;
-        list_activity(&book.root).map_err(|e| e.to_string())
-    })
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OperationalGitSummary {
     pub available: bool,

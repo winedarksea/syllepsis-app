@@ -9,7 +9,6 @@
 //! session key looked up then (WU9). The preview discards the record once it has the draft, so the
 //! text does not outlive the preview.
 
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -112,17 +111,6 @@ pub fn get_merge_unify_job(
     Ok(state.merge_unify_jobs.lock().unwrap().get(&job_id).cloned())
 }
 
-/// Stop a queued or running unify job. Queued: no note is read or sent. Running locally: the
-/// decode stops within one token. Running in the cloud: the request already sent finishes and its
-/// reply is discarded. A finished job is returned unchanged (Cancel may race the last poll).
-#[tauri::command]
-pub fn cancel_merge_unify_job(
-    state: State<AppState>,
-    job_id: String,
-) -> Result<MergeUnifyJobResult, String> {
-    cancel_merge_unify_job_record(&mut state.merge_unify_jobs.lock().unwrap(), &job_id)
-}
-
 /// Forget a job (the preview took its draft or closed), cancelling it first if still live so a
 /// late draft is neither sent nor kept.
 #[tauri::command]
@@ -130,24 +118,6 @@ pub fn discard_merge_unify_job(state: State<AppState>, job_id: String) {
     if let Some(job) = state.merge_unify_jobs.lock().unwrap().remove(&job_id) {
         job.cancellation.cancel();
     }
-}
-
-pub(crate) fn cancel_merge_unify_job_record(
-    jobs: &mut HashMap<String, MergeUnifyJobResult>,
-    job_id: &str,
-) -> Result<MergeUnifyJobResult, String> {
-    let job = jobs
-        .get_mut(job_id)
-        .ok_or_else(|| format!("unknown unify job: {job_id}"))?;
-    if matches!(
-        job.status,
-        QueuedLlmJobStatus::Queued | QueuedLlmJobStatus::Running
-    ) {
-        job.cancellation.cancel();
-        job.status = QueuedLlmJobStatus::Cancelled;
-        job.error = None;
-    }
-    Ok(job.clone())
 }
 
 async fn run_merge_unify_job(

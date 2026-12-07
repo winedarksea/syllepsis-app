@@ -40,21 +40,6 @@ fn unify_request(target: &NoteDto, source: &NoteDto) -> MergeUnifyJobRequest {
 }
 
 #[test]
-fn cancelling_a_live_unify_job_raises_its_flag_and_a_finished_one_is_left_alone() {
-    for status in [QueuedLlmJobStatus::Queued, QueuedLlmJobStatus::Running] {
-        let mut jobs = HashMap::from([("job".to_string(), job(status))]);
-        let cancelled = cancel_merge_unify_job_record(&mut jobs, "job").unwrap();
-        assert_eq!(cancelled.status, QueuedLlmJobStatus::Cancelled);
-        assert!(jobs["job"].cancellation.is_cancelled());
-    }
-    let mut jobs = HashMap::from([("job".to_string(), job(QueuedLlmJobStatus::Complete))]);
-    let finished = cancel_merge_unify_job_record(&mut jobs, "job").unwrap();
-    assert_eq!(finished.status, QueuedLlmJobStatus::Complete);
-    assert!(!jobs["job"].cancellation.is_cancelled());
-    assert!(cancel_merge_unify_job_record(&mut jobs, "missing").is_err());
-}
-
-#[test]
 fn a_cancelled_unify_job_keeps_cancelled_over_a_late_draft() {
     let state = AppState::new();
     state

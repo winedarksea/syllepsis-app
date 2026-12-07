@@ -6,7 +6,7 @@ use tauri::State;
 use syllepsis_core::app::spatial as app;
 use syllepsis_core::app::spatial::{CreateImageWorldRequest, WorldDeletionImpact};
 use syllepsis_core::model::World;
-use syllepsis_core::spatial::{LookupEntry, Overlay, ResolvedLocation};
+use syllepsis_core::spatial::{LookupEntry, Overlay};
 
 use crate::book_lock::with_book;
 use crate::state::AppState;
@@ -60,22 +60,6 @@ pub fn world_overlay(state: State<AppState>, world_id: String) -> Result<Overlay
 pub fn location_lookup(state: State<AppState>) -> Result<Vec<LookupEntry>, String> {
     with_book!(state, book, {
         app::location_lookup(book).map_err(|e| e.to_string())
-    })
-}
-
-/// Insert or replace one lookup-table entry.
-#[tauri::command]
-pub fn set_location_lookup_entry(state: State<AppState>, entry: LookupEntry) -> Result<(), String> {
-    with_book!(state, book, {
-        app::set_location_lookup_entry(book, entry).map_err(|e| e.to_string())
-    })
-}
-
-/// Resolve a raw `loc:` token to a concrete world + coordinate (for the location picker).
-#[tauri::command]
-pub fn resolve_location(state: State<AppState>, token: String) -> Result<ResolvedLocation, String> {
-    with_book!(state, book, {
-        app::resolve_location(book, &token).map_err(|e| e.to_string())
     })
 }
 

@@ -25,8 +25,7 @@ use syllepsis_core::sync::{
     prune_activity, summarize_activity, CloudIndexFragment, DeleteOutcome, IndexEntry,
     ListedRemoteFile, ManagedCloudSyncEngine, ManagedObjectEntry, ManagedObjectStore,
     NoteSyncActivity, PutOutcome, RemoteExpectation, RemoteListing, RemoteListingRequest,
-    SyncActivityEvent, SyncActivitySummary, SyncEngine, SyncProvider, SyncProviderDescriptor,
-    SyncReport,
+    SyncActivitySummary, SyncEngine, SyncProvider, SyncProviderDescriptor, SyncReport,
 };
 
 use crate::secrets::{KeyringVaultStore, SyncTokens, VaultStore};

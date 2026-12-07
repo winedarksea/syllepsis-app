@@ -328,15 +328,6 @@ pub async fn remove_book_pin(app: AppHandle, pin: String) -> Result<PinLockStatu
     .map_err(|e| e.to_string())?
 }
 
-/// Update the PIN hint without changing the PIN.
-#[tauri::command]
-pub fn set_pin_hint(state: State<AppState>, hint: Option<String>) -> Result<PinLockStatus, String> {
-    with_book!(state, book, {
-        app::set_pin_hint(book, hint).map_err(|e| e.to_string())
-    })?;
-    status(&state)
-}
-
 /// The PIN session's key for the open `book`, if the session is unlocked for it. Using it for an
 /// explicit user action (an AI run, an apply) counts as session activity.
 pub(crate) fn session_key_for_book(state: &AppState, book: &Book) -> Option<BookKey> {

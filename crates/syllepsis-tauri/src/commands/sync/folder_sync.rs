@@ -56,31 +56,6 @@ pub fn git_status(state: State<AppState>) -> Result<git_app::GitStatusDto, Strin
 }
 
 #[tauri::command]
-pub fn git_init(state: State<AppState>) -> Result<git_app::GitCommandReport, String> {
-    with_book!(state, book, {
-        git_app::git_init(book).map_err(|e| e.to_string())
-    })
-}
-
-#[tauri::command]
-pub fn git_stage_commit(
-    state: State<AppState>,
-    selected_paths: Vec<String>,
-    message: String,
-) -> Result<git_app::GitCommandReport, String> {
-    with_book!(state, book, {
-        git_app::git_stage_commit(book, &selected_paths, &message).map_err(|e| e.to_string())
-    })
-}
-
-#[tauri::command]
-pub fn git_push(state: State<AppState>) -> Result<git_app::GitCommandReport, String> {
-    with_book!(state, book, {
-        git_app::git_push(book).map_err(|e| e.to_string())
-    })
-}
-
-#[tauri::command]
 pub fn git_pull(state: State<AppState>) -> Result<git_app::GitCommandReport, String> {
     with_book!(state, book, {
         git_app::git_pull(book).map_err(|e| e.to_string())

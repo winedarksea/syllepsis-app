@@ -3,19 +3,19 @@
 
 import { invoke } from '@tauri-apps/api/core';
 import type {
-  BookInfo, TrackedBookInfo, Category, NoteDto, ObjectType, PriorEdge, RenderItem,
-  NoteNeighbors, NoteTokenCount, NoteEmbeddingDetails, MergeNotesRequest, MergeNotesResult, MergeDraft, MergeCommitRequest, MergeUnifyJobRequest, MergeUnifyJobResult, SplitNoteRequest, SplitNoteResult,
+  BookInfo, TrackedBookInfo, Category, NoteDto, ObjectType, RenderItem,
+  NoteNeighbors, NoteEmbeddingDetails, MergeNotesRequest, MergeNotesResult, MergeDraft, MergeCommitRequest, MergeUnifyJobRequest, MergeUnifyJobResult, SplitNoteRequest, SplitNoteResult,
   SearchResults, RelatedNote, EmbeddingDiagnostics, OverlapCandidate, DuplicateReviewPair, CategoryEmbeddingStats,
   GraphAnalysisRequest, GraphAnalysisResult,
-  LlmStatus, LlmRouteStatus, QueuedLlmJobRequest, QueuedLlmJobResult,
+  LlmRouteStatus, QueuedLlmJobRequest, QueuedLlmJobResult,
   CloudLlmConnectionTestResult, CloudLlmModel, CloudLlmProviderDescriptor, CloudLlmProviderSettings,
-  ModelManifest, ModelCacheStatus, ModelDownloadReport,
+  ModelManifest, ModelDownloadReport,
   BuildInfo, BookConfig, PrivacyConfig, SyncConfig, SearchConfig, CleanupConfig, LlmConfig, PublishConfig,
   EmbeddingConfig, LocalAiDevicePolicy, LocalAiStatus,
-  GitStatusDto, GitCommandReport, SyncActivityEvent, OperationalActivitySummary, NoteSyncActivity,
+  GitStatusDto, GitCommandReport, OperationalActivitySummary, NoteSyncActivity,
   CloudSyncProviderDescriptor, CloudSyncProviderStatus, CloudSyncConnectStart, CloudBookListing,
-  SyncReport, DeleteCurrentBookReport,
-  World, Overlay, LookupEntry, ResolvedLocation, CreateImageWorldRequest, WorldDeletionImpact,
+  DeleteCurrentBookReport,
+  World, Overlay, LookupEntry, CreateImageWorldRequest, WorldDeletionImpact,
   LockMode, PolicyOverview, TrashPurgeOutcome, RestoredNote,
   PinLockStatus,
   ExportSpec, ExportPackResult, PackManifest, ImportPreview, ImportOptions, ImportReport,
@@ -31,7 +31,6 @@ import type {
 } from '../types';
 
 export const api = {
-  getVersion: () => invoke<string>('get_version'),
   getBuildInfo: () => invoke<BuildInfo>('get_build_info'),
 
   // Book config / settings. Updaters replace a whole sub-config — always pass the complete
@@ -57,13 +56,6 @@ export const api = {
   openBook: (path: string) => invoke<BookInfo>('open_book', { path }),
   listTrackedBooks: () => invoke<TrackedBookInfo[]>('list_tracked_books'),
   forgetTrackedBook: (path: string) => invoke<void>('forget_tracked_book', { path }),
-  createBook: (path: string, name: string, language?: string, location?: string) =>
-    invoke<BookInfo>('create_book', {
-      path,
-      name,
-      language: language ?? null,
-      location: location ?? null,
-    }),
   createBookInParent: (parentPath: string, name: string, language?: string, location?: string) =>
     invoke<BookInfo>('create_book_in_parent', {
       parentPath,
@@ -91,10 +83,7 @@ export const api = {
   updateNote: (note: NoteDto) => invoke<NoteDto>('update_note', { note }),
   setNoteWorkflowStatus: (id: string, status: NoteStatus | null, todayDate: string) =>
     invoke<NoteDto>('set_note_workflow_status', { id, status, todayDate }),
-  setPrior: (id: string, prior: PriorEdge | null) =>
-    invoke<NoteDto>('set_prior', { id, prior }),
   forkNote: (id: string) => invoke<NoteDto>('fork_note', { id }),
-  exportMarkdown: () => invoke<string>('export_markdown'),
   exportHtml: (path: string) => invoke<void>('export_html', { path }),
   exportMarkdownToFile: (path: string) => invoke<void>('export_markdown_to_file', { path }),
   bookStats: () => invoke<BookStats>('book_stats'),
@@ -109,8 +98,6 @@ export const api = {
   readTableData: (noteId: string) => invoke<string[][]>('read_table_data', { noteId }),
   saveTableData: (noteId: string, rows: string[][]) =>
     invoke<void>('save_table_data', { noteId, rows }),
-  noteTokenCount: (request: { noteId?: string | null; text?: string | null }) =>
-    invoke<NoteTokenCount>('note_token_count', { request }),
   noteEmbeddingDetails: (noteId: string) =>
     invoke<NoteEmbeddingDetails>('note_embedding_details', { noteId }),
   prepareMerge: (request: MergeNotesRequest) => invoke<MergeDraft>('prepare_merge', { request }),
@@ -120,7 +107,6 @@ export const api = {
   enqueueMergeUnifyJob: (request: MergeUnifyJobRequest) =>
     invoke<MergeUnifyJobResult>('enqueue_merge_unify_job', { request }),
   getMergeUnifyJob: (jobId: string) => invoke<MergeUnifyJobResult | null>('get_merge_unify_job', { jobId }),
-  cancelMergeUnifyJob: (jobId: string) => invoke<MergeUnifyJobResult>('cancel_merge_unify_job', { jobId }),
   /** Forget the job (cancelling it if live) so its draft text does not outlive the preview. */
   discardMergeUnifyJob: (jobId: string) => invoke<void>('discard_merge_unify_job', { jobId }),
   /** The id a link to `id` should open (following `merged_into`), or null when nothing exists. */
@@ -128,12 +114,8 @@ export const api = {
   splitNote: (request: SplitNoteRequest) => invoke<SplitNoteResult>('split_note', { request }),
   listCommentary: (parentNoteId: string, includeResolved = false) =>
     invoke<CommentarySummary[]>('list_commentary', { parentNoteId, includeResolved }),
-  getCommentary: (commentaryId: string) =>
-    invoke<NoteDto>('get_commentary', { commentaryId }),
   createCommentary: (parentNoteId: string, kind: CommentaryKind, body: string) =>
     invoke<NoteDto>('create_commentary', { parentNoteId, kind, body }),
-  updateCommentary: (commentary: NoteDto) =>
-    invoke<NoteDto>('update_commentary', { commentary }),
   applyCommentary: (commentaryId: string, options?: ApplyCommentaryOptions) =>
     invoke<NoteDto>('apply_commentary', { commentaryId, options: options ?? null }),
   dismissCommentary: (commentaryId: string) =>
@@ -167,7 +149,6 @@ export const api = {
   searchAcrossBooks: (query: string) => invoke<CrossBookNote[]>('search_across_books', { query }),
 
   // LLM
-  llmStatus: () => invoke<LlmStatus>('llm_status'),
   llmRouteStatuses: () => invoke<LlmRouteStatus[]>('llm_route_statuses'),
   cloudLlmProviderDescriptors: () =>
     invoke<CloudLlmProviderDescriptor[]>('cloud_llm_provider_descriptors'),
@@ -183,13 +164,10 @@ export const api = {
     invoke<QueuedLlmJobResult>('enqueue_llm_job', { request }),
   listLlmJobs: () => invoke<QueuedLlmJobResult[]>('list_llm_jobs'),
   listAllLlmJobs: () => invoke<QueuedLlmJobResult[]>('list_all_llm_jobs'),
-  getLlmJob: (jobId: string) => invoke<QueuedLlmJobResult | null>('get_llm_job', { jobId }),
   dismissLlmJobResult: (jobId: string) =>
     invoke<void>('dismiss_llm_job_result', { jobId }),
   cancelLlmJob: (jobId: string) => invoke<QueuedLlmJobResult>('cancel_llm_job', { jobId }),
   builtinModelManifests: () => invoke<ModelManifest[]>('builtin_model_manifests'),
-  builtinModelCacheStatuses: (verifyHashes = false) =>
-    invoke<ModelCacheStatus[]>('builtin_model_cache_statuses', { verifyHashes }),
   downloadBuiltinModel: (modelId: string) =>
     invoke<ModelDownloadReport>('download_builtin_model', { modelId }),
 
@@ -203,14 +181,9 @@ export const api = {
   worldOverlay: (worldId: string) => invoke<Overlay>('world_overlay', { worldId }),
   worldBackdrop: (worldId: string) => invoke<string | null>('world_backdrop', { worldId }),
   locationLookup: () => invoke<LookupEntry[]>('location_lookup'),
-  setLocationLookupEntry: (entry: LookupEntry) =>
-    invoke<void>('set_location_lookup_entry', { entry }),
-  resolveLocation: (token: string) => invoke<ResolvedLocation>('resolve_location', { token }),
 
   // Privacy & lifecycle (Phase 6)
   policyOverview: () => invoke<PolicyOverview>('policy_overview'),
-  setNotePrivate: (id: string, isPrivate: boolean) =>
-    invoke<NoteDto>('set_note_private', { id, private: isPrivate }),
   setNoteHidden: (id: string, hidden: boolean) =>
     invoke<NoteDto>('set_note_hidden', { id, hidden }),
   setNoteExcludeFromSearch: (id: string, exclude: boolean) =>
@@ -223,8 +196,6 @@ export const api = {
   cancelNoteUnlockRequest: (id: string) => invoke<NoteDto>('cancel_note_unlock_request', { id }),
   noteUnlockEffectiveAt: (id: string) =>
     invoke<string | null>('note_unlock_effective_at', { id }),
-  setCategoryPrivate: (name: string, isPrivate: boolean) =>
-    invoke<void>('set_category_private', { name, private: isPrivate }),
   setCategoryHidden: (name: string, hidden: boolean) =>
     invoke<void>('set_category_hidden', { name, hidden }),
   setCategoryHideTaggedNotes: (name: string, hide: boolean) =>
@@ -255,7 +226,6 @@ export const api = {
   changeBookPin: (oldPin: string, newPin: string, hint?: string | null) =>
     invoke<PinLockStatus>('change_book_pin', { oldPin, newPin, hint: hint ?? null }),
   removeBookPin: (pin: string) => invoke<PinLockStatus>('remove_book_pin', { pin }),
-  setPinHint: (hint?: string | null) => invoke<PinLockStatus>('set_pin_hint', { hint: hint ?? null }),
   setNotePinLocked: (id: string, locked: boolean) =>
     invoke<NoteDto>('set_note_pin_locked', { id, locked }),
 
@@ -291,7 +261,6 @@ export const api = {
     invoke<ImportLlmJobResult>('enqueue_import_llm_chunk', { request }),
   getImportLlmJob: (jobId: string) =>
     invoke<ImportLlmJobResult | null>('get_import_llm_job', { jobId }),
-  listImportLlmJobs: () => invoke<ImportLlmJobResult[]>('list_import_llm_jobs'),
   clearImportLlmJobs: () => invoke<void>('clear_import_llm_jobs'),
   cancelImportLlmJob: (jobId: string) =>
     invoke<ImportLlmJobResult>('cancel_import_llm_job', { jobId }),
@@ -312,14 +281,7 @@ export const api = {
 
   // Sync, git, file-watch, managed cloud
   gitStatus: () => invoke<GitStatusDto>('git_status'),
-  gitInit: () => invoke<GitCommandReport>('git_init'),
-  gitStageCommit: (selectedPaths: string[], message: string) =>
-    invoke<GitCommandReport>('git_stage_commit', { selectedPaths, message }),
-  gitPush: () => invoke<GitCommandReport>('git_push'),
   gitPull: () => invoke<GitCommandReport>('git_pull'),
-  startFileWatch: () => invoke<void>('start_file_watch'),
-  stopFileWatch: () => invoke<void>('stop_file_watch'),
-  syncActivity: () => invoke<SyncActivityEvent[]>('sync_activity'),
   operationalActivitySummary: () =>
     invoke<OperationalActivitySummary>('operational_activity_summary'),
   noteSyncActivity: (noteId: string) =>
@@ -336,8 +298,6 @@ export const api = {
     invoke<CloudSyncProviderStatus>('activate_cloud_sync_provider', { provider }),
   listCloudBooks: (provider: string) =>
     invoke<CloudBookListing>('list_cloud_books', { provider }),
-  uploadBookToCloud: (provider: string) =>
-    invoke<SyncReport>('upload_book_to_cloud', { provider }),
   // Fire-and-forget: the sync runs off the IPC worker and reports back via the
   // `cloud-sync-finished` event (see CloudSyncFinished).
   syncManagedCloudNow: (provider: string) =>

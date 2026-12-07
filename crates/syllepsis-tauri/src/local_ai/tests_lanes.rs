@@ -108,6 +108,19 @@ fn test_book() -> (tempfile::TempDir, Book) {
     (directory, book)
 }
 
+/// Queries through the same roots-based path the search commands use.
+fn submit_book_query(
+    worker: &LocalAiWorker,
+    book: &Book,
+    query: String,
+) -> Result<Embedding, String> {
+    let models_root = book
+        .models_root()
+        .expect("test book has a models root")
+        .to_path_buf();
+    worker.submit_query_for_roots(book.root.clone(), models_root, query)
+}
+
 fn submit_llm(worker: &LocalAiWorker, task: LlmTask) -> Result<Proposal, String> {
     worker.submit_llm_path(
         PathBuf::from("/nonexistent/book"),
@@ -139,9 +152,9 @@ fn embedding_lane_survives_a_panicking_query_and_answers_the_next() {
     let (_directory, book) = test_book();
     let worker = worker_with(idle_llm_runner(), FakeEmbeddingRunner::default());
 
-    assert!(worker.submit_query(&book, "panic".into()).is_err());
+    assert!(submit_book_query(&worker, &book, "panic".into()).is_err());
     assert_eq!(
-        worker.submit_query(&book, "fine".into()).unwrap(),
+        submit_book_query(&worker, &book, "fine".into()).unwrap(),
         Embedding(vec![1.0])
     );
 }
@@ -179,7 +192,7 @@ fn dead_generation_lane_fails_running_queued_and_later_jobs_instead_of_blocking(
 
     // The embedding lane is independent and still answers.
     let (_directory, book) = test_book();
-    assert!(worker.submit_query(&book, "fine".into()).is_ok());
+    assert!(submit_book_query(&worker, &book, "fine".into()).is_ok());
 }
 
 #[test]
@@ -199,9 +212,7 @@ fn search_query_is_not_queued_behind_a_running_generation() {
     started_rx.recv_timeout(TEST_TIMEOUT).unwrap();
 
     let (_directory, book) = test_book();
-    assert!(worker
-        .submit_query(&book, "while generating".into())
-        .is_ok());
+    assert!(submit_book_query(&worker, &book, "while generating".into()).is_ok());
 
     gate_tx.send(()).unwrap();
     assert!(generation.join().unwrap().is_ok());
