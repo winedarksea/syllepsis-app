@@ -8,21 +8,25 @@
 // none), so a literal `\*word\*` keeps both escapes rather than an odd-looking minimal `*word\*`.
 //
 // Markup shapes that are not one special character (line-start block markers, link-shaped text)
-// are always escaped (noteMarkupShapeEscapes). Every candidate also protects backslashes and
-// `&#NN;` against import unescaping (noteTextProtection), at a per-node level found by round trips
-// when the default is not enough.
+// are always escaped (noteMarkupShapeEscapes), in formatted text too. Every candidate also protects
+// backslashes and `&#NN;` against import unescaping (noteTextProtection), at a per-node level found
+// by round trips when the default is not enough. When no such candidate round-trips, every ASCII
+// punctuation character is escaped; if even that fails, the candidate keeping the most text is
+// saved (with a warning) rather than nothing, so the note is still written.
 
 import type { TextFormatTransformer, TextMatchTransformer, Transformer } from '@lexical/markdown';
 import { $isElementNode, $isTextNode } from 'lexical';
 import type { LexicalNode, NodeKey, TextFormatType, TextNode } from 'lexical';
 import { $blockStructureSignature } from './noteBlockStructure';
 import { NOTE_MARKDOWN_ESCAPING_CONFIG } from './noteMarkdownEscapingConfig';
-import { $markupShapeEscapes, blockStartPatterns } from './noteMarkupShapeEscapes';
+import { $markupShapeEscapes, markupShapeContextFor } from './noteMarkupShapeEscapes';
 import { candidateImportsAsBlocks, markdownFormatMaskFor, roundTrip } from './noteRoundTripOracle';
 import { isFollowedByLineEnd, protectTextForImport, textNeedsProtection } from './noteTextProtection';
 
 /** The characters Lexical's preserve-mode export escapes in plain text. */
 const MARKDOWN_SPECIAL_CHARACTERS: readonly string[] = ['*', '_', '`', '~'];
+/** Characters a backslash makes literal on import. Backslashes themselves are left to protection. */
+const BACKSLASH_ESCAPABLE_ASCII_PUNCTUATION = /[!-/:-@[-`{-~]/;
 
 type ProtectionLevels = ReadonlyMap<NodeKey, number>;
 
@@ -31,19 +35,29 @@ function defaultProtectionLevel(node: TextNode): number {
   return node.hasFormat('code') ? 0 : 1;
 }
 
-/** Which special characters the plain-text exporter escapes during one export pass, which it met,
- *  whether it met markup shapes, and the protection levels that differ from the default. `null`
- *  means the exporter stands aside and Lexical's own export applies. */
+/** Which special characters the plain-text exporter escapes during one export pass (or every ASCII
+ *  punctuation character), which it met, whether it met markup shapes, and the protection levels
+ *  that differ from the default. `null` means the exporter stands aside and Lexical's own export
+ *  applies. */
 interface PlainTextEscapePass {
   escapedCharacters: ReadonlySet<string>;
+  escapeAllPunctuation: boolean;
   specialCharactersSeen: Set<string>;
   markupShapeSeen: boolean;
   protectionLevels: ProtectionLevels;
 }
 let activePlainTextEscapePass: PlainTextEscapePass | null = null;
 
-function newEscapePass(escapedCharacters: ReadonlySet<string>, protectionLevels: ProtectionLevels): PlainTextEscapePass {
-  return { escapedCharacters, specialCharactersSeen: new Set(), markupShapeSeen: false, protectionLevels };
+function newEscapePass(
+  escapedCharacters: ReadonlySet<string>,
+  protectionLevels: ProtectionLevels,
+  escapeAllPunctuation = false,
+): PlainTextEscapePass {
+  return { escapedCharacters, escapeAllPunctuation, specialCharactersSeen: new Set(), markupShapeSeen: false, protectionLevels };
+}
+
+function isEscapableBySweep(character: string): boolean {
+  return character !== '\\' && BACKSLASH_ESCAPABLE_ASCII_PUNCTUATION.test(character);
 }
 
 /** Text-match transformer that exports text nodes with the escapes and protection chosen by the
@@ -55,7 +69,7 @@ export function createPlainTextExportTransformer(transformers: Transformer[]): T
       .flatMap((transformer) => transformer.format),
   );
   const hasMarkdownFormat = (node: TextNode) => [...markdownFormats].some((format) => node.hasFormat(format));
-  const startPatterns = blockStartPatterns(transformers);
+  const markupShapeContext = markupShapeContextFor(transformers);
   return {
     type: 'text-match',
     dependencies: [],
@@ -68,12 +82,14 @@ export function createPlainTextExportTransformer(transformers: Transformer[]): T
       if (node.hasFormat('code')) {
         return protectionLevel === 0 ? null : exportFormat(node, protectTextForImport(text, protectionLevel, false));
       }
+      const { escapedIndexes, hasMarkupShape } = $markupShapeEscapes(node, markupShapeContext);
+      if (hasMarkupShape) pass.markupShapeSeen = true;
       if (hasMarkdownFormat(node)) {
         // Lexical adds the tags and its full `*_`~` escaping; closing tags may follow the text.
-        return exportFormat(node, protectTextForImport(text, protectionLevel, false));
+        return exportFormat(node, protectTextForImport(text, protectionLevel, false, (character, index) =>
+          escapedIndexes.has(index)
+          || (pass.escapeAllPunctuation && isEscapableBySweep(character) && !MARKDOWN_SPECIAL_CHARACTERS.includes(character))));
       }
-      const { escapedIndexes, hasMarkupShape } = $markupShapeEscapes(node, startPatterns);
-      if (hasMarkupShape) pass.markupShapeSeen = true;
       // Exporting empty text emits only the closing tags still owed by earlier formatted siblings
       // and updates Lexical's open-tag bookkeeping exactly as exporting this node would.
       const closingTagsOwedByPreviousSiblings = exportFormat(node, '');
@@ -86,7 +102,7 @@ export function createPlainTextExportTransformer(transformers: Transformer[]): T
             pass.specialCharactersSeen.add(character);
             if (pass.escapedCharacters.has(character)) return true;
           }
-          return escapedIndexes.has(index);
+          return escapedIndexes.has(index) || (pass.escapeAllPunctuation && isEscapableBySweep(character));
         },
       );
     },
@@ -138,6 +154,23 @@ function searchProtectionLevels(
   return null;
 }
 
+/** Characters of `originalText` the import of `candidate` keeps at the ends of the block's text
+ *  (common prefix plus common suffix), less a penalty per extra or missing top-level block. Cheap
+ *  on long blocks, unlike an edit distance, and enough to rank a few fallback candidates. */
+function preservedTextScore(candidate: string, originalText: string, transformers: Transformer[]): number {
+  const { blockStructures, importedTexts } = roundTrip(candidate, transformers);
+  const importedText = importedTexts.join('');
+  const comparableLength = Math.min(importedText.length, originalText.length);
+  let prefixLength = 0;
+  while (prefixLength < comparableLength && importedText[prefixLength] === originalText[prefixLength]) prefixLength++;
+  let suffixLength = 0;
+  while (
+    suffixLength < comparableLength - prefixLength
+    && importedText[importedText.length - 1 - suffixLength] === originalText[originalText.length - 1 - suffixLength]
+  ) suffixLength++;
+  return prefixLength + suffixLength - originalText.length * Math.abs(blockStructures.length - 1);
+}
+
 /**
  * Export one top-level block so it re-imports exactly, with as few escapes as round trips allow.
  * `exportBlock` runs the block through the export transformers; it is called several times with
@@ -149,14 +182,14 @@ export function exportBlockWithMinimalEscaping(
   exportBlock: () => string,
   transformers: Transformer[],
 ): string {
-  const exportWith = (escapedCharacters: ReadonlySet<string>, protectionLevels: ProtectionLevels) =>
-    runExportPass(exportBlock, newEscapePass(escapedCharacters, protectionLevels));
+  const exportWith = (escapedCharacters: ReadonlySet<string>, protectionLevels: ProtectionLevels, escapeAllPunctuation = false) =>
+    runExportPass(exportBlock, newEscapePass(escapedCharacters, protectionLevels, escapeAllPunctuation));
 
   const blockTextNodes = $isElementNode(block) ? block.getAllTextNodes() : [];
   const unescapedPass = newEscapePass(new Set(), new Map());
   const unescapedCandidate = runExportPass(exportBlock, unescapedPass);
   const needsProtection = blockTextNodes.some((node) => textNeedsProtection(node.getTextContent()));
-  // Nothing in the block's plain text can be read as markup or be unescaped by import.
+  // Nothing in the block's text can be read as markup or be unescaped by import.
   if (unescapedPass.specialCharactersSeen.size === 0 && !unescapedPass.markupShapeSeen && !needsProtection) {
     return unescapedCandidate;
   }
@@ -165,8 +198,6 @@ export function exportBlockWithMinimalEscaping(
 
   // Fix the protection levels with every special character escaped (the escaping most likely to
   // keep the structure), then drop each character's escapes the oracle shows are unnecessary.
-  // When no levels round-trip, full escaping at the default levels is kept: it is Lexical's own
-  // escaping plus protection and markup-shape escapes, the most faithful text available.
   const allSpecialCharacters = new Set(unescapedPass.specialCharactersSeen);
   const protectionLevels = searchProtectionLevels(
     blockTextNodes,
@@ -174,7 +205,14 @@ export function exportBlockWithMinimalEscaping(
     blockStructures,
     transformers,
   );
-  if (protectionLevels === null) return exportWith(allSpecialCharacters, new Map());
+  if (protectionLevels === null) {
+    return exportBlockWithMostProtectiveEscaping(block, exportBlock, transformers, {
+      blockTextNodes,
+      blockStructures,
+      exportWith: (levels) => exportWith(allSpecialCharacters, levels, true),
+      otherCandidates: [exportWith(allSpecialCharacters, new Map()), unescapedCandidate],
+    });
+  }
   const escapedCharacters = new Set(allSpecialCharacters);
   let acceptedCandidate = exportWith(escapedCharacters, protectionLevels);
   for (const character of allSpecialCharacters) {
@@ -187,4 +225,37 @@ export function exportBlockWithMinimalEscaping(
     }
   }
   return acceptedCandidate;
+}
+
+/** The block with every ASCII punctuation character escaped, at protection levels found by round
+ *  trips. When none round-trip, the candidate (of these and `otherCandidates`) whose import keeps
+ *  the most text, with a warning: an imperfect save beats losing the edit. */
+function exportBlockWithMostProtectiveEscaping(
+  block: LexicalNode,
+  exportBlock: () => string,
+  transformers: Transformer[],
+  search: {
+    blockTextNodes: TextNode[];
+    blockStructures: readonly string[];
+    exportWith: (levels: ProtectionLevels) => string;
+    otherCandidates: string[];
+  },
+): string {
+  const protectionLevels = searchProtectionLevels(search.blockTextNodes, search.exportWith, search.blockStructures, transformers);
+  if (protectionLevels !== null) return search.exportWith(protectionLevels);
+  const candidates = [search.exportWith(new Map()), ...search.otherCandidates, exportBlockWithLexicalEscaping(exportBlock)];
+  // Joined like the oracle's imported texts: text nodes only, no line breaks.
+  const originalText = search.blockTextNodes.map((node) => node.getTextContent()).join('');
+  let bestCandidate = candidates[0];
+  let bestScore = preservedTextScore(bestCandidate, originalText, transformers);
+  for (const candidate of candidates.slice(1)) {
+    const score = preservedTextScore(candidate, originalText, transformers);
+    if (score > bestScore) {
+      bestCandidate = candidate;
+      bestScore = score;
+    }
+  }
+  // No note content in the message: notes may be private.
+  console.warn(`Markdown export: no escaping of an edited ${block.getType()} block re-imports exactly; saving the candidate that keeps the most text.`);
+  return bestCandidate;
 }

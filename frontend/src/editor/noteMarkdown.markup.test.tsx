@@ -6,8 +6,8 @@ import { $createPluginBlockNode } from './nodes/PluginBlockNode';
 import { $importNoteMarkdown, noteMarkdownTransformers } from './noteMarkdown';
 import { blockStructures, createNoteEditor, editAndReimportStructures, exportEditor, roundTrip } from './noteMarkdownTestHelpers';
 
-/** Text shaped like markup that must stay plain paragraph text, with its escaped source. Typing
- *  ` b |` after the pipe row keeps it shaped like a row; the other edits add ` typed`. */
+/** Text shaped like markup that must stay plain paragraph text, with its escaped source. A pipe
+ *  row needs a separator line or a table before it, so it has its own tests below. */
 const MARKUP_SHAPED_TEXTS: Array<[string, string, string]> = [
   ['heading', '# not a heading', '\\# not a heading'],
   ['dash list', '- x', '\\- x'],
@@ -16,7 +16,6 @@ const MARKUP_SHAPED_TEXTS: Array<[string, string, string]> = [
   ['ordered list', '1. x', '1\\. x'],
   ['indented list', '  - x', '  \\- x'],
   ['quote', '> x', '\\> x'],
-  ['pipe table row', '| a |', '\\| a |'],
   ['code fence', '```', '\\```'],
   ['code fence with language', '```js', '\\```js'],
   ['link-shaped text', '[a](b)', '[a]\\(b)'],
@@ -27,8 +26,8 @@ function lastBlock(): ParagraphNode {
 }
 
 describe('edited markup-shaped text stays plain text', () => {
-  it.each(MARKUP_SHAPED_TEXTS)('at the start of an edited paragraph: %s', (_name, text, escapedSource) => {
-    const typed = text.startsWith('|') ? ' b |' : ' typed';
+  it.each(MARKUP_SHAPED_TEXTS)('at the start of an edited paragraph: %s', (_name, _text, escapedSource) => {
+    const typed = ' typed';
     const { exported, editedStructures, reimportedStructures } = editAndReimportStructures(
       escapedSource,
       () => { lastBlock().append($createTextNode(typed)); },
@@ -55,6 +54,76 @@ describe('edited markup-shaped text stays plain text', () => {
     expect(editedStructures).toHaveLength(1);
     expect(reimportedStructures).toEqual(editedStructures);
     expect(exported).toBe(`first line\n${escapedSource}`);
+  });
+
+  it.each([
+    ['bold', 'bold'],
+    ['italic', 'italic'],
+    ['strikethrough', 'strikethrough'],
+    ['highlight', 'highlight'],
+  ] as const)('%s link-shaped text stays text', (_name, format) => {
+    const { exported, editedStructures, reimportedStructures } = editAndReimportStructures('intro', () => {
+      $getRoot().append($createParagraphNode().append($createTextNode('[a](b)').toggleFormat(format)));
+    });
+    expect(reimportedStructures).toEqual(editedStructures);
+    expect(exported).toContain('[a]\\(b)');
+  });
+
+  it('a list marker split across differently styled text nodes stays a paragraph', () => {
+    const { exported, editedStructures, reimportedStructures } = editAndReimportStructures('intro', () => {
+      $getRoot().append($createParagraphNode().append($createTextNode('1'), $createTextNode('. x').setStyle('color: red')));
+    });
+    expect(reimportedStructures).toEqual(editedStructures);
+    expect(exported).toBe('intro\n\n1\\. x');
+  });
+
+  it.each(['a](b)', 'foo](bar', '[a](b c)'])('text that is not link-shaped is written as typed: %s', (text) => {
+    const { exported, editedStructures, reimportedStructures } = editAndReimportStructures('intro', () => {
+      $getRoot().append($createParagraphNode().append($createTextNode(text)));
+    });
+    expect(reimportedStructures).toEqual(editedStructures);
+    expect(exported).toBe(`intro\n\n${text}`);
+  });
+
+  it('a pipe row alone is written as typed', () => {
+    const { exported, editedStructures, reimportedStructures } = editAndReimportStructures('intro', () => {
+      $getRoot().append($createParagraphNode().append($createTextNode('| a |')));
+    });
+    expect(reimportedStructures).toEqual(editedStructures);
+    expect(exported).toBe('intro\n\n| a |');
+  });
+
+  it('an escaped pipe row edited without a separator line drops its escape', () => {
+    const { exported, editedStructures, reimportedStructures } = editAndReimportStructures('\\| a |', () => {
+      lastBlock().append($createTextNode(' b |'));
+    });
+    expect(reimportedStructures).toEqual(editedStructures);
+    expect(exported).toBe('| a | b |');
+  });
+
+  it('a pipe row typed after Shift+Enter without a separator line is written as typed', () => {
+    const { exported, editedStructures, reimportedStructures } = editAndReimportStructures('first line', () => {
+      $getRoot().selectEnd();
+      const selection = $getSelection();
+      if (!$isRangeSelection(selection)) throw new Error('expected a range selection');
+      selection.insertLineBreak();
+      selection.insertText('| a |');
+    });
+    expect(reimportedStructures).toEqual(editedStructures);
+    expect(exported).toBe('first line\n| a |');
+  });
+
+  it('a pipe row and separator typed as text stay text', () => {
+    const { exported, editedStructures, reimportedStructures } = editAndReimportStructures('', () => {
+      $getRoot().selectEnd();
+      const selection = $getSelection();
+      if (!$isRangeSelection(selection)) throw new Error('expected a range selection');
+      selection.insertText('| a |');
+      selection.insertLineBreak();
+      selection.insertText('| --- |');
+    });
+    expect(reimportedStructures).toEqual(editedStructures);
+    expect(exported).toBe('\\| a |\n| --- |');
   });
 
   it('a pipe table typed with Shift+Enter stays text', () => {

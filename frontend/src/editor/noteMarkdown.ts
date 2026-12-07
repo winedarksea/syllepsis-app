@@ -21,11 +21,9 @@ import type { ExportedTopLevelBlock } from './noteBlockSourceMemo';
 import { $blockStructureSignature } from './noteBlockStructure';
 import { markdownFormatMaskFor, roundTrip } from './noteRoundTripOracle';
 import { $normalizeParagraphSpacingAfterImport, blockSeparatorPrefix } from './noteParagraphSpacing';
+import { PIPE_TABLE_ROW, PIPE_TABLE_SEPARATOR } from './pipeTableSyntax';
 
 const PRESERVE_BLANK_LINES = true;
-
-const PIPE_TABLE_ROW = /^\s*\|.*\|\s*$/;
-const PIPE_TABLE_SEPARATOR = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
 
 /** GFM tables need a header row followed by a `|---|` separator; following rows continue until
  *  the first line that is not a pipe row. */
