@@ -31,7 +31,7 @@ import { MarkdownRenderer } from '../components/MarkdownRenderer';
 import { detectAccidentalWholeNoteCodeFence } from '../lib/wholeNoteFence';
 import { isPinRequiredError, usePinLockStore } from '../lib/pinLock';
 import { listen } from '@tauri-apps/api/event';
-import type { MergeNotesRequest, MergeNotesResult, NoteDto, NoteEmbeddingDetails, NoteNeighbors, NoteScreenMode, NoteSyncActivity } from '../types';
+import type { MergeNotesResult, NoteDto, NoteEmbeddingDetails, NoteNeighbors, NoteScreenMode, NoteSyncActivity } from '../types';
 import { RelatedCarousel } from '../components/RelatedCarousel';
 import { OverlapBanner } from './OverlapBanner';
 import { MetaPanel } from './MetaPanel';
@@ -42,8 +42,7 @@ import { clampFindIndex, findLiteralMatches } from './find';
 import { useSerializedSave } from './serializedSave';
 import { defaultTableRows, parseCsvForSave, rowsToCsv } from './tableCsv';
 import { TableGridEditor } from './TableGridEditor';
-import { MergeDialog } from './MergeDialog';
-import { MergePreviewDialog } from '../views/duplicates/MergePreviewDialog';
+import { useMergeFlow } from './useMergeFlow';
 import { SplitDialog } from './SplitDialog';
 import { hasLifecycleLock, readLockedDraft, removeLockedDraft, writeLockedDraft } from './lockedDraft';
 import { useUnsavedEditRecoveryStore, type UnsavedEditRecovery } from './unsavedEditRecovery';
@@ -145,8 +144,6 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
   const [editModeSearchText, setEditModeSearchText] = useState('');
   const [findHasNavigated, setFindHasNavigated] = useState(false);
   const [findNavigationRequest, setFindNavigationRequest] = useState(0);
-  const [mergeDialogOpen, setMergeDialogOpen] = useState(false);
-  const [mergePreviewRequest, setMergePreviewRequest] = useState<MergeNotesRequest | null>(null);
   const [splitDialogOpen, setSplitDialogOpen] = useState(false);
   const [forking, setForking] = useState(false);
   const [commentaryOpen, setCommentaryOpen] = useState(false);
@@ -945,15 +942,7 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
     return () => window.removeEventListener('keydown', handler);
   }, []);
 
-  // Merge sources and Split resolve to the error text MergeDialog/SplitDialog show, or null on success.
-  const handleMergeSourcesChosen = useCallback(async (sourceIds: string[]): Promise<string | null> => {
-    if (!note || sourceIds.length === 0) return null;
-    // The merge preview reads the on-disk body, so unsaved text would be silently left out.
-    if (!(await persistBeforeLeaving())) return UNSAVED_TEXT_BLOCKED_ACTION_MESSAGE;
-    setMergePreviewRequest({ target_note_id: note.id, source_note_ids: sourceIds });
-    return null;
-  }, [note, persistBeforeLeaving]);
-
+  // Split resolves to the error text SplitDialog shows, or null on success.
   const handleMergeCommitted = useCallback((result: MergeNotesResult) => {
     const updated = result.note;
     setNote(updated);
@@ -968,6 +957,14 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
     // Trashed sources must leave the merge picker and the autocomplete list.
     api.listNotes().then(setAllNotes).catch(() => {});
   }, [applyCurrentBody, markNoteClean, setCategories]);
+
+  const { openMergePicker, mergeDialogs } = useMergeFlow({
+    note,
+    allNotes,
+    persistBeforeLeaving,
+    unsavedTextBlockedMessage: UNSAVED_TEXT_BLOCKED_ACTION_MESSAGE,
+    onMerged: handleMergeCommitted,
+  });
 
   // `splitAtUtf8Byte` arrives already converted from the editor's UTF-16 index (SplitDialog).
   const handleSplit = useCallback(async (splitAtUtf8Byte: number, secondTitle?: string): Promise<string | null> => {
@@ -1164,7 +1161,7 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
             </button>
             <button
               className="editor-tool-btn"
-              onClick={() => setMergeDialogOpen(true)}
+              onClick={openMergePicker}
               title={note.pin_locked
                 ? 'PIN-locked notes cannot be merged'
                 : isLocked ? 'Locked notes cannot be merged' : 'Merge another note into this note'}
@@ -1526,22 +1523,7 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
           onCollapsedChange={setRelatedNotesCollapsed}
         />
       )}
-      {mergeDialogOpen && (
-        <MergeDialog
-          target={note}
-          allNotes={allNotes}
-          onClose={() => setMergeDialogOpen(false)}
-          onContinue={handleMergeSourcesChosen}
-        />
-      )}
-      {mergePreviewRequest && (
-        <MergePreviewDialog
-          request={mergePreviewRequest}
-          notes={allNotes}
-          onCommitted={handleMergeCommitted}
-          onClose={() => setMergePreviewRequest(null)}
-        />
-      )}
+      {mergeDialogs}
       {splitDialogOpen && (
         <SplitDialog
           body={currentBody}

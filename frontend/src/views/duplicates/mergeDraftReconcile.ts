@@ -10,13 +10,16 @@ export interface MergeEditableFields {
   body: string;
 }
 
+export type MergeEditableField = keyof MergeEditableFields;
+export const MERGE_EDITABLE_FIELDS: readonly MergeEditableField[] = ['title', 'summary', 'body'];
+
 /** What changed between the draft the user edited and the fresh one. */
 export interface MergeConflictNotice {
   /** Participants whose content hash changed, appeared or disappeared. */
   changedNoteIds: string[];
-  /** The fresh proposed body, when it differs from the old one and the user's edited body was
-   * kept instead; shown so the user can bring the new text into their edit. */
-  newProposedBodyBesideEdit: string | null;
+  /** For each field the user edited whose proposal also changed: the fresh proposal, shown beside
+   * the kept edit so an external change is never overwritten unseen. */
+  freshValuesBesideEdits: Partial<Record<MergeEditableField, string>>;
 }
 
 /** Core's `CoreError::Conflict` reaches the webview as "conflict: ..." (possibly wrapped). */
@@ -43,15 +46,19 @@ export function reconcileEditsWithFreshDraft(
   freshDraft: MergeDraft,
   edited: MergeEditableFields,
 ): { fields: MergeEditableFields; notice: MergeConflictNotice } {
-  const keepOrAdopt = (field: keyof MergeEditableFields) =>
+  const keepOrAdopt = (field: MergeEditableField) =>
     edited[field] === previousDraft[field] ? freshDraft[field] : edited[field];
   const fields = { title: keepOrAdopt('title'), summary: keepOrAdopt('summary'), body: keepOrAdopt('body') };
-  const bodyEditKept = edited.body !== previousDraft.body;
+  const freshValuesBesideEdits: Partial<Record<MergeEditableField, string>> = {};
+  for (const field of MERGE_EDITABLE_FIELDS) {
+    const editKept = edited[field] !== previousDraft[field];
+    if (editKept && freshDraft[field] !== previousDraft[field]) freshValuesBesideEdits[field] = freshDraft[field];
+  }
   return {
     fields,
     notice: {
       changedNoteIds: changedParticipantIds(previousDraft.base_content_hashes, freshDraft.base_content_hashes),
-      newProposedBodyBesideEdit: bodyEditKept && freshDraft.body !== previousDraft.body ? freshDraft.body : null,
+      freshValuesBesideEdits,
     },
   };
 }

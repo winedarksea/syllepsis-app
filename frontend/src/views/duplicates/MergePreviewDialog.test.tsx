@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MergePreviewDialog } from './MergePreviewDialog';
+import { useMergePreviewDraftStore } from './mergePreviewDraftStore';
 import { unlockedNote } from '../../editor/editorTestFixtures';
 import type { MergeCommitRequest, MergeDraft, MergeNotesRequest, MergeNotesResult } from '../../types';
 
@@ -73,6 +74,7 @@ afterEach(() => {
   vi.restoreAllMocks();
   mocks.prepareMerge.mockReset();
   mocks.commitMerge.mockReset();
+  useMergePreviewDraftStore.setState({ pendingByTargetId: {} });
 });
 
 describe('MergePreviewDialog', () => {
@@ -118,29 +120,42 @@ describe('MergePreviewDialog', () => {
     expect(onCommitted).toHaveBeenCalledWith(mergeResult());
   });
 
-  it('keeps the edited body on a conflict, re-prepares, and shows what changed', async () => {
+  it('keeps edited fields on a conflict, shows each fresh proposal, and requires keep-mine before re-commit', async () => {
     const freshDraft = mergeDraft({
+      title: 'Target note, renamed elsewhere',
       body: 'target text\n\n---\n\nsource text, revised elsewhere',
       base_content_hashes: { target: 'hash-t1', source: 'hash-s2' },
     });
     const { onCommitted, onClose } = renderPreview();
     fireEvent.change(await bodyEditor(), { target: { value: 'my careful edit' } });
+    fireEvent.change(screen.getByLabelText('Merged title'), { target: { value: 'My title' } });
     mocks.prepareMerge.mockResolvedValue(freshDraft);
     mocks.commitMerge.mockRejectedValueOnce("conflict: 'Source note' changed after the merge preview was made");
     fireEvent.click(screen.getByRole('button', { name: 'Commit merge' }));
 
     const notice = await screen.findByRole('status', { name: 'Merge conflict' });
     expect(notice.textContent).toContain('Changed: Source note.');
-    const freshProposal = screen.getByLabelText(/New proposed body/) as HTMLTextAreaElement;
-    expect(freshProposal.value).toBe('target text\n\n---\n\nsource text, revised elsewhere');
-    expect(freshProposal.readOnly).toBe(true);
+    const freshBody = screen.getByLabelText(/New proposed body/) as HTMLTextAreaElement;
+    expect(freshBody.value).toBe('target text\n\n---\n\nsource text, revised elsewhere');
+    expect(freshBody.readOnly).toBe(true);
+    expect((screen.getByLabelText(/New proposed title/) as HTMLTextAreaElement).value).toBe('Target note, renamed elsewhere');
+    expect(screen.queryByLabelText(/New proposed summary/)).toBeNull();
     expect((await bodyEditor()).value).toBe('my careful edit');
+    expect((screen.getByLabelText('Merged title') as HTMLInputElement).value).toBe('My title');
     expect(onCommitted).not.toHaveBeenCalled();
     expect(onClose).not.toHaveBeenCalled();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Commit merge' }));
+    const commitButton = screen.getByRole('button', { name: 'Commit merge' }) as HTMLButtonElement;
+    expect(commitButton.disabled).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Keep my body' }));
+    expect(commitButton.disabled).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Keep my title' }));
+    expect(commitButton.disabled).toBe(false);
+
+    fireEvent.click(commitButton);
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
     expect(mocks.commitMerge).toHaveBeenLastCalledWith(expect.objectContaining({
+      title: 'My title',
       body: 'my careful edit',
       base_content_hashes: { target: 'hash-t1', source: 'hash-s2' },
     }));
@@ -178,6 +193,67 @@ describe('MergePreviewDialog', () => {
     expect((await screen.findByLabelText('Follow-through warnings')).textContent).toContain('could not be moved');
     expect(onCommitted).toHaveBeenCalledTimes(1);
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('offers Re-prepare when core asks for the merge to be prepared again, keeping the edit', async () => {
+    renderPreview();
+    fireEvent.change(await bodyEditor(), { target: { value: 'kept through re-prepare' } });
+    mocks.commitMerge.mockRejectedValueOnce("invalid book: the merge preview does not include 'X'; prepare the merge again");
+    fireEvent.click(screen.getByRole('button', { name: 'Commit merge' }));
+    mocks.prepareMerge.mockResolvedValue(mergeDraft({ base_content_hashes: { target: 'hash-t1', source: 'hash-s1', extra: 'hash-x' } }));
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Re-prepare' }));
+    await screen.findByRole('status', { name: 'Merge conflict' });
+    expect(mocks.prepareMerge).toHaveBeenCalledTimes(2);
+    expect((await bodyEditor()).value).toBe('kept through re-prepare');
+    expect(screen.queryByRole('button', { name: 'Re-prepare' })).toBeNull();
+  });
+
+  it('can be cancelled while the draft is still loading, ignoring the late result', async () => {
+    let resolvePrepare: (draft: MergeDraft) => void = () => {};
+    mocks.prepareMerge.mockReturnValue(new Promise((resolve) => { resolvePrepare = resolve; }));
+    const { onClose } = renderPreview();
+    const cancel = screen.getByRole('button', { name: 'Cancel' }) as HTMLButtonElement;
+    expect(cancel.disabled).toBe(false);
+    fireEvent.click(cancel);
+    expect(onClose).toHaveBeenCalledTimes(1);
+    cleanup();
+    resolvePrepare(mergeDraft());
+    await Promise.resolve();
+    expect(useMergePreviewDraftStore.getState().pendingByTargetId).toEqual({});
+  });
+
+  it('is a real modal: background inert, Escape asks before discarding edits', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const { onClose } = renderPreview();
+    fireEvent.change(await bodyEditor(), { target: { value: 'edited' } });
+    const dialog = screen.getByRole('dialog', { name: 'Merge preview' });
+    const background = [...document.body.children].filter((child) => !child.contains(dialog));
+    expect(background.length).toBeGreaterThan(0);
+    for (const element of background) expect(element.hasAttribute('inert')).toBe(true);
+
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    expect(confirm).toHaveBeenCalledWith('Discard your edits to the merged text?');
+    expect(onClose).not.toHaveBeenCalled();
+
+    confirm.mockReturnValue(true);
+    fireEvent.keyDown(screen.getByLabelText('Merged body'), { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('restores edits after being unmounted by navigation, and forgets them on commit', async () => {
+    renderPreview();
+    fireEvent.change(await bodyEditor(), { target: { value: 'typed before navigating away' } });
+    cleanup();
+
+    const { onClose } = renderPreview();
+    expect((await bodyEditor()).value).toBe('typed before navigating away');
+    expect(screen.getByText('Restored your unfinished merge edits.')).toBeTruthy();
+    expect(mocks.prepareMerge).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Commit merge' }));
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(useMergePreviewDraftStore.getState().pendingByTargetId).toEqual({});
   });
 
   it('asks before closing over edits', async () => {

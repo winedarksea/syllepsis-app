@@ -3,7 +3,7 @@
 // unseen.
 
 import type { MergeDraft, PriorRef } from '../../types';
-import type { MergeConflictNotice } from './mergeDraftReconcile';
+import { MERGE_EDITABLE_FIELDS, type MergeConflictNotice, type MergeEditableField } from './mergeDraftReconcile';
 
 type NoteLabelLookup = (noteId: string) => string;
 
@@ -60,8 +60,28 @@ export function MergeRepointsSection({ draft, noteLabel }: { draft: MergeDraft; 
   );
 }
 
-export function MergeConflictSection({ notice, noteLabel }: { notice: MergeConflictNotice; noteLabel: NoteLabelLookup }) {
+const FRESH_PROPOSAL_LABEL: Record<MergeEditableField, string> = {
+  title: 'New proposed title',
+  summary: 'New proposed summary',
+  body: 'New proposed body',
+};
+
+/** Changed participants, and for each field where the user's edit was kept although the proposal
+ * changed underneath it, the fresh proposal read-only with a "Keep mine" the user must press
+ * before committing again (until then the commit could overwrite the change unseen). */
+export function MergeConflictSection({
+  notice,
+  noteLabel,
+  unconfirmedFields,
+  onKeepMine,
+}: {
+  notice: MergeConflictNotice;
+  noteLabel: NoteLabelLookup;
+  unconfirmedFields: MergeEditableField[];
+  onKeepMine: (field: MergeEditableField) => void;
+}) {
   const changedLabels = notice.changedNoteIds.map(noteLabel);
+  const fieldsWithFreshValue = MERGE_EDITABLE_FIELDS.filter((field) => notice.freshValuesBesideEdits[field] !== undefined);
   return (
     <section className="merge-preview-section merge-preview-conflict" role="status" aria-label="Merge conflict">
       <h4>Notes changed since this preview</h4>
@@ -69,12 +89,21 @@ export function MergeConflictSection({ notice, noteLabel }: { notice: MergeConfl
         {changedLabels.length > 0 ? `Changed: ${changedLabels.join(', ')}. ` : ''}
         The preview was refreshed and your edited text was kept. Review it, then commit again.
       </p>
-      {notice.newProposedBodyBesideEdit !== null && (
-        <label className="merge-preview-field">
-          New proposed body (copy anything you want into your edit)
-          <textarea readOnly value={notice.newProposedBodyBesideEdit} rows={6} />
-        </label>
-      )}
+      {fieldsWithFreshValue.map((field) => (
+        <div key={field} className="merge-preview-field">
+          <label className="merge-preview-field">
+            {FRESH_PROPOSAL_LABEL[field]} (copy anything you want into your edit)
+            <textarea readOnly value={notice.freshValuesBesideEdits[field]} rows={field === 'body' ? 6 : 2} />
+          </label>
+          {unconfirmedFields.includes(field) ? (
+            <button type="button" className="picker-btn picker-btn-secondary" onClick={() => onKeepMine(field)}>
+              Keep my {field}
+            </button>
+          ) : (
+            <span className="merge-preview-muted">Keeping your {field}.</span>
+          )}
+        </div>
+      ))}
     </section>
   );
 }
