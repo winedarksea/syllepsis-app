@@ -201,6 +201,26 @@ describe('Editor save flushes the pending body', () => {
 
     expect(await screen.findByDisplayValue('markdown for source mode')).toBeTruthy();
   });
+
+  // Decision 1 of the 2026-12-06 plan: opening and saving a note without edits writes nothing.
+  it('makes no updateNote call for an explicit save without edits', async () => {
+    render(<Editor noteId={unlockedNote().id} initialMode="edit" />);
+    await waitFor(() => expect(mocks.lexicalEditorHolder.editor).toBeTruthy());
+    const lexicalEditor = mocks.lexicalEditorHolder.editor!;
+    await waitFor(() => expect(lexicalEditor.getEditorState().read(() => $getRoot().getTextContent())).toBe('baseline body'));
+
+    // Placing the cursor is a selection-only update, not an edit.
+    await act(async () => {
+      lexicalEditor.update(() => { $getRoot().selectEnd(); });
+    });
+    const rootElement = lexicalEditor.getRootElement();
+    expect(rootElement).toBeTruthy();
+    fireEvent.keyDown(rootElement!, { key: 's', metaKey: true });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+
+    expect(mocks.updateNote).not.toHaveBeenCalled();
+    expect(screen.queryByTitle('Unsaved changes')).toBeNull();
+  });
 });
 
 describe('Editor focus mode layout controls', () => {

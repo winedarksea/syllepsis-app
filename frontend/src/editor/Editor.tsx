@@ -541,6 +541,12 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
   });
   const saveRef = useRef(save);
   saveRef.current = save;
+  // Save button and Cmd/Ctrl+S. With no content or metadata edits there is nothing to write, and
+  // re-serializing the body could still change bytes on disk the user never touched.
+  const saveExplicitly = useCallback(async (): Promise<boolean> => {
+    const hasUnsavedEdits = dirtyRef.current || editRevisionRef.current !== editRevisionAtLastCleanRef.current;
+    return hasUnsavedEdits ? save() : true;
+  }, [save]);
 
   useEffect(() => {
     if (!dirty) return;
@@ -1217,7 +1223,7 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
             <Icon name={editorFocusMode ? 'close_fullscreen' : 'center_focus_strong'} size={16} />
           </button>
           {dirty && <span className="editor-dirty-dot" title="Unsaved changes" />}
-          <button className="editor-save-btn" onClick={() => void save()} disabled={saving || !dirty}>
+          <button className="editor-save-btn" onClick={() => void saveExplicitly()} disabled={saving || !dirty}>
             {saving ? 'Saving…' : 'Save'}
           </button>
         </div>
@@ -1499,9 +1505,10 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
           <HistoryPlugin />
           <ListPlugin />
           <MarkdownShortcutPlugin transformers={transformers} />
-          <OnChangePlugin onChange={handleEditorChange} />
+          {/* Selection-only updates (a click, arrow keys) are not edits and must not trigger a save. */}
+          <OnChangePlugin ignoreSelectionChange onChange={handleEditorChange} />
           <InitBodyPlugin body={body} transformers={transformers} />
-          <SaveShortcutPlugin onSave={save} />
+          <SaveShortcutPlugin onSave={saveExplicitly} />
           <LexicalFindPlugin
             activeMatch={activeFindMatch}
             enabled={findOpen && mode === 'edit' && findHasNavigated}

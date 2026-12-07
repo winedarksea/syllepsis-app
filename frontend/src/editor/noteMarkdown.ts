@@ -1,11 +1,17 @@
 // Markdown <-> Lexical conversion for note bodies. Edit mode saves whatever the export produces,
-// so import followed by export must reproduce the stored text: blank lines are kept as empty
-// paragraphs (`shouldPreserveNewLines`) and pipe tables are carried verbatim by PipeTableNode.
+// so import followed by export must reproduce the stored text byte for byte: blank lines are
+// imported line by line (`shouldPreserveNewLines`) and then mapped to paragraphs by
+// noteParagraphSpacing, plain text is escaped only where needed (noteMarkdownEscaping), and pipe
+// tables are carried verbatim by PipeTableNode.
 
 import { $convertFromMarkdownString, $convertToMarkdownString, TRANSFORMERS } from '@lexical/markdown';
-import type { MultilineElementTransformer, Transformer } from '@lexical/markdown';
+import type { ElementTransformer, MultilineElementTransformer, Transformer } from '@lexical/markdown';
+import { $getRoot, $isDecoratorNode, $isElementNode } from 'lexical';
+import type { ElementNode, LexicalNode } from 'lexical';
 import { $createPipeTableNode, $isPipeTableNode, PipeTableNode } from './nodes/PipeTableNode';
 import { createPluginCodeTransformer } from './pluginCodeTransformer';
+import { createPlainTextExportTransformer, exportBlockWithMinimalEscaping } from './noteMarkdownEscaping';
+import { $normalizeParagraphSpacingAfterImport, blockSeparatorPrefix } from './noteParagraphSpacing';
 
 const PRESERVE_BLANK_LINES = true;
 
@@ -44,9 +50,58 @@ export function noteMarkdownTransformers(pluginRenderLanguages: string[]): Trans
 /** Must run inside `editor.update`. */
 export function $importNoteMarkdown(markdown: string, transformers: Transformer[]) {
   $convertFromMarkdownString(markdown, transformers, undefined, PRESERVE_BLANK_LINES);
+  $normalizeParagraphSpacingAfterImport($getRoot());
+}
+
+/** Lexical's block export for one top-level node: the first block transformer that claims it,
+ *  else its children (elements) or text content (decorators), as `$convertToMarkdownString` does. */
+function exportTopLevelBlock(
+  block: LexicalNode,
+  blockTransformers: Array<ElementTransformer | MultilineElementTransformer>,
+  exportChildren: (node: ElementNode) => string,
+): string {
+  for (const transformer of blockTransformers) {
+    const blockMarkdown = transformer.export?.(block, exportChildren);
+    if (blockMarkdown != null) return blockMarkdown;
+  }
+  if ($isElementNode(block)) return exportChildren(block);
+  if ($isDecoratorNode(block)) return block.getTextContent();
+  return '';
+}
+
+const exportTransformersByNoteTransformers = new WeakMap<Transformer[], Transformer[]>();
+
+/** The note transformers rearranged for export: one element transformer claims every top-level
+ *  block, so it can add the paragraph separator and choose escapes per block, and a plain-text
+ *  transformer replaces Lexical's escaping of unformatted text. */
+function exportTransformersFor(transformers: Transformer[]): Transformer[] {
+  const cached = exportTransformersByNoteTransformers.get(transformers);
+  if (cached) return cached;
+  // Same precedence as Lexical's export: multiline element transformers before element ones.
+  const blockTransformers = [
+    ...transformers.filter((transformer): transformer is MultilineElementTransformer => transformer.type === 'multiline-element'),
+    ...transformers.filter((transformer): transformer is ElementTransformer => transformer.type === 'element'),
+  ];
+  const topLevelBlockTransformer: ElementTransformer = {
+    type: 'element',
+    dependencies: [],
+    regExp: /(?!)/,
+    replace: () => false,
+    export: (block, exportChildren) => blockSeparatorPrefix(block) + exportBlockWithMinimalEscaping(
+      () => exportTopLevelBlock(block, blockTransformers, exportChildren),
+      transformers,
+    ),
+  };
+  const exportTransformers: Transformer[] = [
+    topLevelBlockTransformer,
+    ...transformers.filter((transformer) => transformer.type === 'text-format' || transformer.type === 'text-match'),
+    createPlainTextExportTransformer(transformers),
+  ];
+  exportTransformersByNoteTransformers.set(transformers, exportTransformers);
+  return exportTransformers;
 }
 
 /** Must run inside an editor read or update. */
 export function $exportNoteMarkdown(transformers: Transformer[]): string {
-  return $convertToMarkdownString(transformers, undefined, PRESERVE_BLANK_LINES);
+  return $convertToMarkdownString(exportTransformersFor(transformers), undefined, PRESERVE_BLANK_LINES);
 }

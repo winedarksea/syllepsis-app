@@ -35,16 +35,18 @@ export function createPluginCodeTransformer(
     },
     regExpStart,
     regExpEnd: { optional: true, regExp: regExpEnd },
-    replace: (rootNode, children, startMatch, _endMatch, linesInBetween) => {
+    replace: (rootNode, children, startMatch, endMatch, linesInBetween) => {
       const language = (startMatch[2] || '').toLowerCase();
       if (!claimed.has(language)) return false; // not ours — let the default CODE transformer run.
       // Only the import path (linesInBetween present, no children) is handled; live typing falls
       // through to the built-in code behavior.
       if (children || !linesInBetween) return false;
 
-      const lines = [...linesInBetween];
-      if (lines.length > 0 && lines[0].startsWith(' ')) lines[0] = lines[0].slice(1);
-      while (lines.length > 0 && lines[lines.length - 1].length === 0) lines.pop();
+      // The first entry is the rest of the opening fence line and the last (when the fence is
+      // closed) the text before the closing fence; both regexes anchor to the whole line, so
+      // they are always empty. Dropping exactly those keeps blank lines that belong to the code,
+      // so export reproduces the block byte for byte.
+      const lines = linesInBetween.slice(1, endMatch ? -1 : undefined);
 
       const pluginNode = $createPluginBlockNode(language, lines.join('\n'));
       // During $convertFromMarkdownString, rootNode is the editor root (calling .replace()
