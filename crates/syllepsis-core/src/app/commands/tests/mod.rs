@@ -10,6 +10,7 @@ mod book_view_gaps;
 mod categories;
 mod category_cleanup_safety;
 mod category_hidden_views;
+mod clean_save_noop;
 mod code_region_tags;
 mod merge_follow_through;
 mod merge_fork_split;

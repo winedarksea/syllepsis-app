@@ -3,7 +3,8 @@
 use super::save_reconcile::{reconcile_crdt_on_save, refresh_pin_locked_sidecar};
 use super::*;
 
-/// Persist edits to a note. Bumps the updated timestamp and folds any inline `#tags` in the
+/// Persist edits to a note. A save that matches the stored note is a no-op on disk (see
+/// [`is_unchanged_from_stored_note`]). Otherwise bumps the updated timestamp and folds any inline `#tags` in the
 /// body into the category set (object-types.md: inline categories merge into the loose array).
 ///
 /// Two policies are enforced here against the *stored* note: a locked note's body is protected
@@ -130,6 +131,17 @@ pub fn update_note(book: &Book, dto: NoteDto) -> CoreResult<NoteDto> {
     if !stored.metadata.packs.packs.is_empty() && stored.body != note.body {
         note.metadata.packs.locally_modified = true;
     }
+    // A save that changes nothing the user can see must not touch disk: a timestamp bump alone
+    // would rewrite the file (normalising CRLF/BOM bytes), churn sync and git, and wake watchers.
+    // Compared after the policies above so a locked note is judged on its kept ciphertext, never
+    // on plaintext.
+    if is_unchanged_from_stored_note(&note, &stored) {
+        let category_privacy = crate::app::search::category_privacy_flags(book)?;
+        return Ok(NoteDto::with_hidden_by_categories(
+            &stored,
+            &category_privacy,
+        ));
+    }
     note.metadata.dates.updated = Utc::now();
     ensure_categories_declared(book, &note.categories)?;
     if stored.is_pin_locked() {
@@ -148,6 +160,20 @@ pub fn update_note(book: &Book, dto: NoteDto) -> CoreResult<NoteDto> {
     crate::app::search::purge_artifacts_if_withheld_by_category(book, &note, &category_privacy)?;
     // Annotated so the editor's "Hidden by category" badge follows a category edit on save.
     Ok(NoteDto::with_hidden_by_categories(&note, &category_privacy))
+}
+
+/// Whether `candidate` (the note a save would write) equals the parsed stored note in every field
+/// a save can change. Excluded are the stamps a save would refresh on its own: `updated` and the
+/// book's current `markdown_version` (restamping an unchanged note is not an edit). Comparing
+/// parsed notes, not bytes, keeps the reader's CRLF/BOM/final-newline normalisation from counting
+/// as a change.
+fn is_unchanged_from_stored_note(candidate: &Note, stored: &Note) -> bool {
+    let mut candidate_with_stored_stamps = candidate.clone();
+    candidate_with_stored_stamps.metadata.dates.updated = stored.metadata.dates.updated;
+    candidate_with_stored_stamps
+        .markdown_version
+        .clone_from(&stored.markdown_version);
+    candidate_with_stored_stamps == *stored
 }
 
 /// Fold inline `#tags` from the body into the note's category array (deduplicated).
