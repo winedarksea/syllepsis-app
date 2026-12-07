@@ -31,7 +31,9 @@ import { MarkdownRenderer } from '../components/MarkdownRenderer';
 import { detectAccidentalWholeNoteCodeFence } from '../lib/wholeNoteFence';
 import { isPinRequiredError, usePinLockStore } from '../lib/pinLock';
 import { listen } from '@tauri-apps/api/event';
-import type { MergeNotesResult, NoteDto, NoteEmbeddingDetails, NoteNeighbors, NoteScreenMode, NoteSyncActivity } from '../types';
+import type {
+  MergeNotesResult, NoteDto, NoteEmbeddingDetails, NoteNeighbors, NoteScreenMode, NoteSyncActivity, TableData,
+} from '../types';
 import { RelatedCarousel } from '../components/RelatedCarousel';
 import { OverlapBanner } from './OverlapBanner';
 import { MetaPanel } from './MetaPanel';
@@ -40,9 +42,15 @@ import { CommentaryPanel } from './CommentaryPanel';
 import { DrawingEditor } from './DrawingEditor';
 import { clampFindIndex, findLiteralMatches } from './find';
 import { useSerializedSave } from './serializedSave';
-import { defaultTableRows, parseCsvForSave, rowsToCsv } from './tableCsv';
+import { parseCsvForSave, rowsToCsv } from './tableCsv';
 import { TableGridEditor } from './TableGridEditor';
 import { useTableCellsSaveState } from './useTableCellsSaveState';
+import {
+  sourceTextCanBecomeTableRows,
+  TABLE_SOURCE_TEXT_NOT_FROM_CSV_MESSAGE,
+  tableRowsFromDisk,
+  type SourceTextOrigin,
+} from './tableSourceText';
 import { StaleTableDataError } from '../lib/tableDataSaveErrors';
 import { useMergeFlow } from './useMergeFlow';
 import { SplitDialog } from './SplitDialog';
@@ -111,11 +119,19 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
   const [title, setTitle] = useState('');
   const [summary, setSummary] = useState('');
   const [body, setBody] = useState('');
-  const [rows, setRows] = useState<string[][]>([]);
   const [allNotes, setAllNotes] = useState<NoteDto[]>([]);
   const [reloadKey, setReloadKey] = useState(0);
   const [mode, setMode] = useState<NoteScreenMode>(initialMode);
   const [rawText, setRawText] = useState('');
+  // Written together with `rawText` (never render-synced) so a save in the same task as a
+  // keystroke reads it; the origin says whether a table may turn this text into rows.
+  const rawTextRef = useRef('');
+  const rawTextOriginRef = useRef<SourceTextOrigin>('note_body');
+  const applyRawText = useCallback((text: string, origin: SourceTextOrigin) => {
+    rawTextRef.current = text;
+    rawTextOriginRef.current = origin;
+    setRawText(text);
+  }, []);
   const [currentBody, setCurrentBodyState] = useState('');
   // `currentBodyRef` mirrors `currentBody` synchronously. It exists because the callbacks that
   // persist the note (save, switchMode, submitProposal) first force the debounced markdown
@@ -164,6 +180,10 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
   const [tableLoadError, setTableLoadError] = useState<string | null>(null);
   const tableLoadFailedRef = useRef(false);
   const {
+    rows,
+    readLatestRows,
+    showRows,
+    editRows,
     staleTableConflict,
     setStaleTableConflict,
     recordCellsLoaded,
@@ -172,6 +192,21 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
     recordCellsSaved,
     acceptChangedFileForOverwrite,
   } = useTableCellsSaveState();
+  // Every path that shows a table's cells from disk goes through these two, so the grid, the
+  // source text and the revision the next save expects always describe the same file.
+  const showTableCellsFromDisk = useCallback((data: TableData) => {
+    const rowsFromDisk = tableRowsFromDisk(data);
+    tableLoadFailedRef.current = false;
+    setTableLoadError(null);
+    recordCellsLoaded(rowsFromDisk, data.csv_revision);
+    applyRawText(rowsToCsv(rowsFromDisk), 'table_csv');
+  }, [applyRawText, recordCellsLoaded]);
+  const showTableCellsLoadFailure = useCallback((message: string) => {
+    tableLoadFailedRef.current = true;
+    setTableLoadError(message);
+    recordCellsLoaded([], null);
+    applyRawText('', 'note_body');
+  }, [applyRawText, recordCellsLoaded]);
   // True after the PIN session relocked while this note had unsaved plaintext edits: the key is
   // gone, so they cannot be encrypted and saved until the user unlocks again.
   const [pinRelockedWithUnsavedEdits, setPinRelockedWithUnsavedEdits] = useState(false);
@@ -199,15 +234,12 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
     stillWanted: () => boolean = () => true,
   ): Promise<boolean> => {
     const n = await api.getNote(noteId);
-    let tableRows: string[][] = [];
-    let tableCsvRevision: string | null = null;
+    let tableData: TableData | null = null;
     let tableError: string | null = null;
     if (n.type === 'table') {
       // Read before the note is shown so the grid is never editable with stand-in rows.
       try {
-        const data = await api.readTableData(noteId);
-        tableRows = data.rows.length > 0 ? data.rows : defaultTableRows();
-        tableCsvRevision = data.csv_revision;
+        tableData = await api.readTableData(noteId);
       } catch (loadError) {
         tableError = String(loadError);
       }
@@ -215,22 +247,27 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
     if (!stillWanted()) return false;
     const restoredDraft = hasLifecycleLock(n) ? readLockedDraft(n) : null;
     const displayedBody = restoredDraft ?? n.body;
-    tableLoadFailedRef.current = tableError !== null;
-    setTableLoadError(tableError);
-    recordCellsLoaded(tableCsvRevision);
-    setRows(tableRows);
+    if (tableData) {
+      showTableCellsFromDisk(tableData);
+    } else if (tableError !== null) {
+      showTableCellsLoadFailure(tableError);
+    } else {
+      tableLoadFailedRef.current = false;
+      setTableLoadError(null);
+      recordCellsLoaded([], null);
+      applyRawText(displayedBody, 'note_body');
+    }
     setNote(n);
     setTitle(n.title);
     setSummary(n.summary);
     setBody(displayedBody);
     applyCurrentBody(displayedBody);
     setEditModeSearchText(displayedBody);
-    // Source mode edits the CSV for tables; a table's note body is empty.
-    setRawText(n.type === 'table' ? rowsToCsv(tableRows) : displayedBody);
     setProposalDraftDirty(restoredDraft !== null && restoredDraft !== n.body);
     setMode(modeAfterLoad);
     return true;
-  }, [applyCurrentBody, noteId, recordCellsLoaded]);
+  }, [applyCurrentBody, applyRawText, noteId, recordCellsLoaded, showTableCellsFromDisk,
+    showTableCellsLoadFailure]);
 
   useEffect(() => {
     loadNoteIntoEditor(initialMode).catch((e) => setError(String(e)));
@@ -359,10 +396,6 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
       }
     }
   }, [markDirty, setProposalDraftDirty, flushPendingBody]);
-  const rawTextRef = useRef('');
-  rawTextRef.current = rawText;
-  const rowsRef = useRef<string[][]>([]);
-  rowsRef.current = rows;
   const noteTypeRef = useRef<string>('');
   if (note) noteTypeRef.current = note.type;
   const dirtyRef = useRef(dirty);
@@ -377,20 +410,30 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
   // decrypted body) is shown again, as on a normal open.
   useEffect(() => {
     if (!note || !note.pin_locked || note.unlocked || !pinLockUnlocked) return;
-    api.getNote(noteId).then((n) => {
+    api.getNote(noteId).then(async (n) => {
       const restoredDraft = hasLifecycleLock(n) ? readLockedDraft(n) : null;
       const displayedBody = restoredDraft ?? n.body;
+      if (n.type === 'table') {
+        // The cells may not have been readable while hidden; show them from disk, not the body.
+        try {
+          showTableCellsFromDisk(await api.readTableData(noteId));
+        } catch (loadError) {
+          showTableCellsLoadFailure(String(loadError));
+        }
+      } else {
+        applyRawText(displayedBody, 'note_body');
+      }
       setNote(n);
       if (!dirtyRef.current) setTitle(n.title);
       setSummary(n.summary);
       setBody(displayedBody);
-      setRawText(displayedBody);
       applyCurrentBody(displayedBody);
       setEditModeSearchText(displayedBody);
       setProposalDraftDirty(restoredDraft !== null && restoredDraft !== n.body);
       setReloadKey((key) => key + 1);
     }).catch(() => {});
-  }, [applyCurrentBody, pinLockUnlocked, note, noteId]);
+  }, [applyCurrentBody, applyRawText, pinLockUnlocked, note, noteId, showTableCellsFromDisk,
+    showTableCellsLoadFailure]);
 
   const titleRef = useRef(title);
   titleRef.current = title;
@@ -418,10 +461,21 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
     const noteType = noteTypeRef.current;
     const editingSourceText = modeRef.current === 'source';
     const rawTextAtSnapshot = rawTextRef.current;
-    let tableRowsAtSnapshot = rowsRef.current;
-    if (noteType === 'table' && editingSourceText) {
-      // Source mode edits only rawText; saving rowsRef would silently drop the typed CSV.
-      const parsedCsv = parseCsvForSave(rawTextAtSnapshot);
+    // Rows and edit counter in one read, so the edits marked saved are exactly the rows sent.
+    const tableCellsSnapshot = snapshotCellsForSave();
+    let tableRowsAtSnapshot = tableCellsSnapshot.gridRows;
+    // A table whose cells never loaded keeps only its title/summary saveable, and a title- or
+    // summary-only save leaves the CSV alone: rewriting it from the grid could undo a change made
+    // to the file since the grid loaded.
+    const saveTableCells = noteType === 'table'
+      && !tableLoadFailedRef.current
+      && tableCellsSnapshot.cellsEditedSinceLastSave
+      && tableCellsSnapshot.expectedCsvRevision !== null;
+    if (saveTableCells && editingSourceText) {
+      // Source mode edits only rawText; saving the grid rows would silently drop the typed CSV.
+      const parsedCsv = sourceTextCanBecomeTableRows(rawTextOriginRef.current)
+        ? parseCsvForSave(rawTextAtSnapshot)
+        : { ok: false as const, error: TABLE_SOURCE_TEXT_NOT_FROM_CSV_MESSAGE };
       if (!parsedCsv.ok) {
         lastSaveErrorRef.current = parsedCsv.error;
         setError(parsedCsv.error);
@@ -429,14 +483,6 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
       }
       tableRowsAtSnapshot = parsedCsv.rows;
     }
-    // A table whose cells never loaded keeps only its title/summary saveable, and a title- or
-    // summary-only save leaves the CSV alone: rewriting it from the grid could undo a change made
-    // to the file since the grid loaded.
-    const tableCellsSnapshot = snapshotCellsForSave();
-    const saveTableCells = noteType === 'table'
-      && !tableLoadFailedRef.current
-      && tableCellsSnapshot.cellsEditedSinceLastSave
-      && tableCellsSnapshot.expectedCsvRevision !== null;
     const exportDrawingSvg = noteType === 'drawing' ? drawingSvgRef.current : null;
     // Called now (not after an await) so the exporter reads the canvas as of the snapshot. It
     // rejects on export failure, which keeps the drawing dirty via the catch below.
@@ -461,7 +507,6 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
         });
         noteRef.current = updated;
         setNote(updated);
-        if (editingSourceText && saveTableCells) setRows(tableRowsAtSnapshot);
       } else if (drawingSvgExport) {
         const svg = await drawingSvgExport;
         let latestNote = noteAtSnapshot;
@@ -523,7 +568,7 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
         setNote(updated);
         if (backendMergedBody) {
           setBody(updated.body);
-          setRawText(updated.body);
+          applyRawText(updated.body, 'note_body');
           applyCurrentBody(updated.body);
           setReloadKey((key) => key + 1);
           setMode('read');
@@ -547,7 +592,7 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
     } finally {
       setSaving(false);
     }
-  }, [noteId, setCategories, applyCurrentBody, readLatestBodyMarkdown, bumpNoteSaved,
+  }, [noteId, setCategories, applyCurrentBody, applyRawText, readLatestBodyMarkdown, bumpNoteSaved,
     snapshotCellsForSave, recordCellsSaved, setStaleTableConflict]);
 
   const markNoteClean = useCallback(() => {
@@ -601,7 +646,7 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
     const editingSourceText = modeRef.current === 'source';
     let recoveredBody: string | null = null;
     if (noteType === 'table') {
-      recoveredBody = editingSourceText ? rawTextRef.current : rowsToCsv(rowsRef.current);
+      recoveredBody = editingSourceText ? rawTextRef.current : rowsToCsv(readLatestRows());
     } else if (noteType !== 'drawing' && !isLockedRef.current) {
       // Lifecycle-locked bodies are already kept as a local draft.
       recoveredBody = editingSourceText ? rawTextRef.current : currentBodyRef.current;
@@ -613,7 +658,7 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
       body: recoveredBody,
       isTableCsv: noteType === 'table',
     };
-  }, [noteId]);
+  }, [noteId, readLatestRows]);
 
   // Flush a pending save when the editor unmounts (e.g. switching to Settings or another view
   // mid-edit, which clears the autosave debounce). Without this, up to 1.5s of edits could be lost.
@@ -795,11 +840,11 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
     setNote({ ...shownNote, unlocked: false, summary: '', body: '' });
     setSummary('');
     setBody('');
-    setRawText('');
+    applyRawText('', 'note_body');
     applyCurrentBody('');
     setEditModeSearchText('');
     setReloadKey((key) => key + 1);
-  }, [applyCurrentBody, flushPendingBody, pinLockUnlocked, pinRelockedWithUnsavedEdits]);
+  }, [applyCurrentBody, applyRawText, flushPendingBody, pinLockUnlocked, pinRelockedWithUnsavedEdits]);
 
   const requestPinUnlock = usePinLockStore((state) => state.requestUnlock);
 
@@ -809,7 +854,7 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
     setTitle(pendingRecovery.title);
     setSummary(pendingRecovery.summary);
     if (pendingRecovery.body !== null) {
-      setRawText(pendingRecovery.body);
+      applyRawText(pendingRecovery.body, 'user_typed');
       if (pendingRecovery.isTableCsv) {
         // The CSV is checked by the strict parser when it is saved or the mode is switched.
         markCellsEdited();
@@ -822,7 +867,7 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
     }
     discardRecovery(noteId);
     markDirty();
-  }, [applyCurrentBody, discardRecovery, markCellsEdited, markDirty, noteId, pendingRecovery]);
+  }, [applyCurrentBody, applyRawText, discardRecovery, markCellsEdited, markDirty, noteId, pendingRecovery]);
 
   const handleBack = useCallback(async () => {
     if (!(await persistBeforeLeaving())) return;
@@ -864,12 +909,14 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
       if (noteTypeRef.current === 'table') {
         if (!tableLoadFailedRef.current) {
           // The grid shows what will be saved, so malformed CSV keeps the user in source mode.
-          const parsedCsv = parseCsvForSave(rawTextRef.current);
+          const parsedCsv = sourceTextCanBecomeTableRows(rawTextOriginRef.current)
+            ? parseCsvForSave(rawTextRef.current)
+            : { ok: false as const, error: TABLE_SOURCE_TEXT_NOT_FROM_CSV_MESSAGE };
           if (!parsedCsv.ok) {
             setError(parsedCsv.error);
             return;
           }
-          setRows(parsedCsv.rows);
+          showRows(parsedCsv.rows);
         }
       } else {
         const text = rawTextRef.current;
@@ -878,40 +925,36 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
         setReloadKey((k) => k + 1);
       }
     } else if (nextMode === 'source') {
-      const text = noteTypeRef.current === 'table'
-        ? rowsToCsv(rowsRef.current)
-        : latestBodyMarkdown;
-      setRawText(text);
+      if (noteTypeRef.current === 'table') {
+        applyRawText(rowsToCsv(readLatestRows()), 'table_csv');
+      } else {
+        applyRawText(latestBodyMarkdown, 'note_body');
+      }
     } else if (mode === 'edit') {
       setBody(latestBodyMarkdown);
     }
     setMode(nextMode);
-  }, [applyCurrentBody, mode, readLatestBodyMarkdown]);
+  }, [applyCurrentBody, applyRawText, mode, readLatestBodyMarkdown, readLatestRows, showRows]);
 
   // Table grid edits (only used when note.type === 'table').
   const updateTableRows = useCallback((transform: (previousRows: string[][]) => string[][]) => {
     if (tableLoadFailedRef.current) return;
-    setRows(transform);
-    markCellsEdited();
+    editRows(transform);
     markDirty();
-  }, [markCellsEdited, markDirty]);
+  }, [editRows, markDirty]);
 
   // Stale-CSV conflict choices. Both are explicit user actions; until one is taken the draft
   // stays on screen and unsaved.
   const reloadTableCellsFromDisk = useCallback(async () => {
     try {
-      const data = await api.readTableData(noteId);
-      const reloadedRows = data.rows.length > 0 ? data.rows : defaultTableRows();
-      setRows(reloadedRows);
-      setRawText(rowsToCsv(reloadedRows));
-      recordCellsLoaded(data.csv_revision);
+      showTableCellsFromDisk(await api.readTableData(noteId));
       setError(null);
       // Title/summary edits may still be unsaved; the cells are clean, so this save skips the CSV.
       void saveRef.current();
     } catch (reloadError) {
       setError(String(reloadError));
     }
-  }, [noteId, recordCellsLoaded]);
+  }, [noteId, showTableCellsFromDisk]);
   const overwriteTableWithMyVersion = useCallback(() => {
     acceptChangedFileForOverwrite();
     void saveRef.current();
@@ -923,10 +966,10 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
     );
     if (!detected) return;
     setBody(detected.innerMarkdown);
-    setRawText(detected.innerMarkdown);
+    applyRawText(detected.innerMarkdown, 'note_body');
     applyCurrentBody(detected.innerMarkdown);
     markDirty();
-  }, [applyCurrentBody, body, markDirty]);
+  }, [applyCurrentBody, applyRawText, body, markDirty]);
 
   const bodyForRead = useMemo(
     () => mode === 'source' ? rawText : mode === 'read' ? body : currentBody,
@@ -1108,11 +1151,19 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
     if (!note) return;
     removeLockedDraft(note);
     setBody(note.body);
-    setRawText(note.body);
     applyCurrentBody(note.body);
     setReloadKey((k) => k + 1);
     setProposalDraftDirty(false);
-  }, [applyCurrentBody, note]);
+    if (note.type !== 'table') {
+      applyRawText(note.body, 'note_body');
+      return;
+    }
+    // A table's draft is CSV and its note body is empty: go back to the file on disk. If it cannot
+    // be read the grid holds neither the file nor a kept draft, so it turns read-only.
+    api.readTableData(noteId)
+      .then(showTableCellsFromDisk)
+      .catch((loadError) => showTableCellsLoadFailure(String(loadError)));
+  }, [applyCurrentBody, applyRawText, note, noteId, showTableCellsFromDisk, showTableCellsLoadFailure]);
 
   const submitProposal = useCallback(async () => {
     if (!note) return;
@@ -1534,7 +1585,7 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
             readOnly={isTable && tableLoadError !== null}
             onChange={(e) => {
               const value = e.target.value;
-              setRawText(value);
+              applyRawText(value, 'user_typed');
               applyCurrentBody(value);
               if (isLocked && note) {
                 writeLockedDraft(note, value);

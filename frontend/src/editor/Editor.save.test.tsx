@@ -67,14 +67,20 @@ vi.mock('./DrawingEditor', () => ({
 
 const TABLE_NOTE_A = unlockedNote({ id: 'table-a', type: 'table', title: 'Table A', body: '' });
 const TABLE_NOTE_B = unlockedNote({ id: 'table-b', type: 'table', title: 'Table B', body: '' });
+const LOCKED_TABLE_NOTE = unlockedNote({
+  id: 'table-locked', type: 'table', title: 'Locked table', body: '',
+  metadata: { ...unlockedNote().metadata, lifecycle: { lock: 'unlock_delay' } },
+});
 const DRAWING_NOTE = unlockedNote({ id: 'drawing-1', type: 'drawing', title: 'Sketch', body: '' });
 const MERGE_SOURCE = unlockedNote({ id: 'merge-source', title: 'Merge source' });
 const NOTES_BY_ID = new Map(
-  [unlockedNote(), TABLE_NOTE_A, TABLE_NOTE_B, DRAWING_NOTE, MERGE_SOURCE].map((n) => [n.id, n]),
+  [unlockedNote(), TABLE_NOTE_A, TABLE_NOTE_B, LOCKED_TABLE_NOTE, DRAWING_NOTE, MERGE_SOURCE]
+    .map((n) => [n.id, n]),
 );
 const TABLE_ROWS_BY_ID: Record<string, string[][]> = {
   'table-a': [['a1', 'a2']],
   'table-b': [['b1', 'b2']],
+  'table-locked': [['disk1', 'disk2']],
 };
 
 const closeEditor = vi.fn();
@@ -388,6 +394,52 @@ describe('Editor table cells vs. the CSV on disk', () => {
     expect(await screen.findByDisplayValue('theirs')).toBeTruthy();
     await waitFor(() => expect(unsavedChangesDot()).toBeNull());
     expect(mocks.saveTableData).toHaveBeenCalledTimes(1);
+  });
+
+  // The same-task edit-then-save race is covered in useTableCellsSaveState.test.tsx: DOM events
+  // are discrete, so React re-renders between them here.
+  it('a cell edit typed while a save runs stays unsaved and is saved next time', async () => {
+    const firstCell = await openTableGrid();
+    const firstSave = deferred<string>();
+    mocks.saveTableData.mockImplementationOnce(() => firstSave.promise);
+    fireEvent.change(firstCell, { target: { value: 'first' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(mocks.saveTableData).toHaveBeenCalledTimes(1));
+    expect(mocks.saveTableData.mock.calls[0][1]).toEqual([['first', 'a2']]);
+
+    fireEvent.change(screen.getByDisplayValue('first'), { target: { value: 'second' } });
+    firstSave.resolve('revision-after-first-save');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeTruthy());
+    // The first save must not have marked the later edit saved.
+    expect(unsavedChangesDot()).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(mocks.saveTableData).toHaveBeenCalledTimes(2));
+    expect(mocks.saveTableData.mock.calls[1]).toEqual([
+      TABLE_NOTE_A.id, [['second', 'a2']], 'revision-after-first-save',
+    ]);
+    await waitFor(() => expect(unsavedChangesDot()).toBeNull());
+  });
+});
+
+describe('Editor locked table draft discard', () => {
+  it('restores the rows on disk, so a later cell edit saves them and not an empty grid', async () => {
+    render(<Editor noteId={LOCKED_TABLE_NOTE.id} initialMode="source" />);
+    const textarea = await screen.findByDisplayValue('disk1,disk2');
+    fireEvent.change(textarea, { target: { value: 'draft1,draft2' } });
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Discard draft' }));
+    expect(await screen.findByDisplayValue('disk1,disk2')).toBeTruthy();
+    expect(mocks.readTableData).toHaveBeenCalledTimes(2);
+
+    fireEvent.click(screen.getByRole('button', { name: 'edit' }));
+    fireEvent.change(await screen.findByDisplayValue('disk1'), { target: { value: 'edited' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(mocks.saveTableData).toHaveBeenCalledTimes(1));
+    expect(mocks.saveTableData).toHaveBeenCalledWith(
+      LOCKED_TABLE_NOTE.id, [['edited', 'disk2']], 'table-locked-revision-loaded',
+    );
   });
 });
 
