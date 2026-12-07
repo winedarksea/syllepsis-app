@@ -318,6 +318,7 @@ Fixed during the pass:
 - Buttons overlapped the status bar or ran off the screen edge.
 - Broken `confirm` and `prompt` dialogs.
 - Picked files arrive as `content://` URIs and couldn't be read.
+- Markdown, HTML, and pack exports now write to `content://` URIs from the save dialog.
 - Dialogs drew with a transparent background.
 - Insert image lost the image when there was no cursor.
 - An unsaved style card was lost when leaving through the sidebar.
@@ -332,9 +333,6 @@ Still open:
 - [ ] **Typing can be lost on a hard kill.** If the app is killed in the foreground during the
   1.5 s autosave delay, the last edits are lost. Backgrounding first saves them. A draft journal
   would close this.
-- [ ] **Exports fail on Android.** The save dialog returns a `content://` URI and the export
-  commands write with `std::fs`. Fix by writing to a temp file and copying through
-  `app.fs().open`.
 - [ ] **Stale plugin files in the APK.** `gen/android/app/src/main/assets/` still holds old
   `plugins/` files; clear them before a release build.
 - [ ] **Layout:** Stats and Packs boxes are slightly cramped at 384 px. Style Cards chips and

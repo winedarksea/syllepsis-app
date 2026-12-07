@@ -18,7 +18,7 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
-# Only its scope is used: picked-file allowlist for read commands (commands/text_import).
+# Picked-file scope and Android content URI I/O for imports and exports.
 tauri-plugin-fs = "2"
 tauri-plugin-deep-link = "2"
 tauri-plugin-opener = "2.5.4"

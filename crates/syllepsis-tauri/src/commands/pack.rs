@@ -13,6 +13,7 @@ use syllepsis_core::pack::{Pack, PackManifest};
 
 use crate::book_lock::{lock_book, with_book};
 use crate::commands::book::{folder_name_for_book, track_book_path, BookInfo};
+use crate::commands::export::write_export;
 use crate::commands::picked_file_localizer::{localize_picked_file, PickedFileConsumer};
 use crate::commands::text_import::PickedFileAllowlist;
 use crate::state::{models_root_from_app_data, AppState};
@@ -35,6 +36,7 @@ pub struct ExportPackResult {
 /// never contain ciphertext, so a locked note is either skipped or decrypted, never bundled as-is).
 #[tauri::command]
 pub fn export_pack(
+    app_handle: AppHandle,
     state: State<AppState>,
     spec: ExportSpec,
     path: String,
@@ -43,14 +45,14 @@ pub fn export_pack(
     if spec.locked_note_handling == LockedNoteHandling::Decrypt && key.is_none() {
         return Err("pin_required".to_string());
     }
-    with_book!(state, book, {
-        let (manifest, skipped_locked_notes) =
-            app::export_pack_with_key(book, &spec, Path::new(&path), key.as_ref())
-                .map_err(|e| e.to_string())?;
-        Ok(ExportPackResult {
-            manifest,
-            skipped_locked_notes,
-        })
+    let (pack, skipped_locked_notes) = with_book!(state, book, {
+        app::build_pack_with_key(book, &spec, key.as_ref()).map_err(|e| e.to_string())
+    })?;
+    let json = pack.to_json().map_err(|e| e.to_string())?;
+    write_export(&app_handle, &path, json.as_bytes()).map_err(|e| format!("write pack: {e}"))?;
+    Ok(ExportPackResult {
+        manifest: pack.manifest,
+        skipped_locked_notes,
     })
 }
 

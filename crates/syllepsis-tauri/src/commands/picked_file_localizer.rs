@@ -227,7 +227,7 @@ pub(crate) fn refuse_own_app_content_uri(
     };
     if served_by_this_app {
         Err(format!(
-            "refusing to read {content_uri}: it is served by this app, not chosen in a file dialog"
+            "refusing to access {content_uri}: it is served by this app"
         ))
     } else {
         Ok(())

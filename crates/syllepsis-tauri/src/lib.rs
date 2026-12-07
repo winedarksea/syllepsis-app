@@ -17,7 +17,7 @@ pub mod server;
 pub mod state;
 
 use commands::{
-    book::*, categories::*, cloud_llm::*, commentary::*, config::*, duplicate_review::*,
+    book::*, categories::*, cloud_llm::*, commentary::*, config::*, duplicate_review::*, export::*,
     image_import::*, lifecycle::*, llm::*, local_ai::*, merge::*, merge_unify_llm::*, notes::*,
     pack::*, pinlock::*, placement::*, platform_books_folder::*, plugins::*, publish::*, search::*,
     serve::*, spatial::*, style_cards::*, sync::*, table_data::*, text_import::*,
@@ -112,8 +112,8 @@ pub fn run() {
     let mut builder = tauri::Builder::default()
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_dialog::init())
-        // Registered only for its scope, which the dialog plugin extends with each picked path;
-        // capabilities grant no `fs:` permission, so the webview cannot call fs commands.
+        // Rust uses the dialog's picked-path scope and Android's content URI bridge.
+        // The webview has no `fs:` capability.
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_opener::init());
     // Auto-updater + relaunch: desktop only (no mobile backend).

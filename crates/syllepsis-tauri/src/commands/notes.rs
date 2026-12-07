@@ -466,31 +466,6 @@ pub fn split_note(
     })
 }
 
-/// Export the full book as a single HTML document, writing it to `path`. Fenced code blocks whose
-/// language is claimed by a code-block-renderer plugin are rendered via that plugin.
-#[tauri::command]
-pub fn export_html(
-    state: State<AppState>,
-    plugins: State<PluginRuntime>,
-    path: String,
-) -> Result<(), String> {
-    with_book!(state, book, {
-        plugins.set_book_root(Some(book.root.clone()));
-        let html = app::export_html(book, &|lang, code| plugins.render_code_block(lang, code))
-            .map_err(|e| e.to_string())?;
-        std::fs::write(&path, html).map_err(|e| format!("write HTML: {e}"))
-    })
-}
-
-/// Export the full book as Markdown, writing it to `path`.
-#[tauri::command]
-pub fn export_markdown_to_file(state: State<AppState>, path: String) -> Result<(), String> {
-    with_book!(state, book, {
-        let md = app::export_markdown(book).map_err(|e| e.to_string())?;
-        std::fs::write(&path, md).map_err(|e| format!("write Markdown: {e}"))
-    })
-}
-
 /// Aggregate statistics about the open book.
 #[tauri::command]
 pub fn book_stats(state: State<AppState>) -> Result<app::BookStats, String> {
