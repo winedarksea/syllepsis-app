@@ -12,7 +12,9 @@
 //! small deletions on the other side are listed too, so an answer never applies deletions (or
 //! keeps files) the user was not shown. It is bound to its destination and set by
 //! [`MassDeletionRefusal::refusal_fingerprint`]; both answers carry it and apply only when the
-//! pass recomputes a refusal with the same fingerprint. Any other set is refused again.
+//! pass recomputes a refusal with the same fingerprint. Any other set is refused again — even one
+//! now within the ordinary limits ([`MassDeletionReason::DeletionSetChangedSinceAnswer`]): a user
+//! who chose Keep must not lose the remaining files because the set shrank under the limit.
 //!
 //! What a refused pass may already have done: the guard runs after the engine's sidecar reconcile
 //! (step 2 of [`SyncEngine::sync`](crate::sync::SyncEngine::sync)), which folds each note's body
@@ -20,6 +22,11 @@
 //! file — and moves an unreadable local sidecar to the sync trash before replacing it. A folder
 //! remote may also refresh its revision cache. No note, attachment or remote file is written or
 //! deleted, and the sync state is not saved.
+//!
+//! What a confirmed or ordinary pass does beyond the listed paths: deleting a note also deletes
+//! its CRDT sidecar (`_crdt/...`) on both sides, since sidecars ride along with their note and are
+//! never listed separately. Independently of this guard, lock-state conflict resolution (a note
+//! PIN-locked on one side and edited on the other) can move a local note to the sync trash.
 
 use std::collections::BTreeSet;
 use std::fmt;
@@ -59,6 +66,9 @@ pub enum MassDeletionReason {
     OppositeSideEmpty,
     /// The pass would delete more of the side than the configured limits allow.
     ExceedsDeletionLimit,
+    /// The pass answers an earlier refusal, but its deletion set differs from the answered one
+    /// (even if it is now within the limits), so the user confirms the current set again.
+    DeletionSetChangedSinceAnswer,
 }
 
 impl MassDeletionReason {
@@ -66,6 +76,9 @@ impl MassDeletionReason {
         match self {
             MassDeletionReason::OppositeSideEmpty => "opposite_side_empty",
             MassDeletionReason::ExceedsDeletionLimit => "exceeds_deletion_limit",
+            MassDeletionReason::DeletionSetChangedSinceAnswer => {
+                "deletion_set_changed_since_answer"
+            }
         }
     }
 }
@@ -135,6 +148,24 @@ impl fmt::Display for MassDeletionRefusal {
                     self.remote_deletion_count, self.remote_syncable_file_count
                 )?
                 }
+                (
+                    MassDeletionDirection::Local,
+                    MassDeletionReason::DeletionSetChangedSinceAnswer,
+                ) => write!(
+                    f,
+                    "the files this sync pass would move to the sync trash changed since your \
+                         last answer; {} local file(s) need confirming again.",
+                    self.local_deletion_count
+                )?,
+                (
+                    MassDeletionDirection::Remote,
+                    MassDeletionReason::DeletionSetChangedSinceAnswer,
+                ) => write!(
+                    f,
+                    "the remote files this sync pass would delete changed since your last \
+                         answer; {} remote file(s) need confirming again.",
+                    self.remote_deletion_count
+                )?,
             }
         }
         write!(
@@ -192,8 +223,10 @@ pub struct SyncableFileCounts {
 
 /// Apply the guards and `deletion_override` to the planned `actions`.
 ///
-/// A pass whose deletions trip no guard runs as planned whatever the override: the answer was to
-/// a refusal this pass no longer raises, and its deletions are within the ordinary limits.
+/// Without an answer, a pass whose deletions trip no guard runs as planned. With an answer, every
+/// non-empty deletion set must match the answered fingerprint: one that tripped no guard is still
+/// refused (as [`MassDeletionReason::DeletionSetChangedSinceAnswer`]) unless it is the very set
+/// answered, so Keep never turns into deleting what is left. An empty set runs.
 pub fn guard_planned_deletions(
     actions: Vec<SyncAction>,
     counts: &SyncableFileCounts,
@@ -201,18 +234,34 @@ pub fn guard_planned_deletions(
     guard: &SyncMassDeletionGuardConfig,
     deletion_override: &DeletionOverride,
 ) -> CoreResult<Vec<SyncAction>> {
+    let answered_fingerprint = deletion_override.answered_fingerprint();
     // Without a book id the fingerprint cannot tell two books apart, so an answer could be
     // replayed against another one.
-    if deletion_override.answered_fingerprint().is_some() && destination.book_id.is_empty() {
+    if answered_fingerprint.is_some() && destination.book_id.is_empty() {
         return Err(CoreError::Sync(
             "a mass-deletion answer was sent for a sync pass without a notebook id; refusing it"
                 .into(),
         ));
     }
-    let Some(refusal) = refusal_of_planned_deletions(&actions, counts, destination, guard) else {
-        return Ok(actions);
-    };
-    if deletion_override.answered_fingerprint() != Some(refusal.refusal_fingerprint.as_str()) {
+    let deletions = PlannedDeletionPaths::of(&actions);
+    let mut refused_directions = directions_tripping_a_guard(&deletions, counts, guard);
+    if refused_directions.is_empty() {
+        if answered_fingerprint.is_none() {
+            return Ok(actions);
+        }
+        refused_directions = deletions
+            .non_empty_directions()
+            .map(|direction| RefusedDeletionDirection {
+                direction,
+                reason: MassDeletionReason::DeletionSetChangedSinceAnswer,
+            })
+            .collect();
+        if refused_directions.is_empty() {
+            return Ok(actions);
+        }
+    }
+    let refusal = stamped_refusal(deletions, refused_directions, counts, destination);
+    if answered_fingerprint != Some(refusal.refusal_fingerprint.as_str()) {
         return Err(CoreError::MassDeletionRefused(Box::new(refusal)));
     }
     Ok(match deletion_override {
@@ -251,63 +300,90 @@ fn keep_refused_deletions(
         .collect()
 }
 
-/// The refusal for this pass's whole deletion set, if any direction trips a guard.
-fn refusal_of_planned_deletions(
-    actions: &[SyncAction],
-    counts: &SyncableFileCounts,
-    destination: &MassDeletionDestination<'_>,
-    guard: &SyncMassDeletionGuardConfig,
-) -> Option<MassDeletionRefusal> {
-    let mut local_deletion_paths = Vec::new();
-    let mut remote_deletion_paths = Vec::new();
-    for action in actions {
-        match action {
-            SyncAction::DeleteLocal(path) => local_deletion_paths.push(path.clone()),
-            SyncAction::DeleteRemote(path) => remote_deletion_paths.push(path.clone()),
-            _ => {}
+/// Every deletion a pass planned, per side, sorted.
+struct PlannedDeletionPaths {
+    local: Vec<String>,
+    remote: Vec<String>,
+}
+
+impl PlannedDeletionPaths {
+    fn of(actions: &[SyncAction]) -> Self {
+        let mut local = Vec::new();
+        let mut remote = Vec::new();
+        for action in actions {
+            match action {
+                SyncAction::DeleteLocal(path) => local.push(path.clone()),
+                SyncAction::DeleteRemote(path) => remote.push(path.clone()),
+                _ => {}
+            }
         }
+        local.sort();
+        remote.sort();
+        PlannedDeletionPaths { local, remote }
     }
+
+    fn non_empty_directions(&self) -> impl Iterator<Item = MassDeletionDirection> + '_ {
+        [
+            (MassDeletionDirection::Local, &self.local),
+            (MassDeletionDirection::Remote, &self.remote),
+        ]
+        .into_iter()
+        .filter(|(_, paths)| !paths.is_empty())
+        .map(|(direction, _)| direction)
+    }
+}
+
+/// The directions whose deletions trip a guard (local first).
+fn directions_tripping_a_guard(
+    deletions: &PlannedDeletionPaths,
+    counts: &SyncableFileCounts,
+    guard: &SyncMassDeletionGuardConfig,
+) -> Vec<RefusedDeletionDirection> {
     let sides = [
         (
             MassDeletionDirection::Local,
-            local_deletion_paths.len(),
+            deletions.local.len(),
             counts.local,
             counts.remote,
         ),
         (
             MassDeletionDirection::Remote,
-            remote_deletion_paths.len(),
+            deletions.remote.len(),
             counts.remote,
             counts.local,
         ),
     ];
-    let refused_directions: Vec<RefusedDeletionDirection> = sides
+    sides
         .into_iter()
-        .filter_map(|(direction, deletions, deleted_side, opposite_side)| {
-            deletion_refusal_reason(deletions, deleted_side, opposite_side, guard)
+        .filter_map(|(direction, deletion_count, deleted_side, opposite_side)| {
+            deletion_refusal_reason(deletion_count, deleted_side, opposite_side, guard)
                 .map(|reason| RefusedDeletionDirection { direction, reason })
         })
-        .collect();
-    if refused_directions.is_empty() {
-        return None;
-    }
-    local_deletion_paths.sort();
-    remote_deletion_paths.sort();
+        .collect()
+}
+
+/// The refusal for this pass's whole deletion set, stamped with its fingerprint.
+fn stamped_refusal(
+    deletions: PlannedDeletionPaths,
+    refused_directions: Vec<RefusedDeletionDirection>,
+    counts: &SyncableFileCounts,
+    destination: &MassDeletionDestination<'_>,
+) -> MassDeletionRefusal {
     let mut refusal = MassDeletionRefusal {
         book_id: destination.book_id.to_string(),
         provider: destination.provider.to_string(),
         resolved_remote_root: destination.resolved_remote_root.to_string(),
         refused_directions,
-        local_deletion_count: local_deletion_paths.len(),
-        remote_deletion_count: remote_deletion_paths.len(),
-        local_deletion_paths,
-        remote_deletion_paths,
+        local_deletion_count: deletions.local.len(),
+        remote_deletion_count: deletions.remote.len(),
+        local_deletion_paths: deletions.local,
+        remote_deletion_paths: deletions.remote,
         local_syncable_file_count: counts.local,
         remote_syncable_file_count: counts.remote,
         refusal_fingerprint: String::new(),
     };
     refusal.refusal_fingerprint = refusal_fingerprint(&refusal);
-    Some(refusal)
+    refusal
 }
 
 /// Why `deletion_count` deletions out of `deleted_side_count` files must be refused, if they must.

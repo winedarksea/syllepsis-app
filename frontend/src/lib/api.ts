@@ -14,7 +14,7 @@ import type {
   EmbeddingConfig, LocalAiDevicePolicy, LocalAiStatus,
   GitStatusDto, GitCommandReport, OperationalActivitySummary, NoteSyncActivity,
   CloudSyncProviderDescriptor, CloudSyncProviderStatus, CloudSyncConnectStart, CloudBookListing,
-  DeleteCurrentBookReport, DeletionOverride, ForgetSyncStateReport, SyncReport,
+  DeleteCurrentBookReport, DeletionOverride, ForgetSyncStateReport, MassDeletionRefusal, SyncReport,
   World, Overlay, LookupEntry, CreateImageWorldRequest, WorldDeletionImpact,
   LockMode, PolicyOverview, TrashPurgeOutcome, RestoredNote,
   PinLockStatus,
@@ -339,6 +339,9 @@ export const api = {
     invoke<SyncReport>('sync_to_folder', { remotePath, deletionOverride }),
   forgetSyncState: (provider: string) =>
     invoke<ForgetSyncStateReport>('forget_sync_state', { provider }),
+  // The open notebook's unanswered mass-deletion refusals, one per provider at most.
+  pendingMassDeletionRefusals: () =>
+    invoke<MassDeletionRefusal[]>('pending_mass_deletion_refusals'),
   openCloudBook: (provider: string, bookId: string, remoteRoot: string, layout: string, parentPath: string) =>
     invoke<BookInfo>('open_cloud_book', { provider, bookId, remoteRoot, layout, parentPath }),
   deleteCurrentBook: (expectedBookName: string) =>

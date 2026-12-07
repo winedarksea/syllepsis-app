@@ -39,6 +39,11 @@ function remoteDescription(refusal: MassDeletionRefusal): string {
 /** Which side looked suspicious, and why. */
 function refusedDirectionSentence(refusal: MassDeletionRefusal, refused: RefusedDeletionDirection): string {
   const remote = remoteDescription(refusal);
+  if (refused.reason === 'deletion_set_changed_since_answer') {
+    return refused.direction === 'local'
+      ? `The files this sync would delete from this device changed since your last answer, so it asks again before removing ${pluralFiles(refusal.local_deletion_count)}.`
+      : `The files this sync would delete from ${remote} changed since your last answer, so it asks again before removing ${pluralFiles(refusal.remote_deletion_count)}.`;
+  }
   if (refused.direction === 'local') {
     return refused.reason === 'opposite_side_empty'
       ? `Deleting from this device looks wrong: ${remote} has no syncable files at all. An unmounted drive, a signed-out client or a different folder looks like this.`
@@ -159,8 +164,10 @@ function MassDeletionPrompt({ pending }: { pending: PendingMassDeletionRefusal }
         />
         <p className="mdd-hint">
           Nothing has changed yet. Delete applies every deletion listed (files on this device go to the sync
-          trash). Keep restores every listed file instead: files missing here are downloaded, files missing on
-          the remote are uploaded from this device.
+          trash); each deleted note&apos;s sync history (its <code>_crdt</code> sidecar) is removed on both sides
+          too. Keep restores every listed file instead: files missing here are downloaded, files missing on
+          the remote are uploaded from this device. Either way, the same sync may still move a local note to the
+          sync trash when it settles a PIN-lock conflict.
         </p>
         {retryError && <p className="mdd-error" role="alert">{retryError}</p>}
         <div className="mdd-actions">

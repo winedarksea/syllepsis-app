@@ -57,30 +57,68 @@ fn emit_cloud_sync_finished(app: &AppHandle, payload: CloudSyncFinished) {
     }
 }
 
-/// The open notebook's id, captured before a pass so the pass and its event name the same book.
-fn open_book_id(state: &AppState) -> Option<String> {
-    lock_book(&state.book)
-        .as_ref()
-        .map(|book| book.metadata.book_id.clone())
+/// What a cloud pass is for, captured under one book lock so the pass, its provider and its
+/// reported outcome all name the same notebook. The pass re-checks it before touching anything
+/// (see [`upload_book_to_cloud_inner`]) and before refreshing derived state afterwards.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct CloudSyncPassTarget {
+    pub(super) book_id: String,
+    pub(super) book_root: PathBuf,
+    pub(super) provider: String,
 }
 
-/// Keeps the background refusal dedupe in step with a finished pass for `provider` and `book_id`:
-/// a success settles any earlier refusal; a refusal is recorded as shown. Returns whether a
-/// refusal is new (differs from the last one shown), which only background passes act on.
-pub(super) fn note_pass_outcome_for_refusal_dedupe<T>(
+impl CloudSyncPassTarget {
+    fn is_book(&self, book: &Book) -> bool {
+        book.metadata.book_id == self.book_id && book.root == self.book_root
+    }
+}
+
+/// The open notebook with a provider the user picked (`None` when no book is open).
+fn open_book_target_for_provider(state: &AppState, provider: &str) -> Option<CloudSyncPassTarget> {
+    lock_book(&state.book)
+        .as_ref()
+        .map(|book| CloudSyncPassTarget {
+            book_id: book.metadata.book_id.clone(),
+            book_root: book.root.clone(),
+            provider: provider.to_string(),
+        })
+}
+
+/// The open notebook and its active cloud provider, read under the same lock (`None` when no book
+/// is open or it has no active provider).
+pub(super) fn open_book_target_for_active_provider(
+    state: &AppState,
+) -> Result<Option<CloudSyncPassTarget>, String> {
+    let guard = lock_book(&state.book);
+    let Some(book) = guard.as_ref() else {
+        return Ok(None);
+    };
+    Ok(
+        active_cloud_provider_for_book_root(&book.root)?.map(|provider| CloudSyncPassTarget {
+            book_id: book.metadata.book_id.clone(),
+            book_root: book.root.clone(),
+            provider,
+        }),
+    )
+}
+
+/// Keeps the pending-refusal record in step with a finished pass for `provider` and `book_id`:
+/// a success settles any earlier refusal; a refusal becomes the pending one. Returns whether a
+/// refusal is new (differs from the one recorded), which only background passes act on.
+pub(super) fn note_pass_outcome_for_pending_refusals<T>(
     state: &AppState,
     provider: &str,
     book_id: &str,
     result: &Result<T, SyncPassFailure>,
 ) -> bool {
-    let emits = &state.mass_deletion_refusal_emits;
+    let pending = &state.pending_mass_deletion_refusals;
     match result {
         Ok(_) => {
-            emits.forget_after_successful_pass(provider, book_id);
+            pending.clear(provider, book_id);
             false
         }
         Err(SyncPassFailure::MassDeletionRefused(refusal)) => {
-            emits.record_shown_and_report_if_new(refusal)
+            pending.record_and_report_if_new(refusal)
         }
         Err(SyncPassFailure::Message(_)) => false,
     }
@@ -98,31 +136,35 @@ pub fn sync_managed_cloud_now(
     // responsive. Report back via an event instead of a return value.
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
-        let book_id = open_book_id(&state);
-        let result = match book_id.as_deref() {
+        let target = open_book_target_for_provider(&state, &provider);
+        let result = match &target {
             None => Err(SyncPassFailure::from("no book is open".to_string())),
-            Some(expected_book_id) => upload_book_to_cloud_inner(
+            Some(target) => upload_book_to_cloud_inner(
                 &state,
-                &provider,
-                expected_book_id,
+                target,
                 SyncPassTrigger::UserInitiated,
                 deletion_override,
             )
             .and_then(|pass| {
                 notify_git_exclusion_refresh_failure_of_pass(&app, &pass);
                 mark_cloud_sync_provider_connected(&app, &provider, true)?;
-                set_active_cloud_provider_for_current_book(&state, &provider)?;
+                // The synced book, even if the user has since opened another.
+                save_active_cloud_provider_for_book_root(&target.book_root, Some(&provider))?;
                 Ok(pass.report)
             }),
         };
         // The user asked, so a refusal is always shown; recording it keeps the background loop
-        // from re-showing the same one if the user dismisses it.
-        if let Some(book_id) = book_id.as_deref() {
-            note_pass_outcome_for_refusal_dedupe(&state, &provider, book_id, &result);
+        // from re-showing the same one if the user dismisses it, and keeps it pending in Settings.
+        if let Some(target) = &target {
+            note_pass_outcome_for_pending_refusals(&state, &provider, &target.book_id, &result);
         }
         emit_cloud_sync_finished(
             &app,
-            CloudSyncFinished::from_pass_result(&provider, book_id, result),
+            CloudSyncFinished::from_pass_result(
+                &provider,
+                target.map(|target| target.book_id),
+                result,
+            ),
         );
     });
 }
@@ -145,24 +187,24 @@ pub(crate) fn sync_connected_managed_cloud_providers(
     app: &AppHandle,
     state: &AppState,
 ) -> Result<(), String> {
-    let Some(provider) = active_cloud_provider_for_current_book(state)? else {
+    let Some(target) = open_book_target_for_active_provider(state)? else {
         return Ok(());
     };
     let connected_provider_ids = load_cloud_sync_connection_markers(app)?;
-    if !connected_provider_ids.contains(&provider) {
+    if !connected_provider_ids.contains(&target.provider) {
         return Ok(());
     }
-    let Some(book_id) = open_book_id(state) else {
-        return Ok(());
-    };
     let result = upload_book_to_cloud_inner(
         state,
-        &provider,
-        &book_id,
+        &target,
         SyncPassTrigger::Background,
         DeletionOverride::None,
     );
-    let refusal_is_new = note_pass_outcome_for_refusal_dedupe(state, &provider, &book_id, &result);
+    let CloudSyncPassTarget {
+        book_id, provider, ..
+    } = target;
+    let refusal_is_new =
+        note_pass_outcome_for_pending_refusals(state, &provider, &book_id, &result);
     match result {
         Ok(pass) => {
             notify_git_exclusion_refresh_failure_of_pass(app, &pass);
@@ -198,7 +240,8 @@ pub(crate) fn sync_connected_managed_cloud_providers(
             if error == "no book is open"
                 || error == "sync is disabled"
                 || error == SYNC_ALREADY_RUNNING_ERROR
-                || error == OPEN_BOOK_CHANGED_BEFORE_SYNC_ERROR => {}
+                || error == OPEN_BOOK_CHANGED_BEFORE_SYNC_ERROR
+                || error == ACTIVE_PROVIDER_CHANGED_BEFORE_SYNC_ERROR => {}
         Err(SyncPassFailure::Message(error)) => return Err(format!("{provider}: {error}")),
     }
     Ok(())
@@ -268,16 +311,21 @@ fn notify_git_exclusion_refresh_failure_of_pass(app: &AppHandle, pass: &Complete
 pub(super) const OPEN_BOOK_CHANGED_BEFORE_SYNC_ERROR: &str =
     "the open notebook changed before sync started";
 
-/// One human-readable cloud pass for the open book, which must be `expected_book_id` (the book
-/// the caller will report the outcome for). The legacy managed engine never runs here (it has its
-/// own deletion rules), so `deletion_override` applies to the folder-style engine only.
+/// A background pass was planned for the book's active provider, which changed before it ran.
+pub(super) const ACTIVE_PROVIDER_CHANGED_BEFORE_SYNC_ERROR: &str =
+    "the notebook's sync provider changed before sync started";
+
+/// One human-readable cloud pass for `target`, whose book must still be the open one (the book
+/// the caller will report the outcome for) and, for a background pass, whose provider must still
+/// be its active one. The legacy managed engine never runs here (it has its own deletion rules),
+/// so `deletion_override` applies to the folder-style engine only.
 pub(super) fn upload_book_to_cloud_inner(
     state: &AppState,
-    provider: &str,
-    expected_book_id: &str,
+    target: &CloudSyncPassTarget,
     trigger: SyncPassTrigger,
     deletion_override: DeletionOverride,
 ) -> Result<CompletedCloudSyncPass, SyncPassFailure> {
+    let provider = target.provider.as_str();
     // A dedicated lock no UI command contends on; taken before the book mutex (see `sync_lock`).
     let _sync_guard = match trigger {
         SyncPassTrigger::UserInitiated => acquire_sync_lock_for_user_initiated_sync(state)?,
@@ -292,8 +340,13 @@ pub(super) fn upload_book_to_cloud_inner(
         let book = guard
             .as_ref()
             .ok_or_else(|| "no book is open".to_string())?;
-        if book.metadata.book_id != expected_book_id {
+        if !target.is_book(book) {
             return Err(OPEN_BOOK_CHANGED_BEFORE_SYNC_ERROR.to_string().into());
+        }
+        if trigger == SyncPassTrigger::Background
+            && active_cloud_provider_for_book_root(&book.root)?.as_deref() != Some(provider)
+        {
+            return Err(ACTIVE_PROVIDER_CHANGED_BEFORE_SYNC_ERROR.to_string().into());
         }
         if !book.config.sync.enabled {
             return Err("sync is disabled".to_string().into());
@@ -357,7 +410,7 @@ pub(super) fn upload_book_to_cloud_inner(
     let mut git_exclusion_refresh_failure = None;
     let guard = lock_book(&state.book);
     if let Some(book) = guard.as_ref() {
-        if book.metadata.book_id == book_id {
+        if target.is_book(book) {
             // Stays under the lock: it re-reads the index and rewrites `.gitignore` and the git
             // index from the book's withheld set, so it must not interleave with an editor save
             // changing it. Writes have committed, so a failure is carried out, not returned.

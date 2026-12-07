@@ -277,6 +277,7 @@ pub fn run() {
             // sync (Phase 4)
             sync_to_folder,
             forget_sync_state,
+            pending_mass_deletion_refusals,
             sync_status,
             sync_provider_descriptors,
             git_status,

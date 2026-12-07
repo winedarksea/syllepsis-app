@@ -181,6 +181,34 @@ fn keep_files_re_uploads_the_local_side() {
     assert!(a.sync().is_noop());
 }
 
+/// Keep is a promise to keep the files: if most of the set comes back before the answer lands,
+/// the one deletion left (within the ordinary limits) is refused again, not applied unasked.
+#[test]
+fn keep_on_a_set_that_shrank_under_the_limit_is_refused_again_and_nothing_is_trashed() {
+    let (_tmp, a, ids) = notes_deleted_from_the_remote();
+    let refusal = refusal_of(engine_with(&a, DeletionOverride::None).sync());
+    for id in &ids[1..] {
+        std::fs::copy(note_file(&a.book, id), a.remote.join(note_rel(id))).unwrap();
+    }
+
+    let shrunk = refusal_of(engine_with(&a, keep_of(&refusal)).sync());
+    assert_eq!(shrunk.local_deletion_paths, vec![note_rel(&ids[0])]);
+    assert_eq!(
+        shrunk.refused_directions[0].reason,
+        MassDeletionReason::DeletionSetChangedSinceAnswer
+    );
+    assert_bodies_intact(&a, &ids);
+    assert!(
+        !sync_trash_dir(&a.book.root).exists(),
+        "refused, not trashed"
+    );
+
+    let report = engine_with(&a, keep_of(&shrunk)).sync().unwrap();
+    assert!(report.deleted_local.is_empty(), "{report:?}");
+    assert!(a.remote.join(note_rel(&ids[0])).exists());
+    assert_bodies_intact(&a, &ids);
+}
+
 /// Notes kept in a `notes/` folder that then vanishes locally (moved, evicted by a cloud drive):
 /// the planner would delete every quiet remote copy, and the remote-direction guard refuses.
 #[test]

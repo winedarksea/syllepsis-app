@@ -1,5 +1,6 @@
 //! Sync re-pointed at another folder sets the saved state aside. Mixing two populated folders is
-//! refused before anything is written; an empty folder (or a forgotten state) syncs as a first pass.
+//! refused before anything is written; an empty folder, a copy of the same notebook (same
+//! `book_id` in its `_book.md`) or a forgotten state syncs as a first pass.
 
 use super::*;
 use crate::error::CoreError;
@@ -124,4 +125,62 @@ fn after_forget_sync_state_a_populated_folder_syncs() {
         !sync_trash_dir(&a.book.root).exists(),
         "nothing was deleted"
     );
+}
+
+/// The new folder holds another copy of this same notebook (another device synced it there): the
+/// copies share history, so the pass proceeds and merges, deleting nothing.
+#[test]
+fn a_folder_holding_a_copy_of_the_same_notebook_syncs() {
+    let (tmp, a, b) = two_devices();
+    let ids: Vec<_> = (0..NOTE_COUNT)
+        .map(|n| add_note(&a, &format!("note {n}"), &format!("body {n}")))
+        .collect();
+    a.sync();
+    let copy_folder = tmp.path().join("copy-of-shared");
+    std::fs::create_dir_all(&copy_folder).unwrap();
+    let from_b = add_note(&b, "from b", "written on b");
+    engine_for_folder(&b, &copy_folder).sync().unwrap();
+    assert!(copy_folder
+        .join(crate::storage::layout::BOOK_META_FILE)
+        .exists());
+
+    let report = engine_for_folder(&a, &copy_folder).sync().unwrap();
+    assert!(report.pulled.contains(&note_rel(&from_b)), "{report:?}");
+    assert!(report.deleted_local.is_empty() && report.deleted_remote.is_empty());
+    for (n, id) in ids.iter().enumerate() {
+        assert_eq!(body_of(&a.book, id), format!("body {n}"));
+    }
+}
+
+/// A `_book.md` naming another notebook (or none) is not this notebook's copy: refused.
+#[test]
+fn a_folder_whose_book_file_names_another_notebook_is_refused() {
+    let (_tmp, a, _ids, foreign_folder) = synced_device_and_other_folder("other-notebook");
+    let foreign_book_file = foreign_folder.join(crate::storage::layout::BOOK_META_FILE);
+    std::fs::write(
+        &foreign_book_file,
+        b"---\nbook_id: another-notebook\nname: Other\n---\n",
+    )
+    .unwrap();
+    std::fs::write(foreign_folder.join("theirs.md"), b"# their note\n").unwrap();
+    let foreign_before = snapshot_of_every_file(&foreign_folder);
+
+    let error = engine_for_folder(&a, &foreign_folder).sync().unwrap_err();
+    assert!(
+        matches!(error, CoreError::SyncFolderChangedWithExistingFiles { .. }),
+        "{error}"
+    );
+    // A `_book.md` without a book_id is not a match either.
+    std::fs::write(&foreign_book_file, b"---\nname: Other\n---\n").unwrap();
+    let error = engine_for_folder(&a, &foreign_folder).sync().unwrap_err();
+    assert!(
+        matches!(error, CoreError::SyncFolderChangedWithExistingFiles { .. }),
+        "{error}"
+    );
+    std::fs::write(
+        &foreign_book_file,
+        b"---\nbook_id: another-notebook\nname: Other\n---\n",
+    )
+    .unwrap();
+    assert_eq!(snapshot_of_every_file(&foreign_folder), foreign_before);
 }

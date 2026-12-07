@@ -20,6 +20,8 @@ import { SETTING_NUMBER_RANGES } from './settings/settingsNumberRanges';
 import { useBookConfig } from './settings/useBookConfig';
 import type { SaveConfigSection } from './settings/useBookConfig';
 import { ForgetSyncStateButton } from './settings/ForgetSyncStateButton';
+import { PendingMassDeletionRefusalBanner } from './settings/PendingMassDeletionRefusalBanner';
+import { usePendingMassDeletionRefusals } from './settings/usePendingMassDeletionRefusals';
 import {
   cloudSyncFinishedIsForOpenBook, describeSyncPassFailure, routeSyncPassRejection, useMassDeletionRefusalStore,
 } from '../lib/massDeletionRefusalStore';
@@ -1345,6 +1347,7 @@ function SyncPanel({ value, saveConfig, onSaved, onError }: {
     onError,
   );
   const { hasInvalidNumberFields, reportFieldValidity } = useNumberFieldErrors();
+  const pendingRefusals = usePendingMassDeletionRefusals(onError);
 
   const loadCloud = useCallback(async () => {
     const [providers, statuses] = await Promise.all([
@@ -1558,7 +1561,15 @@ function SyncPanel({ value, saveConfig, onSaved, onError }: {
                 </button>
                 <button className="sv-btn" disabled={busy === provider.provider} onClick={() => disconnectCloud(provider.provider)}>Disconnect saved</button>
               </div>
-              <ForgetSyncStateButton provider={provider.provider} displayName={provider.display_name} onError={onError} />
+              <PendingMassDeletionRefusalBanner
+                refusal={pendingRefusals.refusals.find((refusal) => refusal.provider === provider.provider)}
+              />
+              <ForgetSyncStateButton
+                provider={provider.provider}
+                displayName={provider.display_name}
+                onError={onError}
+                onForgotten={pendingRefusals.refresh}
+              />
               {dirty && status?.active_for_current_book && (
                 <p className="sv-connection-feedback warning">Save sync settings before cloud sync.</p>
               )}

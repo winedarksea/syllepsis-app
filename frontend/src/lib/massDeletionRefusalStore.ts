@@ -25,7 +25,9 @@ interface MassDeletionRefusalState {
   /** Stores the refusal unless `bookPath` is no longer the open book. Returns whether it was stored. */
   openRefusal: (refusal: MassDeletionRefusal, target: MassDeletionRetryTarget, bookPath: string | null) => boolean;
   discardPendingRefusal: () => void;
-  /** Clears `pending` only if it is still the stored refusal, so a newer refusal that replaced it stays. */
+  /** Clears `pending` only if the stored refusal is still the same one (same fingerprint, book and
+   * provider), so a newer refusal that replaced it stays. Compared by value: the same refusal can
+   * arrive again as a new object (a re-sent event, or reopened from Settings). */
   discardIfCurrent: (pending: PendingMassDeletionRefusal) => void;
 }
 
@@ -38,9 +40,17 @@ export const useMassDeletionRefusalStore = create<MassDeletionRefusalState>((set
   },
   discardPendingRefusal: () => set({ pending: null }),
   discardIfCurrent: (pending) => {
-    if (get().pending === pending) set({ pending: null });
+    const current = get().pending;
+    if (current && isSameRefusal(current.refusal, pending.refusal)) set({ pending: null });
   },
 }));
+
+/** Whether two refusals are the same deletion set for the same book and provider. */
+export function isSameRefusal(left: MassDeletionRefusal, right: MassDeletionRefusal): boolean {
+  return left.refusal_fingerprint === right.refusal_fingerprint
+    && left.book_id === right.book_id
+    && left.provider === right.provider;
+}
 
 const SYNC_PASS_FAILURE_KINDS = ['message', 'mass_deletion_refused'];
 

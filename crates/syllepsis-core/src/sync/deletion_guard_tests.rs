@@ -237,6 +237,48 @@ fn a_stale_answer_of_either_kind_is_refused_again() {
     }
 }
 
+/// Keep promises the user keeps the files: when the set shrinks under the limits before the
+/// answer lands, the remaining deletions are not applied unasked but refused again.
+#[test]
+fn keep_on_a_set_that_shrank_under_the_limit_is_refused_again_then_kept() {
+    let refusal = refusal_of(guarded(local_deletions(6), 10, 7, &DeletionOverride::None));
+    // One local deletion is now within the fraction: no guard trips, but it was not the set kept.
+    let shrunk = refusal_of(guarded(local_deletions(1), 10, 7, &keep_of(&refusal)));
+    assert_eq!(shrunk.local_deletion_paths, vec!["0.md".to_string()]);
+    assert_eq!(
+        shrunk.refused_directions,
+        vec![refused(
+            MassDeletionDirection::Local,
+            MassDeletionReason::DeletionSetChangedSinceAnswer
+        )]
+    );
+    assert_ne!(shrunk.refusal_fingerprint, refusal.refusal_fingerprint);
+    // Keep on the new fingerprint keeps exactly the smaller set.
+    assert_eq!(
+        guarded(local_deletions(1), 10, 7, &keep_of(&shrunk)).unwrap(),
+        vec![SyncAction::Push("0.md".into())]
+    );
+    // Confirming it applies it.
+    assert_eq!(
+        guarded(local_deletions(1), 10, 7, &confirmation_of(&shrunk)).unwrap(),
+        local_deletions(1)
+    );
+    // Without an answer the small set runs as usual.
+    assert_eq!(
+        guarded(local_deletions(1), 10, 7, &DeletionOverride::None).unwrap(),
+        local_deletions(1)
+    );
+}
+
+#[test]
+fn an_answer_to_a_pass_that_now_deletes_nothing_runs_it() {
+    let refusal = refusal_of(guarded(local_deletions(6), 10, 7, &DeletionOverride::None));
+    let actions = vec![SyncAction::Push("a.md".into())];
+    for answer in [confirmation_of(&refusal), keep_of(&refusal)] {
+        assert_eq!(guarded(actions.clone(), 10, 7, &answer).unwrap(), actions);
+    }
+}
+
 #[test]
 fn an_answer_without_a_book_id_is_an_error() {
     let refusal = refusal_of(guarded(local_deletions(6), 10, 7, &DeletionOverride::None));

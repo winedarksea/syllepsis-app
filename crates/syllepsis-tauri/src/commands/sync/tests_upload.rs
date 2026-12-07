@@ -2,14 +2,21 @@ use super::*;
 use std::sync::Mutex;
 use syllepsis_core::sync::DeletionOverride;
 
+fn pass_target(provider: &str, book_id: &str, book_root: &Path) -> CloudSyncPassTarget {
+    CloudSyncPassTarget {
+        book_id: book_id.into(),
+        book_root: book_root.into(),
+        provider: provider.into(),
+    }
+}
+
 #[test]
 fn background_sync_while_another_pass_runs_reports_already_running_not_success() {
     let state = AppState::new();
     let _running_sync_pass = state.sync_lock.lock().unwrap();
     let result = upload_book_to_cloud_inner(
         &state,
-        "google_drive",
-        "book-1",
+        &pass_target("google_drive", "book-1", Path::new("/no-such-book")),
         SyncPassTrigger::Background,
         DeletionOverride::None,
     );
@@ -35,8 +42,7 @@ fn user_initiated_sync_waits_for_the_running_pass_then_runs() {
     // check (no book is open in this test) instead of returning an empty "success" report.
     let result = upload_book_to_cloud_inner(
         &state,
-        "google_drive",
-        "book-1",
+        &pass_target("google_drive", "book-1", Path::new("/no-such-book")),
         SyncPassTrigger::UserInitiated,
         DeletionOverride::None,
     );
@@ -176,8 +182,11 @@ fn a_pass_for_a_notebook_that_is_no_longer_open_is_not_run() {
     *state.book.lock().unwrap() = Some(book);
     let result = upload_book_to_cloud_inner(
         &state,
-        "google_drive",
-        "a-book-that-was-closed",
+        &pass_target(
+            "google_drive",
+            "a-book-that-was-closed",
+            Path::new("/no-such-book"),
+        ),
         SyncPassTrigger::UserInitiated,
         DeletionOverride::None,
     );
@@ -187,38 +196,115 @@ fn a_pass_for_a_notebook_that_is_no_longer_open_is_not_run() {
     );
 }
 
+/// Same book id, different folder (another copy of the notebook opened in the meantime): the
+/// target is the book root too, so the pass is not run against the copy.
+#[test]
+fn a_pass_for_another_copy_of_the_same_notebook_is_not_run() {
+    let state = AppState::new();
+    let temp = tempfile::tempdir().unwrap();
+    let book = Book::create(temp.path().join("copy"), "Copy").unwrap();
+    let target = pass_target(
+        "google_drive",
+        &book.metadata.book_id,
+        &temp.path().join("original"),
+    );
+    *state.book.lock().unwrap() = Some(book);
+    let result = upload_book_to_cloud_inner(
+        &state,
+        &target,
+        SyncPassTrigger::UserInitiated,
+        DeletionOverride::None,
+    );
+    assert_eq!(
+        result.unwrap_err().message(),
+        Some(OPEN_BOOK_CHANGED_BEFORE_SYNC_ERROR)
+    );
+}
+
+/// The background target is book id, root and active provider from one lock; a background pass
+/// whose provider is no longer the book's active one is not run.
+#[test]
+fn a_background_pass_runs_only_for_the_provider_still_active_for_its_book() {
+    let state = AppState::new();
+    let temp = tempfile::tempdir().unwrap();
+    let book = Book::create(temp.path().join("open"), "Open").unwrap();
+    let book_root = book.root.clone();
+    let book_id = book.metadata.book_id.clone();
+    *state.book.lock().unwrap() = Some(book);
+    save_active_cloud_provider_for_book_root(&book_root, Some("dropbox")).unwrap();
+    let target = open_book_target_for_active_provider(&state)
+        .unwrap()
+        .unwrap();
+    assert_eq!(target, pass_target("dropbox", &book_id, &book_root));
+
+    save_active_cloud_provider_for_book_root(&book_root, Some("onedrive")).unwrap();
+    let result = upload_book_to_cloud_inner(
+        &state,
+        &target,
+        SyncPassTrigger::Background,
+        DeletionOverride::None,
+    );
+    assert_eq!(
+        result.unwrap_err().message(),
+        Some(ACTIVE_PROVIDER_CHANGED_BEFORE_SYNC_ERROR)
+    );
+}
+
+/// A refusal stays queryable for the open book until a pass succeeds, so Settings can show it
+/// after the dialog was cancelled and repeats were deduplicated.
+#[test]
+fn a_pending_refusal_is_listed_for_its_open_book_until_a_pass_succeeds() {
+    let state = AppState::new();
+    let temp = tempfile::tempdir().unwrap();
+    let mut book = Book::create(temp.path().join("open"), "Open").unwrap();
+    let refusal = sample_refusal();
+    book.metadata.book_id = refusal.book_id.clone();
+    assert!(pending_refusals_of_open_book(&state).is_empty());
+    *state.book.lock().unwrap() = Some(book);
+    let refused: Result<(), SyncPassFailure> =
+        Err(SyncPassFailure::MassDeletionRefused(refusal.clone()));
+    note_pass_outcome_for_pending_refusals(&state, &refusal.provider, &refusal.book_id, &refused);
+    note_pass_outcome_for_pending_refusals(&state, &refusal.provider, &refusal.book_id, &refused);
+    assert_eq!(
+        pending_refusals_of_open_book(&state),
+        vec![*refusal.clone()]
+    );
+    note_pass_outcome_for_pending_refusals(&state, &refusal.provider, &refusal.book_id, &Ok(()));
+    assert!(pending_refusals_of_open_book(&state).is_empty());
+}
+
 #[test]
 fn background_refusals_are_shown_once_per_fingerprint_until_a_pass_succeeds() {
     let state = AppState::new();
     let refused: Result<(), SyncPassFailure> =
         Err(SyncPassFailure::MassDeletionRefused(sample_refusal()));
-    assert!(note_pass_outcome_for_refusal_dedupe(
+    assert!(note_pass_outcome_for_pending_refusals(
         &state,
         "google_drive",
         "book-1",
         &refused
     ));
-    assert!(!note_pass_outcome_for_refusal_dedupe(
+    assert!(!note_pass_outcome_for_pending_refusals(
         &state,
         "google_drive",
         "book-1",
         &refused
     ));
     let offline: Result<(), SyncPassFailure> = Err("offline".to_string().into());
-    assert!(!note_pass_outcome_for_refusal_dedupe(
+    assert!(!note_pass_outcome_for_pending_refusals(
         &state,
         "google_drive",
         "book-1",
         &offline
     ));
-    assert!(!note_pass_outcome_for_refusal_dedupe(
+    assert!(!note_pass_outcome_for_pending_refusals(
         &state,
         "google_drive",
         "book-1",
         &refused
     ));
-    note_pass_outcome_for_refusal_dedupe(&state, "google_drive", "book-1", &Ok(()));
-    assert!(note_pass_outcome_for_refusal_dedupe(
+    note_pass_outcome_for_pending_refusals(&state, "google_drive", "book-1", &Ok(()));
+    assert!(note_pass_outcome_for_pending_refusals(
         &state,
         "google_drive",
         "book-1",

@@ -393,6 +393,18 @@ select.sv-input { min-width: 180px; cursor: pointer; }
 .sv-connection-feedback.success { color: var(--color-secondary); }
 .sv-connection-feedback.warning { color: var(--color-accent); }
 .sv-connection-feedback.error { color: var(--color-error); }
+.sv-pending-refusal {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  margin-top: var(--sp-1);
+  padding: var(--sp-1) var(--sp-2);
+  border: 1px solid var(--color-accent);
+  border-radius: var(--radius-sm);
+  color: var(--color-accent);
+  font-size: var(--font-size-xs);
+}
 .sv-connection-feedback span {
   overflow-wrap: anywhere;
 }

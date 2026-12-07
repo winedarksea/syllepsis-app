@@ -117,6 +117,22 @@ describe('MassDeletionDialog', () => {
     expect(screen.getByRole('button', { name: 'Delete 5 files' })).toBeTruthy();
   });
 
+  it('asks again, naming the smaller set, when the deletions changed since the last answer', () => {
+    openRefusalFor(CLOUD_TARGET, refusalWith({
+      refused_directions: [{ direction: 'local', reason: 'deletion_set_changed_since_answer' }],
+      local_deletion_paths: ['left.md'],
+      local_deletion_count: 1,
+      local_syncable_file_count: 10,
+      remote_deletion_paths: [],
+      remote_deletion_count: 0,
+    }));
+    render(<MassDeletionDialog />);
+
+    expect(screen.getByText(/changed since your last answer, so it asks again before removing 1 file/)).toBeTruthy();
+    expect(screen.getByText(/sidecar\) is removed on both sides/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Keep 1 file' })).toBeTruthy();
+  });
+
   it('explains each side when both looked wrong', () => {
     openRefusalFor(CLOUD_TARGET, refusalWith({
       refused_directions: [

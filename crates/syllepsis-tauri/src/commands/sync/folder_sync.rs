@@ -53,7 +53,12 @@ pub fn forget_sync_state(
 ) -> Result<app::ForgetSyncStateReport, String> {
     let _sync_guard = acquire_sync_lock_for_user_initiated_sync(&state)?;
     with_book!(state, book, {
-        app::forget_sync_state(book, &provider).map_err(|e| e.to_string())
+        let report = app::forget_sync_state(book, &provider).map_err(|e| e.to_string())?;
+        // The refusal was planned from the forgotten state; the next pass plans afresh.
+        state
+            .pending_mass_deletion_refusals
+            .clear(&provider, &book.metadata.book_id);
+        Ok(report)
     })
 }
 

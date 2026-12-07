@@ -1201,9 +1201,10 @@ export interface SyncReport {
 /** A side a sync pass deletes from: this device (`local`) or the remote. */
 export type MassDeletionDirection = 'local' | 'remote';
 
-/** Why one side of a sync pass looked suspicious: the other side lists nothing at all, or the pass
- * would delete more of the side than the configured limits allow. */
-export type MassDeletionReason = 'opposite_side_empty' | 'exceeds_deletion_limit';
+/** Why one side of a sync pass looked suspicious: the other side lists nothing at all, the pass
+ * would delete more of the side than the configured limits allow, or the pass answers an earlier
+ * refusal but its deletion set changed since (even if now within the limits), so it is asked again. */
+export type MassDeletionReason = 'opposite_side_empty' | 'exceeds_deletion_limit' | 'deletion_set_changed_since_answer';
 
 /** One side that tripped the mass-deletion guard, and why. */
 export interface RefusedDeletionDirection {

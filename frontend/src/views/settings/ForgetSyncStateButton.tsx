@@ -24,10 +24,12 @@ function forgetSyncStateFeedback(report: ForgetSyncStateReport): string {
   return 'No saved sync state to forget.';
 }
 
-export function ForgetSyncStateButton({ provider, displayName, onError }: {
+export function ForgetSyncStateButton({ provider, displayName, onError, onForgotten }: {
   provider: string;
   displayName: string;
   onError: (error: unknown) => void;
+  /** Called after the state was forgotten (which also clears a pending mass-deletion refusal). */
+  onForgotten?: () => void;
 }) {
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
@@ -39,6 +41,7 @@ export function ForgetSyncStateButton({ provider, displayName, onError }: {
     try {
       const report = await api.forgetSyncState(provider);
       setFeedback(forgetSyncStateFeedback(report));
+      onForgotten?.();
     } catch (error) {
       onError(error);
     } finally {

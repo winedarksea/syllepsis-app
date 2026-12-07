@@ -115,6 +115,30 @@ describe('mass-deletion refusal store', () => {
     store.getState().discardIfCurrent(older);
     expect(store.getState().pending?.refusal.refusal_fingerprint).toBe('fp-2');
   });
+
+  it('discards the stored refusal when the same refusal arrives as a different object', () => {
+    const store = useMassDeletionRefusalStore;
+    store.getState().openRefusal(refusalWith(), { kind: 'cloud', provider: 'dropbox' }, OPEN_BOOK_PATH);
+    const shownInDialog = store.getState().pending!;
+    // Re-delivered (or reopened from Settings): equal by value, not the same object.
+    store.getState().openRefusal(refusalWith(), { kind: 'cloud', provider: 'dropbox' }, OPEN_BOOK_PATH);
+    expect(store.getState().pending).not.toBe(shownInDialog);
+    store.getState().discardIfCurrent(shownInDialog);
+    expect(store.getState().pending).toBeNull();
+  });
+
+  it('keeps a refusal with the same fingerprint for another provider or book', () => {
+    const store = useMassDeletionRefusalStore;
+    store.getState().openRefusal(refusalWith({ provider: 'onedrive' }), { kind: 'cloud', provider: 'onedrive' }, OPEN_BOOK_PATH);
+    store.getState().discardIfCurrent({ refusal: refusalWith(), target: { kind: 'cloud', provider: 'dropbox' }, bookPath: OPEN_BOOK_PATH });
+    expect(store.getState().pending?.refusal.provider).toBe('onedrive');
+    store.getState().discardIfCurrent({
+      refusal: refusalWith({ provider: 'onedrive', book_id: 'book-2' }),
+      target: { kind: 'cloud', provider: 'onedrive' },
+      bookPath: OPEN_BOOK_PATH,
+    });
+    expect(store.getState().pending?.refusal.provider).toBe('onedrive');
+  });
 });
 
 describe('sync pass failure parsing', () => {
