@@ -107,7 +107,7 @@ beforeEach(() => {
     csv_revision: `${id}-revision-loaded`,
   }));
   mocks.listNotes.mockResolvedValue([]);
-  mocks.noteNeighbors.mockResolvedValue({});
+  mocks.noteNeighbors.mockResolvedValue({ previous: null, next: null });
   mocks.prepareMerge.mockReturnValue(new Promise(() => {}));
   mocks.splitNote.mockResolvedValue({ first: unlockedNote() });
   useStore.setState({
@@ -235,7 +235,7 @@ describe('Editor actions abort after a failed save', () => {
   });
 
   it('Next does not switch notes when the save fails', async () => {
-    mocks.noteNeighbors.mockResolvedValue({ next: { ...MERGE_SOURCE } as unknown as NoteNeighbors['next'] });
+    mocks.noteNeighbors.mockResolvedValue({ previous: null, next: { ...MERGE_SOURCE } as unknown as NoteNeighbors['next'] });
     const textarea = await renderSourceNote();
     mocks.updateNote.mockRejectedValueOnce(new Error('disk full'));
     fireEvent.change(textarea, { target: { value: 'unsaved words' } });

@@ -272,7 +272,7 @@ export function TimelineCanvas({
               const left = Math.min(startX, endX);
               const width = Math.max(2, Math.abs(endX - startX));
               const active = hoveredNodeId === node.id;
-              const clusterClass = node.cluster_id === undefined
+              const clusterClass = node.cluster_id == null
                 ? ''
                 : ` gv-node--${node.cluster_id % 5}`;
               return (
@@ -309,7 +309,7 @@ export function TimelineCanvas({
               const x = projectX(worldPoint.x);
               const y = projectY(worldPoint.y);
               const active = hoveredNodeId === node.id;
-              const clusterClass = node.cluster_id === undefined
+              const clusterClass = node.cluster_id == null
                 ? ''
                 : ` gv-node--${node.cluster_id % 5}`;
               return (

@@ -956,10 +956,14 @@ function PinLockPanel({ onNotice, onError }: { onNotice: (m: string) => void; on
     if (pin !== confirmPin) { onError('New PINs do not match.'); return; }
     setBusy(true);
     try {
-      await api.changeBookPin(oldPin, pin, hint || null);
+      const changed = await api.changeBookPin(oldPin, pin, hint || null);
       await refresh();
       resetForm();
-      onNotice('Book PIN changed — every locked note was re-encrypted under the new PIN.');
+      const recoveredCount = changed.notes_recovered_from_stale_base.length;
+      onNotice(recoveredCount === 0
+        ? 'Book PIN changed — every locked note was re-encrypted under the new PIN.'
+        : `Book PIN changed. ${recoveredCount} locked note${recoveredCount === 1 ? '' : 's'} could not be read and `
+          + 'were re-encrypted from an older plaintext copy: open and check them.');
     } catch (e) {
       onError(String(e));
     } finally {

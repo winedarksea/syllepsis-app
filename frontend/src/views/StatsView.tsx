@@ -486,7 +486,7 @@ function LocalAiSection({ localAi, policy, onTogglePolicy, onAction }: LocalAiSe
   );
 }
 
-function formatRelativeTime(value?: string) {
+function formatRelativeTime(value: string | null | undefined) {
   if (!value) return 'None';
   const timestamp = new Date(value).getTime();
   if (Number.isNaN(timestamp)) return value;

@@ -16,7 +16,9 @@ function hit(signals: SearchHit['ranking_signals']): SearchHit {
     updated: '2026-06-28T00:00:00Z',
     starred: false,
     body_len: 100,
+    status: null,
     archived: false,
+    marked_for_deletion_at: null,
   };
 }
 

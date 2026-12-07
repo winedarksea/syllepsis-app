@@ -178,6 +178,7 @@ function graphNode(id: string, title: string, status: NoteStatus | undefined): G
     id,
     type: 'note',
     title,
+    cluster_id: null,
     summary: 'Summary',
     categories: ['work'],
     status,

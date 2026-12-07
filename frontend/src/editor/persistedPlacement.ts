@@ -1,9 +1,9 @@
 // A placement the server saved (insert_note_after), applied to the editor's note.
 
-import type { NoteDto, PriorEdge } from '../types';
+import type { NoteDto } from '../types';
 
 export interface PersistedPlacement {
-  prior: PriorEdge | undefined;
+  prior: NoteDto['prior'];
   /** The stored note's `metadata.dates.updated` after the placement write. */
   updated: string;
 }

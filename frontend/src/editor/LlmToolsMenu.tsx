@@ -110,10 +110,11 @@ export function LlmToolsMenu({ noteId, onQueued, disabledReason }: Props) {
     }
     const card = styleCards.find((c) => c.id === styleCardId);
     if (card) {
-      setOverrideVerbosity(card.verbosity);
-      setOverridePerspective(card.perspective);
-      setOverrideReadingLevel(card.reading_level);
-      setOverrideVoice(card.voice);
+      // Stored cards carry plain strings (StyleCardEntry); the editor only ever writes these unions.
+      setOverrideVerbosity(card.verbosity as StyleVerbosity);
+      setOverridePerspective(card.perspective as StylePerspective);
+      setOverrideReadingLevel(card.reading_level as StyleReadingLevel);
+      setOverrideVoice(card.voice as StyleVoice);
     }
   }, [styleCardId, styleCards]);
 

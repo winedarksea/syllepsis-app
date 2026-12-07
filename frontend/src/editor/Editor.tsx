@@ -32,7 +32,8 @@ import { detectAccidentalWholeNoteCodeFence } from '../lib/wholeNoteFence';
 import { isPinRequiredError, usePinLockStore } from '../lib/pinLock';
 import { listen } from '@tauri-apps/api/event';
 import type {
-  MergeNotesResult, NoteDto, NoteEmbeddingDetails, NoteNeighbors, NoteScreenMode, NoteSyncActivity, TableData,
+  MergeNotesResult, NoteDto, NoteEmbeddingDetails, NoteNeighbors, NoteScreenMode, NoteSyncActivity, NoteUpdatedPayload,
+  TableData,
 } from '../types';
 import { RelatedCarousel } from '../components/RelatedCarousel';
 import { OverlapBanner } from './OverlapBanner';
@@ -70,6 +71,8 @@ import { storedNoteDiffersFromBaselines } from './externalNoteChange';
 import { applyPersistedPlacement, type PersistedPlacement } from './persistedPlacement';
 import { consumeOwnNoteUpdate } from '../lib/ownNoteUpdates';
 import './Editor.css';
+
+const NO_NEIGHBORS: NoteNeighbors = { previous: null, next: null };
 
 const UNSAVED_TEXT_BLOCKED_ACTION_MESSAGE =
   'Your unsaved changes could not be saved, so nothing was changed. Your text is still in the editor.';
@@ -155,7 +158,7 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
   const [splitPlacementWarnings, setSplitPlacementWarnings] = useState<string[]>([]);
   const [noteActivity, setNoteActivity] = useState<NoteSyncActivity | null>(null);
   const [imageData, setImageData] = useState<string | null>(null);
-  const [neighbors, setNeighbors] = useState<NoteNeighbors>({});
+  const [neighbors, setNeighbors] = useState<NoteNeighbors>(NO_NEIGHBORS);
   const [charCount, setCharCount] = useState<number | null>(null);
   const [embeddingDetails, setEmbeddingDetails] = useState<NoteEmbeddingDetails | null>(null);
   const [findOpen, setFindOpen] = useState(false);
@@ -280,7 +283,7 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
   }, [noteId]);
 
   useEffect(() => {
-    api.noteNeighbors(noteId).then(setNeighbors).catch(() => setNeighbors({}));
+    api.noteNeighbors(noteId).then(setNeighbors).catch(() => setNeighbors(NO_NEIGHBORS));
     api.noteEmbeddingDetails(noteId).then(setEmbeddingDetails).catch(() => setEmbeddingDetails(null));
     api.listCommentary(noteId).then((items) => setCommentaryCount(items.length)).catch(() => setCommentaryCount(0));
   }, [noteId]);
@@ -740,7 +743,7 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
   useEffect(() => {
     let stopListening: (() => void) | null = null;
     let unmounted = false;
-    listen<{ note_id: string }>(NOTE_UPDATED_EVENT, (event) => {
+    listen<NoteUpdatedPayload>(NOTE_UPDATED_EVENT, (event) => {
       if (event.payload.note_id !== noteId) return;
       // This editor's own placement: its new `prior` is already applied, nothing changed outside.
       if (consumeOwnNoteUpdate(noteId)) return;

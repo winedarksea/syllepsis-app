@@ -23,7 +23,7 @@ export function previewItem(index: number, title: string): TextImportPreviewItem
 }
 
 export function preview(titles: string[]): TextImportPreview {
-  return { items: titles.map((title, index) => previewItem(index, title)), categories: [], warnings: [] };
+  return { items: titles.map((title, index) => previewItem(index, title)), categories: [], warnings: [], frontmatter: null };
 }
 
 export function job(status: ImportLlmJobResult['status'], proposedTitles: string[] = []): ImportLlmJobResult {
@@ -32,6 +32,8 @@ export function job(status: ImportLlmJobResult['status'], proposedTitles: string
     chunk_index: 0,
     status,
     proposed: proposedTitles.map((title) => ({ title, body: 'b', categories: [] })),
+    raw_output: null,
+    error: null,
   };
 }
 

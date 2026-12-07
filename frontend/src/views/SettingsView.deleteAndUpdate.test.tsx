@@ -15,7 +15,7 @@ function report(cloud_cleanup: DeleteCurrentBookReport['cloud_cleanup']): Delete
   return { book_name: 'Field Notes', book_path: '/books/field-notes', cloud_cleanup };
 }
 
-const cleanupOutcome = { attempted: true, connected: true, deleted_object_count: 3 };
+const cleanupOutcome = { attempted: true, connected: true, deleted_object_count: 3, error: null };
 
 describe('deleted notebook outcome', () => {
   beforeEach(() => vi.clearAllMocks());

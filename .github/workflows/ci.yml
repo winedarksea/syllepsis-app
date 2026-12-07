@@ -88,6 +88,17 @@ jobs:
       - name: Test (core, Android feature set)
         run: cargo test -p syllepsis-core --features loro
 
+      # frontend/src/generated is ts-rs output for the boundary DTOs. ts-rs emits one
+      # `export_bindings_<type>` test per `#[ts(export)]` type, so the `export_bindings` filter
+      # regenerates every file (dir and number-for-u64 come from .cargo/config.toml). Wiping the
+      # dir first makes a removed or renamed Rust type show up as a deleted file.
+      - name: TypeScript bindings are up to date
+        run: |
+          rm -rf frontend/src/generated
+          cargo test -p syllepsis-core -p syllepsis-tauri --features ts-bindings --lib export_bindings
+          git add --intent-to-add frontend/src/generated
+          git diff --exit-code -- frontend/src/generated
+
   frontend:
     name: Frontend (test, lint, build)
     runs-on: ubuntu-24.04

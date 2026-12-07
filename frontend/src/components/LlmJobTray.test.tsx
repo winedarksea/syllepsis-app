@@ -14,6 +14,9 @@ const proposal = {
   content: 'new body',
   status: 'pending' as const,
   created_at: '2026-07-07T00:00:00Z',
+  truncated: false,
+  base_body_sha256: null,
+  base_summary_sha256: null,
 };
 
 const mocks = vi.hoisted(() => ({
@@ -58,6 +61,7 @@ describe('LlmJobTray', () => {
         task: 'rewrite',
         proposal,
         commentary_id: 'commentary-1',
+        auto_applied: false,
         error: null,
       },
     ]);
@@ -82,6 +86,7 @@ describe('LlmJobTray', () => {
         task: 'rewrite',
         proposal: { ...proposal, id: 'proposal-2', target: 'note-2' },
         commentary_id: null,
+        auto_applied: false,
         error: null,
       },
     ]);
@@ -106,6 +111,7 @@ describe('LlmJobTray', () => {
         task: 'rewrite',
         proposal: null,
         commentary_id: null,
+        auto_applied: false,
         error: null,
       },
     ]);
@@ -128,6 +134,7 @@ describe('LlmJobTray', () => {
         task: 'rewrite',
         proposal: null,
         commentary_id: null,
+        auto_applied: false,
         error: null,
       },
     ]);
@@ -147,6 +154,7 @@ describe('LlmJobTray polling gate', () => {
     task: 'rewrite',
     proposal: { ...proposal, id: 'proposal-3', target: 'note-3' },
     commentary_id: 'commentary-3',
+    auto_applied: false,
     error: null,
   };
   const runningJob: QueuedLlmJobResult = {
@@ -156,6 +164,7 @@ describe('LlmJobTray polling gate', () => {
     task: 'rewrite',
     proposal: null,
     commentary_id: null,
+    auto_applied: false,
     error: null,
   };
 

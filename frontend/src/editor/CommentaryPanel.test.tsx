@@ -17,6 +17,7 @@ const summaryCommentary: CommentarySummary = {
   },
   created: '2026-06-26T00:00:00Z',
   updated: '2026-06-26T00:00:00Z',
+  sealed: false,
 };
 
 const mocks = vi.hoisted(() => ({

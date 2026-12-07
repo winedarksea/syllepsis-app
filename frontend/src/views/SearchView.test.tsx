@@ -52,7 +52,9 @@ function searchHit(noteId: string, title: string): SearchHit {
     updated: new Date().toISOString(),
     starred: false,
     body_len: 10,
+    status: null,
     archived: false,
+    marked_for_deletion_at: null,
   };
 }
 

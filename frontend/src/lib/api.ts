@@ -3,7 +3,7 @@
 
 import { invoke } from '@tauri-apps/api/core';
 import type {
-  BookInfo, TrackedBookInfo, Category, NoteDto, ObjectType, RenderItem,
+  BookInfo, TrackedBookInfo, Category, NoteDto, ObjectType, RenderItem, RenderNoteMarkdownRequest,
   NoteNeighbors, NoteEmbeddingDetails, MergeNotesRequest, MergeNotesResult, MergeDraft, MergeCommitRequest, MergeUnifyJobRequest, MergeUnifyJobResult, SplitNoteRequest, SplitNoteResult,
   SearchResults, RelatedNote, EmbeddingDiagnostics, OverlapCandidate, DuplicateReviewPair, CategoryEmbeddingStats,
   GraphAnalysisRequest, GraphAnalysisResult,
@@ -17,7 +17,7 @@ import type {
   DeleteCurrentBookReport, DeletionOverride, ForgetSyncStateReport, MassDeletionRefusal, SyncReport,
   World, Overlay, LookupEntry, CreateImageWorldRequest, WorldDeletionImpact,
   LockMode, PolicyOverview, TrashPurgeOutcome, RestoredNote,
-  PinLockStatus,
+  PinLockStatus, PinChangeStatus,
   ExportSpec, ExportPackResult, PackManifest, ImportPreview, ImportOptions, ImportReport,
   PublishReport, GitignoreReport,
   BookStats, StyleCard, CrossBookNote, SearchFilter, CreateNoteOptions, NoteVisibility, NoteLoadIssue,
@@ -100,7 +100,7 @@ export const api = {
   bookView: () => invoke<RenderItem[]>('book_view'),
   unsortedNotes: () => invoke<NoteDto[]>('unsorted_notes'),
   getNote: (id: string) => invoke<NoteDto>('get_note', { id }),
-  renderNoteMarkdown: (request: { noteId?: string | null; markdown?: string | null }) =>
+  renderNoteMarkdown: (request: RenderNoteMarkdownRequest) =>
     invoke<string>('render_note_markdown', { request }),
   noteNeighbors: (noteId: string) => invoke<NoteNeighbors>('note_neighbors', { noteId }),
   listNotes: (visibility?: NoteVisibility) =>
@@ -256,7 +256,7 @@ export const api = {
     invoke<PinLockStatus>('unlock_book_with_device_credential'),
   lockBookNow: () => invoke<PinLockStatus>('lock_book_now'),
   changeBookPin: (oldPin: string, newPin: string, hint?: string | null) =>
-    invoke<PinLockStatus>('change_book_pin', { oldPin, newPin, hint: hint ?? null }),
+    invoke<PinChangeStatus>('change_book_pin', { oldPin, newPin, hint: hint ?? null }),
   removeBookPin: (pin: string) => invoke<PinLockStatus>('remove_book_pin', { pin }),
   setNotePinLocked: (id: string, locked: boolean) =>
     invoke<NoteDto>('set_note_pin_locked', { id, locked }),

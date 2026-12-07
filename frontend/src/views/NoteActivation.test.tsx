@@ -191,6 +191,7 @@ function graphResult(overrides: {
       id: 'note-1',
       type: 'note',
       title: 'Note one',
+      cluster_id: null,
       summary: '',
       categories: [],
       classification: 'note',

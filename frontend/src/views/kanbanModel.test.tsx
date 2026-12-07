@@ -95,6 +95,7 @@ function node(
     id: title,
     type: 'note',
     title,
+    cluster_id: null,
     summary: '',
     categories,
     status,

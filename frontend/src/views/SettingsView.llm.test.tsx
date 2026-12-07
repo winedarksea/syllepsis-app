@@ -26,6 +26,8 @@ function config(): BookConfig {
     config_revision: 'rev-1',
     book_id: 'book-1',
     config_file_error: null,
+    // Sections the LLM panel never reads.
+    ...({} as Pick<BookConfig, 'graph' | 'book_render' | 'merge' | 'import_duplicates'>),
     markdown: { dialect_version: '1' },
     summary: { max_chars: 400, max_fraction_of_body: 0.2 },
     cleanup: { default_vanish_days: 30, deletion_delay_days: 30, todo_archive_days: 30 },
@@ -81,6 +83,10 @@ function config(): BookConfig {
       conflict_marker: 'conflict',
       external_edit_skew_secs: 2,
       author: '',
+      mass_deletion_guard: { deletions_always_allowed_per_pass: 2, max_deletion_fraction_per_pass: 0.5 },
+      external_change_watcher: { quiet_period_milliseconds: 300, maximum_batch_delay_milliseconds: 2000 },
+      persistently_deferred_after_consecutive_passes: 3,
+      folder_listing_racy_mtime_window_milliseconds: 2000,
     },
     publish: {
       site_title: null,

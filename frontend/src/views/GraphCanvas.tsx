@@ -49,7 +49,7 @@ export function GraphCanvas({
   const nodesByCluster = useMemo(() => {
     const groups = new Map<number, GraphAnalysisNode[]>();
     for (const node of result.nodes) {
-      if (node.cluster_id === undefined || node.outlier || node.no_semantic_signal) continue;
+      if (node.cluster_id == null || node.outlier || node.no_semantic_signal) continue;
       const members = groups.get(node.cluster_id) ?? [];
       members.push(node);
       groups.set(node.cluster_id, members);
@@ -236,7 +236,7 @@ export function GraphCanvas({
           {result.nodes.map((node) => {
             const point = pointsById.get(node.id)!;
             const active = hoveredNodeId === node.id;
-            const clusterClass = node.cluster_id === undefined ? '' : ` gv-node--${node.cluster_id % 5}`;
+            const clusterClass = node.cluster_id == null ? '' : ` gv-node--${node.cluster_id % 5}`;
             return (
               <g
                 key={node.id}
