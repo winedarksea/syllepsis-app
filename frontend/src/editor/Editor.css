@@ -1686,12 +1686,10 @@ pre.plugin-block {
   .editor-toolbar {
     padding-left: calc(44px + max(var(--sp-3), env(safe-area-inset-left)) + var(--sp-3));
   }
-}
 
-@media (max-width: 760px) {
-  /* Phones: wrap every group instead of scrolling the row sideways. A scrolling row hid
-     Tools, Delete and Save past the right edge with no hint they existed. Nav (back, arrows,
-     mode switch) gets its own line; actions start under it. */
+  /* Phones, portrait or landscape: wrap every group instead of scrolling the row sideways. A
+     scrolling row hid Tools, Delete and Save past the right edge with no hint they existed. Nav
+     (back, arrows, mode switch) gets its own line; actions start under it. */
   .editor-toolbar {
     flex-wrap: wrap;
     overflow-x: visible;
@@ -1710,6 +1708,9 @@ pre.plugin-block {
     justify-content: flex-start;
     min-width: 0;
   }
+}
+
+@media (max-width: 760px) {
   .editor-meta {
     padding: var(--sp-3) var(--sp-4) var(--sp-2);
   }
