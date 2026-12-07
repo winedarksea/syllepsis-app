@@ -1,0 +1,56 @@
+.overlap-banner {
+  margin: 0 var(--sp-6) var(--sp-3);
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--color-border);
+  border-left: 3px solid var(--color-accent);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-raised);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+}
+
+.overlap-banner-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+}
+
+.overlap-banner-title {
+  font-weight: 600;
+  color: var(--color-heading);
+}
+
+.overlap-banner-dismiss {
+  flex-shrink: 0;
+  padding: var(--sp-1) var(--sp-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  color: var(--color-text-secondary);
+  background: var(--color-surface);
+}
+.overlap-banner-dismiss:hover { border-color: var(--color-accent); }
+
+.overlap-banner-list {
+  list-style: none;
+  margin: var(--sp-1) 0 0;
+  padding: 0;
+}
+
+.overlap-banner-line {
+  padding: 2px 0;
+}
+
+.overlap-banner-link {
+  color: var(--color-accent);
+  font-style: italic;
+  font-weight: 500;
+}
+.overlap-banner-link:hover { text-decoration: underline; }
+
+.overlap-banner-score {
+  margin-left: var(--sp-2);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  color: var(--color-text-tertiary);
+}

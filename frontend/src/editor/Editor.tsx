@@ -33,6 +33,7 @@ import { isPinRequiredError, usePinLockStore } from '../lib/pinLock';
 import { listen } from '@tauri-apps/api/event';
 import type { NoteDto, NoteEmbeddingDetails, NoteNeighbors, NoteScreenMode, NoteSyncActivity } from '../types';
 import { RelatedCarousel } from '../components/RelatedCarousel';
+import { OverlapBanner } from './OverlapBanner';
 import { MetaPanel } from './MetaPanel';
 import { LlmToolsMenu } from './LlmToolsMenu';
 import { CommentaryPanel } from './CommentaryPanel';
@@ -1384,6 +1385,10 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
             <span>This note is locked — edits will be staged as a proposal before applying.</span>
           )}
         </div>
+      )}
+
+      {!isTable && !isImageObject && !isPinLockedAndHidden && (
+        <OverlapBanner noteId={noteId} savedBody={note.body} />
       )}
 
       {isPinLockedAndHidden ? (

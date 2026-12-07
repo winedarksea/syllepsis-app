@@ -86,6 +86,8 @@ vi.mock('../components/RelatedCarousel', () => ({
   ),
 }));
 
+vi.mock('./OverlapBanner', () => ({ OverlapBanner: () => null }));
+
 vi.mock('../components/MarkdownRenderer', () => ({
   MarkdownRenderer: ({ markdown }: { markdown: string }) => <div>{markdown}</div>,
 }));

@@ -5,7 +5,7 @@ import { invoke } from '@tauri-apps/api/core';
 import type {
   BookInfo, TrackedBookInfo, Category, NoteDto, ObjectType, PriorEdge, RenderItem,
   NoteNeighbors, NoteTokenCount, NoteEmbeddingDetails, MergeNotesRequest, MergeNotesResult, SplitNoteRequest, SplitNoteResult,
-  SearchResults, RelatedNote, EmbeddingDiagnostics, CategoryEmbeddingStats,
+  SearchResults, RelatedNote, EmbeddingDiagnostics, OverlapCandidate, CategoryEmbeddingStats,
   GraphAnalysisRequest, GraphAnalysisResult,
   LlmStatus, LlmRouteStatus, QueuedLlmJobRequest, QueuedLlmJobResult,
   CloudLlmConnectionTestResult, CloudLlmModel, CloudLlmProviderDescriptor, CloudLlmProviderSettings,
@@ -139,6 +139,7 @@ export const api = {
     invoke<SearchResults>('search', { query, filter }),
   relatedNotes: (id: string) => invoke<RelatedNote[]>('related_notes', { id }),
   embeddingDiagnostics: () => invoke<EmbeddingDiagnostics>('embedding_diagnostics'),
+  overlapCandidates: (id: string) => invoke<OverlapCandidate[]>('overlap_candidates', { id }),
   localAiStatus: () => invoke<LocalAiStatus>('local_ai_status'),
   enqueueAllStaleEmbeddings: () => invoke<number>('enqueue_all_stale_embeddings'),
   noteEditingFinished: (noteId: string) =>

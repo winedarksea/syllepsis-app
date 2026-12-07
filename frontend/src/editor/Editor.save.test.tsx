@@ -50,6 +50,7 @@ vi.mock('./MetaPanel', () => ({ MetaPanel: () => null }));
 vi.mock('./LlmToolsMenu', () => ({ LlmToolsMenu: () => null }));
 vi.mock('./CommentaryPanel', () => ({ CommentaryPanel: () => null }));
 vi.mock('../components/RelatedCarousel', () => ({ RelatedCarousel: () => null }));
+vi.mock('./OverlapBanner', () => ({ OverlapBanner: () => null }));
 vi.mock('../components/MarkdownRenderer', () => ({
   MarkdownRenderer: ({ markdown }: { markdown: string }) => <div>{markdown}</div>,
 }));

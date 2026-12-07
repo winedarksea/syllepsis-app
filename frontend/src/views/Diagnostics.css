@@ -74,3 +74,8 @@
   padding: 1px var(--sp-2);
 }
 .dg-sim-weak { margin-left: auto; }
+
+.dg-relation {
+  font-size: var(--font-size-xs);
+  color: var(--color-text-tertiary);
+}

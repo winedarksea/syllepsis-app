@@ -1,4 +1,5 @@
-// Embedding-health diagnostics: near-duplicate notes (candidates to merge), blind spots
+// Embedding-health diagnostics: near-duplicate notes (candidates to merge), containment pairs
+// (one note repeats part of another), blind spots
 // (notes weakly connected to everything else), notes with no text, and notes still awaiting
 // embedding. Driven by the Rust diagnostics command.
 
@@ -6,7 +7,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { api } from '../lib/api';
 import { useStore } from '../lib/store';
 import { PageHeader } from '../components/PageHeader';
-import type { AwaitingEmbeddingReason, EmbeddingDiagnostics } from '../types';
+import type { AwaitingEmbeddingReason, DuplicatePair, EmbeddingDiagnostics } from '../types';
 import './Diagnostics.css';
 
 const AWAITING_REASON_LABEL: Record<AwaitingEmbeddingReason, string> = {
@@ -15,7 +16,23 @@ const AWAITING_REASON_LABEL: Record<AwaitingEmbeddingReason, string> = {
   stale: 'edited since embedding',
 };
 
-/** The issue-badge count: duplicates, blind spots and empty notes. Awaiting notes are excluded. */
+/** The contained note first, so each row reads "<inner> appears in <outer>". */
+function containmentRowNotes(pair: DuplicatePair) {
+  const a = { id: pair.a_id, title: pair.a_title };
+  const b = { id: pair.b_id, title: pair.b_title };
+  return pair.direction === 'b_in_a' ? { inner: b, outer: a } : { inner: a, outer: b };
+}
+
+/**
+ * Slot for the duplicate review queue (WU21), which will list these pairs with merge, link and
+ * dismiss actions. TODO(WU21): render a link that opens the review view; renders nothing until then.
+ */
+function DuplicateReviewQueueLink() {
+  return null;
+}
+
+/** The issue-badge count: duplicate and containment pairs, blind spots and empty notes. Awaiting
+ * notes are excluded. */
 function countDiagnosticIssues(diagnostics: EmbeddingDiagnostics): number {
   return diagnostics.duplicates.length + diagnostics.blind_spots.length + diagnostics.empty_notes.length;
 }
@@ -68,6 +85,8 @@ export function Diagnostics() {
   // message is held back until they are embedded rather than shown beside a pending count.
   const issueCount = diag ? countDiagnosticIssues(diag) : 0;
   const awaitingCount = diag?.awaiting_embedding.length ?? 0;
+  const nearDuplicates = diag?.duplicates.filter((pair) => pair.kind === 'near_duplicate') ?? [];
+  const containmentPairs = diag?.duplicates.filter((pair) => pair.kind === 'containment') ?? [];
 
   return (
     <div className="dg-root">
@@ -90,17 +109,39 @@ export function Diagnostics() {
         <div className="dg-state">No duplicates or blind spots detected. Healthy book.</div>
       )}
 
-      {diag && diag.duplicates.length > 0 && (
+      {nearDuplicates.length > 0 && (
         <section className="dg-section">
-          <h3 className="dg-section-title">Possible duplicates ({diag.duplicates.length})</h3>
+          <h3 className="dg-section-title">Possible duplicates ({nearDuplicates.length})</h3>
           <p className="dg-section-hint">Pairs of notes that embed very closely — consider merging.</p>
-          {diag.duplicates.map((d, i) => (
-            <div key={i} className="dg-pair">
+          <DuplicateReviewQueueLink />
+          {nearDuplicates.map((d) => (
+            <div key={`${d.a_id}|${d.b_id}`} className="dg-pair">
               <button className="dg-link" onClick={() => openEditor(d.a_id)}>{d.a_title || '(untitled)'}</button>
               <span className="dg-sim">{Math.round(d.similarity * 100)}%</span>
               <button className="dg-link" onClick={() => openEditor(d.b_id)}>{d.b_title || '(untitled)'}</button>
             </div>
           ))}
+        </section>
+      )}
+
+      {containmentPairs.length > 0 && (
+        <section className="dg-section">
+          <h3 className="dg-section-title">Repeated passages ({containmentPairs.length})</h3>
+          <p className="dg-section-hint">One note repeats much of another — consider merging or linking them.</p>
+          <DuplicateReviewQueueLink />
+          {containmentPairs.map((pair) => {
+            const { inner, outer } = containmentRowNotes(pair);
+            return (
+              <div key={`${pair.a_id}|${pair.b_id}`} className="dg-pair">
+                <button className="dg-link" onClick={() => openEditor(inner.id)}>{inner.title || '(untitled)'}</button>
+                <span className="dg-relation">{pair.direction === 'mutual' ? 'overlaps' : 'appears in'}</span>
+                <button className="dg-link" onClick={() => openEditor(outer.id)}>{outer.title || '(untitled)'}</button>
+                <span className="dg-sim dg-sim-weak" title="Share of the text found in the other note">
+                  {Math.round(pair.score * 100)}% contained
+                </span>
+              </div>
+            );
+          })}
         </section>
       )}
 

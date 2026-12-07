@@ -57,4 +57,31 @@ describe('Diagnostics', () => {
     expect(await screen.findByText(/Healthy book/)).toBeTruthy();
     expect(screen.queryByText(/awaiting embedding/)).toBeNull();
   });
+
+  it('lists containment pairs apart from near-duplicates, contained note first, with % contained', async () => {
+    mocks.embeddingDiagnostics.mockResolvedValue({
+      duplicates: [
+        {
+          a_id: 'a', a_title: 'Long chapter', b_id: 'b', b_title: 'Pasted paragraph',
+          similarity: 0.41, kind: 'containment', score: 0.93, direction: 'b_in_a',
+        },
+        {
+          a_id: 'c', a_title: 'Twin one', b_id: 'd', b_title: 'Twin two',
+          similarity: 0.97, kind: 'near_duplicate', score: 0.97, direction: 'mutual',
+        },
+      ],
+      blind_spots: [],
+      empty_notes: [],
+      awaiting_embedding: [],
+    });
+    render(<Diagnostics />);
+    expect(await screen.findByText('Repeated passages (1)')).toBeTruthy();
+    expect(screen.getByText('Possible duplicates (1)')).toBeTruthy();
+    expect(screen.getByText('93% contained')).toBeTruthy();
+    expect(screen.queryByText('41%')).toBeNull();
+    expect(screen.getByText('97%')).toBeTruthy();
+    const containmentRow = screen.getByText('appears in').parentElement!;
+    expect(containmentRow.textContent).toBe('Pasted paragraphappears inLong chapter93% contained');
+    expect(useStore.getState().diagnosticsIssueCount).toBe(2);
+  });
 });

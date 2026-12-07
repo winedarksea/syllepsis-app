@@ -525,12 +525,65 @@ export interface RelatedNote {
   shares_category: boolean;
 }
 
+/** Why two notes were paired: close whole-note centroids, or one note's passages or shingles
+ * (largely) inside the other. */
+export type DuplicateKind = 'near_duplicate' | 'containment';
+
+/** Which note of a pair holds the other; always `mutual` for a near-duplicate. */
+export type DuplicatePairDirection = 'a_in_b' | 'b_in_a' | 'mutual';
+
 export interface DuplicatePair {
   a_id: string;
   a_title: string;
   b_id: string;
   b_title: string;
+  /** Cosine of the two whole-note centroids (0 when either has none). */
   similarity: number;
+  kind: DuplicateKind;
+  /** The similarity for a near-duplicate, the containment for a containment; orders the list. */
+  score: number;
+  direction: DuplicatePairDirection;
+}
+
+/** Which note holds the other, relative to the queried note. */
+export type OverlapDirection = 'query_in_candidate' | 'candidate_in_query' | 'mutual';
+
+/** A UTF-8 byte range into a note body. */
+export interface PassageRange {
+  byte_start: number;
+  byte_end: number;
+}
+
+/** One passage of the queried note matched to one of the candidate: index 0 of `ranges` and
+ * `texts` is the queried note, index 1 the candidate. */
+export interface PassageMatch {
+  ranges: [PassageRange, PassageRange];
+  texts: [string, string];
+  similarity: number;
+}
+
+/** A note's place in the book view. */
+export interface BookPosition {
+  /** Headings from the top-level chapter down; empty for a loose (sorted but unplaced) note. */
+  chapter_path: string[];
+  /** 0-based place among all notes of the book view, in reading order. */
+  ordinal: number;
+}
+
+export interface OverlapCandidate {
+  note_id: string;
+  title: string;
+  /** The larger containment of the two directions, in [0, 1]. */
+  score: number;
+  direction: OverlapDirection;
+  semantic_containment: number;
+  lexical_containment: number;
+  centroid_similarity: number;
+  /** Matched passages, in the queried note's reading order. */
+  matches: PassageMatch[];
+  /** Null for an unsorted note. */
+  query_position: BookPosition | null;
+  candidate_position: BookPosition | null;
 }
 
 export interface BlindSpot {
@@ -778,6 +831,15 @@ export interface EmbeddingConfig {
   dimensions: number;
   model_id: string;
   matryoshka_dims: number | null;
+  passages: PassageConfig;
+}
+
+/** How note bodies are cut into passages for per-paragraph vectors. */
+export interface PassageConfig {
+  min_passage_words: number;
+  max_passage_words: number;
+  max_passages_per_note: number;
+  passage_batch_size: number;
 }
 
 export interface LocalAiDevicePolicy {
@@ -1086,6 +1148,25 @@ export interface BookConfig {
   llm: LlmConfig;
   sync: SyncConfig;
   publish: PublishConfig;
+  overlap: OverlapConfig;
+}
+
+/** Passage-level overlap thresholds (a top-level config section; no settings panel yet). */
+export interface OverlapConfig {
+  candidate_centroid_similarity: number;
+  passage_prefilter_dimensions: number;
+  passage_prefilter_similarity: number;
+  passage_match_similarity: number;
+  strong_passage_similarity: number;
+  minimum_containment: number;
+  mutual_containment: number;
+  shingle_words: number;
+  shingle_sample_modulus: number;
+  shingle_max_document_frequency: number;
+  minimum_sampled_shingles: number;
+  minimum_shared_shingles: number;
+  max_candidates_per_note: number;
+  max_matches_per_candidate: number;
 }
 
 export interface Proposal {

@@ -33,6 +33,12 @@ function config(): BookConfig {
       dimensions: 768,
       model_id: 'embeddinggemma-300m',
       matryoshka_dims: null,
+      passages: {
+        min_passage_words: 25,
+        max_passage_words: 220,
+        max_passages_per_note: 64,
+        passage_batch_size: 8,
+      },
     },
     search: {
       rrf_k: 60,
@@ -76,6 +82,22 @@ function config(): BookConfig {
       description: null,
       base_url: null,
       page_mode: 'per_chapter',
+    },
+    overlap: {
+      candidate_centroid_similarity: 0.8,
+      passage_prefilter_dimensions: 64,
+      passage_prefilter_similarity: 0.7,
+      passage_match_similarity: 0.88,
+      strong_passage_similarity: 0.95,
+      minimum_containment: 0.5,
+      mutual_containment: 0.8,
+      shingle_words: 5,
+      shingle_sample_modulus: 4,
+      shingle_max_document_frequency: 25,
+      minimum_sampled_shingles: 4,
+      minimum_shared_shingles: 2,
+      max_candidates_per_note: 10,
+      max_matches_per_candidate: 16,
     },
   };
 }
