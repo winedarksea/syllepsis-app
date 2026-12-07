@@ -385,7 +385,7 @@ fn rollback_import(book: &Book, relative_path: &str) {
 
 fn inspect_image(path: &Path) -> CoreResult<InspectedImage> {
     let bytes = std::fs::read(path)?;
-    if bytes.starts_with(b"<svg") || bytes.windows(4).any(|window| window == b"<svg") {
+    if crate::embeddings::image_input::is_svg_bytes(&bytes) {
         return inspect_svg(&bytes);
     }
 

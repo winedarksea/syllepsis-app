@@ -132,6 +132,15 @@ fn update_embedding_config_impl(
             manifest.max_context_tokens, manifest.id
         ));
     }
+    if let Some(vision) = &manifest.vision {
+        let budget = embedding.images.soft_token_budget;
+        if !vision.allowed_soft_token_budgets.contains(&budget) {
+            return Err(format!(
+                "embedding.images.soft_token_budget must be one of {:?} for {}",
+                vision.allowed_soft_token_budgets, manifest.id
+            ));
+        }
+    }
     let updated = update_book_config(state, |config| config.embedding = embedding, false)?;
     state.invalidate_derived_caches(CacheScope::All);
     let guard = lock_book(&state.book);

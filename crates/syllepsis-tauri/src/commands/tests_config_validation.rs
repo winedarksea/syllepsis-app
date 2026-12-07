@@ -84,6 +84,24 @@ fn document_token_budget_is_capped_at_the_model_context() {
 }
 
 #[test]
+fn image_budget_must_be_one_the_model_allows() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = state_with_book(&dir.path().join("book"));
+
+    let mut embedding = live_config(&state).embedding;
+    embedding.images.soft_token_budget = 300;
+    let error = update_embedding_config_impl(&state, embedding).unwrap_err();
+    assert!(error.contains("soft_token_budget"), "{error}");
+
+    for budget in [70, 140, 280, 560, 1120] {
+        let mut embedding = live_config(&state).embedding;
+        embedding.images.soft_token_budget = budget;
+        let returned = update_embedding_config_impl(&state, embedding).unwrap();
+        assert_eq!(returned.embedding.images.soft_token_budget, budget);
+    }
+}
+
+#[test]
 fn zero_confirmation_delay_is_accepted_because_it_means_immediate() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().join("book");

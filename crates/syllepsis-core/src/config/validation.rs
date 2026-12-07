@@ -192,6 +192,7 @@ impl EmbeddingConfig {
             self.max_document_tokens,
             &Self::MAX_DOCUMENT_TOKENS_RANGE,
         )?;
+        self.images.validate()?;
         self.passages.validate()
     }
 }

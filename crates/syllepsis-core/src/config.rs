@@ -176,6 +176,8 @@ pub struct EmbeddingConfig {
     /// embedder uses `min(this, model context)`, and the settings updater caps it at the model's
     /// context. Changing it re-embeds only full-note vectors (it is part of their source hash).
     pub max_document_tokens: usize,
+    /// Picture / Drawing image embedding (multimodal models).
+    pub images: ImageEmbeddingConfig,
     #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
     pub extra: BTreeMap<String, serde_yaml::Value>,
 }
@@ -195,6 +197,7 @@ impl Default for EmbeddingConfig {
             matryoshka_dims: Some(256),
             passages: PassageConfig::default(),
             max_document_tokens: DEFAULT_MAX_DOCUMENT_TOKENS,
+            images: ImageEmbeddingConfig::default(),
             extra: BTreeMap::new(),
         }
     }
@@ -469,7 +472,9 @@ pub use graph::{
     GraphAutomaticLayoutConfig, GraphConfig, GraphLayoutGeometryConfig, GraphSemanticLayoutConfig,
     GraphTimelineLayoutConfig, GraphUnembeddedPlacementConfig,
 };
+mod images;
 mod passages;
+pub use images::{ImageEmbeddingConfig, DEFAULT_IMAGE_SOFT_TOKEN_BUDGET};
 pub use passages::{PassageConfig, MAX_PASSAGE_WORDS_WITHIN_CONTEXT, MAX_STORED_PASSAGES_PER_NOTE};
 mod overlap;
 pub use overlap::OverlapConfig;
