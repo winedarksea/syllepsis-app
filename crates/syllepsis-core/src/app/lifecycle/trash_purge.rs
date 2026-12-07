@@ -13,6 +13,7 @@ use crate::app::merge_redirects::write_purged_merge_redirect;
 use crate::app::search::category_privacy_flags;
 use crate::error::CoreResult;
 use crate::model::{Note, PriorEdge, PriorRef};
+use crate::pinlock::sidecar_hygiene::purge_duplicate_dismissals;
 use crate::sort;
 use crate::storage::{Book, NoteStore};
 
@@ -133,6 +134,8 @@ fn purge_notes_where(
             write_purged_merge_redirect(book, &note, category_privacy, now)?;
         }
         book.delete_note(&note.id)?;
+        // After the delete: a failure here leaves only a stale dismissal naming a gone note.
+        purge_duplicate_dismissals(book, &note.id)?;
         outcome.purged.push(note.id.to_string());
         crate::app::commentary::delete_parent_commentary_now(book, note.id.as_str())?;
     }

@@ -33,6 +33,7 @@ pub fn delete_image_object_now(book: &Book, id: &str) -> CoreResult<()> {
     };
     crate::app::commentary::delete_parent_commentary_now(book, note.id.as_str())?;
     book.delete_note(&id)?;
+    crate::pinlock::sidecar_hygiene::purge_duplicate_dismissals(book, &id)?;
     if let Some(relative_path) = unshared_asset_path {
         let asset_path = book.root.join(&relative_path);
         // Best effort after the note is gone: a file left behind is an orphan the asset sweep

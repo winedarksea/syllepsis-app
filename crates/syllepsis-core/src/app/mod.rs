@@ -4,6 +4,7 @@
 pub mod commands;
 pub mod commentary;
 pub mod dto;
+pub mod duplicate_review;
 pub mod git;
 pub mod image_assets;
 pub mod lifecycle;

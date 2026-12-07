@@ -18,6 +18,7 @@ import { TrashView } from './views/TrashView';
 import { PacksView } from './views/PacksView';
 import { TextImportView } from './views/text-import/TextImportView';
 import { Diagnostics } from './views/Diagnostics';
+import { DuplicateReview } from './views/duplicates/DuplicateReview';
 import { StatsView } from './views/StatsView';
 import { StyleCardsView } from './views/StyleCardsView';
 import { SettingsView } from './views/SettingsView';
@@ -232,6 +233,8 @@ export function Workspace() {
           <SettingsView />
         ) : view === 'diagnostics' ? (
           <Diagnostics />
+        ) : view === 'duplicate_review' ? (
+          <DuplicateReview key={externalChangeRevision} />
         ) : (
           <UnsortedQueue key={externalChangeRevision} />
         )}

@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Diagnostics } from './Diagnostics';
 import { useStore } from '../lib/store';
@@ -83,5 +83,20 @@ describe('Diagnostics', () => {
     const containmentRow = screen.getByText('appears in').parentElement!;
     expect(containmentRow.textContent).toBe('Pasted paragraphappears inLong chapter93% contained');
     expect(useStore.getState().diagnosticsIssueCount).toBe(2);
+  });
+
+  it('links the duplicate sections to the review queue', async () => {
+    mocks.embeddingDiagnostics.mockResolvedValue({
+      duplicates: [{
+        a_id: 'a', a_title: 'Alpha', b_id: 'b', b_title: 'Beta', similarity: 0.97,
+        kind: 'near_duplicate', score: 0.97, direction: 'mutual',
+      }],
+      blind_spots: [],
+      empty_notes: [],
+      awaiting_embedding: [],
+    });
+    render(<Diagnostics />);
+    fireEvent.click(await screen.findByRole('button', { name: /Review side by side/ }));
+    expect(useStore.getState().view).toBe('duplicate_review');
   });
 });

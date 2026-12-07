@@ -46,6 +46,7 @@ const TOOLS_NAV: NavItem[] = [
   { view: 'style_cards', icon: 'style', label: 'Style Cards' },
   { view: 'stats', icon: 'bar_chart', label: 'Statistics' },
   { view: 'diagnostics', icon: 'monitor_heart', label: 'Diagnostics' },
+  { view: 'duplicate_review', icon: 'compare', label: 'Duplicate Review' },
   { view: 'trash', icon: 'delete', label: 'Trash' },
 ];
 

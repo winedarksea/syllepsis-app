@@ -653,6 +653,18 @@ export interface OverlapCandidate {
   candidate_position: BookPosition | null;
 }
 
+/** One pair of the duplicate review queue: a diagnostics pair (not dismissed, not already linked)
+ * with both notes' book positions. */
+export interface DuplicateReviewPair extends DuplicatePair {
+  /** Null for an unsorted note. */
+  a_position: BookPosition | null;
+  b_position: BookPosition | null;
+  /** The note a Merge keeps: the container of a containment pair, else the longer body. */
+  merge_target_id: string;
+  /** The note a Link appends "See also" to: the contained or shorter one. */
+  link_from_id: string;
+}
+
 export interface BlindSpot {
   note_id: string;
   title: string;

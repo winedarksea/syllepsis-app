@@ -16,6 +16,7 @@
 //!   _sync/            device-local sync bookkeeping (state, actor id) — never synced
 //!   _derived/         ephemeral caches (vectors, search index) — gitignored, not synced
 //!   _redirects/       {ulid}.json pointers from purged merged notes to their merge target
+//!   _review/          review-queue decisions (duplicate_dismissals/{ulidA}_{ulidB}.json) — synced
 //!   note-*.md         notes (and other object types)
 //! ```
 
@@ -41,6 +42,11 @@ pub const PACKS_DIR: &str = "_packs";
 /// `{ulid}.json` redirects for merged notes that were purged from the trash, so links to them
 /// still reach the note they were merged into. Synced with the book; holds ids only, no text.
 pub const REDIRECTS_DIR: &str = "_redirects";
+/// Review-queue decisions, e.g. `duplicate_dismissals/{ulidA}_{ulidB}.json`. Synced with the book
+/// so a pair dismissed on one device stays dismissed on the others; holds ids and hashes, no text.
+pub const REVIEW_DIR: &str = "_review";
+/// Subfolder of [`REVIEW_DIR`] holding one file per dismissed duplicate pair.
+pub const DUPLICATE_DISMISSALS_SUBDIR: &str = "duplicate_dismissals";
 pub const BOOK_META_FILE: &str = "_book.md";
 pub const CONFIG_FILE: &str = "_config.yaml";
 /// The book's PIN-lock keycheck payload (salt, Argon2id params, AEAD key-check, hint). Lives at
@@ -67,6 +73,7 @@ pub const RESERVED_DIRS: &[&str] = &[
     SYNC_DIR,
     PACKS_DIR,
     REDIRECTS_DIR,
+    REVIEW_DIR,
 ];
 
 /// `_categories/` for the given book root.
@@ -83,6 +90,32 @@ pub fn commentary_dir(root: &Path) -> PathBuf {
 /// is independent of the note's slug).
 pub fn merge_redirect_path(root: &Path, id: &NoteId) -> PathBuf {
     root.join(REDIRECTS_DIR).join(format!("{}.json", id.ulid()))
+}
+
+/// `_review/duplicate_dismissals/` for the given book root.
+pub fn duplicate_dismissals_dir(root: &Path) -> PathBuf {
+    root.join(REVIEW_DIR).join(DUPLICATE_DISMISSALS_SUBDIR)
+}
+
+/// `_review/duplicate_dismissals/{lower ulid}_{higher ulid}.json`: keyed on the two ulids sorted,
+/// so a pair has one file whichever way round it is named (and independent of slugs).
+pub fn duplicate_dismissal_path(root: &Path, first: &NoteId, second: &NoteId) -> PathBuf {
+    let (lower, higher) = if first.ulid() <= second.ulid() {
+        (first.ulid(), second.ulid())
+    } else {
+        (second.ulid(), first.ulid())
+    };
+    duplicate_dismissals_dir(root).join(format!("{lower}_{higher}.json"))
+}
+
+/// The two ulids named by a dismissal file name (`{ulidA}_{ulidB}.json`), or `None` for any
+/// other file name.
+pub fn duplicate_dismissal_ulids(file_name: &str) -> Option<(&str, &str)> {
+    let (first, second) = file_name.strip_suffix(".json")?.split_once('_')?;
+    if first.is_empty() || second.is_empty() || second.contains('_') {
+        return None;
+    }
+    Some((first, second))
 }
 
 /// `_worlds/` for the given book root.

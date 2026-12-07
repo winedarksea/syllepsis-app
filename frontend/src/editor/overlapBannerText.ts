@@ -22,24 +22,52 @@ function paragraphNumberAt(text: string, characterIndex: number): number {
   return prefixWithSentinel.split(PARAGRAPH_SEPARATOR).filter((block) => block.trim() !== '').length;
 }
 
+/** A backend byte range resolved to JS string indices of the body it points into. */
+export interface ResolvedPassageRange {
+  /** UTF-16 index of the first character. */
+  start: number;
+  /** UTF-16 index just past the last character. */
+  end: number;
+  text: string;
+}
+
+/**
+ * Resolve a UTF-8 byte range (backend offsets) to UTF-16 indices of `body` (JS strings), or null
+ * when it does not fit the body: out of bounds, splitting a character, or (with `expectedText`)
+ * no longer holding the text the backend read, so a stale range never marks the wrong text.
+ */
+export function resolvePassageRange(
+  body: string,
+  range: PassageRange,
+  expectedText?: string,
+): ResolvedPassageRange | null {
+  const bodyBytes = utf8Encoder.encode(body);
+  if (range.byte_start >= range.byte_end || range.byte_end > bodyBytes.length) return null;
+  const prefix = utf8Decoder.decode(bodyBytes.subarray(0, range.byte_start));
+  const text = utf8Decoder.decode(bodyBytes.subarray(range.byte_start, range.byte_end));
+  // A boundary inside a multi-byte character decodes to U+FFFD and re-encodes to another length.
+  const boundariesFallOnCharacters = utf8Encoder.encode(prefix).length === range.byte_start
+    && utf8Encoder.encode(text).length === range.byte_end - range.byte_start;
+  if (!boundariesFallOnCharacters) return null;
+  if (expectedText !== undefined && text !== expectedText) return null;
+  return { start: prefix.length, end: prefix.length + text.length, text };
+}
+
 /**
  * The 1-based paragraphs of `body` that a passage covers, or null when the range no longer holds
  * `expectedText` (the body changed since the backend read it), so a stale range never names the
- * wrong paragraph. Backend ranges are UTF-8 byte offsets; JS strings index UTF-16 units.
+ * wrong paragraph.
  */
 export function paragraphSpanForPassage(
   body: string,
   range: PassageRange,
   expectedText: string,
 ): [number, number] | null {
-  const bodyBytes = utf8Encoder.encode(body);
-  if (range.byte_start >= range.byte_end || range.byte_end > bodyBytes.length) return null;
-  const passageText = utf8Decoder.decode(bodyBytes.subarray(range.byte_start, range.byte_end));
-  if (passageText !== expectedText) return null;
-  const startIndex = utf8Decoder.decode(bodyBytes.subarray(0, range.byte_start)).length;
-  const lastVisibleOffset = passageText.trimEnd().length - 1;
-  const endIndex = startIndex + Math.max(lastVisibleOffset, 0);
-  return [paragraphNumberAt(body, startIndex), paragraphNumberAt(body, endIndex)];
+  const resolved = resolvePassageRange(body, range, expectedText);
+  if (!resolved) return null;
+  const lastVisibleOffset = resolved.text.trimEnd().length - 1;
+  const endIndex = resolved.start + Math.max(lastVisibleOffset, 0);
+  return [paragraphNumberAt(body, resolved.start), paragraphNumberAt(body, endIndex)];
 }
 
 /** "3", "3–5" or "3, 5–6, 9", merging overlapping and adjacent spans. */

@@ -23,12 +23,15 @@ function containmentRowNotes(pair: DuplicatePair) {
   return pair.direction === 'b_in_a' ? { inner: b, outer: a } : { inner: a, outer: b };
 }
 
-/**
- * Slot for the duplicate review queue (WU21), which will list these pairs with merge, link and
- * dismiss actions. TODO(WU21): render a link that opens the review view; renders nothing until then.
- */
+/** Opens the duplicate review queue, where these pairs are shown side by side with merge, link
+ * and dismiss actions. */
 function DuplicateReviewQueueLink() {
-  return null;
+  const setView = useStore((state) => state.setView);
+  return (
+    <button type="button" className="dg-review-link" onClick={() => setView('duplicate_review')}>
+      Review side by side…
+    </button>
+  );
 }
 
 /** The issue-badge count: duplicate and containment pairs, blind spots and empty notes. Awaiting

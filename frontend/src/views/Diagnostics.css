@@ -79,3 +79,11 @@
   font-size: var(--font-size-xs);
   color: var(--color-text-tertiary);
 }
+
+.dg-review-link {
+  color: var(--color-accent);
+  font-size: var(--font-size-sm);
+  font-weight: 500;
+  margin-bottom: var(--sp-3);
+}
+.dg-review-link:hover { text-decoration: underline; }

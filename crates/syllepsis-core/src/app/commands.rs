@@ -419,7 +419,8 @@ pub fn delete_note(book: &Book, id: &str) -> CoreResult<()> {
     book.store.refresh()?;
     book.store.indexed_note_file_path(&note_id)?;
     crate::app::commentary::delete_parent_commentary_now(book, id)?;
-    book.delete_note(&note_id)
+    book.delete_note(&note_id)?;
+    crate::pinlock::sidecar_hygiene::purge_duplicate_dismissals(book, &note_id)
 }
 
 pub fn note_token_count_from_shared_tokenizer(text: &str) -> NoteTokenCount {

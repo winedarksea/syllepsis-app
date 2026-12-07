@@ -5,7 +5,7 @@ import { invoke } from '@tauri-apps/api/core';
 import type {
   BookInfo, TrackedBookInfo, Category, NoteDto, ObjectType, PriorEdge, RenderItem,
   NoteNeighbors, NoteTokenCount, NoteEmbeddingDetails, MergeNotesRequest, MergeNotesResult, MergeDraft, MergeCommitRequest, MergeUnifyJobRequest, MergeUnifyJobResult, SplitNoteRequest, SplitNoteResult,
-  SearchResults, RelatedNote, EmbeddingDiagnostics, OverlapCandidate, CategoryEmbeddingStats,
+  SearchResults, RelatedNote, EmbeddingDiagnostics, OverlapCandidate, DuplicateReviewPair, CategoryEmbeddingStats,
   GraphAnalysisRequest, GraphAnalysisResult,
   LlmStatus, LlmRouteStatus, QueuedLlmJobRequest, QueuedLlmJobResult,
   CloudLlmConnectionTestResult, CloudLlmModel, CloudLlmProviderDescriptor, CloudLlmProviderSettings,
@@ -151,6 +151,12 @@ export const api = {
   relatedNotes: (id: string) => invoke<RelatedNote[]>('related_notes', { id }),
   embeddingDiagnostics: () => invoke<EmbeddingDiagnostics>('embedding_diagnostics'),
   overlapCandidates: (id: string) => invoke<OverlapCandidate[]>('overlap_candidates', { id }),
+  duplicateReviewQueue: () => invoke<DuplicateReviewPair[]>('duplicate_review_queue'),
+  dismissDuplicatePair: (firstId: string, secondId: string) =>
+    invoke<void>('dismiss_duplicate_pair', { firstId, secondId }),
+  /** Appends "See also: [title](syllepsis://note/toId)" to `fromId` and returns the saved note. */
+  linkDuplicatePair: (fromId: string, toId: string) =>
+    invoke<NoteDto>('link_duplicate_pair', { fromId, toId }),
   localAiStatus: () => invoke<LocalAiStatus>('local_ai_status'),
   enqueueAllStaleEmbeddings: () => invoke<number>('enqueue_all_stale_embeddings'),
   noteEditingFinished: (noteId: string) =>

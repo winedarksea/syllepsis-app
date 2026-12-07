@@ -272,6 +272,17 @@ impl SearchCorpusCache {
         ))
     }
 
+    /// Where every book-view note sits (chapter path and ordinal), for labelling review pairs.
+    pub fn book_positions(&self, book: &Book) -> CoreResult<Arc<BookPositionIndex>> {
+        let mut state = self.refreshed_state(book)?;
+        let cached = state
+            .cached
+            .as_mut()
+            .expect("refreshed state holds a corpus");
+        let category_privacy = cached.category_privacy.clone();
+        cached.overlap.ensure_positions(book, &category_privacy)
+    }
+
     /// Notes in the cached `Active` corpus that overlap `note_id` (see
     /// [`crate::search::overlap`]). Empty for a note outside the corpus.
     pub fn overlap_candidates(

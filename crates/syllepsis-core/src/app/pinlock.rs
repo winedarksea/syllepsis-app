@@ -20,7 +20,8 @@ use crate::error::{CoreError, CoreResult};
 use crate::id::NoteId;
 use crate::pinlock::locked_objects::read_all_notes_refusing_load_issues;
 use crate::pinlock::sidecar_hygiene::{
-    purge_embedding_sidecar, reseed_crdt_sidecar, reseed_locked_crdt_sidecar,
+    purge_duplicate_dismissals, purge_embedding_sidecar, reseed_crdt_sidecar,
+    reseed_locked_crdt_sidecar,
 };
 use crate::pinlock::{self, BookKey};
 use crate::storage::{Book, NoteStore};
@@ -207,6 +208,9 @@ pub fn set_note_pin_locked(
         pinlock::encrypt_note(&mut note, key)?;
         let sealed_commentary = commentary_hygiene::seal_commentary_children(book, &note.id, key)?;
         purge_embedding_sidecar(book, &note.id)?;
+        // Before the commit point: losing a dismissal only brings the pair back to the queue,
+        // while a kept one would go on (synced) relating the sealed note to another.
+        purge_duplicate_dismissals(book, &note.id)?;
         reseed_locked_crdt_sidecar(book, &note.id, &note.body)?;
         book.save_note(&note)?;
         // After the save (the commit point): a failed purge leaves a locked note whose stale rows

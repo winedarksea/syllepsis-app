@@ -15,9 +15,9 @@ pub mod server;
 pub mod state;
 
 use commands::{
-    book::*, categories::*, cloud_llm::*, commentary::*, config::*, lifecycle::*, llm::*,
-    local_ai::*, merge::*, merge_unify_llm::*, notes::*, pack::*, pinlock::*, placement::*,
-    plugins::*, publish::*, search::*, serve::*, spatial::*, style_cards::*, sync::*,
+    book::*, categories::*, cloud_llm::*, commentary::*, config::*, duplicate_review::*,
+    lifecycle::*, llm::*, local_ai::*, merge::*, merge_unify_llm::*, notes::*, pack::*, pinlock::*,
+    placement::*, plugins::*, publish::*, search::*, serve::*, spatial::*, style_cards::*, sync::*,
     text_import::*, text_import_llm::*,
 };
 use state::AppState;
@@ -257,6 +257,9 @@ pub fn run() {
             related_notes,
             embedding_diagnostics,
             overlap_candidates,
+            duplicate_review_queue,
+            dismiss_duplicate_pair,
+            link_duplicate_pair,
             local_ai_status,
             enqueue_all_stale_embeddings,
             note_editing_finished,
