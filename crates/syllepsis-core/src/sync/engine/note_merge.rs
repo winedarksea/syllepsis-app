@@ -33,7 +33,7 @@ use super::sidecar_lineage::{LocalSidecar, SidecarLineage, TrustedRemoteSidecar}
 use super::sidecar_reconcile::SidecarReconcileOutcome;
 use super::{push_once, SyncEngine, SyncReport};
 use crate::crdt::{CrdtBackend, MergeDiscardedSide, NoteCrdt};
-use crate::error::CoreResult;
+use crate::error::{CoreError, CoreResult};
 use crate::markdown::frontmatter;
 use crate::model::Note;
 use crate::storage::atomic::write_atomic;
@@ -106,7 +106,17 @@ impl SyncEngine {
         let sidecar_full = self.full(&sidecar_rel);
         let local_bytes = std::fs::read(self.full(path))?;
         let local_hash = content_revision(&local_bytes);
-        let remote_bytes = self.provider.get(path)?;
+        // Bound to the listing like every lineage read (see `listed_remote_read`): the known-
+        // ancestor check below and the conditional puts both describe the listed revision.
+        let remote_bytes = match self.get_as_listed(path, remote_all) {
+            Ok(Some(bytes)) => bytes,
+            Ok(None) => {
+                return Err(CoreError::Sync(format!(
+                    "{path} was planned as changed on both sides but is not in the remote listing"
+                )))
+            }
+            Err(reason) => return Ok(BothSidesChangedOutcome::Deferred(reason)),
+        };
         let (Some(mut note), Some(remote_note)) = (
             parse_note_bytes(&local_bytes),
             parse_note_bytes(&remote_bytes),
@@ -121,8 +131,13 @@ impl SyncEngine {
 
         let backend = self.doc_backend_for(&note);
         let local = self.load_local_sidecar(&sidecar_full, backend)?;
+        let local_sidecar_is_unreadable = matches!(local, LocalSidecar::Unreadable);
         let remote_sidecar =
-            self.trusted_remote_sidecar(&sidecar_rel, remote_all, backend, &remote_note.body)?;
+            match self.trusted_remote_sidecar(&sidecar_rel, remote_all, backend, &remote_note.body)
+            {
+                Ok(remote_sidecar) => remote_sidecar,
+                Err(reason) => return Ok(BothSidesChangedOutcome::Deferred(reason)),
+            };
         let mut copies = ConflictCopiesByOrigin::default();
         let doc = match remote_sidecar {
             Some(snapshot) if !Self::local_sidecar_shares_history(&local, &snapshot)? => {
@@ -188,6 +203,9 @@ impl SyncEngine {
         let live_path = self.full_contained(path)?;
         let outcome = self.apply_local_if_unchanged(path, Some(&local_hash), &mut || {
             self.write_conflict_copies_locally(&copies.of_remote_variants)?;
+            if local_sidecar_is_unreadable {
+                self.keep_unreadable_sidecar_for_recovery(&sidecar_rel, &sidecar_full, &note)?;
+            }
             write_atomic(&sidecar_full, &sidecar_snapshot)?;
             write_atomic(&live_path, serialized.as_bytes())
         })?;
@@ -298,26 +316,6 @@ impl SyncEngine {
         };
         marks.push(note_mark);
         Ok(Some(marks))
-    }
-
-    /// The remote sidecar's bytes, only if it loads under `backend` and its text equals the remote
-    /// note body. A sidecar out of step with its note (an upload caught between the two puts, or a
-    /// stale copy) would merge edits the remote note does not show, or miss ones it does.
-    pub(super) fn trusted_remote_sidecar(
-        &self,
-        sidecar_rel: &str,
-        remote_all: &BTreeMap<String, String>,
-        backend: &dyn CrdtBackend,
-        remote_body: &str,
-    ) -> CoreResult<Option<Vec<u8>>> {
-        if !remote_all.contains_key(sidecar_rel) {
-            return Ok(None);
-        }
-        let bytes = self.provider.get(sidecar_rel)?;
-        Ok(match backend.load_document(&self.actor, &bytes) {
-            Ok(remote_doc) if remote_doc.text() == remote_body => Some(bytes),
-            _ => None,
-        })
     }
 
     /// Put copies of local variants on disk before anything else of the resolution happens, and

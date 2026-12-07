@@ -162,14 +162,14 @@ impl NoteCrdt for LoroDocument {
     }
 
     fn shares_history_with(&self, other_snapshot: &[u8]) -> CoreResult<bool> {
-        let other = LoroDoc::new();
-        other
-            .import(other_snapshot)
-            .map_err(|e| CoreError::Sync(format!("loro import snapshot to compare: {e}")))?;
-        Ok(version_vectors_share_history(
-            &self.doc.oplog_vv(),
-            &other.oplog_vv(),
-        ))
+        let theirs = oplog_version_vector_of(other_snapshot)?;
+        Ok(version_vector_is_empty(&theirs)
+            || version_vectors_share_an_op(&self.doc.oplog_vv(), &theirs))
+    }
+
+    fn shares_common_ops_with(&self, other_snapshot: &[u8]) -> CoreResult<bool> {
+        let theirs = oplog_version_vector_of(other_snapshot)?;
+        Ok(version_vectors_share_an_op(&self.doc.oplog_vv(), &theirs))
     }
 
     fn version_vector_json(&self) -> CoreResult<String> {
@@ -247,17 +247,36 @@ fn set_peer(doc: &LoroDoc, peer: u64) -> CoreResult<()> {
         .map_err(|e| CoreError::Sync(format!("loro set peer: {e}")))
 }
 
-/// Whether `ours` and `theirs` hold at least one common op, or `theirs` holds none (an empty
-/// history is an ancestor of every document, so merging it changes nothing).
-fn version_vectors_share_history(ours: &VersionVector, theirs: &VersionVector) -> bool {
-    let theirs_is_empty = theirs.iter().all(|(_, counter)| *counter <= 0);
-    theirs_is_empty
-        || ours.iter().any(|(peer, counter)| {
-            *counter > 0
-                && theirs
-                    .get(peer)
-                    .is_some_and(|their_counter| *their_counter > 0)
-        })
+/// The op-log version vector of `snapshot`, for comparing histories.
+fn oplog_version_vector_of(snapshot: &[u8]) -> CoreResult<VersionVector> {
+    let other = LoroDoc::new();
+    other
+        .import(snapshot)
+        .map_err(|e| CoreError::Sync(format!("loro import snapshot to compare: {e}")))?;
+    Ok(other.oplog_vv())
+}
+
+/// No ops at all: an ancestor of every document, so merging it changes nothing.
+fn version_vector_is_empty(version_vector: &VersionVector) -> bool {
+    version_vector.iter().all(|(_, counter)| *counter <= 0)
+}
+
+/// Whether `ours` and `theirs` hold at least one op of a common peer. Version vectors are
+/// prefix-closed (a peer's ops always run from counter 0), so a peer present on both sides means
+/// both hold its ops `0..min`; comparing counter ranges adds nothing beyond presence.
+///
+/// Presence is trusted because peer ids are unique per history: live peers derive from (actor,
+/// epoch, app-session nonce) and every fresh history mints a new epoch (see `loro_peer`). The
+/// known gap is legacy epoch-less sidecars: two independently seeded histories of one note made
+/// by the same actor before epochs existed carry the same peer id with different content, and
+/// pass this check. Telling them apart would need the ops' content, not the version vectors.
+fn version_vectors_share_an_op(ours: &VersionVector, theirs: &VersionVector) -> bool {
+    ours.iter().any(|(peer, counter)| {
+        *counter > 0
+            && theirs
+                .get(peer)
+                .is_some_and(|their_counter| *their_counter > 0)
+    })
 }
 
 #[cfg(test)]
@@ -344,6 +363,24 @@ mod tests {
         assert_eq!(first.snapshot().unwrap(), second.snapshot().unwrap());
         assert!(peer_epoch_of(&first.doc).is_none());
         assert_eq!(first.doc.peer_id(), live_peer_id(&actor, None));
+    }
+
+    #[test]
+    fn an_empty_history_merges_harmlessly_but_holds_no_common_ops() {
+        let empty_seed = LoroBackend
+            .new_document_with_deterministic_op_ids(&ActorId::new("pack-baseline"), "")
+            .snapshot()
+            .unwrap();
+        let unrelated = LoroBackend.new_document(&ActorId::new("device-a"), "local text");
+
+        assert!(unrelated.shares_history_with(&empty_seed).unwrap());
+        assert!(!unrelated.shares_common_ops_with(&empty_seed).unwrap());
+        let fork = LoroBackend
+            .load_document(&ActorId::new("device-b"), &unrelated.snapshot().unwrap())
+            .unwrap();
+        assert!(fork
+            .shares_common_ops_with(&unrelated.snapshot().unwrap())
+            .unwrap());
     }
 
     #[test]

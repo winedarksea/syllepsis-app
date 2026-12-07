@@ -210,3 +210,42 @@ fn merge_is_not_offered_when_the_sidecar_is_unrelated_or_missing() {
     std::fs::remove_file(&sidecar).unwrap();
     assert!(!offered(&fixture.target), "missing sidecar");
 }
+
+/// An empty pack body seeds a baseline with no ops, which every history trivially "contains".
+/// Treating that as shared ancestry would let Merge splice the pack text into an unrelated live
+/// sidecar, so Merge is neither offered nor applied.
+#[cfg(feature = "loro")]
+#[test]
+fn merge_is_not_offered_from_an_empty_pack_body_baseline() {
+    let fixture = version_update_fixture_with_v1_body("");
+    let id = NoteId::parse(&fixture.note_id).unwrap();
+    let sidecar = crate::storage::layout::crdt_sidecar_path(&fixture.target.root, &id);
+    edit_through_the_editor(&fixture.target, &fixture.note_id, "local text");
+    let backend = crate::crdt::select_crdt_backend(&fixture.target.config.sync);
+    let actor = crate::sync::actor_id_for(&fixture.target.root).unwrap();
+    let unrelated = backend
+        .new_document(&actor, "local text")
+        .snapshot()
+        .unwrap();
+    std::fs::write(&sidecar, unrelated).unwrap();
+
+    let preview = preview_import(&fixture.target, &fixture.pack_v2).unwrap();
+    assert!(
+        !preview.notes[0]
+            .available_resolutions
+            .contains(&NoteResolution::Merge),
+        "{:?}",
+        preview.notes[0].available_resolutions
+    );
+    let options = option_with_resolution(
+        &fixture.base_options,
+        &fixture.note_id,
+        NoteResolution::Merge,
+    );
+    let _ = import_pack(&fixture.target, &fixture.pack_v2, &options);
+    assert_eq!(
+        get_note(&fixture.target, &fixture.note_id).unwrap().body,
+        "local text",
+        "a refused Merge must not change the note"
+    );
+}

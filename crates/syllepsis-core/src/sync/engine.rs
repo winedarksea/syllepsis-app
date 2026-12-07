@@ -377,6 +377,7 @@ mod embedding_conflict;
 mod file_primitives;
 mod fingerprint_learning;
 mod index_publish;
+mod listed_remote_read;
 pub mod local_apply_gate;
 mod local_change_guard;
 mod note_merge;

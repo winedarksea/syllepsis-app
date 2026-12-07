@@ -47,8 +47,13 @@ struct VersionUpdateFixture {
 }
 
 fn version_update_fixture() -> VersionUpdateFixture {
+    version_update_fixture_with_v1_body("v1 body")
+}
+
+/// [`version_update_fixture`] with the pack's v1 note body chosen by the test.
+fn version_update_fixture_with_v1_body(v1_body: &str) -> VersionUpdateFixture {
     let (_source_dir, source) = book();
-    let note_id = add(&source, "Compost", "v1 body", &["garden"]);
+    let note_id = add(&source, "Compost", v1_body, &["garden"]);
     source
         .store
         .write_category(&Category::new("garden"))

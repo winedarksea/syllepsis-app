@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use super::deferral::DeferralReason;
 use super::local_apply_gate::LocalApplyOutcome;
-use super::sidecar_lineage::RemoteSidecarLookup;
+use super::sidecar_lineage::{LocalSidecar, RemoteSidecarLookup};
 use super::{push_once, SyncEngine, SyncReport};
 use crate::error::CoreResult;
 use crate::markdown::frontmatter;
@@ -82,6 +82,7 @@ impl SyncEngine {
         let sidecar_full = self.full_contained(&sidecar_rel)?;
         let backend = self.doc_backend_for(&note);
         let local = self.load_local_sidecar(&sidecar_full, backend)?;
+        let local_sidecar_is_unreadable = matches!(local, LocalSidecar::Unreadable);
         let remote_lookup = if Self::local_sidecar_needs_lineage_check(
             rel,
             &sidecar_rel,
@@ -94,10 +95,8 @@ impl SyncEngine {
             RemoteSidecarLookup::Unavailable
         };
         let doc_to_write = match remote_lookup {
-            RemoteSidecarLookup::ReadFailed => {
-                return Ok(SidecarReconcileOutcome::Deferred(
-                    DeferralReason::RemoteReadFailed,
-                ))
+            RemoteSidecarLookup::Deferred(reason) => {
+                return Ok(SidecarReconcileOutcome::Deferred(reason))
             }
             RemoteSidecarLookup::Trusted(remote) => self.reconcile_against_trusted_remote(
                 rel,
@@ -122,6 +121,9 @@ impl SyncEngine {
         let snapshot = doc.snapshot()?;
         Ok(
             match self.apply_local_if_unchanged(rel, Some(&markdown_hash), &mut || {
+                if local_sidecar_is_unreadable {
+                    self.keep_unreadable_sidecar_for_recovery(&sidecar_rel, &sidecar_full, &note)?;
+                }
                 write_atomic(&sidecar_full, &snapshot)
             })? {
                 LocalApplyOutcome::Applied => SidecarReconcileOutcome::Settled,

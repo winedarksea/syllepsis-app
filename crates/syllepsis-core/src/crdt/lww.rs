@@ -226,6 +226,10 @@ impl NoteCrdt for LwwTextDocument {
     fn shares_history_with(&self, _other_snapshot: &[u8]) -> CoreResult<bool> {
         Ok(true)
     }
+
+    fn shares_common_ops_with(&self, _other_snapshot: &[u8]) -> CoreResult<bool> {
+        Ok(true)
+    }
 }
 
 /// Factory for [`LwwTextDocument`]s.

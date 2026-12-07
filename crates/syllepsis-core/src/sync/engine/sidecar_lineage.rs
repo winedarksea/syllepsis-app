@@ -19,6 +19,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
+use super::deferral::DeferralReason;
 use super::note_merge::parse_note_bytes;
 use super::{push_once, SyncEngine, SyncReport};
 use crate::crdt::{CrdtBackend, NoteCrdt};
@@ -26,6 +27,8 @@ use crate::error::CoreResult;
 use crate::model::Note;
 use crate::sync::local_folder::content_revision;
 use crate::sync::state::SyncState;
+use crate::sync::trash::move_to_sync_trash;
+use chrono::Utc;
 
 /// The local sidecar as found on disk.
 pub(super) enum LocalSidecar {
@@ -51,8 +54,9 @@ pub(super) enum RemoteSidecarLookup {
     Trusted(TrustedRemoteSidecar),
     /// Not listed, the remote note does not parse, or the sidecar is not trustworthy.
     Unavailable,
-    /// A read failed: the path is deferred rather than decided on missing facts.
-    ReadFailed,
+    /// A read failed, or returned bytes other than the listed ones: the path is deferred rather
+    /// than decided on missing or unlisted facts.
+    Deferred(DeferralReason),
 }
 
 /// The history chosen by [`SyncEngine::resolve_sidecar_lineage`].
@@ -88,6 +92,32 @@ impl SyncEngine {
         })
     }
 
+    /// Move an unreadable local sidecar into this device's sync trash before a rebuilt or adopted
+    /// history replaces it: its bytes may be the only copy of history a recovery tool could still
+    /// salvage (see `app::commands::crdt_sidecar`). The trash is local-only (never planned by
+    /// sync) and expires after the book's deletion delay, so the copy does not outlive the
+    /// retention window that note deletion and lock hygiene rely on. Skipped for a PIN-locked
+    /// note: its unreadable sidecar is either a pre-lock plaintext Loro history (which locking
+    /// must not leave behind) or a register of the ciphertext the note file already holds. Run
+    /// inside the gated apply, immediately before the replacement is written.
+    pub(super) fn keep_unreadable_sidecar_for_recovery(
+        &self,
+        sidecar_rel: &str,
+        sidecar_full: &Path,
+        note: &Note,
+    ) -> CoreResult<()> {
+        if note.is_pin_locked() || !sidecar_full.exists() {
+            return Ok(());
+        }
+        let kept_at = move_to_sync_trash(&self.book_root, sidecar_full, sidecar_rel, Utc::now())?;
+        tracing::warn!(
+            sidecar = sidecar_rel,
+            kept_at = %kept_at.display(),
+            "unreadable CRDT sidecar moved to the sync trash before being replaced"
+        );
+        Ok(())
+    }
+
     /// Whether the sidecar pass must compare the local sidecar with the remote one. A sidecar
     /// unchanged since the last sync is the synced history itself; any other (missing, unreadable,
     /// rewritten since, or never synced) may be unrelated. Costs one remote read of the note and
@@ -110,8 +140,9 @@ impl SyncEngine {
         }
     }
 
-    /// Read the remote note and its sidecar, keeping the sidecar only if it is trusted (see
-    /// [`Self::trusted_remote_sidecar`]).
+    /// Read the remote note and its sidecar as listed, keeping the sidecar only if it is trusted
+    /// (see [`Self::trusted_remote_sidecar`]). Both reads are bound to the listing, which
+    /// [`Self::remote_is_known_ancestor`] decides from (see `listed_remote_read`).
     pub(super) fn lookup_trusted_remote_sidecar(
         &self,
         note_rel: &str,
@@ -119,15 +150,10 @@ impl SyncEngine {
         backend: &dyn CrdtBackend,
         remote_all: &BTreeMap<String, String>,
     ) -> RemoteSidecarLookup {
-        if !remote_all.contains_key(note_rel) {
-            return RemoteSidecarLookup::Unavailable;
-        }
-        let remote_note_bytes = match self.provider.get(note_rel) {
-            Ok(bytes) => bytes,
-            Err(error) => {
-                tracing::warn!(note = note_rel, %error, "cannot read the remote note to check its sidecar history");
-                return RemoteSidecarLookup::ReadFailed;
-            }
+        let remote_note_bytes = match self.get_as_listed(note_rel, remote_all) {
+            Ok(Some(bytes)) => bytes,
+            Ok(None) => return RemoteSidecarLookup::Unavailable,
+            Err(reason) => return RemoteSidecarLookup::Deferred(reason),
         };
         let Some(remote_note) = parse_note_bytes(&remote_note_bytes) else {
             return RemoteSidecarLookup::Unavailable;
@@ -138,10 +164,7 @@ impl SyncEngine {
                 snapshot,
             }),
             Ok(None) => RemoteSidecarLookup::Unavailable,
-            Err(error) => {
-                tracing::warn!(note = note_rel, %error, "cannot read the remote sidecar to check its history");
-                RemoteSidecarLookup::ReadFailed
-            }
+            Err(reason) => RemoteSidecarLookup::Deferred(reason),
         }
     }
 

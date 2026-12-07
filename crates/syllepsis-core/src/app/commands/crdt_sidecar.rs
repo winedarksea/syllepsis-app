@@ -9,7 +9,9 @@
 //!
 //! The bytes are left in place rather than moved aside: a moved copy would escape the PIN-lock
 //! sidecar hygiene (which replaces `_crdt/{ulid}.crdt` on every lock transition) and note deletion,
-//! keeping old plaintext history around.
+//! keeping old plaintext history around. The sync engine, which must replace such a sidecar to
+//! adopt or rebuild a history, moves it to the expiring, local-only sync trash first (see
+//! `keep_unreadable_sidecar_for_recovery` in `sync::engine::sidecar_lineage`).
 
 use std::io::ErrorKind;
 use std::path::Path;

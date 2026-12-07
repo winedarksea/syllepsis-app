@@ -138,12 +138,13 @@ pub(super) fn crdt_merge_body(
     let sidecar = layout::crdt_sidecar_path(&book.root, id);
     let current_note = book.store.read_note(id)?;
     // A missing or unreadable sidecar fails the merge: a text-rebuilt stand-in shares no history
-    // with the baseline, so the merge would duplicate text. So does one replaced since import.
+    // with the baseline, so the merge would duplicate text. So does one replaced since import,
+    // and any sidecar against an empty baseline (an empty pack body seeds no ops).
     if !sidecar.exists() {
         return Err(unavailable());
     }
     let mut current_doc = backend.load_document(&actor, &std::fs::read(&sidecar)?)?;
-    if !current_doc.shares_history_with(&decoded)? {
+    if !current_doc.shares_common_ops_with(&decoded)? {
         return Err(unavailable());
     }
     if current_doc.text() != current_note.body {

@@ -189,8 +189,9 @@ fn refuse_unindexed_note_file_for_id(book: &Book, id: &NoteId) -> CoreResult<()>
 }
 
 /// A 3-way merge needs a Loro ancestor snapshot for this note, Loro active now, and a live
-/// sidecar that shares history with that ancestor (a missing, unreadable or since-replaced one
-/// would make the merge duplicate text).
+/// sidecar that shares at least one op with that ancestor (a missing, unreadable or
+/// since-replaced one would make the merge duplicate text, and so would an empty ancestor, e.g.
+/// the seed of an empty pack body, which every history trivially "contains").
 pub(super) fn loro_merge_is_possible(
     book: &Book,
     manifest: &BookPackManifest,
@@ -236,5 +237,5 @@ fn live_sidecar_shares_history_with_baseline(
     let baseline_snapshot = base64::engine::general_purpose::STANDARD
         .decode(&baseline.base_crdt_snapshot_b64)
         .map_err(|error| CoreError::InvalidBook(format!("decode pack baseline: {error}")))?;
-    live_doc.shares_history_with(&baseline_snapshot)
+    live_doc.shares_common_ops_with(&baseline_snapshot)
 }

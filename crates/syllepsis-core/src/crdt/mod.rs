@@ -121,6 +121,11 @@ pub trait NoteCrdt: Send {
     /// together. Backends without op ids (LWW, a whole-body register) always merge cleanly.
     fn shares_history_with(&self, other_snapshot: &[u8]) -> CoreResult<bool>;
 
+    /// Like [`Self::shares_history_with`], but an empty `other_snapshot` never counts: at least
+    /// one op must be common. For a stored *ancestor* (a pack baseline) an empty history proves
+    /// nothing about descent, and a 3-way merge from it would concatenate two unrelated texts.
+    fn shares_common_ops_with(&self, other_snapshot: &[u8]) -> CoreResult<bool>;
+
     /// Serialize the document's current version vector as JSON. Backends that cannot produce
     /// incremental updates return a clear sync error.
     fn version_vector_json(&self) -> CoreResult<String> {
