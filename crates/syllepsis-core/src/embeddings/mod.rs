@@ -14,6 +14,7 @@ pub mod hashing;
 pub mod input;
 pub mod note;
 pub mod passage_set;
+pub mod passage_vectors;
 pub mod passages;
 pub mod pooling;
 pub mod provider;
@@ -32,12 +33,13 @@ pub use corpus_loader::{load_embedding_corpus, EmbeddingCoverage, LoadedEmbeddin
 pub use hashing::HashingEmbedder;
 pub use note::{
     category_vector, embed_note, embed_notes, note_has_embeddable_text, AwaitingEmbeddingReason,
-    CentroidSource, NoteEmbeddingStatus, NoteVectors, PassageVector,
+    CentroidSource, NoteEmbeddingStatus, NoteVectors,
 };
 pub use passage_set::build_passage_set;
+pub use passage_vectors::{PassageRef, PassageVectors};
 pub use passages::{segment_passages, PassageSpan};
 pub use provider::{EmbeddingProvider, ProviderInfo};
-pub use quantized::QuantizedEmbedding;
+pub use quantized::{QuantizedEmbedding, QuantizedView};
 pub use repository::{
     configured_model_fingerprint, generate_note_sidecar, note_embedding_is_stale,
     sidecar_preference_rank, stale_or_missing_note_ids,

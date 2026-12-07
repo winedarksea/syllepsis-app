@@ -449,6 +449,6 @@ pub use llm::{LlmCategoryReplyLimits, LlmConfig, LlmRouting, ModelRef};
 mod graph;
 pub use graph::GraphConfig;
 mod passages;
-pub use passages::{PassageConfig, MAX_STORED_PASSAGES_PER_NOTE};
+pub use passages::{PassageConfig, MAX_PASSAGE_WORDS_WITHIN_CONTEXT, MAX_STORED_PASSAGES_PER_NOTE};
 mod overlap;
 pub use overlap::OverlapConfig;

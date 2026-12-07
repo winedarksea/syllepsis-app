@@ -27,7 +27,7 @@ fn passage(byte_start: u32, byte_end: u32, values: [f32; DIMENSIONS]) -> StoredP
     StoredPassage {
         byte_start,
         byte_end,
-        text_hash: passage_text_hash("text"),
+        text_hash: passage_text_hash("book", "text"),
         vector: QuantizedEmbedding::quantize(&Embedding::new(values.to_vec())),
     }
 }

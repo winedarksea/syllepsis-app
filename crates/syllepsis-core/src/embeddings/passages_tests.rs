@@ -119,3 +119,41 @@ fn multibyte_text_maps_to_char_boundaries() {
         assert!(body.is_char_boundary(passage.byte_end));
     }
 }
+
+#[test]
+fn many_tiny_paragraphs_merge_down_to_the_cap_quickly() {
+    // 30k one-word paragraphs: enough to expose quadratic merging, few enough that 64
+    // passages stay under the context word ceiling.
+    let body = (0..30_000)
+        .map(|index| format!("w{index}"))
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    let started = std::time::Instant::now();
+    let passages = segment_passages(&body, &cfg(1, 20, 64));
+    assert_eq!(passages.len(), 64);
+    for pair in passages.windows(2) {
+        assert!(pair[0].byte_end <= pair[1].byte_start);
+    }
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(20),
+        "merging must not be quadratic"
+    );
+}
+
+#[test]
+fn no_merge_forms_a_passage_over_the_context_word_ceiling() {
+    let body = (0..5)
+        .map(|index| words(&format!("p{index}x"), 600))
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    let passages = segment_passages(&body, &cfg(1, 1_000, 2));
+    assert_eq!(
+        passages.len(),
+        5,
+        "1200-word merges would not fit the context"
+    );
+    let huge = words("w", 5_000);
+    for passage in segment_passages(&huge, &cfg(1, 50_000, 2)) {
+        assert!(passage.text.split_whitespace().count() <= MAX_PASSAGE_WORDS_WITHIN_CONTEXT);
+    }
+}

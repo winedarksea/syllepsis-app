@@ -2,7 +2,8 @@
 //! disjoint vocabularies and an in-memory corpus embedded with the hashing embedder.
 
 use crate::config::Config;
-use crate::embeddings::note::{CentroidSource, NoteEmbeddingStatus, NoteVectors, PassageVector};
+use crate::embeddings::note::{CentroidSource, NoteEmbeddingStatus, NoteVectors};
+use crate::embeddings::PassageVectors;
 use crate::embeddings::{segment_passages, EmbeddingProvider, HashingEmbedder, QuantizedEmbedding};
 use crate::model::{Note, ObjectType};
 use crate::search::semantic_corpus::SemanticCorpus;
@@ -51,21 +52,19 @@ pub(crate) fn test_note(title: &str, body: &str) -> Note {
 pub(crate) fn embedded_vectors(note: &Note, config: &Config) -> NoteVectors {
     let provider = HashingEmbedder::new(config.embedding.dimensions);
     let centroid = provider.embed(&note.body);
-    let passages = segment_passages(&note.body, &config.embedding.passages)
-        .into_iter()
-        .map(|span| PassageVector {
-            byte_start: span.byte_start as u32,
-            byte_end: span.byte_end as u32,
-            vector: QuantizedEmbedding::quantize(&provider.embed(&span.text)),
-        })
-        .collect();
+    let spans = segment_passages(&note.body, &config.embedding.passages);
+    let mut passages = PassageVectors::with_capacity(provider.dimensions(), spans.len());
+    for span in spans {
+        let vector = QuantizedEmbedding::quantize(&provider.embed(&span.text));
+        passages.push(span.byte_start as u32, span.byte_end as u32, vector.view());
+    }
     NoteVectors {
         note_id: note.id.clone(),
         centroid: centroid.clone(),
         parts: vec![centroid],
         summary: None,
         full_note: None,
-        passages: Some(passages),
+        passages: Some(std::sync::Arc::new(passages)),
         status: NoteEmbeddingStatus::Embedded {
             centroid_source: CentroidSource::FullNote,
             passages_fresh: true,

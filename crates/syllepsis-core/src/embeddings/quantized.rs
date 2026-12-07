@@ -51,6 +51,51 @@ impl QuantizedEmbedding {
         self.values.is_empty()
     }
 
+    pub fn view(&self) -> QuantizedView<'_> {
+        QuantizedView {
+            scale: self.scale,
+            values: &self.values,
+        }
+    }
+
+    pub fn dequantize(&self) -> Embedding {
+        self.view().dequantize()
+    }
+
+    /// See [`QuantizedView::dot`].
+    pub fn dot(&self, other: &QuantizedEmbedding) -> f32 {
+        self.view().dot(&other.view())
+    }
+
+    /// See [`QuantizedView::dot_embedding`].
+    pub fn dot_embedding(&self, other: &Embedding) -> f32 {
+        self.view().dot_embedding(other)
+    }
+}
+
+/// A borrowed quantized vector, e.g. one row of a note's passage arena.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct QuantizedView<'a> {
+    pub scale: f32,
+    pub values: &'a [i8],
+}
+
+impl QuantizedView<'_> {
+    pub fn len(&self) -> usize {
+        self.values.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.values.is_empty()
+    }
+
+    pub fn to_owned_embedding(&self) -> QuantizedEmbedding {
+        QuantizedEmbedding {
+            scale: self.scale,
+            values: self.values.into(),
+        }
+    }
+
     pub fn dequantize(&self) -> Embedding {
         Embedding::new(
             self.values
@@ -62,7 +107,7 @@ impl QuantizedEmbedding {
 
     /// Dot product with another quantized vector, accumulated in integers. For quantized unit
     /// vectors this approximates their cosine.
-    pub fn dot(&self, other: &QuantizedEmbedding) -> f32 {
+    pub fn dot(&self, other: &QuantizedView) -> f32 {
         let integer_dot: i32 = self
             .values
             .iter()

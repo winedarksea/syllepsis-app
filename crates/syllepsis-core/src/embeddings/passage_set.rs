@@ -15,11 +15,13 @@ use crate::model::Note;
 /// Segment `note.body` and embed the passages. `previous` is the note's existing compatible set:
 /// when it was cut from this very body it is returned as is, otherwise any passage whose text
 /// hash still matches keeps its stored vector, so an edit re-embeds only the paragraphs it
-/// touched. All new passages go to the provider in one call so it can batch them.
+/// touched. All new passages go to the provider in one call so it can batch them. `book_id` keys
+/// the passage text hashes (see [`passage_text_hash`]).
 pub fn build_passage_set(
     provider: &dyn EmbeddingProvider,
     note: &Note,
     cfg: &PassageConfig,
+    book_id: &str,
     previous: Option<&StoredPassageSet>,
 ) -> CoreResult<StoredPassageSet> {
     let body_hash = passage_body_hash(&note.body, cfg);
@@ -38,7 +40,7 @@ pub fn build_passage_set(
         .unwrap_or_default();
     let text_hashes: Vec<[u8; 32]> = spans
         .iter()
-        .map(|span| passage_text_hash(&span.text))
+        .map(|span| passage_text_hash(book_id, &span.text))
         .collect();
     let texts_to_embed: Vec<&str> = spans
         .iter()
@@ -122,6 +124,20 @@ mod tests {
         }
     }
 
+    const TEST_BOOK_ID: &str = "test-book";
+
+    #[test]
+    fn text_hashes_are_keyed_by_book() {
+        assert_ne!(
+            passage_text_hash("book-a", "same paragraph"),
+            passage_text_hash("book-b", "same paragraph")
+        );
+        assert_ne!(
+            passage_text_hash("book-a", "same paragraph"),
+            <[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(b"same paragraph"))
+        );
+    }
+
     fn cfg() -> PassageConfig {
         PassageConfig {
             min_passage_words: 1,
@@ -137,19 +153,21 @@ mod tests {
         };
         let mut note = Note::new(ObjectType::Note, "Title", "syllepsis_001");
         note.body = "kitchen wiring\n\ngarden roses\n\nattic insulation".into();
-        let first = build_passage_set(&provider, &note, &cfg(), None).unwrap();
+        let first = build_passage_set(&provider, &note, &cfg(), TEST_BOOK_ID, None).unwrap();
         assert_eq!(first.passages.len(), 3);
         assert_eq!(provider.embedded.lock().unwrap().len(), 3);
 
         note.body = "kitchen wiring\n\ngarden tulips\n\nattic insulation".into();
         provider.embedded.lock().unwrap().clear();
-        let second = build_passage_set(&provider, &note, &cfg(), Some(&first)).unwrap();
+        let second =
+            build_passage_set(&provider, &note, &cfg(), TEST_BOOK_ID, Some(&first)).unwrap();
         assert_eq!(*provider.embedded.lock().unwrap(), vec!["garden tulips"]);
         assert_eq!(second.passages[0].vector, first.passages[0].vector);
         assert_eq!(second.passages[2].vector, first.passages[2].vector);
 
         provider.embedded.lock().unwrap().clear();
-        let unchanged = build_passage_set(&provider, &note, &cfg(), Some(&second)).unwrap();
+        let unchanged =
+            build_passage_set(&provider, &note, &cfg(), TEST_BOOK_ID, Some(&second)).unwrap();
         assert_eq!(unchanged, second);
         assert!(provider.embedded.lock().unwrap().is_empty());
     }
@@ -159,7 +177,7 @@ mod tests {
         let provider = HashingEmbedder::new(16);
         let mut note = Note::new(ObjectType::Note, "Title", "syllepsis_001");
         note.body = "one short paragraph".into();
-        let set = build_passage_set(&provider, &note, &cfg(), None).unwrap();
+        let set = build_passage_set(&provider, &note, &cfg(), TEST_BOOK_ID, None).unwrap();
         assert!(set.passages.is_empty());
         assert_eq!(set.body_hash, passage_body_hash(&note.body, &cfg()));
     }

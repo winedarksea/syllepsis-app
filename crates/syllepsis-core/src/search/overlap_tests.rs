@@ -88,9 +88,8 @@ fn a_stale_out_of_range_or_mid_character_passage_is_dropped_not_sliced() {
         .position(|note| note.id == short.id)
         .unwrap();
     corpus_notes[short_index] = short.clone();
-    let passages = vectors[short_index].passages.as_mut().unwrap();
-    passages[0].byte_start = 1;
-    passages[0].byte_end = 10;
+    let passages = std::sync::Arc::make_mut(vectors[short_index].passages.as_mut().unwrap());
+    passages.set_range(0, 1, 10);
     let corpus = SemanticCorpus::new(corpus_notes, vectors);
     let shingles = shingles_for(&corpus, &config);
     let context = OverlapContext::new(&corpus, &shingles, &config.overlap);

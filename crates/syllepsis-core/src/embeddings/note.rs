@@ -10,7 +10,7 @@
 //!   category vector. It is the fresh full-note vector, else the fresh summary vector, so a
 //!   body-only edit keeps the note findable through its summary until it is re-embedded.
 //!
-//! A v2 sidecar also stores per-paragraph *passage* vectors ([`PassageVector`], int8). They are
+//! A v2 sidecar also stores per-paragraph *passage* vectors ([`PassageVectors`], int8). They are
 //! kept only while the stored passage set was cut from the note's current body, and are not
 //! parts: they serve passage-level overlap detection, not query ranking.
 //!
@@ -19,12 +19,14 @@
 //! [`embed_note`] is the in-memory path (tests, provider-built engines): header plus body chunks,
 //! averaged into the centroid.
 
+use std::sync::Arc;
+
 use serde::{Deserialize, Serialize};
 
 use crate::config::{EmbeddingConfig, PassageConfig};
 use crate::embeddings::chunk::chunk_text;
+use crate::embeddings::passage_vectors::PassageVectors;
 use crate::embeddings::provider::EmbeddingProvider;
-use crate::embeddings::quantized::QuantizedEmbedding;
 use crate::embeddings::sidecar::NoteEmbeddingSidecar;
 use crate::embeddings::vector::Embedding;
 use crate::id::NoteId;
@@ -72,15 +74,6 @@ pub fn note_has_embeddable_text(note: &Note) -> bool {
     !note.title.trim().is_empty() || !note.summary.trim().is_empty() || !note.body.trim().is_empty()
 }
 
-/// One stored passage vector whose passage set matches the current body. The range indexes the
-/// note body; the vector stays int8 so book-scale corpora hold every passage cheaply.
-#[derive(Debug, Clone, PartialEq)]
-pub struct PassageVector {
-    pub byte_start: u32,
-    pub byte_end: u32,
-    pub vector: QuantizedEmbedding,
-}
-
 /// The multi-resolution embedding of one note.
 #[derive(Debug, Clone)]
 pub struct NoteVectors {
@@ -93,8 +86,9 @@ pub struct NoteVectors {
     pub summary: Option<Embedding>,
     /// Fresh full-note vector, if any.
     pub full_note: Option<Embedding>,
-    /// Passage vectors, `Some` exactly when `status` has `passages_fresh`.
-    pub passages: Option<Vec<PassageVector>>,
+    /// Passage vectors, `Some` exactly when `status` has `passages_fresh`. Shared, so cloning
+    /// the note's vectors never copies the int8 arena.
+    pub passages: Option<Arc<PassageVectors>>,
     pub status: NoteEmbeddingStatus,
 }
 
@@ -171,14 +165,12 @@ impl NoteVectors {
             .as_ref()
             .filter(|_| sidecar.passage_set_is_fresh(note, passage_cfg))
             .map(|set| {
-                set.passages
-                    .iter()
-                    .map(|stored| PassageVector {
-                        byte_start: stored.byte_start,
-                        byte_end: stored.byte_end,
-                        vector: stored.vector.clone(),
-                    })
-                    .collect::<Vec<_>>()
+                let mut arena =
+                    PassageVectors::with_capacity(sidecar.model.dimensions, set.passages.len());
+                for stored in &set.passages {
+                    arena.push(stored.byte_start, stored.byte_end, stored.vector.view());
+                }
+                Arc::new(arena)
             });
         NoteVectors {
             note_id: note.id.clone(),

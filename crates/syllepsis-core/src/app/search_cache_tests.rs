@@ -243,7 +243,10 @@ fn cached_corpus_carries_passage_vectors_until_the_body_changes() {
     let snapshot = cache.engine(&book).unwrap();
     let corpus = snapshot.engine().semantic_corpus();
     let index = corpus.index_of(note.id.as_str()).unwrap();
-    assert_eq!(corpus.passages_of(index).map(<[_]>::len), Some(2));
+    assert_eq!(
+        corpus.passages_of(index).map(|passages| passages.len()),
+        Some(2)
+    );
 
     note.body.push_str(" more");
     book.save_note(&note).unwrap();

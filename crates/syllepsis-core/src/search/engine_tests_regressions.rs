@@ -30,7 +30,9 @@ fn vectors_for(note: &Note, vector: Embedding, stale: bool) -> NoteVectors {
         parts: vec![vector.clone()],
         summary: None,
         full_note: Some(vector),
-        passages: Some(Vec::new()),
+        passages: Some(std::sync::Arc::new(
+            crate::embeddings::PassageVectors::with_capacity(0, 0),
+        )),
         status: NoteEmbeddingStatus::Embedded {
             centroid_source: CentroidSource::FullNote,
             passages_fresh: true,

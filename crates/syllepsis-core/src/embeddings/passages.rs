@@ -9,7 +9,12 @@
 
 use std::ops::Range;
 
-use crate::config::PassageConfig;
+use std::cmp::Reverse;
+use std::collections::BinaryHeap;
+
+use crate::config::{
+    PassageConfig, MAX_PASSAGE_WORDS_WITHIN_CONTEXT, MAX_STORED_PASSAGES_PER_NOTE,
+};
 use crate::embeddings::chunk::chunk_word_ranges;
 use crate::markdown::dialect::comment_byte_ranges;
 
@@ -21,14 +26,21 @@ pub struct PassageSpan {
     pub text: String,
 }
 
-/// The passages of `body`, in order and disjoint. Empty when fewer than two passages result: a
-/// single passage would duplicate the full-note vector.
+/// The passages of `body`, in order and disjoint, none over
+/// [`MAX_PASSAGE_WORDS_WITHIN_CONTEXT`] words. Empty when fewer than two passages result (a single
+/// passage would duplicate the full-note vector), and for a body so long (roughly a million
+/// words) that even ceiling-sized passages exceed [`MAX_STORED_PASSAGES_PER_NOTE`]: such a note is
+/// compared by centroid and lexically only.
 pub fn segment_passages(body: &str, cfg: &PassageConfig) -> Vec<PassageSpan> {
     let visible = CommentFreeBody::new(body);
-    let mut units = split_long_units(&visible.text, paragraph_units(&visible.text), cfg);
+    // Clamped as well as validated: a hand-edited `_config.yaml` is not validated on open.
+    let max_words = cfg
+        .max_passage_words
+        .clamp(1, MAX_PASSAGE_WORDS_WITHIN_CONTEXT);
+    let mut units = split_long_units(&visible.text, paragraph_units(&visible.text), max_words);
     units = merge_short_units(units, cfg.min_passage_words);
-    merge_until_at_most(&mut units, cfg.max_passages_per_note.max(1));
-    if units.len() < 2 {
+    units = merge_until_at_most(units, cfg.max_passages_per_note.max(1));
+    if units.len() < 2 || units.len() > MAX_STORED_PASSAGES_PER_NOTE {
         return Vec::new();
     }
     units
@@ -132,8 +144,7 @@ fn trimmed_unit(text: &str, range: Range<usize>) -> Option<Unit> {
 
 /// Split each unit over `max_passage_words` into near-equal disjoint pieces. Equal sizing keeps a
 /// paragraph just over the limit from leaving a tiny tail that would only be merged back.
-fn split_long_units(text: &str, units: Vec<Unit>, cfg: &PassageConfig) -> Vec<Unit> {
-    let max_words = cfg.max_passage_words.max(1);
+fn split_long_units(text: &str, units: Vec<Unit>, max_words: usize) -> Vec<Unit> {
     let mut out = Vec::with_capacity(units.len());
     for unit in units {
         if unit.words <= max_words {
@@ -174,32 +185,82 @@ fn word_byte_ranges(slice: &str, base: usize) -> Vec<Range<usize>> {
 }
 
 /// Merge each unit under `min_words` into the following one; a short final unit joins the one
-/// before it.
+/// before it. A merge that would pass the context word ceiling is skipped.
 fn merge_short_units(units: Vec<Unit>, min_words: usize) -> Vec<Unit> {
+    let fits =
+        |left: &Unit, right: &Unit| left.words + right.words <= MAX_PASSAGE_WORDS_WITHIN_CONTEXT;
     let mut merged: Vec<Unit> = Vec::with_capacity(units.len());
     for unit in units {
         match merged.last_mut() {
-            Some(last) if last.words < min_words => join_into(last, &unit),
+            Some(last) if last.words < min_words && fits(last, &unit) => join_into(last, &unit),
             _ => merged.push(unit),
         }
     }
-    if merged.len() >= 2 && merged.last().is_some_and(|last| last.words < min_words) {
+    let short_tail = merged.len() >= 2
+        && merged.last().is_some_and(|last| last.words < min_words)
+        && fits(&merged[merged.len() - 2], &merged[merged.len() - 1]);
+    if short_tail {
         let last = merged.pop().expect("checked non-empty");
         join_into(merged.last_mut().expect("checked two units"), &last);
     }
     merged
 }
 
-/// Merge the adjacent pair with the fewest combined words until at most `limit` units remain,
-/// so the evenly sized passages survive and the cap only coarsens the smallest regions.
-fn merge_until_at_most(units: &mut Vec<Unit>, limit: usize) {
-    while units.len() > limit {
-        let smallest_pair = (0..units.len() - 1)
-            .min_by_key(|index| units[*index].words + units[*index + 1].words)
-            .expect("more than one unit");
-        let next = units.remove(smallest_pair + 1);
-        join_into(&mut units[smallest_pair], &next);
+/// Merge the adjacent pair with the fewest combined words (leftmost on a tie) until at most
+/// `limit` units remain, so evenly sized passages survive and the cap only coarsens the smallest
+/// regions. No merge passes the context word ceiling, so a very long note may keep more than
+/// `limit`. O(n log n): candidate pairs sit in a min-heap over a linked list of units, and a
+/// heap entry made obsolete by an earlier merge is recognized (its sum no longer matches,
+/// since word counts only grow) and skipped.
+fn merge_until_at_most(units: Vec<Unit>, limit: usize) -> Vec<Unit> {
+    let unit_count = units.len();
+    if unit_count <= limit {
+        return units;
     }
+    let mut slots: Vec<Option<Unit>> = units.into_iter().map(Some).collect();
+    let mut next: Vec<Option<usize>> = (0..unit_count)
+        .map(|index| (index + 1 < unit_count).then_some(index + 1))
+        .collect();
+    let mut previous: Vec<Option<usize>> =
+        (0..unit_count).map(|index| index.checked_sub(1)).collect();
+    let words =
+        |slots: &[Option<Unit>], index: usize| slots[index].as_ref().map_or(0, |unit| unit.words);
+    let mut candidate_pairs = BinaryHeap::new();
+    let offer = |heap: &mut BinaryHeap<Reverse<(usize, usize, usize)>>, combined, left, right| {
+        if combined <= MAX_PASSAGE_WORDS_WITHIN_CONTEXT {
+            heap.push(Reverse((combined, left, right)));
+        }
+    };
+    for left in 0..unit_count - 1 {
+        let combined = words(&slots, left) + words(&slots, left + 1);
+        offer(&mut candidate_pairs, combined, left, left + 1);
+    }
+    let mut remaining = unit_count;
+    while remaining > limit {
+        let Some(Reverse((combined, left, right))) = candidate_pairs.pop() else {
+            break;
+        };
+        let still_adjacent = slots[left].is_some() && next[left] == Some(right);
+        if !still_adjacent || words(&slots, left) + words(&slots, right) != combined {
+            continue;
+        }
+        let absorbed = slots[right].take().expect("adjacent unit exists");
+        join_into(slots[left].as_mut().expect("checked present"), &absorbed);
+        next[left] = next[right];
+        if let Some(after) = next[right] {
+            previous[after] = Some(left);
+        }
+        remaining -= 1;
+        if let Some(before) = previous[left] {
+            let combined = words(&slots, before) + words(&slots, left);
+            offer(&mut candidate_pairs, combined, before, left);
+        }
+        if let Some(after) = next[left] {
+            let combined = words(&slots, left) + words(&slots, after);
+            offer(&mut candidate_pairs, combined, left, after);
+        }
+    }
+    slots.into_iter().flatten().collect()
 }
 
 fn join_into(target: &mut Unit, following: &Unit) {

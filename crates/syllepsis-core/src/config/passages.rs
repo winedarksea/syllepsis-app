@@ -41,14 +41,25 @@ impl Default for PassageConfig {
     }
 }
 
-/// The sidecar decoder refuses more passages than this, so the setting cannot exceed it.
+/// The sidecar decoder refuses more passages than this. Segmentation may exceed
+/// `max_passages_per_note` (never this) rather than form a passage too long to embed whole.
 pub const MAX_STORED_PASSAGES_PER_NOTE: usize = 1_024;
 
+/// No passage is longer than this many words, whatever the merges: the bundled embedder reads
+/// 2048 tokens, and at a conservative 2 tokens per word (English averages ~1.3) plus the document
+/// prompt a 1000-word passage still fits, so its vector covers its whole byte range instead of
+/// a truncated head and tail.
+pub const MAX_PASSAGE_WORDS_WITHIN_CONTEXT: usize = 1_000;
+
 impl PassageConfig {
-    pub const MIN_PASSAGE_WORDS_RANGE: RangeInclusive<usize> = 1..=10_000;
-    pub const MAX_PASSAGE_WORDS_RANGE: RangeInclusive<usize> = 1..=10_000;
-    /// Fewer than two passages is never stored, so a limit of one would disable passages.
-    pub const MAX_PASSAGES_PER_NOTE_RANGE: RangeInclusive<usize> = 2..=MAX_STORED_PASSAGES_PER_NOTE;
+    pub const MIN_PASSAGE_WORDS_RANGE: RangeInclusive<usize> = 1..=MAX_PASSAGE_WORDS_WITHIN_CONTEXT;
+    /// Below ~20 words a split piece carries too little meaning, and a long note would explode
+    /// into thousands of fragments before the count cap merges them back.
+    pub const MAX_PASSAGE_WORDS_RANGE: RangeInclusive<usize> =
+        20..=MAX_PASSAGE_WORDS_WITHIN_CONTEXT;
+    /// Fewer than two passages is never stored, so a limit of one would disable passages. The top
+    /// bounds corpus memory: 256 passages of 256 int8 dimensions is ~68 KB per note.
+    pub const MAX_PASSAGES_PER_NOTE_RANGE: RangeInclusive<usize> = 2..=256;
     pub const PASSAGE_BATCH_SIZE_RANGE: RangeInclusive<usize> = 1..=256;
 
     pub fn validate(&self) -> Result<(), ConfigValidationError> {
@@ -62,6 +73,14 @@ impl PassageConfig {
             self.max_passage_words,
             &Self::MAX_PASSAGE_WORDS_RANGE,
         )?;
+        if self.min_passage_words > self.max_passage_words {
+            return Err(ConfigValidationError::OutOfRange {
+                setting: "embedding.passages.min_passage_words",
+                value: self.min_passage_words.to_string(),
+                minimum: Self::MIN_PASSAGE_WORDS_RANGE.start().to_string(),
+                maximum: self.max_passage_words.to_string(),
+            });
+        }
         require_within(
             "embedding.passages.max_passages_per_note",
             self.max_passages_per_note,
@@ -91,6 +110,27 @@ mod tests {
             error.contains("embedding.passages.max_passages_per_note"),
             "{error}"
         );
+    }
+
+    #[test]
+    fn word_ceiling_fits_the_default_embedder_context_at_two_tokens_per_word() {
+        let manifest = crate::onnx::manifest::builtin(crate::onnx::manifest::EMBEDDINGGEMMA_ID)
+            .expect("bundled embedder manifest");
+        let document_prompt_allowance = 32;
+        assert!(
+            MAX_PASSAGE_WORDS_WITHIN_CONTEXT * 2 + document_prompt_allowance
+                <= manifest.max_context_tokens
+        );
+        let too_long = PassageConfig {
+            max_passage_words: MAX_PASSAGE_WORDS_WITHIN_CONTEXT + 1,
+            ..PassageConfig::default()
+        };
+        assert!(too_long.validate().is_err());
+        let min_above_max = PassageConfig {
+            min_passage_words: 300,
+            ..PassageConfig::default()
+        };
+        assert!(min_above_max.validate().is_err());
     }
 
     #[test]

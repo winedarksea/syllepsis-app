@@ -15,15 +15,17 @@ use std::borrow::Cow;
 use std::collections::HashMap;
 
 use crate::config::OverlapConfig;
-use crate::embeddings::{NoteEmbeddingStatus, QuantizedEmbedding};
+use crate::embeddings::{NoteEmbeddingStatus, QuantizedEmbedding, QuantizedView};
 use crate::search::semantic_corpus::SemanticCorpus;
 use crate::search::shingles::ShingleIndex;
 
-/// A passage that can be compared: its byte range in the note body and its int8 vector.
+/// A passage that can be compared: its byte range in the note body and its int8 vector
+/// (borrowed from the note's passage arena, or owned for a centroid standing in for the body).
 pub struct ComparablePassage<'a> {
     pub byte_start: u32,
     pub byte_end: u32,
-    pub vector: Cow<'a, QuantizedEmbedding>,
+    scale: f32,
+    values: Cow<'a, [i8]>,
     /// Sum of squares of the prefilter dimensions, for the truncated cosine.
     prefix_norm_squared: i64,
 }
@@ -31,6 +33,13 @@ pub struct ComparablePassage<'a> {
 impl ComparablePassage<'_> {
     pub fn byte_len(&self) -> u32 {
         self.byte_end - self.byte_start
+    }
+
+    pub fn vector(&self) -> QuantizedView<'_> {
+        QuantizedView {
+            scale: self.scale,
+            values: &self.values,
+        }
     }
 }
 
@@ -128,9 +137,9 @@ impl<'a> OverlapContext<'a> {
             return 0.0;
         }
         let dimensions = self.prefilter_dimensions;
-        let integer_dot: i32 = left.vector.values[..dimensions.min(left.vector.len())]
+        let integer_dot: i32 = left.values[..dimensions.min(left.values.len())]
             .iter()
-            .zip(right.vector.values.iter())
+            .zip(right.values.iter())
             .map(|(left, right)| i32::from(*left) * i32::from(*right))
             .sum();
         integer_dot as f32
@@ -162,7 +171,8 @@ fn comparable_passages(
         return vec![comparable(
             0,
             body_len,
-            Cow::Owned(vector),
+            vector.scale,
+            Cow::Owned(vector.values.into_vec()),
             prefilter_dimensions,
         )];
     }
@@ -188,7 +198,8 @@ fn comparable_passages(
             comparable(
                 passage.byte_start,
                 passage.byte_end,
-                Cow::Borrowed(&passage.vector),
+                passage.vector.scale,
+                Cow::Borrowed(passage.vector.values),
                 prefilter_dimensions,
             )
         })
@@ -198,17 +209,19 @@ fn comparable_passages(
 fn comparable(
     byte_start: u32,
     byte_end: u32,
-    vector: Cow<'_, QuantizedEmbedding>,
+    scale: f32,
+    values: Cow<'_, [i8]>,
     prefilter_dimensions: usize,
 ) -> ComparablePassage<'_> {
-    let prefix_norm_squared = vector.values[..prefilter_dimensions.min(vector.len())]
+    let prefix_norm_squared = values[..prefilter_dimensions.min(values.len())]
         .iter()
         .map(|value| i64::from(*value) * i64::from(*value))
         .sum();
     ComparablePassage {
         byte_start,
         byte_end,
-        vector,
+        scale,
+        values,
         prefix_norm_squared,
     }
 }

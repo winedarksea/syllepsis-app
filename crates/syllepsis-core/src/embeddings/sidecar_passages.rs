@@ -25,8 +25,8 @@ const PASSAGE_FIXED_BYTES: usize = 4 + 4 + 32 + 4 + 4;
 pub struct StoredPassage {
     pub byte_start: u32,
     pub byte_end: u32,
-    /// SHA-256 of the embedded (comment-free) passage text, so an unchanged paragraph keeps its
-    /// vector across edits elsewhere in the note.
+    /// [`passage_text_hash`] of the embedded (comment-free) passage text, so an unchanged
+    /// paragraph keeps its vector across edits elsewhere in the note.
     pub text_hash: [u8; 32],
     pub vector: QuantizedEmbedding,
 }
@@ -56,8 +56,25 @@ pub fn passage_body_hash(body: &str, cfg: &PassageConfig) -> [u8; 32] {
     hasher.finalize().into()
 }
 
-pub fn passage_text_hash(text: &str) -> [u8; 32] {
-    Sha256::digest(text.as_bytes()).into()
+/// Domain tag so a passage hash can never equal any other hash the book stores.
+const PASSAGE_TEXT_HASH_DOMAIN: &[u8] = b"syllepsis-passage-text-v1";
+
+/// SHA-256 over a domain tag, the book id and the passage text (length-prefixed).
+///
+/// Keyed by the book id, not a secret: the id is synced in `_book.md`, so every device derives
+/// the same hash and passage reuse keeps working across devices. That stops a precomputed or
+/// cross-book dictionary of paragraph hashes, but someone holding the whole book folder can still
+/// test a guessed paragraph (as they can a guessed whole note against the full-note source hash,
+/// and as they can simply read the Markdown). A real secret exists only once a PIN is set and
+/// would orphan every hash when the PIN changes, so it is not used here.
+pub fn passage_text_hash(book_id: &str, text: &str) -> [u8; 32] {
+    let mut hasher = Sha256::new();
+    hasher.update(PASSAGE_TEXT_HASH_DOMAIN);
+    for field in [book_id.as_bytes(), text.as_bytes()] {
+        hasher.update((field.len() as u64).to_le_bytes());
+        hasher.update(field);
+    }
+    hasher.finalize().into()
 }
 
 pub(super) fn validate_passage_set(set: &StoredPassageSet, dimensions: usize) -> CoreResult<()> {

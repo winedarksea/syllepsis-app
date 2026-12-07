@@ -258,7 +258,7 @@ fn passage_similarities(context: &OverlapContext, query: usize, candidate: usize
         .map(|query_passage| {
             context.passages[candidate]
                 .iter()
-                .map(|candidate_passage| query_passage.vector.dot(&candidate_passage.vector))
+                .map(|candidate_passage| query_passage.vector().dot(&candidate_passage.vector()))
                 .collect()
         })
         .collect()

@@ -29,8 +29,14 @@ fn sidecar_fingerprint() -> crate::embeddings::EmbeddingModelFingerprint {
 }
 
 fn embedded_sidecar(note: &Note) -> NoteEmbeddingSidecar {
-    let passage_set =
-        build_passage_set(&HashingEmbedder::new(2), note, &passage_cfg(), None).unwrap();
+    let passage_set = build_passage_set(
+        &HashingEmbedder::new(2),
+        note,
+        &passage_cfg(),
+        "test-book",
+        None,
+    )
+    .unwrap();
     NoteEmbeddingSidecar::new(
         note,
         sidecar_fingerprint(),
@@ -128,8 +134,9 @@ fn passages_are_carried_while_the_body_matches_and_dropped_after_an_edit() {
         .as_ref()
         .expect("passage set matches the body");
     assert_eq!(passages.len(), 2);
+    let second = passages.get(1).unwrap();
     assert_eq!(
-        &n.body[passages[1].byte_start as usize..passages[1].byte_end as usize],
+        &n.body[second.byte_start as usize..second.byte_end as usize],
         "garden roses soil"
     );
     assert!(matches!(

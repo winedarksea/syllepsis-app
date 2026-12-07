@@ -85,6 +85,7 @@ pub fn generate_note_sidecar(
         provider,
         note,
         &book.config.embedding.passages,
+        &book.metadata.book_id,
         existing
             .as_ref()
             .and_then(|sidecar| sidecar.passage_set.as_ref()),
@@ -207,8 +208,14 @@ pub(crate) fn write_test_sidecars(book: &Book, notes: &[Note]) {
     let provider = HashingEmbedder::new(fingerprint.dimensions);
     for note in notes {
         let (summary, full_note) = provider.embed_note_fields(note).unwrap();
-        let passage_set =
-            build_passage_set(&provider, note, &book.config.embedding.passages, None).unwrap();
+        let passage_set = build_passage_set(
+            &provider,
+            note,
+            &book.config.embedding.passages,
+            &book.metadata.book_id,
+            None,
+        )
+        .unwrap();
         let sidecar = NoteEmbeddingSidecar::new(note, fingerprint.clone(), summary, full_note)
             .with_passage_set(passage_set);
         write_sidecar_atomic(

@@ -205,7 +205,13 @@ mod tests {
         write_test_sidecars(&book, std::slice::from_ref(&note));
         let loaded = load_embedding_corpus(&book, std::slice::from_ref(&note)).unwrap();
         assert_eq!(loaded.coverage.fresh_notes, 1);
-        assert_eq!(loaded.vectors[0].passages.as_ref().map(Vec::len), Some(2));
+        assert_eq!(
+            loaded.vectors[0]
+                .passages
+                .as_ref()
+                .map(|passages| passages.len()),
+            Some(2)
+        );
 
         note.summary = "a changed summary".into();
         note.body.push_str(" edited");
