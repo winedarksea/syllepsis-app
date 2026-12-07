@@ -7,9 +7,10 @@ use std::{
 };
 
 use syllepsis_core::onnx::manifest::LEGACY_EMBEDDINGGEMMA_300M_ID;
+use syllepsis_core::onnx::verify::verify_file;
 use syllepsis_core::onnx::{
-    builtin, download_missing, HttpModelFetcher, ModelCache, ModelManifest, BUNDLED_LLM_ID,
-    EMBEDDINGGEMMA_ID,
+    builtin, download_missing, FileIntegrity, HttpModelFetcher, ModelCache, ModelManifest,
+    BUNDLED_LLM_ID, EMBEDDINGGEMMA_ID,
 };
 use syllepsis_core::storage::layout;
 use tauri::{AppHandle, Manager};
@@ -210,7 +211,10 @@ fn extract_bundled_model_archive(
                     model_file.file_name()
                 ));
             }
-            temporary_paths.push((temporary_path, destination_path));
+            temporary_paths.push((temporary_path.clone(), destination_path));
+            // Hash before the rename so a tampered or corrupted archive entry can never become a
+            // cache that looks complete. The temp file is also removed by the cleanup below.
+            verify_extracted_file(&temporary_path, model_file)?;
         }
 
         if temporary_paths.len() != manifest.files.len() {
@@ -233,6 +237,26 @@ fn extract_bundled_model_archive(
         }
     }
     result
+}
+
+/// Check an extracted file against its manifest sha256. On a mismatch the file is deleted and an
+/// error returned; a manifest entry with no pinned hash is accepted (nothing to compare).
+fn verify_extracted_file(
+    extracted_path: &Path,
+    model_file: &syllepsis_core::onnx::ModelFile,
+) -> Result<(), String> {
+    let integrity = verify_file(extracted_path, model_file.sha256.as_deref())
+        .map_err(|error| format!("hash {}: {error}", model_file.file_name()))?;
+    match integrity {
+        FileIntegrity::Verified | FileIntegrity::Unverified => Ok(()),
+        FileIntegrity::Mismatch { expected, actual } => {
+            let _ = std::fs::remove_file(extracted_path);
+            Err(format!(
+                "bundled archive entry {} failed sha256 verification (expected {expected}, got {actual})",
+                model_file.file_name()
+            ))
+        }
+    }
 }
 
 fn archive_entry_matches_model_file(
@@ -348,6 +372,74 @@ mod tests {
         extract_bundled_model_archive(&archive_path, &destination, &manifest).unwrap();
 
         assert!(destination.is_cached(&manifest));
+    }
+
+    /// sha256 of the bytes `data`.
+    const SHA256_OF_DATA: &str = "3a6eb0790f39ac87c94f3856b2dd2c5d110e6811602261a9a923d3bb23adc8b7";
+
+    /// Write a one-file `models.tar.xz` holding `data` and return a manifest pinning `sha256`.
+    fn single_file_archive_and_manifest(archive_path: &Path, sha256: &str) -> ModelManifest {
+        let mut manifest = embedding_manifest().unwrap();
+        manifest.files = vec![ModelFile {
+            repo_path: "model.bin".into(),
+            role: FileRole::Weights,
+            sha256: Some(sha256.to_string()),
+            size_bytes: Some(4),
+        }];
+        let encoder = xz2::write::XzEncoder::new(File::create(archive_path).unwrap(), 6);
+        let mut archive = tar::Builder::new(encoder);
+        let mut header = tar::Header::new_gnu();
+        header.set_size(4);
+        header.set_mode(0o600);
+        header.set_cksum();
+        archive
+            .append_data(
+                &mut header,
+                format!("./{}/model.bin", manifest.id),
+                &b"data"[..],
+            )
+            .unwrap();
+        let mut encoder = archive.into_inner().unwrap();
+        encoder.flush().unwrap();
+        encoder.finish().unwrap();
+        manifest
+    }
+
+    #[test]
+    fn bundled_archive_with_a_matching_sha256_installs() {
+        let archive_directory = tempfile::tempdir().unwrap();
+        let destination_directory = tempfile::tempdir().unwrap();
+        let archive_path = archive_directory.path().join("models.tar.xz");
+        let manifest = single_file_archive_and_manifest(&archive_path, SHA256_OF_DATA);
+        let destination = ModelCache::new(destination_directory.path());
+
+        extract_bundled_model_archive(&archive_path, &destination, &manifest).unwrap();
+
+        assert!(destination.is_cached(&manifest));
+    }
+
+    #[test]
+    fn bundled_archive_with_a_mismatched_sha256_is_rejected_and_leaves_no_files() {
+        let archive_directory = tempfile::tempdir().unwrap();
+        let destination_directory = tempfile::tempdir().unwrap();
+        let archive_path = archive_directory.path().join("models.tar.xz");
+        let manifest = single_file_archive_and_manifest(&archive_path, &"0".repeat(64));
+        let destination = ModelCache::new(destination_directory.path());
+
+        let error = extract_bundled_model_archive(&archive_path, &destination, &manifest)
+            .expect_err("a hash mismatch must fail the extraction");
+
+        assert!(error.contains("sha256"), "{error}");
+        assert!(!destination.is_cached(&manifest));
+        let model_directory = destination.model_dir(&manifest);
+        let leftovers: Vec<_> = std::fs::read_dir(&model_directory)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        assert!(
+            leftovers.is_empty(),
+            "extracted file left behind: {leftovers:?}"
+        );
     }
 
     #[test]

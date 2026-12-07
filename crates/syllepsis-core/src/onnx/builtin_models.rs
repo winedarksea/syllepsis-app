@@ -109,7 +109,9 @@ pub(super) fn gemma_4_e2b() -> ModelManifest {
         id: BUNDLED_LLM_ID.to_string(),
         display_name: "Gemma 4 E2B".to_string(),
         repo: "onnx-community/gemma-4-E2B-it-qat-mobile-ONNX".to_string(),
-        revision: "main".to_string(),
+        // Pinned: every file hash below matches this commit exactly. `main` has since moved on
+        // (tokenizer_config.json changed), which would fail hash verification.
+        revision: "5cd5514efd375abf2801c856a3936b259cc00133".to_string(),
         kind: ModelKind::Llm,
         quantization: Quantization::Q2F16,
         files: vec![
