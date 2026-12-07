@@ -1,8 +1,10 @@
+import { useState } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FlexDate, NoteDto, NoteStatus } from '../types';
 import { MetaPanel } from './MetaPanel';
 import { placementApi } from '../lib/placementApi';
+import { applyPersistedPlacement, type PersistedPlacement } from './persistedPlacement';
 
 vi.mock('../lib/api', () => ({
   api: {
@@ -109,9 +111,9 @@ describe('MetaPanel position placement', () => {
       warnings: [],
     });
     const onChange = vi.fn();
-    const onPersistedChange = vi.fn();
+    const onPersistedPlacement = vi.fn();
     const saveBeforeLockChange = vi.fn(async () => true);
-    renderMetaPanel({ note, onChange, onPersistedChange, saveBeforeLockChange, allNotes: [note, untitled] });
+    renderMetaPanel({ note, onChange, onPersistedPlacement, saveBeforeLockChange, allNotes: [note, untitled] });
 
     openPositionSection();
     await waitFor(() => expect(placementApi.placementSuggestions).toHaveBeenCalledWith(['note-1']));
@@ -119,12 +121,14 @@ describe('MetaPanel position placement', () => {
     await act(async () => {});
     fireEvent.change(screen.getByLabelText('Position'), { target: { value: 'note' } });
 
-    await waitFor(() => expect(onPersistedChange).toHaveBeenCalled());
+    await waitFor(() => expect(onPersistedPlacement).toHaveBeenCalled());
     expect(saveBeforeLockChange).toHaveBeenCalled();
     expect(placementApi.insertNoteAfter).toHaveBeenCalledWith('note-1', 'anchor', 'new_paragraph');
-    const persisted = onPersistedChange.mock.calls[0][0] as NoteDto;
-    expect(persisted.prior).toEqual({ target: { note: 'anchor' }, kind: 'new_paragraph' });
-    expect(persisted.body).toBe('Body');
+    // Only the placement: the server copy's text never reaches the editor.
+    expect(onPersistedPlacement).toHaveBeenCalledWith({
+      prior: { target: { note: 'anchor' }, kind: 'new_paragraph' },
+      updated: '2026-06-01T00:00:00Z',
+    });
     expect(onChange).not.toHaveBeenCalled();
   });
 
@@ -161,6 +165,78 @@ describe('MetaPanel position placement', () => {
   });
 });
 
+describe('MetaPanel placement keeps the editor text current', () => {
+  beforeEach(() => {
+    vi.useRealTimers();
+    vi.mocked(placementApi.placementSuggestions).mockReset();
+    vi.mocked(placementApi.placementSuggestions).mockResolvedValue([]);
+    vi.mocked(placementApi.insertNoteAfter).mockReset();
+  });
+
+  it('keeps the body the pre-placement save wrote, so the next save baseline is current', async () => {
+    const anchorNote = { ...noteDto(), id: 'anchor', title: 'Anchor', sorted: true };
+    vi.mocked(placementApi.insertNoteAfter).mockResolvedValue({
+      note: {
+        ...noteDto(),
+        body: 'stale server copy',
+        sorted: true,
+        prior: { target: { note: 'anchor' }, kind: 'new_paragraph' },
+        metadata: { ...noteDto().metadata, dates: { ...noteDto().metadata.dates, updated: '2026-07-01T00:00:00Z' } },
+      },
+      repositioned_note_ids: [],
+      warnings: [],
+    });
+    let editorNote: NoteDto = noteDto();
+    // Stands in for the Editor: its note is the save baseline, replaced by each save.
+    function EditorHarness() {
+      const [note, setNote] = useState<NoteDto>(noteDto());
+      editorNote = note;
+      return (
+        <MetaPanel
+          note={note}
+          categories={[]}
+          allNotes={[note, anchorNote]}
+          embeddingDetails={null}
+          onChange={vi.fn()}
+          onPersistedChange={setNote}
+          onPersistedPlacement={(placement) => setNote((current) => applyPersistedPlacement(current, placement))}
+          saveBeforeLockChange={async () => {
+            setNote((current) => ({ ...current, body: 'saved body' }));
+            return true;
+          }}
+        />
+      );
+    }
+    render(<EditorHarness />);
+
+    openPositionSection();
+    await act(async () => {});
+    fireEvent.change(screen.getByLabelText('Position'), { target: { value: 'note' } });
+    fireEvent.change(screen.getByLabelText('After note'), { target: { value: 'anchor' } });
+
+    await waitFor(() => expect(editorNote.prior).toEqual({ target: { note: 'anchor' }, kind: 'new_paragraph' }));
+    expect(editorNote.body).toBe('saved body');
+    expect(editorNote.metadata.dates.updated).toBe('2026-07-01T00:00:00Z');
+  });
+
+  it('does not offer the note\'s own descendants after it', async () => {
+    const note = noteDto();
+    const child = { ...noteDto(), id: 'child', title: 'Child', prior: { target: { note: 'note-1' }, kind: 'new_paragraph' as const } };
+    const grandchild = { ...noteDto(), id: 'grandchild', title: 'Grandchild', prior: { target: { note: 'child' }, kind: 'new_paragraph' as const } };
+    const unrelated = { ...noteDto(), id: 'unrelated', title: 'Unrelated' };
+    renderMetaPanel({ note, allNotes: [note, child, grandchild, unrelated] });
+
+    openPositionSection();
+    await act(async () => {});
+    fireEvent.change(screen.getByLabelText('Position'), { target: { value: 'note' } });
+
+    const picker = screen.getByLabelText('After note');
+    expect(within(picker).getByText('Unrelated')).toBeTruthy();
+    expect(within(picker).queryByText('Child')).toBeNull();
+    expect(within(picker).queryByText('Grandchild')).toBeNull();
+  });
+});
+
 function openPositionSection() {
   fireEvent.click(screen.getByRole('button', { name: /details & metadata/i }));
   fireEvent.click(screen.getByRole('button', { name: /position/i }));
@@ -170,12 +246,14 @@ function renderMetaPanel({
   note = noteDto(),
   onChange = vi.fn(),
   onPersistedChange = vi.fn(),
+  onPersistedPlacement = vi.fn(),
   saveBeforeLockChange = async () => true,
   allNotes = [],
 }: {
   note?: NoteDto;
   onChange?: (next: NoteDto) => void;
   onPersistedChange?: (next: NoteDto) => void;
+  onPersistedPlacement?: (placement: PersistedPlacement) => void;
   saveBeforeLockChange?: () => Promise<boolean>;
   allNotes?: NoteDto[];
 } = {}) {
@@ -187,6 +265,7 @@ function renderMetaPanel({
       embeddingDetails={null}
       onChange={onChange}
       onPersistedChange={onPersistedChange}
+      onPersistedPlacement={onPersistedPlacement}
       saveBeforeLockChange={saveBeforeLockChange}
     />,
   );

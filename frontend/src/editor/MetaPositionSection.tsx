@@ -1,17 +1,19 @@
 // Position accordion section of MetaPanel: unsorted / under a category / after a note.
 // "After note" placement goes through the server's insert_note_after (it also moves the anchor's
 // former successors to follow this note), so the editor's unsaved text is saved first and the
-// placed `prior` comes back like a lock change. Category placement and the join kind stay ordinary
-// field edits saved with the note.
+// placed `prior` is applied to the editor's current note (onPersistedPlacement). Category
+// placement and the join kind stay ordinary field edits saved with the note.
 
 import { useEffect, useMemo, useState } from 'react';
 import { humanize, displayTitle } from '../lib/utils';
 import { placementApi } from '../lib/placementApi';
 import { anchorLabel } from '../lib/placementLabels';
+import { descendantNoteIds } from '../lib/noteDescendants';
 import { SectionHead } from './MetaPanelParts';
 import { PRIOR_KINDS } from './metaPanelOptions';
 import type { Category, NoteDto, PriorKind, PriorRef } from '../types';
 import type { PlacementSuggestions } from '../types/placement';
+import type { PersistedPlacement } from './persistedPlacement';
 
 type PriorMode = 'none' | 'category' | 'note';
 
@@ -22,13 +24,13 @@ interface MetaPositionSectionProps {
   isOpen: boolean;
   onToggle: () => void;
   patch: (partial: Partial<NoteDto>) => void;
-  onPersistedChange: (persisted: NoteDto) => void;
+  onPersistedPlacement: (placement: PersistedPlacement) => void;
   /** Saves the editor's unsaved text; resolves false (and nothing is placed) if that fails. */
   saveBeforePlacement: () => Promise<boolean>;
 }
 
 export function MetaPositionSection({
-  note, categories, otherNotes, isOpen, onToggle, patch, onPersistedChange, saveBeforePlacement,
+  note, categories, otherNotes, isOpen, onToggle, patch, onPersistedPlacement, saveBeforePlacement,
 }: MetaPositionSectionProps) {
   const [suggestions, setSuggestions] = useState<PlacementSuggestions | null>(null);
   // "After note" picked but no target yet: the note stays unplaced until one is chosen.
@@ -49,12 +51,13 @@ export function MetaPositionSection({
   }, [wantsSuggestions, note.id]);
 
   const anchors = suggestions?.anchors ?? [];
-  const sortedOtherNotes = useMemo(
-    () => otherNotes
+  const sortedOtherNotes = useMemo(() => {
+    const descendants = descendantNoteIds(note.id, otherNotes);
+    return otherNotes
+      .filter((n) => !descendants.has(n.id))
       .map((n) => ({ id: n.id, label: displayTitle(n.title, n.summary, n.body) }))
-      .sort((a, b) => a.label.localeCompare(b.label)),
-    [otherNotes],
-  );
+      .sort((a, b) => a.label.localeCompare(b.label));
+  }, [note.id, otherNotes]);
 
   const storedMode: PriorMode =
     !note.prior ? 'none' : 'category' in note.prior.target ? 'category' : 'note';
@@ -70,16 +73,9 @@ export function MetaPositionSection({
       if (!(await saveBeforePlacement())) return;
       const kind: PriorKind = note.prior?.kind ?? 'new_paragraph';
       const result = await placementApi.insertNoteAfter(note.id, afterId, kind);
-      // Only the placement is taken from the server copy: the editor keeps its own text (a
-      // PIN-locked note's stored body is ciphertext).
-      onPersistedChange({
-        ...note,
-        prior: result.note.prior,
-        metadata: {
-          ...note.metadata,
-          dates: { ...note.metadata.dates, updated: result.note.metadata.dates.updated },
-        },
-      });
+      // Only the placement is taken from the server copy. The editor applies it to its current
+      // note: `note` here predates the save above, and its body would be a stale save baseline.
+      onPersistedPlacement({ prior: result.note.prior, updated: result.note.metadata.dates.updated });
       setPlacementWarnings(result.warnings);
       setChoosingNoteTarget(false);
     } catch (e) {

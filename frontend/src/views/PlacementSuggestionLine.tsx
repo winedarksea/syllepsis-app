@@ -14,7 +14,9 @@ const ACCEPTED_PLACEMENT_JOIN: PriorKind = 'new_paragraph';
 interface Props {
   noteId: string;
   suggestion: PlacementSuggestions;
-  onAccepted: (updated: NoteDto, warnings: string[]) => void;
+  /** The note was placed and/or tagged. `notices` are successor warnings and a failed tagging
+   * after a successful placement (the card leaves the Unsorted list, so the queue shows them). */
+  onAccepted: (updated: NoteDto, notices: string[]) => void;
 }
 
 export function PlacementSuggestionLine({ noteId, suggestion, onAccepted }: Props) {
@@ -29,16 +31,25 @@ export function PlacementSuggestionLine({ noteId, suggestion, onAccepted }: Prop
     setAccepting(true);
     setAcceptError(null);
     try {
-      let updated: NoteDto | null = null;
-      let warnings: string[] = [];
-      if (anchor) {
-        const placed = await placementApi.insertNoteAfter(noteId, anchor.note_id, ACCEPTED_PLACEMENT_JOIN);
-        updated = placed.note;
-        warnings = placed.warnings;
+      if (!anchor) {
+        onAccepted(await placementApi.addNoteCategory(noteId, category!.name), []);
+        return;
       }
-      // Reads the note from disk, so it already carries the placement above.
-      if (category) updated = await placementApi.addNoteCategory(noteId, category.name);
-      if (updated) onAccepted(updated, warnings);
+      const placed = await placementApi.insertNoteAfter(noteId, anchor.note_id, ACCEPTED_PLACEMENT_JOIN);
+      if (!category) {
+        onAccepted(placed.note, placed.warnings);
+        return;
+      }
+      // The placement is saved whatever happens next, so it is always reported.
+      try {
+        // Reads the note from disk, so it already carries the placement above.
+        onAccepted(await placementApi.addNoteCategory(noteId, category.name), placed.warnings);
+      } catch (e) {
+        onAccepted(placed.note, [
+          ...placed.warnings,
+          `Placed, but #${category.name} could not be added: ${String(e)}`,
+        ]);
+      }
     } catch (e) {
       setAcceptError(String(e));
     } finally {

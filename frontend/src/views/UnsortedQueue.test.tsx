@@ -6,6 +6,7 @@ import { placementApi } from '../lib/placementApi';
 import { useStore } from '../lib/store';
 import type { ClassificationKind, NoteDto } from '../types';
 import { UnsortedQueue } from './UnsortedQueue';
+import { PLACEMENT_SUGGESTION_RETRY_DELAY_MS } from './usePlacementSuggestions';
 
 vi.mock('../lib/api', () => ({
   api: {
@@ -210,6 +211,50 @@ describe('UnsortedQueue placement suggestions', () => {
     expect(placementApi.addNoteCategory).toHaveBeenCalledWith('capture', 'plumbing');
     expect(useStore.getState().editingNoteId).toBeNull();
     await waitFor(() => expect(useStore.getState().unsortedCount).toBe(1));
+  });
+});
+
+describe('UnsortedQueue placement accept failures', () => {
+  it('reports a saved placement even when adding the category fails', async () => {
+    const capture = noteDto({ id: 'capture', title: 'Capture', sorted: false });
+    mockNotes({ activeNotes: [capture], activeUnsortedNotes: [capture] });
+    vi.mocked(placementApi.placementSuggestions).mockResolvedValue([{
+      note_id: 'capture',
+      anchors: [{
+        note_id: 'anchor', title: 'Sink', summary: '', body_first_line: '', chapter_path: [], similarity: 0.8,
+      }],
+      category: { name: 'plumbing', heading: 'Plumbing', similarity: 0.7 },
+    }]);
+    vi.mocked(placementApi.insertNoteAfter).mockResolvedValue({
+      note: { ...capture, sorted: true }, repositioned_note_ids: [], warnings: [],
+    });
+    vi.mocked(placementApi.addNoteCategory).mockRejectedValue('disk full');
+
+    render(<UnsortedQueue />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Accept' }));
+
+    expect(await screen.findByText('Placed, but #plumbing could not be added: disk full')).toBeTruthy();
+    expect(screen.queryByText('Capture')).toBeNull();
+  });
+
+  it('retries a failed suggestions page once after a delay', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const capture = noteDto({ id: 'capture', title: 'Capture', sorted: false });
+      mockNotes({ activeNotes: [capture], activeUnsortedNotes: [capture] });
+      vi.mocked(placementApi.placementSuggestions)
+        .mockRejectedValueOnce('busy')
+        .mockResolvedValueOnce([{ note_id: 'capture', anchors: [], category: { name: 'p', heading: 'Plumbing', similarity: 0.7 } }]);
+
+      render(<UnsortedQueue />);
+      await waitFor(() => expect(placementApi.placementSuggestions).toHaveBeenCalledTimes(1));
+      await act(async () => { vi.advanceTimersByTime(PLACEMENT_SUGGESTION_RETRY_DELAY_MS); });
+
+      expect(await screen.findByText('Suggested: category Plumbing')).toBeTruthy();
+      expect(placementApi.placementSuggestions).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

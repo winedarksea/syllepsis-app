@@ -12,6 +12,7 @@ import { WorldLocationHelper } from '../components/WorldLocationHelper';
 import { LockModeControl } from './LockModeControl';
 import { MetaPrivacySection } from './MetaPrivacySection';
 import { MetaPositionSection } from './MetaPositionSection';
+import type { PersistedPlacement } from './persistedPlacement';
 import { AdvancedContent, DateField, SectionHead } from './MetaPanelParts';
 import {
   CLASSIFICATION_KINDS, NOTE_STATUSES, PRIORITIES, formatDateShort, formatTimestamp,
@@ -29,12 +30,15 @@ interface Props {
   onChange: (next: NoteDto) => void;
   /** A note the server already saved (lock/PIN change): shown without marking the editor dirty. */
   onPersistedChange: (persisted: NoteDto) => void;
+  /** An "after note" placement the server already saved: applied to the editor's current note. */
+  onPersistedPlacement: (placement: PersistedPlacement) => void;
   /** Saves the editor's unsaved text; resolves false (and the change is not made) if that fails. */
   saveBeforeLockChange: () => Promise<boolean>;
 }
 
 export function MetaPanel({
-  note, categories, allNotes, embeddingDetails, onChange, onPersistedChange, saveBeforeLockChange,
+  note, categories, allNotes, embeddingDetails, onChange, onPersistedChange, onPersistedPlacement,
+  saveBeforeLockChange,
 }: Props) {
   const { setActiveCategory, setView } = useStore();
   const [open, setOpen] = useState(false);
@@ -291,7 +295,7 @@ export function MetaPanel({
             isOpen={openSections.has('position')}
             onToggle={() => toggleSection('position')}
             patch={patch}
-            onPersistedChange={onPersistedChange}
+            onPersistedPlacement={onPersistedPlacement}
             saveBeforePlacement={saveBeforeLockChange}
           />
 

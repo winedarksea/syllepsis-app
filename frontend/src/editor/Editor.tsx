@@ -57,6 +57,7 @@ import {
 import { HiddenByCategoryBadge } from '../components/HiddenByCategoryBadge';
 import { useNotesChangedExternally } from '../lib/useNotesChangedExternally';
 import { storedNoteDiffersFromBaselines } from './externalNoteChange';
+import { applyPersistedPlacement, type PersistedPlacement } from './persistedPlacement';
 import './Editor.css';
 
 const UNSAVED_TEXT_BLOCKED_ACTION_MESSAGE =
@@ -1023,6 +1024,9 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
   const handlePersistedMetaChange = useCallback((updated: NoteDto) => {
     setNote(updated);
   }, []);
+  const handlePersistedPlacement = useCallback((placement: PersistedPlacement) => {
+    setNote((current) => (current ? applyPersistedPlacement(current, placement) : current));
+  }, []);
 
   const handleCommentaryApplied = useCallback((updated: NoteDto) => {
     setNote(updated);
@@ -1350,6 +1354,7 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
           embeddingDetails={embeddingDetails}
           onChange={handleMetaChange}
           onPersistedChange={handlePersistedMetaChange}
+          onPersistedPlacement={handlePersistedPlacement}
           saveBeforeLockChange={saveBeforeServerRewrite}
         />
       </div>

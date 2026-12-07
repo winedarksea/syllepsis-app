@@ -187,10 +187,10 @@ export function UnsortedQueue() {
   const { suggestionsByNoteId, forgetSuggestion } = usePlacementSuggestions(shownNotes);
 
   // An accepted suggestion sorts the note, so it leaves the Unsorted list and the badge count.
-  const handleSuggestionAccepted = useCallback((updated: NoteDto, warnings: string[]) => {
+  const handleSuggestionAccepted = useCallback((updated: NoteDto, notices: string[]) => {
     setNotes((previous) => previous.map((note) => (note.id === updated.id ? updated : note)));
     forgetSuggestion(updated.id);
-    setPlacementWarnings(warnings);
+    setPlacementWarnings(notices);
     api.unsortedNotes().then((unsorted) => setUnsortedCount(unsorted.length)).catch(() => {});
   }, [forgetSuggestion, setUnsortedCount]);
 
