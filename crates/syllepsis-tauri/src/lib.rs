@@ -20,7 +20,8 @@ use commands::{
     book::*, categories::*, cloud_llm::*, commentary::*, config::*, duplicate_review::*,
     image_import::*, lifecycle::*, llm::*, local_ai::*, merge::*, merge_unify_llm::*, notes::*,
     pack::*, pinlock::*, placement::*, platform_books_folder::*, plugins::*, publish::*, search::*,
-    serve::*, spatial::*, style_cards::*, sync::*, table_data::*, text_import::*, text_import_llm::*,
+    serve::*, spatial::*, style_cards::*, sync::*, table_data::*, text_import::*,
+    text_import_llm::*,
 };
 use state::AppState;
 use tauri::{Emitter, Manager};

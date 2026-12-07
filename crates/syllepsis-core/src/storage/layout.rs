@@ -298,9 +298,13 @@ mod tests {
 
     #[test]
     fn appledouble_companions_are_platform_metadata_but_notes_are_not() {
-        assert!(is_platform_metadata_file("._note-a-01kxzaym279kkvscwgv6z40epn.md"));
+        assert!(is_platform_metadata_file(
+            "._note-a-01kxzaym279kkvscwgv6z40epn.md"
+        ));
         assert!(is_platform_metadata_file("._travel.md"));
-        assert!(!is_platform_metadata_file("note-a-01kxzaym279kkvscwgv6z40epn.md"));
+        assert!(!is_platform_metadata_file(
+            "note-a-01kxzaym279kkvscwgv6z40epn.md"
+        ));
         assert!(!is_platform_metadata_file("_book.md"));
     }
 
