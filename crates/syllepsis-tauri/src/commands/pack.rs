@@ -20,6 +20,7 @@ use crate::state::{models_root_from_app_data, AppState};
 /// notes were skipped from the selection (`spec.locked_note_handling == Skip`, the default).
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct ExportPackResult {
     pub manifest: PackManifest,
     pub skipped_locked_notes: usize,

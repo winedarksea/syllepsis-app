@@ -14,6 +14,7 @@ use crate::local_ai::{LocalAiDevicePolicy, LocalAiWorkerStatus};
 use crate::state::{models_root_from_app_data, AppState};
 
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct LocalAiStatus {
     pub worker: LocalAiWorkerStatus,
     pub embedding_coverage: syllepsis_core::embeddings::EmbeddingCoverage,

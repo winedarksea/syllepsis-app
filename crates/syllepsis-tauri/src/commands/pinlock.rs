@@ -69,6 +69,7 @@ pub fn start_pin_session_relock_poll(app: AppHandle) {
 
 /// Everything the settings card / unlock modal need to render.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct PinLockStatus {
     pub configured: bool,
     pub hint: Option<String>,
@@ -262,6 +263,7 @@ pub fn lock_book_now(app: AppHandle, state: State<AppState>) -> Result<PinLockSt
 /// Result of [`change_book_pin`]: the usual status plus the ids of locked notes whose unreadable
 /// body was re-encrypted from an older plaintext copy (the UI should ask the user to check them).
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct PinChangeStatus {
     #[serde(flatten)]
     pub status: PinLockStatus,

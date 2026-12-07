@@ -44,6 +44,13 @@ tower-http = { version = "0.6", features = ["cors"] }
 # listener's shutdown (server/mod.rs).
 tokio = { version = "1", features = ["net", "sync", "time"] }
 xz2 = "0.1"
+# TypeScript bindings for the command DTOs (frontend/src/generated); see the `ts-bindings` feature.
+ts-rs = { version = "12", optional = true, features = ["serde-json-impl", "chrono-impl"] }
+
+[features]
+# Derives ts_rs::TS on the IPC/REST/MCP payloads (and, via core, on the core DTOs they embed).
+# `cargo test --features ts-bindings export_bindings` regenerates frontend/src/generated.
+ts-bindings = ["dep:ts-rs", "syllepsis-core/ts-bindings"]
 
 # syllepsis-core features split by target. Desktop gets the full stack; Android drops
 # `extism` (wasmtime — no Android backend) and `onnx` (ort linking is the open Android

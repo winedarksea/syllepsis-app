@@ -62,6 +62,7 @@ pub(crate) const GIT_EXCLUSION_REFRESH_FAILED_EVENT: &str = "git-exclusion-refre
 
 /// Payload of [`GIT_EXCLUSION_REFRESH_FAILED_EVENT`].
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct GitExclusionRefreshFailed {
     pub book_root: String,
     pub message: String,

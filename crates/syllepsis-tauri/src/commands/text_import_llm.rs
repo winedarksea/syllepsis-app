@@ -25,6 +25,7 @@ use crate::commands::llm::{effective_llm_execution, EffectiveLlmExecution};
 use crate::state::AppState;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct ImportLlmChunkRequest {
     pub chunk_index: usize,
     #[serde(default)]
@@ -37,6 +38,7 @@ pub struct ImportLlmChunkRequest {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct ImportLlmJobResult {
     pub job_id: String,
     pub chunk_index: usize,

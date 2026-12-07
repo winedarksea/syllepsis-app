@@ -79,6 +79,7 @@ fn init_tracing() {
 pub const NOTE_EMBEDDED_EVENT: &str = "note-embedded";
 
 #[derive(Clone, serde::Serialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 struct NoteEmbeddedPayload {
     book_root: String,
     note_id: String,

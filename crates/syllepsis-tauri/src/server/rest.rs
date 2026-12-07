@@ -34,6 +34,7 @@ use crate::book_lock::lock_book;
 // ── Compact search hit ────────────────────────────────────────────────────────
 
 #[derive(Serialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct ApiSearchHit {
     pub id: String,
     pub title: String,
@@ -95,6 +96,7 @@ fn internal(msg: impl std::fmt::Display) -> Response {
 // ── Handlers ──────────────────────────────────────────────────────────────────
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct SearchParams {
     pub q: String,
     #[serde(default = "default_n")]
@@ -102,6 +104,7 @@ pub struct SearchParams {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct CountParams {
     #[serde(default = "default_n")]
     pub n: usize,

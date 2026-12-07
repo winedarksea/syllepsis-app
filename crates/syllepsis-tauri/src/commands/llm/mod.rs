@@ -27,12 +27,14 @@ use crate::commands::cloud_llm::cloud_provider_is_configured;
 use crate::state::{models_root_from_app_data, AppState, CacheScope};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct ModelDownloadFileReport {
     pub file_name: String,
     pub integrity: FileIntegrity,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct ModelDownloadReport {
     pub model_id: String,
     pub downloaded_files: Vec<ModelDownloadFileReport>,

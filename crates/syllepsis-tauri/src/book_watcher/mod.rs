@@ -58,6 +58,7 @@ pub(crate) use apply::{apply_external_changes, EventBatch};
 pub const NOTES_CHANGED_EXTERNALLY_EVENT: &str = "notes-changed-externally";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct NotesChangedExternallyPayload {
     pub book_root: String,
     pub note_ids: Vec<String>,

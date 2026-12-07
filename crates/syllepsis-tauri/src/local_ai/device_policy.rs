@@ -23,6 +23,7 @@ pub const MODEL_IDLE_UNLOAD_SECONDS_RANGE: RangeInclusive<u64> = 0..=ONE_DAY_IN_
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct LocalAiDevicePolicy {
     pub generate_note_embeddings: bool,
     pub pause_note_embeddings_on_battery: bool,

@@ -11,6 +11,7 @@ use crate::state::{models_root_from_app_data, AppState, CacheScope};
 
 /// Lightweight summary of the currently-open book sent to the UI on open/create.
 #[derive(Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct BookInfo {
     pub name: String,
     pub path: String,
@@ -24,6 +25,7 @@ pub struct BookInfo {
 }
 
 #[derive(Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct TrackedBookInfo {
     pub name: String,
     pub path: String,
@@ -34,12 +36,14 @@ pub struct TrackedBookInfo {
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct TrackedBookGitInfo {
     pub is_repository: bool,
     pub branch: Option<String>,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct TrackedBookCloudInfo {
     pub active_provider: Option<String>,
     pub active_provider_display_name: Option<String>,
@@ -47,6 +51,7 @@ pub struct TrackedBookCloudInfo {
 }
 
 #[derive(Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct BookOpenWarningInfo {
     pub missing_reserved_files: Vec<String>,
     pub should_offer_create_here: bool,
@@ -150,6 +155,7 @@ pub fn forget_tracked_book(app: AppHandle, path: String) -> Result<(), String> {
 /// App version and build date for the Settings → About panel. The build date is baked in by
 /// `build.rs` via the `SYLLEPSIS_BUILD_DATE` env var.
 #[derive(Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct BuildInfo {
     pub version: String,
     pub build_date: String,

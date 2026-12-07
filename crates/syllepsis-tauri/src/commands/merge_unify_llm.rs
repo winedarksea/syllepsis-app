@@ -32,10 +32,12 @@ use crate::pin_session::PinKeySource;
 use crate::state::AppState;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct MergeUnifyJobRequest {
     pub target_note_id: String,
     pub source_note_ids: Vec<String>,
     #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     pub model_override: Option<ModelRef>,
 }
 
@@ -49,6 +51,7 @@ impl MergeUnifyJobRequest {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct MergeUnifyJobResult {
     pub job_id: String,
     pub target_note_id: String,

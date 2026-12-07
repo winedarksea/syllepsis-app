@@ -8,18 +8,22 @@ use syllepsis_core::sync::{DeletionOverride, MassDeletionRefusal};
 /// Payload of the `cloud-sync-finished` event, emitted when a backgrounded "Sync now" completes
 /// and when a background pass is refused as a mass deletion (the user must answer that one).
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct CloudSyncFinished {
     pub provider: String,
     /// The notebook the pass ran for (`None` when none was open), so the UI drops the outcome of
     /// a pass for a notebook it has since closed.
     pub book_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts-bindings", ts(optional))]
     pub report: Option<SyncReport>,
     /// Set on any failure, refusals included (their message), so existing error displays work.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts-bindings", ts(optional))]
     pub error: Option<String>,
     /// Set when the pass was refused as a mass deletion: no planned action was applied.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts-bindings", ts(optional))]
     pub mass_deletion_refusal: Option<Box<MassDeletionRefusal>>,
 }
 

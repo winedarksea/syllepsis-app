@@ -7,6 +7,7 @@ use tauri::{AppHandle, Manager, State};
 use crate::{search_api_config::SearchApiConfig, server, state::AppState};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct SearchApiStatus {
     pub enabled: bool,
     pub port: u16,

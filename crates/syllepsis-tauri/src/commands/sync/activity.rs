@@ -4,6 +4,7 @@ use super::*;
 use crate::book_lock::with_book;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct OperationalGitSummary {
     pub available: bool,
     pub is_repository: bool,
@@ -14,6 +15,7 @@ pub struct OperationalGitSummary {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct OperationalCloudSummary {
     pub provider_count: usize,
     pub connected_provider_count: usize,
@@ -22,6 +24,7 @@ pub struct OperationalCloudSummary {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct OperationalCrdtSummary {
     pub backend: String,
     pub sync_enabled: bool,
@@ -31,6 +34,7 @@ pub struct OperationalCrdtSummary {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct OperationalActivitySummary {
     pub activity: SyncActivitySummary,
     pub git: OperationalGitSummary,

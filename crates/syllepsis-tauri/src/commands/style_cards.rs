@@ -9,6 +9,7 @@ use crate::state::AppState;
 
 /// A style card stored on disk: the card data plus a unique id.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct StyleCardEntry {
     pub id: String,
     #[serde(default = "default_version")]
@@ -32,11 +33,13 @@ fn default_version() -> u32 {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct StylePattern {
     pub text: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct StyleExemplar {
     pub text: String,
 }

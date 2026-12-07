@@ -47,6 +47,7 @@ pub(super) struct StoredJobResult {
 pub const NOTE_UPDATED_EVENT: &str = "note-updated";
 
 #[derive(Clone, Serialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 struct NoteUpdatedPayload {
     note_id: String,
 }

@@ -6,6 +6,7 @@ use crate::book_mutex_gate::BookMutexGate;
 use syllepsis_core::sync::{contained_join, LocalApplyGate, ManagedObjectListDepth};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct CloudBookSummary {
     pub book_id: String,
     pub name: String,
@@ -17,12 +18,14 @@ pub struct CloudBookSummary {
 /// A `_book.md` or `manifest.json` that could not be read or parsed. Reported instead of
 /// failing the whole listing, so one bad folder never hides every other notebook.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct UnreadableCloudBookEntry {
     pub remote_path: String,
     pub error: String,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct CloudBookListing {
     pub books: Vec<CloudBookSummary>,
     pub unreadable_entries: Vec<UnreadableCloudBookEntry>,

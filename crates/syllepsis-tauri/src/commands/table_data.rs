@@ -25,6 +25,7 @@ pub fn read_table_data(state: State<AppState>, note_id: String) -> Result<TableD
 /// either case.
 #[derive(Debug, Serialize, PartialEq, Eq)]
 #[serde(tag = "kind", rename_all = "snake_case")]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub enum TableDataCommandError {
     StaleTableData {
         message: String,

@@ -61,6 +61,7 @@ pub(crate) fn placement_suggestions_off_lock(
 }
 
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct InsertNoteAfterResult {
     /// The moved note as saved.
     pub note: NoteDto,

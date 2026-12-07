@@ -10,6 +10,7 @@ use syllepsis_core::storage::{Book, ConfigUpdateError};
 /// belongs to. The client sends both back with every update so a save made against an older file,
 /// or meant for a book that is no longer open, is refused.
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct BookConfigDto {
     #[serde(flatten)]
     pub config: Config,
@@ -61,6 +62,7 @@ impl<'a> ConfigSaveExpectation<'a> {
 /// (nothing written). `Failed` is a message to show.
 #[derive(Debug, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub enum ConfigCommandError {
     StaleConfig {
         current: Box<BookConfigDto>,

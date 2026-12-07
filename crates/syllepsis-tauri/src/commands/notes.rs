@@ -49,8 +49,11 @@ pub fn get_note(state: State<AppState>, id: String) -> Result<NoteDto, String> {
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct RenderNoteMarkdownRequest {
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     pub note_id: Option<String>,
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     pub markdown: Option<String>,
 }
 
@@ -451,6 +454,7 @@ pub fn note_embedding_details(
 }
 
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct SplitNoteResult {
     pub first: NoteDto,
     pub second: NoteDto,

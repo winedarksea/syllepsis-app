@@ -36,6 +36,7 @@ use credentials::CloudLlmStateHandles;
 use generation::CloudLlmGeneration;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct CloudLlmProviderDescriptor {
     pub provider: String,
     pub display_name: String,
@@ -43,6 +44,7 @@ pub struct CloudLlmProviderDescriptor {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct CloudLlmProviderSettings {
     pub provider: String,
     /// `None` leaves the existing key unchanged; an empty string clears it.
@@ -52,11 +54,13 @@ pub struct CloudLlmProviderSettings {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct CloudLlmModel {
     pub id: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct CloudLlmConnectionTestResult {
     pub provider: String,
     pub display_name: String,
@@ -67,6 +71,7 @@ pub struct CloudLlmConnectionTestResult {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub enum CloudLlmAuthenticationStatus {
     Verified,
     NotRequired,

@@ -3,6 +3,7 @@
 use super::*;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct CloudSyncProviderDescriptor {
     pub provider: String,
     pub display_name: String,
@@ -10,6 +11,7 @@ pub struct CloudSyncProviderDescriptor {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct CloudSyncProviderStatus {
     pub provider: String,
     pub display_name: String,
@@ -19,6 +21,7 @@ pub struct CloudSyncProviderStatus {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct CloudSyncConnectStart {
     pub provider: String,
     pub auth_url: String,

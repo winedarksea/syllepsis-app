@@ -53,6 +53,7 @@ use runners::{EmbeddingLaneRunner, LlmLaneRunner, OnnxEmbeddingRunner, OnnxLlmRu
 pub use worker_config::LocalAiWorkerTimings;
 
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct LocalAiFailure {
     pub occurred_at: chrono::DateTime<Utc>,
     pub job: String,
@@ -60,6 +61,7 @@ pub struct LocalAiFailure {
 }
 
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct LocalAiWorkerStatus {
     pub current_job: Option<String>,
     pub pending_llm_jobs: usize,

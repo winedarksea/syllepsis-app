@@ -6,6 +6,7 @@ use crate::book_lock::lock_book;
 use syllepsis_core::sync::{is_containable_segment, ManagedObjectListDepth};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct DeleteBookCloudCleanupOutcome {
     pub provider: String,
     pub attempted: bool,
@@ -15,6 +16,7 @@ pub struct DeleteBookCloudCleanupOutcome {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct DeleteCurrentBookReport {
     pub book_name: String,
     pub book_path: String,

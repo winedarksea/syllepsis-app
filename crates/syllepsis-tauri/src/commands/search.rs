@@ -18,6 +18,7 @@ use crate::state::{models_root_from_app_data, AppState};
 
 /// A note stub from another book — title + id, enough to build a cross-book link.
 #[derive(Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct CrossBookNote {
     pub book_name: String,
     pub book_path: String,

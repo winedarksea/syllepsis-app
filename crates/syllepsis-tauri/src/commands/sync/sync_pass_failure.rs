@@ -9,6 +9,7 @@ use syllepsis_core::CoreError;
 /// `{"kind": "mass_deletion_refused", "detail": {MassDeletionRefusal}}`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "kind", content = "detail", rename_all = "snake_case")]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub enum SyncPassFailure {
     Message(String),
     /// Nothing was touched; the refusal names the destination and every path.

@@ -42,6 +42,7 @@ const DEFAULT_TOOL_RESULT_COUNT: u64 = 10;
 // ── JSON-RPC shapes ───────────────────────────────────────────────────────────
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct JsonRpcRequest {
     pub jsonrpc: Option<String>,
     pub id: Option<Value>,
@@ -50,16 +51,20 @@ pub struct JsonRpcRequest {
 }
 
 #[derive(Serialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 struct JsonRpcResponse {
     jsonrpc: &'static str,
     id: Value,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts-bindings", ts(optional))]
     result: Option<Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts-bindings", ts(optional))]
     error: Option<JsonRpcError>,
 }
 
 #[derive(Serialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 struct JsonRpcError {
     code: i32,
     message: String,
