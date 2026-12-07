@@ -302,4 +302,46 @@ In **Google Cloud Console → Google Auth Platform (OAuth consent screen)**:
 3. **Register your Play App Signing SHA-1:** Upload your first `.aab` to Closed Testing so Google Play generates your App Signing SHA-1, then add that SHA-1 to an Android OAuth Client ID in Google Cloud Console.
 4. **Run the 14-day Closed Test & OAuth Verification in parallel:** Start your 12+ tester closed test (recruiting ~15–20 people) and submit your Google Cloud OAuth app for production/verification at the same time so you aren't waiting on them sequentially.
 
-### TEST ON A LOWER RESOURCE PHONE TO MAKE SURE IT DOESN'T CRASH
+### Test on a lower resource phone (done 2026-12-07; procedure in docs/android.md)
+Galaxy A03s (Android 13, 3.8 GB RAM, 384×853 CSS px), synthetic 1,572-note stress book.
+
+What passed:
+- No crashes: a 5,000-event monkey run, trim-memory and rotation all ran clean.
+- No note loss: the stress book validated intact after the monkey run, and text was saved when
+  the app was backgrounded.
+- AI features show clear "not included in this build" states.
+- Release build: cold start 0.7–1.0 s, idle memory (PSS) 126–180 MB.
+
+Fixed during the pass:
+- Reload loop about once a second (inotify reports reads as changes).
+- The first-run screen led nowhere.
+- Buttons overlapped the status bar or ran off the screen edge.
+- Broken `confirm` and `prompt` dialogs.
+- Picked files arrive as `content://` URIs and couldn't be read.
+- Dialogs drew with a transparent background.
+- Insert image lost the image when there was no cursor.
+- An unsaved style card was lost when leaving through the sidebar.
+- Small tap targets, landscape toolbar, Book View contents panel, and macOS `._` metadata files
+  treated as notes.
+- Opening a book: warm reopen went from 9.5 s to about 3 s (housekeeping now runs in the background).
+
+Still open:
+- [ ] **Cold first open is about 6 s.** The Rust side is fast now. The time goes on the first
+  render: Book View draws all notes at once (42k DOM nodes for 1.5k notes), with frames of
+  1.8–2.5 s. Virtualise Book View, or open on a lighter view, then profile with a CDP trace.
+- [ ] **Typing can be lost on a hard kill.** If the app is killed in the foreground during the
+  1.5 s autosave delay, the last edits are lost. Backgrounding first saves them. A draft journal
+  would close this.
+- [ ] **Exports fail on Android.** The save dialog returns a `content://` URI and the export
+  commands write with `std::fs`. Fix by writing to a temp file and copying through
+  `app.fs().open`.
+- [ ] **Stale plugin files in the APK.** `gen/android/app/src/main/assets/` still holds old
+  `plugins/` files; clear them before a release build.
+- [ ] **Layout:** Stats and Packs boxes are slightly cramped at 384 px. Style Cards chips and
+  Statistics tabs scroll sideways, which is intended.
+- [ ] **On-device AI:** ONNX stays off on Android. The ML Kit (Gemini Nano) direction is
+  undecided.
+- [ ] **Policy note:** the Gemma 4 E2B memory floor (5,120 MB) also hides the local LLM on
+  desktops with less than 5 GB of RAM.
+- [ ] Imported pictures are titled "Picked image" on Android: reading the real file name
+  needs a JNI call.

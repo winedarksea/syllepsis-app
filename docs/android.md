@@ -113,3 +113,55 @@ cargo tauri android build --apk --aab --target aarch64 --config tauri.android.co
 ```
 
 Install the APK on a device and confirm the app launches and (with a connected account) syncs.
+
+## Device test on a low-resource phone
+
+Last run 2026-12-07 on a Galaxy A03s (SM-A037F, Android 13, 3.8 GB RAM, 384×853 CSS px,
+WebView 157). Results and open items are in TODO.md under "Test on a lower resource phone".
+
+**Content.** Only use synthetic books, never real notes. Monkey runs go on a throwaway copy.
+Push a book into app storage with `run-as` (debug builds only):
+
+```sh
+adb push book.tgz /data/local/tmp/ && adb shell "run-as com.syllepsis.app sh -c \
+  'mkdir -p files/books && tar -xzf /data/local/tmp/book.tgz -C files/books'"
+```
+
+Build the tarball with `COPYFILE_DISABLE=1 tar -czf …`, or macOS adds `._*` AppleDouble files.
+
+**Builds.** Debug (`--debug`) is about 512 MB because of symbols and exposes WebView DevTools.
+Release is about 63 MB and has no DevTools. Sign a local release APK with the debug keystore:
+`zipalign -f 4 in.apk out.apk && apksigner sign --ks ~/.android/debug.keystore --ks-pass pass:android out.apk`.
+
+**Harness** (`scripts/android-device-test`, run `npm install` there first):
+
+- `node cdp.mjs setup` forwards the DevTools socket for the running app (debug builds only).
+- `node cdp.mjs nav "Search"` clicks a sidebar item; `shot`, `eval` and `click` are listed in the
+  file's header.
+- `node cdp.mjs overflow` lists buttons cut off at the screen edge or under the status bar.
+- `./sweep.sh <prefix>` visits every view and records screenshots, JS heap and overflow, then
+  total PSS.
+- `python3 ua.py tap|wait "<text>"` drives release builds through UI Automator. `wait` doubles
+  as a stopwatch for open times.
+
+**Checks worth repeating:**
+
+- Cold start: `am force-stop` then `am start -W`.
+- Memory: `dumpsys meminfo com.syllepsis.app`.
+- Background save: type, press Home, `am kill`, reopen.
+- Memory pressure: `am send-trim-memory com.syllepsis.app RUNNING_CRITICAL`.
+- Rotation.
+- Monkey: `monkey -p com.syllepsis.app --throttle 200 --pct-syskeys 0 -v 5000`.
+- Afterwards, `logcat -b crash` should be empty.
+
+**Android gotchas found on device:**
+
+- `window.confirm` and `window.prompt` return at once while the native dialog shows. Use
+  `requestConfirmation` and `requestTextInput`; ESLint bans the browser versions.
+- The dialog plugin has no folder picker on mobile. Books live in app storage
+  (`platform_books_folder`). File picks return `content://` URIs, not paths.
+- inotify reports reads as `Access` events. The watcher ignores them; before that, the app's
+  own reads caused a reload about once a second.
+- The WebView reports safe-area insets even without `viewport-fit=cover`. `#root` pads by them.
+- Avoid BACK (keyevent 4) in scripts: it backgrounds the app. `run-as kill` cannot signal the app,
+  so use `am force-stop`.

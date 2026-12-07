@@ -1,0 +1,9 @@
+{
+  "name": "syllepsis-android-device-test",
+  "private": true,
+  "type": "module",
+  "description": "Drives the app's Android WebView over CDP for device sweeps; see docs/android.md.",
+  "dependencies": {
+    "playwright-core": "^1.65.2"
+  }
+}
