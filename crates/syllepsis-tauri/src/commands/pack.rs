@@ -129,6 +129,7 @@ pub fn import_pack_as_book(
     let info = BookInfo {
         name: book.metadata.name.clone(),
         path: book_path.to_string_lossy().into(),
+        book_id: book.metadata.book_id.clone(),
         open_warning: None,
         sync_notice: None,
     };

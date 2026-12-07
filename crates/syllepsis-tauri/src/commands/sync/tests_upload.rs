@@ -9,6 +9,7 @@ fn background_sync_while_another_pass_runs_reports_already_running_not_success()
     let result = upload_book_to_cloud_inner(
         &state,
         "google_drive",
+        "book-1",
         SyncPassTrigger::Background,
         DeletionOverride::None,
     );
@@ -35,6 +36,7 @@ fn user_initiated_sync_waits_for_the_running_pass_then_runs() {
     let result = upload_book_to_cloud_inner(
         &state,
         "google_drive",
+        "book-1",
         SyncPassTrigger::UserInitiated,
         DeletionOverride::None,
     );
@@ -66,15 +68,21 @@ fn acquire_sync_lock_recovers_a_poisoned_lock() {
 }
 
 fn sample_refusal() -> Box<syllepsis_core::sync::MassDeletionRefusal> {
+    use syllepsis_core::sync::{MassDeletionDirection, MassDeletionReason};
     let mut refusal = syllepsis_core::sync::MassDeletionRefusal {
         book_id: "book-1".into(),
         provider: "google_drive".into(),
         resolved_remote_root: "/Syllepsis/book-1/".into(),
-        direction: syllepsis_core::sync::MassDeletionDirection::Remote,
-        reason: syllepsis_core::sync::MassDeletionReason::ExceedsDeletionLimit,
-        paths: vec!["a.md".into(), "b.md".into(), "c.md".into()],
-        deletion_count: 3,
-        syncable_file_count: 4,
+        refused_directions: vec![syllepsis_core::sync::RefusedDeletionDirection {
+            direction: MassDeletionDirection::Remote,
+            reason: MassDeletionReason::ExceedsDeletionLimit,
+        }],
+        local_deletion_paths: vec!["d.md".into()],
+        remote_deletion_paths: vec!["a.md".into(), "b.md".into(), "c.md".into()],
+        local_deletion_count: 1,
+        remote_deletion_count: 3,
+        local_syncable_file_count: 10,
+        remote_syncable_file_count: 4,
         refusal_fingerprint: String::new(),
     };
     refusal.refusal_fingerprint = syllepsis_core::sync::refusal_fingerprint(&refusal);
@@ -86,6 +94,7 @@ fn a_refused_pass_reaches_the_ui_as_both_a_message_and_a_structured_refusal() {
     let refusal = sample_refusal();
     let payload = CloudSyncFinished::from_pass_result(
         "google_drive",
+        Some("book-1".into()),
         Err(SyncPassFailure::MassDeletionRefused(refusal.clone())),
     );
     let json = serde_json::to_value(&payload).unwrap();
@@ -93,16 +102,24 @@ fn a_refused_pass_reaches_the_ui_as_both_a_message_and_a_structured_refusal() {
         .as_str()
         .unwrap()
         .contains("refusing to delete"));
-    assert_eq!(json["mass_deletion_refusal"]["direction"], "remote");
+    assert_eq!(json["book_id"], "book-1");
+    assert_eq!(
+        json["mass_deletion_refusal"]["refused_directions"][0]["direction"],
+        "remote"
+    );
     assert_eq!(
         json["mass_deletion_refusal"]["refusal_fingerprint"],
         refusal.refusal_fingerprint
     );
 
-    let plain =
-        CloudSyncFinished::from_pass_result("google_drive", Err("offline".to_string().into()));
+    let plain = CloudSyncFinished::from_pass_result(
+        "google_drive",
+        None,
+        Err("offline".to_string().into()),
+    );
     let json = serde_json::to_value(&plain).unwrap();
     assert_eq!(json["error"], "offline");
+    assert!(json["book_id"].is_null());
     assert!(json.get("mass_deletion_refusal").is_none());
 }
 
@@ -118,6 +135,74 @@ fn sync_pass_failure_is_tagged_by_kind_with_its_detail() {
     ))
     .unwrap();
     assert_eq!(refused["kind"], "mass_deletion_refused");
-    assert_eq!(refused["detail"]["reason"], "exceeds_deletion_limit");
-    assert_eq!(refused["detail"]["paths"].as_array().unwrap().len(), 3);
+    assert_eq!(
+        refused["detail"]["refused_directions"][0]["reason"],
+        "exceeds_deletion_limit"
+    );
+    assert_eq!(
+        refused["detail"]["remote_deletion_paths"]
+            .as_array()
+            .unwrap()
+            .len(),
+        3
+    );
+    assert_eq!(refused["detail"]["local_deletion_paths"][0], "d.md");
+}
+
+#[test]
+fn a_pass_for_a_notebook_that_is_no_longer_open_is_not_run() {
+    let state = AppState::new();
+    let temp = tempfile::tempdir().unwrap();
+    let book = Book::create(temp.path().join("open"), "Open").unwrap();
+    *state.book.lock().unwrap() = Some(book);
+    let result = upload_book_to_cloud_inner(
+        &state,
+        "google_drive",
+        "a-book-that-was-closed",
+        SyncPassTrigger::UserInitiated,
+        DeletionOverride::None,
+    );
+    assert_eq!(
+        result.unwrap_err().message(),
+        Some(OPEN_BOOK_CHANGED_BEFORE_SYNC_ERROR)
+    );
+}
+
+#[test]
+fn background_refusals_are_shown_once_per_fingerprint_until_a_pass_succeeds() {
+    let state = AppState::new();
+    let refused: Result<(), SyncPassFailure> =
+        Err(SyncPassFailure::MassDeletionRefused(sample_refusal()));
+    assert!(note_pass_outcome_for_refusal_dedupe(
+        &state,
+        "google_drive",
+        "book-1",
+        &refused
+    ));
+    assert!(!note_pass_outcome_for_refusal_dedupe(
+        &state,
+        "google_drive",
+        "book-1",
+        &refused
+    ));
+    let offline: Result<(), SyncPassFailure> = Err("offline".to_string().into());
+    assert!(!note_pass_outcome_for_refusal_dedupe(
+        &state,
+        "google_drive",
+        "book-1",
+        &offline
+    ));
+    assert!(!note_pass_outcome_for_refusal_dedupe(
+        &state,
+        "google_drive",
+        "book-1",
+        &refused
+    ));
+    note_pass_outcome_for_refusal_dedupe(&state, "google_drive", "book-1", &Ok(()));
+    assert!(note_pass_outcome_for_refusal_dedupe(
+        &state,
+        "google_drive",
+        "book-1",
+        &refused
+    ));
 }

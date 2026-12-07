@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import type { MassDeletionRefusal } from '../types';
 import { useStore } from './store';
 import {
+  cloudSyncFinishedIsForOpenBook,
   describeSyncPassFailure,
   routeCloudSyncFinished,
   routeSyncPassRejection,
@@ -11,17 +12,20 @@ import {
 
 const OPEN_BOOK_PATH = '/books/field-notes';
 const OTHER_BOOK_PATH = '/books/other';
+const OPEN_BOOK_ID = 'book-1';
 
 function refusalWith(overrides: Partial<MassDeletionRefusal> = {}): MassDeletionRefusal {
   return {
     book_id: 'book-1',
     provider: 'dropbox',
     resolved_remote_root: '/Syllepsis/Field Notes',
-    direction: 'remote',
-    reason: 'opposite_side_empty',
-    paths: ['a.md', 'b.md', 'c.md'],
-    deletion_count: 3,
-    syncable_file_count: 3,
+    refused_directions: [{ direction: 'remote', reason: 'opposite_side_empty' }],
+    local_deletion_paths: [],
+    remote_deletion_paths: ['a.md', 'b.md', 'c.md'],
+    local_deletion_count: 0,
+    remote_deletion_count: 3,
+    local_syncable_file_count: 0,
+    remote_syncable_file_count: 3,
     refusal_fingerprint: 'fp-1',
     ...overrides,
   };
@@ -29,7 +33,7 @@ function refusalWith(overrides: Partial<MassDeletionRefusal> = {}): MassDeletion
 
 describe('mass-deletion refusal store', () => {
   beforeEach(() => {
-    useStore.setState({ book: { name: 'Field Notes', path: OPEN_BOOK_PATH, open_warning: null } });
+    useStore.setState({ book: { name: 'Field Notes', path: OPEN_BOOK_PATH, book_id: OPEN_BOOK_ID, open_warning: null } });
     useMassDeletionRefusalStore.setState({ pending: null });
   });
 
@@ -74,21 +78,33 @@ describe('mass-deletion refusal store', () => {
   });
 
   it('lets a finished cloud pass without a refusal supersede the pending refusal for that provider only', () => {
-    routeCloudSyncFinished({ provider: 'dropbox', mass_deletion_refusal: refusalWith() }, OPEN_BOOK_PATH);
-    routeCloudSyncFinished({ provider: 'gdrive', report: undefined }, OPEN_BOOK_PATH);
+    routeCloudSyncFinished({ provider: 'dropbox', book_id: OPEN_BOOK_ID, mass_deletion_refusal: refusalWith() }, OPEN_BOOK_PATH);
+    routeCloudSyncFinished({ provider: 'gdrive', book_id: OPEN_BOOK_ID, report: undefined }, OPEN_BOOK_PATH);
     expect(useMassDeletionRefusalStore.getState().pending).not.toBeNull();
 
-    routeCloudSyncFinished({ provider: 'dropbox', error: 'Network down' }, OPEN_BOOK_PATH);
+    routeCloudSyncFinished({ provider: 'dropbox', book_id: OPEN_BOOK_ID, error: 'Network down' }, OPEN_BOOK_PATH);
     expect(useMassDeletionRefusalStore.getState().pending).toBeNull();
   });
 
   it('replaces the pending refusal when a changed deletion set arrives', () => {
-    routeCloudSyncFinished({ provider: 'dropbox', mass_deletion_refusal: refusalWith() }, OPEN_BOOK_PATH);
+    routeCloudSyncFinished({ provider: 'dropbox', book_id: OPEN_BOOK_ID, mass_deletion_refusal: refusalWith() }, OPEN_BOOK_PATH);
     routeCloudSyncFinished(
-      { provider: 'dropbox', mass_deletion_refusal: refusalWith({ deletion_count: 5, refusal_fingerprint: 'fp-2' }) },
+      { provider: 'dropbox', book_id: OPEN_BOOK_ID, mass_deletion_refusal: refusalWith({ remote_deletion_count: 5, refusal_fingerprint: 'fp-2' }) },
       OPEN_BOOK_PATH,
     );
     expect(useMassDeletionRefusalStore.getState().pending?.refusal.refusal_fingerprint).toBe('fp-2');
+  });
+
+  it('ignores a finished cloud pass for another notebook or for none', () => {
+    routeCloudSyncFinished({ provider: 'dropbox', book_id: 'closed-book', mass_deletion_refusal: refusalWith() }, OPEN_BOOK_PATH);
+    routeCloudSyncFinished({ provider: 'dropbox', book_id: null, mass_deletion_refusal: refusalWith() }, OPEN_BOOK_PATH);
+    expect(useMassDeletionRefusalStore.getState().pending).toBeNull();
+
+    routeCloudSyncFinished({ provider: 'dropbox', book_id: OPEN_BOOK_ID, mass_deletion_refusal: refusalWith() }, OPEN_BOOK_PATH);
+    routeCloudSyncFinished({ provider: 'dropbox', book_id: 'closed-book', error: 'Network down' }, OPEN_BOOK_PATH);
+    expect(useMassDeletionRefusalStore.getState().pending).not.toBeNull();
+    expect(cloudSyncFinishedIsForOpenBook({ provider: 'dropbox', book_id: OPEN_BOOK_ID })).toBe(true);
+    expect(cloudSyncFinishedIsForOpenBook({ provider: 'dropbox', book_id: 'closed-book' })).toBe(false);
   });
 
   it('keeps a newer refusal when discardIfCurrent runs for the one it replaced', () => {

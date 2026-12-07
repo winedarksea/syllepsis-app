@@ -15,7 +15,7 @@ const originalElementFromPoint = document.elementFromPoint;
 
 beforeEach(() => {
   useStore.setState({
-    book: { name: 'Test', path: '/tmp/test-book', open_warning: null },
+    book: { name: 'Test', path: '/tmp/test-book', book_id: 'book-1', open_warning: null },
     kanbanSelectedCategories: [],
     kanbanSelectedPriorities: ['standard', 'important', 'core'],
     kanbanShowNoStatus: true,

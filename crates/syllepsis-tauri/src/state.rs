@@ -3,6 +3,7 @@
 use crate::book_lock::lock_book;
 use crate::book_watcher::BookWatcher;
 use crate::commands::merge_unify_llm::MergeUnifyJobResult;
+use crate::commands::sync::MassDeletionRefusalEmitDeduplicator;
 use crate::commands::text_import_llm::ImportLlmJobResult;
 use crate::local_ai::LocalAiWorker;
 use crate::pin_session::PinSession;
@@ -106,6 +107,9 @@ pub struct AppState {
     /// this; the spawned task checks it after a delay and skips if a newer call has since arrived,
     /// so rapid note navigation collapses into a single trailing sync.
     pub sync_debounce_gen: Arc<AtomicU64>,
+    /// Which mass-deletion refusal was last shown per provider and book, so background auto-sync
+    /// does not re-open the same dialog every interval.
+    pub mass_deletion_refusal_emits: MassDeletionRefusalEmitDeduplicator,
     /// Running search API server instance, if enabled. `None` when the API is off. An async
     /// mutex because a restart holds it across awaiting the old server's shutdown, which keeps
     /// two concurrent toggles from racing for the port.
@@ -136,6 +140,7 @@ impl AppState {
             pending_oauth: Arc::new(Mutex::new(HashMap::new())),
             sync_lock: Arc::new(Mutex::new(())),
             sync_debounce_gen: Arc::new(AtomicU64::new(0)),
+            mass_deletion_refusal_emits: MassDeletionRefusalEmitDeduplicator::default(),
             search_api_server: tokio::sync::Mutex::new(None),
             pin_session: Arc::new(Mutex::new(PinSession::new())),
         }

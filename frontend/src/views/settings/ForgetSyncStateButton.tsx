@@ -4,6 +4,7 @@
 
 import { useState } from 'react';
 import { api } from '../../lib/api';
+import type { ForgetSyncStateReport } from '../../types';
 
 function forgetSyncStateConfirmMessage(displayName: string): string {
   return [
@@ -12,6 +13,15 @@ function forgetSyncStateConfirmMessage(displayName: string): string {
     'The next sync starts fresh: it compares every note with the remote copy and never deletes anything based on the old state.',
     'The saved remote folder choice is forgotten too.',
   ].join('\n');
+}
+
+function forgetSyncStateFeedback(report: ForgetSyncStateReport): string {
+  if (report.sync_state_deleted && report.saved_remote_root_forgotten) {
+    return 'Sync state and the saved remote folder forgotten. The next sync starts fresh.';
+  }
+  if (report.sync_state_deleted) return 'Sync state forgotten. The next sync starts fresh.';
+  if (report.saved_remote_root_forgotten) return 'Saved remote folder forgotten. There was no saved sync state.';
+  return 'No saved sync state to forget.';
 }
 
 export function ForgetSyncStateButton({ provider, displayName, onError }: {
@@ -28,9 +38,7 @@ export function ForgetSyncStateButton({ provider, displayName, onError }: {
     setFeedback(null);
     try {
       const report = await api.forgetSyncState(provider);
-      setFeedback(report.sync_state_deleted
-        ? 'Sync state forgotten. The next sync starts fresh.'
-        : 'No saved sync state to forget.');
+      setFeedback(forgetSyncStateFeedback(report));
     } catch (error) {
       onError(error);
     } finally {

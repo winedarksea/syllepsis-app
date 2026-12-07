@@ -266,7 +266,7 @@ describe('note changed outside the editor', () => {
   });
 
   describe('book-wide external changes', () => {
-    const OPEN_BOOK = { name: 'Book', path: '/books/open', open_warning: null };
+    const OPEN_BOOK = { name: 'Book', path: '/books/open', book_id: 'book-1', open_warning: null };
 
     function emitBookWide() {
       act(() => mocks.tauriEventHandlers.get('notes-changed-externally')?.({

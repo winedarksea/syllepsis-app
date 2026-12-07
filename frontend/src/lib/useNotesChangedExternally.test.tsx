@@ -27,7 +27,7 @@ describe('useNotesChangedExternally', () => {
   });
 
   it('passes on changes for the open book only', async () => {
-    useStore.setState({ book: { name: 'Open', path: '/books/open', open_warning: null } });
+    useStore.setState({ book: { name: 'Open', path: '/books/open', book_id: 'book-1', open_warning: null } });
     const onChange = vi.fn();
     renderHook(() => useNotesChangedExternally(onChange));
     await waitFor(() => expect(listeners.has(NOTES_CHANGED_EXTERNALLY_EVENT)).toBe(true));
@@ -41,7 +41,7 @@ describe('useNotesChangedExternally', () => {
   });
 
   it('stops listening on unmount', async () => {
-    useStore.setState({ book: { name: 'Open', path: '/books/open', open_warning: null } });
+    useStore.setState({ book: { name: 'Open', path: '/books/open', book_id: 'book-1', open_warning: null } });
     const { unmount } = renderHook(() => useNotesChangedExternally(vi.fn()));
     await waitFor(() => expect(listeners.has(NOTES_CHANGED_EXTERNALLY_EVENT)).toBe(true));
     unmount();

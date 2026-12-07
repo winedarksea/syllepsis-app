@@ -14,6 +14,8 @@ use crate::state::{models_root_from_app_data, AppState, CacheScope};
 pub struct BookInfo {
     pub name: String,
     pub path: String,
+    /// `_book.md`'s `book_id`: sync events name the book they ran for by it.
+    pub book_id: String,
     pub open_warning: Option<BookOpenWarningInfo>,
     /// Something the open-time sync could not resolve and the user must act on (e.g. two
     /// different book PINs), shown once after opening.
@@ -66,6 +68,7 @@ pub fn open_book(app: AppHandle, state: State<AppState>, path: String) -> Result
     let info = BookInfo {
         name: book.metadata.name.clone(),
         path: book_path.display().to_string(),
+        book_id: book.metadata.book_id.clone(),
         open_warning: book
             .open_warning
             .as_ref()
@@ -165,6 +168,7 @@ fn book_info(book_path: &Path, book: &Book) -> BookInfo {
     BookInfo {
         name: book.metadata.name.clone(),
         path: book_path.display().to_string(),
+        book_id: book.metadata.book_id.clone(),
         open_warning: book
             .open_warning
             .as_ref()

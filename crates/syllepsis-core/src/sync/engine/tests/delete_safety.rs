@@ -140,6 +140,36 @@ fn state_recorded_against_another_folder_never_deletes() {
     );
 }
 
+/// The same folder typed with a trailing slash or a `..` detour is the same remote: the state
+/// recorded against it still applies, so a remote deletion propagates instead of the note being
+/// pushed back as if both sides were new.
+#[test]
+fn the_same_folder_spelled_differently_keeps_its_sync_state() {
+    let (_tmp, a, _b) = two_devices();
+    let ids: Vec<_> = (0..5)
+        .map(|n| add_note(&a, &format!("note {n}"), &format!("body {n}")))
+        .collect();
+    a.sync();
+    let canonical_remote = a.remote.canonicalize().unwrap().display().to_string();
+    let recorded = SyncState::load(&a.book.root, crate::sync::LOCAL_FOLDER_ID).unwrap();
+    assert_eq!(
+        recorded.remote_root.as_deref(),
+        Some(canonical_remote.as_str())
+    );
+
+    let with_trailing_slash = PathBuf::from(format!("{}/", a.remote.display()));
+    assert!(engine_for_folder(&a, &with_trailing_slash)
+        .sync()
+        .unwrap()
+        .is_noop());
+
+    std::fs::remove_file(a.remote.join(note_rel(&ids[0]))).unwrap();
+    let detour = a.remote.join("..").join("remote");
+    let report = engine_for_folder(&a, &detour).sync().unwrap();
+    assert_eq!(report.deleted_local, vec![note_rel(&ids[0])], "{report:?}");
+    assert!(report.pushed.is_empty(), "{report:?}");
+}
+
 #[test]
 fn a_few_remote_deletions_in_a_larger_book_still_reach_the_sync_trash() {
     let (_tmp, a, b) = two_devices();

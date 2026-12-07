@@ -51,7 +51,8 @@ pub use cloud_provider_marker::{
 };
 pub use deletion_guard::{
     guard_planned_deletions, refusal_fingerprint, DeletionOverride, MassDeletionDestination,
-    MassDeletionDirection, MassDeletionReason, MassDeletionRefusal, SyncableFileCounts,
+    MassDeletionDirection, MassDeletionReason, MassDeletionRefusal, RefusedDeletionDirection,
+    SyncableFileCounts,
 };
 pub use engine::deferral::{DeferralReason, DeferredSyncPath};
 pub use engine::local_apply_gate::{LocalApplyGate, NoLocalApplyGate};

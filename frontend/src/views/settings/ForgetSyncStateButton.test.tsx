@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ForgetSyncStateButton } from './ForgetSyncStateButton';
 
 const mocks = vi.hoisted(() => ({
-  forgetSyncState: vi.fn(async () => ({ sync_state_deleted: true })),
+  forgetSyncState: vi.fn(async () => ({ sync_state_deleted: true, saved_remote_root_forgotten: false })),
 }));
 
 vi.mock('../../lib/api', () => ({
@@ -32,6 +32,16 @@ describe('ForgetSyncStateButton', () => {
     await waitFor(() => expect(mocks.forgetSyncState).toHaveBeenCalledWith('dropbox'));
     expect(await screen.findByText('Sync state forgotten. The next sync starts fresh.')).toBeTruthy();
     expect(onError).not.toHaveBeenCalled();
+  });
+
+  it('says when the saved remote folder was forgotten with the state', async () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    mocks.forgetSyncState.mockResolvedValueOnce({ sync_state_deleted: true, saved_remote_root_forgotten: true });
+    render(<ForgetSyncStateButton provider="dropbox" displayName="Dropbox" onError={vi.fn()} />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Forget sync state' }));
+
+    expect(await screen.findByText('Sync state and the saved remote folder forgotten. The next sync starts fresh.')).toBeTruthy();
   });
 
   it('does nothing when the user cancels the confirmation', () => {

@@ -2,7 +2,8 @@
 // arrive two ways (a rejected manual pass, and the `cloud-sync-finished` event of a background
 // pass), so they are routed into this one store and the dialog reads from here.
 // Every refusal is tied to the book it was raised in: the caller captures the open book before
-// invoking the pass, and a refusal that lands after the user switched books is dropped.
+// invoking the pass, and a refusal that lands after the user switched books is dropped. A refusal
+// lists the pass's whole deletion set on both sides; either answer applies only to that exact set.
 
 import { create } from 'zustand';
 import type { CloudSyncFinished, MassDeletionRefusal, SyncPassFailure } from '../types';
@@ -71,9 +72,18 @@ export function routeSyncPassRejection(
   return true;
 }
 
+/** Whether a `cloud-sync-finished` event is for the notebook open now. A pass that finished for a
+ * notebook the user has since closed (or ran with none open) must not touch this book's UI. */
+export function cloudSyncFinishedIsForOpenBook(payload: CloudSyncFinished): boolean {
+  const openBookId = useStore.getState().book?.book_id ?? null;
+  return payload.book_id !== null && payload.book_id === openBookId;
+}
+
 /** Applies a finished cloud pass to the pending refusal: a refusal replaces it, and a pass that
- * completed without one supersedes an earlier refusal for the same provider. */
+ * completed without one supersedes an earlier refusal for the same provider. Events for another
+ * notebook are ignored. */
 export function routeCloudSyncFinished(payload: CloudSyncFinished, bookPath: string | null): void {
+  if (!cloudSyncFinishedIsForOpenBook(payload)) return;
   const store = useMassDeletionRefusalStore.getState();
   if (payload.mass_deletion_refusal) {
     store.openRefusal(payload.mass_deletion_refusal, { kind: 'cloud', provider: payload.provider }, bookPath);

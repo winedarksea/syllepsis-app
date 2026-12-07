@@ -265,8 +265,9 @@ impl SyncEngine {
 
         // 4. Apply the plan — unless it would delete files on one side to match an empty other
         //    side, or would delete most of a side: far more likely an unmounted, signed-out or
-        //    wrong folder (remote or local) than a real mass delete. Refused before any write,
-        //    unless this pass carries the user's answer (see `deletion_guard`).
+        //    wrong folder (remote or local) than a real mass delete. Refused before any planned
+        //    action is applied (step 2's derived sidecar writes have already happened), unless
+        //    this pass carries the user's answer to this exact deletion set (see `deletion_guard`).
         let actions = guard_planned_deletions(
             plan(&local, &remote_primary, &state, is_note_md),
             &SyncableFileCounts {

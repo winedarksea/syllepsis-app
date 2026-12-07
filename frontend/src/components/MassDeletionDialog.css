@@ -52,6 +52,15 @@
   color: var(--color-text-secondary);
 }
 
+.mdd-reason {
+  display: grid;
+  gap: var(--sp-1);
+}
+
+.mdd-reason p {
+  margin: 0;
+}
+
 .mdd-paths {
   font-size: var(--font-size-sm);
   color: var(--color-text);

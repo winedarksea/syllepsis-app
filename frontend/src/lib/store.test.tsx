@@ -96,7 +96,7 @@ describe('editor return navigation', () => {
 
 describe('opening a book resets per-book state', () => {
   it('setBook while another book is open clears the previous book state', () => {
-    useStore.getState().setBook({ name: 'A', path: '/books/a', open_warning: null });
+    useStore.getState().setBook({ name: 'A', path: '/books/a', book_id: 'book-1', open_warning: null });
     useStore.setState({
       view: 'worlds',
       activeWorld: 'world-a',
@@ -108,7 +108,7 @@ describe('opening a book resets per-book state', () => {
       unsortedCount: 4,
     });
 
-    useStore.getState().setBook({ name: 'B', path: '/books/b', open_warning: null });
+    useStore.getState().setBook({ name: 'B', path: '/books/b', book_id: 'book-2', open_warning: null });
 
     const state = useStore.getState();
     expect(state.book?.path).toBe('/books/b');

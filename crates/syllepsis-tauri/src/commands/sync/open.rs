@@ -372,6 +372,7 @@ fn open_downloaded_cloud_book(
     let info = crate::commands::book::BookInfo {
         name: book.metadata.name.clone(),
         path: root.display().to_string(),
+        book_id: book.metadata.book_id.clone(),
         open_warning: book.open_warning.as_ref().map(|warning| {
             crate::commands::book::BookOpenWarningInfo {
                 missing_reserved_files: warning.missing_reserved_files.clone(),

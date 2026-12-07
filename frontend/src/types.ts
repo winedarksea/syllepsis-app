@@ -475,6 +475,8 @@ export type RenderItem =
 export interface BookInfo {
   name: string;
   path: string;
+  /** `_book.md`'s `book_id`; sync events name the book they ran for by it. */
+  book_id: string;
   open_warning: BookOpenWarningInfo | null;
   /** Something the open-time sync could not resolve (e.g. two different book PINs). */
   sync_notice?: string | null;
@@ -1196,40 +1198,53 @@ export interface SyncReport {
   }[];
 }
 
-/** Which side a refused sync pass would have deleted from. */
+/** A side a sync pass deletes from: this device (`local`) or the remote. */
 export type MassDeletionDirection = 'local' | 'remote';
 
-/** Why a sync pass was refused as a mass deletion: the side being matched lists nothing at all,
- * or the pass would delete more than the configured count and fraction of a side. */
+/** Why one side of a sync pass looked suspicious: the other side lists nothing at all, or the pass
+ * would delete more of the side than the configured limits allow. */
 export type MassDeletionReason = 'opposite_side_empty' | 'exceeds_deletion_limit';
 
-/** A sync pass refused before touching anything because it would delete most of one side.
- * `refusal_fingerprint` binds a confirmation to this exact destination and deletion set. */
+/** One side that tripped the mass-deletion guard, and why. */
+export interface RefusedDeletionDirection {
+  direction: MassDeletionDirection;
+  reason: MassDeletionReason;
+}
+
+/** A sync pass refused before applying anything because it would delete most of one side. Lists the
+ * pass's whole deletion set on both sides; `refusal_fingerprint` binds an answer to exactly this
+ * destination and set. */
 export interface MassDeletionRefusal {
   book_id: string;
   /** Provider id (`local_folder`, `google_drive`, ...). */
   provider: string;
-  /** The remote folder the pass ran against, as the provider resolved it. */
+  /** The remote folder the pass ran against, as the provider resolved (and normalized) it. */
   resolved_remote_root: string;
-  direction: MassDeletionDirection;
-  reason: MassDeletionReason;
-  /** Book-relative paths the pass would have deleted, sorted. */
-  paths: string[];
-  deletion_count: number;
-  /** Syncable files present on the side being deleted from. */
-  syncable_file_count: number;
+  /** The side(s) that tripped the guard, local first. Never empty. */
+  refused_directions: RefusedDeletionDirection[];
+  /** Book-relative paths the pass would delete on this device, sorted. */
+  local_deletion_paths: string[];
+  /** Book-relative paths the pass would delete on the remote, sorted. */
+  remote_deletion_paths: string[];
+  local_deletion_count: number;
+  remote_deletion_count: number;
+  /** Syncable files on this device when the pass planned. */
+  local_syncable_file_count: number;
+  /** Syncable files the remote listed when the pass planned. */
+  remote_syncable_file_count: number;
   /** Lowercase hex SHA-256 over every field above. */
   refusal_fingerprint: string;
 }
 
 /** The user's answer to a mass-deletion refusal, sent when retrying the refused pass against the
- * same target. `keep_files` re-creates the missing side (local deletions become uploads, remote
- * deletions become downloads); `propagate_confirmed_deletions` lifts the guard only if the pass
- * recomputes the same fingerprint, otherwise it is refused again with a new refusal. */
+ * same target. Both answers apply only if the pass recomputes the same fingerprint (otherwise it is
+ * refused again with a new refusal): `propagate_confirmed_deletions` applies every listed deletion;
+ * `keep_files` re-creates the missing side of each (local deletions become uploads, remote deletions
+ * become downloads). */
 export type DeletionOverride =
   | { kind: 'none' }
   | { kind: 'propagate_confirmed_deletions'; refusal_fingerprint: string }
-  | { kind: 'keep_files' };
+  | { kind: 'keep_files'; refusal_fingerprint: string };
 
 /** Rejection value of `sync_to_folder`. */
 export type SyncPassFailure =
@@ -1240,16 +1255,20 @@ export type SyncPassFailure =
 export interface ForgetSyncStateReport {
   /** Whether a saved sync state existed for the provider. */
   sync_state_deleted: boolean;
+  /** Whether the provider's saved cloud folder for this notebook was forgotten with it. */
+  saved_remote_root_forgotten: boolean;
 }
 
 /** Payload of the `cloud-sync-finished` event: a backgrounded "Sync now" completing, or a
  * background pass refused as a mass deletion. */
 export interface CloudSyncFinished {
   provider: string;
+  /** The notebook the pass ran for (null when none was open); events for another book are dropped. */
+  book_id: string | null;
   report?: SyncReport;
   /** Set on any failure, refusals included (their message). */
   error?: string;
-  /** Set when the pass was refused as a mass deletion; nothing was touched. */
+  /** Set when the pass was refused as a mass deletion; nothing was applied. */
   mass_deletion_refusal?: MassDeletionRefusal;
 }
 

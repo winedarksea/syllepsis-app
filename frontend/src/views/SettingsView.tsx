@@ -21,7 +21,7 @@ import { useBookConfig } from './settings/useBookConfig';
 import type { SaveConfigSection } from './settings/useBookConfig';
 import { ForgetSyncStateButton } from './settings/ForgetSyncStateButton';
 import {
-  describeSyncPassFailure, routeSyncPassRejection, useMassDeletionRefusalStore,
+  cloudSyncFinishedIsForOpenBook, describeSyncPassFailure, routeSyncPassRejection, useMassDeletionRefusalStore,
 } from '../lib/massDeletionRefusalStore';
 import { useStore } from '../lib/store';
 import type { ThemePref } from '../lib/store';
@@ -1399,6 +1399,8 @@ function SyncPanel({ value, saveConfig, onSaved, onError }: {
         onError(event.payload);
       }),
       listen<CloudSyncFinished>('cloud-sync-finished', (event) => {
+        // A pass that finished for a notebook that is no longer open says nothing about this one.
+        if (!cloudSyncFinishedIsForOpenBook(event.payload)) return;
         const { provider, report, error, mass_deletion_refusal } = event.payload;
         // Only react to syncs the user kicked off from this panel (busy === provider); background
         // and note-finished syncs also emit this event but should not steal the UI.

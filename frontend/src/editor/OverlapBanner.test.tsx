@@ -57,7 +57,7 @@ describe('OverlapBanner', () => {
   beforeEach(() => {
     mocks.overlapCandidates.mockReset();
     mocks.overlapCandidates.mockResolvedValue([CANDIDATE]);
-    useStore.setState({ book: { name: 'Open', path: '/books/open', open_warning: null } });
+    useStore.setState({ book: { name: 'Open', path: '/books/open', book_id: 'book-1', open_warning: null } });
   });
 
   afterEach(() => {

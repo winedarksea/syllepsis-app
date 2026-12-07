@@ -29,7 +29,7 @@ import { NOTES_CHANGED_EXTERNALLY_EVENT } from '../lib/useNotesChangedExternally
 import { CleanupPanel } from './SettingsView';
 import { EXTERNAL_CONFIG_RELOAD_NOTICE, STALE_CONFIG_SAVE_MESSAGE, useBookConfig } from './settings/useBookConfig';
 
-const BOOK = { name: 'Open', path: '/books/open', open_warning: null };
+const BOOK = { name: 'Open', path: '/books/open', book_id: 'book-1', open_warning: null };
 
 function bookConfig(revision: string, deletionDelayDays: number, bookId = 'book-1'): BookConfig {
   return {

@@ -27,7 +27,7 @@ describe('useNoteEmbedded', () => {
   });
 
   it('passes on embeddings in the open book only', async () => {
-    useStore.setState({ book: { name: 'Open', path: '/books/open', open_warning: null } });
+    useStore.setState({ book: { name: 'Open', path: '/books/open', book_id: 'book-1', open_warning: null } });
     const onEmbedded = vi.fn();
     renderHook(() => useNoteEmbedded(onEmbedded));
     await waitFor(() => expect(listeners.has(NOTE_EMBEDDED_EVENT)).toBe(true));
@@ -46,7 +46,7 @@ describe('useNoteEmbedded', () => {
   });
 
   it('stops listening on unmount', async () => {
-    useStore.setState({ book: { name: 'Open', path: '/books/open', open_warning: null } });
+    useStore.setState({ book: { name: 'Open', path: '/books/open', book_id: 'book-1', open_warning: null } });
     const { unmount } = renderHook(() => useNoteEmbedded(vi.fn()));
     await waitFor(() => expect(listeners.has(NOTE_EMBEDDED_EVENT)).toBe(true));
     unmount();

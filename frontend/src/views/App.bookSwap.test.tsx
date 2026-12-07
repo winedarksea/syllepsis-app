@@ -82,8 +82,8 @@ window.matchMedia = vi.fn().mockImplementation((query: string) => ({
   removeEventListener: vi.fn(),
 })) as unknown as typeof window.matchMedia;
 
-const bookA: BookInfo ={ name: 'Book A', path: '/books/a', open_warning: null };
-const bookB: BookInfo = { name: 'Book B', path: '/books/b', open_warning: null };
+const bookA: BookInfo ={ name: 'Book A', path: '/books/a', book_id: 'book-1', open_warning: null };
+const bookB: BookInfo = { name: 'Book B', path: '/books/b', book_id: 'book-2', open_warning: null };
 
 function pinStatus(hint: string): PinLockStatus {
   return { configured: true, hint, unlocked: false, idle_relock_minutes: 5, remembered_key_available: false };

@@ -1,6 +1,7 @@
-// Confirmation for a sync pass refused as a mass deletion (nothing was touched yet). Rendered once in
-// the workspace. Delete retries the refused pass with the refusal's fingerprint, so only the exact
-// deletion set the user saw is lifted; Keep retries with keep_files; Cancel and Escape do nothing more.
+// Confirmation for a sync pass refused as a mass deletion (no planned change was applied). Rendered
+// once in the workspace. The refusal lists every deletion the pass planned on both sides, and both
+// answers carry its fingerprint, so they apply to exactly the set shown: Delete applies all of it,
+// Keep restores all of it. A changed set is refused again; Cancel and Escape do nothing more.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -14,7 +15,7 @@ import {
   useMassDeletionRefusalStore,
   type PendingMassDeletionRefusal,
 } from '../lib/massDeletionRefusalStore';
-import type { CloudSyncFinished, DeletionOverride, MassDeletionRefusal } from '../types';
+import type { CloudSyncFinished, DeletionOverride, MassDeletionRefusal, RefusedDeletionDirection } from '../types';
 import { useModalDialog } from './useModalDialog';
 import './MassDeletionDialog.css';
 
@@ -29,31 +30,36 @@ function pluralFiles(count: number): string {
   return count === 1 ? '1 file' : `${count} files`;
 }
 
-/** Where the refused pass would have deleted from, in words: "Dropbox at /Syllepsis/Notes". */
+/** Where the refused pass syncs with, in words: "Dropbox at /Syllepsis/Notes". */
 function remoteDescription(refusal: MassDeletionRefusal): string {
   const providerLabel = PROVIDER_LABELS[refusal.provider] ?? refusal.provider;
   return `${providerLabel} at ${refusal.resolved_remote_root}`;
 }
 
-function directionSentence(refusal: MassDeletionRefusal): string {
-  const count = pluralFiles(refusal.deletion_count);
-  return refusal.direction === 'local'
-    ? `Delete ${count} from this device`
-    : `Delete ${count} from ${remoteDescription(refusal)}`;
-}
-
-function reasonSentence(refusal: MassDeletionRefusal): string {
-  const side = refusal.direction === 'local' ? 'this device' : remoteDescription(refusal);
-  if (refusal.reason === 'opposite_side_empty') {
-    return `The other side has no syncable files at all, so this pass would delete everything on ${side}.`;
+/** Which side looked suspicious, and why. */
+function refusedDirectionSentence(refusal: MassDeletionRefusal, refused: RefusedDeletionDirection): string {
+  const remote = remoteDescription(refusal);
+  if (refused.direction === 'local') {
+    return refused.reason === 'opposite_side_empty'
+      ? `Deleting from this device looks wrong: ${remote} has no syncable files at all. An unmounted drive, a signed-out client or a different folder looks like this.`
+      : `Deleting from this device looks wrong: it would remove ${refusal.local_deletion_count} of the ${refusal.local_syncable_file_count} syncable files here, more than the configured limit.`;
   }
-  return `This pass would delete ${refusal.deletion_count} of the ${refusal.syncable_file_count} syncable files on ${side}, above the configured limit.`;
+  return refused.reason === 'opposite_side_empty'
+    ? `Deleting from ${remote} looks wrong: this device has no syncable files at all. A moved or emptied notebook folder looks like this.`
+    : `Deleting from ${remote} looks wrong: it would remove ${refusal.remote_deletion_count} of the ${refusal.remote_syncable_file_count} syncable files there, more than the configured limit.`;
 }
 
-function keepSentence(refusal: MassDeletionRefusal): string {
-  return refusal.direction === 'local'
-    ? 'Keep uploads them from this device again.'
-    : 'Keep downloads them from the remote again.';
+/** One side's planned deletions, collapsed. Rendered only when that side has any. */
+function DeletionPathList({ summary, paths }: { summary: string; paths: string[] }) {
+  if (paths.length === 0) return null;
+  return (
+    <details className="mdd-paths">
+      <summary>{summary}</summary>
+      <ul>
+        {paths.map((path) => <li key={path}>{path}</li>)}
+      </ul>
+    </details>
+  );
 }
 
 /** Mounted once per workspace. Keyed by the book path in App, so a book switch unmounts it and
@@ -113,10 +119,12 @@ function MassDeletionPrompt({ pending }: { pending: PendingMassDeletionRefusal }
     }
   }, [bookPath, pending, target]);
 
-  const deleteConfirmed = () => retry({ kind: 'propagate_confirmed_deletions', refusal_fingerprint: refusal.refusal_fingerprint }, 'delete');
-  const keepFiles = () => retry({ kind: 'keep_files' }, 'keep');
+  const fingerprint = refusal.refusal_fingerprint;
+  const deleteConfirmed = () => retry({ kind: 'propagate_confirmed_deletions', refusal_fingerprint: fingerprint }, 'delete');
+  const keepFiles = () => retry({ kind: 'keep_files', refusal_fingerprint: fingerprint }, 'keep');
   const busy = submitting !== null;
-  const countLabel = pluralFiles(refusal.deletion_count);
+  const countLabel = pluralFiles(refusal.local_deletion_count + refusal.remote_deletion_count);
+  const remote = remoteDescription(refusal);
 
   return createPortal(
     <div className="mdd-backdrop" role="presentation">
@@ -133,25 +141,33 @@ function MassDeletionPrompt({ pending }: { pending: PendingMassDeletionRefusal }
         <dl className="mdd-facts">
           <dt>Book</dt>
           <dd>{bookName ?? 'Open book'}</dd>
-          <dt>Destination</dt>
-          <dd>{remoteDescription(refusal)}</dd>
-          <dt>Direction</dt>
-          <dd>{directionSentence(refusal)}</dd>
+          <dt>Syncing with</dt>
+          <dd>{remote}</dd>
         </dl>
-        <p id="mdd-summary" className="mdd-reason">{reasonSentence(refusal)}</p>
-        <details className="mdd-paths">
-          <summary>Show all {refusal.paths.length} paths</summary>
-          <ul>
-            {refusal.paths.map((path) => <li key={path}>{path}</li>)}
-          </ul>
-        </details>
-        <p className="mdd-hint">Nothing has changed yet. Delete moves the files to the sync trash. {keepSentence(refusal)}</p>
+        <div id="mdd-summary" className="mdd-reason">
+          {refusal.refused_directions.map((refused) => (
+            <p key={refused.direction}>{refusedDirectionSentence(refusal, refused)}</p>
+          ))}
+        </div>
+        <DeletionPathList
+          summary={`${pluralFiles(refusal.local_deletion_count)} would be deleted from this device`}
+          paths={refusal.local_deletion_paths}
+        />
+        <DeletionPathList
+          summary={`${pluralFiles(refusal.remote_deletion_count)} would be deleted from ${remote}`}
+          paths={refusal.remote_deletion_paths}
+        />
+        <p className="mdd-hint">
+          Nothing has changed yet. Delete applies every deletion listed (files on this device go to the sync
+          trash). Keep restores every listed file instead: files missing here are downloaded, files missing on
+          the remote are uploaded from this device.
+        </p>
         {retryError && <p className="mdd-error" role="alert">{retryError}</p>}
         <div className="mdd-actions">
           <button type="button" onClick={close}>Cancel</button>
           <button type="button" onClick={keepFiles} disabled={busy}>Keep {countLabel}</button>
           <button type="button" className="mdd-danger" onClick={deleteConfirmed} disabled={busy}>
-            Delete {countLabel} (moved to sync trash)
+            Delete {countLabel}
           </button>
         </div>
       </div>

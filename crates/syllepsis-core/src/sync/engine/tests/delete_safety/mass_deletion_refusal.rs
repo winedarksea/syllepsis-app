@@ -1,6 +1,6 @@
-//! A mass deletion in either direction is refused before anything is touched, with a refusal bound
-//! to its destination: only a confirmation carrying that exact fingerprint propagates it, and
-//! "keep" re-creates the missing side instead.
+//! A mass deletion in either direction is refused before anything is touched, with one refusal
+//! covering the pass's whole deletion set and bound to its destination: only an answer carrying
+//! that exact fingerprint applies, propagating the set or re-creating the missing side instead.
 
 use super::*;
 use crate::error::CoreError;
@@ -8,6 +8,8 @@ use crate::sync::{
     refusal_fingerprint, DeletionOverride, MassDeletionDirection, MassDeletionReason,
     MassDeletionRefusal,
 };
+
+mod both_directions;
 
 const NOTE_COUNT: usize = 6;
 
@@ -29,6 +31,20 @@ fn confirmation_of(refusal: &MassDeletionRefusal) -> DeletionOverride {
     DeletionOverride::PropagateConfirmedDeletions {
         refusal_fingerprint: refusal.refusal_fingerprint.clone(),
     }
+}
+
+fn keep_of(refusal: &MassDeletionRefusal) -> DeletionOverride {
+    DeletionOverride::KeepFiles {
+        refusal_fingerprint: refusal.refusal_fingerprint.clone(),
+    }
+}
+
+fn refused_directions_of(refusal: &MassDeletionRefusal) -> Vec<MassDeletionDirection> {
+    refusal
+        .refused_directions
+        .iter()
+        .map(|refused| refused.direction)
+        .collect()
 }
 
 /// A device with [`NOTE_COUNT`] synced notes, then all of them deleted from the remote folder by
@@ -68,16 +84,26 @@ fn a_local_mass_deletion_refusal_names_its_destination_and_carries_a_fingerprint
 
     let refusal = refusal_of(engine_with(&a, DeletionOverride::None).sync());
 
-    assert_eq!(refusal.direction, MassDeletionDirection::Local);
-    assert_eq!(refusal.reason, MassDeletionReason::ExceedsDeletionLimit);
+    assert_eq!(
+        refused_directions_of(&refusal),
+        [MassDeletionDirection::Local]
+    );
+    assert_eq!(
+        refusal.refused_directions[0].reason,
+        MassDeletionReason::ExceedsDeletionLimit
+    );
     assert_eq!(refusal.book_id, a.book.metadata.book_id);
     assert_eq!(refusal.provider, crate::sync::LOCAL_FOLDER_ID);
-    assert_eq!(refusal.resolved_remote_root, a.remote.display().to_string());
+    assert_eq!(
+        refusal.resolved_remote_root,
+        a.remote.canonicalize().unwrap().display().to_string()
+    );
     let mut expected_paths: Vec<String> = ids.iter().map(note_rel).collect();
     expected_paths.sort();
-    assert_eq!(refusal.paths, expected_paths);
-    assert_eq!(refusal.deletion_count, NOTE_COUNT);
-    assert!(refusal.syncable_file_count >= NOTE_COUNT);
+    assert_eq!(refusal.local_deletion_paths, expected_paths);
+    assert_eq!(refusal.local_deletion_count, NOTE_COUNT);
+    assert!(refusal.remote_deletion_paths.is_empty());
+    assert!(refusal.local_syncable_file_count >= NOTE_COUNT);
     assert_eq!(refusal.refusal_fingerprint, refusal_fingerprint(&refusal));
     assert_bodies_intact(&a, &ids);
     assert!(
@@ -103,11 +129,17 @@ fn a_stale_fingerprint_or_changed_deletion_set_still_refuses() {
     let (_tmp, a, ids) = notes_deleted_from_the_remote_but(1);
     let refusal = refusal_of(engine_with(&a, DeletionOverride::None).sync());
 
-    // A made-up fingerprint never lifts the guard.
-    let made_up = DeletionOverride::PropagateConfirmedDeletions {
-        refusal_fingerprint: "0".repeat(64),
-    };
-    assert_eq!(refusal_of(engine_with(&a, made_up).sync()), refusal);
+    // A made-up fingerprint never lifts the guard, whichever answer carries it.
+    for made_up in [
+        DeletionOverride::PropagateConfirmedDeletions {
+            refusal_fingerprint: "0".repeat(64),
+        },
+        DeletionOverride::KeepFiles {
+            refusal_fingerprint: "0".repeat(64),
+        },
+    ] {
+        assert_eq!(refusal_of(engine_with(&a, made_up).sync()), refusal);
+    }
 
     // The same deletions under another book id are another destination.
     let other_book = a
@@ -119,11 +151,14 @@ fn a_stale_fingerprint_or_changed_deletion_set_still_refuses() {
         refusal.refusal_fingerprint
     );
 
-    // One more remote deletion after the dialog opened: the confirmed set is stale.
+    // One more remote deletion after the dialog opened: the answered set is stale, for a
+    // confirmation and for keep alike.
     std::fs::remove_file(a.remote.join(note_rel(&ids[NOTE_COUNT]))).unwrap();
-    let changed = refusal_of(engine_with(&a, confirmation_of(&refusal)).sync());
-    assert_eq!(changed.deletion_count, NOTE_COUNT + 1);
-    assert_ne!(changed.refusal_fingerprint, refusal.refusal_fingerprint);
+    for stale_answer in [confirmation_of(&refusal), keep_of(&refusal)] {
+        let changed = refusal_of(engine_with(&a, stale_answer).sync());
+        assert_eq!(changed.local_deletion_count, NOTE_COUNT + 1);
+        assert_ne!(changed.refusal_fingerprint, refusal.refusal_fingerprint);
+    }
 
     assert_bodies_intact(&a, &ids);
     assert!(
@@ -135,9 +170,9 @@ fn a_stale_fingerprint_or_changed_deletion_set_still_refuses() {
 #[test]
 fn keep_files_re_uploads_the_local_side() {
     let (_tmp, a, ids) = notes_deleted_from_the_remote();
-    refusal_of(engine_with(&a, DeletionOverride::None).sync());
+    let refusal = refusal_of(engine_with(&a, DeletionOverride::None).sync());
 
-    let report = engine_with(&a, DeletionOverride::KeepFiles).sync().unwrap();
+    let report = engine_with(&a, keep_of(&refusal)).sync().unwrap();
 
     assert_eq!(report.pushed.len(), NOTE_COUNT, "{report:?}");
     assert!(report.deleted_local.is_empty());
@@ -168,15 +203,21 @@ fn a_missing_local_notes_dir_triggers_the_remote_direction_guard_and_keep_re_pul
 
     std::fs::remove_dir_all(&notes_dir).unwrap();
     let refusal = refusal_of(engine_with(&a, DeletionOverride::None).sync());
-    assert_eq!(refusal.direction, MassDeletionDirection::Remote);
-    assert_eq!(refusal.deletion_count, NOTE_COUNT);
-    assert!(refusal.paths.iter().all(|path| path.starts_with("notes/")));
+    assert_eq!(
+        refused_directions_of(&refusal),
+        [MassDeletionDirection::Remote]
+    );
+    assert_eq!(refusal.remote_deletion_count, NOTE_COUNT);
+    assert!(refusal
+        .remote_deletion_paths
+        .iter()
+        .all(|path| path.starts_with("notes/")));
     assert!(
         remote_copies.iter().all(|path| path.exists()),
         "refused before any remote delete"
     );
 
-    let report = engine_with(&a, DeletionOverride::KeepFiles).sync().unwrap();
+    let report = engine_with(&a, keep_of(&refusal)).sync().unwrap();
     assert_eq!(report.pulled.len(), NOTE_COUNT, "{report:?}");
     assert!(report.deleted_remote.is_empty());
     for (n, id) in ids.iter().enumerate() {
@@ -196,9 +237,12 @@ fn an_empty_remote_with_keep_files_pushes_everything() {
     std::fs::create_dir_all(&a.remote).unwrap();
 
     let refusal = refusal_of(engine_with(&a, DeletionOverride::None).sync());
-    assert_eq!(refusal.reason, MassDeletionReason::OppositeSideEmpty);
+    assert_eq!(
+        refusal.refused_directions[0].reason,
+        MassDeletionReason::OppositeSideEmpty
+    );
 
-    let report = engine_with(&a, DeletionOverride::KeepFiles).sync().unwrap();
+    let report = engine_with(&a, keep_of(&refusal)).sync().unwrap();
     assert!(report.deleted_local.is_empty(), "{report:?}");
     assert!(ids.iter().all(|id| a.remote.join(note_rel(id)).exists()));
     assert!(a

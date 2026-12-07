@@ -49,7 +49,7 @@ describe('RelatedCarousel', () => {
   beforeEach(() => {
     mocks.relatedNotes.mockReset();
     mocks.relatedNotes.mockResolvedValue(RELATED_FIXTURE);
-    useStore.setState({ book: { name: 'Open', path: '/books/open', open_warning: null } });
+    useStore.setState({ book: { name: 'Open', path: '/books/open', book_id: 'book-1', open_warning: null } });
   });
 
   afterEach(() => {

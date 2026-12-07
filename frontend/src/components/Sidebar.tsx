@@ -3,6 +3,7 @@ import { listen } from '@tauri-apps/api/event';
 import { useStore } from '../lib/store';
 import { api } from '../lib/api';
 import {
+  cloudSyncFinishedIsForOpenBook,
   describeSyncPassFailure,
   routeSyncPassRejection,
 } from '../lib/massDeletionRefusalStore';
@@ -108,6 +109,7 @@ export function Sidebar({
     let unlisten: (() => void) | undefined;
     let disposed = false;
     listen<CloudSyncFinished>('cloud-sync-finished', (event) => {
+      if (!cloudSyncFinishedIsForOpenBook(event.payload)) return;
       const { provider, report, error, mass_deletion_refusal } = event.payload;
       if (provider !== activeProvider) return;
       setSyncing(false);

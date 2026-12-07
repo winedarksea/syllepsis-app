@@ -70,6 +70,7 @@ function renderPacksView() {
   const book: BookInfo = {
     name: 'Test Book',
     path: '/books/test',
+    book_id: 'book-1',
     open_warning: null,
   };
   const categories: Category[] = [

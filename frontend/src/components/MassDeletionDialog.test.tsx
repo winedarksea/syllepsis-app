@@ -26,6 +26,7 @@ vi.mock('../lib/api', () => ({
 }));
 
 const OPEN_BOOK_PATH = '/books/field-notes';
+const OPEN_BOOK_ID = 'book-1';
 const FOLDER_TARGET = { kind: 'folder', remotePath: '/remote/notes' } as const;
 const CLOUD_TARGET = { kind: 'cloud', provider: 'dropbox' } as const;
 
@@ -34,11 +35,13 @@ function refusalWith(overrides: Partial<MassDeletionRefusal> = {}): MassDeletion
     book_id: 'book-1',
     provider: 'dropbox',
     resolved_remote_root: '/Syllepsis/Field Notes',
-    direction: 'remote',
-    reason: 'opposite_side_empty',
-    paths: ['a.md', 'b.md', 'c.md'],
-    deletion_count: 3,
-    syncable_file_count: 3,
+    refused_directions: [{ direction: 'remote', reason: 'opposite_side_empty' }],
+    local_deletion_paths: [],
+    remote_deletion_paths: ['a.md', 'b.md', 'c.md'],
+    local_deletion_count: 0,
+    remote_deletion_count: 3,
+    local_syncable_file_count: 0,
+    remote_syncable_file_count: 3,
     refusal_fingerprint: 'fp-1',
     ...overrides,
   };
@@ -58,7 +61,7 @@ describe('MassDeletionDialog', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.listeners = {};
-    useStore.setState({ book: { name: 'Field Notes', path: OPEN_BOOK_PATH, open_warning: null } });
+    useStore.setState({ book: { name: 'Field Notes', path: OPEN_BOOK_PATH, book_id: OPEN_BOOK_ID, open_warning: null } });
     useMassDeletionRefusalStore.setState({ pending: null });
   });
 
@@ -66,24 +69,69 @@ describe('MassDeletionDialog', () => {
     cleanup();
   });
 
-  it('shows the book, destination, direction and reason, with the path list collapsed', () => {
+  it('shows the book, destination, which side looked wrong and why, with the path list collapsed', () => {
     openRefusalFor(CLOUD_TARGET);
     render(<MassDeletionDialog />);
 
     expect(screen.getByRole('alertdialog', { name: 'Confirm deleting 3 files' })).toBeTruthy();
     expect(screen.getByText('Field Notes')).toBeTruthy();
     expect(screen.getByText('Dropbox at /Syllepsis/Field Notes')).toBeTruthy();
-    expect(screen.getByText('Delete 3 files from Dropbox at /Syllepsis/Field Notes')).toBeTruthy();
-    expect(screen.getByText(/The other side has no syncable files at all/)).toBeTruthy();
+    expect(screen.getByText(/Deleting from Dropbox at \/Syllepsis\/Field Notes looks wrong: this device has no syncable files at all/)).toBeTruthy();
+    expect(screen.getByText('3 files would be deleted from Dropbox at /Syllepsis/Field Notes')).toBeTruthy();
+    expect(screen.queryByText(/would be deleted from this device/)).toBeNull();
     expect(screen.getByText('a.md').closest('details')?.open).toBe(false);
   });
 
   it('says a local-direction refusal deletes from this device', () => {
-    openRefusalFor(CLOUD_TARGET, refusalWith({ direction: 'local', deletion_count: 1, paths: ['only.md'] }));
+    openRefusalFor(CLOUD_TARGET, refusalWith({
+      refused_directions: [{ direction: 'local', reason: 'exceeds_deletion_limit' }],
+      local_deletion_paths: ['one.md', 'two.md'],
+      local_deletion_count: 2,
+      local_syncable_file_count: 3,
+      remote_deletion_paths: [],
+      remote_deletion_count: 0,
+    }));
     render(<MassDeletionDialog />);
 
-    expect(screen.getByText('Delete 1 file from this device')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Delete 1 file (moved to sync trash)' })).toBeTruthy();
+    expect(screen.getByText('2 files would be deleted from this device')).toBeTruthy();
+    expect(screen.getByText(/Deleting from this device looks wrong: it would remove 2 of the 3 syncable files here/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Delete 2 files' })).toBeTruthy();
+  });
+
+  it('lists both sides, including a small deletion on the side that looked fine, and counts them together', () => {
+    openRefusalFor(CLOUD_TARGET, refusalWith({
+      refused_directions: [{ direction: 'local', reason: 'opposite_side_empty' }],
+      local_deletion_paths: ['a.md', 'b.md', 'c.md', 'd.md'],
+      local_deletion_count: 4,
+      local_syncable_file_count: 4,
+      remote_deletion_paths: ['small.md'],
+      remote_deletion_count: 1,
+    }));
+    render(<MassDeletionDialog />);
+
+    expect(screen.getByText('4 files would be deleted from this device')).toBeTruthy();
+    expect(screen.getByText('1 file would be deleted from Dropbox at /Syllepsis/Field Notes')).toBeTruthy();
+    expect(screen.getByText('small.md').closest('details')?.open).toBe(false);
+    expect(screen.getAllByText(/looks wrong/)).toHaveLength(1);
+    expect(screen.getByRole('button', { name: 'Keep 5 files' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Delete 5 files' })).toBeTruthy();
+  });
+
+  it('explains each side when both looked wrong', () => {
+    openRefusalFor(CLOUD_TARGET, refusalWith({
+      refused_directions: [
+        { direction: 'local', reason: 'exceeds_deletion_limit' },
+        { direction: 'remote', reason: 'exceeds_deletion_limit' },
+      ],
+      local_deletion_paths: ['l1.md', 'l2.md'],
+      local_deletion_count: 2,
+      local_syncable_file_count: 3,
+      remote_syncable_file_count: 3,
+    }));
+    render(<MassDeletionDialog />);
+
+    expect(screen.getByText(/Deleting from this device looks wrong/)).toBeTruthy();
+    expect(screen.getByText(/Deleting from Dropbox at \/Syllepsis\/Field Notes looks wrong: it would remove 3 of the 3/)).toBeTruthy();
   });
 
   it('retries a folder pass against the same folder with the confirmed fingerprint', async () => {
@@ -91,7 +139,7 @@ describe('MassDeletionDialog', () => {
     openRefusalFor(FOLDER_TARGET);
     render(<MassDeletionDialog />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Delete 3 files (moved to sync trash)' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete 3 files' }));
 
     await waitFor(() => expect(useMassDeletionRefusalStore.getState().pending).toBeNull());
     expect(mocks.syncToFolder).toHaveBeenCalledWith('/remote/notes', {
@@ -109,7 +157,7 @@ describe('MassDeletionDialog', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Keep 3 files' }));
 
     await waitFor(() => expect(useMassDeletionRefusalStore.getState().pending).toBeNull());
-    expect(mocks.syncManagedCloudNow).toHaveBeenCalledWith('dropbox', { kind: 'keep_files' });
+    expect(mocks.syncManagedCloudNow).toHaveBeenCalledWith('dropbox', { kind: 'keep_files', refusal_fingerprint: 'fp-1' });
     expect(mocks.syncToFolder).not.toHaveBeenCalled();
   });
 
@@ -118,8 +166,8 @@ describe('MassDeletionDialog', () => {
     render(<MassDeletionDialog />);
     await waitFor(() => expect(mocks.listeners['cloud-sync-finished']).toBeDefined());
 
-    await emitCloudSyncFinished({ provider: 'dropbox', error: 'refused', mass_deletion_refusal: refusalWith() });
-    fireEvent.click(screen.getByRole('button', { name: 'Delete 3 files (moved to sync trash)' }));
+    await emitCloudSyncFinished({ provider: 'dropbox', book_id: OPEN_BOOK_ID, error: 'refused', mass_deletion_refusal: refusalWith() });
+    fireEvent.click(screen.getByRole('button', { name: 'Delete 3 files' }));
 
     await waitFor(() => expect(mocks.syncManagedCloudNow).toHaveBeenCalledWith('dropbox', {
       kind: 'propagate_confirmed_deletions',
@@ -156,16 +204,16 @@ describe('MassDeletionDialog', () => {
   it('re-prompts with the new refusal when a retry comes back for a changed deletion set', async () => {
     mocks.syncToFolder.mockRejectedValueOnce({
       kind: 'mass_deletion_refused',
-      detail: refusalWith({ deletion_count: 5, paths: ['a.md', 'b.md', 'c.md', 'd.md', 'e.md'], refusal_fingerprint: 'fp-2' }),
+      detail: refusalWith({ remote_deletion_count: 5, remote_deletion_paths: ['a.md', 'b.md', 'c.md', 'd.md', 'e.md'], refusal_fingerprint: 'fp-2' }),
     });
     mocks.syncToFolder.mockResolvedValueOnce({});
     openRefusalFor(FOLDER_TARGET);
     render(<MassDeletionDialog />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Delete 3 files (moved to sync trash)' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete 3 files' }));
 
-    expect(await screen.findByRole('button', { name: 'Delete 5 files (moved to sync trash)' })).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Delete 5 files (moved to sync trash)' }));
+    expect(await screen.findByRole('button', { name: 'Delete 5 files' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Delete 5 files' }));
 
     await waitFor(() => expect(useMassDeletionRefusalStore.getState().pending).toBeNull());
     expect(mocks.syncToFolder).toHaveBeenLastCalledWith('/remote/notes', {
@@ -181,11 +229,22 @@ describe('MassDeletionDialog', () => {
 
     await emitCloudSyncFinished({
       provider: 'dropbox',
-      mass_deletion_refusal: refusalWith({ deletion_count: 2, refusal_fingerprint: 'fp-3' }),
+      book_id: OPEN_BOOK_ID,
+      mass_deletion_refusal: refusalWith({ remote_deletion_count: 2, remote_deletion_paths: ['a.md', 'b.md'], refusal_fingerprint: 'fp-3' }),
     });
 
     expect(screen.getByRole('button', { name: 'Keep 2 files' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Keep 3 files' })).toBeNull();
+  });
+
+  it('ignores a background refusal for a notebook that is no longer open', async () => {
+    render(<MassDeletionDialog />);
+    await waitFor(() => expect(mocks.listeners['cloud-sync-finished']).toBeDefined());
+
+    await emitCloudSyncFinished({ provider: 'dropbox', book_id: 'closed-book', mass_deletion_refusal: refusalWith() });
+
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(useMassDeletionRefusalStore.getState().pending).toBeNull();
   });
 
   it('shows a plain failure of the retry and keeps the prompt open', async () => {
@@ -194,7 +253,7 @@ describe('MassDeletionDialog', () => {
     render(<MassDeletionDialog />);
 
     fireEvent.click(screen.getByRole('button', { name: 'Keep 3 files' }));
-    expect(mocks.syncToFolder).toHaveBeenCalledWith('/remote/notes', { kind: 'keep_files' });
+    expect(mocks.syncToFolder).toHaveBeenCalledWith('/remote/notes', { kind: 'keep_files', refusal_fingerprint: 'fp-1' });
 
     expect(await screen.findByRole('alert')).toBeTruthy();
     expect(screen.getByText('Remote folder is read-only')).toBeTruthy();

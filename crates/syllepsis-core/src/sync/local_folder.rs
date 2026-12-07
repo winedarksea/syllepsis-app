@@ -21,6 +21,7 @@ use crate::sync::folder_remote_files::{
     folder_fingerprint_from_metadata, put_folder_file_if_unchanged,
 };
 use crate::sync::folder_revision_cache::{RevisionCache, REVISION_CACHE_DIR};
+use crate::sync::folder_root_guard::canonicalize_through_nearest_existing_ancestor;
 use crate::sync::is_git_metadata_path;
 use crate::sync::paths::contained_join;
 use crate::sync::provider::{
@@ -31,6 +32,10 @@ use crate::sync::walk::{walk_remote_folder_avoiding_book, SkippedSyncPath};
 
 pub struct LocalFolderSync {
     root: PathBuf,
+    /// `root` canonicalized, as [`SyncProvider::resolved_remote_root`] reports it: the same folder
+    /// typed another way (trailing slash, `..`, a symlinked parent) is the same remote, so its
+    /// sync state and any mass-deletion answer still apply.
+    normalized_root: String,
     /// The book this remote syncs, canonicalized: the listing never follows a link into it and
     /// no remote write or delete may resolve into it.
     canonical_book_root: PathBuf,
@@ -75,8 +80,12 @@ impl LocalFolderSync {
                 root.display()
             )));
         }
+        let normalized_root = canonicalize_through_nearest_existing_ancestor(&root)?
+            .display()
+            .to_string();
         Ok(LocalFolderSync {
             root,
+            normalized_root,
             canonical_book_root: book_root.canonicalize()?,
             change_tokens: FolderChangeTokens::FromPlatform,
         })
@@ -114,7 +123,7 @@ impl SyncProvider for LocalFolderSync {
     }
 
     fn resolved_remote_root(&self) -> String {
-        self.root.display().to_string()
+        self.normalized_root.clone()
     }
 
     /// Revisions come from this folder's own hash cache; of the request's hints only the listings
