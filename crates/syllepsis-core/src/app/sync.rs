@@ -76,15 +76,18 @@ pub fn sync_to_local_folder(
 pub struct ForgetSyncStateReport {
     /// Whether a saved sync state existed for the provider.
     pub sync_state_deleted: bool,
+    /// Whether a saved cloud remote root (`_sync/cloud-provider.json`) was forgotten with it.
+    pub saved_remote_root_forgotten: bool,
 }
 
 /// Forget everything this device remembers about syncing `book` with `provider`: the next pass
 /// treats both sides as new, so it pushes, pulls or compares by content and never deletes. The
 /// recovery for a pass refused as a mass deletion when the remote really is a different folder.
 ///
+/// The provider's saved remote root goes too, so the next pass resolves its folder afresh (by
+/// notebook identity, then by name) instead of returning to the one the user is recovering from.
+///
 /// The caller must hold the sync lock (no pass may be running, or it would save its state back).
-/// Hook (WU11): the provider's saved remote root in `_sync/cloud-provider.json` is to be forgotten
-/// here too, once it exists.
 pub fn forget_sync_state(book: &Book, provider: &str) -> CoreResult<ForgetSyncStateReport> {
     let is_provider_id = !provider.is_empty()
         && provider
@@ -97,6 +100,7 @@ pub fn forget_sync_state(book: &Book, provider: &str) -> CoreResult<ForgetSyncSt
     }
     Ok(ForgetSyncStateReport {
         sync_state_deleted: SyncState::delete_saved(&book.root, provider)?,
+        saved_remote_root_forgotten: sync::forget_cloud_remote_root(&book.root, provider)?,
     })
 }
 
@@ -189,6 +193,7 @@ mod tests {
 
         let forgotten = forget_sync_state(&book, provider).unwrap();
         assert!(forgotten.sync_state_deleted);
+        assert!(!forgotten.saved_remote_root_forgotten);
         assert!(SyncState::load(&book.root, provider)
             .unwrap()
             .files
@@ -204,6 +209,26 @@ mod tests {
                 "{not_an_id:?}"
             );
         }
+    }
+
+    #[test]
+    fn forgetting_sync_state_clears_only_that_providers_saved_remote_root() {
+        let dir = tempfile::tempdir().unwrap();
+        let book = book_at(dir.path().join("b"));
+        sync::save_cloud_remote_root(&book.root, "dropbox", "/Syllepsis/Shared-1/").unwrap();
+        sync::save_cloud_remote_root(&book.root, "onedrive", "/Syllepsis/Shared-1/").unwrap();
+
+        let forgotten = forget_sync_state(&book, "dropbox").unwrap();
+
+        assert!(forgotten.saved_remote_root_forgotten);
+        assert!(!forgotten.sync_state_deleted);
+        assert_eq!(
+            sync::saved_cloud_remote_root(&book.root, "dropbox").unwrap(),
+            None
+        );
+        assert!(sync::saved_cloud_remote_root(&book.root, "onedrive")
+            .unwrap()
+            .is_some());
     }
 
     #[test]

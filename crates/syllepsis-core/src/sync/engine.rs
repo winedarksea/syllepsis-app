@@ -192,7 +192,11 @@ impl SyncEngine {
 
     /// Run one sync pass and report what changed.
     pub fn sync(&self) -> CoreResult<SyncReport> {
-        let mut state = SyncState::load(&self.book_root, self.provider.name())?;
+        let mut state = SyncState::load_for_remote_root(
+            &self.book_root,
+            self.provider.name(),
+            &self.provider.resolved_remote_root(),
+        )?;
         let mut report = SyncReport::default();
         // What this device would have published *before* doing anything, so `publish_index` can tell
         // an entry set that really changed from a quiet pass that would only restamp `updated_at`.

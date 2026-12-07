@@ -278,11 +278,22 @@ fn open_human_readable_cloud_book(
         } = outcome
         {
             tracing::warn!(error = %message, "git exclusion refresh after open-time sync failed");
+            remember_cloud_remote_root_after_committed_pass(
+                &root,
+                provider,
+                &operator_root_from_remote_root(remote_root),
+            );
             return open_downloaded_cloud_book(app, state, root, provider, Some(message));
         }
     } else {
         download_human_readable_cloud_book(&store, remote_root, &root)?;
     }
+    // The folder the user picked is this device's copy from now on, whatever the notebook's name.
+    remember_cloud_remote_root_after_committed_pass(
+        &root,
+        provider,
+        &operator_root_from_remote_root(remote_root),
+    );
     open_downloaded_cloud_book(app, state, root, provider, None)
 }
 

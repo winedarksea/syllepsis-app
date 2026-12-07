@@ -129,3 +129,92 @@ fn remote_identity_read_allows_this_notebook_and_refuses_another() {
     let error = verify_remote_book_identity(&remote, BOOK_ID_B).unwrap_err();
     assert!(error.contains("different notebook"), "{error}");
 }
+
+/// A store holding one `_book.md` per `(folder, book_id)`.
+fn cloud_store_with_notebook_folders(
+    folders: &[(&str, &str)],
+) -> syllepsis_core::sync::MemoryManagedObjectStore {
+    let mut store = syllepsis_core::sync::MemoryManagedObjectStore::default();
+    for (folder, book_id) in folders {
+        store
+            .put(
+                &format!("Syllepsis/{folder}/{HUMAN_READABLE_BOOK_META_SUFFIX}"),
+                &book_meta_bytes_with_frontmatter(&format!("book_id: {book_id}\nname: x\n")),
+            )
+            .unwrap();
+    }
+    store
+}
+
+fn identity<'a>(book_root: &'a Path, book_name: &'a str) -> CloudBookIdentity<'a> {
+    CloudBookIdentity {
+        book_root,
+        book_name,
+        book_id: BOOK_ID_A,
+    }
+}
+
+#[test]
+fn a_renamed_notebook_keeps_its_saved_remote_root() {
+    let temp = tempfile::tempdir().unwrap();
+    let store = cloud_store_with_notebook_folders(&[("Journal-00000001", BOOK_ID_A)]);
+    let first = resolved_cloud_book_sync_root(&identity(temp.path(), "Journal"), "dropbox", &store)
+        .unwrap();
+    assert_eq!(first, "/Syllepsis/Journal-00000001/");
+    remember_cloud_remote_root_after_committed_pass(temp.path(), "dropbox", &first);
+
+    // Renamed, and the folder has not been listed since: the saved root wins without a listing.
+    let empty_store = cloud_store_with_notebook_folders(&[]);
+    let renamed =
+        resolved_cloud_book_sync_root(&identity(temp.path(), "Diary"), "dropbox", &empty_store)
+            .unwrap();
+    assert_eq!(renamed, first);
+    // Saved per provider: another provider resolves on its own.
+    assert_eq!(
+        resolved_cloud_book_sync_root(&identity(temp.path(), "Diary"), "onedrive", &empty_store)
+            .unwrap(),
+        "/Syllepsis/Diary-00000001/"
+    );
+}
+
+#[test]
+fn an_existing_remote_root_is_found_by_book_id_when_none_is_saved() {
+    let temp = tempfile::tempdir().unwrap();
+    // Same id tail, another notebook: never adopted.
+    let same_tail_other_notebook = "ffffffff-0000-0000-0000-000000000001";
+    let store = cloud_store_with_notebook_folders(&[
+        ("Another-00000001", same_tail_other_notebook),
+        ("Old Name-00000001", BOOK_ID_A),
+        ("Old Name-00000002", BOOK_ID_B),
+    ]);
+    assert_eq!(
+        resolved_cloud_book_sync_root(&identity(temp.path(), "New Name"), "dropbox", &store)
+            .unwrap(),
+        "/Syllepsis/Old Name-00000001/"
+    );
+}
+
+#[test]
+fn without_a_saved_or_existing_root_the_name_is_computed() {
+    let temp = tempfile::tempdir().unwrap();
+    let store = cloud_store_with_notebook_folders(&[("Journal-00000002", BOOK_ID_B)]);
+    assert_eq!(
+        resolved_cloud_book_sync_root(&identity(temp.path(), "Journal"), "dropbox", &store)
+            .unwrap(),
+        "/Syllepsis/Journal-00000001/"
+    );
+}
+
+#[test]
+fn of_several_copies_the_one_the_current_name_maps_to_wins() {
+    let temp = tempfile::tempdir().unwrap();
+    let store = cloud_store_with_notebook_folders(&[
+        ("A copy-00000001", BOOK_ID_A),
+        ("Journal-00000001", BOOK_ID_A),
+    ]);
+    assert_eq!(
+        resolved_cloud_book_sync_root(&identity(temp.path(), "Journal"), "dropbox", &store)
+            .unwrap(),
+        "/Syllepsis/Journal-00000001/"
+    );
+}

@@ -40,7 +40,6 @@ const MANAGED_CLOUD_AUTO_SYNC_INTERVAL: Duration = Duration::from_secs(15 * 60);
 const MANAGED_CLOUD_STATE_FILE_PREFIX: &str = "managed-cloud-";
 const MANAGED_CLOUD_STATE_FILE_SUFFIX: &str = ".json";
 const CLOUD_SYNC_CONNECTION_MARKERS_FILE: &str = "cloud-sync-connected-providers.json";
-const ACTIVE_CLOUD_PROVIDER_FILE: &str = "cloud-provider.json";
 const ACCESS_TOKEN_REFRESH_SAFETY_WINDOW: Duration = Duration::from_secs(5 * 60);
 const HUMAN_READABLE_CLOUD_ROOT: &str = "Syllepsis/";
 const HUMAN_READABLE_BOOK_META_SUFFIX: &str = "_book.md";

@@ -225,7 +225,7 @@ pub(super) fn upload_book_to_cloud_inner(
     // Briefly lock the book only to snapshot what the engine needs (it operates on files, not the
     // `Book`), then drop the guard: credential refresh (network) and keychain reads below must not
     // stall every book command.
-    let (root, book_id, sync_cfg, actor, author, remote_root) = {
+    let (root, book_name, book_id, sync_cfg, actor, author) = {
         let guard = lock_book(&state.book);
         let book = guard
             .as_ref()
@@ -241,13 +241,22 @@ pub(super) fn upload_book_to_cloud_inner(
         };
         (
             book.root.clone(),
+            book.metadata.name.clone(),
             book.metadata.book_id.clone(),
             book.config.sync.clone(),
             actor,
             author,
-            cloud_book_sync_root(book),
         )
     };
+    let remote_root = resolved_cloud_book_sync_root(
+        &CloudBookIdentity {
+            book_root: &root,
+            book_name: &book_name,
+            book_id: &book_id,
+        },
+        provider,
+        &opendal_store_for(state, provider)?,
+    )?;
     let store = opendal_sync_provider_for(state, provider, &remote_root)?;
 
     verify_remote_book_identity(&store, &book_id)?;
@@ -255,7 +264,7 @@ pub(super) fn upload_book_to_cloud_inner(
     // apply takes the book mutex (`BookMutexGate`), so a concurrent editor save is never
     // overwritten by bytes computed before it landed.
     let report = SyncEngine::new_human_readable_remote(
-        root,
+        root.clone(),
         Box::new(store),
         actor,
         &sync_cfg,
@@ -266,6 +275,7 @@ pub(super) fn upload_book_to_cloud_inner(
     .with_deletion_override(deletion_override)
     .sync()?;
     log_paths_needing_another_pass(provider, &report);
+    remember_cloud_remote_root_after_committed_pass(&root, provider, &remote_root);
 
     // Legacy managed-cloud cleanup (network I/O, but needs no book lock).
     if let Err(error) = delete_cloud_book_prefix(state, provider, &book_id) {
@@ -307,4 +317,19 @@ pub(super) fn upload_book_to_cloud_inner(
         report,
         git_exclusion_refresh_failure,
     })
+}
+
+/// Pins the folder this pass synced with, so a later rename keeps using it. Runs once the pass has
+/// committed, so a failure is logged, not returned: the next pass resolves the same folder by
+/// its `_book.md` (step 2 of `resolved_cloud_book_sync_root`) and saves it then.
+pub(super) fn remember_cloud_remote_root_after_committed_pass(
+    book_root: &Path,
+    provider: &str,
+    remote_root: &str,
+) {
+    if let Err(error) =
+        syllepsis_core::sync::save_cloud_remote_root(book_root, provider, remote_root)
+    {
+        tracing::warn!(provider, remote_root, %error, "saving the cloud folder of a notebook failed");
+    }
 }

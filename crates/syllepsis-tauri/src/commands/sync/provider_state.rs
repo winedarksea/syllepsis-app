@@ -1,6 +1,7 @@
 //! `cloud-provider.json` and `cloud-sync-connected-providers.json` state, managed-cloud state discovery.
 //!
-//! Both files are written atomically. One with bad *content* (truncated, not JSON) is treated as
+//! `cloud-provider.json` is owned by `syllepsis_core::sync::CloudProviderMarker` (it also holds
+//! each provider's saved remote root). Both files are written atomically. One with bad *content* (truncated, not JSON) is treated as
 //! absent with a warning: these are convenience markers, and a damaged file must never block every
 //! cloud command. One that cannot be *read* (permissions, a sharing violation, a directory in its
 //! place) is an error instead: its content may be intact, and rebuilding it from "absent" would
@@ -9,19 +10,19 @@
 use super::*;
 use crate::book_lock::lock_book;
 use syllepsis_core::storage::write_atomic;
+use syllepsis_core::sync::{load_cloud_provider_marker, update_cloud_provider_marker};
 
 #[derive(Default, Serialize, Deserialize)]
 struct CloudSyncConnectionMarkers {
     providers: BTreeSet<String>,
 }
 
-#[derive(Default, Serialize, Deserialize)]
-struct ActiveCloudProviderMarker {
-    provider: Option<String>,
-}
-
-fn active_cloud_provider_path(book_root: &Path) -> PathBuf {
-    layout::sync_dir(book_root).join(ACTIVE_CLOUD_PROVIDER_FILE)
+/// The active provider named by `cloud-provider.json`: `Ok(None)` when the file is missing or
+/// unparseable, `Ok(Some(None))` when it names no provider.
+fn read_active_cloud_provider_marker(book_root: &Path) -> Result<Option<Option<String>>, String> {
+    load_cloud_provider_marker(book_root)
+        .map(|marker| marker.map(|marker| marker.provider))
+        .map_err(|error| format!("read active cloud provider marker: {error}"))
 }
 
 /// `Ok(None)` for a missing file and for one whose content does not parse (logged), so the
@@ -63,12 +64,8 @@ fn write_json_state_file_atomically<T: Serialize>(
 pub(super) fn active_cloud_provider_for_book_root(
     book_root: &Path,
 ) -> Result<Option<String>, String> {
-    let path = active_cloud_provider_path(book_root);
-    if let Some(marker) = read_json_state_file_treating_bad_content_as_absent::<
-        ActiveCloudProviderMarker,
-    >(&path, "active cloud provider marker")?
-    {
-        return Ok(marker.provider);
+    if let Some(provider) = read_active_cloud_provider_marker(book_root)? {
+        return Ok(provider);
     }
     let inferred = infer_single_known_cloud_provider_for_book_root(book_root);
     // Persist only a real inference: writing `None` would stop a later first sync (which creates
@@ -117,12 +114,7 @@ pub(super) fn cloud_providers_with_sync_state_for_book(
     book_root: &Path,
 ) -> Result<Vec<String>, String> {
     let mut providers = providers_named_by_sync_state_files(book_root);
-    let active_marker =
-        read_json_state_file_treating_bad_content_as_absent::<ActiveCloudProviderMarker>(
-            &active_cloud_provider_path(book_root),
-            "active cloud provider marker",
-        )?;
-    if let Some(provider) = active_marker.and_then(|marker| marker.provider) {
+    if let Some(provider) = read_active_cloud_provider_marker(book_root)?.flatten() {
         if descriptor_for(&provider).is_ok() {
             providers.push(provider);
         }
@@ -136,14 +128,11 @@ pub(super) fn save_active_cloud_provider_for_book_root(
     book_root: &Path,
     provider: Option<&str>,
 ) -> Result<(), String> {
-    let marker = ActiveCloudProviderMarker {
-        provider: provider.map(str::to_string),
-    };
-    write_json_state_file_atomically(
-        &active_cloud_provider_path(book_root),
-        &marker,
-        "active cloud provider",
-    )
+    // Read-modify-write: the saved remote roots in the same file must survive.
+    update_cloud_provider_marker(book_root, |marker| {
+        marker.provider = provider.map(str::to_string);
+    })
+    .map_err(|error| format!("write active cloud provider: {error}"))
 }
 
 pub(super) fn active_cloud_provider_for_current_book(

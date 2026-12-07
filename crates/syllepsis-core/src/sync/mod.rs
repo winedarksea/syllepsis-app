@@ -16,6 +16,7 @@
 mod activity;
 mod assets;
 mod cloud_index;
+mod cloud_provider_marker;
 mod deletion_guard;
 mod engine;
 mod folder_remote_files;
@@ -42,6 +43,11 @@ pub use cloud_index::{
     build_remote_entries, build_remote_listing, fragment_path, is_cloud_index_path,
     parse_index_fragment, CloudIndex, CloudIndexFragment, IndexEntry, ListedRemoteFile,
     MergedEntry, UnreadableIndexFragment, CLOUD_INDEX_DIR, CLOUD_INDEX_SCHEMA_VERSION,
+};
+pub use cloud_provider_marker::{
+    cloud_provider_marker_path, forget_cloud_remote_root, load_cloud_provider_marker,
+    save_cloud_provider_marker, save_cloud_remote_root, saved_cloud_remote_root,
+    update_cloud_provider_marker, CloudProviderMarker, CLOUD_PROVIDER_MARKER_FILE,
 };
 pub use deletion_guard::{
     guard_planned_deletions, refusal_fingerprint, DeletionOverride, MassDeletionDestination,

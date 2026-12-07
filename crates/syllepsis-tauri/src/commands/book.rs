@@ -347,11 +347,6 @@ fn read_git_branch(path: &Path) -> Option<String> {
         .or_else(|| (!trimmed.is_empty()).then(|| trimmed.chars().take(12).collect()))
 }
 
-#[derive(Default, Deserialize)]
-struct ActiveCloudProviderMarker {
-    provider: Option<String>,
-}
-
 fn tracked_book_cloud_info(path: &Path) -> TrackedBookCloudInfo {
     let active_provider = read_active_cloud_provider(path);
     let mut known_provider_ids = known_cloud_provider_ids(path);
@@ -369,10 +364,11 @@ fn tracked_book_cloud_info(path: &Path) -> TrackedBookCloudInfo {
     }
 }
 
+/// Display only: an unreadable marker shows as "no active provider".
 fn read_active_cloud_provider(path: &Path) -> Option<String> {
-    let text = std::fs::read_to_string(layout::sync_dir(path).join("cloud-provider.json")).ok()?;
-    serde_json::from_str::<ActiveCloudProviderMarker>(&text)
+    syllepsis_core::sync::load_cloud_provider_marker(path)
         .ok()
+        .flatten()
         .and_then(|marker| marker.provider)
 }
 

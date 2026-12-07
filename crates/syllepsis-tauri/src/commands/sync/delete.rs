@@ -45,7 +45,7 @@ fn delete_current_book_blocking(
     // just removed from the cloud. Taken here, not in `delete_cloud_book_prefix`, because the
     // upload pass calls that while already holding the (non-re-entrant) lock.
     let _sync_guard = acquire_sync_lock_for_user_initiated_sync(state)?;
-    let (book_name, book_path, book_id, book_root, human_readable_remote_root) = {
+    let (book_name, book_path, book_id, book_root) = {
         let guard = lock_book(&state.book);
         let book = guard
             .as_ref()
@@ -55,7 +55,6 @@ fn delete_current_book_blocking(
             book.root.display().to_string(),
             book.metadata.book_id.clone(),
             book.root.clone(),
-            cloud_book_sync_root(book),
         )
     };
 
@@ -65,9 +64,11 @@ fn delete_current_book_blocking(
 
     let cloud_cleanup = delete_cloud_copies_for_providers_with_sync_state(
         state,
-        &book_root,
-        &book_id,
-        &human_readable_remote_root,
+        &CloudBookIdentity {
+            book_root: &book_root,
+            book_name: &book_name,
+            book_id: &book_id,
+        },
     )?;
 
     // Waits for the watcher's batch thread, so no batch writes `_sync/activity.jsonl` (or
@@ -97,13 +98,11 @@ fn delete_current_book_blocking(
 
 fn delete_cloud_copies_for_providers_with_sync_state(
     state: &AppState,
-    book_root: &Path,
-    book_id: &str,
-    human_readable_remote_root: &str,
+    book: &CloudBookIdentity<'_>,
 ) -> Result<Vec<DeleteBookCloudCleanupOutcome>, String> {
     // Before anything is deleted: an unreadable provider marker must stop the delete, not leave a
     // cloud copy behind unreported.
-    Ok(cloud_providers_with_sync_state_for_book(book_root)?
+    Ok(cloud_providers_with_sync_state_for_book(book.book_root)?
         .into_iter()
         .map(|provider| {
             let connected = match credentials_for(state, &provider) {
@@ -128,8 +127,11 @@ fn delete_cloud_copies_for_providers_with_sync_state(
                     error: None,
                 };
             }
+            // Each provider's copy may live in a different folder (saved per provider).
             let result = opendal_store_for(state, &provider).and_then(|mut store| {
-                delete_notebook_cloud_copies(&mut store, book_id, human_readable_remote_root)
+                let human_readable_remote_root =
+                    resolved_cloud_book_sync_root(book, &provider, &store)?;
+                delete_notebook_cloud_copies(&mut store, book.book_id, &human_readable_remote_root)
             });
             match result {
                 Ok(deleted_object_count) => DeleteBookCloudCleanupOutcome {
@@ -152,9 +154,9 @@ fn delete_cloud_copies_for_providers_with_sync_state(
 }
 
 /// Deletes both cloud layouts of one notebook. `human_readable_remote_root` is the
-/// `cloud_book_sync_root` value (`/Syllepsis/{name}-{id tail}/`); the store's root is `/`.
+/// `resolved_cloud_book_sync_root` value (`/Syllepsis/{folder}/`); the store's root is `/`.
 ///
-/// The human-readable folder is named from the notebook's *current* name, but `_book.md` is
+/// That folder is the saved or discovered one, but `_book.md` is
 /// user-editable and earlier layouts named folders differently, so this notebook may also own
 /// folders under other names. Those are found by identity (their `_book.md` names this
 /// `book_id`), not by recomputing a name; otherwise they would survive the delete and
@@ -265,7 +267,7 @@ fn verify_human_readable_cloud_copy_is_ours<'root, S: CloudNotebookObjectStore>(
 }
 
 /// Guard against a malformed root widening the delete to `Syllepsis/` or the whole drive.
-fn ensure_single_notebook_folder_under_cloud_root(prefix: &str) -> Result<(), String> {
+pub(super) fn ensure_single_notebook_folder_under_cloud_root(prefix: &str) -> Result<(), String> {
     let folder = prefix
         .strip_prefix(HUMAN_READABLE_CLOUD_ROOT)
         .and_then(|rest| rest.strip_suffix('/'));

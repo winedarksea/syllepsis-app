@@ -13,7 +13,7 @@ fn cloud_provider_discovery_reads_both_state_layouts_and_the_active_marker() {
     write(sync_dir.join("state-not_a_provider.json"), b"{}").unwrap();
     write(sync_dir.join("activity.jsonl"), b"{}").unwrap();
     write(
-        sync_dir.join(ACTIVE_CLOUD_PROVIDER_FILE),
+        sync_dir.join(syllepsis_core::sync::CLOUD_PROVIDER_MARKER_FILE),
         br#"{"provider":"onedrive"}"#,
     )
     .unwrap();
@@ -28,7 +28,11 @@ fn truncated_active_provider_marker_is_treated_as_absent() {
     let temp = tempdir().unwrap();
     let sync_dir = layout::sync_dir(temp.path());
     create_dir_all(&sync_dir).unwrap();
-    write(sync_dir.join(ACTIVE_CLOUD_PROVIDER_FILE), b"{\"provi").unwrap();
+    write(
+        sync_dir.join(syllepsis_core::sync::CLOUD_PROVIDER_MARKER_FILE),
+        b"{\"provi",
+    )
+    .unwrap();
     write(sync_dir.join("state-google_drive.json"), b"{}").unwrap();
 
     assert_eq!(
@@ -38,11 +42,11 @@ fn truncated_active_provider_marker_is_treated_as_absent() {
         Some("google_drive"),
         "falls back to the absent-file inference and rewrites the marker"
     );
-    assert!(
-        std::fs::read_to_string(sync_dir.join(ACTIVE_CLOUD_PROVIDER_FILE))
-            .unwrap()
-            .contains("google_drive")
-    );
+    assert!(std::fs::read_to_string(
+        sync_dir.join(syllepsis_core::sync::CLOUD_PROVIDER_MARKER_FILE)
+    )
+    .unwrap()
+    .contains("google_drive"));
 }
 
 #[test]
@@ -94,7 +98,7 @@ fn unreadable_active_provider_marker_is_an_error_not_a_reinference() {
     save_active_cloud_provider_for_book_root(temp.path(), Some("dropbox")).unwrap();
     let sync_dir = layout::sync_dir(temp.path());
     write(sync_dir.join("state-google_drive.json"), b"{}").unwrap();
-    let marker = sync_dir.join(ACTIVE_CLOUD_PROVIDER_FILE);
+    let marker = sync_dir.join(syllepsis_core::sync::CLOUD_PROVIDER_MARKER_FILE);
     std::fs::set_permissions(&marker, std::fs::Permissions::from_mode(0o000)).unwrap();
 
     let active = active_cloud_provider_for_book_root(temp.path());
@@ -160,5 +164,25 @@ fn missing_active_marker_does_not_guess_between_multiple_cloud_providers() {
     assert_eq!(
         active_cloud_provider_for_book_root(temp.path()).unwrap(),
         None
+    );
+}
+
+#[test]
+fn switching_the_active_provider_keeps_saved_remote_roots() {
+    let temp = tempdir().unwrap();
+    syllepsis_core::sync::save_cloud_remote_root(temp.path(), "dropbox", "/Syllepsis/a-1/")
+        .unwrap();
+    save_active_cloud_provider_for_book_root(temp.path(), Some("dropbox")).unwrap();
+    save_active_cloud_provider_for_book_root(temp.path(), None).unwrap();
+
+    assert_eq!(
+        active_cloud_provider_for_book_root(temp.path()).unwrap(),
+        None
+    );
+    assert_eq!(
+        syllepsis_core::sync::saved_cloud_remote_root(temp.path(), "dropbox")
+            .unwrap()
+            .as_deref(),
+        Some("/Syllepsis/a-1/")
     );
 }

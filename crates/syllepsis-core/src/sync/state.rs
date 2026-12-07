@@ -60,6 +60,11 @@ pub struct SyncState {
     /// path → how many passes in a row deferred it. Only paths the last pass deferred are kept.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub consecutive_deferrals: BTreeMap<String, u32>,
+    /// The provider's resolved remote root these records describe. State recorded against one
+    /// folder says nothing about another: see [`Self::load_for_remote_root`]. `None` only in state
+    /// written before roots were recorded, which is adopted by the next pass.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remote_root: Option<String>,
 }
 
 impl SyncState {
@@ -71,6 +76,7 @@ impl SyncState {
             pending_index_tombstones: BTreeSet::new(),
             distrusted_listings: BTreeMap::new(),
             consecutive_deferrals: BTreeMap::new(),
+            remote_root: None,
         }
     }
 
@@ -105,6 +111,33 @@ impl SyncState {
         }
         let bytes = std::fs::read(&path)?;
         Ok(serde_json::from_slice(&bytes)?)
+    }
+
+    /// [`Self::load`], bound to `resolved_remote_root`: state saved against a different root (the
+    /// remote folder moved, or another folder was chosen) is set aside for an empty state, held in
+    /// memory until the pass saves over it. Empty state plans no deletions (a deletion needs a
+    /// record of the file having synced), so records from a foreign folder can never delete
+    /// anything; every file is pushed, pulled or compared by content instead.
+    pub fn load_for_remote_root(
+        book_root: &Path,
+        provider: &str,
+        resolved_remote_root: &str,
+    ) -> CoreResult<SyncState> {
+        let mut state = SyncState::load(book_root, provider)?;
+        match state.remote_root.as_deref() {
+            Some(recorded) if recorded != resolved_remote_root => {
+                tracing::warn!(
+                    provider,
+                    recorded_remote_root = recorded,
+                    resolved_remote_root,
+                    "sync state belongs to another remote folder; starting from empty state"
+                );
+                state = SyncState::new(provider);
+            }
+            _ => {}
+        }
+        state.remote_root = Some(resolved_remote_root.to_string());
+        Ok(state)
     }
 
     /// Persist this state under `_sync/` (creating the directory if needed).
@@ -230,6 +263,40 @@ mod tests {
             Some(fingerprint)
         );
         assert!(loaded.index_publish_pending);
+    }
+
+    #[test]
+    fn state_saved_against_another_remote_root_loads_empty() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut state = SyncState::load_for_remote_root(dir.path(), "dropbox", "/old/").unwrap();
+        state.mark_synced("a.md", "hash-a", "rev-a", None);
+        state.save(dir.path()).unwrap();
+
+        let same = SyncState::load_for_remote_root(dir.path(), "dropbox", "/old/").unwrap();
+        assert!(same.get("a.md").is_some());
+
+        let other = SyncState::load_for_remote_root(dir.path(), "dropbox", "/new/").unwrap();
+        assert!(other.files.is_empty());
+        assert_eq!(other.remote_root.as_deref(), Some("/new/"));
+        assert!(
+            SyncState::load(dir.path(), "dropbox")
+                .unwrap()
+                .get("a.md")
+                .is_some(),
+            "set aside in memory only: the saved file is untouched until a pass saves over it"
+        );
+    }
+
+    #[test]
+    fn state_without_a_recorded_remote_root_is_adopted() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut state = SyncState::new("dropbox");
+        state.mark_synced("a.md", "hash-a", "rev-a", None);
+        state.save(dir.path()).unwrap();
+
+        let adopted = SyncState::load_for_remote_root(dir.path(), "dropbox", "/root/").unwrap();
+        assert!(adopted.get("a.md").is_some());
+        assert_eq!(adopted.remote_root.as_deref(), Some("/root/"));
     }
 
     #[test]

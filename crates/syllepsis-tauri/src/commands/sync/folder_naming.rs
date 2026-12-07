@@ -20,11 +20,6 @@ pub(super) fn operator_root_from_remote_root(remote_root: &str) -> String {
     format!("/{}", remote_root.trim_start_matches('/'))
 }
 
-/// The single source of a notebook's managed-cloud remote root.
-pub(super) fn cloud_book_sync_root(book: &Book) -> String {
-    cloud_sync_root_for_book_identity(&book.metadata.name, &book.metadata.book_id)
-}
-
 /// `/Syllepsis/{name}-{last 8 chars of book_id}/`. The name keeps Unicode so "Café" and "Caf",
 /// or two all-CJK names, do not collapse onto one folder; the `book_id` suffix separates two
 /// notebooks that share a name.
@@ -35,13 +30,92 @@ pub(super) fn cloud_sync_root_for_book_identity(book_name: &str, book_id: &str) 
     } else {
         name_component
     };
+    let book_id_component = cloud_sync_folder_book_id_component(book_id);
+    format!("/{HUMAN_READABLE_CLOUD_ROOT}{name_component}-{book_id_component}/")
+}
+
+/// The `{id tail}` every remote folder name of this notebook ends with, whatever its name was.
+fn cloud_sync_folder_book_id_component(book_id: &str) -> String {
     let book_id_chars: Vec<char> = book_id.chars().collect();
     let suffix_start = book_id_chars
         .len()
         .saturating_sub(CLOUD_SYNC_FOLDER_BOOK_ID_SUFFIX_CHARS);
     let book_id_suffix: String = book_id_chars[suffix_start..].iter().collect();
-    let book_id_component = unicode_safe_path_segment(&book_id_suffix);
-    format!("/{HUMAN_READABLE_CLOUD_ROOT}{name_component}-{book_id_component}/")
+    unicode_safe_path_segment(&book_id_suffix)
+}
+
+/// The notebook whose remote root is being resolved.
+pub(super) struct CloudBookIdentity<'a> {
+    pub(super) book_root: &'a Path,
+    pub(super) book_name: &'a str,
+    pub(super) book_id: &'a str,
+}
+
+/// Where this notebook's copy on `provider` lives (`/Syllepsis/{folder}/`), tried in order:
+/// 1. the root saved for the provider in `_sync/cloud-provider.json`;
+/// 2. an existing `Syllepsis/*-{id tail}/` folder whose `_book.md` names this `book_id` (a copy
+///    made before roots were saved, or after "Forget sync state");
+/// 3. the name computed from the current notebook name (a first upload).
+///
+/// The folder is named once, at first upload: recomputing it after a rename would start an
+/// empty copy beside the real one. `store` must be rooted at `/`; it is only listed when no root
+/// is saved. A failed listing is an error, never a silent fall through to step 3.
+pub(super) fn resolved_cloud_book_sync_root<S: CloudNotebookObjectStore>(
+    book: &CloudBookIdentity<'_>,
+    provider: &str,
+    store: &S,
+) -> Result<String, String> {
+    if let Some(saved) = syllepsis_core::sync::saved_cloud_remote_root(book.book_root, provider)
+        .map_err(|error| format!("read saved cloud folder for {provider}: {error}"))?
+    {
+        return Ok(saved);
+    }
+    let computed = cloud_sync_root_for_book_identity(book.book_name, book.book_id);
+    let owned = existing_cloud_folders_owned_by_book(store, book.book_id)?;
+    if owned.len() > 1 {
+        tracing::warn!(provider, folders = ?owned, "several cloud folders belong to this notebook");
+    }
+    // Several copies: the one the current name maps to, else the first by name (stable).
+    if owned.contains(&computed) {
+        return Ok(computed);
+    }
+    Ok(owned.into_iter().next().unwrap_or(computed))
+}
+
+/// Every `/Syllepsis/{folder}/` ending in this notebook's `-{id tail}` whose `_book.md` names
+/// `book_id`, sorted. A folder without `_book.md`, or naming another notebook, is not ours.
+fn existing_cloud_folders_owned_by_book<S: CloudNotebookObjectStore>(
+    store: &S,
+    book_id: &str,
+) -> Result<Vec<String>, String> {
+    let folder_suffix = format!("-{}/", cloud_sync_folder_book_id_component(book_id));
+    let entries = store
+        .list(
+            HUMAN_READABLE_CLOUD_ROOT,
+            syllepsis_core::sync::ManagedObjectListDepth::Recursive,
+        )
+        .map_err(|error| {
+            format!("list cloud notebooks under {HUMAN_READABLE_CLOUD_ROOT}: {error}")
+        })?;
+    let mut owned = Vec::new();
+    for entry in entries {
+        let Some(folder_prefix) = entry.path.strip_suffix(HUMAN_READABLE_BOOK_META_SUFFIX) else {
+            continue;
+        };
+        if !folder_prefix.ends_with(&folder_suffix)
+            || ensure_single_notebook_folder_under_cloud_root(folder_prefix).is_err()
+        {
+            continue;
+        }
+        let Some(bytes) = store.read_if_exists(&entry.path)? else {
+            continue;
+        };
+        if check_remote_book_identity(Some(&bytes), book_id).is_ok() {
+            owned.push(operator_root_from_remote_root(folder_prefix));
+        }
+    }
+    owned.sort();
+    Ok(owned)
 }
 
 /// Replaces path-hostile and control characters with `-` and trims leading/trailing dots and
