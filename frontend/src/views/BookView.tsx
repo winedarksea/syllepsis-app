@@ -41,14 +41,21 @@ function headingId(category: string, index: number): string {
 
 interface TocEntry { id: string; level: number; text: string }
 
-function BookToc({ headings }: { headings: TocEntry[] }) {
+/** A sticky side column on wide shells. Narrow shells have no room for the column, so the same
+ *  list opens as a panel from the header's Contents button (`narrowOpen`) and closes on a pick. */
+function BookToc({ headings, narrowOpen, onNavigated }: {
+  headings: TocEntry[];
+  narrowOpen: boolean;
+  onNavigated: () => void;
+}) {
   const scrollTo = useCallback((id: string, e: React.MouseEvent) => {
     e.preventDefault();
     document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' });
-  }, []);
+    onNavigated();
+  }, [onNavigated]);
 
   return (
-    <nav className="bv-toc" aria-label="Table of contents">
+    <nav className={`bv-toc${narrowOpen ? ' bv-toc--narrow-open' : ''}`} aria-label="Table of contents">
       <div className="bv-toc-title">Contents</div>
       <ul>
         {headings.map((h) => (
@@ -73,6 +80,8 @@ export function BookView() {
   const [exporting, setExporting] = useState(false);
   const [publishReport, setPublishReport] = useState<PublishReport | null>(null);
   const [publishNotice, setPublishNotice] = useState<string | null>(null);
+  const [narrowTocOpen, setNarrowTocOpen] = useState(false);
+  const closeNarrowToc = useCallback(() => setNarrowTocOpen(false), []);
   // Publishing writes a site into a chosen folder; phones have no folder picker.
   const folderPickerAvailable = usePlatformBooksFolder() === null;
 
@@ -147,6 +156,15 @@ export function BookView() {
   return (
     <div className="bv-root selectable">
       <PageHeader title={book?.name ?? 'Book'}>
+        {headings.length > 0 && (
+          <button
+            className="bv-export-btn bv-toc-toggle"
+            onClick={() => setNarrowTocOpen((open) => !open)}
+            aria-expanded={narrowTocOpen}
+          >
+            Contents
+          </button>
+        )}
         <button className="bv-export-btn" onClick={exportMarkdown} disabled={exporting}>
           Export Markdown
         </button>
@@ -271,7 +289,9 @@ export function BookView() {
             );
           })}
         </div>
-        {headings.length > 0 && <BookToc headings={headings} />}
+        {headings.length > 0 && (
+          <BookToc headings={headings} narrowOpen={narrowTocOpen} onNavigated={closeNarrowToc} />
+        )}
       </div>
     </div>
   );

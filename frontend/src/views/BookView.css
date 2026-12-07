@@ -1,4 +1,6 @@
 .bv-root {
+  /* Clears the page header's first row so the narrow TOC panel opens beneath it. */
+  --bv-narrow-toc-offset: 72px;
   height: 100%;
   overflow-y: auto;
   background: var(--color-bg);
@@ -43,7 +45,7 @@
   position: sticky;
   top: var(--sp-8);
   align-self: flex-start;
-  max-height: calc(100vh - 120px);
+  max-height: calc(100dvh - 120px);
   overflow-y: auto;
 }
 
@@ -86,8 +88,30 @@
 .bv-toc-h5 > a,
 .bv-toc-h6 > a { padding-left: var(--sp-5); font-size: var(--font-size-xs); color: var(--color-text-tertiary); }
 
-/* Hide TOC on narrow viewports where it would crowd the document */
-@media (max-width: 900px) { .bv-toc { display: none; } }
+/* The Contents button only matters where the side column is hidden. */
+.bv-toc-toggle { display: none; }
+
+/* Narrow shells: no room for the side column, so the TOC opens as a panel under the header. */
+@media (max-width: 900px) {
+  .bv-toc { display: none; }
+  .bv-toc-toggle { display: inline-flex; }
+  .bv-toc.bv-toc--narrow-open {
+    display: block;
+    position: fixed;
+    top: calc(env(safe-area-inset-top, 0px) + var(--bv-narrow-toc-offset));
+    right: max(var(--sp-3), env(safe-area-inset-right, 0px));
+    left: max(var(--sp-3), env(safe-area-inset-left, 0px));
+    z-index: var(--z-book-narrow-toc);
+    width: auto;
+    max-height: 60dvh;
+    padding: var(--sp-3);
+    overflow-y: auto;
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-md);
+    box-shadow: var(--shadow-md, 0 8px 24px rgba(0, 0, 0, 0.18));
+  }
+}
 
 .bv-state {
   display: flex;

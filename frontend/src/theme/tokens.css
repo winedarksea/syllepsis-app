@@ -54,6 +54,7 @@
      mobile drawer 160–170, PIN/mass-deletion modals 1000. The phone menu toggle and the LLM job
      tray used to sit above every dialog, so they floated over the modal a user was reading. */
   --z-mobile-sidebar-toggle: 25;
+  --z-book-narrow-toc: 26;
   --z-llm-job-history-panel: 88;
   --z-llm-job-tray: 90;
 }
