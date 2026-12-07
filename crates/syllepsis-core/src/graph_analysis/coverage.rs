@@ -10,20 +10,14 @@
 
 use std::collections::HashSet;
 
+use crate::config::GraphUnembeddedPlacementConfig;
 use crate::embeddings::{note_has_embeddable_text, Embedding};
 use crate::model::Note;
 use crate::search::CategoryPrivacyFlags;
 
-/// Distance from the category peers' centre at which an unembedded note is placed, in the
-/// normalized layout space. Small enough to read as "belongs here", large enough not to overlap.
-const UNEMBEDDED_NOTE_PEER_OFFSET: f32 = 0.035;
 /// Successive unembedded notes near one centre spread around it by the golden angle, so they never
 /// stack on one point however many there are.
 const GOLDEN_ANGLE_RADIANS: f32 = 2.399_963;
-/// Lane for unembedded notes with no embedded category peer (left edge, stacked downwards).
-const NO_PEER_LANE_X: f32 = 0.06;
-const NO_PEER_LANE_FIRST_Y: f32 = 0.14;
-const NO_PEER_LANE_STEP_Y: f32 = 0.055;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct GraphEmbeddingCoverage {
@@ -71,11 +65,12 @@ impl GraphEmbeddingCoverage {
 
 /// Place every note not in `embedded_indices` next to the embedded notes that share one of its
 /// categories (their mean position, offset on a golden-angle spiral), or in the left lane when it
-/// has no embedded category peer.
+/// has no embedded category peer. Offsets and lane geometry come from `graph.unembedded_note_placement`.
 pub(super) fn place_unembedded_notes(
     positions: &mut [(f32, f32)],
     notes: &[Note],
     embedded_indices: &[usize],
+    placement: &GraphUnembeddedPlacementConfig,
 ) {
     let embedded: HashSet<usize> = embedded_indices.iter().copied().collect();
     let mut placed_near_peers = 0usize;
@@ -94,8 +89,9 @@ pub(super) fn place_unembedded_notes(
             .collect();
         if peer_positions.is_empty() {
             positions[note_index] = (
-                NO_PEER_LANE_X,
-                NO_PEER_LANE_FIRST_Y + placed_in_lane as f32 * NO_PEER_LANE_STEP_Y,
+                placement.no_peer_lane_x,
+                placement.no_peer_lane_first_y
+                    + placed_in_lane as f32 * placement.no_peer_lane_step_y,
             );
             placed_in_lane += 1;
             continue;
@@ -105,8 +101,8 @@ pub(super) fn place_unembedded_notes(
         let centre_y = peer_positions.iter().map(|(_, y)| y).sum::<f32>() / peer_count;
         let angle = placed_near_peers as f32 * GOLDEN_ANGLE_RADIANS;
         positions[note_index] = (
-            (centre_x + angle.cos() * UNEMBEDDED_NOTE_PEER_OFFSET).clamp(0.0, 1.0),
-            (centre_y + angle.sin() * UNEMBEDDED_NOTE_PEER_OFFSET).clamp(0.0, 1.0),
+            (centre_x + angle.cos() * placement.peer_offset).clamp(0.0, 1.0),
+            (centre_y + angle.sin() * placement.peer_offset).clamp(0.0, 1.0),
         );
         placed_near_peers += 1;
     }

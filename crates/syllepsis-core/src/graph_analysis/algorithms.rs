@@ -58,6 +58,7 @@ pub(super) fn umap_layout(
     vectors: &[Embedding],
     distances: &[Vec<f32>],
     requested_neighbors: usize,
+    epochs: usize,
 ) -> CoreResult<Vec<(f32, f32)>> {
     if vectors.len() < 3 {
         return Ok(circle_layout(vectors.len()));
@@ -94,7 +95,7 @@ pub(super) fn umap_layout(
             ..Default::default()
         },
         optimization: OptimizationParams {
-            n_epochs: Some(250),
+            n_epochs: Some(epochs),
             ..Default::default()
         },
         ..Default::default()

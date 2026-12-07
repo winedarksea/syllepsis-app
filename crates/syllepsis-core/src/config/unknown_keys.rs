@@ -15,6 +15,10 @@ impl Config {
         self.embedding.passages.extra = previous.embedding.passages.extra.clone();
         self.search.extra = previous.search.extra.clone();
         self.graph.extra = previous.graph.extra.clone();
+        self.graph.semantic_layout.extra = previous.graph.semantic_layout.extra.clone();
+        self.graph.timeline_layout.extra = previous.graph.timeline_layout.extra.clone();
+        self.graph.unembedded_note_placement.extra =
+            previous.graph.unembedded_note_placement.extra.clone();
         self.llm.extra = previous.llm.extra.clone();
         self.llm.routing.extra = previous.llm.routing.extra.clone();
         self.sync.extra = previous.sync.extra.clone();

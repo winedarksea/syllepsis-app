@@ -454,19 +454,39 @@ fn timeline_range_mode_uses_due_dates_and_collision_lanes() {
 #[test]
 fn timeline_granularity_autoselects_from_span() {
     assert_eq!(
-        resolve_granularity(TimelineGranularity::Auto, 0, MS_PER_HOUR),
+        resolve_granularity(
+            TimelineGranularity::Auto,
+            0,
+            MS_PER_HOUR,
+            &GraphConfig::default().timeline_layout
+        ),
         TimelineGranularity::Hour
     );
     assert_eq!(
-        resolve_granularity(TimelineGranularity::Auto, 0, 10 * MS_PER_DAY),
+        resolve_granularity(
+            TimelineGranularity::Auto,
+            0,
+            10 * MS_PER_DAY,
+            &GraphConfig::default().timeline_layout
+        ),
         TimelineGranularity::Day
     );
     assert_eq!(
-        resolve_granularity(TimelineGranularity::Auto, 0, 200 * MS_PER_DAY),
+        resolve_granularity(
+            TimelineGranularity::Auto,
+            0,
+            200 * MS_PER_DAY,
+            &GraphConfig::default().timeline_layout
+        ),
         TimelineGranularity::Month
     );
     assert_eq!(
-        resolve_granularity(TimelineGranularity::Auto, 0, 4000 * MS_PER_DAY),
+        resolve_granularity(
+            TimelineGranularity::Auto,
+            0,
+            4000 * MS_PER_DAY,
+            &GraphConfig::default().timeline_layout
+        ),
         TimelineGranularity::Year
     );
 }
