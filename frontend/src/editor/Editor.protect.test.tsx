@@ -8,14 +8,14 @@ import { expectOwnNoteUpdate } from '../lib/ownNoteUpdates';
 import { useStore } from '../lib/store';
 import { usePinLockStore } from '../lib/pinLock';
 import { useUnsavedEditRecoveryStore } from './unsavedEditRecovery';
-import type { NoteDto, PinLockStatus } from '../types';
+import type { NoteDto, PinLockStatus, TableData } from '../types';
 import { deferred, installLocalStorageStub, unlockedNote } from './editorTestFixtures';
 
 const mocks = vi.hoisted(() => ({
   getNote: vi.fn<(id: string) => Promise<NoteDto>>(),
   updateNote: vi.fn<(note: NoteDto) => Promise<NoteDto>>(),
-  saveTableData: vi.fn<(id: string, rows: string[][]) => Promise<void>>(),
-  readTableData: vi.fn<(id: string) => Promise<string[][]>>(),
+  saveTableData: vi.fn<(id: string, rows: string[][], expectedCsvRevision: string) => Promise<string>>(),
+  readTableData: vi.fn<(id: string) => Promise<TableData>>(),
   createCommentary: vi.fn(async () => ({ id: 'commentary-1' })),
   // Handlers registered through the mocked Tauri `listen`, by event name.
   tauriEventHandlers: new Map<string, (event: { payload: unknown }) => void>(),
@@ -86,8 +86,8 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.getNote.mockImplementation(async (id) => ({ ...NOTES_BY_ID.get(id)! }));
   mocks.updateNote.mockImplementation(async (note) => ({ ...note }));
-  mocks.saveTableData.mockResolvedValue(undefined);
-  mocks.readTableData.mockResolvedValue([['a1', 'a2']]);
+  mocks.saveTableData.mockResolvedValue('revision-after-save');
+  mocks.readTableData.mockResolvedValue({ rows: [['a1', 'a2']], csv_revision: 'revision-loaded' });
   useUnsavedEditRecoveryStore.setState({ recoveriesByNoteId: {} });
   mocks.tauriEventHandlers.clear();
   usePinLockStore.setState({ status: pinStatus(true) });

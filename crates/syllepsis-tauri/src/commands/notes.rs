@@ -435,29 +435,6 @@ pub fn read_drawing_svg(state: State<AppState>, note_id: String) -> Result<Strin
     })
 }
 
-/// Read the CSV companion file for a Table note. Returns an empty 5×3 grid if absent.
-#[tauri::command]
-pub fn read_table_data(
-    state: State<AppState>,
-    note_id: String,
-) -> Result<Vec<Vec<String>>, String> {
-    with_book!(state, book, {
-        app::read_table_data(book, &note_id).map_err(|e| e.to_string())
-    })
-}
-
-/// Write the CSV companion file for a Table note.
-#[tauri::command]
-pub fn save_table_data(
-    state: State<AppState>,
-    note_id: String,
-    rows: Vec<Vec<String>>,
-) -> Result<(), String> {
-    with_book!(state, book, {
-        app::save_table_data(book, &note_id, rows).map_err(|e| e.to_string())
-    })
-}
-
 #[tauri::command]
 pub fn note_embedding_details(
     state: State<AppState>,

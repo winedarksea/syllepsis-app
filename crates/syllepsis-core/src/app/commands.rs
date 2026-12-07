@@ -69,7 +69,10 @@ pub use placement_suggestions::{
 pub use render::render_note_markdown;
 pub use split::{split_note, SplitNoteOutcome, SplitNoteRequest};
 use table_csv::{empty_table_grid, encode_csv};
-pub use table_csv::{read_table_data, save_table_data};
+pub use table_csv::{
+    read_table_data, save_table_data, table_csv_revision_for_bytes, TableData,
+    TableDataSaveOutcome, ABSENT_TABLE_CSV_REVISION,
+};
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]

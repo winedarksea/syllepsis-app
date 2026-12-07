@@ -5,14 +5,15 @@ import type { MutableRefObject } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Editor } from './Editor';
 import { useStore } from '../lib/store';
-import type { NoteDto, NoteNeighbors } from '../types';
+import type { NoteDto, NoteNeighbors, TableData } from '../types';
+import { StaleTableDataError } from '../lib/tableDataSaveErrors';
 import { deferred, installLocalStorageStub, unlockedNote } from './editorTestFixtures';
 
 const mocks = vi.hoisted(() => ({
   getNote: vi.fn<(id: string) => Promise<NoteDto>>(),
   updateNote: vi.fn<(note: NoteDto) => Promise<NoteDto>>(),
-  saveTableData: vi.fn<(id: string, rows: string[][]) => Promise<void>>(),
-  readTableData: vi.fn<(id: string) => Promise<string[][]>>(),
+  saveTableData: vi.fn<(id: string, rows: string[][], expectedCsvRevision: string) => Promise<string>>(),
+  readTableData: vi.fn<(id: string) => Promise<TableData>>(),
   listNotes: vi.fn<() => Promise<NoteDto[]>>(),
   noteNeighbors: vi.fn<(id: string) => Promise<NoteNeighbors>>(),
   prepareMerge: vi.fn(),
@@ -94,8 +95,11 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.getNote.mockImplementation(async (id) => NOTES_BY_ID.get(id)!);
   mocks.updateNote.mockImplementation(async (note) => ({ ...note }));
-  mocks.saveTableData.mockResolvedValue(undefined);
-  mocks.readTableData.mockImplementation(async (id) => TABLE_ROWS_BY_ID[id].map((row) => [...row]));
+  mocks.saveTableData.mockResolvedValue('revision-after-save');
+  mocks.readTableData.mockImplementation(async (id) => ({
+    rows: TABLE_ROWS_BY_ID[id].map((row) => [...row]),
+    csv_revision: `${id}-revision-loaded`,
+  }));
   mocks.listNotes.mockResolvedValue([]);
   mocks.noteNeighbors.mockResolvedValue({});
   mocks.prepareMerge.mockReturnValue(new Promise(() => {}));
@@ -249,7 +253,7 @@ describe('Editor note switching', () => {
     await screen.findByDisplayValue('b1');
 
     await waitFor(() => expect(mocks.saveTableData).toHaveBeenCalled());
-    expect(mocks.saveTableData).toHaveBeenCalledWith(TABLE_NOTE_A.id, [['A edited', 'a2']]);
+    expect(mocks.saveTableData).toHaveBeenCalledWith(TABLE_NOTE_A.id, [['A edited', 'a2']], 'table-a-revision-loaded');
     expect(mocks.saveTableData.mock.calls.every(([id]) => id === TABLE_NOTE_A.id)).toBe(true);
     const savedIdTitlePairs = mocks.updateNote.mock.calls.map(([savedNote]) => [savedNote.id, savedNote.title]);
     expect(savedIdTitlePairs).toEqual([[TABLE_NOTE_A.id, 'Table A']]);
@@ -295,7 +299,11 @@ describe('Editor table source mode', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 
     await waitFor(() => expect(mocks.saveTableData).toHaveBeenCalled());
-    expect(mocks.saveTableData).toHaveBeenCalledWith(TABLE_NOTE_A.id, [['h1', 'h2'], ['v1', 'v,2']]);
+    expect(mocks.saveTableData).toHaveBeenCalledWith(
+      TABLE_NOTE_A.id,
+      [['h1', 'h2'], ['v1', 'v,2']],
+      'table-a-revision-loaded',
+    );
   });
 
   it('keeps the table dirty and reports an error when the CSV cannot be parsed', async () => {
@@ -306,6 +314,80 @@ describe('Editor table source mode', () => {
     expect(await screen.findByText(/unterminated quote/i)).toBeTruthy();
     expect(mocks.saveTableData).not.toHaveBeenCalled();
     expect(unsavedChangesDot()).toBeTruthy();
+  });
+});
+
+describe('Editor table cells vs. the CSV on disk', () => {
+  async function openTableGrid() {
+    render(<Editor noteId={TABLE_NOTE_A.id} initialMode="edit" />);
+    return screen.findByDisplayValue('a1');
+  }
+
+  it('a title-only save does not rewrite the CSV', async () => {
+    await openTableGrid();
+    fireEvent.change(screen.getByDisplayValue('Table A'), { target: { value: 'Renamed' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(mocks.updateNote).toHaveBeenCalledTimes(1));
+    expect(mocks.updateNote.mock.calls[0][0].title).toBe('Renamed');
+    expect(mocks.saveTableData).not.toHaveBeenCalled();
+  });
+
+  it('sends the revision returned by the previous save with the next one', async () => {
+    const firstCell = await openTableGrid();
+    fireEvent.change(firstCell, { target: { value: 'first' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(mocks.saveTableData).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(unsavedChangesDot()).toBeNull());
+
+    fireEvent.change(screen.getByDisplayValue('first'), { target: { value: 'second' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(mocks.saveTableData).toHaveBeenCalledTimes(2));
+    expect(mocks.saveTableData.mock.calls[1][2]).toBe('revision-after-save');
+  });
+
+  async function editCellsIntoAStaleConflict() {
+    const firstCell = await openTableGrid();
+    mocks.saveTableData.mockRejectedValueOnce(
+      new StaleTableDataError('the table changed on disk', 'revision-written-elsewhere'),
+    );
+    fireEvent.change(firstCell, { target: { value: 'my edit' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await screen.findByRole('button', { name: 'Overwrite with my version' });
+  }
+
+  it('a stale CSV keeps the draft on screen and unsaved, and offers reload or overwrite', async () => {
+    await editCellsIntoAStaleConflict();
+
+    expect(screen.getByDisplayValue('my edit')).toBeTruthy();
+    expect(unsavedChangesDot()).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Reload table/ })).toBeTruthy();
+    expect(mocks.updateNote).not.toHaveBeenCalled();
+  });
+
+  it('overwrite re-saves the draft against the revision now on disk', async () => {
+    await editCellsIntoAStaleConflict();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Overwrite with my version' }));
+
+    await waitFor(() => expect(mocks.saveTableData).toHaveBeenCalledTimes(2));
+    expect(mocks.saveTableData.mock.calls[1]).toEqual([
+      TABLE_NOTE_A.id, [['my edit', 'a2']], 'revision-written-elsewhere',
+    ]);
+    await waitFor(() => expect(unsavedChangesDot()).toBeNull());
+    expect(screen.queryByRole('button', { name: 'Overwrite with my version' })).toBeNull();
+  });
+
+  it('reload shows the file on disk and does not write the CSV', async () => {
+    await editCellsIntoAStaleConflict();
+    mocks.readTableData.mockResolvedValueOnce({ rows: [['theirs', 'a2']], csv_revision: 'revision-written-elsewhere' });
+
+    fireEvent.click(screen.getByRole('button', { name: /Reload table/ }));
+
+    expect(await screen.findByDisplayValue('theirs')).toBeTruthy();
+    await waitFor(() => expect(unsavedChangesDot()).toBeNull());
+    expect(mocks.saveTableData).toHaveBeenCalledTimes(1);
   });
 });
 

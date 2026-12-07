@@ -42,6 +42,8 @@ import { clampFindIndex, findLiteralMatches } from './find';
 import { useSerializedSave } from './serializedSave';
 import { defaultTableRows, parseCsvForSave, rowsToCsv } from './tableCsv';
 import { TableGridEditor } from './TableGridEditor';
+import { useTableCellsSaveState } from './useTableCellsSaveState';
+import { StaleTableDataError } from '../lib/tableDataSaveErrors';
 import { useMergeFlow } from './useMergeFlow';
 import { SplitDialog } from './SplitDialog';
 import { hasLifecycleLock, readLockedDraft, removeLockedDraft, writeLockedDraft } from './lockedDraft';
@@ -161,6 +163,15 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
   // cells, because the first edit to an empty stand-in grid would overwrite the real file.
   const [tableLoadError, setTableLoadError] = useState<string | null>(null);
   const tableLoadFailedRef = useRef(false);
+  const {
+    staleTableConflict,
+    setStaleTableConflict,
+    recordCellsLoaded,
+    markCellsEdited,
+    snapshotCellsForSave,
+    recordCellsSaved,
+    acceptChangedFileForOverwrite,
+  } = useTableCellsSaveState();
   // True after the PIN session relocked while this note had unsaved plaintext edits: the key is
   // gone, so they cannot be encrypted and saved until the user unlocks again.
   const [pinRelockedWithUnsavedEdits, setPinRelockedWithUnsavedEdits] = useState(false);
@@ -189,12 +200,14 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
   ): Promise<boolean> => {
     const n = await api.getNote(noteId);
     let tableRows: string[][] = [];
+    let tableCsvRevision: string | null = null;
     let tableError: string | null = null;
     if (n.type === 'table') {
       // Read before the note is shown so the grid is never editable with stand-in rows.
       try {
         const data = await api.readTableData(noteId);
-        tableRows = data.length > 0 ? data : defaultTableRows();
+        tableRows = data.rows.length > 0 ? data.rows : defaultTableRows();
+        tableCsvRevision = data.csv_revision;
       } catch (loadError) {
         tableError = String(loadError);
       }
@@ -204,6 +217,7 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
     const displayedBody = restoredDraft ?? n.body;
     tableLoadFailedRef.current = tableError !== null;
     setTableLoadError(tableError);
+    recordCellsLoaded(tableCsvRevision);
     setRows(tableRows);
     setNote(n);
     setTitle(n.title);
@@ -216,7 +230,7 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
     setProposalDraftDirty(restoredDraft !== null && restoredDraft !== n.body);
     setMode(modeAfterLoad);
     return true;
-  }, [applyCurrentBody, noteId]);
+  }, [applyCurrentBody, noteId, recordCellsLoaded]);
 
   useEffect(() => {
     loadNoteIntoEditor(initialMode).catch((e) => setError(String(e)));
@@ -415,8 +429,14 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
       }
       tableRowsAtSnapshot = parsedCsv.rows;
     }
-    // A table whose cells never loaded keeps only its title/summary saveable.
-    const saveTableCells = noteType === 'table' && !tableLoadFailedRef.current;
+    // A table whose cells never loaded keeps only its title/summary saveable, and a title- or
+    // summary-only save leaves the CSV alone: rewriting it from the grid could undo a change made
+    // to the file since the grid loaded.
+    const tableCellsSnapshot = snapshotCellsForSave();
+    const saveTableCells = noteType === 'table'
+      && !tableLoadFailedRef.current
+      && tableCellsSnapshot.cellsEditedSinceLastSave
+      && tableCellsSnapshot.expectedCsvRevision !== null;
     const exportDrawingSvg = noteType === 'drawing' ? drawingSvgRef.current : null;
     // Called now (not after an await) so the exporter reads the canvas as of the snapshot. It
     // rejects on export failure, which keeps the drawing dirty via the catch below.
@@ -425,7 +445,14 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
     setError(null);
     try {
       if (noteType === 'table') {
-        if (saveTableCells) await api.saveTableData(noteId, tableRowsAtSnapshot);
+        if (saveTableCells && tableCellsSnapshot.expectedCsvRevision !== null) {
+          const savedCsvRevision = await api.saveTableData(
+            noteId,
+            tableRowsAtSnapshot,
+            tableCellsSnapshot.expectedCsvRevision,
+          );
+          recordCellsSaved(tableCellsSnapshot, savedCsvRevision);
+        }
         const updated = await api.updateNote({
           ...noteAtSnapshot,
           title: titleAtSnapshot,
@@ -509,16 +536,19 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
       bumpNoteSaved();
       return true;
     } catch (e) {
+      // Nothing was written; the draft stays dirty until the user reloads or overwrites.
+      if (e instanceof StaleTableDataError) setStaleTableConflict(e);
       const message = noteAtSnapshot.pin_locked && isPinRequiredError(e)
         ? PIN_RELOCKED_UNSAVED_MESSAGE
-        : String(e);
+        : e instanceof StaleTableDataError ? e.message : String(e);
       lastSaveErrorRef.current = message;
       setError(message);
       return false;
     } finally {
       setSaving(false);
     }
-  }, [noteId, setCategories, applyCurrentBody, readLatestBodyMarkdown, bumpNoteSaved]);
+  }, [noteId, setCategories, applyCurrentBody, readLatestBodyMarkdown, bumpNoteSaved,
+    snapshotCellsForSave, recordCellsSaved, setStaleTableConflict]);
 
   const markNoteClean = useCallback(() => {
     setDirty(false);
@@ -782,6 +812,7 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
       setRawText(pendingRecovery.body);
       if (pendingRecovery.isTableCsv) {
         // The CSV is checked by the strict parser when it is saved or the mode is switched.
+        markCellsEdited();
         setMode('source');
       } else {
         setBody(pendingRecovery.body);
@@ -791,7 +822,7 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
     }
     discardRecovery(noteId);
     markDirty();
-  }, [applyCurrentBody, discardRecovery, markDirty, noteId, pendingRecovery]);
+  }, [applyCurrentBody, discardRecovery, markCellsEdited, markDirty, noteId, pendingRecovery]);
 
   const handleBack = useCallback(async () => {
     if (!(await persistBeforeLeaving())) return;
@@ -861,8 +892,30 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
   const updateTableRows = useCallback((transform: (previousRows: string[][]) => string[][]) => {
     if (tableLoadFailedRef.current) return;
     setRows(transform);
+    markCellsEdited();
     markDirty();
-  }, [markDirty]);
+  }, [markCellsEdited, markDirty]);
+
+  // Stale-CSV conflict choices. Both are explicit user actions; until one is taken the draft
+  // stays on screen and unsaved.
+  const reloadTableCellsFromDisk = useCallback(async () => {
+    try {
+      const data = await api.readTableData(noteId);
+      const reloadedRows = data.rows.length > 0 ? data.rows : defaultTableRows();
+      setRows(reloadedRows);
+      setRawText(rowsToCsv(reloadedRows));
+      recordCellsLoaded(data.csv_revision);
+      setError(null);
+      // Title/summary edits may still be unsaved; the cells are clean, so this save skips the CSV.
+      void saveRef.current();
+    } catch (reloadError) {
+      setError(String(reloadError));
+    }
+  }, [noteId, recordCellsLoaded]);
+  const overwriteTableWithMyVersion = useCallback(() => {
+    acceptChangedFileForOverwrite();
+    void saveRef.current();
+  }, [acceptChangedFileForOverwrite]);
 
   const unwrapWholeNoteFence = useCallback(() => {
     const detected = detectAccidentalWholeNoteCodeFence(
@@ -1261,6 +1314,17 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
           )}
         </div>
       )}
+      {isTable && staleTableConflict !== null && (
+        <div className="editor-error-banner" role="alert">
+          <span>
+            The table changed on disk since it was loaded, so your cell edits were not saved.
+          </span>
+          <button type="button" onClick={() => void reloadTableCellsFromDisk()}>
+            Reload table (discard my cell edits)
+          </button>
+          <button type="button" onClick={overwriteTableWithMyVersion}>Overwrite with my version</button>
+        </div>
+      )}
       {isTable && tableLoadError !== null && (
         <div className="editor-error-banner" role="alert">
           The table data could not be loaded ({tableLoadError}). It is read-only so the file on disk
@@ -1476,6 +1540,7 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
                 writeLockedDraft(note, value);
                 setProposalDraftDirty(true);
               } else {
+                if (isTable) markCellsEdited();
                 markDirty();
               }
             }}

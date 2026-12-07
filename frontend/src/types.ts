@@ -1262,6 +1262,18 @@ export type ConfigCommandError =
   | { kind: 'other_book_open'; message: string }
   | { kind: 'failed'; message: string };
 
+/** A Table note's cells and the revision (digest) of the CSV bytes they came from
+ * (Rust `TableData`). `save_table_data` takes the revision back and refuses a since-changed file. */
+export interface TableData {
+  rows: string[][];
+  csv_revision: string;
+}
+
+/** Rejection value of `save_table_data` (Rust `TableDataCommandError`). */
+export type TableDataCommandError =
+  | { kind: 'stale_table_data'; message: string; current_csv_revision: string }
+  | { kind: 'failed'; message: string };
+
 /** Similarity-ranked placement suggestions (no settings panel yet). */
 export interface PlacementConfig {
   anchor_suggestion_limit: number;

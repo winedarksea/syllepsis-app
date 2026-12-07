@@ -27,15 +27,26 @@ import type {
   ImportLlmChunkRequest, ImportLlmJobResult,
   PluginDescriptor, CommentaryKind, CommentarySummary, ApplyCommentaryOptions,
   SearchApiStatus,
-  NoteStatus,
+  NoteStatus, TableData,
 } from '../types';
 import { toConfigUpdateError } from './configUpdateErrors';
+import { toTableDataSaveError } from './tableDataSaveErrors';
 
 /** Sent with every config update: the book and `_config.yaml` revision the form was loaded from
  * (`BookConfig.book_id` / `config_revision`). */
 export interface ConfigSaveExpectation {
   expectedBookId: string;
   expectedConfigRevision: string;
+}
+
+/** Resolves to the revision of the CSV written; a file changed since `expectedCsvRevision` rejects
+ * with `StaleTableDataError` and is left untouched. */
+async function invokeTableDataSave(noteId: string, rows: string[][], expectedCsvRevision: string): Promise<string> {
+  try {
+    return await invoke<string>('save_table_data', { noteId, rows, expectedCsvRevision });
+  } catch (error) {
+    throw toTableDataSaveError(error);
+  }
 }
 
 async function invokeConfigUpdate(command: string, args: Record<string, unknown>): Promise<BookConfig> {
@@ -117,9 +128,8 @@ export const api = {
   saveDrawingSvg: (noteId: string, svg: string) =>
     invoke<NoteDto>('save_drawing_svg', { noteId, svg }),
   readDrawingSvg: (noteId: string) => invoke<string>('read_drawing_svg', { noteId }),
-  readTableData: (noteId: string) => invoke<string[][]>('read_table_data', { noteId }),
-  saveTableData: (noteId: string, rows: string[][]) =>
-    invoke<void>('save_table_data', { noteId, rows }),
+  readTableData: (noteId: string) => invoke<TableData>('read_table_data', { noteId }),
+  saveTableData: invokeTableDataSave,
   noteEmbeddingDetails: (noteId: string) =>
     invoke<NoteEmbeddingDetails>('note_embedding_details', { noteId }),
   prepareMerge: (request: MergeNotesRequest) => invoke<MergeDraft>('prepare_merge', { request }),

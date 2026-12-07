@@ -1,26 +1,96 @@
 //! A Table note's cell grid, stored as an RFC-4180 CSV companion file beside its `.md` file.
 
+use serde::Serialize;
+use sha2::{Digest, Sha256};
+
 use crate::error::CoreResult;
 use crate::id::NoteId;
 use crate::storage::{layout, write_atomic, Book};
 
-/// Read the CSV companion file for a Table note. Returns an empty 5×3 grid if absent.
-pub fn read_table_data(book: &Book, id: &str) -> CoreResult<Vec<Vec<String>>> {
-    let id = NoteId::parse(id)?;
-    let path = layout::table_companion_csv_path(&book.root, &id);
-    if !path.exists() {
-        return Ok(empty_table_grid());
-    }
-    let text = std::fs::read_to_string(&path)?;
-    Ok(decode_csv(&text))
+/// The revision of a Table note with no CSV file yet. Not a hex digest, so it never collides with
+/// the revision of a real file.
+pub const ABSENT_TABLE_CSV_REVISION: &str = "absent";
+
+/// A Table note's cells plus the revision of the CSV bytes they were decoded from. The editor sends
+/// the revision back with its save so a grid loaded before another write cannot overwrite it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct TableData {
+    pub rows: Vec<Vec<String>>,
+    pub csv_revision: String,
 }
 
-/// Write the CSV companion file for a Table note.
-pub fn save_table_data(book: &Book, id: &str, rows: Vec<Vec<String>>) -> CoreResult<()> {
+/// How a revision-checked table save ended. `StaleCsv` wrote nothing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TableDataSaveOutcome {
+    Saved { csv_revision: String },
+    StaleCsv { current_csv_revision: String },
+}
+
+/// SHA-256 (hex) of the CSV bytes, or [`ABSENT_TABLE_CSV_REVISION`] when there is no file.
+pub fn table_csv_revision_for_bytes(bytes: Option<&[u8]>) -> String {
+    match bytes {
+        Some(bytes) => Sha256::digest(bytes)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect(),
+        None => ABSENT_TABLE_CSV_REVISION.to_string(),
+    }
+}
+
+/// The companion CSV's bytes, `None` when the file does not exist.
+fn read_table_csv_bytes(path: &std::path::Path) -> CoreResult<Option<Vec<u8>>> {
+    match std::fs::read(path) {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error.into()),
+    }
+}
+
+/// Read the CSV companion file for a Table note and its revision. An absent file reads as an
+/// empty 5×3 grid at [`ABSENT_TABLE_CSV_REVISION`].
+pub fn read_table_data(book: &Book, id: &str) -> CoreResult<TableData> {
     let id = NoteId::parse(id)?;
     let path = layout::table_companion_csv_path(&book.root, &id);
-    write_atomic(&path, encode_csv(&rows).as_bytes())?;
-    Ok(())
+    let Some(bytes) = read_table_csv_bytes(&path)? else {
+        return Ok(TableData {
+            rows: empty_table_grid(),
+            csv_revision: ABSENT_TABLE_CSV_REVISION.to_string(),
+        });
+    };
+    let csv_revision = table_csv_revision_for_bytes(Some(&bytes));
+    let text = String::from_utf8(bytes)
+        .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))?;
+    Ok(TableData {
+        rows: decode_csv(&text),
+        csv_revision,
+    })
+}
+
+/// Write the CSV companion file for a Table note, but only if it is still at
+/// `expected_csv_revision` (the revision the grid was loaded or last saved at). A file changed
+/// since (a sync pull, a hand edit) is left untouched and reported as `StaleCsv`: writing would
+/// silently drop that change. Callers hold the book lock, which sync's local writes also take;
+/// an outside editor writing between the check and the write is not guarded against.
+pub fn save_table_data(
+    book: &Book,
+    id: &str,
+    rows: Vec<Vec<String>>,
+    expected_csv_revision: &str,
+) -> CoreResult<TableDataSaveOutcome> {
+    let id = NoteId::parse(id)?;
+    let path = layout::table_companion_csv_path(&book.root, &id);
+    let current_csv_revision =
+        table_csv_revision_for_bytes(read_table_csv_bytes(&path)?.as_deref());
+    if current_csv_revision != expected_csv_revision {
+        return Ok(TableDataSaveOutcome::StaleCsv {
+            current_csv_revision,
+        });
+    }
+    let encoded = encode_csv(&rows);
+    write_atomic(&path, encoded.as_bytes())?;
+    Ok(TableDataSaveOutcome::Saved {
+        csv_revision: table_csv_revision_for_bytes(Some(encoded.as_bytes())),
+    })
 }
 
 /// The grid a new Table note starts with.
