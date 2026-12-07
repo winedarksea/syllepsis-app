@@ -8,6 +8,7 @@ import { useStore } from '../lib/store';
 import { PageHeader } from '../components/PageHeader';
 import { usePinLockStore, isPinRequiredError } from '../lib/pinLock';
 import { useWorkspaceNoticeStore } from '../workspaceNoticeStore';
+import { usePlatformBooksFolder } from '../lib/platformBooksFolder';
 import type { ImportPreview, ImportReport, BookInfo, NoteResolution, LockedNoteHandling } from '../types';
 import './PacksView.css';
 
@@ -175,6 +176,7 @@ function ExportPanel({ categories, onNotice, onError }: PanelProps & { categorie
 function ImportPanel({ localCategories, onNotice, onError }: PanelProps & { localCategories: string[] }) {
   const { setBook } = useStore();
   const showWorkspaceNotice = useWorkspaceNoticeStore((s) => s.showWorkspaceNotice);
+  const platformBooksFolder = usePlatformBooksFolder(onError);
   const [path, setPath] = useState<string | null>(null);
   const [preview, setPreview] = useState<ImportPreview | null>(null);
   const [importMode, setImportMode] = useState<'merge' | 'new_book' | null>(null);
@@ -247,7 +249,9 @@ function ImportPanel({ localCategories, onNotice, onError }: PanelProps & { loca
 
   const runImportAsBook = useCallback(async () => {
     if (!path || !preview) return;
-    const parentDir = await openDialog({ directory: true, title: 'Choose folder for new book' });
+    // Phones have no folder picker: the new book goes in the app's books folder.
+    const parentDir = platformBooksFolder
+      ?? await openDialog({ directory: true, title: 'Choose folder for new book' });
     if (!parentDir || typeof parentDir !== 'string') return;
     const bookName = prompt('Name for the new book:', preview.manifest.name);
     if (!bookName?.trim()) return;
@@ -264,7 +268,7 @@ function ImportPanel({ localCategories, onNotice, onError }: PanelProps & { loca
     } finally {
       setBusy(false);
     }
-  }, [path, preview, setBook, showWorkspaceNotice, onError]);
+  }, [path, preview, platformBooksFolder, setBook, showWorkspaceNotice, onError]);
 
   const selectableCount = useMemo(() => preview?.notes.length ?? 0, [preview]);
 

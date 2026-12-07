@@ -9,6 +9,7 @@ import { Icon } from './components/Icon';
 import { SettingsView } from './views/SettingsView';
 import { CreateBookWizard, ImportBookWizard, WizardShell } from './bookWizards';
 import { CloudBookWizard } from './CloudBookWizard';
+import { usePlatformBooksFolder } from './lib/platformBooksFolder';
 import honeybeeLogo from './assets/honeybee-logo.svg';
 import type { BookInfo, TrackedBookInfo } from './types';
 
@@ -25,6 +26,8 @@ export function BookPicker() {
   const [mode, setMode] = useState<'create' | 'import' | 'cloud' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showSettings, setShowSettings] = useState(false);
+  // Phones have no folder picker, so "Add Existing Book" could only fail there.
+  const platformBooksFolder = usePlatformBooksFolder(setError);
 
   const reloadTrackedBooks = useCallback(async () => {
     setLoading(true);
@@ -152,9 +155,11 @@ export function BookPicker() {
           <button className="picker-btn picker-btn-secondary" onClick={() => setMode('import')}>
             Import Book
           </button>
-          <button className="picker-btn picker-btn-secondary" onClick={handleAddExisting}>
-            Add Existing Book...
-          </button>
+          {platformBooksFolder === null && (
+            <button className="picker-btn picker-btn-secondary" onClick={handleAddExisting}>
+              Add Existing Book...
+            </button>
+          )}
           <button className="picker-btn picker-btn-secondary" onClick={() => setMode('cloud')}>
             Load from Cloud
           </button>

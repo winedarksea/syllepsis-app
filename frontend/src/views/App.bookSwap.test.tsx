@@ -13,6 +13,8 @@ import type { BookInfo, NoteLoadIssue, PinLockStatus } from '../types';
 const dialogMocks = vi.hoisted(() => ({ openDialog: vi.fn(), saveDialog: vi.fn(), ask: vi.fn() }));
 const mountCounts = vi.hoisted(() => ({ sidebar: 0, llmJobTray: 0 }));
 const apiMocks = vi.hoisted(() => ({
+  // Desktop: the user picks a folder.
+  platformBooksFolder: vi.fn(() => Promise.resolve(null)),
   getPinLockStatus: vi.fn(),
   allCategories: vi.fn(),
   unsortedNotes: vi.fn(),

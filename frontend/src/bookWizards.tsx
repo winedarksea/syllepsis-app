@@ -5,6 +5,7 @@ import { useCallback, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { open as openDialog } from '@tauri-apps/plugin-dialog';
 import { api } from './lib/api';
+import { BookParentFolderField } from './BookParentFolderField';
 import type { BookInfo } from './types';
 
 const PACK_FILTER = [{ name: 'Syllepsis pack', extensions: ['synpack.json', 'json'] }];
@@ -71,15 +72,12 @@ export function CreateBookWizard({ onCancel, onCreated, onError }: BookWizardPro
             A place name or coordinates used to pin notes on a map — not where the book is saved.
           </span>
         </label>
-        <label className="wizard-field">
-          <span>Parent folder</span>
-          <div className="path-picker">
-            <input value={parentPath} readOnly placeholder="Choose a folder" />
-            <button type="button" className="picker-btn picker-btn-secondary" onClick={chooseParent}>
-              Choose...
-            </button>
-          </div>
-        </label>
+        <BookParentFolderField
+          parentPath={parentPath}
+          setParentPath={setParentPath}
+          onChooseParent={chooseParent}
+          onError={onError}
+        />
         <div className="wizard-actions">
           <button type="button" className="picker-btn picker-btn-secondary" onClick={onCancel}>
             Cancel
@@ -156,15 +154,12 @@ export function ImportBookWizard({ onCancel, onCreated, onError }: BookWizardPro
           <span>Book name</span>
           <input value={bookName} onChange={(event) => setBookName(event.target.value)} />
         </label>
-        <label className="wizard-field">
-          <span>Parent folder</span>
-          <div className="path-picker">
-            <input value={parentPath} readOnly placeholder="Choose a folder" />
-            <button type="button" className="picker-btn picker-btn-secondary" onClick={chooseParent}>
-              Choose...
-            </button>
-          </div>
-        </label>
+        <BookParentFolderField
+          parentPath={parentPath}
+          setParentPath={setParentPath}
+          onChooseParent={chooseParent}
+          onError={onError}
+        />
         <div className="wizard-actions">
           <button type="button" className="picker-btn picker-btn-secondary" onClick={onCancel}>
             Cancel

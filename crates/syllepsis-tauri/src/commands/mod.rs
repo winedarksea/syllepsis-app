@@ -14,6 +14,7 @@ pub mod notes;
 pub mod pack;
 pub mod pinlock;
 pub mod placement;
+pub mod platform_books_folder;
 pub mod plugins;
 pub mod publish;
 pub mod search;

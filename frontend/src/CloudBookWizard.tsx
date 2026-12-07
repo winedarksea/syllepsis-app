@@ -6,6 +6,7 @@ import { open as openDialog } from '@tauri-apps/plugin-dialog';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { listen } from '@tauri-apps/api/event';
 import { api } from './lib/api';
+import { BookParentFolderField } from './BookParentFolderField';
 import { WizardShell, type BookWizardProps } from './bookWizards';
 import type {
   CloudBookSummary, CloudSyncProviderDescriptor, CloudSyncProviderStatus, UnreadableCloudBookEntry,
@@ -161,15 +162,12 @@ export function CloudBookWizard({ onCancel, onCreated, onError }: BookWizardProp
           </button>
         </div>
 
-        <label className="wizard-field">
-          <span>Local parent folder</span>
-          <div className="path-picker">
-            <input value={parentPath} readOnly placeholder="Choose a folder" />
-            <button type="button" className="picker-btn picker-btn-secondary" onClick={chooseParent}>
-              Choose...
-            </button>
-          </div>
-        </label>
+        <BookParentFolderField
+          parentPath={parentPath}
+          setParentPath={setParentPath}
+          onChooseParent={chooseParent}
+          onError={onError}
+        />
 
         <div className="cloud-book-list">
           {!selectedStatus?.connected ? (

@@ -19,8 +19,8 @@ pub mod state;
 use commands::{
     book::*, categories::*, cloud_llm::*, commentary::*, config::*, duplicate_review::*,
     lifecycle::*, llm::*, local_ai::*, merge::*, merge_unify_llm::*, notes::*, pack::*, pinlock::*,
-    placement::*, plugins::*, publish::*, search::*, serve::*, spatial::*, style_cards::*, sync::*,
-    table_data::*, text_import::*, text_import_llm::*,
+    placement::*, platform_books_folder::*, plugins::*, publish::*, search::*, serve::*,
+    spatial::*, style_cards::*, sync::*, table_data::*, text_import::*, text_import_llm::*,
 };
 use state::AppState;
 use tauri::{Emitter, Manager};
@@ -193,6 +193,7 @@ pub fn run() {
             get_build_info,
             open_book,
             create_book_in_parent,
+            platform_books_folder,
             list_tracked_books,
             forget_tracked_book,
             // book config / settings

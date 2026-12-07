@@ -89,6 +89,7 @@ export const api = {
   openBook: (path: string) => invoke<BookInfo>('open_book', { path }),
   listTrackedBooks: () => invoke<TrackedBookInfo[]>('list_tracked_books'),
   forgetTrackedBook: (path: string) => invoke<void>('forget_tracked_book', { path }),
+  platformBooksFolder: () => invoke<string | null>('platform_books_folder'),
   createBookInParent: (parentPath: string, name: string, language?: string, location?: string) =>
     invoke<BookInfo>('create_book_in_parent', {
       parentPath,

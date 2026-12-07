@@ -9,6 +9,7 @@ import { PageHeader } from '../components/PageHeader';
 import { MarkdownRenderer } from '../components/MarkdownRenderer';
 import { Icon } from '../components/Icon';
 import { detectAccidentalWholeNoteCodeFence } from '../lib/wholeNoteFence';
+import { usePlatformBooksFolder } from '../lib/platformBooksFolder';
 import type { PublishReport, RenderItem } from '../types';
 import './BookView.css';
 
@@ -72,6 +73,8 @@ export function BookView() {
   const [exporting, setExporting] = useState(false);
   const [publishReport, setPublishReport] = useState<PublishReport | null>(null);
   const [publishNotice, setPublishNotice] = useState<string | null>(null);
+  // Publishing writes a site into a chosen folder; phones have no folder picker.
+  const folderPickerAvailable = usePlatformBooksFolder() === null;
 
   useEffect(() => {
     api.bookView()
@@ -150,9 +153,11 @@ export function BookView() {
         <button className="bv-export-btn" onClick={exportHtml} disabled={exporting}>
           Export HTML
         </button>
-        <button className="bv-export-btn" onClick={publish} disabled={exporting}>
-          Publish…
-        </button>
+        {folderPickerAvailable && (
+          <button className="bv-export-btn" onClick={publish} disabled={exporting}>
+            Publish…
+          </button>
+        )}
       </PageHeader>
 
       {error && <div className="bv-publish-error" onClick={() => setError(null)}>{error}</div>}

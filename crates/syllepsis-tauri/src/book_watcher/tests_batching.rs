@@ -208,8 +208,14 @@ fn reads_reported_by_inotify_are_not_changes_but_a_close_after_writing_is() {
     let reads = vec![
         // Listing the book folder opens it: before the fix this asked for a full rescan.
         access(AccessKind::Open(AccessMode::Any), roots.book_root.clone()),
-        access(AccessKind::Open(AccessMode::Any), roots.book_root.join("note.md")),
-        access(AccessKind::Close(AccessMode::Read), roots.book_root.join("note.md")),
+        access(
+            AccessKind::Open(AccessMode::Any),
+            roots.book_root.join("note.md"),
+        ),
+        access(
+            AccessKind::Close(AccessMode::Read),
+            roots.book_root.join("note.md"),
+        ),
         access(AccessKind::Read, roots.book_root.join("note.md")),
     ];
     let write_close = access(

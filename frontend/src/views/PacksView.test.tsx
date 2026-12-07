@@ -15,6 +15,8 @@ const apiMocks = vi.hoisted(() => ({
   exportPack: vi.fn(),
   importPackAsBook: vi.fn(),
   allCategories: vi.fn(),
+  // Desktop: the user picks a folder.
+  platformBooksFolder: vi.fn(() => Promise.resolve(null)),
 }));
 
 vi.mock('@tauri-apps/plugin-dialog', () => ({
@@ -29,6 +31,7 @@ vi.mock('../lib/api', () => ({
     exportPack: apiMocks.exportPack,
     importPackAsBook: apiMocks.importPackAsBook,
     allCategories: apiMocks.allCategories,
+    platformBooksFolder: apiMocks.platformBooksFolder,
   },
 }));
 
