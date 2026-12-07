@@ -46,6 +46,11 @@
   --transition-fast: 120ms ease;
   --transition-base: 200ms ease;
 
+  /* Touch targets under (pointer: coarse). 44px is the platform guidance; dense toolbars use a
+     slightly smaller floor so a phone row still fits several buttons. */
+  --touch-target-min: 44px;
+  --touch-target-dense: 40px;
+
   /* Sidebar width */
   --sidebar-width: 220px;
 

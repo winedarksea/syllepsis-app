@@ -853,6 +853,26 @@
     min-height: 36px;
   }
 
+  /* Icon-only controls measured at 26–29px on a phone: give them a full finger-sized target. */
+  .sidebar-theme-btn,
+  .sidebar-sync-btn,
+  .sidebar-new-caret,
+  .editor-delete-btn,
+  .uq-sort-dir {
+    min-width: var(--touch-target-min);
+    min-height: var(--touch-target-min);
+  }
+
+  /* Text buttons in dense toolbars: taller, keep their natural width. */
+  .sidebar-app-name,
+  .editor-back,
+  .editor-nav-btn,
+  .editor-tool-btn,
+  .editor-save-btn,
+  .uq-filter-btn {
+    min-height: var(--touch-target-dense);
+  }
+
   .meta-row select,
   .meta-input,
   .cv-edit-field input,
