@@ -9,8 +9,11 @@ a release build ships is external: the `ANDROID_*` GitHub secrets and the Play C
 ## What's already wired
 
 - **`tauri.android.conf.json`** — overrides `beforeBuildCommand` to skip model prep and ensure
-  an empty `bundled-models` dir exists, so the APK stays small. The runtime HuggingFace
-  download fallback (`model_bootstrap.rs`) provides the model on first use.
+  an empty `bundled-models` dir exists, so the APK stays small. No model reaches the phone at
+  runtime either: `model_bootstrap.rs` (bundled install + Hugging Face download fallback) is
+  desktop-only, and without `onnx` there is nothing to run a model. Local AI on Android is a
+  later phase (likely ML Kit GenAI for the LLM, possibly a bundled embedder); the RAM gate in
+  `syllepsis-core/src/onnx/device_memory.rs` is already compiled for Android and reported to the UI.
 - **`Cargo.toml` target split** — on `target_os = "android"`, `syllepsis-core` is pulled with
   only the `loro` feature (no `extism`/wasmtime, no `onnx`/ort), and `keyring` (no Android
   backend) is desktop-only.
@@ -29,9 +32,11 @@ uses them is gated for `target_os = "android"`:
 - **`src/commands/plugins.rs`** — `PluginRuntime.host` exists only off-Android; all callers go
   through `set_book_root`/`render_code_block` helpers so the gating lives in one file, and the
   two WASM-executing commands return "not supported" errors on Android.
-- **`src/commands/llm.rs`** (`download_builtin_model`), **`src/commands/notes.rs`**
-  (`exact_embedding_token_count` falls back to the shared-tokenizer estimate), and
-  **`src/lib.rs`** (`model_bootstrap` is desktop-only).
+- **`src/commands/llm/mod.rs`** — `download_builtin_model` runs the RAM gate, then refuses
+  (no local-model runtime on Android); and **`src/lib.rs`** — `model_bootstrap` is desktop-only.
+  Core needs no gating of its own here: the `onnx` feature is simply off, so local selection
+  fails (the RAM gate first, then "compiled without ONNX") and `local_model_availability`
+  reports `onnx_compiled: false`.
 
 To iterate on the Android target when touching these paths:
 

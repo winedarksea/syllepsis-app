@@ -11,7 +11,15 @@ use crate::onnx::manifest::{
 /// RAM floor for EmbeddingGemma 2: peak RSS measured in the WU0 spike (S5, CPU) for a
 /// default-length (2,048-token) text pass (1.8 GB) plus the vision encoder at the default
 /// 280-token budget (0.7 GB), rounded up. Longer budgets cost more: 4 GB at 4,096 tokens.
+///
+/// Kept below what a phone sold as 4 GB reports (about 3.7 GB after the firmware's carve-out) so
+/// such phones keep the embedder once a phone runtime ships one.
 const EMBEDDINGGEMMA_2_MIN_RAM_MB: u32 = 2_560;
+/// RAM floor for Gemma 4 E2B. Total device RAM, not free RAM, so the floor has to leave room for
+/// the OS and the app beside the model's ~3 GB working set. A 4 GB phone (~3.7 GB reported) would
+/// pass a bare 3 GB floor and then thrash or be killed; 5 GB gates those phones out while 6 GB
+/// phones (~5.5 GB reported) and every supported desktop pass.
+const GEMMA_4_E2B_MIN_RAM_MB: u32 = 5_120;
 /// Soft-token budgets EmbeddingGemma 2's image processor accepts (its `_SUPPORTED_SOFT_TOKENS`).
 const EMBEDDINGGEMMA_2_SOFT_TOKEN_BUDGETS: [usize; 5] = [70, 140, 280, 560, 1120];
 
@@ -166,7 +174,7 @@ pub(super) fn gemma_4_e2b() -> ModelManifest {
         ],
         hidden_size: 1536,
         max_context_tokens: 8_192,
-        min_ram_mb: 3_072,
+        min_ram_mb: GEMMA_4_E2B_MIN_RAM_MB,
         preferred_execution_providers: vec![
             ExecutionProvider::CoreMl,
             ExecutionProvider::Cuda,

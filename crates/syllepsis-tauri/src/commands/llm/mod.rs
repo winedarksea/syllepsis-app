@@ -19,7 +19,9 @@ use tauri::{AppHandle, Manager, State};
 use syllepsis_core::app::llm::{self as app, LlmRouteStatus};
 use syllepsis_core::config::ModelRef;
 use syllepsis_core::llm::{LlmTask, LOCAL_PROVIDER};
-use syllepsis_core::onnx::{self, FileIntegrity, ModelCache, ModelManifest};
+use syllepsis_core::onnx::{
+    self, FileIntegrity, LocalModelAvailability, ModelCache, ModelManifest,
+};
 use syllepsis_core::storage::Book;
 
 use crate::book_lock::{lock_book, with_book};
@@ -168,6 +170,9 @@ fn ensure_local_model_available(
             model_ref.model
         ));
     };
+    // Name the real reason on a small device instead of the generic "no runnable LLM".
+    onnx::check_model_fits_device_memory(&model_manifest, onnx::total_physical_memory_mb())
+        .map_err(|error| error.to_string())?;
     if !ModelCache::new(models_root).is_cached(&model_manifest) {
         return Err(format!(
             "No runnable LLM is configured for {} via {}/{}.",
@@ -183,6 +188,27 @@ fn ensure_local_model_available(
 #[tauri::command]
 pub fn builtin_model_manifests() -> Vec<ModelManifest> {
     onnx::builtin_manifests()
+}
+
+/// Whether this build and device can run each built-in model, so Settings and Local AI status can
+/// say "not included in this build" or "not available on this device" and disable downloads.
+#[tauri::command]
+pub fn local_model_availability() -> LocalModelAvailability {
+    onnx::local_model_availability(onnx::total_physical_memory_mb())
+}
+
+/// The manifest to download for `model_id`, refused when the device's RAM is below its
+/// `min_ram_mb`: a multi-GB download the device can never load only wastes bandwidth and disk.
+/// Device RAM is a parameter so tests can pose as a small device.
+pub(crate) fn builtin_manifest_fitting_device(
+    model_id: &str,
+    device_total_mb: Option<u64>,
+) -> Result<ModelManifest, String> {
+    let manifest =
+        onnx::builtin(model_id).ok_or_else(|| format!("unknown model id: {model_id}"))?;
+    onnx::check_model_fits_device_memory(&manifest, device_total_mb)
+        .map_err(|error| error.to_string())?;
+    Ok(manifest)
 }
 
 /// Download any missing files for a built-in model into the machine-local app-data cache.
@@ -204,8 +230,8 @@ fn download_builtin_model_blocking(
     model_id: String,
 ) -> Result<ModelDownloadReport, String> {
     let state = app.state::<AppState>();
-    let manifest =
-        onnx::builtin(&model_id).ok_or_else(|| format!("unknown model id: {model_id}"))?;
+    // Before any I/O, including resolving the cache directory.
+    let manifest = builtin_manifest_fitting_device(&model_id, onnx::total_physical_memory_mb())?;
     let app_data_dir = app
         .path()
         .app_data_dir()
@@ -234,7 +260,8 @@ fn download_builtin_model_blocking(
 }
 
 /// No `onnx` on Android (Cargo.toml target split) — there is no local-model runtime to download
-/// for; local AI is desktop-only initially.
+/// for; local AI is desktop-only initially. The RAM gate still runs first so a phone that could
+/// never hold the model says so, as it will once a phone runtime exists.
 #[cfg(target_os = "android")]
 #[tauri::command]
 pub fn download_builtin_model(
@@ -242,6 +269,7 @@ pub fn download_builtin_model(
     _state: State<AppState>,
     model_id: String,
 ) -> Result<ModelDownloadReport, String> {
+    builtin_manifest_fitting_device(&model_id, onnx::total_physical_memory_mb())?;
     Err(format!(
         "local model {model_id} cannot be downloaded on Android: local AI is desktop-only"
     ))
@@ -275,5 +303,31 @@ mod tests {
             "expected"
         );
         assert_eq!(mismatch_json["integrity"]["mismatch"]["actual"], "actual");
+    }
+
+    #[test]
+    fn download_is_refused_on_a_device_below_the_model_ram_floor() {
+        let llm = onnx::builtin(onnx::BUNDLED_LLM_ID).unwrap();
+        let small_device_mb = u64::from(llm.min_ram_mb) - 1;
+
+        let refusal = builtin_manifest_fitting_device(onnx::BUNDLED_LLM_ID, Some(small_device_mb))
+            .expect_err("a device below min_ram_mb must not download the model");
+
+        assert!(refusal.contains("RAM"), "unexpected refusal: {refusal}");
+        assert!(refusal.contains(onnx::BUNDLED_LLM_ID));
+    }
+
+    #[test]
+    fn download_proceeds_on_a_device_at_the_ram_floor_or_with_unknown_ram() {
+        let llm = onnx::builtin(onnx::BUNDLED_LLM_ID).unwrap();
+        let at_floor = Some(u64::from(llm.min_ram_mb));
+
+        assert_eq!(
+            builtin_manifest_fitting_device(onnx::BUNDLED_LLM_ID, at_floor)
+                .unwrap()
+                .id,
+            onnx::BUNDLED_LLM_ID
+        );
+        assert!(builtin_manifest_fitting_device(onnx::BUNDLED_LLM_ID, None).is_ok());
     }
 }

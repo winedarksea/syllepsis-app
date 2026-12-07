@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { LlmDefaultsPanel } from './SettingsView';
-import type { BookConfig, LlmConfig } from '../types';
+import type { BookConfig, LlmConfig, LocalModelAvailability } from '../types';
 
 const mocks = vi.hoisted(() => ({
   listCloudLlmProviderModels: vi.fn(async () => [{ id: 'gpt-5.4-mini' }]),
@@ -124,10 +124,11 @@ function config(): BookConfig {
   };
 }
 
-function renderPanel(panelConfig: BookConfig = config()) {
+function renderPanel(panelConfig: BookConfig = config(), localModelAvailability: LocalModelAvailability | null = null) {
   render(
     <LlmDefaultsPanel
       config={panelConfig}
+      localModelAvailability={localModelAvailability}
       providers={[
         {
           provider: 'openai_compatible',
@@ -146,6 +147,28 @@ describe('LlmDefaultsPanel', () => {
   beforeEach(() => {
     cleanup();
     vi.clearAllMocks();
+  });
+
+  it('says the bundled model is not available on a device below its RAM floor', () => {
+    renderPanel(config(), {
+      device_total_ram_mb: 3700,
+      onnx_compiled: true,
+      models: [{
+        model_id: 'gemma-4-e2b',
+        display_name: 'Gemma 4 E2B',
+        kind: 'llm',
+        min_ram_mb: 5120,
+        meets_ram_requirement: false,
+      }],
+    });
+
+    expect(screen.getByRole('note').textContent).toBe('Not available on this device (needs 5 GB RAM)');
+  });
+
+  it('says the bundled model is not included in a build without the local runtime', () => {
+    renderPanel(config(), { device_total_ram_mb: 16384, onnx_compiled: false, models: [] });
+
+    expect(screen.getByRole('note').textContent).toBe('Not included in this build');
   });
 
   it('saves a selected cloud model to every route', async () => {

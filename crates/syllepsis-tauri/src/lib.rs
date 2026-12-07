@@ -274,6 +274,7 @@ pub fn run() {
             dismiss_llm_job_result,
             cancel_llm_job,
             builtin_model_manifests,
+            local_model_availability,
             download_builtin_model,
             // sync (Phase 4)
             sync_to_folder,

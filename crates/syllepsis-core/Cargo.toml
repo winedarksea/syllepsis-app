@@ -28,6 +28,10 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 roxmltree = "0.20"
 # Allowlist HTML sanitizer for plugin-rendered markup inserted into exported/published pages.
 ammonia = "4"
+# Total physical RAM for the local-model RAM gate (onnx::device_memory). Always on, not behind
+# `onnx`, so builds without the ONNX runtime (Android) still report device fit. Only the
+# `system` feature: no disk/network/process probes.
+sysinfo = { version = "0.38", default-features = false, features = ["system"] }
 
 # PIN-lock crypto (always-on, not feature-gated): XChaCha20-Poly1305 AEAD, Argon2id KDF, and
 # zeroizing key wrappers. See crates/syllepsis-core/src/pinlock/.

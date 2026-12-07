@@ -126,7 +126,21 @@ Goal: package a small-but-capable model so LLM features **just work** on the use
 configuration. The bundled model is **Gemma 4 E2B IT QAT mobile** using the ONNX Community
 split text path (`embed_tokens_q2f16.onnx` + `decoder_model_merged_q2f16.onnx`, with external
 `.onnx_data` files). Replacing it with a later Gemma release is a manifest entry, not a code
-change. Users with capable machines can opt into a larger model, gated behind a RAM check.
+change.
+
+**RAM gate.** Each manifest carries `min_ram_mb`, compared against the device's *total* physical RAM
+(`onnx::device_memory`, via `sysinfo`; compiled on every target, including the Android build that has
+no ONNX runtime). The check runs before any I/O: model selection (`llm::select_llm_provider`,
+`embeddings::try_select_embedder`; the hashing-fallback `select_embedder` falls back instead), the
+`download_builtin_model` command, and first-launch provisioning all refuse a model the device cannot
+hold, with the typed `CoreError::InsufficientDeviceMemory` so the UI can tell it apart from "not
+downloaded". Equal to the floor passes; RAM the OS does not report allows the model with a warning
+(detection works on every shipped target, and failing closed would wrongly disable AI). Floors:
+Gemma 4 E2B 5,120 MB, which gates out phones sold as 4 GB (they report about 3.7 GB) and keeps 6 GB
+phones (about 5.5 GB); EmbeddingGemma 2 2,560 MB, so 4 GB phones keep the embedder once Android has
+one. Settings and Stats › Local AI read `local_model_availability` (device RAM, `onnx_compiled`,
+per-model `min_ram_mb` / `meets_ram_requirement`) and show "Not available on this device (needs X GB
+RAM)" or "Not included in this build" with the download disabled.
 
 **Runtime: ONNX Runtime.** The bundled model runs through [`ort`](https://github.com/pykeio/ort)
 on desktop (with CoreML / DirectML / CUDA execution providers and a CPU fallback), and

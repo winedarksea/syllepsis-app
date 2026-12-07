@@ -64,7 +64,7 @@ pub use repository::{
     configured_model_fingerprint, generate_note_sidecar, note_embedding_is_stale,
     note_embedding_is_stale_in, sidecar_preference_rank, stale_or_missing_note_ids,
 };
-pub use selection::{select_embedder, try_select_embedder};
+pub use selection::{select_embedder, try_select_embedder, try_select_embedder_for_device};
 pub use sidecar::{
     full_note_source_hash, read_sidecar, summary_source_hash, write_sidecar_atomic,
     EmbeddingModelFingerprint, NoteEmbeddingSidecar, StoredEmbedding, INPUT_POLICY_VERSION,

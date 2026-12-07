@@ -9,8 +9,8 @@ use std::{
 use syllepsis_core::onnx::manifest::LEGACY_EMBEDDINGGEMMA_300M_ID;
 use syllepsis_core::onnx::verify::verify_file;
 use syllepsis_core::onnx::{
-    builtin, download_missing, FileIntegrity, HttpModelFetcher, ModelCache, ModelManifest,
-    BUNDLED_LLM_ID, EMBEDDINGGEMMA_ID,
+    builtin, check_model_fits_device_memory, download_missing, total_physical_memory_mb,
+    FileIntegrity, HttpModelFetcher, ModelCache, ModelManifest, BUNDLED_LLM_ID, EMBEDDINGGEMMA_ID,
 };
 use syllepsis_core::storage::layout;
 use tauri::{AppHandle, Manager};
@@ -26,6 +26,9 @@ pub fn provision_default_embedding_model(app: &AppHandle) -> Result<(), String> 
     let destination_root = models_root_from_app_data(&app_data_dir);
     remove_retired_model_caches(&destination_root, RETIRED_MODEL_IDS);
     let manifest = embedding_manifest()?;
+    if !model_fits_this_device(&manifest) {
+        return Ok(());
+    }
     let destination_cache = ModelCache::new(&destination_root);
     if destination_cache.is_cached(&manifest) {
         return Ok(());
@@ -100,6 +103,9 @@ pub fn provision_bundled_local_llm(app: &AppHandle) -> Result<(), String> {
         .map_err(|error| format!("resolve app data dir: {error}"))?;
     let destination_root = models_root_from_app_data(&app_data_dir);
     let manifest = local_llm_manifest()?;
+    if !model_fits_this_device(&manifest) {
+        return Ok(());
+    }
     let destination_cache = ModelCache::new(&destination_root);
     if destination_cache.is_cached(&manifest) {
         return Ok(());
@@ -120,6 +126,18 @@ pub fn provision_bundled_local_llm(app: &AppHandle) -> Result<(), String> {
 
     spawn_llm_download_fallback(destination_root);
     Ok(())
+}
+
+/// The RAM gate for automatic provisioning: never unpack or download a model this device cannot
+/// load. Not an error: the model shows as unavailable on this device in Settings.
+fn model_fits_this_device(manifest: &ModelManifest) -> bool {
+    match check_model_fits_device_memory(manifest, total_physical_memory_mb()) {
+        Ok(()) => true,
+        Err(error) => {
+            tracing::info!(error = %error, "skipping model provisioning");
+            false
+        }
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]

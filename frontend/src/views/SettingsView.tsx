@@ -27,12 +27,13 @@ import {
 } from '../lib/massDeletionRefusalStore';
 import { Field, Toggle } from './settings/SettingsFields';
 import { EmbeddingImageFields } from './settings/EmbeddingImageFields';
+import { ModelUnavailableNotice } from './settings/ModelUnavailableNotice';
 import { useStore } from '../lib/store';
 import type { ThemePref } from '../lib/store';
 import type {
   BuildInfo, BookConfig, CloudLlmProviderDescriptor,
   PrivacyConfig, PublishConfig, PageMode, SyncConfig, SearchConfig, CleanupConfig, LlmConfig, ModelRef,
-  EmbeddingConfig, LocalAiDevicePolicy, ModelManifest,
+  EmbeddingConfig, LocalAiDevicePolicy, LocalModelAvailability, ModelManifest,
   CloudSyncProviderDescriptor, CloudSyncProviderStatus, PluginDescriptor,
   SyncReport, CloudSyncFinished, DeleteCurrentBookReport,
   SearchApiStatus,
@@ -91,6 +92,7 @@ export function SettingsView({ launchMode = false }: Props) {
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [localAiPolicy, setLocalAiPolicy] = useState<LocalAiDevicePolicy | null>(null);
   const [embeddingModels, setEmbeddingModels] = useState<ModelManifest[]>([]);
+  const [localModelAvailability, setLocalModelAvailability] = useState<LocalModelAvailability | null>(null);
   const [searchApiStatus, setSearchApiStatus] = useState<SearchApiStatus | null>(null);
 
   const reportError = useCallback((message: string) => {
@@ -110,6 +112,7 @@ export function SettingsView({ launchMode = false }: Props) {
     api.builtinModelManifests()
       .then((manifests) => setEmbeddingModels(manifests.filter((manifest) => manifest.kind === 'embedding')))
       .catch((e) => reportError(String(e)));
+    api.localModelAvailability().then(setLocalModelAvailability).catch((e) => reportError(String(e)));
     api.searchApiStatus().then(setSearchApiStatus).catch(() => undefined);
   }, [loadCloud, reportError]);
 
@@ -187,6 +190,7 @@ export function SettingsView({ launchMode = false }: Props) {
               <LlmDefaultsPanel
                 config={config}
                 providers={descriptors}
+                localModelAvailability={localModelAvailability}
                 saveConfig={saveConfigSection}
                 onSaved={() => { flash('AI defaults saved.'); }}
                 onError={reportConfigSaveError}
@@ -253,6 +257,7 @@ export function SettingsView({ launchMode = false }: Props) {
                       value={config.embedding}
                       saveConfig={saveConfigSection}
                       models={embeddingModels}
+                      localModelAvailability={localModelAvailability}
                       onSaved={() => {
                         flash('Embedding configuration saved.');
                       }}
@@ -791,9 +796,11 @@ function CloudProvidersPanel({ descriptors, onChanged, onError }: {
 
 // ── Default model & behavior (book-level llm config) ────────────────────────────
 
-export function LlmDefaultsPanel({ config, providers, saveConfig, onSaved, onError }: {
+export function LlmDefaultsPanel({ config, providers, localModelAvailability = null, saveConfig, onSaved, onError }: {
   config: BookConfig;
   providers: CloudLlmProviderDescriptor[];
+  /** Null while loading: no availability notice is shown. */
+  localModelAvailability?: LocalModelAvailability | null;
   saveConfig: SaveConfigSection;
   onSaved: (updated: BookConfig) => void;
   /** Receives the raw rejection (a `StaleConfigError` or a message). */
@@ -874,6 +881,7 @@ export function LlmDefaultsPanel({ config, providers, saveConfig, onSaved, onErr
             />
           )}
         </div>
+        {isLocal && <ModelUnavailableNotice availability={localModelAvailability} modelId={llm.local_model} />}
       </Field>
       <Field label="Auto-accept proposals" hint="Apply generated proposals immediately instead of queuing them for review.">
         <Toggle checked={autoAccept} onChange={setAutoAccept} />
@@ -1638,10 +1646,11 @@ function DeviceEmbeddingPanel({ value, onSaved, onError }: {
 
 // ── Advanced: embedding model ────────────────────────────────────────────────────
 
-function EmbeddingPanel({ value, saveConfig, models, onSaved, onError }: {
+function EmbeddingPanel({ value, saveConfig, models, localModelAvailability, onSaved, onError }: {
   value: EmbeddingConfig;
   saveConfig: SaveConfigSection;
   models: ModelManifest[];
+  localModelAvailability: LocalModelAvailability | null;
   onSaved: (updated: BookConfig) => void;
   onError: (error: unknown) => void;
 }) {
@@ -1667,6 +1676,7 @@ function EmbeddingPanel({ value, saveConfig, models, onSaved, onError }: {
             <option key={model.id} value={model.id}>{model.display_name}</option>
           ))}
         </select>
+        <ModelUnavailableNotice availability={localModelAvailability} modelId={draft.model_id} />
       </Field>
       <Field label="MRL dimensions">
         <SettingsNumberInput
