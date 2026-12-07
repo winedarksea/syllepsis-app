@@ -113,12 +113,13 @@ jobs:
           key: ${{ matrix.target }}
 
       # The bundled embedding and QAT-mobile LLM downloads are deterministic; cache them so
-      # only the first run pays the multi-gigabyte transfer. Key on the prep script + manifest.
+      # only the first run pays the multi-gigabyte transfer. Key on the prep script, the bundled id
+      # list and the manifests (ids in manifest.rs, file pins in builtin_models.rs).
       - name: Cache bundled models
         uses: actions/cache@v4
         with:
           path: crates/syllepsis-tauri/bundled-models
-          key: bundled-models-${{ hashFiles('scripts/prepare-bundled-models.mjs', 'crates/syllepsis-core/src/onnx/manifest.rs') }}
+          key: bundled-models-${{ hashFiles('scripts/prepare-bundled-models.mjs', 'scripts/bundled-model-ids.mjs', 'crates/syllepsis-core/src/onnx/manifest.rs', 'crates/syllepsis-core/src/onnx/builtin_models.rs') }}
 
       - name: Set up Node
         uses: actions/setup-node@v4

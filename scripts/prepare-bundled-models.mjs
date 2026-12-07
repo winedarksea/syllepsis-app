@@ -5,6 +5,7 @@
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
+import { BUNDLED_MODEL_IDS } from "./bundled-model-ids.mjs";
 
 const repositoryRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 const bundleCache = join(
@@ -28,8 +29,7 @@ const result = spawnSync(
     "download_builtin_models",
     "--",
     bundleCache,
-    "embeddinggemma-300m",
-    "gemma-4-e2b",
+    ...BUNDLED_MODEL_IDS,
   ],
   { stdio: "inherit", shell: false },
 );
