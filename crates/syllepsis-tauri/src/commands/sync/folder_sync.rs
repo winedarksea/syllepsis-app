@@ -16,17 +16,24 @@ pub fn sync_to_folder(
     let _sync_guard = acquire_sync_lock_for_user_initiated_sync(&state)?;
     with_book!(state, book, {
         let report = app::sync_to_local_folder(book, &remote_path).map_err(|e| e.to_string())?;
-        // The git exclusion below reads the in-memory index, so pulled notes must be in it first.
-        book.store.refresh().map_err(|e| e.to_string())?;
+        // The pass's writes have committed, so the index re-read and exclusion refresh report a
+        // failure as a notice instead of failing the command; the cache work below runs anyway.
+        let git_exclusion_refresh_failure =
+            crate::commands::publish::refresh_index_then_git_exclusion_after_committed_writes(
+                book,
+                "sync finished",
+            );
         // A pass can change categories, config and many notes at once.
         state.local_ai.invalidate_cached_books();
         let _ = state.local_ai.enqueue_all_stale(book, false);
         state.invalidate_derived_caches(crate::state::CacheScope::All);
-        crate::commands::publish::refresh_git_exclusion_or_notify(
-            &app_handle,
-            book,
-            "sync finished",
-        );
+        if let Some(message) = git_exclusion_refresh_failure {
+            crate::commands::publish::notify_git_exclusion_refresh_failed(
+                &app_handle,
+                &book.root,
+                message,
+            );
+        }
         Ok(report)
     })
 }

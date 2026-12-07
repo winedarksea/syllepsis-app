@@ -79,14 +79,14 @@ pub(crate) fn sync_connected_managed_cloud_providers(
             notify_git_exclusion_refresh_failure_of_pass(app, &pass);
             let report = pass.report;
             tracing::info!(
-            provider = %provider,
-            pushed = report.pushed.len(),
-            pulled = report.pulled.len(),
-            merged = report.merged.len(),
-            conflicted = report.conflicted.len(),
-            deferred = report.deferred.len(),
-            unreadable_index_fragments = report.unreadable_index_fragments.len(),
-            "cloud auto-sync complete"
+                provider = %provider,
+                pushed = report.pushed.len(),
+                pulled = report.pulled.len(),
+                merged = report.merged.len(),
+                conflicted = report.conflicted.len(),
+                deferred = report.deferred.len(),
+                unreadable_index_fragments = report.unreadable_index_fragments.len(),
+                "cloud auto-sync complete"
             )
         }
         Err(error)
@@ -223,16 +223,11 @@ pub(super) fn upload_book_to_cloud_inner(
     let guard = lock_book(&state.book);
     if let Some(book) = guard.as_ref() {
         if book.metadata.book_id == book_id {
-            // The git exclusion below reads the in-memory index, so pulled notes must be in it first.
-            book.store.refresh().map_err(|e| e.to_string())?;
-            // A pass can change categories, config and many notes at once.
-            state.local_ai.invalidate_cached_books();
-            let _ = state.local_ai.enqueue_all_stale(book, false);
-            state.invalidate_derived_caches(crate::state::CacheScope::All);
-            // Stays under the lock: it rewrites `.gitignore` and the git index from the book's
-            // current withheld set, so it must not interleave with an editor save changing it.
+            // Stays under the lock: it re-reads the index and rewrites `.gitignore` and the git
+            // index from the book's withheld set, so it must not interleave with an editor save
+            // changing it. Writes have committed, so a failure is carried out, not returned.
             git_exclusion_refresh_failure =
-                crate::commands::publish::refresh_git_exclusion_after_committed_writes(
+                crate::commands::publish::refresh_index_then_git_exclusion_after_committed_writes(
                     book,
                     "sync finished",
                 )
@@ -240,6 +235,10 @@ pub(super) fn upload_book_to_cloud_inner(
                     book_root: book.root.clone(),
                     message,
                 });
+            // A pass can change categories, config and many notes at once.
+            state.local_ai.invalidate_cached_books();
+            let _ = state.local_ai.enqueue_all_stale(book, false);
+            state.invalidate_derived_caches(crate::state::CacheScope::All);
         }
     }
     drop(guard);

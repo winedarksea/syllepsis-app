@@ -78,6 +78,23 @@ pub(crate) fn refresh_git_exclusion_after_committed_writes(
     refresh_git_exclusion_after(book, completed_change).err()
 }
 
+/// [`refresh_git_exclusion_after_committed_writes`] after a pass that may have written notes behind
+/// the in-memory index (sync): the withheld set is read from that index, so it is re-read first.
+/// A failed re-read is reported the same way, since the pass's writes have committed either way.
+#[must_use = "a refresh failure must be shown to the user"]
+pub(crate) fn refresh_index_then_git_exclusion_after_committed_writes(
+    book: &Book,
+    completed_change: &str,
+) -> Option<String> {
+    match book.store.refresh() {
+        Ok(()) => refresh_git_exclusion_after_committed_writes(book, completed_change),
+        Err(error) => Some(format!(
+            "{completed_change}, but re-reading the notebook to update the git exclusion \
+             failed: {error}"
+        )),
+    }
+}
+
 /// [`refresh_git_exclusion_after_committed_writes`], with a failure sent to the open window as a
 /// workspace notice (and logged).
 pub(crate) fn refresh_git_exclusion_or_notify(
@@ -101,7 +118,7 @@ pub(crate) fn notify_git_exclusion_refresh_failed(
         message,
     };
     if let Err(error) = app.emit(GIT_EXCLUSION_REFRESH_FAILED_EVENT, payload) {
-        tracing::debug!(error = %error, "failed to emit git-exclusion-refresh-failed");
+        tracing::warn!(error = %error, "failed to emit git-exclusion-refresh-failed");
     }
 }
 

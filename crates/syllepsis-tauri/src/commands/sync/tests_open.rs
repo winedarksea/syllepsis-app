@@ -326,3 +326,61 @@ fn open_time_sync_reports_a_failed_git_exclusion_refresh_instead_of_failing_the_
         "the pass itself still pushed the notebook"
     );
 }
+
+/// Records whether a run of the gate is the one that first adds `note_file` to `.gitignore`.
+struct GitignoreWriteRecordingGate {
+    gitignore_path: PathBuf,
+    note_file: String,
+    gitignore_gained_note_inside_the_gate: std::sync::Mutex<bool>,
+}
+
+impl syllepsis_core::sync::LocalApplyGate for GitignoreWriteRecordingGate {
+    fn run(
+        &self,
+        apply: &mut dyn FnMut() -> syllepsis_core::CoreResult<()>,
+    ) -> syllepsis_core::CoreResult<()> {
+        let withheld_before = fs::read_to_string(&self.gitignore_path)
+            .unwrap_or_default()
+            .contains(&self.note_file);
+        let result = apply();
+        let withheld_after = fs::read_to_string(&self.gitignore_path)
+            .unwrap_or_default()
+            .contains(&self.note_file);
+        if !withheld_before && withheld_after {
+            *self.gitignore_gained_note_inside_the_gate.lock().unwrap() = true;
+        }
+        result
+    }
+}
+
+#[test]
+fn open_time_git_exclusion_refresh_runs_inside_the_local_apply_gate() {
+    let temp = tempdir().unwrap();
+    let root = temp.path().join("Field-Notes");
+    let book = Book::create(&root, "Field Notes").unwrap();
+    crate::git_test_support::init_git_repository_or_fail(&root);
+    let mut note = book.new_note(ObjectType::Note, "diary").unwrap();
+    note.body = "secret".into();
+    note.metadata.lifecycle.exclude_from_publish = true;
+    book.save_note(&note).unwrap();
+    let remote_dir = temp.path().join("remote");
+    fs::create_dir_all(&remote_dir).unwrap();
+    let gate = Arc::new(GitignoreWriteRecordingGate {
+        gitignore_path: root.join(".gitignore"),
+        note_file: layout::note_filename(&note.id),
+        gitignore_gained_note_inside_the_gate: std::sync::Mutex::new(false),
+    });
+
+    let outcome = sync_existing_local_book_on_open(&book, gate.clone(), || {
+        let remote =
+            syllepsis_core::sync::LocalFolderSync::open(&remote_dir).map_err(|e| e.to_string())?;
+        Ok(Box::new(remote) as Box<dyn SyncProvider>)
+    })
+    .unwrap();
+
+    assert_synced_without_git_exclusion_failure(outcome);
+    assert!(
+        *gate.gitignore_gained_note_inside_the_gate.lock().unwrap(),
+        "the exclusion rewrite must hold the book lock so it cannot interleave with a save"
+    );
+}

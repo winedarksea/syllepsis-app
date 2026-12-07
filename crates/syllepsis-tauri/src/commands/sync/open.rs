@@ -208,21 +208,24 @@ pub(super) fn sync_existing_local_book_on_open(
         book.metadata.book_id.clone(),
         author,
     )
-    .with_local_apply_gate(local_apply_gate)
+    .with_local_apply_gate(Arc::clone(&local_apply_gate))
     .sync()
     .map_err(|e| e.to_string())?;
-    // The withheld set is read from the in-memory index, which predates the pass: re-read it so a
-    // private note the pass pulled is excluded too.
-    let git_exclusion_refresh_failure = match book.store.refresh() {
-        Ok(()) => crate::commands::publish::refresh_git_exclusion_after_committed_writes(
-            book,
-            OPEN_TIME_SYNC_COMPLETED_CHANGE,
-        ),
-        Err(error) => Some(format!(
-            "{OPEN_TIME_SYNC_COMPLETED_CHANGE}, but re-reading it to update the git exclusion \
-             failed: {error}"
-        )),
-    };
+    // The withheld set is read from the in-memory index, which predates the pass, so it is re-read
+    // first. `book` is a separate instance, but its folder may be the open book's: run through the
+    // gate (the book mutex in the app) so the `.gitignore`/git-index rewrite cannot interleave
+    // with an editor save changing that book's withheld set.
+    let mut git_exclusion_refresh_failure = None;
+    local_apply_gate
+        .run(&mut || {
+            git_exclusion_refresh_failure =
+                crate::commands::publish::refresh_index_then_git_exclusion_after_committed_writes(
+                    book,
+                    OPEN_TIME_SYNC_COMPLETED_CHANGE,
+                );
+            Ok(())
+        })
+        .map_err(|e| e.to_string())?;
     Ok(OpenTimeSyncOutcome::Synced {
         git_exclusion_refresh_failure,
     })
