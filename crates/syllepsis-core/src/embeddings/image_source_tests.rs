@@ -149,3 +149,36 @@ fn changed_asset_paths_map_to_their_picture_notes() {
         .unwrap()
         .is_empty());
 }
+
+#[test]
+fn a_resolver_scans_the_assets_once_per_pass() {
+    let (_dir, book) = book();
+    let (first, _) = picture_note(&book, [200, 0, 0], 16, 16);
+    let resolver = ImageSourceResolver::new(
+        &book.root,
+        &ImageEmbeddingConfig::default(),
+        true,
+        book.asset_content_hashes.clone(),
+    );
+    assert!(matches!(
+        resolver.resolve(&first),
+        NoteImageExpectation::Available(_)
+    ));
+    // An asset added after the first scan is invisible to this pass: the registry was not walked
+    // again (the next pass, with a new resolver, sees it).
+    let (second, _) = picture_note(&book, [0, 0, 200], 16, 16);
+    assert!(matches!(
+        resolver.resolve(&second),
+        NoteImageExpectation::Unavailable { .. }
+    ));
+    let next_pass = ImageSourceResolver::new(
+        &book.root,
+        &ImageEmbeddingConfig::default(),
+        true,
+        book.asset_content_hashes.clone(),
+    );
+    assert!(matches!(
+        next_pass.resolve(&second),
+        NoteImageExpectation::Available(_)
+    ));
+}
