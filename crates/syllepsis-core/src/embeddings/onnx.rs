@@ -20,10 +20,11 @@ use crate::config::{EmbeddingConfig, ImageEmbeddingConfig};
 use crate::embeddings::image_input::ImageInput;
 use crate::embeddings::input::{fit_document_token_ids, SpecialTokenLayout};
 use crate::embeddings::onnx_graph_inputs::{
-    available_cache_names, feature_rows_tensor, media_feature_inputs, optional_name, outlet_names,
-    parse_embedding_cache_config, required_name, EmbeddingCacheConfig,
+    available_cache_names, media_feature_inputs, media_feature_tensors, optional_name,
+    outlet_names, parse_embedding_cache_config, required_name, EmbeddingCacheConfig,
 };
 use crate::embeddings::onnx_image::ImageEmbeddingPath;
+use crate::embeddings::onnx_vision::ImageFeatures;
 use crate::embeddings::pooling::{format_query, matryoshka_embedding, pool};
 use crate::embeddings::provider::{EmbeddingProvider, ImageEmbeddingOutcome, ProviderInfo};
 use crate::embeddings::vector::Embedding;
@@ -92,6 +93,7 @@ impl OnnxEmbedder {
         let loaded = ModelSession::load(&cache.file_path(manifest, weights), manifest)?;
         let input_names = outlet_names(loaded.session.inputs());
         let media_feature_inputs = media_feature_inputs(loaded.session.inputs())?;
+        let image_path = ImageEmbeddingPath::from_manifest(cache, manifest, &media_feature_inputs)?;
         let tokenizer = ModelTokenizer::from_file(&cache.file_path(manifest, tok_file))?;
         let special_tokens = SpecialTokenLayout::from_encodings(
             &tokenizer.encode("frame probe", true)?,
@@ -147,7 +149,7 @@ impl OnnxEmbedder {
             passage_batch_size: cfg.passages.passage_batch_size.max(1),
             native_dim: manifest.hidden_size,
             target_dim,
-            image_path: ImageEmbeddingPath::from_manifest(cache, manifest)?,
+            image_path,
             name: manifest.id.clone(),
             diagnostics: loaded.diagnostics,
         };
@@ -201,22 +203,22 @@ impl OnnxEmbedder {
             .iter()
             .flat_map(|index| sequences[*index].iter().copied())
             .collect();
-        let pooled = self.run_graph(runnable.len(), seq, ids, Vec::new())?;
+        let pooled = self.run_graph(runnable.len(), seq, ids, None)?;
         for (vector, index) in pooled.into_iter().zip(&runnable) {
             vectors[*index] = vector;
         }
         Ok(vectors)
     }
 
-    /// One forward pass over `batch` unpadded sequences of `seq` tokens. `media_rows` fills the
-    /// graph's `image_features` input (one row per image placeholder token); every other media
-    /// input gets zero rows.
+    /// One forward pass over `batch` unpadded sequences of `seq` tokens. `image_features` fills
+    /// the graph's `image_features` input (one row per image placeholder token); every other
+    /// media input gets zero rows.
     pub(super) fn run_graph(
         &self,
         batch: usize,
         seq: usize,
         ids: Vec<i64>,
-        media_rows: Vec<f32>,
+        image_features: Option<ImageFeatures>,
     ) -> CoreResult<Vec<Embedding>> {
         let shape = vec![batch as i64, seq as i64];
         let mask = vec![1_i64; batch * seq];
@@ -257,22 +259,14 @@ impl OnnxEmbedder {
                     .into(),
             ));
         }
-        let mut media_rows = Some(media_rows);
-        for (name, width) in &self.media_feature_inputs {
-            let rows = if name == "image_features" {
-                media_rows.take().unwrap_or_default()
-            } else {
-                Vec::new()
-            };
-            inputs.push((
-                name.clone().into(),
-                feature_rows_tensor(rows.len() / width, *width, rows)?,
-            ));
-        }
-        if media_rows.is_some_and(|rows| !rows.is_empty()) {
-            return Err(CoreError::Model(
-                "image features given to a text graph without an image_features input".into(),
-            ));
+        let image_input_name = self
+            .image_path
+            .as_ref()
+            .map(|path| path.features_input_name());
+        for (name, value) in
+            media_feature_tensors(&self.media_feature_inputs, image_input_name, image_features)?
+        {
+            inputs.push((name.into(), value));
         }
         if let Some(cache_config) = &self.cache_config {
             for (key_name, value_name) in &self.past_input_names {
@@ -445,8 +439,9 @@ impl EmbeddingProvider for OnnxEmbedder {
             )));
         };
         image_path.embed(image, config, &self.special_tokens, |ids, features| {
+            // One `<image>` placeholder per feature row: the graph scatters rows onto them.
             let seq = ids.len();
-            let mut vectors = self.run_graph(1, seq, ids, features)?;
+            let mut vectors = self.run_graph(1, seq, ids, Some(features))?;
             Ok(vectors.pop().expect("one vector per sequence"))
         })
     }

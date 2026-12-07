@@ -13,6 +13,16 @@ use crate::error::{CoreError, CoreResult};
 use crate::onnx::manifest::ModelManifest;
 use crate::onnx::session::{map_ort_err, ModelSession};
 
+/// Encoder output for one image: `rows × width` values, one row per image soft token.
+pub(super) struct ImageFeatures {
+    pub(super) rows: usize,
+    pub(super) width: usize,
+    pub(super) values: Vec<f32>,
+}
+
+/// Each patch position is an `(x, y)` pair.
+const POSITION_COORDINATES: i64 = 2;
+
 pub(super) struct VisionEncoderSession {
     session: Mutex<Session>,
     pixel_values_input_name: String,
@@ -57,18 +67,21 @@ impl VisionEncoderSession {
         })
     }
 
-    /// Encode one image; returns `(rows, row_width, values)` with exactly
-    /// `image.num_soft_tokens` rows (any extra rows a graph might emit are sliced off).
-    pub(super) fn encode(&self, image: &PreparedImage) -> CoreResult<(usize, usize, Vec<f32>)> {
+    /// Encode one image to exactly `image.num_soft_tokens` rows (any extra rows a graph might
+    /// emit are sliced off).
+    pub(super) fn encode(&self, image: PreparedImage) -> CoreResult<ImageFeatures> {
+        if image.max_patches == 0 {
+            return Err(CoreError::Model("prepared image has no patch slots".into()));
+        }
         let patch_values = image.pixel_values.len() / image.max_patches;
         let pixel_values = Tensor::from_array((
             vec![1_i64, image.max_patches as i64, patch_values as i64],
-            image.pixel_values.clone(),
+            image.pixel_values,
         ))
         .map_err(map_ort_err)?;
         let position_ids = Tensor::from_array((
-            vec![1_i64, image.max_patches as i64, 2],
-            image.position_ids.clone(),
+            vec![1_i64, image.max_patches as i64, POSITION_COORDINATES],
+            image.position_ids,
         ))
         .map_err(map_ort_err)?;
         let mut session = self.session.lock().expect("vision session poisoned");
@@ -95,10 +108,10 @@ impl VisionEncoderSession {
                 image.num_soft_tokens
             )));
         }
-        Ok((
-            image.num_soft_tokens,
+        Ok(ImageFeatures {
+            rows: image.num_soft_tokens,
             width,
-            data[..image.num_soft_tokens * width].to_vec(),
-        ))
+            values: data[..image.num_soft_tokens * width].to_vec(),
+        })
     }
 }

@@ -12,6 +12,7 @@ use ort::session::SessionInputValue;
 use ort::value::{Outlet, Tensor};
 use serde::Deserialize;
 
+use crate::embeddings::onnx_vision::ImageFeatures;
 use crate::error::{CoreError, CoreResult};
 use crate::onnx::session::map_ort_err;
 
@@ -79,6 +80,37 @@ pub(super) fn feature_rows_tensor(
     let array = Array2::from_shape_vec((rows, width), values)
         .map_err(|error| CoreError::Model(format!("feature tensor shape: {error}")))?;
     Ok(Tensor::from_array(array).map_err(map_ort_err)?.into())
+}
+
+/// One tensor per media feature input: `image_features` fills the input named
+/// `image_input_name` (its width must match the graph's), every other input gets zero rows.
+pub(super) fn media_feature_tensors(
+    media_inputs: &[(String, usize)],
+    image_input_name: Option<&str>,
+    image_features: Option<ImageFeatures>,
+) -> CoreResult<Vec<(String, SessionInputValue<'static>)>> {
+    let mut image_features = image_features;
+    let mut tensors = Vec::with_capacity(media_inputs.len());
+    for (name, width) in media_inputs {
+        let is_image_input = image_input_name == Some(name.as_str());
+        let (rows, values) = match image_features.take_if(|_| is_image_input) {
+            Some(features) if features.width != *width => {
+                return Err(CoreError::Model(format!(
+                    "vision encoder rows are {} wide; the text graph takes {width}",
+                    features.width
+                )))
+            }
+            Some(features) => (features.rows, features.values),
+            None => (0, Vec::new()),
+        };
+        tensors.push((name.clone(), feature_rows_tensor(rows, *width, values)?));
+    }
+    if image_features.is_some() {
+        return Err(CoreError::Model(
+            "image features given to a text graph without an image features input".into(),
+        ));
+    }
+    Ok(tensors)
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -164,5 +196,49 @@ mod tests {
             &["past_key_values.{i}.value"],
         );
         assert_eq!(pairs.len(), 1);
+    }
+
+    fn media_inputs() -> Vec<(String, usize)> {
+        vec![("image_features".into(), 4), ("audio_features".into(), 4)]
+    }
+
+    fn features(rows: usize, width: usize) -> ImageFeatures {
+        ImageFeatures {
+            rows,
+            width,
+            values: vec![0.5; rows * width],
+        }
+    }
+
+    #[test]
+    fn image_rows_fill_only_the_named_input() {
+        let tensors = media_feature_tensors(
+            &media_inputs(),
+            Some("image_features"),
+            Some(features(3, 4)),
+        )
+        .unwrap();
+        let shapes: Vec<_> = tensors
+            .iter()
+            .map(|(name, value)| (name.as_str(), value.shape().to_vec()))
+            .collect();
+        assert_eq!(
+            shapes,
+            vec![
+                ("image_features", vec![3, 4]),
+                ("audio_features", vec![0, 4])
+            ]
+        );
+    }
+
+    #[test]
+    fn mismatched_widths_and_unclaimed_features_are_errors() {
+        assert!(media_feature_tensors(
+            &media_inputs(),
+            Some("image_features"),
+            Some(features(2, 8))
+        )
+        .is_err());
+        assert!(media_feature_tensors(&media_inputs(), None, Some(features(1, 4))).is_err());
     }
 }

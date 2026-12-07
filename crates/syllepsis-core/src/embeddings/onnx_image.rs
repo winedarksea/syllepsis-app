@@ -6,7 +6,7 @@
 //! memory — and warmed up then; it is dropped with the embedder when the worker unloads it.
 
 use std::path::PathBuf;
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
 
 use serde::Deserialize;
 
@@ -17,7 +17,7 @@ use crate::embeddings::image_preprocess::{
     VisionPreprocessorSpec,
 };
 use crate::embeddings::input::SpecialTokenLayout;
-use crate::embeddings::onnx_vision::VisionEncoderSession;
+use crate::embeddings::onnx_vision::{ImageFeatures, VisionEncoderSession};
 use crate::embeddings::provider::ImageEmbeddingOutcome;
 use crate::embeddings::svg_raster::rasterize_svg_rgb;
 use crate::embeddings::vector::Embedding;
@@ -45,12 +45,15 @@ pub(super) fn build_image_token_ids(
     ids: ImageTokenIds,
     special_tokens: &SpecialTokenLayout,
 ) -> Vec<i64> {
-    let mut inner = Vec::with_capacity(soft_tokens + 2);
+    let mut inner = Vec::with_capacity(soft_tokens + IMAGE_DELIMITER_TOKENS);
     inner.push(ids.boi_token_id);
     inner.extend(std::iter::repeat_n(ids.image_token_id, soft_tokens));
     inner.push(ids.eoi_token_id);
     special_tokens.wrap(&inner)
 }
+
+/// `<boi>` and `<eoi>` around the placeholders.
+const IMAGE_DELIMITER_TOKENS: usize = 2;
 
 pub(super) struct ImageEmbeddingPath {
     spec: VisionPreprocessorSpec,
@@ -58,22 +61,38 @@ pub(super) struct ImageEmbeddingPath {
     allowed_budgets: Vec<usize>,
     encoder_graph: PathBuf,
     encoder_output_name: String,
+    features_input_name: String,
     manifest: ModelManifest,
     encoder: OnceLock<VisionEncoderSession>,
+    /// Held while the encoder loads, so concurrent first images load one session, not two.
+    encoder_loading: Mutex<()>,
 }
 
-/// Smallest budget, used for the one-off warm-up encode.
+/// The one-off warm-up encode: a small mid-grey square at the smallest budget.
 const WARMUP_SOFT_TOKEN_BUDGET: usize = 70;
+const WARMUP_IMAGE_SIDE: u32 = 48;
+const WARMUP_GREY_LEVEL: u8 = 128;
 
 impl ImageEmbeddingPath {
-    /// `None` for a text-only manifest.
+    /// `None` for a text-only manifest. `text_media_inputs` are the text graph's media feature
+    /// inputs, which must include the one the manifest names for image features.
     pub(super) fn from_manifest(
         cache: &ModelCache,
         manifest: &ModelManifest,
+        text_media_inputs: &[(String, usize)],
     ) -> CoreResult<Option<ImageEmbeddingPath>> {
         let Some(vision) = &manifest.vision else {
             return Ok(None);
         };
+        if !text_media_inputs
+            .iter()
+            .any(|(name, _)| *name == vision.image_features_input_name)
+        {
+            return Err(CoreError::Model(format!(
+                "text graph lacks the {} input",
+                vision.image_features_input_name
+            )));
+        }
         let missing = |what: &str| CoreError::Model(format!("multimodal manifest has no {what}"));
         let encoder = manifest
             .vision_encoder_file()
@@ -96,12 +115,26 @@ impl ImageEmbeddingPath {
             allowed_budgets: vision.allowed_soft_token_budgets.clone(),
             encoder_graph: cache.file_path(manifest, encoder),
             encoder_output_name: vision.vision_output_name.clone(),
+            features_input_name: vision.image_features_input_name.clone(),
             manifest: manifest.clone(),
             encoder: OnceLock::new(),
+            encoder_loading: Mutex::new(()),
         }))
     }
 
+    /// The text graph input that takes this path's feature rows.
+    pub(super) fn features_input_name(&self) -> &str {
+        &self.features_input_name
+    }
+
     fn encoder(&self) -> CoreResult<&VisionEncoderSession> {
+        if let Some(encoder) = self.encoder.get() {
+            return Ok(encoder);
+        }
+        let _loading = self
+            .encoder_loading
+            .lock()
+            .map_err(|_| CoreError::Model("vision encoder load lock poisoned".into()))?;
         if let Some(encoder) = self.encoder.get() {
             return Ok(encoder);
         }
@@ -110,13 +143,15 @@ impl ImageEmbeddingPath {
             &self.manifest,
             &self.encoder_output_name,
         )?;
-        let warmup = image::RgbImage::from_pixel(48, 48, image::Rgb([128, 128, 128]));
+        let warmup = image::RgbImage::from_pixel(
+            WARMUP_IMAGE_SIDE,
+            WARMUP_IMAGE_SIDE,
+            image::Rgb([WARMUP_GREY_LEVEL; 3]),
+        );
         let prepared = prepare_rgb_image(&warmup, &self.spec, WARMUP_SOFT_TOKEN_BUDGET)
             .map_err(|error| CoreError::Model(error.0))?;
-        encoder.encode(&prepared)?;
-        // Inference is serialized by the worker; a lost race just drops a duplicate session.
-        let _ = self.encoder.set(encoder);
-        Ok(self.encoder.get().expect("set above"))
+        encoder.encode(prepared)?;
+        Ok(self.encoder.get_or_init(|| encoder))
     }
 
     fn prepare(
@@ -132,21 +167,26 @@ impl ImageEmbeddingPath {
                 budget,
             ),
             ImageKind::Svg => patchify(
-                &rasterize_svg_rgb(&image.bytes, &self.spec, budget)?,
+                &rasterize_svg_rgb(
+                    &image.bytes,
+                    &self.spec,
+                    budget,
+                    config.max_decoded_megapixels,
+                )?,
                 &self.spec,
                 budget,
             ),
         }
     }
 
-    /// Embed one image. `run_text_graph(token_ids, feature_rows)` runs the text graph with
-    /// `feature_rows` as its image features and returns the pooled vector.
+    /// Embed one image. `run_text_graph(token_ids, features)` runs the text graph with `features`
+    /// as its image features and returns the pooled vector.
     pub(super) fn embed(
         &self,
         image: &ImageInput,
         config: &ImageEmbeddingConfig,
         special_tokens: &SpecialTokenLayout,
-        run_text_graph: impl FnOnce(Vec<i64>, Vec<f32>) -> CoreResult<Embedding>,
+        run_text_graph: impl FnOnce(Vec<i64>, ImageFeatures) -> CoreResult<Embedding>,
     ) -> CoreResult<ImageEmbeddingOutcome> {
         if !self.allowed_budgets.contains(&config.soft_token_budget) {
             return Err(CoreError::Model(format!(
@@ -160,8 +200,8 @@ impl ImageEmbeddingPath {
                 return Ok(ImageEmbeddingOutcome::Unembeddable(reason))
             }
         };
-        let (rows, _width, features) = self.encoder()?.encode(&prepared)?;
-        let ids = build_image_token_ids(rows, self.token_ids, special_tokens);
+        let features = self.encoder()?.encode(prepared)?;
+        let ids = build_image_token_ids(features.rows, self.token_ids, special_tokens);
         Ok(ImageEmbeddingOutcome::Embedded(run_text_graph(
             ids, features,
         )?))
