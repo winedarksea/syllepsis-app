@@ -5,7 +5,7 @@ import { useCallback, useState } from 'react';
 import { open as openDialog } from '@tauri-apps/plugin-dialog';
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext';
 import {
-  $getSelection, $isRangeSelection, $createParagraphNode, FORMAT_TEXT_COMMAND,
+  $getRoot, $getSelection, $isRangeSelection, $createParagraphNode, FORMAT_TEXT_COMMAND,
 } from 'lexical';
 import { $setBlocksType } from '@lexical/selection';
 import { $createHeadingNode, $createQuoteNode } from '@lexical/rich-text';
@@ -13,6 +13,8 @@ import {
   INSERT_UNORDERED_LIST_COMMAND, INSERT_ORDERED_LIST_COMMAND, REMOVE_LIST_COMMAND,
 } from '@lexical/list';
 import { api } from '../lib/api';
+import { useStore } from '../lib/store';
+import { useWorkspaceNoticeStore } from '../workspaceNoticeStore';
 import { Icon } from '../components/Icon';
 
 const IMAGE_FILTER = [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg'] }];
@@ -37,13 +39,21 @@ export function Toolbar() {
 
   // Copy a chosen image into the book and insert a markdown image reference at the cursor.
   const insertImage = useCallback(async () => {
-    const selected = await openDialog({ multiple: false, title: 'Insert image', filters: IMAGE_FILTER });
-    if (!selected || typeof selected !== 'string') return;
-    const rel = await api.importAsset(selected);
-    editor.update(() => {
-      const selection = $getSelection();
-      if ($isRangeSelection(selection)) selection.insertText(`![image](${rel})`);
-    });
+    try {
+      const selected = await openDialog({ multiple: false, title: 'Insert image', filters: IMAGE_FILTER });
+      if (!selected || typeof selected !== 'string') return;
+      const rel = await api.importAsset(selected);
+      editor.update(() => {
+        // No cursor (a phone returning from the system picker, or a never-focused editor): append
+        // at the end rather than drop the reference, which would leave the copied image orphaned.
+        if (!$isRangeSelection($getSelection())) $getRoot().selectEnd();
+        const selection = $getSelection();
+        if ($isRangeSelection(selection)) selection.insertText(`![image](${rel})`);
+      });
+    } catch (error) {
+      const bookPath = useStore.getState().book?.path;
+      if (bookPath) useWorkspaceNoticeStore.getState().showWorkspaceNotice(bookPath, `Could not insert the image: ${String(error)}`);
+    }
   }, [editor]);
 
   const formatText = useCallback((format: 'bold' | 'italic' | 'strikethrough' | 'code' | 'underline') => {

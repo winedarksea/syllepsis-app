@@ -8,6 +8,7 @@ import { BookPicker } from './BookPicker';
 import { Workspace } from './Workspace';
 import { DismissibleErrorBanner } from './workspaceBanners';
 import { ConfirmDialogHost } from './components/ConfirmDialog';
+import { useThemeOnDocumentBody } from './lib/useThemeOnDocumentBody';
 import './App.css';
 
 export default function App() {
@@ -50,6 +51,7 @@ export default function App() {
   // CSS; other built-ins and imported custom themes override here.
   const themeVars = resolveThemeVars(themeId, theme, customThemes);
   const themeStyle = resolveThemeStyle(themeId, customThemes);
+  useThemeOnDocumentBody(theme, themeVars);
 
   return (
     <div

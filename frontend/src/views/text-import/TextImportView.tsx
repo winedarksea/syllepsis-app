@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { pickedFileDisplayName } from '../../lib/pickedFileDisplayName';
 import { open as openDialog } from '@tauri-apps/plugin-dialog';
 import { api } from '../../lib/api';
 import { requestConfirmation } from '../../lib/confirmDialogStore';
@@ -124,7 +125,7 @@ export function TextImportView() {
     try {
       const text = await api.readTextImportFile(picked);
       setSourceText(text);
-      setNotice(`Loaded ${picked.split('/').pop() ?? 'file'}.`);
+      setNotice(`Loaded ${pickedFileDisplayName(picked)}.`);
       setError(null);
     } catch (e) {
       setError(String(e));
@@ -149,7 +150,7 @@ export function TextImportView() {
       applyPreview(nextPreview);
       setError(null);
       setNotice(
-        `${activePlugin.name}: previewed ${nextPreview.items.length} note${nextPreview.items.length === 1 ? '' : 's'} from ${picked.split('/').pop() ?? 'file'}.`,
+        `${activePlugin.name}: previewed ${nextPreview.items.length} note${nextPreview.items.length === 1 ? '' : 's'} from ${pickedFileDisplayName(picked)}.`,
       );
     } catch (e) {
       setError(String(e));

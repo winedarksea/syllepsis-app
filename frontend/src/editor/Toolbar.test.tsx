@@ -10,9 +10,8 @@ vi.mock('../lib/api', () => ({
   api: { importAsset: vi.fn(async () => 'assets/unused.png') },
 }));
 
-vi.mock('@tauri-apps/plugin-dialog', () => ({
-  open: vi.fn(async () => null),
-}));
+const dialogMocks = vi.hoisted(() => ({ open: vi.fn(async (): Promise<string | null> => null) }));
+vi.mock('@tauri-apps/plugin-dialog', () => dialogMocks);
 
 vi.mock('../components/Icon', () => ({
   Icon: ({ name }: { name: string }) => <span aria-hidden="true">{name}</span>,
@@ -74,5 +73,26 @@ describe('Toolbar Insert > Cloze snippet', () => {
     // and ClozeNode's `||text|hint||` export format; `{{...}}` is not cloze syntax anywhere.
     const insertedText = editor.getEditorState().read(() => $getRoot().getTextContent());
     expect(insertedText).toBe('||text||');
+  });
+});
+
+describe('Toolbar Insert image', () => {
+  it('appends the image reference when the editor has no cursor (phone back from the picker)', async () => {
+    dialogMocks.open.mockResolvedValueOnce('content://media/picker/0/1');
+    renderToolbarWithEditor();
+    const editor = editorHolder.editor!;
+    await act(async () => {
+      editor.update(() => {
+        const paragraph = $createParagraphNode();
+        $getRoot().append(paragraph);
+      });
+    });
+
+    await act(async () => {
+      fireEvent.click(screen.getByTitle('Insert image'));
+    });
+
+    const text = editor.getEditorState().read(() => $getRoot().getTextContent());
+    expect(text).toContain('![image](assets/unused.png)');
   });
 });
