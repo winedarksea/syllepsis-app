@@ -4,7 +4,14 @@
 // transformer untouched. Must be listed *before* the default transformers.
 
 import type { MultilineElementTransformer } from '@lexical/markdown';
+import { $getState, $setState, createState } from 'lexical';
 import { $createPluginBlockNode, $isPluginBlockNode, PluginBlockNode } from './nodes/PluginBlockNode';
+
+/** The code is the lines joined by newlines, which gives '' both for a fence with no lines and for
+ *  one holding a single blank line; this flag marks the latter so export writes the blank line. */
+const pluginFenceHoldsOneBlankLineState = createState('notePluginFenceHoldsOneBlankLine', {
+  parse: (value): boolean => value === true,
+});
 
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -31,7 +38,8 @@ export function createPluginCodeTransformer(
     export: (node) => {
       if (!$isPluginBlockNode(node)) return null;
       const code = node.getCode();
-      return '```' + node.getLanguage() + (code ? '\n' + code : '') + '\n```';
+      const hasCodeLines = code !== '' || $getState(node, pluginFenceHoldsOneBlankLineState);
+      return '```' + node.getLanguage() + (hasCodeLines ? '\n' + code : '') + '\n```';
     },
     regExpStart,
     regExpEnd: { optional: true, regExp: regExpEnd },
@@ -45,21 +53,18 @@ export function createPluginCodeTransformer(
       // The first entry is the rest of the opening fence line and the last (when the fence is
       // closed) the text before the closing fence; both regexes anchor to the whole line, so
       // they are always empty. Dropping exactly those keeps blank lines that belong to the code,
-      // so export reproduces the block byte for byte.
+      // so export reproduces the block byte for byte. An unclosed fence runs to the end of the
+      // note, whose trailing blank lines are not code.
       const lines = linesInBetween.slice(1, endMatch ? -1 : undefined);
+      if (!endMatch) {
+        while (lines.length > 0 && lines[lines.length - 1].length === 0) lines.pop();
+      }
 
       const pluginNode = $createPluginBlockNode(language, lines.join('\n'));
-      // During $convertFromMarkdownString, rootNode is the editor root (calling .replace()
-      // throws "cannot be called on root nodes"). Find the start-fence paragraph via the same
-      // regex and insert before it; Lexical removes the fence paragraphs after we return.
-      const startFence = rootNode
-        .getChildren()
-        .find((child) => regExpStart.test(child.getTextContent()));
-      if (startFence !== undefined) {
-        startFence.insertBefore(pluginNode);
-      } else {
-        rootNode.append(pluginNode);
-      }
+      if (lines.length === 1 && lines[0] === '') $setState(pluginNode, pluginFenceHoldsOneBlankLineState, true);
+      // $importMultiline creates no paragraphs for the fence lines (it skips past them), so the
+      // block simply goes at the end of what has been imported so far.
+      rootNode.append(pluginNode);
     },
   };
 }

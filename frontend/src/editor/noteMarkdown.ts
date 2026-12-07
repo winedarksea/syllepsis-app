@@ -1,8 +1,9 @@
 // Markdown <-> Lexical conversion for note bodies. Edit mode saves whatever the export produces,
-// so import followed by export must reproduce the stored text byte for byte: blank lines are
-// imported line by line (`shouldPreserveNewLines`) and then mapped to paragraphs by
-// noteParagraphSpacing, plain text is escaped only where needed (noteMarkdownEscaping), and pipe
-// tables are carried verbatim by PipeTableNode.
+// so export must re-import to the same editor content, and an unedited block should come back as
+// the bytes it was read from: blank lines are imported line by line (`shouldPreserveNewLines`)
+// and then mapped to paragraphs by noteParagraphSpacing, text is escaped so it re-imports exactly
+// but no more than needed (noteMarkdownEscaping), unedited blocks are written as their remembered
+// source (noteBlockSourceMemo), and pipe tables are carried verbatim by PipeTableNode.
 
 import { $convertFromMarkdownString, $convertToMarkdownString, TRANSFORMERS } from '@lexical/markdown';
 import type { ElementTransformer, MultilineElementTransformer, Transformer } from '@lexical/markdown';
@@ -10,7 +11,13 @@ import { $getRoot, $isDecoratorNode, $isElementNode } from 'lexical';
 import type { ElementNode, LexicalNode } from 'lexical';
 import { $createPipeTableNode, $isPipeTableNode, PipeTableNode } from './nodes/PipeTableNode';
 import { createPluginCodeTransformer } from './pluginCodeTransformer';
-import { createPlainTextExportTransformer, exportBlockWithMinimalEscaping } from './noteMarkdownEscaping';
+import {
+  candidateRoundTripsToBlockStructure,
+  createPlainTextExportTransformer,
+  exportBlockWithMinimalEscaping,
+} from './noteMarkdownEscaping';
+import { $rememberSourcesOfImportedBlocks, rememberedSourceOfUneditedBlock } from './noteBlockSourceMemo';
+import type { CanonicalTopLevelBlockExport } from './noteBlockSourceMemo';
 import { $normalizeParagraphSpacingAfterImport, blockSeparatorPrefix } from './noteParagraphSpacing';
 
 const PRESERVE_BLANK_LINES = true;
@@ -51,6 +58,11 @@ export function noteMarkdownTransformers(pluginRenderLanguages: string[]): Trans
 export function $importNoteMarkdown(markdown: string, transformers: Transformer[]) {
   $convertFromMarkdownString(markdown, transformers, undefined, PRESERVE_BLANK_LINES);
   $normalizeParagraphSpacingAfterImport($getRoot());
+  $rememberSourcesOfImportedBlocks(
+    markdown,
+    $exportTopLevelBlocksCanonically(transformers),
+    (candidateSource, structureReference) => candidateRoundTripsToBlockStructure(candidateSource, structureReference, transformers),
+  );
 }
 
 /** Lexical's block export for one top-level node: the first block transformer that claims it,
@@ -70,6 +82,9 @@ function exportTopLevelBlock(
 }
 
 const exportTransformersByNoteTransformers = new WeakMap<Transformer[], Transformer[]>();
+/** Non-null during `$exportTopLevelBlocksCanonically`: blocks are collected there and exported
+ *  canonically instead of as their remembered source. */
+let activeCanonicalBlockCollector: CanonicalTopLevelBlockExport[] | null = null;
 
 /** The note transformers rearranged for export: one element transformer claims every top-level
  *  block, so it can add the paragraph separator and choose escapes per block, and a plain-text
@@ -87,10 +102,19 @@ function exportTransformersFor(transformers: Transformer[]): Transformer[] {
     dependencies: [],
     regExp: /(?!)/,
     replace: () => false,
-    export: (block, exportChildren) => blockSeparatorPrefix(block) + exportBlockWithMinimalEscaping(
-      () => exportTopLevelBlock(block, blockTransformers, exportChildren),
-      transformers,
-    ),
+    export: (block, exportChildren) => {
+      const separator = blockSeparatorPrefix(block);
+      const { markdown, structureReference } = exportBlockWithMinimalEscaping(
+        block,
+        () => exportTopLevelBlock(block, blockTransformers, exportChildren),
+        transformers,
+      );
+      if (activeCanonicalBlockCollector !== null) {
+        activeCanonicalBlockCollector.push({ block, separator, markdown, structureReference });
+        return separator + markdown;
+      }
+      return separator + (rememberedSourceOfUneditedBlock(block, markdown) ?? markdown);
+    },
   };
   const exportTransformers: Transformer[] = [
     topLevelBlockTransformer,
@@ -99,6 +123,18 @@ function exportTransformersFor(transformers: Transformer[]): Transformer[] {
   ];
   exportTransformersByNoteTransformers.set(transformers, exportTransformers);
   return exportTransformers;
+}
+
+/** The canonical export of every top-level block, in order. Must run in a read/update. */
+function $exportTopLevelBlocksCanonically(transformers: Transformer[]): CanonicalTopLevelBlockExport[] {
+  const collectedBlocks: CanonicalTopLevelBlockExport[] = [];
+  activeCanonicalBlockCollector = collectedBlocks;
+  try {
+    $convertToMarkdownString(exportTransformersFor(transformers), undefined, PRESERVE_BLANK_LINES);
+  } finally {
+    activeCanonicalBlockCollector = null;
+  }
+  return collectedBlocks;
 }
 
 /** Must run inside an editor read or update. */

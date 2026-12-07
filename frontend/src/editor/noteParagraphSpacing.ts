@@ -3,8 +3,10 @@
 //
 // Preserve-mode import turns every line into its own block, so the file "a\nb" arrives as two
 // paragraphs and "a\n\nb" as two paragraphs around an empty one. The import normalisation below
-// maps that onto the editor model, and `blockSeparatorPrefix` is its exact inverse on export, so an
-// imported note exports byte-identical:
+// maps that onto the editor model, and `blockSeparatorPrefix` is its exact inverse on export, so
+// the newlines between blocks come back exactly as they were read. (This covers spacing only: the
+// text of a block is reproduced by noteBlockSourceMemo while the block is unedited, and an edited
+// block is written canonically, e.g. "1. a\n1. b" renumbers and redundant escapes are dropped.) The mapping:
 // - adjacent plain paragraphs (k = 0 blank lines) join with a LineBreakNode;
 // - any other adjacent pair (heading, list, quote, code, table...) keeps two blocks, and the second
 //   is flagged `tightBefore` so export writes one newline instead of a blank line. The flag names

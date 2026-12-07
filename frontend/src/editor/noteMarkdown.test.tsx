@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { $createParagraphNode, $createTextNode, $getRoot, $getSelection, $isRangeSelection, createEditor } from 'lexical';
-import type { LexicalEditor } from 'lexical';
+import type { LexicalEditor, ParagraphNode } from 'lexical';
 import { HeadingNode, QuoteNode } from '@lexical/rich-text';
 import { ListItemNode, ListNode } from '@lexical/list';
 import { CodeHighlightNode, CodeNode } from '@lexical/code-core';
@@ -112,6 +112,130 @@ describe('note markdown byte-exact round trips', () => {
   it('keeps plugin blocks', () => {
     const body = 'Before\n```mermaid\ngraph TD;\n  A-->B\n\n```\nAfter\n\n```mermaid\nx\n```';
     expect(roundTrip(body, ['mermaid'])).toBe(body);
+  });
+
+  it.each([
+    ['one blank line', '```mermaid\n\n```'],
+    ['no lines', '```mermaid\n```'],
+    ['blank line between paragraphs', 'a\n\n```mermaid\n\n```\n\nb'],
+  ])('keeps a plugin fence holding %s', (_name, body) => {
+    expect(roundTrip(body, ['mermaid'])).toBe(body);
+  });
+
+  it('closes an unclosed plugin fence at the end without adding a blank code line', () => {
+    expect(roundTrip('```mermaid\ngraph\n', ['mermaid'])).toBe('```mermaid\ngraph\n```');
+    expect(roundTrip('```mermaid\ngraph\n\n\n', ['mermaid'])).toBe('```mermaid\ngraph\n```');
+  });
+
+  it('keeps a real plugin fence in place after an escaped fence-like line', () => {
+    const body = '\\```mermaid\nliteral\n\n```mermaid\ngraph\n```\n\nafter';
+    const editor = createNoteEditor();
+    const transformers = noteMarkdownTransformers(['mermaid']);
+    editor.update(() => $importNoteMarkdown(body, transformers), { discrete: true });
+    editor.getEditorState().read(() => {
+      expect($getRoot().getChildren().map((block) => block.getType())).toEqual(['paragraph', 'plugin-block', 'paragraph']);
+      expect($getRoot().getFirstChildOrThrow().getTextContent()).toBe('```mermaid\nliteral');
+    });
+    expect(exportEditor(editor, transformers)).toBe(body);
+  });
+});
+
+/** Imports `markdown`, lets `edit` change the editor, and returns the export and the editor
+ *  text it re-imports to next to the edited editor text. */
+function editAndReimport(markdown: string, edit: () => void) {
+  const editor = createNoteEditor();
+  const transformers = noteMarkdownTransformers([]);
+  editor.update(() => { $importNoteMarkdown(markdown, transformers); edit(); }, { discrete: true });
+  const exported = exportEditor(editor, transformers);
+  const editedText = editor.getEditorState().read(() => $getRoot().getTextContent());
+  const reimported = createNoteEditor();
+  reimported.update(() => $importNoteMarkdown(exported, transformers), { discrete: true });
+  const reimportedText = reimported.getEditorState().read(() => $getRoot().getTextContent());
+  return { exported, editedText, reimportedText };
+}
+
+function appendToFirstBlock(text: string) {
+  return () => { ($getRoot().getFirstChildOrThrow() as ParagraphNode).append($createTextNode(text)); };
+}
+
+describe('note markdown backslashes and character references', () => {
+  // Lexical's import drops a backslash before ASCII punctuation and decodes `&#NN;`.
+  it.each([
+    ['escaped brackets and doubled backslash', 'Use \\[1\\] and C:\\\\share'],
+    ['backslash before a letter', 'C:\\path\\to'],
+    ['trailing backslash', 'ends with \\'],
+    ['trailing backslash before a soft line break', 'a\\\nb'],
+    ['legacy escaped underscore', 'snake\\_case'],
+    ['escaped hash at the line start', '\\# not a heading'],
+    ['renumbered list', '1. a\n1. b'],
+    ['escaped list in a longer note', '# T\n\nsee \\[x\\]\n\n1. a\n1. b\n\nend'],
+  ])('keeps the source of an unedited block: %s', (_name, body) => {
+    expect(roundTrip(body)).toBe(body);
+  });
+
+  it.each([
+    ['escaped brackets', 'Use \\[1\\] and C:\\\\share'],
+    ['backslash before punctuation', 'a \\\\[b and \\\\\\\\ two'],
+    ['backslash before a letter', 'C:\\path'],
+    ['trailing backslash', 'dir\\'],
+    ['literal character reference', 'write &#38;#32; for a space'],
+    ['backslash before a star', 'a \\\\\\* b'],
+  ])('an edited block re-imports to the same text: %s', (_name, body) => {
+    const { exported, editedText, reimportedText } = editAndReimport(body, appendToFirstBlock(' edited'));
+    expect(reimportedText).toBe(editedText);
+    expect(roundTrip(exported)).toBe(exported);
+  });
+
+  function exportTypedParagraph(parts: Array<{ text: string; bold?: boolean; code?: boolean }>): string {
+    const editor = createNoteEditor();
+    editor.update(() => {
+      const paragraph = $createParagraphNode();
+      for (const part of parts) {
+        const textNode = $createTextNode(part.text);
+        if (part.bold) textNode.toggleFormat('bold');
+        if (part.code) textNode.toggleFormat('code');
+        paragraph.append(textNode);
+      }
+      $getRoot().clear().append(paragraph);
+    }, { discrete: true });
+    return exportEditor(editor);
+  }
+
+  function reimportedText(markdown: string): string {
+    const editor = createNoteEditor();
+    editor.update(() => $importNoteMarkdown(markdown, noteMarkdownTransformers([])), { discrete: true });
+    return editor.getEditorState().read(() => $getRoot().getTextContent());
+  }
+
+  const typedText = 'C:\\share\\[1] \\\\ &#32; \\* end\\';
+
+  it('doubles a typed backslash only before punctuation and encodes a literal &#NN;', () => {
+    const exported = exportTypedParagraph([{ text: typedText }]);
+    expect(exported).toBe('C:\\share\\\\[1] \\\\\\ &#38;#32; \\\\* end\\');
+    expect(reimportedText(exported)).toBe(typedText);
+  });
+
+  // Lexical unescapes some nodes twice (text before a format, a format at the line start) and
+  // inline code at the line start once; the protection level per node follows that.
+  it.each([
+    ['text before bold', [{ text: typedText }, { text: 'bold \\[x\\', bold: true }, { text: 'tail\\' }]],
+    ['bold at the line start', [{ text: '\\[b\\', bold: true }, { text: ' after \\[' }]],
+    ['text between formats', [{ text: 'x ' }, { text: 'a', bold: true }, { text: ' \\[ &#32; ' }, { text: 'b', bold: true }, { text: ' \\]' }]],
+    ['inline code at the line start', [{ text: 'c\\[d', code: true }, { text: ' \\[' }]],
+    ['inline code later in the line', [{ text: 'x ' }, { text: 'c\\[d', code: true }, { text: ' \\[' }]],
+  ])('typed backslashes re-import exactly: %s', (_name, parts) => {
+    const exported = exportTypedParagraph(parts);
+    expect(reimportedText(exported)).toBe(parts.map((part) => part.text).join(''));
+  });
+
+  it('writes an edited block canonically, keeping its text', () => {
+    const { exported } = editAndReimport('Use \\[1\\] and C:\\\\share', appendToFirstBlock('!'));
+    expect(exported).toBe('Use [1] and C:\\share!');
+  });
+
+  it('keeps the source of unedited blocks next to an edited one', () => {
+    const { exported } = editAndReimport('first\n\nsee \\[x\\]', appendToFirstBlock(' edited'));
+    expect(exported).toBe('first edited\n\nsee \\[x\\]');
   });
 });
 

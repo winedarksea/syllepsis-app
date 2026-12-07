@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { $createParagraphNode, $createTextNode, $getRoot, type LexicalEditor } from 'lexical';
+import { $createParagraphNode, $createTextNode, $getRoot, type LexicalEditor, type ParagraphNode } from 'lexical';
 import { Editor } from './Editor';
 import { useStore } from '../lib/store';
 import type { NoteDto } from '../types';
@@ -202,24 +202,70 @@ describe('Editor save flushes the pending body', () => {
     expect(await screen.findByDisplayValue('markdown for source mode')).toBeTruthy();
   });
 
-  // Decision 1 of the 2026-12-06 plan: opening and saving a note without edits writes nothing.
-  it('makes no updateNote call for an explicit save without edits', async () => {
+  /** Edit mode with the baseline body imported; returns the live Lexical editor. */
+  async function renderEditModeAtBaseline(): Promise<LexicalEditor> {
     render(<Editor noteId={unlockedNote().id} initialMode="edit" />);
     await waitFor(() => expect(mocks.lexicalEditorHolder.editor).toBeTruthy());
     const lexicalEditor = mocks.lexicalEditorHolder.editor!;
     await waitFor(() => expect(lexicalEditor.getEditorState().read(() => $getRoot().getTextContent())).toBe('baseline body'));
+    return lexicalEditor;
+  }
+
+  /** Cmd+S, then one macrotask: far short of the 1.5s autosave, so any save seen is explicit. */
+  async function pressSaveShortcut(lexicalEditor: LexicalEditor) {
+    const rootElement = lexicalEditor.getRootElement();
+    expect(rootElement).toBeTruthy();
+    fireEvent.keyDown(rootElement!, { key: 's', metaKey: true });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+  }
+
+  // Decision 1 of the 2026-12-06 plan: opening and saving a note without edits writes nothing.
+  it('makes no updateNote call for an explicit save without edits', async () => {
+    const lexicalEditor = await renderEditModeAtBaseline();
 
     // Placing the cursor is a selection-only update, not an edit.
     await act(async () => {
       lexicalEditor.update(() => { $getRoot().selectEnd(); });
     });
-    const rootElement = lexicalEditor.getRootElement();
-    expect(rootElement).toBeTruthy();
-    fireEvent.keyDown(rootElement!, { key: 's', metaKey: true });
-    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    await pressSaveShortcut(lexicalEditor);
 
     expect(mocks.updateNote).not.toHaveBeenCalled();
     expect(screen.queryByTitle('Unsaved changes')).toBeNull();
+  });
+
+  // Positive control for the test above: the same harness does save once the body is edited.
+  it('saves on an explicit save after a body edit', async () => {
+    const lexicalEditor = await renderEditModeAtBaseline();
+
+    await act(async () => {
+      lexicalEditor.update(() => {
+        $getRoot().getFirstChildOrThrow<ParagraphNode>().append($createTextNode(' edited'));
+      });
+    });
+    await pressSaveShortcut(lexicalEditor);
+
+    await waitFor(() => expect(mocks.updateNote).toHaveBeenCalledTimes(1));
+    expect(mocks.updateNote.mock.calls[0][0].body).toBe('baseline body edited');
+  });
+
+  it('saves on an explicit save after a title-only edit', async () => {
+    const lexicalEditor = await renderEditModeAtBaseline();
+
+    fireEvent.change(screen.getByPlaceholderText('Note title…'), { target: { value: 'Retitled' } });
+    await pressSaveShortcut(lexicalEditor);
+
+    await waitFor(() => expect(mocks.updateNote).toHaveBeenCalledTimes(1));
+    expect(mocks.updateNote.mock.calls[0][0]).toMatchObject({ title: 'Retitled', body: 'baseline body' });
+  });
+
+  it('saves on an explicit save after a summary-only edit', async () => {
+    const lexicalEditor = await renderEditModeAtBaseline();
+
+    fireEvent.change(screen.getByPlaceholderText('One-line summary (optional)…'), { target: { value: 'New summary' } });
+    await pressSaveShortcut(lexicalEditor);
+
+    await waitFor(() => expect(mocks.updateNote).toHaveBeenCalledTimes(1));
+    expect(mocks.updateNote.mock.calls[0][0]).toMatchObject({ summary: 'New summary', body: 'baseline body' });
   });
 });
 
