@@ -1,0 +1,42 @@
+import { describe, expect, it } from 'vitest';
+import { groupRenderItemsIntoBlocks } from './bookBlocks';
+import type { PriorKind, RenderItem } from '../../types';
+
+function heading(text: string, category: string, level = 2): RenderItem {
+  return { kind: 'heading', level, text, category };
+}
+
+function note(id: string, join: PriorKind = 'new_paragraph'): RenderItem {
+  return {
+    kind: 'note', id, summary: '', body: id, join,
+    list_depth: 0, indented: false, numbered: false, pin_locked: false,
+  };
+}
+
+describe('groupRenderItemsIntoBlocks', () => {
+  it('keeps a same_paragraph note in its prior note\'s block so windowing never splits a paragraph', () => {
+    const { blocks } = groupRenderItemsIntoBlocks([
+      note('a'), note('b', 'same_paragraph'), note('c', 'same_paragraph'), note('d'),
+    ]);
+    expect(blocks.map((block) => block.kind === 'paragraph' ? block.notes.map((n) => n.id) : block.kind))
+      .toEqual([['a', 'b', 'c'], ['d']]);
+  });
+
+  it('starts a new block for a same_paragraph note that directly follows a heading', () => {
+    const { blocks } = groupRenderItemsIntoBlocks([heading('One', 'one'), note('a', 'same_paragraph')]);
+    expect(blocks.map((block) => block.kind)).toEqual(['heading', 'paragraph']);
+  });
+
+  it('points each contents entry at its heading block and keeps heading ids unique', () => {
+    const { blocks, tocEntries } = groupRenderItemsIntoBlocks([
+      heading('Work Log', 'work log'), note('a'), note('b'),
+      heading('Untitled', ''), heading('Work-Log', 'work-log'),
+    ]);
+    expect(tocEntries.map((entry) => [entry.headingId, entry.blockIndex])).toEqual([
+      ['bv-h-work-log', 0],
+      ['bv-h-1', 3],
+      ['bv-h-work-log-2', 4],
+    ]);
+    expect(new Set(blocks.map((block) => block.key)).size).toBe(blocks.length);
+  });
+});

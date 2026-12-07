@@ -1,74 +1,18 @@
-// Renders the sorted book as a continuous document (headings + paragraphs/bullets).
-// Export buttons let users save the book as Markdown or HTML.
+// Renders the sorted book as a continuous document (headings + paragraphs/bullets), windowed so
+// only blocks near the viewport are mounted. Export buttons save the book as Markdown or HTML.
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { save as saveDialog, open as openDialog } from '@tauri-apps/plugin-dialog';
 import { api } from '../lib/api';
 import { useStore } from '../lib/store';
 import { PageHeader } from '../components/PageHeader';
-import { MarkdownRenderer } from '../components/MarkdownRenderer';
-import { Icon } from '../components/Icon';
-import { detectAccidentalWholeNoteCodeFence } from '../lib/wholeNoteFence';
 import { usePlatformBooksFolder } from '../lib/platformBooksFolder';
 import type { PublishReport, RenderItem } from '../types';
+import { groupRenderItemsIntoBlocks } from './book/bookBlocks';
+import { BookToc } from './book/BookToc';
+import { useBookWindowing } from './book/useBookWindowing';
+import { WindowedBookDocument } from './book/WindowedBookDocument';
 import './BookView.css';
-
-// ── HeadingTag ───────────────────────────────────────────────────────────────
-
-function HeadingTag({ level, text, id, onClick }: { level: number; text: string; id: string; onClick?: () => void }) {
-  const l = Math.min(Math.max(level, 1), 6);
-  const cls = `bv-heading bv-h${l}${onClick ? ' bv-heading-link' : ''}`;
-  const inner = onClick
-    ? <span className="bv-heading-text" onClick={onClick} role="button" tabIndex={0} onKeyDown={(e) => e.key === 'Enter' && onClick()}>{text}</span>
-    : text;
-  if (l === 1) return <h1 id={id} className={cls}>{inner}</h1>;
-  if (l === 2) return <h2 id={id} className={cls}>{inner}</h2>;
-  if (l === 3) return <h3 id={id} className={cls}>{inner}</h3>;
-  if (l === 4) return <h4 id={id} className={cls}>{inner}</h4>;
-  if (l === 5) return <h5 id={id} className={cls}>{inner}</h5>;
-  return <h6 id={id} className={cls}>{inner}</h6>;
-}
-
-// ── headingId — stable DOM id for a heading ──────────────────────────────────
-
-function headingId(category: string, index: number): string {
-  return category
-    ? `bv-h-${category.replace(/\s+/g, '-').toLowerCase()}`
-    : `bv-h-${index}`;
-}
-
-// ── BookToc ───────────────────────────────────────────────────────────────────
-
-interface TocEntry { id: string; level: number; text: string }
-
-/** A sticky side column on wide shells. Narrow shells have no room for the column, so the same
- *  list opens as a panel from the header's Contents button (`narrowOpen`) and closes on a pick. */
-function BookToc({ headings, narrowOpen, onNavigated }: {
-  headings: TocEntry[];
-  narrowOpen: boolean;
-  onNavigated: () => void;
-}) {
-  const scrollTo = useCallback((id: string, e: React.MouseEvent) => {
-    e.preventDefault();
-    document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' });
-    onNavigated();
-  }, [onNavigated]);
-
-  return (
-    <nav className={`bv-toc${narrowOpen ? ' bv-toc--narrow-open' : ''}`} aria-label="Table of contents">
-      <div className="bv-toc-title">Contents</div>
-      <ul>
-        {headings.map((h) => (
-          <li key={h.id} className={`bv-toc-item bv-toc-h${h.level}`}>
-            <a href={`#${h.id}`} onClick={(e) => scrollTo(h.id, e)}>
-              {h.text}
-            </a>
-          </li>
-        ))}
-      </ul>
-    </nav>
-  );
-}
 
 // ── BookView ─────────────────────────────────────────────────────────────────
 
@@ -81,9 +25,23 @@ export function BookView() {
   const [publishReport, setPublishReport] = useState<PublishReport | null>(null);
   const [publishNotice, setPublishNotice] = useState<string | null>(null);
   const [narrowTocOpen, setNarrowTocOpen] = useState(false);
-  const closeNarrowToc = useCallback(() => setNarrowTocOpen(false), []);
   // Publishing writes a site into a chosen folder; phones have no folder picker.
   const folderPickerAvailable = usePlatformBooksFolder() === null;
+
+  const { blocks, tocEntries } = useMemo(() => groupRenderItemsIntoBlocks(items), [items]);
+  const scrollerRef = useRef<HTMLDivElement>(null);
+  const documentRef = useRef<HTMLDivElement>(null);
+  // Changes whenever an element above the document appears or goes, shifting where it starts.
+  const layoutAboveDocumentKey = [loading, blocks.length > 0, !!error, !!publishNotice, !!publishReport].join('|');
+  const { virtualizer, scrollToBlock } = useBookWindowing(blocks, scrollerRef, documentRef, layoutAboveDocumentKey);
+  const selectTocBlock = useCallback((blockIndex: number) => {
+    scrollToBlock(blockIndex);
+    setNarrowTocOpen(false);
+  }, [scrollToBlock]);
+  const openCategory = useCallback((category: string) => {
+    setActiveCategory(category);
+    setView('category');
+  }, [setActiveCategory, setView]);
 
   useEffect(() => {
     api.bookView()
@@ -149,14 +107,10 @@ export function BookView() {
     );
   }
 
-  const headings: TocEntry[] = items
-    .filter((it): it is Extract<RenderItem, { kind: 'heading' }> => it.kind === 'heading')
-    .map((it, i) => ({ id: headingId(it.category, i), level: it.level, text: it.text }));
-
   return (
-    <div className="bv-root selectable">
+    <div className="bv-root selectable" ref={scrollerRef}>
       <PageHeader title={book?.name ?? 'Book'}>
-        {headings.length > 0 && (
+        {tocEntries.length > 0 && (
           <button
             className="bv-export-btn bv-toc-toggle"
             onClick={() => setNarrowTocOpen((open) => !open)}
@@ -222,75 +176,15 @@ export function BookView() {
       )}
 
       <div className="bv-body">
-        <div className="bv-document">
-          {items.map((item, i) => {
-            if (item.kind === 'heading') {
-              return (
-                <HeadingTag
-                  key={i}
-                  id={headingId(item.category, i)}
-                  level={item.level}
-                  text={item.text}
-                  onClick={item.category ? () => { setActiveCategory(item.category); setView('category'); } : undefined}
-                />
-              );
-            }
-
-            const note = item;
-            const isListItem = note.list_depth > 0;
-            const indent = isListItem ? (note.list_depth - 1) * 24 : note.indented ? 24 : 0;
-            const content = note.body || note.summary;
-            const accidentalWholeNoteFence = detectAccidentalWholeNoteCodeFence(content);
-
-            return (
-              <div
-                key={note.id}
-                className={[
-                  'bv-note',
-                  isListItem ? 'bv-note-list' : '',
-                  note.indented ? 'bv-note-indented' : '',
-                  note.join === 'same_paragraph' ? 'bv-note-inline' : '',
-                ].join(' ').trim()}
-                style={indent > 0 ? { marginLeft: `${indent}px` } : undefined}
-                onClick={() => openEditor(note.id)}
-                role="button"
-                tabIndex={0}
-                onKeyDown={(e) => e.key === 'Enter' && openEditor(note.id)}
-              >
-                {isListItem && (
-                  <span className="bv-list-marker">{note.numbered ? '1.' : '•'}</span>
-                )}
-                <div className="bv-note-body">
-                  {accidentalWholeNoteFence && (
-                    <div className="bv-repair-callout">
-                      <span>This note is stored as one fenced code block.</span>
-                      <button
-                        type="button"
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          openEditor(note.id, 'source');
-                        }}
-                      >
-                        Open source to repair
-                      </button>
-                    </div>
-                  )}
-                  {note.pin_locked ? (
-                    <span className="bv-empty-body bv-locked-body">
-                      <Icon name="lock" size={12} /> Locked — enter PIN to view
-                    </span>
-                  ) : content.trim() ? (
-                    <MarkdownRenderer markdown={content} className="bv-rendered-note" />
-                  ) : (
-                    <span className="bv-empty-body">(empty)</span>
-                  )}
-                </div>
-              </div>
-            );
-          })}
-        </div>
-        {headings.length > 0 && (
-          <BookToc headings={headings} narrowOpen={narrowTocOpen} onNavigated={closeNarrowToc} />
+        <WindowedBookDocument
+          blocks={blocks}
+          virtualizer={virtualizer}
+          documentRef={documentRef}
+          onOpenNote={openEditor}
+          onOpenCategory={openCategory}
+        />
+        {tocEntries.length > 0 && (
+          <BookToc entries={tocEntries} narrowOpen={narrowTocOpen} onSelectBlock={selectTocBlock} />
         )}
       </div>
     </div>

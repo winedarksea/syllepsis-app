@@ -3,6 +3,9 @@
   --bv-narrow-toc-offset: 72px;
   height: 100%;
   overflow-y: auto;
+  /* The windowing virtualizer corrects scrollTop itself when a block above the viewport resizes;
+     browser anchoring on top of that would apply the correction twice. */
+  overflow-anchor: none;
   background: var(--color-bg);
   display: flex;
   flex-direction: column;
@@ -36,6 +39,18 @@
   flex: 1;
   max-width: 700px;
   min-width: 0;
+}
+
+/* Windowed: the document is a spacer of the book's full measured height, and each mounted
+   block is placed at its offset. flow-root keeps a block's child margins inside its measured
+   box, so the virtualizer's offsets include them. */
+.bv-document--windowed { position: relative; }
+.bv-block {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  display: flow-root;
 }
 
 /* Sticky TOC panel — right of the document */
@@ -190,13 +205,16 @@
   text-decoration: underline;
 }
 
-/* Saga serif headings as chapter markers: strong space before, modest after. */
+/* Saga serif headings as chapter markers: strong space before, modest after.
+   Blocks do not collapse margins into each other, so the top margin subtracts the preceding
+   note's bottom margin (--sp-3) to keep the gap a note-then-heading pair had before windowing. */
 .bv-heading {
+  --bv-heading-gap-above: var(--sp-8);
   font-family: var(--font-serif);
   color: var(--color-heading);
   font-weight: 600;
   letter-spacing: 0.2px;
-  margin: var(--sp-8) 0 var(--sp-4);
+  margin: calc(var(--bv-heading-gap-above) - var(--sp-3)) 0 var(--sp-4);
   line-height: var(--line-height-tight);
 }
 .bv-h1 { font-size: var(--font-size-2xl); }
@@ -209,7 +227,7 @@
 
 /* Chapter rule: divider style driven by data-divider on the app root. Default: dotdash. */
 .bv-h1, .bv-h2 {
-  margin-top: calc(var(--sp-8) * 1.5);
+  --bv-heading-gap-above: calc(var(--sp-8) * 1.5);
   padding-top: var(--sp-5);
   border-top: 1px dashed var(--color-border);
 }
@@ -241,8 +259,8 @@
   -webkit-mask-repeat: repeat-x;
   -webkit-mask-size: 24px 6px;
 }
-.bv-document > .bv-h1:first-child,
-.bv-document > .bv-h2:first-child {
+.bv-block[data-index='0'] > .bv-h1,
+.bv-block[data-index='0'] > .bv-h2 {
   margin-top: var(--sp-3);
   padding-top: 0;
   border-top: none;
