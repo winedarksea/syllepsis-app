@@ -5,7 +5,6 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use syllepsis_core::app::search_cache::CacheScope;
-use syllepsis_core::embeddings::image_source::image_note_ids_for_asset_paths;
 use syllepsis_core::error::CoreResult;
 use syllepsis_core::id::NoteId;
 use syllepsis_core::storage::Book;
@@ -30,9 +29,9 @@ pub(super) struct ExternalChangeResolution {
     /// for these, but derived caches still drop them: restoring the app's bytes (a git checkout,
     /// a sync revert) after an external version was cached must not leave that version served.
     pub(super) own_write_note_ulids: BTreeSet<String>,
-    /// Picture/Drawing notes whose image file changed: their image vector may be stale. No view
-    /// reload (the note file did not change), but they are re-embedded and dropped from caches.
-    pub(super) asset_changed_note_ids: BTreeSet<String>,
+    /// Image/SVG files that changed. Mapping them to their Picture/Drawing notes walks the assets
+    /// and reads every note, so it runs after the book mutex is released (see `apply`).
+    pub(super) changed_asset_paths: BTreeSet<String>,
     /// An external category or config edit: every note's effective flags may have changed.
     pub(super) book_wide_change: bool,
     /// `(kind, relative path)` entries for the sync activity log.
@@ -45,7 +44,7 @@ impl ExternalChangeResolution {
             && !self.embedding_sidecar_changed
             && !self.book_wide_change
             && self.own_write_note_ulids.is_empty()
-            && self.asset_changed_note_ids.is_empty()
+            && self.changed_asset_paths.is_empty()
     }
 
     /// What derived caches must drop: the changed notes and sidecars, or everything after a
@@ -54,12 +53,7 @@ impl ExternalChangeResolution {
         if self.book_wide_change || self.unidentified_note_file_changed {
             return CacheScope::All;
         }
-        let note_ids = self
-            .changed_note_ids
-            .iter()
-            .chain(&self.asset_changed_note_ids)
-            .map(String::as_str);
-        match CacheScope::for_note_ids(note_ids) {
+        match CacheScope::for_note_ids(self.changed_note_ids.iter().map(String::as_str)) {
             CacheScope::Notes(mut note_ulids) => {
                 note_ulids.extend(self.changed_sidecar_note_ulids.iter().cloned());
                 note_ulids.extend(self.own_write_note_ulids.iter().cloned());
@@ -87,14 +81,13 @@ pub(super) fn resolve_external_changes(
 ) -> CoreResult<ExternalChangeResolution> {
     let mut resolution = ExternalChangeResolution::default();
     let mut external_note_paths = Vec::new();
-    let mut changed_asset_paths = BTreeSet::new();
     for relative_path in relative_paths {
         match classify_book_relative_path(relative_path) {
             WatchedPathKind::Ignored | WatchedPathKind::Other => {}
             // The app's own asset writes are not filtered: the command that wrote one queued its
             // note already, and the staleness check makes a second queue a no-op.
             WatchedPathKind::TrackedAsset => {
-                changed_asset_paths.insert(relative_path.clone());
+                resolution.changed_asset_paths.insert(relative_path.clone());
             }
             WatchedPathKind::EmbeddingSidecar => {
                 resolution.embedding_sidecar_changed = true;
@@ -135,10 +128,6 @@ pub(super) fn resolve_external_changes(
             }
         }
     }
-    resolution.asset_changed_note_ids = image_note_ids_for_asset_paths(book, &changed_asset_paths)?
-        .into_iter()
-        .map(|note_id| note_id.to_string())
-        .collect();
     if external_note_paths.is_empty() {
         return Ok(resolution);
     }

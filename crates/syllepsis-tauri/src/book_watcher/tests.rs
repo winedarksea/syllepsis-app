@@ -27,7 +27,7 @@ pub(super) fn batch(relative_paths: &[&str]) -> EventBatch {
     }
 }
 
-fn saved_note(book: &Book, title: &str, configure: impl FnOnce(&mut Note)) -> Note {
+pub(super) fn saved_note(book: &Book, title: &str, configure: impl FnOnce(&mut Note)) -> Note {
     let mut note = book.new_note(ObjectType::Note, title).unwrap();
     note.body = format!("{title} body");
     configure(&mut note);
@@ -40,7 +40,7 @@ fn relative_note_path(book: &Book, note: &Note) -> String {
 }
 
 /// Rewrite the note's body the way another editor would: plain write, not through the store.
-fn edit_externally(book: &Book, note: &Note, new_body: &str) -> String {
+pub(super) fn edit_externally(book: &Book, note: &Note, new_body: &str) -> String {
     let relative_path = relative_note_path(book, note);
     let full_path = book.root.join(&relative_path);
     let content = std::fs::read_to_string(&full_path).unwrap();

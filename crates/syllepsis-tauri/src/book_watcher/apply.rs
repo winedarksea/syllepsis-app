@@ -10,7 +10,10 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use syllepsis_core::embeddings::note_embedding_is_stale;
+use syllepsis_core::embeddings::image_source::image_note_ids_for_asset_paths;
+use syllepsis_core::embeddings::{
+    note_embedding_is_stale, note_embedding_is_stale_in, EmbeddingFreshnessContext,
+};
 use syllepsis_core::id::NoteId;
 use syllepsis_core::storage::Book;
 use syllepsis_core::sync::{append_activity, SyncActivityEvent};
@@ -18,7 +21,7 @@ use syllepsis_core::sync::{append_activity, SyncActivityEvent};
 use super::resolve::{resolve_external_changes, resolve_full_rescan, ExternalChangeResolution};
 use super::NotesChangedExternallyPayload;
 use crate::book_lock::lock_book;
-use crate::state::AppState;
+use crate::state::{AppState, CacheScope};
 
 /// One closed batch of watcher events.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
@@ -79,12 +82,17 @@ pub(crate) fn apply_external_changes(
         state.local_ai.invalidate_cached_books();
         requeue_stale_notes_off_lock(state, watched_book_root, models_root, stop_requested);
     } else {
-        for note_id in resolution
-            .changed_note_ids
-            .union(&resolution.asset_changed_note_ids)
-        {
+        for note_id in &resolution.changed_note_ids {
             queue_note_if_stale(state, watched_book_root, note_id);
         }
+        // A book-wide sweep already covers every picture; otherwise map the changed files.
+        queue_pictures_of_changed_assets_off_lock(
+            state,
+            watched_book_root,
+            models_root,
+            &resolution.changed_asset_paths,
+            stop_requested,
+        );
     }
     if !resolution.note_files_changed && !resolution.book_wide_change {
         return None;
@@ -138,6 +146,59 @@ fn requeue_stale_notes_off_lock(
             .enqueue_all_stale_until_stopped(&sweep_book, false, stop_requested)
     {
         tracing::warn!(error = %error, "re-queue after an external book-wide change failed");
+    }
+}
+
+/// Picture/Drawing notes whose image file changed: drop them from derived caches (their stored
+/// image vector no longer counts) and queue the stale ones. Like the book-wide sweep, this walks
+/// the assets and reads every note on a private handle, never under the app's book mutex, with
+/// one freshness context for the whole batch. A failure skips only this step: the batch's note
+/// changes were applied already.
+fn queue_pictures_of_changed_assets_off_lock(
+    state: &AppState,
+    book_root: &Path,
+    models_root: Option<PathBuf>,
+    changed_asset_paths: &BTreeSet<String>,
+    stop_requested: &AtomicBool,
+) {
+    let Some(models_root) = models_root.filter(|_| !changed_asset_paths.is_empty()) else {
+        return;
+    };
+    let mapped = Book::open(book_root).and_then(|book| {
+        let book = book.with_models_root(models_root);
+        let note_ids = image_note_ids_for_asset_paths(&book, changed_asset_paths)?;
+        Ok((book, note_ids))
+    });
+    let (book, note_ids) = match mapped {
+        Ok(mapped) => mapped,
+        Err(error) => {
+            tracing::warn!(error = %error, "changed image files could not be matched to notes");
+            return;
+        }
+    };
+    if note_ids.is_empty() {
+        return;
+    }
+    state.invalidate_derived_caches(CacheScope::for_note_ids(
+        note_ids.iter().map(|note_id| note_id.as_str()),
+    ));
+    let freshness = EmbeddingFreshnessContext::for_book(&book);
+    for note_id in note_ids {
+        if stop_requested.load(Ordering::SeqCst) {
+            return;
+        }
+        let Ok(Some(note)) = book.store.read_note_if_exists(&note_id) else {
+            continue;
+        };
+        if !note_embedding_is_stale_in(&book, &note, &freshness).unwrap_or(true) {
+            continue;
+        }
+        if let Err(error) = state
+            .local_ai
+            .enqueue_note(&book, note_id.to_string(), false)
+        {
+            tracing::warn!(error = %error, %note_id, "changed image could not queue embedding");
+        }
     }
 }
 
