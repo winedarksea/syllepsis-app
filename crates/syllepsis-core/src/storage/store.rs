@@ -55,6 +55,7 @@ pub trait NoteStore {
     /// User-defined worlds stored under `_worlds/` (the implicit `earth` world is *not* persisted;
     /// the [`WorldRegistry`](crate::spatial::WorldRegistry) adds it).
     fn worlds(&self) -> CoreResult<Vec<World>>;
+    fn read_world(&self, id: &str) -> CoreResult<World>;
     fn write_world(&self, world: &World) -> CoreResult<()>;
     fn delete_world(&self, id: &str) -> CoreResult<()>;
 
@@ -395,6 +396,19 @@ impl NoteStore for FsNoteStore {
         Ok(worlds)
     }
 
+    fn read_world(&self, id: &str) -> CoreResult<World> {
+        // Validated on the read path too, like `read_category`.
+        let path = layout::worlds_dir(&self.root).join(layout::world_filename(id)?);
+        let content = fs::read_to_string(&path).map_err(|error| {
+            if error.kind() == ErrorKind::NotFound {
+                CoreError::NotFound(id.to_string())
+            } else {
+                error.into()
+            }
+        })?;
+        parse_world(&content)
+    }
+
     fn write_world(&self, world: &World) -> CoreResult<()> {
         let filename = layout::world_filename(&world.id)?;
         let dir = layout::worlds_dir(&self.root);
@@ -470,16 +484,18 @@ fn parse_category(content: &str) -> CoreResult<Category> {
     Ok(category)
 }
 
-/// Worlds, like categories, are stored as frontmatter-only markdown files in `_worlds/`.
+/// Worlds, like categories, are frontmatter files in `_worlds/`; any markdown body below the
+/// frontmatter is kept verbatim.
 fn serialize_world(world: &World) -> CoreResult<String> {
-    let yaml = serde_yaml::to_string(world)?;
-    Ok(format!("---\n{yaml}---\n"))
+    frontmatter::serialize_frontmatter_document(world, &world.body)
 }
 
 fn parse_world(content: &str) -> CoreResult<World> {
-    let (frontmatter, _body) = split_frontmatter(content)
+    let (frontmatter, body) = split_frontmatter(content)
         .ok_or_else(|| CoreError::parse("world file", "missing frontmatter"))?;
-    Ok(serde_yaml::from_str(&frontmatter)?)
+    let mut world: World = serde_yaml::from_str(&frontmatter)?;
+    world.body = body;
+    Ok(world)
 }
 
 #[cfg(test)]

@@ -35,6 +35,11 @@ pub struct World {
     /// For geo worlds: an optional map-tile source URL (absent = no tiles, e.g. fantasy maps).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tile_source: Option<String>,
+    /// Markdown the user wrote below the world frontmatter. Not a YAML key and not sent over the
+    /// API: `store::parse_world` attaches it, `serialize_world` writes it back, and app-level
+    /// overwrites carry the stored one over (like `Category::body`).
+    #[serde(skip)]
+    pub body: String,
 }
 
 impl World {
@@ -47,6 +52,7 @@ impl World {
             backdrop: None,
             intrinsic_dimensions: None,
             tile_source: None,
+            body: String::new(),
         }
     }
 
@@ -64,6 +70,7 @@ impl World {
             backdrop: Some(backdrop.into()),
             intrinsic_dimensions: Some(intrinsic_dimensions),
             tile_source: None,
+            body: String::new(),
         }
     }
 }

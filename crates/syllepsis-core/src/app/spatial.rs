@@ -44,13 +44,21 @@ pub fn list_worlds(book: &Book) -> CoreResult<Vec<World>> {
 }
 
 /// Create or overwrite a world. The implicit `earth` world cannot be redefined as a stored file.
-pub fn create_world(book: &Book, world: World) -> CoreResult<()> {
+///
+/// The markdown body is backend-owned (the API never carries it), so an overwrite keeps the
+/// stored one, as `create_category` does for categories.
+pub fn create_world(book: &Book, mut world: World) -> CoreResult<()> {
     if world.id == DEFAULT_WORLD_ID {
         return Err(CoreError::parse(
             "world",
             "'earth' is the built-in default world and cannot be redefined",
         ));
     }
+    world.body = match book.store.read_world(&world.id) {
+        Ok(stored) => stored.body,
+        Err(CoreError::NotFound(_)) => String::new(),
+        Err(error) => return Err(error),
+    };
     book.store.write_world(&world)
 }
 
@@ -281,6 +289,10 @@ pub fn world_backdrop(book: &Book, world_id: &str) -> CoreResult<Option<Backdrop
 #[cfg(test)]
 #[path = "spatial_tests_unreadable_worlds.rs"]
 mod tests_unreadable_worlds;
+
+#[cfg(test)]
+#[path = "spatial_tests_world_body.rs"]
+mod tests_world_body;
 
 #[cfg(test)]
 mod tests {

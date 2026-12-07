@@ -185,6 +185,24 @@ fn worlds_round_trip_and_delete() {
 }
 
 #[test]
+fn world_body_survives_a_read_modify_write_through_the_store() {
+    let (_dir, store) = temp_store();
+    let mut world = World::image("firstfloor", "First Floor", "drawing-1", (1024, 768));
+    world.body = "Kitchen is on the north side.\n\n- stairs".into();
+    store.write_world(&world).unwrap();
+
+    // Read the world back from disk, edit a frontmatter field, and write it again.
+    let mut reloaded = store.worlds().unwrap().remove(0);
+    assert_eq!(reloaded.body, world.body);
+    reloaded.display_name = "Ground Floor".into();
+    store.write_world(&reloaded).unwrap();
+
+    let after = store.read_world("firstfloor").unwrap();
+    assert_eq!(after.display_name, "Ground Floor");
+    assert_eq!(after.body, world.body);
+}
+
+#[test]
 fn location_lookup_round_trips_and_ignores_world_files() {
     let (_dir, store) = temp_store();
     // A stored world file must not be misread as a lookup row (and vice versa).
