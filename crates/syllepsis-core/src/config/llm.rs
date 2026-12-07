@@ -28,6 +28,10 @@ pub struct LlmConfig {
     /// How long the desktop shell waits for one local-model job before giving up on it and
     /// cancelling the decode, so a stuck or very slow generation can't hold the worker forever.
     pub local_job_timeout_seconds: u64,
+    /// Largest merge (target plus sources, as sent) the AI unify draft accepts, in characters.
+    /// The local prefill can't be cancelled or timed out, so an oversized merge would hold the
+    /// worker; a larger one is refused, never truncated, since the merge commit trashes sources.
+    pub unify_max_input_chars: usize,
     #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
     pub extra: BTreeMap<String, serde_yaml::Value>,
 }
@@ -43,6 +47,8 @@ impl Default for LlmConfig {
             routing: LlmRouting::default(),
             category_reply_limits: LlmCategoryReplyLimits::default(),
             local_job_timeout_seconds: 600,
+            // About 6k tokens: well inside the bundled model's context and a bounded CPU prefill.
+            unify_max_input_chars: 24_000,
             extra: BTreeMap::new(),
         }
     }

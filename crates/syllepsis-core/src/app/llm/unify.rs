@@ -69,7 +69,22 @@ pub fn unify_input_note(
     );
     note.id = target.id.clone();
     note.body = sections.join(UNIFY_SECTION_SEPARATOR);
+    refuse_oversized_unify_input(&note.body, book.config.llm.unify_max_input_chars)?;
     Ok(note)
+}
+
+/// Refused, never truncated: a draft from part of the text would drop the rest from the merge,
+/// whose commit trashes the sources. Checked before any prompt exists, so nothing is sent.
+fn refuse_oversized_unify_input(input: &str, max_input_chars: usize) -> CoreResult<()> {
+    let input_chars = input.chars().count();
+    if input_chars > max_input_chars {
+        return Err(CoreError::Llm(format!(
+            "these notes are too long to draft with AI together ({input_chars} characters; the \
+             limit is {max_input_chars}, set by llm.unify_max_input_chars). Edit the merged body \
+             yourself, or merge fewer notes at a time."
+        )));
+    }
+    Ok(())
 }
 
 /// Title, summary and comment-stripped body of one participant (comments are private asides).
@@ -86,6 +101,8 @@ fn participant_text(note: &Note) -> String {
 }
 
 /// The merged body from a unify reply: trimmed, with one fence wrapping the whole reply removed.
+/// A reply holding any other fence is kept as is: "```a``` text ```b```" starts and ends with a
+/// fence without being wrapped in one.
 /// An empty reply is an error rather than a draft that would blank the preview's body.
 pub fn unify_draft_body(reply: &str) -> CoreResult<String> {
     let trimmed = reply.trim();
@@ -96,6 +113,7 @@ pub fn unify_draft_body(reply: &str) -> CoreResult<String> {
                 .strip_prefix(opener)
                 .filter(|rest| rest.starts_with('\n'))
                 .and_then(|rest| rest.trim_end().strip_suffix("```"))
+                .filter(|inner| !inner.contains("```"))
         })
         .unwrap_or(trimmed)
         .trim();

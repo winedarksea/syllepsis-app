@@ -815,7 +815,9 @@ export function LlmDefaultsPanel({ config, providers, onSaved, onError }: {
       auto_accept: autoAccept,
       max_new_tokens: maxTokens,
       provider,
+      // Spread first: slots this form does not edit (e.g. a hand-set `unify`) must survive a save.
       routing: {
+        ...llm.routing,
         summarize: ref, fact_check: ref, devils_advocate: ref,
         grammar: ref, category_suggest: ref, rewrite: ref, import_split: ref,
       },

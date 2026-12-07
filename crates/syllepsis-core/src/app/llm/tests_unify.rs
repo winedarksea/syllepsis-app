@@ -181,6 +181,9 @@ fn unify_draft_body_unwraps_one_fence_and_refuses_an_empty_reply() {
     // A fence inside the body is content, not a wrapper.
     let inner = "Intro\n```\ncode\n```";
     assert_eq!(unify_draft_body(inner).unwrap(), inner);
+    // Two fenced blocks: the reply starts and ends with a fence but is not wrapped in one.
+    let two_blocks = "```rust\nlet a = 1;\n```\nBetween.\n```\nlet b = 2;\n```";
+    assert_eq!(unify_draft_body(two_blocks).unwrap(), two_blocks);
     assert!(unify_draft_body("   ").is_err());
     assert!(unify_draft_body("```\n\n```").is_err());
 }
@@ -199,4 +202,20 @@ fn unify_drafts_are_never_stored_as_commentary() {
     let error = store_llm_result_as_commentary(&book, &proposal, None, None).unwrap_err();
     assert!(error.to_string().contains("merge preview"), "{error}");
     assert!(book.read_all_commentary_notes().unwrap().is_empty());
+}
+
+#[test]
+fn an_oversized_merge_is_refused_before_any_prompt_and_never_truncated() {
+    let (_dir, mut book) = book();
+    book.config.llm.unify_max_input_chars = 1_000;
+    let target = seed(&book, "Target", "", &"alpha ".repeat(100));
+    let source = seed(&book, "Source", "", &"beta ".repeat(150));
+
+    let error = unify_input_note(&book, &request(&target, &[&source]), None).unwrap_err();
+
+    let message = error.to_string();
+    assert!(message.contains("too long to draft with AI"), "{message}");
+    assert!(message.contains("llm.unify_max_input_chars"), "{message}");
+    book.config.llm.unify_max_input_chars = 10_000;
+    assert!(unify_input_note(&book, &request(&target, &[&source]), None).is_ok());
 }

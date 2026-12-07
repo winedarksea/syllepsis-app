@@ -1,7 +1,9 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DraftWithAiButton, MERGE_UNIFY_POLL_INTERVAL_MS, REPLACE_EDITED_BODY_MESSAGE } from './DraftWithAiButton';
+import {
+  DraftWithAiButton, MERGE_UNIFY_POLL_INTERVAL_MS, REPLACE_EDITED_BODY_MESSAGE, RESTORE_OVER_EDITS_MESSAGE,
+} from './DraftWithAiButton';
 import type { LlmRouteStatus, MergeDraft, MergeUnifyJobRequest, MergeUnifyJobResult } from '../../types';
 
 const mocks = vi.hoisted(() => ({
@@ -110,6 +112,22 @@ describe('DraftWithAiButton', () => {
     await waitFor(() => expect(bodyText()).toBe(AI_BODY));
     fireEvent.click(screen.getByRole('button', { name: 'Restore previous body' }));
     expect(bodyText()).toBe('my careful edits');
+  });
+
+  it('asks before restoring over edits made after the draft, and keeps them when declined', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    render(<Harness />);
+    fireEvent.click(screen.getByRole('button', { name: 'Draft with AI' }));
+    await waitFor(() => expect(bodyText()).toBe(AI_BODY));
+    fireEvent.change(screen.getByLabelText('Merged body'), { target: { value: `${AI_BODY} plus my fix` } });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Restore previous body' }));
+
+    expect(confirm).toHaveBeenCalledWith(RESTORE_OVER_EDITS_MESSAGE);
+    expect(bodyText()).toBe(`${AI_BODY} plus my fix`);
+    confirm.mockReturnValue(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Restore previous body' }));
+    expect(bodyText()).toBe(PROPOSED_BODY);
   });
 
   it('checks the body as it is when the draft lands, not when it was requested', async () => {

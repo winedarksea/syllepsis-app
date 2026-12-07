@@ -2,8 +2,9 @@
 // notes and puts the drafted body in the editable body. The draft never overwrites the user's
 // text silently: if the body differs from core's proposal when the draft arrives, the user is
 // asked first, and the body it replaced stays one click away ("Restore previous body") until the
-// next draft. The job record is discarded once read or when the preview closes, so the draft
-// text does not outlive the preview.
+// next draft; restoring over edits made after the draft asks too. The backend job record is
+// discarded once read or when the preview closes. An applied draft is ordinary edited text: like
+// typing, it is mirrored into mergePreviewDraftStore (session memory) until commit or discard.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../../lib/api';
@@ -17,6 +18,8 @@ export const REPLACE_EDITED_BODY_MESSAGE =
 const JOB_VANISHED_MESSAGE = 'The AI draft job was cleared before it finished. Try again.';
 const TRUNCATED_DRAFT_NOTICE = 'The model stopped at its output limit, so the draft may be incomplete.';
 const DECLINED_DRAFT_NOTICE = 'AI draft discarded; your text was kept.';
+export const RESTORE_OVER_EDITS_MESSAGE =
+  'Restore the previous body? The edits you made after the AI draft will be lost.';
 
 type DraftPhase = 'idle' | 'running';
 
@@ -34,7 +37,10 @@ export function DraftWithAiButton({ controls }: { controls: MergeBodyControls })
   const [route, setRoute] = useState<LlmRouteStatus | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  /** The body the last applied draft replaced, and that draft, so a restore can tell whether the
+   * user has edited since. */
   const [previousBody, setPreviousBody] = useState<string | null>(null);
+  const [appliedDraftBody, setAppliedDraftBody] = useState<string | null>(null);
   /** The job being polled; cleared when it settles. Read by Cancel and on unmount. */
   const jobIdRef = useRef<string | null>(null);
   /** Bumped by Cancel and unmount so a poll loop in flight drops its result. */
@@ -68,6 +74,7 @@ export function DraftWithAiButton({ controls }: { controls: MergeBodyControls })
       return;
     }
     setPreviousBody(currentBody);
+    setAppliedDraftBody(draftBody);
     replaceEditedBody(draftBody);
   }, [draft.body, replaceEditedBody]);
 
@@ -122,8 +129,11 @@ export function DraftWithAiButton({ controls }: { controls: MergeBodyControls })
 
   const restorePreviousBody = () => {
     if (previousBody === null) return;
+    const editedSinceDraft = editedBodyRef.current !== appliedDraftBody;
+    if (editedSinceDraft && !window.confirm(RESTORE_OVER_EDITS_MESSAGE)) return;
     replaceEditedBody(previousBody);
     setPreviousBody(null);
+    setAppliedDraftBody(null);
     setNotice(null);
   };
 

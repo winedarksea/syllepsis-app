@@ -255,6 +255,10 @@ impl LlmConfig {
     /// A zero timeout would fail every job before the model loads.
     pub const LOCAL_JOB_TIMEOUT_SECONDS_RANGE: RangeInclusive<u64> = 5..=86_400;
 
+    /// Below a short note pair nothing could be drafted; above ~2M characters no model's context
+    /// holds the input.
+    pub const UNIFY_MAX_INPUT_CHARS_RANGE: RangeInclusive<usize> = 1_000..=2_000_000;
+
     pub fn validate(&self) -> Result<(), ConfigValidationError> {
         require_within(
             "llm.max_new_tokens",
@@ -275,6 +279,11 @@ impl LlmConfig {
             "llm.local_job_timeout_seconds",
             self.local_job_timeout_seconds,
             &Self::LOCAL_JOB_TIMEOUT_SECONDS_RANGE,
+        )?;
+        require_within(
+            "llm.unify_max_input_chars",
+            self.unify_max_input_chars,
+            &Self::UNIFY_MAX_INPUT_CHARS_RANGE,
         )
     }
 }

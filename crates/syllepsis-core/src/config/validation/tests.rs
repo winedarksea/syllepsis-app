@@ -174,3 +174,12 @@ fn related_minimum_similarity_and_graph_embedded_fraction_must_be_fractions() {
     assert_out_of_range(graph.validate(), "graph.minimum_embedded_fraction");
     assert!(crate::config::GraphConfig::default().validate().is_ok());
 }
+
+#[test]
+fn a_zero_unify_input_cap_is_refused_because_no_merge_could_be_drafted() {
+    let llm = LlmConfig {
+        unify_max_input_chars: 0,
+        ..LlmConfig::default()
+    };
+    assert_out_of_range(llm.validate(), "llm.unify_max_input_chars");
+}

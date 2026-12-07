@@ -68,6 +68,7 @@ function config(): BookConfig {
       },
       category_reply_limits: { max_words_per_category: 4, max_chars_per_category: 40 },
       local_job_timeout_seconds: 600,
+      unify_max_input_chars: 24000,
     },
     sync: {
       enabled: false,
@@ -112,10 +113,10 @@ function config(): BookConfig {
   };
 }
 
-function renderPanel() {
+function renderPanel(panelConfig: BookConfig = config()) {
   render(
     <LlmDefaultsPanel
-      config={config()}
+      config={panelConfig}
       providers={[
         {
           provider: 'openai_compatible',
@@ -177,5 +178,27 @@ describe('LlmDefaultsPanel', () => {
     expect(Object.values(saved.routing)).toEqual(
       Array(7).fill({ provider: 'openai_compatible', model: 'gpt-5.4-lab' }),
     );
+  });
+
+  it('keeps a hand-set unify route when saving', async () => {
+    const unifyRef = { provider: 'anthropic', model: 'unify-model' };
+    const panelConfig = config();
+    panelConfig.llm.routing.unify = unifyRef;
+    renderPanel(panelConfig);
+    fireEvent.change(screen.getAllByRole('combobox')[0], {
+      target: { value: 'openai_compatible' },
+    });
+    await screen.findByText('gpt-5.4-mini');
+    fireEvent.change(screen.getAllByRole('combobox')[1], {
+      target: { value: 'gpt-5.4-mini' },
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /^save$/i }));
+
+    await waitFor(() => expect(mocks.updateLlmConfig).toHaveBeenCalledTimes(1));
+    const saved = mocks.updateLlmConfig.mock.calls[0][0];
+    // The form's provider goes to the slots it edits; the hand-set unify slot is kept.
+    expect(saved.routing.unify).toEqual(unifyRef);
+    expect(saved.routing.rewrite).toEqual({ provider: 'openai_compatible', model: 'gpt-5.4-mini' });
   });
 });

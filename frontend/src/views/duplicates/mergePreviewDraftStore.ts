@@ -3,6 +3,9 @@
 // away (a link, a shortcut, a sync reload) unmounts it, and reopening the target restores the
 // preview from here. Only previews with edits are kept: an untouched draft is cheap to re-prepare.
 // In memory for the session, like the editor's own in-flight state.
+// Merge refuses PIN-locked notes today. If it ever allows them, this store must not keep their
+// decrypted text (edited fields or an applied AI draft) past the PIN session: drop such entries
+// on relock or never save them.
 
 import { create } from 'zustand';
 import type { MergeDraft, MergeNotesRequest } from '../../types';

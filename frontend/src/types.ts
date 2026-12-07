@@ -987,6 +987,8 @@ export interface LlmConfig {
   category_reply_limits: LlmCategoryReplyLimits;
   /** Seconds a local-model job may run before it is stopped. */
   local_job_timeout_seconds: number;
+  /** Largest merge, in characters, the AI unify draft accepts; larger ones are refused. */
+  unify_max_input_chars: number;
 }
 
 /** Category-suggest reply entries longer than these are dropped (prose, refusals). */
