@@ -1,9 +1,9 @@
 // Save-path regression tests: in-flight save queuing, dirty tracking, actions that must not run
 // after a failed save, note-switch flushes, and table/drawing save edge cases.
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import type { MutableRefObject } from 'react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { createRef, type MutableRefObject } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { Editor } from './Editor';
+import { Editor, type EditorBookSwitchHandle } from './Editor';
 import { useStore } from '../lib/store';
 import type { NoteDto, NoteNeighbors, TableData } from '../types';
 import { StaleTableDataError } from '../lib/tableDataSaveErrors';
@@ -90,8 +90,8 @@ function unsavedChangesDot() {
   return screen.queryByTitle('Unsaved changes');
 }
 
-async function renderSourceNote() {
-  render(<Editor noteId={unlockedNote().id} initialMode="source" />);
+async function renderSourceNote(bookSwitchRef?: React.Ref<EditorBookSwitchHandle>) {
+  render(<Editor noteId={unlockedNote().id} initialMode="source" bookSwitchRef={bookSwitchRef} />);
   return (await screen.findByDisplayValue('baseline body')) as HTMLTextAreaElement;
 }
 
@@ -169,6 +169,27 @@ describe('Editor save queue', () => {
     fireEvent.change(textarea, { target: { value: 'only edit' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(unsavedChangesDot()).toBeNull());
+  });
+
+  it('refuses a book switch until a newer draft typed during the save reaches disk', async () => {
+    const bookSwitch = createRef<EditorBookSwitchHandle>();
+    const textarea = await renderSourceNote(bookSwitch);
+    const firstSave = deferred<NoteDto>();
+    mocks.updateNote.mockImplementationOnce(() => firstSave.promise);
+
+    fireEvent.change(textarea, { target: { value: 'first edit' } });
+    let switching!: Promise<boolean>;
+    act(() => { switching = bookSwitch.current!.saveBeforeSwitch(); });
+    fireEvent.change(textarea, { target: { value: 'newer draft' } });
+    await act(async () => {
+      firstSave.resolve(unlockedNote({ body: 'first edit' }));
+      await expect(switching).resolves.toBe(false);
+    });
+
+    expect(textarea.value).toBe('newer draft');
+    expect(await screen.findByText(/new changes are still waiting to save/i)).toBeTruthy();
+    await act(async () => { await expect(bookSwitch.current!.saveBeforeSwitch()).resolves.toBe(true); });
+    expect(mocks.updateNote.mock.calls.at(-1)?.[0].body).toBe('newer draft');
   });
 });
 

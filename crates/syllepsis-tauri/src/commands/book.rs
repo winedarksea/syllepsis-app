@@ -153,12 +153,15 @@ pub fn create_book_in_parent(
 
 /// Books this device has successfully opened, created, or imported.
 #[tauri::command]
-pub fn list_tracked_books(app: AppHandle) -> Result<Vec<TrackedBookInfo>, String> {
-    let app_data_dir = app
-        .path()
-        .app_data_dir()
-        .map_err(|e| format!("resolve app data dir: {e}"))?;
-    list_tracked_books_from_app_data(&app_data_dir)
+pub async fn list_tracked_books(app_handle: AppHandle) -> Result<Vec<TrackedBookInfo>, String> {
+    run_on_worker(app_handle, move |app, _state| {
+        let app_data_dir = app
+            .path()
+            .app_data_dir()
+            .map_err(|e| format!("resolve app data dir: {e}"))?;
+        list_tracked_books_from_app_data(&app_data_dir)
+    })
+    .await
 }
 
 /// Remove a book from the launcher's tracked list without touching files on disk.
@@ -330,9 +333,9 @@ fn tracked_book_info(path: &Path) -> TrackedBookInfo {
         };
     }
 
-    match Book::open(path) {
+    match Book::inspect(path) {
         Ok(book) => TrackedBookInfo {
-            name: book.metadata.name,
+            name: book.name,
             path: path_string,
             available: true,
             status: book
@@ -527,6 +530,28 @@ mod tests {
         assert_eq!(books.len(), 1);
         assert!(!books[0].available);
         assert_eq!(books[0].status.as_deref(), Some("not found on disk"));
+    }
+
+    #[test]
+    fn list_tracked_books_keeps_recent_order_and_surfaces_reserved_file_problems() {
+        let app_data = tempfile::tempdir().unwrap();
+        let parent = tempfile::tempdir().unwrap();
+        let missing_config = parent.path().join("missing-config");
+        let malformed_config = parent.path().join("malformed-config");
+        Book::create(&missing_config, "Missing Config").unwrap();
+        Book::create(&malformed_config, "Malformed Config").unwrap();
+        std::fs::remove_file(layout::config_path(&missing_config)).unwrap();
+        std::fs::write(layout::config_path(&malformed_config), "broken: [").unwrap();
+        track_book_path_in_app_data(app_data.path(), &missing_config).unwrap();
+        track_book_path_in_app_data(app_data.path(), &malformed_config).unwrap();
+
+        let books = list_tracked_books_from_app_data(app_data.path()).unwrap();
+        assert_eq!(books.len(), 2);
+        assert_eq!(books[0].path, normalized_book_path(&malformed_config));
+        assert!(!books[0].available);
+        assert_eq!(books[1].name, "Missing Config");
+        assert!(books[1].available);
+        assert_eq!(books[1].status.as_deref(), Some("missing _config.yaml"));
     }
 
     #[test]

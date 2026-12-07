@@ -26,22 +26,52 @@
   border-bottom: 1px solid var(--color-border);
 }
 
-.sidebar-app-name {
-  background: none;
-  border: none;
-  padding: 0;
-  cursor: pointer;
+.sidebar .sidebar-app-name {
   font-family: var(--font-serif);
   font-weight: 600;
   font-size: var(--font-size-lg);
   color: var(--color-heading);
   letter-spacing: 0.2px;
-  transition: color var(--transition-fast);
 }
 
-.sidebar-app-name:hover,
-.sidebar-app-name:focus-visible {
+.sidebar-book {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  padding: var(--sp-2);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.sidebar-book-name {
+  min-width: 0;
+  margin-inline-start: var(--sp-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--font-size-sm);
+  color: var(--color-heading);
+}
+
+.sidebar-switch-book {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: var(--sp-1);
+  min-height: 44px;
+  padding-inline: var(--sp-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+}
+
+.sidebar-switch-book:hover:not(:disabled),
+.sidebar-switch-book:focus-visible {
   color: var(--color-accent);
+  background: var(--color-surface-raised);
 }
 
 .sidebar-header-actions {

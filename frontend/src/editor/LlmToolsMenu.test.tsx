@@ -5,6 +5,14 @@ import type { QueuedLlmJobRequest } from '../types';
 
 const mocks = vi.hoisted(() => ({
   listCloudLlmProviderModels: vi.fn(async () => [{ id: 'gpt-5.4-mini' }]),
+  llmRouteStatuses: vi.fn(async () => [
+    {
+      task: 'rewrite', provider: 'local', model: 'gemma', execution_mode: 'local', available: true,
+    },
+    {
+      task: 'summarize', provider: 'local', model: 'gemma', execution_mode: 'local', available: true,
+    },
+  ]),
   enqueueLlmJob: vi.fn(async () => ({
     job_id: 'job-1',
     status: 'queued',
@@ -17,22 +25,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('../lib/api', () => ({
   api: {
-    llmRouteStatuses: vi.fn(async () => [
-      {
-        task: 'rewrite',
-        provider: 'local',
-        model: 'gemma',
-        execution_mode: 'local',
-        available: true,
-      },
-      {
-        task: 'summarize',
-        provider: 'local',
-        model: 'gemma',
-        execution_mode: 'local',
-        available: true,
-      },
-    ]),
+    llmRouteStatuses: mocks.llmRouteStatuses,
     cloudLlmProviderDescriptors: vi.fn(async () => [
       {
         provider: 'openai_compatible',
@@ -86,6 +79,28 @@ describe('LlmToolsMenu', () => {
 
     expect(screen.queryByRole('checkbox')).toBeNull();
     expect(screen.getByText(/commentary proposals to review/i)).toBeTruthy();
+  });
+
+  it('shows an actionable status when the default cloud route is not ready', async () => {
+    mocks.llmRouteStatuses.mockResolvedValueOnce([
+      {
+        task: 'summarize', provider: 'openai_compatible', model: 'gpt-test',
+        execution_mode: 'cloud', available: false,
+      },
+    ]);
+    renderDialog();
+
+    expect(await screen.findByText(/the selected cloud provider needs setup/i)).toBeTruthy();
+    expect((screen.getByRole('button', { name: /queue job/i }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('distinguishes an availability lookup failure from its loading state', async () => {
+    mocks.llmRouteStatuses.mockRejectedValueOnce(new Error('lookup failed'));
+    renderDialog();
+
+    expect(screen.getByText('Checking AI availability…')).toBeTruthy();
+    expect(await screen.findByText(/could not check AI availability/i)).toBeTruthy();
+    expect((screen.getByRole('button', { name: /queue job/i }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it('serializes rewrite options into a queued job request', async () => {

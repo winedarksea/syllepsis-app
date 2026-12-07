@@ -3,7 +3,7 @@
 // Table type uses an editable grid or a raw CSV textarea.
 // The top toolbar, meta panel, LLM tools, and save logic are always shared.
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from 'react';
 import { LexicalComposer, type InitialConfigType } from '@lexical/react/LexicalComposer';
 import { RichTextPlugin } from '@lexical/react/LexicalRichTextPlugin';
 import { ContentEditable } from '@lexical/react/LexicalContentEditable';
@@ -92,9 +92,14 @@ const PIN_RELOCKED_UNSAVED_MESSAGE =
 
 // ── Editor ─────────────────────────────────────────────────────────────────────
 
+export interface EditorBookSwitchHandle {
+  saveBeforeSwitch: () => Promise<boolean>;
+}
+
 interface Props {
   noteId: string;
   initialMode?: NoteScreenMode;
+  bookSwitchRef?: Ref<EditorBookSwitchHandle>;
 }
 
 // Keyed by note id so every note gets a fresh editor instance. Reusing one instance across notes
@@ -104,7 +109,7 @@ export function Editor(props: Props) {
   return <NoteEditor key={props.noteId} {...props} />;
 }
 
-function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
+function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
   const { compact, observeEditorWidth } = useCompactEditorLayout();
   const moreButtonRef = useRef<HTMLButtonElement>(null);
   const focusMoreButton = useCallback(() => moreButtonRef.current?.focus(), []);
@@ -623,6 +628,15 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
     const hasUnsavedEdits = dirtyRef.current || editRevisionRef.current !== editRevisionAtLastCleanRef.current;
     return hasUnsavedEdits ? save() : true;
   }, [save]);
+
+  const saveBeforeSwitch = useCallback(async () => {
+    if (!(await saveExplicitly())) return false;
+    if (editRevisionRef.current === editRevisionAtLastCleanRef.current) return true;
+    setError('New changes are still waiting to save. Wait for the save to finish, then switch books.');
+    return false;
+  }, [saveExplicitly]);
+  // The next open replaces the backend's active book, so an unmount save is too late here.
+  useImperativeHandle(bookSwitchRef, () => ({ saveBeforeSwitch }), [saveBeforeSwitch]);
 
   useEffect(() => {
     if (!dirty) return;

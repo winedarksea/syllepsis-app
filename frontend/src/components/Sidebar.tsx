@@ -16,6 +16,8 @@ interface Props {
   onNewNote: (type?: ObjectType, classification?: ClassificationKind) => void;
   onImportImage: () => void;
   onNewDrawing: () => void;
+  onSwitchBook: () => void;
+  switchingBook?: boolean;
   isMobileOpen?: boolean;
   onClose?: () => void;
   isDesktopCollapsed?: boolean;
@@ -59,12 +61,14 @@ export function Sidebar({
   onNewNote,
   onImportImage,
   onNewDrawing,
+  onSwitchBook,
+  switchingBook = false,
   isMobileOpen = false,
   onClose,
   isDesktopCollapsed = false,
   onDesktopCollapse,
 }: Props) {
-  const { view, setView, categories, unsortedCount, hideUnsortedBadge, diagnosticsIssueCount, activeCategory, setActiveCategory, closeBook } = useStore();
+  const { book, view, setView, categories, unsortedCount, hideUnsortedBadge, diagnosticsIssueCount, activeCategory, setActiveCategory } = useStore();
   const [newMenuOpen, setNewMenuOpen] = useState(false);
 
   type SyncMode = 'cloud' | 'git' | 'local';
@@ -195,11 +199,6 @@ export function Sidebar({
     onClose?.();
   }, [onClose, onNewDrawing]);
 
-  const handleCloseBook = useCallback(() => {
-    closeBook();
-    closeMobileDrawer();
-  }, [closeBook, closeMobileDrawer]);
-
   const renderNavItem = (item: NavItem) => (
     <button
       key={item.view}
@@ -233,14 +232,7 @@ export function Sidebar({
       inert={isDesktopCollapsed ? true : undefined}
     >
       <div className="sidebar-header">
-        <button
-          className="sidebar-app-name"
-          onClick={handleCloseBook}
-          title="Close book — return to launch screen"
-          aria-label="Close book — return to launch screen"
-        >
-          Syllepsis
-        </button>
+        <span className="sidebar-app-name">Syllepsis</span>
         <div className="sidebar-header-actions">
           <button
             className={`sidebar-theme-btn ${view === 'settings' ? 'active' : ''}`}
@@ -267,6 +259,21 @@ export function Sidebar({
           </button>
         </div>
       </div>
+
+      {book && (
+        <div className="sidebar-book">
+          <span className="sidebar-book-name" title={book.name}>{book.name}</span>
+          <button
+            type="button"
+            className="sidebar-switch-book"
+            onClick={onSwitchBook}
+            disabled={switchingBook}
+          >
+            <Icon name="swap_horiz" size={18} />
+            {switchingBook ? 'Saving…' : 'Switch book'}
+          </button>
+        </div>
+      )}
 
       <nav className="sidebar-nav">
         {CORE_NAV.map(renderNavItem)}

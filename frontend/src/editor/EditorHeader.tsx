@@ -162,7 +162,8 @@ export function EditorHeader(props: EditorHeaderProps) {
                         props.onModeChange(candidate);
                       }}
                     >
-                      {MODE_LABELS[candidate]}
+                      <span>{MODE_LABELS[candidate]}</span>
+                      {candidate === props.mode && <Icon name="check" size={18} />}
                     </button>
                   ))}
                 </div>

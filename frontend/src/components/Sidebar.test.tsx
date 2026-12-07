@@ -45,6 +45,7 @@ describe('Sidebar desktop collapse controls', () => {
         onNewNote={vi.fn()}
         onImportImage={vi.fn()}
         onNewDrawing={vi.fn()}
+        onSwitchBook={vi.fn()}
         onDesktopCollapse={onDesktopCollapse}
       />,
     );
@@ -59,7 +60,7 @@ describe('Sidebar desktop collapse controls', () => {
     useStore.setState({ setView });
 
     render(
-      <Sidebar onNewNote={vi.fn()} onImportImage={vi.fn()} onNewDrawing={vi.fn()} />,
+      <Sidebar onNewNote={vi.fn()} onImportImage={vi.fn()} onNewDrawing={vi.fn()} onSwitchBook={vi.fn()} />,
     );
 
     // Core surface and a Tools-group utility both render.
@@ -77,6 +78,7 @@ describe('Sidebar desktop collapse controls', () => {
         onNewNote={vi.fn()}
         onImportImage={vi.fn()}
         onNewDrawing={vi.fn()}
+        onSwitchBook={vi.fn()}
         isDesktopCollapsed
       />,
     );

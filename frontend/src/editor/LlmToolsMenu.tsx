@@ -5,15 +5,17 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../lib/api';
 import { useStore } from '../lib/store';
 import { CloudLlmModelPicker } from '../components/CloudLlmModelPicker';
-import { llmRouteSummary } from '../lib/llmRouteSummary';
+import { Icon } from '../components/Icon';
+import { LOCAL_PROVIDER, llmRouteSummary } from '../lib/llmRouteSummary';
 import type {
   CloudLlmProviderDescriptor, LlmRouteStatus, LlmTask, LocalModelAvailability, ModelRef, QueuedLlmJobResult,
   RewriteMode, StyleCard, StylePerspective, StyleReadingLevel, StyleVerbosity, StyleVoice,
   SummaryVariant,
 } from '../types';
 
-const LOCAL_PROVIDER = 'local';
 const BUNDLED_LOCAL_MODEL = 'gemma-4-e2b';
+
+type RouteLookup = 'checking' | 'loaded' | 'failed';
 
 const TASKS: { task: LlmTask; label: string }[] = [
   { task: 'summarize', label: 'Generate summary' },
@@ -51,6 +53,7 @@ export function LlmToolsMenu({ noteId, open, onClose, returnFocus, onQueued }: P
   const dialogRef = useRef<HTMLDivElement>(null);
   const wasOpen = useRef(false);
   const [routes, setRoutes] = useState<LlmRouteStatus[]>([]);
+  const [routeLookup, setRouteLookup] = useState<RouteLookup>('checking');
   const [descriptors, setDescriptors] = useState<CloudLlmProviderDescriptor[]>([]);
   const [styleCards, setStyleCards] = useState<StyleCard[]>([]);
   const [task, setTask] = useState<LlmTask>('summarize');
@@ -97,12 +100,22 @@ export function LlmToolsMenu({ noteId, open, onClose, returnFocus, onQueued }: P
 
   useEffect(() => {
     if (!open) return;
-    api.llmRouteStatuses().then(setRoutes).catch((e) => setError(String(e)));
+    let active = true;
+    api.llmRouteStatuses()
+      .then((nextRoutes) => {
+        if (!active) return;
+        setRoutes(nextRoutes);
+        setRouteLookup('loaded');
+      })
+      .catch(() => { if (active) setRouteLookup('failed'); });
     api.cloudLlmProviderDescriptors().then(setDescriptors).catch(() => setDescriptors([]));
     api.listStyleCards().then(setStyleCards).catch(() => setStyleCards([]));
-    // Only refines the not-ready message; without it the summary stays generic.
     api.localModelAvailability().then(setLocalModelAvailability).catch(() => setLocalModelAvailability(null));
+    return () => { active = false; };
   }, [open]);
+
+  // Clear the previous lookup before the dialog is reopened with a different book configuration.
+  if (!open && routeLookup !== 'checking') setRouteLookup('checking');
 
   const route = useMemo(
     () => routes.find((candidate) => candidate.task === task) ?? null,
@@ -122,8 +135,12 @@ export function LlmToolsMenu({ noteId, open, onClose, returnFocus, onQueued }: P
   const displayModel = modelOverride ?? (route ? { provider: route.provider, model: route.model } : null);
   const supportsSummaryOptions = task === 'summarize';
   const supportsStyleOptions = task === 'rewrite' || task === 'generate_from_summary';
-  const cloudOverrideModelMissing = overrideProvider !== '' && overrideProvider !== LOCAL_PROVIDER && !overrideModel.trim();
-  const canQueue = !!route && !busy && !cloudOverrideModelMissing && (overrideProvider !== '' || route.available !== false);
+  const feedback = routeLookup === 'loaded'
+    ? llmRouteSummary(route, localModelAvailability, modelOverride)
+    : routeLookup === 'checking'
+      ? { message: 'Checking AI availability…', warning: false, blocksQueue: true }
+      : { message: 'Could not check AI availability. Reopen AI Tools to try again.', warning: true, blocksQueue: true };
+  const canQueue = !busy && !feedback.blocksQueue;
 
   // Seed structured overrides when the selected card changes
   useEffect(() => {
@@ -212,10 +229,6 @@ export function LlmToolsMenu({ noteId, open, onClose, returnFocus, onQueued }: P
                   ))}
                 </select>
               </label>
-              <div className="llm-route-summary">
-                {llmRouteSummary(route, localModelAvailability)}
-              </div>
-
               <label className="llm-tool-field">
                 <span>Provider override</span>
                 <select
@@ -241,6 +254,10 @@ export function LlmToolsMenu({ noteId, open, onClose, returnFocus, onQueued }: P
                   />
                 </label>
               )}
+              <div className={`llm-route-feedback${feedback.warning ? ' is-unavailable' : ''}`} role="status">
+                {feedback.warning && <Icon name="warning" size={18} className="llm-route-warning-icon" />}
+                <span>{feedback.message}</span>
+              </div>
 
               {supportsSummaryOptions && (
                 <label className="llm-tool-field">

@@ -81,6 +81,11 @@
   text-align: center;
 }
 
+.picker-retry {
+  width: auto;
+  margin-top: var(--sp-3);
+}
+
 .tracked-book-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -783,31 +788,6 @@
   }
   .stats-bar-row {
     grid-template-columns: 100px 1fr 32px;
-  }
-
-  /* Style cards: stack sidebar on top */
-  .sc-root {
-    flex-direction: column;
-  }
-  .sc-sidebar {
-    width: 100%;
-    max-height: 200px;
-    border-right: none;
-    border-bottom: 1px solid var(--color-border);
-  }
-  .sc-list {
-    display: flex;
-    flex-direction: row;
-    overflow-x: auto;
-    gap: 0;
-  }
-  .sc-list-item {
-    min-width: 160px;
-    border-bottom: none;
-    border-right: 1px solid var(--color-border);
-  }
-  .sc-main {
-    padding: var(--sp-4);
   }
 
   /* Category view: collapse editor to narrower form */

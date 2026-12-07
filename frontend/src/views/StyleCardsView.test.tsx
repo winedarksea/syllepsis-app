@@ -106,6 +106,30 @@ describe('StyleCardsView editor', () => {
     expect(await screen.findByRole('heading', { name: 'Card B' })).toBeTruthy();
     expect(queryConfirmDialog()).toBeNull();
   });
+
+  it('returns from a card to the vertical list and restores focus to that card', async () => {
+    render(<StyleCardsView />);
+
+    const cardButton = await screen.findByRole('button', { name: /Card A/i });
+    fireEvent.click(cardButton);
+    expect(await screen.findByRole('heading', { name: 'Card A' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /Back to Style Cards/i }));
+
+    await waitFor(() => expect(document.activeElement).toBe(cardButton));
+    expect(screen.getByRole('button', { name: /Card A/i })).toBeTruthy();
+  });
+
+  it('protects an edited draft when returning to the card list', async () => {
+    render(<StyleCardsView />);
+
+    await openCardForEditing('Card A');
+    fireEvent.change(nameInput(), { target: { value: 'Unsaved card name' } });
+    fireEvent.click(screen.getByRole('button', { name: /Back to Style Cards/i }));
+
+    expect(await answerConfirmDialog(false)).toBe('Discard unsaved changes to this style card?');
+    expect(nameInput().value).toBe('Unsaved card name');
+    expect(apiMocks.saveStyleCard).not.toHaveBeenCalled();
+  });
 });
 
 describe('StyleCardsView unsaved draft across view changes', () => {

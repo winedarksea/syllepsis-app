@@ -126,6 +126,8 @@
 }
 
 .editor-container--compact .editor-details[data-expanded='true'] {
+  max-height: none;
+  overflow: visible;
   padding-block: var(--sp-2);
 }
 

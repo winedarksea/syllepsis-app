@@ -29,6 +29,13 @@ pub struct BookOpenWarning {
     pub missing_reserved_files: Vec<String>,
 }
 
+/// Book details that can be shown by the launcher without building the note index.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BookInspection {
+    pub name: String,
+    pub open_warning: Option<BookOpenWarning>,
+}
+
 impl BookOpenWarning {
     pub fn for_root(root: &Path) -> Option<BookOpenWarning> {
         let missing_reserved_files = [
@@ -139,6 +146,26 @@ pub struct Book {
 }
 
 impl Book {
+    /// Read the book metadata and config for launcher display without scanning notes or applying
+    /// the migrations that a full open persists. Listing books must not rewrite synced files.
+    pub fn inspect(root: impl AsRef<Path>) -> CoreResult<BookInspection> {
+        let root = root.as_ref();
+        if !root.is_dir() {
+            return Err(CoreError::InvalidBook(format!(
+                "book path exists and is not a folder: {}",
+                root.display()
+            )));
+        }
+        let open_warning = BookOpenWarning::for_root(root);
+        let name = read_book_meta(root)?
+            .map(|(metadata, _)| metadata.name)
+            .unwrap_or_else(|| default_book_name(root));
+        // Parse config so malformed books retain the same unavailable status as a full open.
+        // `read_config_on_disk` only migrates in memory; unlike `Book::open`, it never writes.
+        let _config_on_disk = read_config_on_disk(root)?;
+        Ok(BookInspection { name, open_warning })
+    }
+
     /// Create a new, empty book directory with its reserved layout and metadata files.
     pub fn create(root: impl Into<PathBuf>, name: impl Into<String>) -> CoreResult<Book> {
         Self::create_with_metadata(root, BookMetadata::new(name))
@@ -473,6 +500,63 @@ mod tests {
         assert_eq!(reopened.metadata.name, "My Book");
         assert_eq!(reopened.config.markdown.dialect_version, "syllepsis_001");
         assert_eq!(reopened.open_warning, None);
+    }
+
+    #[test]
+    fn inspect_does_not_persist_book_or_config_migrations() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("legacy-book");
+        let book = Book::create(&path, "Legacy Book").unwrap();
+        drop(book);
+
+        let metadata_path = layout::book_meta_path(&path);
+        let metadata = std::fs::read_to_string(&metadata_path).unwrap();
+        let legacy_metadata = metadata
+            .lines()
+            .filter(|line| !line.starts_with("book_id:"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        std::fs::write(&metadata_path, &legacy_metadata).unwrap();
+
+        let config_path = layout::config_path(&path);
+        let config = std::fs::read_to_string(&config_path).unwrap();
+        let current_model_id = format!("model_id: {}", crate::onnx::manifest::EMBEDDINGGEMMA_ID);
+        let legacy_config = config.replace(
+            &current_model_id,
+            &format!(
+                "model_id: {}",
+                crate::onnx::manifest::LEGACY_EMBEDDING_MODEL_IDS[0]
+            ),
+        );
+        assert_ne!(legacy_config, config);
+        std::fs::write(&config_path, &legacy_config).unwrap();
+
+        let inspection = Book::inspect(&path).unwrap();
+        assert_eq!(inspection.name, "Legacy Book");
+        assert_eq!(inspection.open_warning, None);
+        assert_eq!(
+            std::fs::read_to_string(metadata_path).unwrap(),
+            legacy_metadata
+        );
+        assert_eq!(std::fs::read_to_string(config_path).unwrap(), legacy_config);
+    }
+
+    #[test]
+    fn inspect_ignores_note_files_when_building_launcher_details() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("book");
+        let book = Book::create(&path, "Book").unwrap();
+        drop(book);
+
+        // A bad commentary directory makes the whole-book scan fail. A launcher read only needs
+        // metadata and config, and reports the underlying error later if the user opens the book.
+        let commentary = layout::commentary_dir(&path);
+        std::fs::remove_dir(&commentary).unwrap();
+        std::fs::write(&commentary, "not a directory").unwrap();
+        assert!(Book::open(&path).is_err());
+        let inspection = Book::inspect(&path).unwrap();
+        assert_eq!(inspection.name, "Book");
+        assert!(inspection.open_warning.is_none());
     }
 
     #[test]

@@ -1,7 +1,7 @@
 // Presentational pieces for MetaPanel's accordion sections: section header, date field, and
 // embedding details.
 
-import { useState } from 'react';
+import { useId } from 'react';
 import { Icon } from '../components/Icon';
 import type { FlexDate, NoteEmbeddingDetails } from '../types';
 
@@ -60,40 +60,31 @@ export function DateField({
   value?: FlexDate;
   onChange: (d: FlexDate | undefined) => void;
 }) {
-  const [picking, setPicking] = useState(false);
+  const inputId = useId();
   const hasValue = Boolean(value?.date);
 
-  if (!hasValue && !picking) {
-    return (
-      <div className="meta-date">
-        <span className="dp-date-label">{label}</span>
-        <button className="dp-date-empty" onClick={() => setPicking(true)}>—</button>
-      </div>
-    );
-  }
-
   return (
-    <label className="meta-date">
-      <span className="dp-date-label">{label}</span>
+    <div className="meta-date">
+      <label htmlFor={inputId} className="dp-date-label">{label}</label>
       <div className="dp-date-row">
         <input
-          autoFocus={picking}
+          id={inputId}
           type="date"
           value={flexDateValue(value)}
           onChange={(e) => onChange(makeFlexDate(e.target.value))}
-          onBlur={() => { if (!value?.date) setPicking(false); }}
         />
         {hasValue && (
           <button
+            type="button"
             className="dp-date-clear"
             onClick={() => onChange(undefined)}
             aria-label={`Clear ${label}`}
           >
-            ×
+            Clear
           </button>
         )}
       </div>
-    </label>
+    </div>
   );
 }
 

@@ -39,6 +39,23 @@ afterEach(() => {
 });
 
 describe('MetaPanel workflow status dates', () => {
+  it('keeps all task dates as labeled native inputs, including empty dates', () => {
+    const onChange = vi.fn();
+    renderMetaPanel({ onChange });
+    fireEvent.click(screen.getByRole('button', { name: /details & metadata/i }));
+    fireEvent.click(screen.getByRole('button', { name: /task dates/i }));
+
+    const scheduled = screen.getByLabelText('Scheduled') as HTMLInputElement;
+    expect(scheduled.type).toBe('date');
+    expect(scheduled.value).toBe('');
+    expect(screen.getByLabelText('Started')).toBeTruthy();
+    expect(screen.getByLabelText('Due')).toBeTruthy();
+    expect(screen.getByLabelText('Completed')).toBeTruthy();
+
+    fireEvent.change(scheduled, { target: { value: '2026-07-01' } });
+    expect(onChange.mock.calls[0][0].metadata.dates.scheduled).toEqual({ date: '2026-07-01' });
+  });
+
   it('stamps the started date when status is marked active', () => {
     const onChange = vi.fn();
     renderMetaPanel({ onChange });

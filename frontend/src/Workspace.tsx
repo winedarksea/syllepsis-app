@@ -22,7 +22,7 @@ import { DuplicateReview } from './views/duplicates/DuplicateReview';
 import { StatsView } from './views/StatsView';
 import { StyleCardsView } from './views/StyleCardsView';
 import { SettingsView } from './views/SettingsView';
-import { Editor } from './editor/Editor';
+import { Editor, type EditorBookSwitchHandle } from './editor/Editor';
 import { Icon } from './components/Icon';
 import { LlmJobTray } from './components/LlmJobTray';
 import { UnlockPinModal } from './components/UnlockPinModal';
@@ -133,6 +133,34 @@ export function Workspace() {
   }, [setPluginRenderLanguages, setPluginsLoaded]);
 
   const [workspaceActionError, setWorkspaceActionError] = useState<string | null>(null);
+  const [switchingBook, setSwitchingBook] = useState(false);
+  const editorBookSwitch = useRef<EditorBookSwitchHandle>(null);
+  const switchInProgress = useRef(false);
+
+  const handleSwitchBook = useCallback(async () => {
+    if (switchInProgress.current) return;
+    const { book, view, editingNoteId, closeBook } = useStore.getState();
+    if (view === 'editor' && editingNoteId) {
+      const editor = editorBookSwitch.current;
+      if (!editor) return;
+      switchInProgress.current = true;
+      setSwitchingBook(true);
+      try {
+        const saved = await editor.saveBeforeSwitch();
+        if (editorBookSwitch.current !== editor) return;
+        if (!saved) {
+          setMobileSidebarOpen(false);
+          return;
+        }
+      } finally {
+        switchInProgress.current = false;
+        setSwitchingBook(false);
+      }
+    }
+    if (useStore.getState().book !== book) return;
+    setMobileSidebarOpen(false);
+    closeBook();
+  }, [setMobileSidebarOpen]);
 
   const handleNewNote = useCallback(async (type: ObjectType = 'note', classification?: ClassificationKind) => {
     try {
@@ -175,6 +203,8 @@ export function Workspace() {
         onNewNote={handleNewNote}
         onImportImage={handleImportImage}
         onNewDrawing={handleNewDrawing}
+        onSwitchBook={handleSwitchBook}
+        switchingBook={switchingBook}
         isMobileOpen={mobileSidebarOpen}
         onClose={() => setMobileSidebarOpen(false)}
         isDesktopCollapsed={desktopSidebarHidden}
@@ -216,7 +246,7 @@ export function Workspace() {
           <DismissibleErrorBanner message={workspaceActionError} onDismiss={() => setWorkspaceActionError(null)} />
         )}
         {view === 'editor' && editingNoteId ? (
-          <Editor noteId={editingNoteId} initialMode={editingMode} />
+          <Editor noteId={editingNoteId} initialMode={editingMode} bookSwitchRef={editorBookSwitch} />
         ) : view === 'book' ? (
           <BookView key={externalChangeRevision} />
         ) : view === 'category' ? (

@@ -396,6 +396,25 @@
   color: var(--color-text-tertiary);
 }
 
+.llm-route-feedback {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg);
+  font-size: var(--font-size-sm);
+  line-height: 1.4;
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+.llm-route-warning-icon { flex-shrink: 0; }
+.llm-route-feedback.is-unavailable {
+  border-color: color-mix(in srgb, var(--color-error) 45%, var(--color-border));
+  color: var(--color-error);
+}
+
 .llm-progress-backdrop {
   position: fixed;
   inset: 0;
@@ -1419,36 +1438,36 @@ pre.plugin-block {
 .dp-privacy-preset.dp-privacy-chip--partial { color: var(--color-text-secondary); }
 .dp-privacy-chip--disabled { opacity: 0.5; }
 
-/* DateField: null state → "—" button; set state → input + clear button */
+/* Native date inputs stay mounted so a touch can open the picker with one tap. */
 .dp-date-label {
   font-size: var(--font-size-xs);
   color: var(--color-text-secondary);
 }
 
-.dp-date-empty {
-  font-size: var(--font-size-sm);
-  color: var(--color-text-tertiary);
-  padding: var(--sp-1) var(--sp-2);
-  border: 1px dashed var(--color-border);
-  border-radius: var(--radius-sm);
-  transition: color var(--transition-fast), border-color var(--transition-fast);
-}
-.dp-date-empty:hover { color: var(--color-text-secondary); border-color: var(--color-accent); }
-
 .dp-date-row {
   display: flex;
+  width: 100%;
+  min-width: 0;
   align-items: center;
   gap: var(--sp-1);
 }
 
+.dp-date-row input[type='date'] {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  min-height: 44px;
+}
+
 .dp-date-clear {
-  color: var(--color-text-tertiary);
+  color: var(--color-text-secondary);
   font-size: var(--font-size-sm);
-  line-height: 1;
-  padding: 2px;
+  min-height: 44px;
+  padding: 0 var(--sp-2);
+  border-radius: var(--radius-sm);
   flex-shrink: 0;
 }
-.dp-date-clear:hover { color: var(--color-error); }
+.dp-date-clear:hover { color: var(--color-error); background: var(--color-surface-raised); }
 
 .dp-task-dates-grid {
   display: grid;

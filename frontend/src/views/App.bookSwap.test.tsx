@@ -3,16 +3,20 @@
 // (active world, open note, PIN status) is cleared. Lives under views/ because the vitest glob
 // only reaches one directory below src/.
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { useEffect } from 'react';
+import { useEffect, useImperativeHandle, type ComponentProps } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../App';
 import { useStore } from '../lib/store';
 import { usePinLockStore } from '../lib/pinLock';
 import type { BookInfo, NoteLoadIssue, PinLockStatus } from '../types';
 import { answerTextInputDialog } from '../components/confirmDialogTestHelpers';
+import { deferred } from '../editor/editorTestFixtures';
+import type { Editor } from '../editor/Editor';
+import type { Sidebar } from '../components/Sidebar';
 
 const dialogMocks = vi.hoisted(() => ({ openDialog: vi.fn(), saveDialog: vi.fn(), ask: vi.fn() }));
 const mountCounts = vi.hoisted(() => ({ sidebar: 0, llmJobTray: 0 }));
+const editorMocks = vi.hoisted(() => ({ saveBeforeSwitch: vi.fn<() => Promise<boolean>>() }));
 const apiMocks = vi.hoisted(() => ({
   // Desktop: the user picks a folder.
   platformBooksFolder: vi.fn(() => Promise.resolve(null)),
@@ -23,6 +27,7 @@ const apiMocks = vi.hoisted(() => ({
   listPlugins: vi.fn(),
   noteLoadIssues: vi.fn(),
   listTrackedBooks: vi.fn(),
+  openBook: vi.fn(),
   cloudSyncProviderDescriptors: vi.fn(),
   cloudSyncProviderStatuses: vi.fn(),
   listCloudBooks: vi.fn(),
@@ -47,11 +52,11 @@ vi.mock('../components/Icon', () => ({ Icon: () => null }));
 
 // Stand-ins that count mounts: a remount is what drops their per-book local state.
 vi.mock('../components/Sidebar', () => ({
-  Sidebar: () => {
+  Sidebar: ({ onSwitchBook, switchingBook }: ComponentProps<typeof Sidebar>) => {
     useEffect(() => {
       mountCounts.sidebar += 1;
     }, []);
-    return <nav aria-label="sidebar stub" />;
+    return <nav aria-label="sidebar stub"><button onClick={onSwitchBook} disabled={switchingBook}>Switch book</button></nav>;
   },
 }));
 vi.mock('../components/LlmJobTray', () => ({
@@ -63,7 +68,12 @@ vi.mock('../components/LlmJobTray', () => ({
   },
 }));
 vi.mock('../components/UnlockPinModal', () => ({ UnlockPinModal: () => null }));
-vi.mock('../editor/Editor', () => ({ Editor: () => null }));
+vi.mock('../editor/Editor', () => ({
+  Editor: ({ bookSwitchRef }: ComponentProps<typeof Editor>) => {
+    useImperativeHandle(bookSwitchRef, () => ({ saveBeforeSwitch: editorMocks.saveBeforeSwitch }), []);
+    return <p>Editor for book A</p>;
+  },
+}));
 vi.mock('./BookView', () => ({ BookView: () => null }));
 vi.mock('./UnsortedQueue', () => ({ UnsortedQueue: () => <div>unsorted stub</div> }));
 vi.mock('./CategoryView', () => ({ CategoryView: () => null }));
@@ -221,5 +231,47 @@ describe('swapping the open book', () => {
 
     await expect(pendingUnlock).resolves.toBe(false);
     expect(usePinLockStore.getState().modalOpen).toBe(false);
+  });
+
+  it('waits for the editor save before showing the book picker', async () => {
+    openBookAWithPerBookState();
+    useStore.setState({ view: 'editor' });
+    const save = deferred<boolean>();
+    editorMocks.saveBeforeSwitch.mockReturnValueOnce(save.promise).mockResolvedValueOnce(true);
+    render(<App />);
+
+    const button = screen.getByRole<HTMLButtonElement>('button', { name: 'Switch book' });
+    fireEvent.click(button);
+    expect(button.disabled).toBe(true);
+    expect(apiMocks.listTrackedBooks).not.toHaveBeenCalled();
+
+    await act(async () => { save.resolve(false); });
+    expect(screen.getByText('Editor for book A')).toBeTruthy();
+    expect(useStore.getState().book).toEqual(bookA);
+
+    fireEvent.click(button);
+    expect(await screen.findByText('No books are tracked on this device yet.')).toBeTruthy();
+    expect(useStore.getState().book).toBeNull();
+  });
+
+  it('shows which book is opening and prevents a second open while it is pending', async () => {
+    const badges = { git: { is_repository: false, branch: null }, cloud: { known_provider_ids: [] } };
+    apiMocks.listTrackedBooks.mockResolvedValue([bookA, bookB].map(({ name, path }) => ({
+      name, path, available: true, status: null, ...badges,
+    })));
+    const opening = deferred<BookInfo>();
+    apiMocks.openBook.mockReturnValueOnce(opening.promise);
+    render(<App />);
+
+    fireEvent.click(await screen.findByRole('button', { name: /Book A/ }));
+    expect(screen.getByText('Opening Book A…')).toBeTruthy();
+    const otherBook = screen.getByRole<HTMLButtonElement>('button', { name: /Book B/ });
+    expect(otherBook.disabled).toBe(true);
+    fireEvent.click(otherBook);
+    expect(apiMocks.openBook).toHaveBeenCalledExactlyOnceWith(bookA.path);
+
+    await act(async () => { opening.reject(new Error('Book folder unavailable')); });
+    expect(await screen.findByText(/book folder unavailable/i)).toBeTruthy();
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: /Book B/ }).disabled).toBe(false);
   });
 });

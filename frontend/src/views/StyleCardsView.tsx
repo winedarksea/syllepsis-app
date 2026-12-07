@@ -6,6 +6,7 @@ import { requestConfirmation } from '../lib/confirmDialogStore';
 import { useStore } from '../lib/store';
 import { stashUnsavedStyleCardDraft, takeUnsavedStyleCardDraft } from '../lib/styleCardDraftStash';
 import type { StyleCard, StyleVerbosity, StylePerspective, StyleReadingLevel, StyleVoice } from '../types';
+import { Icon } from '../components/Icon';
 import './StyleCardsView.css';
 import { SidebarMenuButton } from '../components/PageHeader';
 
@@ -53,16 +54,17 @@ interface CardEditorProps {
   initial: StyleCard;
   // Edits stashed when the view last unmounted mid-edit; they start out unsaved against `initial`.
   restoredDraft?: StyleCard;
-  onSave: (card: StyleCard) => void;
+  onSave: (card: StyleCard) => Promise<void>;
   onCancel: () => void;
+  busy: boolean;
+  onBusyChange: (busy: boolean) => void;
   onUnsavedChangesChange: (hasUnsavedChanges: boolean) => void;
   onDraftChange: (draft: StyleCard) => void;
 }
 
-function CardEditor({ initial, restoredDraft, onSave, onCancel, onUnsavedChangesChange, onDraftChange }: CardEditorProps) {
+function CardEditor({ initial, restoredDraft, onSave, onCancel, busy, onBusyChange, onUnsavedChangesChange, onDraftChange }: CardEditorProps) {
   const [card, setCard] = useState<StyleCard>(restoredDraft ?? initial);
   useEffect(() => { onDraftChange(card); }, [card, onDraftChange]);
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   // The parent must know about unsaved edits before it switches cards, because switching
@@ -88,15 +90,15 @@ function CardEditor({ initial, restoredDraft, onSave, onCancel, onUnsavedChanges
 
   const submit = async () => {
     if (!card.name.trim()) { setError('Name is required.'); return; }
-    setBusy(true);
+    onBusyChange(true);
     setError(null);
     try {
       const saved = await api.saveStyleCard(card);
-      onSave(saved);
+      await onSave(saved);
     } catch (e) {
       setError(String(e));
     } finally {
-      setBusy(false);
+      onBusyChange(false);
     }
   };
 
@@ -284,11 +286,18 @@ export function StyleCardsView() {
   // this, React reuses the instance and its state keeps the previous card's id and draft.
   const [editorSessionKey, setEditorSessionKey] = useState(0);
   const [editorHasUnsavedChanges, setEditorHasUnsavedChanges] = useState(false);
+  const [editorSaving, setEditorSaving] = useState(false);
   const [restoredDraft, setRestoredDraft] = useState<StyleCard | undefined>(undefined);
   const bookPath = useStore((s) => s.book?.path ?? null);
   // Read by the unmount cleanup, which must see the latest editor state, not the first render's.
   const editingRef = useRef<StyleCard | null>(null);
   const latestDraftRef = useRef<StyleCard | null>(null);
+  const listItemRefs = useRef(new Map<string, HTMLButtonElement>());
+  const newButtonRef = useRef<HTMLButtonElement>(null);
+  const listRef = useRef<HTMLElement>(null);
+  const listScrollTop = useRef(0);
+  const listReturnCardId = useRef<string | null>(null);
+  const detailBackButton = useRef<HTMLButtonElement>(null);
   useEffect(() => { editingRef.current = editing; }, [editing]);
   const handleDraftChange = useCallback((draft: StyleCard) => { latestDraftRef.current = draft; }, []);
 
@@ -314,20 +323,35 @@ export function StyleCardsView() {
 
   // Switching away from the editor discards its draft, so confirm first when there is one.
   const canLeaveEditorWithoutLosingChanges = async () =>
-    !editorHasUnsavedChanges || requestConfirmation({
+    !editorSaving && (!editorHasUnsavedChanges || requestConfirmation({
       message: 'Discard unsaved changes to this style card?',
       confirmLabel: 'Discard',
       destructive: true,
+    }));
+
+  const rememberListPosition = (cardId: string | null) => {
+    listScrollTop.current = listRef.current?.scrollTop ?? 0;
+    listReturnCardId.current = cardId;
+    requestAnimationFrame(() => detailBackButton.current?.focus({ preventScroll: true }));
+  };
+
+  const restoreListPosition = useCallback(() => {
+    requestAnimationFrame(() => {
+      if (listRef.current) listRef.current.scrollTop = listScrollTop.current;
+      const cardId = listReturnCardId.current;
+      const cardButton = cardId ? listItemRefs.current.get(cardId) : undefined;
+      (cardButton ?? newButtonRef.current)?.focus({ preventScroll: true });
     });
+  }, []);
 
   const selectCard = async (id: string) => {
     if (!(await canLeaveEditorWithoutLosingChanges())) return;
+    rememberListPosition(id);
     setSelected(id);
     setEditing(null);
   };
 
   const load = useCallback(async () => {
-    setLoading(true);
     try {
       setCards(await api.listStyleCards());
     } catch (e) {
@@ -340,6 +364,9 @@ export function StyleCardsView() {
   useEffect(() => { load(); }, [load]);
 
   const handleSave = useCallback(async (saved: StyleCard) => {
+    setCards((previous) => previous.some((card) => card.id === saved.id)
+      ? previous.map((card) => card.id === saved.id ? saved : card)
+      : [...previous, saved]);
     await load();
     setEditing(null);
     setSelected(saved.id);
@@ -350,17 +377,27 @@ export function StyleCardsView() {
     try {
       await api.deleteStyleCard(id);
       setCards((prev) => prev.filter((c) => c.id !== id));
-      if (selected === id) setSelected(null);
+      if (selected === id) {
+        setSelected(null);
+        restoreListPosition();
+      }
     } catch (e) {
       setError(String(e));
     }
-  }, [selected]);
+  }, [restoreListPosition, selected]);
 
   const handleDuplicate = useCallback((card: StyleCard) => {
     const copy = { ...card, id: '', name: `${card.name} (copy)` };
     openEditor(copy);
     setSelected(null);
   }, [openEditor]);
+
+  const returnToList = async () => {
+    if (editing && !(await canLeaveEditorWithoutLosingChanges())) return;
+    setEditing(null);
+    setSelected(null);
+    restoreListPosition();
+  };
 
   const builtinCards = cards.filter((c) => isBuiltin(c.id));
   const userCards = cards.filter((c) => !isBuiltin(c.id));
@@ -369,16 +406,18 @@ export function StyleCardsView() {
   if (loading) return <div className="sc-state">Loading style cards…</div>;
 
   return (
-    <div className="sc-root">
+    <div className="sc-root" data-detail-open={Boolean(editing || selectedCard)}>
       {/* Left: card list */}
       <div className="sc-sidebar">
         <div className="sc-sidebar-header">
           <SidebarMenuButton />
           <h2 className="sc-sidebar-title">Style Cards</h2>
           <button
+            ref={newButtonRef}
             className="sc-new-btn"
             onClick={async () => {
               if (!(await canLeaveEditorWithoutLosingChanges())) return;
+              rememberListPosition(null);
               openEditor(blankCard());
               setSelected(null);
             }}
@@ -388,30 +427,22 @@ export function StyleCardsView() {
         </div>
         {error && <div className="sc-error" onClick={() => setError(null)}>{error}</div>}
 
-        <nav className="sc-list">
-          {/* Built-in section */}
-          <div className="sc-list-section-label">Built-in</div>
-          {builtinCards.map((card) => (
-            <button
-              key={card.id}
-              className={`sc-list-item ${selected === card.id ? 'active' : ''}`}
-              onClick={() => selectCard(card.id)}
-            >
-              <div className="sc-list-item-title">{card.name}</div>
-              <div className="sc-list-item-attrs">
-                {humanize(card.verbosity)} · {humanize(card.reading_level)}
-              </div>
-            </button>
-          ))}
-
-          {/* User cards section */}
-          {userCards.length > 0 && (
-            <>
-              <div className="sc-list-section-label">Your cards</div>
-              {userCards.map((card) => (
+        <nav className="sc-list" ref={listRef} aria-label="Style cards">
+          {[
+            { label: 'Built-in', entries: builtinCards },
+            { label: 'Your cards', entries: userCards },
+          ].map(({ label, entries }) => entries.length > 0 && (
+            <section key={label}>
+              <h3 className="sc-list-section-label">{label}</h3>
+              {entries.map((card) => (
                 <button
                   key={card.id}
+                  ref={(element) => {
+                    if (element) listItemRefs.current.set(card.id, element);
+                    else listItemRefs.current.delete(card.id);
+                  }}
                   className={`sc-list-item ${selected === card.id ? 'active' : ''}`}
+                  aria-pressed={selected === card.id}
                   onClick={() => selectCard(card.id)}
                 >
                   <div className="sc-list-item-title">{card.name || '(no name)'}</div>
@@ -420,8 +451,8 @@ export function StyleCardsView() {
                   </div>
                 </button>
               ))}
-            </>
-          )}
+            </section>
+          ))}
 
           {userCards.length === 0 && (
             <div className="sc-empty">No custom cards yet. Create one or duplicate a built-in.</div>
@@ -431,13 +462,28 @@ export function StyleCardsView() {
 
       {/* Right: editor or detail */}
       <div className="sc-main">
+        {(editing || selectedCard) && (
+          <div className="sc-detail-navigation">
+            <SidebarMenuButton />
+            <button ref={detailBackButton} className="sc-back-btn" type="button" onClick={returnToList} disabled={editorSaving}>
+              <Icon name="arrow_back" size={18} /> Back to Style Cards
+            </button>
+          </div>
+        )}
+        {error && <div className="sc-error sc-detail-error" role="alert">{error}</div>}
         {editing ? (
           <CardEditor
             key={editorSessionKey}
             initial={editing}
             restoredDraft={restoredDraft}
             onSave={handleSave}
-            onCancel={() => setEditing(null)}
+            onCancel={async () => {
+              if (!(await canLeaveEditorWithoutLosingChanges())) return;
+              setEditing(null);
+              if (!selected) restoreListPosition();
+            }}
+            busy={editorSaving}
+            onBusyChange={setEditorSaving}
             onUnsavedChangesChange={setEditorHasUnsavedChanges}
             onDraftChange={handleDraftChange}
           />
