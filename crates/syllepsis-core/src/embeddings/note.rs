@@ -26,6 +26,7 @@ use serde::{Deserialize, Serialize};
 use crate::config::EmbeddingConfig;
 use crate::embeddings::chunk::chunk_text;
 use crate::embeddings::freshness::TextEmbeddingPolicy;
+use crate::embeddings::image_source::NoteImageExpectation;
 use crate::embeddings::passage_vectors::PassageVectors;
 use crate::embeddings::provider::EmbeddingProvider;
 use crate::embeddings::sidecar::NoteEmbeddingSidecar;
@@ -73,6 +74,12 @@ pub enum NoteEmbeddingStatus {
 /// (`full_note_is_fresh` expects no vector exactly when this is false).
 pub fn note_has_embeddable_text(note: &Note) -> bool {
     !note.title.trim().is_empty() || !note.summary.trim().is_empty() || !note.body.trim().is_empty()
+}
+
+/// Whether the note has text or an image an embedding could describe (an image not yet synced
+/// counts: it will be embedded once it arrives).
+pub fn note_has_embeddable_content(note: &Note, image: &NoteImageExpectation) -> bool {
+    note_has_embeddable_text(note) || !matches!(image, NoteImageExpectation::NotApplicable)
 }
 
 /// The multi-resolution embedding of one note.

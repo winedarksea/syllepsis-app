@@ -30,7 +30,9 @@ use std::time::{Duration, Instant};
 
 use chrono::Utc;
 use serde::Serialize;
-use syllepsis_core::embeddings::{note_embedding_is_stale, Embedding};
+use syllepsis_core::embeddings::{
+    note_embedding_is_stale_in, Embedding, EmbeddingFreshnessContext,
+};
 use syllepsis_core::id::NoteId;
 use syllepsis_core::search::CategoryPrivacyFlags;
 use syllepsis_core::storage::{layout, Book, NoteStore};
@@ -348,6 +350,7 @@ impl LocalAiWorker {
         // never embedded, so they are never pending work.
         let category_privacy =
             CategoryPrivacyFlags::for_book(book).map_err(|error| error.to_string())?;
+        let freshness = EmbeddingFreshnessContext::for_book(book);
         lock_worker_state(&self.shared).note_block_reason = None;
         let mut queued = 0;
         for note in &notes {
@@ -355,7 +358,8 @@ impl LocalAiWorker {
                 break;
             }
             if !category_privacy.note_may_have_search_artifacts(note)
-                || !note_embedding_is_stale(book, note).map_err(|error| error.to_string())?
+                || !note_embedding_is_stale_in(book, note, &freshness)
+                    .map_err(|error| error.to_string())?
             {
                 continue;
             }

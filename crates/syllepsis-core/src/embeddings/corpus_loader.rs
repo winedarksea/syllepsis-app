@@ -8,9 +8,9 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::embeddings::freshness::TextEmbeddingPolicy;
+use crate::embeddings::freshness::EmbeddingFreshnessContext;
 use crate::embeddings::note::{
-    note_has_embeddable_text, AwaitingEmbeddingReason, NoteEmbeddingStatus, NoteVectors,
+    note_has_embeddable_content, AwaitingEmbeddingReason, NoteEmbeddingStatus, NoteVectors,
 };
 use crate::embeddings::repository::configured_model_fingerprint;
 use crate::embeddings::sidecar::{is_retired_schema_error, read_sidecar_for_model_dimensions};
@@ -38,7 +38,7 @@ pub struct LoadedEmbeddingCorpus {
 
 pub fn load_embedding_corpus(book: &Book, notes: &[Note]) -> CoreResult<LoadedEmbeddingCorpus> {
     let expected = configured_model_fingerprint(&book.config.embedding)?;
-    let text_policy = TextEmbeddingPolicy::from_config(&book.config.embedding);
+    let freshness = EmbeddingFreshnessContext::for_book(book);
     let mut coverage = EmbeddingCoverage {
         total_notes: notes.len(),
         ..EmbeddingCoverage::default()
@@ -47,7 +47,7 @@ pub fn load_embedding_corpus(book: &Book, notes: &[Note]) -> CoreResult<LoadedEm
 
     for note in notes {
         let awaiting = |reason| {
-            let status = if note_has_embeddable_text(note) {
+            let status = if note_has_embeddable_content(note, &freshness.image_expectation(note)) {
                 NoteEmbeddingStatus::Awaiting(reason)
             } else {
                 NoteEmbeddingStatus::NoText
@@ -78,12 +78,12 @@ pub fn load_embedding_corpus(book: &Book, notes: &[Note]) -> CoreResult<LoadedEm
             vectors.push(awaiting(AwaitingEmbeddingReason::Incompatible));
             continue;
         }
-        if sidecar.is_fully_fresh(note, &text_policy) {
+        if sidecar.is_fully_fresh(note, &freshness) {
             coverage.fresh_notes += 1;
         } else {
             coverage.stale_notes += 1;
         }
-        vectors.push(NoteVectors::from_sidecar(note, &sidecar, &text_policy));
+        vectors.push(NoteVectors::from_sidecar(note, &sidecar, &freshness.text));
     }
 
     Ok(LoadedEmbeddingCorpus { vectors, coverage })
@@ -134,7 +134,7 @@ mod tests {
         let foreign = NoteEmbeddingSidecar::new(
             &foreign_model,
             fingerprint,
-            &TextEmbeddingPolicy::from_config(&book.config.embedding),
+            &crate::embeddings::TextEmbeddingPolicy::from_config(&book.config.embedding),
             None,
             Some(Embedding::new(vec![1.0; dimensions])),
         );
@@ -178,7 +178,7 @@ mod tests {
         let legacy = NoteEmbeddingSidecar::new(
             &note,
             fingerprint,
-            &TextEmbeddingPolicy::from_config(&book.config.embedding),
+            &crate::embeddings::TextEmbeddingPolicy::from_config(&book.config.embedding),
             None,
             Some(Embedding::new(vec![1.0; dimensions])),
         );

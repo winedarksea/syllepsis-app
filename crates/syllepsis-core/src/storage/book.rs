@@ -3,12 +3,13 @@
 //! (collision backstop), and exposes the create/fork/save operations the command layer calls.
 
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
 
 use crate::config::Config;
+use crate::embeddings::image_source::AssetContentHashCache;
 use crate::error::{CoreError, CoreResult};
 use crate::id::NoteId;
 use crate::markdown::frontmatter::{self, split_frontmatter};
@@ -121,6 +122,8 @@ pub struct Book {
     models_root: Option<PathBuf>,
     /// Collision backstop; interior-mutable so book operations can take `&self`.
     registry: Mutex<IdRegistry>,
+    /// Image content hashes for embedding freshness, kept while files are unchanged.
+    pub asset_content_hashes: Arc<AssetContentHashCache>,
 }
 
 impl Book {
@@ -177,6 +180,7 @@ impl Book {
             open_warning: None,
             models_root: None,
             registry: Mutex::new(IdRegistry::default()),
+            asset_content_hashes: Arc::default(),
         })
     }
 
@@ -220,6 +224,7 @@ impl Book {
             open_warning,
             models_root: None,
             registry: Mutex::new(registry),
+            asset_content_hashes: Arc::default(),
         })
     }
 

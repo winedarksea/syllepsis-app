@@ -77,10 +77,10 @@ fn resample_horizontal(image: &RgbImage, out_width: u32) -> RgbImage {
         let (first, count) = coefficients.bounds[x as usize];
         let weights = &coefficients.weights[x as usize];
         let mut sums = [ROUNDING; 3];
-        for offset in 0..count {
+        for (offset, weight) in weights[..count].iter().enumerate() {
             let pixel = image.get_pixel((first + offset) as u32, y).0;
-            for channel in 0..3 {
-                sums[channel] += i64::from(pixel[channel]) * weights[offset];
+            for (sum, value) in sums.iter_mut().zip(pixel) {
+                *sum += i64::from(value) * weight;
             }
         }
         image::Rgb(sums.map(clip_to_u8))
@@ -93,10 +93,10 @@ fn resample_vertical(image: &RgbImage, out_height: u32) -> RgbImage {
         let (first, count) = coefficients.bounds[y as usize];
         let weights = &coefficients.weights[y as usize];
         let mut sums = [ROUNDING; 3];
-        for offset in 0..count {
+        for (offset, weight) in weights[..count].iter().enumerate() {
             let pixel = image.get_pixel(x, (first + offset) as u32).0;
-            for channel in 0..3 {
-                sums[channel] += i64::from(pixel[channel]) * weights[offset];
+            for (sum, value) in sums.iter_mut().zip(pixel) {
+                *sum += i64::from(value) * weight;
             }
         }
         image::Rgb(sums.map(clip_to_u8))

@@ -13,8 +13,6 @@ use std::sync::LazyLock;
 use crate::app::dto::NoteDto;
 use crate::app::search::category_privacy_flags;
 use crate::crdt::CrdtBackend as _;
-use crate::embeddings::repository::configured_model_fingerprint;
-use crate::embeddings::{read_sidecar, StoredEmbedding};
 use crate::error::{CoreError, CoreResult};
 use crate::id::NoteId;
 use crate::markdown::dialect;
@@ -34,6 +32,7 @@ mod body_rewrite_guards;
 mod book_stats;
 mod category_maintenance;
 pub(crate) mod crdt_sidecar;
+mod embedding_details;
 mod merge_commit;
 mod merge_draft;
 mod merge_privacy;
@@ -52,6 +51,7 @@ use category_maintenance::{
     hydrate_categories_from_note_metadata,
 };
 pub use category_maintenance::{create_category, delete_category};
+pub use embedding_details::{note_embedding_details, NoteEmbeddingDetails};
 pub use merge_commit::{commit_merge, merge_notes, MergeCommitRequest, MergeNotesResult};
 pub(crate) use merge_draft::distinct_source_ids;
 pub use merge_draft::{prepare_merge, MergeDraft, MergeNotesRequest, SuccessorRepoint};
@@ -104,16 +104,6 @@ pub struct NoteTokenCount {
     pub count: usize,
     pub method: NoteTokenCountMethod,
     pub warning: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct NoteEmbeddingDetails {
-    pub status: String,
-    pub generated_at_unix_ms: Option<i64>,
-    pub model_id: Option<String>,
-    pub dimensions: Option<usize>,
-    pub summary_vector: Option<Vec<f32>>,
-    pub full_note_vector: Option<Vec<f32>>,
 }
 
 pub fn note_matches_visibility(note: &Note, visibility: NoteVisibility) -> bool {
@@ -437,63 +427,6 @@ pub fn note_token_count_from_shared_tokenizer(
         method: NoteTokenCountMethod::SharedTokenizer,
         warning: count > max_document_tokens,
     }
-}
-
-pub fn note_embedding_details(book: &Book, id: &str) -> CoreResult<NoteEmbeddingDetails> {
-    let note_id = NoteId::parse(id)?;
-    let note = book.store.read_note(&note_id)?;
-    let expected = configured_model_fingerprint(&book.config.embedding)?;
-    let path = layout::embedding_sidecar_path(&book.root, &note.id);
-    let sidecar = match read_sidecar(&path) {
-        Ok(sidecar) => sidecar,
-        Err(CoreError::Io(error)) if error.kind() == std::io::ErrorKind::NotFound => {
-            return Ok(NoteEmbeddingDetails {
-                status: "missing".to_string(),
-                generated_at_unix_ms: None,
-                model_id: Some(expected.model_id),
-                dimensions: Some(expected.dimensions),
-                summary_vector: None,
-                full_note_vector: None,
-            });
-        }
-        Err(error) => {
-            let status = if crate::embeddings::sidecar::is_retired_schema_error(&error) {
-                "incompatible".to_string()
-            } else {
-                format!("unreadable: {error}")
-            };
-            return Ok(NoteEmbeddingDetails {
-                status,
-                generated_at_unix_ms: None,
-                model_id: Some(expected.model_id),
-                dimensions: Some(expected.dimensions),
-                summary_vector: None,
-                full_note_vector: None,
-            });
-        }
-    };
-    let status = if sidecar.note_ulid != note.id.ulid() || !sidecar.is_compatible_with(&expected) {
-        "incompatible"
-    } else if !sidecar.is_fully_fresh(
-        &note,
-        &crate::embeddings::freshness::TextEmbeddingPolicy::from_config(&book.config.embedding),
-    ) {
-        "stale"
-    } else {
-        "fresh"
-    };
-    Ok(NoteEmbeddingDetails {
-        status: status.to_string(),
-        generated_at_unix_ms: Some(sidecar.generated_at_unix_ms),
-        model_id: Some(sidecar.model.model_id),
-        dimensions: Some(sidecar.model.dimensions),
-        summary_vector: sidecar.summary.as_ref().map(stored_vector),
-        full_note_vector: sidecar.full_note.as_ref().map(stored_vector),
-    })
-}
-
-fn stored_vector(stored: &StoredEmbedding) -> Vec<f32> {
-    stored.vector.0.clone()
 }
 
 /// Validate and import an image into the book's tracked `assets/` directory, returning the

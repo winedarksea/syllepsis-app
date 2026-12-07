@@ -5,13 +5,17 @@
 use sha2::Digest;
 
 use crate::config::EmbeddingConfig;
-use crate::embeddings::freshness::TextEmbeddingPolicy;
+use crate::embeddings::freshness::EmbeddingFreshnessContext;
+use crate::embeddings::image_input::ImageInput;
+use crate::embeddings::image_source::{image_source_hash, NoteImageExpectation};
 use crate::embeddings::passage_set::build_passage_set;
 use crate::embeddings::sidecar::{
     read_sidecar_for_model_dimensions, write_sidecar_atomic, EmbeddingModelFingerprint,
     NoteEmbeddingSidecar, INPUT_POLICY_VERSION,
 };
+use crate::embeddings::sidecar_images::StoredImageEmbedding;
 use crate::embeddings::EmbeddingProvider;
+use crate::embeddings::ImageEmbeddingOutcome;
 use crate::error::{CoreError, CoreResult};
 use crate::model::Note;
 use crate::onnx::manifest::{self, Quantization};
@@ -61,7 +65,8 @@ pub fn generate_note_sidecar(
             expected.dimensions
         )));
     }
-    let text_policy = TextEmbeddingPolicy::from_config(&book.config.embedding);
+    let freshness = EmbeddingFreshnessContext::for_book(book);
+    let text_policy = &freshness.text;
     let path = layout::embedding_sidecar_path(&book.root, &note.id);
     if !stored_note_permits_sidecar(book, note)? {
         remove_sidecar_if_present(&path)?;
@@ -77,7 +82,7 @@ pub fn generate_note_sidecar(
         _ => provider.embed_note_summary(note)?,
     };
     let full_note = match existing.as_ref() {
-        Some(sidecar) if sidecar.full_note_is_fresh(note, &text_policy) => sidecar
+        Some(sidecar) if sidecar.full_note_is_fresh(note, text_policy) => sidecar
             .full_note
             .as_ref()
             .map(|stored| stored.vector.clone()),
@@ -92,6 +97,12 @@ pub fn generate_note_sidecar(
             .as_ref()
             .and_then(|sidecar| sidecar.passage_set.as_ref()),
     )?;
+    let image = note_image_embedding(
+        provider,
+        &freshness,
+        note,
+        existing.as_ref().and_then(|sidecar| sidecar.image.as_ref()),
+    )?;
     // Embedding is slow; the note may have been locked or excluded while it ran. Re-check just
     // before writing, and again after: a lock that saved the note and purged the sidecar between
     // the two would otherwise be undone by this write.
@@ -100,14 +111,59 @@ pub fn generate_note_sidecar(
         return Ok(None);
     }
     // Passages live in the same file, so every gate above and below covers them too.
-    let sidecar = NoteEmbeddingSidecar::new(note, expected, &text_policy, summary, full_note)
-        .with_passage_set(passage_set);
+    let sidecar = NoteEmbeddingSidecar::new(note, expected, text_policy, summary, full_note)
+        .with_passage_set(passage_set)
+        .with_image(image);
     write_sidecar_atomic(&path, &sidecar)?;
     if !stored_note_permits_sidecar(book, note)? {
         remove_sidecar_if_present(&path)?;
         return Ok(None);
     }
     Ok(Some(sidecar))
+}
+
+/// The image part to store: a fresh stored part is reused, otherwise the image is embedded. Its
+/// source hash is taken from the bytes actually embedded, so a file replaced mid-job is judged
+/// by what the vector describes. An image not on disk keeps a stored part of the same asset.
+fn note_image_embedding(
+    provider: &dyn EmbeddingProvider,
+    freshness: &EmbeddingFreshnessContext,
+    note: &Note,
+    existing: Option<&StoredImageEmbedding>,
+) -> CoreResult<Option<StoredImageEmbedding>> {
+    let keep_if_same_asset = |asset_uuid: &str| {
+        existing
+            .filter(|stored| stored.asset_uuid == asset_uuid)
+            .cloned()
+    };
+    let source = match freshness.image_expectation(note) {
+        NoteImageExpectation::NotApplicable => return Ok(None),
+        NoteImageExpectation::Unavailable { asset_uuid } => {
+            return Ok(keep_if_same_asset(&asset_uuid))
+        }
+        NoteImageExpectation::Available(source) => source,
+    };
+    if let Some(stored) = existing.filter(|stored| stored.source_hash == source.source_hash) {
+        return Ok(Some(stored.clone()));
+    }
+    let bytes = match std::fs::read(&source.path) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(keep_if_same_asset(&source.asset_uuid))
+        }
+        Err(error) => return Err(error.into()),
+    };
+    let config = freshness.images.config();
+    let image = ImageInput::from_bytes(bytes);
+    let source_hash = image_source_hash(&image.content_sha256, config);
+    Ok(Some(match provider.embed_image(&image, config)? {
+        ImageEmbeddingOutcome::Embedded(vector) => {
+            StoredImageEmbedding::vector(&source.asset_uuid, source_hash, vector)
+        }
+        ImageEmbeddingOutcome::Unembeddable(reason) => {
+            StoredImageEmbedding::unembeddable(&source.asset_uuid, source_hash, &reason)
+        }
+    }))
 }
 
 fn read_stored_note(book: &Book, note: &Note) -> CoreResult<Option<Note>> {
@@ -133,7 +189,7 @@ fn remove_sidecar_if_present(path: &std::path::Path) -> CoreResult<()> {
 
 pub fn stale_or_missing_note_ids(book: &Book, notes: &[Note]) -> CoreResult<Vec<String>> {
     let expected = configured_model_fingerprint(&book.config.embedding)?;
-    let text_policy = TextEmbeddingPolicy::from_config(&book.config.embedding);
+    let freshness = EmbeddingFreshnessContext::for_book(book);
     let category_privacy = CategoryPrivacyFlags::for_book(book)?;
     Ok(notes
         .iter()
@@ -144,20 +200,29 @@ pub fn stale_or_missing_note_ids(book: &Book, notes: &[Note]) -> CoreResult<Vec<
             let Ok(sidecar) = read_sidecar_for_model_dimensions(&path, expected.dimensions) else {
                 return true;
             };
-            !sidecar.is_compatible_with(&expected) || !sidecar.is_fully_fresh(note, &text_policy)
+            !sidecar.is_compatible_with(&expected) || !sidecar.is_fully_fresh(note, &freshness)
         })
         .map(|note| note.id.to_string())
         .collect())
 }
 
 pub fn note_embedding_is_stale(book: &Book, note: &Note) -> CoreResult<bool> {
+    note_embedding_is_stale_in(book, note, &EmbeddingFreshnessContext::for_book(book))
+}
+
+/// [`note_embedding_is_stale`] for a sweep over many notes: one context means one asset-registry
+/// scan for the whole sweep instead of one per image note.
+pub fn note_embedding_is_stale_in(
+    book: &Book,
+    note: &Note,
+    freshness: &EmbeddingFreshnessContext,
+) -> CoreResult<bool> {
     let expected = configured_model_fingerprint(&book.config.embedding)?;
     let path = layout::embedding_sidecar_path(&book.root, &note.id);
     let Ok(sidecar) = read_sidecar_for_model_dimensions(&path, expected.dimensions) else {
         return Ok(true);
     };
-    let text_policy = TextEmbeddingPolicy::from_config(&book.config.embedding);
-    Ok(!sidecar.is_compatible_with(&expected) || !sidecar.is_fully_fresh(note, &text_policy))
+    Ok(!sidecar.is_compatible_with(&expected) || !sidecar.is_fully_fresh(note, freshness))
 }
 
 /// Deterministic preference used when two devices generated the same note's sidecar concurrently.
@@ -175,13 +240,14 @@ pub fn sidecar_preference_rank(book: &Book, bytes: &[u8]) -> (bool, u8, i64, Str
             .into_iter()
             .find(|note| note.id.ulid() == sidecar.note_ulid)
     });
-    let text_policy = TextEmbeddingPolicy::from_config(&book.config.embedding);
+    let freshness = EmbeddingFreshnessContext::for_book(book);
     let fresh_fields = note
         .as_ref()
         .map(|note| {
             u8::from(sidecar.summary_is_fresh(note))
-                + u8::from(sidecar.full_note_is_fresh(note, &text_policy))
-                + u8::from(sidecar.passage_set_is_fresh(note, &text_policy.passages))
+                + u8::from(sidecar.full_note_is_fresh(note, &freshness.text))
+                + u8::from(sidecar.passage_set_is_fresh(note, &freshness.text.passages))
+                + u8::from(sidecar.image_is_fresh(&freshness.image_expectation(note)))
         })
         .unwrap_or(0);
     (
@@ -209,6 +275,7 @@ pub(crate) fn write_test_sidecars(book: &Book, notes: &[Note]) {
 
     let fingerprint = configured_model_fingerprint(&book.config.embedding).unwrap();
     let provider = HashingEmbedder::new(fingerprint.dimensions);
+    let freshness = EmbeddingFreshnessContext::for_book(book);
     for note in notes {
         let (summary, full_note) = provider.embed_note_fields(note).unwrap();
         let passage_set = build_passage_set(
@@ -222,11 +289,12 @@ pub(crate) fn write_test_sidecars(book: &Book, notes: &[Note]) {
         let sidecar = NoteEmbeddingSidecar::new(
             note,
             fingerprint.clone(),
-            &TextEmbeddingPolicy::from_config(&book.config.embedding),
+            &freshness.text,
             summary,
             full_note,
         )
-        .with_passage_set(passage_set);
+        .with_passage_set(passage_set)
+        .with_image(note_image_embedding(&provider, &freshness, note, None).unwrap());
         write_sidecar_atomic(
             &layout::embedding_sidecar_path(&book.root, &note.id),
             &sidecar,
@@ -238,6 +306,10 @@ pub(crate) fn write_test_sidecars(book: &Book, notes: &[Note]) {
 #[cfg(test)]
 #[path = "repository_tests_privacy.rs"]
 mod privacy_tests;
+
+#[cfg(test)]
+#[path = "repository_image_tests.rs"]
+mod image_tests;
 
 #[cfg(test)]
 mod tests {
