@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, configure, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BookConfig, NotesChangedExternally } from '../types';
 
@@ -18,6 +18,10 @@ vi.mock('@tauri-apps/api/event', () => ({
   }),
 }));
 vi.mock('../lib/api', () => ({ api: mocks }));
+
+// The first test pays SettingsView's cold render; under a loaded full-suite run its promise-driven
+// updates have exceeded the 1 s default waitFor window (observed flake), so allow more time here.
+configure({ asyncUtilTimeout: 4000 });
 
 import { StaleConfigError, UnparseableConfigError, toConfigUpdateError } from '../lib/configUpdateErrors';
 import { useStore } from '../lib/store';
