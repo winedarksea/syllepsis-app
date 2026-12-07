@@ -4,7 +4,7 @@
 //! The source hash covers the image's *content* (not its path or mtime), so another device that
 //! syncs the same bytes finds the stored vector fresh, plus every setting that shapes the encoder
 //! input. Hashing an image costs a full read, so [`AssetContentHashCache`] (one per open book)
-//! keeps each asset's hash until its length or mtime changes.
+//! keeps each asset's hash until the file's change marker moves.
 //!
 //! A note whose asset is not on disk yet (still syncing, or the registry cannot be read) is
 //! [`NoteImageExpectation::Unavailable`]: nothing is queued for it and a stored vector of the same
@@ -23,20 +23,50 @@ use crate::model::{Note, ObjectType};
 use crate::sync::AssetRegistry;
 
 /// Bump when image preprocessing changes what the encoder sees for the same bytes and settings
-/// (resampler, SVG renderer or its sandbox, alpha compositing): every image vector re-embeds.
-pub const IMAGE_PREPROCESS_POLICY_VERSION: &str = "gemma4-pillow-bicubic-v1+resvg-target-size-v1";
+/// (resampler, SVG renderer or its sandbox, alpha compositing) or which formats decode (the
+/// `image` crate features in Cargo.toml): every image vector and stored "undecodable" verdict is
+/// then judged again.
+pub const IMAGE_PREPROCESS_POLICY_VERSION: &str =
+    "gemma4-pillow-bicubic-v1+resvg-target-size-v1+decoders-png-jpeg-gif-webp";
 
 /// Read buffer for streaming an asset through SHA-256.
 const HASH_READ_BUFFER_BYTES: usize = 64 * 1024;
 
+/// What says a file may have changed. Length and mtime alone miss a same-length rewrite that
+/// restores the old mtime (`rsync -t`, `cp -p`, sync clients); on unix the inode change time,
+/// which no tool can set back, and the inode (atomic replace) close that gap.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct CachedAssetHash {
+struct FileChangeMarker {
     length: u64,
     modified: SystemTime,
+    #[cfg(unix)]
+    inode_change: (i64, i64),
+    #[cfg(unix)]
+    inode: u64,
+}
+
+impl FileChangeMarker {
+    fn of(metadata: &std::fs::Metadata) -> std::io::Result<FileChangeMarker> {
+        #[cfg(unix)]
+        use std::os::unix::fs::MetadataExt;
+        Ok(FileChangeMarker {
+            length: metadata.len(),
+            modified: metadata.modified()?,
+            #[cfg(unix)]
+            inode_change: (metadata.ctime(), metadata.ctime_nsec()),
+            #[cfg(unix)]
+            inode: metadata.ino(),
+        })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct CachedAssetHash {
+    marker: FileChangeMarker,
     content_sha256: [u8; 32],
 }
 
-/// Content hashes of a book's assets, reused while a file's length and mtime are unchanged.
+/// Content hashes of a book's assets, reused while a file's [`FileChangeMarker`] is unchanged.
 #[derive(Debug, Default)]
 pub struct AssetContentHashCache {
     entries: Mutex<HashMap<PathBuf, CachedAssetHash>>,
@@ -44,14 +74,13 @@ pub struct AssetContentHashCache {
 
 impl AssetContentHashCache {
     pub fn content_sha256(&self, path: &Path) -> std::io::Result<[u8; 32]> {
-        let metadata = std::fs::metadata(path)?;
-        let (length, modified) = (metadata.len(), metadata.modified()?);
+        let marker = FileChangeMarker::of(&std::fs::metadata(path)?)?;
         let cached = self
             .entries
             .lock()
             .ok()
             .and_then(|entries| entries.get(path).copied());
-        if let Some(hit) = cached.filter(|hit| hit.length == length && hit.modified == modified) {
+        if let Some(hit) = cached.filter(|hit| hit.marker == marker) {
             return Ok(hit.content_sha256);
         }
         let content_sha256 = stream_sha256(path)?;
@@ -59,8 +88,7 @@ impl AssetContentHashCache {
             entries.insert(
                 path.to_path_buf(),
                 CachedAssetHash {
-                    length,
-                    modified,
+                    marker,
                     content_sha256,
                 },
             );

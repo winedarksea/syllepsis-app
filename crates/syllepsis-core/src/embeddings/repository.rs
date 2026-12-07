@@ -144,7 +144,12 @@ fn note_image_embedding(
         NoteImageExpectation::Available(source) => source,
     };
     if let Some(stored) = existing.filter(|stored| stored.source_hash == source.source_hash) {
-        return Ok(Some(stored.clone()));
+        // Same bytes under a new asset (re-imported, say): re-key the part to the current asset,
+        // or it would be dropped as another asset's while the current one is still syncing.
+        return Ok(Some(StoredImageEmbedding {
+            asset_uuid: source.asset_uuid.clone(),
+            ..stored.clone()
+        }));
     }
     let bytes = match std::fs::read(&source.path) {
         Ok(bytes) => bytes,

@@ -186,3 +186,61 @@ fn a_sweep_shares_one_freshness_context() {
         vec![blue.id.to_string()]
     );
 }
+
+#[test]
+fn identical_bytes_under_a_new_asset_re_key_the_reused_part() {
+    let (_dir, book) = book();
+    let (note, _) = picture_note(&book, RED, 64, 48);
+    let (twin, twin_path) = picture_note(&book, RED, 64, 48);
+    let provider = ImageCountingProvider::new();
+    let stored = generate(&book, &provider, &note).image.unwrap();
+
+    // The twin's sidecar starts as a copy of the first note's (same bytes, different asset).
+    let copied = NoteEmbeddingSidecar {
+        note_ulid: twin.id.ulid().to_string(),
+        ..read_sidecar_for_model_dimensions(
+            &layout::embedding_sidecar_path(&book.root, &note.id),
+            DIMENSIONS,
+        )
+        .unwrap()
+    };
+    write_sidecar_atomic(
+        &layout::embedding_sidecar_path(&book.root, &twin.id),
+        &copied,
+    )
+    .unwrap();
+    let reused = generate(&book, &provider, &twin).image.unwrap();
+    assert_eq!(provider.calls(), 1, "same bytes and settings: reused");
+    assert_eq!(reused.asset_uuid, twin.asset.as_ref().unwrap().uuid);
+    assert_eq!(reused.source_hash, stored.source_hash);
+
+    // While the twin's bytes are away, the re-keyed part is kept.
+    std::fs::remove_file(&twin_path).unwrap();
+    assert!(!note_embedding_is_stale(&book, &twin).unwrap());
+}
+
+#[test]
+fn a_since_excluded_picture_keeps_no_image_vector() {
+    // Pictures cannot be PIN-locked; exclusion from search is their privacy gate.
+    let (_dir, book) = book();
+    let (snapshot, _) = picture_note(&book, RED, 64, 48);
+    let provider = ImageCountingProvider::new();
+    assert!(generate(&book, &provider, &snapshot).image.is_some());
+
+    let mut excluded = snapshot.clone();
+    excluded.metadata.lifecycle.exclude_from_search = true;
+    book.save_note(&excluded).unwrap();
+    // A job queued before the exclusion re-runs with the old snapshot: nothing may be kept.
+    assert!(generate_note_sidecar(&book, &provider, &snapshot)
+        .unwrap()
+        .is_none());
+    assert!(!layout::embedding_sidecar_path(&book.root, &snapshot.id).exists());
+    assert_eq!(
+        provider.calls(),
+        1,
+        "an excluded picture is not even embedded"
+    );
+    assert!(stale_or_missing_note_ids(&book, &[excluded])
+        .unwrap()
+        .is_empty());
+}

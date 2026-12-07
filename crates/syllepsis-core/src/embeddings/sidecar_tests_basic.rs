@@ -137,3 +137,33 @@ fn image_section_bounds_are_enforced() {
     )));
     assert!(encode(&wrong_width).is_err());
 }
+
+#[test]
+fn corrupt_image_sections_are_rejected_on_decode() {
+    let image = StoredImageEmbedding::unembeddable(ASSET, HASH, "reason");
+    let good = encode(&text_only_sidecar().with_image(Some(image))).unwrap();
+    // The image section is the tail: marker, uuid length + bytes, hash, tag, reason length + bytes.
+    let section_start = good.len() - (1 + 4 + ASSET.len() + 32 + 1 + 4 + "reason".len());
+    let uuid_length_at = section_start + 1;
+    let tag_at = uuid_length_at + 4 + ASSET.len() + 32;
+    let reason_length_at = tag_at + 1;
+    let corrupt = |at: usize, bytes: &[u8]| {
+        let mut copy = good.clone();
+        copy[at..at + bytes.len()].copy_from_slice(bytes);
+        copy
+    };
+    assert!(decode(&good).is_ok());
+    assert!(
+        decode(&corrupt(uuid_length_at, &65u32.to_le_bytes())).is_err(),
+        "uuid too long"
+    );
+    assert!(
+        decode(&corrupt(tag_at, &[7])).is_err(),
+        "unknown outcome tag"
+    );
+    assert!(
+        decode(&corrupt(reason_length_at, &1025u32.to_le_bytes())).is_err(),
+        "reason too long"
+    );
+    assert!(decode(&good[..good.len() - 2]).is_err(), "truncated reason");
+}

@@ -105,3 +105,24 @@ fn the_source_hash_follows_content_and_budget_not_location() {
     );
     let _ = note;
 }
+
+#[cfg(unix)]
+#[test]
+fn a_same_length_rewrite_with_its_old_mtime_is_rehashed() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("picture.bin");
+    std::fs::write(&path, b"first bytes").unwrap();
+    let original_mtime = std::fs::metadata(&path).unwrap().modified().unwrap();
+    let cache = AssetContentHashCache::default();
+    let before = cache.content_sha256(&path).unwrap();
+
+    // What `rsync -t` or `cp -p` does: new content, same length, mtime put back.
+    std::fs::write(&path, b"other bytes").unwrap();
+    std::fs::File::options()
+        .write(true)
+        .open(&path)
+        .unwrap()
+        .set_modified(original_mtime)
+        .unwrap();
+    assert_ne!(cache.content_sha256(&path).unwrap(), before);
+}
