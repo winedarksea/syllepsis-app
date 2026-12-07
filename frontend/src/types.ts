@@ -1185,6 +1185,8 @@ export interface SyncReport {
   deferred: { path: string; reason: 'LocalEditDuringPass' | 'RemoteChangedSinceListing' }[];
   /** Cloud-index fragments that could not be read; their files were downloaded instead. */
   unreadable_index_fragments: { path: string; reason: string }[];
+  /** Book paths left out of the pass: symlinks whose target is outside the book root. */
+  skipped_paths: { path: string; reason: 'SymlinkLeavesBookRoot' }[];
 }
 
 /** Payload of the `cloud-sync-finished` event (a backgrounded "Sync now" completing). */

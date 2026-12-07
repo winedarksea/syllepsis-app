@@ -21,6 +21,7 @@ use crate::sync::folder_remote_files::{
     delete_folder_file_if_unchanged, folder_file_fingerprint, folder_fingerprint_from_metadata,
     put_folder_file_if_unchanged,
 };
+use crate::sync::is_git_metadata_path;
 use crate::sync::paths::contained_join;
 use crate::sync::provider::{
     DeleteOutcome, PutOutcome, RemoteEntry, RemoteExpectation, RemoteFingerprint, RemoteListing,
@@ -183,7 +184,9 @@ fn mtime_key(metadata: &fs::Metadata) -> Option<(u64, u32)> {
 /// whose `(mtime, size)` haven't changed since it was last hashed. A missing root is an error (see
 /// [`walk_files_without_cycles`]), never an empty listing.
 fn collect(root: &Path, out: &mut Vec<RemoteEntry>, cache: &mut RevisionCache) -> CoreResult<()> {
-    for file in walk_files_without_cycles(root, |rel| rel == REVISION_CACHE_DIR)? {
+    // Git metadata is never synced (`is_local_only`), so don't hash a remote repository's objects.
+    let skip_directory = |rel: &str| rel == REVISION_CACHE_DIR || is_git_metadata_path(rel);
+    for file in walk_files_without_cycles(root, skip_directory)? {
         let rel_posix = file.relative_posix_path;
         let metadata = fs::metadata(&file.absolute_path)?;
         let size = metadata.len();

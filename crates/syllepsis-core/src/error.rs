@@ -81,6 +81,18 @@ pub enum CoreError {
     /// the operation was refused rather than overwrite the newer text. Re-read and retry.
     #[error("conflict: {0}")]
     Conflict(String),
+
+    /// A mounted-folder sync target overlaps the book (same folder, inside it, or containing it).
+    #[error(
+        "sync error: the sync folder {} {overlap} ({}); choose a folder outside the book",
+        remote_root.display(),
+        book_root.display()
+    )]
+    SyncFolderOverlapsBook {
+        overlap: crate::sync::SyncFolderOverlap,
+        remote_root: std::path::PathBuf,
+        book_root: std::path::PathBuf,
+    },
 }
 
 impl CoreError {

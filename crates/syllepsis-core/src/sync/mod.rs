@@ -18,6 +18,7 @@ mod assets;
 mod cloud_index;
 mod engine;
 mod folder_remote_files;
+mod folder_root_guard;
 #[cfg(test)]
 mod indexed_local_folder;
 mod local_folder;
@@ -43,6 +44,7 @@ pub use cloud_index::{
 pub use engine::deferral::{DeferralReason, DeferredSyncPath};
 pub use engine::local_apply_gate::{LocalApplyGate, NoLocalApplyGate};
 pub use engine::{SyncEngine, SyncReport};
+pub use folder_root_guard::{refuse_sync_folder_overlapping_book, SyncFolderOverlap};
 pub use local_folder::{content_revision, LocalFolderSync};
 pub use managed::{
     BookManifest, ManagedCloudReport, ManagedCloudSyncEngine, ManagedCloudSyncState,
@@ -63,6 +65,7 @@ pub use trash::{
     list_sync_trash_entries, move_to_sync_trash, purge_expired_sync_trash, sync_trash_dir,
     SyncTrashEntry, SYNC_TRASH_DIR,
 };
+pub use walk::{SkippedSyncPath, SkippedSyncPathReason};
 
 use std::path::Path;
 
@@ -116,12 +119,25 @@ pub fn sidecar_rel_path(note_path: &str) -> Option<String> {
     ))
 }
 
-/// True if a book-relative path is device-local bookkeeping, ephemeral cache data, or OS metadata
-/// that must never be synced.
+/// The name of a git repository's metadata: a directory in a normal checkout, a file pointing
+/// elsewhere in a worktree or submodule.
+pub const GIT_METADATA_NAME: &str = ".git";
+
+/// True if any component of a POSIX path is git metadata (see [`GIT_METADATA_NAME`]). Git owns
+/// these files; syncing them would copy (or overwrite) another tool's repository state.
+pub fn is_git_metadata_path(path: &str) -> bool {
+    path.split('/')
+        .any(|component| component == GIT_METADATA_NAME)
+}
+
+/// True if a book-relative path is device-local bookkeeping, ephemeral cache data, git metadata,
+/// or OS metadata that must never be synced. Applied to both sides, so an excluded path is never
+/// planned: a local copy is never pushed or deleted, a remote copy never pulled or deleted.
 pub fn is_local_only(path: &str) -> bool {
     let first = path.split('/').next().unwrap_or("");
     first == layout::SYNC_DIR
         || first == layout::DERIVED_DIR
+        || is_git_metadata_path(path)
         || path.split('/').any(|component| component == ".DS_Store")
         // Crash leftovers from `storage::write_atomic`'s temp-then-rename: never real content.
         || path
@@ -175,6 +191,17 @@ mod tests {
         assert!(is_local_only(".DS_Store"));
         assert!(is_local_only("_categories/.DS_Store"));
         assert!(!is_local_only("_categories/real.md"));
+    }
+
+    #[test]
+    fn git_metadata_is_local_only_at_any_depth() {
+        assert!(is_local_only(".git/HEAD"));
+        assert!(is_local_only(".git"));
+        assert!(is_local_only("vendor/submodule/.git"));
+        assert!(is_local_only("vendor/submodule/.git/config"));
+        assert!(!is_local_only(".gitignore"));
+        assert!(!is_local_only("notes/.gitkeep"));
+        assert!(!is_local_only("my.git/notes.md"));
     }
 
     #[test]

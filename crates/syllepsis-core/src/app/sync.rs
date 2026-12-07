@@ -42,13 +42,14 @@ pub fn sync_status(book: &Book) -> CoreResult<SyncStatusDto> {
 
 /// Run one sync pass against a local/mounted folder at `remote_path` (a cloud-drive mount, an
 /// external disk, or a plain directory). Refreshes the note store afterward so pulled notes are
-/// immediately visible.
+/// immediately visible. A folder that is the book, lies inside it, or contains it is refused.
 pub fn sync_to_local_folder(book: &Book, remote_path: &str) -> CoreResult<SyncReport> {
     if !book.config.sync.enabled {
         return Err(CoreError::Sync(
             "sync is disabled in this book's config".into(),
         ));
     }
+    sync::refuse_sync_folder_overlapping_book(&book.root, std::path::Path::new(remote_path))?;
     let provider = Box::new(LocalFolderSync::open(remote_path)?);
     let actor = sync::actor_id_for(&book.root)?;
     let report = SyncEngine::new(book.root.clone(), provider, actor, &book.config.sync).sync()?;
@@ -96,6 +97,22 @@ mod tests {
         let report = sync_to_local_folder(&b, remote).unwrap();
         assert!(report.pulled.iter().any(|p| p.ends_with(".md")));
         assert_eq!(b.store.read_note(&note.id).unwrap().body, "panel");
+    }
+
+    #[test]
+    fn a_sync_folder_overlapping_the_book_is_refused_before_any_write() {
+        let dir = tempfile::tempdir().unwrap();
+        let book = book_at(dir.path().join("b"));
+        let inside = book.root.join("mirror");
+        std::fs::create_dir_all(&inside).unwrap();
+        for remote in [&book.root, &inside, &dir.path().to_path_buf()] {
+            let err = sync_to_local_folder(&book, remote.to_str().unwrap()).unwrap_err();
+            assert!(
+                matches!(err, CoreError::SyncFolderOverlapsBook { .. }),
+                "{err}"
+            );
+        }
+        assert_eq!(std::fs::read_dir(&inside).unwrap().count(), 0);
     }
 
     #[test]

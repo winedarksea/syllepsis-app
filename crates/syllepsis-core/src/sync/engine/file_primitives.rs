@@ -13,11 +13,28 @@ use crate::storage::atomic::write_atomic;
 use crate::sync::local_folder::content_revision;
 use crate::sync::paths::contained_join;
 use crate::sync::state::SyncState;
-use crate::sync::walk::walk_files_without_cycles;
+use crate::sync::walk::{walk_book_files_contained, SkippedSyncPath};
 use crate::sync::{
     is_containable_segment, is_embedding_sidecar, is_local_only, is_note_md, is_sidecar,
     sidecar_rel_path,
 };
+
+/// The local side of a pass: each syncable file's content hash, and the book paths left out
+/// because they are symlinks leaving the book root.
+pub(super) struct LocalFingerprints {
+    pub fingerprints: BTreeMap<String, String>,
+    pub skipped_paths: Vec<SkippedSyncPath>,
+}
+
+/// True if `path` is a skipped path or lies beneath one.
+pub(super) fn is_under_skipped_path(path: &str, skipped_paths: &[SkippedSyncPath]) -> bool {
+    skipped_paths.iter().any(|skipped| {
+        path == skipped.path
+            || path
+                .strip_prefix(skipped.path.as_str())
+                .is_some_and(|rest| rest.starts_with('/'))
+    })
+}
 
 /// What happened to a note's sidecar when the note was put.
 pub(super) enum SidecarPut {
@@ -187,40 +204,52 @@ impl SyncEngine {
     }
 
     /// All syncable local files: every file under the book except device-local bookkeeping
-    /// (`_sync/`), ephemeral caches (`_derived/`), and the CRDT sidecars (`_crdt/`, handled with
-    /// their notes), each mapped to its content hash.
+    /// (`_sync/`), ephemeral caches (`_derived/`), git metadata, and the CRDT sidecars (`_crdt/`,
+    /// handled with their notes), each mapped to its content hash. Symlinks leaving the book root
+    /// are not followed; they come back in `skipped_paths`.
     ///
     /// **Invariant**: this must include *every* on-disk file that isn't excluded above,
     /// parseable or not — hashed as raw bytes, never opened/parsed. `plan()` treats a path's
     /// absence here as "deleted locally", so an unparseable note dropping out of this map would
     /// make sync delete it on the remote. A corrupt note must still show up as present, just
     /// unmergeable ([`merge_note`](Self::merge_note) and [`reconcile_sidecars`](Self::reconcile_sidecars)
-    /// handle that by falling back to conflict resolution or skipping, never by omission).
-    pub(super) fn local_fingerprints(&self) -> CoreResult<BTreeMap<String, String>> {
-        let mut map = BTreeMap::new();
-        for rel in self.walk_files()? {
+    /// handle that by falling back to conflict resolution or skipping, never by omission). Paths
+    /// under a skipped link are absent here, so `sync()` drops them from the remote side too.
+    pub(super) fn local_fingerprints(&self) -> CoreResult<LocalFingerprints> {
+        let listing = self.walk_book()?;
+        let mut fingerprints = BTreeMap::new();
+        for file in listing.files {
+            let rel = file.relative_posix_path;
             if is_local_only(&rel) || is_sidecar(&rel) {
                 continue;
             }
             if !self.sync_embedding_sidecars && is_embedding_sidecar(&rel) {
                 continue;
             }
-            map.insert(
-                rel.clone(),
-                content_revision(&std::fs::read(self.full_contained(&rel)?)?),
-            );
+            let hash = content_revision(&std::fs::read(self.full_contained(&rel)?)?);
+            fingerprints.insert(rel, hash);
         }
-        Ok(map)
+        Ok(LocalFingerprints {
+            fingerprints,
+            skipped_paths: listing.skipped_paths,
+        })
     }
 
     /// Every file under the book root as a book-relative POSIX path, skipping device-local dirs
-    /// (`_sync/`, `_derived/` — the latter holds the sync trash). Cycle-safe, and a missing book
-    /// root is an error: an empty listing would read as "every note was deleted locally".
+    /// (`_sync/`, `_derived/` — the latter holds the sync trash) and links leaving the book.
+    /// Cycle-safe, and a missing book root is an error: an empty listing would read as "every note
+    /// was deleted locally".
     pub(super) fn walk_files(&self) -> CoreResult<Vec<String>> {
-        Ok(walk_files_without_cycles(&self.book_root, is_local_only)?
+        Ok(self
+            .walk_book()?
+            .files
             .into_iter()
             .map(|file| file.relative_posix_path)
             .collect())
+    }
+
+    fn walk_book(&self) -> CoreResult<crate::sync::walk::ContainedBookListing> {
+        walk_book_files_contained(&self.book_root, is_local_only)
     }
 
     /// Strictly resolve a book-relative POSIX path under the book root, refusing (with an error)

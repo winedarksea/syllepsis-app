@@ -151,3 +151,4 @@ mod locked;
 mod merge_conflicts;
 mod robustness;
 mod sidecar_loss;
+mod sync_scope;

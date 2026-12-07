@@ -12,7 +12,7 @@ use std::path::Path;
 
 use crate::error::{CoreError, CoreResult};
 use crate::sync::paths::contained_join;
-use crate::sync::walk::walk_files_without_cycles;
+use crate::sync::walk::walk_book_files_contained;
 
 /// Extension of an asset's id sidecar file.
 const UUID_EXTENSION: &str = "uuid";
@@ -43,9 +43,10 @@ impl AssetRegistry {
     pub fn scan(book_root: &Path) -> CoreResult<AssetRegistry> {
         let mut by_uuid = BTreeMap::new();
         // Device-local dirs (`_derived/` holds the sync trash, `_sync/` bookkeeping) never hold live
-        // assets; scanning them could resolve an id to a trashed copy.
-        let files = walk_files_without_cycles(book_root, super::is_local_only)?;
-        for rel in files.into_iter().map(|f| f.relative_posix_path) {
+        // assets; scanning them could resolve an id to a trashed copy. Links leaving the book are
+        // not followed, matching what sync carries.
+        let listing = walk_book_files_contained(book_root, super::is_local_only)?;
+        for rel in listing.files.into_iter().map(|f| f.relative_posix_path) {
             if !is_asset(&rel) {
                 continue;
             }

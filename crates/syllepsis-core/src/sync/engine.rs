@@ -29,8 +29,10 @@ use crate::sync::plan::{
 };
 use crate::sync::provider::{RemoteListingRequest, SyncProvider};
 use crate::sync::state::SyncState;
+use crate::sync::walk::SkippedSyncPath;
 use crate::sync::{is_embedding_sidecar, is_local_only, is_note_md, is_sidecar};
 use deferral::{DeferralReason, DeferredSyncPath};
+use file_primitives::{is_under_skipped_path, LocalFingerprints};
 use local_apply_gate::{LocalApplyGate, LocalApplyOutcome, NoLocalApplyGate};
 use remote_writes::{ListedRemoteVersion, RemoteWriteOutcome};
 
@@ -62,6 +64,8 @@ pub struct SyncReport {
     /// Cloud-index fragments the listing could not use. Harmless to correctness (their files were
     /// downloaded and hashed instead), but a fragment that stays unreadable costs bandwidth.
     pub unreadable_index_fragments: Vec<UnreadableIndexFragment>,
+    /// Book paths left out of the pass entirely (symlinks leaving the book root), with why.
+    pub skipped_paths: Vec<SkippedSyncPath>,
 }
 
 impl SyncReport {
@@ -196,12 +200,20 @@ impl SyncEngine {
 
         // 3. Fingerprint the local side. Sidecars and device-local dirs are excluded from the
         //    planned set — sidecars ride along with their note, never planned independently.
-        let local = self.local_fingerprints()?;
+        //    A symlink leaving the book is never followed: its paths are dropped from the remote
+        //    side as well, so a remote copy is neither pulled through the link nor deleted.
+        let LocalFingerprints {
+            fingerprints: local,
+            skipped_paths,
+        } = self.local_fingerprints()?;
         let remote_primary: BTreeMap<String, String> = remote_all
             .iter()
-            .filter(|(p, _)| self.is_syncable_primary_path(p))
+            .filter(|(p, _)| {
+                self.is_syncable_primary_path(p) && !is_under_skipped_path(p, &skipped_paths)
+            })
             .map(|(p, r)| (p.clone(), r.clone()))
             .collect();
+        report.skipped_paths = skipped_paths;
 
         // 4. Apply the plan — unless it would delete local files to match a remote that lists
         //    nothing at all, or would delete most of the book: both are far more likely an
