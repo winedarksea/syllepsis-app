@@ -379,6 +379,44 @@ fn a_batch_for_a_book_that_is_no_longer_open_is_dropped() {
 }
 
 #[test]
+fn an_external_config_edit_reloads_the_live_config_and_its_revision() {
+    let directory = tempfile::tempdir().unwrap();
+    let state = state_with_open_book(directory.path());
+    let root = book_root(&state);
+    let revision_before = lock_book(&state.book)
+        .as_ref()
+        .unwrap()
+        .config_revision()
+        .to_string();
+    let config_path = layout::config_path(&root);
+    let edited = std::fs::read_to_string(&config_path).unwrap().replacen(
+        "result_limit: ",
+        "result_limit: 4",
+        1,
+    );
+    std::fs::write(&config_path, &edited).unwrap();
+
+    let payload = apply_external_changes(
+        &state,
+        &root,
+        &batch(&[layout::CONFIG_FILE]),
+        &AtomicBool::new(false),
+    )
+    .unwrap();
+
+    assert!(payload.book_wide && payload.config_changed);
+    let guard = lock_book(&state.book);
+    let book = guard.as_ref().unwrap();
+    assert_ne!(book.config_revision(), revision_before);
+    assert_eq!(
+        book.config_revision(),
+        syllepsis_core::storage::config_revision_for_bytes(Some(edited.as_bytes()))
+    );
+    let edited_limit = Book::open(&root).unwrap().config.search.result_limit;
+    assert_eq!(book.config.search.result_limit, edited_limit);
+}
+
+#[test]
 fn a_full_rescan_finds_new_notes_and_refreshes_every_view() {
     let directory = tempfile::tempdir().unwrap();
     let state = state_with_open_book(directory.path());
@@ -397,6 +435,10 @@ fn a_full_rescan_finds_new_notes_and_refreshes_every_view() {
     )
     .unwrap();
     assert!(payload.book_wide);
+    assert!(
+        !payload.config_changed,
+        "an unchanged config is not reloaded"
+    );
     let guard = lock_book(&state.book);
     assert!(guard
         .as_ref()

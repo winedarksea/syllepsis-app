@@ -6,6 +6,8 @@
 //! - an `_embeddings/*.svec` file: derived caches are invalidated;
 //! - `_categories/` or `_config.yaml`: everything is invalidated, the local-AI worker reopens its
 //!   cached book, stale notes are re-queued, and open views refresh;
+//! - an external `_config.yaml` edit is also adopted as the open book's live config (and config
+//!   revision), so Settings shows it and a settings save made against the old file is refused;
 //! - `_derived/`, `_sync/`, `_crdt/` and temp files are ignored.
 //!
 //! The app's own writes are recognised by content (`FsNoteStore::is_own_write`) and skipped, so a
@@ -58,6 +60,8 @@ pub struct NotesChangedExternallyPayload {
     /// Categories or config changed: every view should refresh, not only those showing
     /// `note_ids`.
     pub book_wide: bool,
+    /// The open book reloaded `_config.yaml` after an external edit: Settings refetches it.
+    pub config_changed: bool,
 }
 
 /// Batching for watcher events, from the book's `sync.external_change_watcher` config.

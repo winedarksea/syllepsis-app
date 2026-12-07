@@ -17,6 +17,7 @@ import { announceDeletedBookThenClose } from './settings/deletedBookOutcome';
 import { SettingsNumberInput } from './settings/SettingsNumberInput';
 import { useNumberFieldErrors } from './settings/numberFields';
 import { SETTING_NUMBER_RANGES } from './settings/settingsNumberRanges';
+import { useBookConfig } from './settings/useBookConfig';
 import { useStore } from '../lib/store';
 import type { ThemePref } from '../lib/store';
 import type {
@@ -74,7 +75,6 @@ export function SettingsView({ launchMode = false }: Props) {
   const { book, themePref, setThemePref, closeBook, hideUnsortedBadge, setHideUnsortedBadge } = useStore();
   const { flavorLang } = useThemeStyle();
   const [build, setBuild] = useState<BuildInfo | null>(null);
-  const [config, setConfig] = useState<BookConfig | null>(null);
   const [descriptors, setDescriptors] = useState<CloudLlmProviderDescriptor[]>([]);
   const [plugins, setPlugins] = useState<PluginDescriptor[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
@@ -104,14 +104,15 @@ export function SettingsView({ launchMode = false }: Props) {
     api.searchApiStatus().then(setSearchApiStatus).catch(() => undefined);
   }, [loadCloud, reportError]);
 
-  useEffect(() => {
-    if (!book) { setConfig(null); return; }
-    api.getBookConfig().then(setConfig).catch((e) => reportError(String(e)));
-  }, [book, reportError]);
-
   const flash = useCallback((message: string) => {
     setNotice(message);
   }, []);
+
+  const { config, adoptSavedSection, reportConfigSaveError } = useBookConfig({
+    bookOpen: book,
+    onNotice: flash,
+    onError: reportError,
+  });
 
   return (
     <div className={`sv-root ${launchMode ? 'sv-modal' : ''}`}>
@@ -172,8 +173,8 @@ export function SettingsView({ launchMode = false }: Props) {
               <LlmDefaultsPanel
                 config={config}
                 providers={descriptors}
-                onSaved={(llm) => { setConfig((p) => p && { ...p, llm }); flash('AI defaults saved.'); }}
-                onError={reportError}
+                onSaved={(updated) => { adoptSavedSection('llm', updated); flash('AI defaults saved.'); }}
+                onError={reportConfigSaveError}
               />
             )
           ) : (
@@ -188,8 +189,9 @@ export function SettingsView({ launchMode = false }: Props) {
               <Section title="Privacy & Security" subtitle={SUBTITLES.privacy[flavorLang]}>
                 <PrivacyPanel
                   value={config.privacy}
-                  onSaved={(privacy) => { setConfig((p) => p && { ...p, privacy }); flash('Privacy saved.'); }}
-                  onError={reportError}
+                  configRevision={config.config_revision}
+                  onSaved={(updated) => { adoptSavedSection('privacy', updated); flash('Privacy saved.'); }}
+                  onError={reportConfigSaveError}
                 />
                 <PinLockPanel onNotice={flash} onError={reportError} />
               </Section>
@@ -197,17 +199,19 @@ export function SettingsView({ launchMode = false }: Props) {
               <Section title="Publishing" subtitle={SUBTITLES.publishing[flavorLang]}>
                 <PublishPanel
                   value={config.publish}
-                  onSaved={(publish) => { setConfig((p) => p && { ...p, publish }); flash('Publishing settings saved.'); }}
+                  configRevision={config.config_revision}
+                  onSaved={(updated) => { adoptSavedSection('publish', updated); flash('Publishing settings saved.'); }}
                   onNotice={flash}
-                  onError={reportError}
+                  onError={reportConfigSaveError}
                 />
               </Section>
 
               <Section title="Sync & Backup" subtitle={SUBTITLES.sync[flavorLang]}>
                 <SyncPanel
                   value={config.sync}
-                  onSaved={(sync) => { setConfig((p) => p && { ...p, sync }); flash('Sync saved.'); }}
-                  onError={reportError}
+                  configRevision={config.config_revision}
+                  onSaved={(updated) => { adoptSavedSection('sync', updated); flash('Sync saved.'); }}
+                  onError={reportConfigSaveError}
                 />
               </Section>
 
@@ -226,22 +230,25 @@ export function SettingsView({ launchMode = false }: Props) {
                     <p className="sv-hint">Tuning knobs for search ranking and cleanup timing. Change these only if you know what you're adjusting.</p>
                     <SearchPanel
                       value={config.search}
-                      onSaved={(search) => { setConfig((p) => p && { ...p, search }); flash('Search tuning saved.'); }}
-                      onError={reportError}
+                      configRevision={config.config_revision}
+                      onSaved={(updated) => { adoptSavedSection('search', updated); flash('Search tuning saved.'); }}
+                      onError={reportConfigSaveError}
                     />
                     <EmbeddingPanel
                       value={config.embedding}
+                      configRevision={config.config_revision}
                       models={embeddingModels}
-                      onSaved={(embedding) => {
-                        setConfig((p) => p && { ...p, embedding });
+                      onSaved={(updated) => {
+                        adoptSavedSection('embedding', updated);
                         flash('Embedding configuration saved.');
                       }}
-                      onError={reportError}
+                      onError={reportConfigSaveError}
                     />
                     <CleanupPanel
                       value={config.cleanup}
-                      onSaved={(cleanup) => { setConfig((p) => p && { ...p, cleanup }); flash('Cleanup saved.'); }}
-                      onError={reportError}
+                      configRevision={config.config_revision}
+                      onSaved={(updated) => { adoptSavedSection('cleanup', updated); flash('Cleanup saved.'); }}
+                      onError={reportConfigSaveError}
                     />
                   </div>
                 )}
@@ -460,7 +467,8 @@ function SaveBar({ saving, dirty, disabled = false, onSave }: { saving: boolean;
 }
 
 // Small hook: a section's draft + dirty + save lifecycle around an updater command.
-function useSectionDraft<T>(value: T, save: (draft: T) => Promise<void>, onError: (m: string) => void) {
+// `onError` receives the raw rejection so a stale-config refusal (`StaleConfigError`) stays typed.
+function useSectionDraft<T>(value: T, save: (draft: T) => Promise<void>, onError: (error: unknown) => void) {
   const [draft, setDraft] = useState<T>(value);
   const [saving, setSaving] = useState(false);
   useEffect(() => { setDraft(value); }, [value]);
@@ -468,7 +476,7 @@ function useSectionDraft<T>(value: T, save: (draft: T) => Promise<void>, onError
   const commit = useCallback(async () => {
     setSaving(true);
     try { await save(draft); }
-    catch (e) { onError(String(e)); }
+    catch (e) { onError(e); }
     finally { setSaving(false); }
   }, [draft, save, onError]);
   return { draft, setDraft, dirty, saving, commit };
@@ -784,8 +792,9 @@ function CloudProvidersPanel({ descriptors, onChanged, onError }: {
 export function LlmDefaultsPanel({ config, providers, onSaved, onError }: {
   config: BookConfig;
   providers: CloudLlmProviderDescriptor[];
-  onSaved: (llm: LlmConfig) => void;
-  onError: (message: string) => void;
+  onSaved: (updated: BookConfig) => void;
+  /** Receives the raw rejection (a `StaleConfigError` or a message). */
+  onError: (error: unknown) => void;
 }) {
   const llm = config.llm;
   const [enabled, setEnabled] = useState(llm.enabled);
@@ -824,14 +833,13 @@ export function LlmDefaultsPanel({ config, providers, onSaved, onError }: {
     };
     setSaving(true);
     try {
-      const updated = await api.updateLlmConfig(next);
-      onSaved(updated.llm);
+      onSaved(await api.updateLlmConfig(next, config.config_revision));
     } catch (e) {
-      onError(String(e));
+      onError(e);
     } finally {
       setSaving(false);
     }
-  }, [provider, model, enabled, autoAccept, maxTokens, llm, onSaved, onError]);
+  }, [provider, model, enabled, autoAccept, maxTokens, llm, config.config_revision, onSaved, onError]);
 
   const isLocal = provider === LOCAL_PROVIDER;
   const dirty =
@@ -877,12 +885,12 @@ export function LlmDefaultsPanel({ config, providers, onSaved, onError }: {
 
 // ── Privacy ─────────────────────────────────────────────────────────────────────
 
-function PrivacyPanel({ value, onSaved, onError }: {
-  value: PrivacyConfig; onSaved: (v: PrivacyConfig) => void; onError: (m: string) => void;
+function PrivacyPanel({ value, configRevision, onSaved, onError }: {
+  value: PrivacyConfig; configRevision: string; onSaved: (updated: BookConfig) => void; onError: (error: unknown) => void;
 }) {
   const { draft, setDraft, dirty, saving, commit } = useSectionDraft(
     value,
-    async (d) => { const updated = await api.updatePrivacyConfig(d); onSaved(updated.privacy); },
+    async (d) => { onSaved(await api.updatePrivacyConfig(d, configRevision)); },
     onError,
   );
   const { hasInvalidNumberFields, reportFieldValidity } = useNumberFieldErrors();
@@ -1071,15 +1079,16 @@ function PinLockPanel({ onNotice, onError }: { onNotice: (m: string) => void; on
 
 // ── Publishing ────────────────────────────────────────────────────────────────
 
-function PublishPanel({ value, onSaved, onNotice, onError }: {
+function PublishPanel({ value, configRevision, onSaved, onNotice, onError }: {
   value: PublishConfig;
-  onSaved: (v: PublishConfig) => void;
+  configRevision: string;
+  onSaved: (updated: BookConfig) => void;
   onNotice: (m: string) => void;
-  onError: (m: string) => void;
+  onError: (error: unknown) => void;
 }) {
   const { draft, setDraft, dirty, saving, commit } = useSectionDraft(
     value,
-    async (d) => { const updated = await api.updatePublishConfig(d); onSaved(updated.publish); },
+    async (d) => { onSaved(await api.updatePublishConfig(d, configRevision)); },
     onError,
   );
   const set = (patch: Partial<PublishConfig>) => setDraft({ ...draft, ...patch });
@@ -1307,8 +1316,8 @@ function DeviceCloudSyncPanel({ onError }: { onError: (m: string) => void }) {
   );
 }
 
-function SyncPanel({ value, onSaved, onError }: {
-  value: SyncConfig; onSaved: (v: SyncConfig) => void; onError: (m: string) => void;
+function SyncPanel({ value, configRevision, onSaved, onError }: {
+  value: SyncConfig; configRevision: string; onSaved: (updated: BookConfig) => void; onError: (error: unknown) => void;
 }) {
   const [cloudProviders, setCloudProviders] = useState<CloudSyncProviderDescriptor[]>([]);
   const [cloudStatuses, setCloudStatuses] = useState<CloudSyncProviderStatus[]>([]);
@@ -1317,7 +1326,7 @@ function SyncPanel({ value, onSaved, onError }: {
 
   const { draft, setDraft, dirty, saving, commit } = useSectionDraft(
     value,
-    async (d) => { const updated = await api.updateSyncConfig(d); onSaved(updated.sync); },
+    async (d) => { onSaved(await api.updateSyncConfig(d, configRevision)); },
     onError,
   );
   const { hasInvalidNumberFields, reportFieldValidity } = useNumberFieldErrors();
@@ -1547,7 +1556,7 @@ function DeviceEmbeddingPanel({ value, onSaved, onError }: {
   const { draft, setDraft, dirty, saving, commit } = useSectionDraft(
     value,
     async (policy) => onSaved(await api.updateLocalAiDevicePolicy(policy)),
-    onError,
+    (error) => onError(String(error)),
   );
   const { hasInvalidNumberFields, reportFieldValidity } = useNumberFieldErrors();
   return (
@@ -1594,18 +1603,16 @@ function DeviceEmbeddingPanel({ value, onSaved, onError }: {
 
 // ── Advanced: embedding model ────────────────────────────────────────────────────
 
-function EmbeddingPanel({ value, models, onSaved, onError }: {
+function EmbeddingPanel({ value, configRevision, models, onSaved, onError }: {
   value: EmbeddingConfig;
+  configRevision: string;
   models: ModelManifest[];
-  onSaved: (value: EmbeddingConfig) => void;
-  onError: (message: string) => void;
+  onSaved: (updated: BookConfig) => void;
+  onError: (error: unknown) => void;
 }) {
   const { draft, setDraft, dirty, saving, commit } = useSectionDraft(
     value,
-    async (embedding) => {
-      const updated = await api.updateEmbeddingConfig(embedding);
-      onSaved(updated.embedding);
-    },
+    async (embedding) => { onSaved(await api.updateEmbeddingConfig(embedding, configRevision)); },
     onError,
   );
   const { hasInvalidNumberFields, reportFieldValidity } = useNumberFieldErrors();
@@ -1642,12 +1649,12 @@ function EmbeddingPanel({ value, models, onSaved, onError }: {
 
 // ── Advanced: search tuning ──────────────────────────────────────────────────────
 
-function SearchPanel({ value, onSaved, onError }: {
-  value: SearchConfig; onSaved: (v: SearchConfig) => void; onError: (m: string) => void;
+function SearchPanel({ value, configRevision, onSaved, onError }: {
+  value: SearchConfig; configRevision: string; onSaved: (updated: BookConfig) => void; onError: (error: unknown) => void;
 }) {
   const { draft, setDraft, dirty, saving, commit } = useSectionDraft(
     value,
-    async (d) => { const updated = await api.updateSearchConfig(d); onSaved(updated.search); },
+    async (d) => { onSaved(await api.updateSearchConfig(d, configRevision)); },
     onError,
   );
   const { hasInvalidNumberFields, reportFieldValidity } = useNumberFieldErrors();
@@ -1671,12 +1678,12 @@ function SearchPanel({ value, onSaved, onError }: {
 
 // ── Advanced: cleanup timing ─────────────────────────────────────────────────────
 
-export function CleanupPanel({ value, onSaved, onError }: {
-  value: CleanupConfig; onSaved: (v: CleanupConfig) => void; onError: (m: string) => void;
+export function CleanupPanel({ value, configRevision, onSaved, onError }: {
+  value: CleanupConfig; configRevision: string; onSaved: (updated: BookConfig) => void; onError: (error: unknown) => void;
 }) {
   const { draft, setDraft, dirty, saving, commit } = useSectionDraft(
     value,
-    async (d) => { const updated = await api.updateCleanupConfig(d); onSaved(updated.cleanup); },
+    async (d) => { onSaved(await api.updateCleanupConfig(d, configRevision)); },
     onError,
   );
   const { hasInvalidNumberFields, reportFieldValidity } = useNumberFieldErrors();

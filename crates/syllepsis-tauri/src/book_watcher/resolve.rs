@@ -7,7 +7,7 @@ use std::path::Path;
 use syllepsis_core::app::search_cache::CacheScope;
 use syllepsis_core::error::CoreResult;
 use syllepsis_core::id::NoteId;
-use syllepsis_core::storage::Book;
+use syllepsis_core::storage::{layout, Book};
 
 use super::classify::{classify_book_relative_path, watch_activity_kind, WatchedPathKind};
 
@@ -31,6 +31,9 @@ pub(super) struct ExternalChangeResolution {
     pub(super) own_write_note_ulids: BTreeSet<String>,
     /// An external category or config edit: every note's effective flags may have changed.
     pub(super) book_wide_change: bool,
+    /// `_config.yaml` may hold an external edit (or the OS dropped events): the open book must
+    /// re-read it, or the next settings save would be judged against a config it never saw.
+    pub(super) config_file_may_have_changed: bool,
     /// `(kind, relative path)` entries for the sync activity log.
     pub(super) activity: Vec<(&'static str, String)>,
 }
@@ -67,6 +70,7 @@ pub(super) fn resolve_full_rescan(book: &Book) -> CoreResult<ExternalChangeResol
     Ok(ExternalChangeResolution {
         note_files_changed: true,
         book_wide_change: true,
+        config_file_may_have_changed: true,
         ..ExternalChangeResolution::default()
     })
 }
@@ -94,6 +98,7 @@ pub(super) fn resolve_external_changes(
             WatchedPathKind::BookWideFile => {
                 if !is_own_write(book, relative_path) {
                     resolution.book_wide_change = true;
+                    resolution.config_file_may_have_changed |= relative_path == layout::CONFIG_FILE;
                     resolution
                         .activity
                         .push(("external_update", relative_path.clone()));

@@ -23,6 +23,7 @@ const localRef = { provider: 'local', model: 'gemma-4-e2b' };
 
 function config(): BookConfig {
   return {
+    config_revision: 'rev-1',
     markdown: { dialect_version: '1' },
     summary: { max_chars: 400, max_fraction_of_body: 0.2 },
     cleanup: { default_vanish_days: 30, deletion_delay_days: 30, todo_archive_days: 30 },

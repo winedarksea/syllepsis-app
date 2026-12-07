@@ -1200,6 +1200,8 @@ export interface NotesChangedExternally {
   book_root: string;
   note_ids: string[];
   book_wide: boolean;
+  /** The open book reloaded an externally edited `_config.yaml`: Settings should refetch it. */
+  config_changed: boolean;
 }
 
 /** Payload of the `note-embedded` event, sent after the embedding worker writes a note's sidecar. */
@@ -1234,7 +1236,15 @@ export interface BookConfig {
   publish: PublishConfig;
   overlap: OverlapConfig;
   placement: PlacementConfig;
+  /** Digest of the `_config.yaml` bytes this config came from. Every `update_*_config` call sends
+   * it back; a save against an older file is refused with a `stale_config` error. */
+  config_revision: string;
 }
+
+/** Rejection value of an `update_*_config` command (Rust `ConfigCommandError`). */
+export type ConfigCommandError =
+  | { kind: 'stale_config'; current: BookConfig }
+  | { kind: 'failed'; message: string };
 
 /** Similarity-ranked placement suggestions (no settings panel yet). */
 export interface PlacementConfig {

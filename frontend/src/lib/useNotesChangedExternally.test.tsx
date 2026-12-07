@@ -32,10 +32,10 @@ describe('useNotesChangedExternally', () => {
     renderHook(() => useNotesChangedExternally(onChange));
     await waitFor(() => expect(listeners.has(NOTES_CHANGED_EXTERNALLY_EVENT)).toBe(true));
 
-    emit({ book_root: '/books/other', note_ids: ['note-a'], book_wide: false });
+    emit({ book_root: '/books/other', note_ids: ['note-a'], book_wide: false, config_changed: false });
     expect(onChange).not.toHaveBeenCalled();
 
-    const change = { book_root: '/books/open', note_ids: ['note-a'], book_wide: false };
+    const change = { book_root: '/books/open', note_ids: ['note-a'], book_wide: false, config_changed: false };
     emit(change);
     expect(onChange).toHaveBeenCalledWith(change);
   });

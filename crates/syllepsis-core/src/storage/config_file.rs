@@ -1,0 +1,179 @@
+//! `_config.yaml` on disk and the revision that guards it against lost updates.
+//!
+//! The config revision is a digest of the exact bytes this handle last read from or wrote to
+//! `_config.yaml`. A settings save names the revision its form was loaded from; the save re-reads
+//! the file and is refused when the bytes differ, so a hand edit (or a sync pull) made after the
+//! form loaded is never overwritten by a whole-section assignment. Stale saves are rejected rather
+//! than merged: the caller reloads and asks the user to re-apply.
+
+use std::path::Path;
+
+use sha2::{Digest, Sha256};
+
+use crate::config::Config;
+use crate::error::{CoreError, CoreResult};
+use crate::storage::atomic::write_atomic;
+use crate::storage::book::Book;
+use crate::storage::layout;
+
+/// Revision of a book whose `_config.yaml` does not exist (the book then runs on defaults).
+pub const ABSENT_CONFIG_REVISION: &str = "absent";
+
+/// The revision for `_config.yaml` holding `bytes`, or [`ABSENT_CONFIG_REVISION`] for `None`.
+pub fn config_revision_for_bytes(bytes: Option<&[u8]>) -> String {
+    match bytes {
+        Some(bytes) => Sha256::digest(bytes)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect(),
+        None => ABSENT_CONFIG_REVISION.to_string(),
+    }
+}
+
+/// Why a revision-checked config update did not land. In every case the file on disk is untouched.
+#[derive(Debug)]
+pub enum ConfigUpdateError {
+    /// `_config.yaml` changed since the caller's revision. The book has adopted the file's
+    /// current contents; `current` is that config, `current_revision` its revision.
+    Stale {
+        current: Box<Config>,
+        current_revision: String,
+    },
+    /// `_config.yaml` cannot be parsed. Writing would replace the user's edit with the stale
+    /// in-memory config, so the save is refused until the file is fixed or removed.
+    UnparseableOnDisk(String),
+    /// Reading or writing the file failed.
+    Storage(CoreError),
+}
+
+impl std::fmt::Display for ConfigUpdateError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            ConfigUpdateError::Stale { .. } => formatter
+                .write_str("_config.yaml changed outside the app since these settings were loaded"),
+            ConfigUpdateError::UnparseableOnDisk(reason) => write!(
+                formatter,
+                "_config.yaml on disk cannot be read, so it was not overwritten ({reason}). \
+                 Fix or remove the file, then save again."
+            ),
+            ConfigUpdateError::Storage(error) => write!(formatter, "{error}"),
+        }
+    }
+}
+
+impl std::error::Error for ConfigUpdateError {}
+
+/// `_config.yaml` as it is on disk now: its parsed config (legacy values migrated in memory) and
+/// its revision. `Ok(None)` config when the file is absent.
+pub(super) struct ConfigOnDisk {
+    pub(super) config: Option<Config>,
+    pub(super) revision: String,
+    /// `migrate_legacy_values` changed the parsed config, so the file still holds legacy values.
+    pub(super) migrated: bool,
+}
+
+pub(super) fn read_config_on_disk(root: &Path) -> CoreResult<ConfigOnDisk> {
+    let bytes = match std::fs::read(layout::config_path(root)) {
+        Ok(bytes) => Some(bytes),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+        Err(error) => return Err(error.into()),
+    };
+    let revision = config_revision_for_bytes(bytes.as_deref());
+    let Some(bytes) = bytes else {
+        return Ok(ConfigOnDisk {
+            config: None,
+            revision,
+            migrated: false,
+        });
+    };
+    let text = String::from_utf8(bytes)
+        .map_err(|error| CoreError::InvalidBook(format!("_config.yaml is not UTF-8: {error}")))?;
+    let mut config: Config = serde_yaml::from_str(&text)?;
+    let migrated = config.migrate_legacy_values();
+    Ok(ConfigOnDisk {
+        config: Some(config),
+        revision,
+        migrated,
+    })
+}
+
+/// Returns the bytes written, so a caller can record them as its own write.
+pub(super) fn write_config(root: &Path, config: &Config) -> CoreResult<String> {
+    let serialized = serde_yaml::to_string(config)?;
+    write_atomic(&layout::config_path(root), serialized.as_bytes())?;
+    Ok(serialized)
+}
+
+impl Book {
+    /// Revision of the `_config.yaml` bytes `self.config` was last read from or written as.
+    pub fn config_revision(&self) -> &str {
+        &self.config_revision
+    }
+
+    /// Persist `self.config` unconditionally. For a book just created or opened by this caller;
+    /// a save on behalf of a form loaded earlier goes through [`Book::update_config_if_unchanged`].
+    pub fn save_config(&mut self) -> CoreResult<()> {
+        let serialized = write_config(&self.root, &self.config)?;
+        self.record_config_write(&serialized);
+        Ok(())
+    }
+
+    /// Apply `mutate` to the config on disk and write it, only if `_config.yaml` still holds the
+    /// bytes of `expected_revision`. On success `self.config` is the written config. On
+    /// [`ConfigUpdateError::Stale`] the book adopts the file's current config. Nothing is written
+    /// on any error.
+    pub fn update_config_if_unchanged(
+        &mut self,
+        expected_revision: &str,
+        mutate: impl FnOnce(&mut Config),
+    ) -> Result<(), ConfigUpdateError> {
+        let on_disk = match read_config_on_disk(&self.root) {
+            Ok(on_disk) => on_disk,
+            Err(error @ (CoreError::Yaml(_) | CoreError::InvalidBook(_))) => {
+                return Err(ConfigUpdateError::UnparseableOnDisk(error.to_string()))
+            }
+            Err(error) => return Err(ConfigUpdateError::Storage(error)),
+        };
+        let disk_config = on_disk.config.unwrap_or_default();
+        if on_disk.revision != expected_revision {
+            self.config = disk_config.clone();
+            self.config_revision = on_disk.revision.clone();
+            return Err(ConfigUpdateError::Stale {
+                current: Box::new(disk_config),
+                current_revision: on_disk.revision,
+            });
+        }
+        let mut candidate = disk_config.clone();
+        mutate(&mut candidate);
+        // Callers replace whole sub-configs; unknown keys inside them stay the stored ones.
+        candidate.restore_nested_unknown_keys_from(&disk_config);
+        let serialized =
+            write_config(&self.root, &candidate).map_err(ConfigUpdateError::Storage)?;
+        self.config = candidate;
+        self.record_config_write(&serialized);
+        Ok(())
+    }
+
+    /// Adopt `_config.yaml` as it is on disk when its bytes differ from this handle's revision
+    /// (an external edit or sync pull). Returns whether the config was replaced. An unparseable
+    /// file is an error and leaves the in-memory config as it was.
+    pub fn reload_config_if_changed_on_disk(&mut self) -> CoreResult<bool> {
+        let on_disk = read_config_on_disk(&self.root)?;
+        if on_disk.revision == self.config_revision {
+            return Ok(false);
+        }
+        self.config = on_disk.config.unwrap_or_default();
+        self.config_revision = on_disk.revision;
+        Ok(true)
+    }
+
+    fn record_config_write(&mut self, serialized: &str) {
+        self.store
+            .record_own_write(&layout::config_path(&self.root), serialized.as_bytes());
+        self.config_revision = config_revision_for_bytes(Some(serialized.as_bytes()));
+    }
+}
+
+#[cfg(test)]
+#[path = "config_file_tests.rs"]
+mod tests;

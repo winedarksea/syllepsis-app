@@ -50,11 +50,11 @@ pub(crate) fn apply_external_changes(
     if stop_requested.load(Ordering::SeqCst) {
         return None;
     }
-    let (resolution, models_root) = {
-        let book_guard = lock_book(&state.book);
+    let (resolution, models_root, config_changed) = {
+        let mut book_guard = lock_book(&state.book);
         // A batch from a book that has since been closed or swapped belongs to no one.
         let book = book_guard
-            .as_ref()
+            .as_mut()
             .filter(|book| book.root == watched_book_root)?;
         let resolved = if batch.needs_full_rescan {
             resolve_full_rescan(book)
@@ -71,8 +71,13 @@ pub(crate) fn apply_external_changes(
         if resolution.is_empty() {
             return None;
         }
+        let config_changed = resolution.config_file_may_have_changed && reload_config_or_log(book);
         state.invalidate_derived_caches(resolution.derived_cache_scope());
-        (resolution, book.models_root().map(Path::to_path_buf))
+        (
+            resolution,
+            book.models_root().map(Path::to_path_buf),
+            config_changed,
+        )
     };
     record_activity(watched_book_root, &resolution);
     if resolution.book_wide_change {
@@ -90,7 +95,21 @@ pub(crate) fn apply_external_changes(
         book_root: watched_book_root.display().to_string(),
         note_ids: resolution.changed_note_ids.into_iter().collect(),
         book_wide: resolution.book_wide_change,
+        config_changed,
     })
+}
+
+/// Adopt an external `_config.yaml` edit so the live config, its revision and what Settings shows
+/// match the file. An unparseable file keeps the previous config live; a settings save then
+/// refuses to overwrite it (see `Book::update_config_if_unchanged`).
+fn reload_config_or_log(book: &mut Book) -> bool {
+    match book.reload_config_if_changed_on_disk() {
+        Ok(changed) => changed,
+        Err(error) => {
+            tracing::warn!(error = %error, "external _config.yaml edit could not be loaded");
+            false
+        }
+    }
 }
 
 fn record_activity(book_root: &Path, resolution: &ExternalChangeResolution) {

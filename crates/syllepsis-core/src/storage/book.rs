@@ -15,6 +15,7 @@ use crate::markdown::frontmatter::{self, split_frontmatter};
 use crate::model::metadata::ForkInfo;
 use crate::model::{CommentaryMetadata, Note, ObjectType};
 use crate::storage::atomic::write_atomic;
+use crate::storage::config_file::{config_revision_for_bytes, read_config_on_disk, write_config};
 use crate::storage::layout;
 use crate::storage::registry::IdRegistry;
 use crate::storage::store::{FsNoteStore, NoteStore};
@@ -127,6 +128,9 @@ pub struct Book {
     models_root: Option<PathBuf>,
     /// Collision backstop; interior-mutable so book operations can take `&self`.
     registry: Mutex<IdRegistry>,
+    /// Digest of the `_config.yaml` bytes `config` was last read from or written as (see
+    /// `config_file`); `pub(super)` so that module alone maintains it.
+    pub(super) config_revision: String,
 }
 
 impl Book {
@@ -183,6 +187,7 @@ impl Book {
             open_warning: None,
             models_root: None,
             registry: Mutex::new(IdRegistry::default()),
+            config_revision: config_revision_for_bytes(Some(serialized_config.as_bytes())),
         })
     }
 
@@ -200,9 +205,12 @@ impl Book {
             let serialized = write_book_meta(&root, &metadata)?;
             own_writes_during_open.push((layout::book_meta_path(&root), serialized));
         }
-        let mut config = read_config(&root)?.unwrap_or_default();
-        if config.migrate_legacy_values() {
+        let config_on_disk = read_config_on_disk(&root)?;
+        let mut config_revision = config_on_disk.revision;
+        let config = config_on_disk.config.unwrap_or_default();
+        if config_on_disk.migrated {
             let serialized = write_config(&root, &config)?;
+            config_revision = config_revision_for_bytes(Some(serialized.as_bytes()));
             own_writes_during_open.push((layout::config_path(&root), serialized));
         }
         let store = FsNoteStore::open(&root)?;
@@ -226,6 +234,7 @@ impl Book {
             open_warning,
             models_root: None,
             registry: Mutex::new(registry),
+            config_revision,
         })
     }
 
@@ -379,14 +388,6 @@ impl Book {
             .record_own_write(&layout::book_meta_path(&self.root), serialized.as_bytes());
         Ok(())
     }
-
-    /// Persist config changes.
-    pub fn save_config(&self) -> CoreResult<()> {
-        let serialized = write_config(&self.root, &self.config)?;
-        self.store
-            .record_own_write(&layout::config_path(&self.root), serialized.as_bytes());
-        Ok(())
-    }
 }
 
 fn default_book_name(root: &Path) -> String {
@@ -440,21 +441,6 @@ fn read_book_meta(root: &Path) -> CoreResult<Option<(BookMetadata, bool)>> {
     let mut metadata: BookMetadata = serde_yaml::from_str(&frontmatter)?;
     metadata.body = body;
     Ok(Some((metadata, !had_book_id)))
-}
-
-/// Returns the bytes written, so a caller can record them as its own write.
-fn write_config(root: &Path, config: &Config) -> CoreResult<String> {
-    let serialized = serde_yaml::to_string(config)?;
-    write_atomic(&layout::config_path(root), serialized.as_bytes())?;
-    Ok(serialized)
-}
-
-fn read_config(root: &Path) -> CoreResult<Option<Config>> {
-    let path = layout::config_path(root);
-    if !path.exists() {
-        return Ok(None);
-    }
-    Ok(Some(serde_yaml::from_str(&std::fs::read_to_string(path)?)?))
 }
 
 #[cfg(test)]

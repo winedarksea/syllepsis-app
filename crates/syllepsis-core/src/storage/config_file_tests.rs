@@ -1,0 +1,167 @@
+use super::*;
+
+fn new_book(directory: &tempfile::TempDir) -> Book {
+    Book::create(directory.path().join("book"), "Config revisions").unwrap()
+}
+
+/// Edit `_config.yaml` the way another editor would: plain text replacement, not through the app.
+fn edit_config_externally(book: &Book, from: &str, to: &str) {
+    let path = layout::config_path(&book.root);
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(text.contains(from), "fixture text {from:?} not in config");
+    std::fs::write(&path, text.replacen(from, to, 1)).unwrap();
+}
+
+#[test]
+fn revision_matches_the_bytes_written_and_changes_with_each_save() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut book = new_book(&directory);
+    let on_disk = std::fs::read(layout::config_path(&book.root)).unwrap();
+    assert_eq!(
+        book.config_revision(),
+        config_revision_for_bytes(Some(&on_disk))
+    );
+    assert_eq!(
+        Book::open(&book.root).unwrap().config_revision(),
+        book.config_revision()
+    );
+
+    let before = book.config_revision().to_string();
+    book.update_config_if_unchanged(&before, |config| config.privacy.unlock_delay_hours = 72)
+        .unwrap();
+    assert_ne!(book.config_revision(), before);
+    assert_eq!(book.config.privacy.unlock_delay_hours, 72);
+    assert_eq!(
+        Book::open(&book.root)
+            .unwrap()
+            .config
+            .privacy
+            .unlock_delay_hours,
+        72
+    );
+}
+
+#[test]
+fn external_edit_to_another_field_of_the_same_section_rejects_a_stale_save_and_survives() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut book = new_book(&directory);
+    let form_revision = book.config_revision().to_string();
+    let mut form_privacy = book.config.privacy.clone();
+    let default_confirmation_hours = form_privacy.confirmation_delay_hours;
+    edit_config_externally(
+        &book,
+        &format!("confirmation_delay_hours: {default_confirmation_hours}"),
+        "confirmation_delay_hours: 99",
+    );
+    let externally_edited_bytes = std::fs::read(layout::config_path(&book.root)).unwrap();
+
+    // The form changed a different privacy field and sends its whole (stale) section.
+    form_privacy.unlock_delay_hours = 5;
+    let error = book
+        .update_config_if_unchanged(&form_revision, |config| config.privacy = form_privacy)
+        .unwrap_err();
+
+    let ConfigUpdateError::Stale {
+        current,
+        current_revision,
+    } = error
+    else {
+        panic!("expected a stale-config refusal, got {error:?}");
+    };
+    assert_eq!(current.privacy.confirmation_delay_hours, 99);
+    assert_ne!(current.privacy.unlock_delay_hours, 5);
+    assert_eq!(
+        current_revision,
+        config_revision_for_bytes(Some(&externally_edited_bytes))
+    );
+    assert_eq!(
+        std::fs::read(layout::config_path(&book.root)).unwrap(),
+        externally_edited_bytes,
+        "a refused save must not touch the file"
+    );
+    // The book adopted the external edit, so a re-applied save on the new revision keeps it.
+    assert_eq!(book.config_revision(), current_revision);
+    book.update_config_if_unchanged(&current_revision, |config| {
+        config.privacy.unlock_delay_hours = 5
+    })
+    .unwrap();
+    let reopened = Book::open(&book.root).unwrap();
+    assert_eq!(reopened.config.privacy.confirmation_delay_hours, 99);
+    assert_eq!(reopened.config.privacy.unlock_delay_hours, 5);
+}
+
+#[test]
+fn an_unparseable_config_on_disk_refuses_to_save_and_is_left_as_is() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut book = new_book(&directory);
+    let path = layout::config_path(&book.root);
+    let broken = b"privacy: [unclosed\n";
+    std::fs::write(&path, broken).unwrap();
+    // Even a caller holding the matching revision for the broken bytes may not overwrite them.
+    let broken_revision = config_revision_for_bytes(Some(broken));
+    let before_config_revision = book.config_revision().to_string();
+
+    for expected in [before_config_revision.as_str(), broken_revision.as_str()] {
+        let error = book
+            .update_config_if_unchanged(expected, |config| config.privacy.unlock_delay_hours = 1)
+            .unwrap_err();
+        assert!(
+            matches!(error, ConfigUpdateError::UnparseableOnDisk(_)),
+            "{error:?}"
+        );
+    }
+    assert_eq!(std::fs::read(&path).unwrap(), broken);
+    assert_eq!(book.config_revision(), before_config_revision);
+}
+
+#[test]
+fn a_save_keeps_unknown_keys_written_to_disk_by_another_build() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut book = new_book(&directory);
+    edit_config_externally(&book, "privacy:\n", "privacy:\n  future_knob: kept\n");
+    book.reload_config_if_changed_on_disk().unwrap();
+    // A client that never saw `future_knob` sends the section without it.
+    let privacy = crate::config::PrivacyConfig {
+        unlock_delay_hours: 3,
+        ..Default::default()
+    };
+    let revision = book.config_revision().to_string();
+    book.update_config_if_unchanged(&revision, |config| config.privacy = privacy)
+        .unwrap();
+    let text = std::fs::read_to_string(layout::config_path(&book.root)).unwrap();
+    assert!(text.contains("future_knob: kept"), "{text}");
+}
+
+#[test]
+fn reload_adopts_external_edits_and_ignores_the_books_own_writes() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut book = new_book(&directory);
+    let revision = book.config_revision().to_string();
+    book.update_config_if_unchanged(&revision, |config| config.search.result_limit = 33)
+        .unwrap();
+    assert!(!book.reload_config_if_changed_on_disk().unwrap());
+
+    let own_revision = book.config_revision().to_string();
+    edit_config_externally(&book, "result_limit: 33", "result_limit: 44");
+    assert!(book.reload_config_if_changed_on_disk().unwrap());
+    assert_eq!(book.config.search.result_limit, 44);
+    assert_ne!(book.config_revision(), own_revision);
+    assert!(!book.reload_config_if_changed_on_disk().unwrap());
+}
+
+#[test]
+fn a_deleted_config_counts_as_a_change_to_the_absent_revision() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut book = new_book(&directory);
+    let form_revision = book.config_revision().to_string();
+    std::fs::remove_file(layout::config_path(&book.root)).unwrap();
+    let error = book
+        .update_config_if_unchanged(&form_revision, |config| config.search.result_limit = 9)
+        .unwrap_err();
+    assert!(matches!(
+        error,
+        ConfigUpdateError::Stale { ref current_revision, .. }
+            if current_revision == ABSENT_CONFIG_REVISION
+    ));
+    assert!(!layout::config_path(&book.root).exists());
+}

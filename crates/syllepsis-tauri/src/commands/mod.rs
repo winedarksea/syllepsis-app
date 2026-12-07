@@ -3,6 +3,7 @@ pub mod categories;
 pub mod cloud_llm;
 pub mod commentary;
 pub mod config;
+pub mod config_dto;
 pub mod duplicate_review;
 pub mod lifecycle;
 pub mod llm;

@@ -8,6 +8,12 @@
 //! after the open is found by `read_job_note`'s one rescan). Anything else that changes the book
 //! wholesale (a sync pass, an external category or config edit) bumps the worker's shared book
 //! generation, which forces a reopen.
+//!
+//! The worker only reads `_config.yaml`; it never writes it, so it needs no config revision of its
+//! own (its byte comparison above is the same check, used for freshness). Should a background job
+//! ever need to change a setting, it must go through `Book::update_config_if_unchanged` with the
+//! revision of the bytes it read, re-reading and retrying its one narrow change on `Stale` (a
+//! worker has no user to re-apply for it), never writing a cached `Config` back whole.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
