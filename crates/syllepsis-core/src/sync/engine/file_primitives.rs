@@ -234,10 +234,7 @@ impl SyncEngine {
         let mut fingerprints = BTreeMap::new();
         for file in listing.files {
             let rel = file.relative_posix_path;
-            if is_local_only(&rel) || is_sidecar(&rel) {
-                continue;
-            }
-            if !self.sync_embedding_sidecars && is_embedding_sidecar(&rel) {
+            if !self.is_syncable_local_path(&rel) {
                 continue;
             }
             let hash = content_revision(&std::fs::read(self.full_contained(&rel)?)?);
@@ -247,6 +244,13 @@ impl SyncEngine {
             fingerprints,
             skipped_paths: listing.skipped_paths,
         })
+    }
+
+    /// Whether a walked local file takes part in the plan (see [`Self::local_fingerprints`]).
+    pub(super) fn is_syncable_local_path(&self, rel: &str) -> bool {
+        !is_local_only(rel)
+            && !is_sidecar(rel)
+            && (self.sync_embedding_sidecars || !is_embedding_sidecar(rel))
     }
 
     /// Every file under the book root as a book-relative POSIX path, skipping device-local dirs

@@ -12,6 +12,7 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
 
@@ -57,22 +58,31 @@ pub fn load_cloud_provider_marker(book_root: &Path) -> CoreResult<Option<CloudPr
     }
 }
 
-pub fn save_cloud_provider_marker(
-    book_root: &Path,
-    marker: &CloudProviderMarker,
-) -> CoreResult<()> {
+/// Unlocked whole-file write: only [`update_cloud_provider_marker`] calls it, under its lock.
+fn save_cloud_provider_marker(book_root: &Path, marker: &CloudProviderMarker) -> CoreResult<()> {
     let bytes = serde_json::to_vec_pretty(marker)?;
     write_atomic(&cloud_provider_marker_path(book_root), &bytes)?;
     Ok(())
 }
 
-/// Read-modify-write, so changing one field keeps the others. An absent or unparseable file
-/// starts from the default; an unreadable one aborts before anything is written. Skips the write
-/// when `change` leaves the marker as it was.
+/// Serializes every marker read-modify-write in this process. All writers (activate, disconnect,
+/// the post-pass root save, provider inference) run in the app process, so a process-wide lock is
+/// enough to stop two updates from each writing back a marker missing the other's change. One lock
+/// for every book: updates are rare and tiny.
+static CLOUD_PROVIDER_MARKER_UPDATE_LOCK: Mutex<()> = Mutex::new(());
+
+/// Read-modify-write, so changing one field keeps the others; serialized with every other update
+/// in the process. An absent or unparseable file starts from the default; an unreadable one aborts
+/// before anything is written. Skips the write when `change` leaves the marker as it was.
 pub fn update_cloud_provider_marker(
     book_root: &Path,
     change: impl FnOnce(&mut CloudProviderMarker),
 ) -> CoreResult<()> {
+    // A panic in another update's `change` leaves no partial write behind (the write is atomic and
+    // happens after `change`), so a poisoned lock is safe to take over.
+    let _update_guard = CLOUD_PROVIDER_MARKER_UPDATE_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let before = load_cloud_provider_marker(book_root)?.unwrap_or_default();
     let mut marker = before.clone();
     change(&mut marker);
@@ -158,6 +168,29 @@ mod tests {
         let marker = load_cloud_provider_marker(dir.path()).unwrap().unwrap();
         assert_eq!(marker.provider.as_deref(), Some("google_drive"));
         assert!(marker.remote_roots.is_empty());
+    }
+
+    #[test]
+    fn concurrent_updates_keep_every_change() {
+        const WRITER_THREADS: usize = 8;
+        const UPDATES_PER_THREAD: usize = 10;
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::thread::scope(|scope| {
+            for thread in 0..WRITER_THREADS {
+                scope.spawn(move || {
+                    for update in 0..UPDATES_PER_THREAD {
+                        let provider = format!("provider_{thread}_{update}");
+                        save_cloud_remote_root(root, &provider, "/Syllepsis/x-1/").unwrap();
+                    }
+                });
+            }
+        });
+        let marker = load_cloud_provider_marker(root).unwrap().unwrap();
+        assert_eq!(
+            marker.remote_roots.len(),
+            WRITER_THREADS * UPDATES_PER_THREAD
+        );
     }
 
     #[test]

@@ -124,6 +124,25 @@ fn a_refused_pass_reaches_the_ui_as_both_a_message_and_a_structured_refusal() {
 }
 
 #[test]
+fn a_changed_sync_folder_with_files_reaches_the_user_as_a_message() {
+    let failure = SyncPassFailure::from(
+        syllepsis_core::CoreError::SyncFolderChangedWithExistingFiles {
+            previous_remote_root: "/Syllepsis/Old-1/".to_string(),
+            new_remote_root: "/Syllepsis/New-2/".to_string(),
+            remote_file_count: 4,
+        },
+    );
+    let detail = failure.message().expect("shown as a plain message");
+    for expected in [
+        "/Syllepsis/Old-1/",
+        "/Syllepsis/New-2/",
+        "Forget sync state",
+    ] {
+        assert!(detail.contains(expected), "{detail}");
+    }
+}
+
+#[test]
 fn sync_pass_failure_is_tagged_by_kind_with_its_detail() {
     let message = serde_json::to_value(SyncPassFailure::from("offline".to_string())).unwrap();
     assert_eq!(

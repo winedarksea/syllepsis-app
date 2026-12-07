@@ -83,12 +83,32 @@ pub(super) fn resolved_cloud_book_sync_root<S: CloudNotebookObjectStore>(
 }
 
 /// Every `/Syllepsis/{folder}/` ending in this notebook's `-{id tail}` whose `_book.md` names
-/// `book_id`, sorted. A folder without `_book.md`, or naming another notebook, is not ours.
+/// `book_id`, sorted.
 fn existing_cloud_folders_owned_by_book<S: CloudNotebookObjectStore>(
     store: &S,
     book_id: &str,
 ) -> Result<Vec<String>, String> {
     let folder_suffix = format!("-{}/", cloud_sync_folder_book_id_component(book_id));
+    Ok(
+        cloud_folder_prefixes_owned_by_book(store, book_id, |prefix| {
+            prefix.ends_with(&folder_suffix)
+        })?
+        .iter()
+        .map(|prefix| operator_root_from_remote_root(prefix))
+        .collect(),
+    )
+}
+
+/// Store-relative prefixes (`Syllepsis/{folder}/`) of every folder accepted by `folder_filter`
+/// whose `_book.md` names `book_id`, sorted. Only a `_book.md` directly inside a single folder
+/// under the cloud root marks a notebook folder; one that is unparseable or names another
+/// notebook is not ours. A failed listing or read is an error, so a network fault never makes a
+/// caller silently skip (or misname) a copy.
+pub(super) fn cloud_folder_prefixes_owned_by_book<S: CloudNotebookObjectStore>(
+    store: &S,
+    book_id: &str,
+    folder_filter: impl Fn(&str) -> bool,
+) -> Result<Vec<String>, String> {
     let entries = store
         .list(
             HUMAN_READABLE_CLOUD_ROOT,
@@ -102,7 +122,7 @@ fn existing_cloud_folders_owned_by_book<S: CloudNotebookObjectStore>(
         let Some(folder_prefix) = entry.path.strip_suffix(HUMAN_READABLE_BOOK_META_SUFFIX) else {
             continue;
         };
-        if !folder_prefix.ends_with(&folder_suffix)
+        if !folder_filter(folder_prefix)
             || ensure_single_notebook_folder_under_cloud_root(folder_prefix).is_err()
         {
             continue;
@@ -111,7 +131,7 @@ fn existing_cloud_folders_owned_by_book<S: CloudNotebookObjectStore>(
             continue;
         };
         if check_remote_book_identity(Some(&bytes), book_id).is_ok() {
-            owned.push(operator_root_from_remote_root(folder_prefix));
+            owned.push(folder_prefix.to_string());
         }
     }
     owned.sort();

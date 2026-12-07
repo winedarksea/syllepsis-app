@@ -192,7 +192,10 @@ impl SyncEngine {
 
     /// Run one sync pass and report what changed.
     pub fn sync(&self) -> CoreResult<SyncReport> {
-        let mut state = SyncState::load_for_remote_root(
+        let crate::sync::state::RootBoundSyncState {
+            mut state,
+            set_aside_remote_root,
+        } = SyncState::load_for_remote_root(
             &self.book_root,
             self.provider.name(),
             &self.provider.resolved_remote_root(),
@@ -239,6 +242,7 @@ impl SyncEngine {
                 .is_some_and(|listed| &listed.remote_fingerprint == fingerprint)
         });
         self.remember_listing(listed_versions);
+        self.refuse_populated_folder_change(set_aside_remote_root.as_deref(), &remote_all)?;
 
         // 2. Markdown → sidecar, so local/external edits are in the CRDT before we diff.
         self.reconcile_sidecars(&state, &remote_all, &mut report)?;
@@ -459,6 +463,7 @@ mod listed_remote_read;
 pub mod local_apply_gate;
 mod local_change_guard;
 mod note_merge;
+mod remote_root_change_guard;
 mod remote_writes;
 mod sidecar_lineage;
 mod sidecar_reconcile;

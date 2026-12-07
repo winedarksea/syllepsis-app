@@ -161,7 +161,7 @@ fn a_renamed_notebook_keeps_its_saved_remote_root() {
     let first = resolved_cloud_book_sync_root(&identity(temp.path(), "Journal"), "dropbox", &store)
         .unwrap();
     assert_eq!(first, "/Syllepsis/Journal-00000001/");
-    remember_cloud_remote_root_after_committed_pass(temp.path(), "dropbox", &first);
+    remember_cloud_remote_root_in_use(temp.path(), "dropbox", &first);
 
     // Renamed, and the folder has not been listed since: the saved root wins without a listing.
     let empty_store = cloud_store_with_notebook_folders(&[]);

@@ -99,6 +99,22 @@ pub enum CoreError {
         remote_root: std::path::PathBuf,
         book_root: std::path::PathBuf,
     },
+
+    /// The sync state was recorded against another remote folder than the one now resolved, and
+    /// both the new folder and the book hold syncable files: a first sync would mix two unrelated
+    /// sets of notes (pulling one into the book, pushing the other into the folder, turning every
+    /// differing note into a conflict). Nothing was touched; the user decides via Forget sync state.
+    #[error(
+        "sync error: sync now points at {new_remote_root}, which already holds \
+         {remote_file_count} file(s), but this book last synced with {previous_remote_root}. \
+         Nothing was synced. To sync with the new folder anyway, use Settings › Sync › Forget \
+         sync state (which deletes the old state, so the next pass is a fresh first sync)"
+    )]
+    SyncFolderChangedWithExistingFiles {
+        previous_remote_root: String,
+        new_remote_root: String,
+        remote_file_count: usize,
+    },
 }
 
 impl CoreError {

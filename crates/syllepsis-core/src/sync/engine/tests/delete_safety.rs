@@ -5,6 +5,7 @@
 use super::*;
 use crate::sync::{move_to_sync_trash, sync_trash_dir};
 
+mod folder_change_refusal;
 mod mass_deletion_refusal;
 
 /// A folder remote that runs `during_list` right after listing — i.e. after the engine has taken
@@ -109,35 +110,6 @@ fn engine_for_folder(device: &Device, remote_folder: &Path) -> SyncEngine {
     let provider = Box::new(LocalFolderSync::open(remote_folder, &device.book.root).unwrap());
     let actor = actor_id_for(device.book.root.as_path()).unwrap();
     SyncEngine::new(device.book.root.clone(), provider, actor, &device.cfg)
-}
-
-/// The state recorded against the first folder says nothing about another one: the pass starts
-/// from empty state, which plans no deletions, so it pushes instead of trashing.
-#[test]
-fn state_recorded_against_another_folder_never_deletes() {
-    let (tmp, a, _b) = two_devices();
-    let ids: Vec<_> = (0..5)
-        .map(|n| add_note(&a, &format!("note {n}"), &format!("body {n}")))
-        .collect();
-    a.sync();
-
-    // Sync re-pointed at another folder that holds one file but none of this book's notes.
-    let unrelated_folder = tmp.path().join("unrelated-remote");
-    std::fs::create_dir_all(&unrelated_folder).unwrap();
-    std::fs::write(unrelated_folder.join("readme.txt"), b"someone else's file").unwrap();
-    let report = engine_for_folder(&a, &unrelated_folder).sync().unwrap();
-    assert!(
-        report.pushed.iter().filter(|p| p.ends_with(".md")).count() >= ids.len(),
-        "{report:?}"
-    );
-
-    for (n, id) in ids.iter().enumerate() {
-        assert_eq!(body_of(&a.book, id), format!("body {n}"));
-    }
-    assert!(
-        !sync_trash_dir(&a.book.root).exists(),
-        "nothing was deleted"
-    );
 }
 
 /// The same folder typed with a trailing slash or a `..` detour is the same remote: the state

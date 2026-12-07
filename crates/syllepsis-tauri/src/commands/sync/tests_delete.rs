@@ -192,3 +192,34 @@ fn deleting_notebook_refuses_a_root_wider_than_one_notebook_folder() {
         );
     }
 }
+
+#[test]
+fn deleting_notebook_refuses_a_populated_folder_without_book_md() {
+    let mut store = store_with_two_notebooks();
+    // A folder of the user's own, chosen as the sync folder before anything synced into it.
+    let chosen_root = "/Syllepsis/My Files-book-1aa/";
+    store
+        .put("Syllepsis/My Files-book-1aa/taxes.md", b"mine")
+        .unwrap();
+    let before = store.objects().len();
+
+    let error = delete_notebook_cloud_copies(&mut store, "book-1aa", chosen_root).unwrap_err();
+
+    assert!(error.contains("no _book.md"), "{error}");
+    assert_eq!(store.objects().len(), before, "refusal deletes nothing");
+}
+
+#[test]
+fn deleting_notebook_never_uploaded_to_its_folder_still_removes_other_copies() {
+    let mut store = store_with_two_notebooks();
+
+    let deleted =
+        delete_notebook_cloud_copies(&mut store, "book-1aa", "/Syllepsis/Never Synced-book-1aa/")
+            .unwrap();
+
+    assert_eq!(deleted, 6, "legacy prefix and the folder found by identity");
+    assert!(store
+        .objects()
+        .keys()
+        .all(|path| !path.contains("book-1aa")));
+}

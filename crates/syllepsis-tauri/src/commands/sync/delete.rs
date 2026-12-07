@@ -167,49 +167,21 @@ pub(super) fn delete_notebook_cloud_copies<S: CloudNotebookObjectStore>(
     human_readable_remote_root: &str,
 ) -> Result<usize, String> {
     // Verify and discover before deleting anything, so a refusal leaves both layouts untouched.
-    let mut human_readable_prefixes = BTreeSet::from([verify_human_readable_cloud_copy_is_ours(
-        store,
-        book_id,
-        human_readable_remote_root,
-    )?
-    .to_string()]);
-    human_readable_prefixes.extend(human_readable_folders_owned_by_book(store, book_id)?);
+    let mut human_readable_prefixes: BTreeSet<String> =
+        verify_human_readable_cloud_copy_is_ours(store, book_id, human_readable_remote_root)?
+            .map(str::to_string)
+            .into_iter()
+            .collect();
+    // Every folder name, not only this notebook's `-{id tail}`: earlier layouts named folders
+    // differently, and identity alone proves ownership.
+    human_readable_prefixes.extend(cloud_folder_prefixes_owned_by_book(store, book_id, |_| {
+        true
+    })?);
     let mut deleted = delete_legacy_managed_cloud_objects(store, book_id)?;
     for prefix in &human_readable_prefixes {
         deleted += delete_every_object_under_prefix(store, prefix)?;
     }
     Ok(deleted)
-}
-
-/// Every `Syllepsis/{folder}/` whose `_book.md` names `book_id`. Only a `_book.md` directly inside
-/// a single folder under the cloud root marks a notebook folder; a folder whose `_book.md` is
-/// unparseable or names another notebook is not ours and is left alone. A failed read is an error,
-/// so a network fault cannot make the delete silently skip a copy.
-fn human_readable_folders_owned_by_book<S: CloudNotebookObjectStore>(
-    store: &S,
-    book_id: &str,
-) -> Result<Vec<String>, String> {
-    let entries = store
-        .list(HUMAN_READABLE_CLOUD_ROOT, ManagedObjectListDepth::Recursive)
-        .map_err(|error| {
-            format!("list cloud notebooks under {HUMAN_READABLE_CLOUD_ROOT}: {error}")
-        })?;
-    let mut owned = Vec::new();
-    for entry in entries {
-        let Some(folder_prefix) = entry.path.strip_suffix(HUMAN_READABLE_BOOK_META_SUFFIX) else {
-            continue;
-        };
-        if ensure_single_notebook_folder_under_cloud_root(folder_prefix).is_err() {
-            continue;
-        }
-        let Some(bytes) = store.read_if_exists(&entry.path)? else {
-            continue;
-        };
-        if check_remote_book_identity(Some(&bytes), book_id).is_ok() {
-            owned.push(folder_prefix.to_string());
-        }
-    }
-    Ok(owned)
 }
 
 /// Post-upload legacy cleanup. Does NOT take `sync_lock`: the upload pass calls it while holding it.
@@ -252,18 +224,38 @@ pub(super) fn delete_legacy_managed_cloud_objects<S: CloudNotebookObjectStore>(
     delete_every_object_under_prefix(store, &prefix)
 }
 
-/// Returns the store-relative prefix to delete. Refuses when the folder's `_book.md` names
-/// another notebook, so two notebooks that map to one folder never lose each other's notes.
+/// Returns the store-relative prefix to delete, or `None` when the folder holds nothing (never
+/// uploaded to this provider). Deleting needs proof the folder belongs to this notebook: a
+/// `_book.md` naming this `book_id`. One naming another notebook, or a populated folder without
+/// `_book.md` (the user may have pointed sync at a folder of their own), is refused.
 fn verify_human_readable_cloud_copy_is_ours<'root, S: CloudNotebookObjectStore>(
     store: &S,
     book_id: &str,
     human_readable_remote_root: &'root str,
-) -> Result<&'root str, String> {
+) -> Result<Option<&'root str>, String> {
     let prefix = human_readable_remote_root.trim_start_matches('/');
     ensure_single_notebook_folder_under_cloud_root(prefix)?;
     let book_meta_path = format!("{prefix}{HUMAN_READABLE_BOOK_META_SUFFIX}");
-    check_remote_book_identity(store.read_if_exists(&book_meta_path)?.as_deref(), book_id)?;
-    Ok(prefix)
+    match store.read_if_exists(&book_meta_path)? {
+        Some(bytes) => {
+            check_remote_book_identity(Some(&bytes), book_id)?;
+            Ok(Some(prefix))
+        }
+        None => {
+            let entries = store
+                .list(prefix, ManagedObjectListDepth::Recursive)
+                .map_err(|error| format!("list cloud objects under {prefix}: {error}"))?;
+            if entries.is_empty() {
+                return Ok(None);
+            }
+            Err(format!(
+                "refusing to delete cloud folder {prefix:?}: it has no \
+                 {HUMAN_READABLE_BOOK_META_SUFFIX} proving it belongs to this notebook \
+                 ({} object(s) left untouched)",
+                entries.len()
+            ))
+        }
+    }
 }
 
 /// Guard against a malformed root widening the delete to `Syllepsis/` or the whole drive.

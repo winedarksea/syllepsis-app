@@ -278,7 +278,7 @@ fn open_human_readable_cloud_book(
         } = outcome
         {
             tracing::warn!(error = %message, "git exclusion refresh after open-time sync failed");
-            remember_cloud_remote_root_after_committed_pass(
+            remember_cloud_remote_root_in_use(
                 &root,
                 provider,
                 &operator_root_from_remote_root(remote_root),
@@ -288,8 +288,11 @@ fn open_human_readable_cloud_book(
     } else {
         download_human_readable_cloud_book(&store, remote_root, &root)?;
     }
-    // The folder the user picked is this device's copy from now on, whatever the notebook's name.
-    remember_cloud_remote_root_after_committed_pass(
+    // The folder the user picked is this device's copy from now on, whatever the notebook's name:
+    // saved after a committed open-time pass, after a download, and also when sync is turned off
+    // for the notebook (no pass ran), since the pick itself is the user's explicit choice. A failed
+    // pass returned above, so a refused pass never re-points the notebook.
+    remember_cloud_remote_root_in_use(
         &root,
         provider,
         &operator_root_from_remote_root(remote_root),

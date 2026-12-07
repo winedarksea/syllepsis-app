@@ -340,7 +340,7 @@ pub(super) fn upload_book_to_cloud_inner(
     .with_deletion_override(deletion_override)
     .sync()?;
     log_paths_needing_another_pass(provider, &report);
-    remember_cloud_remote_root_after_committed_pass(&root, provider, &remote_root);
+    remember_cloud_remote_root_in_use(&root, provider, &remote_root);
 
     // Legacy managed-cloud cleanup (network I/O, but needs no book lock).
     if let Err(error) = delete_cloud_book_prefix(state, provider, &book_id) {
@@ -384,10 +384,12 @@ pub(super) fn upload_book_to_cloud_inner(
     })
 }
 
-/// Pins the folder this pass synced with, so a later rename keeps using it. Runs once the pass has
-/// committed, so a failure is logged, not returned: the next pass resolves the same folder by
-/// its `_book.md` (step 2 of `resolved_cloud_book_sync_root`) and saves it then.
-pub(super) fn remember_cloud_remote_root_after_committed_pass(
+/// Pins the folder this notebook's copy lives in, so a later rename keeps using it. Called once
+/// the folder is in use: after a committed pass, or when the user explicitly picked it when opening
+/// the notebook (even with sync turned off, so turning it on syncs with the picked folder). A
+/// failure is logged, not returned: the work it follows has committed, and the next pass resolves
+/// the same folder by its `_book.md` (step 2 of `resolved_cloud_book_sync_root`) and saves it then.
+pub(super) fn remember_cloud_remote_root_in_use(
     book_root: &Path,
     provider: &str,
     remote_root: &str,
