@@ -5,7 +5,9 @@ use std::path::Path;
 
 use tauri::State;
 
+use syllepsis_core::app::image_assets::asset_references_in_body;
 use syllepsis_core::app::publish::{self as app, GitignoreReport, PublishReport};
+use syllepsis_core::model::{Note, PriorRef};
 use syllepsis_core::storage::Book;
 
 use crate::book_lock::with_book;
@@ -48,3 +50,38 @@ pub(crate) fn refresh_git_exclusion_after_flag_change(book: &Book) -> Result<(),
         .map(|_| ())
         .map_err(|e| format!("setting saved, but updating the git exclusion failed: {e}"))
 }
+
+/// The note fields that decide what a git publish withholds for it (`publish::withheld` plus the
+/// withheld-only asset rule in `app::git_privacy`). Editor saves compare these before and after
+/// so an ordinary text edit skips the full-book rescan the exclusion refresh costs, while a
+/// Private toggle, a category/section move or a new image reference still refreshes it.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct NoteGitWithholdingInputs {
+    exclude_from_publish: bool,
+    pin_locked: bool,
+    categories: Vec<String>,
+    prior_target: Option<PriorRef>,
+    /// `None` when unknowable (a locked note without recorded refs).
+    inline_asset_references: Option<Vec<String>>,
+}
+
+impl NoteGitWithholdingInputs {
+    pub(crate) fn of(note: &Note) -> Self {
+        let inline_asset_references = if note.is_pin_locked() {
+            note.metadata.locked_asset_refs.clone()
+        } else {
+            Some(asset_references_in_body(&note.body))
+        };
+        Self {
+            exclude_from_publish: note.metadata.lifecycle.exclude_from_publish,
+            pin_locked: note.is_pin_locked(),
+            categories: note.categories.clone(),
+            prior_target: note.prior.as_ref().map(|edge| edge.target.clone()),
+            inline_asset_references,
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "tests_git_exclusion_refresh.rs"]
+mod tests;

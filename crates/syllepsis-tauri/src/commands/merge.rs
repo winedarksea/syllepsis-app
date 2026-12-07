@@ -31,6 +31,8 @@ pub fn commit_merge(
     with_book!(state, book, {
         let merged = app::commit_merge(book, request).map_err(|e| e.to_string())?;
         after_merge(&app_handle, &state, book, &merged);
+        // The merged note carries the sources' categories and flags, so it may now be withheld.
+        crate::commands::publish::refresh_git_exclusion_after_flag_change(book)?;
         Ok(merged)
     })
 }

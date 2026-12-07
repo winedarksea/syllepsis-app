@@ -21,7 +21,10 @@ pub fn all_categories(state: State<AppState>) -> Result<Vec<Category>, String> {
 #[tauri::command]
 pub fn create_category(state: State<AppState>, category: Category) -> Result<(), String> {
     with_book!(state, book, {
-        app::create_category(book, category).map_err(|e| e.to_string())
+        app::create_category(book, category).map_err(|e| e.to_string())?;
+        // Overwriting can change the exclude flag or the parent (withholding is inherited).
+        crate::commands::publish::refresh_git_exclusion_after_flag_change(book)?;
+        Ok(())
     })
 }
 

@@ -10,6 +10,7 @@ use syllepsis_core::storage::NoteStore;
 
 use crate::book_lock::with_book;
 use crate::commands::plugins::PluginRuntime;
+use crate::commands::publish::{refresh_git_exclusion_after_flag_change, NoteGitWithholdingInputs};
 use crate::state::{AppState, CacheScope};
 
 /// The full sorted book as a sequence of render items.
@@ -124,6 +125,8 @@ pub fn create_note(
         )
         .map_err(|e| e.to_string())?;
         let _ = state.local_ai.enqueue_note(book, created.id.clone(), false);
+        // Inherited categories or a placement can withhold the new note from the start.
+        refresh_git_exclusion_after_flag_change(book)?;
         Ok(created)
     })
 }
@@ -139,6 +142,10 @@ pub fn create_note(
 /// "PIN-Locked Notes").
 #[tauri::command]
 pub fn update_note(state: State<AppState>, note: NoteDto) -> Result<NoteDto, String> {
+    update_note_with_state(&state, note)
+}
+
+pub(crate) fn update_note_with_state(state: &AppState, note: NoteDto) -> Result<NoteDto, String> {
     with_book!(state, book, {
         let note_id = syllepsis_core::id::NoteId::parse(&note.id).map_err(|e| e.to_string())?;
         // An unreadable stored note (parse/I/O error) or a vanished one must refuse the save: as a
@@ -197,11 +204,17 @@ pub fn update_note(state: State<AppState>, note: NoteDto) -> Result<NoteDto, Str
             }
         }
         let was_pin_locked = stored.is_pin_locked();
+        let withholding_before = NoteGitWithholdingInputs::of(&stored);
         let updated = app::update_note(book, note).map_err(|e| e.to_string())?;
         let stored = book
             .store
             .read_note(&syllepsis_core::id::NoteId::parse(&updated.id).map_err(|e| e.to_string())?)
             .map_err(|e| e.to_string())?;
+        // The Private chip saves through here, so a terminal `git add -A` must not stage a note
+        // that just became withheld.
+        if NoteGitWithholdingInputs::of(&stored) != withholding_before {
+            refresh_git_exclusion_after_flag_change(book)?;
+        }
         // Locked notes never get automatic embedding jobs — no plaintext-derived artifact should
         // be generated from content the session may not even be able to see.
         if !was_pin_locked
@@ -248,6 +261,8 @@ pub fn fork_note(state: State<AppState>, id: String) -> Result<NoteDto, String> 
         let forked = app::fork_note(book, &id).map_err(|e| e.to_string())?;
         let _ = state.local_ai.enqueue_note(book, forked.id.clone(), false);
         state.invalidate_derived_caches(CacheScope::for_note_ids([forked.id.as_str()]));
+        // A fork copies the original's categories and flags, so it may be withheld too.
+        refresh_git_exclusion_after_flag_change(book)?;
         Ok(forked)
     })
 }
@@ -477,6 +492,8 @@ pub fn split_note(
         for note_id in updated_note_ids {
             crate::commands::llm::emit_note_updated(&app_handle, note_id);
         }
+        // The new second half is a new file that inherits the original's withholding.
+        refresh_git_exclusion_after_flag_change(book)?;
         Ok(SplitNoteResult {
             first: outcome.first,
             second: outcome.second,

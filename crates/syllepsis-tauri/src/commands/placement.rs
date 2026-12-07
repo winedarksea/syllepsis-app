@@ -100,6 +100,8 @@ pub fn insert_note_after(
         for note_id in changed_note_ids {
             crate::commands::llm::emit_note_updated(&app_handle, note_id);
         }
+        // Moving into a withheld category's section withholds the note.
+        crate::commands::publish::refresh_git_exclusion_after_flag_change(book)?;
         Ok(result)
     })
 }
@@ -119,6 +121,7 @@ pub fn add_note_category(
             app::add_note_category(book, &note_id, &category).map_err(|e| e.to_string())?;
         state.invalidate_derived_caches(CacheScope::note(&note_id));
         crate::commands::llm::emit_note_updated(&app_handle, tagged.id.clone());
+        crate::commands::publish::refresh_git_exclusion_after_flag_change(book)?;
         Ok(tagged)
     })
 }
