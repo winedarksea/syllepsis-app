@@ -48,6 +48,9 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
+          # Pinned so a new stable's clippy lints can't turn CI red overnight. No
+          # rust-toolchain.toml exists; keep in step with release.yml when bumping.
+          toolchain: "1.94.1"
           components: rustfmt, clippy
           targets: wasm32-wasip1
 
@@ -70,8 +73,20 @@ jobs:
       - name: Clippy
         run: cargo clippy --all-targets -- -D warnings
 
+      # The workspace runs compile syllepsis-core with onnx + loro + extism: the desktop tauri
+      # crate enables them, and resolver 2 unifies features across the selected packages. So the
+      # plugin host (extism), Loro and ONNX tests already run here (the ONNX tests need no
+      # downloaded models).
       - name: Test
         run: cargo test --workspace
+
+      # `-p syllepsis-core` alone selects only core, so this is Android's feature set (loro, no
+      # onnx/extism): catches cfg-gating mistakes the unified desktop build hides.
+      - name: Clippy (core, Android feature set)
+        run: cargo clippy -p syllepsis-core --all-targets --features loro -- -D warnings
+
+      - name: Test (core, Android feature set)
+        run: cargo test -p syllepsis-core --features loro
 
   frontend:
     name: Frontend (test, lint, build)

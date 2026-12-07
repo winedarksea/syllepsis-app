@@ -11,6 +11,10 @@ name: Release
 #   * workflow_dispatch     -> CI gate, then build every platform and upload the bundles as
 #                              workflow artifacts only (no release touched). Dry-run / QA path.
 #
+# Secrets (GDrive client secret, updater key, Apple certs) reach only tag-ref builds, which run
+# in the `release` GitHub environment (docs/release.md). A dispatch on a branch builds without
+# any secret and without updater artifacts, so its uploaded bundles carry nothing secret.
+#
 # Building into a draft (never directly on `release: published`) keeps releases atomic: a
 # half-uploaded published release would break the updater endpoint for every installed app.
 #
@@ -34,6 +38,13 @@ concurrency:
 
 permissions:
   contents: read
+
+env:
+  # One `{os}-{arch}` updater platform key per build matrix leg. Each leg checks its own
+  # `updater_platform_key` is listed; publish-updater-manifest takes each OS's arch from here
+  # (asset names are no use: the macOS updater bundle `<App>.app.tar.gz` has no arch token)
+  # and fails unless the release's signatures cover exactly these keys.
+  EXPECTED_UPDATER_PLATFORM_KEYS: darwin-aarch64 windows-x86_64 linux-x86_64
 
 jobs:
   ci:
@@ -101,6 +112,9 @@ jobs:
       always()
       && needs.ci.result == 'success'
       && (needs.create-release.result == 'success' || needs.create-release.result == 'skipped')
+    # Tag builds run in the protected `release` environment, which holds the signing and OAuth
+    # secrets; branch dispatches get no environment (the empty name means none) and no secrets.
+    environment: ${{ startsWith(github.ref, 'refs/tags/v') && 'release' || '' }}
     permissions:
       # tauri-action uploads installers and signatures into the draft release.
       contents: write
@@ -110,9 +124,11 @@ jobs:
         include:
           - platform: macos-15
             target: aarch64-apple-darwin
+            updater_platform_key: darwin-aarch64
             args: "--target aarch64-apple-darwin"
           - platform: windows-latest
             target: x86_64-pc-windows-msvc
+            updater_platform_key: windows-x86_64
             # The bundled ONNX payload is larger than WiX/MSI's embedded-cabinet limit. NSIS
             # supports the full payload and is the Windows updater's preferred artifact.
             args: "--bundles nsis"
@@ -122,10 +138,23 @@ jobs:
           # the app requires 2.38+ to run regardless of where it's built.
           - platform: ubuntu-24.04
             target: x86_64-unknown-linux-gnu
+            updater_platform_key: linux-x86_64
             args: ""
     runs-on: ${{ matrix.platform }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      # Fail in seconds, not after the build, if a leg was added or changed without updating
+      # the workflow-level list publish-updater-manifest relies on.
+      - name: Check updater platform key is expected
+        shell: bash
+        env:
+          MATRIX_UPDATER_PLATFORM_KEY: ${{ matrix.updater_platform_key }}
+        run: |
+          if [[ " $EXPECTED_UPDATER_PLATFORM_KEYS " != *" $MATRIX_UPDATER_PLATFORM_KEY "* ]]; then
+            echo "::error::'$MATRIX_UPDATER_PLATFORM_KEY' is not in EXPECTED_UPDATER_PLATFORM_KEYS ($EXPECTED_UPDATER_PLATFORM_KEYS)"
+            exit 1
+          fi
 
       - name: Install Linux dependencies
         if: matrix.platform == 'ubuntu-24.04'
@@ -144,6 +173,8 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
+          # Keep in step with ci.yml's toolchain (no rust-toolchain.toml in the repo).
+          toolchain: "1.94.1"
           targets: ${{ matrix.target }},wasm32-wasip1
 
       - name: Rust cache
@@ -195,10 +226,11 @@ jobs:
       # Framework-now-certs-later: Tauri misbehaves when the Apple variables are set but empty,
       # so the Apple-signed build step below runs only once every Apple secret exists. Until
       # then macOS builds unsigned with zero workflow changes. A partial set is a configuration
-      # mistake and fails here rather than producing a half-signed build.
+      # mistake and fails here rather than producing a half-signed build. Tag builds only: a
+      # branch dispatch never reads a secret.
       - name: Detect Apple signing secrets
         id: apple-signing
-        if: runner.os == 'macOS'
+        if: runner.os == 'macOS' && startsWith(github.ref, 'refs/tags/v')
         shell: bash
         env:
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
@@ -225,11 +257,24 @@ jobs:
             exit 1
           fi
 
-      # Two copies of the tauri-action step that differ only in env: GitHub has no way to omit
-      # an env entry conditionally, and the Apple variables must be absent (not empty) when
-      # unsigned. The `with:` inputs are shared through a YAML anchor.
+      # Branch dispatch (dry run): no secrets at all, so no GDrive client secret is baked in and
+      # the uploaded bundles are safe to hand around. Updater artifacts need the signing key, so
+      # they are switched off for this build only.
+      - name: Build unsigned dry run
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5 # v0.6.2
+        with:
+          projectPath: crates/syllepsis-tauri
+          tauriScript: cargo tauri
+          args: >-
+            ${{ matrix.args }} --config '{"bundle":{"createUpdaterArtifacts":false}}'
+          includeUpdaterJson: false
+
+      # Tag builds: two copies of the tauri-action step that differ only in env. GitHub has no
+      # way to omit an env entry conditionally, and the Apple variables must be absent (not
+      # empty) when unsigned. The `with:` inputs are shared through a YAML anchor.
       - name: Build and release
-        if: steps.apple-signing.outputs.configured != 'true'
+        if: startsWith(github.ref, 'refs/tags/v') && steps.apple-signing.outputs.configured != 'true'
         uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5 # v0.6.2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -242,14 +287,13 @@ jobs:
         with: &tauri-action-inputs
           projectPath: crates/syllepsis-tauri
           tauriScript: cargo tauri
-          # Empty on workflow_dispatch -> tauri-action builds only and we upload artifacts.
           releaseId: ${{ needs.create-release.outputs.release_id }}
           args: ${{ matrix.args }}
           # publish-updater-manifest writes latest.json once, after every platform uploaded.
           includeUpdaterJson: false
 
       - name: Build and release (Apple-signed)
-        if: steps.apple-signing.outputs.configured == 'true'
+        if: startsWith(github.ref, 'refs/tags/v') && steps.apple-signing.outputs.configured == 'true'
         uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5 # v0.6.2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -264,9 +308,10 @@ jobs:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         with: *tauri-action-inputs
 
-      # On dispatch (no release) surface the bundles as downloadable workflow artifacts.
+      # Dry runs surface their secret-free bundles as workflow artifacts. Keyed on the ref, not
+      # the event: a dispatch on a tag builds the secret-bearing release and must not upload.
       - name: Upload bundles as artifacts
-        if: github.event_name == 'workflow_dispatch'
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: bundles-${{ matrix.target }}
@@ -292,8 +337,6 @@ jobs:
         uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
         env:
           RELEASE_ID: ${{ needs.create-release.outputs.release_id }}
-          # One key per matrix leg; the job fails if the release's signatures differ from this.
-          EXPECTED_UPDATER_PLATFORM_KEYS: darwin-aarch64 windows-x86_64 linux-x86_64
         with:
           script: |
             const { owner, repo } = context.repo;
@@ -309,15 +352,18 @@ jobs:
               { suffix: '.msi.sig', os: 'windows', bundle: 'msi' },
               { suffix: '.AppImage.sig', os: 'linux', bundle: 'appimage' },
             ];
-            // Tauri's file-name arch tokens, normalised the way tauri-action does.
-            const fileNameArchToUpdaterArch = {
-              aarch64: 'aarch64', arm64: 'aarch64',
-              x86_64: 'x86_64', x64: 'x86_64', amd64: 'x86_64',
-              i686: 'i686', x86: 'i686', armv7: 'armv7',
-            };
-            const archTokenPattern = new RegExp(
-              `_(${Object.keys(fileNameArchToUpdaterArch).join('|')})(?=[._-])`,
-            );
+            // Each OS's arch comes from the matrix list (one leg per OS), never the asset name.
+            const expectedPlatformKeys = process.env.EXPECTED_UPDATER_PLATFORM_KEYS
+              .split(/\s+/).filter(Boolean).sort();
+            const updaterArchByOs = {};
+            for (const expectedPlatformKey of expectedPlatformKeys) {
+              const [os, arch, ...extraParts] = expectedPlatformKey.split('-');
+              if (!os || !arch || extraParts.length > 0 || updaterArchByOs[os]) {
+                core.setFailed(`EXPECTED_UPDATER_PLATFORM_KEYS needs one '{os}-{arch}' per OS; got '${expectedPlatformKey}'`);
+                return;
+              }
+              updaterArchByOs[os] = arch;
+            }
 
             const { data: release } = await github.rest.repos.getRelease({
               owner, repo, release_id: releaseId,
@@ -334,12 +380,11 @@ jobs:
               );
               if (!signatureKind) continue;
 
-              const archMatch = signatureAsset.name.match(archTokenPattern);
-              if (!archMatch) {
-                core.setFailed(`No architecture token in updater signature '${signatureAsset.name}'`);
+              const updaterArch = updaterArchByOs[signatureKind.os];
+              if (!updaterArch) {
+                core.setFailed(`Updater signature '${signatureAsset.name}' is for '${signatureKind.os}', which no matrix leg builds`);
                 return;
               }
-              const updaterArch = fileNameArchToUpdaterArch[archMatch[1]];
               const updaterBundleName = signatureAsset.name.slice(0, -'.sig'.length);
               if (!releaseAssetsByName.has(updaterBundleName)) {
                 core.setFailed(`Signature '${signatureAsset.name}' has no matching '${updaterBundleName}' asset`);
@@ -370,7 +415,6 @@ jobs:
               updaterPlatforms[platformKey] = platformEntry;
             }
 
-            const expectedPlatformKeys = process.env.EXPECTED_UPDATER_PLATFORM_KEYS.split(/\s+/).sort();
             const foundPlatformKeys = Object.keys(updaterPlatforms)
               .filter((key) => key.split('-').length === 2)
               .sort();

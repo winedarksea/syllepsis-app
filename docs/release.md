@@ -9,6 +9,21 @@ Android is built separately by `android.yml`.
 
 Configure these before the first tagged release. None require workflow edits later.
 
+### `release` environment
+
+Tag builds in `release.yml` run in a GitHub environment named `release`; branch dry runs get no
+environment and no secrets. Create it under Settings → Environments → New environment →
+`release`, then:
+
+- **Deployment branches and tags** → "Selected branches and tags" → add a **tag** rule `v*`, so
+  only release tags can enter the environment (and read its secrets).
+- Optionally add **Required reviewers** to approve each release build before it starts.
+- Add the `release.yml` secrets below as **environment secrets** of `release`, not repository
+  secrets: repository secrets are readable by any workflow on any branch.
+
+The workflow also gates every secret-bearing step on a `refs/tags/v*` ref, so a dispatch on a
+branch never sees a secret even if one is left at repository level.
+
 ### GitHub secrets
 
 | Secret | Used by | Notes |
@@ -79,6 +94,11 @@ branch. It runs the CI gate, then builds every platform and uploads the bundles 
 artifacts**. No release is touched and no `latest.json` is written. Use this to validate build
 changes before tagging.
 
+Dry runs read no secrets: the installers are unsigned, have no updater artifacts
+(`createUpdaterArtifacts` is switched off for the build), and have no Google Drive client
+secret, so Google Drive connect will not complete in them. Dispatching on a **tag** instead runs
+the real release path (draft release, secrets, no workflow artifacts).
+
 ## Pre-release rehearsal
 
 The updater endpoint is `releases/latest/download/latest.json`, and GitHub's `releases/latest`
@@ -113,5 +133,10 @@ installed `rc.1` will **not** be offered `rc.2` just because `rc.2` is published
   shared file race and can drop each other's entries.
 - Third-party actions in `release.yml` and `ci.yml` are pinned to commit SHAs with the tag in a
   trailing comment. Update both when bumping an action.
+- Both workflows pin the Rust toolchain (`toolchain:` on `dtolnay/rust-toolchain`) since the
+  repo has no `rust-toolchain.toml`. Bump it in `ci.yml` and `release.yml` together.
+- The updater platform keys come from `EXPECTED_UPDATER_PLATFORM_KEYS` in `release.yml`, one per
+  build matrix leg (each leg's `updater_platform_key`), not from asset names: the macOS updater
+  bundle `<App>.app.tar.gz` carries no arch. Adding a platform means updating both.
 - The committed `website/downloads.json` fallback keeps the site's download links valid until
   the first release is published.
