@@ -13,6 +13,7 @@ impl Config {
         self.privacy.extra = previous.privacy.extra.clone();
         self.embedding.extra = previous.embedding.extra.clone();
         self.embedding.passages.extra = previous.embedding.passages.extra.clone();
+        self.embedding.images.extra = previous.embedding.images.extra.clone();
         self.search.extra = previous.search.extra.clone();
         self.graph.extra = previous.graph.extra.clone();
         self.graph.semantic_layout.extra = previous.graph.semantic_layout.extra.clone();
@@ -64,6 +65,19 @@ mod tests {
         assert_eq!(
             candidate.summary.extra["new_knob"],
             serde_yaml::Value::from(2)
+        );
+    }
+
+    #[test]
+    fn unknown_image_embedding_keys_survive_a_sub_config_replacement() {
+        let stored: Config =
+            serde_yaml::from_str("embedding:\n  images:\n    future_knob: 3\n").unwrap();
+        let mut candidate = stored.clone();
+        candidate.embedding.images = Default::default();
+        candidate.restore_nested_unknown_keys_from(&stored);
+        assert_eq!(
+            candidate.embedding.images.extra["future_knob"],
+            serde_yaml::Value::from(3)
         );
     }
 }

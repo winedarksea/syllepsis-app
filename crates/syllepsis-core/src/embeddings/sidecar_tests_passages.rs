@@ -128,3 +128,15 @@ fn passage_vector_length_must_equal_the_model_dimensions() {
     wide.vector.values = vec![1, 2, 3, 4].into_boxed_slice();
     assert!(encode(&sidecar_with_passages(vec![wide])).is_err());
 }
+
+#[test]
+fn a_document_budget_change_stales_only_the_full_note_vector() {
+    let sidecar = sidecar_with_passages(vec![passage(0, 15, [1.0, 0.0, 0.0])]);
+    let note = note();
+    let mut config = crate::config::EmbeddingConfig::default();
+    config.max_document_tokens *= 2;
+    let doubled = crate::embeddings::freshness::TextEmbeddingPolicy::from_config(&config);
+    assert!(!sidecar.full_note_is_fresh(&note, &doubled));
+    assert!(sidecar.summary_is_fresh(&note));
+    assert!(sidecar.passage_set_is_fresh(&note, &doubled.passages));
+}

@@ -339,12 +339,18 @@ impl OnnxEmbedder {
             title
         };
         let template = self.document_instruction.as_deref().unwrap_or("{text}");
-        let whole = template.replace("{title}", title).replace("{text}", text);
+        // Split at `{text}` before filling `{title}`, so a title containing "{text}" stays literal.
+        let (before_text, after_text) = template.split_once("{text}").unwrap_or((template, ""));
+        let (before_text, after_text) = (
+            before_text.replace("{title}", title),
+            after_text.replace("{title}", title),
+        );
+        let whole = format!("{before_text}{text}{after_text}");
         let ids = self.tokenizer.encode(&whole, true)?;
         if ids.len() <= max_tokens {
             return Ok(ids);
         }
-        let prefix = template.replace("{title}", title).replace("{text}", "");
+        let prefix = format!("{before_text}{after_text}");
         let prefix_without_separator = prefix.trim_end();
         let separator = &prefix[prefix_without_separator.len()..];
         let prefix_ids = self.tokenizer.encode(prefix_without_separator, false)?;

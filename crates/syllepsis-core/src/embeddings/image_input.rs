@@ -36,10 +36,11 @@ impl ImageInput {
     }
 }
 
-/// Whether bytes are an SVG document: an `<svg` tag anywhere (after an XML prolog, comments or a
-/// doctype). Raster formats are identified by magic bytes instead, so this is checked first.
+/// Whether bytes are an SVG document: no raster magic bytes, and an `<svg` tag somewhere (after
+/// an XML prolog, comments or a doctype). Magic bytes win, so a photo whose metadata happens to
+/// contain `<svg` stays a raster.
 pub fn is_svg_bytes(bytes: &[u8]) -> bool {
-    bytes.windows(4).any(|window| window == b"<svg")
+    image::guess_format(bytes).is_err() && bytes.windows(4).any(|window| window == b"<svg")
 }
 
 #[cfg(test)]
@@ -53,5 +54,15 @@ mod tests {
         let png = ImageInput::from_bytes(b"\x89PNG\r\n\x1a\n....".to_vec());
         assert_eq!(png.kind, ImageKind::Raster);
         assert_ne!(svg.content_sha256, png.content_sha256);
+    }
+
+    #[test]
+    fn a_raster_whose_metadata_mentions_svg_stays_raster() {
+        let mut png = Vec::new();
+        image::RgbImage::from_pixel(2, 2, image::Rgb([0, 0, 0]))
+            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .unwrap();
+        png.extend_from_slice(b"<svg trailing metadata>");
+        assert_eq!(ImageInput::from_bytes(png).kind, ImageKind::Raster);
     }
 }

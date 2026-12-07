@@ -44,6 +44,9 @@ impl SpecialTokenLayout {
     }
 }
 
+/// The prompt prefix (title) may take at most `1 / divisor` of the budget.
+const PREFIX_MAX_BUDGET_DIVISOR: usize = 2;
+
 /// Combine already-tokenized prompt/title overhead with content tokens while staying within the
 /// model context. Long content keeps equal-sized beginning and ending windows.
 pub fn fit_document_token_ids(
@@ -52,7 +55,8 @@ pub fn fit_document_token_ids(
     max_context_tokens: usize,
     preserve_ending: bool,
 ) -> Vec<i64> {
-    prefix_ids.truncate(max_context_tokens);
+    // A huge title must not crowd the body out of the vector entirely.
+    prefix_ids.truncate(max_context_tokens / PREFIX_MAX_BUDGET_DIVISOR);
     let remaining = max_context_tokens.saturating_sub(prefix_ids.len());
     if content_ids.len() <= remaining {
         prefix_ids.extend_from_slice(content_ids);
@@ -100,10 +104,10 @@ mod tests {
     }
 
     #[test]
-    fn prompt_overhead_can_consume_entire_context() {
+    fn a_huge_title_leaves_half_the_budget_for_the_body() {
         assert_eq!(
-            fit_document_token_ids(vec![1, 2, 3, 4], &[5, 6], 3, true),
-            vec![1, 2, 3]
+            fit_document_token_ids(vec![1, 2, 3, 4, 5, 6], &[7, 8, 9, 10], 4, true),
+            vec![1, 2, 7, 10]
         );
     }
 }

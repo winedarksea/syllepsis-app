@@ -1,5 +1,5 @@
 //! Turning an image into the vision encoder's inputs: a port of the Gemma 4 image processor that
-//! EmbeddingGemma 2 uses (transformers `image_processing_gemma4.py`). Pure and always compiled,
+//! EmbeddingGemma 2 uses (transformers `embedding_gemma2`, which reuses Gemma 4's). Pure and always compiled,
 //! so it is tested without ONNX Runtime.
 //!
 //! Steps, each matching the reference: an aspect-preserving resize to the largest size whose
@@ -51,8 +51,14 @@ impl VisionPreprocessorSpec {
         if spec.patch_size == 0 || spec.pooling_kernel_size == 0 {
             return Err("processor_config.json: zero patch or pooling size".into());
         }
-        if spec.do_normalize && (spec.image_mean.len() != 3 || spec.image_std.len() != 3) {
-            return Err("processor_config.json: normalization needs 3 means and stds".into());
+        if spec.do_normalize
+            && (spec.image_mean.len() != 3
+                || spec.image_std.len() != 3
+                || spec.image_std.iter().any(|std| *std <= 0.0))
+        {
+            return Err(
+                "processor_config.json: normalization needs 3 means and 3 positive stds".into(),
+            );
         }
         Ok(spec)
     }

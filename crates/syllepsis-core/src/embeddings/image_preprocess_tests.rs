@@ -178,3 +178,24 @@ fn degenerate_sizes_are_unembeddable() {
     // A sliver too thin for one pooled patch row is widened to one, as the reference does.
     assert_eq!(spec().target_size(1, 100_000, 70), Ok((48, 3_360)));
 }
+
+#[test]
+fn patchify_refuses_sizes_off_the_patch_grid_or_over_the_budget() {
+    let spec = spec();
+    assert!(patchify(&RgbImage::new(50, 48), &spec, 70).is_err());
+    // 70 soft tokens allow 630 patches; 32×32 patches = 1,024.
+    assert!(patchify(&RgbImage::new(512, 512), &spec, 70).is_err());
+}
+
+#[test]
+fn processor_configs_with_zero_sizes_or_bad_normalization_are_refused() {
+    let config = |block: &str| format!(r#"{{"image_processor": {block}}}"#);
+    let zero_patch =
+        config(r#"{"patch_size": 0, "pooling_kernel_size": 3, "rescale_factor": 0.1}"#);
+    assert!(VisionPreprocessorSpec::from_processor_config(&zero_patch).is_err());
+    let zero_std = config(
+        r#"{"patch_size": 16, "pooling_kernel_size": 3, "rescale_factor": 0.1, "do_normalize": true,
+            "image_mean": [0.5, 0.5, 0.5], "image_std": [0.5, 0.0, 0.5]}"#,
+    );
+    assert!(VisionPreprocessorSpec::from_processor_config(&zero_std).is_err());
+}
