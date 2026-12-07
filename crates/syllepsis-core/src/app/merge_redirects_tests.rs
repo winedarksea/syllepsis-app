@@ -232,3 +232,56 @@ fn publish_links_to_a_merged_source_reach_the_target_page_and_only_when_it_is_pu
     assert!(!html.contains(&format!("notes/{target}.html")), "{html}");
     assert!(html.contains("the range"), "link text is kept: {html}");
 }
+
+#[test]
+fn served_note_by_id_refuses_a_private_merged_source_even_once_the_target_is_public() {
+    let (_dir, book) = book();
+    let target = note_with_body(&book, "target", "T");
+    let source = note_with_body(&book, "source", "S");
+    set_note_hidden(&book, &source, true).unwrap();
+    merge(&book, &target, &[&source]);
+    // The merge hid the target; the user later unhides it.
+    set_note_hidden(&book, &target, false).unwrap();
+    assert!(served_note_by_id(&book, &target).unwrap().is_some());
+
+    assert!(served_note_by_id(&book, &source).unwrap().is_none());
+    purge_all_trash(&book).unwrap();
+    let redirect: PurgedMergeRedirect = serde_json::from_slice(
+        &std::fs::read(layout::merge_redirect_path(
+            &book.root,
+            &NoteId::parse(&source).unwrap(),
+        ))
+        .unwrap(),
+    )
+    .unwrap();
+    assert!(redirect.source_was_private);
+    assert!(served_note_by_id(&book, &source).unwrap().is_none());
+    // Local link resolution is not an API: it still follows the redirect.
+    assert_eq!(resolved(&book, &source).as_deref(), Some(target.as_str()));
+}
+
+#[test]
+fn a_redirect_file_without_the_privacy_field_counts_as_private() {
+    let redirect: PurgedMergeRedirect = serde_json::from_str(&format!(
+        r#"{{"merged_into":"{}","purged_at":"2026-12-06T00:00:00Z"}}"#,
+        NoteId::generate(ObjectType::Note.id_prefix(), "t").as_str()
+    ))
+    .unwrap();
+    assert!(redirect.source_was_private);
+}
+
+#[test]
+fn purge_reports_unreadable_note_files() {
+    let (_dir, book) = book();
+    std::fs::write(
+        book.root.join(format!(
+            "{}.md",
+            NoteId::generate(ObjectType::Note.id_prefix(), "broken").as_str()
+        )),
+        "---\nid: [not an id\n---\n",
+    )
+    .unwrap();
+    book.store.refresh().unwrap();
+    let outcome = purge_all_trash(&book).unwrap();
+    assert_eq!(outcome.unreadable_note_file_count, 1);
+}

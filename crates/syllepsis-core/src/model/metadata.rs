@@ -207,6 +207,13 @@ pub struct Lifecycle {
 }
 
 impl Lifecycle {
+    /// Drop the state that belongs to this one note's place in the trash, for a copy made from it
+    /// (fork, split tail): the copy is a new live note, not a merged or pending-deletion one.
+    pub fn clear_trash_state_for_copy(&mut self) {
+        self.marked_for_deletion_at = None;
+        self.merged_into = None;
+    }
+
     /// Migrate a legacy `private: true` note to the three independent capability flags. Called at
     /// the single storage read boundary ([`crate::markdown::frontmatter::parse_note`]) so every
     /// downstream feature sees expanded flags and the legacy key is never written back. Must **not**

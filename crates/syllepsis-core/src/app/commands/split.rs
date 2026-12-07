@@ -97,6 +97,7 @@ pub(super) fn split_note_saving_with(
     second.prior = Some(PriorEdge::follows(first.id.clone(), tail_join_kind));
     second.metadata.classification = first.metadata.classification.clone();
     second.metadata.lifecycle = first.metadata.lifecycle.clone();
+    second.metadata.lifecycle.clear_trash_state_for_copy();
     second.metadata.packs = PackMembership::default();
     second.metadata.kanban = first.metadata.kanban.clone();
     if let Err(save_error) = save_note(book, &second) {

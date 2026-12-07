@@ -278,3 +278,122 @@ fn an_editor_save_cannot_drop_or_forge_merged_into() {
         .merged_into
         .is_none());
 }
+
+#[test]
+fn merge_refuses_trashed_or_already_merged_notes_on_either_side() {
+    let (_dir, book) = book();
+    let first = note_with_body(&book, "First", "1");
+    let second = note_with_body(&book, "Second", "2");
+    commit_merge(&book, draft(&book, &second, &[&first]).into()).unwrap();
+    let request = |target: &NoteDto, source: &NoteDto| MergeNotesRequest {
+        target_note_id: target.id.clone(),
+        source_note_ids: vec![source.id.clone()],
+    };
+
+    // Merging the merged source back would loop the two `merged_into` pointers.
+    let error = prepare_merge(&book, request(&first, &second)).unwrap_err();
+    assert!(error.to_string().contains("already merged"), "{error}");
+    let other = note_with_body(&book, "Other", "o");
+    let error = prepare_merge(&book, request(&other, &first)).unwrap_err();
+    assert!(error.to_string().contains("already merged"), "{error}");
+
+    let trashed = note_with_body(&book, "Trashed", "t");
+    crate::app::lifecycle::request_deletion(&book, &trashed.id).unwrap();
+    let error = merge_notes(&book, request(&trashed, &other)).unwrap_err();
+    assert!(error.to_string().contains("in the trash"), "{error}");
+    let error = merge_notes(&book, request(&other, &trashed)).unwrap_err();
+    assert!(error.to_string().contains("in the trash"), "{error}");
+    assert!(stored(&book, &first.id)
+        .metadata
+        .lifecycle
+        .merged_into
+        .is_some());
+}
+
+#[test]
+fn the_preview_withholds_titles_of_private_successors() {
+    let (_dir, book) = book();
+    let target = note_with_body(&book, "Target", "T");
+    let source = note_with_body(&book, "Source", "S");
+    let public = note_with_body(&book, "Public follower", "p");
+    let excluded = note_with_body(&book, "Excluded follower", "e");
+    let tagged = note_with_body(&book, "Category-hidden follower", "c");
+    set_prior(
+        &book,
+        &source.id,
+        follows(&target.id, PriorKind::NewParagraph),
+    );
+    for follower in [&public, &excluded, &tagged] {
+        set_prior(
+            &book,
+            &follower.id,
+            follows(&source.id, PriorKind::NewParagraph),
+        );
+    }
+    set_note_exclude_from_search(&book, &excluded.id, true).unwrap();
+    let mut tagged_note = stored(&book, &tagged.id);
+    tagged_note.categories = vec!["diary".into()];
+    book.save_note(&tagged_note).unwrap();
+    book.store
+        .write_category(&crate::model::Category::new("diary"))
+        .unwrap();
+    crate::app::lifecycle::set_category_hide_tagged_notes(&book, "diary", true).unwrap();
+
+    let repoints = draft(&book, &target, &[&source]).successor_repoints;
+    let by_id = |id: &str| repoints.iter().find(|r| r.note_id == id).unwrap();
+    assert_eq!(by_id(&public.id).note_title, "Public follower");
+    assert!(!by_id(&public.id).title_withheld);
+    for private in [&excluded, &tagged] {
+        assert!(by_id(&private.id).title_withheld);
+        assert_eq!(by_id(&private.id).note_title, "");
+    }
+    assert_eq!(
+        by_id(&tagged.id).hidden_by_categories,
+        vec!["diary".to_string()]
+    );
+}
+
+#[test]
+fn restoring_a_merged_source_says_it_was_not_re_placed() {
+    let (_dir, book) = book();
+    let target = note_with_body(&book, "Target", "T");
+    let source = note_with_body(&book, "Source", "S");
+    let plain = note_with_body(&book, "Plain", "P");
+    commit_merge(&book, draft(&book, &target, &[&source]).into()).unwrap();
+    crate::app::lifecycle::request_deletion(&book, &plain.id).unwrap();
+
+    let restored = crate::app::lifecycle::restore_note(&book, &source.id).unwrap();
+    assert!(restored.restore_notice.unwrap().contains("not re-placed"));
+    let restored_plain = crate::app::lifecycle::restore_note(&book, &plain.id).unwrap();
+    assert_eq!(restored_plain.restore_notice, None);
+}
+
+#[test]
+fn fork_and_split_copies_do_not_inherit_trash_or_merge_state() {
+    let (_dir, book) = book();
+    let target = note_with_body(&book, "Target", "T");
+    let source = note_with_body(&book, "Source", "head tail");
+    commit_merge(&book, draft(&book, &target, &[&source]).into()).unwrap();
+
+    let forked = fork_note(&book, &source.id).unwrap();
+    let forked_lifecycle = stored(&book, &forked.id).metadata.lifecycle;
+    assert!(forked_lifecycle.merged_into.is_none());
+    assert!(forked_lifecycle.marked_for_deletion_at.is_none());
+
+    // A split of a (still trashed) note: the new tail is a live note.
+    let mut trashed = stored(&book, &forked.id);
+    trashed.metadata.lifecycle.marked_for_deletion_at = Some(chrono::Utc::now());
+    book.save_note(&trashed).unwrap();
+    let outcome = split_note(
+        &book,
+        SplitNoteRequest {
+            note_id: forked.id.clone(),
+            split_at: 5,
+            second_title: None,
+        },
+    )
+    .unwrap();
+    let tail_lifecycle = stored(&book, &outcome.second.id).metadata.lifecycle;
+    assert!(tail_lifecycle.marked_for_deletion_at.is_none());
+    assert!(tail_lifecycle.merged_into.is_none());
+}

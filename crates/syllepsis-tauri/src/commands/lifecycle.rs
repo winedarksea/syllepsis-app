@@ -231,10 +231,13 @@ pub fn request_deletion(state: State<AppState>, id: String) -> Result<NoteDto, S
 
 /// Cancel a pending deletion.
 #[tauri::command]
-pub fn restore_note(state: State<AppState>, id: String) -> Result<NoteDto, String> {
+pub fn restore_note(
+    state: State<AppState>,
+    id: String,
+) -> Result<syllepsis_core::app::lifecycle::RestoredNote, String> {
     with_book!(state, book, {
         let updated = app::restore_note(book, &id).map_err(|e| e.to_string())?;
-        state.invalidate_derived_caches(CacheScope::for_note_ids([updated.id.as_str()]));
+        state.invalidate_derived_caches(CacheScope::for_note_ids([updated.note.id.as_str()]));
         Ok(updated)
     })
 }

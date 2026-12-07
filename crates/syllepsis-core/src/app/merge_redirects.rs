@@ -5,7 +5,9 @@
 //! target was itself merged again later.
 //!
 //! Resolution only answers "which note"; callers that serve the note to anyone (the REST/MCP API,
-//! the publish) still apply their own privacy gate to the note it lands on.
+//! the publish) still apply their own privacy gate to the note it lands on, and the API also
+//! refuses a chain that passes through a private merged note
+//! ([`resolve_note_redirect_admitting`]).
 
 use std::collections::{HashMap, HashSet};
 
@@ -15,6 +17,7 @@ use serde::{Deserialize, Serialize};
 use crate::error::{CoreError, CoreResult};
 use crate::id::NoteId;
 use crate::model::Note;
+use crate::search::CategoryPrivacyFlags;
 use crate::storage::{layout, write_atomic, Book};
 
 /// `_redirects/<ulid>.json`: the `merged_into` pointer of a merged note the purge deleted.
@@ -22,6 +25,31 @@ use crate::storage::{layout, write_atomic, Book};
 pub struct PurgedMergeRedirect {
     pub merged_into: NoteId,
     pub purged_at: DateTime<Utc>,
+    /// The purged note was kept out of the API (hidden or search-excluded, by its own flags or a
+    /// category) when it was deleted, so asking for its id must not reveal its merge target. A file
+    /// without the field counts as private: fail closed.
+    #[serde(default = "redirect_source_counts_as_private")]
+    pub source_was_private: bool,
+}
+
+fn redirect_source_counts_as_private() -> bool {
+    true
+}
+
+/// One merged hop of a redirect chain, offered to [`resolve_note_redirect_admitting`]'s check.
+pub enum MergeRedirectHop<'a> {
+    /// A merged note still in the trash.
+    TrashedNote(&'a Note),
+    /// A purged note's redirect file.
+    PurgedRedirect(&'a PurgedMergeRedirect),
+}
+
+/// Whether a merged note would be kept out of the default (API) view if it were not in the trash:
+/// its trash state is ignored, everything else (own and category-derived privacy) counts.
+pub fn merged_note_is_private(category_privacy: &CategoryPrivacyFlags, note: &Note) -> bool {
+    let mut untrashed = note.clone();
+    untrashed.metadata.lifecycle.clear_trash_state_for_copy();
+    !category_privacy.note_is_searchable_by_default(&untrashed)
 }
 
 /// What one id is, as far as redirect resolution cares.
@@ -34,18 +62,27 @@ enum RedirectStep {
     PurgedRedirect(NoteId),
     /// No note and no redirect file under this id.
     Missing,
+    /// The caller's admission check refused this hop: resolution answers nothing.
+    Refused,
 }
 
-/// Persist `note`'s merge pointer before the purge deletes it. A note that was never merged
-/// writes nothing. Called before the delete, so a failed write leaves the note (and its in-file
-/// pointer) in place rather than a deleted note with no redirect.
-pub fn write_purged_merge_redirect(book: &Book, note: &Note, now: DateTime<Utc>) -> CoreResult<()> {
+/// Persist `note`'s merge pointer before the purge deletes it, recording whether it was private
+/// ([`merged_note_is_private`]). A note that was never merged writes nothing. Called before the
+/// delete, so a failed write leaves the note (and its in-file pointer) in place rather than a
+/// deleted note with no redirect.
+pub fn write_purged_merge_redirect(
+    book: &Book,
+    note: &Note,
+    category_privacy: &CategoryPrivacyFlags,
+    now: DateTime<Utc>,
+) -> CoreResult<()> {
     let Some(merged_into) = note.metadata.lifecycle.merged_into.clone() else {
         return Ok(());
     };
     let redirect = PurgedMergeRedirect {
         merged_into,
         purged_at: now,
+        source_was_private: merged_note_is_private(category_privacy, note),
     };
     write_atomic(
         &layout::merge_redirect_path(&book.root, &note.id),
@@ -55,12 +92,10 @@ pub fn write_purged_merge_redirect(book: &Book, note: &Note, now: DateTime<Utc>)
 
 /// The merge target recorded for a purged note, if `_redirects/` has one. A malformed file is an
 /// error: guessing would send the link somewhere arbitrary.
-fn read_purged_merge_redirect(book: &Book, id: &NoteId) -> CoreResult<Option<NoteId>> {
+fn read_purged_merge_redirect(book: &Book, id: &NoteId) -> CoreResult<Option<PurgedMergeRedirect>> {
     let path = layout::merge_redirect_path(&book.root, id);
     match std::fs::read(&path) {
-        Ok(bytes) => Ok(Some(
-            serde_json::from_slice::<PurgedMergeRedirect>(&bytes)?.merged_into,
-        )),
+        Ok(bytes) => Ok(Some(serde_json::from_slice::<PurgedMergeRedirect>(&bytes)?)),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(error) => Err(error.into()),
     }
@@ -74,18 +109,35 @@ fn read_purged_merge_redirect(book: &Book, id: &NoteId) -> CoreResult<Option<Not
 /// last seen, and it is still in the trash. A chain that loops or exceeds
 /// `merge.redirect_hop_limit` is an error rather than an arbitrary pick.
 pub fn resolve_note_redirect(book: &Book, id: &str) -> CoreResult<Option<NoteId>> {
+    resolve_note_redirect_admitting(book, id, |_| true)
+}
+
+/// [`resolve_note_redirect`], answering `Ok(None)` as soon as `admit` refuses a merged hop (the
+/// requested note itself included, when it was merged). The note the chain ends on is not
+/// offered: the caller gates it as it gates any note.
+pub fn resolve_note_redirect_admitting(
+    book: &Book,
+    id: &str,
+    admit: impl Fn(MergeRedirectHop) -> bool,
+) -> CoreResult<Option<NoteId>> {
     let start = NoteId::parse(id)?;
-    follow_merge_redirects(
-        &start,
-        book.config.merge.redirect_hop_limit,
-        |current| match book.store.read_note_if_exists(current)? {
-            Some(note) => Ok(step_for_existing_note(&note)),
-            None => Ok(match read_purged_merge_redirect(book, current)? {
-                Some(next) => RedirectStep::PurgedRedirect(next),
+    follow_merge_redirects(&start, book.config.merge.redirect_hop_limit, |current| {
+        Ok(match book.store.read_note_if_exists(current)? {
+            Some(note) => match step_for_existing_note(&note) {
+                RedirectStep::MergedNote(_) if !admit(MergeRedirectHop::TrashedNote(&note)) => {
+                    RedirectStep::Refused
+                }
+                step => step,
+            },
+            None => match read_purged_merge_redirect(book, current)? {
+                Some(redirect) if !admit(MergeRedirectHop::PurgedRedirect(&redirect)) => {
+                    RedirectStep::Refused
+                }
+                Some(redirect) => RedirectStep::PurgedRedirect(redirect.merged_into),
                 None => RedirectStep::Missing,
-            }),
-        },
-    )
+            },
+        })
+    })
 }
 
 fn step_for_existing_note(note: &Note) -> RedirectStep {
@@ -116,6 +168,7 @@ fn follow_merge_redirects(
         match step_for(&current)? {
             RedirectStep::Live => return Ok(Some(current)),
             RedirectStep::Missing => return Ok(last_existing),
+            RedirectStep::Refused => return Ok(None),
             RedirectStep::MergedNote(next) => {
                 last_existing = Some(current);
                 current = next;

@@ -349,6 +349,7 @@ impl Book {
             forked_at,
             extra: Default::default(),
         });
+        forked.metadata.lifecycle.clear_trash_state_for_copy();
         forked.metadata.dates.created = forked_at;
         forked.metadata.dates.updated = forked_at;
         self.save_note(&forked)?;

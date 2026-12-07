@@ -17,7 +17,9 @@
 use std::collections::HashSet;
 
 use crate::app::dto::NoteDto;
-use crate::app::merge_redirects::resolve_note_redirect;
+use crate::app::merge_redirects::{
+    merged_note_is_private, resolve_note_redirect_admitting, MergeRedirectHop,
+};
 use crate::app::search::category_privacy_flags;
 use crate::error::{CoreError, CoreResult};
 use crate::id::NoteId;
@@ -148,13 +150,20 @@ pub fn notes_by_category(book: &Book, category: &str) -> CoreResult<Vec<NoteDto>
 /// note, and a gated note alike, so callers cannot leak that a private note exists.
 ///
 /// An id of a merged note answers with the note it was merged into (`merged_into`, then purged
-/// redirects), and the privacy gate runs on that target. A redirect chain that loops answers
-/// `None` like any other unservable id.
+/// redirects), and the privacy gate runs on that target. A chain that loops, or that passes
+/// through a merged note that was private, answers `None` like any other unservable id.
 pub fn served_note_by_id(book: &Book, id: &str) -> CoreResult<Option<NoteDto>> {
     if NoteId::parse(id).is_err() {
         return Ok(None);
     }
-    let note_id = match resolve_note_redirect(book, id) {
+    let category_privacy: CategoryPrivacyFlags = category_privacy_flags(book)?;
+    // Every merged hop must have been public too: otherwise asking for a private source's id
+    // would reveal where its text went once the target is public.
+    let hop_is_public = |hop: MergeRedirectHop| match hop {
+        MergeRedirectHop::TrashedNote(note) => !merged_note_is_private(&category_privacy, note),
+        MergeRedirectHop::PurgedRedirect(redirect) => !redirect.source_was_private,
+    };
+    let note_id = match resolve_note_redirect_admitting(book, id, hop_is_public) {
         Ok(Some(resolved)) => resolved,
         Ok(None) => return Ok(None),
         Err(CoreError::InvalidBook(reason)) => {
@@ -166,7 +175,6 @@ pub fn served_note_by_id(book: &Book, id: &str) -> CoreResult<Option<NoteDto>> {
     let Some(note) = book.store.read_note_if_exists(&note_id)? else {
         return Ok(None);
     };
-    let category_privacy: CategoryPrivacyFlags = category_privacy_flags(book)?;
     if !category_privacy.note_is_searchable_by_default(&note) {
         return Ok(None);
     }

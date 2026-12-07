@@ -10,6 +10,7 @@ use std::collections::HashMap;
 use super::confirmation_delay::is_trashed_lock_note_awaiting_confirmation_delay;
 use super::finalize_due_unlock_requests;
 use crate::app::merge_redirects::write_purged_merge_redirect;
+use crate::app::search::category_privacy_flags;
 use crate::error::CoreResult;
 use crate::model::{Note, PriorEdge, PriorRef};
 use crate::sort;
@@ -27,6 +28,14 @@ pub struct TrashPurgeOutcome {
     /// delay-based purge of the Trash and the sync trash was refused, and this is the reason.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub deletion_delay_rejected: Option<String>,
+    /// Note files the purge could not parse, so it neither purged them nor re-pointed notes
+    /// following them. Logged too; the UI can surface it.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub unreadable_note_file_count: usize,
+}
+
+fn is_zero(count: &usize) -> bool {
+    *count == 0
 }
 
 /// The scheduled lifecycle sweep as of `now`, run on startup (and on demand): applies lock
@@ -93,6 +102,16 @@ fn purge_notes_where(
         .read_all_notes()?
         .into_iter()
         .partition(|note| is_due(note));
+    // Read right after the scan above, which refreshed it. An unparseable file is skipped by that
+    // scan: it may be a due note (left for a later run) or a successor of one (left unmoved).
+    outcome.unreadable_note_file_count = book.store.unreadable_note_file_count();
+    if outcome.unreadable_note_file_count > 0 {
+        tracing::warn!(
+            "trash purge skipped {} unreadable note file(s); any due among them stay, and any \
+             following a purged note keep their old prior",
+            outcome.unreadable_note_file_count
+        );
+    }
     let (kept_back, purgeable): (Vec<Note>, Vec<Note>) = due
         .into_iter()
         .partition(|note| is_trashed_lock_note_awaiting_confirmation_delay(note, privacy, now));
@@ -100,8 +119,19 @@ fn purge_notes_where(
         kept_back.iter().map(|note| note.id.to_string()).collect();
     kept.extend(kept_back);
     persist_bridged_priors_over_purged_notes(book, &kept, &purgeable, now)?;
+    // Only needed to record whether a merged note was private; skip the category scan otherwise.
+    let category_privacy = if purgeable
+        .iter()
+        .any(|note| note.metadata.lifecycle.merged_into.is_some())
+    {
+        Some(category_privacy_flags(book)?)
+    } else {
+        None
+    };
     for note in purgeable {
-        write_purged_merge_redirect(book, &note, now)?;
+        if let Some(category_privacy) = &category_privacy {
+            write_purged_merge_redirect(book, &note, category_privacy, now)?;
+        }
         book.delete_note(&note.id)?;
         outcome.purged.push(note.id.to_string());
         crate::app::commentary::delete_parent_commentary_now(book, note.id.as_str())?;

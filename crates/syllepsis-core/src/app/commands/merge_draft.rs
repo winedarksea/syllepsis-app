@@ -12,9 +12,11 @@ use super::body_rewrite_guards::{
 };
 use super::merge_privacy::{strictest_privacy_for_merge, MergedPrivacy};
 use super::save_reconcile::sha256_hex_of_parts;
-use crate::error::CoreResult;
+use crate::app::search::category_privacy_flags;
+use crate::error::{CoreError, CoreResult};
 use crate::id::NoteId;
 use crate::model::{Note, PriorRef};
+use crate::search::CategoryPrivacyFlags;
 use crate::sort;
 use crate::storage::{Book, NoteStore};
 
@@ -33,7 +35,12 @@ pub struct MergeNotesRequest {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SuccessorRepoint {
     pub note_id: String,
+    /// Empty when [`Self::title_withheld`]: a hidden, search-excluded or PIN-locked successor's
+    /// title stays out of the preview, which shows only that a hidden note moves.
     pub note_title: String,
+    pub title_withheld: bool,
+    /// The successor's categories that hide it, for "Hidden by category X". Empty otherwise.
+    pub hidden_by_categories: Vec<String>,
     /// The source it follows today.
     pub source_note_id: String,
     pub new_prior: PriorRef,
@@ -75,6 +82,7 @@ impl MergeParticipants {
             "cannot merge into a PIN-locked note; unlock it first",
         )?;
         refuse_body_rewrite_of_lifecycle_locked_note(book, &target)?;
+        refuse_trashed_participant(&target, "merge into")?;
         let mut sources = Vec::new();
         for source_id in distinct_source_ids(&target_id, source_ids)? {
             let source = book.store.read_note(&source_id)?;
@@ -83,6 +91,7 @@ impl MergeParticipants {
                 "cannot merge a PIN-locked note; unlock it first",
             )?;
             refuse_body_rewrite_of_lifecycle_locked_note(book, &source)?;
+            refuse_trashed_participant(&source, "merge")?;
             sources.push(source);
         }
         Ok(MergeParticipants { target, sources })
@@ -91,6 +100,26 @@ impl MergeParticipants {
     pub fn all(&self) -> impl Iterator<Item = &Note> {
         std::iter::once(&self.target).chain(&self.sources)
     }
+}
+
+/// Refuse a note that is in the trash or was already merged away. Merging into one would bury the
+/// text in the trash, and merging a merged source back into its target (A into B, then B into A)
+/// would make the two `merged_into` pointers a loop.
+fn refuse_trashed_participant(note: &Note, action: &str) -> CoreResult<()> {
+    let lifecycle = &note.metadata.lifecycle;
+    if lifecycle.merged_into.is_some() {
+        return Err(CoreError::InvalidBook(format!(
+            "cannot {action} '{}': it was already merged into another note; restore it first",
+            note.title
+        )));
+    }
+    if lifecycle.marked_for_deletion_at.is_some() {
+        return Err(CoreError::InvalidBook(format!(
+            "cannot {action} '{}': it is in the trash; restore it first",
+            note.title
+        )));
+    }
+    Ok(())
 }
 
 /// A successor re-point planned against the notes as read: the successor's stored copy, the
@@ -106,6 +135,7 @@ pub fn prepare_merge(book: &Book, request: MergeNotesRequest) -> CoreResult<Merg
     let participants =
         MergeParticipants::load(book, &request.target_note_id, &request.source_note_ids)?;
     let privacy = strictest_privacy_for_merge(book, &participants.target, &participants.sources)?;
+    let category_privacy = category_privacy_flags(book)?;
     let (planned_repoints, _unreadable_note_count) = plan_successor_repoints(book, &participants)?;
     let target = &participants.target;
     let mut categories = target.categories.clone();
@@ -139,14 +169,35 @@ pub fn prepare_merge(book: &Book, request: MergeNotesRequest) -> CoreResult<Merg
             .collect(),
         successor_repoints: planned_repoints
             .iter()
-            .map(|planned| SuccessorRepoint {
-                note_id: planned.successor.id.as_str().to_string(),
-                note_title: planned.successor.title.clone(),
-                source_note_id: planned.source_id.as_str().to_string(),
-                new_prior: planned.new_prior.clone(),
+            .map(|planned| {
+                let successor = &planned.successor;
+                let title_withheld = successor_title_is_withheld(&category_privacy, successor);
+                SuccessorRepoint {
+                    note_id: successor.id.as_str().to_string(),
+                    note_title: if title_withheld {
+                        String::new()
+                    } else {
+                        successor.title.clone()
+                    },
+                    title_withheld,
+                    hidden_by_categories: category_privacy.categories_hiding_note(successor),
+                    source_note_id: planned.source_id.as_str().to_string(),
+                    new_prior: planned.new_prior.clone(),
+                }
             })
             .collect(),
     })
+}
+
+/// Whether a successor's title must stay out of the preview: the same notes the default search
+/// gate keeps private (own or category-derived hidden / search exclusion), plus PIN-locked ones.
+fn successor_title_is_withheld(category_privacy: &CategoryPrivacyFlags, successor: &Note) -> bool {
+    let lifecycle = &successor.metadata.lifecycle;
+    successor.is_pin_locked()
+        || lifecycle.hidden
+        || lifecycle.exclude_from_search
+        || category_privacy.hides_note(successor)
+        || category_privacy.excludes_note_from_search(successor)
 }
 
 /// The target's body, then each source as its title (bold, so the outline is unchanged) and body,

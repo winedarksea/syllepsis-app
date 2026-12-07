@@ -187,15 +187,39 @@ pub fn request_deletion(book: &Book, id: &str) -> CoreResult<NoteDto> {
     Ok(updated)
 }
 
-/// Cancel a pending deletion, returning the note to active use. A merged source stops
-/// redirecting to its merge target: it is a live note of its own again.
-pub fn restore_note(book: &Book, id: &str) -> CoreResult<NoteDto> {
+/// A restored note, plus a notice when restoring did not put it back where it was. Serialized
+/// flat (the note's fields and `restore_notice`), so a client reading it as a plain note still
+/// works.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RestoredNote {
+    #[serde(flatten)]
+    pub note: NoteDto,
+    pub restore_notice: Option<String>,
+}
+
+/// Cancel a pending deletion, returning the note to active use.
+///
+/// A merged source stops redirecting to its merge target: it is a live note of its own again.
+/// It is **not** re-placed: the merge moved its successors to follow its predecessor (or the
+/// target), and they stay there, so the restored note becomes a second child of its old prior and
+/// renders as a branch until the user places it. Its text is also still inside the merge target.
+/// [`RestoredNote::restore_notice`] says so, for the UI to show.
+pub fn restore_note(book: &Book, id: &str) -> CoreResult<RestoredNote> {
+    let mut was_merged_into = None;
     let updated = edit_note(book, id, |note| {
+        was_merged_into = note.metadata.lifecycle.merged_into.take();
         note.metadata.lifecycle.marked_for_deletion_at = None;
-        note.metadata.lifecycle.merged_into = None;
     })?;
     crate::app::commentary::restore_parent_commentary_from_deletion(book, id)?;
-    Ok(updated)
+    let restore_notice = was_merged_into.map(|_| {
+        "Restored, but not re-placed: the notes that followed it were moved when it was merged, \
+         and its text is still in the note it was merged into."
+            .to_string()
+    });
+    Ok(RestoredNote {
+        note: updated,
+        restore_notice,
+    })
 }
 
 /// Aggregate every restriction in the book into one [`PolicyOverview`] for the settings panel.
