@@ -32,7 +32,7 @@ Show stats that reward the user for making progress on adding and sorting notes.
 Embeddings need to be switchable. We will have only one bundled version, but we may update that in a year or two. Also if users select another (heavier or lighter) embedding model, it needs to regenerate all embeddings.
 Future extension: see if we can get "generate summary" working on images too. (Image to Text LLM)
 
-It's not clear the setting `Unload model after idle (seconds)` is worth it. It might actually be wasting compute to load and reload it (the embedding model is actually fairly small in memory, only 200MB which is fine here). It should maybe only clean up on app exit?
+It's not clear the setting `Unload model after idle (seconds)` is worth it. It might actually be wasting compute to load and reload it (EmbeddingGemma 2 int8 measured about 0.6 GB RSS for short notes and 1.8 GB at the default 2,048-token budget; the vision encoder adds 0.7 GB at the default image budget). It should maybe only clean up on app exit?
 
 Book view should maybe have a toggle for "show tree". Showing the tree would show for cateogries and notes any other side branches that don't fit the main flow (just showing title and summaries for these).
 Book view needs a clear layout on screen size, and no overlap of the table of contents
@@ -92,10 +92,19 @@ keytool -genkeypair \
 
 base64 -i ~/.tauri/upload-keystore.jks | pbcopy
 
-Update to EmbeddingGemma2, which also works on images
-
 Review the key: data storage. Make sure that everything is well design, so users on the first version shouldn't have much that needs to migrate to later versions
 
+
+# EMBEDDINGGEMMA 2 FOLLOW-UPS (2026-12-07)
+
+- **"Matched by image" badge:** search rows keep only the best part score; a `part_kind` column on the part rows (`sqlite_index.rs`) would let a result say it matched through its picture.
+- **Padded batching:** the S4 spike found no padding leak, so passages of different token lengths could share one padded pass instead of exact-length groups (`onnx.rs::embed_passages`).
+- **Inline images:** images embedded in note bodies are not embedded; only Picture and Drawing notes are.
+- **Re-pointed asset ids:** a `.uuid`-only rewrite that moves an id to different bytes is not watched; the note re-embeds at the next stale sweep.
+- **Android cleanup:** startup model provisioning (and the retired 300M cache removal) runs on desktop only.
+- **License:** the EmbeddingGemma 2 model card is tagged apache-2.0 but links the Gemma 4 license; confirm before shipping the bundle.
+- **Excalidraw text:** `@font-face` text in drawings rasterizes in a fallback font (the SVG sandbox loads no web fonts).
+- **Over 500 lines:** `storage/book.rs` (624) and `commands/notes.rs` (541) predate this work but grew slightly.
 
 # OPEN AFTER REVIEW FIXES (2026-12-05)
 What is left of the 2026-12-04 and 2026-12-05 review findings after the fix waves, plus open items found while fixing. Paths are relative to `crates/syllepsis-core/src` (core), `crates/syllepsis-tauri/src` (tauri), or `frontend/src`.

@@ -33,7 +33,7 @@ plain markdown on your device, synced to your own cloud (Google Drive, GitHub). 
 - Summarize, expand, rewrite (style-guided), fix grammar, fact-check, and devil's advocate
 - Custom style cards and editable prompts per task allow easy, repeatable formatting of ideas.
 - All LLM operations produce non-destructive proposals — accept or reject individually
-- Routes tasks to local ONNX models (Qwen3-0.6B, EmbeddingGemma 300M Q4) or cloud providers
+- Routes tasks to local ONNX models (Gemma 4 E2B, EmbeddingGemma 2) or cloud providers
 - Local models are efficient and fully bundled, avoiding the usual hassle of Local LLM deployments
 - Because notes are markdown, they can easily be read and integrated by other AI tools with preexisting, native tools and connectors
 
@@ -89,7 +89,7 @@ docs/                  design docs + implementation plan
 | `storage` | book folder layout, the `NoteStore` seam + FS impl, id registry, the `Book` handle |
 | `sort` | build the prior-relationship tree and flatten it into book view (+ markdown export) |
 | `search` | hybrid BM25 + vector search with RRF fusion; embedding diagnostics; related-note carousel |
-| `embeddings` | Versioned synced sidecars + SQLite projection + `EmbeddingProvider` seam + EmbeddingGemma 300M Q4 |
+| `embeddings` | Versioned synced sidecars + SQLite projection + `EmbeddingProvider` seam + EmbeddingGemma 2 int8 (text and Picture/Drawing image embeddings) |
 | `llm` | `LlmProvider` seam + offline heuristic + `OnnxLlmProvider` (Gemma 4 E2B, `onnx` feature); ChatML + proposal/cloud-handoff flow |
 | `onnx` | Shared ONNX infrastructure: model manifest registry, file cache, sha256 verify, download planner, EP selection, session builder |
 | `crdt` | `NoteCrdt`/`CrdtBackend` seams + always-on LWW-register backend + `LoroDocument` (fine-grained text CRDT, `loro` feature) |
