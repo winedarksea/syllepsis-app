@@ -34,7 +34,9 @@ function excalidrawLocalFontsPlugin(): Plugin {
         createReadStream(fontFilePath).pipe(response)
       })
     },
-    closeBundle() {
+    // writeBundle, not closeBundle: vitest also fires closeBundle (with a dummy outDir) when it
+    // shuts down its dev server, which would litter the frontend directory.
+    writeBundle() {
       cpSync(
         excalidrawFontsSourceDirectory,
         join(resolvedBuildOutputDirectory, EXCALIDRAW_ASSET_DIRECTORY_NAME, 'fonts'),
