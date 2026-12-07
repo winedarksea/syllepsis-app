@@ -26,7 +26,10 @@ import { $exportNoteMarkdown, noteMarkdownTransformers } from './noteMarkdown';
 import { Toolbar } from './Toolbar';
 import { api } from '../lib/api';
 import { useStore } from '../lib/store';
-import { Icon } from '../components/Icon';
+import { SidebarMenuButton } from '../components/PageHeader';
+import { EditorHeader } from './EditorHeader';
+import { EditorHeading } from './EditorHeading';
+import { useCompactEditorLayout } from './useCompactEditorLayout';
 import { MarkdownRenderer } from '../components/MarkdownRenderer';
 import { detectAccidentalWholeNoteCodeFence } from '../lib/wholeNoteFence';
 import { isPinRequiredError, usePinLockStore } from '../lib/pinLock';
@@ -62,16 +65,15 @@ import {
   AutocompletePlugin, InitBodyPlugin, LexicalFindPlugin, SaveShortcutPlugin,
 } from './editorLexicalPlugins';
 import {
-  BodyStats, FindBar, NoteModeSwitcher, PinLockedPlaceholder, activityLabel, centerTextareaSelection,
-  displayNeighbor, formatRelativeTime, isImageObjectType,
+  BodyStats, FindBar, PinLockedPlaceholder, centerTextareaSelection, displayNeighbor, isImageObjectType,
 } from './EditorChrome';
-import { HiddenByCategoryBadge } from '../components/HiddenByCategoryBadge';
 import { useNotesChangedExternally } from '../lib/useNotesChangedExternally';
 import { storedNoteDiffersFromBaselines } from './externalNoteChange';
 import { applyPersistedPlacement, type PersistedPlacement } from './persistedPlacement';
 import { consumeOwnNoteUpdate } from '../lib/ownNoteUpdates';
 import { requestConfirmation } from '../lib/confirmDialogStore';
 import './Editor.css';
+import './EditorLayout.css';
 
 const NO_NEIGHBORS: NoteNeighbors = { previous: null, next: null };
 
@@ -102,6 +104,10 @@ export function Editor(props: Props) {
 }
 
 function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
+  const { compact, observeEditorWidth } = useCompactEditorLayout();
+  const moreButtonRef = useRef<HTMLButtonElement>(null);
+  const focusMoreButton = useCallback(() => moreButtonRef.current?.focus(), []);
+  const [aiToolsOpen, setAiToolsOpen] = useState(false);
   const {
     closeEditor, openEditor, setCategories, setActiveCategory, setView, categories,
     pluginRenderLanguages, pluginsLoaded, noteReloadSignal, commentaryFocusId, clearCommentaryFocus,
@@ -149,8 +155,6 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
     setCurrentBodyState(nextBody);
   }, []);
   const rawTextareaRef = useRef<HTMLTextAreaElement | null>(null);
-  const summaryRef = useRef<HTMLTextAreaElement | null>(null);
-  const [summaryExpanded, setSummaryExpanded] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [revision, setRevision] = useState(0);
   const [saving, setSaving] = useState(false);
@@ -319,14 +323,6 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
     editRevisionRef.current += 1;
     setDirty(true);
     setRevision((r) => r + 1);
-  }, []);
-
-  // Grow the summary field to fit its wrapped content while it's being edited.
-  const autoSizeSummary = useCallback(() => {
-    const el = summaryRef.current;
-    if (!el) return;
-    el.style.height = 'auto';
-    el.style.height = `${el.scrollHeight}px`;
   }, []);
 
   const handleMetaChange = useCallback((next: NoteDto) => {
@@ -834,6 +830,7 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
       return;
     }
     if (!sessionWasUnlocked) return;
+    setAiToolsOpen(false);
     flushPendingBody();
     if (dirtyRef.current) {
       setPinRelockedWithUnsavedEdits(true);
@@ -1236,411 +1233,344 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
   };
 
   return (
-    <div className={`editor-container selectable${editorFocusMode ? ' editor-container--focus' : ''}`}>
-      {/* ── Top toolbar (single row) ── */}
-      <div className="editor-toolbar">
-        <div className="editor-toolbar-nav">
-          <button className="editor-back" onClick={handleBack}>
-            <Icon name="arrow_back" size={16} />
-            <span>Back</span>
-          </button>
-          <span className="editor-actions-secondary editor-actions-nav">
-            <button
-              className="editor-nav-btn"
-              disabled={!neighbors.previous}
-              title={neighbors.previous ? `Previous: ${displayNeighbor(neighbors.previous)}` : 'No previous sorted note'}
-              onClick={() => neighbors.previous && void openNeighborNote(neighbors.previous.id)}
-            >
-              <Icon name="chevron_left" size={18} />
-            </button>
-            <button
-              className="editor-nav-btn"
-              disabled={!neighbors.next}
-              title={neighbors.next ? `Next: ${displayNeighbor(neighbors.next)}` : 'No next sorted note'}
-              onClick={() => neighbors.next && void openNeighborNote(neighbors.next.id)}
-            >
-              <Icon name="chevron_right" size={18} />
-            </button>
-          </span>
-          <NoteModeSwitcher mode={mode} disabled={isImageObject} onChange={switchMode} />
-          <HiddenByCategoryBadge note={note} />
-        </div>
-        <div className="editor-toolbar-actions">
-          <span className="editor-actions-secondary">
-            <button className="editor-tool-btn" onClick={() => setFindOpen((open) => !open)} title="Find in note">
-              <Icon name="search" size={16} />
-            </button>
-            <button
-              className="editor-tool-btn editor-commentary-btn"
-              onClick={() => {
-                setCommentaryOpen((open) => !open);
-                clearCommentaryFocus();
-              }}
-              title="Open commentary"
-            >
-              <Icon name="forum" size={16} />
-              {commentaryCount > 0 && <span className="editor-commentary-count">{commentaryCount}</span>}
-            </button>
-            <button
-              className="editor-tool-btn"
-              onClick={openMergePicker}
-              title={note.pin_locked
-                ? 'PIN-locked notes cannot be merged'
-                : isLocked ? 'Locked notes cannot be merged' : 'Merge another note into this note'}
-              disabled={note.pin_locked || isLocked}
-            >
-              Merge
-            </button>
-            <button
-              className="editor-tool-btn"
-              onClick={handleFork}
-              title={note.pin_locked ? 'PIN-locked notes cannot be forked' : 'Duplicate this note'}
-              disabled={forking || note.pin_locked}
-              aria-busy={forking}
-            >
-              <Icon name="content_copy" size={14} />
-              Fork
-            </button>
-            <button
-              className="editor-tool-btn"
-              onClick={() => {
-                flushPendingBody();
-                setSplitDialogOpen(true);
-              }}
-              title={note.pin_locked
-                ? 'PIN-locked notes cannot be split'
-                : isLocked ? 'Locked notes cannot be split' : 'Split this note at an offset'}
-              disabled={isTable || isImageObject || note.pin_locked || isLocked}
-            >
-              Split
-            </button>
-            <LlmToolsMenu
-              noteId={noteId}
-              disabledReason={isPinLockedAndHidden ? 'Unlock this PIN-locked note to run AI tools on it' : undefined}
+    <div
+      ref={observeEditorWidth}
+      className={`editor-container selectable${compact ? ' editor-container--compact' : ''}${editorFocusMode ? ' editor-container--focus' : ''}`}
+    >
+      <EditorHeader
+        key={compact ? 'compact' : 'wide'}
+        compact={compact}
+        appNavigation={<SidebarMenuButton />}
+        moreButtonRef={moreButtonRef}
+        onBack={handleBack}
+        hasPrevious={!!neighbors.previous}
+        previousTitle={neighbors.previous ? `Previous: ${displayNeighbor(neighbors.previous)}` : 'No previous sorted note'}
+        onPrevious={() => neighbors.previous && void openNeighborNote(neighbors.previous.id)}
+        hasNext={!!neighbors.next}
+        nextTitle={neighbors.next ? `Next: ${displayNeighbor(neighbors.next)}` : 'No next sorted note'}
+        onNext={() => neighbors.next && void openNeighborNote(neighbors.next.id)}
+        mode={mode}
+        modeDisabled={isImageObject}
+        onModeChange={switchMode}
+        onFind={() => setFindOpen((open) => !open)}
+        onCommentary={() => {
+          setCommentaryOpen((open) => !open);
+          clearCommentaryFocus();
+        }}
+        commentaryCount={commentaryCount}
+        focusMode={editorFocusMode}
+        onFocus={toggleEditorFocusMode}
+        dirty={dirty}
+        saving={saving}
+        onSave={saveExplicitly}
+        mergeDisabled={note.pin_locked || isLocked}
+        mergeTitle={note.pin_locked
+          ? 'PIN-locked notes cannot be merged'
+          : isLocked ? 'Locked notes cannot be merged' : 'Merge another note into this note'}
+        onMerge={openMergePicker}
+        forkDisabled={!!note.pin_locked}
+        forkTitle={note.pin_locked ? 'PIN-locked notes cannot be forked' : 'Duplicate this note'}
+        forking={forking}
+        onFork={handleFork}
+        splitDisabled={isTable || isImageObject || note.pin_locked || isLocked}
+        splitTitle={note.pin_locked
+          ? 'PIN-locked notes cannot be split'
+          : isLocked ? 'Locked notes cannot be split' : 'Split this note at an offset'}
+        onSplit={() => {
+          flushPendingBody();
+          setSplitDialogOpen(true);
+        }}
+        aiToolsDisabledReason={isPinLockedAndHidden || pinRelockedWithUnsavedEdits
+          ? 'Unlock this PIN-locked note to run AI tools on it'
+          : undefined}
+        onAiTools={() => setAiToolsOpen(true)}
+        onDelete={handleDelete}
+      />
+      <div className="editor-content">
+        <EditorHeading
+          compact={compact}
+          note={note}
+          title={title}
+          summary={summary}
+          readOnly={mode === 'read'}
+          summaryHidden={isPinLockedAndHidden}
+          activity={noteActivity}
+          charCount={!isTable || mode === 'source' ? charCount : null}
+          onTitleChange={(value) => {
+            setTitle(value);
+            markDirty();
+          }}
+          onSummaryChange={(value) => {
+            setSummary(value);
+            markDirty();
+          }}
+          onCategoryClick={(category) => {
+            setActiveCategory(category);
+            setView('category');
+          }}
+        >
+          {(detailsOpen) => (
+            <MetaPanel
+              embeddedOpen={detailsOpen}
+              note={note}
+              categories={categories}
+              allNotes={allNotes}
+              embeddingDetails={embeddingDetails}
+              onChange={handleMetaChange}
+              onPersistedChange={handlePersistedMetaChange}
+              onPersistedPlacement={handlePersistedPlacement}
+              saveBeforeLockChange={saveBeforeServerRewrite}
             />
-            <button className="editor-delete-btn" onClick={handleDelete} title="Delete note">
-              <Icon name="delete" size={16} />
-            </button>
-          </span>
-          <button
-            className="editor-tool-btn editor-focus-btn"
-            onClick={toggleEditorFocusMode}
-            title={editorFocusMode ? 'Exit focus mode' : 'Focus mode'}
-            aria-pressed={editorFocusMode}
-          >
-            <Icon name={editorFocusMode ? 'close_fullscreen' : 'center_focus_strong'} size={16} />
-          </button>
-          {dirty && <span className="editor-dirty-dot" title="Unsaved changes" />}
-          <button className="editor-save-btn" onClick={() => void saveExplicitly()} disabled={saving || !dirty}>
-            {saving ? 'Saving…' : 'Save'}
-          </button>
-        </div>
-      </div>
+          )}
+        </EditorHeading>
 
-      {error && (
-        <div className="editor-error-banner" role="alert">
-          {error}
-          {pinRelockedWithUnsavedEdits && (
-            <button type="button" className="editor-banner-action" onClick={() => void requestPinUnlock()}>
-              Unlock to save
-            </button>
-          )}
-        </div>
-      )}
-      {splitPlacementWarnings.length > 0 && (
-        <div className="editor-error-banner" role="status">
-          <span>The note was split. {splitPlacementWarnings.join(' ')}</span>
-          <button type="button" className="editor-banner-action" onClick={() => setSplitPlacementWarnings([])}>
-            Dismiss
-          </button>
-        </div>
-      )}
-      {noteChangedElsewhereWhileDirty && (
-        <div className="editor-repair-banner" role="alert">
-          <span>
-            This note was changed outside the editor (for example, an AI result was applied) while you
-            had unsaved changes. Your text is kept here; saving is paused until you choose.
-          </span>
-          <button type="button" onClick={keepEditorVersionAfterOutsideChange}>Keep my version</button>
-          {!isTable && !isImageObject && (
-            <button type="button" onClick={() => void loadOutsideVersionKeepingMineAsProposal()}>
-              Load new version (mine saved as a proposal)
-            </button>
-          )}
-        </div>
-      )}
-      {isTable && staleTableConflict !== null && (
-        <div className="editor-error-banner" role="alert">
-          <span>
-            The table changed on disk since it was loaded, so your cell edits were not saved.
-          </span>
-          <button type="button" onClick={() => void reloadTableCellsFromDisk()}>
-            Reload table (discard my cell edits)
-          </button>
-          <button type="button" onClick={overwriteTableWithMyVersion}>Overwrite with my version</button>
-        </div>
-      )}
-      {isTable && tableLoadError !== null && (
-        <div className="editor-error-banner" role="alert">
-          The table data could not be loaded ({tableLoadError}). It is read-only so the file on disk
-          is not overwritten; reopen the note to try again.
-        </div>
-      )}
-      {pendingRecovery && (
-        <div className="editor-repair-banner" role="alert">
-          <span>
-            Your last changes to this note could not be saved ({pendingRecovery.failureMessage}).
-            {pendingRecovery.body === null && ' Only the title and summary could be kept.'}
-          </span>
-          {isPinLockedAndHidden ? (
-            // Restored text in a hidden note would be saved as an "unlocked: false" DTO, which
-            // core answers by keeping the stored ciphertext: the restore would vanish.
-            <button type="button" onClick={() => void requestPinUnlock()}>Unlock to restore</button>
-          ) : (
-            <button type="button" onClick={restoreUnsavedEditRecovery}>Restore unsaved changes</button>
-          )}
-          <button
-            type="button"
-            onClick={async () => {
-              const confirmed = await requestConfirmation({
-                message: 'Discard the unsaved changes? This cannot be undone.',
-                confirmLabel: 'Discard',
-                destructive: true,
-              });
-              if (confirmed) discardRecovery(noteId);
-            }}
-          >
-            Discard
-          </button>
-        </div>
-      )}
-      {findOpen && (
-        <FindBar
-          pattern={findPattern}
-          matchCount={findMatchCount}
-          matchIndex={findIndex}
-          onPatternChange={setFindPattern}
-          onNext={() => moveFind(1)}
-          onPrevious={() => moveFind(-1)}
-          onClose={() => setFindOpen(false)}
-        />
-      )}
-
-      {/* ── Meta panel (shared by all types) ── */}
-      <div className="editor-meta">
-        <div className="editor-title-row">
-          <input
-            className="editor-title"
-            value={title}
-            readOnly={mode === 'read'}
-            onChange={(e) => { setTitle(e.target.value); markDirty(); }}
-            placeholder="Note title…"
-          />
-          <span className="editor-type-badge">{note.type}</span>
-          {noteActivity && (
-            <span className="editor-activity-chip" title={noteActivity.detail}>
-              {activityLabel(noteActivity.kind)} {formatRelativeTime(noteActivity.happened_at)}
-            </span>
-          )}
-        </div>
-        {!isPinLockedAndHidden && (mode !== 'read' || summary) && (
-          <textarea
-            ref={summaryRef}
-            rows={1}
-            className={`editor-summary${summaryExpanded ? ' editor-summary--expanded' : ''}`}
-            value={summary}
-            readOnly={mode === 'read'}
-            title={summary || undefined}
-            onChange={(e) => {
-              setSummary(e.target.value);
-              markDirty();
-              if (summaryExpanded) autoSizeSummary();
-            }}
-            onFocus={() => {
-              setSummaryExpanded(true);
-              requestAnimationFrame(autoSizeSummary);
-            }}
-            onBlur={() => {
-              setSummaryExpanded(false);
-              if (summaryRef.current) summaryRef.current.style.height = '';
-            }}
-            placeholder="One-line summary (optional)…"
+        {findOpen && (
+          <FindBar
+            pattern={findPattern}
+            matchCount={findMatchCount}
+            matchIndex={findIndex}
+            onPatternChange={setFindPattern}
+            onNext={() => moveFind(1)}
+            onPrevious={() => moveFind(-1)}
+            onClose={() => setFindOpen(false)}
           />
         )}
-        <div className="editor-categories">
-          {note.categories.map((c) => (
+
+        {error && (
+          <div className="editor-error-banner" role="alert">
+            {error}
+            {pinRelockedWithUnsavedEdits && (
+              <button type="button" className="editor-banner-action" onClick={() => void requestPinUnlock()}>
+                Unlock to save
+              </button>
+            )}
+          </div>
+        )}
+        {splitPlacementWarnings.length > 0 && (
+          <div className="editor-error-banner" role="status">
+            <span>The note was split. {splitPlacementWarnings.join(' ')}</span>
+            <button type="button" className="editor-banner-action" onClick={() => setSplitPlacementWarnings([])}>
+              Dismiss
+            </button>
+          </div>
+        )}
+        {noteChangedElsewhereWhileDirty && (
+          <div className="editor-repair-banner" role="alert">
+            <span>
+              This note was changed outside the editor (for example, an AI result was applied) while you
+              had unsaved changes. Your text is kept here; saving is paused until you choose.
+            </span>
+            <button type="button" onClick={keepEditorVersionAfterOutsideChange}>Keep my version</button>
+            {!isTable && !isImageObject && (
+              <button type="button" onClick={() => void loadOutsideVersionKeepingMineAsProposal()}>
+                Load new version (mine saved as a proposal)
+              </button>
+            )}
+          </div>
+        )}
+        {isTable && staleTableConflict !== null && (
+          <div className="editor-error-banner" role="alert">
+            <span>
+              The table changed on disk since it was loaded, so your cell edits were not saved.
+            </span>
+            <button type="button" onClick={() => void reloadTableCellsFromDisk()}>
+              Reload table (discard my cell edits)
+            </button>
+            <button type="button" onClick={overwriteTableWithMyVersion}>Overwrite with my version</button>
+          </div>
+        )}
+        {isTable && tableLoadError !== null && (
+          <div className="editor-error-banner" role="alert">
+            The table data could not be loaded ({tableLoadError}). It is read-only so the file on disk
+            is not overwritten; reopen the note to try again.
+          </div>
+        )}
+        {pendingRecovery && (
+          <div className="editor-repair-banner" role="alert">
+            <span>
+              Your last changes to this note could not be saved ({pendingRecovery.failureMessage}).
+              {pendingRecovery.body === null && ' Only the title and summary could be kept.'}
+            </span>
+            {isPinLockedAndHidden ? (
+              // Restored text in a hidden note would be saved as an "unlocked: false" DTO, which
+              // core answers by keeping the stored ciphertext: the restore would vanish.
+              <button type="button" onClick={() => void requestPinUnlock()}>Unlock to restore</button>
+            ) : (
+              <button type="button" onClick={restoreUnsavedEditRecovery}>Restore unsaved changes</button>
+            )}
             <button
-              key={c}
-              className="editor-category-chip"
-              onClick={() => {
-                setActiveCategory(c);
-                setView('category');
+              type="button"
+              onClick={async () => {
+                const confirmed = await requestConfirmation({
+                  message: 'Discard the unsaved changes? This cannot be undone.',
+                  confirmLabel: 'Discard',
+                  destructive: true,
+                });
+                if (confirmed) discardRecovery(noteId);
               }}
             >
-              #{c}
+              Discard
             </button>
-          ))}
-        </div>
-        <MetaPanel
-          note={note}
-          categories={categories}
-          allNotes={allNotes}
-          embeddingDetails={embeddingDetails}
-          onChange={handleMetaChange}
-          onPersistedChange={handlePersistedMetaChange}
-          onPersistedPlacement={handlePersistedPlacement}
-          saveBeforeLockChange={saveBeforeServerRewrite}
-        />
-      </div>
+          </div>
+        )}
+        {/* ── Body / Data area ── */}
+        {accidentalWholeNoteFence && !isTable && !isImageObject && (
+          <div className="editor-repair-banner">
+            <span>This note is stored as one fenced code block, so its markdown is shown as code.</span>
+            <button type="button" onClick={unwrapWholeNoteFence}>
+              Unwrap outer fence
+            </button>
+          </div>
+        )}
 
-      {/* ── Body / Data area ── */}
-      {accidentalWholeNoteFence && !isTable && !isImageObject && (
-        <div className="editor-repair-banner">
-          <span>This note is stored as one fenced code block, so its markdown is shown as code.</span>
-          <button type="button" onClick={unwrapWholeNoteFence}>
-            Unwrap outer fence
-          </button>
-        </div>
-      )}
-
-      {isLocked && !isImageObject && (
-        <div className={`editor-locked-banner${proposalDraftDirty ? ' editor-locked-banner--draft' : ''}`}>
-          {proposalDraftDirty ? (
-            <>
-              <span>Draft changes won't be saved automatically on this locked note.</span>
-              <div className="editor-locked-actions">
-                <button onClick={() => void submitProposal()} disabled={submittingProposal}>
-                  {submittingProposal ? 'Submitting…' : 'Submit proposal'}
-                </button>
-                <button onClick={discardDraft} disabled={submittingProposal}>
-                  Discard draft
-                </button>
-              </div>
-            </>
-          ) : (
-            <span>This note is locked — edits will be staged as a proposal before applying.</span>
-          )}
-        </div>
-      )}
-
-      {!isTable && !isImageObject && !isPinLockedAndHidden && (
-        <OverlapBanner noteId={noteId} savedBody={note.body} />
-      )}
-
-      {isPinLockedAndHidden ? (
-        <PinLockedPlaceholder />
-      ) : isImageObject ? (
-        note.type === 'drawing' ? (
-          <DrawingEditor
-            note={note}
-            markDirty={markDirty}
-            getSvgRef={drawingSvgRef}
-            onSaved={(updated) => {
-              setNote(updated);
-              setBody(updated.body);
-              applyCurrentBody(updated.body);
-            }}
-          />
-        ) : (
-          <div className="editor-image-object">
-            <div className="editor-image-preview">
-              {imageData ? (
-                <img src={imageData} alt={title || note.asset?.original_filename || 'Imported image'} />
-              ) : (
-                <div className="editor-image-missing">Image asset is missing.</div>
-              )}
-            </div>
-            {note.asset && (
-              <div className="editor-image-facts">
-                {note.asset.media_type} · {note.asset.intrinsic_dimensions[0]} × {note.asset.intrinsic_dimensions[1]} · {note.asset.original_filename}
-              </div>
+        {isLocked && !isImageObject && (
+          <div className={`editor-locked-banner${proposalDraftDirty ? ' editor-locked-banner--draft' : ''}`}>
+            {proposalDraftDirty ? (
+              <>
+                <span>Draft changes won't be saved automatically on this locked note.</span>
+                <div className="editor-locked-actions">
+                  <button onClick={() => void submitProposal()} disabled={submittingProposal}>
+                    {submittingProposal ? 'Submitting…' : 'Submit proposal'}
+                  </button>
+                  <button onClick={discardDraft} disabled={submittingProposal}>
+                    Discard draft
+                  </button>
+                </div>
+              </>
+            ) : (
+              <span>This note is locked — edits will be staged as a proposal before applying.</span>
             )}
-            <textarea
-              className="editor-image-description"
-              value={body}
-              onChange={(event) => {
-                const value = event.target.value;
-                setBody(value);
-                applyCurrentBody(value);
-                markDirty();
+          </div>
+        )}
+
+        {!isTable && !isImageObject && !isPinLockedAndHidden && (
+          <OverlapBanner noteId={noteId} savedBody={note.body} />
+        )}
+
+        {isPinLockedAndHidden ? (
+          <PinLockedPlaceholder />
+        ) : isImageObject ? (
+          note.type === 'drawing' ? (
+            <DrawingEditor
+              note={note}
+              markDirty={markDirty}
+              getSvgRef={drawingSvgRef}
+              onSaved={(updated) => {
+                setNote(updated);
+                setBody(updated.body);
+                applyCurrentBody(updated.body);
               }}
-              placeholder="Caption, provenance, or description…"
+            />
+          ) : (
+            <div className="editor-image-object">
+              <div className="editor-image-preview">
+                {imageData ? (
+                  <img src={imageData} alt={title || note.asset?.original_filename || 'Imported image'} />
+                ) : (
+                  <div className="editor-image-missing">Image asset is missing.</div>
+                )}
+              </div>
+              {note.asset && (
+                <div className="editor-image-facts">
+                  {note.asset.media_type} · {note.asset.intrinsic_dimensions[0]} × {note.asset.intrinsic_dimensions[1]} · {note.asset.original_filename}
+                </div>
+              )}
+              <textarea
+                className="editor-image-description"
+                value={body}
+                onChange={(event) => {
+                  const value = event.target.value;
+                  setBody(value);
+                  applyCurrentBody(value);
+                  markDirty();
+                }}
+                placeholder="Caption, provenance, or description…"
+              />
+            </div>
+          )
+        ) : mode === 'read' ? (
+          <div className="editor-read-wrap">
+            <MarkdownRenderer
+              markdown={bodyForRead}
+              className="editor-read-body"
+              findPattern={findPattern}
+              findMatchIndex={findIndex}
             />
           </div>
-        )
-      ) : mode === 'read' ? (
-        <div className="editor-read-wrap">
-          <MarkdownRenderer
-            markdown={bodyForRead}
-            className="editor-read-body"
-            findPattern={findPattern}
-            findMatchIndex={findIndex}
+        ) : isTable && mode !== 'source' ? (
+          <TableGridEditor
+            rows={rows}
+            readOnly={tableLoadError !== null}
+            updateRows={updateTableRows}
+            onPasteError={setError}
           />
-        </div>
-      ) : isTable && mode !== 'source' ? (
-        <TableGridEditor
-          rows={rows}
-          readOnly={tableLoadError !== null}
-          updateRows={updateTableRows}
-          onPasteError={setError}
-        />
-      ) : mode === 'source' ? (
-        // Raw textarea (markdown for text notes, CSV for table notes)
-        <div className="editor-body-wrap">
-          <textarea
-            ref={rawTextareaRef}
-            className="editor-raw-textarea"
-            value={rawText}
-            readOnly={isTable && tableLoadError !== null}
-            onChange={(e) => {
-              const value = e.target.value;
-              applyRawText(value, 'user_typed');
-              applyCurrentBody(value);
-              if (isLocked && note) {
-                writeLockedDraft(note, value);
-                setProposalDraftDirty(true);
-              } else {
-                if (isTable) markCellsEdited();
-                markDirty();
-              }
-            }}
-            spellCheck={false}
-          />
-          <BodyStats count={charCount} visible={!isImageObject} />
-        </div>
-      ) : !pluginsLoaded ? (
-        // Hold until list_plugins() settles so InitBodyPlugin fires with the correct transformers.
-        <div className="editor-body-wrap"><div className="editor-loading">Loading…</div></div>
-      ) : (
-        // Text note: Lexical rich text editor
-        <LexicalComposer key={`${noteId}-${reloadKey}`} initialConfig={editorConfig}>
-          <Toolbar />
-          <AutocompletePlugin categories={categories} notes={allNotes} />
+        ) : mode === 'source' ? (
+          // Raw textarea (markdown for text notes, CSV for table notes)
           <div className="editor-body-wrap">
-            <RichTextPlugin
-              contentEditable={<ContentEditable className="lexical-content-editable" />}
-              placeholder={<div className="lexical-placeholder">Write the note body here…</div>}
-              ErrorBoundary={({ onError, children }) => {
-                try { return <>{children}</>; }
-                catch (e) { onError(e as Error); return null; }
+            <textarea
+              ref={rawTextareaRef}
+              className="editor-raw-textarea"
+              aria-label={isTable ? "Table CSV source" : "Note source"}
+              value={rawText}
+              readOnly={isTable && tableLoadError !== null}
+              onChange={(e) => {
+                const value = e.target.value;
+                applyRawText(value, 'user_typed');
+                applyCurrentBody(value);
+                if (isLocked && note) {
+                  writeLockedDraft(note, value);
+                  setProposalDraftDirty(true);
+                } else {
+                  if (isTable) markCellsEdited();
+                  markDirty();
+                }
               }}
+              spellCheck={false}
             />
-            <BodyStats count={charCount} visible={!isImageObject} />
+            <BodyStats count={charCount} visible={!compact} />
           </div>
-          <HistoryPlugin />
-          <ListPlugin />
-          <MarkdownShortcutPlugin transformers={transformers} />
-          {/* Selection-only updates (a click, arrow keys) are not edits and must not trigger a save. */}
-          <OnChangePlugin ignoreSelectionChange onChange={handleEditorChange} />
-          <InitBodyPlugin body={body} transformers={transformers} />
-          <SaveShortcutPlugin onSave={saveExplicitly} />
-          <LexicalFindPlugin
-            activeMatch={activeFindMatch}
-            enabled={findOpen && mode === 'edit' && findHasNavigated}
-            navigationRequest={findNavigationRequest}
+        ) : !pluginsLoaded ? (
+          // Hold until list_plugins() settles so InitBodyPlugin fires with the correct transformers.
+          <div className="editor-body-wrap"><div className="editor-loading">Loading…</div></div>
+        ) : (
+          // Text note: Lexical rich text editor
+          <LexicalComposer key={`${noteId}-${reloadKey}`} initialConfig={editorConfig}>
+            <Toolbar compact={compact} />
+            <AutocompletePlugin categories={categories} notes={allNotes} />
+            <div className="editor-body-wrap">
+              <RichTextPlugin
+                contentEditable={<ContentEditable className="lexical-content-editable" aria-label="Note body" />}
+                placeholder={<div className="lexical-placeholder">Write the note body here…</div>}
+                ErrorBoundary={({ onError, children }) => {
+                  try { return <>{children}</>; }
+                  catch (e) { onError(e as Error); return null; }
+                }}
+              />
+              <BodyStats count={charCount} visible={!compact} />
+            </div>
+            <HistoryPlugin />
+            <ListPlugin />
+            <MarkdownShortcutPlugin transformers={transformers} />
+            {/* Selection-only updates (a click, arrow keys) are not edits and must not trigger a save. */}
+            <OnChangePlugin ignoreSelectionChange onChange={handleEditorChange} />
+            <InitBodyPlugin body={body} transformers={transformers} />
+            <SaveShortcutPlugin onSave={saveExplicitly} />
+            <LexicalFindPlugin
+              activeMatch={activeFindMatch}
+              enabled={findOpen && mode === 'edit' && findHasNavigated}
+              navigationRequest={findNavigationRequest}
+            />
+          </LexicalComposer>
+        )}
+
+        {!commentaryOpen && (
+          <RelatedCarousel
+            noteId={noteId}
+            collapsed={relatedNotesCollapsed}
+            onCollapsedChange={setRelatedNotesCollapsed}
           />
-        </LexicalComposer>
-      )}
+        )}
+      </div>
 
       {commentaryOpen && (
         <CommentaryPanel
@@ -1657,13 +1587,12 @@ function NoteEditor({ noteId, initialMode = 'edit' }: Props) {
           unlockDelayHours={unlockDelayHours}
         />
       )}
-      {!commentaryOpen && (
-        <RelatedCarousel
-          noteId={noteId}
-          collapsed={relatedNotesCollapsed}
-          onCollapsedChange={setRelatedNotesCollapsed}
-        />
-      )}
+      <LlmToolsMenu
+        noteId={noteId}
+        open={aiToolsOpen && !isPinLockedAndHidden && !pinRelockedWithUnsavedEdits}
+        onClose={() => setAiToolsOpen(false)}
+        returnFocus={focusMoreButton}
+      />
       {mergeDialogs}
       {splitDialogOpen && (
         <SplitDialog

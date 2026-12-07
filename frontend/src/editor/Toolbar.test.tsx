@@ -3,7 +3,7 @@ import { useEffect } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { LexicalComposer } from '@lexical/react/LexicalComposer';
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext';
-import { $createParagraphNode, $getRoot, type LexicalEditor } from 'lexical';
+import { $createParagraphNode, $createTextNode, $getRoot, type LexicalEditor } from 'lexical';
 import { Toolbar } from './Toolbar';
 
 vi.mock('../lib/api', () => ({
@@ -88,11 +88,116 @@ describe('Toolbar Insert image', () => {
       });
     });
 
-    await act(async () => {
-      fireEvent.click(screen.getByTitle('Insert image'));
-    });
+    await act(async () => { fireEvent.click(screen.getByTitle('Insert image')); });
 
     const text = editor.getEditorState().read(() => $getRoot().getTextContent());
     expect(text).toContain('![image](assets/unused.png)');
+  });
+});
+
+
+describe('Toolbar compact formatting', () => {
+  it('preserves the selected Lexical range while opening Insert overflow', async () => {
+    render(
+      <LexicalComposer initialConfig={{ namespace: 'toolbar-compact-test', onError: (error: Error) => { throw error; } }}>
+        <Toolbar compact />
+        <EditorHandleCapture />
+      </LexicalComposer>,
+    );
+    const editor = editorHolder.editor!;
+    await act(async () => {
+      editor.update(() => {
+        const paragraph = $createParagraphNode();
+        const text = $createTextNode('selected text');
+        paragraph.append(text);
+        $getRoot().clear().append(paragraph);
+        text.select(0, 8);
+      });
+    });
+    await act(async () => {
+      const insertTrigger = screen.getByTitle('Insert');
+      insertTrigger.focus();
+      fireEvent.keyDown(insertTrigger, { key: 'Enter' });
+      fireEvent.click(insertTrigger); // jsdom does not synthesize the native button click from Enter
+    });
+    await act(async () => { await new Promise((resolve) => requestAnimationFrame(resolve)); });
+    const imageItem = screen.getByTitle('Insert image');
+    expect(document.activeElement).toBe(imageItem);
+    const clozeItem = screen.getByTitle('Cloze deletion for flashcards');
+    await act(async () => {
+      fireEvent.keyDown(imageItem, { key: 'Tab' });
+      clozeItem.focus(); // jsdom does not move focus for the native Tab default action
+      fireEvent.keyDown(clozeItem, { key: 'Enter' });
+      fireEvent.click(clozeItem);
+    });
+    const insertedText = editor.getEditorState().read(() => $getRoot().getTextContent());
+    expect(insertedText).toBe('||text|| text');
+  });
+
+  it('restores the selected range after the asynchronous image picker returns', async () => {
+    dialogMocks.open.mockResolvedValueOnce('content://media/picker/0/1');
+    render(
+      <LexicalComposer initialConfig={{ namespace: 'toolbar-image-range-test', onError: (error: Error) => { throw error; } }}>
+        <Toolbar compact />
+        <EditorHandleCapture />
+      </LexicalComposer>,
+    );
+    const editor = editorHolder.editor!;
+    await act(async () => {
+      editor.update(() => {
+        const paragraph = $createParagraphNode();
+        const text = $createTextNode('selected text');
+        paragraph.append(text);
+        $getRoot().clear().append(paragraph);
+        text.select(0, 8);
+      });
+    });
+    await act(async () => {
+      const insertTrigger = screen.getByTitle('Insert');
+      insertTrigger.focus();
+      fireEvent.click(insertTrigger);
+    });
+    await act(async () => {
+      const imageAction = screen.getByTitle('Insert image');
+      imageAction.focus();
+      fireEvent.click(imageAction);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    const insertedText = editor.getEditorState().read(() => $getRoot().getTextContent());
+    expect(insertedText).toBe('![image](assets/unused.png) text');
+  });
+
+  it('closes the Format popover on Escape and restores focus to its trigger', async () => {
+    render(
+      <LexicalComposer initialConfig={{ namespace: 'toolbar-escape-test', onError: (error: Error) => { throw error; } }}>
+        <Toolbar compact />
+        <EditorHandleCapture />
+      </LexicalComposer>,
+    );
+    const trigger = screen.getByTitle('Format');
+    await act(async () => { fireEvent.click(trigger); });
+    await act(async () => { fireEvent.keyDown(document, { key: 'Escape' }); });
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    await act(async () => { await new Promise((resolve) => requestAnimationFrame(resolve)); });
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it('dismisses on Tab out and continues to the next toolbar control', async () => {
+    render(
+      <LexicalComposer initialConfig={{ namespace: 'toolbar-tab-test', onError: (error: Error) => { throw error; } }}>
+        <Toolbar compact />
+        <EditorHandleCapture />
+      </LexicalComposer>,
+    );
+    const formatTrigger = screen.getByTitle('Format');
+    await act(async () => { formatTrigger.focus(); fireEvent.click(formatTrigger); });
+    await act(async () => { await new Promise((resolve) => requestAnimationFrame(resolve)); });
+    const lastFormatAction = screen.getByTitle('Remove list');
+    await act(async () => {
+      lastFormatAction.focus();
+      fireEvent.keyDown(lastFormatAction, { key: 'Tab' });
+    });
+    expect(formatTrigger.getAttribute('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(screen.getByTitle('Insert'));
   });
 });

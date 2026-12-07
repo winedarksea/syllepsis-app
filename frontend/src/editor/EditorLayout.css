@@ -1,0 +1,145 @@
+.editor-container {
+  --editor-gutter: var(--sp-6);
+  --editor-bottom-gap: var(--sp-5);
+  --editor-writing-padding-inline: var(--sp-6);
+  --editor-writing-padding-block: var(--sp-4);
+  --editor-minimum-writing-height: 6rem;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  position: relative;
+  top: var(--editor-viewport-offset, 0px);
+  max-height: var(--editor-visual-height, 100%);
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.editor-container--compact {
+  --editor-gutter: var(--sp-3);
+  --editor-bottom-gap: var(--sp-3);
+  --editor-writing-padding-inline: var(--sp-3);
+  --editor-writing-padding-block: var(--sp-2);
+}
+
+.editor-content {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+/* The active writing surface can scroll independently. With the keyboard open or several
+   notices expanded, the enclosing scroller can also bring the surface into view. */
+.editor-content > :is(.editor-body-wrap, .editor-read-wrap, .editor-image-object, .table-editor-area, .drawing-editor-wrap) {
+  min-height: var(--editor-minimum-writing-height);
+}
+
+.editor-content > :is(.editor-error-banner, .editor-repair-banner, .editor-locked-banner) {
+  flex-shrink: 0;
+  overflow-wrap: anywhere;
+}
+
+.editor-content > :is(.editor-repair-banner, .editor-locked-banner) {
+  flex-wrap: wrap;
+  margin-inline: var(--editor-gutter);
+}
+
+.editor-content :is(.editor-error-banner, .editor-repair-banner, .editor-locked-banner, .editor-find-bar) button {
+  min-height: 44px;
+}
+
+.editor-locked-actions {
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+
+.editor-content .editor-find-bar input {
+  min-width: 0;
+  min-height: 44px;
+}
+
+.editor-content .editor-find-bar button {
+  min-width: 44px;
+}
+
+.editor-content .editor-body-wrap {
+  flex-direction: column;
+  margin: var(--sp-1) var(--editor-gutter) var(--editor-bottom-gap);
+}
+
+.editor-content .editor-read-wrap {
+  margin: var(--sp-1) var(--editor-gutter) var(--editor-bottom-gap);
+  padding: var(--editor-writing-padding-block) var(--editor-writing-padding-inline);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+.editor-content :is(.lexical-content-editable, .editor-raw-textarea) {
+  min-height: 0;
+  padding: var(--editor-writing-padding-block) var(--editor-writing-padding-inline);
+}
+
+.editor-content .lexical-content-editable {
+  overflow-wrap: anywhere;
+}
+
+.editor-content .lexical-placeholder {
+  top: var(--editor-writing-padding-block);
+  left: var(--editor-writing-padding-inline);
+}
+
+.editor-body-stats {
+  display: block;
+  padding: var(--sp-1) var(--editor-writing-padding-inline);
+  font-size: var(--font-size-xs);
+  color: var(--color-text-tertiary);
+}
+
+.editor-body-wrap .editor-body-stats {
+  flex-shrink: 0;
+  text-align: right;
+}
+
+.editor-body-stats.caution { color: var(--color-tertiary); }
+.editor-body-stats.warning { color: var(--color-error); }
+
+.editor-content .editor-pinlock-placeholder {
+  min-height: max(var(--editor-minimum-writing-height), 11rem);
+  overflow: auto;
+}
+
+.editor-pinlock-placeholder button {
+  min-height: 44px;
+}
+
+.editor-container--compact .table-editor-area {
+  padding-inline: var(--editor-gutter);
+}
+
+.editor-container--compact .table-editor-controls {
+  flex-wrap: wrap;
+}
+
+.editor-container--compact .table-ctrl-btn {
+  min-height: 44px;
+}
+
+.editor-container--focus .editor-meta { display: none; }
+
+.editor-container--focus :is(.editor-body-wrap, .editor-read-wrap) {
+  border-color: transparent;
+  margin-inline: 0;
+}
+
+.editor-container--focus :is(.lexical-content-editable, .editor-raw-textarea, .editor-read-body) {
+  width: 100%;
+  max-width: 50rem;
+  margin-inline: auto;
+}
+
+.editor-container--focus .lexical-placeholder {
+  left: max(var(--editor-writing-padding-inline), calc(50% - 25rem + var(--editor-writing-padding-inline)));
+}

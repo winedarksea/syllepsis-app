@@ -70,6 +70,10 @@ function lastQueuedRequest(): QueuedLlmJobRequest {
   return calls[calls.length - 1]![0];
 }
 
+function renderDialog() {
+  return render(<LlmToolsMenu noteId="note-1" open onClose={vi.fn()} />);
+}
+
 describe('LlmToolsMenu', () => {
   beforeEach(() => {
     cleanup();
@@ -77,30 +81,16 @@ describe('LlmToolsMenu', () => {
   });
 
   it('offers no option to skip storing the result as commentary', async () => {
-    render(<LlmToolsMenu noteId="note-1" />);
-
-    fireEvent.click(screen.getByRole('button', { name: /tools/i }));
-    await screen.findByLabelText(/tool/i);
+    renderDialog();
+    await screen.findByRole('combobox', { name: 'Tool' });
 
     expect(screen.queryByRole('checkbox')).toBeNull();
     expect(screen.getByText(/commentary proposals to review/i)).toBeTruthy();
   });
 
-  it('cannot be opened for a PIN-locked note the user has not unlocked', () => {
-    render(<LlmToolsMenu noteId="note-1" disabledReason="Unlock this PIN-locked note to run AI tools on it" />);
-
-    const toolsButton = screen.getByRole('button', { name: /tools/i }) as HTMLButtonElement;
-    expect(toolsButton.disabled).toBe(true);
-    expect(toolsButton.title).toMatch(/unlock/i);
-    fireEvent.click(toolsButton);
-    expect(screen.queryByRole('dialog')).toBeNull();
-  });
-
   it('serializes rewrite options into a queued job request', async () => {
-    render(<LlmToolsMenu noteId="note-1" />);
-
-    fireEvent.click(screen.getByRole('button', { name: /tools/i }));
-    const toolSelect = await screen.findByLabelText(/tool/i);
+    renderDialog();
+    const toolSelect = await screen.findByRole('combobox', { name: 'Tool' });
     fireEvent.change(toolSelect, { target: { value: 'rewrite' } });
 
     fireEvent.change(screen.getByLabelText(/^Mode$/), { target: { value: 'simplify' } });
@@ -130,10 +120,8 @@ describe('LlmToolsMenu', () => {
   });
 
   it('serializes a selected cloud model override into a queued job request', async () => {
-    render(<LlmToolsMenu noteId="note-1" />);
-
-    fireEvent.click(screen.getByRole('button', { name: /tools/i }));
-    await screen.findByLabelText(/tool/i);
+    renderDialog();
+    await screen.findByRole('combobox', { name: 'Tool' });
     fireEvent.change(screen.getByLabelText(/provider override/i), {
       target: { value: 'openai_compatible' },
     });
@@ -153,10 +141,8 @@ describe('LlmToolsMenu', () => {
   });
 
   it('serializes a custom cloud model override into a queued job request', async () => {
-    render(<LlmToolsMenu noteId="note-1" />);
-
-    fireEvent.click(screen.getByRole('button', { name: /tools/i }));
-    await screen.findByLabelText(/tool/i);
+    renderDialog();
+    await screen.findByRole('combobox', { name: 'Tool' });
     fireEvent.change(screen.getByLabelText(/provider override/i), {
       target: { value: 'openai_compatible' },
     });

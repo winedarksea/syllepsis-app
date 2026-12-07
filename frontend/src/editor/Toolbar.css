@@ -1,0 +1,104 @@
+.editor-format-toolbar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+  padding: 0 var(--editor-gutter, var(--sp-3)) var(--sp-1);
+  flex-shrink: 0;
+}
+.editor-format-toolbar button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-1);
+  min-width: 44px;
+  min-height: 44px;
+  padding: var(--sp-1);
+  border-radius: var(--radius-sm);
+  color: var(--color-text-secondary);
+  transition: background var(--transition-fast), color var(--transition-fast);
+}
+.editor-format-toolbar button:hover,
+.editor-format-toolbar button.active {
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+}
+.editor-format-toolbar.is-compact {
+  flex-wrap: nowrap;
+  max-width: 100%;
+  min-width: 0;
+  overflow: visible;
+}
+.editor-format-divider {
+  width: 1px;
+  height: 18px;
+  background: var(--color-border);
+  margin: 0 var(--sp-1);
+  flex: 0 0 auto;
+}
+.editor-toolbar-menu { position: relative; display: flex; align-items: center; flex: 0 0 auto; }
+.editor-toolbar-menu > button { font-size: var(--font-size-sm); }
+.editor-toolbar-menu-panel {
+  position: fixed;
+  z-index: 30;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1);
+  width: min(340px, calc(100vw - 24px));
+  max-height: min(70vh, 560px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: var(--sp-2) var(--editor-gutter, var(--sp-3));
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-md, 0 4px 16px rgba(0, 0, 0, 0.18));
+}
+.editor-toolbar-menu-panel button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-2);
+  min-width: 44px;
+  min-height: 44px;
+  padding: var(--sp-1) var(--sp-2);
+  border-radius: var(--radius-sm);
+  color: var(--color-text-secondary);
+  text-align: left;
+}
+.editor-toolbar-menu-panel button:hover,
+.editor-toolbar-menu-panel button:focus-visible {
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+}
+.editor-toolbar-menu-panel .editor-syntax-item {
+  justify-content: flex-start;
+  width: 100%;
+  min-height: 44px;
+  text-align: left;
+}
+.editor-toolbar-menu-panel .editor-format-divider {
+  flex-basis: 100%;
+  width: auto;
+  height: 1px;
+  margin: 2px 0;
+}
+.editor-syntax-item:hover { background: var(--color-surface-raised); }
+.editor-syntax-item-code {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  background: var(--color-tag-bg);
+  color: var(--color-tag-text);
+  padding: 1px var(--sp-2);
+  border-radius: var(--radius-sm);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.editor-syntax-item-desc {
+  color: var(--color-text-tertiary);
+  font-size: var(--font-size-xs);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

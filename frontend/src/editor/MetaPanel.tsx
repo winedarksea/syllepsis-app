@@ -23,6 +23,7 @@ import type {
 } from '../types';
 
 interface Props {
+  embeddedOpen?: boolean;
   note: NoteDto;
   categories: Category[];
   allNotes: NoteDto[];
@@ -38,7 +39,7 @@ interface Props {
 
 export function MetaPanel({
   note, categories, allNotes, embeddingDetails, onChange, onPersistedChange, onPersistedPlacement,
-  saveBeforeLockChange,
+  saveBeforeLockChange, embeddedOpen,
 }: Props) {
   const { setActiveCategory, setView } = useStore();
   const [open, setOpen] = useState(false);
@@ -91,13 +92,15 @@ export function MetaPanel({
   const statusSummary = note.metadata.status ? humanize(note.metadata.status) : undefined;
 
   return (
-    <div className="meta-panel">
-      <button className="meta-panel-toggle" onClick={() => setOpen((v) => !v)}>
-        <Icon name={open ? 'expand_more' : 'chevron_right'} size={14} />
-        {' '}Details &amp; metadata
-      </button>
+    <div className="meta-panel" hidden={embeddedOpen === false}>
+      {embeddedOpen === undefined && (
+        <button className="meta-panel-toggle" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+          <Icon name={open ? 'expand_more' : 'chevron_right'} size={14} />
+          {' '}Details &amp; metadata
+        </button>
+      )}
 
-      {open && (
+      {(embeddedOpen ?? open) && (
         <div className="meta-panel-body">
 
           {/* Workflow: status, priority, modifiers */}

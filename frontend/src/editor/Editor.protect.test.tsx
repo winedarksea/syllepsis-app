@@ -119,11 +119,11 @@ describe('table notes', () => {
   it('stays in source mode with an error when the CSV is malformed', async () => {
     render(<Editor noteId={TABLE_NOTE.id} initialMode="edit" />);
     await screen.findByDisplayValue('a1');
-    fireEvent.click(screen.getByRole('button', { name: 'source' }));
+    fireEvent.click(screen.getByRole('tab', { name: /^source$/i }));
     const textarea = document.querySelector('.editor-raw-textarea') as HTMLTextAreaElement;
     fireEvent.change(textarea, { target: { value: 'a,"open' } });
 
-    fireEvent.click(screen.getByRole('button', { name: 'edit' }));
+    fireEvent.click(screen.getByRole('tab', { name: /^edit$/i }));
 
     expect(await screen.findByText(/unterminated quote/i)).toBeTruthy();
     expect((document.querySelector('.editor-raw-textarea') as HTMLTextAreaElement).value).toBe('a,"open');

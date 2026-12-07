@@ -6,193 +6,21 @@
   color: var(--color-text-secondary);
 }
 
-.editor-container {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  overflow: hidden;
-}
-
-/* Single slim row: nav (back + arrows + mode switcher) left, actions (save etc.) right */
-.editor-toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--sp-3);
-  padding: var(--sp-2) var(--sp-4);
-  border-bottom: 1px solid var(--color-border);
-  background: var(--color-surface);
-  flex-shrink: 0;
-  overflow-x: auto;
-}
-
-.editor-toolbar-nav {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-2);
-}
-
-/* Grouped secondary buttons (collapsible in focus mode) keep the inline layout. */
-.editor-actions-secondary {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-2);
-}
-
-/* ── Focus / Zen mode ── collapse all chrome for distraction-free writing. */
-.editor-container--focus .editor-meta { display: none; }
-.editor-container--focus .editor-actions-secondary { display: none; }
-
-.editor-container--focus .editor-body-wrap,
-.editor-container--focus .editor-read-wrap {
-  border: none;
-  margin-inline: 0;
-  padding-inline: 0;
-}
-.editor-container--focus .editor-body-wrap:focus-within {
-  border-color: transparent;
-}
-.editor-container--focus .lexical-content-editable,
-.editor-container--focus .editor-raw-textarea,
-.editor-container--focus .editor-read-body {
-  max-width: 50rem;
-  margin-inline: auto;
-  padding-block: var(--sp-6);
-}
-.editor-container--focus .lexical-placeholder {
-  left: max(var(--sp-6), calc(50% - 25rem + var(--sp-6)));
-}
-
-.editor-focus-btn[aria-pressed="true"] {
-  color: var(--color-accent);
-  border-color: var(--color-accent);
-}
-
-.editor-back {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-1);
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-sm);
-  padding: var(--sp-1) var(--sp-2);
-  border-radius: var(--radius-sm);
-  transition: color var(--transition-fast);
-}
-.editor-back:hover { color: var(--color-text); }
-
-.editor-nav-btn,
 .editor-tool-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 28px;
-  min-height: 28px;
+  min-width: 44px;
+  min-height: 44px;
   padding: var(--sp-1) var(--sp-2);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-sm);
   color: var(--color-text-secondary);
   font-size: var(--font-size-xs);
 }
-.editor-nav-btn:hover:not(:disabled),
-.editor-tool-btn:hover:not(:disabled) { color: var(--color-text); border-color: var(--color-accent); }
-.editor-nav-btn:disabled { opacity: 0.35; cursor: default; }
-
-.editor-mode-switcher {
-  display: inline-flex;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-  overflow: hidden;
-}
-.editor-mode-switcher button {
-  padding: 3px var(--sp-2);
-  font-size: var(--font-size-xs);
-  color: var(--color-text-secondary);
-  text-transform: capitalize;
-}
-.editor-mode-switcher button.active {
-  background: var(--color-accent);
-  color: var(--color-text-inverse);
-}
-
-.editor-type-badge {
-  flex-shrink: 0;
-  font-family: var(--font-mono);
-  font-size: var(--font-size-xs);
-  color: var(--color-text-tertiary);
-  background: var(--color-surface-raised);
-  padding: 2px var(--sp-2);
-  border-radius: var(--radius-sm);
-  text-transform: uppercase;
-  letter-spacing: 0.6px;
-}
-
-.editor-activity-chip {
-  flex-shrink: 0;
-  max-width: min(320px, 40vw);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--font-size-xs);
-  color: var(--color-text-secondary);
-  background: var(--color-tag-bg);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-  padding: 2px var(--sp-2);
-}
-
-.editor-toolbar-actions {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-2);
-}
-
-.editor-dirty-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--color-accent);
-}
-
-.editor-delete-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: var(--sp-1);
-  border-radius: var(--radius-sm);
-  color: var(--color-text-tertiary);
-  transition: color var(--transition-fast), background var(--transition-fast);
-}
-.editor-delete-btn:hover { color: var(--color-error); background: var(--color-tertiary-subtle); }
-
-.editor-save-btn {
-  padding: var(--sp-1) var(--sp-4);
-  background: var(--color-accent);
-  color: var(--color-text-inverse);
-  border-radius: var(--radius-md);
-  font-size: var(--font-size-sm);
-  font-weight: 500;
-  transition: background var(--transition-fast);
-}
-.editor-save-btn:hover:not(:disabled) { background: var(--color-accent-hover); }
-.editor-save-btn:disabled { opacity: 0.45; cursor: default; }
-
-.editor-commentary-btn {
-  position: relative;
-}
-
-.editor-commentary-count {
-  min-width: 16px;
-  height: 16px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  margin-left: var(--sp-1);
-  padding: 0 4px;
-  border-radius: 999px;
-  background: var(--color-accent);
-  color: var(--color-text-inverse);
-  font-size: 10px;
-  line-height: 1;
+.editor-tool-btn:hover:not(:disabled) {
+  color: var(--color-text);
+  border-color: var(--color-accent);
 }
 
 .commentary-panel {
@@ -439,76 +267,6 @@
   border-bottom: 1px solid var(--color-error);
 }
 
-.editor-meta {
-  padding: var(--sp-3) var(--sp-6) var(--sp-2);
-  background: var(--color-surface);
-  border-bottom: 1px solid var(--color-border);
-  flex-shrink: 0;
-}
-
-/* Title + inline type/activity chips share one line. */
-.editor-title-row {
-  display: flex;
-  align-items: baseline;
-  gap: var(--sp-2);
-  margin-bottom: var(--sp-1);
-}
-
-.editor-title {
-  flex: 1;
-  min-width: 0;
-  font-family: var(--font-serif);
-  font-size: var(--font-size-xl);
-  font-weight: 600;
-  color: var(--color-heading);
-  background: transparent;
-  border: none;
-  outline: none;
-  line-height: 1.2;
-}
-
-.editor-summary {
-  width: 100%;
-  font-family: inherit;
-  font-size: var(--font-size-sm);
-  line-height: 1.4;
-  color: var(--color-text-secondary);
-  background: transparent;
-  border: none;
-  outline: none;
-  padding: 0;
-  margin-bottom: var(--sp-1);
-  font-style: italic;
-  /* Single clipped line until focused; tooltip reveals the full text in read mode. */
-  resize: none;
-  white-space: nowrap;
-  overflow: hidden;
-}
-
-/* When focused (editing, or clicked in read mode), wrap and grow to show it all
-   (height set via JS auto-size). */
-.editor-summary--expanded {
-  white-space: pre-wrap;
-  overflow-wrap: break-word;
-  overflow: hidden;
-}
-
-.editor-categories {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--sp-1);
-}
-
-.editor-category-chip {
-  font-size: var(--font-size-xs);
-  background: var(--color-tag-bg);
-  color: var(--color-tag-text);
-  border: 1px solid var(--color-tag-border);
-  border-radius: var(--radius-sm);
-  padding: 1px var(--sp-2);
-}
-.editor-category-chip:hover { border-color: var(--color-accent); }
-
 .editor-find-bar {
   display: flex;
   align-items: center;
@@ -544,44 +302,6 @@
 }
 
 /* AI writing tools */
-.llm-tools { position: relative; }
-
-.llm-tools-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-1);
-  padding: var(--sp-1) var(--sp-3);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-sm);
-  transition: color var(--transition-fast), border-color var(--transition-fast);
-}
-.llm-tools-btn:hover:not(:disabled) { color: var(--color-text); border-color: var(--color-accent); }
-.llm-tools-btn:disabled { opacity: 0.6; cursor: default; }
-
-.llm-tools-menu {
-  position: absolute;
-  top: calc(100% + 4px);
-  right: 0;
-  z-index: 20;
-  min-width: 200px;
-  display: flex;
-  flex-direction: column;
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow-md, 0 4px 16px rgba(0, 0, 0, 0.18));
-  overflow: hidden;
-}
-.llm-tools-item {
-  text-align: left;
-  padding: var(--sp-2) var(--sp-3);
-  font-size: var(--font-size-sm);
-  color: var(--color-text);
-}
-.llm-tools-item:hover { background: var(--color-surface-raised); }
-
 .llm-tools-error {
   position: absolute;
   top: calc(100% + 4px);
@@ -917,15 +637,6 @@
   min-width: 100px;
 }
 
-/* Formatting toolbar */
-.editor-format-toolbar {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-1);
-  padding: 0 var(--sp-6) var(--sp-1);
-  flex-shrink: 0;
-}
-
 .editor-autocomplete-menu {
   display: flex;
   flex-wrap: wrap;
@@ -945,53 +656,6 @@
   color: var(--color-text);
   border-color: var(--color-accent);
 }
-.editor-format-toolbar button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: var(--sp-1);
-  border-radius: var(--radius-sm);
-  color: var(--color-text-secondary);
-  transition: background var(--transition-fast), color var(--transition-fast);
-}
-.editor-format-toolbar button:hover {
-  background: var(--color-surface-raised);
-  color: var(--color-text);
-}
-.editor-format-divider {
-  width: 1px;
-  height: 18px;
-  background: var(--color-border);
-  margin: 0 var(--sp-1);
-}
-
-/* Lexical editor area */
-/* Char count floats subtly in the writing area's bottom-right corner. */
-.editor-body-wrap .editor-body-stats {
-  position: absolute;
-  right: var(--sp-2);
-  bottom: var(--sp-2);
-  z-index: 1;
-  pointer-events: none;
-  font-size: var(--font-size-xs);
-  color: var(--color-text-tertiary);
-  background: color-mix(in srgb, var(--color-surface) 80%, transparent);
-  padding: 1px var(--sp-1);
-  border-radius: var(--radius-sm);
-}
-.editor-body-wrap .editor-body-stats.caution { color: var(--color-tertiary); }
-.editor-body-wrap .editor-body-stats.warning { color: var(--color-error); }
-
-.editor-raw-toggle {
-  font-size: var(--font-size-xs);
-  color: var(--color-text-secondary);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-  padding: 1px var(--sp-2);
-  transition: color var(--transition-fast), border-color var(--transition-fast);
-}
-.editor-raw-toggle:hover { color: var(--color-text); border-color: var(--color-accent); }
-
 .editor-raw-textarea {
   flex: 1;
   width: 100%;
@@ -1452,73 +1116,6 @@
   font-size: var(--font-size-xs);
 }
 
-/* Active toolbar button state */
-.editor-format-toolbar button.active {
-  background: var(--color-surface-raised);
-  color: var(--color-accent);
-}
-
-/* Syntax sugar insert dropdown */
-.editor-syntax-dropdown {
-  position: relative;
-}
-.editor-syntax-dropdown > button {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-1);
-  padding: var(--sp-1) var(--sp-2);
-  border-radius: var(--radius-sm);
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-xs);
-  transition: background var(--transition-fast), color var(--transition-fast);
-}
-.editor-syntax-dropdown > button:hover,
-.editor-syntax-dropdown > button.active {
-  background: var(--color-surface-raised);
-  color: var(--color-text);
-}
-.editor-syntax-menu {
-  position: absolute;
-  top: calc(100% + 4px);
-  left: 0;
-  z-index: 30;
-  min-width: 260px;
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow-md, 0 4px 16px rgba(0, 0, 0, 0.18));
-  overflow: hidden;
-}
-.editor-syntax-item {
-  display: flex;
-  align-items: baseline;
-  gap: var(--sp-3);
-  padding: var(--sp-2) var(--sp-3);
-  width: 100%;
-  text-align: left;
-  font-size: var(--font-size-sm);
-  color: var(--color-text);
-  transition: background var(--transition-fast);
-}
-.editor-syntax-item:hover { background: var(--color-surface-raised); }
-.editor-syntax-item-code {
-  font-family: var(--font-mono);
-  font-size: var(--font-size-xs);
-  background: var(--color-tag-bg);
-  color: var(--color-tag-text);
-  padding: 1px var(--sp-2);
-  border-radius: var(--radius-sm);
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-.editor-syntax-item-desc {
-  color: var(--color-text-tertiary);
-  font-size: var(--font-size-xs);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 /* ── Plugin-rendered code blocks (code_block_renderer plugins) ───────────────── */
 .plugin-block,
 .editor-read-body .syl-plugin-render--code-block {
@@ -1682,51 +1279,6 @@ pre.plugin-block {
 .drawing-editor-viewonly-detail {
   font-size: var(--font-size-xs);
   line-height: 1.5;
-}
-
-@media (max-width: 900px) {
-  /* The floating sidebar toggle (44px + ~12px left offset) would overlap the Back button.
-     Push the toolbar past it. */
-  .editor-toolbar {
-    padding-left: calc(44px + max(var(--sp-3), env(safe-area-inset-left)) + var(--sp-3));
-  }
-
-  /* Phones, portrait or landscape: wrap every group instead of scrolling the row sideways. A
-     scrolling row hid Tools, Delete and Save past the right edge with no hint they existed. Nav
-     (back, arrows, mode switch) gets its own line; actions start under it. */
-  .editor-toolbar {
-    flex-wrap: wrap;
-    overflow-x: visible;
-  }
-  .editor-toolbar-nav {
-    flex: 1 1 100%;
-    flex-wrap: wrap;
-    min-width: 0;
-  }
-  .editor-actions-nav {
-    flex-wrap: nowrap;
-  }
-  .editor-toolbar-actions,
-  .editor-actions-secondary {
-    flex-wrap: wrap;
-    justify-content: flex-start;
-    min-width: 0;
-  }
-}
-
-@media (max-width: 760px) {
-  .editor-meta {
-    padding: var(--sp-3) var(--sp-4) var(--sp-2);
-  }
-  .editor-body-wrap {
-    margin: 0 var(--sp-3) var(--sp-4);
-  }
-  .editor-read-wrap {
-    padding: 0 var(--sp-3) var(--sp-4);
-  }
-  .editor-tool-btn {
-    max-width: 72px;
-  }
 }
 
 /* ── Details panel accordion (dp-*) ─────────────────────────────────────────── */

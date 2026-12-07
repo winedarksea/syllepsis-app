@@ -1,10 +1,9 @@
 // Queued AI writing tools. The editor only enqueues work; completed results are reviewed from the
 // app-level job tray so the user can navigate away while local/cloud inference runs.
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../lib/api';
 import { useStore } from '../lib/store';
-import { Icon } from '../components/Icon';
 import { CloudLlmModelPicker } from '../components/CloudLlmModelPicker';
 import { llmRouteSummary } from '../lib/llmRouteSummary';
 import type {
@@ -40,15 +39,17 @@ function humanize(s: string) {
 
 interface Props {
   noteId: string;
+  open: boolean;
+  onClose: () => void;
+  returnFocus?: () => void;
   onQueued?: (job: QueuedLlmJobResult) => void;
-  /** Set when the note cannot be sent to a model now (a PIN-locked note the user has not unlocked). */
-  disabledReason?: string;
 }
 
-export function LlmToolsMenu({ noteId, onQueued, disabledReason }: Props) {
+export function LlmToolsMenu({ noteId, open, onClose, returnFocus, onQueued }: Props) {
   // Wakes the job tray's gated poller, which stays idle while no job is in flight.
   const notifyLlmJobSubmitted = useStore((state) => state.notifyLlmJobSubmitted);
-  const [open, setOpen] = useState(false);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const wasOpen = useRef(false);
   const [routes, setRoutes] = useState<LlmRouteStatus[]>([]);
   const [descriptors, setDescriptors] = useState<CloudLlmProviderDescriptor[]>([]);
   const [styleCards, setStyleCards] = useState<StyleCard[]>([]);
@@ -72,6 +73,27 @@ export function LlmToolsMenu({ noteId, onQueued, disabledReason }: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [localModelAvailability, setLocalModelAvailability] = useState<LocalModelAvailability | null>(null);
+
+  useEffect(() => {
+    if (open) {
+      if (!wasOpen.current) {
+        requestAnimationFrame(() => dialogRef.current?.querySelector<HTMLElement>('select, button, input, textarea')?.focus());
+      }
+      wasOpen.current = true;
+    } else if (wasOpen.current) {
+      wasOpen.current = false;
+      returnFocus?.();
+    }
+  }, [open, returnFocus]);
+
+  useEffect(() => {
+    if (!open) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !busy) onClose();
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [busy, onClose, open]);
 
   useEffect(() => {
     if (!open) return;
@@ -144,7 +166,7 @@ export function LlmToolsMenu({ noteId, onQueued, disabledReason }: Props) {
       });
       onQueued?.(job);
       notifyLlmJobSubmitted();
-      setOpen(false);
+      onClose();
     } catch (e) {
       setError(String(e));
     } finally {
@@ -153,6 +175,7 @@ export function LlmToolsMenu({ noteId, onQueued, disabledReason }: Props) {
   }, [
     modelOverride,
     noteId,
+    onClose,
     notifyLlmJobSubmitted,
     onQueued,
     overrideNotes,
@@ -169,22 +192,12 @@ export function LlmToolsMenu({ noteId, onQueued, disabledReason }: Props) {
   ]);
 
   return (
-    <div className="llm-tools">
-      <button
-        className="llm-tools-btn"
-        onClick={() => setOpen(true)}
-        title={disabledReason ?? 'AI writing tools'}
-        disabled={!!disabledReason}
-      >
-        <Icon name="auto_awesome" size={16} />
-        <span>Tools</span>
-      </button>
-
+    <>
       {open && (
-        <div className="llm-modal-backdrop" role="presentation" onClick={() => setOpen(false)}>
-          <div className="llm-modal llm-tool-dialog" role="dialog" aria-modal="true" onClick={(event) => event.stopPropagation()}>
+        <div className="llm-modal-backdrop" role="presentation" onClick={(event) => { if (event.target === event.currentTarget && !busy) onClose(); }}>
+          <div ref={dialogRef} className="llm-modal llm-tool-dialog" role="dialog" aria-modal="true" aria-labelledby="llm-tool-dialog-title" onClick={(event) => event.stopPropagation()}>
             <div className="llm-modal-header">
-              <h3>Run tool</h3>
+              <h3 id="llm-tool-dialog-title">Run tool</h3>
               {displayModel && (
                 <span className="llm-modal-model">{displayModel.provider}/{displayModel.model}</span>
               )}
@@ -304,7 +317,7 @@ export function LlmToolsMenu({ noteId, onQueued, disabledReason }: Props) {
               <p className="llm-route-summary">Results arrive as commentary proposals to review.</p>
             </div>
             <div className="llm-modal-actions">
-              <button className="picker-btn picker-btn-secondary" onClick={() => setOpen(false)} disabled={busy}>
+              <button className="picker-btn picker-btn-secondary" onClick={onClose} disabled={busy}>
                 Cancel
               </button>
               <button className="picker-btn picker-btn-primary" onClick={enqueue} disabled={!canQueue}>
@@ -314,6 +327,6 @@ export function LlmToolsMenu({ noteId, onQueued, disabledReason }: Props) {
           </div>
         </div>
       )}
-    </div>
+    </>
   );
 }

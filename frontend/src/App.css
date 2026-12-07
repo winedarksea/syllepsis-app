@@ -600,7 +600,7 @@
 
 /* ── Responsive layout ── */
 
-@media (min-width: 901px) {
+@media (width > 900px) {
   .workspace.desktop-sidebar-collapsed .sidebar {
     width: 0;
     min-width: 0;
@@ -654,12 +654,6 @@
   }
   .sidebar span {
     font-size: var(--font-size-xs);
-  }
-  .editor-meta {
-    padding: var(--sp-3) var(--sp-5) var(--sp-2);
-  }
-  .editor-body-wrap {
-    margin: 0 var(--sp-5) var(--sp-5);
   }
   .stats-grid {
     grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
@@ -848,16 +842,10 @@
     min-height: 44px;
   }
 
-  .editor-format-toolbar button {
-    min-width: 36px;
-    min-height: 36px;
-  }
-
   /* Icon-only controls measured at 26–29px on a phone: give them a full finger-sized target. */
   .sidebar-theme-btn,
   .sidebar-sync-btn,
   .sidebar-new-caret,
-  .editor-delete-btn,
   .uq-sort-dir {
     min-width: var(--touch-target-min);
     min-height: var(--touch-target-min);
@@ -865,10 +853,6 @@
 
   /* Text buttons in dense toolbars: taller, keep their natural width. */
   .sidebar-app-name,
-  .editor-back,
-  .editor-nav-btn,
-  .editor-tool-btn,
-  .editor-save-btn,
   .uq-filter-btn {
     min-height: var(--touch-target-dense);
   }

@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { $createParagraphNode, $createTextNode, $getRoot, type LexicalEditor, type ParagraphNode } from 'lexical';
+import { $createParagraphNode, $createTextNode, $getRoot, $getSelection, $isRangeSelection, type LexicalEditor, type ParagraphNode } from 'lexical';
 import { Editor } from './Editor';
 import { useStore } from '../lib/store';
 import type { NoteDto } from '../types';
@@ -197,7 +197,7 @@ describe('Editor save flushes the pending body', () => {
         root.append(paragraph);
       });
     });
-    fireEvent.click(screen.getByRole('button', { name: 'source' }));
+    fireEvent.click(screen.getByRole('tab', { name: /^source$/i }));
 
     expect(await screen.findByDisplayValue('markdown for source mode')).toBeTruthy();
   });
@@ -246,6 +246,47 @@ describe('Editor save flushes the pending body', () => {
 
     await waitFor(() => expect(mocks.updateNote).toHaveBeenCalledTimes(1));
     expect(mocks.updateNote.mock.calls[0][0].body).toBe('baseline body edited');
+  });
+
+  it('keeps the same draft and selection across editor width changes', async () => {
+    let onEditorResize: ResizeObserverCallback | undefined;
+    class TestResizeObserver {
+      constructor(callback: ResizeObserverCallback) {
+        onEditorResize = callback;
+      }
+      observe() {}
+      disconnect() {}
+    }
+    vi.stubGlobal('ResizeObserver', TestResizeObserver);
+    try {
+      const lexicalEditor = await renderEditModeAtBaseline();
+      const editorElement = lexicalEditor.getRootElement();
+      await act(async () => {
+        lexicalEditor.update(() => {
+          const newText = $createTextNode(' unsaved draft');
+          $getRoot().getFirstChildOrThrow<ParagraphNode>().append(newText);
+          newText.select(1, 8);
+        });
+      });
+      const resizeEditor = (width: number) => act(() => {
+        onEditorResize?.([{ contentRect: { width } } as ResizeObserverEntry], {} as ResizeObserver);
+      });
+      resizeEditor(384);
+      expect(screen.getByRole('button', { name: 'Format' })).toBeTruthy();
+      resizeEditor(900);
+      expect(screen.queryByRole('button', { name: 'Format' })).toBeNull();
+
+      expect(screen.getByRole('textbox', { name: 'Note body' })).toBe(editorElement);
+      expect(mocks.lexicalEditorHolder.editor).toBe(lexicalEditor);
+      expect(lexicalEditor.getEditorState().read(() => {
+        const selection = $getSelection();
+        return $isRangeSelection(selection) ? selection.getTextContent() : null;
+      })).toBe('unsaved');
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(mocks.updateNote.mock.calls[0]?.[0].body).toBe('baseline body unsaved draft'));
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('saves on an explicit save after a title-only edit', async () => {
@@ -313,5 +354,20 @@ describe('Editor focus mode layout controls', () => {
     expect(useStore.getState().desktopSidebarCollapsed).toBe(false);
     expect(useStore.getState().sidebarOpen).toBe(false);
     expect(screen.getByTestId('related-carousel').textContent).toBe('related collapsed');
+  });
+
+  it('replaces the compact More button with Exit focus mode', async () => {
+    vi.stubGlobal('innerWidth', 384);
+    try {
+      render(<Editor noteId={unlockedNote().id} initialMode="read" />);
+      fireEvent.click(await screen.findByRole('button', { name: 'More editor actions' }));
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Focus' }));
+
+      expect(screen.queryByRole('button', { name: 'More editor actions' })).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Exit focus mode' }));
+      expect(screen.getByRole('button', { name: 'More editor actions' })).toBeTruthy();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

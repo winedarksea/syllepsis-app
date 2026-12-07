@@ -327,9 +327,16 @@ Fixed during the pass:
 - Opening a book: warm reopen went from 9.5 s to about 3 s (housekeeping now runs in the background).
 
 Still open:
-- [ ] **Cold first open is about 6 s.** The Rust side is fast now. The time goes on the first
-  render: Book View draws all notes at once (42k DOM nodes for 1.5k notes), with frames of
-  1.8–2.5 s. Virtualise Book View, or open on a lighter view, then profile with a CDP trace.
+- [ ] **Opening Book View blocks the UI for about 8.5 s.** Book View is now windowed
+  (2026-12-07): only blocks near the viewport mount. Measured on the A03s stress book (1,070
+  items): about 500 DOM nodes and 9 notes mounted. Scroll frames went from a 115 ms median and a
+  9.4 s stall when markdown filled in to a 25 ms median and a 73 ms worst frame. A Contents jump
+  went from 9.5 s to 0.5 s. A CDP CPU profile shows the remaining open stall is IPC, not render:
+  `book_view` (3.3 s, 6 MB JSON), `unsorted_notes` (2.7 s) and `all_categories` (2.3 s) are
+  sync `fn` commands, so they run on the main thread and hold the WebView JS thread inside
+  `sendIpcMessage`. Next: make them `async` + `spawn_blocking` (as `search` does), find out
+  why Book View's open triggers the other two, and shrink `book_view` (send `summary` only when
+  `body` is empty, or page it).
 - [ ] **Typing can be lost on a hard kill.** If the app is killed in the foreground during the
   1.5 s autosave delay, the last edits are lost. Backgrounding first saves them. A draft journal
   would close this.

@@ -1,11 +1,10 @@
 /* eslint-disable react-refresh/only-export-components -- small editor UI pieces with their formatting helpers */
-// Presentational pieces of the note editor's chrome: mode switcher, find bar, PIN placeholder,
+// Presentational pieces of the note editor's chrome: find bar, PIN placeholder,
 // character count, and the small formatting helpers they and the toolbar use.
 
 import { useState } from 'react';
 import { Icon } from '../components/Icon';
 import { usePinLockStore } from '../lib/pinLock';
-import type { NoteScreenMode } from '../types';
 
 export function activityLabel(kind: string) {
   if (kind === 'external_update') return 'External update';
@@ -58,33 +57,6 @@ function measureTextareaOffsetTop(textarea: HTMLTextAreaElement, text: string, o
   return top;
 }
 
-export function NoteModeSwitcher({
-  mode,
-  disabled,
-  onChange,
-}: {
-  mode: NoteScreenMode;
-  disabled: boolean;
-  onChange: (mode: NoteScreenMode) => void;
-}) {
-  if (disabled) return null;
-  const modes: NoteScreenMode[] = ['read', 'edit', 'source'];
-  return (
-    <div className="editor-mode-switcher" role="tablist" aria-label="Note mode">
-      {modes.map((candidate) => (
-        <button
-          key={candidate}
-          className={candidate === mode ? 'active' : ''}
-          onClick={() => onChange(candidate)}
-          aria-pressed={candidate === mode}
-        >
-          {candidate}
-        </button>
-      ))}
-    </div>
-  );
-}
-
 export function FindBar({
   pattern,
   matchCount,
@@ -106,6 +78,7 @@ export function FindBar({
     <div className="editor-find-bar">
       <input
         autoFocus
+        aria-label="Find in note"
         value={pattern}
         onChange={(event) => onPatternChange(event.target.value)}
         placeholder="Find in note"
@@ -113,13 +86,13 @@ export function FindBar({
       <span className="editor-find-count">
         {matchCount > 0 ? `${matchIndex + 1}/${matchCount}` : '0/0'}
       </span>
-      <button onClick={onPrevious} disabled={matchCount === 0} title="Previous match">
+      <button onClick={onPrevious} disabled={matchCount === 0} title="Previous match" aria-label="Previous match">
         <Icon name="keyboard_arrow_up" size={16} />
       </button>
-      <button onClick={onNext} disabled={matchCount === 0} title="Next match">
+      <button onClick={onNext} disabled={matchCount === 0} title="Next match" aria-label="Next match">
         <Icon name="keyboard_arrow_down" size={16} />
       </button>
-      <button onClick={onClose} title="Close find">
+      <button onClick={onClose} title="Close find" aria-label="Close find">
         <Icon name="close" size={16} />
       </button>
     </div>

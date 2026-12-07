@@ -1,8 +1,8 @@
 // Save-path regression tests: in-flight save queuing, dirty tracking, actions that must not run
 // after a failed save, note-switch flushes, and table/drawing save edge cases.
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { MutableRefObject } from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Editor } from './Editor';
 import { useStore } from '../lib/store';
 import type { NoteDto, NoteNeighbors, TableData } from '../types';
@@ -95,6 +95,11 @@ async function renderSourceNote() {
   return (await screen.findByDisplayValue('baseline body')) as HTMLTextAreaElement;
 }
 
+function editorMenuAction(name: string) {
+  fireEvent.click(screen.getByRole('button', { name: 'More editor actions' }));
+  return within(screen.getByRole('menu', { name: 'Editor actions' })).getByRole('menuitem', { name });
+}
+
 beforeEach(() => {
   cleanup();
   installLocalStorageStub();
@@ -168,6 +173,21 @@ describe('Editor save queue', () => {
 });
 
 describe('Editor actions abort after a failed save', () => {
+  beforeEach(() => vi.stubGlobal('innerWidth', 384));
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('keeps an unsaved draft available when Save fails in the compact header', async () => {
+    const textarea = await renderSourceNote();
+    mocks.updateNote.mockRejectedValueOnce(new Error('disk full'));
+    fireEvent.change(textarea, { target: { value: 'unsaved draft' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    expect(await screen.findByText(/disk full/)).toBeTruthy();
+    expect(textarea.value).toBe('unsaved draft');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(mocks.updateNote.mock.calls[1]?.[0].body).toBe('unsaved draft'));
+  });
+
   it('Back stays on the note when the save fails', async () => {
     const textarea = await renderSourceNote();
     mocks.updateNote.mockRejectedValueOnce(new Error('disk full'));
@@ -185,7 +205,7 @@ describe('Editor actions abort after a failed save', () => {
     mocks.updateNote.mockRejectedValueOnce(new Error('disk full'));
     fireEvent.change(textarea, { target: { value: 'unsaved words' } });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Merge' }));
+    fireEvent.click(editorMenuAction('Merge'));
     fireEvent.click(await screen.findByRole('checkbox'));
     fireEvent.click(screen.getByRole('button', { name: /Preview merge of 1/ }));
 
@@ -198,7 +218,7 @@ describe('Editor actions abort after a failed save', () => {
     mocks.updateNote.mockRejectedValueOnce(new Error('disk full'));
     fireEvent.change(textarea, { target: { value: 'alpha beta' } });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Split' }));
+    fireEvent.click(editorMenuAction('Split'));
     fireEvent.change(screen.getByLabelText('Character offset'), { target: { value: '5' } });
     fireEvent.click(screen.getByRole('button', { name: 'Split note' }));
 
@@ -211,7 +231,7 @@ describe('Editor actions abort after a failed save', () => {
     mocks.splitNote.mockRejectedValueOnce(new Error('split exploded'));
     mocks.getNote.mockResolvedValue(unlockedNote({ body: 'baseline' }));
 
-    fireEvent.click(screen.getByRole('button', { name: 'Split' }));
+    fireEvent.click(editorMenuAction('Split'));
     fireEvent.change(screen.getByLabelText('Character offset'), { target: { value: '8' } });
     fireEvent.click(screen.getByRole('button', { name: 'Split note' }));
 
@@ -226,7 +246,7 @@ describe('Editor actions abort after a failed save', () => {
       placement_warnings: ['1 note file(s) could not be read; any that followed the original were not moved'],
     });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Split' }));
+    fireEvent.click(editorMenuAction('Split'));
     fireEvent.change(screen.getByLabelText('Character offset'), { target: { value: '8' } });
     fireEvent.click(screen.getByRole('button', { name: 'Split note' }));
 
@@ -240,7 +260,7 @@ describe('Editor actions abort after a failed save', () => {
     mocks.updateNote.mockRejectedValueOnce(new Error('disk full'));
     fireEvent.change(textarea, { target: { value: 'unsaved words' } });
 
-    const nextButton = await screen.findByTitle(/^Next:/);
+    const nextButton = editorMenuAction('Next');
     await waitFor(() => expect((nextButton as HTMLButtonElement).disabled).toBe(false));
     fireEvent.click(nextButton);
 
@@ -295,7 +315,7 @@ describe('Editor table source mode', () => {
   async function openTableInSourceMode() {
     render(<Editor noteId={TABLE_NOTE_A.id} initialMode="edit" />);
     await screen.findByDisplayValue('a1');
-    fireEvent.click(screen.getByRole('button', { name: 'source' }));
+    fireEvent.click(screen.getByRole('tab', { name: /^source$/i }));
     return (await screen.findByDisplayValue('a1,a2')) as HTMLTextAreaElement;
   }
 
@@ -432,7 +452,7 @@ describe('Editor locked table draft discard', () => {
     expect(await screen.findByDisplayValue('disk1,disk2')).toBeTruthy();
     expect(mocks.readTableData).toHaveBeenCalledTimes(2);
 
-    fireEvent.click(screen.getByRole('button', { name: 'edit' }));
+    fireEvent.click(screen.getByRole('tab', { name: /^edit$/i }));
     fireEvent.change(await screen.findByDisplayValue('disk1'), { target: { value: 'edited' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 

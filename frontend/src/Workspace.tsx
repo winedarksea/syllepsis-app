@@ -36,9 +36,11 @@ import { useNotesChangedExternally } from './lib/useNotesChangedExternally';
 import { useGitExclusionRefreshFailed } from './lib/useGitExclusionRefreshFailed';
 import type { ClassificationKind, ObjectType } from './types';
 
+const DESKTOP_SIDEBAR_QUERY = '(width > 900px)';
+
 function readDesktopSidebarShell(): boolean {
   return typeof window !== 'undefined' && window.matchMedia
-    ? window.matchMedia('(min-width: 901px)').matches
+    ? window.matchMedia(DESKTOP_SIDEBAR_QUERY).matches
     : true;
 }
 
@@ -108,7 +110,7 @@ export function Workspace() {
 
   useEffect(() => {
     if (typeof window === 'undefined' || !window.matchMedia) return;
-    const mediaQuery = window.matchMedia('(min-width: 901px)');
+    const mediaQuery = window.matchMedia(DESKTOP_SIDEBAR_QUERY);
     const handleChange = () => setDesktopSidebarShell(mediaQuery.matches);
     handleChange();
     mediaQuery.addEventListener('change', handleChange);
@@ -189,9 +191,7 @@ export function Workspace() {
           <Icon name="chevron_right" size={18} />
         </button>
       )}
-      {/* Floating toggle for narrow shells. CSS hides it while the view shows PageHeader's
-          in-flow menu button; views without one (the editor, and every view's loading, empty and
-          error states) keep it, so a phone user can always navigate away. */}
+      {/* Loading, empty and error states without an in-flow menu still need navigation. */}
       <button
         className="mobile-sidebar-toggle"
         type="button"

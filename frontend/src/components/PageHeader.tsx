@@ -12,12 +12,14 @@ import './PageHeader.css';
  *  Exported so views with bespoke toolbars (e.g. Graph) can place it without a full PageHeader. */
 export function SidebarMenuButton() {
   const setSidebarOpen = useStore((s) => s.setSidebarOpen);
+  const sidebarOpen = useStore((s) => s.sidebarOpen);
   return (
     <button
       className="page-header-menu"
       type="button"
       onClick={() => setSidebarOpen(true)}
       aria-label="Open navigation"
+      aria-expanded={sidebarOpen}
     >
       <Icon name="menu" size={22} />
     </button>
