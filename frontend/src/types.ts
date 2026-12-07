@@ -1566,6 +1566,39 @@ export interface TextImportReport {
   failure: TextImportCommitFailure | null;
 }
 
+/** One preview item for the "possibly already in the book" check, keyed by its preview item key. */
+export interface ImportDuplicateCheckItem {
+  item_key: string;
+  title: string;
+  body: string;
+}
+
+/** An existing (searchable) note a preview item may repeat. A signal is null when not computed
+ * or below its threshold. */
+export interface ImportDuplicateMatch {
+  note_id: string;
+  title: string;
+  /** Share of the item's text found in the note (0..1). */
+  lexical_containment?: number | null;
+  /** Cosine of the item's meaning with the note's closest passage. */
+  semantic_similarity?: number | null;
+}
+
+export interface ImportDuplicateItemResult {
+  item_key: string;
+  matches: ImportDuplicateMatch[];
+  /** False when this item was checked by text only. */
+  semantic_checked: boolean;
+}
+
+export interface ImportDuplicateCheckReport {
+  items: ImportDuplicateItemResult[];
+  /** Why the meaning check did not run or stopped (no embedding model, worker stopped). */
+  semantic_unavailable_reason?: string | null;
+  /** Long-enough items past the per-request meaning-check limit (text check only). */
+  items_past_semantic_limit: number;
+}
+
 // Deterministic keyword suggestion over preview items (text_import::keywords).
 export interface TextImportCategorySuggestion {
   name: string;

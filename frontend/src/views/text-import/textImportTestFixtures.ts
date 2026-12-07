@@ -64,6 +64,7 @@ export interface TextImportApiMocks {
   allCategories: MockFn;
   unsortedNotes: MockFn;
   commitTextImport: MockFn;
+  checkTextImportDuplicates: MockFn;
 }
 
 /** Default resolved values for a mounted TextImportView; call from `beforeEach`. */
@@ -76,6 +77,9 @@ export function stubTextImportApiDefaults(apiMocks: TextImportApiMocks) {
   apiMocks.allCategories.mockResolvedValue([] as never);
   apiMocks.unsortedNotes.mockResolvedValue([] as never);
   apiMocks.commitTextImport.mockResolvedValue(commitReport({}) as never);
+  apiMocks.checkTextImportDuplicates.mockResolvedValue(
+    { items: [], semantic_unavailable_reason: null, items_past_semantic_limit: 0 } as never,
+  );
 }
 
 /** jsdom here exposes no usable localStorage; the AI prompt override reads it on mount. */

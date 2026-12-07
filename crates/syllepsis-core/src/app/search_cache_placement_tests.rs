@@ -4,8 +4,7 @@
 use super::*;
 use crate::app::commands::placement_suggestions;
 use crate::app::lifecycle::{set_category_hide_tagged_notes, set_note_hidden};
-use crate::app::search_cache::CacheScope;
-use crate::embeddings::repository::write_test_sidecars;
+use crate::app::search_cache::test_support::save_embedded_note;
 use crate::model::{Note, ObjectType, PriorEdge, PriorKind};
 
 const PLUMBING_TEXT: &str = "kitchen sink faucet drain plumbing leak washer valve pipe trap";
@@ -38,9 +37,7 @@ fn add_embedded(
     note.body = body.to_string();
     note.prior = prior;
     note.categories = categories.iter().map(|name| name.to_string()).collect();
-    book.save_note(&note).unwrap();
-    write_test_sidecars(book, std::slice::from_ref(&note));
-    cache.invalidate(CacheScope::note(&note.id));
+    save_embedded_note(book, cache, &note);
     note
 }
 

@@ -23,6 +23,7 @@ impl Config {
         self.overlap.extra = previous.overlap.extra.clone();
         self.merge.extra = previous.merge.extra.clone();
         self.placement.extra = previous.placement.extra.clone();
+        self.import_duplicates.extra = previous.import_duplicates.extra.clone();
         self.extra = previous.extra.clone();
     }
 }

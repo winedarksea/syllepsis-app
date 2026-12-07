@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::app::lifecycle::{set_note_exclude_from_search, set_note_hidden};
-use crate::app::search_cache::CacheScope;
+use crate::app::search_cache::test_support::save_embedded_note;
 use crate::embeddings::repository::write_test_sidecars;
 use crate::model::{Category, ObjectType, PriorEdge};
 use crate::search::overlap_test_support::body_of_paragraphs;
@@ -19,17 +19,13 @@ fn book() -> (tempfile::TempDir, Book) {
 fn add_embedded(book: &Book, cache: &SearchCorpusCache, title: &str, body: &str) -> Note {
     let mut note = book.new_note(ObjectType::Note, title).unwrap();
     note.body = body.to_string();
-    book.save_note(&note).unwrap();
-    write_test_sidecars(book, std::slice::from_ref(&note));
-    cache.invalidate(CacheScope::note(&note.id));
+    save_embedded_note(book, cache, &note);
     note
 }
 
 fn rewrite_embedded(book: &Book, cache: &SearchCorpusCache, note: &mut Note, body: &str) {
     note.body = body.to_string();
-    book.save_note(note).unwrap();
-    write_test_sidecars(book, std::slice::from_ref(note));
-    cache.invalidate(CacheScope::note(&note.id));
+    save_embedded_note(book, cache, note);
 }
 
 fn containment_pairs(book: &Book, cache: &SearchCorpusCache) -> Vec<crate::search::DuplicatePair> {

@@ -180,6 +180,41 @@ impl ShingleIndex {
         shared as f32 / contained.len() as f32
     }
 
+    /// For text that is not in the index (a text-import item): each indexed note holding at
+    /// least `minimum_shared_shingles` of the text's informative shingles, with the share of them
+    /// it holds. Empty when the text has fewer than `minimum_sampled_shingles` informative
+    /// shingles, the same "too short to judge" rule as [`containment`](Self::containment).
+    /// A shingle absent from the index is informative (it is in no note, so not boilerplate).
+    pub fn containment_of_outside_text(
+        &self,
+        text: &str,
+        minimum_sampled_shingles: usize,
+        minimum_shared_shingles: usize,
+    ) -> Vec<(&str, f32)> {
+        let informative: Vec<u64> = sampled_shingles(text, self.settings)
+            .into_iter()
+            .filter(|shingle| {
+                self.postings
+                    .get(shingle)
+                    .is_none_or(|holders| holders.len() <= self.settings.max_document_frequency)
+            })
+            .collect();
+        if informative.is_empty() || informative.len() < minimum_sampled_shingles {
+            return Vec::new();
+        }
+        let mut shared_counts: HashMap<&str, usize> = HashMap::new();
+        for shingle in &informative {
+            for holder in self.holders_of(*shingle) {
+                *shared_counts.entry(holder).or_default() += 1;
+            }
+        }
+        shared_counts
+            .into_iter()
+            .filter(|(_, shared)| *shared >= minimum_shared_shingles.max(1))
+            .map(|(holder, shared)| (holder, shared as f32 / informative.len() as f32))
+            .collect()
+    }
+
     fn is_informative(&self, shingle: u64) -> bool {
         self.postings
             .get(&shingle)

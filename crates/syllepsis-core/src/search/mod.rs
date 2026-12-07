@@ -12,6 +12,7 @@ pub mod category_privacy;
 pub mod engine;
 pub mod exact;
 pub mod filter;
+pub mod import_duplicates;
 pub mod lexical_index;
 pub mod overlap;
 pub mod overlap_context;

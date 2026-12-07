@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { Icon } from '../../components/Icon';
+import type { ImportDuplicateMatch } from '../../types';
 import type { EditableImportItem } from './previewItemKeys';
+import { DuplicateHint } from './DuplicateHint';
 
 const BLOCK_LABEL: Record<string, string> = {
   paragraph: 'Paragraph',
@@ -15,6 +17,8 @@ interface PreviewItemCardProps {
   displayNumber: number;
   /** Compact cards render read-only until expanded (large-preview windowing). */
   compact: boolean;
+  /** Existing notes this item may repeat (informational; nothing is unticked automatically). */
+  duplicateMatches: ImportDuplicateMatch[];
   onChange: (patch: Partial<EditableImportItem>) => void;
   onRemove: () => void;
 }
@@ -23,7 +27,7 @@ interface PreviewItemCardProps {
  * One preview note card. The category add-input references the shared
  * `#ti-known-categories` datalist rendered once by the view.
  */
-export function PreviewItemCard({ item, displayNumber, compact, onChange, onRemove }: PreviewItemCardProps) {
+export function PreviewItemCard({ item, displayNumber, compact, duplicateMatches, onChange, onRemove }: PreviewItemCardProps) {
   const [expanded, setExpanded] = useState(false);
   const [newCategory, setNewCategory] = useState('');
   const editable = !compact || expanded;
@@ -126,6 +130,12 @@ export function PreviewItemCard({ item, displayNumber, compact, onChange, onRemo
           </span>
         )}
       </div>
+
+      <DuplicateHint
+        matches={duplicateMatches}
+        accepted={item.accepted}
+        onUntick={() => onChange({ accepted: false })}
+      />
 
       {item.warnings.map((warning) => (
         <div key={warning} className="ti-warning">{warning}</div>

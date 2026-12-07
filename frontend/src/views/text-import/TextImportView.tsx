@@ -25,6 +25,7 @@ import {
 import * as commitOutcome from './commitOutcome';
 import { remainingItemsAfterPartialCommit } from './partialCommitRemainder';
 import { useImportLlmSplit } from './useImportLlmSplit';
+import { useImportDuplicateCheck } from './useImportDuplicateCheck';
 import {
   toBackendImportItem,
   toEditableImportItems,
@@ -88,6 +89,7 @@ export function TextImportView() {
     onChoiceEdited: markPreviewEdited,
   });
   const resetLlmState = llmSplit.reset;
+  const duplicateCheck = useImportDuplicateCheck(items, previewGeneration);
 
   const applyPreview = useCallback((nextPreview: TextImportPreview) => {
     const nextGeneration = previewGeneration + 1;
@@ -412,6 +414,9 @@ export function TextImportView() {
                 {preview.warnings.map((warning) => (
                   <div key={warning} className="ti-warning">{warning}</div>
                 ))}
+                {[duplicateCheck.checkError, duplicateCheck.coverageNotice].filter(Boolean).map((line) => (
+                  <p key={line} className="ti-frontmatter-summary">{line}</p>
+                ))}
 
                 <CategorySuggestPanel
                   key={previewGeneration}
@@ -460,6 +465,7 @@ export function TextImportView() {
                       item={item}
                       displayNumber={position + 1}
                       compact={largePreview}
+                      duplicateMatches={duplicateCheck.matchesFor(item)}
                       onChange={(patch) => updateItemAt(position, patch)}
                       onRemove={() => removeItemAt(position)}
                     />

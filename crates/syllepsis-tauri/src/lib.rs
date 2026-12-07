@@ -359,6 +359,7 @@ pub fn run() {
             preview_text_import,
             commit_text_import,
             suggest_text_import_categories,
+            check_text_import_duplicates,
             chunk_text_import_for_llm,
             enqueue_import_llm_chunk,
             get_import_llm_job,

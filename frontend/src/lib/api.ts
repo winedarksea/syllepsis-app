@@ -23,6 +23,7 @@ import type {
   BookStats, StyleCard, CrossBookNote, SearchFilter, CreateNoteOptions, NoteVisibility, NoteLoadIssue,
   TextImportOptions, TextImportPreview, TextImportCommitRequest, TextImportReport,
   TextImportPreviewItem, TextImportCategorySuggestion, TextImportLlmChunk,
+  ImportDuplicateCheckItem, ImportDuplicateCheckReport,
   ImportLlmChunkRequest, ImportLlmJobResult,
   PluginDescriptor, CommentaryKind, CommentarySummary, ApplyCommentaryOptions,
   SearchApiStatus,
@@ -280,6 +281,8 @@ export const api = {
     invoke<TextImportReport>('commit_text_import', { request }),
   suggestTextImportCategories: (items: TextImportPreviewItem[], max: number) =>
     invoke<TextImportCategorySuggestion[]>('suggest_text_import_categories', { items, max }),
+  checkTextImportDuplicates: (items: ImportDuplicateCheckItem[]) =>
+    invoke<ImportDuplicateCheckReport>('check_text_import_duplicates', { items }),
   chunkTextImportForLlm: (items: TextImportPreviewItem[], maxChars: number) =>
     invoke<TextImportLlmChunk[]>('chunk_text_import_for_llm', { items, maxChars }),
   enqueueImportLlmChunk: (request: ImportLlmChunkRequest) =>

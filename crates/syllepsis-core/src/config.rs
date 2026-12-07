@@ -32,6 +32,8 @@ pub struct Config {
     pub merge: MergeConfig,
     /// Similarity-ranked placement suggestions (nearest sorted notes, suggested category).
     pub placement: PlacementConfig,
+    /// Text import's "possibly already in the book" check.
+    pub import_duplicates: ImportDuplicateCheckConfig,
     /// Top-level `_config.yaml` sections this build does not know (written by a newer build, a
     /// sync peer, or the user in another editor). Captured on parse and written back verbatim so
     /// a save never drops them; `BTreeMap` keeps their output order stable across rewrites.
@@ -460,3 +462,5 @@ mod merge;
 pub use merge::MergeConfig;
 mod placement;
 pub use placement::PlacementConfig;
+mod import_duplicates;
+pub use import_duplicates::ImportDuplicateCheckConfig;

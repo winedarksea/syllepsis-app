@@ -156,7 +156,7 @@ impl OverlapCacheEntry {
         self.scan.is_some() && self.shingles.is_some() && self.notes_changed_since_scan.is_empty()
     }
 
-    fn ensure_shingles(
+    pub(super) fn ensure_shingles(
         &mut self,
         corpus: &SemanticCorpus,
         cfg: &OverlapConfig,

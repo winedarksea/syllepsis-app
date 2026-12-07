@@ -566,3 +566,31 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* ── "Possibly already in the book" hint on a preview card ── */
+.ti-duplicate-hint {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1);
+  margin-top: var(--sp-2);
+  padding: var(--sp-2) var(--sp-3);
+  border-radius: var(--radius-md);
+  background: var(--color-tag-bg);
+  font-size: 0.9rem;
+}
+
+.ti-link-btn {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--color-accent);
+  text-decoration: underline;
+  cursor: pointer;
+  font: inherit;
+}
+
+.ti-duplicate-untick {
+  min-height: 28px;
+  margin-left: auto;
+}

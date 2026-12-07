@@ -96,3 +96,25 @@ fn upsert_and_remove_report_shingles_crossing_the_frequency_cap() {
     );
     assert!(index.upsert_note("d", &distinct_paragraph(4)).is_empty());
 }
+
+#[test]
+fn outside_text_containment_finds_the_note_holding_a_copied_paragraph() {
+    let long_body = body_of_paragraphs(0..30);
+    let other_body = body_of_paragraphs(100..110);
+    let index = ShingleIndex::build(
+        settings(),
+        [("long", long_body.as_str()), ("other", other_body.as_str())],
+    );
+    let cfg = OverlapConfig::default();
+    let item = body_of_paragraphs([12, 13]);
+    let found = index.containment_of_outside_text(
+        &item,
+        cfg.minimum_sampled_shingles,
+        cfg.minimum_shared_shingles,
+    );
+    assert_eq!(found, vec![("long", 1.0)]);
+    // Too short to judge lexically: nothing, rather than a noisy fraction.
+    assert!(index
+        .containment_of_outside_text("a few words", cfg.minimum_sampled_shingles, 1)
+        .is_empty());
+}

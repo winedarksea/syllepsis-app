@@ -38,6 +38,11 @@ pub use placement::PlacementSuggestionJob;
 #[path = "search_cache_placement.rs"]
 mod placement;
 
+pub use import_duplicates::{ImportDuplicateCheckJob, ImportDuplicateQueryEmbeddings};
+
+#[path = "search_cache_import_duplicates.rs"]
+mod import_duplicates;
+
 /// What changed, for [`SearchCorpusCache::invalidate`] (and the Tauri shell's
 /// `invalidate_derived_caches`).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -353,6 +358,10 @@ fn read_dirty_note(book: &Book, note_id: &NoteId) -> CoreResult<Option<Note>> {
 #[cfg(test)]
 #[path = "search_cache_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "search_cache_test_support.rs"]
+mod test_support;
 
 /// Ulids of the notes in a cached engine, for tests.
 #[cfg(test)]

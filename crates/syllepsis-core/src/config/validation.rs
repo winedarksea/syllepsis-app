@@ -73,6 +73,7 @@ impl Config {
         self.overlap.validate()?;
         self.merge.validate()?;
         self.placement.validate()?;
+        self.import_duplicates.validate()?;
         self.llm.validate()?;
         self.sync.validate()
     }
