@@ -283,7 +283,10 @@ pub(super) fn plan_successor_repoints(
 
 /// The requested sources in request order, each once, without the target. Compared by ULID so a
 /// stale slug for the same note (or for the target) cannot append a body twice.
-fn distinct_source_ids(target_id: &NoteId, source_ids: &[String]) -> CoreResult<Vec<NoteId>> {
+pub(crate) fn distinct_source_ids(
+    target_id: &NoteId,
+    source_ids: &[String],
+) -> CoreResult<Vec<NoteId>> {
     let mut seen_ulids: HashSet<String> = HashSet::from([target_id.ulid().to_string()]);
     let mut distinct = Vec::new();
     for source_id in source_ids {

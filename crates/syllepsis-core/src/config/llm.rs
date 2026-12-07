@@ -112,6 +112,9 @@ pub struct LlmRouting {
     pub category_suggest: ModelRef,
     pub rewrite: ModelRef,
     pub import_split: ModelRef,
+    /// The merge preview's AI unify draft. `None` (the default) follows `rewrite`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unify: Option<ModelRef>,
     #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
     pub extra: BTreeMap<String, serde_yaml::Value>,
 }
@@ -127,6 +130,7 @@ impl Default for LlmRouting {
             category_suggest: local.clone(),
             rewrite: local.clone(),
             import_split: local,
+            unify: None,
             extra: BTreeMap::new(),
         }
     }

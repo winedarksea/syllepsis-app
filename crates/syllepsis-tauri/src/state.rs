@@ -2,6 +2,7 @@
 
 use crate::book_lock::lock_book;
 use crate::book_watcher::BookWatcher;
+use crate::commands::merge_unify_llm::MergeUnifyJobResult;
 use crate::commands::text_import_llm::ImportLlmJobResult;
 use crate::local_ai::LocalAiWorker;
 use crate::pin_session::PinSession;
@@ -84,6 +85,8 @@ pub struct AppState {
     pub llm_jobs: Arc<Mutex<HashMap<String, QueuedLlmJobRecord>>>,
     /// Import-split chunk jobs (session-scoped, pre-note flow — never commentary notes).
     pub import_llm_jobs: Arc<Mutex<HashMap<String, ImportLlmJobResult>>>,
+    /// Merge-preview AI unify drafts (session-scoped; returned to the preview, never commentary).
+    pub merge_unify_jobs: Arc<Mutex<HashMap<String, MergeUnifyJobResult>>>,
     pub cloud_llm_models: Arc<Mutex<HashMap<String, CachedCloudLlmModels>>>,
     pub cloud_llm_credentials: Arc<Mutex<HashMap<String, CachedCloudLlmCredentials>>>,
     pub cloud_sync_credentials: Arc<Mutex<HashMap<String, CachedCloudSyncCredentials>>>,
@@ -125,6 +128,7 @@ impl AppState {
             local_ai: LocalAiWorker::new(),
             llm_jobs: Arc::new(Mutex::new(HashMap::new())),
             import_llm_jobs: Arc::new(Mutex::new(HashMap::new())),
+            merge_unify_jobs: Arc::new(Mutex::new(HashMap::new())),
             cloud_llm_models: Arc::new(Mutex::new(HashMap::new())),
             cloud_llm_credentials: Arc::new(Mutex::new(HashMap::new())),
             cloud_sync_credentials: Arc::new(Mutex::new(HashMap::new())),

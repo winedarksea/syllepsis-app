@@ -11,6 +11,7 @@ use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use crate::pin_session::PinKeySource;
+use syllepsis_core::app::commands::MergeNotesRequest;
 use syllepsis_core::config::ModelRef;
 use syllepsis_core::llm::prompts::LlmTaskOptions;
 use syllepsis_core::llm::{
@@ -22,10 +23,12 @@ use super::lanes::{lock_worker_state, Lane};
 use super::LocalAiWorker;
 
 /// What an LLM job runs over: a note stored in the book (loaded from disk by id when the job
-/// executes) or a transient note carried inline (import chunks that are not stored notes).
+/// executes), a transient note carried inline (import chunks that are not stored notes), or a
+/// merge's participants, read from disk at pickup into the transient unify input.
 pub(super) enum LlmJobPayload {
     Stored(String),
     Inline(Box<Note>),
+    Unify(MergeNotesRequest),
 }
 
 pub(super) struct LlmJob {
@@ -99,6 +102,31 @@ impl LocalAiWorker {
             options,
             timeout,
             None,
+        )
+    }
+
+    /// Draft a merge body ([`LlmTask::Unify`]). The participants are read when the lane picks the
+    /// job up, each PIN-locked one only with the session key `pin_key_source` gives then.
+    #[allow(clippy::too_many_arguments)]
+    pub fn submit_llm_unify_path(
+        &self,
+        book_root: PathBuf,
+        models_root: PathBuf,
+        merge: MergeNotesRequest,
+        model_override: Option<ModelRef>,
+        options: LlmTaskOptions,
+        timeout: Duration,
+        pin_key_source: Option<PinKeySource>,
+    ) -> Result<Proposal, String> {
+        self.submit_llm_job(
+            book_root,
+            models_root,
+            LlmJobPayload::Unify(merge),
+            LlmTask::Unify,
+            model_override,
+            options,
+            timeout,
+            pin_key_source,
         )
     }
 

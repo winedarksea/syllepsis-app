@@ -16,8 +16,9 @@ pub mod state;
 
 use commands::{
     book::*, categories::*, cloud_llm::*, commentary::*, config::*, lifecycle::*, llm::*,
-    local_ai::*, merge::*, notes::*, pack::*, pinlock::*, placement::*, plugins::*, publish::*,
-    search::*, serve::*, spatial::*, style_cards::*, sync::*, text_import::*, text_import_llm::*,
+    local_ai::*, merge::*, merge_unify_llm::*, notes::*, pack::*, pinlock::*, placement::*,
+    plugins::*, publish::*, search::*, serve::*, spatial::*, style_cards::*, sync::*,
+    text_import::*, text_import_llm::*,
 };
 use state::AppState;
 use tauri::{Emitter, Manager};
@@ -361,6 +362,11 @@ pub fn run() {
             list_import_llm_jobs,
             clear_import_llm_jobs,
             cancel_import_llm_job,
+            // merge preview AI unify drafts
+            enqueue_merge_unify_job,
+            get_merge_unify_job,
+            cancel_merge_unify_job,
+            discard_merge_unify_job,
             // plugins (WASM)
             list_plugins,
             set_plugin_enabled,

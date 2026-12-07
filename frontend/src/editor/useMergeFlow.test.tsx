@@ -13,6 +13,7 @@ vi.mock('../lib/api', () => ({
     commitMerge: vi.fn(),
     overlapCandidates: vi.fn(async () => []),
     relatedNotes: vi.fn(async () => []),
+    llmRouteStatuses: vi.fn(async () => []),
   },
 }));
 
@@ -55,6 +56,8 @@ describe('useMergeFlow', () => {
 
     expect(((await screen.findByLabelText('Merged body')) as HTMLTextAreaElement).value).toBe('my unfinished edit');
     expect(mocks.prepareMerge).not.toHaveBeenCalled();
+    // The preview offers the AI unify draft beside its body.
+    expect(screen.getByRole('button', { name: 'Draft with AI' })).toBeTruthy();
   });
 
   it('opens nothing for a note without an unfinished preview', () => {

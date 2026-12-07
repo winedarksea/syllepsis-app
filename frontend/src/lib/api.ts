@@ -4,7 +4,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import type {
   BookInfo, TrackedBookInfo, Category, NoteDto, ObjectType, PriorEdge, RenderItem,
-  NoteNeighbors, NoteTokenCount, NoteEmbeddingDetails, MergeNotesRequest, MergeNotesResult, MergeDraft, MergeCommitRequest, SplitNoteRequest, SplitNoteResult,
+  NoteNeighbors, NoteTokenCount, NoteEmbeddingDetails, MergeNotesRequest, MergeNotesResult, MergeDraft, MergeCommitRequest, MergeUnifyJobRequest, MergeUnifyJobResult, SplitNoteRequest, SplitNoteResult,
   SearchResults, RelatedNote, EmbeddingDiagnostics, OverlapCandidate, CategoryEmbeddingStats,
   GraphAnalysisRequest, GraphAnalysisResult,
   LlmStatus, LlmRouteStatus, QueuedLlmJobRequest, QueuedLlmJobResult,
@@ -115,6 +115,13 @@ export const api = {
   prepareMerge: (request: MergeNotesRequest) => invoke<MergeDraft>('prepare_merge', { request }),
   /** Rejects with a `conflict: ...` error when any participant changed since `prepareMerge`. */
   commitMerge: (request: MergeCommitRequest) => invoke<MergeNotesResult>('commit_merge', { request }),
+  /** Queue an AI draft of the merged body; poll with `getMergeUnifyJob`. */
+  enqueueMergeUnifyJob: (request: MergeUnifyJobRequest) =>
+    invoke<MergeUnifyJobResult>('enqueue_merge_unify_job', { request }),
+  getMergeUnifyJob: (jobId: string) => invoke<MergeUnifyJobResult | null>('get_merge_unify_job', { jobId }),
+  cancelMergeUnifyJob: (jobId: string) => invoke<MergeUnifyJobResult>('cancel_merge_unify_job', { jobId }),
+  /** Forget the job (cancelling it if live) so its draft text does not outlive the preview. */
+  discardMergeUnifyJob: (jobId: string) => invoke<void>('discard_merge_unify_job', { jobId }),
   /** The id a link to `id` should open (following `merged_into`), or null when nothing exists. */
   resolveNoteLink: (id: string) => invoke<string | null>('resolve_note_link', { id }),
   splitNote: (request: SplitNoteRequest) => invoke<SplitNoteResult>('split_note', { request }),

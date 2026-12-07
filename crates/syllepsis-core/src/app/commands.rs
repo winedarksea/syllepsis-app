@@ -53,6 +53,7 @@ use category_maintenance::{
 };
 pub use category_maintenance::{create_category, delete_category};
 pub use merge_commit::{commit_merge, merge_notes, MergeCommitRequest, MergeNotesResult};
+pub(crate) use merge_draft::distinct_source_ids;
 pub use merge_draft::{prepare_merge, MergeDraft, MergeNotesRequest, SuccessorRepoint};
 pub use merge_privacy::{
     strictest_privacy_for_merge, MergeInheritedProtection, MergePrivacyWarning, MergedPrivacy,

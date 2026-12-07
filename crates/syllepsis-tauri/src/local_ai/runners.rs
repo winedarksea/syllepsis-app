@@ -91,6 +91,12 @@ impl LlmLaneRunner for OnnxLlmRunner {
             .as_ref()
             .expect("LLM service was cached above")
             .model;
+        // Looked up now, at pickup: a session relocked while the job waited refuses a locked note.
+        let pin_key_at_pickup = || {
+            job.pin_key_source
+                .as_ref()
+                .and_then(PinKeySource::current_key)
+        };
         match &job.payload {
             LlmJobPayload::Stored(note_id) => app::llm::generate_proposal_with_service_and_options(
                 book,
@@ -99,12 +105,21 @@ impl LlmLaneRunner for OnnxLlmRunner {
                 job.task,
                 job.model_override.clone(),
                 &job.options,
-                // Looked up now, at pickup: a session relocked while the job waited refuses it.
-                job.pin_key_source
-                    .as_ref()
-                    .and_then(PinKeySource::current_key)
-                    .as_ref(),
+                pin_key_at_pickup().as_ref(),
             ),
+            LlmJobPayload::Unify(merge) => {
+                app::llm::unify::unify_input_note(book, merge, pin_key_at_pickup().as_ref())
+                    .and_then(|unify_note| {
+                        app::llm::generate_proposal_for_note_with_service_and_options(
+                            book,
+                            service.as_ref(),
+                            &unify_note,
+                            job.task,
+                            job.model_override.clone(),
+                            &job.options,
+                        )
+                    })
+            }
             LlmJobPayload::Inline(note) => {
                 app::llm::generate_proposal_for_note_with_service_and_options(
                     book,

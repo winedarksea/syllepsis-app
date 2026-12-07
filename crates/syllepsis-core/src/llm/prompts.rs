@@ -107,6 +107,13 @@ fn system_prompt(task: LlmTask) -> &'static str {
              Preserve the original wording and every detail of the source text; split it, do not \
              summarize or paraphrase. Prefer many small focused notes over few large ones."
         }
+        LlmTask::Unify => {
+            "You merge several notes about the same idea into one note body. Keep every distinct \
+             point, fact, example and source from all of the notes, and say each only once. \
+             Follow the target note's voice and structure where you can. Preserve markdown \
+             formatting, links, #tags and @refs. Output only the merged body in valid markdown: \
+             never add a title line, a summary line, labels such as 'Target note', or commentary."
+        }
     }
 }
 
@@ -180,6 +187,10 @@ pub fn build_with_options(
             parts.push(format!("Summary: {}", note.summary));
         }
         parts.join("\n\n")
+    } else if task == LlmTask::Unify {
+        // The transient unify note's body is already the labelled, comment-stripped input
+        // (`app::llm::unify::unify_input_note`).
+        note.body.clone()
     } else {
         note_text(note)
     };

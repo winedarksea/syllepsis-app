@@ -64,4 +64,16 @@ mod llm_routing_tests {
         assert_eq!(routing.summarize.provider, "anthropic");
         assert_eq!(routing.import_split, ModelRef::local_builtin());
     }
+
+    #[test]
+    fn an_unset_unify_slot_stays_out_of_saved_config_and_follows_rewrite() {
+        let json = r#"{"rewrite": {"provider": "anthropic", "model": "claude-opus"}}"#;
+        let routing: LlmRouting = serde_json::from_str(json).unwrap();
+        assert_eq!(routing.unify, None);
+        assert!(!serde_yaml::to_string(&routing).unwrap().contains("unify"));
+        let with_slot: LlmRouting =
+            serde_json::from_str(r#"{"unify": {"provider": "anthropic", "model": "m"}}"#).unwrap();
+        assert_eq!(with_slot.unify, Some(ModelRef::new("anthropic", "m")));
+        assert!(with_slot.extra.is_empty());
+    }
 }

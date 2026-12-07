@@ -27,6 +27,7 @@ use crate::pinlock::BookKey;
 use crate::storage::{Book, NoteStore};
 
 mod results;
+pub mod unify;
 
 pub use results::{
     store_llm_result_as_commentary, store_llm_result_as_commentary_with_pin_key, StoredLlmResult,
@@ -426,7 +427,7 @@ fn reject_non_cloud_route(task: LlmTask, model_ref: &ModelRef) -> CoreResult<()>
     Ok(())
 }
 
-const LLM_TASKS: [LlmTask; 8] = [
+const LLM_TASKS: [LlmTask; 9] = [
     LlmTask::Summarize,
     LlmTask::FactCheck,
     LlmTask::DevilsAdvocate,
@@ -435,6 +436,7 @@ const LLM_TASKS: [LlmTask; 8] = [
     LlmTask::Rewrite,
     LlmTask::GenerateFromSummary,
     LlmTask::ImportSplit,
+    LlmTask::Unify,
 ];
 
 fn route_execution_mode(book: &Book, model_ref: &ModelRef) -> (LlmExecutionMode, bool) {
@@ -474,6 +476,7 @@ fn output_contract(task: LlmTask) -> &'static str {
         LlmTask::Rewrite => "plain_text_rewritten_body",
         LlmTask::GenerateFromSummary => "plain_text_generated_body",
         LlmTask::ImportSplit => "json_import_notes",
+        LlmTask::Unify => "plain_text_unified_body",
     }
 }
 

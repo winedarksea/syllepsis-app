@@ -64,6 +64,11 @@ pub fn store_llm_result_as_commentary_with_pin_key(
             "import_split results are committed through the text import flow".to_string(),
         ));
     }
+    if proposal.task == LlmTask::Unify {
+        return Err(CoreError::Llm(
+            "unify drafts fill the merge preview and are committed through the merge".to_string(),
+        ));
+    }
     let stored_parent = book.store.read_note(&proposal.target)?;
     let (parent, seal_key) = readable_parent(&stored_parent, pin_key, || {
         "this note is PIN-locked; unlock it before running AI tools on it".to_string()

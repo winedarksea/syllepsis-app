@@ -20,6 +20,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 use tauri::State;
 
+use syllepsis_core::app::commands::MergeNotesRequest;
 use syllepsis_core::app::llm::{self as app, CloudLlmCompletion, CloudLlmPrompt};
 use syllepsis_core::config::ModelRef;
 use syllepsis_core::llm::prompts::LlmTaskOptions;
@@ -217,7 +218,47 @@ pub(crate) fn generate_cloud_proposal_for_inline_note(
         app::prepare_cloud_prompt_for_note_with_options(book, note, task, model_override, options)
             .map_err(|e| e.to_string())?
     };
-    // A cancel while the prompt was being built must stop the chunk from being sent.
+    send_prompt_for_transient_note(state, note.id.clone(), prompt, options)
+}
+
+/// Draft a merge body ([`LlmTask::Unify`]) in the cloud. The participants are read from the book
+/// at `job_book_root` when the prompt is built, just before the send, each PIN-locked one only
+/// with the session key looked up at that moment (WU9); the reply goes back to the caller, not to
+/// commentary.
+pub(crate) fn generate_cloud_unify_proposal(
+    state: &AppState,
+    job_book_root: &Path,
+    merge: &MergeNotesRequest,
+    model_override: Option<ModelRef>,
+    options: &LlmTaskOptions,
+) -> Result<Proposal, String> {
+    let (target, prompt) = {
+        let guard = lock_book(&state.book);
+        let book = require_job_book(guard.as_ref(), job_book_root)?;
+        let pin_key = session_key_for_book(state, book);
+        let unify_note = app::unify::unify_input_note(book, merge, pin_key.as_ref())
+            .map_err(|e| e.to_string())?;
+        let prompt = app::prepare_cloud_prompt_for_note_with_options(
+            book,
+            &unify_note,
+            LlmTask::Unify,
+            model_override,
+            options,
+        )
+        .map_err(|e| e.to_string())?;
+        (unify_note.id, prompt)
+    };
+    send_prompt_for_transient_note(state, target, prompt, options)
+}
+
+/// Send a prompt built from a transient note and wrap the reply. A cancel while the prompt was
+/// being built stops the text from being sent.
+fn send_prompt_for_transient_note(
+    state: &AppState,
+    target: syllepsis_core::id::NoteId,
+    prompt: CloudLlmPrompt,
+    options: &LlmTaskOptions,
+) -> Result<Proposal, String> {
     options
         .cancellation
         .check()
@@ -228,8 +269,8 @@ pub(crate) fn generate_cloud_proposal_for_inline_note(
         &prompt,
     )?;
     let mut proposal = Proposal::new(
-        note.id.clone(),
-        task,
+        target,
+        prompt.task,
         ModelRef::new(prompt.provider, prompt.model),
         generation.content,
         true,

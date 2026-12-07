@@ -4,6 +4,7 @@
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { MergeDialog } from './MergeDialog';
+import { DraftWithAiButton } from '../views/duplicates/DraftWithAiButton';
 import { MergePreviewDialog } from '../views/duplicates/MergePreviewDialog';
 import { useMergePreviewDraftStore } from '../views/duplicates/mergePreviewDraftStore';
 import type { MergeNotesRequest, MergeNotesResult, NoteDto } from '../types';
@@ -60,6 +61,7 @@ export function useMergeFlow({
           notes={allNotes}
           onCommitted={onMerged}
           onClose={() => setPreviewRequest(null)}
+          renderBodyActions={(controls) => <DraftWithAiButton controls={controls} />}
         />
       )}
     </>

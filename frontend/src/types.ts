@@ -229,6 +229,23 @@ export interface MergeNotesRequest {
   source_note_ids: string[];
 }
 
+// A merge preview "Draft with AI" job (commands::merge_unify_llm). The draft is returned here,
+// never stored as commentary.
+export interface MergeUnifyJobRequest extends MergeNotesRequest {
+  model_override?: ModelRef | null;
+}
+
+export interface MergeUnifyJobResult {
+  job_id: string;
+  target_note_id: string;
+  source_note_ids: string[];
+  status: QueuedLlmJobStatus;
+  draft_body: string | null;
+  /** The model stopped at its output limit, so the draft is incomplete. */
+  truncated: boolean;
+  error: string | null;
+}
+
 export type MergeInheritedProtection = 'hidden' | 'exclude_from_search' | 'exclude_from_publish' | 'lock';
 
 export interface MergePrivacyWarning {
@@ -794,7 +811,8 @@ export type LlmTask =
   | 'category_suggest'
   | 'rewrite'
   | 'generate_from_summary'
-  | 'import_split';
+  | 'import_split'
+  | 'unify';
 
 export type SummaryVariant = 'plain' | 'mnemonic' | 'acrostic';
 export type RewriteMode = 'standard' | 'simplify';
@@ -955,6 +973,8 @@ export interface LlmRouting {
   category_suggest: ModelRef;
   rewrite: ModelRef;
   import_split: ModelRef;
+  /** The merge preview's AI unify draft; absent follows `rewrite`. */
+  unify?: ModelRef | null;
 }
 
 export interface LlmConfig {
