@@ -16,14 +16,16 @@ use ort::session::Session;
 use ort::session::SessionInputValue;
 use ort::value::Tensor;
 
-use crate::config::EmbeddingConfig;
+use crate::config::{EmbeddingConfig, ImageEmbeddingConfig};
+use crate::embeddings::image_input::ImageInput;
 use crate::embeddings::input::{fit_document_token_ids, SpecialTokenLayout};
 use crate::embeddings::onnx_graph_inputs::{
     available_cache_names, feature_rows_tensor, media_feature_inputs, optional_name, outlet_names,
     parse_embedding_cache_config, required_name, EmbeddingCacheConfig,
 };
+use crate::embeddings::onnx_image::ImageEmbeddingPath;
 use crate::embeddings::pooling::{format_query, matryoshka_embedding, pool};
-use crate::embeddings::provider::{EmbeddingProvider, ProviderInfo};
+use crate::embeddings::provider::{EmbeddingProvider, ImageEmbeddingOutcome, ProviderInfo};
 use crate::embeddings::vector::Embedding;
 use crate::error::{CoreError, CoreResult};
 use crate::model::Note;
@@ -65,6 +67,8 @@ pub struct OnnxEmbedder {
     native_dim: usize,
     /// Matryoshka truncation target (`< native_dim`), or `None` to keep the full vector.
     target_dim: Option<usize>,
+    /// Image support of a multimodal manifest; `None` for a text-only model.
+    image_path: Option<ImageEmbeddingPath>,
     name: String,
     diagnostics: RuntimeDiagnostics,
 }
@@ -143,6 +147,7 @@ impl OnnxEmbedder {
             passage_batch_size: cfg.passages.passage_batch_size.max(1),
             native_dim: manifest.hidden_size,
             target_dim,
+            image_path: ImageEmbeddingPath::from_manifest(cache, manifest)?,
             name: manifest.id.clone(),
             diagnostics: loaded.diagnostics,
         };
@@ -420,6 +425,24 @@ impl EmbeddingProvider for OnnxEmbedder {
             )?)?)
         };
         Ok(full_note)
+    }
+
+    fn embed_image(
+        &self,
+        image: &ImageInput,
+        config: &ImageEmbeddingConfig,
+    ) -> CoreResult<ImageEmbeddingOutcome> {
+        let Some(image_path) = &self.image_path else {
+            return Err(CoreError::Model(format!(
+                "embedding model {} does not embed images",
+                self.name
+            )));
+        };
+        image_path.embed(image, config, &self.special_tokens, |ids, features| {
+            let seq = ids.len();
+            let mut vectors = self.run_graph(1, seq, ids, features)?;
+            Ok(vectors.pop().expect("one vector per sequence"))
+        })
     }
 
     /// Passages are tokenized as untitled documents and grouped by exact token length (see

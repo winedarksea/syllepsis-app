@@ -43,6 +43,9 @@ ort = { version = "2.0.0-rc.12", optional = true, default-features = false, feat
 # tokenizer.json loads without them.
 tokenizers = { version = "0.23", optional = true, default-features = false, features = ["fancy-regex"] }
 reqwest = { version = "0.13", optional = true, default-features = false, features = ["blocking", "rustls"] }
+# Rasterizes Drawing notes (SVG) for the image embedder; part of `onnx` because only the vision
+# path needs it.
+resvg = { version = "0.50", optional = true }
 
 # Loro is the fine-grained text CRDT (Phase 4). Pure Rust, but kept behind a feature so the default
 # build/test runs on the always-compiled LWW-register backend (crdt::lww), exactly as the ONNX path
@@ -58,7 +61,7 @@ extism = { version = "1", optional = true }
 default = []
 # Enables the real ONNX-backed embedder (EmbeddingGemma 2) and local LLM (Gemma 4 E2B),
 # plus the HTTP model fetcher. Pulls native ONNX Runtime binaries at build time.
-onnx = ["dep:ort", "dep:tokenizers", "dep:reqwest"]
+onnx = ["dep:ort", "dep:tokenizers", "dep:reqwest", "dep:resvg"]
 # Enables the fine-grained Loro text CRDT backend behind the CrdtBackend seam (crdt::loro_backend).
 loro = ["dep:loro"]
 # Enables the WASM plugin runtime (plugin::host) so plugins can actually execute.

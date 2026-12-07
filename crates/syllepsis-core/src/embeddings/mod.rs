@@ -33,6 +33,12 @@ pub mod vector;
 pub mod onnx;
 #[cfg(feature = "onnx")]
 mod onnx_graph_inputs;
+#[cfg(feature = "onnx")]
+mod onnx_image;
+#[cfg(feature = "onnx")]
+mod onnx_vision;
+#[cfg(feature = "onnx")]
+mod svg_raster;
 
 pub use chunk::{chunk_text, Chunk};
 pub use corpus_loader::{load_embedding_corpus, EmbeddingCoverage, LoadedEmbeddingCorpus};
@@ -45,7 +51,7 @@ pub use note::{
 pub use passage_set::build_passage_set;
 pub use passage_vectors::{PassageRef, PassageVectors};
 pub use passages::{segment_passages, PassageSpan};
-pub use provider::{EmbeddingProvider, ProviderInfo};
+pub use provider::{EmbeddingProvider, ImageEmbeddingOutcome, ProviderInfo};
 pub use quantized::{QuantizedEmbedding, QuantizedView};
 pub use repository::{
     configured_model_fingerprint, generate_note_sidecar, note_embedding_is_stale,
