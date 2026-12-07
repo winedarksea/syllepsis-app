@@ -284,6 +284,11 @@ pub struct SyncConfig {
     /// `persistently_deferred`: a deferral is normally settled by the next pass, so a streak means
     /// something (an unreadable remote file, a remote that keeps changing) needs attention.
     pub persistently_deferred_after_consecutive_passes: u32,
+    /// Plain-folder remotes memoize file hashes by stat; a file whose mtime was less than this
+    /// many milliseconds old when hashed is never memoized (the racy-git rule): a same-size
+    /// rewrite inside the filesystem's mtime granularity would not move the mtime. Must cover the
+    /// coarsest granularity a sync folder plausibly has (FAT/exFAT 2 s; HFS+, network mounts 1 s).
+    pub folder_listing_racy_mtime_window_milliseconds: u64,
     #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
     pub extra: BTreeMap<String, serde_yaml::Value>,
 }
@@ -299,6 +304,7 @@ impl Default for SyncConfig {
             local_deletion_guard: SyncLocalDeletionGuardConfig::default(),
             external_change_watcher: ExternalChangeWatcherConfig::default(),
             persistently_deferred_after_consecutive_passes: 3,
+            folder_listing_racy_mtime_window_milliseconds: 2_000,
             extra: BTreeMap::new(),
         }
     }

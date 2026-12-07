@@ -82,6 +82,20 @@ fn zero_watcher_batch_timings_are_refused() {
 }
 
 #[test]
+fn a_racy_mtime_window_below_fat_granularity_or_above_a_minute_is_refused() {
+    for window in [0, 1_999, 60_001] {
+        let sync = SyncConfig {
+            folder_listing_racy_mtime_window_milliseconds: window,
+            ..SyncConfig::default()
+        };
+        assert_out_of_range(
+            sync.validate(),
+            "sync.folder_listing_racy_mtime_window_milliseconds",
+        );
+    }
+}
+
+#[test]
 fn local_deletion_guard_fraction_outside_zero_to_one_is_refused() {
     for fraction in [f64::NAN, -0.1, 1.5] {
         let mut sync = SyncConfig::default();

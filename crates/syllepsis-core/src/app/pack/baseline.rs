@@ -102,6 +102,7 @@ pub(super) fn prepare_baseline(
             crdt_backend: backend.name().to_string(),
             base_crdt_snapshot_b64: base64::engine::general_purpose::STANDARD
                 .encode(&baseline_snapshot),
+            unknown_fields: Default::default(),
         },
         live_sidecar_snapshot: live_doc.snapshot()?,
         sidecar_path,

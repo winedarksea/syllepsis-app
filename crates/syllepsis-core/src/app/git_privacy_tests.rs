@@ -238,6 +238,7 @@ fn pack_manifests_naming_a_withheld_note_are_withheld_with_their_conflict_copies
         base_tracked_content_sha256: "hash".into(),
         crdt_backend: "lww".into(),
         base_crdt_snapshot_b64: "c25hcHNob3Q=".into(),
+        unknown_fields: Default::default(),
     };
     let mut naming_secret = BookPackManifest::new("mixed-pack", "1");
     for note in [&public, &secret] {

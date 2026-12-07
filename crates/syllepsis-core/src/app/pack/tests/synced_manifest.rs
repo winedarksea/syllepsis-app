@@ -1,20 +1,20 @@
 //! `_packs/` syncs: a second device updates an unmodified note from the synced baseline, conflict
-//! copies are never loaded, and a PIN lock leaves no pack artifact holding the note's text.
+//! copies are never loaded, and a PIN lock leaves no pack artifact holding the note's text or
+//! its hash.
 
 use super::*;
 use crate::app::pinlock::{set_book_pin, set_note_pin_locked};
 use crate::storage::layout;
-use crate::sync::{actor_id_for, LocalFolderSync, SyncEngine};
 
 /// Two books sharing one book id and one remote folder: two devices of the same book.
-struct TwoDevices {
+pub(super) struct TwoDevices {
     _dir: tempfile::TempDir,
-    remote: std::path::PathBuf,
-    first: Book,
-    second: Book,
+    pub remote: std::path::PathBuf,
+    pub first: Book,
+    pub second: Book,
 }
 
-fn two_devices() -> TwoDevices {
+pub(super) fn two_devices() -> TwoDevices {
     let dir = tempfile::tempdir().unwrap();
     let remote = dir.path().join("remote");
     std::fs::create_dir_all(&remote).unwrap();
@@ -30,21 +30,13 @@ fn two_devices() -> TwoDevices {
     }
 }
 
-fn sync(book: &Book, remote: &std::path::Path) {
-    let provider = LocalFolderSync::open(remote, &book.root).unwrap();
-    SyncEngine::new(
-        book.root.clone(),
-        Box::new(provider),
-        actor_id_for(&book.root).unwrap(),
-        &book.config.sync,
-    )
-    .sync()
-    .unwrap();
-    book.store.refresh().unwrap();
+/// One pass through the app's folder sync, so the post-pass pack scrub runs as in the app.
+pub(super) fn sync(book: &Book, remote: &std::path::Path) {
+    crate::app::sync::sync_to_local_folder(book, remote.to_str().unwrap()).unwrap();
 }
 
 /// A source book with one garden note, its v1 pack, and a v2 pack with a new body.
-fn source_with_two_pack_versions() -> (tempfile::TempDir, String, Pack, Pack) {
+pub(super) fn source_with_two_pack_versions() -> (tempfile::TempDir, String, Pack, Pack) {
     let (dir, source) = book();
     let note_id = add(&source, "Compost", "v1 body", &["garden"]);
     let pack_v1 = build_pack(&source, &spec()).unwrap();
@@ -158,10 +150,10 @@ fn pin_lock_refuses_while_an_unreadable_pack_file_names_the_note() {
 }
 
 /// Import, edit, re-import, an unreadable-manifest backup and a manifest conflict copy, then
-/// PIN-lock and sync to a second device: no pack artifact anywhere holds the note's text or a
-/// snapshot of it.
+/// PIN-lock and sync to a second device: no pack artifact anywhere holds the note's text, a
+/// snapshot of it, or its hash (an unsalted hash of known text confirms a guess).
 #[test]
-fn after_pin_lock_no_pack_artifact_holds_the_note_text_or_a_snapshot() {
+fn after_pin_lock_no_pack_artifact_holds_the_note_text_snapshot_or_hash() {
     let (_source_dir, note_id, pack_v1, pack_v2) = source_with_two_pack_versions();
     let devices = two_devices();
     let book = &devices.first;
@@ -184,11 +176,11 @@ fn after_pin_lock_no_pack_artifact_holds_the_note_text_or_a_snapshot() {
     .unwrap();
     import_pack(book, &pack_v2, &options).unwrap();
     std::fs::write(&manifest_path, &readable_manifest).unwrap();
+    let baseline_before_lock = &pack_manifest(book).notes[&note_id];
     assert!(
-        !pack_manifest(book).notes[&note_id]
-            .base_crdt_snapshot_b64
-            .is_empty(),
-        "fixture: the baseline carries a snapshot before the lock"
+        !baseline_before_lock.base_crdt_snapshot_b64.is_empty()
+            && !baseline_before_lock.base_tracked_content_sha256.is_empty(),
+        "fixture: the baseline carries a snapshot and a hash before the lock"
     );
 
     let key = set_book_pin(book, "1234", None).unwrap();
@@ -224,8 +216,9 @@ fn after_pin_lock_no_pack_artifact_holds_the_note_text_or_a_snapshot() {
                 path.display()
             );
             assert!(
-                !baseline.base_tracked_content_sha256.is_empty(),
-                "hash kept"
+                baseline.base_tracked_content_sha256.is_empty(),
+                "{} keeps the hash",
+                path.display()
             );
             manifests_seen += 1;
         }

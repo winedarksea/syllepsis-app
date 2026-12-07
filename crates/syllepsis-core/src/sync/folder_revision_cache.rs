@@ -1,20 +1,25 @@
-//! The plain folder provider's memo of content revisions, keyed by `(mtime, size)`.
+//! The plain folder provider's memo of content revisions, keyed by `(mtime, size, change token)`.
 //!
 //! Purely a cache: every value is re-derivable from the file's bytes, so a stale, corrupt, or
-//! missing cache degrades to rehashing, never to wrong output. Two rules keep a stale memo from
+//! missing cache degrades to rehashing, never to wrong output. Three rules keep a stale memo from
 //! outliving the bytes it describes:
-//! - **Racy mtimes are never memoized** (the racy-git rule). A file modified within
-//!   [`RACY_MTIME_WINDOW`] of being hashed could be rewritten again, at the same size, without its
-//!   mtime moving at the filesystem's granularity; such a file is rehashed on every listing until
-//!   its mtime is safely in the past.
+//! - **Racy mtimes are never memoized** (the racy-git rule). A file modified within the racy
+//!   window ([`SyncConfig::folder_listing_racy_mtime_window_milliseconds`]) of being hashed could
+//!   be rewritten again, at the same size, without its mtime moving at the filesystem's
+//!   granularity; such a file is rehashed on every listing until its mtime is safely in the past.
 //! - **The change token is part of the key** (see
-//!   [`folder_change_token`]): a rewrite that preserves size and mtime (`rsync -t`, `cp -p`, a
-//!   backup restore) still moves the inode change time, which no user tool can set.
+//!   [`folder_change_token`](crate::sync::folder_remote_files::folder_change_token)): a rewrite that
+//!   preserves size and mtime (`rsync -t`, `cp -p`, a backup restore) still moves the inode
+//!   change time, which no user tool can set.
+//! - **No change token, no memo.** Where the platform exposes none (Windows), `(mtime, size)`
+//!   alone cannot see such a rewrite, and a stale revision there lets a push overwrite it; every
+//!   listing hashes every file instead (correctness over speed).
 //!
-//! Where neither rule can see a rewrite (no change token on this platform), the engine's
-//! contradicted-listing record ([`SyncState::distrusts_listing`]) makes `list()` rehash the path.
+//! A memo stat cannot tell apart from a valid one is still caught by the engine's
+//! contradicted-listing record ([`SyncState::distrusts_listing`]), which makes `list()` rehash.
 //!
 //! [`SyncState::distrusts_listing`]: crate::sync::state::SyncState::distrusts_listing
+//! [`SyncConfig::folder_listing_racy_mtime_window_milliseconds`]: crate::config::SyncConfig::folder_listing_racy_mtime_window_milliseconds
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -24,17 +29,13 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 
 use crate::error::CoreResult;
+#[cfg(test)]
 use crate::sync::folder_remote_files::folder_change_token;
 
 /// Reserved directory (excluded from listing) holding this device's memoized file hashes for a
 /// remote root. Lives inside the root so it travels with a relocated/renamed remote folder.
 pub(super) const REVISION_CACHE_DIR: &str = ".syllepsis_sync_cache";
 const REVISION_CACHE_FILE: &str = "revision_cache.json";
-
-/// Coarsest mtime granularity among filesystems a sync folder plausibly lives on (FAT/exFAT
-/// store 2 s; HFS+ and some network/cloud mounts 1 s). A memo is only trusted for a file whose
-/// mtime was at least this far in the past when it was hashed.
-const RACY_MTIME_WINDOW: Duration = Duration::from_secs(2);
 
 /// One file's memoized fingerprint: if `(mtime, size)` still match on disk, `sha256` is reused
 /// rather than re-reading and re-hashing the file's bytes.
@@ -69,8 +70,15 @@ impl RevisionCache {
         Ok(())
     }
 
-    /// The memoized revision of `rel`, if its `metadata` still matches what was hashed.
-    pub(super) fn memoized_revision(&self, rel: &str, metadata: &fs::Metadata) -> Option<&str> {
+    /// The memoized revision of `rel`, if its `metadata` and `change_token` still match what was
+    /// hashed. Never one without a change token (see the module docs).
+    pub(super) fn memoized_revision(
+        &self,
+        rel: &str,
+        metadata: &fs::Metadata,
+        change_token: Option<&str>,
+    ) -> Option<&str> {
+        let change_token = change_token?;
         let (secs, nanos) = mtime_key(metadata.modified().ok()?)?;
         self.entries
             .get(rel)
@@ -78,27 +86,33 @@ impl RevisionCache {
                 cached.size == metadata.len()
                     && cached.mtime_secs == secs
                     && cached.mtime_nanos == nanos
-                    && cached.change_token == folder_change_token(metadata)
+                    && cached.change_token.as_deref() == Some(change_token)
             })
             .map(|cached| cached.sha256.as_str())
     }
 
     /// Record `sha256` for `rel`, hashed from bytes read no earlier than `hashed_at`, unless the
-    /// file's mtime is too recent to rule out a same-size rewrite the mtime would not show.
+    /// file's mtime is within `racy_mtime_window` of that (too recent to rule out a same-size
+    /// rewrite the mtime would not show) or there is no `change_token` to key it on.
     pub(super) fn memoize_unless_racy(
         &mut self,
         rel: &str,
         metadata: &fs::Metadata,
+        change_token: Option<String>,
         hashed_at: SystemTime,
+        racy_mtime_window: Duration,
         sha256: &str,
     ) {
         self.entries.remove(rel);
+        let Some(change_token) = change_token else {
+            return;
+        };
         let Ok(modified) = metadata.modified() else {
             return;
         };
         let modified_long_enough_ago = hashed_at
             .duration_since(modified)
-            .is_ok_and(|age| age >= RACY_MTIME_WINDOW);
+            .is_ok_and(|age| age >= racy_mtime_window);
         let Some((mtime_secs, mtime_nanos)) = mtime_key(modified) else {
             return;
         };
@@ -109,7 +123,7 @@ impl RevisionCache {
                     mtime_secs,
                     mtime_nanos,
                     size: metadata.len(),
-                    change_token: folder_change_token(metadata),
+                    change_token: Some(change_token),
                     sha256: sha256.to_string(),
                 },
             );

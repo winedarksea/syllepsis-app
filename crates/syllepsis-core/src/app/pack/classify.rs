@@ -95,13 +95,16 @@ pub(super) fn classify_incoming_note(
     // resolution, a note owned by another pack, a second device whose synced manifest has not
     // arrived yet, and a note only a manifest conflict copy names (copies are never loaded).
     // None of these is provably unchanged, so they all need an explicit choice (default Skip).
+    // So is a baseline whose hash a PIN lock cleared, even after the note is unlocked again.
     // A PIN-locked note's fields are ciphertext and can never match a plaintext baseline. A
     // lifecycle-locked note turns every rewrite into a proposal, so it is never auto-updated.
     let unchanged_since_baseline = !existing.is_pin_locked()
         && !has_lifecycle_lock(&existing)
         && manifest.notes.get(raw_id).is_some_and(|baseline| {
-            baseline.base_tracked_content_sha256
-                == PackTrackedContent::of_note(&existing).sha256_hex()
+            // A cleared hash (PIN lock scrub) proves nothing: explicit choice, default Skip.
+            !baseline.base_tracked_content_sha256.is_empty()
+                && baseline.base_tracked_content_sha256
+                    == PackTrackedContent::of_note(&existing).sha256_hex()
         });
     let status = if unchanged_since_baseline {
         ImportStatus::Update

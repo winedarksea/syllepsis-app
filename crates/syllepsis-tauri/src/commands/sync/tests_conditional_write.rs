@@ -177,6 +177,10 @@ fn listing_reports_a_corrupt_index_fragment_instead_of_dropping_it() {
         .list(&RemoteListingRequest {
             book_id: "book-1",
             synced_state: &state,
+            folder_racy_mtime_window: std::time::Duration::from_millis(
+                syllepsis_core::config::SyncConfig::default()
+                    .folder_listing_racy_mtime_window_milliseconds,
+            ),
         })
         .unwrap();
 

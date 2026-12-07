@@ -242,6 +242,7 @@ pub(super) fn upload_book_to_cloud_inner(
                     book_root: book.root.clone(),
                     message,
                 });
+            syllepsis_core::app::sync::scrub_pack_history_after_sync_pass(book, &report);
             // A pass can change categories, config and many notes at once.
             state.local_ai.invalidate_cached_books();
             let _ = state.local_ai.enqueue_all_stale(book, false);

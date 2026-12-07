@@ -5,8 +5,8 @@
 //! Each pack gets its own file at `_packs/{pack_id}.json`. `_packs/` syncs (cloud and git) like
 //! any other book file, so a second device sees the baselines and can update an unmodified note
 //! instead of asking. Because it travels, it must not leak locked or withheld notes: PIN lock
-//! scrubs a note's snapshots from every manifest and conflict copy, and git withholds manifests
-//! that name withheld notes (see [`pack_manifest_privacy`](super::pack_manifest_privacy)).
+//! scrubs a note's snapshot and hash from every manifest and conflict copy (again after each
+//! sync pass that brings one in), and git withholds manifests that name withheld notes (see [`pack_manifest_privacy`](super::pack_manifest_privacy)).
 //!
 //! A sync conflict leaves `_packs/{pack_id}.{marker}-{hash}.json` copies. They are never loaded:
 //! a file is used only if its `pack_id` field names the requested pack, so the notes only a
@@ -29,7 +29,10 @@ pub struct NoteBaseline {
     pub pack_version: String,
     /// SHA-256 hex over the imported title, summary, categories (as stored, after mapping) and
     /// body — used for modification detection, so a local edit to any field the import would
-    /// replace marks the note locally modified (see `app::pack::classify`).
+    /// replace marks the note locally modified (see `app::pack::classify`). Empty = absent: a PIN
+    /// lock clears it (an unsalted hash of known text confirms a guess), and a baseline without
+    /// one never counts as unchanged, so the note needs an explicit choice (default Skip).
+    #[serde(default)]
     pub base_tracked_content_sha256: String,
     /// Which CRDT backend was active when the baseline was captured (`lww` or `loro`).
     pub crdt_backend: String,
@@ -37,6 +40,9 @@ pub struct NoteBaseline {
     /// Present when Loro was active; used for 3-way merge. May be absent for LWW-captured baselines (empty string = absent).
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub base_crdt_snapshot_b64: String,
+    /// Fields a newer version wrote, kept so a rewrite here (a PIN-lock scrub) does not drop them.
+    #[serde(flatten)]
+    pub unknown_fields: BTreeMap<String, serde_json::Value>,
 }
 
 /// The manifest for one pack inside a book: membership list + per-note baselines.
@@ -47,6 +53,9 @@ pub struct BookPackManifest {
     pub imported_at: String,
     /// `note_id (string) → NoteBaseline`
     pub notes: BTreeMap<String, NoteBaseline>,
+    /// Fields a newer version wrote, kept so a rewrite here does not drop them.
+    #[serde(flatten)]
+    pub unknown_fields: BTreeMap<String, serde_json::Value>,
 }
 
 impl BookPackManifest {
@@ -56,6 +65,7 @@ impl BookPackManifest {
             version: version.into(),
             imported_at: chrono::Utc::now().to_rfc3339(),
             notes: BTreeMap::new(),
+            unknown_fields: BTreeMap::new(),
         }
     }
 

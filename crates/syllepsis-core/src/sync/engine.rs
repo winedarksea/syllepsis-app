@@ -98,6 +98,7 @@ pub struct SyncEngine {
     sync_embedding_sidecars: bool,
     local_deletion_guard: SyncLocalDeletionGuardConfig,
     persistently_deferred_after_consecutive_passes: u32,
+    folder_racy_mtime_window: std::time::Duration,
     /// Book id stamped into the published cloud-index fragment (empty for the local-folder engine,
     /// whose `publish_index` is a no-op).
     book_id: String,
@@ -136,6 +137,9 @@ impl SyncEngine {
             local_deletion_guard: cfg.local_deletion_guard.clone(),
             persistently_deferred_after_consecutive_passes: cfg
                 .persistently_deferred_after_consecutive_passes,
+            folder_racy_mtime_window: std::time::Duration::from_millis(
+                cfg.folder_listing_racy_mtime_window_milliseconds,
+            ),
             book_id: String::new(),
             author,
             embedding_preference_book_cache: OnceLock::new(),
@@ -181,6 +185,7 @@ impl SyncEngine {
         let listing = self.provider.list(&RemoteListingRequest {
             book_id: &self.book_id,
             synced_state: &state,
+            folder_racy_mtime_window: self.folder_racy_mtime_window,
         })?;
         let remote_skipped_paths = listing.skipped_paths;
         self.note_unreadable_index_fragments(
@@ -243,6 +248,8 @@ impl SyncEngine {
         let actions = plan(&local, &remote_primary, &state, is_note_md);
         refuse_local_deletions_against_empty_remote(&actions, &remote_primary)?;
         refuse_mass_local_deletions(&actions, local.len(), &self.local_deletion_guard)?;
+        let paths_recorded_before_apply: std::collections::HashSet<String> =
+            state.files.keys().cloned().collect();
         for action in actions {
             // Deferred by step 2's reconcile: leave it entirely to the next pass.
             if report.deferred.iter().any(|d| d.path == action.path()) {
@@ -252,11 +259,18 @@ impl SyncEngine {
         }
 
         // 5. Forget state for primary files now absent on both sides (deleted everywhere); sidecar
-        //    state is pruned alongside its note in the delete handlers.
+        //    state is pruned alongside its note in the delete handlers. A path first recorded in
+        //    this pass (a conflict copy it published) was absent from step 1's views but exists:
+        //    forgetting it would make any later local change to the copy a spurious conflict.
         let stale: Vec<String> = state
             .files
             .keys()
-            .filter(|p| !is_sidecar(p) && !local.contains_key(*p) && !remote_all.contains_key(*p))
+            .filter(|p| {
+                paths_recorded_before_apply.contains(*p)
+                    && !is_sidecar(p)
+                    && !local.contains_key(*p)
+                    && !remote_all.contains_key(*p)
+            })
             .cloned()
             .collect();
         for path in stale {

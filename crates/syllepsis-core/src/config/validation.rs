@@ -290,6 +290,11 @@ impl SyncConfig {
     /// Zero would flag every deferral, even one the next pass settles as designed.
     pub const PERSISTENTLY_DEFERRED_AFTER_PASSES_RANGE: RangeInclusive<u32> = 1..=1_000;
 
+    /// Below FAT's 2 s mtime granularity a same-size rewrite there could reuse a stale memo; above
+    /// a minute every recently touched file is rehashed on each pass for no added safety.
+    pub const FOLDER_LISTING_RACY_MTIME_WINDOW_MILLISECONDS_RANGE: RangeInclusive<u64> =
+        2_000..=60_000;
+
     pub fn validate(&self) -> Result<(), ConfigValidationError> {
         require_within(
             "sync.external_edit_skew_secs",
@@ -317,6 +322,11 @@ impl SyncConfig {
             "sync.persistently_deferred_after_consecutive_passes",
             self.persistently_deferred_after_consecutive_passes,
             &Self::PERSISTENTLY_DEFERRED_AFTER_PASSES_RANGE,
+        )?;
+        require_within(
+            "sync.folder_listing_racy_mtime_window_milliseconds",
+            self.folder_listing_racy_mtime_window_milliseconds,
+            &Self::FOLDER_LISTING_RACY_MTIME_WINDOW_MILLISECONDS_RANGE,
         )
     }
 }

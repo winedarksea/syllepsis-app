@@ -120,5 +120,6 @@ mod import_atomicity;
 mod lifecycle_lock;
 mod local_edit_protection;
 mod locked_and_hostile;
+mod pin_lock_pack_scrub;
 mod reimport;
 mod synced_manifest;

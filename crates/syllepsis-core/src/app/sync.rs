@@ -55,7 +55,24 @@ pub fn sync_to_local_folder(book: &Book, remote_path: &str) -> CoreResult<SyncRe
     let report = SyncEngine::new(book.root.clone(), provider, actor, &book.config.sync).sync()?;
     // A pull may have written new note files; rebuild the id index so they resolve.
     book.store.refresh()?;
+    scrub_pack_history_after_sync_pass(book, &report);
     Ok(report)
+}
+
+/// Every caller of a sync pass runs this once the pass has committed and the store has been
+/// refreshed: a device that imported a pack before a PIN lock reached it syncs back a manifest
+/// (or conflict copy) still holding the locked note's snapshot and hash, so those are cleared
+/// again here (see [`pack_manifest_privacy`](crate::app::pack_manifest_privacy)). A failure is
+/// logged, not returned: the pass's writes have committed, and the next pass that brings in a
+/// manifest or note retries.
+pub fn scrub_pack_history_after_sync_pass(book: &Book, report: &SyncReport) {
+    use crate::app::pack_manifest_privacy as privacy;
+    if !privacy::sync_pass_may_need_pack_scrub(report) {
+        return;
+    }
+    if let Err(error) = privacy::scrub_pack_history_of_pin_locked_notes(book) {
+        tracing::warn!(book_root = %book.root.display(), %error, "scrubbing synced pack manifests of PIN-locked notes failed");
+    }
 }
 
 #[cfg(test)]

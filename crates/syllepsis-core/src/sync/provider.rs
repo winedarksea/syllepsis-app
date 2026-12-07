@@ -42,6 +42,11 @@ pub struct RemoteListingRequest<'a> {
     /// This device's state for this provider. A recorded revision is reused while the listing
     /// still reports the fingerprint recorded with it.
     pub synced_state: &'a SyncState,
+    /// Plain-folder remotes only: how old a file's mtime must be before its hash is memoized
+    /// ([`SyncConfig::folder_listing_racy_mtime_window_milliseconds`]).
+    ///
+    /// [`SyncConfig::folder_listing_racy_mtime_window_milliseconds`]: crate::config::SyncConfig::folder_listing_racy_mtime_window_milliseconds
+    pub folder_racy_mtime_window: std::time::Duration,
 }
 
 /// One listing of the remote.

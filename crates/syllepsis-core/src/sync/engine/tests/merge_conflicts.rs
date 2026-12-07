@@ -329,3 +329,35 @@ fn local_lock_overwrites_a_remote_plaintext_edit_and_keeps_it_device_local() {
         assert_locked_and_readable(&b, &id);
     }
 }
+
+/// A conflict copy a pass publishes was in neither of its start-of-pass views; it must still be
+/// remembered as synced, or any later local change to it (a PIN-lock scrub of a pack manifest
+/// copy) reads as both sides changed and spawns a copy of the copy.
+#[test]
+fn a_conflict_copy_published_by_a_pass_is_remembered_as_synced() {
+    let (_tmp, a, b) = two_devices();
+    let rel = "_packs/garden-pack.json";
+    let write = |device: &Device, text: &str| {
+        let path = device.book.root.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    write(&a, "{\"base\": true}");
+    a.sync();
+    b.sync();
+    write(&a, "{\"side\": \"a\"}");
+    write(&b, "{\"side\": \"b\"}");
+    a.sync();
+
+    let report = b.sync();
+
+    assert_eq!(report.conflicted, vec![rel.to_string()]);
+    let state = SyncState::load(&b.book.root, crate::sync::provider::LOCAL_FOLDER_ID).unwrap();
+    let copies: Vec<String> = std::fs::read_dir(b.book.root.join("_packs"))
+        .unwrap()
+        .map(|entry| format!("_packs/{}", entry.unwrap().file_name().to_string_lossy()))
+        .filter(|path| path != rel)
+        .collect();
+    assert_eq!(copies.len(), 1, "{copies:?}");
+    assert!(state.get(&copies[0]).is_some(), "{} forgotten", copies[0]);
+}

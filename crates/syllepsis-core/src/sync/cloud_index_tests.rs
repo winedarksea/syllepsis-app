@@ -250,6 +250,9 @@ fn build_remote_listing_reports_unreadable_and_foreign_fragments() {
     let request = RemoteListingRequest {
         book_id: "book-1",
         synced_state: &state,
+        folder_racy_mtime_window: std::time::Duration::from_millis(
+            crate::config::SyncConfig::default().folder_listing_racy_mtime_window_milliseconds,
+        ),
     };
     let listing = build_remote_listing(
         files,

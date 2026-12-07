@@ -1,29 +1,46 @@
 //! Keeping synced pack manifests (`_packs/`) from carrying what a lock or git withholding hides.
 //!
-//! A manifest baseline holds two things per note: the change-detection hash (SHA-256, not
-//! reversible) and a base-64 CRDT snapshot of the imported body (plaintext). Since `_packs/`
-//! syncs, the snapshot of a PIN-locked note would publish the very text the lock seals, so the
-//! lock scrubs it from every manifest and every sync conflict copy, and deletes this device's
-//! unreadable-manifest backups that name the note. Membership and the hash stay, so the note is
-//! still recognized as a pack member (a locked note is never auto-updated anyway).
+//! A manifest baseline holds two private things per note: a base-64 CRDT snapshot of the
+//! imported body (plaintext) and the change-detection hash (an unsalted SHA-256 of title,
+//! summary, categories and body, so it confirms a guessed text). Since `_packs/` syncs, both are
+//! cleared for a PIN-locked note in every manifest and every sync conflict copy, and this
+//! device's unreadable-manifest backups that name the note are deleted. Membership stays, so the
+//! note is still recognized as a pack member; without the hash it is never auto-updated (see
+//! `app::pack::classify`), even once unlocked again.
+//!
+//! The lock scrubs its own device; [`scrub_pack_history_of_pin_locked_notes`] runs after every
+//! sync pass that brought in a manifest or a note, for a manifest synced back by a device that
+//! imported before the lock reached it.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
-use crate::app::pack_manifest::BookPackManifest;
+use crate::app::pack_manifest::{BookPackManifest, NoteBaseline};
 use crate::error::{CoreError, CoreResult};
 use crate::id::NoteId;
 use crate::storage::{layout, write_atomic, Book};
+use crate::sync::SyncReport;
+
+/// What could be read of one `*.json` file under `_packs/`.
+pub enum PackManifestFileContents {
+    Parsed(BookPackManifest),
+    /// Read, but not a manifest (truncated, hand-edited, a newer incompatible format).
+    Unparseable(Vec<u8>),
+    /// Not readable at all (permissions, a cloud placeholder that will not download): its
+    /// privacy is unknown, so it is treated at least as cautiously as an unparseable one.
+    Unreadable(std::io::Error),
+}
 
 /// One `*.json` file under `_packs/`: a pack's manifest or a sync conflict copy of one.
 pub struct PackManifestFile {
     /// Book-relative POSIX path, e.g. `_packs/garden-pack.json`.
     pub relative_path: String,
-    /// The parsed manifest, `None` if the file does not parse.
-    pub manifest: Option<BookPackManifest>,
-    pub bytes: Vec<u8>,
+    pub absolute_path: PathBuf,
+    pub contents: PackManifestFileContents,
 }
 
-/// Every `*.json` file under `_packs/` (manifests and conflict copies alike), sorted by path.
+/// Every `*.json` file under `_packs/` (manifests and conflict copies alike), sorted by path. A
+/// file that cannot be read is reported as [`PackManifestFileContents::Unreadable`], never an
+/// error, so one bad file cannot block a git publish or a lock's clear refusal.
 pub fn read_pack_manifest_files(book_root: &Path) -> CoreResult<Vec<PackManifestFile>> {
     let packs_dir = layout::packs_dir(book_root);
     let entries = match std::fs::read_dir(&packs_dir) {
@@ -35,14 +52,24 @@ pub fn read_pack_manifest_files(book_root: &Path) -> CoreResult<Vec<PackManifest
     for entry in entries {
         let entry = entry?;
         let name = entry.file_name().to_string_lossy().into_owned();
-        if !name.ends_with(".json") || !entry.file_type()?.is_file() {
+        if !name.ends_with(".json") {
             continue;
         }
-        let bytes = std::fs::read(entry.path())?;
+        let contents = match entry.file_type() {
+            Ok(file_type) if !file_type.is_file() => continue,
+            Ok(_) => match std::fs::read(entry.path()) {
+                Ok(bytes) => match serde_json::from_slice(&bytes) {
+                    Ok(manifest) => PackManifestFileContents::Parsed(manifest),
+                    Err(_) => PackManifestFileContents::Unparseable(bytes),
+                },
+                Err(error) => PackManifestFileContents::Unreadable(error),
+            },
+            Err(error) => PackManifestFileContents::Unreadable(error),
+        };
         files.push(PackManifestFile {
             relative_path: format!("{}/{name}", layout::PACKS_DIR),
-            manifest: serde_json::from_slice(&bytes).ok(),
-            bytes,
+            absolute_path: entry.path(),
+            contents,
         });
     }
     files.sort_by(|a, b| a.relative_path.cmp(&b.relative_path));
@@ -67,38 +94,102 @@ pub(crate) fn back_up_unreadable_pack_manifest(
     write_atomic(&backup, bytes)
 }
 
-/// The PIN-lock scrub for `note`: drop its CRDT snapshot from every manifest and conflict copy
+/// The PIN-lock scrub for `note`: clear its snapshot and hash in every manifest and conflict copy
 /// under `_packs/`, and delete this device's unreadable-manifest backups that name it.
 ///
-/// Refuses (nothing locked yet; the lock is retryable) when a `_packs/` file that names the note
-/// cannot be parsed: it may hold the note's text, and destroying a synced file is not this
-/// step's call. Runs before the lock's commit point, so a later lock failure costs only the
-/// snapshot (Merge is no longer offered for the note), never privacy.
+/// Refuses before writing anything (nothing locked yet; the lock is retryable) when a `_packs/`
+/// file is unreadable, or unparseable and names the note: it may hold the note's text, and
+/// destroying a synced file is not this step's call. Runs before the lock's commit point, so a
+/// later lock failure costs only the baseline (no Update or Merge for the note), never privacy.
 pub fn scrub_pack_history_for_pin_lock(book_root: &Path, note: &NoteId) -> CoreResult<()> {
-    let note_key = note.as_str();
-    for file in read_pack_manifest_files(book_root)? {
-        let Some(mut manifest) = file.manifest else {
-            if mentions_note(&file.bytes, note) {
-                return Err(CoreError::PinLock(format!(
-                    "pack manifest {} cannot be read and may hold a copy of this note; repair or \
-                     remove it, then lock the note again",
-                    file.relative_path
-                )));
+    let files = read_pack_manifest_files(book_root)?;
+    for file in &files {
+        match &file.contents {
+            PackManifestFileContents::Unreadable(error) => {
+                return Err(pin_lock_refusal(file, &format!("cannot be read ({error})")));
             }
+            PackManifestFileContents::Unparseable(bytes) if mentions_note(bytes, note) => {
+                return Err(pin_lock_refusal(file, "cannot be parsed"));
+            }
+            _ => {}
+        }
+    }
+    for file in files {
+        let PackManifestFileContents::Parsed(mut manifest) = file.contents else {
             continue;
         };
-        let Some(baseline) = manifest.notes.get_mut(note_key) else {
+        let Some(baseline) = manifest.notes.get_mut(note.as_str()) else {
             continue;
         };
-        baseline.base_crdt_snapshot_b64.clear();
-        // Rewriting from the struct also drops fields this version does not know, which could
-        // carry text too; skip the write only when nothing would change.
-        let scrubbed = serde_json::to_string_pretty(&manifest)?;
-        if scrubbed.as_bytes() != file.bytes.as_slice() {
-            write_atomic(&book_root.join(&file.relative_path), scrubbed.as_bytes())?;
+        if clear_private_baseline_fields(baseline) {
+            write_scrubbed_manifest(&file.absolute_path, &manifest)?;
         }
     }
     delete_unreadable_backups_naming(book_root, note)
+}
+
+fn pin_lock_refusal(file: &PackManifestFile, problem: &str) -> CoreError {
+    let path = file.absolute_path.display();
+    CoreError::PinLock(format!(
+        "the note was not locked: pack manifest {path} {problem} and may hold a copy of this \
+         note. Repair the file, or delete it, then lock the note again. Deleting it also deletes \
+         it on your other synced devices and drops the pack baselines it records, so that pack's \
+         notes will need an explicit choice (default Skip) on their next re-import. The {} \
+         folder is hidden in the app; open it in the notebook folder on disk.",
+        layout::PACKS_DIR
+    ))
+}
+
+/// Clear the snapshot and hash of every note in every parsed `_packs/` manifest and conflict
+/// copy that is PIN-locked here (or cannot be read, so may be). Runs after a sync pass that
+/// brought in a manifest or a note ([`sync_pass_may_need_pack_scrub`]): a device that imported
+/// before a lock reached it syncs back a manifest still holding the locked note's baseline.
+///
+/// Files that cannot be read or parsed are left alone (git withholds them; a lock refuses over
+/// them): there is nothing field-level to scrub, and a synced file is not this step's to delete.
+pub fn scrub_pack_history_of_pin_locked_notes(book: &Book) -> CoreResult<()> {
+    for file in read_pack_manifest_files(&book.root)? {
+        match file.contents {
+            PackManifestFileContents::Parsed(mut manifest) => {
+                if clear_private_baseline_fields_of_pin_locked_notes(book, &mut manifest) {
+                    write_scrubbed_manifest(&file.absolute_path, &manifest)?;
+                }
+            }
+            PackManifestFileContents::Unparseable(_) | PackManifestFileContents::Unreadable(_) => {
+                tracing::warn!(
+                    path = %file.relative_path,
+                    "pack manifest cannot be read; not scrubbed of PIN-locked notes"
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Whether `report`'s pass may have brought in a baseline of a PIN-locked note: it pulled,
+/// merged or conflicted a `_packs/` file, or a note (whose lock may just have arrived).
+pub fn sync_pass_may_need_pack_scrub(report: &SyncReport) -> bool {
+    let packs_prefix = format!("{}/", layout::PACKS_DIR);
+    report
+        .pulled
+        .iter()
+        .chain(&report.merged)
+        .chain(&report.conflicted)
+        .any(|path| path.starts_with(&packs_prefix) || crate::sync::is_note_md(path))
+}
+
+/// Unknown fields survive the rewrite (a newer version's data is not this one's to drop).
+fn write_scrubbed_manifest(path: &Path, manifest: &BookPackManifest) -> CoreResult<()> {
+    write_atomic(path, serde_json::to_string_pretty(manifest)?.as_bytes())
+}
+
+/// Clear what a baseline holds of the note's text; true if anything changed.
+fn clear_private_baseline_fields(baseline: &mut NoteBaseline) -> bool {
+    let had_private_fields = !baseline.base_crdt_snapshot_b64.is_empty()
+        || !baseline.base_tracked_content_sha256.is_empty();
+    baseline.base_crdt_snapshot_b64.clear();
+    baseline.base_tracked_content_sha256.clear();
+    had_private_fields
 }
 
 /// Unreadable backups cannot be scrubbed field by field; one that names the note is deleted. It
@@ -128,12 +219,18 @@ fn mentions_note(bytes: &[u8], note: &NoteId) -> bool {
         .contains(&ulid)
 }
 
-/// Clear the snapshot of every note in `manifest` that is PIN-locked here (or cannot be read, so
-/// may be). Covers a baseline this device captured before another device's lock synced in: the
-/// lock scrubbed the locking device's manifests, not this in-memory one about to be saved.
-pub(crate) fn drop_snapshots_of_pin_locked_notes(book: &Book, manifest: &mut BookPackManifest) {
+/// Clear the snapshot and hash of every note in `manifest` that is PIN-locked here (or cannot be
+/// read, so may be); true if anything changed. Also run on the in-memory manifest an import is
+/// about to save, which may hold a baseline captured before another device's lock synced in.
+pub(crate) fn clear_private_baseline_fields_of_pin_locked_notes(
+    book: &Book,
+    manifest: &mut BookPackManifest,
+) -> bool {
+    let mut changed = false;
     for (raw_id, baseline) in manifest.notes.iter_mut() {
-        if baseline.base_crdt_snapshot_b64.is_empty() {
+        if baseline.base_crdt_snapshot_b64.is_empty()
+            && baseline.base_tracked_content_sha256.is_empty()
+        {
             continue;
         }
         let possibly_locked = match NoteId::parse(raw_id) {
@@ -144,25 +241,28 @@ pub(crate) fn drop_snapshots_of_pin_locked_notes(book: &Book, manifest: &mut Boo
             Err(_) => false,
         };
         if possibly_locked {
-            baseline.base_crdt_snapshot_b64.clear();
+            changed |= clear_private_baseline_fields(baseline);
         }
     }
+    changed
 }
 
 /// Manifest files under `_packs/` git must withhold: those naming any note in `withheld_note_ids`,
-/// and those that cannot be parsed (their privacy is unknown).
+/// and those that cannot be read or parsed (their privacy is unknown).
 pub(crate) fn pack_manifest_paths_naming_withheld_notes(
     book_root: &Path,
     withheld_note_ids: &std::collections::HashSet<&str>,
 ) -> CoreResult<Vec<String>> {
     Ok(read_pack_manifest_files(book_root)?
         .into_iter()
-        .filter(|file| match &file.manifest {
-            None => true,
-            Some(manifest) => manifest
+        .filter(|file| match &file.contents {
+            PackManifestFileContents::Parsed(manifest) => manifest
                 .notes
                 .keys()
                 .any(|id| withheld_note_ids.contains(id.as_str())),
+            PackManifestFileContents::Unparseable(_) | PackManifestFileContents::Unreadable(_) => {
+                true
+            }
         })
         .map(|file| file.relative_path)
         .collect())
