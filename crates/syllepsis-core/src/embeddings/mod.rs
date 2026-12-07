@@ -31,6 +31,8 @@ pub mod sidecar_images;
 pub mod sidecar_passages;
 #[cfg(test)]
 pub(crate) mod test_images;
+#[cfg(test)]
+pub(crate) mod test_providers;
 pub mod vector;
 
 #[cfg(feature = "onnx")]

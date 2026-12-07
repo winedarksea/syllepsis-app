@@ -319,9 +319,9 @@ mod image_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::embeddings::test_providers::{ConfiguredModelProvider, TEST_BOOK_DIMENSIONS};
     use crate::embeddings::HashingEmbedder;
     use crate::model::ObjectType;
-    use std::sync::atomic::{AtomicUsize, Ordering};
 
     #[test]
     fn incompatible_provider_cannot_write_canonical_sidecar() {
@@ -330,49 +330,6 @@ mod tests {
         let note = Note::new(ObjectType::Note, "Title", "syllepsis_001");
         let provider = HashingEmbedder::new(256);
         assert!(generate_note_sidecar(&book, &provider, &note).is_err());
-    }
-
-    struct CountingProvider {
-        summary_calls: AtomicUsize,
-        full_calls: AtomicUsize,
-    }
-
-    impl crate::embeddings::ProviderInfo for CountingProvider {
-        fn name(&self) -> &str {
-            manifest::EMBEDDINGGEMMA_ID
-        }
-    }
-
-    impl EmbeddingProvider for CountingProvider {
-        fn dimensions(&self) -> usize {
-            256
-        }
-
-        fn embed(&self, _text: &str) -> crate::embeddings::Embedding {
-            crate::embeddings::Embedding::zeros(256)
-        }
-
-        fn embed_note_summary(
-            &self,
-            note: &Note,
-        ) -> CoreResult<Option<crate::embeddings::Embedding>> {
-            self.summary_calls.fetch_add(1, Ordering::SeqCst);
-            Ok((!note.summary.is_empty()).then(|| unit_vector(0)))
-        }
-
-        fn embed_full_note(
-            &self,
-            _note: &Note,
-        ) -> CoreResult<Option<crate::embeddings::Embedding>> {
-            self.full_calls.fetch_add(1, Ordering::SeqCst);
-            Ok(Some(unit_vector(1)))
-        }
-    }
-
-    fn unit_vector(index: usize) -> crate::embeddings::Embedding {
-        let mut values = vec![0.0; 256];
-        values[index] = 1.0;
-        crate::embeddings::Embedding::new(values)
     }
 
     #[test]
@@ -384,30 +341,26 @@ mod tests {
         note.summary = "first".into();
         note.body = "body".into();
         book.save_note(&note).unwrap();
-        let provider = CountingProvider {
-            summary_calls: AtomicUsize::new(0),
-            full_calls: AtomicUsize::new(0),
-        };
+        let provider = ConfiguredModelProvider::new();
         generate_note_sidecar(&book, &provider, &note).unwrap();
         note.summary = "second".into();
         book.save_note(&note).unwrap();
         generate_note_sidecar(&book, &provider, &note).unwrap();
-        assert_eq!(provider.summary_calls.load(Ordering::SeqCst), 2);
-        assert_eq!(provider.full_calls.load(Ordering::SeqCst), 1);
+        assert_eq!(provider.summary_calls(), 2);
+        assert_eq!(provider.full_note_calls(), 1);
     }
 
     #[test]
     fn generated_sidecar_stores_passages_and_reuses_unchanged_ones() {
         let dir = tempfile::tempdir().unwrap();
         let book = Book::create(dir.path().join("book"), "Test").unwrap();
-        let provider = HashingEmbedder::new(256);
         let fingerprint = configured_model_fingerprint(&book.config.embedding).unwrap();
-        assert_eq!(fingerprint.dimensions, 256);
+        assert_eq!(fingerprint.dimensions, TEST_BOOK_DIMENSIONS);
         let paragraph = |word: &str| vec![word; 30].join(" ");
         let mut note = book.new_note(ObjectType::Note, "Title").unwrap();
         note.body = format!("{}\n\n{}", paragraph("kitchen"), paragraph("garden"));
         book.save_note(&note).unwrap();
-        let provider = NamedAsConfiguredModel(provider);
+        let provider = ConfiguredModelProvider::new();
 
         let first = generate_note_sidecar(&book, &provider, &note)
             .unwrap()
@@ -434,23 +387,5 @@ mod tests {
         assert!(stale_or_missing_note_ids(&book, &[note])
             .unwrap()
             .is_empty());
-    }
-
-    /// The hashing embedder under the configured model's name, so the generator accepts it.
-    struct NamedAsConfiguredModel(HashingEmbedder);
-
-    impl crate::embeddings::ProviderInfo for NamedAsConfiguredModel {
-        fn name(&self) -> &str {
-            manifest::EMBEDDINGGEMMA_ID
-        }
-    }
-
-    impl EmbeddingProvider for NamedAsConfiguredModel {
-        fn dimensions(&self) -> usize {
-            self.0.dimensions()
-        }
-        fn embed(&self, text: &str) -> crate::embeddings::Embedding {
-            self.0.embed(text)
-        }
     }
 }
