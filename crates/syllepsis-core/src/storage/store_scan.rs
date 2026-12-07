@@ -96,6 +96,9 @@ impl FsNoteStore {
                 if dir == self.root && layout::is_reserved_file(&name) {
                     continue;
                 }
+                if layout::is_platform_metadata_file(&name) {
+                    continue;
+                }
                 scan.files.push(path);
             }
         }

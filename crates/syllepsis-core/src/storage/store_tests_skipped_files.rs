@@ -188,3 +188,27 @@ fn symlinked_directory_cycle_is_scanned_once() {
     );
     assert!(store.load_issues().is_empty());
 }
+
+/// AppleDouble bytes as macOS writes them: a binary header that is not valid UTF-8.
+const APPLEDOUBLE_BYTES: &[u8] = &[0x00, 0x05, 0x16, 0x07, 0x00, 0x02, 0x00, 0x00, 0xff, 0xfe];
+
+#[test]
+fn appledouble_companions_of_notes_and_categories_are_neither_loaded_nor_reported() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = FsNoteStore::open(dir.path()).unwrap();
+    let category = Category::new("travel");
+    store.write_category(&category).unwrap();
+    fs::write(
+        layout::categories_dir(dir.path()).join("._travel.md"),
+        APPLEDOUBLE_BYTES,
+    )
+    .unwrap();
+    let companion_of_a_note = dir.path().join("._note-a-01kxzaym279kkvscwgv6z40epn.md");
+    fs::write(&companion_of_a_note, APPLEDOUBLE_BYTES).unwrap();
+
+    assert_eq!(store.categories().unwrap(), vec![category]);
+    assert!(store.read_all_notes().unwrap().is_empty());
+    assert!(store.load_issues().is_empty(), "{:?}", store.load_issues());
+    // Left alone on disk: it belongs to whatever tool wrote it.
+    assert_eq!(fs::read(&companion_of_a_note).unwrap(), APPLEDOUBLE_BYTES);
+}

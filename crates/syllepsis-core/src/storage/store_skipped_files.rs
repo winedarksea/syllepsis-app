@@ -23,6 +23,13 @@ pub(super) fn scan_frontmatter_files<T>(
         if path.extension().and_then(|e| e.to_str()) != Some("md") {
             continue;
         }
+        let is_platform_metadata = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(layout::is_platform_metadata_file);
+        if is_platform_metadata {
+            continue;
+        }
         let outcome = fs::read_to_string(&path)
             .map_err(CoreError::from)
             .and_then(|content| parse(&content));

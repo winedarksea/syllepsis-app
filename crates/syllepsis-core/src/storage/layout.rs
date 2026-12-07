@@ -270,6 +270,17 @@ pub fn is_reserved_dir(name: &str) -> bool {
     RESERVED_DIRS.contains(&name)
 }
 
+/// macOS writes an AppleDouble companion `._name` (resource fork, Finder info) beside a file when
+/// it copies to a filesystem without extended attributes (FAT/exFAT cards, SMB/WebDAV shares,
+/// `tar`/zip archives). It is binary metadata, never a note, so scans skip it rather than
+/// reporting it as an unreadable note.
+pub const APPLEDOUBLE_PREFIX: &str = "._";
+
+/// True if `name` is operating-system metadata that only looks like a book file.
+pub fn is_platform_metadata_file(name: &str) -> bool {
+    name.starts_with(APPLEDOUBLE_PREFIX)
+}
+
 /// True if a top-level file is a reserved book file (book meta / config / pinlock), not a note.
 pub fn is_reserved_file(name: &str) -> bool {
     name == BOOK_META_FILE || name == CONFIG_FILE || name == PINLOCK_FILE
@@ -278,6 +289,14 @@ pub fn is_reserved_file(name: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn appledouble_companions_are_platform_metadata_but_notes_are_not() {
+        assert!(is_platform_metadata_file("._note-a-01kxzaym279kkvscwgv6z40epn.md"));
+        assert!(is_platform_metadata_file("._travel.md"));
+        assert!(!is_platform_metadata_file("note-a-01kxzaym279kkvscwgv6z40epn.md"));
+        assert!(!is_platform_metadata_file("_book.md"));
+    }
 
     #[test]
     fn note_filename_uses_full_id() {
