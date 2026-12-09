@@ -15,15 +15,16 @@ export function ExportLogsButton({ onError }: { onError: (error: unknown) => voi
   const [feedback, setFeedback] = useState<string | null>(null);
 
   const exportLogs = async () => {
-    const path = await saveDialog({
-      title: 'Export logs',
-      defaultPath: defaultLogArchiveName(new Date()),
-      filters: [{ name: 'Zip archive', extensions: ['zip'] }],
-    });
-    if (!path || typeof path !== 'string') return;
     setBusy(true);
     setFeedback(null);
     try {
+      // Inside the try: the dialog itself can reject (e.g. no picker on the platform).
+      const path = await saveDialog({
+        title: 'Export logs',
+        defaultPath: defaultLogArchiveName(new Date()),
+        filters: [{ name: 'Zip archive', extensions: ['zip'] }],
+      });
+      if (!path || typeof path !== 'string') return;
       const fileCount = await api.exportLogs(path);
       setFeedback(`Exported ${fileCount} log file${fileCount !== 1 ? 's' : ''}.`);
     } catch (error) {

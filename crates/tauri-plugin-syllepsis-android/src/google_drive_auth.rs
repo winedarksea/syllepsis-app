@@ -58,7 +58,10 @@ impl<R: Runtime> GoogleDriveAuth<R> {
 
     /// `interactive: false` never shows UI: it returns `ConsentRequired` instead. Blocks until the
     /// Kotlin side resolves, so call it off the WebView-blocking command path.
-    pub fn authorize(&self, interactive: bool) -> Result<DriveAuthorization, DriveAuthorizationError> {
+    pub fn authorize(
+        &self,
+        interactive: bool,
+    ) -> Result<DriveAuthorization, DriveAuthorizationError> {
         Ok(self
             .0
             .run_mobile_plugin("authorize", AuthorizeArgs { interactive })?)

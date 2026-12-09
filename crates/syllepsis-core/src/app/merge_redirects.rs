@@ -260,7 +260,7 @@ fn read_all_purged_merge_redirects(book: &Book) -> CoreResult<HashMap<String, No
                 redirects.insert(ulid.to_string(), redirect.merged_into);
             }
             Err(error) => {
-                tracing::warn!(path = %crate::log_redaction::loggable(path.display()), error = %crate::log_redaction::loggable(&error), "skipping unreadable merge redirect")
+                tracing::warn!(file = %crate::log_redaction::loggable_file_name(&path), error = %crate::log_redaction::loggable(&error), "skipping unreadable merge redirect")
             }
         }
     }

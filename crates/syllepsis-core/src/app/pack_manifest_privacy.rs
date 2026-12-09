@@ -88,7 +88,7 @@ pub(crate) fn back_up_unreadable_pack_manifest(
         .join(format!("{pack_id}-{}.json", ulid::Ulid::new()));
     tracing::warn!(
         pack = pack_id,
-        backup = %backup.display(),
+        backup = %crate::log_redaction::loggable_file_name(&backup),
         "pack manifest cannot be read; backing it up before the import replaces it"
     );
     write_atomic(&backup, bytes)

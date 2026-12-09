@@ -41,7 +41,7 @@ fn read_json_state_file_treating_bad_content_as_absent<T: serde::de::Deserialize
         Ok(value) => Ok(Some(value)),
         Err(error) => {
             tracing::warn!(
-                path = %path.display(),
+                file = %syllepsis_core::log_redaction::loggable_file_name(path),
                 error = %error,
                 "unparseable {description}; treating it as absent"
             );

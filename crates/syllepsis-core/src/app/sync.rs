@@ -117,7 +117,7 @@ pub fn scrub_pack_history_after_sync_pass(book: &Book, report: &SyncReport) {
         return;
     }
     if let Err(error) = privacy::scrub_pack_history_of_pin_locked_notes(book) {
-        tracing::warn!(book_root = %book.root.display(), %error, "scrubbing synced pack manifests of PIN-locked notes failed");
+        tracing::warn!(%error, "scrubbing synced pack manifests of PIN-locked notes failed");
     }
 }
 

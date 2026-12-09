@@ -25,9 +25,16 @@ val keystoreProperties = Properties().apply {
 
 // Release packaging must never silently emit an unsigned artifact that Play would reject. Debug
 // tasks are not matched, so local debug builds still work without keystore.properties.
+// Keys are read with safe access so a partial file only fails release packaging (below), with a
+// message naming the missing keys, instead of failing every build at configuration time.
+val requiredKeystorePropertyNames = listOf("storeFile", "storePassword", "keyAlias", "keyPassword")
+fun keystoreProperty(name: String): String? = keystoreProperties.getProperty(name)?.takeIf { it.isNotBlank() }
+val missingKeystorePropertyNames = requiredKeystorePropertyNames.filter { keystoreProperty(it) == null }
 val releasePackagingTaskNamePattern = Regex("(assemble|bundle).*Release")
-gradle.taskGraph.whenReady { graph ->
-    val releasePackagingRequested = graph.allTasks.any { releasePackagingTaskNamePattern.matches(it.name) }
+// Explicit Action: a bare lambda is ambiguous between the Closure and Action overloads and does
+// not compile. The graph is the receiver.
+gradle.taskGraph.whenReady(Action<org.gradle.api.execution.TaskExecutionGraph> {
+    val releasePackagingRequested = allTasks.any { releasePackagingTaskNamePattern.matches(it.name) }
     if (releasePackagingRequested && !keystorePropertiesFile.exists()) {
         throw GradleException(
             "Release packaging is requested but ${keystorePropertiesFile.path} is missing, so the " +
@@ -35,7 +42,13 @@ gradle.taskGraph.whenReady { graph ->
                 "or build a debug variant instead."
         )
     }
-}
+    if (releasePackagingRequested && missingKeystorePropertyNames.isNotEmpty()) {
+        throw GradleException(
+            "Release packaging is requested but ${keystorePropertiesFile.path} lacks " +
+                "${missingKeystorePropertyNames.joinToString()}, so the artifact cannot be signed."
+        )
+    }
+})
 
 // tauri-cli copies bundled resources (the plugins/ directory) into src/main/assets from the
 // rustBuild* tasks and never removes entries for plugins deleted since the last build. Clearing
@@ -60,12 +73,10 @@ android {
     }
     signingConfigs {
         create("release") {
-            if (keystorePropertiesFile.exists()) {
-                storeFile = file(keystoreProperties["storeFile"] as String)
-                storePassword = keystoreProperties["storePassword"] as String
-                keyAlias = keystoreProperties["keyAlias"] as String
-                keyPassword = keystoreProperties["keyPassword"] as String
-            }
+            keystoreProperty("storeFile")?.let { storeFile = file(it) }
+            keystoreProperty("storePassword")?.let { storePassword = it }
+            keystoreProperty("keyAlias")?.let { keyAlias = it }
+            keystoreProperty("keyPassword")?.let { keyPassword = it }
         }
     }
     buildTypes {

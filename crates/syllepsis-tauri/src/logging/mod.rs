@@ -39,14 +39,19 @@ pub struct LoggingConfig {
     pub console_debug_level: LevelFilter,
     /// Level for third-party crates (tauri, reqwest, opendal, …) in the file and logcat sinks.
     pub third_party_level: LevelFilter,
-    /// Log file rotation period. tracing-appender has no size-based rotation; daily files with
-    /// a file-count cap bound disk use well enough at info level.
+    /// Log file rotation period. tracing-appender has no size-based rotation, so there is no
+    /// per-file size bound: a runaway log loop can grow one day's file. Daily files with a
+    /// file-count cap bound disk use well enough at info level, and the export reads at most
+    /// `max_exported_log_bytes` regardless of file size.
     pub rotation: Rotation,
     /// Rotated files kept; older ones are deleted on rollover.
     pub max_log_files: usize,
     /// Log files are named `<prefix>.<date>.<suffix>`.
     pub file_name_prefix: &'static str,
     pub file_name_suffix: &'static str,
+    /// Total log text "Export logs" copies (newest first). The zip is built in memory, so this
+    /// bounds the export's memory use on low-RAM Android devices.
+    pub max_exported_log_bytes: u64,
     /// Logcat tag (shows in `adb logcat -s <tag>`).
     pub logcat_tag: &'static str,
     /// Crates whose events are "ours" and get the per-sink levels above.
@@ -66,6 +71,7 @@ impl Default for LoggingConfig {
             max_log_files: 7,
             file_name_prefix: "syllepsis",
             file_name_suffix: "log",
+            max_exported_log_bytes: 16 * 1024 * 1024,
             logcat_tag: "syllepsis",
             application_targets: &["syllepsis_core", "syllepsis_tauri_lib"],
         }

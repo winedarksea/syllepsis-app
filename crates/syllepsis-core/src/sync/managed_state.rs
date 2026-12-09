@@ -93,7 +93,7 @@ impl ManagedCloudSyncState {
             Ok(state) => Ok((state, ManagedStateOrigin::LoadedFromDisk)),
             Err(error) => {
                 tracing::warn!(
-                    path = %path.display(),
+                    file = %crate::log_redaction::loggable_file_name(&path),
                     %error,
                     "managed-sync state unreadable; rebuilding it from a full pass"
                 );

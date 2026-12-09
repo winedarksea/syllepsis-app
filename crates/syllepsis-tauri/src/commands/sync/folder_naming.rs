@@ -73,7 +73,11 @@ pub(super) fn resolved_cloud_book_sync_root<S: CloudNotebookObjectStore>(
     let computed = cloud_sync_root_for_book_identity(book.book_name, book.book_id);
     let owned = existing_cloud_folders_owned_by_book(store, book.book_id)?;
     if owned.len() > 1 {
-        tracing::warn!(provider, folders = ?owned, "several cloud folders belong to this notebook");
+        tracing::warn!(
+            provider,
+            folders = owned.len(),
+            "several cloud folders belong to this notebook"
+        );
     }
     // Several copies: the one the current name maps to, else the first by name (stable).
     if owned.contains(&computed) {

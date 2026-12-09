@@ -45,6 +45,18 @@ describe('ExportLogsButton', () => {
     expect(mocks.exportLogs).not.toHaveBeenCalled();
   });
 
+  it('reports a failing save dialog through onError and re-enables the button', async () => {
+    mocks.saveDialog.mockRejectedValueOnce('dialog unavailable');
+    const onError = vi.fn();
+    render(<ExportLogsButton onError={onError} />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Export logs' }));
+
+    await waitFor(() => expect(onError).toHaveBeenCalledWith('dialog unavailable'));
+    expect(mocks.exportLogs).not.toHaveBeenCalled();
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Export logs' }) as HTMLButtonElement).disabled).toBe(false));
+  });
+
   it('reports a failed export through onError', async () => {
     mocks.exportLogs.mockRejectedValueOnce('No log files have been written yet.');
     const onError = vi.fn();

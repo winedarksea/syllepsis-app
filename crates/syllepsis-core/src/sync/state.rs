@@ -141,10 +141,9 @@ impl SyncState {
         let mut set_aside_remote_root = None;
         match state.remote_root.as_deref() {
             Some(recorded) if recorded != resolved_remote_root => {
+                // Remote roots are named after the notebook, so they stay out of the log.
                 tracing::warn!(
                     provider,
-                    recorded_remote_root = recorded,
-                    resolved_remote_root,
                     "sync state belongs to another remote folder; starting from empty state"
                 );
                 set_aside_remote_root = Some(recorded.to_string());

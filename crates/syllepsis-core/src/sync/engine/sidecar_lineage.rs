@@ -112,7 +112,7 @@ impl SyncEngine {
         let kept_at = move_to_sync_trash(&self.book_root, sidecar_full, sidecar_rel, Utc::now())?;
         tracing::warn!(
             sidecar = %crate::log_redaction::loggable(sidecar_rel),
-            kept_at = %crate::log_redaction::loggable(kept_at.display()),
+            kept_at = %crate::log_redaction::loggable_file_name(&kept_at),
             "unreadable CRDT sidecar moved to the sync trash before being replaced"
         );
         Ok(())

@@ -113,7 +113,7 @@ pub(crate) fn notify_git_exclusion_refresh_failed(
     book_root: &Path,
     message: String,
 ) {
-    tracing::warn!(book_root = %book_root.display(), error = %message, "git exclusion refresh failed");
+    tracing::warn!(error = %message, "git exclusion refresh failed");
     let payload = GitExclusionRefreshFailed {
         book_root: book_root.display().to_string(),
         message,

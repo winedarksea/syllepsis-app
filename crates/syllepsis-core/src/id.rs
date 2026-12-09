@@ -41,7 +41,7 @@ fn next_ulid() -> String {
 const SLUG_MAX_LEN: usize = 32;
 
 /// Length of a Crockford base32 ULID in characters.
-const ULID_LEN: usize = 26;
+pub(crate) const ULID_LEN: usize = 26;
 
 /// Common English stopwords trimmed from slugs. Kept short on purpose — the slug is
 /// cosmetic, so over-aggressive filtering would only hurt readability.

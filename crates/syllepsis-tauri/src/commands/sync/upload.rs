@@ -454,6 +454,6 @@ pub(super) fn remember_cloud_remote_root_in_use(
     if let Err(error) =
         syllepsis_core::sync::save_cloud_remote_root(book_root, provider, remote_root)
     {
-        tracing::warn!(provider, remote_root, %error, "saving the cloud folder of a notebook failed");
+        tracing::warn!(provider, %error, "saving the cloud folder of a notebook failed");
     }
 }

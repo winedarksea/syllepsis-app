@@ -49,7 +49,7 @@ pub fn load_cloud_provider_marker(book_root: &Path) -> CoreResult<Option<CloudPr
         Ok(marker) => Ok(Some(marker)),
         Err(error) => {
             tracing::warn!(
-                path = %path.display(),
+                file = %crate::log_redaction::loggable_file_name(&path),
                 %error,
                 "unparseable cloud provider marker; treating it as absent"
             );
