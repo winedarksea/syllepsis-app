@@ -115,7 +115,9 @@ pub fn run() {
     }
     #[cfg(target_os = "android")]
     {
-        builder = builder.plugin(tauri_plugin_syllepsis_android::init());
+        builder = builder
+            .plugin(tauri_plugin_syllepsis_android::init_google_drive_auth())
+            .plugin(tauri_plugin_syllepsis_android::init_secure_vault());
     }
     builder
         .manage(AppState::default())

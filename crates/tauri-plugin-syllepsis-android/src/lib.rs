@@ -18,12 +18,28 @@ use tauri::{
 /// Kotlin package of the plugin classes in `android/src/main/java`.
 const ANDROID_PLUGIN_PACKAGE: &str = "com.syllepsis.androidplugin";
 
-pub fn init<R: Runtime>() -> TauriPlugin<R> {
-    Builder::new("syllepsis-android")
+// Tauri keys an Android plugin handle by the Tauri plugin's name, so one Tauri plugin can host only
+// one Kotlin class: registering a second under the same name replaces the first, and its commands
+// then reach the wrong class ("No command authorize found for plugin ...SecureVaultPlugin").
+const GOOGLE_DRIVE_AUTH_PLUGIN_NAME: &str = "syllepsis-android";
+const SECURE_VAULT_PLUGIN_NAME: &str = "syllepsis-android-vault";
+
+/// Play Services Drive authorization. Register together with [`init_secure_vault`].
+pub fn init_google_drive_auth<R: Runtime>() -> TauriPlugin<R> {
+    Builder::new(GOOGLE_DRIVE_AUTH_PLUGIN_NAME)
         .setup(|app, api| {
             let drive_handle =
                 api.register_android_plugin(ANDROID_PLUGIN_PACKAGE, "GoogleDriveAuthPlugin")?;
             app.manage(GoogleDriveAuth::new(drive_handle));
+            Ok(())
+        })
+        .build()
+}
+
+/// Keystore-backed secrets vault.
+pub fn init_secure_vault<R: Runtime>() -> TauriPlugin<R> {
+    Builder::new(SECURE_VAULT_PLUGIN_NAME)
+        .setup(|app, api| {
             let vault_handle =
                 api.register_android_plugin(ANDROID_PLUGIN_PACKAGE, "SecureVaultPlugin")?;
             app.manage(SecureVault::new(vault_handle));
