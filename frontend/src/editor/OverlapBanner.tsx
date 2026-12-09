@@ -9,12 +9,17 @@ import { useStore } from '../lib/store';
 import { EMBEDDING_VIEW_QUERY_SPACING_MS, useSpacedNoteRefresh } from '../lib/useSpacedNoteRefresh';
 import type { OverlapCandidate } from '../types';
 import { overlapBannerLine } from './overlapBannerText';
+import {
+  runNowOrQueued, SECONDARY_LOAD_PRIORITY, type SecondaryLoadQueue,
+} from './useDeferredNoteSecondaryLoads';
 import './OverlapBanner.css';
 
 interface Props {
   noteId: string;
   /** The note body as last saved: match ranges point into the text the backend has. */
   savedBody: string;
+  /** The editor's deferred-load queue: `null` waits for it, omitted fetches at once. */
+  secondaryLoadQueue?: SecondaryLoadQueue | null;
 }
 
 interface OverlapState {
@@ -29,7 +34,7 @@ function candidateSetSignature(candidates: OverlapCandidate[]): string {
   return candidates.map((candidate) => candidate.note_id).sort().join('|');
 }
 
-export function OverlapBanner({ noteId, savedBody }: Props) {
+export function OverlapBanner({ noteId, savedBody, secondaryLoadQueue }: Props) {
   const openEditor = useStore((s) => s.openEditor);
   const [overlapState, setOverlapState] = useState<OverlapState>({ forNoteId: null, candidates: [] });
   // Session-only; persistent per-pair dismissals belong to the duplicate review queue.
@@ -43,9 +48,9 @@ export function OverlapBanner({ noteId, savedBody }: Props) {
   });
 
   useEffect(() => {
+    if (secondaryLoadQueue === null) return;
     let cancelled = false;
-    recordQueryStarted();
-    api.overlapCandidates(noteId)
+    const fetchOverlap = () => api.overlapCandidates(noteId)
       .then((candidates) => {
         if (!cancelled) setOverlapState({ forNoteId: noteId, candidates });
       })
@@ -57,8 +62,15 @@ export function OverlapBanner({ noteId, savedBody }: Props) {
           ));
         }
       });
-    return () => { cancelled = true; };
-  }, [noteId, refreshRevision, recordQueryStarted]);
+    const cancelQueuedLoad = runNowOrQueued(secondaryLoadQueue, SECONDARY_LOAD_PRIORITY.overlapCandidates, () => {
+      recordQueryStarted();
+      return fetchOverlap();
+    });
+    return () => {
+      cancelled = true;
+      cancelQueuedLoad();
+    };
+  }, [noteId, refreshRevision, recordQueryStarted, secondaryLoadQueue]);
 
   const candidates = overlapState.forNoteId === noteId ? overlapState.candidates : NO_CANDIDATES;
   // Mapping ranges re-encodes the body; recompute only when the result or saved text changes,

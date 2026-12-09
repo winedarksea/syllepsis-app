@@ -114,8 +114,8 @@ describe('OverlapBanner', () => {
     vi.useFakeTimers();
     render(<OverlapBanner noteId="n1" savedBody={BODY} />);
     await settle();
-    act(() => useStore.getState().bumpNoteSaved());
-    act(() => useStore.getState().bumpNoteSaved());
+    act(() => useStore.getState().bumpNoteSaved('n1'));
+    act(() => useStore.getState().bumpNoteSaved('n1'));
     await settle();
     expect(mocks.overlapCandidates).toHaveBeenCalledTimes(1);
     await act(async () => { vi.advanceTimersByTime(SPACING_MS); });

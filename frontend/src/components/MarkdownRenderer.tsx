@@ -11,11 +11,18 @@ interface Props {
   findPattern?: string;
   findMatchIndex?: number;
   onMatchCount?: (count: number) => void;
+  /** Called after rendered HTML (not the empty placeholder) is put on screen. */
+  onRendered?: () => void;
 }
 
-export function MarkdownRenderer({ markdown, className, findPattern, findMatchIndex = 0, onMatchCount }: Props) {
+export function MarkdownRenderer({
+  markdown, className, findPattern, findMatchIndex = 0, onMatchCount, onRendered,
+}: Props) {
   const { openEditor } = useStore();
-  const [html, setHtml] = useState('');
+  // Null until the first render returns, so the empty placeholder never counts as rendered.
+  const [html, setHtml] = useState<string | null>(null);
+  const onRenderedRef = useRef(onRendered);
+  onRenderedRef.current = onRendered;
   const containerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -30,7 +37,8 @@ export function MarkdownRenderer({ markdown, className, findPattern, findMatchIn
     const container = containerRef.current;
     if (!container) return;
 
-    container.innerHTML = html;
+    container.innerHTML = html ?? '';
+    if (html !== null) onRenderedRef.current?.();
     const matchCount = highlightLiteralMatches(container, findPattern ?? '', findMatchIndex);
     onMatchCount?.(matchCount);
     if (!matchCount) return;

@@ -36,7 +36,7 @@ import { detectAccidentalWholeNoteCodeFence } from '../lib/wholeNoteFence';
 import { isPinRequiredError, usePinLockStore } from '../lib/pinLock';
 import { listen } from '@tauri-apps/api/event';
 import type {
-  MergeNotesResult, NoteDto, NoteEmbeddingDetails, NoteNeighbors, NoteScreenMode, NoteSyncActivity, NoteUpdatedPayload,
+  MergeNotesResult, NoteDto, NoteNeighbors, NoteScreenMode, NoteSyncActivity, NoteUpdatedPayload,
   TableData,
 } from '../types';
 import { RelatedCarousel } from '../components/RelatedCarousel';
@@ -73,6 +73,8 @@ import { storedNoteDiffersFromBaselines } from './externalNoteChange';
 import { applyPersistedPlacement, type PersistedPlacement } from './persistedPlacement';
 import { consumeOwnNoteUpdate } from '../lib/ownNoteUpdates';
 import { requestConfirmation } from '../lib/confirmDialogStore';
+import { markNoteBodyVisible } from '../lib/ipcTiming';
+import { SECONDARY_LOAD_PRIORITY, useDeferredNoteSecondaryLoads } from './useDeferredNoteSecondaryLoads';
 import './Editor.css';
 import './EditorLayout.css';
 
@@ -171,7 +173,6 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
   const [imageData, setImageData] = useState<string | null>(null);
   const [neighbors, setNeighbors] = useState<NoteNeighbors>(NO_NEIGHBORS);
   const [charCount, setCharCount] = useState<number | null>(null);
-  const [embeddingDetails, setEmbeddingDetails] = useState<NoteEmbeddingDetails | null>(null);
   const [findOpen, setFindOpen] = useState(false);
   const [findPattern, setFindPattern] = useState('');
   const [findIndex, setFindIndex] = useState(0);
@@ -293,11 +294,37 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
     api.listNotes().then(setAllNotes).catch(() => {});
   }, [noteId]);
 
+  // True once the note's body (or its placeholder) is on screen; secondary loads wait for it.
+  const [bodyVisible, setBodyVisible] = useState(false);
+  const reportBodyRendered = useCallback(() => setBodyVisible(true), []);
   useEffect(() => {
-    api.noteNeighbors(noteId).then(setNeighbors).catch(() => setNeighbors(NO_NEIGHBORS));
-    api.noteEmbeddingDetails(noteId).then(setEmbeddingDetails).catch(() => setEmbeddingDetails(null));
-    api.listCommentary(noteId).then((items) => setCommentaryCount(items.length)).catch(() => setCommentaryCount(0));
-  }, [noteId]);
+    if (!note) return;
+    // Read mode shows text notes through MarkdownRenderer, which reports its own first paint.
+    const readModeRendersMarkdown = mode === 'read'
+      && !(note.pin_locked && !note.unlocked)
+      && note.type !== 'picture' && note.type !== 'drawing';
+    if (!readModeRendersMarkdown) setBodyVisible(true);
+  }, [mode, note]);
+  useEffect(() => {
+    if (bodyVisible) markNoteBodyVisible(noteId);
+  }, [bodyVisible, noteId]);
+  const secondaryLoadQueue = useDeferredNoteSecondaryLoads(noteId, bodyVisible);
+
+  useEffect(() => {
+    if (!secondaryLoadQueue) return;
+    const cancelLoads = [
+      secondaryLoadQueue.enqueue(SECONDARY_LOAD_PRIORITY.noteNeighbors, () => api.noteNeighbors(noteId)
+        .then(setNeighbors)
+        .catch(() => setNeighbors(NO_NEIGHBORS))),
+      secondaryLoadQueue.enqueue(SECONDARY_LOAD_PRIORITY.commentaryCount, () => api.listCommentary(noteId)
+        .then((items) => setCommentaryCount(items.length))
+        .catch(() => setCommentaryCount(0))),
+      secondaryLoadQueue.enqueue(SECONDARY_LOAD_PRIORITY.syncActivity, () => api.noteSyncActivity(noteId)
+        .then(setNoteActivity)
+        .catch(() => {})),
+    ];
+    return () => cancelLoads.forEach((cancelLoad) => cancelLoad());
+  }, [noteId, secondaryLoadQueue]);
 
   useEffect(() => {
     if (!commentaryFocusId) return;
@@ -309,11 +336,6 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
     if (!note?.metadata.lifecycle?.lock || note.metadata.lifecycle.lock === 'none') return;
     api.policyOverview().then((p) => setUnlockDelayHours(p.unlock_delay_hours)).catch(() => {});
   }, [note?.metadata.lifecycle?.lock]);
-
-  useEffect(() => {
-    setNoteActivity(null);
-    api.noteSyncActivity(noteId).then(setNoteActivity).catch(() => {});
-  }, [noteId]);
 
   useEffect(() => {
     // Reset stale preview immediately while the replacement asset loads.
@@ -567,7 +589,7 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
           setNote(noteWithSentBodyAsBaseline);
           refreshCategoriesIfNoteNamesNewOne(updated);
           lastSaveErrorRef.current = null;
-          bumpNoteSaved();
+          bumpNoteSaved(noteId);
           return true;
         }
         noteRef.current = updated;
@@ -584,7 +606,7 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
         refreshCategoriesIfNoteNamesNewOne(updated);
       }
       lastSaveErrorRef.current = null;
-      bumpNoteSaved();
+      bumpNoteSaved(noteId);
       return true;
     } catch (e) {
       // Nothing was written; the draft stays dirty until the user reloads or overwrites.
@@ -1330,7 +1352,6 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
               note={note}
               categories={categories}
               allNotes={allNotes}
-              embeddingDetails={embeddingDetails}
               onChange={handleMetaChange}
               onPersistedChange={handlePersistedMetaChange}
               onPersistedPlacement={handlePersistedPlacement}
@@ -1459,7 +1480,7 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
         )}
 
         {!isTable && !isImageObject && !isPinLockedAndHidden && (
-          <OverlapBanner noteId={noteId} savedBody={note.body} />
+          <OverlapBanner noteId={noteId} savedBody={note.body} secondaryLoadQueue={secondaryLoadQueue} />
         )}
 
         {isPinLockedAndHidden ? (
@@ -1510,6 +1531,7 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
               className="editor-read-body"
               findPattern={findPattern}
               findMatchIndex={findIndex}
+              onRendered={reportBodyRendered}
             />
           </div>
         ) : isTable && mode !== 'source' ? (
@@ -1581,6 +1603,7 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
         {!commentaryOpen && (
           <RelatedCarousel
             noteId={noteId}
+            secondaryLoadQueue={secondaryLoadQueue}
             collapsed={relatedNotesCollapsed}
             onCollapsedChange={setRelatedNotesCollapsed}
           />

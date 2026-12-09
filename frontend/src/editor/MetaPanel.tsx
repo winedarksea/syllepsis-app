@@ -4,7 +4,8 @@
 // through the normal updateNote save path. Lock and PIN changes are persisted by the server
 // right away and come back through `onPersistedChange`.
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { api } from '../lib/api';
 import { useStore } from '../lib/store';
 import { humanize } from '../lib/utils';
 import { Icon } from '../components/Icon';
@@ -27,7 +28,6 @@ interface Props {
   note: NoteDto;
   categories: Category[];
   allNotes: NoteDto[];
-  embeddingDetails: NoteEmbeddingDetails | null;
   onChange: (next: NoteDto) => void;
   /** A note the server already saved (lock/PIN change): shown without marking the editor dirty. */
   onPersistedChange: (persisted: NoteDto) => void;
@@ -38,13 +38,26 @@ interface Props {
 }
 
 export function MetaPanel({
-  note, categories, allNotes, embeddingDetails, onChange, onPersistedChange, onPersistedPlacement,
+  note, categories, allNotes, onChange, onPersistedChange, onPersistedPlacement,
   saveBeforeLockChange, embeddedOpen,
 }: Props) {
   const { setActiveCategory, setView } = useStore();
   const [open, setOpen] = useState(false);
   const [openSections, setOpenSections] = useState<Set<string>>(() => new Set());
   const [newCategory, setNewCategory] = useState('');
+  const [embeddingDetails, setEmbeddingDetails] = useState<NoteEmbeddingDetails | null>(null);
+  const advancedSectionOpen = (embeddedOpen ?? open) && openSections.has('advanced');
+
+  // Embedding details are only shown in the Advanced section, so they are read when it opens
+  // rather than on every note open.
+  useEffect(() => {
+    if (!advancedSectionOpen) return;
+    let cancelled = false;
+    api.noteEmbeddingDetails(note.id)
+      .then((details) => { if (!cancelled) setEmbeddingDetails(details); })
+      .catch(() => { if (!cancelled) setEmbeddingDetails(null); });
+    return () => { cancelled = true; };
+  }, [advancedSectionOpen, note.id]);
 
   const otherNotes = useMemo(
     () => allNotes.filter((n) => n.id !== note.id),

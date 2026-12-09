@@ -8,12 +8,17 @@ import { displayTitle } from '../lib/utils';
 import { useStore } from '../lib/store';
 import { EMBEDDING_VIEW_QUERY_SPACING_MS, useSpacedNoteRefresh } from '../lib/useSpacedNoteRefresh';
 import type { RelatedNote } from '../types';
+import {
+  runNowOrQueued, SECONDARY_LOAD_PRIORITY, type SecondaryLoadQueue,
+} from '../editor/useDeferredNoteSecondaryLoads';
 import './RelatedCarousel.css';
 
 interface Props {
   noteId: string;
   collapsed?: boolean;
   onCollapsedChange?: (collapsed: boolean) => void;
+  /** The editor's deferred-load queue: `null` waits for it, omitted fetches at once. */
+  secondaryLoadQueue?: SecondaryLoadQueue | null;
 }
 
 interface RelatedState {
@@ -22,7 +27,7 @@ interface RelatedState {
   notes: RelatedNote[];
 }
 
-export function RelatedCarousel({ noteId, collapsed, onCollapsedChange }: Props) {
+export function RelatedCarousel({ noteId, collapsed, onCollapsedChange, secondaryLoadQueue }: Props) {
   const { openEditor } = useStore();
   const [relatedState, setRelatedState] = useState<RelatedState>({ forNoteId: null, notes: [] });
   const { refreshRevision, recordQueryStarted } = useSpacedNoteRefresh({
@@ -42,9 +47,9 @@ export function RelatedCarousel({ noteId, collapsed, onCollapsedChange }: Props)
   };
 
   useEffect(() => {
+    if (secondaryLoadQueue === null) return;
     let cancelled = false;
-    recordQueryStarted();
-    api.relatedNotes(noteId)
+    const fetchRelated = () => api.relatedNotes(noteId)
       .then((notes) => {
         if (!cancelled) setRelatedState({ forNoteId: noteId, notes });
       })
@@ -57,8 +62,15 @@ export function RelatedCarousel({ noteId, collapsed, onCollapsedChange }: Props)
           ));
         }
       });
-    return () => { cancelled = true; };
-  }, [noteId, refreshRevision, recordQueryStarted]);
+    const cancelQueuedLoad = runNowOrQueued(secondaryLoadQueue, SECONDARY_LOAD_PRIORITY.relatedNotes, () => {
+      recordQueryStarted();
+      return fetchRelated();
+    });
+    return () => {
+      cancelled = true;
+      cancelQueuedLoad();
+    };
+  }, [noteId, refreshRevision, recordQueryStarted, secondaryLoadQueue]);
 
   if (loading) return <div className="rc-state">Finding related notes…</div>;
   if (related.length === 0) return null;

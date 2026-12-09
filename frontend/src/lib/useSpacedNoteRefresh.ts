@@ -37,6 +37,7 @@ export function useSpacedNoteRefresh(
   { noteId, spacingMs, refreshOnEmbedded }: SpacedNoteRefreshOptions,
 ): SpacedNoteRefresh {
   const noteSavedRevision = useStore((s) => s.noteSavedRevision);
+  const lastSavedNoteId = useStore((s) => s.lastSavedNoteId);
   const [refreshRevision, setRefreshRevision] = useState(0);
   const lastQueryAtMsRef = useRef(Number.NEGATIVE_INFINITY);
   const pendingRefreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -69,12 +70,15 @@ export function useSpacedNoteRefresh(
     if (!refreshOnEmbedded || refreshOnEmbedded(embedded)) requestRefresh();
   });
 
-  // Skips the first value: the caller's fetch on mount already covers it.
+  // Skips the first value: the caller's fetch on mount already covers it. A save for another note
+  // is skipped too: after Prev/Next the previous note's last save lands here, and refetching for
+  // it would queue a book-wide query right behind the new note's first one.
   useEffect(() => {
     if (savedRevisionSeenRef.current === noteSavedRevision) return;
     savedRevisionSeenRef.current = noteSavedRevision;
+    if (lastSavedNoteId !== noteId) return;
     requestRefresh();
-  }, [noteSavedRevision, requestRefresh]);
+  }, [lastSavedNoteId, noteId, noteSavedRevision, requestRefresh]);
 
   const recordQueryStarted = useCallback(() => {
     lastQueryAtMsRef.current = Date.now();

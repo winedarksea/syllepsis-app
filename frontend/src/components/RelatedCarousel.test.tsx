@@ -1,6 +1,7 @@
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RelatedCarousel } from './RelatedCarousel';
+import { createSecondaryLoadQueue } from '../editor/useDeferredNoteSecondaryLoads';
 import type { NoteEmbedded, RelatedNote } from '../types';
 
 const mocks = vi.hoisted(() => ({
@@ -122,14 +123,36 @@ describe('RelatedCarousel', () => {
     render(<RelatedCarousel noteId="n1" collapsed={false} />);
     await settle();
 
-    act(() => useStore.getState().bumpNoteSaved());
-    act(() => useStore.getState().bumpNoteSaved());
-    act(() => useStore.getState().bumpNoteSaved());
+    act(() => useStore.getState().bumpNoteSaved('n1'));
+    act(() => useStore.getState().bumpNoteSaved('n1'));
+    act(() => useStore.getState().bumpNoteSaved('n1'));
     await settle();
     expect(mocks.relatedNotes).toHaveBeenCalledTimes(1);
 
     await advancePastSpacing();
     expect(mocks.relatedNotes).toHaveBeenCalledTimes(2);
+  });
+
+  it('ignores a save for another note (the previous note after Prev/Next)', async () => {
+    vi.useFakeTimers();
+    render(<RelatedCarousel noteId="n1" collapsed={false} />);
+    await settle();
+
+    act(() => useStore.getState().bumpNoteSaved('previous-note'));
+    await advancePastSpacing();
+    expect(mocks.relatedNotes).toHaveBeenCalledTimes(1);
+  });
+
+  it('waits while the editor queue is not ready, then fetches through it', async () => {
+    const { rerender } = render(<RelatedCarousel noteId="n1" collapsed={false} secondaryLoadQueue={null} />);
+    await settle();
+    expect(mocks.relatedNotes).not.toHaveBeenCalled();
+    expect(screen.getByText('Finding related notes…')).toBeTruthy();
+
+    const queue = createSecondaryLoadQueue();
+    rerender(<RelatedCarousel noteId="n1" collapsed={false} secondaryLoadQueue={queue} />);
+    await screen.findByText('80%');
+    expect(mocks.relatedNotes).toHaveBeenCalledTimes(1);
   });
 
   it('keeps the cards from the last good query when a refresh fails', async () => {
@@ -139,7 +162,7 @@ describe('RelatedCarousel', () => {
     expect(screen.getByText('80%')).toBeTruthy();
 
     mocks.relatedNotes.mockRejectedValueOnce(new Error('transient'));
-    act(() => useStore.getState().bumpNoteSaved());
+    act(() => useStore.getState().bumpNoteSaved('n1'));
     await advancePastSpacing();
     expect(mocks.relatedNotes).toHaveBeenCalledTimes(2);
     expect(screen.getByText('80%')).toBeTruthy();

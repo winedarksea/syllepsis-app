@@ -213,7 +213,6 @@ describe('MetaPanel placement keeps the editor text current', () => {
           note={note}
           categories={[]}
           allNotes={[note, anchorNote]}
-          embeddingDetails={null}
           onChange={vi.fn()}
           onPersistedChange={setNote}
           onPersistedPlacement={(placement) => setNote((current) => applyPersistedPlacement(current, placement))}
@@ -304,7 +303,6 @@ function renderMetaPanel({
       note={note}
       categories={[]}
       allNotes={allNotes}
-      embeddingDetails={null}
       onChange={onChange}
       onPersistedChange={onPersistedChange}
       onPersistedPlacement={onPersistedPlacement}
