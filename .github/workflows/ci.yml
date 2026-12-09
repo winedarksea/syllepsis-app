@@ -118,6 +118,16 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      # Release scripts live here because this job is the cheapest; they need only bash.
+      - name: Release scripts (syntax, versionCode self-test)
+        working-directory: ${{ github.workspace }}
+        run: |
+          for release_script in scripts/*.sh; do
+            bash -n "$release_script"
+          done
+          scripts/android-version-code.sh --self-test
+          scripts/check-release-tag-version.sh "v$(jq -r '.version' crates/syllepsis-tauri/tauri.conf.json)"
+
       - name: Test
         run: npm test
 
@@ -126,3 +136,51 @@ jobs:
 
       - name: Build
         run: npm run build
+
+  android-check:
+    name: Android (cargo check aarch64)
+    # Catches Android-only compile errors (cfg(target_os = "android") code, the Android plugin
+    # crate, the reduced core feature set) without the slow Gradle build in android-build.yml.
+    runs-on: ubuntu-24.04
+    env:
+      # Keep in step with android-build.yml.
+      ANDROID_NDK_VERSION: "28.2.13676358"
+      # minSdk 31 (tauri.conf.json bundle.android.minSdkVersion) picks the clang wrapper.
+      ANDROID_MIN_SDK: "31"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: "1.94.1"
+          targets: aarch64-linux-android
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: android-check
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3.2.2
+
+      # tauri-cli normally injects the NDK compiler/linker; a bare cargo check needs them set.
+      - name: Install NDK
+        run: |
+          set -euo pipefail
+          sdkmanager "ndk;$ANDROID_NDK_VERSION"
+          ndk_bin="$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          test -x "$ndk_bin/aarch64-linux-android${ANDROID_MIN_SDK}-clang"
+          {
+            echo "CC_aarch64_linux_android=$ndk_bin/aarch64-linux-android${ANDROID_MIN_SDK}-clang"
+            echo "AR_aarch64_linux_android=$ndk_bin/llvm-ar"
+            echo "CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$ndk_bin/aarch64-linux-android${ANDROID_MIN_SDK}-clang"
+          } >> "$GITHUB_ENV"
+
+      # tauri-build verifies bundle resources exist; an empty plugins/dist is enough for check
+      # (check packages nothing, so the WASM plugins need not be built).
+      - name: Stub plugin resources
+        run: mkdir -p plugins/dist
+
+      - name: Cargo check (aarch64-linux-android)
+        run: cargo check -p syllepsis-tauri --target aarch64-linux-android

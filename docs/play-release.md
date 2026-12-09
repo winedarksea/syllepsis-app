@@ -45,6 +45,8 @@ Do these in order. Items marked **(blocking)** must be done before the step afte
    - Create the GitHub `release` environment and add the `ANDROID_*` secrets:
      `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`.
      Keystore setup is in [android.md](android.md).
+     From then on every release tag builds the signed AAB and APK into the draft release (the
+     `android` job in `release.yml`, see [release.md](release.md)).
    - Create the app in Play Console, then upload the first AAB by hand to the **Internal testing** track.
    - Enroll in Play App Signing when prompted. Register the Play App Signing SHA-1 with the Android
      OAuth clients (step 3).

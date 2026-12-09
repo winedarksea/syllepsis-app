@@ -1,9 +1,9 @@
 # Release runbook
 
 How to cut a Syllepsis release. `release.yml` runs the CI gate, builds installers for every
-desktop platform into a **draft** GitHub Release, and writes the updater's `latest.json` once all
-platforms are in. After a human publishes the draft, `website.yml` deploys the landing page.
-Android is built separately by `android.yml`.
+desktop platform and the signed Android APK + AAB into a **draft** GitHub Release, and writes the
+updater's `latest.json` once all desktop platforms are in. After a human publishes the draft,
+`website.yml` deploys the landing page.
 
 ## One-time setup
 
@@ -33,8 +33,8 @@ branch never sees a secret even if one is left at repository level.
 | `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | `release.yml` | Password for the key above. |
 | `CLOUDFLARE_API_TOKEN` | `website.yml` | Scoped `Cloudflare Pages: Edit`. |
 | `CLOUDFLARE_ACCOUNT_ID` | `website.yml` | Cloudflare account ID. |
-| `ANDROID_KEYSTORE_BASE64` | `android.yml` | base64 of the upload keystore. |
-| `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD` | `android.yml` | |
+| `ANDROID_KEYSTORE_BASE64` | `release.yml` (`android` job) | base64 of the upload keystore. |
+| `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD` | `release.yml` (`android` job) | All four are required; the job fails if any is missing. |
 | `APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`, `APPLE_SIGNING_IDENTITY`, `APPLE_ID`, `APPLE_PASSWORD`, `APPLE_TEAM_ID` | `release.yml` | Optional, all six or none. With none set macOS builds unsigned; setting all six enables signing and notarization with **no workflow change**. A partial set fails the macOS build. They are exposed only to the macOS build steps that need them. |
 
 ### Updater signing key
@@ -73,12 +73,16 @@ Create a Pages project named `syllepsis` (Direct Upload), add custom domain `syl
    - the full CI gate (`ci.yml`) runs first; nothing is built if it fails;
    - the tag must match `tauri.conf.json`'s `version` (`v` + version), or the run stops before
      creating a release;
-   - a **draft** release is created and every platform uploads its installers and updater
-     signatures into it;
+   - a **draft** release is created and every desktop platform uploads its installers and
+     updater signatures into it;
+   - the `android` job (after the draft exists) builds the signed release
+     `Syllepsis_<version>_android_arm64.apk` and `.aab` with `versionCode` from
+     `scripts/android-version-code.sh <tag>`, checks 16 KB page alignment, and uploads both;
    - once every platform succeeded, `publish-updater-manifest` writes `latest.json` from those
      signatures. If any platform failed, no `latest.json` is written; re-run the failed jobs.
 4. **QA the draft** — from the draft release page, download and smoke-test at least one
-   installer per OS (`.dmg`, NSIS `.exe`, `.AppImage`). Confirm:
+   installer per OS (`.dmg`, NSIS `.exe`, `.AppImage`) and the Android APK. Upload the AAB to
+   the Play Console track by hand (docs/play-release.md). Confirm:
    - the app launches,
    - Google Drive connect completes (proves `GDRIVE_CLIENT_SECRET` was baked),
    - `latest.json` is present, its `version` matches the tag, and it has `darwin-aarch64`,
@@ -93,6 +97,13 @@ Run `release.yml` via **workflow_dispatch** (Actions tab → Release → Run wor
 branch. It runs the CI gate, then builds every platform and uploads the bundles as **workflow
 artifacts**. No release is touched and no `latest.json` is written. Use this to validate build
 changes before tagging.
+
+Android is not part of the `release.yml` dry run. For an Android test build, run **Android test
+build** (`android.yml`, workflow_dispatch) on any branch: it builds a debug APK (signed with
+Gradle's debug key; about 500 MB because it keeps native symbols) and uploads it as a workflow
+artifact kept for 7 days. It reads no secret. It builds `--debug` because the Gradle guard
+refuses release packaging without `keystore.properties`, and test builds must not touch the
+upload key.
 
 Dry runs read no secrets: the installers are unsigned, have no updater artifacts
 (`createUpdaterArtifacts` is switched off for the build), and have no Google Drive client
@@ -131,10 +142,23 @@ installed `rc.1` will **not** be offered `rc.2` just because `rc.2` is published
 - `latest.json` has a single writer (`publish-updater-manifest`). The matrix runs tauri-action
   with `includeUpdaterJson: false`, because legs that each merge their own platform into the
   shared file race and can drop each other's entries.
-- Third-party actions in `release.yml` and `ci.yml` are pinned to commit SHAs with the tag in a
-  trailing comment. Update both when bumping an action.
-- Both workflows pin the Rust toolchain (`toolchain:` on `dtolnay/rust-toolchain`) since the
-  repo has no `rust-toolchain.toml`. Bump it in `ci.yml` and `release.yml` together.
+- Third-party actions in every workflow are pinned to commit SHAs with the tag in a trailing
+  comment. Update both when bumping an action, and keep the same SHA across workflows.
+- `ci.yml`, `release.yml` and `android-build.yml` pin the Rust toolchain (`toolchain:` on
+  `dtolnay/rust-toolchain`) since the repo has no `rust-toolchain.toml`. Bump them together.
+  `ci.yml` (`android-check`) and `android-build.yml` also share the NDK version
+  (`ANDROID_NDK_VERSION`).
+- Android CI layout: `android-build.yml` is a reusable workflow (`workflow_call`) holding every
+  Android build step. `release.yml`'s `android` job calls it with `signed-release: true` and the
+  draft's id; it runs in the `release` environment, checks the tag against `tauri.conf.json`
+  (`scripts/check-release-tag-version.sh`), and uploads by release id. Because it `needs:` the
+  job that creates the draft, the upload cannot race the draft's creation. `android.yml` calls
+  it with `signed-release: false` for dispatch test builds. `ci.yml`'s `android-check` job runs
+  `cargo check --target aarch64-linux-android` on every push.
+- 16 KB pages: `scripts/check-android-16kb-alignment.sh <apk|aab>` fails if any 64-bit native
+  library has an ELF LOAD segment aligned below 16 KB (`llvm-readelf -lW`), and for APKs if
+  `zipalign -c -P 16 -v 4` fails. Both Android CI builds run it; it also runs locally on macOS
+  or Linux with `ANDROID_HOME` (or `ANDROID_NDK_HOME`) set.
 - The updater platform keys come from `EXPECTED_UPDATER_PLATFORM_KEYS` in `release.yml`, one per
   build matrix leg (each leg's `updater_platform_key`), not from asset names: the macOS updater
   bundle `<App>.app.tar.gz` carries no arch. Adding a platform means updating both.

@@ -1,6 +1,7 @@
 # Android build setup
 
-Android is its own phase: the CI workflow (`.github/workflows/android.yml`) and the config
+Android is its own phase: the CI (the `android` job in `.github/workflows/release.yml`, built by
+the reusable `android-build.yml`; see [release.md](release.md)) and the config
 overlay (`crates/syllepsis-tauri/tauri.android.conf.json`) are in place, and the local
 one-time setup below (source cfg-gating, `cargo tauri android init`, Gradle signing) is
 **done and committed** — kept here as the record of how it was produced. What remains before
@@ -18,9 +19,12 @@ a release build ships is external: the `ANDROID_*` GitHub secrets and the Play C
 - **`Cargo.toml` target split** — on `target_os = "android"`, `syllepsis-core` is pulled with
   only the `loro` feature (no `extism`/wasmtime, no `onnx`/ort), and `keyring` (no Android
   backend) is desktop-only.
-- **`android.yml`** — JDK 17 + Android SDK + NDK 28, builds `--apk --aab`, signs from a
-  gitignored `keystore.properties`, uploads to the tag's draft release. iOS stub commented out.
-  (The workflow pin is updated by the CI unit; until it lands, CI still installs NDK 27.)
+- **CI** — `android-build.yml` (reusable): JDK 17 + Android SDK + NDK 28.2.13676358 + Rust
+  1.94.1. On a release tag, `release.yml`'s `android` job builds a signed `--apk --aab` (signing
+  from a `keystore.properties` written from the `ANDROID_*` secrets of the `release`
+  environment), runs the 16 KB alignment check, and uploads both to the draft release.
+  `android.yml` (workflow_dispatch only) builds a debug APK as a workflow artifact with no
+  secrets. `ci.yml`'s `android-check` runs `cargo check --target aarch64-linux-android`.
 - **Play compliance** — `minSdk` 31 (`bundle.android.minSdkVersion` in `tauri.conf.json`), 16 KB
   page alignment via the `aarch64-linux-android` linker flag in the repo-root `.cargo/config.toml`
   (NDK r28 aligns by default; the local r27 toolchain needs the flag), and `versionCode` derived
@@ -198,7 +202,9 @@ cargo tauri android build --apk --aab --target aarch64 --config tauri.android.co
 ```
 
 The release build needs `gen/android/keystore.properties` (see step 2). For an unsigned local
-smoke test, add `--debug`.
+smoke test, add `--debug`. Check Play's 16 KB page requirement on the output (CI runs the same):
+`scripts/check-android-16kb-alignment.sh crates/syllepsis-tauri/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk`
+(from the repo root; it finds the NDK and build-tools under `ANDROID_HOME`).
 
 Install the APK on a device and confirm the app launches and (with a connected account) syncs.
 

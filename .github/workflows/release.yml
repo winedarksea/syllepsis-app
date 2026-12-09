@@ -1,19 +1,21 @@
 name: Release
 
-# Desktop (Windows / Linux / macOS) build + publish pipeline.
+# Desktop (Windows / Linux / macOS) + Android build and publish pipeline.
 #
 # Trigger model:
 #   * Push a tag `vX.Y.Z` or `vX.Y.Z-rc.N`
 #                           -> run the CI gate, check the tag against tauri.conf.json, create a
-#                              DRAFT GitHub Release, build every platform into it, then write
-#                              `latest.json` once. A human QAs and publishes the draft (which
-#                              fires website.yml).
-#   * workflow_dispatch     -> CI gate, then build every platform and upload the bundles as
-#                              workflow artifacts only (no release touched). Dry-run / QA path.
+#                              DRAFT GitHub Release, build every desktop platform and the signed
+#                              Android APK + AAB into it, then write `latest.json` once. A human
+#                              QAs and publishes the draft (which fires website.yml).
+#   * workflow_dispatch     -> CI gate, then build every desktop platform and upload the bundles
+#                              as workflow artifacts only (no release touched). Dry-run / QA
+#                              path. Android test builds are android.yml's dispatch.
 #
-# Secrets (GDrive client secret, updater key, Apple certs) reach only tag-ref builds, which run
-# in the `release` GitHub environment (docs/release.md). A dispatch on a branch builds without
-# any secret and without updater artifacts, so its uploaded bundles carry nothing secret.
+# Secrets (GDrive client secret, updater key, Apple certs, Android upload key) reach only
+# tag-ref builds, which run in the `release` GitHub environment (docs/release.md). A dispatch
+# on a branch builds without any secret and without updater artifacts, so its uploaded bundles
+# carry nothing secret.
 #
 # Building into a draft (never directly on `release: published`) keeps releases atomic: a
 # half-uploaded published release would break the updater endpoint for every installed app.
@@ -65,25 +67,11 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       # The updater compares the version baked into the binary (tauri.conf.json) with
-      # latest.json's version (taken from the tag). A mismatch would ship installers that
-      # offer themselves as an update forever, or never see the next one.
+      # latest.json's version (taken from the tag); see the script for why a mismatch is fatal.
       - name: Check tag matches tauri.conf.json version
-        shell: bash
         env:
           PUSHED_TAG_NAME: ${{ github.ref_name }}
-          TAURI_CONFIG_PATH: crates/syllepsis-tauri/tauri.conf.json
-        run: |
-          release_tag_pattern='^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$'
-          if [[ ! "$PUSHED_TAG_NAME" =~ $release_tag_pattern ]]; then
-            echo "::error::Tag '$PUSHED_TAG_NAME' is not vX.Y.Z or vX.Y.Z-rc.N"
-            exit 1
-          fi
-          tauri_config_version="$(jq -r '.version' "$TAURI_CONFIG_PATH")"
-          if [ "v$tauri_config_version" != "$PUSHED_TAG_NAME" ]; then
-            echo "::error file=$TAURI_CONFIG_PATH::Tag '$PUSHED_TAG_NAME' does not match tauri.conf.json version '$tauri_config_version'"
-            exit 1
-          fi
-          echo "Tag $PUSHED_TAG_NAME matches $TAURI_CONFIG_PATH"
+        run: scripts/check-release-tag-version.sh "$PUSHED_TAG_NAME"
 
       # Create the draft release ourselves (rather than letting tauri-action do it) so the
       # matrix builds all upload into one pre-existing release instead of racing to create it.
@@ -320,6 +308,23 @@ jobs:
           path: |
             target/${{ matrix.target }}/release/bundle/**
             target/release/bundle/**
+
+  android:
+    # Tag builds only, and only after the draft exists: building inside this workflow (rather
+    # than a separate tag-triggered one) means the upload can never race the draft's creation.
+    # Default success() semantics also keep the CI gate. Dispatch test builds are android.yml.
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [ci, create-release]
+    permissions:
+      # Uploads the signed APK + AAB into the draft release.
+      contents: write
+    uses: ./.github/workflows/android-build.yml
+    with:
+      signed-release: true
+      release-id: ${{ needs.create-release.outputs.release_id }}
+    # The called job runs in the `release` environment, whose ANDROID_* secrets take precedence;
+    # inherit only matters if they were left at repository level.
+    secrets: inherit
 
   publish-updater-manifest:
     # Default success() semantics: runs only when every platform build succeeded, so a failed

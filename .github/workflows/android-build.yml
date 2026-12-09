@@ -1,0 +1,253 @@
+name: Android build
+
+# Reusable Android build (APK + AAB), shared by release.yml (signed, into the draft release) and
+# android.yml (manual test builds with no production secret). tauri-action's Android support is
+# weak, so this drives the raw CLI.
+#
+# Modes, picked by the `signed-release` input:
+#   * true  -> release tag only. Runs in the `release` environment (which holds the ANDROID_*
+#              signing secrets), checks the tag against tauri.conf.json, sets versionCode from
+#              the tag, builds a signed release APK + AAB and uploads both to `release-id`.
+#   * false -> debug APK (debug-signed by Gradle's debug keystore) uploaded as a workflow
+#              artifact. The Gradle guard in gen/android/app/build.gradle.kts refuses release
+#              packaging without keystore.properties, and test builds must not read the upload
+#              key, so they build the debug variant instead.
+#
+# Both modes check 16 KB page alignment (scripts/check-android-16kb-alignment.sh) before upload.
+#
+# Permissions come from the caller: release.yml grants contents: write for the asset upload.
+# Third-party actions are pinned to full commit SHAs; the comment names the tag. Keep them, the
+# Rust toolchain and the NDK version in step with release.yml / ci.yml.
+
+on:
+  workflow_call:
+    inputs:
+      signed-release:
+        description: Build the signed release APK + AAB and upload them to the draft release.
+        type: boolean
+        default: false
+      release-id:
+        description: Draft release to upload into (required when signed-release is true).
+        type: string
+        default: ""
+
+env:
+  ANDROID_NDK_VERSION: "28.2.13676358"
+  # AGP 8.11's default build-tools; also supplies zipalign for the 16 KB check.
+  ANDROID_BUILD_TOOLS_VERSION: "35.0.0"
+  TAURI_CONFIG_PATH: crates/syllepsis-tauri/tauri.conf.json
+  ANDROID_OUTPUTS_DIRECTORY: crates/syllepsis-tauri/gen/android/app/build/outputs
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    # Only the signed mode enters `release` (the empty name means no environment, no secrets).
+    environment: ${{ inputs.signed-release && 'release' || '' }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      # Signed builds read the upload key, so they must come from a release tag (the `release`
+      # environment's tag rule enforces this too) and that tag must match tauri.conf.json.
+      - name: Resolve version and versionCode
+        id: version
+        env:
+          SIGNED_RELEASE: ${{ inputs.signed-release }}
+          RELEASE_ID: ${{ inputs.release-id }}
+          PUSHED_REF: ${{ github.ref }}
+          PUSHED_REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [ "$SIGNED_RELEASE" = "true" ]; then
+            if [[ "$PUSHED_REF" != refs/tags/v* ]]; then
+              echo "::error::Signed Android builds run only on release tags (got $PUSHED_REF)"
+              exit 1
+            fi
+            if [ -z "$RELEASE_ID" ]; then
+              echo "::error::signed-release needs a release-id to upload into"
+              exit 1
+            fi
+            scripts/check-release-tag-version.sh "$PUSHED_REF_NAME" "$TAURI_CONFIG_PATH"
+            release_tag="$PUSHED_REF_NAME"
+          else
+            # Test builds are not tagged; use the configured version so the code is realistic.
+            release_tag="v$(jq -r '.version' "$TAURI_CONFIG_PATH")"
+          fi
+          version_code="$(scripts/android-version-code.sh "$release_tag")"
+          echo "Android version ${release_tag#v}, versionCode $version_code"
+          echo "version=${release_tag#v}" >> "$GITHUB_OUTPUT"
+          echo "version_code=$version_code" >> "$GITHUB_OUTPUT"
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3.2.2
+
+      - name: Install NDK and build-tools
+        run: |
+          set -euo pipefail
+          sdkmanager "ndk;$ANDROID_NDK_VERSION" "build-tools;$ANDROID_BUILD_TOOLS_VERSION"
+          ndk_home="$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION"
+          test -d "$ndk_home"
+          # setup-android exports ANDROID_HOME but no NDK path. tauri-cli reads NDK_HOME; the
+          # 16 KB check script reads ANDROID_NDK_HOME.
+          {
+            echo "NDK_HOME=$ndk_home"
+            echo "ANDROID_NDK_HOME=$ndk_home"
+            echo "ANDROID_NDK_ROOT=$ndk_home"
+            echo "ZIPALIGN=$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS_VERSION/zipalign"
+          } >> "$GITHUB_ENV"
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          # Keep in step with release.yml and ci.yml (no rust-toolchain.toml in the repo).
+          toolchain: "1.94.1"
+          targets: aarch64-linux-android,wasm32-wasip1
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: |
+            .
+            plugins/pdf-import
+            plugins/syntax-highlight
+          key: android
+
+      - name: Set up Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      # WASM plugins are not built by beforeBuildCommand; tauri.conf bundles plugins/dist.
+      - name: Build WASM plugins
+        run: ./plugins/build.sh
+
+      - name: Install frontend dependencies
+        run: npm --prefix frontend ci
+
+      - name: Install Tauri CLI
+        uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2.90.16
+        with:
+          tool: tauri-cli
+
+      # Decode the upload keystore and write the gitignored keystore.properties gen/android reads.
+      - name: Configure signing
+        if: inputs.signed-release
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          for secret_name in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            if [ -z "${!secret_name:-}" ]; then
+              echo "::error::$secret_name is not set in the release environment (see docs/android.md)"
+              exit 1
+            fi
+          done
+          keystore="$RUNNER_TEMP/upload.jks"
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$keystore"
+          {
+            echo "storeFile=$keystore"
+            echo "storePassword=$ANDROID_KEYSTORE_PASSWORD"
+            echo "keyAlias=$ANDROID_KEY_ALIAS"
+            echo "keyPassword=$ANDROID_KEY_PASSWORD"
+          } > crates/syllepsis-tauri/gen/android/keystore.properties
+
+      # The android overlay config drops model prep + the bundled-models resource so the APK
+      # stays small (no `onnx` on Android, see docs/android.md). The inline config sets the
+      # tag-derived versionCode; later --config values win.
+      - name: Build signed release APK + AAB
+        if: inputs.signed-release
+        working-directory: crates/syllepsis-tauri
+        env:
+          VERSION_CODE_CONFIG: '{"bundle":{"android":{"versionCode":${{ steps.version.outputs.version_code }}}}}'
+        run: >-
+          cargo tauri android build --apk --aab --target aarch64
+          --config tauri.android.conf.json --config "$VERSION_CODE_CONFIG"
+
+      - name: Build debug APK (test build)
+        if: ${{ !inputs.signed-release }}
+        working-directory: crates/syllepsis-tauri
+        env:
+          VERSION_CODE_CONFIG: '{"bundle":{"android":{"versionCode":${{ steps.version.outputs.version_code }}}}}'
+        run: >-
+          cargo tauri android build --debug --apk --target aarch64
+          --config tauri.android.conf.json --config "$VERSION_CODE_CONFIG"
+
+      # Give the outputs release-style names (Gradle's are app-universal-<variant>.*);
+      # website-downloads.mjs picks the release's .apk for the download page.
+      - name: Collect artifacts
+        env:
+          ANDROID_VERSION: ${{ steps.version.outputs.version }}
+          BUILD_VARIANT: ${{ inputs.signed-release && 'release' || 'debug' }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist-android
+          name_suffix=""
+          [ "$BUILD_VARIANT" = "debug" ] && name_suffix="_debug"
+          collected_count=0
+          while IFS= read -r built_file; do
+            extension="${built_file##*.}"
+            cp "$built_file" "dist-android/Syllepsis_${ANDROID_VERSION}_android_arm64${name_suffix}.${extension}"
+            collected_count=$((collected_count + 1))
+          done < <(find "$ANDROID_OUTPUTS_DIRECTORY" -type f \( -name "*-$BUILD_VARIANT.apk" -o -name "*-$BUILD_VARIANT.aab" \))
+          expected_count=1
+          [ "$BUILD_VARIANT" = "release" ] && expected_count=2
+          if [ "$collected_count" -ne "$expected_count" ]; then
+            echo "::error::Expected $expected_count $BUILD_VARIANT output(s), found $collected_count"
+            find "$ANDROID_OUTPUTS_DIRECTORY" -type f
+            exit 1
+          fi
+          ls -la dist-android
+
+      - name: Check 16 KB page alignment
+        run: |
+          set -euo pipefail
+          for built_file in dist-android/*; do
+            scripts/check-android-16kb-alignment.sh "$built_file"
+          done
+
+      # Upload by release id, not tag: a draft is not reachable through the tag endpoint, and a
+      # re-run of release.yml can leave two drafts for one tag. Same-name assets are replaced so
+      # a job re-run succeeds.
+      - name: Upload to draft release
+        if: inputs.signed-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_ID: ${{ inputs.release-id }}
+        run: |
+          set -euo pipefail
+          for built_file in dist-android/*; do
+            asset_name="$(basename "$built_file")"
+            existing_asset_ids="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID/assets" \
+              --jq ".[] | select(.name == \"$asset_name\") | .id")"
+            for existing_asset_id in $existing_asset_ids; do
+              gh api --method DELETE "repos/$GITHUB_REPOSITORY/releases/assets/$existing_asset_id"
+            done
+            gh api --method POST \
+              -H "Content-Type: application/octet-stream" \
+              "https://uploads.github.com/repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID/assets?name=$asset_name" \
+              --input "$built_file" --jq '.browser_download_url'
+          done
+
+      - name: Upload as workflow artifact
+        if: ${{ !inputs.signed-release }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: android-debug-apk
+          path: dist-android/**
+          if-no-files-found: error
+          # Debug APKs keep native debug symbols (hundreds of MB); keep them only briefly.
+          retention-days: 7
+
+  # ── iOS (deferred — no Apple developer account yet). Extension point: a sibling job here
+  # on macos-15 with targets aarch64-apple-ios,wasm32-wasip1, an Apple-certificate import step
+  # gated like release.yml's, then `cargo tauri ios build --config tauri.ios.conf.json`.
