@@ -7,7 +7,8 @@ import { useEffect } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Editor } from './Editor';
 import { useStore } from '../lib/store';
-import type { NoteDto } from '../types';
+import type { BookInfo, NoteDto } from '../types';
+import { useBookOrderStore } from '../lib/bookOrderStore';
 import { deferred, installLocalStorageStub, unlockedNote } from './editorTestFixtures';
 import { SECONDARY_LOAD_DELAY_AFTER_BODY_PAINT_MS } from './useDeferredNoteSecondaryLoads';
 
@@ -52,7 +53,7 @@ vi.mock('../components/MarkdownRenderer', () => ({
   },
 }));
 
-const SECONDARY_CALLS = ['noteNeighbors', 'listCommentary', 'noteSyncActivity'];
+const SECONDARY_CALLS = ['bookOrder', 'listCommentary', 'noteSyncActivity'];
 
 const secondaryCalls = () => calls.filter((call) => SECONDARY_CALLS.includes(call));
 
@@ -68,7 +69,8 @@ describe('Editor deferred secondary loads', () => {
     installLocalStorageStub();
     vi.clearAllMocks();
     calls.length = 0;
-    useStore.setState({ pluginsLoaded: true, editorFocusMode: false });
+    useStore.setState({ pluginsLoaded: true, editorFocusMode: false, book: { path: '/books/open' } as BookInfo });
+    useBookOrderStore.setState({ bookPath: null, order: null, orderStructureRevision: -1, structureRevision: 0 });
   });
 
   it('fires no secondary call before get_note resolves, then runs them one by one', async () => {

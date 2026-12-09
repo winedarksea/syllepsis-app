@@ -36,6 +36,7 @@ import { useConfirmDialogStore } from './lib/confirmDialogStore';
 import { useNotesChangedExternally } from './lib/useNotesChangedExternally';
 import { useGitExclusionRefreshFailed } from './lib/useGitExclusionRefreshFailed';
 import { refreshSidebarSummary, shouldRefreshSidebarOnViewChange } from './lib/sidebarRefresh';
+import { noteStructureMayHaveChanged } from './lib/bookOrderStore';
 import type { ClassificationKind, ObjectType } from './types';
 
 const DESKTOP_SIDEBAR_QUERY = '(width > 900px)';
@@ -84,7 +85,12 @@ export function Workspace() {
   useEffect(() => {
     const previousView = previousViewRef.current;
     previousViewRef.current = view;
-    if (shouldRefreshSidebarOnViewChange(previousView, view)) refreshSidebarSummary();
+    if (shouldRefreshSidebarOnViewChange(previousView, view)) {
+      refreshSidebarSummary();
+      // A view that may have written (placed, merged, trashed, restored, imported notes) may have
+      // changed the book order. The editor reports its own order-changing saves.
+      if (previousView !== 'editor') noteStructureMayHaveChanged();
+    }
   }, [view]);
 
   // An import, create or sync pass saved, but the git exclusion did not follow: say so.
@@ -97,6 +103,7 @@ export function Workspace() {
   const [externalChangeRevision, setExternalChangeRevision] = useState(0);
   useNotesChangedExternally(() => {
     setExternalChangeRevision((revision) => revision + 1);
+    noteStructureMayHaveChanged();
     refreshSidebarSummary();
   });
 

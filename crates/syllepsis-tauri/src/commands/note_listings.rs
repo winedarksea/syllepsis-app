@@ -16,3 +16,13 @@ pub async fn list_note_titles(app_handle: AppHandle) -> Result<Vec<app::NoteTitl
     })
     .await
 }
+
+/// The book's notes in Book View order (id, title, summary line) for Prev/Next. The frontend
+/// caches it and fetches it off the note-switch path.
+#[tauri::command]
+pub async fn book_order(app_handle: AppHandle) -> Result<Vec<app::NoteNeighborSummary>, String> {
+    with_book_on_worker(app_handle, |_, _, book| {
+        app::book_order(book).map_err(|e| e.to_string())
+    })
+    .await
+}

@@ -8,7 +8,7 @@ function heading(text: string, category: string, level = 2): RenderItem {
 
 function note(id: string, join: PriorKind = 'new_paragraph'): RenderItem {
   return {
-    kind: 'note', id, summary: '', body: id, join,
+    kind: 'note', id, title: id, summary: '', body: id, join,
     list_depth: 0, indented: false, numbered: false, pin_locked: false,
   };
 }

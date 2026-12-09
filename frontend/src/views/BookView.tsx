@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { save as saveDialog, open as openDialog } from '@tauri-apps/plugin-dialog';
 import { api } from '../lib/api';
 import { useStore } from '../lib/store';
+import { seedBookOrderFromBookView, useBookOrderStore } from '../lib/bookOrderStore';
 import { PageHeader } from '../components/PageHeader';
 import { usePlatformBooksFolder } from '../lib/platformBooksFolder';
 import type { PublishReport, RenderItem } from '../types';
@@ -44,8 +45,13 @@ export function BookView() {
   }, [setActiveCategory, setView]);
 
   useEffect(() => {
+    const readAtStructureRevision = useBookOrderStore.getState().structureRevision;
+    const bookPath = useStore.getState().book?.path ?? null;
     api.bookView()
-      .then(setItems)
+      .then((renderItems) => {
+        setItems(renderItems);
+        if (bookPath !== null) seedBookOrderFromBookView(bookPath, renderItems, readAtStructureRevision);
+      })
       .catch((e) => setError(String(e)))
       .finally(() => setLoading(false));
   }, []);

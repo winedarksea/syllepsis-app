@@ -64,7 +64,7 @@ pub use merge_privacy::{
     strictest_privacy_for_merge, MergeInheritedProtection, MergePrivacyWarning, MergedPrivacy,
     MergedPrivacyFlags,
 };
-pub use note_listings::{list_note_titles, NoteTitleEntry};
+pub use note_listings::{book_order, list_note_titles, NoteTitleEntry};
 use note_save::merge_inline_categories;
 pub use note_save::{update_note, update_note_deferring_category_cleanup, NoteSaveOutcome};
 pub use pin_locked_save::refuse_stale_pin_locked_editor_save;

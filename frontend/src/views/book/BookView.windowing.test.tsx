@@ -26,7 +26,7 @@ function stressBook(): RenderItem[] {
     items.push({ kind: 'heading', level: 2, text: `Chapter ${chapter}`, category: `chapter-${chapter}` });
     for (let n = 0; n < NOTES_PER_CHAPTER; n++) {
       items.push({
-        kind: 'note', id: `c${chapter}n${n}`, summary: '', body: `Note ${chapter}.${n}`,
+        kind: 'note', id: `c${chapter}n${n}`, title: '', summary: '', body: `Note ${chapter}.${n}`,
         join: 'new_paragraph', list_depth: 0, indented: false, numbered: false, pin_locked: false,
       });
     }

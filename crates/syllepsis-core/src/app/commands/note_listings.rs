@@ -1,12 +1,14 @@
 //! Light whole-book listings for UI that needs every note's identity but not its body: `@note`
-//! autocomplete and the editor's position picker. `list_notes` sends every body over IPC, which
+//! autocomplete, the editor's position picker, and Prev/Next's book order. `list_notes` sends every body over IPC, which
 //! cost seconds per note open on a low-end phone with a big book.
 
 use serde::{Deserialize, Serialize};
 
+use super::{book_view, NoteNeighborSummary};
 use crate::app::search::category_privacy_flags;
 use crate::error::CoreResult;
 use crate::model::{ClassificationKind, Note, NoteVisibility, PriorEdge};
+use crate::sort::RenderItem;
 use crate::storage::{Book, NoteStore};
 
 /// Longest `body_first_line` sent; the UI shows at most 80 characters of it.
@@ -69,4 +71,29 @@ pub fn list_note_titles(book: &Book) -> CoreResult<Vec<NoteTitleEntry>> {
         .collect();
     notes.sort_by(|a, b| a.title.to_lowercase().cmp(&b.title.to_lowercase()));
     Ok(notes.iter().map(NoteTitleEntry::from_note).collect())
+}
+
+/// The book's notes in Book View order, as Prev/Next needs them: id, title, and the summary's
+/// first line (blank for a PIN-locked note). The frontend caches this and finds neighbours
+/// itself, instead of running the whole `book_view` on every note switch as `note_neighbors` did.
+pub fn book_order(book: &Book) -> CoreResult<Vec<NoteNeighborSummary>> {
+    Ok(book_view(book)?
+        .into_iter()
+        .filter_map(|item| match item {
+            RenderItem::Note(note) => Some(NoteNeighborSummary {
+                id: note.id.to_string(),
+                title: note.title,
+                // Render items already blank a PIN-locked note's summary.
+                summary: note
+                    .summary
+                    .lines()
+                    .next()
+                    .unwrap_or_default()
+                    .chars()
+                    .take(NOTE_TITLE_ENTRY_BODY_LINE_MAX_CHARS)
+                    .collect(),
+            }),
+            RenderItem::Heading { .. } => None,
+        })
+        .collect())
 }

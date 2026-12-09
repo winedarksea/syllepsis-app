@@ -45,6 +45,8 @@ pub enum RenderItem {
 #[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct RenderedNote {
     pub id: NoteId,
+    /// Never encrypted, so kept for PIN-locked notes too. Lets Book View seed Prev/Next's order.
+    pub title: String,
     pub summary: String,
     pub body: String,
     /// How this note joins its prior.
@@ -189,6 +191,7 @@ fn rendered_note(node: &NoteNode, list_depth: u16) -> RenderedNote {
     let pin_locked = node.note.is_pin_locked();
     RenderedNote {
         id: node.note.id.clone(),
+        title: node.note.title.clone(),
         summary: if pin_locked {
             String::new()
         } else {

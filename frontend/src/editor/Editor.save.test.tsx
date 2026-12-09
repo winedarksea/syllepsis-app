@@ -5,7 +5,8 @@ import { createRef, type MutableRefObject } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Editor, type EditorBookSwitchHandle } from './Editor';
 import { useStore } from '../lib/store';
-import type { NoteDto, NoteNeighbors, TableData } from '../types';
+import type { BookInfo, NoteDto, NoteNeighbors, TableData } from '../types';
+import { useBookOrderStore } from '../lib/bookOrderStore';
 import { StaleTableDataError } from '../lib/tableDataSaveErrors';
 import { deferred, installLocalStorageStub, unlockedNote } from './editorTestFixtures';
 
@@ -276,7 +277,17 @@ describe('Editor actions abort after a failed save', () => {
   });
 
   it('Next does not switch notes when the save fails', async () => {
-    mocks.noteNeighbors.mockResolvedValue({ previous: null, next: { ...MERGE_SOURCE } as unknown as NoteNeighbors['next'] });
+    // Prev/Next read the cached book order: this note, then the merge source.
+    useStore.setState({ book: { path: '/books/open' } as BookInfo });
+    useBookOrderStore.setState({
+      bookPath: '/books/open',
+      order: [
+        { id: unlockedNote().id, title: unlockedNote().title, summary: '' },
+        { id: MERGE_SOURCE.id, title: MERGE_SOURCE.title, summary: '' },
+      ],
+      orderStructureRevision: 0,
+      structureRevision: 0,
+    });
     const textarea = await renderSourceNote();
     mocks.updateNote.mockRejectedValueOnce(new Error('disk full'));
     fireEvent.change(textarea, { target: { value: 'unsaved words' } });

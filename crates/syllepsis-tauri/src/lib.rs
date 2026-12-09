@@ -25,9 +25,9 @@ pub mod state;
 use commands::{
     book::*, categories::*, cloud_llm::*, commentary::*, config::*, diagnostics::*,
     duplicate_review::*, export::*, image_import::*, lifecycle::*, llm::*, local_ai::*, merge::*,
-    merge_unify_llm::*, note_listings::*, notes::*, pack::*, pinlock::*, placement::*, platform_books_folder::*,
-    plugins::*, publish::*, search::*, serve::*, spatial::*, style_cards::*, sync::*,
-    table_data::*, text_import::*, text_import_llm::*,
+    merge_unify_llm::*, note_listings::*, notes::*, pack::*, pinlock::*, placement::*,
+    platform_books_folder::*, plugins::*, publish::*, search::*, serve::*, spatial::*,
+    style_cards::*, sync::*, table_data::*, text_import::*, text_import_llm::*,
 };
 use state::AppState;
 use tauri::{Emitter, Manager};
@@ -229,6 +229,7 @@ pub fn run() {
             note_neighbors,
             list_notes,
             list_note_titles,
+            book_order,
             note_load_issues,
             create_note,
             update_note,

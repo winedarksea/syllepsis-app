@@ -76,6 +76,10 @@ import { requestConfirmation } from '../lib/confirmDialogStore';
 import { markNoteBodyVisible } from '../lib/ipcTiming';
 import { SECONDARY_LOAD_PRIORITY, useDeferredNoteSecondaryLoads } from './useDeferredNoteSecondaryLoads';
 import { useLazyNoteTitles } from './useLazyNoteTitles';
+import {
+  bookOrderIsFresh, neighborsInBookOrder, noteStructureMayHaveChanged, recordSavedNoteInBookOrder,
+  refreshBookOrder, useBookOrderStore,
+} from '../lib/bookOrderStore';
 import './Editor.css';
 import './EditorLayout.css';
 
@@ -171,7 +175,6 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
   const [splitPlacementWarnings, setSplitPlacementWarnings] = useState<string[]>([]);
   const [noteActivity, setNoteActivity] = useState<NoteSyncActivity | null>(null);
   const [imageData, setImageData] = useState<string | null>(null);
-  const [neighbors, setNeighbors] = useState<NoteNeighbors>(NO_NEIGHBORS);
   const [charCount, setCharCount] = useState<number | null>(null);
   const [findOpen, setFindOpen] = useState(false);
   const [findPattern, setFindPattern] = useState('');
@@ -311,9 +314,6 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
   useEffect(() => {
     if (!secondaryLoadQueue) return;
     const cancelLoads = [
-      secondaryLoadQueue.enqueue(SECONDARY_LOAD_PRIORITY.noteNeighbors, () => api.noteNeighbors(noteId)
-        .then(setNeighbors)
-        .catch(() => setNeighbors(NO_NEIGHBORS))),
       secondaryLoadQueue.enqueue(SECONDARY_LOAD_PRIORITY.commentaryCount, () => api.listCommentary(noteId)
         .then((items) => setCommentaryCount(items.length))
         .catch(() => setCommentaryCount(0))),
@@ -323,6 +323,20 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
     ];
     return () => cancelLoads.forEach((cancelLoad) => cancelLoad());
   }, [noteId, secondaryLoadQueue]);
+
+  // Prev/Next come from the cached book order. A stale order keeps serving (it is almost always
+  // still right) while a fresh one is read off the switch path.
+  const bookPath = useStore((state) => state.book?.path ?? null);
+  const bookOrder = useBookOrderStore((state) => (state.bookPath === bookPath ? state.order : null));
+  const bookOrderFresh = useBookOrderStore((state) => bookOrderIsFresh(state, bookPath));
+  const neighbors = useMemo<NoteNeighbors>(
+    () => (bookOrder ? neighborsInBookOrder(bookOrder, noteId) : NO_NEIGHBORS),
+    [bookOrder, noteId],
+  );
+  useEffect(() => {
+    if (!secondaryLoadQueue || bookOrderFresh || bookPath === null) return;
+    return secondaryLoadQueue.enqueue(SECONDARY_LOAD_PRIORITY.bookOrder, () => refreshBookOrder(bookPath));
+  }, [bookOrderFresh, bookPath, secondaryLoadQueue]);
 
   useEffect(() => {
     if (!commentaryFocusId) return;
@@ -531,6 +545,7 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
           summary: summaryAtSnapshot,
           body: '',
         });
+        recordSavedNoteInBookOrder(noteAtSnapshot, updated);
         noteRef.current = updated;
         setNote(updated);
       } else if (drawingSvgExport) {
@@ -552,6 +567,7 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
           summary: summaryAtSnapshot,
           baseline_body: bodyAsStoredOnDisk(latestNote.body),
         });
+        recordSavedNoteInBookOrder(noteAtSnapshot, metaUpdated);
         noteRef.current = metaUpdated;
         setNote(metaUpdated);
         setBody(metaUpdated.body);
@@ -573,6 +589,7 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
           // dropped), while the note it returns from a save still carries the body as sent.
           baseline_body: bodyAsStoredOnDisk(noteAtSnapshot.body),
         });
+        recordSavedNoteInBookOrder(noteAtSnapshot, updated);
         // Only a real difference (beyond that newline) means core merged a concurrent change.
         const backendMergedBody = !isNoteLocked
           && bodyAsStoredOnDisk(updated.body) !== bodyAsStoredOnDisk(nextBody);
@@ -931,6 +948,7 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
       } else {
         await api.requestDeletion(noteId);
       }
+      noteStructureMayHaveChanged();
       closeEditor();
     } catch (e) {
       setError(String(e));
@@ -1097,6 +1115,8 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
     setReloadKey((key) => key + 1);
     markNoteClean();
     setMode('read');
+    // Merged sources leave the book order.
+    noteStructureMayHaveChanged();
     api.allCategories().then(setCategories).catch(() => {});
   }, [applyCurrentBody, markNoteClean, setCategories]);
 
@@ -1126,7 +1146,8 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
       markNoteClean();
       setMode('read');
       setSplitPlacementWarnings(result.placement_warnings ?? []);
-      api.noteNeighbors(note.id).then(setNeighbors).catch(() => {});
+      // The second half is placed after the first, so the cached order (and Next) is stale.
+      noteStructureMayHaveChanged();
       return null;
     } catch (splitError) {
       // Core may have changed the note before failing; show what is on disk now so neither a
@@ -1143,6 +1164,7 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
     setError(null);
     try {
       const forked = await api.forkNote(note.id);
+      noteStructureMayHaveChanged();
       openEditor(forked.id, 'edit');
     } catch (error) {
       setError(String(error));
@@ -1166,6 +1188,7 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
   }, []);
   const handlePersistedPlacement = useCallback((placement: PersistedPlacement) => {
     setNote((current) => (current ? applyPersistedPlacement(current, placement) : current));
+    noteStructureMayHaveChanged();
   }, []);
 
   const handleCommentaryApplied = useCallback((updated: NoteDto) => {

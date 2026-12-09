@@ -1,6 +1,7 @@
 //! Bodyless listings: same notes and order as `list_notes`, nothing that leaks a locked body.
 
 use super::*;
+use crate::model::PriorKind;
 
 #[test]
 fn list_note_titles_matches_list_notes_order_and_carries_the_first_body_line() {
@@ -14,10 +15,59 @@ fn list_note_titles_matches_list_notes_order_and_carries_the_first_body_line() {
     update_note(&book, trashed).unwrap();
 
     let titles = list_note_titles(&book).unwrap();
-    let full: Vec<String> = list_notes(&book).unwrap().into_iter().map(|n| n.id).collect();
+    let full: Vec<String> = list_notes(&book)
+        .unwrap()
+        .into_iter()
+        .map(|n| n.id)
+        .collect();
 
     let ids: Vec<String> = titles.iter().map(|entry| entry.id.clone()).collect();
     assert_eq!(ids, full);
     assert_eq!(titles[0].id, alpha.id);
     assert_eq!(titles[1].body_first_line, "first real line");
+}
+
+#[test]
+fn book_order_matches_book_view_order_and_neighbors() {
+    let (_dir, book) = book();
+    create_category(&book, Category::new("chapter")).unwrap();
+    let mut first = create_note(&book, ObjectType::Note, "Opening", None).unwrap();
+    first.prior = Some(PriorEdge::starts_category("chapter"));
+    first.summary = "line one\nline two".into();
+    let first = update_note(&book, first).unwrap();
+    let mut second = create_note(&book, ObjectType::Note, "Middle", None).unwrap();
+    second.prior = Some(PriorEdge::follows(
+        NoteId::parse(&first.id).unwrap(),
+        PriorKind::NewParagraph,
+    ));
+    let second = update_note(&book, second).unwrap();
+    let mut third = create_note(&book, ObjectType::Note, "Close", None).unwrap();
+    third.prior = Some(PriorEdge::follows(
+        NoteId::parse(&second.id).unwrap(),
+        PriorKind::NewParagraph,
+    ));
+    let third = update_note(&book, third).unwrap();
+    create_note(&book, ObjectType::Note, "Unsorted", None).unwrap();
+
+    let order = book_order(&book).unwrap();
+    let book_view_ids: Vec<String> = book_view(&book)
+        .unwrap()
+        .into_iter()
+        .filter_map(|item| match item {
+            RenderItem::Note(note) => Some(note.id.to_string()),
+            RenderItem::Heading { .. } => None,
+        })
+        .collect();
+
+    let order_ids: Vec<String> = order.iter().map(|entry| entry.id.clone()).collect();
+    assert_eq!(order_ids, book_view_ids);
+    assert_eq!(
+        order_ids,
+        vec![first.id.clone(), second.id.clone(), third.id.clone()]
+    );
+    assert_eq!(order[0].title, "Opening");
+    assert_eq!(order[0].summary, "line one");
+    let neighbors = note_neighbors(&book, &second.id).unwrap();
+    assert_eq!(neighbors.previous.unwrap().id, order[0].id);
+    assert_eq!(neighbors.next.unwrap().id, order[2].id);
 }

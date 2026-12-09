@@ -5,7 +5,11 @@ import type { PriorKind } from "./PriorKind";
 /**
  * A note positioned in the book, with the layout hints the UI needs.
  */
-export type RenderedNote = { id: NoteId, summary: string, body: string, 
+export type RenderedNote = { id: NoteId, 
+/**
+ * Never encrypted, so kept for PIN-locked notes too. Lets Book View seed Prev/Next's order.
+ */
+title: string, summary: string, body: string, 
 /**
  * How this note joins its prior.
  */

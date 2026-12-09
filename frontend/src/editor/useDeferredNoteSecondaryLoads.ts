@@ -10,7 +10,7 @@ export const SECONDARY_LOAD_DELAY_AFTER_BODY_PAINT_MS = 150;
 
 /** Lower runs first among loads waiting at the same time. */
 export const SECONDARY_LOAD_PRIORITY = {
-  noteNeighbors: 0,
+  bookOrder: 0,
   commentaryCount: 1,
   syncActivity: 2,
   relatedNotes: 3,
