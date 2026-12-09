@@ -34,7 +34,8 @@ const LEGACY_SYNC_PROVIDERS: &[&str] = &["google_drive", "dropbox", "onedrive"];
 const LEGACY_LLM_PROVIDERS: &[&str] = &["anthropic", "openai_compatible"];
 
 /// OAuth tokens for one managed-sync provider.
-#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+// Debug is hand-written to redact the secret (secrets_redacted_debug.rs).
+#[derive(Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SyncTokens {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub access_token: Option<String>,
@@ -43,7 +44,8 @@ pub struct SyncTokens {
 }
 
 /// API credentials for one cloud-LLM provider.
-#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+// Debug is hand-written to redact the secret (secrets_redacted_debug.rs).
+#[derive(Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LlmSecret {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub api_key: Option<String>,
@@ -55,7 +57,8 @@ pub struct LlmSecret {
 /// device"). OS-keychain protected like everything else in the vault; `key_id` lets
 /// `unlock_book_with_device_credential` detect a stale entry (the book's PIN was changed/removed
 /// since) before handing back a key that no longer matches the book's keycheck.
-#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+// Debug is hand-written to redact the secret (secrets_redacted_debug.rs).
+#[derive(Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StoredBookKey {
     /// Base64 32-byte key.
     pub key_b64: String,
@@ -243,9 +246,7 @@ fn read_legacy_item_or_record_unreadable(
     match store.get_legacy(service, account) {
         Ok(value) => trimmed(value),
         Err(error) => {
-            eprintln!(
-                "secrets: skipping unreadable legacy keychain item {service}/{account}: {error}"
-            );
+            tracing::warn!(service, account, %error, "secrets: skipping unreadable legacy keychain item");
             unreadable_legacy_items.push((service.to_string(), account.to_string()));
             None
         }
@@ -348,8 +349,11 @@ fn delete_migrated_legacy(
             continue;
         }
         if let Err(error) = store.delete_legacy(service, &account) {
-            eprintln!(
-                "secrets: could not delete migrated legacy keychain item {service}/{account}: {error}"
+            tracing::warn!(
+                service,
+                account = %account,
+                %error,
+                "secrets: could not delete migrated legacy keychain item"
             );
         }
     }

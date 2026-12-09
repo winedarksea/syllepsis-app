@@ -216,7 +216,7 @@ impl ImageSourceResolver {
             }),
             Err(error) => {
                 if error.kind() != std::io::ErrorKind::NotFound {
-                    tracing::warn!(note = %note.id, error = %error, "cannot read image asset");
+                    tracing::warn!(note = %crate::log_redaction::loggable(&note.id), error = %crate::log_redaction::loggable(&error), "cannot read image asset");
                 }
                 unavailable()
             }

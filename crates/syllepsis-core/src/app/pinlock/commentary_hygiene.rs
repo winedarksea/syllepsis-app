@@ -108,7 +108,7 @@ pub(super) fn restore_sealed_commentary(
             .save_commentary_note(sealed)
             .and_then(|()| reseed_locked_crdt_sidecar(book, &sealed.id, &sealed.body));
         if let Err(error) = restored {
-            tracing::error!(commentary = %sealed.id, %error, "re-sealing commentary failed");
+            tracing::error!(commentary = %crate::log_redaction::loggable(&sealed.id), error = %crate::log_redaction::loggable(&error), "re-sealing commentary failed");
             first_failure.get_or_insert(error);
         }
     }

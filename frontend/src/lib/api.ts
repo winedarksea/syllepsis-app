@@ -59,6 +59,8 @@ async function invokeConfigUpdate(command: string, args: Record<string, unknown>
 
 export const api = {
   getBuildInfo: () => invoke<BuildInfo>('get_build_info'),
+  /** Zips the app's log files to `path`; resolves to the number of files included. */
+  exportLogs: (path: string) => invoke<number>('export_logs', { path }),
 
   // Book config / settings. Updaters replace a whole sub-config — always pass the complete
   // object read from getBookConfig (omitted fields fall back to serde defaults, not disk values) —

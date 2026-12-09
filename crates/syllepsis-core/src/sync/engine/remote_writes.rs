@@ -126,7 +126,7 @@ impl SyncEngine {
                 Ok(Some(PendingSyncMark::new(rel, bytes, receipt)))
             }
             PutOutcome::RemoteChangedSinceListing => {
-                tracing::info!(path = rel, "remote changed since listing; put refused");
+                tracing::info!(path = %crate::log_redaction::loggable(rel), "remote changed since listing; put refused");
                 Ok(None)
             }
         }
@@ -154,7 +154,7 @@ impl SyncEngine {
                 Ok(RemoteWriteOutcome::Written)
             }
             DeleteOutcome::RemoteChangedSinceListing => {
-                tracing::info!(path = rel, "remote changed since listing; delete refused");
+                tracing::info!(path = %crate::log_redaction::loggable(rel), "remote changed since listing; delete refused");
                 Ok(RemoteWriteOutcome::RemoteChangedSinceListing)
             }
         }

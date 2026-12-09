@@ -33,7 +33,7 @@ pub struct DeferredSyncPath {
 
 impl SyncReport {
     pub(super) fn defer(&mut self, path: &str, reason: DeferralReason) {
-        tracing::info!(path, ?reason, "sync deferred a path to the next pass");
+        tracing::info!(path = %crate::log_redaction::loggable(path), ?reason, "sync deferred a path to the next pass");
         self.deferred.push(DeferredSyncPath {
             path: path.to_string(),
             reason,

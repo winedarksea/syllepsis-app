@@ -199,7 +199,7 @@ fn comparable_passages(
                     .is_some();
             if !fits {
                 tracing::warn!(
-                    note = %note.id,
+                    note = %crate::log_redaction::loggable(&note.id),
                     byte_start = passage.byte_start,
                     byte_end = passage.byte_end,
                     "overlap: dropping a passage whose range does not fit the note body"

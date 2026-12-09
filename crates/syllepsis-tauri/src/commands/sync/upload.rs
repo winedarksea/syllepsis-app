@@ -257,7 +257,7 @@ fn log_paths_needing_another_pass(provider: &str, report: &SyncReport) {
     for deferred in &report.deferred {
         tracing::info!(
             provider,
-            path = %deferred.path,
+            path = %syllepsis_core::log_redaction::loggable(&deferred.path),
             reason = ?deferred.reason,
             "cloud sync left a path for the next pass"
         );
@@ -265,7 +265,7 @@ fn log_paths_needing_another_pass(provider: &str, report: &SyncReport) {
     for path in &report.persistently_deferred {
         tracing::warn!(
             provider,
-            path = %path,
+            path = %syllepsis_core::log_redaction::loggable(path),
             "cloud sync has deferred this path pass after pass"
         );
     }

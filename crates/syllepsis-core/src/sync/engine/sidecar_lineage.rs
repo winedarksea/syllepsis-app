@@ -111,8 +111,8 @@ impl SyncEngine {
         }
         let kept_at = move_to_sync_trash(&self.book_root, sidecar_full, sidecar_rel, Utc::now())?;
         tracing::warn!(
-            sidecar = sidecar_rel,
-            kept_at = %kept_at.display(),
+            sidecar = %crate::log_redaction::loggable(sidecar_rel),
+            kept_at = %crate::log_redaction::loggable(kept_at.display()),
             "unreadable CRDT sidecar moved to the sync trash before being replaced"
         );
         Ok(())
@@ -248,12 +248,12 @@ impl SyncEngine {
                 backend,
             )? {
                 SidecarLineage::AdoptedRemote(document) => {
-                    tracing::info!(note = note_rel, "adopted the remote CRDT sidecar history");
+                    tracing::info!(note = %crate::log_redaction::loggable(note_rel), "adopted the remote CRDT sidecar history");
                     Some(document)
                 }
                 SidecarLineage::LocalBodyRebasedOntoRemote(document) => {
                     tracing::info!(
-                        note = note_rel,
+                        note = %crate::log_redaction::loggable(note_rel),
                         "rebased the local body onto the remote CRDT sidecar history"
                     );
                     Some(document)

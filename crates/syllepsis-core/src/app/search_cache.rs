@@ -202,7 +202,7 @@ impl SearchCorpusCache {
             if ulid::Ulid::from_string(&note_ulid).is_ok() {
                 state.pending_note_ulids.insert(note_ulid.to_lowercase());
             } else {
-                tracing::warn!(note_ulid = %note_ulid, "search cache: not a ulid, rebuilding all");
+                tracing::warn!(note_ulid = %crate::log_redaction::loggable(&note_ulid), "search cache: not a ulid, rebuilding all");
                 state.pending_rebuild_all = true;
             }
         }
@@ -349,7 +349,7 @@ fn read_dirty_note(book: &Book, note_id: &NoteId) -> CoreResult<Option<Note>> {
         Ok(note) => Ok(note),
         Err(CoreError::Io(error)) => Err(CoreError::Io(error)),
         Err(error) => {
-            tracing::warn!(note = %note_id, error = %error, "search cache: leaving out unreadable note");
+            tracing::warn!(note = %crate::log_redaction::loggable(&note_id), error = %crate::log_redaction::loggable(&error), "search cache: leaving out unreadable note");
             Ok(None)
         }
     }

@@ -20,6 +20,7 @@ import { SETTING_NUMBER_RANGES } from './settings/settingsNumberRanges';
 import { useBookConfig } from './settings/useBookConfig';
 import type { SaveConfigSection } from './settings/useBookConfig';
 import { ForgetSyncStateButton } from './settings/ForgetSyncStateButton';
+import { ExportLogsButton } from './settings/ExportLogsButton';
 import { PendingMassDeletionRefusalBanner } from './settings/PendingMassDeletionRefusalBanner';
 import { usePendingMassDeletionRefusals } from './settings/usePendingMassDeletionRefusals';
 import {
@@ -307,6 +308,12 @@ export function SettingsView({ launchMode = false }: Props) {
       content: searchApiStatus ? (
         <SearchApiPanel status={searchApiStatus} onChanged={setSearchApiStatus} onError={reportError} />
       ) : <p className="sv-hint">Loading…</p>,
+    },
+    {
+      id: 'diagnostics',
+      title: 'Diagnostics',
+      summary: 'Export logs for a bug report',
+      content: <ExportLogsButton onError={reportError} />,
     },
     {
       id: 'about',

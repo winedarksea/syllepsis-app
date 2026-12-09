@@ -103,7 +103,7 @@ fn decodable_remote(
         Ok(sidecar) => Some(sidecar),
         Err(error) => {
             if !crate::embeddings::sidecar::is_retired_schema_error(&error) {
-                tracing::warn!(path = remote_path, error = %error, "skipping undecodable remote embedding sidecar");
+                tracing::warn!(path = %crate::log_redaction::loggable(remote_path), error = %crate::log_redaction::loggable(&error), "skipping undecodable remote embedding sidecar");
             }
             None
         }

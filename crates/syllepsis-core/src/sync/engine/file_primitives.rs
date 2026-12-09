@@ -204,7 +204,7 @@ impl SyncEngine {
                     == RemoteWriteOutcome::RemoteChangedSinceListing
             {
                 tracing::warn!(
-                    sidecar,
+                    sidecar = %crate::log_redaction::loggable(&sidecar),
                     "remote sidecar changed since listing; left in place"
                 );
             }

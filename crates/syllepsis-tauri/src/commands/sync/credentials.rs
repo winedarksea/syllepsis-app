@@ -1,6 +1,7 @@
 //! Cloud credentials: vault reads/writes, access-token refresh, and the process cache.
 
 use super::*;
+use crate::secrets_redacted_debug::{redacted_secret, REDACTED_SECRET_PLACEHOLDER};
 
 /// Persist freshly minted sync tokens into the shared secrets vault under the serializing lock.
 /// The write also refreshes the process cache, so the connect flow's follow-up reads never prompt.
@@ -14,7 +15,8 @@ pub(super) fn write_sync_tokens_locked(
     vault.write_sync_tokens(&mut store, provider, tokens)
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+// Debug is hand-written below so tokens and the client secret never reach a log line.
+#[derive(Clone, PartialEq, Eq)]
 pub(super) struct CloudCredentials {
     pub(super) client_id: String,
     pub(super) client_secret: Option<String>,
@@ -23,7 +25,7 @@ pub(super) struct CloudCredentials {
     pub(super) refresh_token: Option<String>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub(super) struct CloudAccessToken {
     pub(super) token: String,
     pub(super) expires_at: Option<SystemTime>,
@@ -175,8 +177,67 @@ pub(super) fn remove_cached_sync_credentials(state: &AppState, provider: &str) {
         .remove(provider);
 }
 
+impl std::fmt::Debug for CloudCredentials {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // client_id is public (it ships in the app), so it stays readable.
+        formatter
+            .debug_struct("CloudCredentials")
+            .field("client_id", &self.client_id)
+            .field("client_secret", &redacted_secret(&self.client_secret))
+            .field("access_token", &redacted_secret(&self.access_token))
+            .field("access_token_expires_at", &self.access_token_expires_at)
+            .field("refresh_token", &redacted_secret(&self.refresh_token))
+            .finish()
+    }
+}
+
+impl std::fmt::Debug for CloudAccessToken {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("CloudAccessToken")
+            .field("token", &REDACTED_SECRET_PLACEHOLDER)
+            .field("expires_at", &self.expires_at)
+            .finish()
+    }
+}
+
 fn trimmed_token(token: Option<String>) -> Option<String> {
     token
         .map(|token| token.trim().to_string())
         .filter(|token| !token.is_empty())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const CLIENT_SECRET_VALUE: &str = "client-secret-value-must-not-leak";
+    const ACCESS_TOKEN_VALUE: &str = "access-token-value-must-not-leak";
+    const REFRESH_TOKEN_VALUE: &str = "refresh-token-value-must-not-leak";
+
+    #[test]
+    fn cloud_credentials_debug_redacts_tokens_and_client_secret() {
+        let credentials = CloudCredentials {
+            client_id: "public-client-id".to_string(),
+            client_secret: Some(CLIENT_SECRET_VALUE.to_string()),
+            access_token: Some(ACCESS_TOKEN_VALUE.to_string()),
+            access_token_expires_at: None,
+            refresh_token: Some(REFRESH_TOKEN_VALUE.to_string()),
+        };
+        let access_token = CloudAccessToken {
+            token: ACCESS_TOKEN_VALUE.to_string(),
+            expires_at: None,
+        };
+
+        let debug_output = format!("{credentials:?} {access_token:?}");
+
+        for secret in [CLIENT_SECRET_VALUE, ACCESS_TOKEN_VALUE, REFRESH_TOKEN_VALUE] {
+            assert!(
+                !debug_output.contains(secret),
+                "{secret} leaked: {debug_output}"
+            );
+        }
+        assert!(debug_output.contains("public-client-id"));
+        assert!(debug_output.contains(REDACTED_SECRET_PLACEHOLDER));
+    }
 }

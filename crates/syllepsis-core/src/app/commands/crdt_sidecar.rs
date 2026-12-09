@@ -52,7 +52,7 @@ pub(crate) fn warn_unreadable_crdt_sidecar(
     skipped_step: &str,
 ) {
     tracing::warn!(
-        sidecar = %sidecar_path.display(),
+        sidecar = %crate::log_redaction::loggable(sidecar_path.display()),
         %error,
         "CRDT sidecar is unreadable and was left untouched; {skipped_step}"
     );

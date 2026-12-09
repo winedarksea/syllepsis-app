@@ -174,7 +174,7 @@ async fn run_import_llm_job(
     })
     .await;
     if let Err(error) = result {
-        eprintln!("import LLM job task failed: {error}");
+        tracing::error!(error = %error, "import LLM job task failed");
     }
 }
 

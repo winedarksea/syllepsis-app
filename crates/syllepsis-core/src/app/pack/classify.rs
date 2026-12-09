@@ -213,7 +213,7 @@ pub(super) fn loro_merge_is_possible(
     }
     live_sidecar_shares_history_with_baseline(book, backend.as_ref(), raw_id, baseline)
         .unwrap_or_else(|error| {
-            tracing::warn!(note = raw_id, %error, "cannot compare the sidecar with its pack baseline; Merge not offered");
+            tracing::warn!(note = %crate::log_redaction::loggable(raw_id), error = %crate::log_redaction::loggable(&error), "cannot compare the sidecar with its pack baseline; Merge not offered");
             false
         })
 }

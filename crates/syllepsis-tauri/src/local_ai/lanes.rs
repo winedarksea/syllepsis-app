@@ -228,7 +228,7 @@ fn announce_note_embedded(shared: &Shared, job: &NoteJob) {
         };
         // A panicking listener must not take the embedding lane down with it.
         if catch_unwind(AssertUnwindSafe(|| listener(&event))).is_err() {
-            tracing::error!(note_id = %job.note_id, "note-embedded listener panicked");
+            tracing::error!(note_id = %syllepsis_core::log_redaction::loggable(&job.note_id), "note-embedded listener panicked");
         }
     }
 }

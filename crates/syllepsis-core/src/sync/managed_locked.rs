@@ -373,7 +373,7 @@ impl<S: ManagedObjectStore> ManagedCloudSyncEngine<'_, S> {
                 note,
             })),
             Err(reason) => {
-                tracing::warn!(path = %revision.path, %reason, "skipping unverifiable cloud revision");
+                tracing::warn!(path = %crate::log_redaction::loggable(&revision.path), reason = %crate::log_redaction::loggable(&reason), "skipping unverifiable cloud revision");
                 report
                     .skipped_unverifiable_whole_note_revisions
                     .push(format!("{}: {reason}", revision.path));

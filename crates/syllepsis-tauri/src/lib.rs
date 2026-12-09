@@ -7,21 +7,23 @@ pub mod commands;
 #[cfg(test)]
 pub(crate) mod git_test_support;
 pub mod local_ai;
+pub mod logging;
 // No `onnx` on Android (Cargo.toml target split), so there is no embedding model to provision.
 #[cfg(not(target_os = "android"))]
 mod model_bootstrap;
 pub mod pin_session;
 pub mod search_api_config;
 pub mod secrets;
+mod secrets_redacted_debug;
 pub mod server;
 pub mod state;
 
 use commands::{
-    book::*, categories::*, cloud_llm::*, commentary::*, config::*, duplicate_review::*, export::*,
-    image_import::*, lifecycle::*, llm::*, local_ai::*, merge::*, merge_unify_llm::*, notes::*,
-    pack::*, pinlock::*, placement::*, platform_books_folder::*, plugins::*, publish::*, search::*,
-    serve::*, spatial::*, style_cards::*, sync::*, table_data::*, text_import::*,
-    text_import_llm::*,
+    book::*, categories::*, cloud_llm::*, commentary::*, config::*, diagnostics::*,
+    duplicate_review::*, export::*, image_import::*, lifecycle::*, llm::*, local_ai::*, merge::*,
+    merge_unify_llm::*, notes::*, pack::*, pinlock::*, placement::*, platform_books_folder::*,
+    plugins::*, publish::*, search::*, serve::*, spatial::*, style_cards::*, sync::*,
+    table_data::*, text_import::*, text_import_llm::*,
 };
 use state::AppState;
 use tauri::{Emitter, Manager};
@@ -52,27 +54,6 @@ pub extern "system" fn Java_com_syllepsis_app_MainActivity_nativeInitializeTlsVe
             tracing::error!("initialize Android TLS certificate verifier panicked");
         }
     }
-}
-
-/// Initialize tracing so "fancier" operations (LLM calls, search) log to the console in
-/// `tauri dev`. Defaults to `info` in debug builds and `warn` in release; override with `RUST_LOG`.
-fn init_tracing() {
-    use tracing_subscriber::EnvFilter;
-    let default_level = if cfg!(debug_assertions) {
-        "info"
-    } else {
-        "warn"
-    };
-    let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| {
-        EnvFilter::new(format!(
-            "syllepsis_core={default_level},syllepsis_tauri_lib={default_level}"
-        ))
-    });
-    // `try_init` is idempotent-friendly: ignore the error if a subscriber is already set.
-    let _ = tracing_subscriber::fmt()
-        .with_env_filter(filter)
-        .with_target(true)
-        .try_init();
 }
 
 /// Emitted as `{ book_root, note_id }` after the embedding lane writes a note's sidecar, so views
@@ -108,7 +89,8 @@ fn install_note_embedded_listener(app: &tauri::AppHandle) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    init_tracing();
+    let logging_config = logging::LoggingConfig::default();
+    logging::init_logging(&logging_config);
     let mut builder = tauri::Builder::default()
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_dialog::init())
@@ -136,7 +118,18 @@ pub fn run() {
     builder
         .manage(AppState::default())
         .manage(commands::text_import::ImportDuplicateCheckScope::default())
-        .setup(|app| {
+        .setup(move |app| {
+            // Log files need the app log dir, which only exists once the app is built.
+            match app.path().app_log_dir() {
+                Ok(log_directory) => {
+                    if let Err(error) =
+                        logging::attach_log_directory(&logging_config, &log_directory)
+                    {
+                        tracing::error!(%error, "log files disabled");
+                    }
+                }
+                Err(error) => tracing::error!(%error, "log files disabled: no app log directory"),
+            }
             commands::text_import::install_picked_file_allowlist(app.handle());
             commands::picked_file_localizer::clear_stale_picked_file_copies(app.handle());
             // Discover and load WASM plugins once at startup, then share them as app state.
@@ -197,6 +190,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             // book lifecycle
             get_build_info,
+            // diagnostics
+            export_logs,
             open_book,
             create_book_in_parent,
             platform_books_folder,

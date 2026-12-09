@@ -86,7 +86,7 @@ pub(crate) fn readable_for_listing(
         match unseal_commentary_note(&note, key) {
             Ok(unsealed) => return Ok((unsealed, false)),
             Err(error) => {
-                tracing::warn!(commentary = %note.id, %error, "sealed commentary did not open")
+                tracing::warn!(commentary = %crate::log_redaction::loggable(&note.id), error = %crate::log_redaction::loggable(&error), "sealed commentary did not open")
             }
         }
     }

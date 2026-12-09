@@ -192,7 +192,7 @@ pub(crate) fn resolve_served_note(
         Ok(Some(resolved)) => resolved,
         Ok(None) => return Ok(None),
         Err(CoreError::InvalidBook(reason)) => {
-            tracing::warn!("resolve_served_note: {reason}");
+            tracing::warn!(reason = %crate::log_redaction::loggable(&reason), "resolve_served_note: invalid redirect chain");
             return Ok(None);
         }
         Err(error) => return Err(error),

@@ -32,12 +32,12 @@ impl SyncEngine {
             return Ok(None);
         };
         let bytes = self.provider.get(rel).map_err(|error| {
-            tracing::warn!(path = rel, %error, "cannot read a remote file a sync decision needs");
+            tracing::warn!(path = %crate::log_redaction::loggable(rel), error = %crate::log_redaction::loggable(&error), "cannot read a remote file a sync decision needs");
             DeferralReason::RemoteReadFailed
         })?;
         if &content_revision(&bytes) != listed_revision {
             tracing::info!(
-                path = rel,
+                path = %crate::log_redaction::loggable(rel),
                 "the remote file changed after this pass listed it; leaving it to the next pass"
             );
             // The listing itself may be the stale side (a memoized or index-vouched revision the

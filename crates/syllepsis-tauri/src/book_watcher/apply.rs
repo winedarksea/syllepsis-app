@@ -226,7 +226,7 @@ fn queue_pictures_of_changed_assets_off_lock(
             .local_ai
             .enqueue_note(&book, note_id.to_string(), false)
         {
-            tracing::warn!(error = %error, %note_id, "changed image could not queue embedding");
+            tracing::warn!(error = %syllepsis_core::log_redaction::loggable(&error), note_id = %syllepsis_core::log_redaction::loggable(&note_id), "changed image could not queue embedding");
         }
     }
 }
@@ -255,6 +255,6 @@ fn queue_note_if_stale(state: &AppState, watched_book_root: &Path, note_id: &str
         .local_ai
         .enqueue_note(book, note_id.to_string(), false)
     {
-        tracing::warn!(error = %error, note_id, "external change could not queue embedding");
+        tracing::warn!(error = %syllepsis_core::log_redaction::loggable(&error), note_id = %syllepsis_core::log_redaction::loggable(&note_id), "external change could not queue embedding");
     }
 }

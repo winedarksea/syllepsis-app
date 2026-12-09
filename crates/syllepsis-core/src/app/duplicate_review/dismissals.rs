@@ -101,7 +101,7 @@ pub(super) fn read_all_dismissals(
                 dismissals.insert((lower_ulid.to_string(), higher_ulid.to_string()), dismissal);
             }
             Err(error) => tracing::warn!(
-                file = %entry.path().display(),
+                file = %crate::log_redaction::loggable(entry.path().display()),
                 error = %error,
                 "ignoring an unreadable duplicate dismissal; its pair shows in the review queue"
             ),

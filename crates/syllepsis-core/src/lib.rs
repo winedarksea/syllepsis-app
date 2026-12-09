@@ -30,6 +30,7 @@ pub mod error;
 pub mod graph_analysis;
 pub mod id;
 pub mod llm;
+pub mod log_redaction;
 pub mod markdown;
 pub mod model;
 pub mod onnx;

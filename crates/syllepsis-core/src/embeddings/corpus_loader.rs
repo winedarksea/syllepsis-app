@@ -66,7 +66,7 @@ pub fn load_embedding_corpus(book: &Book, notes: &[Note]) -> CoreResult<LoadedEm
             }
             Err(error) => {
                 if !is_retired_schema_error(&error) {
-                    tracing::warn!(note = %note.id, error = %error, "ignoring unreadable embedding sidecar");
+                    tracing::warn!(note = %crate::log_redaction::loggable(&note.id), error = %crate::log_redaction::loggable(&error), "ignoring unreadable embedding sidecar");
                 }
                 coverage.incompatible_notes += 1;
                 vectors.push(awaiting(AwaitingEmbeddingReason::Incompatible));

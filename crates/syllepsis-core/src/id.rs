@@ -134,6 +134,11 @@ impl NoteId {
         }
     }
 
+    /// The id with its title slug removed, for log fields (see [`crate::log_redaction`]).
+    pub fn loggable(&self) -> String {
+        crate::log_redaction::redact_note_slugs(&self.0)
+    }
+
     /// Two ids refer to the same note iff their ulids match — the title/slug may have drifted.
     pub fn same_identity(&self, other: &NoteId) -> bool {
         self.ulid() == other.ulid()
@@ -206,7 +211,7 @@ fn is_relative_path_token(segment: &str) -> bool {
 }
 
 /// True if `s` is a syntactically valid lowercase Crockford-base32 ULID.
-fn is_valid_ulid(s: &str) -> bool {
+pub(crate) fn is_valid_ulid(s: &str) -> bool {
     s.len() == ULID_LEN
         && s.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
         // Round-trip through the ulid crate to enforce the Crockford alphabet/overflow rules.

@@ -34,10 +34,22 @@ impl CloudLlmStateHandles {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+// Debug is hand-written below so the API key never reaches a log line.
+#[derive(Clone, PartialEq, Eq)]
 pub(super) struct CloudLlmCredentials {
     pub(super) api_key: Option<String>,
     pub(super) base_url: Option<String>,
+}
+
+impl std::fmt::Debug for CloudLlmCredentials {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        use crate::secrets_redacted_debug::redacted_secret;
+        formatter
+            .debug_struct("CloudLlmCredentials")
+            .field("api_key", &redacted_secret(&self.api_key))
+            .field("base_url", &redacted_secret(&self.base_url))
+            .finish()
+    }
 }
 
 impl CloudLlmCredentials {

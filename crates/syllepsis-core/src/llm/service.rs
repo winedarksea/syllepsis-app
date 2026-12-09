@@ -118,7 +118,7 @@ impl LlmService {
             provider = self.provider.name(),
             model = %model_ref.model,
             live = self.provider.is_live(),
-            note = %note.id,
+            note = %crate::log_redaction::loggable(&note.id),
             "llm: generating proposal"
         );
         let started = std::time::Instant::now();

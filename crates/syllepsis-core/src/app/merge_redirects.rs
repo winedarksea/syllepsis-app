@@ -226,7 +226,9 @@ pub fn merge_redirect_aliases(
                 aliases.insert(merged_ulid, target.ulid().to_string());
             }
             Ok(_) => {}
-            Err(error) => tracing::warn!("publish skips a merge redirect: {error}"),
+            Err(error) => {
+                tracing::warn!(error = %crate::log_redaction::loggable(&error), "publish skips a merge redirect")
+            }
         }
     }
     Ok(aliases)
@@ -257,7 +259,9 @@ fn read_all_purged_merge_redirects(book: &Book) -> CoreResult<HashMap<String, No
             Ok(redirect) => {
                 redirects.insert(ulid.to_string(), redirect.merged_into);
             }
-            Err(error) => tracing::warn!("skipping unreadable {}: {error}", path.display()),
+            Err(error) => {
+                tracing::warn!(path = %crate::log_redaction::loggable(path.display()), error = %crate::log_redaction::loggable(&error), "skipping unreadable merge redirect")
+            }
         }
     }
     Ok(redirects)

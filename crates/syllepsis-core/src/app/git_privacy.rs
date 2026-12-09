@@ -217,7 +217,7 @@ fn unparseable_commentary_and_world_paths(book: &Book) -> Vec<String> {
     let skipped_paths = book.store.commentary_and_world_scan_issue_paths();
     if !skipped_paths.is_empty() {
         tracing::warn!(
-            skipped_files = ?skipped_paths,
+            skipped_files = %crate::log_redaction::loggable(format!("{skipped_paths:?}")),
             "unparseable commentary/world files are excluded from git"
         );
     }

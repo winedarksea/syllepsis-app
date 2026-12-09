@@ -305,7 +305,7 @@ impl<'a, S: ManagedObjectStore> ManagedCloudSyncEngine<'a, S> {
             } else if record.note.is_pin_locked() {
                 // Locked in the manifest but never uploaded whole: its Loro log (if any) holds no
                 // decryptable body, so there is nothing safe to rebuild until its owner syncs.
-                tracing::warn!(note = %record.note.id, "locked cloud note has no whole-note revision");
+                tracing::warn!(note = %crate::log_redaction::loggable(&record.note.id), "locked cloud note has no whole-note revision");
             } else {
                 self.reconstruct_note_from_cloud(actor, &record, state, report)?;
             }

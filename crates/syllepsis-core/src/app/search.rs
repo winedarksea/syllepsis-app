@@ -105,8 +105,9 @@ pub fn search_with_query_embedding(
     results
         .facets
         .retain(|facet| !category_privacy.hides_category(&facet.category));
+    // The query is user text (often lifted from a note), so only its size is logged.
     tracing::info!(
-        query = query,
+        query_chars = query.chars().count(),
         hits = results.hits.len(),
         elapsed_ms = started.elapsed().as_millis(),
         "search: query complete"

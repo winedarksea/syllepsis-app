@@ -216,7 +216,7 @@ fn auto_accept_if_allowed(
         Ok(updated) => Ok(Some(updated)),
         Err(error) => {
             tracing::warn!(
-                commentary = %commentary.id,
+                commentary = %crate::log_redaction::loggable(&commentary.id),
                 error = %error,
                 "llm: auto-accept refused; result kept as a proposal"
             );
