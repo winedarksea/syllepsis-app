@@ -74,7 +74,7 @@ impl<R: Runtime> GoogleDriveAuth<R> {
     pub fn clear_token(&self, access_token: &str) -> Result<(), DriveAuthorizationError> {
         Ok(self
             .0
-            .run_mobile_plugin("clear_token", ClearTokenArgs { access_token })?)
+            .run_mobile_plugin("clearToken", ClearTokenArgs { access_token })?)
     }
 }
 

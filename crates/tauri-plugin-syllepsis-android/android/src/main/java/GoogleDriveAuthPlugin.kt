@@ -109,7 +109,7 @@ class GoogleDriveAuthPlugin(private val activity: Activity) : Plugin(activity) {
     /**
      * Play Services caches access tokens and keeps returning one even after the server revoked
      * it (verified on device, docs/android.md WU0). Callers clear it after a 401 and after revoke.
-     * Tauri camel-cases command names, so the Rust side's "clear_token" lands here.
+     * Tauri dispatches on the exact Kotlin method name (no case mapping): Rust calls "clearToken".
      */
     @Command
     fun clearToken(invoke: Invoke) {

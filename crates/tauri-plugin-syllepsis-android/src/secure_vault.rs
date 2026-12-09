@@ -54,7 +54,7 @@ impl<R: Runtime> SecureVault<R> {
     /// `None` when no vault has been written yet. Blocks until the Kotlin command resolves; the
     /// command is dispatched to the Android main thread, so calling this from that thread deadlocks.
     pub fn read(&self) -> Result<Option<String>, SecureVaultError> {
-        let response: ReadVaultResponse = self.0.run_mobile_plugin("read_vault", ())?;
+        let response: ReadVaultResponse = self.0.run_mobile_plugin("readVault", ())?;
         Ok(response.contents)
     }
 
@@ -62,7 +62,7 @@ impl<R: Runtime> SecureVault<R> {
     pub fn write(&self, contents: &str) -> Result<(), SecureVaultError> {
         Ok(self
             .0
-            .run_mobile_plugin("write_vault", WriteVaultArgs { contents })?)
+            .run_mobile_plugin("writeVault", WriteVaultArgs { contents })?)
     }
 }
 

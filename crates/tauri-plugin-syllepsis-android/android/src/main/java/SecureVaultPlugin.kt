@@ -83,7 +83,7 @@ class SecureVaultPlugin(private val activity: Activity) : Plugin(activity) {
         return keyGenerator.generateKey()
     }
 
-    /** Tauri camel-cases command names, so the Rust side's "read_vault" lands here. */
+    /** Tauri dispatches on the exact Kotlin method name (no case mapping): Rust calls "readVault". */
     @Command
     fun readVault(invoke: Invoke) {
         try {

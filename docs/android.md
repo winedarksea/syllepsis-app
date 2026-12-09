@@ -190,8 +190,9 @@ in the same Cloud project as the desktop client. Plugin: `crates/tauri-plugin-sy
   the current access token (the same code path as desktop), followed by `clearToken`. Play
   Services caches the access token and keeps returning the dead one after a server-side revoke
   until `clearToken` runs. After that, a silent authorize correctly returns `ConsentRequired`.
-- **Command names:** Tauri camel-cases mobile command names (`clear_token` reaches the Kotlin
-  `clearToken`).
+- **Command names:** `run_mobile_plugin` dispatches on the exact Kotlin method name, with no case
+  mapping (`PluginHandle.kt` looks up `commands[invoke.command]`). Rust must call `"clearToken"`,
+  not `"clear_token"`; a mismatch fails at runtime with "No command ... found".
 - **Clients needed:** one Android OAuth client per signing key (debug, upload, Play App Signing),
   package `com.syllepsis.app`. The debug-key client exists.
 
