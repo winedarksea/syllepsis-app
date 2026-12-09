@@ -2,7 +2,10 @@
 // The sidebar badge always reflects the unsorted-only count regardless of the filter.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { api } from '../lib/api';
+import { api, LIST_BODY_PREVIEW_MAX_CHARS } from '../lib/api';
+import { runDeferredRevalidation } from '../lib/bookChangeMarks';
+import { patchSavedNotesIntoList, peekHeldListView } from '../lib/heldListViewStore';
+import { useHeldListView } from '../lib/useHeldListView';
 import { displayTitle } from '../lib/utils';
 import { useStore } from '../lib/store';
 import { refreshSidebarSummary } from '../lib/sidebarRefresh';
@@ -26,6 +29,13 @@ const SORT_FIELDS: { id: TimelineDateField; label: string }[] = [
 type FilterMode = 'unsorted' | 'all' | 'uncategorized';
 
 const WINDOW_SIZE = 30;
+
+/** The Notebox has one instance, so one held-view key. */
+const NOTEBOX_HELD_KEY = 'notebox';
+
+function peekHeldNotebox() {
+  return peekHeldListView<HeldNoteboxState>('unsorted', NOTEBOX_HELD_KEY, useStore.getState().book?.path ?? null);
+}
 
 const CLASSIFICATION_LABELS: Record<ClassificationKind | 'all', string> = {
   all: 'All classifications',
@@ -78,24 +88,44 @@ function mergeNotesById(primaryNotes: NoteDto[], secondaryNotes: NoteDto[]): Not
   return [...notesById.values()];
 }
 
+/** What the Notebox keeps while the editor is open, so Back shows it as it was left. */
+interface HeldNoteboxState {
+  notes: NoteDto[];
+  filterMode: FilterMode;
+  includeArchived: boolean;
+  includePrivate: boolean;
+  sortField: TimelineDateField;
+  sortDir: 'desc' | 'asc';
+  classificationFilter: ClassificationKind | 'all';
+  visibleCount: number;
+}
+
 export function UnsortedQueue() {
   const { openEditor, setUnsortedCount } = useStore();
-  const [notes, setNotes] = useState<NoteDto[]>([]);
-  const [loading, setLoading] = useState(true);
+  // Read once on mount; `useHeldListView` below holds the latest state again on unmount.
+  const [heldAtMount] = useState(() => peekHeldNotebox());
+  const [notes, setNotes] = useState<NoteDto[]>(() => (
+    heldAtMount
+      ? patchSavedNotesIntoList(heldAtMount.state.notes, heldAtMount.savedNotes, LIST_BODY_PREVIEW_MAX_CHARS)
+      : []
+  ));
+  const [loading, setLoading] = useState(heldAtMount === null);
   const [error, setError] = useState<string | null>(null);
-  const [filterMode, setFilterMode] = useState<FilterMode>('unsorted');
-  const [includeArchived, setIncludeArchived] = useState(false);
-  const [includePrivate, setIncludePrivate] = useState(false);
-  const [sortField, setSortField] = useState<TimelineDateField>('updated');
-  const [sortDir, setSortDir] = useState<'desc' | 'asc'>('desc');
-  const [classificationFilter, setClassificationFilter] = useState<ClassificationKind | 'all'>('all');
+  const [filterMode, setFilterMode] = useState<FilterMode>(heldAtMount?.state.filterMode ?? 'unsorted');
+  const [includeArchived, setIncludeArchived] = useState(heldAtMount?.state.includeArchived ?? false);
+  const [includePrivate, setIncludePrivate] = useState(heldAtMount?.state.includePrivate ?? false);
+  const [sortField, setSortField] = useState<TimelineDateField>(heldAtMount?.state.sortField ?? 'updated');
+  const [sortDir, setSortDir] = useState<'desc' | 'asc'>(heldAtMount?.state.sortDir ?? 'desc');
+  const [classificationFilter, setClassificationFilter] = useState<ClassificationKind | 'all'>(
+    heldAtMount?.state.classificationFilter ?? 'all',
+  );
   const [filterOpen, setFilterOpen] = useState(false);
   const [placementWarnings, setPlacementWarnings] = useState<string[]>([]);
   const filterRef = useRef<HTMLDivElement | null>(null);
 
   // Windowing: the full note list can be large, so only the first `visibleCount` cards render,
   // growing by WINDOW_SIZE as the sentinel scrolls into view (same pattern as SearchView).
-  const [visibleCount, setVisibleCount] = useState(WINDOW_SIZE);
+  const [visibleCount, setVisibleCount] = useState(heldAtMount?.state.visibleCount ?? WINDOW_SIZE);
   const sentinelRef = useRef<HTMLDivElement | null>(null);
   const observerRef = useRef<IntersectionObserver | null>(null);
 
@@ -109,9 +139,10 @@ export function UnsortedQueue() {
     const isSuperseded = () => refreshId !== latestRefreshIdRef.current;
     setLoading(true);
     setError(null);
-    const archivedNotesPromise = includeArchived ? api.listNotes('archived') : Promise.resolve([]);
-    const privateNotesPromise = includePrivate ? api.listNotes('hidden') : Promise.resolve([]);
-    Promise.all([api.listNotes('active'), archivedNotesPromise, privateNotesPromise])
+    // Cards show only a short slice of each body, so bodies arrive as previews.
+    const archivedNotesPromise = includeArchived ? api.listNotePreviews('archived') : Promise.resolve([]);
+    const privateNotesPromise = includePrivate ? api.listNotePreviews('hidden') : Promise.resolve([]);
+    Promise.all([api.listNotePreviews('active'), archivedNotesPromise, privateNotesPromise])
       .then(([activeNotes, archivedNotes, privateNotes]) => {
         if (isSuperseded()) return;
         setNotes(mergeNotesById(mergeNotesById(activeNotes, archivedNotes), privateNotes));
@@ -127,7 +158,16 @@ export function UnsortedQueue() {
       });
   }, [includeArchived, includePrivate, setUnsortedCount]);
 
-  useEffect(() => { refresh(); }, [refresh]);
+  // Back from the editor shows the held list at once. Nothing changed meanwhile: no refetch.
+  // Otherwise the saved notes are already patched in and the full list is revalidated once idle
+  // (cancelled if a note is opened first). Later filter changes refetch as usual.
+  const refreshAtMountRef = useRef(refresh);
+  useEffect(() => {
+    if (heldAtMount && refresh === refreshAtMountRef.current) {
+      return heldAtMount.changed ? runDeferredRevalidation(refresh) : undefined;
+    }
+    refresh();
+  }, [heldAtMount, refresh]);
 
   // Close the filter popover on click-outside or Escape (pattern like the Sidebar "New" menu).
   useEffect(() => {
@@ -167,8 +207,15 @@ export function UnsortedQueue() {
       : sorted.filter((n) => n.metadata.classification.kind === classificationFilter);
   }, [notes, filterMode, sortField, sortDir, classificationFilter]);
 
-  // Reset the window whenever the filtered/sorted set changes underneath it.
-  useEffect(() => { setVisibleCount(WINDOW_SIZE); }, [sortedNotes]);
+  // Reset the window when the user changes which notes are shown or their order. A data refresh
+  // (including the revalidation after Back) keeps it, so the list does not jump to the top.
+  const listSetupKey = [filterMode, sortField, sortDir, classificationFilter, includeArchived, includePrivate].join('|');
+  const listSetupKeyRef = useRef(listSetupKey);
+  useEffect(() => {
+    if (listSetupKeyRef.current === listSetupKey) return;
+    listSetupKeyRef.current = listSetupKey;
+    setVisibleCount(WINDOW_SIZE);
+  }, [listSetupKey]);
 
   // IntersectionObserver for windowed reveal (same pattern as SearchView).
   useEffect(() => {
@@ -198,6 +245,15 @@ export function UnsortedQueue() {
     setPlacementWarnings(notices);
     refreshSidebarSummary();
   }, [forgetSuggestion]);
+
+  const { attachScrollElement } = useHeldListView<HeldNoteboxState>({
+    view: 'unsorted',
+    key: NOTEBOX_HELD_KEY,
+    snapshot: {
+      notes, filterMode, includeArchived, includePrivate, sortField, sortDir, classificationFilter, visibleCount,
+    },
+    ready: !loading && error === null,
+  });
 
   if (loading) return <div className="uq-state">Loading…</div>;
   if (error) return <div className="uq-state uq-error">{error}</div>;
@@ -305,7 +361,7 @@ export function UnsortedQueue() {
           {filterMode === 'uncategorized' && <p>No uncategorized notes. All notes have at least one category.</p>}
         </div>
       ) : (
-        <div className="uq-list">
+        <div className="uq-list" ref={attachScrollElement}>
           {shownNotes.map((note) => (
             <div
               key={note.id}

@@ -11,6 +11,10 @@ use crate::model::{ClassificationKind, Note, NoteVisibility, PriorEdge};
 use crate::sort::RenderItem;
 use crate::storage::{Book, NoteStore};
 
+/// Body characters a list preview keeps: the Notebox and category cards show up to 200, plus the
+/// untitled-note label's first line.
+pub const LIST_BODY_PREVIEW_MAX_CHARS: usize = 240;
+
 /// Longest `body_first_line` sent; the UI shows at most 80 characters of it.
 pub const NOTE_TITLE_ENTRY_BODY_LINE_MAX_CHARS: usize = 120;
 

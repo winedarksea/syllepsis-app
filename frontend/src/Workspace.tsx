@@ -37,6 +37,10 @@ import { useNotesChangedExternally } from './lib/useNotesChangedExternally';
 import { useGitExclusionRefreshFailed } from './lib/useGitExclusionRefreshFailed';
 import { refreshSidebarSummary, shouldRefreshSidebarOnViewChange } from './lib/sidebarRefresh';
 import { noteStructureMayHaveChanged } from './lib/bookOrderStore';
+import {
+  bookChangedSince, currentBookChangeMarks, runDeferredRevalidation, type BookChangeMarks,
+} from './lib/bookChangeMarks';
+import { dropHeldListView, useHeldListViewStore } from './lib/heldListViewStore';
 import type { ClassificationKind, ObjectType } from './types';
 
 const DESKTOP_SIDEBAR_QUERY = '(width > 900px)';
@@ -82,16 +86,35 @@ export function Workspace() {
   // Refresh sidebar data on view change, mainly when returning from the editor
   // (rules in shouldRefreshSidebarOnViewChange).
   const previousViewRef = useRef<View | null>(null);
+  // Marks taken on entering the editor: leaving it refreshes the sidebar only if something that
+  // could change it happened meanwhile, and then once idle rather than on the way back.
+  const marksAtEditorEntryRef = useRef<BookChangeMarks | null>(null);
+  const cancelDeferredSidebarRefreshRef = useRef<(() => void) | null>(null);
   useEffect(() => {
     const previousView = previousViewRef.current;
     previousViewRef.current = view;
+    if (view === 'editor') {
+      if (previousView !== 'editor') marksAtEditorEntryRef.current = currentBookChangeMarks();
+      cancelDeferredSidebarRefreshRef.current?.();
+      cancelDeferredSidebarRefreshRef.current = null;
+      return;
+    }
+    // Only the list view the editor was opened from is held; any other destination drops it.
+    if (useHeldListViewStore.getState().held?.view !== view) dropHeldListView();
+    if (previousView === 'editor') {
+      const marksAtEntry = marksAtEditorEntryRef.current;
+      if (marksAtEntry && !bookChangedSince(marksAtEntry)) return;
+      cancelDeferredSidebarRefreshRef.current = runDeferredRevalidation(refreshSidebarSummary);
+      return;
+    }
     if (shouldRefreshSidebarOnViewChange(previousView, view)) {
       refreshSidebarSummary();
       // A view that may have written (placed, merged, trashed, restored, imported notes) may have
       // changed the book order. The editor reports its own order-changing saves.
-      if (previousView !== 'editor') noteStructureMayHaveChanged();
+      noteStructureMayHaveChanged();
     }
   }, [view]);
+  useEffect(() => () => cancelDeferredSidebarRefreshRef.current?.(), []);
 
   // An import, create or sync pass saved, but the git exclusion did not follow: say so.
   useGitExclusionRefreshFailed();

@@ -57,6 +57,9 @@ async function invokeConfigUpdate(command: string, args: Record<string, unknown>
   }
 }
 
+/** Mirrors core's `LIST_BODY_PREVIEW_MAX_CHARS`: body characters a list preview keeps. */
+export const LIST_BODY_PREVIEW_MAX_CHARS = 240;
+
 export const api = {
   getBuildInfo: () => invoke<BuildInfo>('get_build_info'),
   /** Zips the app's log files to `path`; resolves to the number of files included. */
@@ -114,6 +117,10 @@ export const api = {
   listNoteTitles: () => invoke<NoteTitleEntry[]>('list_note_titles'),
   listNotes: (visibility?: NoteVisibility) =>
     invoke<NoteDto[]>('list_notes', { visibility: visibility ?? null }),
+  /** `listNotes` with each body cut to a short preview for list cards (`body_is_preview`; the
+   * backend refuses to save such a DTO). */
+  listNotePreviews: (visibility?: NoteVisibility) =>
+    invoke<NoteDto[]>('list_notes', { visibility: visibility ?? null, bodyPreview: true }),
   noteLoadIssues: () => invoke<NoteLoadIssue[]>('note_load_issues'),
   createNote: (objectType: ObjectType, title: string, inheritFrom?: string, options?: CreateNoteOptions) =>
     invoke<NoteDto>('create_note', {

@@ -3,8 +3,11 @@
 // the page doesn't look empty. They stay reachable from the hidden-notes view.
 // Includes an inline category editor for icon, long name, heading level, and location.
 
-import { useCallback, useEffect, useState } from 'react';
-import { api } from '../lib/api';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { api, LIST_BODY_PREVIEW_MAX_CHARS } from '../lib/api';
+import { runDeferredRevalidation } from '../lib/bookChangeMarks';
+import { patchSavedNotesIntoList, peekHeldListView } from '../lib/heldListViewStore';
+import { useHeldListView } from '../lib/useHeldListView';
 import { requestConfirmation } from '../lib/confirmDialogStore';
 import { displayTitle } from '../lib/utils';
 import { useStore } from '../lib/store';
@@ -16,6 +19,18 @@ import type { NoteDto, Category, CategoryEmbeddingStats } from '../types';
 import './CategoryView.css';
 
 const HEADING_LEVELS = [1, 2, 3, 4, 5, 6];
+
+/** What a category page keeps while the editor is open (keyed by category name). */
+interface HeldCategoryViewState {
+  notes: NoteDto[];
+  hiddenNoteCount: number;
+  embeddingStats: CategoryEmbeddingStats | null;
+}
+
+function peekHeldCategoryView(category: string | null) {
+  if (!category) return null;
+  return peekHeldListView<HeldCategoryViewState>('category', category, useStore.getState().book?.path ?? null);
+}
 
 function CategoryEditor({ cat, onSave, onCancel, onPrivacyChanged }: {
   cat: Category;
@@ -97,19 +112,28 @@ function CategoryEditor({ cat, onSave, onCancel, onPrivacyChanged }: {
 
 export function CategoryView() {
   const { activeCategory, openEditor, categories, setCategories, setActiveCategory, setView } = useStore();
-  const [notes, setNotes] = useState<NoteDto[]>([]);
-  const [hiddenNoteCount, setHiddenNoteCount] = useState(0);
-  const [loadedForCategory, setLoadedForCategory] = useState<string | null>(null);
+  // Read once on mount; `useHeldListView` below holds the latest state again on unmount.
+  const [heldAtMount] = useState(() => peekHeldCategoryView(activeCategory));
+  const [notes, setNotes] = useState<NoteDto[]>(() => (
+    heldAtMount
+      ? patchSavedNotesIntoList(heldAtMount.state.notes, heldAtMount.savedNotes, LIST_BODY_PREVIEW_MAX_CHARS)
+      : []
+  ));
+  const [hiddenNoteCount, setHiddenNoteCount] = useState(heldAtMount?.state.hiddenNoteCount ?? 0);
+  const [loadedForCategory, setLoadedForCategory] = useState<string | null>(heldAtMount ? activeCategory : null);
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const [embeddingStats, setEmbeddingStats] = useState<CategoryEmbeddingStats | null>(null);
+  const [embeddingStats, setEmbeddingStats] = useState<CategoryEmbeddingStats | null>(
+    heldAtMount?.state.embeddingStats ?? null,
+  );
 
   const cat = categories.find((c) => c.name === activeCategory) ?? null;
 
   const refresh = useCallback(() => {
     if (!activeCategory) return;
-    Promise.all([api.listNotes(), api.categoryHiddenNoteCount(activeCategory)])
+    // Cards show only a short slice of each body, so bodies arrive as previews.
+    Promise.all([api.listNotePreviews(), api.categoryHiddenNoteCount(activeCategory)])
       .then(([visible, hiddenCount]) => {
         setHiddenNoteCount(hiddenCount);
         const filtered = visible.filter((n) => n.categories.includes(activeCategory));
@@ -125,15 +149,27 @@ export function CategoryView() {
       });
   }, [activeCategory]);
 
-  useEffect(() => { refresh(); }, [refresh]);
-  useEffect(() => { setEditing(false); }, [activeCategory]);
-
-  useEffect(() => {
+  const refreshEmbeddingStats = useCallback(() => {
     if (!activeCategory) { setEmbeddingStats(null); return; }
     api.categoryEmbeddingStats(activeCategory)
       .then(setEmbeddingStats)
       .catch(() => setEmbeddingStats(null));
   }, [activeCategory]);
+
+  // Back from the editor shows the held page at once: no refetch when nothing changed, else the
+  // saved notes are patched in and the page revalidated once idle (cancelled if a note is opened
+  // first). Another category, chosen while mounted, loads as usual.
+  const refreshAtMountRef = useRef(refresh);
+  useEffect(() => {
+    if (heldAtMount && refresh === refreshAtMountRef.current) {
+      return heldAtMount.changed
+        ? runDeferredRevalidation(() => { refresh(); refreshEmbeddingStats(); })
+        : undefined;
+    }
+    refresh();
+    refreshEmbeddingStats();
+  }, [heldAtMount, refresh, refreshEmbeddingStats]);
+  useEffect(() => { setEditing(false); }, [activeCategory]);
 
   const loading = !!activeCategory && loadedForCategory !== activeCategory;
 
@@ -172,6 +208,13 @@ export function CategoryView() {
       setDeleting(false);
     }
   }, [activeCategory, deleting, hiddenNoteCount, notes.length, setActiveCategory, setCategories, setView]);
+
+  const { attachScrollElement } = useHeldListView<HeldCategoryViewState>({
+    view: 'category',
+    key: activeCategory ?? '',
+    snapshot: { notes, hiddenNoteCount, embeddingStats },
+    ready: !!activeCategory && !loading && error === null,
+  });
 
   if (!activeCategory) {
     return <div className="cv-state">Select a category from the sidebar.</div>;
@@ -240,7 +283,7 @@ export function CategoryView() {
       {!editing && notes.length === 0 && hiddenNoteCount === 0 ? (
         <div className="cv-empty">No notes in this category yet.</div>
       ) : !editing && notes.length > 0 ? (
-        <div className="cv-list selectable">
+        <div className="cv-list selectable" ref={attachScrollElement}>
           {notes.map((note) => (
             <div
               key={note.id}

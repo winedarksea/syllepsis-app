@@ -1,8 +1,9 @@
-// Opt-in IPC timing for profiling note switching on a device (scripts/android-device-test/cdp.mjs
-// `switch`). Off unless `localStorage['syllepsis.ipcTiming'] === '1'`; checked per call so the
+// The app's single invoke entry point, plus opt-in IPC timing for profiling note switching on a
+// device (scripts/android-device-test/cdp.mjs `switch`). Timing is off unless `localStorage['syllepsis.ipcTiming'] === '1'`; checked per call so the
 // benchmark can turn it on without a reload. Also owns the paint marks the benchmark waits for.
 
 import { invoke as tauriInvoke, type InvokeArgs, type InvokeOptions } from '@tauri-apps/api/core';
+import { recordInvokedCommand } from './ipcWriteRevision';
 
 export const IPC_TIMING_STORAGE_KEY = 'syllepsis.ipcTiming';
 /** Oldest entries are dropped past this, so a forgotten flag can't grow memory without bound. */
@@ -35,8 +36,10 @@ function recordIpcTiming(entry: IpcTimingEntry) {
   if (timings.length > IPC_TIMING_MAX_ENTRIES) timings.splice(0, timings.length - IPC_TIMING_MAX_ENTRIES);
 }
 
-/** `invoke` that records its duration when IPC timing is on; otherwise a direct call. */
+/** Every frontend IPC call goes through here: it notes commands that may write (see
+ * ipcWriteRevision.ts) and records durations when IPC timing is on. */
 export function invoke<T>(cmd: string, args?: InvokeArgs, options?: InvokeOptions): Promise<T> {
+  recordInvokedCommand(cmd);
   if (!ipcTimingEnabled()) return tauriInvoke<T>(cmd, args, options);
   const startMs = performance.now();
   const settle = (ok: boolean) => recordIpcTiming({ cmd, startMs, durationMs: performance.now() - startMs, ok });

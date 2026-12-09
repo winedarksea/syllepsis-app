@@ -10,7 +10,7 @@ import { PLACEMENT_SUGGESTION_RETRY_DELAY_MS } from '../lib/useSpacedNoteRefresh
 
 vi.mock('../lib/api', () => ({
   api: {
-    listNotes: vi.fn(),
+    listNotePreviews: vi.fn(),
     sidebarSummary: vi.fn(),
     getBookConfig: vi.fn(),
   },
@@ -36,7 +36,7 @@ beforeEach(() => {
     unsortedCount: 0,
     editingNoteId: null,
   });
-  vi.mocked(api.listNotes).mockReset();
+  vi.mocked(api.listNotePreviews).mockReset();
   vi.mocked(api.sidebarSummary).mockReset();
 });
 
@@ -51,7 +51,7 @@ describe('UnsortedQueue', () => {
 
     render(<UnsortedQueue />);
 
-    await waitFor(() => expect(api.listNotes).toHaveBeenCalledWith('active'));
+    await waitFor(() => expect(api.listNotePreviews).toHaveBeenCalledWith('active'));
     expect(await screen.findByText('Active Unsorted Note')).toBeTruthy();
     expect(screen.queryByText(/^New Note$/i)).toBeNull();
     expect(screen.queryByText(/Capture a thought/i)).toBeNull();
@@ -62,7 +62,7 @@ describe('UnsortedQueue', () => {
     expect(screen.queryByLabelText('Classification')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /^Filter/ }));
     expect(screen.getByLabelText('Classification')).toBeTruthy();
-    expect(api.listNotes).not.toHaveBeenCalledWith('trash');
+    expect(api.listNotePreviews).not.toHaveBeenCalledWith('trash');
   });
 
   it('filters by classification from the unlabeled classification select', async () => {
@@ -107,12 +107,12 @@ describe('UnsortedQueue', () => {
     render(<UnsortedQueue />);
 
     expect(await screen.findByText('All caught up! Every note has been organised.')).toBeTruthy();
-    expect(api.listNotes).not.toHaveBeenCalledWith('archived');
+    expect(api.listNotePreviews).not.toHaveBeenCalledWith('archived');
 
     fireEvent.click(screen.getByRole('button', { name: /^Filter/ }));
     fireEvent.click(screen.getByLabelText('Include archived'));
 
-    await waitFor(() => expect(api.listNotes).toHaveBeenCalledWith('archived'));
+    await waitFor(() => expect(api.listNotePreviews).toHaveBeenCalledWith('archived'));
     expect(screen.getByText('Archived Unsorted Note')).toBeTruthy();
     expect(within(screen.getByText('Archived Unsorted Note').closest('.uq-card')!).getByText('Archived')).toBeTruthy();
 
@@ -123,7 +123,7 @@ describe('UnsortedQueue', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Uncategorized' }));
     expect(screen.queryByText('Active Sorted Note')).toBeNull();
     expect(screen.getByText('Archived Unsorted Note')).toBeTruthy();
-    expect(api.listNotes).not.toHaveBeenCalledWith('trash');
+    expect(api.listNotePreviews).not.toHaveBeenCalledWith('trash');
   });
 
   it('includes hidden notes when Include private is toggled in the Filter popover', async () => {
@@ -132,14 +132,14 @@ describe('UnsortedQueue', () => {
 
     render(<UnsortedQueue />);
 
-    await waitFor(() => expect(api.listNotes).toHaveBeenCalledWith('active'));
-    expect(api.listNotes).not.toHaveBeenCalledWith('hidden');
+    await waitFor(() => expect(api.listNotePreviews).toHaveBeenCalledWith('active'));
+    expect(api.listNotePreviews).not.toHaveBeenCalledWith('hidden');
     expect(screen.queryByText('Private Note')).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: /^Filter/ }));
     fireEvent.click(screen.getByLabelText('Include private'));
 
-    await waitFor(() => expect(api.listNotes).toHaveBeenCalledWith('hidden'));
+    await waitFor(() => expect(api.listNotePreviews).toHaveBeenCalledWith('hidden'));
     expect(await screen.findByText('Private Note')).toBeTruthy();
     expect(within(screen.getByText('Private Note').closest('.uq-card')!).getByText('Private')).toBeTruthy();
 
@@ -151,7 +151,7 @@ describe('UnsortedQueue', () => {
     // StrictMode mounts the effect twice, so two refreshes are in flight; the first
     // one's response must not overwrite the second's once it finally arrives.
     const pendingActiveResolvers: Array<(notes: NoteDto[]) => void> = [];
-    vi.mocked(api.listNotes).mockImplementation((visibility) => (
+    vi.mocked(api.listNotePreviews).mockImplementation((visibility) => (
       visibility === 'active'
         ? new Promise<NoteDto[]>((resolve) => { pendingActiveResolvers.push(resolve); })
         : Promise.resolve([])
@@ -289,7 +289,7 @@ function mockNotes({
   archivedNotes?: NoteDto[];
   privateNotes?: NoteDto[];
 }) {
-  vi.mocked(api.listNotes).mockImplementation(async (visibility) => (
+  vi.mocked(api.listNotePreviews).mockImplementation(async (visibility) => (
     visibility === 'archived' ? archivedNotes : visibility === 'hidden' ? privateNotes : activeNotes
   ));
 }

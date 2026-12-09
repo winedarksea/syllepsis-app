@@ -5,7 +5,7 @@ import { useStore } from '../lib/store';
 import type { Category } from '../types';
 
 const apiMocks = vi.hoisted(() => ({
-  listNotes: vi.fn(),
+  listNotePreviews: vi.fn(),
   categoryHiddenNoteCount: vi.fn(),
   categoryEmbeddingStats: vi.fn(),
   createCategory: vi.fn(),
@@ -32,7 +32,7 @@ beforeEach(() => {
     setView: vi.fn(),
     openEditor: vi.fn(),
   });
-  apiMocks.listNotes.mockResolvedValue([]);
+  apiMocks.listNotePreviews.mockResolvedValue([]);
   apiMocks.categoryHiddenNoteCount.mockResolvedValue(0);
   apiMocks.categoryEmbeddingStats.mockResolvedValue({ total_notes: 0, embedded_notes: 0, has_vector: false });
   apiMocks.createCategory.mockResolvedValue(undefined);
@@ -75,15 +75,15 @@ describe('CategoryView editor save', () => {
 
 describe('CategoryView notes hidden by the category', () => {
   it('shows only a count of the notes the category hides, never the notes', async () => {
-    apiMocks.listNotes.mockResolvedValue([]);
+    apiMocks.listNotePreviews.mockResolvedValue([]);
     apiMocks.categoryHiddenNoteCount.mockResolvedValue(3);
 
     render(<CategoryView />);
 
     expect(await screen.findByText(/3 notes hidden by this category/)).toBeTruthy();
     expect(screen.queryByText('No notes in this category yet.')).toBeNull();
-    expect(apiMocks.listNotes).toHaveBeenCalledWith();
-    expect(apiMocks.listNotes).not.toHaveBeenCalledWith('hidden');
+    expect(apiMocks.listNotePreviews).toHaveBeenCalledWith();
+    expect(apiMocks.listNotePreviews).not.toHaveBeenCalledWith('hidden');
     expect((screen.getByTitle('Only empty categories can be deleted') as HTMLButtonElement).disabled).toBe(true);
   });
 });

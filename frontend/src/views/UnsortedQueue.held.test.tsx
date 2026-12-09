@@ -1,0 +1,82 @@
+// Back from the editor: the Notebox shows the list it held at once, refetches nothing when
+// nothing changed, and after a save shows the saved note then revalidates once idle.
+
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { api } from '../lib/api';
+import { useStore } from '../lib/store';
+import type { BookInfo, NoteDto } from '../types';
+import { UnsortedQueue } from './UnsortedQueue';
+import { unlockedNote } from '../editor/editorTestFixtures';
+import { dropHeldListView, recordNoteSavedWhileListHeld } from '../lib/heldListViewStore';
+import { recordInvokedCommand } from '../lib/ipcWriteRevision';
+import { DEFERRED_REVALIDATION_DELAY_MS } from '../lib/bookChangeMarks';
+
+vi.mock('../lib/api', () => ({
+  LIST_BODY_PREVIEW_MAX_CHARS: 240,
+  api: {
+    listNotePreviews: vi.fn(),
+    sidebarSummary: vi.fn(),
+    getBookConfig: vi.fn(async () => ({ search: { placement_suggestion_batch_limit: 100 } })),
+  },
+}));
+
+vi.mock('../lib/placementApi', () => ({
+  placementApi: { placementSuggestions: vi.fn(async () => []) },
+}));
+
+const NOTE: NoteDto = unlockedNote({ id: 'note-a', title: 'First title', sorted: false, body: 'body' });
+
+beforeEach(() => {
+  dropHeldListView();
+  useStore.setState({ view: 'unsorted', book: { path: '/books/open' } as BookInfo });
+  vi.mocked(api.listNotePreviews).mockReset();
+  vi.mocked(api.listNotePreviews).mockResolvedValue([NOTE]);
+});
+
+afterEach(() => {
+  cleanup();
+});
+
+async function openThenLeaveNotebox() {
+  const view = render(<UnsortedQueue />);
+  expect(await screen.findByText('First title')).toBeTruthy();
+  view.unmount();
+}
+
+describe('UnsortedQueue held across an editor visit', () => {
+  it('shows the held list on return without refetching when nothing changed', async () => {
+    await openThenLeaveNotebox();
+    expect(api.listNotePreviews).toHaveBeenCalledTimes(1);
+
+    render(<UnsortedQueue />);
+    expect(screen.getByText('First title')).toBeTruthy();
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, DEFERRED_REVALIDATION_DELAY_MS + 100));
+    });
+    expect(api.listNotePreviews).toHaveBeenCalledTimes(1);
+  });
+
+  it('patches in the saved note at once, then revalidates', async () => {
+    await openThenLeaveNotebox();
+    recordInvokedCommand('update_note');
+    recordNoteSavedWhileListHeld({ ...NOTE, title: 'Saved title' });
+
+    render(<UnsortedQueue />);
+    expect(screen.getByText('Saved title')).toBeTruthy();
+    expect(api.listNotePreviews).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(api.listNotePreviews).toHaveBeenCalledTimes(2), {
+      timeout: DEFERRED_REVALIDATION_DELAY_MS + 2000,
+    });
+  });
+
+  it('loads afresh after the held view was dropped (another view was visited)', async () => {
+    await openThenLeaveNotebox();
+    dropHeldListView();
+
+    render(<UnsortedQueue />);
+    expect(screen.getByText('Loading…')).toBeTruthy();
+    await screen.findByText('First title');
+    expect(api.listNotePreviews).toHaveBeenCalledTimes(2);
+  });
+});

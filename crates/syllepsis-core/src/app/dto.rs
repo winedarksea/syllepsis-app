@@ -70,6 +70,12 @@ pub struct NoteDto {
     #[serde(default)]
     #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     pub hidden_by_categories: Vec<String>,
+    /// True when `body` holds only the start of the note (list views' card preview, see
+    /// [`Self::into_body_preview`]). Such a DTO must never be saved: [`Self::into_note`] refuses it,
+    /// so a list item passed to a save by mistake can't truncate the note on disk.
+    #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
+    pub body_is_preview: bool,
     /// Internal-only channel between the tauri boundary and [`into_note`](Self::into_note):
     /// when re-encrypting a locked note's edit via `pinlock::encrypt_for_save`, the resulting
     /// [`EncryptionMeta`] is stashed here before calling this crate's `update_note`. Never
@@ -113,8 +119,20 @@ impl NoteDto {
             unlocked: false,
             body_recovered_from_stale_copy: false,
             hidden_by_categories: Vec::new(),
+            body_is_preview: false,
             encryption: note.encryption.clone(),
         }
+    }
+
+    /// This DTO with `body` cut to its first `max_chars` characters and marked as a preview. List
+    /// views show only a short slice of each body, and sending every full body over IPC made the
+    /// Notebox and category lists slow on a low-end phone with a big book.
+    pub fn into_body_preview(mut self, max_chars: usize) -> NoteDto {
+        if let Some((cut_at, _)) = self.body.char_indices().nth(max_chars) {
+            self.body.truncate(cut_at);
+        }
+        self.body_is_preview = true;
+        self
     }
 
     /// [`Self::from_note`] plus the names of the categories that hide the note.
@@ -144,6 +162,12 @@ impl NoteDto {
     /// a caller overwriting an existing note must copy them from the stored copy (`update_note`
     /// does). Any stray keys the client put in `metadata` are dropped rather than persisted.
     pub fn into_note(self, dialect_version: impl Into<String>) -> CoreResult<Note> {
+        if self.body_is_preview {
+            return Err(crate::error::CoreError::InvalidBook(format!(
+                "refusing to save note {} from a list preview: its body is truncated",
+                self.id
+            )));
+        }
         Ok(Note {
             id: NoteId::parse(&self.id)?,
             object_type: self.object_type,

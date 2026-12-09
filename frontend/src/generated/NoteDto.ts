@@ -43,4 +43,10 @@ body_recovered_from_stale_copy?: boolean,
  * ([`Self::with_hidden_by_categories`]); empty from [`Self::from_note`]. Display-only: the
  * view gates themselves come from `CategoryPrivacyFlags`, never from this field.
  */
-hidden_by_categories?: Array<string>, };
+hidden_by_categories?: Array<string>, 
+/**
+ * True when `body` holds only the start of the note (list views' card preview, see
+ * [`Self::into_body_preview`]). Such a DTO must never be saved: [`Self::into_note`] refuses it,
+ * so a list item passed to a save by mistake can't truncate the note on disk.
+ */
+body_is_preview?: boolean, };

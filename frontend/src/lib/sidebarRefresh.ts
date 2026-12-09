@@ -24,7 +24,8 @@ export function refreshSidebarSummary(): void {
 }
 
 /** `previousView` is null on the workspace's first render, which always fetches. Entering the
- *  editor can't have changed anything yet; leaving it is what usually needs the refresh. */
+ *  editor can't have changed anything yet. Leaving it is decided by the workspace instead, from
+ *  what happened during the visit (bookChangeMarks), so callers handle that case first. */
 export function shouldRefreshSidebarOnViewChange(previousView: View | null, view: View): boolean {
   if (view === 'editor') return false;
   if (previousView === null) return true;

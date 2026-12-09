@@ -102,11 +102,13 @@ pub async fn note_neighbors(
     .await
 }
 
-/// Every visible note, title-sorted (backs the graph view).
+/// Every visible note, title-sorted (backs the graph view). With `body_preview`, each body is cut
+/// to a short preview (`NoteDto::into_body_preview`) for list cards; such DTOs cannot be saved.
 #[tauri::command]
 pub async fn list_notes(
     app_handle: AppHandle,
     visibility: Option<NoteVisibility>,
+    body_preview: Option<bool>,
 ) -> Result<Vec<NoteDto>, String> {
     with_book_on_worker(app_handle, move |_, state, book| {
         let dtos = app::list_notes_with_visibility(book, visibility.unwrap_or_default())
@@ -114,7 +116,12 @@ pub async fn list_notes(
         let mut session = state.pin_session.lock().unwrap();
         Ok(dtos
             .into_iter()
+            // Cut after `present`, which rebuilds an unlocked note's DTO from the decrypted body.
             .map(|dto| crate::commands::pinlock::present(book, dto, &mut session))
+            .map(|dto| match body_preview {
+                Some(true) => dto.into_body_preview(app::LIST_BODY_PREVIEW_MAX_CHARS),
+                _ => dto,
+            })
             .collect())
     })
     .await

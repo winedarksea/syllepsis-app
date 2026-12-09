@@ -76,6 +76,7 @@ import { requestConfirmation } from '../lib/confirmDialogStore';
 import { markNoteBodyVisible } from '../lib/ipcTiming';
 import { SECONDARY_LOAD_PRIORITY, useDeferredNoteSecondaryLoads } from './useDeferredNoteSecondaryLoads';
 import { useLazyNoteTitles } from './useLazyNoteTitles';
+import { recordNoteSavedWhileListHeld } from '../lib/heldListViewStore';
 import {
   bookOrderIsFresh, neighborsInBookOrder, noteStructureMayHaveChanged, recordSavedNoteInBookOrder,
   refreshBookOrder, useBookOrderStore,
@@ -546,6 +547,7 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
           body: '',
         });
         recordSavedNoteInBookOrder(noteAtSnapshot, updated);
+        recordNoteSavedWhileListHeld(updated);
         noteRef.current = updated;
         setNote(updated);
       } else if (drawingSvgExport) {
@@ -568,6 +570,7 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
           baseline_body: bodyAsStoredOnDisk(latestNote.body),
         });
         recordSavedNoteInBookOrder(noteAtSnapshot, metaUpdated);
+        recordNoteSavedWhileListHeld(metaUpdated);
         noteRef.current = metaUpdated;
         setNote(metaUpdated);
         setBody(metaUpdated.body);
@@ -590,6 +593,7 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
           baseline_body: bodyAsStoredOnDisk(noteAtSnapshot.body),
         });
         recordSavedNoteInBookOrder(noteAtSnapshot, updated);
+        recordNoteSavedWhileListHeld(updated);
         // Only a real difference (beyond that newline) means core merged a concurrent change.
         const backendMergedBody = !isNoteLocked
           && bodyAsStoredOnDisk(updated.body) !== bodyAsStoredOnDisk(nextBody);

@@ -71,3 +71,31 @@ fn book_order_matches_book_view_order_and_neighbors() {
     assert_eq!(neighbors.previous.unwrap().id, order[0].id);
     assert_eq!(neighbors.next.unwrap().id, order[2].id);
 }
+
+#[test]
+fn a_body_preview_is_truncated_on_a_char_boundary_and_can_never_be_saved() {
+    let (_dir, book) = book();
+    let mut note = create_note(&book, ObjectType::Note, "Long", None).unwrap();
+    note.body = "é".repeat(LIST_BODY_PREVIEW_MAX_CHARS + 50);
+    update_note(&book, note).unwrap();
+
+    let preview = list_notes(&book)
+        .unwrap()
+        .into_iter()
+        .next()
+        .unwrap()
+        .into_body_preview(LIST_BODY_PREVIEW_MAX_CHARS);
+    assert_eq!(preview.body.chars().count(), LIST_BODY_PREVIEW_MAX_CHARS);
+    assert!(preview.body_is_preview);
+
+    let refused = update_note(&book, preview.clone());
+    assert!(
+        matches!(refused, Err(CoreError::InvalidBook(_))),
+        "{refused:?}"
+    );
+    let on_disk = get_note(&book, &preview.id).unwrap();
+    assert_eq!(
+        on_disk.body.chars().count(),
+        LIST_BODY_PREVIEW_MAX_CHARS + 50
+    );
+}

@@ -48,13 +48,13 @@ mod split;
 mod table_csv;
 
 pub use book_stats::{book_stats, BookStats};
-use category_maintenance::{
-    ensure_categories_declared, hydrate_categories_from_note_metadata,
-    hydrate_categories_from_notes,
-};
 pub use category_maintenance::{
     cleanup_unused_default_categories, create_category, delete_category,
     unused_default_category_names,
+};
+use category_maintenance::{
+    ensure_categories_declared, hydrate_categories_from_note_metadata,
+    hydrate_categories_from_notes,
 };
 pub use embedding_details::{note_embedding_details, NoteEmbeddingDetails};
 pub use merge_commit::{commit_merge, merge_notes, MergeCommitRequest, MergeNotesResult};
@@ -64,7 +64,9 @@ pub use merge_privacy::{
     strictest_privacy_for_merge, MergeInheritedProtection, MergePrivacyWarning, MergedPrivacy,
     MergedPrivacyFlags,
 };
-pub use note_listings::{book_order, list_note_titles, NoteTitleEntry};
+pub use note_listings::{
+    book_order, list_note_titles, NoteTitleEntry, LIST_BODY_PREVIEW_MAX_CHARS,
+};
 use note_save::merge_inline_categories;
 pub use note_save::{update_note, update_note_deferring_category_cleanup, NoteSaveOutcome};
 pub use pin_locked_save::refuse_stale_pin_locked_editor_save;

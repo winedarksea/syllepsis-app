@@ -6,21 +6,45 @@ import { save as saveDialog, open as openDialog } from '@tauri-apps/plugin-dialo
 import { api } from '../lib/api';
 import { useStore } from '../lib/store';
 import { seedBookOrderFromBookView, useBookOrderStore } from '../lib/bookOrderStore';
+import { runDeferredRevalidation } from '../lib/bookChangeMarks';
+import { peekHeldListView } from '../lib/heldListViewStore';
+import { useHeldListView } from '../lib/useHeldListView';
 import { PageHeader } from '../components/PageHeader';
 import { usePlatformBooksFolder } from '../lib/platformBooksFolder';
-import type { PublishReport, RenderItem } from '../types';
+import type { NoteDto, PublishReport, RenderItem } from '../types';
 import { groupRenderItemsIntoBlocks } from './book/bookBlocks';
 import { BookToc } from './book/BookToc';
 import { useBookWindowing } from './book/useBookWindowing';
 import { WindowedBookDocument } from './book/WindowedBookDocument';
 import './BookView.css';
 
+/** Book View has one instance per book, so one held-view key. */
+const BOOK_VIEW_HELD_KEY = 'book';
+
+/** Notes the editor saved, shown in the held document until the revalidation lands. */
+function patchSavedNotesIntoRenderItems(items: RenderItem[], savedNotes: NoteDto[]): RenderItem[] {
+  if (savedNotes.length === 0) return items;
+  const latestById = new Map(savedNotes.map((note) => [note.id, note]));
+  return items.map((item) => {
+    if (item.kind !== 'note') return item;
+    const saved = latestById.get(item.id);
+    if (!saved || saved.pin_locked) return item;
+    return { ...item, title: saved.title, summary: saved.summary, body: saved.body };
+  });
+}
+
 // ── BookView ─────────────────────────────────────────────────────────────────
 
 export function BookView() {
   const { openEditor, book, setActiveCategory, setView } = useStore();
-  const [items, setItems] = useState<RenderItem[]>([]);
-  const [loading, setLoading] = useState(true);
+  // Read once on mount; `useHeldListView` below holds the latest items again on unmount.
+  const [heldAtMount] = useState(() => peekHeldListView<RenderItem[]>(
+    'book', BOOK_VIEW_HELD_KEY, useStore.getState().book?.path ?? null,
+  ));
+  const [items, setItems] = useState<RenderItem[]>(() => (
+    heldAtMount ? patchSavedNotesIntoRenderItems(heldAtMount.state, heldAtMount.savedNotes) : []
+  ));
+  const [loading, setLoading] = useState(heldAtMount === null);
   const [error, setError] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
   const [publishReport, setPublishReport] = useState<PublishReport | null>(null);
@@ -44,17 +68,39 @@ export function BookView() {
     setView('category');
   }, [setActiveCategory, setView]);
 
+  // Back from the editor shows the held document at once (the full book is megabytes on a big
+  // book): no refetch when nothing changed, else a revalidation once idle, cancelled if a note
+  // is opened first.
   useEffect(() => {
-    const readAtStructureRevision = useBookOrderStore.getState().structureRevision;
-    const bookPath = useStore.getState().book?.path ?? null;
-    api.bookView()
-      .then((renderItems) => {
-        setItems(renderItems);
-        if (bookPath !== null) seedBookOrderFromBookView(bookPath, renderItems, readAtStructureRevision);
-      })
-      .catch((e) => setError(String(e)))
-      .finally(() => setLoading(false));
-  }, []);
+    const loadBookView = () => {
+      const readAtStructureRevision = useBookOrderStore.getState().structureRevision;
+      const bookPath = useStore.getState().book?.path ?? null;
+      api.bookView()
+        .then((renderItems) => {
+          setItems(renderItems);
+          setError(null);
+          if (bookPath !== null) seedBookOrderFromBookView(bookPath, renderItems, readAtStructureRevision);
+        })
+        .catch((e) => setError(String(e)))
+        .finally(() => setLoading(false));
+    };
+    if (!heldAtMount) {
+      loadBookView();
+      return undefined;
+    }
+    return heldAtMount.changed ? runDeferredRevalidation(loadBookView) : undefined;
+  }, [heldAtMount]);
+
+  const { attachScrollElement } = useHeldListView<RenderItem[]>({
+    view: 'book',
+    key: BOOK_VIEW_HELD_KEY,
+    snapshot: items,
+    ready: !loading && error === null,
+  });
+  const attachScroller = useCallback((element: HTMLDivElement | null) => {
+    scrollerRef.current = element;
+    attachScrollElement(element);
+  }, [attachScrollElement]);
 
   const exportMarkdown = useCallback(async () => {
     const path = await saveDialog({
@@ -114,7 +160,7 @@ export function BookView() {
   }
 
   return (
-    <div className="bv-root selectable" ref={scrollerRef}>
+    <div className="bv-root selectable" ref={attachScroller}>
       <PageHeader title={book?.name ?? 'Book'}>
         {tocEntries.length > 0 && (
           <button
