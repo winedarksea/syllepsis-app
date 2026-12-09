@@ -9,12 +9,15 @@
 //   nav <label> [waitMs]   click the first button/link whose text or aria-label ends with label
 //   overflow [statusBarPx] list interactive elements cut off at the edges or under the status bar
 //   buttons                list visible buttons with their size and position
-//   switch [A|B|C|all] [reps] [--json]
+//   switch [A|B|C|all] [reps] [--json] [--dom]
 //                          note-switch latency (tap -> body/list paint, from frontend performance marks)
 //                          A: Next x10 in read mode. B: open list item i, Back, x5 (rep i opens item i, 0-based).
 //                          C: edit mode, type 'cdp' into the note, wait for autosave, Next x5 (leaves 'cdp' in each note).
 //                          Start from the Notebox list or an open note. reps overrides the per-scenario default.
 //                          Also prints per-command IPC timings (needs the frontend syllepsis.ipcTiming hook).
+//                          --dom: end the timing when the DOM shows the content (body/title text changed,
+//                          Notebox cards present) instead of at the paint marks, so builds without the
+//                          marks can be compared on equal terms.
 // Debug builds only: release builds expose no WebView DevTools socket (use ua.py there).
 import { chromium } from 'playwright-core';
 import { execSync } from 'node:child_process';
@@ -66,31 +69,54 @@ async function isCompactNoteHeader(page) {
   return (await page.locator(SWITCH_SEL.nextWide).count()) === 0;
 }
 
+// Set by `switch --dom`: end timings on DOM content instead of the frontend's paint marks.
+let switchUsesDomDetection = false;
+
+function domContentVisibleInPage([markName, signatureBefore, selectors]) {
+  if (markName === 'list-view-visible') {
+    const card = document.querySelector(selectors.noteboxCard);
+    return card && card.offsetParent !== null ? performance.now() : null;
+  }
+  const body = document.querySelector(selectors.readBody) ?? document.querySelector(selectors.editBody);
+  const bodyText = body && body.offsetParent !== null ? (body.textContent ?? '').trim() : '';
+  if (!bodyText) return null;
+  const title = document.querySelector('.editor-title');
+  const signature = `${title?.value ?? title?.textContent ?? ''}\u0000${bodyText}`;
+  return signature !== signatureBefore ? performance.now() : null;
+}
+
 // Records the tap time in-page and clicks. Returns null when the target is disabled (Next on the last note).
 function timedTap(target) {
-  return target.evaluate((element) => {
+  return target.evaluate((element, [readBodySelector, editBodySelector]) => {
     if (element.disabled) return null;
+    const body = document.querySelector(readBodySelector) ?? document.querySelector(editBodySelector);
+    const bodyText = body && body.offsetParent !== null ? (body.textContent ?? '').trim() : '';
+    const title = document.querySelector('.editor-title');
+    const signatureBefore = bodyText ? `${title?.value ?? title?.textContent ?? ''}\u0000${bodyText}` : '';
     const tapMs = performance.now();
     element.click();
-    return tapMs;
-  }, undefined, { timeout: SWITCH_SETUP_TIMEOUT_MS });
+    return { tapMs, signatureBefore };
+  }, [SWITCH_SEL.readBody, SWITCH_SEL.editBody], { timeout: SWITCH_SETUP_TIMEOUT_MS });
 }
 
 async function measureTapToMark(page, tapTarget, markName) {
-  let tapMs;
+  let tap;
   try {
-    tapMs = await timedTap(tapTarget);
+    tap = await timedTap(tapTarget);
   } catch (error) {
     if (error.name === 'TimeoutError') return { latencyMs: null, error: 'tap target not found' };
     throw error;
   }
-  if (tapMs === null) return { latencyMs: null, error: 'tap target disabled' };
+  if (tap === null) return { latencyMs: null, error: 'tap target disabled' };
+  const { tapMs, signatureBefore } = tap;
   try {
-    const handle = await page.waitForFunction(
-      ([name, afterMs]) => performance.getEntriesByName(name, 'mark').find((mark) => mark.startTime > afterMs)?.startTime ?? null,
-      [markName, tapMs],
-      { timeout: SWITCH_MARK_TIMEOUT_MS, polling: 20 },
-    );
+    const handle = switchUsesDomDetection
+      ? await page.waitForFunction(domContentVisibleInPage, [markName, signatureBefore, SWITCH_SEL], { timeout: SWITCH_MARK_TIMEOUT_MS, polling: 20 })
+      : await page.waitForFunction(
+        ([name, afterMs]) => performance.getEntriesByName(name, 'mark').find((mark) => mark.startTime > afterMs)?.startTime ?? null,
+        [markName, tapMs],
+        { timeout: SWITCH_MARK_TIMEOUT_MS, polling: 20 },
+      );
     const markMs = await handle.jsonValue();
     return { latencyMs: roundMs(markMs - tapMs), error: null };
   } catch (error) {
@@ -245,7 +271,8 @@ function printSwitchResult(result) {
 
 async function runSwitchCommand(page, rawArgs) {
   const jsonOutput = rawArgs.includes('--json');
-  const positional = rawArgs.filter((arg) => arg !== '--json');
+  switchUsesDomDetection = rawArgs.includes('--dom');
+  const positional = rawArgs.filter((arg) => !arg.startsWith('--'));
   const requested = (positional[0] ?? 'all').toUpperCase();
   const scenarios = requested === 'ALL' ? SWITCH_SCENARIOS : [requested];
   if (!scenarios.every((scenario) => SWITCH_SCENARIOS.includes(scenario))) throw new Error(`scenario must be A, B, C or all (got ${positional[0]})`);

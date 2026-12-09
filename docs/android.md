@@ -263,6 +263,9 @@ Release is about 63 MB and has no DevTools. Sign a local release APK with the de
 - `node cdp.mjs overflow` lists buttons cut off at the screen edge or under the status bar.
 - `node cdp.mjs switch [A|B|C|all] [reps] [--json]` measures note-switch latency (Next in read mode,
   Notebox open/back, edit-then-Next). Scenario C leaves the typed text `cdp` in each note it visits.
+  `--dom` times to the content appearing in the DOM rather than the frontend's paint marks, for
+  builds that predate the marks. Open a note from Book View for A and C: Notebox notes are unsorted,
+  so Next is disabled.
 - `./sweep.sh <prefix>` visits every view and records screenshots, JS heap and overflow, then
   total PSS.
 - `python3 ua.py tap|wait "<text>"` drives release builds through UI Automator. `wait` doubles

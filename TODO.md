@@ -346,6 +346,27 @@ Still open:
   - Writes stay sync on purpose, because sync commands run in call order. A write issued while a
     worker scans still freezes until the scan ends. So do the remaining ~70 sync commands that
     take the book lock (mostly user actions).
+- [x] **Note switching on a big book** (branch `perf/note-switch`, 2026-12-09). Whole-book scans
+  are off the switch path:
+  - Prev/Next reads a cached book order.
+  - The editor's secondary panels load after the body shows.
+  - Lists send body previews, and the last list is held while the editor is open.
+  - `note_sync_activity` no longer rewrites its log.
+  - The unused-category cleanup is deferred to a worker.
+
+  A03s stress book (1,573 notes), debug builds, `node cdp.mjs switch --dom` (tap until the
+  content shows), median of 10/5/5 reps, before → after:
+  - Next in read mode: 5.08 s → 0.17 s.
+  - Open from the Notebox: 0.72 s → 0.17 s.
+  - Back to the Notebox: 9.28 s → 0.17 s.
+  - Edit, then Next: 16.3 s → 0.18 s.
+
+  Lock timing (`book lock timing over threshold` at debug level): no switch command waited on
+  the book lock, and `get_note` took at most 85 ms, so the RwLock change is not needed. Waits of
+  several seconds remain only while `open_book`'s scans drain.
+
+  Behaviour change: saves no longer sweep categories left unused by deletes, merges or sync.
+  Book open finds those, and a worker job deletes them.
 - [ ] **Typing can be lost on a hard kill.** If the app is killed in the foreground during the
   1.5 s autosave delay, the last edits are lost. Backgrounding first saves them. A draft journal
   would close this.
