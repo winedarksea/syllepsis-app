@@ -22,10 +22,10 @@ use syllepsis_core::markdown::split_frontmatter;
 use syllepsis_core::storage::{layout, Book, BookMetadata, NoteStore};
 use syllepsis_core::sync::{
     build_remote_listing, content_revision, fragment_path, latest_note_activity, list_activity,
-    summarize_activity, CloudIndexFragment, DeleteOutcome, IndexEntry,
-    ListedRemoteFile, ManagedCloudSyncEngine, ManagedObjectEntry, ManagedObjectStore,
-    NoteSyncActivity, PutOutcome, RemoteExpectation, RemoteListing, RemoteListingRequest,
-    SyncActivitySummary, SyncEngine, SyncProvider, SyncProviderDescriptor, SyncReport,
+    summarize_activity, CloudIndexFragment, DeleteOutcome, IndexEntry, ListedRemoteFile,
+    ManagedCloudSyncEngine, ManagedObjectEntry, ManagedObjectStore, NoteSyncActivity, PutOutcome,
+    RemoteExpectation, RemoteListing, RemoteListingRequest, SyncActivitySummary, SyncEngine,
+    SyncProvider, SyncProviderDescriptor, SyncReport,
 };
 
 use crate::secrets::{KeyringVaultStore, SyncTokens, VaultStore};

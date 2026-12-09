@@ -132,7 +132,10 @@ where
 ///
 /// Timing: `wait` is the spawn-to-start queueing delay and `hold` is the body's runtime.
 #[track_caller]
-pub fn run_on_worker<T, F>(app_handle: AppHandle, body: F) -> impl Future<Output = Result<T, String>>
+pub fn run_on_worker<T, F>(
+    app_handle: AppHandle,
+    body: F,
+) -> impl Future<Output = Result<T, String>>
 where
     T: Send + 'static,
     F: FnOnce(&AppHandle, &AppState) -> Result<T, String> + Send + 'static,

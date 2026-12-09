@@ -62,7 +62,10 @@ fn book_lock_timing_measures_a_nonzero_hold_and_records_the_test_file_as_caller(
     std::thread::sleep(std::time::Duration::from_millis(1));
     let sample = guard.timing_sample();
 
-    assert!(sample.hold > std::time::Duration::ZERO, "hold is measured from acquisition");
+    assert!(
+        sample.hold > std::time::Duration::ZERO,
+        "hold is measured from acquisition"
+    );
     assert!(
         sample.caller.file().ends_with("book_lock_tests.rs"),
         "lock_book is #[track_caller], so the caller must be this file, got {}",
