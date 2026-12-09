@@ -91,6 +91,10 @@ pub struct AppState {
     pub cloud_llm_models: Arc<Mutex<HashMap<String, CachedCloudLlmModels>>>,
     pub cloud_llm_credentials: Arc<Mutex<HashMap<String, CachedCloudLlmCredentials>>>,
     pub cloud_sync_credentials: Arc<Mutex<HashMap<String, CachedCloudSyncCredentials>>>,
+    /// Per-provider grant generation, bumped by connect and disconnect, so a token fetch that
+    /// started before them cannot cache its stale result over theirs
+    /// (`commands::sync::credential_cache_generation`).
+    pub cloud_sync_grant_generations: Arc<Mutex<HashMap<String, u64>>>,
     /// The process-cached secrets vault (see [`CachedSecretsVault`]). This one mutex both serializes
     /// the read-modify-write of the single keychain item across the sync, cloud-LLM and PIN-lock
     /// subsystems that share it, and guards the in-memory copy that keeps the OS keychain from being
@@ -139,6 +143,7 @@ impl AppState {
             cloud_llm_models: Arc::new(Mutex::new(HashMap::new())),
             cloud_llm_credentials: Arc::new(Mutex::new(HashMap::new())),
             cloud_sync_credentials: Arc::new(Mutex::new(HashMap::new())),
+            cloud_sync_grant_generations: Arc::new(Mutex::new(HashMap::new())),
             secrets_vault_cache: Arc::new(Mutex::new(CachedSecretsVault::default())),
             pending_oauth: Arc::new(Mutex::new(HashMap::new())),
             cloud_sync_providers_needing_reconnect: Arc::new(Mutex::new(BTreeSet::new())),

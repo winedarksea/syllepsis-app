@@ -143,13 +143,16 @@ fn delete_cloud_copies_for_providers_with_sync_state(
                     deleted_object_count,
                     error: None,
                 },
-                Err(error) => DeleteBookCloudCleanupOutcome {
-                    provider,
-                    attempted: true,
-                    connected: true,
-                    deleted_object_count: 0,
-                    error: Some(error),
-                },
+                Err(error) => {
+                    recover_native_google_drive_token_after_failed_operation(state, &provider);
+                    DeleteBookCloudCleanupOutcome {
+                        provider,
+                        attempted: true,
+                        connected: true,
+                        deleted_object_count: 0,
+                        error: Some(error),
+                    }
+                }
             }
         })
         .collect())

@@ -349,7 +349,7 @@ fn read_dirty_note(book: &Book, note_id: &NoteId) -> CoreResult<Option<Note>> {
         Ok(note) => Ok(note),
         Err(CoreError::Io(error)) => Err(CoreError::Io(error)),
         Err(error) => {
-            tracing::warn!(note = %crate::log_redaction::loggable(&note_id), error = %crate::log_redaction::loggable(&error), "search cache: leaving out unreadable note");
+            tracing::warn!(note = %crate::log_redaction::loggable(note_id), error = %crate::log_redaction::loggable(&error), "search cache: leaving out unreadable note");
             Ok(None)
         }
     }

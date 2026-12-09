@@ -190,6 +190,14 @@ in the same Cloud project as the desktop client. Plugin: `crates/tauri-plugin-sy
   the current access token (the same code path as desktop), followed by `clearToken`. Play
   Services caches the access token and keeps returning the dead one after a server-side revoke
   until `clearToken` runs. After that, a silent authorize correctly returns `ConsentRequired`.
+- **Access removed elsewhere:** if the user removes access in their Google account, Play Services
+  keeps returning the dead token. OpenDAL's gdrive backend reports the 401 as a generic
+  `Unexpected` error, so the app doesn't parse errors. After any failed sync pass, cloud listing,
+  cloud open or cloud delete, it posts the cached token to `https://oauth2.googleapis.com/tokeninfo`
+  (`native_google_drive_token_recovery.rs`). A 400 means Google rejects the token: the app calls
+  `clearToken`, drops its own cached copy, and runs one silent authorize. A new token is used by
+  the next pass. `ConsentRequired` marks the provider as needing reconnect, which shows the
+  reconnect notice. If the check can't reach Google, nothing changes.
 - **Command names:** `run_mobile_plugin` dispatches on the exact Kotlin method name, with no case
   mapping (`PluginHandle.kt` looks up `commands[invoke.command]`). Rust must call `"clearToken"`,
   not `"clear_token"`; a mismatch fails at runtime with "No command ... found".

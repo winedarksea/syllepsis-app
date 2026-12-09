@@ -39,8 +39,9 @@ pub async fn list_cloud_books(
     provider: String,
 ) -> Result<CloudBookListing, String> {
     run_on_worker(app_handle, move |_, state| {
-        let store = opendal_store_for(state, &provider)?;
-        list_cloud_books_from_store(&store)
+        let result = opendal_store_for(state, &provider)
+            .and_then(|store| list_cloud_books_from_store(&store));
+        checking_native_drive_token_on_failure(state, &provider, result)
     })
     .await
 }
@@ -152,21 +153,23 @@ pub async fn open_cloud_book(
         // Held through the book swap: open-time engine runs are sync passes like any other, and a
         // background pass must not interleave with them or with replacing the open book.
         let _sync_guard = acquire_sync_lock_for_user_initiated_sync(state)?;
-        let store = opendal_store_for(state, &provider)?;
         let open_book = match layout.as_str() {
             CLOUD_BOOK_LAYOUT_HUMAN_READABLE => open_human_readable_cloud_book,
             CLOUD_BOOK_LAYOUT_LEGACY_MANAGED => open_legacy_managed_cloud_book,
             other => return Err(format!("unknown cloud book layout: {other}")),
         };
-        open_book(
-            app,
-            state,
-            &provider,
-            &book_id,
-            &remote_root,
-            &parent_path,
-            store,
-        )
+        let result = opendal_store_for(state, &provider).and_then(|store| {
+            open_book(
+                app,
+                state,
+                &provider,
+                &book_id,
+                &remote_root,
+                &parent_path,
+                store,
+            )
+        });
+        checking_native_drive_token_on_failure(state, &provider, result)
     })
     .await
 }

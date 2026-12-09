@@ -67,10 +67,12 @@ impl<R: Runtime> GoogleDriveAuth<R> {
             .run_mobile_plugin("authorize", AuthorizeArgs { interactive })?)
     }
 
-    /// Drops Play Services' cached access token. Required after a 401 and after a server-side
-    /// revoke: Play Services otherwise keeps returning the dead token. Revoking itself is a POST
-    /// to Google's revoke endpoint (shared with desktop): RevokeAccessRequest needs an Account
-    /// that AuthorizationResult doesn't supply without extra identity scopes.
+    /// Drops Play Services' cached access token, which it otherwise keeps returning after a
+    /// server-side revoke. The app calls it before an interactive connect, after a revoke, and
+    /// when Google's tokeninfo endpoint rejects the token after a failed cloud operation (OpenDAL
+    /// does not surface a 401 as such). Revoking itself is a POST to Google's revoke endpoint
+    /// (shared with desktop): RevokeAccessRequest needs an Account that AuthorizationResult
+    /// doesn't supply without extra identity scopes.
     pub fn clear_token(&self, access_token: &str) -> Result<(), DriveAuthorizationError> {
         Ok(self
             .0

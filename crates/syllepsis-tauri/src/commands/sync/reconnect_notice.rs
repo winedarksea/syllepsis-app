@@ -14,28 +14,27 @@ pub struct CloudSyncReconnectNeeded {
     pub display_name: String,
 }
 
-/// The notice for a failed pass, when that pass (or an earlier one this session) recorded the
-/// provider as needing reconnect: `credentials_for` records it on `AuthExpired`, a missing token
-/// or a lost native consent. Any other failure is not the user's to fix by reconnecting.
-pub(super) fn reconnect_needed_notice_after_failed_pass(
+/// The notice for a failed pass: shown exactly when the status would show the provider as needing
+/// reconnect (`reconnect_flags`). That covers a grant `credentials_for` recorded as rejected, a
+/// lost native consent, missing vault tokens, and an unreadable vault, which the view flags for
+/// display only so a transient keychain failure is never written down. Any other failure is not
+/// the user's to fix by reconnecting. The vault cache remembers a failed load, so this adds no
+/// keychain prompt.
+pub(super) fn reconnect_needed_notice_after_failed_pass_with_store(
     state: &AppState,
+    store: &mut impl VaultStore,
+    markers_path: &Path,
     provider: &str,
-) -> Option<CloudSyncReconnectNeeded> {
-    let recorded = state
-        .cloud_sync_providers_needing_reconnect
-        .lock()
-        .unwrap()
-        .contains(provider);
-    if !recorded {
-        return None;
+) -> Result<Option<CloudSyncReconnectNeeded>, String> {
+    let descriptor = descriptor_for(provider)?;
+    let view = cloud_sync_connection_view_with_store(state, store, markers_path)?;
+    if !view.needs_reconnect.contains(provider) {
+        return Ok(None);
     }
-    let display_name = descriptor_for(provider)
-        .map(|descriptor| descriptor.display_name)
-        .unwrap_or_else(|_| provider.to_string());
-    Some(CloudSyncReconnectNeeded {
-        provider: provider.to_string(),
-        display_name,
-    })
+    Ok(Some(CloudSyncReconnectNeeded {
+        provider: descriptor.provider,
+        display_name: descriptor.display_name,
+    }))
 }
 
 pub(super) fn notify_reconnect_needed_after_failed_pass(
@@ -43,8 +42,21 @@ pub(super) fn notify_reconnect_needed_after_failed_pass(
     state: &AppState,
     provider: &str,
 ) {
-    let Some(notice) = reconnect_needed_notice_after_failed_pass(state, provider) else {
-        return;
+    let notice = cloud_sync_connection_markers_path(app).and_then(|markers_path| {
+        reconnect_needed_notice_after_failed_pass_with_store(
+            state,
+            &mut KeyringVaultStore::new(),
+            &markers_path,
+            provider,
+        )
+    });
+    let notice = match notice {
+        Ok(Some(notice)) => notice,
+        Ok(None) => return,
+        Err(error) => {
+            tracing::warn!(%error, "could not decide on a reconnect notice");
+            return;
+        }
     };
     if let Err(error) = app.emit(CLOUD_SYNC_RECONNECT_NEEDED_EVENT, notice) {
         tracing::warn!(%error, "failed to emit {CLOUD_SYNC_RECONNECT_NEEDED_EVENT}");

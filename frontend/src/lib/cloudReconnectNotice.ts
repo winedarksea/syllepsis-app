@@ -1,7 +1,8 @@
 // "Google Drive needs reconnecting": raised when a background sync pass finds the provider's grant
 // gone. The backend repeats the event on every failing pass (one per auto-sync interval), so the
 // notice is shown once per provider and stays quiet, even after a dismiss, until that provider
-// connects again. Module-level so a book swap (which remounts the workspace) does not re-arm it.
+// connects again or is disconnected. Module-level so a book swap (which remounts the workspace)
+// does not re-arm it.
 
 import { useEffect } from 'react';
 import { listen } from '@tauri-apps/api/event';
@@ -21,6 +22,17 @@ interface CloudReconnectNoticeState {
   reconnectNeeded: (notice: CloudSyncReconnectNeeded) => void;
   dismissReconnectNotice: (provider: string) => void;
   providerReconnected: (provider: string) => void;
+  /** A disconnected provider has nothing to reconnect; a later connect starts afresh. */
+  providerDisconnected: (provider: string) => void;
+}
+
+function withoutProviderNotice(state: CloudReconnectNoticeState, provider: string) {
+  const announcedProviders = new Set(state.announcedProviders);
+  announcedProviders.delete(provider);
+  return {
+    visibleNotices: state.visibleNotices.filter((notice) => notice.provider !== provider),
+    announcedProviders,
+  };
 }
 
 export const useCloudReconnectNoticeStore = create<CloudReconnectNoticeState>((set) => ({
@@ -36,17 +48,16 @@ export const useCloudReconnectNoticeStore = create<CloudReconnectNoticeState>((s
   dismissReconnectNotice: (provider) => set((state) => ({
     visibleNotices: state.visibleNotices.filter((notice) => notice.provider !== provider),
   })),
-  providerReconnected: (provider) => set((state) => {
-    const announcedProviders = new Set(state.announcedProviders);
-    announcedProviders.delete(provider);
-    return {
-      visibleNotices: state.visibleNotices.filter((notice) => notice.provider !== provider),
-      announcedProviders,
-    };
-  }),
+  providerReconnected: (provider) => set((state) => withoutProviderNotice(state, provider)),
+  providerDisconnected: (provider) => set((state) => withoutProviderNotice(state, provider)),
 }));
 
-/** Feeds the notice store from backend events. Mount once, where sync events are heard. */
+function logListenFailure(eventName: string) {
+  return (error: unknown) => console.error(`Could not listen for ${eventName}:`, error);
+}
+
+/** Feeds the notice store from backend events. Mount once at the app root, so a connect that
+ * finishes while no notebook is open (the launch screen's cloud wizard) still clears the notice. */
 export function useCloudReconnectNoticeListener() {
   useEffect(() => {
     const { reconnectNeeded, providerReconnected } = useCloudReconnectNoticeStore.getState();
@@ -57,13 +68,12 @@ export function useCloudReconnectNoticeListener() {
     };
     listen<CloudSyncReconnectNeeded>(CLOUD_SYNC_RECONNECT_NEEDED_EVENT, (event) => reconnectNeeded(event.payload))
       .then(keep)
-      // No Tauri runtime (tests, plain browser): no background sync to hear from.
-      .catch(() => {});
+      .catch(logListenFailure(CLOUD_SYNC_RECONNECT_NEEDED_EVENT));
     // Browser connects finish through this event wherever they started (Settings, the cloud
     // wizard); native connects clear the notice in `startCloudProviderConnect`.
     listen<CloudSyncProviderStatus>(CLOUD_SYNC_OAUTH_COMPLETED_EVENT, (event) => providerReconnected(event.payload.provider))
       .then(keep)
-      .catch(() => {});
+      .catch(logListenFailure(CLOUD_SYNC_OAUTH_COMPLETED_EVENT));
     return () => {
       unmounted = true;
       stopListeners.forEach((stop) => stop());

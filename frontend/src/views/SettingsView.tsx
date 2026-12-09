@@ -1306,7 +1306,7 @@ function DeviceCloudSyncPanel({ onError }: { onError: (m: string) => void }) {
   );
 }
 
-function SyncPanel({ value, saveConfig, onSaved, onError }: {
+export function SyncPanel({ value, saveConfig, onSaved, onError }: {
   value: SyncConfig; saveConfig: SaveConfigSection; onSaved: (updated: BookConfig) => void; onError: (error: unknown) => void;
 }) {
   const [cloudProviders, setCloudProviders] = useState<CloudSyncProviderDescriptor[]>([]);
@@ -1494,14 +1494,15 @@ function SyncPanel({ value, saveConfig, onSaved, onError }: {
                     {connectLabel}
                   </button>
                 )}
-                {status?.connected && !status.active_for_current_book && (
+                {/* A lost grant is fixed with Reconnect first; neither action could succeed until then. */}
+                {status?.connected && !status.needs_reconnect && !status.active_for_current_book && (
                   <button className="sv-btn" disabled={providerBusy} onClick={() => activateCloud(provider.provider)}>
                     Use for this notebook
                   </button>
                 )}
                 <button
                   className="sv-btn"
-                  disabled={dirty || saving || providerBusy || !status?.active_for_current_book}
+                  disabled={dirty || saving || providerBusy || !status?.active_for_current_book || status.needs_reconnect}
                   onClick={() => runCloudSync(provider.provider)}
                 >
                   Sync now

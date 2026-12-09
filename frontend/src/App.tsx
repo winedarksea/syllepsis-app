@@ -9,11 +9,16 @@ import { Workspace } from './Workspace';
 import { DismissibleErrorBanner } from './workspaceBanners';
 import { ConfirmDialogHost } from './components/ConfirmDialog';
 import { useThemeOnDocumentBody } from './lib/useThemeOnDocumentBody';
+import { useCloudReconnectNoticeListener } from './lib/cloudReconnectNotice';
 import './App.css';
 
 export default function App() {
   const { book, theme, themePref, syncSystemTheme, themeId, customThemes } = useStore();
   const [updateError, setUpdateError] = useState<string | null>(null);
+
+  // Here, not in the Workspace: a reconnect from the launch screen's cloud wizard must clear the
+  // notice too. The Workspace shows it (CloudReconnectNoticeBanner).
+  useCloudReconnectNoticeListener();
 
   // One-shot startup update check (desktop only; silently no-ops elsewhere). If an update is
   // available, offer it non-blockingly; installing downloads then relaunches into the new build.

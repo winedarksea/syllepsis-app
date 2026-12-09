@@ -106,7 +106,7 @@ pub async fn disconnect_cloud_sync_provider(
         let markers_path = cloud_sync_connection_markers_path(app)?;
         if provider_uses_native_authorization(&provider) {
             let authorizer = installed_native_google_drive()?.authorizer.as_ref();
-            let token_lookup = native_google_drive_revocable_tokens(authorizer);
+            let token_lookup = native_google_drive_revocable_tokens(state, authorizer);
             return disconnect_cloud_sync_provider_after_token_lookup(
                 state,
                 &mut store,
@@ -170,6 +170,8 @@ pub(super) fn disconnect_cloud_sync_provider_after_token_lookup(
         vault.delete_sync_tokens(store, provider)?;
     }
     state.pending_oauth.lock().unwrap().remove(provider);
+    // Before dropping the cache, so a token fetch still in flight cannot re-cache the old grant.
+    bump_grant_generation(state, provider);
     remove_cached_sync_credentials(state, provider);
     clear_recorded_cloud_sync_provider_needs_reconnect(state, provider);
     let marker_error =

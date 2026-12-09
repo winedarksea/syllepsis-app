@@ -243,12 +243,7 @@ pub(crate) fn sync_connected_managed_cloud_providers(
                 );
             }
         }
-        Err(SyncPassFailure::Message(error))
-            if error == "no book is open"
-                || error == "sync is disabled"
-                || error == SYNC_ALREADY_RUNNING_ERROR
-                || error == OPEN_BOOK_CHANGED_BEFORE_SYNC_ERROR
-                || error == ACTIVE_PROVIDER_CHANGED_BEFORE_SYNC_ERROR => {}
+        Err(SyncPassFailure::Message(error)) if is_routine_sync_pass_skip(&error) => {}
         Err(SyncPassFailure::Message(error)) => {
             notify_reconnect_needed_after_failed_pass(app, state, &provider);
             return Err(format!("{provider}: {error}"));
@@ -329,7 +324,35 @@ pub(super) const ACTIVE_PROVIDER_CHANGED_BEFORE_SYNC_ERROR: &str =
 /// the caller will report the outcome for) and, for a background pass, whose provider must still
 /// be its active one. The legacy managed engine never runs here (it has its own deletion rules),
 /// so `deletion_override` applies to the folder-style engine only.
+///
+/// A pass that failed for any reason but a routine skip or a refusal gets its native Drive token
+/// checked (still under `sync_lock`), so a token Google rejected is replaced or flagged before
+/// the caller persists needs_reconnect and decides on the notice.
 pub(super) fn upload_book_to_cloud_inner(
+    state: &AppState,
+    target: &CloudSyncPassTarget,
+    trigger: SyncPassTrigger,
+    deletion_override: DeletionOverride,
+) -> Result<CompletedCloudSyncPass, SyncPassFailure> {
+    let result = run_cloud_sync_pass(state, target, trigger, deletion_override);
+    if let Err(SyncPassFailure::Message(error)) = &result {
+        if !is_routine_sync_pass_skip(error) {
+            recover_native_google_drive_token_after_failed_operation(state, &target.provider);
+        }
+    }
+    result
+}
+
+/// Failures that mean the pass did not run (or ran nothing) for an ordinary reason, not an error.
+pub(super) fn is_routine_sync_pass_skip(error: &str) -> bool {
+    error == "no book is open"
+        || error == "sync is disabled"
+        || error == SYNC_ALREADY_RUNNING_ERROR
+        || error == OPEN_BOOK_CHANGED_BEFORE_SYNC_ERROR
+        || error == ACTIVE_PROVIDER_CHANGED_BEFORE_SYNC_ERROR
+}
+
+fn run_cloud_sync_pass(
     state: &AppState,
     target: &CloudSyncPassTarget,
     trigger: SyncPassTrigger,

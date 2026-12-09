@@ -9,7 +9,7 @@ use tempfile::tempdir;
 const MINUTE: Duration = Duration::from_secs(60);
 
 /// Answers silent and interactive requests from settable responses and records every call.
-struct FakeAuthorizer {
+pub(super) struct FakeAuthorizer {
     silent_response: Mutex<Result<String, NativeDriveAuthorizationError>>,
     interactive_response: Mutex<Result<String, NativeDriveAuthorizationError>>,
     silent_calls: Mutex<usize>,
@@ -18,7 +18,7 @@ struct FakeAuthorizer {
 }
 
 impl FakeAuthorizer {
-    fn silently(response: Result<&str, NativeDriveAuthorizationError>) -> Self {
+    pub(super) fn silently(response: Result<&str, NativeDriveAuthorizationError>) -> Self {
         Self {
             silent_response: Mutex::new(response.map(str::to_string)),
             interactive_response: Mutex::new(Err(NativeDriveAuthorizationError::Failed(
@@ -30,20 +30,30 @@ impl FakeAuthorizer {
         }
     }
 
-    fn interactively(self, response: Result<&str, NativeDriveAuthorizationError>) -> Self {
+    pub(super) fn interactively(
+        self,
+        response: Result<&str, NativeDriveAuthorizationError>,
+    ) -> Self {
         *self.interactive_response.lock().unwrap() = response.map(str::to_string);
         self
     }
 
-    fn set_silent_token(&self, token: &str) {
+    pub(super) fn set_silent_token(&self, token: &str) {
         *self.silent_response.lock().unwrap() = Ok(token.to_string());
     }
 
-    fn silent_calls(&self) -> usize {
+    pub(super) fn set_silent_response(
+        &self,
+        response: Result<&str, NativeDriveAuthorizationError>,
+    ) {
+        *self.silent_response.lock().unwrap() = response.map(str::to_string);
+    }
+
+    pub(super) fn silent_calls(&self) -> usize {
         *self.silent_calls.lock().unwrap()
     }
 
-    fn cleared_tokens(&self) -> Vec<String> {
+    pub(super) fn cleared_tokens(&self) -> Vec<String> {
         self.cleared_tokens.lock().unwrap().clone()
     }
 }
@@ -73,9 +83,9 @@ fn is_google_drive(provider: &str) -> bool {
 }
 
 /// What `credentials_for` does on Android, minus the installed-authorizer lookup.
-fn native_credentials(
+pub(super) fn native_credentials(
     state: &AppState,
-    authorizer: &FakeAuthorizer,
+    authorizer: &dyn NativeGoogleDriveAuthorizer,
     now: SystemTime,
 ) -> Result<CloudCredentials, CloudCredentialsError> {
     let result = native_google_drive_credentials_with(state, authorizer, true, now);
@@ -250,12 +260,20 @@ fn disconnect_natively(
     let temp = tempdir().unwrap();
     let path = temp.path().join(CLOUD_SYNC_CONNECTION_MARKERS_FILE);
     mark_cloud_sync_provider_connected_at_path(&path, "google_drive", true).unwrap();
-    let state = AppState::new();
-    let token_lookup = native_google_drive_revocable_tokens(authorizer);
+    disconnect_natively_at(&AppState::new(), &path, authorizer, revoke_google_token)
+}
+
+fn disconnect_natively_at(
+    state: &AppState,
+    markers_path: &Path,
+    authorizer: &dyn NativeGoogleDriveAuthorizer,
+    revoke_google_token: &mut impl FnMut(&str) -> Result<(), String>,
+) -> CloudSyncDisconnectResult {
+    let token_lookup = native_google_drive_revocable_tokens(state, authorizer);
     disconnect_cloud_sync_provider_after_token_lookup(
-        &state,
+        state,
         &mut MemoryVaultStore::default(),
-        &path,
+        markers_path,
         "google_drive",
         token_lookup,
         &mut |_: &str, tokens: &RevocableTokens| {
@@ -316,6 +334,91 @@ fn disconnect_reports_a_failed_token_lookup_or_revoke() {
     }
     // A failed revoke still drops Play Services' copy.
     assert_eq!(revoke_fails.cleared_tokens(), vec!["current-token"]);
+}
+
+#[test]
+fn disconnect_with_a_failed_lookup_still_revokes_and_clears_the_cached_token() {
+    let state = AppState::new();
+    let authorizer = FakeAuthorizer::silently(Ok("cached-token"));
+    native_credentials(&state, &authorizer, SystemTime::now()).unwrap();
+    authorizer.set_silent_response(Err(NativeDriveAuthorizationError::Failed(
+        "Play services unavailable".to_string(),
+    )));
+    let temp = tempdir().unwrap();
+    let path = temp.path().join(CLOUD_SYNC_CONNECTION_MARKERS_FILE);
+    mark_cloud_sync_provider_connected_at_path(&path, "google_drive", true).unwrap();
+    let mut revoked_tokens = Vec::new();
+
+    let result = disconnect_natively_at(&state, &path, &authorizer, &mut |token: &str| {
+        revoked_tokens.push(token.to_string());
+        Ok(())
+    });
+
+    assert!(result.revoked);
+    assert_eq!(revoked_tokens, vec!["cached-token"]);
+    assert_eq!(authorizer.cleared_tokens(), vec!["cached-token"]);
+    assert_eq!(cached_sync_credentials(&state, "google_drive"), None);
+}
+
+/// Disconnects and reconnects from inside the first silent authorize, as a user could while a
+/// background pass waits on Play Services, then returns the old grant's token.
+struct ReconnectsDuringSilentAuthorize<'a> {
+    state: &'a AppState,
+    markers_path: PathBuf,
+    reconnect_authorizer: FakeAuthorizer,
+    reconnected: Mutex<bool>,
+}
+
+impl NativeGoogleDriveAuthorizer for ReconnectsDuringSilentAuthorize<'_> {
+    fn authorize(&self, interactive: bool) -> Result<String, NativeDriveAuthorizationError> {
+        assert!(!interactive);
+        let mut reconnected = self.reconnected.lock().unwrap();
+        if !*reconnected {
+            *reconnected = true;
+            disconnect_natively_at(
+                self.state,
+                &self.markers_path,
+                &self.reconnect_authorizer,
+                &mut |_: &str| Ok(()),
+            );
+            connect_native_google_drive_with(
+                self.state,
+                &self.reconnect_authorizer,
+                &self.markers_path,
+                SystemTime::now(),
+            )
+            .unwrap();
+        }
+        Ok("old-grant-token".to_string())
+    }
+
+    fn clear_token(&self, _access_token: &str) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+#[test]
+fn silent_fetch_overlapping_a_disconnect_and_reconnect_does_not_overwrite_the_new_token() {
+    let temp = tempdir().unwrap();
+    let path = temp.path().join(CLOUD_SYNC_CONNECTION_MARKERS_FILE);
+    mark_cloud_sync_provider_connected_at_path(&path, "google_drive", true).unwrap();
+    let state = AppState::new();
+    let authorizer = ReconnectsDuringSilentAuthorize {
+        state: &state,
+        markers_path: path.clone(),
+        reconnect_authorizer: FakeAuthorizer::silently(Err(
+            NativeDriveAuthorizationError::ConsentRequired,
+        ))
+        .interactively(Ok("new-grant-token")),
+        reconnected: Mutex::new(false),
+    };
+
+    let served = native_credentials(&state, &authorizer, SystemTime::now()).unwrap();
+
+    // The pass that asked still gets an answer, but the cache keeps the reconnect's token.
+    assert_eq!(served.access_token.as_deref(), Some("old-grant-token"));
+    let cached = cached_sync_credentials(&state, "google_drive").unwrap();
+    assert_eq!(cached.access_token.as_deref(), Some("new-grant-token"));
 }
 
 #[test]

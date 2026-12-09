@@ -6,7 +6,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import { api } from '../../lib/api';
 import { startCloudProviderConnect } from '../../lib/cloudConnect';
-import { CLOUD_SYNC_OAUTH_COMPLETED_EVENT } from '../../lib/cloudReconnectNotice';
+import { CLOUD_SYNC_OAUTH_COMPLETED_EVENT, useCloudReconnectNoticeStore } from '../../lib/cloudReconnectNotice';
 import { useMassDeletionRefusalStore } from '../../lib/massDeletionRefusalStore';
 import type { CloudSyncDisconnectResult, CloudSyncProviderStatus } from '../../types';
 
@@ -59,17 +59,26 @@ export function useCloudProviderConnectFlow(callbacks: CloudProviderConnectFlowC
   useEffect(() => {
     const stopListeners: Array<() => void> = [];
     let disposed = false;
-    Promise.all([
+    // allSettled, not all: if one listen fails, the one that resolved must still be kept (and
+    // stopped on unmount) rather than leaked.
+    Promise.allSettled([
       listen<CloudSyncProviderStatus>(CLOUD_SYNC_OAUTH_COMPLETED_EVENT, (event) => finishConnect(event.payload)),
       // The failure payload names no provider; only one browser connect runs at a time.
       listen<string>(CLOUD_SYNC_OAUTH_FAILED_EVENT, (event) => {
         setConnectPhases({});
         callbacksRef.current.onError(event.payload);
       }),
-    ]).then((unlisteners) => {
-      if (disposed) unlisteners.forEach((stop) => stop());
-      else stopListeners.push(...unlisteners);
-    }).catch((error) => callbacksRef.current.onError(String(error)));
+    ]).then((results) => {
+      for (const result of results) {
+        if (result.status === 'rejected') {
+          callbacksRef.current.onError(String(result.reason));
+        } else if (disposed) {
+          result.value();
+        } else {
+          stopListeners.push(result.value);
+        }
+      }
+    });
     return () => {
       disposed = true;
       stopListeners.forEach((stop) => stop());
@@ -99,6 +108,7 @@ export function useCloudProviderConnectFlow(callbacks: CloudProviderConnectFlowC
     setDisconnectOutcomes((current) => withoutProvider(current, provider));
     try {
       const outcome = await api.disconnectCloudSyncProvider(provider);
+      useCloudReconnectNoticeStore.getState().providerDisconnected(provider);
       callbacksRef.current.onDisconnected(outcome.status);
       setDisconnectOutcomes((current) => ({ ...current, [provider]: outcome }));
     } catch (error) {

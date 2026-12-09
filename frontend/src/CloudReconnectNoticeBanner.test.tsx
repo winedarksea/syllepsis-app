@@ -6,6 +6,7 @@ import {
   useCloudReconnectNoticeListener, useCloudReconnectNoticeStore,
 } from './lib/cloudReconnectNotice';
 import { useStore } from './lib/store';
+import { listen } from '@tauri-apps/api/event';
 
 const eventHandlers = vi.hoisted(() => new Map<string, (event: { payload: unknown }) => void>());
 
@@ -64,6 +65,30 @@ describe('CloudReconnectNoticeBanner', () => {
     emit(CLOUD_SYNC_OAUTH_COMPLETED_EVENT, { provider: 'google_drive' });
     emit(CLOUD_SYNC_RECONNECT_NEEDED_EVENT, driveNeedsReconnect);
 
+    expect(screen.getByText(noticeText)).toBeTruthy();
+  });
+
+  it('logs a listen that fails instead of swallowing it', async () => {
+    const listenFailure = new Error('event bridge unavailable');
+    vi.mocked(listen).mockImplementationOnce(() => Promise.reject(listenFailure));
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    await renderNoticeHost();
+
+    expect(consoleError).toHaveBeenCalledWith(
+      `Could not listen for ${CLOUD_SYNC_RECONNECT_NEEDED_EVENT}:`, listenFailure,
+    );
+    consoleError.mockRestore();
+  });
+
+  it('a disconnect clears the notice and re-arms it', async () => {
+    await renderNoticeHost();
+    emit(CLOUD_SYNC_RECONNECT_NEEDED_EVENT, driveNeedsReconnect);
+
+    act(() => useCloudReconnectNoticeStore.getState().providerDisconnected('google_drive'));
+    expect(screen.queryByText(noticeText)).toBeNull();
+
+    emit(CLOUD_SYNC_RECONNECT_NEEDED_EVENT, driveNeedsReconnect);
     expect(screen.getByText(noticeText)).toBeTruthy();
   });
 

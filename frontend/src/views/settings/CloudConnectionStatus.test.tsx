@@ -5,6 +5,8 @@ import type { CloudSyncDisconnectResult, CloudSyncProviderStatus } from '../../t
 import { deferred } from '../../editor/editorTestFixtures';
 import { CloudConnectionStatus } from './CloudConnectionStatus';
 import { connectButtonLabel, useCloudProviderConnectFlow } from './useCloudProviderConnectFlow';
+import { listen } from '@tauri-apps/api/event';
+import { useCloudReconnectNoticeStore } from '../../lib/cloudReconnectNotice';
 
 const mocks = vi.hoisted(() => ({
   connectCloudSyncProvider: vi.fn(),
@@ -124,6 +126,20 @@ describe('CloudConnectionStatus', () => {
     expect(screen.getByText('Finish signing in to Google Drive in your browser.')).toBeTruthy();
   });
 
+  it('keeps the listener that registered when the other listen fails, and stops it on unmount', async () => {
+    const stopCompletedListener = vi.fn();
+    vi.mocked(listen)
+      .mockImplementationOnce(() => Promise.resolve(stopCompletedListener))
+      .mockImplementationOnce(() => Promise.reject(new Error('listen failed')));
+    const { unmount } = render(<DriveRow initialStatus={driveStatus()} />);
+    await act(async () => {});
+
+    expect(screen.getByText('error: Error: listen failed')).toBeTruthy();
+    expect(stopCompletedListener).not.toHaveBeenCalled();
+    unmount();
+    expect(stopCompletedListener).toHaveBeenCalledTimes(1);
+  });
+
   describe('after Disconnect', () => {
     async function disconnectWith(result: CloudSyncDisconnectResult) {
       mocks.disconnectCloudSyncProvider.mockResolvedValue(result);
@@ -132,6 +148,17 @@ describe('CloudConnectionStatus', () => {
       expect(mocks.disconnectCloudSyncProvider).toHaveBeenCalledWith('google_drive');
       expect(screen.getByText('Not connected')).toBeTruthy();
     }
+
+    it('clears the provider reconnect notice', async () => {
+      useCloudReconnectNoticeStore.setState({
+        visibleNotices: [{ provider: 'google_drive', display_name: 'Google Drive' }],
+        announcedProviders: new Set(['google_drive']),
+      });
+      await disconnectWith(disconnectResult({ revoked: true }));
+      const { visibleNotices, announcedProviders } = useCloudReconnectNoticeStore.getState();
+      expect(visibleNotices).toEqual([]);
+      expect(announcedProviders.has('google_drive')).toBe(false);
+    });
 
     it('says access was revoked when the provider confirmed', async () => {
       await disconnectWith(disconnectResult({ revoked: true }));

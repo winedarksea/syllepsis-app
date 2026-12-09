@@ -51,6 +51,7 @@ const CLOUD_BOOK_LAYOUT_LEGACY_MANAGED: &str = "legacy_managed";
 
 mod activity;
 mod conditional_write;
+mod credential_cache_generation;
 mod credentials;
 mod delete;
 mod folder_naming;
@@ -58,6 +59,7 @@ mod folder_sync;
 mod native_google_drive;
 #[cfg(target_os = "android")]
 mod native_google_drive_plugin;
+mod native_google_drive_token_recovery;
 mod oauth;
 mod oauth_callback_listener;
 mod oauth_client_ids;
@@ -76,6 +78,7 @@ mod sync_pass_failure;
 mod upload;
 
 pub use activity::*;
+use credential_cache_generation::*;
 use credentials::*;
 pub use delete::*;
 use folder_naming::*;
@@ -83,6 +86,7 @@ pub use folder_sync::*;
 use native_google_drive::*;
 #[cfg(target_os = "android")]
 pub use native_google_drive_plugin::install_native_google_drive_authorization;
+use native_google_drive_token_recovery::*;
 pub use oauth::*;
 use oauth_callback_listener::*;
 use oauth_client_ids::*;
@@ -114,6 +118,8 @@ mod tests_folder_naming;
 mod tests_folder_sync;
 #[cfg(test)]
 mod tests_native_google_drive;
+#[cfg(test)]
+mod tests_native_google_drive_token_recovery;
 #[cfg(test)]
 mod tests_oauth;
 #[cfg(test)]
