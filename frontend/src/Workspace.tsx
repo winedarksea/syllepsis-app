@@ -41,6 +41,11 @@ import {
   bookChangedSince, currentBookChangeMarks, runDeferredRevalidation, type BookChangeMarks,
 } from './lib/bookChangeMarks';
 import { dropHeldListView, useHeldListViewStore } from './lib/heldListViewStore';
+import { recordBackendNoteChange } from './lib/ipcWriteRevision';
+import { listen } from '@tauri-apps/api/event';
+
+/** Mirrors syllepsis_tauri::commands::llm::queued_jobs::NOTE_UPDATED_EVENT (see Editor). */
+const NOTE_UPDATED_EVENT = 'note-updated';
 import type { ClassificationKind, ObjectType } from './types';
 
 const DESKTOP_SIDEBAR_QUERY = '(width > 900px)';
@@ -129,6 +134,21 @@ export function Workspace() {
     noteStructureMayHaveChanged();
     refreshSidebarSummary();
   });
+
+  // A backend job (an applied AI result) rewrote a note: a list held across the editor visit
+  // must revalidate on return, as after an editor save.
+  useEffect(() => {
+    let stopListening: (() => void) | null = null;
+    let unmounted = false;
+    listen(NOTE_UPDATED_EVENT, () => recordBackendNoteChange())
+      .then((unlisten) => { if (unmounted) unlisten(); else stopListening = unlisten; })
+      // No Tauri runtime (tests, plain browser): there are no backend jobs to hear from.
+      .catch(() => {});
+    return () => {
+      unmounted = true;
+      stopListening?.();
+    };
+  }, []);
 
   useEffect(() => {
     if (!mobileSidebarOpen) return;
