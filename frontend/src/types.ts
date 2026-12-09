@@ -36,6 +36,7 @@ export type { CloudSyncFinished } from './generated/CloudSyncFinished';
 export type { CloudSyncProviderDescriptor } from './generated/CloudSyncProviderDescriptor';
 export type { CloudSyncDisconnectResult } from './generated/CloudSyncDisconnectResult';
 export type { CloudSyncProviderStatus } from './generated/CloudSyncProviderStatus';
+export type { CloudSyncReconnectNeeded } from './generated/CloudSyncReconnectNeeded';
 export type { CommentaryKind } from './generated/CommentaryKind';
 export type { CommentaryMetadata } from './generated/CommentaryMetadata';
 export type { CommentaryReviewWarning } from './generated/CommentaryReviewWarning';

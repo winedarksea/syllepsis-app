@@ -30,6 +30,8 @@ import { MassDeletionDialog } from './components/MassDeletionDialog';
 import { UnsavedEditNotice } from './editor/unsavedEditRecovery';
 import { WorkspaceNoticeBanner } from './WorkspaceNoticeBanner';
 import { DismissibleErrorBanner, NoteLoadIssuesBanner } from './workspaceBanners';
+import { CloudReconnectNoticeBanner } from './CloudReconnectNoticeBanner';
+import { useCloudReconnectNoticeListener } from './lib/cloudReconnectNotice';
 import { usePinLockStore, startPinLockListener } from './lib/pinLock';
 import { useConfirmDialogStore } from './lib/confirmDialogStore';
 import { useNotesChangedExternally } from './lib/useNotesChangedExternally';
@@ -88,6 +90,9 @@ export function Workspace() {
 
   // An import, create or sync pass saved, but the git exclusion did not follow: say so.
   useGitExclusionRefreshFailed();
+
+  // Background sync found a provider's grant gone: offer a way to Settings to reconnect.
+  useCloudReconnectNoticeListener();
 
   // Another program (an external editor, a sync pull) changed the book's files: refresh the
   // sidebar and remount the list views so they refetch. Views holding user input in progress
@@ -242,6 +247,7 @@ export function Workspace() {
       <main className="workspace-main">
         <NoteLoadIssuesBanner />
         <WorkspaceNoticeBanner />
+        <CloudReconnectNoticeBanner />
         {workspaceActionError && (
           <DismissibleErrorBanner message={workspaceActionError} onDismiss={() => setWorkspaceActionError(null)} />
         )}

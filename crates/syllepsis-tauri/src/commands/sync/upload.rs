@@ -249,7 +249,10 @@ pub(crate) fn sync_connected_managed_cloud_providers(
                 || error == SYNC_ALREADY_RUNNING_ERROR
                 || error == OPEN_BOOK_CHANGED_BEFORE_SYNC_ERROR
                 || error == ACTIVE_PROVIDER_CHANGED_BEFORE_SYNC_ERROR => {}
-        Err(SyncPassFailure::Message(error)) => return Err(format!("{provider}: {error}")),
+        Err(SyncPassFailure::Message(error)) => {
+            notify_reconnect_needed_after_failed_pass(app, state, &provider);
+            return Err(format!("{provider}: {error}"));
+        }
     }
     Ok(())
 }

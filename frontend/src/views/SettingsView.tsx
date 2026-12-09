@@ -8,7 +8,6 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { open as openDialog } from '@tauri-apps/plugin-dialog';
 import { listen } from '@tauri-apps/api/event';
 import { api } from '../lib/api';
-import { startCloudProviderConnect } from '../lib/cloudConnect';
 import { SettingsLayout, type SettingsSection } from './settings/SettingsLayout';
 import type { Update } from '@tauri-apps/plugin-updater';
 import { installUpdate } from '../lib/updater';
@@ -20,6 +19,8 @@ import { SETTING_NUMBER_RANGES } from './settings/settingsNumberRanges';
 import { useBookConfig } from './settings/useBookConfig';
 import type { SaveConfigSection } from './settings/useBookConfig';
 import { ForgetSyncStateButton } from './settings/ForgetSyncStateButton';
+import { CloudConnectionStatus } from './settings/CloudConnectionStatus';
+import { connectButtonLabel, useCloudProviderConnectFlow } from './settings/useCloudProviderConnectFlow';
 import { ExportLogsButton } from './settings/ExportLogsButton';
 import { PendingMassDeletionRefusalBanner } from './settings/PendingMassDeletionRefusalBanner';
 import { usePendingMassDeletionRefusals } from './settings/usePendingMassDeletionRefusals';
@@ -1246,8 +1247,6 @@ function cloudSyncReportSummary(report: SyncReport): string {
 function DeviceCloudSyncPanel({ onError }: { onError: (m: string) => void }) {
   const [cloudProviders, setCloudProviders] = useState<CloudSyncProviderDescriptor[]>([]);
   const [cloudStatuses, setCloudStatuses] = useState<CloudSyncProviderStatus[]>([]);
-  const [busy, setBusy] = useState<string | null>(null);
-  const [feedback, setFeedback] = useState<Record<string, string>>({});
 
   const loadCloud = useCallback(async () => {
     const [providers, statuses] = await Promise.all([
@@ -1262,71 +1261,16 @@ function DeviceCloudSyncPanel({ onError }: { onError: (m: string) => void }) {
     loadCloud().catch((e) => onError(String(e)));
   }, [loadCloud, onError]);
 
-  const applyCompletedConnect = useCallback((status: CloudSyncProviderStatus) => {
-    setCloudStatuses((prev) => upsertCloudProviderStatus(prev, status));
-    setFeedback((current) => ({
-      ...current,
-      [status.provider]: 'Authorization complete.',
-    }));
-    setBusy(null);
+  const applyCloudStatus = useCallback((status: CloudSyncProviderStatus) => {
+    setCloudStatuses((current) => upsertCloudProviderStatus(current, status));
   }, []);
-
-  useEffect(() => {
-    let unlistenCompleted: (() => void) | undefined;
-    let unlistenFailed: (() => void) | undefined;
-    let disposed = false;
-
-    Promise.all([
-      listen<CloudSyncProviderStatus>('cloud-sync://oauth-completed', (event) => {
-        applyCompletedConnect(event.payload);
-      }),
-      listen<string>('cloud-sync://oauth-failed', (event) => {
-        setBusy(null);
-        onError(event.payload);
-      }),
-    ]).then(([completed, failed]) => {
-      if (disposed) {
-        completed();
-        failed();
-        return;
-      }
-      unlistenCompleted = completed;
-      unlistenFailed = failed;
-    }).catch((error) => onError(String(error)));
-
-    return () => {
-      disposed = true;
-      unlistenCompleted?.();
-      unlistenFailed?.();
-    };
-  }, [applyCompletedConnect, onError]);
+  const connectFlow = useCloudProviderConnectFlow({
+    onConnected: applyCloudStatus,
+    onDisconnected: applyCloudStatus,
+    onError,
+  });
 
   const cloudStatus = (provider: string) => cloudStatuses.find((status) => status.provider === provider);
-
-  const connectCloud = useCallback(async (provider: string) => {
-    setBusy(provider);
-    try {
-      await startCloudProviderConnect(provider, applyCompletedConnect);
-    } catch (e) {
-      setBusy(null);
-      onError(String(e));
-    }
-  }, [applyCompletedConnect, onError]);
-
-  const disconnectCloud = useCallback(async (provider: string) => {
-    useMassDeletionRefusalStore.getState().discardPendingRefusal();
-    setBusy(provider);
-    try {
-      const { status } = await api.disconnectCloudSyncProvider(provider);
-      setCloudStatuses((current) => upsertCloudProviderStatus(current, status));
-      setFeedback((current) => {
-        const next = { ...current };
-        delete next[provider];
-        return next;
-      });
-    } catch (e) { onError(String(e)); }
-    finally { setBusy(null); }
-  }, [onError]);
 
   return (
     <div className="sv-subpanel">
@@ -1334,23 +1278,26 @@ function DeviceCloudSyncPanel({ onError }: { onError: (m: string) => void }) {
       <div className="sv-providers">
         {cloudProviders.map((provider) => {
           const status = cloudStatus(provider.provider);
+          const busy = connectFlow.isConnectFlowBusy(provider.provider);
+          const connectLabel = connectButtonLabel(status);
           return (
             <div key={provider.provider} className="sv-provider">
-              <div className="sv-provider-head">
-                <span className="sv-provider-name">{provider.display_name}</span>
-                <span className={`sv-pill ${status?.connected ? 'ok' : ''}`}>
-                  {status?.connected ? 'Connected' : 'Disconnected'}
-                </span>
-              </div>
+              <CloudConnectionStatus
+                displayName={provider.display_name}
+                status={status}
+                connectPhase={connectFlow.connectPhases[provider.provider]}
+                disconnectOutcome={connectFlow.disconnectOutcomes[provider.provider]}
+                busy={busy}
+                onReconnect={() => connectFlow.connect(provider.provider)}
+              />
               <div className="sv-actions">
-                <button className="sv-btn" disabled={busy === provider.provider} onClick={() => connectCloud(provider.provider)}>
-                  {status?.connected ? 'Reconnect' : 'Authorize / Reauthorize'}
-                </button>
-                <button className="sv-btn" disabled={busy === provider.provider} onClick={() => disconnectCloud(provider.provider)}>Disconnect saved</button>
+                {connectLabel && (
+                  <button className="sv-btn" disabled={busy} onClick={() => connectFlow.connect(provider.provider)}>
+                    {connectLabel}
+                  </button>
+                )}
+                <button className="sv-btn" disabled={busy} onClick={() => connectFlow.disconnect(provider.provider)}>Disconnect saved</button>
               </div>
-              {feedback[provider.provider] && (
-                <p className="sv-connection-feedback success">{feedback[provider.provider]}</p>
-              )}
             </div>
           );
         })}
@@ -1408,110 +1355,74 @@ function SyncPanel({ value, saveConfig, onSaved, onError }: {
     }
   }, [onError]);
 
-  const applyCompletedConnect = useCallback((status: CloudSyncProviderStatus) => {
-    setCloudStatuses((prev) => upsertCloudProviderStatus(prev, status));
-    setCloudFeedback((current) => ({
-      ...current,
-      [status.provider]: 'Authorization complete. Choose Use for this notebook to enable sync.',
-    }));
-    setBusy(null);
-  }, []);
+  const connectFlow = useCloudProviderConnectFlow({
+    onConnected: (status) => {
+      setCloudStatuses((prev) => upsertCloudProviderStatus(prev, status));
+      if (!status.active_for_current_book) {
+        setCloudFeedback((current) => ({
+          ...current,
+          [status.provider]: 'Connected. Choose Use for this notebook to enable sync.',
+        }));
+      }
+    },
+    onDisconnected: (status) => {
+      setCloudStatuses((current) => upsertCloudProviderStatus(current, status));
+      setCloudFeedback((current) => {
+        const next = { ...current };
+        delete next[status.provider];
+        return next;
+      });
+    },
+    onError,
+  });
 
   useEffect(() => {
-    let unlistenCompleted: (() => void) | undefined;
-    let unlistenFailed: (() => void) | undefined;
     let unlistenSync: (() => void) | undefined;
     let disposed = false;
 
-    Promise.all([
-      listen<CloudSyncProviderStatus>('cloud-sync://oauth-completed', (event) => {
-        applyCompletedConnect(event.payload);
-      }),
-      listen<string>('cloud-sync://oauth-failed', (event) => {
-        setBusy(null);
-        onError(event.payload);
-      }),
-      listen<CloudSyncFinished>('cloud-sync-finished', (event) => {
-        // A pass that finished for a notebook that is no longer open says nothing about this one.
-        if (!cloudSyncFinishedIsForOpenBook(event.payload)) return;
-        const { provider, report, error, mass_deletion_refusal } = event.payload;
-        // Only react to syncs the user kicked off from this panel (busy === provider); background
-        // and note-finished syncs also emit this event but should not steal the UI.
-        setBusy((current) => (current === provider ? null : current));
-        if (mass_deletion_refusal) {
-          // The mass-deletion dialog carries the detail and the choice, so this is not an error here.
-          setCloudFeedback((current) => (
-            current[provider] ? { ...current, [provider]: 'Sync paused until you confirm the deletions.' } : current
-          ));
-          return;
-        }
-        if (error) {
-          setCloudFeedback((current) => {
-            const next = { ...current };
-            delete next[provider];
-            return next;
-          });
-          onError(error);
-          return;
-        }
-        if (report) {
-          setCloudStatuses((current) => markActiveCloudProvider(current, provider));
-          setCloudFeedback((current) =>
-            current[provider]
-              ? { ...current, [provider]: cloudSyncReportSummary(report) }
-              : current,
-          );
-        }
-      }),
-    ]).then(([completed, failed, synced]) => {
-      if (disposed) {
-        completed();
-        failed();
-        synced();
+    listen<CloudSyncFinished>('cloud-sync-finished', (event) => {
+      // A pass that finished for a notebook that is no longer open says nothing about this one.
+      if (!cloudSyncFinishedIsForOpenBook(event.payload)) return;
+      const { provider, report, error, mass_deletion_refusal } = event.payload;
+      // Only react to syncs the user kicked off from this panel (busy === provider); background
+      // and note-finished syncs also emit this event but should not steal the UI.
+      setBusy((current) => (current === provider ? null : current));
+      if (mass_deletion_refusal) {
+        // The mass-deletion dialog carries the detail and the choice, so this is not an error here.
+        setCloudFeedback((current) => (
+          current[provider] ? { ...current, [provider]: 'Sync paused until you confirm the deletions.' } : current
+        ));
         return;
       }
-      unlistenCompleted = completed;
-      unlistenFailed = failed;
-      unlistenSync = synced;
+      if (error) {
+        setCloudFeedback((current) => {
+          const next = { ...current };
+          delete next[provider];
+          return next;
+        });
+        onError(error);
+        return;
+      }
+      if (report) {
+        setCloudStatuses((current) => markActiveCloudProvider(current, provider));
+        setCloudFeedback((current) =>
+          current[provider]
+            ? { ...current, [provider]: cloudSyncReportSummary(report) }
+            : current,
+        );
+      }
+    }).then((synced) => {
+      if (disposed) synced();
+      else unlistenSync = synced;
     }).catch((error) => onError(String(error)));
 
     return () => {
       disposed = true;
-      unlistenCompleted?.();
-      unlistenFailed?.();
       unlistenSync?.();
     };
-  }, [applyCompletedConnect, onError]);
+  }, [onError]);
 
   const cloudStatus = (provider: string) => cloudStatuses.find((status) => status.provider === provider);
-
-  const connectCloud = useCallback(async (provider: string) => {
-    setBusy(provider);
-    try {
-      await startCloudProviderConnect(provider, applyCompletedConnect);
-    } catch (e) {
-      setBusy(null);
-      onError(String(e));
-    }
-  }, [applyCompletedConnect, onError]);
-
-  const disconnectCloud = useCallback(async (provider: string) => {
-    useMassDeletionRefusalStore.getState().discardPendingRefusal();
-    setBusy(provider);
-    try {
-      const { status: disconnectedStatus } = await api.disconnectCloudSyncProvider(provider);
-      setCloudStatuses((current) => [
-        ...current.filter((status) => status.provider !== provider),
-        disconnectedStatus,
-      ]);
-      setCloudFeedback((current) => {
-        const next = { ...current };
-        delete next[provider];
-        return next;
-      });
-    } catch (e) { onError(String(e)); }
-    finally { setBusy(null); }
-  }, [onError]);
 
   const activateCloud = useCallback(async (provider: string) => {
     // Switching the notebook's sync provider makes any pending mass-deletion refusal stale.
@@ -1560,35 +1471,42 @@ function SyncPanel({ value, saveConfig, onSaved, onError }: {
       <SaveBar saving={saving} dirty={dirty} disabled={hasInvalidNumberFields} onSave={commit} />
 
       <div className="sv-subhead">Cloud Sync</div>
-      <p className="sv-hint">Connect a drive in your browser to sync readable notebook files. Account tokens stay on this device.</p>
+      <p className="sv-hint">Connect a drive to sync readable notebook files. Account tokens stay on this device.</p>
       <div className="sv-providers">
         {cloudProviders.map((provider) => {
           const status = cloudStatus(provider.provider);
+          const providerBusy = busy === provider.provider || connectFlow.isConnectFlowBusy(provider.provider);
+          const connectLabel = connectButtonLabel(status);
           return (
             <div key={provider.provider} className="sv-provider">
-              <div className="sv-provider-head">
-                <span className="sv-provider-name">{provider.display_name}</span>
-                <span className={`sv-pill ${status?.active_for_current_book ? 'ok' : status?.connected ? 'warn' : ''}`}>
-                  {status?.active_for_current_book ? 'Active' : status?.connected ? 'Connected' : 'Disconnected'}
-                </span>
-              </div>
+              <CloudConnectionStatus
+                displayName={provider.display_name}
+                status={status}
+                connectPhase={connectFlow.connectPhases[provider.provider]}
+                disconnectOutcome={connectFlow.disconnectOutcomes[provider.provider]}
+                busy={providerBusy}
+                onReconnect={() => connectFlow.connect(provider.provider)}
+                showActiveForCurrentBook
+              />
               <div className="sv-actions">
-                <button className="sv-btn" disabled={busy === provider.provider} onClick={() => connectCloud(provider.provider)}>
-                  {status?.connected ? 'Reconnect' : 'Authorize / Reauthorize'}
-                </button>
+                {connectLabel && (
+                  <button className="sv-btn" disabled={providerBusy} onClick={() => connectFlow.connect(provider.provider)}>
+                    {connectLabel}
+                  </button>
+                )}
                 {status?.connected && !status.active_for_current_book && (
-                  <button className="sv-btn" disabled={busy === provider.provider} onClick={() => activateCloud(provider.provider)}>
+                  <button className="sv-btn" disabled={providerBusy} onClick={() => activateCloud(provider.provider)}>
                     Use for this notebook
                   </button>
                 )}
                 <button
                   className="sv-btn"
-                  disabled={dirty || saving || busy === provider.provider || !status?.active_for_current_book}
+                  disabled={dirty || saving || providerBusy || !status?.active_for_current_book}
                   onClick={() => runCloudSync(provider.provider)}
                 >
                   Sync now
                 </button>
-                <button className="sv-btn" disabled={busy === provider.provider} onClick={() => disconnectCloud(provider.provider)}>Disconnect saved</button>
+                <button className="sv-btn" disabled={providerBusy} onClick={() => connectFlow.disconnect(provider.provider)}>Disconnect saved</button>
               </div>
               <PendingMassDeletionRefusalBanner
                 refusal={pendingRefusals.refusals.find((refusal) => refusal.provider === provider.provider)}
@@ -1602,7 +1520,7 @@ function SyncPanel({ value, saveConfig, onSaved, onError }: {
               {dirty && status?.active_for_current_book && (
                 <p className="sv-connection-feedback warning">Save sync settings before cloud sync.</p>
               )}
-              {status?.connected && !status.active_for_current_book && (
+              {status?.connected && !status.needs_reconnect && !status.active_for_current_book && (
                 <p className="sv-connection-feedback warning">Connected on this device, but not used for this notebook.</p>
               )}
               {cloudFeedback[provider.provider] && (

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CloudSyncConnectStart, CloudSyncProviderStatus } from '../types';
 import { startCloudProviderConnect } from './cloudConnect';
+import { useCloudReconnectNoticeStore } from './cloudReconnectNotice';
 
 const mocks = vi.hoisted(() => ({
   connectCloudSyncProvider: vi.fn(),
@@ -50,9 +51,15 @@ describe('startCloudProviderConnect', () => {
     mocks.connectCloudSyncProvider.mockResolvedValue({ kind: 'completed', status: connectedDrive });
     const onConnectedImmediately = vi.fn();
 
-    await startCloudProviderConnect('google_drive', onConnectedImmediately);
+    useCloudReconnectNoticeStore.getState().reconnectNeeded({ provider: 'google_drive', display_name: 'Google Drive' });
 
+    const startKind = await startCloudProviderConnect('google_drive', onConnectedImmediately);
+
+    expect(startKind).toBe('completed');
     expect(onConnectedImmediately).toHaveBeenCalledWith(connectedDrive);
     expect(mocks.openUrl).not.toHaveBeenCalled();
+    // A native connect raises no oauth-completed event, so the helper re-arms the notice itself.
+    expect(useCloudReconnectNoticeStore.getState().visibleNotices).toEqual([]);
+    expect(useCloudReconnectNoticeStore.getState().announcedProviders.has('google_drive')).toBe(false);
   });
 });

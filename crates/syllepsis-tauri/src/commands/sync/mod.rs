@@ -69,6 +69,7 @@ mod pending_mass_deletion_refusals;
 mod provider_state;
 mod providers;
 mod reconnect_flags;
+mod reconnect_notice;
 mod sync_lock;
 mod sync_network_config;
 mod sync_pass_failure;
@@ -93,6 +94,7 @@ pub use pending_mass_deletion_refusals::*;
 use provider_state::*;
 pub use providers::*;
 use reconnect_flags::*;
+pub use reconnect_notice::*;
 pub use sync_lock::*;
 use sync_network_config::*;
 pub use sync_pass_failure::*;
@@ -120,5 +122,7 @@ mod tests_object_store;
 mod tests_open;
 #[cfg(test)]
 mod tests_provider_state;
+#[cfg(test)]
+mod tests_reconnect_notice;
 #[cfg(test)]
 mod tests_upload;

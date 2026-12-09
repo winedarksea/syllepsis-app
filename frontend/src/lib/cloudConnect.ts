@@ -4,16 +4,22 @@
 
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { api } from './api';
-import type { CloudSyncProviderStatus } from '../types';
+import { useCloudReconnectNoticeStore } from './cloudReconnectNotice';
+import type { CloudSyncConnectStart, CloudSyncProviderStatus } from '../types';
+
+/** Which path the connect took, so callers show "finish in your browser" only for the browser. */
+export type CloudConnectStartKind = CloudSyncConnectStart['kind'];
 
 export async function startCloudProviderConnect(
   provider: string,
   onConnectedImmediately: (status: CloudSyncProviderStatus) => void,
-): Promise<void> {
+): Promise<CloudConnectStartKind> {
   const start = await api.connectCloudSyncProvider(provider);
   if (start.kind === 'completed') {
+    useCloudReconnectNoticeStore.getState().providerReconnected(start.status.provider);
     onConnectedImmediately(start.status);
-    return;
+    return start.kind;
   }
   await openUrl(start.auth_url);
+  return start.kind;
 }
