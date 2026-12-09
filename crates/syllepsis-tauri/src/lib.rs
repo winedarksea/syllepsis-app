@@ -3,6 +3,7 @@
 #[cfg(target_os = "android")]
 mod android_secure_vault_backend;
 pub mod book_lock;
+pub mod book_lock_timing;
 pub mod book_mutex_gate;
 pub mod book_watcher;
 pub mod commands;
@@ -13,6 +14,7 @@ pub mod logging;
 // No `onnx` on Android (Cargo.toml target split), so there is no embedding model to provision.
 #[cfg(not(target_os = "android"))]
 mod model_bootstrap;
+pub mod perf_config;
 pub mod pin_session;
 pub mod search_api_config;
 pub mod secrets;

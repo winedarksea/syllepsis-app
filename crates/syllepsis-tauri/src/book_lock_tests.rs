@@ -54,3 +54,18 @@ fn with_book_macro_works_after_poison_and_reports_no_open_book() {
     let result: Result<(), String> = with_book!(shared_state, _book, Ok(()));
     assert_eq!(result, Err("no book is open".to_string()));
 }
+
+#[test]
+fn book_lock_timing_measures_a_nonzero_hold_and_records_the_test_file_as_caller() {
+    let book_mutex: Mutex<Option<Book>> = Mutex::new(None);
+    let guard = lock_book(&book_mutex);
+    std::thread::sleep(std::time::Duration::from_millis(1));
+    let sample = guard.timing_sample();
+
+    assert!(sample.hold > std::time::Duration::ZERO, "hold is measured from acquisition");
+    assert!(
+        sample.caller.file().ends_with("book_lock_tests.rs"),
+        "lock_book is #[track_caller], so the caller must be this file, got {}",
+        sample.caller
+    );
+}
