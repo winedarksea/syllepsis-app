@@ -53,7 +53,7 @@ impl NoteTitleEntry {
             },
             body_first_line,
             prior: note.prior.clone(),
-            classification_kind: note.metadata.classification.kind.clone(),
+            classification_kind: note.metadata.classification.kind,
         }
     }
 }

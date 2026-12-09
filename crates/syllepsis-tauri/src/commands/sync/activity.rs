@@ -93,6 +93,87 @@ pub async fn note_sync_activity(
     .await
 }
 
+fn operational_git_summary(book: &Book) -> OperationalGitSummary {
+    match git_app::git_status(book) {
+        Ok(status) => OperationalGitSummary {
+            available: status.available,
+            is_repository: status.is_repository,
+            branch: status.branch,
+            changed_file_count: status.changed_files.len(),
+            commit_safe_note_change_count: status
+                .changed_files
+                .iter()
+                .filter(|file| file.stage_by_default)
+                .count(),
+            error: status.error,
+        },
+        Err(error) => OperationalGitSummary {
+            available: false,
+            is_repository: false,
+            branch: None,
+            changed_file_count: 0,
+            commit_safe_note_change_count: 0,
+            error: Some(error.to_string()),
+        },
+    }
+}
+
+fn operational_cloud_summary(app: &AppHandle) -> OperationalCloudSummary {
+    match load_cloud_sync_connection_markers(app) {
+        Ok(connected_provider_ids) => OperationalCloudSummary {
+            provider_count: cloud_descriptors().len(),
+            connected_provider_count: connected_provider_ids.len(),
+            connected_provider_names: cloud_descriptors()
+                .into_iter()
+                .filter(|descriptor| connected_provider_ids.contains(&descriptor.provider))
+                .map(|descriptor| descriptor.display_name)
+                .collect(),
+            error: None,
+        },
+        Err(error) => OperationalCloudSummary {
+            provider_count: cloud_descriptors().len(),
+            connected_provider_count: 0,
+            connected_provider_names: Vec::new(),
+            error: Some(error),
+        },
+    }
+}
+
+fn operational_crdt_summary(
+    book: &Book,
+) -> syllepsis_core::error::CoreResult<OperationalCrdtSummary> {
+    let note_count = book
+        .store
+        .read_all_notes()?
+        .into_iter()
+        .filter(|note| note.metadata.lifecycle.marked_for_deletion_at.is_none())
+        .count();
+    let sidecar_count = std::fs::read_dir(layout::crdt_dir(&book.root))
+        .ok()
+        .into_iter()
+        .flat_map(|entries| entries.filter_map(Result::ok))
+        .filter(|entry| {
+            entry
+                .path()
+                .extension()
+                .and_then(|extension| extension.to_str())
+                == Some(layout::CRDT_EXTENSION)
+        })
+        .count();
+    let loro_sidecar_coverage_percent = if note_count == 0 {
+        100
+    } else {
+        ((sidecar_count.min(note_count) * 100) / note_count) as u8
+    };
+    Ok(OperationalCrdtSummary {
+        backend: book.config.sync.crdt_backend.clone(),
+        sync_enabled: book.config.sync.enabled,
+        note_count,
+        sidecar_count,
+        loro_sidecar_coverage_percent,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -190,85 +271,4 @@ mod tests {
             mtime_before
         );
     }
-}
-
-fn operational_git_summary(book: &Book) -> OperationalGitSummary {
-    match git_app::git_status(book) {
-        Ok(status) => OperationalGitSummary {
-            available: status.available,
-            is_repository: status.is_repository,
-            branch: status.branch,
-            changed_file_count: status.changed_files.len(),
-            commit_safe_note_change_count: status
-                .changed_files
-                .iter()
-                .filter(|file| file.stage_by_default)
-                .count(),
-            error: status.error,
-        },
-        Err(error) => OperationalGitSummary {
-            available: false,
-            is_repository: false,
-            branch: None,
-            changed_file_count: 0,
-            commit_safe_note_change_count: 0,
-            error: Some(error.to_string()),
-        },
-    }
-}
-
-fn operational_cloud_summary(app: &AppHandle) -> OperationalCloudSummary {
-    match load_cloud_sync_connection_markers(app) {
-        Ok(connected_provider_ids) => OperationalCloudSummary {
-            provider_count: cloud_descriptors().len(),
-            connected_provider_count: connected_provider_ids.len(),
-            connected_provider_names: cloud_descriptors()
-                .into_iter()
-                .filter(|descriptor| connected_provider_ids.contains(&descriptor.provider))
-                .map(|descriptor| descriptor.display_name)
-                .collect(),
-            error: None,
-        },
-        Err(error) => OperationalCloudSummary {
-            provider_count: cloud_descriptors().len(),
-            connected_provider_count: 0,
-            connected_provider_names: Vec::new(),
-            error: Some(error),
-        },
-    }
-}
-
-fn operational_crdt_summary(
-    book: &Book,
-) -> syllepsis_core::error::CoreResult<OperationalCrdtSummary> {
-    let note_count = book
-        .store
-        .read_all_notes()?
-        .into_iter()
-        .filter(|note| note.metadata.lifecycle.marked_for_deletion_at.is_none())
-        .count();
-    let sidecar_count = std::fs::read_dir(layout::crdt_dir(&book.root))
-        .ok()
-        .into_iter()
-        .flat_map(|entries| entries.filter_map(Result::ok))
-        .filter(|entry| {
-            entry
-                .path()
-                .extension()
-                .and_then(|extension| extension.to_str())
-                == Some(layout::CRDT_EXTENSION)
-        })
-        .count();
-    let loro_sidecar_coverage_percent = if note_count == 0 {
-        100
-    } else {
-        ((sidecar_count.min(note_count) * 100) / note_count) as u8
-    };
-    Ok(OperationalCrdtSummary {
-        backend: book.config.sync.crdt_backend.clone(),
-        sync_enabled: book.config.sync.enabled,
-        note_count,
-        sidecar_count,
-        loro_sidecar_coverage_percent,
-    })
 }
