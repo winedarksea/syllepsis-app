@@ -20,14 +20,16 @@ import {
   localDateString,
 } from './metaPanelOptions';
 import type {
-  NoteDto, Category, ClassificationKind, NoteStatus, NoteEmbeddingDetails,
+  NoteDto, Category, ClassificationKind, NoteStatus, NoteEmbeddingDetails, NoteTitleEntry,
 } from '../types';
 
 interface Props {
   embeddedOpen?: boolean;
   note: NoteDto;
   categories: Category[];
-  allNotes: NoteDto[];
+  /** Every note's title, empty until `requestNoteTitles` has loaded it. */
+  noteTitles: NoteTitleEntry[];
+  requestNoteTitles: () => void;
   onChange: (next: NoteDto) => void;
   /** A note the server already saved (lock/PIN change): shown without marking the editor dirty. */
   onPersistedChange: (persisted: NoteDto) => void;
@@ -38,7 +40,7 @@ interface Props {
 }
 
 export function MetaPanel({
-  note, categories, allNotes, onChange, onPersistedChange, onPersistedPlacement,
+  note, categories, noteTitles, requestNoteTitles, onChange, onPersistedChange, onPersistedPlacement,
   saveBeforeLockChange, embeddedOpen,
 }: Props) {
   const { setActiveCategory, setView } = useStore();
@@ -60,9 +62,14 @@ export function MetaPanel({
   }, [advancedSectionOpen, note.id]);
 
   const otherNotes = useMemo(
-    () => allNotes.filter((n) => n.id !== note.id),
-    [allNotes, note.id],
+    () => noteTitles.filter((n) => n.id !== note.id),
+    [noteTitles, note.id],
   );
+  // The position picker is the panel's only user of the title list.
+  const positionSectionOpen = (embeddedOpen ?? open) && openSections.has('position');
+  useEffect(() => {
+    if (positionSectionOpen) requestNoteTitles();
+  }, [positionSectionOpen, requestNoteTitles]);
 
   const patch = (partial: Partial<NoteDto>) => onChange({ ...note, ...partial });
   const patchMeta = (partial: Partial<NoteDto['metadata']>) =>

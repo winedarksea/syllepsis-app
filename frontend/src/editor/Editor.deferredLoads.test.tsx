@@ -82,6 +82,9 @@ describe('Editor deferred secondary loads', () => {
     expect(await screen.findByText('shown body')).toBeTruthy();
     await waitFor(() => expect(secondaryCalls()).toEqual(SECONDARY_CALLS));
     expect(calls).not.toContain('noteEmbeddingDetails');
+    // Note lists are read on first need (autocomplete, position picker, merge), not on open.
+    expect(calls).not.toContain('listNotes');
+    expect(calls).not.toContain('listNoteTitles');
   });
 
   it('drops secondary loads when the editor unmounts before they start', async () => {

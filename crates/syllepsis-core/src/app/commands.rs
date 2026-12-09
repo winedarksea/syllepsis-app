@@ -36,6 +36,7 @@ mod embedding_details;
 mod merge_commit;
 mod merge_draft;
 mod merge_privacy;
+mod note_listings;
 mod note_save;
 mod pin_locked_save;
 mod placement;
@@ -60,6 +61,7 @@ pub use merge_privacy::{
     strictest_privacy_for_merge, MergeInheritedProtection, MergePrivacyWarning, MergedPrivacy,
     MergedPrivacyFlags,
 };
+pub use note_listings::{list_note_titles, NoteTitleEntry};
 use note_save::merge_inline_categories;
 pub use note_save::update_note;
 pub use pin_locked_save::refuse_stale_pin_locked_editor_save;

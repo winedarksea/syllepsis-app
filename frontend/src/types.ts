@@ -145,6 +145,7 @@ export type { NoteEmbeddingDetails } from './generated/NoteEmbeddingDetails';
 export type { NoteLoadIssue } from './generated/NoteLoadIssue';
 export type { NoteNeighborSummary } from './generated/NoteNeighborSummary';
 export type { NoteNeighbors } from './generated/NoteNeighbors';
+export type { NoteTitleEntry } from './generated/NoteTitleEntry';
 export type { NoteRef } from './generated/NoteRef';
 export type { NoteResolution } from './generated/NoteResolution';
 export type { NoteStatus } from './generated/NoteStatus';

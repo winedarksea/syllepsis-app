@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { FlexDate, NoteDto, NoteStatus } from '../types';
+import type { FlexDate, NoteDto, NoteStatus, NoteTitleEntry } from '../types';
 import { MetaPanel } from './MetaPanel';
 import { placementApi } from '../lib/placementApi';
 import { applyPersistedPlacement, type PersistedPlacement } from './persistedPlacement';
@@ -100,6 +100,17 @@ describe('MetaPanel workflow status dates', () => {
 });
 
 describe('MetaPanel position placement', () => {
+  it('reads the note title list only when the position section opens', () => {
+    vi.mocked(placementApi.placementSuggestions).mockResolvedValue([]);
+    const requestNoteTitles = vi.fn();
+    renderMetaPanel({ requestNoteTitles });
+    fireEvent.click(screen.getByRole('button', { name: /details & metadata/i }));
+    expect(requestNoteTitles).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: /position/i }));
+    expect(requestNoteTitles).toHaveBeenCalled();
+  });
+
   beforeEach(() => {
     vi.useRealTimers();
     vi.mocked(placementApi.placementSuggestions).mockReset();
@@ -212,7 +223,8 @@ describe('MetaPanel placement keeps the editor text current', () => {
         <MetaPanel
           note={note}
           categories={[]}
-          allNotes={[note, anchorNote]}
+          noteTitles={titleEntries([note, anchorNote])}
+          requestNoteTitles={vi.fn()}
           onChange={vi.fn()}
           onPersistedChange={setNote}
           onPersistedPlacement={(placement) => setNote((current) => applyPersistedPlacement(current, placement))}
@@ -283,6 +295,18 @@ function openPositionSection() {
   fireEvent.click(screen.getByRole('button', { name: /position/i }));
 }
 
+/** The bodyless entries `list_note_titles` would return for these notes. */
+function titleEntries(notes: NoteDto[]): NoteTitleEntry[] {
+  return notes.map((n) => ({
+    id: n.id,
+    title: n.title,
+    summary: n.summary,
+    body_first_line: n.body.split('\n').map((line) => line.trim()).find((line) => line) ?? '',
+    prior: n.prior,
+    classification_kind: n.metadata.classification.kind,
+  }));
+}
+
 function renderMetaPanel({
   note = noteDto(),
   onChange = vi.fn(),
@@ -290,6 +314,7 @@ function renderMetaPanel({
   onPersistedPlacement = vi.fn(),
   saveBeforeLockChange = async () => true,
   allNotes = [],
+  requestNoteTitles = vi.fn(),
 }: {
   note?: NoteDto;
   onChange?: (next: NoteDto) => void;
@@ -297,12 +322,14 @@ function renderMetaPanel({
   onPersistedPlacement?: (placement: PersistedPlacement) => void;
   saveBeforeLockChange?: () => Promise<boolean>;
   allNotes?: NoteDto[];
+  requestNoteTitles?: () => void;
 } = {}) {
   return render(
     <MetaPanel
       note={note}
       categories={[]}
-      allNotes={allNotes}
+      noteTitles={titleEntries(allNotes)}
+      requestNoteTitles={requestNoteTitles}
       onChange={onChange}
       onPersistedChange={onPersistedChange}
       onPersistedPlacement={onPersistedPlacement}

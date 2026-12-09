@@ -75,6 +75,7 @@ import { consumeOwnNoteUpdate } from '../lib/ownNoteUpdates';
 import { requestConfirmation } from '../lib/confirmDialogStore';
 import { markNoteBodyVisible } from '../lib/ipcTiming';
 import { SECONDARY_LOAD_PRIORITY, useDeferredNoteSecondaryLoads } from './useDeferredNoteSecondaryLoads';
+import { useLazyNoteTitles } from './useLazyNoteTitles';
 import './Editor.css';
 import './EditorLayout.css';
 
@@ -137,7 +138,6 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
   const [title, setTitle] = useState('');
   const [summary, setSummary] = useState('');
   const [body, setBody] = useState('');
-  const [allNotes, setAllNotes] = useState<NoteDto[]>([]);
   const [reloadKey, setReloadKey] = useState(0);
   const [mode, setMode] = useState<NoteScreenMode>(initialMode);
   const [rawText, setRawText] = useState('');
@@ -290,9 +290,7 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
 
   const pinLockUnlocked = usePinLockStore((s) => s.status?.unlocked ?? false);
 
-  useEffect(() => {
-    api.listNotes().then(setAllNotes).catch(() => {});
-  }, [noteId]);
+  const { noteTitles, requestNoteTitles } = useLazyNoteTitles();
 
   // True once the note's body (or its placeholder) is on screen; secondary loads wait for it.
   const [bodyVisible, setBodyVisible] = useState(false);
@@ -1099,13 +1097,10 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
     markNoteClean();
     setMode('read');
     api.allCategories().then(setCategories).catch(() => {});
-    // Trashed sources must leave the merge picker and the autocomplete list.
-    api.listNotes().then(setAllNotes).catch(() => {});
   }, [applyCurrentBody, markNoteClean, setCategories]);
 
   const { openMergePicker, mergeDialogs } = useMergeFlow({
     note,
-    allNotes,
     persistBeforeLeaving,
     unsavedTextBlockedMessage: UNSAVED_TEXT_BLOCKED_ACTION_MESSAGE,
     onMerged: handleMergeCommitted,
@@ -1351,7 +1346,8 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
               embeddedOpen={detailsOpen}
               note={note}
               categories={categories}
-              allNotes={allNotes}
+              noteTitles={noteTitles}
+              requestNoteTitles={requestNoteTitles}
               onChange={handleMetaChange}
               onPersistedChange={handlePersistedMetaChange}
               onPersistedPlacement={handlePersistedPlacement}
@@ -1573,7 +1569,7 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
           // Text note: Lexical rich text editor
           <LexicalComposer key={`${noteId}-${reloadKey}`} initialConfig={editorConfig}>
             <Toolbar compact={compact} />
-            <AutocompletePlugin categories={categories} notes={allNotes} />
+            <AutocompletePlugin categories={categories} notes={noteTitles} requestNotes={requestNoteTitles} />
             <div className="editor-body-wrap">
               <RichTextPlugin
                 contentEditable={<ContentEditable className="lexical-content-editable" aria-label="Note body" />}

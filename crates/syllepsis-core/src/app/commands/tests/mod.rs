@@ -25,3 +25,4 @@ mod sidebar_summary;
 mod table_csv;
 mod unknown_keys;
 mod unreadable_sidecar;
+mod note_listings;

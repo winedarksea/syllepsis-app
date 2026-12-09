@@ -12,7 +12,7 @@ import { descendantNoteIds } from '../lib/noteDescendants';
 import { expectOwnNoteUpdate } from '../lib/ownNoteUpdates';
 import { SectionHead } from './MetaPanelParts';
 import { PRIOR_KINDS } from './metaPanelOptions';
-import type { Category, NoteDto, PriorKind, PriorRef } from '../types';
+import type { Category, NoteDto, NoteTitleEntry, PriorKind, PriorRef } from '../types';
 import type { PlacementSuggestions } from '../types/placement';
 import type { PersistedPlacement } from './persistedPlacement';
 
@@ -25,7 +25,7 @@ const SUGGESTED_OPTION_PREFIX = 'suggested:';
 interface MetaPositionSectionProps {
   note: NoteDto;
   categories: Category[];
-  otherNotes: NoteDto[];
+  otherNotes: NoteTitleEntry[];
   isOpen: boolean;
   onToggle: () => void;
   patch: (partial: Partial<NoteDto>) => void;
@@ -60,7 +60,7 @@ export function MetaPositionSection({
     const descendants = descendantNoteIds(note.id, otherNotes);
     return otherNotes
       .filter((n) => !descendants.has(n.id))
-      .map((n) => ({ id: n.id, label: displayTitle(n.title, n.summary, n.body) }))
+      .map((n) => ({ id: n.id, label: displayTitle(n.title, n.summary, n.body_first_line) }))
       .sort((a, b) => a.label.localeCompare(b.label));
   }, [note.id, otherNotes]);
 

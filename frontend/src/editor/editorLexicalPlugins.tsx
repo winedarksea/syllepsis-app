@@ -6,7 +6,7 @@ import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext
 import type { Transformer } from '@lexical/markdown';
 import { $createRangeSelection, $getRoot, $getSelection, $isRangeSelection, $setSelection } from 'lexical';
 import { api } from '../lib/api';
-import type { Category, LookupEntry, NoteDto } from '../types';
+import type { Category, LookupEntry, NoteTitleEntry } from '../types';
 import { $importNoteMarkdown } from './noteMarkdown';
 import type { EditorFindMatch } from './find';
 
@@ -101,17 +101,33 @@ const AUTOCOMPLETE_TOKEN_PATTERN = /(#([\w-]*)|@([\w-]*)|(?:due|start|done|loc|w
 export function AutocompletePlugin({
   categories,
   notes,
+  requestNotes,
 }: {
   categories: Category[];
-  notes: NoteDto[];
+  /** Empty until `requestNotes` has loaded them; requested on the first note-naming token. */
+  notes: NoteTitleEntry[];
+  requestNotes: () => void;
 }) {
   const [editor] = useLexicalComposerContext();
   const [token, setToken] = useState('');
   const [locations, setLocations] = useState<LookupEntry[]>([]);
 
+  const wantsLocations = token.startsWith('loc:');
+  const wantsNotes = token.startsWith('@') || token.startsWith('waiting:') || token.startsWith('blocked-by:');
+  // Both lists are whole-book reads, so they wait for the first token that needs them instead of
+  // running on every note open.
+  const locationsRequestedRef = useRef(false);
   useEffect(() => {
-    api.locationLookup().then(setLocations).catch(() => setLocations([]));
-  }, []);
+    if (!wantsLocations || locationsRequestedRef.current) return;
+    locationsRequestedRef.current = true;
+    api.locationLookup().then(setLocations).catch(() => {
+      locationsRequestedRef.current = false;
+      setLocations([]);
+    });
+  }, [wantsLocations]);
+  useEffect(() => {
+    if (wantsNotes) requestNotes();
+  }, [requestNotes, wantsNotes]);
 
   useEffect(() => editor.registerUpdateListener(({ editorState }) => {
     editorState.read(() => {
@@ -153,7 +169,7 @@ export function AutocompletePlugin({
     }
     if (kind === 'waiting' || kind === 'blocked-by') {
       return notes
-        .filter((note) => note.metadata.classification.kind === 'todo')
+        .filter((note) => note.classification_kind === 'todo')
         .filter((note) => note.id.toLowerCase().includes(prefix) || note.title.toLowerCase().includes(prefix))
         .slice(0, 6)
         .map((note) => ({ label: `${kind}:${note.title || note.id}`, insert: `${kind}:${note.id}` }));

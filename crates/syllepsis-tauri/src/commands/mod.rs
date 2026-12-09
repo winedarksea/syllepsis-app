@@ -14,6 +14,7 @@ pub mod llm;
 pub mod local_ai;
 pub mod merge;
 pub mod merge_unify_llm;
+pub mod note_listings;
 pub mod notes;
 pub mod pack;
 pub mod picked_file_localizer;

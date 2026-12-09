@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({ prepareMerge: vi.fn() }));
 vi.mock('../lib/api', () => ({
   api: {
     prepareMerge: mocks.prepareMerge,
+    listNotes: vi.fn(async () => []),
     commitMerge: vi.fn(),
     overlapCandidates: vi.fn(async () => []),
     relatedNotes: vi.fn(async () => []),
@@ -29,7 +30,6 @@ afterEach(() => {
 function MergeFlowHarness({ note }: { note: NoteDto }) {
   const { mergeDialogs } = useMergeFlow({
     note,
-    allNotes: [note],
     persistBeforeLeaving: async () => true,
     unsavedTextBlockedMessage: 'blocked',
     onMerged: vi.fn(),

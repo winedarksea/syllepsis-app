@@ -7,17 +7,16 @@ import { MergeDialog } from './MergeDialog';
 import { DraftWithAiButton } from '../views/duplicates/DraftWithAiButton';
 import { MergePreviewDialog } from '../views/duplicates/MergePreviewDialog';
 import { useMergePreviewDraftStore } from '../views/duplicates/mergePreviewDraftStore';
+import { api } from '../lib/api';
 import type { MergeNotesRequest, MergeNotesResult, NoteDto } from '../types';
 
 export function useMergeFlow({
   note,
-  allNotes,
   persistBeforeLeaving,
   unsavedTextBlockedMessage,
   onMerged,
 }: {
   note: NoteDto | null;
-  allNotes: NoteDto[];
   /** False when unsaved text could not be saved; the merge must not start then. */
   persistBeforeLeaving: () => Promise<boolean>;
   unsavedTextBlockedMessage: string;
@@ -28,6 +27,18 @@ export function useMergeFlow({
   const [previewRequest, setPreviewRequest] = useState<MergeNotesRequest | null>(null);
   const noteId = note?.id ?? null;
   const restoreCheckedForNoteIdRef = useRef<string | null>(null);
+  // Full notes (the picker searches bodies), read each time a merge dialog opens rather than on
+  // every note open; a fresh read also drops sources trashed by the previous merge.
+  const [allNotes, setAllNotes] = useState<NoteDto[]>([]);
+  const mergeDialogOpen = pickerOpen || previewRequest !== null;
+  useEffect(() => {
+    if (!mergeDialogOpen) return;
+    let cancelled = false;
+    api.listNotes()
+      .then((notes) => { if (!cancelled) setAllNotes(notes); })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [mergeDialogOpen]);
 
   useEffect(() => {
     if (!noteId || restoreCheckedForNoteIdRef.current === noteId) return;

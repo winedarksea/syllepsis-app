@@ -4,7 +4,7 @@
 import { invoke } from './ipcTiming';
 import type {
   BookInfo, TrackedBookInfo, Category, NoteDto, ObjectType, RenderItem, RenderNoteMarkdownRequest,
-  NoteNeighbors, NoteEmbeddingDetails, MergeNotesRequest, MergeNotesResult, MergeDraft, MergeCommitRequest, MergeUnifyJobRequest, MergeUnifyJobResult, SplitNoteRequest, SplitNoteResult,
+  NoteNeighbors, NoteTitleEntry, NoteEmbeddingDetails, MergeNotesRequest, MergeNotesResult, MergeDraft, MergeCommitRequest, MergeUnifyJobRequest, MergeUnifyJobResult, SplitNoteRequest, SplitNoteResult,
   SearchResults, RelatedNote, EmbeddingDiagnostics, OverlapCandidate, DuplicateReviewPair, CategoryEmbeddingStats,
   GraphAnalysisRequest, GraphAnalysisResult,
   LlmRouteStatus, QueuedLlmJobRequest, QueuedLlmJobResult,
@@ -108,6 +108,8 @@ export const api = {
   renderNoteMarkdown: (request: RenderNoteMarkdownRequest) =>
     invoke<string>('render_note_markdown', { request }),
   noteNeighbors: (noteId: string) => invoke<NoteNeighbors>('note_neighbors', { noteId }),
+  /** Every visible note without its body, in `listNotes` order (autocomplete, position picker). */
+  listNoteTitles: () => invoke<NoteTitleEntry[]>('list_note_titles'),
   listNotes: (visibility?: NoteVisibility) =>
     invoke<NoteDto[]>('list_notes', { visibility: visibility ?? null }),
   noteLoadIssues: () => invoke<NoteLoadIssue[]>('note_load_issues'),

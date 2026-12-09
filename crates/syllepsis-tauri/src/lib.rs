@@ -25,7 +25,7 @@ pub mod state;
 use commands::{
     book::*, categories::*, cloud_llm::*, commentary::*, config::*, diagnostics::*,
     duplicate_review::*, export::*, image_import::*, lifecycle::*, llm::*, local_ai::*, merge::*,
-    merge_unify_llm::*, notes::*, pack::*, pinlock::*, placement::*, platform_books_folder::*,
+    merge_unify_llm::*, note_listings::*, notes::*, pack::*, pinlock::*, placement::*, platform_books_folder::*,
     plugins::*, publish::*, search::*, serve::*, spatial::*, style_cards::*, sync::*,
     table_data::*, text_import::*, text_import_llm::*,
 };
@@ -228,6 +228,7 @@ pub fn run() {
             render_note_markdown,
             note_neighbors,
             list_notes,
+            list_note_titles,
             note_load_issues,
             create_note,
             update_note,
