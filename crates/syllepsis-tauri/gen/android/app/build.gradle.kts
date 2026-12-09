@@ -14,7 +14,7 @@ val tauriProperties = Properties().apply {
 }
 
 // Upload-key signing material, written by CI from the ANDROID_* secrets (see
-// .github/workflows/android.yml). The file is gitignored; without it, release packaging fails
+// .github/workflows/android-build.yml). The file is gitignored; without it, release packaging fails
 // in the taskGraph guard below instead of producing an unsigned artifact.
 val keystorePropertiesFile = rootProject.file("keystore.properties")
 val keystoreProperties = Properties().apply {
