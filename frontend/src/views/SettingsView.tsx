@@ -313,7 +313,7 @@ export function SettingsView({ launchMode = false }: Props) {
       id: 'diagnostics',
       title: 'Diagnostics',
       summary: 'Export logs for a bug report',
-      content: <ExportLogsButton onError={reportError} />,
+      content: <ExportLogsButton onError={(error) => reportError(error instanceof Error ? error.message : String(error))} />,
     },
     {
       id: 'about',

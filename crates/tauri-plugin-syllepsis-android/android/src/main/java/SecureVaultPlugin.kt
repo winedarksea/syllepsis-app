@@ -108,8 +108,13 @@ class SecureVaultPlugin(private val activity: Activity) : Plugin(activity) {
             return null
         }
         val stored = file.readBytes()
-        val key = existingVaultKey()
-            ?: throw VaultUnreadableException("The secret vault's Keystore key is missing")
+        // An unrecoverable key is as dead as a missing one: report Unreadable so the Rust side
+        // starts empty and the next save re-keys, instead of failing every save forever.
+        val key = try {
+            existingVaultKey()
+        } catch (error: java.security.UnrecoverableKeyException) {
+            null
+        } ?: throw VaultUnreadableException("The secret vault's Keystore key is missing or unrecoverable")
         val headerLength = VAULT_FORMAT_VERSION_LENGTH + GCM_IV_LENGTH_BYTES
         if (stored.size <= headerLength) {
             throw VaultUnreadableException("The secret vault file is truncated")
@@ -147,7 +152,12 @@ class SecureVaultPlugin(private val activity: Activity) : Plugin(activity) {
 
     private fun encryptingCipher(): Cipher {
         val cipher = Cipher.getInstance(VAULT_CIPHER_TRANSFORMATION)
-        val key = existingVaultKey() ?: generateVaultKey()
+        val key = try {
+            existingVaultKey()
+        } catch (error: java.security.UnrecoverableKeyException) {
+            androidKeyStore().deleteEntry(VAULT_KEY_ALIAS)
+            null
+        } ?: generateVaultKey()
         try {
             cipher.init(Cipher.ENCRYPT_MODE, key)
         } catch (error: KeyPermanentlyInvalidatedException) {
