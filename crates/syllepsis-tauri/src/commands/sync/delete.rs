@@ -109,14 +109,14 @@ fn delete_cloud_copies_for_providers_with_sync_state(
         .map(|provider| {
             let connected = match credentials_for(state, &provider) {
                 Ok(_) => true,
-                Err(error) if error == format!("{provider} is not connected") => false,
+                Err(CloudCredentialsError::NotConnected { .. }) => false,
                 Err(error) => {
                     return DeleteBookCloudCleanupOutcome {
                         provider,
                         attempted: false,
                         connected: false,
                         deleted_object_count: 0,
-                        error: Some(error),
+                        error: Some(error.to_string()),
                     }
                 }
             };

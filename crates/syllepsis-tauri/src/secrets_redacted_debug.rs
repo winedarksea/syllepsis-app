@@ -22,6 +22,10 @@ impl fmt::Debug for SyncTokens {
             .debug_struct("SyncTokens")
             .field("access_token", &redacted_secret(&self.access_token))
             .field("refresh_token", &redacted_secret(&self.refresh_token))
+            .field(
+                "access_token_expires_at_unix_seconds",
+                &self.access_token_expires_at_unix_seconds,
+            )
             .finish()
     }
 }
@@ -65,6 +69,7 @@ mod tests {
             SyncTokens {
                 access_token: Some(ACCESS_TOKEN_VALUE.to_string()),
                 refresh_token: Some(REFRESH_TOKEN_VALUE.to_string()),
+                access_token_expires_at_unix_seconds: None,
             },
         );
         vault.llm.insert(

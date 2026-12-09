@@ -1314,7 +1314,7 @@ function DeviceCloudSyncPanel({ onError }: { onError: (m: string) => void }) {
     useMassDeletionRefusalStore.getState().discardPendingRefusal();
     setBusy(provider);
     try {
-      const status = await api.disconnectCloudSyncProvider(provider);
+      const { status } = await api.disconnectCloudSyncProvider(provider);
       setCloudStatuses((current) => upsertCloudProviderStatus(current, status));
       setFeedback((current) => {
         const next = { ...current };
@@ -1493,7 +1493,7 @@ function SyncPanel({ value, saveConfig, onSaved, onError }: {
     useMassDeletionRefusalStore.getState().discardPendingRefusal();
     setBusy(provider);
     try {
-      const disconnectedStatus = await api.disconnectCloudSyncProvider(provider);
+      const { status: disconnectedStatus } = await api.disconnectCloudSyncProvider(provider);
       setCloudStatuses((current) => [
         ...current.filter((status) => status.provider !== provider),
         disconnectedStatus,

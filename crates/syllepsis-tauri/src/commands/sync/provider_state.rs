@@ -13,8 +13,13 @@ use syllepsis_core::storage::write_atomic;
 use syllepsis_core::sync::{load_cloud_provider_marker, update_cloud_provider_marker};
 
 #[derive(Default, Serialize, Deserialize)]
-struct CloudSyncConnectionMarkers {
-    providers: BTreeSet<String>,
+pub(super) struct CloudSyncConnectionMarkers {
+    pub(super) providers: BTreeSet<String>,
+    /// Connected providers whose grant was rejected (`invalid_grant`) or whose vault tokens went
+    /// missing. Persisted because a dead grant is only discovered by a network call, and the UI
+    /// must keep saying "reconnect" across restarts until the user does.
+    #[serde(default)]
+    pub(super) needs_reconnect: BTreeSet<String>,
 }
 
 /// The active provider named by `cloud-provider.json`: `Ok(None)` when the file is missing or
@@ -171,7 +176,7 @@ pub(super) fn clear_active_cloud_provider_if_matches_current_book(
     Ok(())
 }
 
-fn cloud_sync_connection_markers_path(app: &AppHandle) -> Result<PathBuf, String> {
+pub(super) fn cloud_sync_connection_markers_path(app: &AppHandle) -> Result<PathBuf, String> {
     app.path()
         .app_data_dir()
         .map(|dir| dir.join(CLOUD_SYNC_CONNECTION_MARKERS_FILE))
@@ -186,28 +191,29 @@ pub(super) fn load_cloud_sync_connection_markers(
 
 /// A file with bad content reads as "no providers connected": the user reconnects, which rewrites
 /// it. An unreadable file is an error (see the module docs).
-pub(super) fn load_cloud_sync_connection_markers_from_path(
+pub(super) fn load_cloud_sync_connection_state_from_path(
     path: &Path,
-) -> Result<BTreeSet<String>, String> {
+) -> Result<CloudSyncConnectionMarkers, String> {
     Ok(
         read_json_state_file_treating_bad_content_as_absent::<CloudSyncConnectionMarkers>(
             path,
             "cloud sync connection markers",
         )?
-        .map(|markers| markers.providers)
         .unwrap_or_default(),
     )
 }
 
-pub(super) fn save_cloud_sync_connection_markers_to_path(
+pub(super) fn load_cloud_sync_connection_markers_from_path(
     path: &Path,
-    providers: BTreeSet<String>,
+) -> Result<BTreeSet<String>, String> {
+    Ok(load_cloud_sync_connection_state_from_path(path)?.providers)
+}
+
+pub(super) fn save_cloud_sync_connection_state_to_path(
+    path: &Path,
+    markers: &CloudSyncConnectionMarkers,
 ) -> Result<(), String> {
-    write_json_state_file_atomically(
-        path,
-        &CloudSyncConnectionMarkers { providers },
-        "cloud sync connection markers",
-    )
+    write_json_state_file_atomically(path, markers, "cloud sync connection markers")
 }
 
 pub(super) fn mark_cloud_sync_provider_connected(
@@ -220,20 +226,46 @@ pub(super) fn mark_cloud_sync_provider_connected(
         &cloud_sync_connection_markers_path(app)?,
         provider,
         connected,
-    )
+    )?;
+    // Either way the old reconnect verdict is void: a working connect (or sync pass) proved the
+    // grant, and a disconnect leaves nothing to reconnect.
+    clear_recorded_cloud_sync_provider_needs_reconnect(&app.state::<AppState>(), provider);
+    Ok(())
 }
 
 /// Read-modify-write of the markers file; a read failure aborts before anything is written.
+/// Both directions clear the provider's needs_reconnect flag (see the caller above).
 pub(super) fn mark_cloud_sync_provider_connected_at_path(
     path: &Path,
     provider: &str,
     connected: bool,
 ) -> Result<(), String> {
-    let mut providers = load_cloud_sync_connection_markers_from_path(path)?;
+    let mut markers = load_cloud_sync_connection_state_from_path(path)?;
     if connected {
-        providers.insert(provider.to_string());
+        markers.providers.insert(provider.to_string());
     } else {
-        providers.remove(provider);
+        markers.providers.remove(provider);
     }
-    save_cloud_sync_connection_markers_to_path(path, providers)
+    markers.needs_reconnect.remove(provider);
+    save_cloud_sync_connection_state_to_path(path, &markers)
+}
+
+/// Persist needs_reconnect for those of `providers` that are marked connected. Writes only on a
+/// change, since this runs on every status query.
+pub(super) fn add_cloud_sync_providers_needing_reconnect_at_path(
+    path: &Path,
+    providers: &BTreeSet<String>,
+) -> Result<(), String> {
+    let mut markers = load_cloud_sync_connection_state_from_path(path)?;
+    let newly_flagged: Vec<String> = providers
+        .iter()
+        .filter(|provider| markers.providers.contains(*provider))
+        .filter(|provider| !markers.needs_reconnect.contains(*provider))
+        .cloned()
+        .collect();
+    if newly_flagged.is_empty() {
+        return Ok(());
+    }
+    markers.needs_reconnect.extend(newly_flagged);
+    save_cloud_sync_connection_state_to_path(path, &markers)
 }

@@ -140,3 +140,96 @@ fn malformed_callback_query_is_an_error_not_a_panic() {
     let params = parse_query_params("http://127.0.0.1/oauth-callback?code=a%2Fb&state=s").unwrap();
     assert_eq!(params.get("code").map(String::as_str), Some("a/b"));
 }
+
+#[test]
+fn google_drive_requests_exactly_the_drive_file_scope() {
+    assert_eq!(
+        oauth_scope_for_provider("google_drive"),
+        "https://www.googleapis.com/auth/drive.file"
+    );
+}
+
+#[test]
+fn oauth_callback_carrying_a_token_instead_of_a_code_is_rejected() {
+    let state = AppState::new();
+    state.pending_oauth.lock().unwrap().insert(
+        "google_drive".to_string(),
+        PendingOAuth {
+            state: "expected".to_string(),
+            verifier: "verifier".to_string(),
+        },
+    );
+
+    for shortcut_query in ["refresh_token=planted", "token=planted"] {
+        let callback_url =
+            format!("http://127.0.0.1/oauth-callback?state=expected&{shortcut_query}");
+        let error = complete_cloud_sync_oauth_callback(
+            &state,
+            "google_drive",
+            &callback_url,
+            "http://127.0.0.1/oauth-callback",
+        )
+        .err()
+        .expect("a token in the query string must not complete the connect");
+        assert!(error.contains("authorization code"), "{error}");
+    }
+    assert!(cached_sync_credentials(&state, "google_drive").is_none());
+}
+
+const INVALID_GRANT_BODY: &str =
+    r#"{"error":"invalid_grant","error_description":"Token has been expired or revoked."}"#;
+
+fn classify(kind: OAuthTokenRequestKind, status: u16, body: &str) -> OAuthTokenRequestError {
+    classify_oauth_token_http_failure(kind, status, body, "detail".to_string())
+}
+
+#[test]
+fn invalid_grant_is_classified_as_auth_expired_for_refresh_and_exchange() {
+    for kind in [
+        OAuthTokenRequestKind::RefreshTokenGrant,
+        OAuthTokenRequestKind::AuthorizationCodeExchange,
+    ] {
+        for status in [400, 401] {
+            assert!(
+                matches!(
+                    classify(kind.clone(), status, INVALID_GRANT_BODY),
+                    OAuthTokenRequestError::AuthExpired { .. }
+                ),
+                "{kind:?} {status}"
+            );
+        }
+    }
+}
+
+#[test]
+fn bare_unauthorized_refresh_is_auth_expired_but_bare_unauthorized_exchange_is_not() {
+    assert!(matches!(
+        classify(OAuthTokenRequestKind::RefreshTokenGrant, 401, ""),
+        OAuthTokenRequestError::AuthExpired { .. }
+    ));
+    assert!(matches!(
+        classify(OAuthTokenRequestKind::AuthorizationCodeExchange, 401, ""),
+        OAuthTokenRequestError::Transient { .. }
+    ));
+}
+
+#[test]
+fn server_errors_and_other_client_errors_stay_transient() {
+    let other_client_error =
+        r#"{"error":"invalid_request","error_description":"client_secret is missing."}"#;
+    for (status, body) in [
+        (500, INVALID_GRANT_BODY),
+        (503, ""),
+        (429, ""),
+        (400, other_client_error),
+        (400, "not json"),
+    ] {
+        assert!(
+            matches!(
+                classify(OAuthTokenRequestKind::RefreshTokenGrant, status, body),
+                OAuthTokenRequestError::Transient { .. }
+            ),
+            "{status} {body}"
+        );
+    }
+}

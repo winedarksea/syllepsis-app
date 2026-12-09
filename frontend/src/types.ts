@@ -34,6 +34,7 @@ export type { CloudLlmProviderSettings } from './generated/CloudLlmProviderSetti
 export type { CloudSyncConnectStart } from './generated/CloudSyncConnectStart';
 export type { CloudSyncFinished } from './generated/CloudSyncFinished';
 export type { CloudSyncProviderDescriptor } from './generated/CloudSyncProviderDescriptor';
+export type { CloudSyncDisconnectResult } from './generated/CloudSyncDisconnectResult';
 export type { CloudSyncProviderStatus } from './generated/CloudSyncProviderStatus';
 export type { CommentaryKind } from './generated/CommentaryKind';
 export type { CommentaryMetadata } from './generated/CommentaryMetadata';

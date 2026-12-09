@@ -41,6 +41,7 @@ fn write_after_cached_failure_retries_the_load_and_keeps_existing_secrets() {
             SyncTokens {
                 access_token: Some("access".to_string()),
                 refresh_token: None,
+                access_token_expires_at_unix_seconds: None,
             },
         )
         .unwrap();

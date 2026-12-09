@@ -13,7 +13,7 @@ import type {
   BuildInfo, BookConfig, PrivacyConfig, SyncConfig, SearchConfig, CleanupConfig, LlmConfig, PublishConfig,
   EmbeddingConfig, LocalAiDevicePolicy, LocalAiStatus,
   GitStatusDto, GitCommandReport, OperationalActivitySummary, NoteSyncActivity,
-  CloudSyncProviderDescriptor, CloudSyncProviderStatus, CloudSyncConnectStart, CloudBookListing,
+  CloudSyncProviderDescriptor, CloudSyncProviderStatus, CloudSyncDisconnectResult, CloudSyncConnectStart, CloudBookListing,
   DeleteCurrentBookReport, DeletionOverride, ForgetSyncStateReport, MassDeletionRefusal, SyncReport,
   World, Overlay, LookupEntry, CreateImageWorldRequest, WorldDeletionImpact,
   LockMode, PolicyOverview, TrashPurgeOutcome, RestoredNote,
@@ -331,7 +331,7 @@ export const api = {
   connectCloudSyncProvider: (provider: string) =>
     invoke<CloudSyncConnectStart>('connect_cloud_sync_provider', { provider }),
   disconnectCloudSyncProvider: (provider: string) =>
-    invoke<CloudSyncProviderStatus>('disconnect_cloud_sync_provider', { provider }),
+    invoke<CloudSyncDisconnectResult>('disconnect_cloud_sync_provider', { provider }),
   activateCloudSyncProvider: (provider: string) =>
     invoke<CloudSyncProviderStatus>('activate_cloud_sync_provider', { provider }),
   listCloudBooks: (provider: string) =>

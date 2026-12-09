@@ -162,6 +162,8 @@ pub fn sync_managed_cloud_now(
         if let Some(target) = &target {
             note_pass_outcome_for_pending_refusals(&state, &provider, &target.book_id, &result);
         }
+        // A rejected grant found during the pass must outlive the process.
+        persist_recorded_needs_reconnect_flags(&app, &state);
         emit_cloud_sync_finished(
             &app,
             CloudSyncFinished::from_pass_result(
@@ -209,6 +211,7 @@ pub(crate) fn sync_connected_managed_cloud_providers(
     } = target;
     let refusal_is_new =
         note_pass_outcome_for_pending_refusals(state, &provider, &book_id, &result);
+    persist_recorded_needs_reconnect_flags(app, state);
     match result {
         Ok(pass) => {
             notify_git_exclusion_refresh_failure_of_pass(app, &pass);

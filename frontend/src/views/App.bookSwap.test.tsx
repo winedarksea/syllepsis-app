@@ -193,7 +193,7 @@ describe('swapping the open book', () => {
       { provider: 'drive', display_name: 'Drive', auth_url_base: '' },
     ]);
     apiMocks.cloudSyncProviderStatuses.mockResolvedValue([
-      { provider: 'drive', display_name: 'Drive', connected: true, requires_loro: false, active_for_current_book: false },
+      { provider: 'drive', display_name: 'Drive', connected: true, needs_reconnect: false, requires_loro: false, active_for_current_book: false },
     ]);
     apiMocks.listCloudBooks.mockResolvedValue({
       books: [{ book_id: 'b', name: 'Cloud Book B', updated_at: '2026-01-01T00:00:00Z', remote_root: 'r', layout: 'flat' }],

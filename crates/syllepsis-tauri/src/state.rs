@@ -9,7 +9,7 @@ use crate::local_ai::LocalAiWorker;
 use crate::pin_session::PinSession;
 use crate::secrets::CachedSecretsVault;
 use crate::server::ServerHandle;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex};
@@ -100,6 +100,9 @@ pub struct AppState {
     /// In-flight OAuth handshakes keyed by provider; replaces the transient keychain items that the
     /// connect flow used to write for the CSRF state and PKCE verifier.
     pub pending_oauth: Arc<Mutex<HashMap<String, PendingOAuth>>>,
+    /// Sync providers whose grant was rejected this session; persisted to the connection markers by
+    /// the next status query (`commands::sync::reconnect_flags`).
+    pub cloud_sync_providers_needing_reconnect: Arc<Mutex<BTreeSet<String>>>,
     /// Serializes cloud sync passes. Separate from `book` so no UI command contends on it;
     /// `try_lock()` gives "only one sync at a time, coalesce overlaps" for free.
     pub sync_lock: Arc<Mutex<()>>,
@@ -138,6 +141,7 @@ impl AppState {
             cloud_sync_credentials: Arc::new(Mutex::new(HashMap::new())),
             secrets_vault_cache: Arc::new(Mutex::new(CachedSecretsVault::default())),
             pending_oauth: Arc::new(Mutex::new(HashMap::new())),
+            cloud_sync_providers_needing_reconnect: Arc::new(Mutex::new(BTreeSet::new())),
             sync_lock: Arc::new(Mutex::new(())),
             sync_debounce_gen: Arc::new(AtomicU64::new(0)),
             pending_mass_deletion_refusals: PendingMassDeletionRefusals::default(),

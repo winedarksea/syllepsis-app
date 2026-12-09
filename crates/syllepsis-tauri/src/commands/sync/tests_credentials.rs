@@ -13,6 +13,7 @@ fn seed_dropbox_tokens(store: &mut MemoryVaultStore) {
             SyncTokens {
                 access_token: Some("access-token".to_string()),
                 refresh_token: Some("refresh-token".to_string()),
+                access_token_expires_at_unix_seconds: None,
             },
         )
         .unwrap();
@@ -109,7 +110,10 @@ fn disconnect_updates_the_cached_vault_without_re_reading_the_store() {
     )
     .unwrap_err();
 
-    assert!(error.contains("not connected"), "unexpected error: {error}");
+    assert!(
+        matches!(error, CloudCredentialsError::NotConnected { .. }),
+        "unexpected error: {error}"
+    );
     assert_eq!(store.vault_get_count(), reads_after_disconnect);
 }
 
@@ -149,6 +153,7 @@ fn google_access_token_refresh_respects_expiry_window() {
         Ok(CloudAccessToken {
             token: "new-access".to_string(),
             expires_at: Some(SystemTime::now() + Duration::from_secs(60 * 60)),
+            rotated_refresh_token: None,
         })
     };
 
@@ -210,6 +215,7 @@ fn google_access_token_refreshes_when_missing() {
         Ok(CloudAccessToken {
             token: "new-access".to_string(),
             expires_at: Some(SystemTime::now() + Duration::from_secs(60 * 60)),
+            rotated_refresh_token: None,
         })
     };
 
@@ -223,4 +229,245 @@ fn google_access_token_refreshes_when_missing() {
 
     assert_eq!(refreshed.access_token.as_deref(), Some("new-access"));
     assert_eq!(refresh_count.get(), 1);
+}
+
+const ONE_HOUR: Duration = Duration::from_secs(60 * 60);
+
+/// Seed Google tokens whose access token is already expired, so the next read must refresh.
+fn seed_expired_google_tokens(store: &mut MemoryVaultStore, refresh_token: &str) {
+    CachedSecretsVault::default()
+        .write_sync_tokens(
+            store,
+            "google_drive",
+            SyncTokens {
+                access_token: Some("expired-access".to_string()),
+                refresh_token: Some(refresh_token.to_string()),
+                access_token_expires_at_unix_seconds: Some(1),
+            },
+        )
+        .unwrap();
+}
+
+/// What a fresh process would find in the vault.
+fn stored_tokens(store: &mut MemoryVaultStore, provider: &str) -> SyncTokens {
+    CachedSecretsVault::default()
+        .read_sync_tokens(store, provider)
+        .unwrap()
+        .unwrap()
+}
+
+fn recorded_needs_reconnect(state: &AppState) -> BTreeSet<String> {
+    state
+        .cloud_sync_providers_needing_reconnect
+        .lock()
+        .unwrap()
+        .clone()
+}
+
+#[test]
+fn invalid_grant_on_refresh_sets_needs_reconnect() {
+    let state = AppState::new();
+    let mut store = MemoryVaultStore::default();
+    seed_expired_google_tokens(&mut store, "revoked-refresh");
+    let mut refresh_access_token = |_: &str, _: Option<&str>, _: &str| {
+        Err(classify_oauth_token_http_failure(
+            OAuthTokenRequestKind::RefreshTokenGrant,
+            400,
+            r#"{"error":"invalid_grant","error_description":"Token has been expired or revoked."}"#,
+            "refresh returned 400".to_string(),
+        ))
+    };
+
+    let error = credentials_for_with_store_and_refresh(
+        &state,
+        &mut store,
+        "google_drive",
+        &mut refresh_access_token,
+    )
+    .unwrap_err();
+
+    assert!(
+        matches!(error, CloudCredentialsError::AuthExpired { .. }),
+        "{error}"
+    );
+    assert!(recorded_needs_reconnect(&state).contains("google_drive"));
+}
+
+#[test]
+fn transient_refresh_failure_does_not_set_needs_reconnect() {
+    let state = AppState::new();
+    let mut store = MemoryVaultStore::default();
+    seed_expired_google_tokens(&mut store, "refresh-token");
+    let mut refresh_access_token = |_: &str, _: Option<&str>, _: &str| {
+        Err(OAuthTokenRequestError::transient("connection reset"))
+    };
+
+    let error = credentials_for_with_store_and_refresh(
+        &state,
+        &mut store,
+        "google_drive",
+        &mut refresh_access_token,
+    )
+    .unwrap_err();
+
+    assert!(
+        matches!(error, CloudCredentialsError::Unavailable { .. }),
+        "{error}"
+    );
+    assert!(recorded_needs_reconnect(&state).is_empty());
+}
+
+#[test]
+fn missing_vault_tokens_record_needs_reconnect() {
+    let state = AppState::new();
+    let mut store = MemoryVaultStore::default();
+    let mut refresh_access_token =
+        |_: &str, _: Option<&str>, _: &str| panic!("nothing to refresh without tokens");
+
+    let error = credentials_for_with_store_and_refresh(
+        &state,
+        &mut store,
+        "google_drive",
+        &mut refresh_access_token,
+    )
+    .unwrap_err();
+
+    assert!(matches!(error, CloudCredentialsError::NotConnected { .. }));
+    assert!(recorded_needs_reconnect(&state).contains("google_drive"));
+}
+
+#[test]
+fn rotated_refresh_token_and_refreshed_access_token_are_persisted_to_the_vault() {
+    let state = AppState::new();
+    let mut store = MemoryVaultStore::default();
+    seed_expired_google_tokens(&mut store, "old-refresh");
+    let refreshed_expiry = SystemTime::now() + ONE_HOUR;
+    let mut refresh_access_token = |_: &str, _: Option<&str>, refresh_token: &str| {
+        assert_eq!(refresh_token, "old-refresh");
+        Ok(CloudAccessToken {
+            token: "new-access".to_string(),
+            expires_at: Some(refreshed_expiry),
+            rotated_refresh_token: Some("rotated-refresh".to_string()),
+        })
+    };
+
+    let credentials = credentials_for_with_store_and_refresh(
+        &state,
+        &mut store,
+        "google_drive",
+        &mut refresh_access_token,
+    )
+    .unwrap();
+
+    assert_eq!(
+        credentials.refresh_token.as_deref(),
+        Some("rotated-refresh")
+    );
+    let persisted = stored_tokens(&mut store, "google_drive");
+    assert_eq!(persisted.access_token.as_deref(), Some("new-access"));
+    assert_eq!(persisted.refresh_token.as_deref(), Some("rotated-refresh"));
+    let expected_expiry_seconds = refreshed_expiry
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    assert_eq!(
+        persisted.access_token_expires_at_unix_seconds,
+        Some(expected_expiry_seconds)
+    );
+}
+
+#[test]
+fn refreshed_access_token_is_persisted_when_refresh_token_is_not_rotated() {
+    let state = AppState::new();
+    let mut store = MemoryVaultStore::default();
+    seed_expired_google_tokens(&mut store, "kept-refresh");
+    let mut refresh_access_token = |_: &str, _: Option<&str>, _: &str| {
+        Ok(CloudAccessToken {
+            token: "new-access".to_string(),
+            expires_at: Some(SystemTime::now() + ONE_HOUR),
+            rotated_refresh_token: None,
+        })
+    };
+
+    credentials_for_with_store_and_refresh(
+        &state,
+        &mut store,
+        "google_drive",
+        &mut refresh_access_token,
+    )
+    .unwrap();
+
+    let persisted = stored_tokens(&mut store, "google_drive");
+    assert_eq!(persisted.access_token.as_deref(), Some("new-access"));
+    assert_eq!(persisted.refresh_token.as_deref(), Some("kept-refresh"));
+    assert!(persisted.access_token_expires_at_unix_seconds.is_some());
+}
+
+#[test]
+fn refresh_write_back_skips_a_vault_whose_grant_changed_meanwhile() {
+    let state = AppState::new();
+    let mut store = MemoryVaultStore::default();
+    // The process cache still holds the old grant while the vault was disconnected (emptied):
+    // the write-back must not resurrect tokens the user just deleted.
+    let stale_credentials =
+        cloud_credentials_for_tokens("google_drive", None, None, Some("old-refresh".to_string()))
+            .unwrap();
+    cache_sync_credentials(&state, "google_drive", &stale_credentials);
+    let mut refresh_access_token = |_: &str, _: Option<&str>, _: &str| {
+        Ok(CloudAccessToken {
+            token: "new-access".to_string(),
+            expires_at: Some(SystemTime::now() + ONE_HOUR),
+            rotated_refresh_token: None,
+        })
+    };
+
+    credentials_for_with_store_and_refresh(
+        &state,
+        &mut store,
+        "google_drive",
+        &mut refresh_access_token,
+    )
+    .unwrap();
+
+    assert!(CachedSecretsVault::default()
+        .read_sync_tokens(&mut store, "google_drive")
+        .unwrap()
+        .is_none());
+}
+
+#[test]
+fn persisted_unexpired_access_token_is_reused_after_restart_without_refreshing() {
+    let mut store = MemoryVaultStore::default();
+    let persisted_credentials = cloud_credentials_for_tokens(
+        "google_drive",
+        Some("persisted-access".to_string()),
+        Some(SystemTime::now() + ONE_HOUR),
+        Some("refresh-token".to_string()),
+    )
+    .unwrap();
+    CachedSecretsVault::default()
+        .write_sync_tokens(
+            &mut store,
+            "google_drive",
+            sync_tokens_for_credentials(&persisted_credentials),
+        )
+        .unwrap();
+    // A new AppState stands in for a restarted process: both caches are cold.
+    let state = AppState::new();
+    let mut refresh_access_token = |_: &str, _: Option<&str>, _: &str| {
+        panic!("a persisted, unexpired access token must not be refreshed")
+    };
+
+    let credentials = credentials_for_with_store_and_refresh(
+        &state,
+        &mut store,
+        "google_drive",
+        &mut refresh_access_token,
+    )
+    .unwrap();
+
+    assert_eq!(
+        credentials.access_token.as_deref(),
+        Some("persisted-access")
+    );
 }

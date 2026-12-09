@@ -29,71 +29,221 @@ pub(super) struct CloudCredentials {
 pub(super) struct CloudAccessToken {
     pub(super) token: String,
     pub(super) expires_at: Option<SystemTime>,
+    /// Set when the provider issued a new refresh token alongside the access token.
+    pub(super) rotated_refresh_token: Option<String>,
 }
 
+/// Why credentials could not be produced. Converts into the `String` errors the sync commands
+/// return, so `?` keeps working; callers that care (cloud delete) match on the variant instead.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum CloudCredentialsError {
+    /// No tokens in the vault for this provider. With a connected marker this is a reset or
+    /// unreadable vault, which the status reports as needs_reconnect.
+    NotConnected { provider: String },
+    /// The provider rejected the grant; the user must reconnect.
+    AuthExpired { provider: String, detail: String },
+    /// Vault read, configuration, or a transient refresh failure.
+    Unavailable { detail: String },
+}
+
+impl std::fmt::Display for CloudCredentialsError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            CloudCredentialsError::NotConnected { provider } => {
+                write!(formatter, "{provider} is not connected")
+            }
+            CloudCredentialsError::AuthExpired { provider, detail } => write!(
+                formatter,
+                "{provider} access expired or was revoked; reconnect it in Settings ({detail})"
+            ),
+            CloudCredentialsError::Unavailable { detail } => formatter.write_str(detail),
+        }
+    }
+}
+
+impl From<String> for CloudCredentialsError {
+    fn from(detail: String) -> Self {
+        CloudCredentialsError::Unavailable { detail }
+    }
+}
+
+impl From<CloudCredentialsError> for String {
+    fn from(error: CloudCredentialsError) -> Self {
+        error.to_string()
+    }
+}
+
+// Seam for WU3: an Android-native Drive credential source (Play Services, no refresh token) plugs
+// in here, beside the vault-backed path, by returning `CloudCredentials` with only an access token.
 pub(super) fn credentials_for(
     state: &AppState,
     provider: &str,
-) -> Result<CloudCredentials, String> {
+) -> Result<CloudCredentials, CloudCredentialsError> {
     let mut store = KeyringVaultStore::new();
     let mut refresh_access_token = refresh_google_drive_access_token;
     credentials_for_with_store_and_refresh(state, &mut store, provider, &mut refresh_access_token)
 }
 
+/// Like [`credentials_for`], with the vault store and the refresh call
+/// `(client_id, client_secret, refresh_token)` injected. A dead grant or
+/// missing vault tokens records the provider as needing reconnect (see `reconnect_flags`).
 pub(super) fn credentials_for_with_store_and_refresh(
     state: &AppState,
     store: &mut impl VaultStore,
     provider: &str,
-    refresh_access_token: &mut impl FnMut(&str, Option<&str>, &str) -> Result<CloudAccessToken, String>,
-) -> Result<CloudCredentials, String> {
-    descriptor_for(provider)?;
-    if let Some(mut credentials) = cached_sync_credentials(state, provider) {
-        refresh_google_drive_access_token_if_needed(
-            provider,
-            &mut credentials,
-            refresh_access_token,
-        )?;
-        cache_sync_credentials(state, provider, &credentials);
-        return Ok(credentials);
+    refresh_access_token: &mut impl FnMut(
+        &str,
+        Option<&str>,
+        &str,
+    ) -> Result<CloudAccessToken, OAuthTokenRequestError>,
+) -> Result<CloudCredentials, CloudCredentialsError> {
+    let result = load_and_refresh_credentials(state, store, provider, refresh_access_token);
+    if matches!(
+        result,
+        Err(CloudCredentialsError::AuthExpired { .. } | CloudCredentialsError::NotConnected { .. })
+    ) {
+        record_cloud_sync_provider_needs_reconnect(state, provider);
     }
-    // Cold credential cache: read through the process-cached vault under the shared lock, then
-    // release it before any refresh network call. Only the first vault access of the session
-    // reaches the OS keychain.
+    result
+}
+
+fn load_and_refresh_credentials(
+    state: &AppState,
+    store: &mut impl VaultStore,
+    provider: &str,
+    refresh_access_token: &mut impl FnMut(
+        &str,
+        Option<&str>,
+        &str,
+    ) -> Result<CloudAccessToken, OAuthTokenRequestError>,
+) -> Result<CloudCredentials, CloudCredentialsError> {
+    descriptor_for(provider)?;
+    let mut credentials = match cached_sync_credentials(state, provider) {
+        Some(credentials) => credentials,
+        None => read_credentials_from_vault(state, store, provider)?,
+    };
+    let refresh_token_used = credentials.refresh_token.clone();
+    let refreshed = refresh_google_drive_access_token_if_needed(
+        provider,
+        &mut credentials,
+        refresh_access_token,
+    )
+    .map_err(|error| match error {
+        OAuthTokenRequestError::AuthExpired { detail } => CloudCredentialsError::AuthExpired {
+            provider: provider.to_string(),
+            detail,
+        },
+        OAuthTokenRequestError::Transient { detail } => {
+            CloudCredentialsError::Unavailable { detail }
+        }
+    })?;
+    if refreshed {
+        if let Some(refresh_token_used) = refresh_token_used.as_deref() {
+            persist_refreshed_tokens_if_grant_unchanged(
+                state,
+                store,
+                provider,
+                refresh_token_used,
+                &credentials,
+            );
+        }
+    }
+    cache_sync_credentials(state, provider, &credentials);
+    Ok(credentials)
+}
+
+/// Cold credential cache: read through the process-cached vault under the shared lock, then
+/// release it before any refresh network call. Only the first vault access of the session reaches
+/// the OS keychain.
+fn read_credentials_from_vault(
+    state: &AppState,
+    store: &mut impl VaultStore,
+    provider: &str,
+) -> Result<CloudCredentials, CloudCredentialsError> {
     let tokens = {
         let mut vault = state.secrets_vault_cache.lock().unwrap();
         vault.read_sync_tokens(store, provider)?.unwrap_or_default()
     };
     let access_token = trimmed_token(tokens.access_token);
     let refresh_token = trimmed_token(tokens.refresh_token);
-    let oauth_client_config = oauth_client_config(provider)?;
-    let mut credentials = CloudCredentials {
-        client_id: oauth_client_config.client_id.trim().to_string(),
-        client_secret: oauth_client_config
-            .client_secret
-            .map(|secret| secret.trim().to_string())
-            .filter(|secret| !secret.is_empty()),
-        access_token,
-        access_token_expires_at: None,
-        refresh_token,
-    };
-    if credentials.access_token.is_none() && credentials.refresh_token.is_none() {
-        return Err(format!("{provider} is not connected"));
+    if access_token.is_none() && refresh_token.is_none() {
+        return Err(CloudCredentialsError::NotConnected {
+            provider: provider.to_string(),
+        });
     }
-    refresh_google_drive_access_token_if_needed(provider, &mut credentials, refresh_access_token)?;
-    cache_sync_credentials(state, provider, &credentials);
-    Ok(credentials)
+    let access_token_expires_at = tokens
+        .access_token_expires_at_unix_seconds
+        .and_then(|seconds| SystemTime::UNIX_EPOCH.checked_add(Duration::from_secs(seconds)));
+    Ok(cloud_credentials_for_tokens(
+        provider,
+        access_token,
+        access_token_expires_at,
+        refresh_token,
+    )?)
 }
 
+/// Write a refreshed access token (and any rotated refresh token) back to the vault, so a restart
+/// reuses it and a rotated refresh token is not lost with the process.
+///
+/// Read-check-write under one hold of the vault lock: the refresh ran without the lock, and if a
+/// disconnect or reconnect happened meanwhile, writing would resurrect deleted tokens or overwrite
+/// the new grant. A failed keychain write is logged, not returned: the in-process credentials are
+/// valid, and failing the sync pass over a cache write would hide working sync from the user.
+fn persist_refreshed_tokens_if_grant_unchanged(
+    state: &AppState,
+    store: &mut impl VaultStore,
+    provider: &str,
+    refresh_token_used: &str,
+    credentials: &CloudCredentials,
+) {
+    let mut vault = state.secrets_vault_cache.lock().unwrap();
+    let grant_is_unchanged = match vault.read_sync_tokens(store, provider) {
+        Ok(Some(stored)) => {
+            trimmed_token(stored.refresh_token).as_deref() == Some(refresh_token_used)
+        }
+        Ok(None) => false,
+        Err(error) => {
+            tracing::warn!(%provider, %error, "skipped persisting refreshed sync tokens");
+            false
+        }
+    };
+    if !grant_is_unchanged {
+        return;
+    }
+    if let Err(error) =
+        vault.write_sync_tokens(store, provider, sync_tokens_for_credentials(credentials))
+    {
+        tracing::warn!(%provider, %error, "could not persist refreshed sync tokens");
+    }
+}
+
+/// The vault form of `credentials`.
+pub(super) fn sync_tokens_for_credentials(credentials: &CloudCredentials) -> SyncTokens {
+    SyncTokens {
+        access_token: credentials.access_token.clone(),
+        refresh_token: credentials.refresh_token.clone(),
+        access_token_expires_at_unix_seconds: credentials
+            .access_token_expires_at
+            .and_then(|expires_at| expires_at.duration_since(SystemTime::UNIX_EPOCH).ok())
+            .map(|since_epoch| since_epoch.as_secs()),
+    }
+}
+
+/// Returns whether a refresh happened (so the caller persists the new token).
 fn refresh_google_drive_access_token_if_needed(
     provider: &str,
     credentials: &mut CloudCredentials,
-    refresh_access_token: &mut impl FnMut(&str, Option<&str>, &str) -> Result<CloudAccessToken, String>,
-) -> Result<(), String> {
+    refresh_access_token: &mut impl FnMut(
+        &str,
+        Option<&str>,
+        &str,
+    ) -> Result<CloudAccessToken, OAuthTokenRequestError>,
+) -> Result<bool, OAuthTokenRequestError> {
     if provider != "google_drive" || google_drive_access_token_is_current(credentials) {
-        return Ok(());
+        return Ok(false);
     }
     let Some(refresh_token) = credentials.refresh_token.as_deref() else {
-        return Ok(());
+        return Ok(false);
     };
     let access_token = refresh_access_token(
         &credentials.client_id,
@@ -102,7 +252,10 @@ fn refresh_google_drive_access_token_if_needed(
     )?;
     credentials.access_token = Some(access_token.token);
     credentials.access_token_expires_at = access_token.expires_at;
-    Ok(())
+    if let Some(rotated_refresh_token) = access_token.rotated_refresh_token {
+        credentials.refresh_token = Some(rotated_refresh_token);
+    }
+    Ok(true)
 }
 
 fn google_drive_access_token_is_current(credentials: &CloudCredentials) -> bool {
@@ -197,6 +350,10 @@ impl std::fmt::Debug for CloudAccessToken {
             .debug_struct("CloudAccessToken")
             .field("token", &REDACTED_SECRET_PLACEHOLDER)
             .field("expires_at", &self.expires_at)
+            .field(
+                "rotated_refresh_token",
+                &redacted_secret(&self.rotated_refresh_token),
+            )
             .finish()
     }
 }
@@ -227,6 +384,7 @@ mod tests {
         let access_token = CloudAccessToken {
             token: ACCESS_TOKEN_VALUE.to_string(),
             expires_at: None,
+            rotated_refresh_token: Some(REFRESH_TOKEN_VALUE.to_string()),
         };
 
         let debug_output = format!("{credentials:?} {access_token:?}");

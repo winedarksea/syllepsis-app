@@ -138,6 +138,7 @@ mod tests {
         SyncTokens {
             access_token: Some("access".to_string()),
             refresh_token: Some("refresh".to_string()),
+            access_token_expires_at_unix_seconds: None,
         }
     }
 

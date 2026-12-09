@@ -122,7 +122,7 @@ fn pending_oauth_state_matches(state: &AppState, provider: &str, expected_state:
         .is_some_and(|attempt| attempt.state == expected_state)
 }
 
-fn complete_cloud_sync_oauth_callback(
+pub(super) fn complete_cloud_sync_oauth_callback(
     state: &AppState,
     provider: &str,
     callback_url: &str,
@@ -153,34 +153,14 @@ fn complete_cloud_sync_oauth_callback(
         return Err(format!("{error}: {description}"));
     }
 
-    let credentials =
-        if let Some(token) = params.get("refresh_token").or_else(|| params.get("token")) {
-            // Some providers (or manual testing) may deliver a token directly.
-            write_sync_tokens_locked(
-                state,
-                provider,
-                SyncTokens {
-                    access_token: None,
-                    refresh_token: Some(token.clone()),
-                },
-            )?;
-            cloud_credentials_for_tokens(provider, None, None, Some(token.clone()))?
-        } else if let Some(code) = params.get("code") {
-            // Standard authorization-code + PKCE flow: exchange the code for tokens.
-            let credentials =
-                exchange_code_for_tokens(provider, code, &pending.verifier, redirect_uri)?;
-            write_sync_tokens_locked(
-                state,
-                provider,
-                SyncTokens {
-                    access_token: credentials.access_token.clone(),
-                    refresh_token: credentials.refresh_token.clone(),
-                },
-            )?;
-            credentials
-        } else {
-            return Err("OAuth callback did not include a token or code".to_string());
-        };
+    // Only the authorization-code + PKCE flow is accepted. A token handed over directly in the
+    // query string skips the exchange that binds it to our verifier, so anything that could reach
+    // the loopback port could plant credentials.
+    let code = params
+        .get("code")
+        .ok_or_else(|| "OAuth callback did not include an authorization code".to_string())?;
+    let credentials = exchange_code_for_tokens(provider, code, &pending.verifier, redirect_uri)?;
+    write_sync_tokens_locked(state, provider, sync_tokens_for_credentials(&credentials))?;
     // The handshake is finished; drop the in-memory PKCE state.
     state.pending_oauth.lock().unwrap().remove(provider);
     Ok(CloudSyncOAuthCompletion {
@@ -188,6 +168,7 @@ fn complete_cloud_sync_oauth_callback(
             provider: descriptor.provider,
             display_name: descriptor.display_name,
             connected: true,
+            needs_reconnect: false,
             requires_loro: true,
             active_for_current_book: false,
         },
@@ -195,7 +176,7 @@ fn complete_cloud_sync_oauth_callback(
     })
 }
 
-struct CloudSyncOAuthCompletion {
+pub(super) struct CloudSyncOAuthCompletion {
     status: CloudSyncProviderStatus,
     credentials: CloudCredentials,
 }
@@ -208,12 +189,7 @@ fn oauth_url(
 ) -> Result<String, String> {
     let descriptor = descriptor_for(provider)?;
     let client_id = require_oauth_client_id(provider)?;
-    let scope = match provider {
-        "google_drive" => "https://www.googleapis.com/auth/drive.file",
-        "dropbox" => "files.content.write files.content.read files.metadata.read",
-        "onedrive" => "Files.ReadWrite offline_access",
-        _ => "",
-    };
+    let scope = oauth_scope_for_provider(provider);
     // Provider-specific extras appended after the shared parameters.
     let extras = match provider {
         "google_drive" => "&access_type=offline&prompt=consent",
@@ -230,6 +206,21 @@ fn oauth_url(
         percent_encode(pkce_challenge),
         extras,
     ))
+}
+
+/// `drive.file` limits Syllepsis to files it created or the user opened with it, never the whole
+/// Drive; widening it would also trigger Google's restricted-scope verification.
+pub(super) const GOOGLE_DRIVE_OAUTH_SCOPE: &str = "https://www.googleapis.com/auth/drive.file";
+const DROPBOX_OAUTH_SCOPE: &str = "files.content.write files.content.read files.metadata.read";
+const ONEDRIVE_OAUTH_SCOPE: &str = "Files.ReadWrite offline_access";
+
+pub(super) fn oauth_scope_for_provider(provider: &str) -> &'static str {
+    match provider {
+        "google_drive" => GOOGLE_DRIVE_OAUTH_SCOPE,
+        "dropbox" => DROPBOX_OAUTH_SCOPE,
+        "onedrive" => ONEDRIVE_OAUTH_SCOPE,
+        _ => "",
+    }
 }
 
 /// Generate a PKCE code verifier: two concatenated ULIDs give 52 unreserved-alphabet chars,
@@ -257,7 +248,7 @@ fn token_endpoint(provider: &str) -> Result<&'static str, String> {
 
 /// HTTP client for token exchange/refresh. Bounded timeouts: refresh runs under `sync_lock`, so a
 /// stalled connection must fail the pass rather than block every later sync.
-fn oauth_token_http_client() -> Result<reqwest::blocking::Client, String> {
+pub(super) fn oauth_token_http_client() -> Result<reqwest::blocking::Client, String> {
     reqwest::blocking::Client::builder()
         .connect_timeout(OAUTH_NETWORK_TIMING.token_http_connect_timeout)
         .timeout(OAUTH_NETWORK_TIMING.token_http_total_timeout)
@@ -271,14 +262,15 @@ fn exchange_code_for_tokens(
     code: &str,
     verifier: &str,
     redirect_uri: &str,
-) -> Result<CloudCredentials, String> {
-    let oauth_client_config = oauth_client_config(provider)?;
+) -> Result<CloudCredentials, OAuthTokenRequestError> {
+    let oauth_client_config =
+        oauth_client_config(provider).map_err(OAuthTokenRequestError::transient)?;
     let client_id = oauth_client_config.client_id.trim().to_string();
     let client_secret = oauth_client_config
         .client_secret
         .map(|secret| secret.trim().to_string())
         .filter(|secret| !secret.is_empty());
-    let endpoint = token_endpoint(provider)?;
+    let endpoint = token_endpoint(provider).map_err(OAuthTokenRequestError::transient)?;
 
     // Build an application/x-www-form-urlencoded body without the `form` reqwest feature.
     let mut body = format!(
@@ -292,21 +284,29 @@ fn exchange_code_for_tokens(
         body.push_str("&client_secret=");
         body.push_str(&percent_encode(secret));
     }
-    let response = oauth_token_http_client()?
+    let response = oauth_token_http_client()
+        .map_err(OAuthTokenRequestError::transient)?
         .post(endpoint)
         .header("Content-Type", "application/x-www-form-urlencoded")
         .body(body)
         .send()
-        .map_err(|e| format!("token exchange request failed: {e}"))?;
+        .map_err(|e| {
+            OAuthTokenRequestError::transient(format!("token exchange request failed: {e}"))
+        })?;
 
     if !response.status().is_success() {
         let status = response.status();
         let body = response.text().unwrap_or_default();
-        return Err(token_exchange_error(provider, status, &body));
+        return Err(classify_oauth_token_http_failure(
+            OAuthTokenRequestKind::AuthorizationCodeExchange,
+            status.as_u16(),
+            &body,
+            token_exchange_error(provider, status, &body),
+        ));
     }
-    let json: serde_json::Value = response
-        .json()
-        .map_err(|e| format!("token exchange response parse failed: {e}"))?;
+    let json: serde_json::Value = response.json().map_err(|e| {
+        OAuthTokenRequestError::transient(format!("token exchange response parse failed: {e}"))
+    })?;
 
     let access_token = json
         .get("access_token")
@@ -319,9 +319,10 @@ fn exchange_code_for_tokens(
         .map(str::to_string);
 
     if access_token.is_none() && refresh_token.is_none() {
-        return Err(format!(
+        // The body holds no token here, so echoing it cannot leak one.
+        return Err(OAuthTokenRequestError::transient(format!(
             "token exchange succeeded but returned no token: {json}"
-        ));
+        )));
     }
     Ok(CloudCredentials {
         client_id,
@@ -339,9 +340,9 @@ pub(super) fn token_exchange_error(
 ) -> String {
     let mut message = format!("token exchange returned {status}: {body}");
     if provider == "google_drive" && body.contains("client_secret is missing") {
-        message.push_str(
-            "\n\nGoogle rejected the token exchange because this OAuth client requires a client_secret. Set SYLLEPSIS_GOOGLE_DRIVE_CLIENT_SECRET or add google_drive.client_secret to the ignored crates/syllepsis-tauri/oauth-client-ids.local.json file, then choose Reconnect.",
-        );
+        message.push_str(&format!(
+            "\n\nGoogle rejected the token exchange because this OAuth client requires a client_secret. Set {GOOGLE_DRIVE_CLIENT_SECRET_ENV_VAR} or (development builds) add google_drive.client_secret to the ignored crates/syllepsis-tauri/{OAUTH_CLIENT_IDS_LOCAL_FILE} file, then choose Reconnect.",
+        ));
     }
     message
 }
@@ -350,7 +351,7 @@ pub(super) fn refresh_google_drive_access_token(
     client_id: &str,
     client_secret: Option<&str>,
     refresh_token: &str,
-) -> Result<CloudAccessToken, String> {
+) -> Result<CloudAccessToken, OAuthTokenRequestError> {
     let mut body = format!(
         "grant_type=refresh_token&refresh_token={}&client_id={}",
         percent_encode(refresh_token),
@@ -360,34 +361,54 @@ pub(super) fn refresh_google_drive_access_token(
         body.push_str("&client_secret=");
         body.push_str(&percent_encode(secret));
     }
-    let response = oauth_token_http_client()?
-        .post(token_endpoint("google_drive")?)
+    let endpoint = token_endpoint("google_drive").map_err(OAuthTokenRequestError::transient)?;
+    let response = oauth_token_http_client()
+        .map_err(OAuthTokenRequestError::transient)?
+        .post(endpoint)
         .header("Content-Type", "application/x-www-form-urlencoded")
         .body(body)
         .send()
-        .map_err(|e| format!("refresh Google Drive access token request failed: {e}"))?;
+        .map_err(|e| {
+            OAuthTokenRequestError::transient(format!(
+                "refresh Google Drive access token request failed: {e}"
+            ))
+        })?;
 
     if !response.status().is_success() {
         let status = response.status();
         let body = response.text().unwrap_or_default();
-        return Err(format!(
-            "refresh Google Drive access token returned {status}: {body}"
+        return Err(classify_oauth_token_http_failure(
+            OAuthTokenRequestKind::RefreshTokenGrant,
+            status.as_u16(),
+            &body,
+            format!("refresh Google Drive access token returned {status}: {body}"),
         ));
     }
 
-    let json: serde_json::Value = response
-        .json()
-        .map_err(|e| format!("refresh Google Drive token response parse failed: {e}"))?;
+    let json: serde_json::Value = response.json().map_err(|e| {
+        OAuthTokenRequestError::transient(format!(
+            "refresh Google Drive token response parse failed: {e}"
+        ))
+    })?;
     let token = json
         .get("access_token")
         .and_then(serde_json::Value::as_str)
         .map(str::to_string)
         .ok_or_else(|| {
-            format!("refresh Google Drive token response returned no access token: {json}")
+            OAuthTokenRequestError::transient(
+                "refresh Google Drive token response returned no access token",
+            )
         })?;
     Ok(CloudAccessToken {
         token,
         expires_at: access_token_expires_at_from_json(&json),
+        // Google normally keeps the refresh token, but may rotate it; a rotated one replaces ours.
+        rotated_refresh_token: json
+            .get("refresh_token")
+            .and_then(serde_json::Value::as_str)
+            .map(str::trim)
+            .filter(|token| !token.is_empty())
+            .map(str::to_string),
     })
 }
 

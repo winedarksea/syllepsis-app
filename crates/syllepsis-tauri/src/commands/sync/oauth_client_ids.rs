@@ -17,6 +17,7 @@ pub(super) struct CloudSyncOAuthClientIds {
     pub(super) onedrive: CloudSyncOAuthClientConfig,
 }
 
+#[cfg(debug_assertions)]
 #[derive(Default, Deserialize)]
 struct CloudSyncOAuthClientIdOverrides {
     #[serde(default)]
@@ -27,6 +28,7 @@ struct CloudSyncOAuthClientIdOverrides {
     onedrive: Option<CloudSyncOAuthClientConfigOverride>,
 }
 
+#[cfg(debug_assertions)]
 #[derive(Default, Deserialize)]
 struct CloudSyncOAuthClientConfigOverride {
     client_id: Option<String>,
@@ -45,6 +47,9 @@ pub(super) fn oauth_client_config(provider: &str) -> Result<CloudSyncOAuthClient
         other => return Err(format!("unknown cloud sync provider: {other}")),
     };
     apply_oauth_client_secret_baked(provider, &mut config);
+    // The override file is found through a compile-time source path, which on an end user's
+    // machine either does not exist or is not ours to trust, so only development builds read it.
+    #[cfg(debug_assertions)]
     apply_oauth_client_config_override(provider, &mut config)?;
     apply_oauth_client_secret_env(provider, &mut config);
     if config.client_id.trim().is_empty() {
@@ -55,6 +60,7 @@ pub(super) fn oauth_client_config(provider: &str) -> Result<CloudSyncOAuthClient
     Ok(config)
 }
 
+#[cfg(debug_assertions)]
 fn apply_oauth_client_config_override(
     provider: &str,
     config: &mut CloudSyncOAuthClientConfig,
@@ -89,6 +95,7 @@ fn apply_oauth_client_config_override(
     Ok(())
 }
 
+#[cfg(debug_assertions)]
 fn apply_oauth_client_config_fields(
     config: &mut CloudSyncOAuthClientConfig,
     config_override: CloudSyncOAuthClientConfigOverride,

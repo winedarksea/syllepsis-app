@@ -42,6 +42,10 @@ pub struct SyncTokens {
     pub access_token: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub refresh_token: Option<String>,
+    /// When `access_token` expires, as Unix seconds. Persisted with the token so a restart reuses a
+    /// still-valid access token instead of refreshing on the first sync pass.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub access_token_expires_at_unix_seconds: Option<u64>,
 }
 
 /// API credentials for one cloud-LLM provider.
@@ -188,6 +192,7 @@ fn migrate_legacy(store: &impl VaultStore) -> LegacyMigration {
                 SyncTokens {
                     access_token: access,
                     refresh_token: refresh,
+                    access_token_expires_at_unix_seconds: None,
                 },
             );
             migrated_any = true;
