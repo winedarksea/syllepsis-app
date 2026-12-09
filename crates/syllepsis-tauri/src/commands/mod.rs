@@ -5,6 +5,7 @@ pub mod cloud_llm;
 pub mod commentary;
 pub mod config;
 pub mod config_dto;
+mod deferred_category_cleanup;
 pub mod diagnostics;
 pub mod duplicate_review;
 pub mod export;

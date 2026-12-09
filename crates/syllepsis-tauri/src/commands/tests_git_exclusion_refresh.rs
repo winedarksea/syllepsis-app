@@ -27,7 +27,7 @@ fn marking_a_note_private_via_update_note_in_a_git_book_adds_it_to_the_gitignore
     dto.metadata.lifecycle.hidden = true;
     dto.metadata.lifecycle.exclude_from_search = true;
     dto.metadata.lifecycle.exclude_from_publish = true;
-    let saved = update_note_with_state(&state, dto).unwrap();
+    let saved = update_note_with_state(&state, dto).unwrap().note;
     let after_private = std::fs::read_to_string(&gitignore_path).unwrap_or_default();
     assert!(
         after_private.contains(&note_file),

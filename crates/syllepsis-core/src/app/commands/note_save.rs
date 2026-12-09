@@ -2,6 +2,7 @@
 
 use super::save_reconcile::{reconcile_crdt_on_save, refresh_pin_locked_sidecar};
 use super::*;
+use crate::model::PriorRef;
 
 /// Persist edits to a note. A save that matches the stored note is a no-op on disk (see
 /// [`is_unchanged_from_stored_note`]). Otherwise bumps the updated timestamp and folds any inline `#tags` in the
@@ -15,7 +16,37 @@ use super::*;
 /// When `dto.baseline_body` is present (the body the editor loaded), the save is folded through
 /// the CRDT sidecar instead of a blind overwrite — see [`reconcile_crdt_on_save`] — so a stale
 /// editor tab merges against concurrent changes rather than silently destroying them.
+///
+/// Removing the save's last reference to a bare default category deletes that category file here
+/// (a whole-book scan). Callers on a latency-sensitive path use
+/// [`update_note_deferring_category_cleanup`] and run the cleanup later instead.
 pub fn update_note(book: &Book, dto: NoteDto) -> CoreResult<NoteDto> {
+    let outcome = update_note_deferring_category_cleanup(book, dto)?;
+    if outcome.category_cleanup_needed {
+        cleanup_unused_default_categories(book)?;
+    }
+    Ok(outcome.note)
+}
+
+/// What [`update_note_deferring_category_cleanup`] saved, and whether the caller still owes a
+/// [`cleanup_unused_default_categories`] pass.
+#[derive(Debug, Clone)]
+pub struct NoteSaveOutcome {
+    pub note: NoteDto,
+    /// True when the save dropped a category reference (a category or a category `prior`), so a
+    /// bare default category may now be unused. A save that only adds or keeps references cannot
+    /// make any category newly unused, so it skips the cleanup's whole-book scan.
+    pub category_cleanup_needed: bool,
+}
+
+/// [`update_note`] without the unused-category cleanup: the caller runs
+/// [`cleanup_unused_default_categories`] when `category_cleanup_needed` says so. The editor's
+/// autosave uses this so a text edit never pays for a whole-book scan (plus the store rescan it
+/// starts with, which made every derived search cache rebuild from scratch).
+pub fn update_note_deferring_category_cleanup(
+    book: &Book,
+    dto: NoteDto,
+) -> CoreResult<NoteSaveOutcome> {
     let baseline_body = dto.baseline_body.clone();
     let mut note = dto.into_note(book.config.markdown.dialect_version.clone())?;
     if matches!(note.object_type, ObjectType::Picture | ObjectType::Drawing)
@@ -144,10 +175,10 @@ pub fn update_note(book: &Book, dto: NoteDto) -> CoreResult<NoteDto> {
             &stored,
             &category_privacy,
         )?;
-        return Ok(NoteDto::with_hidden_by_categories(
-            &stored,
-            &category_privacy,
-        ));
+        return Ok(NoteSaveOutcome {
+            note: NoteDto::with_hidden_by_categories(&stored, &category_privacy),
+            category_cleanup_needed: false,
+        });
     }
     note.metadata.dates.updated = Utc::now();
     ensure_categories_declared(book, &note.categories)?;
@@ -160,13 +191,32 @@ pub fn update_note(book: &Book, dto: NoteDto) -> CoreResult<NoteDto> {
         reconcile_crdt_on_save(book, &mut note, &stored, &baseline_body)?;
     }
     book.save_note(&note)?;
-    cleanup_unused_default_categories(book)?;
+    let category_cleanup_needed = save_dropped_a_category_reference(&stored, &note);
     let category_privacy = crate::app::search::category_privacy_flags(book)?;
     // Tagging a note into a hiding or search-excluded category must not leave its plaintext in
     // the index or its vectors in a synced sidecar until the next prune.
     crate::app::search::purge_artifacts_if_withheld_by_category(book, &note, &category_privacy)?;
     // Annotated so the editor's "Hidden by category" badge follows a category edit on save.
-    Ok(NoteDto::with_hidden_by_categories(&note, &category_privacy))
+    Ok(NoteSaveOutcome {
+        note: NoteDto::with_hidden_by_categories(&note, &category_privacy),
+        category_cleanup_needed,
+    })
+}
+
+/// Whether `saved` no longer references a category `stored` referenced: one of its categories, or
+/// the category its `prior` started. Only a dropped reference can leave a category unused.
+fn save_dropped_a_category_reference(stored: &Note, saved: &Note) -> bool {
+    let dropped_category = stored
+        .categories
+        .iter()
+        .any(|category| !saved.categories.contains(category));
+    let prior_category = |note: &Note| match note.prior.as_ref().map(|prior| &prior.target) {
+        Some(PriorRef::Category(category)) => Some(category.clone()),
+        _ => None,
+    };
+    let stored_prior_category = prior_category(stored);
+    dropped_category
+        || (stored_prior_category.is_some() && stored_prior_category != prior_category(saved))
 }
 
 /// Whether `candidate` (the note a save would write) equals the parsed stored note in every field

@@ -26,3 +26,4 @@ mod table_csv;
 mod unknown_keys;
 mod unreadable_sidecar;
 mod note_listings;
+mod save_category_cleanup_gating;

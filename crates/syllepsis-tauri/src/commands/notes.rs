@@ -9,6 +9,7 @@ use syllepsis_core::sort::RenderItem;
 use syllepsis_core::storage::NoteStore;
 
 use crate::book_lock::{with_book, with_book_on_worker};
+use crate::commands::deferred_category_cleanup::schedule_deferred_category_cleanup;
 use crate::commands::plugins::PluginRuntime;
 use crate::commands::publish::{
     refresh_git_exclusion_after_flag_change, refresh_git_exclusion_or_notify,
@@ -163,12 +164,27 @@ pub fn create_note(
 /// actual content changes to a locked note while the session is locked is the one case that
 /// surfaces a typed error the frontend turns into the unlock modal (privacy-security.md
 /// "PIN-Locked Notes").
+///
+/// A save that dropped a category reference queues the unused-category cleanup to run after this
+/// returns (see `deferred_category_cleanup`), so autosave never scans the book.
 #[tauri::command]
-pub fn update_note(state: State<AppState>, note: NoteDto) -> Result<NoteDto, String> {
-    update_note_with_state(&state, note)
+pub fn update_note(
+    app_handle: AppHandle,
+    state: State<AppState>,
+    note: NoteDto,
+) -> Result<NoteDto, String> {
+    let saved = update_note_with_state(&state, note)?;
+    if saved.category_cleanup_needed {
+        schedule_deferred_category_cleanup(&app_handle);
+    }
+    Ok(saved.note)
 }
 
-pub(crate) fn update_note_with_state(state: &AppState, note: NoteDto) -> Result<NoteDto, String> {
+/// The save, without scheduling the cleanup it may owe (`category_cleanup_needed`).
+pub(crate) fn update_note_with_state(
+    state: &AppState,
+    note: NoteDto,
+) -> Result<app::NoteSaveOutcome, String> {
     with_book!(state, book, {
         let note_id = syllepsis_core::id::NoteId::parse(&note.id).map_err(|e| e.to_string())?;
         // An unreadable stored note (parse/I/O error) or a vanished one must refuse the save: as a
@@ -228,7 +244,10 @@ pub(crate) fn update_note_with_state(state: &AppState, note: NoteDto) -> Result<
         }
         let was_pin_locked = stored.is_pin_locked();
         let withholding_before = NoteGitWithholdingInputs::of(&stored);
-        let updated = app::update_note(book, note).map_err(|e| e.to_string())?;
+        let app::NoteSaveOutcome {
+            note: updated,
+            category_cleanup_needed,
+        } = app::update_note_deferring_category_cleanup(book, note).map_err(|e| e.to_string())?;
         let stored = book
             .store
             .read_note(&syllepsis_core::id::NoteId::parse(&updated.id).map_err(|e| e.to_string())?)
@@ -254,11 +273,10 @@ pub(crate) fn update_note_with_state(state: &AppState, note: NoteDto) -> Result<
         // re-blank the response and flip `unlocked` back to false in the UI even though the
         // session still holds the key.
         let mut session = state.pin_session.lock().unwrap();
-        Ok(crate::commands::pinlock::present(
-            book,
-            updated,
-            &mut session,
-        ))
+        Ok(app::NoteSaveOutcome {
+            note: crate::commands::pinlock::present(book, updated, &mut session),
+            category_cleanup_needed,
+        })
     })
 }
 

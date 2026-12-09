@@ -46,7 +46,7 @@ fn delete_category_is_refused_while_a_note_cannot_be_parsed() {
 }
 
 #[test]
-fn save_cleanup_keeps_a_bare_category_while_a_note_cannot_be_parsed() {
+fn category_cleanup_keeps_a_bare_category_while_a_note_cannot_be_parsed() {
     let (_dir, book) = book();
     create_category(&book, Category::new("orphan")).unwrap();
     write_unparseable_note_using_orphan_category(&book);
@@ -54,12 +54,13 @@ fn save_cleanup_keeps_a_bare_category_while_a_note_cannot_be_parsed() {
     let mut other = create_note(&book, ObjectType::Note, "other", None).unwrap();
     other.body = "unrelated edit".into();
     update_note(&book, other).unwrap();
+    cleanup_unused_default_categories(&book).unwrap();
 
     assert!(declared_category_names(&book).contains(&"orphan".to_string()));
 }
 
 #[test]
-fn save_cleanup_still_removes_unused_bare_categories_and_keeps_used_ones() {
+fn category_cleanup_still_removes_unused_bare_categories_and_keeps_used_ones() {
     let (_dir, book) = book();
     create_category(&book, Category::new("unused")).unwrap();
     create_category(&book, Category::new("parent")).unwrap();
@@ -71,6 +72,8 @@ fn save_cleanup_still_removes_unused_bare_categories_and_keeps_used_ones() {
     placed.prior = Some(PriorEdge::starts_category("chapter"));
     placed.body = "tagged #used".into();
     update_note(&book, placed).unwrap();
+    // The save only added references, so it left cleanup to the open-time pass run here.
+    cleanup_unused_default_categories(&book).unwrap();
 
     let names = declared_category_names(&book);
     assert!(!names.contains(&"unused".to_string()), "{names:?}");

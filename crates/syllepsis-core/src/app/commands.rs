@@ -49,10 +49,13 @@ mod table_csv;
 
 pub use book_stats::{book_stats, BookStats};
 use category_maintenance::{
-    cleanup_unused_default_categories, ensure_categories_declared,
-    hydrate_categories_from_note_metadata, hydrate_categories_from_notes,
+    ensure_categories_declared, hydrate_categories_from_note_metadata,
+    hydrate_categories_from_notes,
 };
-pub use category_maintenance::{create_category, delete_category};
+pub use category_maintenance::{
+    cleanup_unused_default_categories, create_category, delete_category,
+    unused_default_category_names,
+};
 pub use embedding_details::{note_embedding_details, NoteEmbeddingDetails};
 pub use merge_commit::{commit_merge, merge_notes, MergeCommitRequest, MergeNotesResult};
 pub(crate) use merge_draft::distinct_source_ids;
@@ -63,7 +66,7 @@ pub use merge_privacy::{
 };
 pub use note_listings::{list_note_titles, NoteTitleEntry};
 use note_save::merge_inline_categories;
-pub use note_save::update_note;
+pub use note_save::{update_note, update_note_deferring_category_cleanup, NoteSaveOutcome};
 pub use pin_locked_save::refuse_stale_pin_locked_editor_save;
 pub use placement::{add_note_category, insert_note_after, NotePlacement};
 pub use placement_suggestions::{

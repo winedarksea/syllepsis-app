@@ -53,16 +53,33 @@ pub fn delete_category(book: &Book, name: &str) -> CoreResult<()> {
 
 /// Remove bare categories (no user-set fields) that nothing references. One scan per call; skipped
 /// entirely while any file failed to load, since its references are unknown.
-pub(super) fn cleanup_unused_default_categories(book: &Book) -> CoreResult<()> {
-    let Some(referenced) = scan_referenced_category_names(book)? else {
-        return Ok(());
-    };
-    for category in book.store.categories()? {
-        if !category_has_user_meaningful_fields(&category) && !referenced.contains(&category.name) {
-            book.store.delete_category(&category.name)?;
-        }
+///
+/// Callers that defer this (the editor save path, book-open maintenance) must run it under the
+/// same book lock as saves: the scan and the deletes then see every save that landed before it,
+/// so a category a concurrent save just started using is never deleted.
+pub fn cleanup_unused_default_categories(book: &Book) -> CoreResult<()> {
+    for name in unused_default_category_names(book)? {
+        book.store.delete_category(&name)?;
     }
     Ok(())
+}
+
+/// The bare categories [`cleanup_unused_default_categories`] would delete now, without deleting
+/// them; empty while any file failed to load. Lets book-open maintenance scan on a private handle
+/// and take the book lock only when there is something to delete.
+pub fn unused_default_category_names(book: &Book) -> CoreResult<Vec<String>> {
+    let Some(referenced) = scan_referenced_category_names(book)? else {
+        return Ok(Vec::new());
+    };
+    Ok(book
+        .store
+        .categories()?
+        .into_iter()
+        .filter(|category| {
+            !category_has_user_meaningful_fields(category) && !referenced.contains(&category.name)
+        })
+        .map(|category| category.name)
+        .collect())
 }
 
 /// Every category name referenced by a note's categories, a note's prior target, or another

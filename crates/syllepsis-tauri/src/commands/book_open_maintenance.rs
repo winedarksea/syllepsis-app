@@ -5,7 +5,10 @@
 //! here on a private handle instead, as the watcher's re-queue sweep does, so the mutex is free
 //! as soon as the book is installed. Only passes that are safe to race user edits belong here:
 //! the orphan sweep skips assets younger than its sync grace window (a just-inserted image), and
-//! the embedding enqueue is idempotent. Privacy passes (trash purge, index prune) stay on the
+//! the embedding enqueue is idempotent. Unused bare categories are only *found* here; deleting
+//! them is queued as a job under the book lock (`deferred_category_cleanup`), because a save racing
+//! this private handle could start using one. That also collects categories left unused by edits
+//! made outside the app, which editor saves no longer sweep. Privacy passes (trash purge, index prune) stay on the
 //! open path so nothing the user locked is searchable once the book is open.
 
 use std::path::PathBuf;
@@ -13,6 +16,7 @@ use std::path::PathBuf;
 use syllepsis_core::storage::Book;
 use tauri::{AppHandle, Manager};
 
+use crate::commands::deferred_category_cleanup::schedule_deferred_category_cleanup;
 use crate::state::AppState;
 
 pub(crate) fn spawn_deferred_open_maintenance(
@@ -37,6 +41,13 @@ pub(crate) fn spawn_deferred_open_maintenance(
             let state = app.state::<AppState>();
             if let Err(error) = state.local_ai.enqueue_all_stale(&book, true) {
                 tracing::warn!(error = %error, "embedding enqueue after open failed");
+            }
+            match syllepsis_core::app::commands::unused_default_category_names(&book) {
+                Ok(unused) if !unused.is_empty() => schedule_deferred_category_cleanup(&app),
+                Ok(_) => {}
+                Err(error) => {
+                    tracing::warn!(error = %error, "unused-category scan after open failed");
+                }
             }
         });
     if let Err(error) = spawned {
