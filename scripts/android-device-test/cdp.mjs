@@ -9,6 +9,12 @@
 //   nav <label> [waitMs]   click the first button/link whose text or aria-label ends with label
 //   overflow [statusBarPx] list interactive elements cut off at the edges or under the status bar
 //   buttons                list visible buttons with their size and position
+//   switch [A|B|C|all] [reps] [--json]
+//                          note-switch latency (tap -> body/list paint, from frontend performance marks)
+//                          A: Next x10 in read mode. B: open list item i, Back, x5 (rep i opens item i, 0-based).
+//                          C: edit mode, type 'cdp' into the note, wait for autosave, Next x5 (leaves 'cdp' in each note).
+//                          Start from the Notebox list or an open note. reps overrides the per-scenario default.
+//                          Also prints per-command IPC timings (needs the frontend syllepsis.ipcTiming hook).
 // Debug builds only: release builds expose no WebView DevTools socket (use ua.py there).
 import { chromium } from 'playwright-core';
 import { execSync } from 'node:child_process';
@@ -20,6 +26,248 @@ function forward() {
   if (!pid) throw new Error('app not running');
   execSync(`adb forward tcp:${PORT} localabstract:webview_devtools_remote_${pid}`);
   return pid;
+}
+
+// ---- switch: note-switch latency benchmark ----
+// Latency = performance mark time - tap time. The tap time is read inside the page right before
+// el.click(), so the CDP round-trip is excluded. Marks come from the frontend contract.
+const SWITCH_SCENARIOS = ['A', 'B', 'C'];
+const SWITCH_DEFAULT_REPS = { A: 10, B: 5, C: 5 };
+const SWITCH_MARK_TIMEOUT_MS = 15000;  // max wait for the paint mark after a tap
+const SWITCH_SETUP_TIMEOUT_MS = 10000; // max wait for unmeasured navigation (open, back, mode switch)
+const SWITCH_AUTOSAVE_WAIT_MS = 2000;  // autosave fires 1.5 s after typing; wait past it so Next does not race the save
+const SWITCH_TYPED_TEXT = 'cdp';
+const SWITCH_MARK = { noteBody: 'note-body-visible', listView: 'list-view-visible' };
+const SWITCH_IPC_FLAG = 'syllepsis.ipcTiming';
+// Selectors. Compact layout (editor narrower than 900 CSS px, i.e. phones) hides the header's
+// Prev/Next buttons and puts them in the More menu; the wide layout has no More-menu Next item.
+const SWITCH_SEL = {
+  back: 'button[aria-label="Back"]',                      // EditorHeader.tsx: .editor-header-back, both layouts
+  nextWide: 'button[aria-label="Next note"]',             // EditorHeader.tsx: neighbors, wide layout only
+  more: 'button[aria-label="More editor actions"]',       // EditorHeader.tsx: More trigger
+  menuItem: '[role=menuitem]',                           // EditorHeader.tsx: MenuAction items ("Next" in compact)
+  modeTab: '.editor-mode-switcher [role=tab]',           // EditorHeader.tsx: wide-layout Read/Edit/Source tabs
+  modeTrigger: 'button[aria-label^="Note mode:"]',       // EditorHeader.tsx: compact mode popover trigger
+  modeMenuItem: '[role=menuitemradio]',                  // EditorHeader.tsx: compact mode popover items
+  readBody: '.editor-read-body',                         // Editor.tsx: MarkdownRenderer in read mode
+  editBody: '.lexical-content-editable',                 // Editor.tsx: Lexical ContentEditable (aria-label "Note body")
+  noteboxCard: '.uq-list .uq-card',                      // UnsortedQueue.tsx: role=button cards, open on click
+};
+
+const roundMs = (value) => (value === null ? null : Math.round(value * 10) / 10);
+
+function median(sortedAscending) {
+  if (sortedAscending.length === 0) return null;
+  const mid = sortedAscending.length >> 1;
+  return sortedAscending.length % 2 ? sortedAscending[mid] : (sortedAscending[mid - 1] + sortedAscending[mid]) / 2;
+}
+
+async function isCompactNoteHeader(page) {
+  return (await page.locator(SWITCH_SEL.nextWide).count()) === 0;
+}
+
+// Records the tap time in-page and clicks. Returns null when the target is disabled (Next on the last note).
+function timedTap(target) {
+  return target.evaluate((element) => {
+    if (element.disabled) return null;
+    const tapMs = performance.now();
+    element.click();
+    return tapMs;
+  }, undefined, { timeout: SWITCH_SETUP_TIMEOUT_MS });
+}
+
+async function measureTapToMark(page, tapTarget, markName) {
+  let tapMs;
+  try {
+    tapMs = await timedTap(tapTarget);
+  } catch (error) {
+    if (error.name === 'TimeoutError') return { latencyMs: null, error: 'tap target not found' };
+    throw error;
+  }
+  if (tapMs === null) return { latencyMs: null, error: 'tap target disabled' };
+  try {
+    const handle = await page.waitForFunction(
+      ([name, afterMs]) => performance.getEntriesByName(name, 'mark').find((mark) => mark.startTime > afterMs)?.startTime ?? null,
+      [markName, tapMs],
+      { timeout: SWITCH_MARK_TIMEOUT_MS, polling: 20 },
+    );
+    const markMs = await handle.jsonValue();
+    return { latencyMs: roundMs(markMs - tapMs), error: null };
+  } catch (error) {
+    if (error.name === 'TimeoutError') return { latencyMs: null, error: 'timeout' };
+    throw error;
+  }
+}
+
+// Returns the locator to tap for Next. In compact layout it opens the More menu first (unmeasured).
+async function nextNoteTapTarget(page) {
+  if (!(await isCompactNoteHeader(page))) return page.locator(SWITCH_SEL.nextWide);
+  const nextMenuItem = page.locator(SWITCH_SEL.menuItem).filter({ hasText: 'Next' });
+  if (!(await nextMenuItem.isVisible())) await page.locator(SWITCH_SEL.more).click({ timeout: SWITCH_SETUP_TIMEOUT_MS });
+  await nextMenuItem.waitFor({ state: 'visible', timeout: SWITCH_SETUP_TIMEOUT_MS });
+  return nextMenuItem;
+}
+
+async function ensureNoteOpen(page) {
+  if (await page.locator(SWITCH_SEL.back).isVisible()) return;
+  const firstCard = page.locator(SWITCH_SEL.noteboxCard).first();
+  if (!(await firstCard.isVisible())) throw new Error('switch needs the Notebox list or an open note on screen');
+  await firstCard.click({ timeout: SWITCH_SETUP_TIMEOUT_MS });
+  await page.locator(SWITCH_SEL.back).waitFor({ state: 'visible', timeout: SWITCH_SETUP_TIMEOUT_MS });
+}
+
+async function ensureNoteboxList(page) {
+  if (await page.locator(SWITCH_SEL.noteboxCard).first().isVisible()) return;
+  if (!(await page.locator(SWITCH_SEL.back).isVisible())) throw new Error('switch needs the Notebox list or an open note on screen');
+  await page.locator(SWITCH_SEL.back).click({ timeout: SWITCH_SETUP_TIMEOUT_MS });
+  await page.locator(SWITCH_SEL.noteboxCard).first().waitFor({ state: 'visible', timeout: SWITCH_SETUP_TIMEOUT_MS });
+}
+
+// modeLabel is 'Read' or 'Edit'. Mode is per-note in the app, so callers re-check it when needed.
+async function ensureNoteMode(page, modeLabel) {
+  const bodySelector = modeLabel === 'Read' ? SWITCH_SEL.readBody : SWITCH_SEL.editBody;
+  if (await page.locator(bodySelector).isVisible()) return;
+  if (await isCompactNoteHeader(page)) {
+    await page.locator(SWITCH_SEL.modeTrigger).click({ timeout: SWITCH_SETUP_TIMEOUT_MS });
+    await page.locator(SWITCH_SEL.modeMenuItem).filter({ hasText: modeLabel }).click({ timeout: SWITCH_SETUP_TIMEOUT_MS });
+  } else {
+    await page.locator(SWITCH_SEL.modeTab).filter({ hasText: modeLabel }).click({ timeout: SWITCH_SETUP_TIMEOUT_MS });
+  }
+  await page.locator(bodySelector).waitFor({ state: 'visible', timeout: SWITCH_SETUP_TIMEOUT_MS });
+}
+
+async function clearIpcLog(page) {
+  // Empty the same array in place in case the frontend holds a reference to it.
+  await page.evaluate(() => {
+    window.__syllepsisIpcTimings = window.__syllepsisIpcTimings ?? [];
+    window.__syllepsisIpcTimings.length = 0;
+  });
+}
+
+// Scenario A: Next x reps in read mode.
+async function runSwitchScenarioA(page, reps) {
+  await ensureNoteOpen(page);
+  await ensureNoteMode(page, 'Read');
+  await clearIpcLog(page);
+  const entries = [];
+  for (let rep = 1; rep <= reps; rep++) {
+    const result = await measureTapToMark(page, await nextNoteTapTarget(page), SWITCH_MARK.noteBody);
+    entries.push({ rep, ...result });
+    if (result.error && result.error !== 'timeout') break;
+  }
+  return { 'next->body-visible': entries };
+}
+
+// Scenario B: open Notebox item i (rep i, 0-based), Back, repeat.
+async function runSwitchScenarioB(page, reps) {
+  await ensureNoteboxList(page);
+  await clearIpcLog(page);
+  const openEntries = [];
+  const backEntries = [];
+  for (let listIndex = 0; listIndex < reps; listIndex++) {
+    const cardCount = await page.locator(SWITCH_SEL.noteboxCard).count();
+    if (listIndex >= cardCount) {
+      openEntries.push({ rep: listIndex + 1, latencyMs: null, error: `list has only ${cardCount} notes` });
+      break;
+    }
+    const open = await measureTapToMark(page, page.locator(SWITCH_SEL.noteboxCard).nth(listIndex), SWITCH_MARK.noteBody);
+    openEntries.push({ rep: listIndex + 1, listIndex, ...open });
+    if (open.error) break;
+    const back = await measureTapToMark(page, page.locator(SWITCH_SEL.back), SWITCH_MARK.listView);
+    backEntries.push({ rep: listIndex + 1, ...back });
+    if (back.error) break;
+  }
+  return { 'open->body-visible': openEntries, 'back->list-visible': backEntries };
+}
+
+// Scenario C: type into the note, wait past autosave, then Next. Types SWITCH_TYPED_TEXT into each note visited.
+async function runSwitchScenarioC(page, reps) {
+  await ensureNoteOpen(page);
+  await clearIpcLog(page);
+  const entries = [];
+  for (let rep = 1; rep <= reps; rep++) {
+    await ensureNoteMode(page, 'Edit');
+    await page.locator(SWITCH_SEL.editBody).click({ timeout: SWITCH_SETUP_TIMEOUT_MS });
+    await page.keyboard.type(SWITCH_TYPED_TEXT, { delay: 20 });
+    await page.waitForTimeout(SWITCH_AUTOSAVE_WAIT_MS);
+    const result = await measureTapToMark(page, await nextNoteTapTarget(page), SWITCH_MARK.noteBody);
+    entries.push({ rep, ...result });
+    if (result.error && result.error !== 'timeout') break;
+  }
+  return { 'edited-next->body-visible': entries };
+}
+
+const SWITCH_RUNNERS = { A: runSwitchScenarioA, B: runSwitchScenarioB, C: runSwitchScenarioC };
+
+function summarizeLatencySeries(entries) {
+  const samples = entries.map((entry) => entry.latencyMs).filter((value) => value !== null).sort((a, b) => a - b);
+  return {
+    reps: entries.length,
+    ok: samples.length,
+    timeouts: entries.filter((entry) => entry.error === 'timeout').length,
+    medianMs: roundMs(median(samples)),
+    maxMs: samples.length ? roundMs(samples[samples.length - 1]) : null,
+    otherErrors: [...new Set(entries.map((entry) => entry.error).filter((error) => error && error !== 'timeout'))],
+  };
+}
+
+function summarizeIpcTimings(timings) {
+  const byCommand = new Map();
+  for (const timing of timings) {
+    const entry = byCommand.get(timing.cmd) ?? { cmd: timing.cmd, failed: 0, durations: [] };
+    entry.durations.push(timing.durationMs);
+    if (!timing.ok) entry.failed += 1;
+    byCommand.set(timing.cmd, entry);
+  }
+  return [...byCommand.values()]
+    .map(({ cmd, failed, durations }) => {
+      const sorted = [...durations].sort((a, b) => a - b);
+      const totalMs = durations.reduce((sum, value) => sum + value, 0);
+      return { cmd, count: sorted.length, failed, medianMs: roundMs(median(sorted)), maxMs: roundMs(sorted[sorted.length - 1]), totalMs: roundMs(totalMs) };
+    })
+    .sort((a, b) => b.totalMs - a.totalMs);
+}
+
+function printSwitchResult(result) {
+  const formatMs = (value) => (value === null ? 'n/a' : `${value} ms`);
+  console.log(`\n== Scenario ${result.scenario} (${result.reps} reps requested) ==`);
+  for (const [seriesName, { summary }] of Object.entries(result.series)) {
+    const errorNote = summary.otherErrors.length ? `, errors: ${summary.otherErrors.join('; ')}` : '';
+    console.log(`${seriesName}: median ${formatMs(summary.medianMs)}, max ${formatMs(summary.maxMs)}, ok ${summary.ok}/${summary.reps}, timeouts ${summary.timeouts}${errorNote}`);
+  }
+  if (result.ipcTimings.length === 0) {
+    console.log('IPC: no timings recorded (is syllepsis.ipcTiming honoured by this build?)');
+  } else {
+    console.log(`IPC: ${result.ipcTimings.length} calls, by total time:`);
+    console.table(result.ipc);
+  }
+}
+
+async function runSwitchCommand(page, rawArgs) {
+  const jsonOutput = rawArgs.includes('--json');
+  const positional = rawArgs.filter((arg) => arg !== '--json');
+  const requested = (positional[0] ?? 'all').toUpperCase();
+  const scenarios = requested === 'ALL' ? SWITCH_SCENARIOS : [requested];
+  if (!scenarios.every((scenario) => SWITCH_SCENARIOS.includes(scenario))) throw new Error(`scenario must be A, B, C or all (got ${positional[0]})`);
+  const repsOverride = positional[1] === undefined ? null : Number(positional[1]);
+  if (repsOverride !== null && !(Number.isInteger(repsOverride) && repsOverride > 0)) throw new Error(`reps must be a positive integer (got ${positional[1]})`);
+
+  const results = [];
+  await page.evaluate((flag) => localStorage.setItem(flag, '1'), SWITCH_IPC_FLAG);
+  try {
+    for (const scenario of scenarios) {
+      const reps = repsOverride ?? SWITCH_DEFAULT_REPS[scenario];
+      const rawSeries = await SWITCH_RUNNERS[scenario](page, reps);
+      const ipcTimings = await page.evaluate(() => window.__syllepsisIpcTimings ?? []);
+      const series = Object.fromEntries(Object.entries(rawSeries).map(([name, entries]) => [name, { entries, summary: summarizeLatencySeries(entries) }]));
+      const result = { scenario, reps, series, ipc: summarizeIpcTimings(ipcTimings), ipcTimings };
+      results.push(result);
+      printSwitchResult(result);
+    }
+  } finally {
+    await page.evaluate((flag) => localStorage.removeItem(flag), SWITCH_IPC_FLAG).catch(() => {});
+  }
+  if (jsonOutput) console.log(JSON.stringify(results, null, 1));
 }
 
 const [cmd, ...args] = process.argv.slice(2);
@@ -94,6 +342,8 @@ try {
       .filter(e => e.offsetParent !== null)
       .map(e => { const b = e.getBoundingClientRect(); return `${(e.getAttribute('aria-label') || e.textContent || '').trim().slice(0, 40)} | ${Math.round(b.width)}x${Math.round(b.height)} @${Math.round(b.x)},${Math.round(b.y)}`; }));
     console.log(r.join('\n'));
+  } else if (cmd === 'switch') {
+    await runSwitchCommand(page, args);
   }
   await page.waitForTimeout(200);
   if (errors.length) console.log('CONSOLE:\n' + errors.join('\n'));
