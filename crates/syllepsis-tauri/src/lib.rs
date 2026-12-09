@@ -129,6 +129,10 @@ pub fn run() {
     {
         builder = builder.plugin(tauri_plugin_biometric::init());
     }
+    #[cfg(target_os = "android")]
+    {
+        builder = builder.plugin(tauri_plugin_syllepsis_android::init());
+    }
     builder
         .manage(AppState::default())
         .manage(commands::text_import::ImportDuplicateCheckScope::default())

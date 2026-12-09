@@ -1,0 +1,4 @@
+"$schema" = "schemas/schema.json"
+[default]
+description = "No webview access: the app's Rust side drives these commands directly."
+permissions = []

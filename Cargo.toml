@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/syllepsis-core", "crates/syllepsis-tauri"]
+members = ["crates/syllepsis-core", "crates/syllepsis-tauri", "crates/tauri-plugin-syllepsis-android"]
 # The WASM plugin crates target wasm32 and carry their own `[workspace]`; keep them out of the
 # host workspace so a plain `cargo build` never tries to compile them for the native target.
 exclude = ["plugins/pdf-import", "plugins/syntax-highlight"]

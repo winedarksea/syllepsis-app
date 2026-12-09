@@ -67,6 +67,8 @@ syllepsis-core = { path = "../syllepsis-core", features = ["loro"] }
 # dependencies let the app initialize that verifier as soon as Android creates the activity.
 jni = "0.22"
 rustls-platform-verifier = "0.7"
+# Native seams: Play Services Drive authorization and the Keystore-backed secret vault.
+tauri-plugin-syllepsis-android = { path = "../tauri-plugin-syllepsis-android" }
 
 # Desktop-only: the auto-updater and process (relaunch) plugins have no mobile backend.
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
