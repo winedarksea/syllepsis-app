@@ -5,5 +5,7 @@ import type { CloudSyncProviderStatus } from "./CloudSyncProviderStatus";
  * Disconnect outcome. Local tokens are always deleted; the revoke at the provider is best effort.
  * `revoked` true: the provider confirmed. `revoke_error` set: the user should remove access by
  * hand (the message names where). Both unset: there was no token on this device to revoke.
+ * `cleanup_error` set: tokens are gone and the revoke ran, but a local marker could not be
+ * updated, so the provider may still be listed (as needing reconnect).
  */
-export type CloudSyncDisconnectResult = { status: CloudSyncProviderStatus, revoked: boolean, revoke_error: string | null, };
+export type CloudSyncDisconnectResult = { status: CloudSyncProviderStatus, revoked: boolean, revoke_error: string | null, cleanup_error: string | null, };

@@ -7,7 +7,9 @@
 //!   and the next status query persists it;
 //! - a connected marker with no tokens in the vault, which is what a reset or unreadable vault
 //!   (e.g. Android's store after a reinstall) looks like. Showing "Connected" there would leave
-//!   every sync failing with no hint why.
+//!   every sync failing with no hint why. Providers authorized by the platform (Google Drive on
+//!   Android) never have vault tokens, so they are exempt; their lost grant shows up as
+//!   `ConsentRequired` in `credentials_for` instead.
 
 use super::*;
 
@@ -42,6 +44,21 @@ pub(super) fn cloud_sync_connection_view_with_store(
     store: &mut impl VaultStore,
     markers_path: &Path,
 ) -> Result<CloudSyncConnectionView, String> {
+    cloud_sync_connection_view_with_store_and_native_providers(
+        state,
+        store,
+        markers_path,
+        provider_uses_native_authorization,
+    )
+}
+
+/// [`cloud_sync_connection_view_with_store`] with the platform-authorized predicate injected.
+pub(super) fn cloud_sync_connection_view_with_store_and_native_providers(
+    state: &AppState,
+    store: &mut impl VaultStore,
+    markers_path: &Path,
+    provider_uses_native_authorization: impl Fn(&str) -> bool,
+) -> Result<CloudSyncConnectionView, String> {
     let markers = load_cloud_sync_connection_state_from_path(markers_path)?;
     let connected = markers.providers;
     if connected.is_empty() {
@@ -53,8 +70,13 @@ pub(super) fn cloud_sync_connection_view_with_store(
         .lock()
         .unwrap()
         .clone();
+    let providers_expecting_vault_tokens: BTreeSet<String> = connected
+        .iter()
+        .filter(|provider| !provider_uses_native_authorization(provider))
+        .cloned()
+        .collect();
     let providers_missing_vault_tokens =
-        connected_providers_missing_vault_tokens(state, store, &connected);
+        connected_providers_missing_vault_tokens(state, store, &providers_expecting_vault_tokens);
     let mut durable_needs_reconnect: BTreeSet<String> = markers
         .needs_reconnect
         .union(&recorded_this_session)
@@ -65,7 +87,7 @@ pub(super) fn cloud_sync_connection_view_with_store(
         Ok(missing) => durable_needs_reconnect.extend(missing),
         Err(error) => {
             tracing::warn!(%error, "vault unreadable; connected providers shown as needing reconnect");
-            view_only_needs_reconnect = connected.clone();
+            view_only_needs_reconnect = providers_expecting_vault_tokens;
         }
     }
     durable_needs_reconnect.retain(|provider| connected.contains(provider));

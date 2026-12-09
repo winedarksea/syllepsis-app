@@ -41,6 +41,9 @@ const MANAGED_CLOUD_STATE_FILE_PREFIX: &str = "managed-cloud-";
 const MANAGED_CLOUD_STATE_FILE_SUFFIX: &str = ".json";
 const CLOUD_SYNC_CONNECTION_MARKERS_FILE: &str = "cloud-sync-connected-providers.json";
 const ACCESS_TOKEN_REFRESH_SAFETY_WINDOW: Duration = Duration::from_secs(5 * 60);
+/// Play Services' `AuthorizationResult` has no expiry; Google access tokens live one hour, so a
+/// cached token is re-requested well before that.
+const ANDROID_DRIVE_ACCESS_TOKEN_ASSUMED_LIFETIME: Duration = Duration::from_secs(50 * 60);
 const HUMAN_READABLE_CLOUD_ROOT: &str = "Syllepsis/";
 const HUMAN_READABLE_BOOK_META_SUFFIX: &str = "_book.md";
 const CLOUD_BOOK_LAYOUT_HUMAN_READABLE: &str = "human_readable";
@@ -52,6 +55,9 @@ mod credentials;
 mod delete;
 mod folder_naming;
 mod folder_sync;
+mod native_google_drive;
+#[cfg(target_os = "android")]
+mod native_google_drive_plugin;
 mod oauth;
 mod oauth_callback_listener;
 mod oauth_client_ids;
@@ -73,6 +79,9 @@ use credentials::*;
 pub use delete::*;
 use folder_naming::*;
 pub use folder_sync::*;
+use native_google_drive::*;
+#[cfg(target_os = "android")]
+pub use native_google_drive_plugin::install_native_google_drive_authorization;
 pub use oauth::*;
 use oauth_callback_listener::*;
 use oauth_client_ids::*;
@@ -92,6 +101,8 @@ pub use upload::*;
 #[cfg(test)]
 mod tests_conditional_write;
 #[cfg(test)]
+mod tests_credential_grant_races;
+#[cfg(test)]
 mod tests_credentials;
 #[cfg(test)]
 mod tests_delete;
@@ -99,6 +110,8 @@ mod tests_delete;
 mod tests_folder_naming;
 #[cfg(test)]
 mod tests_folder_sync;
+#[cfg(test)]
+mod tests_native_google_drive;
 #[cfg(test)]
 mod tests_oauth;
 #[cfg(test)]

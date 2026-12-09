@@ -146,7 +146,9 @@ fn google_access_token_refresh_respects_expiry_window() {
     )
     .unwrap();
     cache_sync_credentials(&state, "google_drive", &valid_credentials);
+    // The vault holds the same grant: a refreshed token is only cached while it does.
     let mut store = MemoryVaultStore::default();
+    seed_expired_google_tokens(&mut store, "refresh-token");
     let refresh_count = Cell::new(0_usize);
     let mut refresh_access_token = |_: &str, _: Option<&str>, _: &str| {
         refresh_count.set(refresh_count.get() + 1);
@@ -271,7 +273,6 @@ fn invalid_grant_on_refresh_sets_needs_reconnect() {
     seed_expired_google_tokens(&mut store, "revoked-refresh");
     let mut refresh_access_token = |_: &str, _: Option<&str>, _: &str| {
         Err(classify_oauth_token_http_failure(
-            OAuthTokenRequestKind::RefreshTokenGrant,
             400,
             r#"{"error":"invalid_grant","error_description":"Token has been expired or revoked."}"#,
             "refresh returned 400".to_string(),

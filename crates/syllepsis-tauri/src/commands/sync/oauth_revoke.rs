@@ -4,8 +4,10 @@
 use super::*;
 use crate::secrets_redacted_debug::redacted_secret;
 
-/// RFC 7009 revocation; accepts an access or a refresh token as form field `token`. Revoking the
-/// refresh token also kills its access tokens, which is why it is preferred.
+/// RFC 7009 revocation; accepts an access or a refresh token as form field `token`. Desktop
+/// revokes the refresh token, which also kills its access tokens. Android has only Play Services'
+/// access token; revoking it removes the whole drive.file grant (verified on device, see
+/// docs/android.md WU0), after which `native_google_drive` clears Play Services' cached copy.
 pub(super) const GOOGLE_OAUTH_REVOKE_URL: &str = "https://oauth2.googleapis.com/revoke";
 /// Revokes the bearer access token (and, for an offline grant, its refresh token with it).
 const DROPBOX_TOKEN_REVOKE_URL: &str = "https://api.dropboxapi.com/2/auth/token/revoke";
@@ -37,8 +39,8 @@ impl RevocableTokens {
     }
 }
 
-/// Revoke a Google OAuth token (access or refresh). Also the revoke path for Android's
-/// Play Services token, which then clears its local token cache.
+/// Revoke a Google OAuth token (access or refresh). Shared by desktop (`revoke_provider_grant`) and
+/// Android (`revoke_native_google_drive_grant_with`).
 pub(super) fn revoke_google_oauth_token(token: &str) -> Result<(), String> {
     let response = oauth_token_http_client()?
         .post(GOOGLE_OAUTH_REVOKE_URL)

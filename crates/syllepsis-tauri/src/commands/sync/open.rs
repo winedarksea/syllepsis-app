@@ -1,7 +1,7 @@
 //! Listing cloud notebooks and downloading/opening one locally.
 
 use super::*;
-use crate::book_lock::lock_book;
+use crate::book_lock::{lock_book, run_on_worker};
 use crate::book_mutex_gate::BookMutexGate;
 use syllepsis_core::sync::{contained_join, LocalApplyGate, ManagedObjectListDepth};
 
@@ -31,13 +31,18 @@ pub struct CloudBookListing {
     pub unreadable_entries: Vec<UnreadableCloudBookEntry>,
 }
 
+/// On a worker: resolving credentials may refresh over the network, and on Android it may call
+/// Play Services, which deadlocks if called from the main thread sync commands run on.
 #[tauri::command]
-pub fn list_cloud_books(
-    state: State<AppState>,
+pub async fn list_cloud_books(
+    app_handle: AppHandle,
     provider: String,
 ) -> Result<CloudBookListing, String> {
-    let store = opendal_store_for(&state, &provider)?;
-    list_cloud_books_from_store(&store)
+    run_on_worker(app_handle, move |_, state| {
+        let store = opendal_store_for(state, &provider)?;
+        list_cloud_books_from_store(&store)
+    })
+    .await
 }
 
 pub(super) fn list_cloud_books_from_store<S: ManagedObjectStore>(
@@ -133,41 +138,37 @@ pub(super) fn book_metadata_from_markdown_bytes(bytes: &[u8]) -> Result<BookMeta
     serde_yaml::from_str(&frontmatter).map_err(|error| format!("parse cloud _book.md: {error}"))
 }
 
+/// On a worker for the same reason as [`list_cloud_books`].
 #[tauri::command]
-pub fn open_cloud_book(
-    app: AppHandle,
-    state: State<AppState>,
+pub async fn open_cloud_book(
+    app_handle: AppHandle,
     provider: String,
     book_id: String,
     remote_root: String,
     layout: String,
     parent_path: String,
 ) -> Result<crate::commands::book::BookInfo, String> {
-    // Held through the book swap: open-time engine runs are sync passes like any other, and a
-    // background pass must not interleave with them or with replacing the open book.
-    let _sync_guard = acquire_sync_lock_for_user_initiated_sync(&state)?;
-    let store = opendal_store_for(&state, &provider)?;
-    match layout.as_str() {
-        CLOUD_BOOK_LAYOUT_HUMAN_READABLE => open_human_readable_cloud_book(
-            &app,
-            &state,
+    run_on_worker(app_handle, move |app, state| {
+        // Held through the book swap: open-time engine runs are sync passes like any other, and a
+        // background pass must not interleave with them or with replacing the open book.
+        let _sync_guard = acquire_sync_lock_for_user_initiated_sync(state)?;
+        let store = opendal_store_for(state, &provider)?;
+        let open_book = match layout.as_str() {
+            CLOUD_BOOK_LAYOUT_HUMAN_READABLE => open_human_readable_cloud_book,
+            CLOUD_BOOK_LAYOUT_LEGACY_MANAGED => open_legacy_managed_cloud_book,
+            other => return Err(format!("unknown cloud book layout: {other}")),
+        };
+        open_book(
+            app,
+            state,
             &provider,
             &book_id,
             &remote_root,
             &parent_path,
             store,
-        ),
-        CLOUD_BOOK_LAYOUT_LEGACY_MANAGED => open_legacy_managed_cloud_book(
-            &app,
-            &state,
-            &provider,
-            &book_id,
-            &remote_root,
-            &parent_path,
-            store,
-        ),
-        other => Err(format!("unknown cloud book layout: {other}")),
-    }
+        )
+    })
+    .await
 }
 
 /// Whether opening ran the sync engine against an existing local copy.

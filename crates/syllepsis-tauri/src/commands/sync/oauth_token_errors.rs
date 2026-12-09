@@ -13,12 +13,6 @@ const HTTP_STATUS_BAD_REQUEST: u16 = 400;
 const HTTP_STATUS_UNAUTHORIZED: u16 = 401;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) enum OAuthTokenRequestKind {
-    AuthorizationCodeExchange,
-    RefreshTokenGrant,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum OAuthTokenRequestError {
     /// The grant is dead (revoked at the provider, expired, password change): only a fresh connect
     /// fixes it.
@@ -55,11 +49,11 @@ impl From<OAuthTokenRequestError> for String {
 
 /// Classify a non-success token-endpoint response. Pure, so it is testable without a network.
 ///
-/// `invalid_grant` on 400/401 is a dead grant for either request kind. A bare 401 on a refresh also
-/// means the grant is unusable (some providers omit the error body); on a code exchange a 401 is
-/// more likely a client misconfiguration (bad secret), which reconnecting would not fix.
+/// Only `invalid_grant` (on 400 or 401) is a dead grant, for a refresh as for a code exchange. A 401
+/// with any other or no error code is typically `invalid_client` (a rejected or rotated client
+/// secret): a reconnect runs into the same client error, so flagging needs_reconnect would only
+/// send the user through consent for nothing.
 pub(super) fn classify_oauth_token_http_failure(
-    request_kind: OAuthTokenRequestKind,
     http_status: u16,
     response_body: &str,
     detail: String,
@@ -70,9 +64,7 @@ pub(super) fn classify_oauth_token_http_failure(
         .ok()
         .and_then(|json| json.get("error")?.as_str().map(str::to_string))
         .is_some_and(|error_code| error_code == OAUTH_INVALID_GRANT_ERROR_CODE);
-    let unauthorized_refresh = request_kind == OAuthTokenRequestKind::RefreshTokenGrant
-        && http_status == HTTP_STATUS_UNAUTHORIZED;
-    if (status_can_signal_dead_grant && response_names_invalid_grant) || unauthorized_refresh {
+    if status_can_signal_dead_grant && response_names_invalid_grant {
         OAuthTokenRequestError::AuthExpired { detail }
     } else {
         OAuthTokenRequestError::Transient { detail }

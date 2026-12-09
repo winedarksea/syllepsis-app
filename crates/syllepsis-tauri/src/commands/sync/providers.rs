@@ -29,21 +29,33 @@ pub struct CloudSyncProviderStatus {
 /// Disconnect outcome. Local tokens are always deleted; the revoke at the provider is best effort.
 /// `revoked` true: the provider confirmed. `revoke_error` set: the user should remove access by
 /// hand (the message names where). Both unset: there was no token on this device to revoke.
+/// `cleanup_error` set: tokens are gone and the revoke ran, but a local marker could not be
+/// updated, so the provider may still be listed (as needing reconnect).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct CloudSyncDisconnectResult {
     pub status: CloudSyncProviderStatus,
     pub revoked: bool,
     pub revoke_error: Option<String>,
+    pub cleanup_error: Option<String>,
 }
 
+/// What `connect_cloud_sync_provider` started. Desktop opens `auth_url` and waits for the
+/// `cloud-sync://oauth-completed` event; a platform-authorized provider (Google Drive on Android)
+/// finishes inside the call and returns the connected status.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
-pub struct CloudSyncConnectStart {
-    pub provider: String,
-    pub auth_url: String,
-    pub redirect_uri: String,
-    pub state: String,
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum CloudSyncConnectStart {
+    BrowserAuthorization {
+        provider: String,
+        auth_url: String,
+        redirect_uri: String,
+        state: String,
+    },
+    Completed {
+        status: CloudSyncProviderStatus,
+    },
 }
 
 #[tauri::command]
@@ -82,7 +94,8 @@ fn cloud_sync_provider_statuses_now(
         .collect())
 }
 
-/// Runs on a worker: the revoke is a network call, and a blocked IPC thread freezes the WebView.
+/// Runs on a worker: the revoke is a network call (and on Android the Play Services lookup blocks
+/// on the main thread's Kotlin side), and a blocked IPC thread freezes the WebView.
 #[tauri::command]
 pub async fn disconnect_cloud_sync_provider(
     app_handle: AppHandle,
@@ -90,10 +103,29 @@ pub async fn disconnect_cloud_sync_provider(
 ) -> Result<CloudSyncDisconnectResult, String> {
     run_on_worker(app_handle, move |app, state| {
         let mut store = KeyringVaultStore::new();
+        let markers_path = cloud_sync_connection_markers_path(app)?;
+        if provider_uses_native_authorization(&provider) {
+            let authorizer = installed_native_google_drive()?.authorizer.as_ref();
+            let token_lookup = native_google_drive_revocable_tokens(authorizer);
+            return disconnect_cloud_sync_provider_after_token_lookup(
+                state,
+                &mut store,
+                &markers_path,
+                &provider,
+                token_lookup,
+                &mut |_: &str, tokens: &RevocableTokens| {
+                    revoke_native_google_drive_grant_with(
+                        authorizer,
+                        tokens,
+                        &mut revoke_google_oauth_token,
+                    )
+                },
+            );
+        }
         disconnect_cloud_sync_provider_with(
             state,
             &mut store,
-            &cloud_sync_connection_markers_path(app)?,
+            &markers_path,
             &provider,
             &mut revoke_provider_grant,
         )
@@ -101,8 +133,6 @@ pub async fn disconnect_cloud_sync_provider(
     .await
 }
 
-/// Delete everything local first, then revoke with the tokens captured beforehand, so a slow or
-/// failing revoke can never leave tokens behind on the device.
 pub(super) fn disconnect_cloud_sync_provider_with(
     state: &AppState,
     store: &mut impl VaultStore,
@@ -110,17 +140,42 @@ pub(super) fn disconnect_cloud_sync_provider_with(
     provider: &str,
     revoke_grant: &mut impl FnMut(&str, &RevocableTokens) -> Result<(), String>,
 ) -> Result<CloudSyncDisconnectResult, String> {
+    let token_lookup = revocable_tokens_for(state, store, provider);
+    disconnect_cloud_sync_provider_after_token_lookup(
+        state,
+        store,
+        markers_path,
+        provider,
+        token_lookup,
+        revoke_grant,
+    )
+}
+
+/// Delete everything local first, then revoke with the tokens captured beforehand, so a slow or
+/// failing revoke can never leave tokens behind on the device. Once the tokens are deleted the
+/// revoke always runs: a marker-file failure must not leave the grant live with no hint.
+/// `token_lookup` is the tokens to revoke plus any error that hid them.
+pub(super) fn disconnect_cloud_sync_provider_after_token_lookup(
+    state: &AppState,
+    store: &mut impl VaultStore,
+    markers_path: &Path,
+    provider: &str,
+    token_lookup: (RevocableTokens, Option<String>),
+    revoke_grant: &mut impl FnMut(&str, &RevocableTokens) -> Result<(), String>,
+) -> Result<CloudSyncDisconnectResult, String> {
     let descriptor = descriptor_for(provider)?;
-    let (tokens_to_revoke, token_read_error) = revocable_tokens_for(state, store, provider);
+    let (tokens_to_revoke, token_read_error) = token_lookup;
     {
         let mut vault = state.secrets_vault_cache.lock().unwrap();
         vault.delete_sync_tokens(store, provider)?;
     }
     state.pending_oauth.lock().unwrap().remove(provider);
     remove_cached_sync_credentials(state, provider);
-    mark_cloud_sync_provider_connected_at_path(markers_path, provider, false)?;
     clear_recorded_cloud_sync_provider_needs_reconnect(state, provider);
-    clear_active_cloud_provider_if_matches_current_book(state, provider)?;
+    let marker_error =
+        mark_cloud_sync_provider_connected_at_path(markers_path, provider, false).err();
+    let active_provider_error =
+        clear_active_cloud_provider_if_matches_current_book(state, provider).err();
 
     let revoke_outcome = if !tokens_to_revoke.is_empty() {
         Some(revoke_grant(provider, &tokens_to_revoke))
@@ -131,12 +186,23 @@ pub(super) fn disconnect_cloud_sync_provider_with(
     if let Some(Err(error)) = &revoke_outcome {
         tracing::warn!(%provider, %error, "revoke on disconnect failed");
     }
+    let cleanup_error = [marker_error.as_ref(), active_provider_error.as_ref()]
+        .into_iter()
+        .flatten()
+        .cloned()
+        .reduce(|first, second| format!("{first}; {second}"));
+    if let Some(error) = &cleanup_error {
+        tracing::warn!(%provider, %error, "disconnect could not update local sync markers");
+    }
+    // An unwritten marker still lists the provider, now without tokens: the next status shows it
+    // as needing reconnect, so report that rather than a clean disconnect.
+    let still_marked_connected = marker_error.is_some();
     Ok(CloudSyncDisconnectResult {
         status: CloudSyncProviderStatus {
             provider: descriptor.provider,
             display_name: descriptor.display_name,
-            connected: false,
-            needs_reconnect: false,
+            connected: still_marked_connected,
+            needs_reconnect: still_marked_connected,
             requires_loro: true,
             active_for_current_book: false,
         },
@@ -145,6 +211,7 @@ pub(super) fn disconnect_cloud_sync_provider_with(
             Some(Err(error)) => Some(revoke_failure_message(provider, &error)),
             _ => None,
         },
+        cleanup_error,
     })
 }
 

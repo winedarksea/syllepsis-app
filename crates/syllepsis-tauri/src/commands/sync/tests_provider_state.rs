@@ -388,3 +388,38 @@ fn disconnect_without_stored_tokens_does_not_attempt_a_revoke() {
     assert!(!result.revoked);
     assert_eq!(result.revoke_error, None);
 }
+
+#[test]
+fn disconnect_still_revokes_when_the_connection_marker_cannot_be_written() {
+    let temp = tempdir().unwrap();
+    // A directory where the markers file belongs: reading it is an error, not "absent".
+    let path = temp.path().join(CLOUD_SYNC_CONNECTION_MARKERS_FILE);
+    create_dir_all(&path).unwrap();
+    let state = AppState::new();
+    let mut store = MemoryVaultStore::default();
+    seed_sync_tokens(&mut store, "google_drive", google_tokens());
+    let mut revoke_count = 0;
+    let mut succeeding_revoke = |_: &str, _: &RevocableTokens| {
+        revoke_count += 1;
+        Ok(())
+    };
+
+    let result = disconnect_cloud_sync_provider_with(
+        &state,
+        &mut store,
+        &path,
+        "google_drive",
+        &mut succeeding_revoke,
+    )
+    .unwrap();
+
+    assert_eq!(revoke_count, 1);
+    assert!(result.revoked);
+    assert!(result.cleanup_error.is_some());
+    // The marker still lists the provider, now without tokens.
+    assert!(result.status.connected && result.status.needs_reconnect);
+    assert!(CachedSecretsVault::default()
+        .read_sync_tokens(&mut store, "google_drive")
+        .unwrap()
+        .is_none());
+}

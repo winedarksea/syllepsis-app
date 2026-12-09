@@ -179,38 +179,37 @@ fn oauth_callback_carrying_a_token_instead_of_a_code_is_rejected() {
 const INVALID_GRANT_BODY: &str =
     r#"{"error":"invalid_grant","error_description":"Token has been expired or revoked."}"#;
 
-fn classify(kind: OAuthTokenRequestKind, status: u16, body: &str) -> OAuthTokenRequestError {
-    classify_oauth_token_http_failure(kind, status, body, "detail".to_string())
+fn classify(status: u16, body: &str) -> OAuthTokenRequestError {
+    classify_oauth_token_http_failure(status, body, "detail".to_string())
 }
 
 #[test]
-fn invalid_grant_is_classified_as_auth_expired_for_refresh_and_exchange() {
-    for kind in [
-        OAuthTokenRequestKind::RefreshTokenGrant,
-        OAuthTokenRequestKind::AuthorizationCodeExchange,
-    ] {
-        for status in [400, 401] {
-            assert!(
-                matches!(
-                    classify(kind.clone(), status, INVALID_GRANT_BODY),
-                    OAuthTokenRequestError::AuthExpired { .. }
-                ),
-                "{kind:?} {status}"
-            );
-        }
+fn invalid_grant_is_classified_as_auth_expired_on_bad_request_and_unauthorized() {
+    for status in [400, 401] {
+        assert!(
+            matches!(
+                classify(status, INVALID_GRANT_BODY),
+                OAuthTokenRequestError::AuthExpired { .. }
+            ),
+            "{status}"
+        );
     }
 }
 
+/// A 401 without `invalid_grant` is a client problem (e.g. a rotated secret) that reconnecting
+/// cannot fix, so it must not flag needs_reconnect.
 #[test]
-fn bare_unauthorized_refresh_is_auth_expired_but_bare_unauthorized_exchange_is_not() {
-    assert!(matches!(
-        classify(OAuthTokenRequestKind::RefreshTokenGrant, 401, ""),
-        OAuthTokenRequestError::AuthExpired { .. }
-    ));
-    assert!(matches!(
-        classify(OAuthTokenRequestKind::AuthorizationCodeExchange, 401, ""),
-        OAuthTokenRequestError::Transient { .. }
-    ));
+fn unauthorized_without_invalid_grant_is_transient() {
+    let invalid_client = r#"{"error":"invalid_client","error_description":"Unauthorized"}"#;
+    for body in ["", invalid_client, "not json"] {
+        assert!(
+            matches!(
+                classify(401, body),
+                OAuthTokenRequestError::Transient { .. }
+            ),
+            "{body}"
+        );
+    }
 }
 
 #[test]
@@ -226,7 +225,7 @@ fn server_errors_and_other_client_errors_stay_transient() {
     ] {
         assert!(
             matches!(
-                classify(OAuthTokenRequestKind::RefreshTokenGrant, status, body),
+                classify(status, body),
                 OAuthTokenRequestError::Transient { .. }
             ),
             "{status} {body}"

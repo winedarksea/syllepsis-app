@@ -3,9 +3,9 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { open as openDialog } from '@tauri-apps/plugin-dialog';
-import { openUrl } from '@tauri-apps/plugin-opener';
 import { listen } from '@tauri-apps/api/event';
 import { api } from './lib/api';
+import { startCloudProviderConnect } from './lib/cloudConnect';
 import { BookParentFolderField } from './BookParentFolderField';
 import { WizardShell, type BookWizardProps } from './bookWizards';
 import type {
@@ -36,6 +36,12 @@ export function CloudBookWizard({ onCancel, onCreated, onError }: BookWizardProp
     reloadProviders().catch((error) => onError(String(error)));
   }, [onError, reloadProviders]);
 
+  const applyCompletedConnect = useCallback((status: CloudSyncProviderStatus) => {
+    setStatuses((current) => upsertCloudStatus(current, status));
+    setSelectedProvider(status.provider);
+    setBusy(null);
+  }, []);
+
   useEffect(() => {
     let unlistenCompleted: (() => void) | undefined;
     let unlistenFailed: (() => void) | undefined;
@@ -43,9 +49,7 @@ export function CloudBookWizard({ onCancel, onCreated, onError }: BookWizardProp
 
     Promise.all([
       listen<CloudSyncProviderStatus>('cloud-sync://oauth-completed', (event) => {
-        setStatuses((current) => upsertCloudStatus(current, event.payload));
-        setSelectedProvider(event.payload.provider);
-        setBusy(null);
+        applyCompletedConnect(event.payload);
       }),
       listen<string>('cloud-sync://oauth-failed', (event) => {
         setBusy(null);
@@ -66,7 +70,7 @@ export function CloudBookWizard({ onCancel, onCreated, onError }: BookWizardProp
       unlistenCompleted?.();
       unlistenFailed?.();
     };
-  }, [onError]);
+  }, [applyCompletedConnect, onError]);
 
   const selectedStatus = statuses.find((status) => status.provider === selectedProvider);
   const selectedDescriptor = providers.find((provider) => provider.provider === selectedProvider);
@@ -99,13 +103,12 @@ export function CloudBookWizard({ onCancel, onCreated, onError }: BookWizardProp
     if (!selectedProvider) return;
     setBusy(selectedProvider);
     try {
-      const start = await api.connectCloudSyncProvider(selectedProvider);
-      await openUrl(start.auth_url);
+      await startCloudProviderConnect(selectedProvider, applyCompletedConnect);
     } catch (error) {
       setBusy(null);
       onError(String(error));
     }
-  }, [onError, selectedProvider]);
+  }, [applyCompletedConnect, onError, selectedProvider]);
 
   const chooseParent = useCallback(async () => {
     const selected = await openDialog({

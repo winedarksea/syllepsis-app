@@ -6,9 +6,9 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { open as openDialog } from '@tauri-apps/plugin-dialog';
-import { openUrl } from '@tauri-apps/plugin-opener';
 import { listen } from '@tauri-apps/api/event';
 import { api } from '../lib/api';
+import { startCloudProviderConnect } from '../lib/cloudConnect';
 import { SettingsLayout, type SettingsSection } from './settings/SettingsLayout';
 import type { Update } from '@tauri-apps/plugin-updater';
 import { installUpdate } from '../lib/updater';
@@ -1262,6 +1262,15 @@ function DeviceCloudSyncPanel({ onError }: { onError: (m: string) => void }) {
     loadCloud().catch((e) => onError(String(e)));
   }, [loadCloud, onError]);
 
+  const applyCompletedConnect = useCallback((status: CloudSyncProviderStatus) => {
+    setCloudStatuses((prev) => upsertCloudProviderStatus(prev, status));
+    setFeedback((current) => ({
+      ...current,
+      [status.provider]: 'Authorization complete.',
+    }));
+    setBusy(null);
+  }, []);
+
   useEffect(() => {
     let unlistenCompleted: (() => void) | undefined;
     let unlistenFailed: (() => void) | undefined;
@@ -1269,12 +1278,7 @@ function DeviceCloudSyncPanel({ onError }: { onError: (m: string) => void }) {
 
     Promise.all([
       listen<CloudSyncProviderStatus>('cloud-sync://oauth-completed', (event) => {
-        setCloudStatuses((prev) => upsertCloudProviderStatus(prev, event.payload));
-        setFeedback((current) => ({
-          ...current,
-          [event.payload.provider]: 'Authorization complete.',
-        }));
-        setBusy(null);
+        applyCompletedConnect(event.payload);
       }),
       listen<string>('cloud-sync://oauth-failed', (event) => {
         setBusy(null);
@@ -1295,20 +1299,19 @@ function DeviceCloudSyncPanel({ onError }: { onError: (m: string) => void }) {
       unlistenCompleted?.();
       unlistenFailed?.();
     };
-  }, [onError]);
+  }, [applyCompletedConnect, onError]);
 
   const cloudStatus = (provider: string) => cloudStatuses.find((status) => status.provider === provider);
 
   const connectCloud = useCallback(async (provider: string) => {
     setBusy(provider);
     try {
-      const start = await api.connectCloudSyncProvider(provider);
-      await openUrl(start.auth_url);
+      await startCloudProviderConnect(provider, applyCompletedConnect);
     } catch (e) {
       setBusy(null);
       onError(String(e));
     }
-  }, [onError]);
+  }, [applyCompletedConnect, onError]);
 
   const disconnectCloud = useCallback(async (provider: string) => {
     useMassDeletionRefusalStore.getState().discardPendingRefusal();
@@ -1405,6 +1408,15 @@ function SyncPanel({ value, saveConfig, onSaved, onError }: {
     }
   }, [onError]);
 
+  const applyCompletedConnect = useCallback((status: CloudSyncProviderStatus) => {
+    setCloudStatuses((prev) => upsertCloudProviderStatus(prev, status));
+    setCloudFeedback((current) => ({
+      ...current,
+      [status.provider]: 'Authorization complete. Choose Use for this notebook to enable sync.',
+    }));
+    setBusy(null);
+  }, []);
+
   useEffect(() => {
     let unlistenCompleted: (() => void) | undefined;
     let unlistenFailed: (() => void) | undefined;
@@ -1413,12 +1425,7 @@ function SyncPanel({ value, saveConfig, onSaved, onError }: {
 
     Promise.all([
       listen<CloudSyncProviderStatus>('cloud-sync://oauth-completed', (event) => {
-        setCloudStatuses((prev) => upsertCloudProviderStatus(prev, event.payload));
-        setCloudFeedback((current) => ({
-          ...current,
-          [event.payload.provider]: 'Authorization complete. Choose Use for this notebook to enable sync.',
-        }));
-        setBusy(null);
+        applyCompletedConnect(event.payload);
       }),
       listen<string>('cloud-sync://oauth-failed', (event) => {
         setBusy(null);
@@ -1474,20 +1481,19 @@ function SyncPanel({ value, saveConfig, onSaved, onError }: {
       unlistenFailed?.();
       unlistenSync?.();
     };
-  }, [onError]);
+  }, [applyCompletedConnect, onError]);
 
   const cloudStatus = (provider: string) => cloudStatuses.find((status) => status.provider === provider);
 
   const connectCloud = useCallback(async (provider: string) => {
     setBusy(provider);
     try {
-      const start = await api.connectCloudSyncProvider(provider);
-      await openUrl(start.auth_url);
+      await startCloudProviderConnect(provider, applyCompletedConnect);
     } catch (e) {
       setBusy(null);
       onError(String(e));
     }
-  }, [onError]);
+  }, [applyCompletedConnect, onError]);
 
   const disconnectCloud = useCallback(async (provider: string) => {
     useMassDeletionRefusalStore.getState().discardPendingRefusal();

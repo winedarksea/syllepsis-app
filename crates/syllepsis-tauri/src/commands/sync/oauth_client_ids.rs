@@ -46,11 +46,15 @@ pub(super) fn oauth_client_config(provider: &str) -> Result<CloudSyncOAuthClient
         "onedrive" => configured_client_ids.onedrive,
         other => return Err(format!("unknown cloud sync provider: {other}")),
     };
+    // Android never needs a client secret: Google Drive there is authorized by Play Services
+    // (package + signing SHA-1), and the code exchange that would send a secret never runs.
+    #[cfg(not(target_os = "android"))]
     apply_oauth_client_secret_baked(provider, &mut config);
     // The override file is found through a compile-time source path, which on an end user's
     // machine either does not exist or is not ours to trust, so only development builds read it.
     #[cfg(debug_assertions)]
     apply_oauth_client_config_override(provider, &mut config)?;
+    #[cfg(not(target_os = "android"))]
     apply_oauth_client_secret_env(provider, &mut config);
     if config.client_id.trim().is_empty() {
         return Err(format!(
@@ -120,6 +124,7 @@ fn apply_oauth_client_config_fields(
 ///
 /// Embedding a desktop OAuth client secret is expected for Google's installed-app flow —
 /// combined with PKCE the secret is not treated as confidential.
+#[cfg(not(target_os = "android"))]
 fn apply_oauth_client_secret_baked(provider: &str, config: &mut CloudSyncOAuthClientConfig) {
     let baked = match provider {
         "google_drive" => option_env!("SYLLEPSIS_GOOGLE_DRIVE_CLIENT_SECRET"),
@@ -130,6 +135,7 @@ fn apply_oauth_client_secret_baked(provider: &str, config: &mut CloudSyncOAuthCl
     }
 }
 
+#[cfg(not(target_os = "android"))]
 fn apply_oauth_client_secret_env(provider: &str, config: &mut CloudSyncOAuthClientConfig) {
     let env_var = match provider {
         "google_drive" => GOOGLE_DRIVE_CLIENT_SECRET_ENV_VAR,

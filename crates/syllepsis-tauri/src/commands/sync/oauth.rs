@@ -1,9 +1,31 @@
 //! OAuth connect flow: authorization URL, PKCE, token exchange/refresh, loopback callback.
 
 use super::*;
+use crate::book_lock::run_on_worker;
 
+/// Runs on a worker: binding the callback port may wait briefly, and on Android the Play Services
+/// authorization blocks until the user answers the consent screen.
 #[tauri::command]
-pub fn connect_cloud_sync_provider(
+pub async fn connect_cloud_sync_provider(
+    app_handle: tauri::AppHandle,
+    provider: String,
+) -> Result<CloudSyncConnectStart, String> {
+    run_on_worker(app_handle, move |app, state| {
+        if provider_uses_native_authorization(&provider) {
+            let status = connect_native_google_drive_with(
+                state,
+                installed_native_google_drive()?.authorizer.as_ref(),
+                &cloud_sync_connection_markers_path(app)?,
+                SystemTime::now(),
+            )?;
+            return Ok(CloudSyncConnectStart::Completed { status });
+        }
+        start_browser_oauth_connect(app.clone(), provider)
+    })
+    .await
+}
+
+fn start_browser_oauth_connect(
     app: tauri::AppHandle,
     provider: String,
 ) -> Result<CloudSyncConnectStart, String> {
@@ -105,7 +127,7 @@ pub fn connect_cloud_sync_provider(
         }
     });
 
-    Ok(CloudSyncConnectStart {
+    Ok(CloudSyncConnectStart::BrowserAuthorization {
         auth_url,
         redirect_uri,
         provider,
@@ -298,7 +320,6 @@ fn exchange_code_for_tokens(
         let status = response.status();
         let body = response.text().unwrap_or_default();
         return Err(classify_oauth_token_http_failure(
-            OAuthTokenRequestKind::AuthorizationCodeExchange,
             status.as_u16(),
             &body,
             token_exchange_error(provider, status, &body),
@@ -378,7 +399,6 @@ pub(super) fn refresh_google_drive_access_token(
         let status = response.status();
         let body = response.text().unwrap_or_default();
         return Err(classify_oauth_token_http_failure(
-            OAuthTokenRequestKind::RefreshTokenGrant,
             status.as_u16(),
             &body,
             format!("refresh Google Drive access token returned {status}: {body}"),

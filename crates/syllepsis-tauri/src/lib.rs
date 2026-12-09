@@ -135,6 +135,9 @@ pub fn run() {
             // Before anything that might read secrets (managed auto-sync below).
             #[cfg(target_os = "android")]
             android_secure_vault_backend::install_and_warm_android_secure_vault(app.handle());
+            // Before managed auto-sync below resolves Google Drive credentials.
+            #[cfg(target_os = "android")]
+            commands::sync::install_native_google_drive_authorization(app.handle());
             commands::text_import::install_picked_file_allowlist(app.handle());
             commands::picked_file_localizer::clear_stale_picked_file_copies(app.handle());
             // Discover and load WASM plugins once at startup, then share them as app state.

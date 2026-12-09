@@ -73,12 +73,16 @@ impl From<CloudCredentialsError> for String {
     }
 }
 
-// Seam for WU3: an Android-native Drive credential source (Play Services, no refresh token) plugs
-// in here, beside the vault-backed path, by returning `CloudCredentials` with only an access token.
+/// Credentials for a sync pass. On Android, Google Drive comes from Play Services (see
+/// `native_google_drive`) instead of vault tokens; every other provider and platform reads the vault.
 pub(super) fn credentials_for(
     state: &AppState,
     provider: &str,
 ) -> Result<CloudCredentials, CloudCredentialsError> {
+    if provider_uses_native_authorization(provider) {
+        let result = native_google_drive_credentials(state);
+        return record_needs_reconnect_if_grant_lost(state, provider, result);
+    }
     let mut store = KeyringVaultStore::new();
     let mut refresh_access_token = refresh_google_drive_access_token;
     credentials_for_with_store_and_refresh(state, &mut store, provider, &mut refresh_access_token)
@@ -98,6 +102,14 @@ pub(super) fn credentials_for_with_store_and_refresh(
     ) -> Result<CloudAccessToken, OAuthTokenRequestError>,
 ) -> Result<CloudCredentials, CloudCredentialsError> {
     let result = load_and_refresh_credentials(state, store, provider, refresh_access_token);
+    record_needs_reconnect_if_grant_lost(state, provider, result)
+}
+
+pub(super) fn record_needs_reconnect_if_grant_lost(
+    state: &AppState,
+    provider: &str,
+    result: Result<CloudCredentials, CloudCredentialsError>,
+) -> Result<CloudCredentials, CloudCredentialsError> {
     if matches!(
         result,
         Err(CloudCredentialsError::AuthExpired { .. } | CloudCredentialsError::NotConnected { .. })
@@ -118,11 +130,13 @@ fn load_and_refresh_credentials(
     ) -> Result<CloudAccessToken, OAuthTokenRequestError>,
 ) -> Result<CloudCredentials, CloudCredentialsError> {
     descriptor_for(provider)?;
-    let mut credentials = match cached_sync_credentials(state, provider) {
+    let cached = cached_sync_credentials(state, provider);
+    let served_from_process_cache = cached.is_some();
+    let mut credentials = match cached {
         Some(credentials) => credentials,
         None => read_credentials_from_vault(state, store, provider)?,
     };
-    let refresh_token_used = credentials.refresh_token.clone();
+    let grant_used = grant_identity(&credentials.refresh_token, &credentials.access_token);
     let refreshed = refresh_google_drive_access_token_if_needed(
         provider,
         &mut credentials,
@@ -137,19 +151,25 @@ fn load_and_refresh_credentials(
             CloudCredentialsError::Unavailable { detail }
         }
     })?;
-    if refreshed {
-        if let Some(refresh_token_used) = refresh_token_used.as_deref() {
-            persist_refreshed_tokens_if_grant_unchanged(
+    if refreshed || !served_from_process_cache {
+        if let Some(grant_used) = grant_used.as_deref() {
+            store_credentials_if_grant_unchanged(
                 state,
                 store,
                 provider,
-                refresh_token_used,
+                grant_used,
                 &credentials,
+                refreshed,
             );
         }
     }
-    cache_sync_credentials(state, provider, &credentials);
     Ok(credentials)
+}
+
+/// The token that identifies a grant: the refresh token, or for an access-token-only grant the
+/// access token. A refresh changes the access token but never this identity.
+fn grant_identity(refresh_token: &Option<String>, access_token: &Option<String>) -> Option<String> {
+    trimmed_token(refresh_token.clone()).or_else(|| trimmed_token(access_token.clone()))
 }
 
 /// Cold credential cache: read through the process-cached vault under the shared lock, then
@@ -182,39 +202,45 @@ fn read_credentials_from_vault(
     )?)
 }
 
-/// Write a refreshed access token (and any rotated refresh token) back to the vault, so a restart
-/// reuses it and a rotated refresh token is not lost with the process.
+/// Cache the credentials (and, after a refresh, write them back to the vault so a restart reuses
+/// the access token and a rotated refresh token is not lost with the process).
 ///
-/// Read-check-write under one hold of the vault lock: the refresh ran without the lock, and if a
-/// disconnect or reconnect happened meanwhile, writing would resurrect deleted tokens or overwrite
-/// the new grant. A failed keychain write is logged, not returned: the in-process credentials are
-/// valid, and failing the sync pass over a cache write would hide working sync from the user.
-fn persist_refreshed_tokens_if_grant_unchanged(
+/// Read-check-write under one hold of the vault lock: the vault read or refresh ran without the
+/// lock, and if a disconnect or reconnect happened meanwhile, writing would resurrect deleted
+/// tokens or overwrite the new grant, in the vault or in the process cache (which delete and sync
+/// treat as "connected"). A failed keychain write is logged, not returned: the in-process
+/// credentials are valid, and failing the sync pass over a cache write would hide working sync.
+fn store_credentials_if_grant_unchanged(
     state: &AppState,
     store: &mut impl VaultStore,
     provider: &str,
-    refresh_token_used: &str,
+    grant_used: &str,
     credentials: &CloudCredentials,
+    write_back_to_vault: bool,
 ) {
     let mut vault = state.secrets_vault_cache.lock().unwrap();
     let grant_is_unchanged = match vault.read_sync_tokens(store, provider) {
         Ok(Some(stored)) => {
-            trimmed_token(stored.refresh_token).as_deref() == Some(refresh_token_used)
+            grant_identity(&stored.refresh_token, &stored.access_token).as_deref()
+                == Some(grant_used)
         }
         Ok(None) => false,
         Err(error) => {
-            tracing::warn!(%provider, %error, "skipped persisting refreshed sync tokens");
+            tracing::warn!(%provider, %error, "skipped storing sync credentials");
             false
         }
     };
     if !grant_is_unchanged {
         return;
     }
-    if let Err(error) =
-        vault.write_sync_tokens(store, provider, sync_tokens_for_credentials(credentials))
-    {
-        tracing::warn!(%provider, %error, "could not persist refreshed sync tokens");
+    if write_back_to_vault {
+        if let Err(error) =
+            vault.write_sync_tokens(store, provider, sync_tokens_for_credentials(credentials))
+        {
+            tracing::warn!(%provider, %error, "could not persist refreshed sync tokens");
+        }
     }
+    cache_sync_credentials(state, provider, credentials);
 }
 
 /// The vault form of `credentials`.

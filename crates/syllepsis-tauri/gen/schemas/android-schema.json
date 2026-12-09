@@ -6133,6 +6133,60 @@
           "type": "string",
           "const": "opener:deny-reveal-item-in-dir",
           "markdownDescription": "Denies the reveal_item_in_dir command without any pre-configured scope."
+        },
+        {
+          "description": "No webview access: the app's Rust side drives these commands directly.",
+          "type": "string",
+          "const": "syllepsis-android:default",
+          "markdownDescription": "No webview access: the app's Rust side drives these commands directly."
+        },
+        {
+          "description": "Enables the authorize command without any pre-configured scope.",
+          "type": "string",
+          "const": "syllepsis-android:allow-authorize",
+          "markdownDescription": "Enables the authorize command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the clear_token command without any pre-configured scope.",
+          "type": "string",
+          "const": "syllepsis-android:allow-clear-token",
+          "markdownDescription": "Enables the clear_token command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the read_vault command without any pre-configured scope.",
+          "type": "string",
+          "const": "syllepsis-android:allow-read-vault",
+          "markdownDescription": "Enables the read_vault command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the write_vault command without any pre-configured scope.",
+          "type": "string",
+          "const": "syllepsis-android:allow-write-vault",
+          "markdownDescription": "Enables the write_vault command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the authorize command without any pre-configured scope.",
+          "type": "string",
+          "const": "syllepsis-android:deny-authorize",
+          "markdownDescription": "Denies the authorize command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the clear_token command without any pre-configured scope.",
+          "type": "string",
+          "const": "syllepsis-android:deny-clear-token",
+          "markdownDescription": "Denies the clear_token command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the read_vault command without any pre-configured scope.",
+          "type": "string",
+          "const": "syllepsis-android:deny-read-vault",
+          "markdownDescription": "Denies the read_vault command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the write_vault command without any pre-configured scope.",
+          "type": "string",
+          "const": "syllepsis-android:deny-write-vault",
+          "markdownDescription": "Denies the write_vault command without any pre-configured scope."
         }
       ]
     },
