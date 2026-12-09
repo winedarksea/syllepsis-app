@@ -1,6 +1,6 @@
 // Typed wrappers for the placement commands (tauri commands/placement.rs).
 
-import { invoke } from '@tauri-apps/api/core';
+import { invoke } from './ipcTiming';
 import type { NoteDto, PriorKind } from '../types';
 import type { InsertNoteAfterResult, PlacementSuggestions } from '../types/placement';
 

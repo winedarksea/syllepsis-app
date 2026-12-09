@@ -1,7 +1,7 @@
 // Typed wrappers around tauri invoke. Each function mirrors a #[tauri::command] on the
 // Rust side. Replace with tauri-specta generated bindings once binding generation is wired.
 
-import { invoke } from '@tauri-apps/api/core';
+import { invoke } from './ipcTiming';
 import type {
   BookInfo, TrackedBookInfo, Category, NoteDto, ObjectType, RenderItem, RenderNoteMarkdownRequest,
   NoteNeighbors, NoteEmbeddingDetails, MergeNotesRequest, MergeNotesResult, MergeDraft, MergeCommitRequest, MergeUnifyJobRequest, MergeUnifyJobResult, SplitNoteRequest, SplitNoteResult,
