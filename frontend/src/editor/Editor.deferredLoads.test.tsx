@@ -28,7 +28,7 @@ vi.mock('../lib/api', () => {
       listCommentary: recorded('listCommentary', []),
       noteSyncActivity: recorded('noteSyncActivity', null),
       policyOverview: vi.fn(async () => ({ unlock_delay_hours: 24 })),
-      noteEditingFinished: vi.fn(async () => {}),
+      noteEditingFinished: recorded('noteEditingFinished', undefined),
       renderNoteMarkdown: vi.fn(async ({ markdown }: { markdown: string }) => `<p>${markdown}</p>`),
       allCategories: vi.fn(async () => []),
       locationLookup: vi.fn(async () => []),
@@ -94,5 +94,26 @@ describe('Editor deferred secondary loads', () => {
     view.unmount();
     await waitPastSecondaryLoadDelay();
     expect(secondaryCalls()).toEqual([]);
+  });
+});
+
+describe('Editor Back', () => {
+  beforeEach(() => {
+    cleanup();
+    installLocalStorageStub();
+    vi.clearAllMocks();
+    calls.length = 0;
+    useStore.setState({ pluginsLoaded: true, editorFocusMode: false });
+  });
+
+  it('tells core editing finished once, from the unmount, not from Back as well', async () => {
+    mocks.getNote.mockResolvedValue(unlockedNote({ body: 'shown body' }));
+    const view = render(<Editor noteId={unlockedNote().id} initialMode="read" />);
+    expect(await screen.findByText('shown body')).toBeTruthy();
+
+    await act(async () => { screen.getByRole('button', { name: 'Back' }).click(); });
+    expect(calls).not.toContain('noteEditingFinished');
+    view.unmount();
+    expect(calls.filter((call) => call === 'noteEditingFinished')).toHaveLength(1);
   });
 });

@@ -90,10 +90,17 @@ pub fn enqueue_all_stale_embeddings(state: State<AppState>) -> Result<usize, Str
     state.local_ai.enqueue_all_stale(book, true)
 }
 
+/// Async on a worker: it reads the note under the book lock, and as a sync command it ran on the
+/// main thread on every note switch, where on Android it held the WebView's JS thread while it
+/// waited for the lock behind a whole-book scan.
 #[tauri::command]
-pub fn note_editing_finished(
-    app: AppHandle,
-    state: State<AppState>,
+pub async fn note_editing_finished(app: AppHandle, note_id: String) -> Result<(), String> {
+    run_on_worker(app, move |app, state| note_editing_finished_on_worker(app, state, note_id)).await
+}
+
+fn note_editing_finished_on_worker(
+    app: &AppHandle,
+    state: &AppState,
     note_id: String,
 ) -> Result<(), String> {
     {

@@ -905,11 +905,12 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
     markDirty();
   }, [applyCurrentBody, applyRawText, discardRecovery, markCellsEdited, markDirty, noteId, pendingRecovery]);
 
+  // noteEditingFinished is left to the unmount cleanup, which runs it once the final save settles;
+  // calling it here too made Back wait on a second backend round trip.
   const handleBack = useCallback(async () => {
     if (!(await persistBeforeLeaving())) return;
-    await api.noteEditingFinished(noteId).catch(() => {});
     closeEditor();
-  }, [closeEditor, noteId, persistBeforeLeaving]);
+  }, [closeEditor, persistBeforeLeaving]);
 
   // Prev/Next switch notes; flush this note first so its edits land under its own id.
   const openNeighborNote = useCallback(async (neighborNoteId: string) => {
