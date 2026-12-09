@@ -180,17 +180,32 @@ pub fn update_note(
     state: State<AppState>,
     note: NoteDto,
 ) -> Result<NoteDto, String> {
-    let saved = update_note_with_state(&state, note)?;
-    if saved.category_cleanup_needed {
+    let mut category_cleanup_owed = false;
+    let saved = save_note_recording_owed_cleanup(&state, note, &mut category_cleanup_owed);
+    // Scheduled even when a step after the write failed (git exclusion, embedding queue): the
+    // note is on disk either way, and so is the category reference it dropped.
+    if category_cleanup_owed {
         schedule_deferred_category_cleanup(&app_handle);
     }
-    Ok(saved.note)
+    saved.map(|outcome| outcome.note)
 }
 
-/// The save, without scheduling the cleanup it may owe (`category_cleanup_needed`).
+/// The save, without scheduling the cleanup it may owe (`category_cleanup_needed`). For tests.
+#[cfg(test)]
 pub(crate) fn update_note_with_state(
     state: &AppState,
     note: NoteDto,
+) -> Result<app::NoteSaveOutcome, String> {
+    let mut category_cleanup_owed = false;
+    save_note_recording_owed_cleanup(state, note, &mut category_cleanup_owed)
+}
+
+/// `category_cleanup_owed` is set as soon as the note is written, so an error from a later step
+/// cannot lose it.
+fn save_note_recording_owed_cleanup(
+    state: &AppState,
+    note: NoteDto,
+    category_cleanup_owed: &mut bool,
 ) -> Result<app::NoteSaveOutcome, String> {
     with_book!(state, book, {
         let note_id = syllepsis_core::id::NoteId::parse(&note.id).map_err(|e| e.to_string())?;
@@ -255,6 +270,7 @@ pub(crate) fn update_note_with_state(
             note: updated,
             category_cleanup_needed,
         } = app::update_note_deferring_category_cleanup(book, note).map_err(|e| e.to_string())?;
+        *category_cleanup_owed = category_cleanup_needed;
         let stored = book
             .store
             .read_note(&syllepsis_core::id::NoteId::parse(&updated.id).map_err(|e| e.to_string())?)

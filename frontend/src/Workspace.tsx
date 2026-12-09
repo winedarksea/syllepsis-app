@@ -99,9 +99,14 @@ export function Workspace() {
     const previousView = previousViewRef.current;
     previousViewRef.current = view;
     if (view === 'editor') {
-      if (previousView !== 'editor') marksAtEditorEntryRef.current = currentBookChangeMarks();
+      const sidebarRefreshWasPending = cancelDeferredSidebarRefreshRef.current !== null;
       cancelDeferredSidebarRefreshRef.current?.();
       cancelDeferredSidebarRefreshRef.current = null;
+      // A refresh cancelled before it ran leaves the sidebar stale as of the earlier marks: keep
+      // them, or the next return would see "no change" and never refresh.
+      if (previousView !== 'editor' && !(sidebarRefreshWasPending && marksAtEditorEntryRef.current)) {
+        marksAtEditorEntryRef.current = currentBookChangeMarks();
+      }
       return;
     }
     // Only the list view the editor was opened from is held; any other destination drops it.
@@ -109,7 +114,10 @@ export function Workspace() {
     if (previousView === 'editor') {
       const marksAtEntry = marksAtEditorEntryRef.current;
       if (marksAtEntry && !bookChangedSince(marksAtEntry)) return;
-      cancelDeferredSidebarRefreshRef.current = runDeferredRevalidation(refreshSidebarSummary);
+      cancelDeferredSidebarRefreshRef.current = runDeferredRevalidation(() => {
+        cancelDeferredSidebarRefreshRef.current = null;
+        refreshSidebarSummary();
+      });
       return;
     }
     if (shouldRefreshSidebarOnViewChange(previousView, view)) {
@@ -140,7 +148,11 @@ export function Workspace() {
   useEffect(() => {
     let stopListening: (() => void) | null = null;
     let unmounted = false;
-    listen(NOTE_UPDATED_EVENT, () => recordBackendNoteChange())
+    listen(NOTE_UPDATED_EVENT, () => {
+      recordBackendNoteChange();
+      // An applied result can add categories, which can move the note in the book.
+      noteStructureMayHaveChanged();
+    })
       .then((unlisten) => { if (unmounted) unlisten(); else stopListening = unlisten; })
       // No Tauri runtime (tests, plain browser): there are no backend jobs to hear from.
       .catch(() => {});

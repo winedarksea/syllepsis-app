@@ -5,7 +5,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, LIST_BODY_PREVIEW_MAX_CHARS } from '../lib/api';
-import { runDeferredRevalidation } from '../lib/bookChangeMarks';
+import { currentBookChangeMarks, runDeferredRevalidation } from '../lib/bookChangeMarks';
 import { patchSavedNotesIntoList, peekHeldListView } from '../lib/heldListViewStore';
 import { useHeldListView } from '../lib/useHeldListView';
 import { requestConfirmation } from '../lib/confirmDialogStore';
@@ -130,11 +130,21 @@ export function CategoryView() {
 
   const cat = categories.find((c) => c.name === activeCategory) ?? null;
 
+  const loading = !!activeCategory && loadedForCategory !== activeCategory;
+  const { attachScrollElement, recordShownStateFreshAsOf } = useHeldListView<HeldCategoryViewState>({
+    view: 'category',
+    key: activeCategory ?? '',
+    snapshot: { notes, hiddenNoteCount, embeddingStats },
+    ready: !!activeCategory && !loading && error === null,
+  });
+
   const refresh = useCallback(() => {
     if (!activeCategory) return;
+    const marksAtStart = currentBookChangeMarks();
     // Cards show only a short slice of each body, so bodies arrive as previews.
     Promise.all([api.listNotePreviews(), api.categoryHiddenNoteCount(activeCategory)])
       .then(([visible, hiddenCount]) => {
+        recordShownStateFreshAsOf(marksAtStart);
         setHiddenNoteCount(hiddenCount);
         const filtered = visible.filter((n) => n.categories.includes(activeCategory));
         setNotes(filtered.sort((a, b) =>
@@ -147,7 +157,7 @@ export function CategoryView() {
         setError(String(e));
         setLoadedForCategory(activeCategory);
       });
-  }, [activeCategory]);
+  }, [activeCategory, recordShownStateFreshAsOf]);
 
   const refreshEmbeddingStats = useCallback(() => {
     if (!activeCategory) { setEmbeddingStats(null); return; }
@@ -171,7 +181,6 @@ export function CategoryView() {
   }, [heldAtMount, refresh, refreshEmbeddingStats]);
   useEffect(() => { setEditing(false); }, [activeCategory]);
 
-  const loading = !!activeCategory && loadedForCategory !== activeCategory;
 
   const handleSave = useCallback(async () => {
     const cats = await api.allCategories();
@@ -208,13 +217,6 @@ export function CategoryView() {
       setDeleting(false);
     }
   }, [activeCategory, deleting, hiddenNoteCount, notes.length, setActiveCategory, setCategories, setView]);
-
-  const { attachScrollElement } = useHeldListView<HeldCategoryViewState>({
-    view: 'category',
-    key: activeCategory ?? '',
-    snapshot: { notes, hiddenNoteCount, embeddingStats },
-    ready: !!activeCategory && !loading && error === null,
-  });
 
   if (!activeCategory) {
     return <div className="cv-state">Select a category from the sidebar.</div>;

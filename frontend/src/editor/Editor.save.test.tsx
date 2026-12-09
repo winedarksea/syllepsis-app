@@ -21,6 +21,7 @@ const mocks = vi.hoisted(() => ({
   splitNote: vi.fn<() => Promise<{ first: NoteDto; placement_warnings?: string[] }>>(),
   noteEditingFinished: vi.fn(async () => {}),
   drawingGetSvg: vi.fn<() => Promise<string | null>>(),
+  metaPanelOnChange: { current: null as ((next: NoteDto) => void) | null },
 }));
 
 vi.mock('../lib/api', () => ({
@@ -50,7 +51,12 @@ vi.mock('../lib/api', () => ({
 vi.mock('../components/Icon', () => ({
   Icon: ({ name }: { name: string }) => <span aria-hidden="true">{name}</span>,
 }));
-vi.mock('./MetaPanel', () => ({ MetaPanel: () => null }));
+vi.mock('./MetaPanel', () => ({
+  MetaPanel: ({ onChange }: { onChange: (next: NoteDto) => void }) => {
+    mocks.metaPanelOnChange.current = onChange;
+    return null;
+  },
+}));
 vi.mock('./LlmToolsMenu', () => ({ LlmToolsMenu: () => null }));
 vi.mock('./CommentaryPanel', () => ({ CommentaryPanel: () => null }));
 vi.mock('../components/RelatedCarousel', () => ({ RelatedCarousel: () => null }));
@@ -298,6 +304,29 @@ describe('Editor actions abort after a failed save', () => {
 
     expect(await screen.findByText(/disk full/)).toBeTruthy();
     expect(openEditor).not.toHaveBeenCalled();
+  });
+});
+
+describe('Editor saves and the cached book order', () => {
+  it('marks the order stale when a save persists a category picked in the details panel', async () => {
+    await renderSourceNote();
+    const structureRevisionBefore = useBookOrderStore.getState().structureRevision;
+    // The panel's edit lands in the editor's note before the save that writes it.
+    act(() => { mocks.metaPanelOnChange.current!({ ...unlockedNote(), categories: ['Fiction'] }); });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(mocks.updateNote).toHaveBeenCalled());
+    await waitFor(() => expect(useBookOrderStore.getState().structureRevision).toBeGreaterThan(structureRevisionBefore));
+  });
+
+  it('keeps the order fresh after a body-only save', async () => {
+    const textarea = await renderSourceNote();
+    const structureRevisionBefore = useBookOrderStore.getState().structureRevision;
+    fireEvent.change(textarea, { target: { value: 'new words' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(mocks.updateNote).toHaveBeenCalled());
+    expect(useBookOrderStore.getState().structureRevision).toBe(structureRevisionBefore);
   });
 });
 

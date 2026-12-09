@@ -3,7 +3,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, LIST_BODY_PREVIEW_MAX_CHARS } from '../lib/api';
-import { runDeferredRevalidation } from '../lib/bookChangeMarks';
+import { currentBookChangeMarks, runDeferredRevalidation } from '../lib/bookChangeMarks';
+import { noteStructureMayHaveChanged } from '../lib/bookOrderStore';
 import { patchSavedNotesIntoList, peekHeldListView } from '../lib/heldListViewStore';
 import { useHeldListView } from '../lib/useHeldListView';
 import { displayTitle } from '../lib/utils';
@@ -129,15 +130,27 @@ export function UnsortedQueue() {
   const sentinelRef = useRef<HTMLDivElement | null>(null);
   const observerRef = useRef<IntersectionObserver | null>(null);
 
+  const { attachScrollElement, recordShownStateFreshAsOf } = useHeldListView<HeldNoteboxState>({
+    view: 'unsorted',
+    key: NOTEBOX_HELD_KEY,
+    snapshot: {
+      notes, filterMode, includeArchived, includePrivate, sortField, sortDir, classificationFilter, visibleCount,
+    },
+    ready: !loading && error === null,
+  });
+
   // Latest-request guard: StrictMode double-runs the mount effect, so two refreshes can be in
   // flight at once. Only the most recent refresh may write state, so a slow older response
   // cannot overwrite the visibility set the user actually selected.
   const latestRefreshIdRef = useRef(0);
-  const refresh = useCallback(() => {
+  // `keepShownItems`: a background revalidation leaves the list on screen (and its scroll) while
+  // it reads, instead of swapping in the loading state.
+  const refresh = useCallback((options?: { keepShownItems?: boolean }) => {
     const refreshId = latestRefreshIdRef.current + 1;
     latestRefreshIdRef.current = refreshId;
     const isSuperseded = () => refreshId !== latestRefreshIdRef.current;
-    setLoading(true);
+    const marksAtStart = currentBookChangeMarks();
+    if (!options?.keepShownItems) setLoading(true);
     setError(null);
     // Cards show only a short slice of each body, so bodies arrive as previews.
     const archivedNotesPromise = includeArchived ? api.listNotePreviews('archived') : Promise.resolve([]);
@@ -145,6 +158,7 @@ export function UnsortedQueue() {
     Promise.all([api.listNotePreviews('active'), archivedNotesPromise, privateNotesPromise])
       .then(([activeNotes, archivedNotes, privateNotes]) => {
         if (isSuperseded()) return;
+        recordShownStateFreshAsOf(marksAtStart);
         setNotes(mergeNotesById(mergeNotesById(activeNotes, archivedNotes), privateNotes));
         // `unsorted_notes` is exactly the active list minus sorted notes; counting here saves a
         // second scan of every note file.
@@ -156,7 +170,7 @@ export function UnsortedQueue() {
       .finally(() => {
         if (!isSuperseded()) setLoading(false);
       });
-  }, [includeArchived, includePrivate, setUnsortedCount]);
+  }, [includeArchived, includePrivate, recordShownStateFreshAsOf, setUnsortedCount]);
 
   // Back from the editor shows the held list at once. Nothing changed meanwhile: no refetch.
   // Otherwise the saved notes are already patched in and the full list is revalidated once idle
@@ -164,7 +178,7 @@ export function UnsortedQueue() {
   const refreshAtMountRef = useRef(refresh);
   useEffect(() => {
     if (heldAtMount && refresh === refreshAtMountRef.current) {
-      return heldAtMount.changed ? runDeferredRevalidation(refresh) : undefined;
+      return heldAtMount.changed ? runDeferredRevalidation(() => refresh({ keepShownItems: true })) : undefined;
     }
     refresh();
   }, [heldAtMount, refresh]);
@@ -244,16 +258,9 @@ export function UnsortedQueue() {
     forgetSuggestion(updated.id);
     setPlacementWarnings(notices);
     refreshSidebarSummary();
+    // A placed note joins the book order.
+    noteStructureMayHaveChanged();
   }, [forgetSuggestion]);
-
-  const { attachScrollElement } = useHeldListView<HeldNoteboxState>({
-    view: 'unsorted',
-    key: NOTEBOX_HELD_KEY,
-    snapshot: {
-      notes, filterMode, includeArchived, includePrivate, sortField, sortDir, classificationFilter, visibleCount,
-    },
-    ready: !loading && error === null,
-  });
 
   if (loading) return <div className="uq-state">Loading…</div>;
   if (error) return <div className="uq-state uq-error">{error}</div>;

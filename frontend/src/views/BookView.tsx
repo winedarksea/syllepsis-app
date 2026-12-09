@@ -6,7 +6,7 @@ import { save as saveDialog, open as openDialog } from '@tauri-apps/plugin-dialo
 import { api } from '../lib/api';
 import { useStore } from '../lib/store';
 import { seedBookOrderFromBookView, useBookOrderStore } from '../lib/bookOrderStore';
-import { runDeferredRevalidation } from '../lib/bookChangeMarks';
+import { currentBookChangeMarks, runDeferredRevalidation } from '../lib/bookChangeMarks';
 import { peekHeldListView } from '../lib/heldListViewStore';
 import { useHeldListView } from '../lib/useHeldListView';
 import { PageHeader } from '../components/PageHeader';
@@ -68,6 +68,13 @@ export function BookView() {
     setView('category');
   }, [setActiveCategory, setView]);
 
+  const { attachScrollElement, recordShownStateFreshAsOf } = useHeldListView<RenderItem[]>({
+    view: 'book',
+    key: BOOK_VIEW_HELD_KEY,
+    snapshot: items,
+    ready: !loading && error === null,
+  });
+
   // Back from the editor shows the held document at once (the full book is megabytes on a big
   // book): no refetch when nothing changed, else a revalidation once idle, cancelled if a note
   // is opened first.
@@ -75,8 +82,10 @@ export function BookView() {
     const loadBookView = () => {
       const readAtStructureRevision = useBookOrderStore.getState().structureRevision;
       const bookPath = useStore.getState().book?.path ?? null;
+      const marksAtStart = currentBookChangeMarks();
       api.bookView()
         .then((renderItems) => {
+          recordShownStateFreshAsOf(marksAtStart);
           setItems(renderItems);
           setError(null);
           if (bookPath !== null) seedBookOrderFromBookView(bookPath, renderItems, readAtStructureRevision);
@@ -89,14 +98,8 @@ export function BookView() {
       return undefined;
     }
     return heldAtMount.changed ? runDeferredRevalidation(loadBookView) : undefined;
-  }, [heldAtMount]);
+  }, [heldAtMount, recordShownStateFreshAsOf]);
 
-  const { attachScrollElement } = useHeldListView<RenderItem[]>({
-    view: 'book',
-    key: BOOK_VIEW_HELD_KEY,
-    snapshot: items,
-    ready: !loading && error === null,
-  });
   const attachScroller = useCallback((element: HTMLDivElement | null) => {
     scrollerRef.current = element;
     attachScrollElement(element);

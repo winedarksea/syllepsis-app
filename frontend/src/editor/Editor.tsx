@@ -140,6 +140,10 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
   const [note, setNote] = useState<NoteDto | null>(null);
   const noteRef = useRef<NoteDto | null>(null);
   noteRef.current = note;
+  // The note as last read from or written to disk. The book-order cache compares saves against
+  // this, not `noteRef`: a MetaPanel edit (categories, position) is already in `noteRef` before
+  // the save that persists it.
+  const lastPersistedNoteRef = useRef<NoteDto | null>(null);
   const [title, setTitle] = useState('');
   const [summary, setSummary] = useState('');
   const [body, setBody] = useState('');
@@ -276,6 +280,7 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
       recordCellsLoaded([], null);
       applyRawText(displayedBody, 'note_body');
     }
+    lastPersistedNoteRef.current = n;
     setNote(n);
     setTitle(n.title);
     setSummary(n.summary);
@@ -464,6 +469,7 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
       } else {
         applyRawText(displayedBody, 'note_body');
       }
+      lastPersistedNoteRef.current = n;
       setNote(n);
       if (!dirtyRef.current) setTitle(n.title);
       setSummary(n.summary);
@@ -546,7 +552,8 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
           summary: summaryAtSnapshot,
           body: '',
         });
-        recordSavedNoteInBookOrder(noteAtSnapshot, updated);
+        recordSavedNoteInBookOrder(lastPersistedNoteRef.current ?? noteAtSnapshot, updated);
+        lastPersistedNoteRef.current = updated;
         recordNoteSavedWhileListHeld(updated);
         noteRef.current = updated;
         setNote(updated);
@@ -569,7 +576,8 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
           summary: summaryAtSnapshot,
           baseline_body: bodyAsStoredOnDisk(latestNote.body),
         });
-        recordSavedNoteInBookOrder(noteAtSnapshot, metaUpdated);
+        recordSavedNoteInBookOrder(lastPersistedNoteRef.current ?? noteAtSnapshot, metaUpdated);
+        lastPersistedNoteRef.current = metaUpdated;
         recordNoteSavedWhileListHeld(metaUpdated);
         noteRef.current = metaUpdated;
         setNote(metaUpdated);
@@ -592,7 +600,8 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
           // dropped), while the note it returns from a save still carries the body as sent.
           baseline_body: bodyAsStoredOnDisk(noteAtSnapshot.body),
         });
-        recordSavedNoteInBookOrder(noteAtSnapshot, updated);
+        recordSavedNoteInBookOrder(lastPersistedNoteRef.current ?? noteAtSnapshot, updated);
+        lastPersistedNoteRef.current = updated;
         recordNoteSavedWhileListHeld(updated);
         // Only a real difference (beyond that newline) means core merged a concurrent change.
         const backendMergedBody = !isNoteLocked
@@ -1111,6 +1120,7 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
   // Split resolves to the error text SplitDialog shows, or null on success.
   const handleMergeCommitted = useCallback((result: MergeNotesResult) => {
     const updated = result.note;
+    lastPersistedNoteRef.current = updated;
     setNote(updated);
     setTitle(updated.title);
     setSummary(updated.summary);
@@ -1188,14 +1198,22 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
   // Lock/PIN changes come back already persisted, so they replace the note without marking it
   // dirty; the editor's own text was saved just before (saveBeforeServerRewrite).
   const handlePersistedMetaChange = useCallback((updated: NoteDto) => {
+    if (lastPersistedNoteRef.current) recordSavedNoteInBookOrder(lastPersistedNoteRef.current, updated);
+    lastPersistedNoteRef.current = updated;
     setNote(updated);
   }, []);
   const handlePersistedPlacement = useCallback((placement: PersistedPlacement) => {
     setNote((current) => (current ? applyPersistedPlacement(current, placement) : current));
+    if (lastPersistedNoteRef.current) {
+      lastPersistedNoteRef.current = applyPersistedPlacement(lastPersistedNoteRef.current, placement);
+    }
     noteStructureMayHaveChanged();
   }, []);
 
   const handleCommentaryApplied = useCallback((updated: NoteDto) => {
+    // Applying commentary can add categories to the note, which can move it in the book.
+    noteStructureMayHaveChanged();
+    lastPersistedNoteRef.current = updated;
     setNote(updated);
     setTitle(updated.title);
     setSummary(updated.summary);

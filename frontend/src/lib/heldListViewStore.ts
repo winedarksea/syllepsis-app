@@ -4,7 +4,7 @@
 // drops it on any move to a view other than the editor or the held one.
 
 import { create } from 'zustand';
-import { bookChangedSince, currentBookChangeMarks, type BookChangeMarks } from './bookChangeMarks';
+import { bookChangedSince, type BookChangeMarks } from './bookChangeMarks';
 import type { NoteDto } from '../types';
 
 export type HeldListViewName = 'unsorted' | 'category' | 'book';
@@ -27,12 +27,14 @@ interface HeldListViewStore {
 
 export const useHeldListViewStore = create<HeldListViewStore>(() => ({ held: null }));
 
-/** Called by a list view as it unmounts. */
+/** Called by a list view as it unmounts. `freshAsOf` is the marks when `state` was last read from
+ * the backend: a view that unmounts before a pending revalidation ran must stay marked changed. */
 export function holdListView<State>(
   view: HeldListViewName, key: string, bookPath: string, state: State, scrollTop: number,
+  freshAsOf: BookChangeMarks,
 ) {
   useHeldListViewStore.setState({
-    held: { view, key, bookPath, state, scrollTop, marks: currentBookChangeMarks(), savedNotes: [] },
+    held: { view, key, bookPath, state, scrollTop, marks: freshAsOf, savedNotes: [] },
   });
 }
 
@@ -41,6 +43,8 @@ export interface HeldListViewOnReturn<State> {
   scrollTop: number;
   /** Something may have changed since it was held: show it, then revalidate. */
   changed: boolean;
+  /** The marks `state` is current as of. */
+  marks: BookChangeMarks;
   savedNotes: NoteDto[];
 }
 
@@ -54,6 +58,7 @@ export function peekHeldListView<State>(
     state: held.state as State,
     scrollTop: held.scrollTop,
     changed: bookChangedSince(held.marks),
+    marks: held.marks,
     savedNotes: held.savedNotes,
   };
 }

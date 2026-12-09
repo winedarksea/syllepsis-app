@@ -8,8 +8,8 @@
 //! the embedding enqueue is idempotent. Unused bare categories are only *found* here; deleting
 //! them is queued as a job under the book lock (`deferred_category_cleanup`), because a save racing
 //! this private handle could start using one. That also collects categories left unused by edits
-//! made outside the app, which editor saves no longer sweep. Privacy passes (trash purge, index prune) stay on the
-//! open path so nothing the user locked is searchable once the book is open.
+//! made outside the app, which editor saves no longer sweep. Privacy passes (trash purge, index
+//! prune) stay on the open path so nothing the user locked is searchable once the book is open.
 
 use std::path::PathBuf;
 

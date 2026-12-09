@@ -55,12 +55,20 @@ export async function refreshBookOrder(bookPath: string): Promise<void> {
   storeOrder(bookPath, order, readAtStructureRevision);
 }
 
+/** Same cap as core `book_order` (NOTE_TITLE_ENTRY_BODY_LINE_MAX_CHARS), so a seeded order and a
+ * fetched one carry identical labels. */
+const BOOK_ORDER_SUMMARY_MAX_CHARS = 120;
+
+function summaryLabel(summary: string): string {
+  return Array.from(summary.split('\n')[0] ?? '').slice(0, BOOK_ORDER_SUMMARY_MAX_CHARS).join('');
+}
+
 /** Book View already holds the whole order; caching it spares the editor its own read. */
 export function seedBookOrderFromBookView(bookPath: string, items: RenderItem[], readAtStructureRevision: number) {
   const order: NoteNeighborSummary[] = [];
   for (const item of items) {
     if (item.kind !== 'note') continue;
-    order.push({ id: item.id, title: item.title, summary: item.summary.split('\n')[0] ?? '' });
+    order.push({ id: item.id, title: item.title, summary: summaryLabel(item.summary) });
   }
   storeOrder(bookPath, order, readAtStructureRevision);
 }
@@ -93,7 +101,7 @@ export function recordSavedNoteInBookOrder(before: NoteDto, after: NoteDto) {
   if (before.title === after.title && before.summary === after.summary) return;
   useBookOrderStore.setState((state) => {
     if (!state.order) return {};
-    const summaryLine = after.pin_locked ? '' : after.summary.split('\n')[0] ?? '';
+    const summaryLine = after.pin_locked ? '' : summaryLabel(after.summary);
     return {
       order: state.order.map((entry) => (
         entry.id === after.id ? { ...entry, title: after.title, summary: summaryLine } : entry

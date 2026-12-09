@@ -8,7 +8,7 @@ import { useStore } from '../lib/store';
 import type { BookInfo, NoteDto } from '../types';
 import { UnsortedQueue } from './UnsortedQueue';
 import { unlockedNote } from '../editor/editorTestFixtures';
-import { dropHeldListView, recordNoteSavedWhileListHeld } from '../lib/heldListViewStore';
+import { dropHeldListView, peekHeldListView, recordNoteSavedWhileListHeld } from '../lib/heldListViewStore';
 import { recordInvokedCommand } from '../lib/ipcWriteRevision';
 import { DEFERRED_REVALIDATION_DELAY_MS } from '../lib/bookChangeMarks';
 
@@ -68,6 +68,34 @@ describe('UnsortedQueue held across an editor visit', () => {
     await waitFor(() => expect(api.listNotePreviews).toHaveBeenCalledTimes(2), {
       timeout: DEFERRED_REVALIDATION_DELAY_MS + 2000,
     });
+  });
+
+  it('keeps the list on screen while the revalidation reads', async () => {
+    await openThenLeaveNotebox();
+    recordInvokedCommand('update_note');
+    let resolveRevalidation: (notes: NoteDto[]) => void = () => {};
+    vi.mocked(api.listNotePreviews).mockImplementationOnce(() => new Promise((resolve) => { resolveRevalidation = resolve; }));
+
+    render(<UnsortedQueue />);
+    await waitFor(() => expect(api.listNotePreviews).toHaveBeenCalledTimes(2), {
+      timeout: DEFERRED_REVALIDATION_DELAY_MS + 2000,
+    });
+    expect(screen.queryByText('Loading…')).toBeNull();
+    expect(screen.getByText('First title')).toBeTruthy();
+    await act(async () => { resolveRevalidation([{ ...NOTE, title: 'Revalidated title' }]); });
+    expect(await screen.findByText('Revalidated title')).toBeTruthy();
+  });
+
+  it('stays marked changed when it unmounts before its revalidation ran', async () => {
+    await openThenLeaveNotebox();
+    recordInvokedCommand('update_note');
+
+    // Back, then open another note before the deferred revalidation fires.
+    const returned = render(<UnsortedQueue />);
+    returned.unmount();
+
+    expect(peekHeldListView('unsorted', 'notebox', '/books/open')?.changed).toBe(true);
+    expect(api.listNotePreviews).toHaveBeenCalledTimes(1);
   });
 
   it('loads afresh after the held view was dropped (another view was visited)', async () => {
