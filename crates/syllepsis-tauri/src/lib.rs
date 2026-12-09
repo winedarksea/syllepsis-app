@@ -1,5 +1,7 @@
 //! Tauri app library: registers state, plugins, and all IPC commands.
 
+#[cfg(target_os = "android")]
+mod android_secure_vault_backend;
 pub mod book_lock;
 pub mod book_mutex_gate;
 pub mod book_watcher;
@@ -130,6 +132,9 @@ pub fn run() {
                 }
                 Err(error) => tracing::error!(%error, "log files disabled: no app log directory"),
             }
+            // Before anything that might read secrets (managed auto-sync below).
+            #[cfg(target_os = "android")]
+            android_secure_vault_backend::install_and_warm_android_secure_vault(app.handle());
             commands::text_import::install_picked_file_allowlist(app.handle());
             commands::picked_file_localizer::clear_stale_picked_file_copies(app.handle());
             // Discover and load WASM plugins once at startup, then share them as app state.

@@ -42,7 +42,8 @@ Because Android drops `extism`, `onnx`, and `keyring`, every `syllepsis-tauri` c
 uses them is gated for `target_os = "android"`:
 
 - **`src/secrets.rs`** — `KeyringVaultStore` keeps its name. On Android the vault is an encrypted
-  store backed by the Android Keystore, so cloud tokens and LLM API keys persist across launches.
+  store backed by the Android Keystore, so cloud tokens and LLM API keys persist across launches
+  (see "Secret vault" below).
 - **`src/commands/plugins.rs`** — `PluginRuntime.host` exists only off-Android; all callers go
   through `set_book_root`/`render_code_block` helpers so the gating lives in one file, and the
   two WASM-executing commands return "not supported" errors on Android.
@@ -193,6 +194,24 @@ in the same Cloud project as the desktop client. Plugin: `crates/tauri-plugin-sy
   `clearToken`).
 - **Clients needed:** one Android OAuth client per signing key (debug, upload, Play App Signing),
   package `com.syllepsis.app`. The debug-key client exists.
+
+## Secret vault (Keystore-backed)
+
+Sync tokens, cloud-LLM API keys and remembered PIN keys live in one JSON vault document (the
+same `SecretsVault` the desktop keychain item holds). On Android `SecureVaultPlugin.kt` stores it:
+
+- **Key:** AES-256-GCM in `AndroidKeyStore` (alias `syllepsis.secrets.vault.v1`), non-exportable,
+  no user-authentication requirement, because background sync reads tokens with no user present.
+- **File:** `noBackupFilesDir/secrets-vault.bin` = version byte + 12-byte IV + ciphertext/tag.
+  It is never backed up or device-transferred; it would be undecryptable without the key anyway.
+  Writes go to a temp file, fsync, then an atomic rename, so a crash leaves the old or new vault.
+- **Unreadable vault** (key missing while the file exists, key invalidated, tag mismatch, unknown
+  format): Kotlin rejects with `VaultUnreadable`; Rust logs a warning, starts from an empty vault,
+  and the next save replaces the file. Providers whose tokens vanished then need reconnecting.
+  Other failures (Keystore or IO errors) surface as errors and never overwrite the file.
+- **Threading:** plugin calls block until Kotlin finishes on the main thread. App setup installs
+  the backend (`src/android_secure_vault_backend.rs`) and warms the vault cache on a background
+  thread, so sync commands don't wait on the Keystore and setup doesn't deadlock.
 
 ## Verify
 

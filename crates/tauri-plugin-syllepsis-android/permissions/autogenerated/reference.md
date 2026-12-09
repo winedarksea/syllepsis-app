@@ -62,4 +62,56 @@ Denies the clear_token command without any pre-configured scope.
 
 </td>
 </tr>
+
+<tr>
+<td>
+
+`syllepsis-android:allow-read-vault`
+
+</td>
+<td>
+
+Enables the read_vault command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`syllepsis-android:deny-read-vault`
+
+</td>
+<td>
+
+Denies the read_vault command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`syllepsis-android:allow-write-vault`
+
+</td>
+<td>
+
+Enables the write_vault command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`syllepsis-android:deny-write-vault`
+
+</td>
+<td>
+
+Denies the write_vault command without any pre-configured scope.
+
+</td>
+</tr>
 </table>

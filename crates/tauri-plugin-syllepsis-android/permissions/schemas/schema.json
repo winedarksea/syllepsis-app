@@ -319,6 +319,30 @@
           "markdownDescription": "Denies the clear_token command without any pre-configured scope."
         },
         {
+          "description": "Enables the read_vault command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-read-vault",
+          "markdownDescription": "Enables the read_vault command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the read_vault command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-read-vault",
+          "markdownDescription": "Denies the read_vault command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the write_vault command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-write-vault",
+          "markdownDescription": "Enables the write_vault command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the write_vault command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-write-vault",
+          "markdownDescription": "Denies the write_vault command without any pre-configured scope."
+        },
+        {
           "description": "No webview access: the app's Rust side drives these commands directly.",
           "type": "string",
           "const": "default",

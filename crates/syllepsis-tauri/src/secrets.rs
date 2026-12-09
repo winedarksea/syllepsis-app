@@ -3,19 +3,20 @@
 //! macOS attaches one access-control list (and therefore one "Always Allow") per keychain *item*,
 //! so every distinct item the app touches is a separate prompt. To collapse all persistent secrets
 //! behind a single "Always Allow", every secret lives as one JSON document in one keychain item
-//! (service [`SECRETS_KEYCHAIN_SERVICE`], account [`VAULT_ACCOUNT`]). On the first launch after this
-//! lands we migrate any legacy per-field items written by earlier builds, then delete them.
+//! (`secrets_platform_store.rs`; Android uses a Keystore-encrypted file instead). On the first
+//! launch after this lands we migrate any legacy per-field items written by earlier builds, then
+//! delete them.
 
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-#[cfg(not(target_os = "android"))]
-const SECRETS_KEYCHAIN_SERVICE: &str = "syllepsis.secrets";
-#[cfg(not(target_os = "android"))]
-const DEVELOPMENT_SECRETS_KEYCHAIN_SERVICE: &str = "syllepsis.secrets.dev";
-#[cfg(not(target_os = "android"))]
-const VAULT_ACCOUNT: &str = "vault";
+#[cfg(any(target_os = "android", test))]
+#[path = "secrets_android_vault.rs"]
+pub mod android_vault;
+#[path = "secrets_platform_store.rs"]
+mod platform_store;
+pub use platform_store::KeyringVaultStore;
 
 /// Legacy per-field keychain items, read once during migration and then deleted.
 const LEGACY_SYNC_KEYCHAIN_SERVICE: &str = "syllepsis.sync";
@@ -72,9 +73,8 @@ pub struct SecretsVault {
     pub sync: BTreeMap<String, SyncTokens>,
     #[serde(default)]
     pub llm: BTreeMap<String, LlmSecret>,
-    /// Remembered PIN-lock keys, keyed by book id (`BookMetadata::book_id`) — desktop only today
-    /// (Android has no keyring backend; `keyring` is excluded from that target in Cargo.toml, so
-    /// this map is simply never populated there and Android falls back to PIN-per-session).
+    /// Remembered PIN-lock keys, keyed by book id (`BookMetadata::book_id`). On Android these
+    /// persist in the Keystore-encrypted vault file like every other secret.
     #[serde(default)]
     pub pinlock: BTreeMap<String, StoredBookKey>,
 }
@@ -87,96 +87,6 @@ pub trait VaultStore {
     fn get_legacy(&self, service: &str, account: &str) -> Result<Option<String>, String>;
     /// Delete a legacy per-field item; a missing item is treated as success.
     fn delete_legacy(&mut self, service: &str, account: &str) -> Result<(), String>;
-}
-
-/// Vault backed by the OS keychain — except on Android, where `keyring` has no backend
-/// (see the Cargo.toml target split): there the vault lives in process memory only, so
-/// credentials last for the app session and are re-entered on the next launch.
-pub struct KeyringVaultStore;
-
-impl KeyringVaultStore {
-    pub fn new() -> Self {
-        KeyringVaultStore
-    }
-}
-
-impl Default for KeyringVaultStore {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-#[cfg(not(target_os = "android"))]
-impl VaultStore for KeyringVaultStore {
-    fn get_vault(&self) -> Result<Option<String>, String> {
-        keyring_get(secrets_keychain_service(), VAULT_ACCOUNT)
-    }
-
-    fn set_vault(&mut self, value: &str) -> Result<(), String> {
-        let entry = keyring::Entry::new(secrets_keychain_service(), VAULT_ACCOUNT)
-            .map_err(|e| format!("open keychain entry: {e}"))?;
-        entry
-            .set_password(value)
-            .map_err(|e| format!("write keychain entry: {e}"))
-    }
-
-    fn get_legacy(&self, service: &str, account: &str) -> Result<Option<String>, String> {
-        keyring_get(service, account)
-    }
-
-    fn delete_legacy(&mut self, service: &str, account: &str) -> Result<(), String> {
-        let entry = keyring::Entry::new(service, account)
-            .map_err(|e| format!("open keychain entry: {e}"))?;
-        match entry.delete_credential() {
-            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-            Err(e) => Err(format!("delete keychain entry: {e}")),
-        }
-    }
-}
-
-/// Session-only vault storage for Android. Legacy per-field items never existed on Android
-/// (this target shipped after the vault migration), so the legacy accessors are inert.
-#[cfg(target_os = "android")]
-static IN_MEMORY_VAULT: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
-
-#[cfg(target_os = "android")]
-impl VaultStore for KeyringVaultStore {
-    fn get_vault(&self) -> Result<Option<String>, String> {
-        Ok(IN_MEMORY_VAULT.lock().unwrap().clone())
-    }
-
-    fn set_vault(&mut self, value: &str) -> Result<(), String> {
-        *IN_MEMORY_VAULT.lock().unwrap() = Some(value.to_string());
-        Ok(())
-    }
-
-    fn get_legacy(&self, _service: &str, _account: &str) -> Result<Option<String>, String> {
-        Ok(None)
-    }
-
-    fn delete_legacy(&mut self, _service: &str, _account: &str) -> Result<(), String> {
-        Ok(())
-    }
-}
-
-#[cfg(not(target_os = "android"))]
-fn keyring_get(service: &str, account: &str) -> Result<Option<String>, String> {
-    let entry =
-        keyring::Entry::new(service, account).map_err(|e| format!("open keychain entry: {e}"))?;
-    match entry.get_password() {
-        Ok(secret) => Ok(Some(secret)),
-        Err(keyring::Error::NoEntry) => Ok(None),
-        Err(e) => Err(format!("read keychain entry: {e}")),
-    }
-}
-
-#[cfg(not(target_os = "android"))]
-fn secrets_keychain_service() -> &'static str {
-    if cfg!(debug_assertions) {
-        DEVELOPMENT_SECRETS_KEYCHAIN_SERVICE
-    } else {
-        SECRETS_KEYCHAIN_SERVICE
-    }
 }
 
 fn legacy_sync_keychain_service() -> &'static str {
@@ -410,6 +320,13 @@ impl CachedSecretsVault {
             .cached_vault
             .as_ref()
             .expect("cached vault was just populated"))
+    }
+
+    /// Load the vault now so later reads are served from memory. Android calls this on a
+    /// background thread at startup: a cold load there blocks on the Keystore plugin, which would
+    /// otherwise happen inside whichever sync command read a secret first.
+    pub fn preload(&mut self, store: &mut impl VaultStore) -> Result<(), String> {
+        self.vault(store).map(|_| ())
     }
 
     /// Let the next access load the vault again after a failed load. Called at the start of an
