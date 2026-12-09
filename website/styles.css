@@ -121,8 +121,7 @@ main > section > :is(h2, p),
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
   gap: 2rem;
-  max-width: var(--max);
-  margin: 0 auto;
+  padding-inline: max(1.25rem, calc((100% - var(--max)) / 2));
 }
 .feature h2 { font-size: 1.4rem; margin: 0 0 0.75rem; }
 .feature p { color: var(--muted); margin: 0; }
@@ -131,7 +130,7 @@ main > section > :is(h2, p),
 .feature-list strong, .feature p strong { color: var(--text); }
 
 /* Downloads */
-.downloads h2, .open-source h2, .data-use h2, .faq h2 { font-size: 2rem; margin: 0 0 0.5rem; }
+.downloads h2, .open-source h2, .data-use h2, .faq h2 { font-size: 2rem; margin: 0 auto 0.5rem; }
 .downloads-meta { color: var(--muted); margin-top: 0; }
 .download-grid {
   display: grid;
@@ -199,4 +198,7 @@ main > section > :is(h2, p),
   .hero { grid-template-columns: 1fr; padding-top: 1rem; }
   .hero-shot { order: -1; }
   section { padding: 3.5rem 1.25rem; }
+  /* Nav gets its own row instead of wrapping beside the brand. */
+  .site-header { flex-wrap: wrap; row-gap: 0.5rem; }
+  .site-nav { width: 100%; gap: 1rem; }
 }
