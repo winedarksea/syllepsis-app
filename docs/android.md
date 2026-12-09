@@ -17,8 +17,17 @@ a release build ships is external: the `ANDROID_*` GitHub secrets and the Play C
 - **`Cargo.toml` target split** — on `target_os = "android"`, `syllepsis-core` is pulled with
   only the `loro` feature (no `extism`/wasmtime, no `onnx`/ort), and `keyring` (no Android
   backend) is desktop-only.
-- **`android.yml`** — JDK 17 + Android SDK + NDK 27, builds `--apk --aab`, signs from a
+- **`android.yml`** — JDK 17 + Android SDK + NDK 28, builds `--apk --aab`, signs from a
   gitignored `keystore.properties`, uploads to the tag's draft release. iOS stub commented out.
+  (The workflow pin is updated by the CI unit; until it lands, CI still installs NDK 27.)
+- **Play compliance** — `minSdk` 31 (`bundle.android.minSdkVersion` in `tauri.conf.json`), 16 KB
+  page alignment via the `aarch64-linux-android` linker flag in the repo-root `.cargo/config.toml`
+  (NDK r28 aligns by default; the local r27 toolchain needs the flag), and `versionCode` derived
+  from the release tag by `scripts/android-version-code.sh` (`v0.1.0-rc.1` → 10001,
+  `v0.1.0` → 10099; Play requires the code to grow on every upload).
+- **Backup** — `allowBackup="false"` plus `dataExtractionRules` (`res/xml/data_extraction_rules.xml`).
+  On API 31+ device-to-device transfer ignores `allowBackup`, so the rules file is the real guard.
+  `tests/android_manifest_backup.rs` asserts both.
 
 ## One-time local setup (done)
 
@@ -54,14 +63,17 @@ cargo check --target aarch64-linux-android --config tauri.android.conf.json
 
 ```sh
 export ANDROID_HOME="$HOME/Library/Android/sdk"
-export NDK_HOME="$ANDROID_HOME/ndk/27.0.12077973"
+export NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
 cd crates/syllepsis-tauri
 cargo tauri android init
 ```
 
 `gen/android/app/build.gradle.kts` reads signing config from a gitignored
-`keystore.properties` (the CI workflow writes this file from secrets); release builds without
-that file are simply unsigned, so local builds keep working:
+`keystore.properties` (the CI workflow writes this file from secrets). Release packaging
+(`assemble*Release`, `bundle*Release`) fails fast when that file is missing rather than emitting
+an unsigned artifact; debug builds do not need it. The snippet below is the original one-time
+edit, kept as the record of how signing was wired; the current file is the source of truth and
+the later edits are listed under "Manual edits to gen/android".
 
 ```kotlin
 import java.util.Properties
@@ -105,12 +117,61 @@ Keep a safe local copy. base64-encode it into the `ANDROID_KEYSTORE_BASE64` secr
 `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`. In Play Console,
 create the app, upload the first AAB manually, and enroll in Play App Signing.
 
+## Manual edits to gen/android
+
+`cargo tauri android init` regenerates `gen/android` from `tauri.conf.json` and the Tauri
+templates, so a re-init silently drops every hand edit below. After any re-init, reapply them
+and run `cargo test --test android_manifest_backup`, which guards the manifest entries.
+
+1. **`AndroidManifest.xml` — `allowBackup="false"`** on `<application>`. Keeps legacy full backup
+   off; the search API token is plaintext app data.
+2. **`AndroidManifest.xml` — `dataExtractionRules`** attribute pointing at
+   `@xml/data_extraction_rules`. On API 31+ device-to-device transfer ignores `allowBackup`, so
+   this is the real guard.
+3. **`res/xml/data_extraction_rules.xml`** (new file). Excludes `root`, `file`, `database`,
+   `sharedpref`, `external` for cloud-backup, and the same plus `device_*` domains for
+   device-transfer. `no-backup/` is excluded implicitly.
+4. **`AndroidManifest.xml` — leanback removed.** The `android.software.leanback` feature and the
+   `LEANBACK_LAUNCHER` launcher category are deleted. Syllepsis is phone/tablet only.
+5. **`AndroidManifest.xml` — FileProvider removed**, along with `res/xml/file_paths.xml`. Nothing
+   in the app or its Tauri plugins (dialog, fs, opener, biometric) uses a FileProvider, and the
+   `external-path "."` entry exposed all of external storage to any granted URI. Re-add a narrow
+   provider only for a concrete caller.
+6. **`app/build.gradle.kts` — `minSdk = 31`.** Generated from `bundle.android.minSdkVersion` in
+   `tauri.conf.json`; change the config and re-init rather than editing the Gradle file.
+7. **`app/build.gradle.kts` — release signing guard.** A `gradle.taskGraph.whenReady` check fails
+   `assemble*Release` / `bundle*Release` when `keystore.properties` is missing. Debug is unaffected.
+8. **`app/build.gradle.kts` — release `ndk { debugSymbolLevel = "SYMBOL_TABLE" }`** keeps native
+   symbols so Play can symbolicate Rust crashes.
+9. **`app/build.gradle.kts` — release `isShrinkResources = true`** (requires the `isMinifyEnabled`
+   already set). Resources referenced only by name at runtime would be dropped; check a release
+   build on a device after changing these.
+10. **`app/build.gradle.kts` — pinned verifier.** `rustls:rustls-platform-verifier` is pinned to
+    `0.1.1` instead of `latest.release`. It must match the `rustls-platform-verifier-android`
+    version in `Cargo.lock`.
+11. **`app/build.gradle.kts` — `clearStaleBundledPluginAssets`.** Deletes
+    `src/main/assets/plugins` before each `rustBuild*` task. The Tauri CLI copies bundled
+    resources there and never removes plugins that were deleted from `plugins/dist`.
+12. **`res/mipmap-anydpi-v26/ic_launcher.xml` — `<monochrome>` layer** pointing at
+    `@mipmap/ic_launcher_foreground` for Android 13+ themed icons.
+13. **`res/mipmap-hdpi/ic_launcher.png` and `ic_launcher_round.png` — 72 px.** `cargo tauri icon`
+    emits 49 px for hdpi, which is below the 72 px density bucket. Regenerate with
+    `sips -z 72 72 crates/syllepsis-tauri/icons/icon.png`.
+14. **`res/drawable-v24/ic_launcher_foreground.xml` — deleted.** It is the Android Studio template
+    robot vector, unused now that the adaptive icon references the mipmap PNG.
+
+`cargo tauri icon` also rewrites the desktop and iOS icons under `icons/`. Those are not part of
+this list; revert them with `git checkout -- crates/syllepsis-tauri/icons` after regenerating.
+
 ## Verify
 
 ```sh
 cd crates/syllepsis-tauri
 cargo tauri android build --apk --aab --target aarch64 --config tauri.android.conf.json
 ```
+
+The release build needs `gen/android/keystore.properties` (see step 2). For an unsigned local
+smoke test, add `--debug`.
 
 Install the APK on a device and confirm the app launches and (with a connected account) syncs.
 

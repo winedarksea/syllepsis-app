@@ -74,6 +74,9 @@
     "resources": {
       "../../plugins/dist": "plugins",
       "bundled-model-archives": "model-archives"
+    },
+    "android": {
+      "minSdkVersion": 31
     }
   }
 }

@@ -14,12 +14,37 @@ val tauriProperties = Properties().apply {
 }
 
 // Upload-key signing material, written by CI from the ANDROID_* secrets (see
-// .github/workflows/android.yml). The file is gitignored; without it release builds are unsigned.
+// .github/workflows/android.yml). The file is gitignored; without it, release packaging fails
+// in the taskGraph guard below instead of producing an unsigned artifact.
 val keystorePropertiesFile = rootProject.file("keystore.properties")
 val keystoreProperties = Properties().apply {
     if (keystorePropertiesFile.exists()) {
         keystorePropertiesFile.inputStream().use { load(it) }
     }
+}
+
+// Release packaging must never silently emit an unsigned artifact that Play would reject. Debug
+// tasks are not matched, so local debug builds still work without keystore.properties.
+val releasePackagingTaskNamePattern = Regex("(assemble|bundle).*Release")
+gradle.taskGraph.whenReady { graph ->
+    val releasePackagingRequested = graph.allTasks.any { releasePackagingTaskNamePattern.matches(it.name) }
+    if (releasePackagingRequested && !keystorePropertiesFile.exists()) {
+        throw GradleException(
+            "Release packaging is requested but ${keystorePropertiesFile.path} is missing, so the " +
+                "artifact would be unsigned. Create it from the ANDROID_* secrets (see docs/android.md), " +
+                "or build a debug variant instead."
+        )
+    }
+}
+
+// tauri-cli copies bundled resources (the plugins/ directory) into src/main/assets from the
+// rustBuild* tasks and never removes entries for plugins deleted since the last build. Clearing
+// the directory before that copy keeps the APK in step with the current plugins/dist output.
+val clearStaleBundledPluginAssetsTask = tasks.register<Delete>("clearStaleBundledPluginAssets") {
+    delete(layout.projectDirectory.dir("src/main/assets/plugins"))
+}
+tasks.matching { it.name.startsWith("rustBuild") }.configureEach {
+    dependsOn(clearStaleBundledPluginAssetsTask)
 }
 
 android {
@@ -28,7 +53,7 @@ android {
     defaultConfig {
         manifestPlaceholders["usesCleartextTraffic"] = "false"
         applicationId = "com.syllepsis.app"
-        minSdk = 24
+        minSdk = 31
         targetSdk = 36
         versionCode = tauriProperties.getProperty("tauri.android.versionCode", "1").toInt()
         versionName = tauriProperties.getProperty("tauri.android.versionName", "1.0")
@@ -56,10 +81,16 @@ android {
             }
         }
         getByName("release") {
-            if (keystorePropertiesFile.exists()) {
-                signingConfig = signingConfigs.getByName("release")
-            }
+            // Unconditional: the taskGraph guard above rejects release packaging without signing
+            // material, so this never silently produces an unsigned build.
+            signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = true
+            // shrinkResources is only legal with minify, which is enabled above.
+            isShrinkResources = true
+            // Keep symbols in the AAB so Play can symbolicate native crashes from Rust code.
+            ndk {
+                debugSymbolLevel = "SYMBOL_TABLE"
+            }
             proguardFiles(
                 *fileTree(".") { include("**/*.pro") }
                     .plus(getDefaultProguardFile("proguard-android-optimize.txt"))
@@ -82,7 +113,9 @@ rust {
 dependencies {
     // Required by reqwest's Rustls verifier to validate HTTPS certificates against Android's
     // system trust store. The Maven repository below is supplied by Cargo's matching crate.
-    implementation("rustls:rustls-platform-verifier:latest.release")
+    // Pinned, not latest.release: the AAR must match the rustls-platform-verifier-android crate
+    // version in Cargo.lock, and a floating version would let the Java side drift from the JNI side.
+    implementation("rustls:rustls-platform-verifier:0.1.1")
     implementation("androidx.webkit:webkit:1.14.0")
     implementation("androidx.appcompat:appcompat:1.7.1")
     implementation("androidx.activity:activity-ktx:1.10.1")

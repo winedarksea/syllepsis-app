@@ -4,3 +4,9 @@
 [env]
 TS_RS_EXPORT_DIR = { value = "frontend/src/generated", relative = true }
 TS_RS_LARGE_INT = "number"
+
+# Play requires 16 KB-aligned ELF LOAD segments for native libraries (enforced for new apps and
+# updates since Nov 2025). NDK r28 links with 16 KB pages by default, but the local r27 toolchain
+# does not, so the flag is pinned here so cargo-built .so files pass on either NDK.
+[target.aarch64-linux-android]
+rustflags = ["-C", "link-arg=-Wl,-z,max-page-size=16384"]

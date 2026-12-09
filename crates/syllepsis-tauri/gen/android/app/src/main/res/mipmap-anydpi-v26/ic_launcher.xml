@@ -2,4 +2,7 @@
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
   <foreground android:drawable="@mipmap/ic_launcher_foreground"/>
   <background android:drawable="@color/ic_launcher_background"/>
+  <!-- Android 13+ themed icons tint this layer, using its alpha as the silhouette. The colored
+       foreground PNG serves as the mask because no dedicated vector silhouette exists yet. -->
+  <monochrome android:drawable="@mipmap/ic_launcher_foreground"/>
 </adaptive-icon>
