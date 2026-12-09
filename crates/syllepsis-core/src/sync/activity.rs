@@ -3,13 +3,19 @@
 use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
+use std::io::{BufRead, BufReader};
 use std::path::Path;
+use std::sync::{Mutex, MutexGuard};
 
 use crate::error::CoreResult;
 use crate::id::NoteId;
 use crate::storage::layout;
 
 const ACTIVITY_FILE: &str = "activity.jsonl";
+
+/// How long activity events stay visible and on disk. Owned here (not by the app layer) because
+/// appends prune against it.
+pub const ACTIVITY_RETENTION_DAYS: i64 = 90;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
@@ -155,8 +161,17 @@ pub fn latest_note_activity(
         })
 }
 
+/// Appends one event. Pruning rides on this call so reads can stay write-free: the rewrite happens
+/// only when the oldest line is past retention plus [`PRUNE_SLACK_DAYS`]. Without the slack, a
+/// steady stream of events would push the oldest line out of the window on almost every append and
+/// rewrite the whole file each time; with it, the file is rewritten about once a day at most.
 pub fn append_activity(book_root: &Path, event: &SyncActivityEvent) -> CoreResult<()> {
+    let _guard = lock_activity_file();
     std::fs::create_dir_all(layout::sync_dir(book_root))?;
+    let now = Utc::now();
+    if oldest_line_is_prunable(book_root, now)? {
+        rewrite_retaining(book_root, ACTIVITY_RETENTION_DAYS, now)?;
+    }
     use std::io::Write;
     let mut file = std::fs::OpenOptions::new()
         .create(true)
@@ -166,7 +181,62 @@ pub fn append_activity(book_root: &Path, event: &SyncActivityEvent) -> CoreResul
     Ok(())
 }
 
+/// Read-only: events within [`ACTIVITY_RETENTION_DAYS`], newest first. Expired lines still on disk
+/// (pruning is lazy) are filtered here in memory and never written back.
 pub fn list_activity(book_root: &Path) -> CoreResult<Vec<SyncActivityEvent>> {
+    let cutoff = Utc::now() - Duration::days(ACTIVITY_RETENTION_DAYS);
+    let mut events = read_events_from_disk(book_root)?;
+    events.retain(|event| event.happened_at >= cutoff);
+    events.sort_by(|a, b| b.happened_at.cmp(&a.happened_at));
+    Ok(events)
+}
+
+/// Drops events older than `retention_days` from disk now. Normal operation does not need this:
+/// [`append_activity`] prunes lazily and reads filter in memory.
+pub fn prune_activity(book_root: &Path, retention_days: i64) -> CoreResult<()> {
+    let _guard = lock_activity_file();
+    rewrite_retaining(book_root, retention_days, Utc::now())
+}
+
+/// Days a line may sit past retention before an append rewrites the file.
+const PRUNE_SLACK_DAYS: i64 = 1;
+
+/// Serialises appends and rewrites within the process. The watcher thread and the sync pass both
+/// append, so an unlocked rewrite could silently drop an event appended in between.
+static ACTIVITY_FILE_LOCK: Mutex<()> = Mutex::new(());
+
+fn lock_activity_file() -> MutexGuard<'static, ()> {
+    // A panic while holding the lock leaves no partial state (the rewrite is a rename), so a
+    // poisoned lock is still safe to reuse.
+    ACTIVITY_FILE_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// Reads only the first line, which is the oldest because the file is kept in time order. An
+/// unparseable non-blank first line counts as prunable so a rewrite drops it.
+fn oldest_line_is_prunable(book_root: &Path, now: DateTime<Utc>) -> CoreResult<bool> {
+    let file = match std::fs::File::open(activity_path(book_root)) {
+        Ok(file) => file,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(error) => return Err(error.into()),
+    };
+    let mut first_line = String::new();
+    BufReader::new(file).read_line(&mut first_line)?;
+    let first_line = first_line.trim();
+    if first_line.is_empty() {
+        return Ok(false);
+    }
+    let prune_before = now - Duration::days(ACTIVITY_RETENTION_DAYS + PRUNE_SLACK_DAYS);
+    Ok(
+        match serde_json::from_str::<SyncActivityEvent>(first_line) {
+            Ok(event) => event.happened_at < prune_before,
+            Err(_) => true,
+        },
+    )
+}
+
+fn read_events_from_disk(book_root: &Path) -> CoreResult<Vec<SyncActivityEvent>> {
     let path = activity_path(book_root);
     if !path.exists() {
         return Ok(Vec::new());
@@ -180,29 +250,30 @@ pub fn list_activity(book_root: &Path) -> CoreResult<Vec<SyncActivityEvent>> {
             events.push(event);
         }
     }
-    events.sort_by(|a, b| b.happened_at.cmp(&a.happened_at));
     Ok(events)
 }
 
-pub fn prune_activity(book_root: &Path, retention_days: i64) -> CoreResult<()> {
-    let cutoff = Utc::now() - Duration::days(retention_days.max(0));
-    let mut events = list_activity(book_root)?;
+/// Rewrites the log in time order via a temp file and rename, so a crash mid-write leaves the
+/// previous log intact. Callers must hold [`lock_activity_file`].
+fn rewrite_retaining(book_root: &Path, retention_days: i64, now: DateTime<Utc>) -> CoreResult<()> {
+    let cutoff = now - Duration::days(retention_days.max(0));
+    let mut events = read_events_from_disk(book_root)?;
     events.retain(|event| event.happened_at >= cutoff);
     events.sort_by(|a, b| a.happened_at.cmp(&b.happened_at));
-    std::fs::create_dir_all(layout::sync_dir(book_root))?;
     let body = events
         .into_iter()
         .map(|event| serde_json::to_string(&event))
         .collect::<Result<Vec<_>, _>>()?
         .join("\n");
-    std::fs::write(
-        activity_path(book_root),
-        if body.is_empty() {
-            body
-        } else {
-            format!("{body}\n")
-        },
-    )?;
+    let contents = if body.is_empty() {
+        body
+    } else {
+        format!("{body}\n")
+    };
+    let path = activity_path(book_root);
+    let temp_path = path.with_extension("jsonl.tmp");
+    std::fs::write(&temp_path, contents)?;
+    std::fs::rename(temp_path, path)?;
     Ok(())
 }
 
@@ -310,5 +381,79 @@ mod tests {
             path: path.map(str::to_string),
             detail: "detail".to_string(),
         }
+    }
+
+    fn write_activity_lines(book_root: &Path, events: &[SyncActivityEvent]) {
+        std::fs::create_dir_all(layout::sync_dir(book_root)).unwrap();
+        let body: String = events
+            .iter()
+            .map(|event| format!("{}\n", serde_json::to_string(event).unwrap()))
+            .collect();
+        std::fs::write(activity_path(book_root), body).unwrap();
+    }
+
+    fn read_happened_at_values(book_root: &Path) -> Vec<DateTime<Utc>> {
+        std::fs::read_to_string(activity_path(book_root))
+            .unwrap()
+            .lines()
+            .map(|line| {
+                serde_json::from_str::<SyncActivityEvent>(line)
+                    .unwrap()
+                    .happened_at
+            })
+            .collect()
+    }
+
+    #[test]
+    fn append_prunes_expired_events_once_oldest_line_passes_retention_plus_slack() {
+        let temp = tempfile::tempdir().unwrap();
+        let now = Utc::now();
+        let oldest_expired = now - Duration::days(ACTIVITY_RETENTION_DAYS + 5);
+        let middle_expired = now - Duration::days(ACTIVITY_RETENTION_DAYS + 1) + Duration::hours(1);
+        let kept = now - Duration::days(1);
+        // Oldest first, as the file is kept in time order. The first line is past
+        // retention + slack, so this append must rewrite the file.
+        write_activity_lines(
+            temp.path(),
+            &[
+                event_at(oldest_expired, "external_update", Some("a.md")),
+                event_at(middle_expired, "external_update", Some("b.md")),
+                event_at(kept, "external_update", Some("c.md")),
+            ],
+        );
+
+        append_activity(temp.path(), &event_at(now, "external_update", Some("d.md"))).unwrap();
+
+        let remaining = read_happened_at_values(temp.path());
+        assert_eq!(
+            remaining.len(),
+            2,
+            "expired events must be dropped: {remaining:?}"
+        );
+        assert_eq!(remaining[0], kept);
+        assert_eq!(remaining[1], now);
+    }
+
+    #[test]
+    fn append_within_slack_only_appends_and_leaves_existing_bytes_alone() {
+        let temp = tempfile::tempdir().unwrap();
+        let now = Utc::now();
+        // Past retention but inside the slack window: no rewrite yet, so the existing bytes are
+        // a prefix of the file after append.
+        let just_expired = now - Duration::days(ACTIVITY_RETENTION_DAYS) - Duration::hours(2);
+        write_activity_lines(
+            temp.path(),
+            &[event_at(just_expired, "external_update", Some("a.md"))],
+        );
+        let before = std::fs::read(activity_path(temp.path())).unwrap();
+
+        append_activity(temp.path(), &event_at(now, "external_update", Some("b.md"))).unwrap();
+
+        let after = std::fs::read(activity_path(temp.path())).unwrap();
+        assert!(
+            after.starts_with(&before),
+            "existing lines must not be rewritten"
+        );
+        assert_eq!(read_happened_at_values(temp.path()).len(), 2);
     }
 }

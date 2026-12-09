@@ -42,14 +42,31 @@ pub struct OperationalActivitySummary {
     pub crdt: OperationalCrdtSummary,
 }
 
+/// Read paths below must not write the activity log: `note_sync_activity` runs on every note
+/// open, and rewriting the file there is wasted I/O on low-end phones. Pruning happens on append
+/// in core, and reads filter expired events in memory.
+pub(crate) fn activity_summary_for_book_root(
+    book_root: &std::path::Path,
+) -> syllepsis_core::error::CoreResult<SyncActivitySummary> {
+    let events = list_activity(book_root)?;
+    Ok(summarize_activity(&events, Utc::now()))
+}
+
+pub(crate) fn note_sync_activity_for_book_root(
+    book_root: &std::path::Path,
+    note_id: &NoteId,
+    now: chrono::DateTime<Utc>,
+) -> syllepsis_core::error::CoreResult<Option<NoteSyncActivity>> {
+    let events = list_activity(book_root)?;
+    Ok(latest_note_activity(&events, note_id, now))
+}
+
 #[tauri::command]
 pub async fn operational_activity_summary(
     app_handle: AppHandle,
 ) -> Result<OperationalActivitySummary, String> {
     with_book_on_worker(app_handle, |app, _, book| {
-        prune_activity(&book.root, ACTIVITY_RETENTION_DAYS).map_err(|e| e.to_string())?;
-        let events = list_activity(&book.root).map_err(|e| e.to_string())?;
-        let activity = summarize_activity(&events, Utc::now());
+        let activity = activity_summary_for_book_root(&book.root).map_err(|e| e.to_string())?;
         let git = operational_git_summary(book);
         let cloud = operational_cloud_summary(app);
         let crdt = operational_crdt_summary(book).map_err(|e| e.to_string())?;
@@ -70,11 +87,109 @@ pub async fn note_sync_activity(
 ) -> Result<Option<NoteSyncActivity>, String> {
     with_book_on_worker(app_handle, move |_, _, book| {
         let note_id = NoteId::parse(&note_id).map_err(|e| e.to_string())?;
-        prune_activity(&book.root, ACTIVITY_RETENTION_DAYS).map_err(|e| e.to_string())?;
-        let events = list_activity(&book.root).map_err(|e| e.to_string())?;
-        Ok(latest_note_activity(&events, &note_id, Utc::now()))
+        note_sync_activity_for_book_root(&book.root, &note_id, Utc::now())
+            .map_err(|e| e.to_string())
     })
     .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs::{self, File};
+    use std::time::{Duration as StdDuration, SystemTime};
+    use syllepsis_core::storage::layout;
+    use syllepsis_core::sync::SyncActivityEvent;
+
+    /// Writes a log with one expired and one recent event for `note_id`, then pins its mtime to a
+    /// fixed past instant so any rewrite is visible as a changed mtime, not just changed bytes.
+    fn write_log_with_expired_events(
+        book_root: &std::path::Path,
+        note_id: &NoteId,
+    ) -> std::path::PathBuf {
+        let sync_dir = layout::sync_dir(book_root);
+        fs::create_dir_all(&sync_dir).unwrap();
+        let path = sync_dir.join("activity.jsonl");
+        let note_path = format!("{}.md", note_id.as_str());
+        let now = Utc::now();
+        let lines = [
+            SyncActivityEvent {
+                happened_at: now - chrono::Duration::days(200),
+                source: "test".into(),
+                kind: "external_update".into(),
+                path: Some(note_path.clone()),
+                detail: "expired".into(),
+            },
+            SyncActivityEvent {
+                happened_at: now - chrono::Duration::minutes(5),
+                source: "test".into(),
+                kind: "remote_loro_merge".into(),
+                path: Some(note_path),
+                detail: "recent".into(),
+            },
+        ];
+        let body: String = lines
+            .iter()
+            .map(|event| format!("{}\n", serde_json::to_string(event).unwrap()))
+            .collect();
+        fs::write(&path, body).unwrap();
+        let pinned = SystemTime::UNIX_EPOCH + StdDuration::from_secs(1_700_000_000);
+        File::options()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_modified(pinned)
+            .unwrap();
+        path
+    }
+
+    #[test]
+    fn note_sync_activity_read_leaves_expired_log_byte_identical_and_mtime_unchanged() {
+        let temp = tempfile::tempdir().unwrap();
+        let note_id = NoteId::generate("note", "Switch target");
+        let path = write_log_with_expired_events(temp.path(), &note_id);
+        let bytes_before = fs::read(&path).unwrap();
+        let mtime_before = fs::metadata(&path).unwrap().modified().unwrap();
+
+        let latest = note_sync_activity_for_book_root(temp.path(), &note_id, Utc::now()).unwrap();
+
+        assert_eq!(
+            latest.map(|activity| activity.kind).as_deref(),
+            Some("remote_loro_merge")
+        );
+        assert_eq!(
+            fs::read(&path).unwrap(),
+            bytes_before,
+            "read must not rewrite the log"
+        );
+        assert_eq!(
+            fs::metadata(&path).unwrap().modified().unwrap(),
+            mtime_before,
+            "read must not touch the log's mtime"
+        );
+    }
+
+    #[test]
+    fn operational_activity_read_leaves_expired_log_byte_identical_and_mtime_unchanged() {
+        let temp = tempfile::tempdir().unwrap();
+        let note_id = NoteId::generate("note", "Summary target");
+        let path = write_log_with_expired_events(temp.path(), &note_id);
+        let bytes_before = fs::read(&path).unwrap();
+        let mtime_before = fs::metadata(&path).unwrap().modified().unwrap();
+
+        let summary = activity_summary_for_book_root(temp.path()).unwrap();
+
+        assert_eq!(
+            summary.external_updates_7d, 0,
+            "expired external update is not visible"
+        );
+        assert_eq!(summary.remote_loro_merges_7d, 1);
+        assert_eq!(fs::read(&path).unwrap(), bytes_before);
+        assert_eq!(
+            fs::metadata(&path).unwrap().modified().unwrap(),
+            mtime_before
+        );
+    }
 }
 
 fn operational_git_summary(book: &Book) -> OperationalGitSummary {

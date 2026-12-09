@@ -22,7 +22,7 @@ use syllepsis_core::markdown::split_frontmatter;
 use syllepsis_core::storage::{layout, Book, BookMetadata, NoteStore};
 use syllepsis_core::sync::{
     build_remote_listing, content_revision, fragment_path, latest_note_activity, list_activity,
-    prune_activity, summarize_activity, CloudIndexFragment, DeleteOutcome, IndexEntry,
+    summarize_activity, CloudIndexFragment, DeleteOutcome, IndexEntry,
     ListedRemoteFile, ManagedCloudSyncEngine, ManagedObjectEntry, ManagedObjectStore,
     NoteSyncActivity, PutOutcome, RemoteExpectation, RemoteListing, RemoteListingRequest,
     SyncActivitySummary, SyncEngine, SyncProvider, SyncProviderDescriptor, SyncReport,
@@ -35,7 +35,6 @@ const OAUTH_CALLBACK_PATH: &str = "/oauth-callback";
 const OAUTH_CALLBACK_TIMEOUT: Duration = Duration::from_secs(300);
 const OAUTH_CLIENT_IDS_LOCAL_FILE: &str = "oauth-client-ids.local.json";
 const GOOGLE_DRIVE_CLIENT_SECRET_ENV_VAR: &str = "SYLLEPSIS_GOOGLE_DRIVE_CLIENT_SECRET";
-const ACTIVITY_RETENTION_DAYS: i64 = 90;
 const MANAGED_CLOUD_AUTO_SYNC_INTERVAL: Duration = Duration::from_secs(15 * 60);
 const MANAGED_CLOUD_STATE_FILE_PREFIX: &str = "managed-cloud-";
 const MANAGED_CLOUD_STATE_FILE_SUFFIX: &str = ".json";
