@@ -1296,7 +1296,9 @@ function DeviceCloudSyncPanel({ onError }: { onError: (m: string) => void }) {
                     {connectLabel}
                   </button>
                 )}
-                <button className="sv-btn" disabled={busy} onClick={() => connectFlow.disconnect(provider.provider)}>Disconnect saved</button>
+                {status?.connected && (
+                  <button className="sv-btn" disabled={busy} onClick={() => connectFlow.disconnect(provider.provider)}>Disconnect saved</button>
+                )}
               </div>
             </div>
           );
@@ -1507,7 +1509,9 @@ export function SyncPanel({ value, saveConfig, onSaved, onError }: {
                 >
                   Sync now
                 </button>
-                <button className="sv-btn" disabled={providerBusy} onClick={() => connectFlow.disconnect(provider.provider)}>Disconnect saved</button>
+                {status?.connected && (
+                  <button className="sv-btn" disabled={providerBusy} onClick={() => connectFlow.disconnect(provider.provider)}>Disconnect saved</button>
+                )}
               </div>
               <PendingMassDeletionRefusalBanner
                 refusal={pendingRefusals.refusals.find((refusal) => refusal.provider === provider.provider)}

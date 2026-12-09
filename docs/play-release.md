@@ -24,6 +24,11 @@ Do these in order. Items marked **(blocking)** must be done before the step afte
    - Branding: app name "Syllepsis", app logo, support email colin@syllepsis.org, home page
      https://syllepsis.org, privacy policy https://syllepsis.org/privacy, terms
      https://syllepsis.org/terms, authorized domain `syllepsis.org`.
+   - App logo: a square 120×120 PNG, at most 1 MB, made from the app icon with
+     `sips -z 120 120 crates/syllepsis-tauri/icons/icon.png --out syllepsis-oauth-logo-120.png`.
+     Google shows it on the consent screen and on the user's myaccount.google.com/connections page.
+     Until it is set and brand verification approves it, both pages show a generic icon.
+     Uploading a logo triggers brand verification, so submit it together with step 5.
    - Data Access: add only `https://www.googleapis.com/auth/drive.file`. Do not add broader Drive scopes.
    - Audience: add the closed-test Google accounts as test users while the app is in testing mode.
 3. **Android OAuth clients (one per signing certificate).** Create them in the same Google Cloud

@@ -273,6 +273,11 @@ select.sv-input { cursor: pointer; text-overflow: ellipsis; }
 .sv-connection-feedback span {
   overflow-wrap: anywhere;
 }
+/* The message wraps; the action button beside it keeps its label on one line. */
+.sv-connection-feedback .sv-btn {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
 
 .sv-badge {
   font-size: var(--font-size-xs);
