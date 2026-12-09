@@ -7,7 +7,7 @@
 An open-source, free, local-first note-taking app for building **books** — large, unified
 knowledge spaces — aiming to organize understanding for large projects. Notes start as rough captures and
 are progressively organized: uncategorized → graph → tree → continuous book. Everything is
-plain markdown on your device, synced to your own cloud (Google Drive, GitHub). LLMs accelerate every step but are fully optional.
+plain markdown on your device, synced to your own cloud (Google Drive or Dropbox; optional git). LLMs accelerate every step but are fully optional.
 
 ## Features
 
@@ -33,8 +33,9 @@ plain markdown on your device, synced to your own cloud (Google Drive, GitHub). 
 - Summarize, expand, rewrite (style-guided), fix grammar, fact-check, and devil's advocate
 - Custom style cards and editable prompts per task allow easy, repeatable formatting of ideas.
 - All LLM operations produce non-destructive proposals — accept or reject individually
-- Routes tasks to local ONNX models (Gemma 4 E2B, EmbeddingGemma 2) or cloud providers
-- Local models are efficient and fully bundled, avoiding the usual hassle of Local LLM deployments
+- Routes tasks to local ONNX models (Gemma 4 E2B, EmbeddingGemma 2) or to cloud providers you configure with your own API key (Anthropic, or any OpenAI-compatible server)
+- On desktop, local models are bundled with the app (or downloaded on first use), avoiding the usual hassle of Local LLM deployments. Android does not include local models yet
+- Cloud AI is opt-in. Local models send nothing; a cloud call sends only the note text you asked about, to the provider you chose
 - Because notes are markdown, they can easily be read and integrated by other AI tools with preexisting, native tools and connectors
 
 **Spatial worlds**
@@ -49,7 +50,8 @@ plain markdown on your device, synced to your own cloud (Google Drive, GitHub). 
 - Conflict management allows editing synced files across multiple devices (or from other apps) without worry
 - Use of loro also allows you to do 'unmanaged' cloud sync. Drop your book into a folder tracked by your builtin cloud provider (ie iCloud) and allow it to sync your notes for you across devices. As long as each device points at the local location of the cloud sync, note sync should work seamlessly.
 - optional git integration allows versioned note releases and rollbacks, while also allowing another sync and sharing option via platforms like GitHub
-- Cloud sync tokens and LLM API tokens are saved securely in your device's keychain/credential manager. However this may mean you are annoyed by prompts to unlock said keychain.
+- On desktop, cloud sync tokens and LLM API keys are saved in your OS keychain/credential manager, which may prompt you to unlock it. On Android they are kept in an encrypted vault backed by the Android Keystore, and Google Drive on Android uses Google's native account authorization.
+- Desktop update checks go to GitHub releases, and model downloads come from Hugging Face. Syllepsis runs no servers of its own; see the [privacy policy](https://syllepsis.org/privacy).
 
 **Privacy and lifecycle**
 - Private, archived, locked, and mark-for-deletion states per note or category

@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+
+  <title>Privacy Policy — Syllepsis</title>
+  <meta name="description" content="Syllepsis privacy policy. The developer collects no data. Your notes stay on your device; cloud sync and cloud AI happen only when you turn them on, using your own accounts and keys." />
+  <link rel="canonical" href="https://syllepsis.org/privacy" />
+
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="Syllepsis" />
+  <meta property="og:title" content="Privacy Policy — Syllepsis" />
+  <meta property="og:url" content="https://syllepsis.org/privacy" />
+
+  <link rel="icon" href="/assets/icon-512.png" type="image/png" sizes="512x512" />
+  <link rel="apple-touch-icon" href="/assets/icon-512.png" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="site-header">
+    <a class="brand" href="/">
+      <img src="/assets/icon-512.png" alt="" width="28" height="28" />
+      <span>Syllepsis</span>
+    </a>
+    <nav class="site-nav" aria-label="Primary">
+      <a href="/#features">Features</a>
+      <a href="/#downloads">Download</a>
+      <a href="/#open-source">Open source</a>
+      <a href="https://github.com/winedarksea/syllepsis-app" rel="noopener">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="legal">
+      <h1>Privacy Policy</h1>
+      <p class="effective-date">Effective date: 2026-12-09</p>
+
+      <p>
+        Syllepsis is a free, open-source, local-first notes app for macOS, Windows, Linux and
+        Android. This policy explains what data the app and this website handle. The short
+        version: <strong>the developer collects nothing.</strong> Syllepsis has no developer
+        servers, no accounts, and no telemetry or analytics.
+      </p>
+
+      <h2>Who we are and how to reach us</h2>
+      <p>
+        Syllepsis is developed by Colin Catlin and published at <strong>syllepsis.org</strong>.
+        Questions about this policy: <a href="mailto:colin@syllepsis.org">colin@syllepsis.org</a>.
+      </p>
+
+      <h2>What stays on your device</h2>
+      <ul>
+        <li><strong>Your notes.</strong> Notes are plain Markdown files in a book folder on your device.</li>
+        <li><strong>Optional PIN lock.</strong> Locked notes are protected by a PIN you choose.</li>
+        <li>
+          <strong>Credentials.</strong> Cloud sync tokens and AI API keys are stored in the
+          Android Keystore-backed encrypted vault on Android, and in the OS keychain on desktop.
+        </li>
+        <li>
+          <strong>On-device AI.</strong> Semantic search and the optional local models run on your
+          device. They send nothing anywhere.
+        </li>
+      </ul>
+
+      <h2>What leaves your device, and only when you turn it on</h2>
+      <p>Nothing leaves your device unless you enable one of the following.</p>
+      <ul>
+        <li>
+          <strong>Sync to your own cloud account.</strong> You can sync to Google Drive or Dropbox.
+          For Google Drive, Syllepsis requests only the <code>drive.file</code> scope, so the app can
+          only see files it created. Synced files stay in your own cloud account, under your control.
+        </li>
+        <li>
+          <strong>Cloud AI, opt-in, with your own API key.</strong> If you add an Anthropic key or
+          the address of an OpenAI-compatible server, and then ask the AI to work on a note, the note
+          text you asked about is sent to that provider. Syllepsis does not send it to us. The
+          provider's own privacy policy and terms apply to what they receive.
+        </li>
+        <li>
+          <strong>Desktop only: update checks and model downloads.</strong> The desktop app checks
+          GitHub releases for new versions, and downloads AI model files from Hugging Face. These
+          requests reveal your IP address to GitHub or Hugging Face, as any download does. They do
+          not include your notes.
+        </li>
+      </ul>
+      <p>
+        Connections to Google, Dropbox, Anthropic, GitHub and Hugging Face use HTTPS. An
+        OpenAI-compatible server is whatever address you enter for it.
+      </p>
+
+      <h2>Google user data</h2>
+      <p>
+        Syllepsis's use and transfer to any other app of information received from Google APIs will
+        adhere to the
+        <a href="https://developers.google.com/terms/api-services-user-data-policy" rel="noopener">Google API Services User Data Policy</a>,
+        including the Limited Use requirements.
+      </p>
+      <p>
+        Google user data obtained through Syllepsis is not used for advertising, is not sold, is not
+        used to train AI models, and is not read by humans. Syllepsis only accesses files it created
+        in your Google Drive, using the <code>drive.file</code> scope.
+      </p>
+
+      <h2>Backups and device transfer</h2>
+      <p>
+        Android backups and device-to-device transfer are disabled for Syllepsis, so the app's
+        local data is not copied to Google's device backup. Your own cloud sync is separate and is
+        under your control.
+      </p>
+
+      <h2>Deleting your data</h2>
+      <ul>
+        <li>
+          <strong>Deleting the app or a book</strong> removes the local data on that device.
+        </li>
+        <li>
+          <strong>Disconnecting a provider</strong> deletes the tokens stored on the device and
+          revokes Syllepsis's Google access. You can also remove the app's access yourself at
+          <a href="https://myaccount.google.com/permissions" rel="noopener">myaccount.google.com/permissions</a>.
+        </li>
+        <li>
+          <strong>Synced files</strong> remain in your own Google Drive or Dropbox account. Delete
+          them there. The developer holds no copy, so there is nothing for us to delete on your behalf.
+        </li>
+      </ul>
+
+      <h2>Children</h2>
+      <p>
+        Syllepsis is not directed at children under 13, and the developer does not knowingly collect
+        personal information from anyone, including children.
+      </p>
+
+      <h2>This website</h2>
+      <p>
+        The syllepsis.org website is static. It sets no cookies, runs no analytics scripts, and loads
+        no third-party scripts. Like any web host, the hosting provider may keep standard server logs.
+      </p>
+
+      <h2>Changes to this policy</h2>
+      <p>
+        When this policy changes, the new version is published on this page with a new effective
+        date. The source is in the project's
+        <a href="https://github.com/winedarksea/syllepsis-app" rel="noopener">GitHub repository</a>.
+      </p>
+
+      <h2>Contact</h2>
+      <p>
+        <a href="mailto:colin@syllepsis.org">colin@syllepsis.org</a>. See also our
+        <a href="/terms">Terms of Use</a>.
+      </p>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <p>
+      <strong>Syllepsis</strong> — local-first notes.
+      <a href="https://github.com/winedarksea/syllepsis-app" rel="noopener">GitHub</a> ·
+      MIT licensed ·
+      <a href="/privacy">Privacy</a> ·
+      <a href="/terms">Terms</a>
+    </p>
+  </footer>
+</body>
+</html>

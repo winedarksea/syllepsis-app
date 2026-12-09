@@ -8,12 +8,13 @@ a release build ships is external: the `ANDROID_*` GitHub secrets and the Play C
 
 ## What's already wired
 
-- **`tauri.android.conf.json`** — overrides `beforeBuildCommand` to skip model prep and ensure
-  an empty `bundled-models` dir exists, so the APK stays small. No model reaches the phone at
-  runtime either: `model_bootstrap.rs` (bundled install + Hugging Face download fallback) is
-  desktop-only, and without `onnx` there is nothing to run a model. Local AI on Android is a
-  later phase (likely ML Kit GenAI for the LLM, possibly a bundled embedder); the RAM gate in
-  `syllepsis-core/src/onnx/device_memory.rs` is already compiled for Android and reported to the UI.
+- **`tauri.android.conf.json`** — overrides `beforeBuildCommand` to only build the frontend (no
+  model staging or archiving) and sets `bundle.resources` to `null` for `bundled-model-archives`,
+  so the APK packages no model files. Local ONNX models are not part of the Android build: the
+  `onnx` feature is excluded, and `model_bootstrap` and `download_builtin_model` are desktop-only.
+  On-device AI is therefore unavailable on Android for now; cloud AI works with the user's own key.
+  Local AI on Android is a later phase (likely ML Kit GenAI for the LLM); the RAM gate in
+  `syllepsis-core/src/onnx/device_memory.rs` is already compiled for Android.
 - **`Cargo.toml` target split** — on `target_os = "android"`, `syllepsis-core` is pulled with
   only the `loro` feature (no `extism`/wasmtime, no `onnx`/ort), and `keyring` (no Android
   backend) is desktop-only.
@@ -36,8 +37,8 @@ a release build ships is external: the `ANDROID_*` GitHub secrets and the Play C
 Because Android drops `extism`, `onnx`, and `keyring`, every `syllepsis-tauri` code path that
 uses them is gated for `target_os = "android"`:
 
-- **`src/secrets.rs`** — `KeyringVaultStore` keeps its name but is backed by an in-process
-  static on Android (credentials are session-only until a real Android backend lands).
+- **`src/secrets.rs`** — `KeyringVaultStore` keeps its name. On Android the vault is an encrypted
+  store backed by the Android Keystore, so cloud tokens and LLM API keys persist across launches.
 - **`src/commands/plugins.rs`** — `PluginRuntime.host` exists only off-Android; all callers go
   through `set_book_root`/`render_code_block` helpers so the gating lives in one file, and the
   two WASM-executing commands return "not supported" errors on Android.

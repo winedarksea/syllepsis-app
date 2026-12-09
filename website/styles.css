@@ -177,6 +177,18 @@ main > section > :is(h2, p),
   border-top: 1px solid var(--border);
 }
 
+/* Legal pages (privacy, terms) and the 404 page. Kept in the stylesheet because the
+   CSP (style-src 'self') blocks inline style attributes. */
+.legal { max-width: 760px; margin: 0 auto; }
+.legal h1 { font-size: clamp(2rem, 4vw, 2.6rem); margin: 0 0 0.5rem; }
+.legal h2 { font-size: 1.3rem; margin: 2.25rem 0 0.6rem; }
+.legal p, .legal li { color: var(--muted); }
+.legal p strong, .legal li strong { color: var(--text); }
+.legal ul { padding-left: 1.25rem; }
+.legal li { margin-bottom: 0.5rem; }
+.legal .effective-date { color: var(--muted); font-size: 0.95rem; margin: 0 0 1.5rem; }
+.hero-centered { display: block; text-align: center; }
+
 /* Responsive */
 @media (max-width: 760px) {
   .hero { grid-template-columns: 1fr; padding-top: 1rem; }

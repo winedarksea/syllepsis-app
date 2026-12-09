@@ -94,18 +94,19 @@
           Every note is plain Markdown in a folder you control. Open them in any editor,
           back them up any way you like, keep them forever. Cloud sync runs through
           <strong>your own accounts</strong> with CRDT conflict handling, so edits from
-          multiple devices merge cleanly. Private by default — nothing is uploaded unless
-          you connect a provider.
+          multiple devices merge cleanly. Private by default — your notes are not uploaded
+          unless you connect a sync provider or turn on cloud AI.
         </p>
       </article>
 
       <!-- 3. On-device AI -->
       <article class="feature">
-        <h2>AI that never leaves your machine</h2>
+        <h2>On-device AI that stays on your machine</h2>
         <p>
           Semantic search and an optional local language model run entirely on-device.
           Ask questions of your notes and find things by meaning, not just keywords —
-          with no data sent to any server, ever.
+          the local models send nothing anywhere. Cloud AI is off unless you add your own
+          API key and choose it.
         </p>
       </article>
 
@@ -166,9 +167,11 @@
     <section id="open-source" class="open-source">
       <h2>Open source, no telemetry</h2>
       <p>
-        Syllepsis is released under the <strong>MIT license</strong>. There are no trackers,
-        no analytics, and no phone-home. Read the code, file an issue, or send a patch on
-        <a href="https://github.com/winedarksea/syllepsis-app" rel="noopener">GitHub</a>.
+        Syllepsis is released under the <strong>MIT license</strong>. There are no trackers
+        and no analytics. The desktop app checks GitHub for updates and downloads AI model
+        files from Hugging Face; sync and cloud AI happen only when you turn them on. Read
+        the <a href="/privacy">privacy policy</a>, read the code, file an issue, or send a
+        patch on <a href="https://github.com/winedarksea/syllepsis-app" rel="noopener">GitHub</a>.
       </p>
     </section>
 
@@ -197,7 +200,11 @@
 
       <details>
         <summary>Does the AI send my notes anywhere?</summary>
-        <p>No. Semantic search and the optional local model run entirely on your device.</p>
+        <p>The on-device AI does not: semantic search and the optional local model run entirely
+          on your device and send nothing. Cloud AI is opt-in. If you add your own API key
+          (Anthropic, or an OpenAI-compatible server you choose) and ask the AI to work on a
+          note, the text you asked about is sent to that provider. Nothing is sent to us. See the
+          <a href="/privacy">privacy policy</a> for the full list.</p>
       </details>
 
       <details>
@@ -213,7 +220,9 @@
     <p>
       <strong>Syllepsis</strong> — local-first notes.
       <a href="https://github.com/winedarksea/syllepsis-app" rel="noopener">GitHub</a> ·
-      MIT licensed
+      MIT licensed ·
+      <a href="/privacy">Privacy</a> ·
+      <a href="/terms">Terms</a>
     </p>
   </footer>
 

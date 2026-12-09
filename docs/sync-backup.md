@@ -42,8 +42,11 @@ Full support needs both sync engines to become metadata-aware plus a cloud clean
 
 Syllepsis uses OAuth authorization-code flow with PKCE. A user only chooses **Authorize**,
 approves access in the provider's browser page, and returns to the app. Access and refresh tokens
-are kept in one OS keychain item on desktop. Android has no keychain backend yet, so its tokens live
-in memory and last only for the app session. Reconnect repeats the same flow if access is revoked.
+are kept in one OS keychain item on desktop, and in the Android Keystore-backed encrypted vault on
+Android, so they persist across launches. Reconnect repeats the same flow if access is revoked.
+Disconnecting a provider deletes its tokens from the device and revokes the app's access at the
+provider (for Google, the app's access is also listed at https://myaccount.google.com/permissions).
+Files already synced stay in the user's own cloud account.
 
 The Syllepsis project must register one public/native OAuth application with each provider. OAuth
 client IDs identify the app and are safe to bundle. Put the registered client IDs in
@@ -69,7 +72,13 @@ The desktop app listens on these loopback callback URIs:
 Provider configuration:
 
 - Google: enable the Google Drive API and create a Desktop app OAuth client. Google desktop
-  clients accept loopback redirects without adding each URI in the console.
+  clients accept loopback redirects without adding each URI in the console. The only Drive scope
+  requested is `https://www.googleapis.com/auth/drive.file`, so the app sees only files it created.
+- Google on Android: a separate Android-type OAuth client, matched by package name
+  (`com.syllepsis.app`) and the signing certificate's SHA-1. Sign-in goes through Google Play
+  services (`AuthorizationClient`), so the APK contains no client secret. The Android client must
+  be in the same Google Cloud project as the desktop client, because `drive.file` grants are per
+  project. The Play Console and per-certificate SHA-1 steps are in [play-release.md](play-release.md).
 - Dropbox: create a scoped app with `files.content.read`, `files.content.write`, and
   `files.metadata.read`, enable PKCE, request offline access, and register the exact callback URI
   above.

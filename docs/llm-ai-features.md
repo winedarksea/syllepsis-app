@@ -178,9 +178,12 @@ LLM work is gated behind the `LlmProvider` seam, with three kinds of provider:
 - **Bring-your-own** — any OpenAI-compatible endpoint (llama.cpp server, Ollama, LM Studio, most
   clouds) via a base URL; Anthropic for Claude.
 
-**Keys** live in the OS keychain and are never written to synced config or markdown — consistent with
+**Keys** live in the OS keychain on desktop, or in the Android Keystore-backed encrypted vault on Android,
+and are never written to synced config or markdown — consistent with
 "no credentials are managed by this app" ([platform-infra.md](platform-infra.md)).
-The desktop shell exposes keychain-backed provider status/save/clear commands that return only
+**Data sent:** on-device models send nothing. A cloud call sends only the note text the user asked the
+AI to work on, and only to the provider the user configured with their own key; nothing goes to the
+developer. The desktop shell exposes keychain-backed provider status/save/clear commands that return only
 configured/not-configured booleans to the UI; secret values are never returned over IPC. The
 OpenAI-compatible route accepts a base URL with no API key, which covers a local llama.cpp server.
 
@@ -192,7 +195,9 @@ lets the user pick a stronger model for a single call.
 where they suffice (proofreading, summarization; OCR via WASM / WebNN).
 
 ## Google / Gemini Integration
-Notes synced to Google Drive (as backup) may automatically surface as Gemini context — no additional integration required.
+Not implemented, and not a data flow Syllepsis relies on. Notes synced to Google Drive are ordinary
+Drive files in the user's own account; Syllepsis sends them to no Gemini or other AI service. Any
+Gemini use of Drive files is governed by the user's own Google account settings, not by the app.
 
 ## Style Cards
 
