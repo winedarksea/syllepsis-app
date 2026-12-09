@@ -15,11 +15,28 @@ Public pages that Google and Play link to:
 Do these in order. Items marked **(blocking)** must be done before the step after them can finish.
 
 1. **Website and mail (blocking).**
-   - Confirm https://syllepsis.org is live and serves `/privacy` and `/terms`.
-   - Verify the `syllepsis.org` domain in Google Search Console. Use the same Google account that owns
-     the Cloud project.
-   - Set up the colin@syllepsis.org mailbox. It is the support contact on the consent screen and in
-     the store listing, so it must be read.
+   - Confirm https://syllepsis.org is live and serves `/privacy` and `/terms`. The site deploys from
+     `website/` through `website.yml` on every push to `main` that touches it (see [release.md](release.md)).
+   - **www redirect.** In Cloudflare DNS add a proxied `CNAME www → syllepsis.org`. Then add a
+     Redirect Rule (Rules > Redirect Rules > "Redirect from WWW to root" template): hostname equals
+     `www.syllepsis.org`, dynamic target `concat("https://syllepsis.org", http.request.uri.path)`,
+     status 301, preserve query string. Check with `curl -sI https://www.syllepsis.org/privacy`. It
+     should return a 301 to `https://syllepsis.org/privacy`.
+   - **Search Console (DNS TXT).** Verify the domain in Google Search Console. Use the same Google
+     account that owns the Cloud project. Add a **Domain** property (not URL-prefix) for
+     `syllepsis.org`. That one property also covers `www`. Search Console shows a
+     `google-site-verification=…` TXT value. Either accept its Cloudflare auto-connect, or add the
+     record yourself: Cloudflare DNS > Add record > Type `TXT`, Name `@`, Content the full value.
+     Check with `dig +short TXT syllepsis.org`, then press **Verify**. Leave the TXT record in place,
+     because Google re-checks it.
+   - **Mailbox (Cloudflare Email Routing).** The colin@syllepsis.org address is the support contact
+     on the consent screen and in the store listing, so someone must read it. In Cloudflare go to
+     Email > Email Routing > Get started. Add a custom address `colin` that forwards to your existing
+     inbox, then confirm the verification mail Cloudflare sends there. Let Cloudflare add its MX and
+     SPF records. Check with `dig +short MX syllepsis.org`, then send a test mail from an outside
+     account. Routing only receives mail. To reply *as* colin@syllepsis.org, add it as a "Send mail
+     as" address in your mail client through an SMTP provider. If you skip that, replies come from
+     your personal address.
 2. **Google Auth Platform: branding and data access.**
    - Branding: app name "Syllepsis", app logo, support email colin@syllepsis.org, home page
      https://syllepsis.org, privacy policy https://syllepsis.org/privacy, terms

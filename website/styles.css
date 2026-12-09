@@ -131,7 +131,7 @@ main > section > :is(h2, p),
 .feature-list strong, .feature p strong { color: var(--text); }
 
 /* Downloads */
-.downloads h2, .open-source h2, .faq h2 { font-size: 2rem; margin: 0 0 0.5rem; }
+.downloads h2, .open-source h2, .data-use h2, .faq h2 { font-size: 2rem; margin: 0 0 0.5rem; }
 .downloads-meta { color: var(--muted); margin-top: 0; }
 .download-grid {
   display: grid;
@@ -152,6 +152,11 @@ main > section > :is(h2, p),
 .download-card .size { color: var(--muted); font-size: 0.85rem; margin-left: 0.35rem; }
 .muted { color: var(--muted); }
 .all-releases { max-width: var(--max); margin: 0 auto; }
+
+/* Google data use */
+.data-use-list { max-width: var(--max); margin: 0 auto 1rem; padding-left: 1.25rem; color: var(--muted); }
+.data-use-list li { margin-bottom: 0.6rem; }
+.data-use-list strong { color: var(--text); }
 
 /* FAQ */
 .faq details {
