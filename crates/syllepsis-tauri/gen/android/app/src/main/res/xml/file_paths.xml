@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Only the dir RustWebChromeClient.createImageFile writes to (getExternalFilesDir(Pictures)).
+     The Tauri template's external-path "." exposed all shared storage. -->
+<paths xmlns:android="http://schemas.android.com/apk/res/android">
+  <external-files-path name="camera_captures" path="Pictures/" />
+</paths>

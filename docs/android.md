@@ -134,10 +134,11 @@ and run `cargo test --test android_manifest_backup`, which guards the manifest e
    device-transfer. `no-backup/` is excluded implicitly.
 4. **`AndroidManifest.xml` — leanback removed.** The `android.software.leanback` feature and the
    `LEANBACK_LAUNCHER` launcher category are deleted. Syllepsis is phone/tablet only.
-5. **`AndroidManifest.xml` — FileProvider removed**, along with `res/xml/file_paths.xml`. Nothing
-   in the app or its Tauri plugins (dialog, fs, opener, biometric) uses a FileProvider, and the
-   `external-path "."` entry exposed all of external storage to any granted URI. Re-add a narrow
-   provider only for a concrete caller.
+5. **`AndroidManifest.xml` — FileProvider narrowed.** Wry's generated `RustWebChromeClient`
+   uses `${applicationId}.fileprovider` for camera captures from `<input type=file>`, so the
+   provider stays. `res/xml/file_paths.xml` now exposes only `external-files-path Pictures/` (where
+   `createImageFile` writes) instead of the template's `external-path "."` (all shared storage)
+   and `cache-path "."`.
 6. **`app/build.gradle.kts` — `minSdk = 31`.** Generated from `bundle.android.minSdkVersion` in
    `tauri.conf.json`; change the config and re-init rather than editing the Gradle file.
 7. **`app/build.gradle.kts` — release signing guard.** A `gradle.taskGraph.whenReady` check fails
@@ -163,6 +164,31 @@ and run `cargo test --test android_manifest_backup`, which guards the manifest e
 
 `cargo tauri icon` also rewrites the desktop and iOS icons under `icons/`. Those are not part of
 this list; revert them with `git checkout -- crates/syllepsis-tauri/icons` after regenerating.
+
+## Native Google Drive authorization (WU0 spike, 2026-12-09)
+
+Verified on the Galaxy A03s (Android 13, Play Services) with a debug-SHA-1 Android OAuth client
+in the same Cloud project as the desktop client. Plugin: `crates/tauri-plugin-syllepsis-android`.
+
+- **Consent:** `AuthorizationClient.authorize(drive.file)` from a Tauri Kotlin plugin works.
+  Silent (`interactive: false`) rejects with `ConsentRequired` and shows no UI. Interactive
+  launches the consent `PendingIntent` through Tauri's own `Plugin.startIntentSenderForResult`;
+  no `MainActivity` change is needed. The Google account must be a test user while the consent
+  screen is in Testing, or consent comes back as a cancel.
+- **Token:** scope is exactly `drive.file`, the audience is the Android client, and the lifetime is about 1 h.
+  It works unchanged as OpenDAL gdrive's `access_token` (write, read, list under `/Syllepsis`).
+- **Cross-client grant:** a file created with the Android token is visible to a desktop-client
+  token for the same account. `drive.file` grants are per Cloud project, not per client, so
+  books sync between desktop and Android.
+- **Revoke:** `RevokeAccessRequest` needs an `Account`, which `AuthorizationResult` doesn't supply
+  without extra identity scopes. Revoke is therefore a POST to `https://oauth2.googleapis.com/revoke` with
+  the current access token (the same code path as desktop), followed by `clearToken`. Play
+  Services caches the access token and keeps returning the dead one after a server-side revoke
+  until `clearToken` runs. After that, a silent authorize correctly returns `ConsentRequired`.
+- **Command names:** Tauri camel-cases mobile command names (`clear_token` reaches the Kotlin
+  `clearToken`).
+- **Clients needed:** one Android OAuth client per signing key (debug, upload, Play App Signing),
+  package `com.syllepsis.app`. The debug-key client exists.
 
 ## Verify
 
