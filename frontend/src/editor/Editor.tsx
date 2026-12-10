@@ -27,6 +27,7 @@ import { $exportNoteMarkdown, noteMarkdownTransformers } from './noteMarkdown';
 import { Toolbar } from './Toolbar';
 import { api } from '../lib/api';
 import { useStore } from '../lib/store';
+import { useWorkspaceNoticeStore } from '../workspaceNoticeStore';
 import { refreshCategoriesIfNoteNamesNewOne } from '../lib/categoryRefreshAfterSave';
 import { EditorHeader } from './EditorHeader';
 import { EditorHeading } from './EditorHeading';
@@ -116,6 +117,10 @@ interface Props {
 export function Editor(props: Props) {
   return <NoteEditor key={props.noteId} {...props} />;
 }
+
+/** Shown when the backend restored the body from an older copy (`NoteDto.body_recovered_from_stale_copy`). */
+const STALE_COPY_RECOVERY_NOTICE =
+  "This note's body was recovered from an older copy because the newest copy could not be read. Check it before editing.";
 
 function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
   const { compact, observeEditorWidth } = useCompactEditorLayout();
@@ -250,6 +255,16 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
   const recordFailedFinalSave = useUnsavedEditRecoveryStore((state) => state.recordFailedFinalSave);
   const discardRecovery = useUnsavedEditRecoveryStore((state) => state.discardRecovery);
 
+  const bookPath = useStore((state) => state.book?.path ?? null);
+  const showWorkspaceNotice = useWorkspaceNoticeStore((state) => state.showWorkspaceNotice);
+  // Called once per fetch of the note, never per render. Saving re-encrypts the body, so the user
+  // must see that a recovered body may be stale before they edit it.
+  const noticeIfBodyRecoveredFromStaleCopy = useCallback((loaded: NoteDto) => {
+    if (loaded.body_recovered_from_stale_copy && bookPath) {
+      showWorkspaceNotice(bookPath, STALE_COPY_RECOVERY_NOTICE);
+    }
+  }, [bookPath, showWorkspaceNotice]);
+
   // Fetches the note (and a table's cells) and shows it, replacing the editor contents. Returns
   // false without touching the editor when `stillWanted` says the result is no longer wanted.
   const loadNoteIntoEditor = useCallback(async (
@@ -289,9 +304,10 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
     setEditModeSearchText(displayedBody);
     setProposalDraftDirty(restoredDraft !== null && restoredDraft !== n.body);
     setMode(modeAfterLoad);
+    noticeIfBodyRecoveredFromStaleCopy(n);
     return true;
-  }, [applyCurrentBody, applyRawText, noteId, recordCellsLoaded, showTableCellsFromDisk,
-    showTableCellsLoadFailure]);
+  }, [applyCurrentBody, applyRawText, noteId, noticeIfBodyRecoveredFromStaleCopy, recordCellsLoaded,
+    showTableCellsFromDisk, showTableCellsLoadFailure]);
 
   useEffect(() => {
     loadNoteIntoEditor(initialMode).catch((e) => setError(String(e)));
@@ -332,7 +348,6 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
 
   // Prev/Next come from the cached book order. A stale order keeps serving (it is almost always
   // still right) while a fresh one is read off the switch path.
-  const bookPath = useStore((state) => state.book?.path ?? null);
   const bookOrder = useBookOrderStore((state) => (state.bookPath === bookPath ? state.order : null));
   const bookOrderFresh = useBookOrderStore((state) => bookOrderIsFresh(state, bookPath));
   const neighbors = useMemo<NoteNeighbors>(
@@ -486,9 +501,10 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
       setEditModeSearchText(displayedBody);
       setProposalDraftDirty(restoredDraft !== null && restoredDraft !== n.body);
       setReloadKey((key) => key + 1);
+      noticeIfBodyRecoveredFromStaleCopy(n);
     }).catch(() => {});
-  }, [applyCurrentBody, applyRawText, pinLockUnlocked, note, noteId, showTableCellsFromDisk,
-    showTableCellsLoadFailure]);
+  }, [applyCurrentBody, applyRawText, pinLockUnlocked, note, noteId, noticeIfBodyRecoveredFromStaleCopy,
+    showTableCellsFromDisk, showTableCellsLoadFailure]);
 
   const titleRef = useRef(title);
   titleRef.current = title;
