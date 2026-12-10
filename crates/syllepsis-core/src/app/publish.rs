@@ -41,7 +41,7 @@ use page_modes::{render_per_chapter, render_per_note, render_single};
 
 #[path = "publish_assets.rs"]
 mod assets;
-pub(crate) use assets::inline_asset_data_uri;
+pub(crate) use assets::{inline_asset_data_uri, show_object_assets_inline};
 
 // The git half of publish exclusion lives with the git commands; re-exported here because the
 // static-site publish and the `.gitignore` block share one withheld set.
@@ -150,6 +150,7 @@ pub fn publish_site(
         .collect();
     removed.extend(withheld);
     sort::bridge_priors_over_removed_notes(&mut public, &removed);
+    assets::show_object_assets_inline(&book.root, &mut public)?;
 
     let categories: Vec<Category> = all_categories
         .into_iter()
@@ -462,3 +463,7 @@ mod tests;
 #[cfg(test)]
 #[path = "publish_tests_assets.rs"]
 mod tests_assets;
+
+#[cfg(test)]
+#[path = "publish_tests_object_assets.rs"]
+mod tests_object_assets;

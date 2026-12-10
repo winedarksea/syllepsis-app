@@ -10,7 +10,9 @@ use std::path::{Path, PathBuf};
 
 use crate::app::image_assets::asset_references_in_body;
 use crate::error::CoreResult;
+use crate::model::{Note, ObjectType};
 use crate::sort::{RenderItem, SplitRender};
+use crate::sync::AssetRegistry;
 
 /// Book folder holding tracked assets; references are `assets/...` relative to the book root.
 const ASSETS_DIRECTORY: &str = "assets";
@@ -59,6 +61,55 @@ pub(super) fn copy_published_assets(
         }
     }
     Ok(result)
+}
+
+/// Put an `![title](assets/...)` line at the top of each Picture and Drawing note's body, so
+/// publish and export show the object itself; the image lives only in `note.asset`. The notes are
+/// in-memory copies already selected by the caller: privacy filtering is not done here. Run before
+/// rendering, so the asset copy and the export inliner pick the reference up like any inline image.
+/// PIN-locked notes render blank and are skipped. A path that would break inline Markdown link
+/// syntax is skipped too; imported assets are always `assets/<ulid>.<ext>`.
+pub(crate) fn show_object_assets_inline(book_root: &Path, notes: &mut [Note]) -> CoreResult<()> {
+    let is_object_with_asset = |note: &Note| {
+        matches!(note.object_type, ObjectType::Picture | ObjectType::Drawing)
+            && note.asset.is_some()
+            && !note.is_pin_locked()
+    };
+    if !notes.iter().any(is_object_with_asset) {
+        return Ok(());
+    }
+    let registry = AssetRegistry::scan(book_root)?;
+    for note in notes.iter_mut().filter(|note| is_object_with_asset(note)) {
+        let Some(asset) = &note.asset else { continue };
+        let Some(relative_path) = registry.resolve(&asset.uuid) else {
+            continue;
+        };
+        if relative_path.contains(|c: char| c.is_whitespace() || "()<>".contains(c)) {
+            continue;
+        }
+        let image_line = format!("![{}]({relative_path})", markdown_alt_text(&note.title));
+        // The summary stands in for an empty body when rendered; keep it under the image.
+        let shown_text = if note.body.trim().is_empty() {
+            &note.summary
+        } else {
+            &note.body
+        };
+        note.body = if shown_text.trim().is_empty() {
+            image_line
+        } else {
+            format!("{image_line}\n\n{shown_text}")
+        };
+    }
+    Ok(())
+}
+
+/// `title` made safe as Markdown image alt text: brackets, backslashes and line breaks removed.
+fn markdown_alt_text(title: &str) -> String {
+    title
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .filter(|c| !matches!(c, '[' | ']' | '\\'))
+        .collect()
 }
 
 /// `image_source` as a self-contained `data:` URI when it is a book-relative `assets/...` path to a

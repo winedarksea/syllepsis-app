@@ -152,6 +152,12 @@ pub fn note_matches_visibility(note: &Note, visibility: NoteVisibility) -> bool 
 /// (`hide_tagged_notes`) are left out like note-level hidden ones; this also drops them from the
 /// markdown/HTML exports built on it.
 pub fn book_view(book: &Book) -> CoreResult<Vec<RenderItem>> {
+    let (notes, categories) = book_view_notes_and_categories(book)?;
+    Ok(sort::render(notes, categories, &book.config.book_render))
+}
+
+/// The notes and categories [`book_view`] renders, with priors bridged over left-out notes.
+fn book_view_notes_and_categories(book: &Book) -> CoreResult<(Vec<Note>, Vec<Category>)> {
     let category_privacy = category_privacy_flags(book)?;
     let (mut notes, removed): (Vec<Note>, Vec<Note>) = book
         .store
@@ -161,12 +167,16 @@ pub fn book_view(book: &Book) -> CoreResult<Vec<RenderItem>> {
     // Successors of a hidden/archived/trashed mid-chain note keep their place in the book.
     sort::bridge_priors_over_removed_notes(&mut notes, &removed);
     let categories = book.store.categories()?;
-    Ok(sort::render(notes, categories, &book.config.book_render))
+    Ok((notes, categories))
 }
 
-/// Export the book view as a single linear markdown manuscript.
+/// Export the book view as a single linear markdown manuscript. Picture and Drawing notes show
+/// their image (the in-app Book View does not resolve `assets/` paths, so it is left without).
 pub fn export_markdown(book: &Book) -> CoreResult<String> {
-    Ok(sort::to_markdown(&book_view(book)?))
+    let (mut notes, categories) = book_view_notes_and_categories(book)?;
+    crate::app::publish::show_object_assets_inline(&book.root, &mut notes)?;
+    let view = sort::render(notes, categories, &book.config.book_render);
+    Ok(sort::to_markdown(&view))
 }
 
 /// Export the book view as an HTML document, routing plugin-claimed code blocks through
