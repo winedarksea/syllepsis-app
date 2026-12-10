@@ -105,5 +105,8 @@ fn purging_a_trashed_table_note_removes_its_csv_companion() {
     let outcome = purge_expired(&book, Utc::now() + Duration::days(400)).unwrap();
 
     assert_eq!(outcome.purged, vec![table.id.clone()]);
-    assert!(!csv_path.exists(), "the CSV companion is purged with its note");
+    assert!(
+        !csv_path.exists(),
+        "the CSV companion is purged with its note"
+    );
 }

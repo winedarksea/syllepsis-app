@@ -29,7 +29,7 @@ mod tests_render_attrs_code;
 
 pub use render::{
     build_export_html, push_html_for_publish, push_html_with_plugins, render_site,
-    render_site_with_plugins, LinkRewriteContext,
+    render_site_with_plugins, InlineImageSource, LinkRewriteContext,
 };
 pub(crate) use render::{escape_html, STYLE};
 

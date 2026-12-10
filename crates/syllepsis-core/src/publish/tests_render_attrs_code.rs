@@ -45,7 +45,7 @@ fn heading_attribute_blocks_never_reach_the_standalone_site_or_export() {
     let site = render_site("T", "## Hi {onclick=alert(1)}");
     assert!(!site.contains(" onclick="), "got: {site}");
     // The export parser has no heading-attribute extension: the block stays visible text.
-    let export = build_export_html("T", "## Hi {onclick=alert(1)}", &|_, _| None);
+    let export = build_export_html("T", "## Hi {onclick=alert(1)}", &|_, _| None, &|_| None);
     assert!(!export.contains(" onclick="), "got: {export}");
 }
 

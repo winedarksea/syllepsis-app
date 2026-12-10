@@ -12,6 +12,7 @@ mod category_cleanup_safety;
 mod category_hidden_views;
 mod clean_save_noop;
 mod code_region_tags;
+mod export_html_assets;
 mod merge_follow_through;
 mod merge_fork_split;
 mod merge_split_correctness;

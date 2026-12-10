@@ -72,7 +72,12 @@ fn anchor_lookalike_with_extra_attributes_is_escaped() {
 
 #[test]
 fn export_escapes_raw_html() {
-    let html = build_export_html("T", "<iframe src=\"https://evil\"></iframe>", &|_, _| None);
+    let html = build_export_html(
+        "T",
+        "<iframe src=\"https://evil\"></iframe>",
+        &|_, _| None,
+        &|_| None,
+    );
     assert!(!html.contains("<iframe"), "got: {html}");
 }
 

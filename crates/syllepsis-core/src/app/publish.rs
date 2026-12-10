@@ -41,6 +41,7 @@ use page_modes::{render_per_chapter, render_per_note, render_single};
 
 #[path = "publish_assets.rs"]
 mod assets;
+pub(crate) use assets::inline_asset_data_uri;
 
 // The git half of publish exclusion lives with the git commands; re-exported here because the
 // static-site publish and the `.gitignore` block share one withheld set.

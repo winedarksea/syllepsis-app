@@ -13,6 +13,10 @@ use super::render_safety::{
 use super::UNPUBLISHED_NOTE_LINK_PLACEHOLDER;
 use crate::config::PageMode;
 
+/// Maps an image source (e.g. `assets/x.png`) to a self-contained replacement such as a `data:`
+/// URI, or `None` to keep the source as written.
+pub type InlineImageSource<'a> = &'a dyn Fn(&str) -> Option<String>;
+
 /// Render the book view (already linearized to markdown) as a single self-contained, read-only
 /// HTML page. Styling is inlined so the published file needs no external assets.
 pub fn render_site(title: &str, body_markdown: &str) -> String {
@@ -34,6 +38,7 @@ pub fn render_site_with_plugins(
         Options::all(),
         render_code_block,
         None,
+        None,
         MarkdownRenderPolicy::STANDALONE_EXPORT,
     );
     let escaped_title = escape_html(title);
@@ -53,6 +58,7 @@ pub fn build_export_html(
     title: &str,
     body_markdown: &str,
     render_code_block: &dyn Fn(&str, &str) -> Option<String>,
+    inline_image_source: InlineImageSource,
 ) -> String {
     let mut body_html = String::new();
     let mut opts = Options::empty();
@@ -64,6 +70,7 @@ pub fn build_export_html(
         opts,
         render_code_block,
         None,
+        Some(inline_image_source),
         MarkdownRenderPolicy::STANDALONE_EXPORT,
     );
     let escaped_title = escape_html(title);
@@ -96,6 +103,7 @@ pub fn push_html_with_plugins<'a>(
         markdown,
         options,
         render_code_block,
+        None,
         None,
         MarkdownRenderPolicy::IN_APP_PREVIEW,
     );
@@ -158,6 +166,7 @@ pub fn push_html_for_publish<'a>(
         options,
         render_code_block,
         link_ctx,
+        None,
         policy,
     );
 }
@@ -179,6 +188,7 @@ pub(super) fn push_html_with_policy<'a>(
     options: Options,
     render_code_block: &dyn Fn(&str, &str) -> Option<String>,
     link_ctx: Option<&LinkRewriteContext>,
+    inline_image_source: Option<InlineImageSource>,
     policy: MarkdownRenderPolicy,
 ) {
     let mut source_events: Vec<Event<'a>> = Parser::new_ext(markdown, options).collect();
@@ -353,10 +363,15 @@ pub(super) fn push_html_with_policy<'a>(
                 title,
                 id,
             }) => {
+                // Inlining happens after the source check: a rewritten `data:` URI would not pass it.
                 if is_allowed_image_source(&dest_url) {
-                    let dest_url = match link_ctx {
-                        Some(ctx) => ctx.rebase_asset(dest_url),
-                        None => dest_url,
+                    let dest_url = match (inline_image_source, link_ctx) {
+                        (Some(inline), _) => match inline(&dest_url) {
+                            Some(data_uri) => data_uri.into(),
+                            None => dest_url,
+                        },
+                        (None, Some(ctx)) => ctx.rebase_asset(dest_url),
+                        (None, None) => dest_url,
                     };
                     events.push(Event::Start(Tag::Image {
                         link_type,

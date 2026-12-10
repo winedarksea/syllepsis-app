@@ -171,16 +171,20 @@ pub fn export_markdown(book: &Book) -> CoreResult<String> {
 
 /// Export the book view as an HTML document, routing plugin-claimed code blocks through
 /// `render_code_block`. Pass `&|_, _| None` for a plain export with no plugin rendering.
+/// `assets/...` images are inlined as `data:` URIs so the single saved file shows them.
 pub fn export_html(
     book: &Book,
     render_code_block: &dyn Fn(&str, &str) -> Option<String>,
 ) -> CoreResult<String> {
     let markdown = export_markdown(book)?;
     let cleaned = dialect::strip_comments(&markdown);
+    let inline_asset_image =
+        |image_source: &str| crate::app::publish::inline_asset_data_uri(&book.root, image_source);
     Ok(crate::publish::build_export_html(
         &book.metadata.name,
         &cleaned,
         render_code_block,
+        &inline_asset_image,
     ))
 }
 

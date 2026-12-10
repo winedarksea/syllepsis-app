@@ -383,6 +383,11 @@ fn rollback_import(book: &Book, relative_path: &str) {
     let _ = std::fs::remove_file(sidecar_path);
 }
 
+/// Media type of a supported image file, sniffed from its bytes rather than its extension.
+pub(crate) fn image_media_type(path: &Path) -> CoreResult<&'static str> {
+    Ok(inspect_image(path)?.media_type)
+}
+
 fn inspect_image(path: &Path) -> CoreResult<InspectedImage> {
     let bytes = std::fs::read(path)?;
     if crate::embeddings::image_input::is_svg_bytes(&bytes) {

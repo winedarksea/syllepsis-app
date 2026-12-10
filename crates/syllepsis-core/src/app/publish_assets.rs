@@ -61,6 +61,25 @@ pub(super) fn copy_published_assets(
     Ok(result)
 }
 
+/// `image_source` as a self-contained `data:` URI when it is a book-relative `assets/...` path to a
+/// supported image inside the book's `assets/` folder; `None` otherwise (the caller keeps the
+/// reference as written). Used by the single-file HTML export, which has no folder beside it.
+pub(crate) fn inline_asset_data_uri(book_root: &Path, image_source: &str) -> Option<String> {
+    if !image_source.starts_with(&format!("{ASSETS_DIRECTORY}/")) {
+        return None;
+    }
+    let lexically_contained = crate::sync::contained_join(book_root, image_source)?;
+    let canonical_assets_directory = book_root.join(ASSETS_DIRECTORY).canonicalize().ok()?;
+    let source = contained_regular_file(&lexically_contained, &canonical_assets_directory)?;
+    let media_type = crate::app::image_assets::image_media_type(&source).ok()?;
+    let bytes = std::fs::read(&source).ok()?;
+    use base64::Engine as _;
+    Some(format!(
+        "data:{media_type};base64,{}",
+        base64::engine::general_purpose::STANDARD.encode(bytes)
+    ))
+}
+
 /// The canonical path of `path` if it is a regular file inside `canonical_assets_directory`. The
 /// reference is lexically contained already, but a symlinked file or directory under `assets/`
 /// could still lead outside the book, and that file must never reach the public site.

@@ -200,6 +200,7 @@ fn soft_breaks_stay_plain_newlines_when_policy_disables_them() {
         Options::empty(),
         &|_, _| None,
         None,
+        None,
         policy,
     );
     assert!(html.contains("a\nb"), "got: {html}");
