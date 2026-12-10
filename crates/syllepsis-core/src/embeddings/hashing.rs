@@ -8,8 +8,6 @@
 //! instantly, and gives the search and diagnostics layers something real and reproducible to
 //! rank against until the ONNX model lands behind the same [`EmbeddingProvider`] trait.
 
-use std::hash::{Hash, Hasher};
-
 use crate::config::ImageEmbeddingConfig;
 use crate::embeddings::image_input::ImageInput;
 use crate::embeddings::provider::{EmbeddingProvider, ImageEmbeddingOutcome, ProviderInfo};
@@ -32,13 +30,18 @@ impl HashingEmbedder {
     }
 }
 
-/// Stable hash of a token. `DefaultHasher` (SipHash) is deterministic across runs of the same
-/// build, which is all the provider contract requires.
+/// Stable hash of a token: the first 8 bytes of SHA-256 over `salt` then the token's bytes.
+/// `DefaultHasher` makes no promise across Rust versions, so its vectors (and test results built
+/// on them) could change with a toolchain bump; SHA-256 never does.
 fn token_hash(token: &str, salt: u8) -> u64 {
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    salt.hash(&mut hasher);
-    token.hash(&mut hasher);
-    hasher.finish()
+    use sha2::{Digest, Sha256};
+    let digest = Sha256::new()
+        .chain_update([salt])
+        .chain_update(token.as_bytes())
+        .finalize();
+    let mut first_eight_bytes = [0u8; 8];
+    first_eight_bytes.copy_from_slice(&digest[..8]);
+    u64::from_le_bytes(first_eight_bytes)
 }
 
 impl EmbeddingProvider for HashingEmbedder {
