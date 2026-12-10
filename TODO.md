@@ -354,6 +354,10 @@ Still open:
   Statistics tabs scroll sideways, which is intended.
 - [ ] **On-device AI:** ONNX stays off on Android. The ML Kit (Gemini Nano) direction is
   undecided.
+- [ ] **Verify the memory-trim hook on the A03s** (commit 27988ae). Background the app, run
+  `adb shell am send-trim-memory com.syllepsis.app BACKGROUND`, and check logcat for "memory trim:
+  released search and graph caches". Then reopen the app and search to confirm the cache rebuilds.
+  Also check the Play vitals P90 memory and the DEX size in App bundle explorer once data exists.
 - [ ] **Policy note:** the Gemma 4 E2B memory floor (5,120 MB) also hides the local LLM on
   desktops with less than 5 GB of RAM.
 - [ ] Imported pictures are titled "Picked image" on Android: reading the real file name
