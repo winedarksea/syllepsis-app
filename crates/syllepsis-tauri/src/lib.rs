@@ -1,6 +1,8 @@
 //! Tauri app library: registers state, plugins, and all IPC commands.
 
 #[cfg(target_os = "android")]
+mod android_memory_trim;
+#[cfg(target_os = "android")]
 mod android_secure_vault_backend;
 pub mod book_lock;
 pub mod book_lock_timing;
@@ -139,6 +141,8 @@ pub fn run() {
             // Before anything that might read secrets (managed auto-sync below).
             #[cfg(target_os = "android")]
             android_secure_vault_backend::install_and_warm_android_secure_vault(app.handle());
+            #[cfg(target_os = "android")]
+            android_memory_trim::install_memory_trim_handle(app.handle());
             // Before managed auto-sync below resolves Google Drive credentials.
             #[cfg(target_os = "android")]
             commands::sync::install_native_google_drive_authorization(app.handle());

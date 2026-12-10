@@ -464,7 +464,7 @@ export function DrawingEditor({ note, markDirty, getSvgRef, onSaved }: Props) {
       <div className="editor-image-object">
         <div className="editor-image-preview">
           {viewOnlyImage ? (
-            <img src={viewOnlyImage} alt={note.title || note.asset?.original_filename || 'Imported drawing'} />
+            <img src={viewOnlyImage} alt={note.title || note.asset?.original_filename || 'Imported drawing'} loading="lazy" decoding="async" />
           ) : (
             <div className="editor-image-missing">Image asset is missing.</div>
           )}

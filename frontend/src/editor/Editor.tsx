@@ -1543,7 +1543,7 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
             <div className="editor-image-object">
               <div className="editor-image-preview">
                 {imageData ? (
-                  <img src={imageData} alt={title || note.asset?.original_filename || 'Imported image'} />
+                  <img src={imageData} alt={title || note.asset?.original_filename || 'Imported image'} loading="lazy" decoding="async" />
                 ) : (
                   <div className="editor-image-missing">Image asset is missing.</div>
                 )}

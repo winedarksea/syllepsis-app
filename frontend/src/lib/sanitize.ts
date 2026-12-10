@@ -22,6 +22,16 @@ const NOTE_LINK_URI_PATTERN =
 
 const NOTE_CONFIG: Config = { ...SHARED_CONFIG, ALLOWED_URI_REGEXP: NOTE_LINK_URI_PATTERN };
 
+// Markdown and plugin HTML is injected as a string, so inline images cannot be tagged at the JSX
+// call site. Setting these after attribute sanitization keeps them out of the allowlist decision;
+// the hook only adds loading hints, so it cannot widen what DOMPurify lets through.
+DOMPurify.addHook('afterSanitizeAttributes', (element) => {
+  if (element.nodeName === 'IMG') {
+    element.setAttribute('loading', 'lazy');
+    element.setAttribute('decoding', 'async');
+  }
+});
+
 /** Sanitize the backend's rendered note HTML. Keeps `syllepsis:` note links, which the read-mode
  * click router opens in-app. */
 export function sanitizeNoteHtml(dirty: string): string {

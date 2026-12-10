@@ -260,7 +260,7 @@ function CreateWorldDialog({ onCancel, onCreated }: {
         </button>
         {selectedImage?.asset && (
           <div className="wv-create-preview">
-            {preview && <img src={preview} alt="" />}
+            {preview && <img src={preview} alt="" loading="lazy" decoding="async" />}
             <span>{selectedImage.asset.intrinsic_dimensions[0]} × {selectedImage.asset.intrinsic_dimensions[1]}</span>
           </div>
         )}
