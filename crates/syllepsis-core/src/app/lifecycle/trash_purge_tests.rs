@@ -91,3 +91,19 @@ fn valid_deletion_delay_reports_no_rejection_and_purges_the_sync_trash() {
     assert_eq!(outcome.deletion_delay_rejected, None);
     assert!(!sync_trash_entry.exists());
 }
+
+#[test]
+fn purging_a_trashed_table_note_removes_its_csv_companion() {
+    let dir = tempfile::tempdir().unwrap();
+    let book = Book::create(dir.path().join("book"), "Test").unwrap();
+    let table = create_note(&book, ObjectType::Table, "data", None).unwrap();
+    let table_id = crate::id::NoteId::parse(&table.id).unwrap();
+    let csv_path = layout::table_companion_csv_path(&book.root, &table_id);
+    assert!(csv_path.exists(), "a table note is created with its CSV");
+    request_deletion(&book, &table.id).unwrap();
+
+    let outcome = purge_expired(&book, Utc::now() + Duration::days(400)).unwrap();
+
+    assert_eq!(outcome.purged, vec![table.id.clone()]);
+    assert!(!csv_path.exists(), "the CSV companion is purged with its note");
+}

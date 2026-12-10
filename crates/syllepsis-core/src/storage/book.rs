@@ -407,12 +407,14 @@ impl Book {
         Ok(forked)
     }
 
-    /// Permanently remove a note and forget its identity. Also removes the note's CRDT sidecar
-    /// (Phase 4) so a deletion does not leave an orphaned `_crdt/{ulid}.crdt` behind for sync.
+    /// Permanently remove a note and forget its identity. Also removes the note's CRDT and
+    /// embedding sidecars and a Table note's `{id}.csv` companion, so a deletion leaves no orphan
+    /// behind. A missing file is fine: most notes have no CSV.
     pub fn delete_note(&self, id: &NoteId) -> CoreResult<()> {
         self.store.delete_note(id)?;
         let _ = std::fs::remove_file(layout::crdt_sidecar_path(&self.root, id));
         let _ = std::fs::remove_file(layout::embedding_sidecar_path(&self.root, id));
+        let _ = std::fs::remove_file(layout::table_companion_csv_path(&self.root, id));
         self.registry.lock().expect("registry poisoned").remove(id);
         Ok(())
     }
