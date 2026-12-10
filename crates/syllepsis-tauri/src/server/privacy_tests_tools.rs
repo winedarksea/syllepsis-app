@@ -232,3 +232,12 @@ fn unsorted_notes_serve_only_searchable_notes_on_both_surfaces() {
         "MCP unsorted_notes",
     );
 }
+
+#[test]
+fn duplicate_pairs_with_no_book_open_is_a_409_not_a_500() {
+    let state = AppState::new();
+    let outcome = duplicate_pairs_without_holding_lock(&state, 10);
+    assert_eq!(outcome, Err(ApiToolFailure::NoBookOpen));
+    let (status, _) = response_status_and_body(semantic_tool_response(outcome));
+    assert_eq!(status, StatusCode::CONFLICT);
+}

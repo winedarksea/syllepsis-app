@@ -13,7 +13,7 @@ use syllepsis_core::search::{
 };
 use syllepsis_core::storage::{Book, NoteStore};
 
-use crate::book_lock::{lock_book, with_book, with_book_on_worker};
+use crate::book_lock::{lock_book, with_book, with_book_on_worker, OffLockQueryError};
 use crate::state::{models_root_from_app_data, AppState};
 
 /// A note stub from another book — title + id, enough to build a cross-book link.
@@ -87,7 +87,7 @@ pub async fn embedding_diagnostics(
 ) -> Result<EmbeddingDiagnostics, String> {
     use tauri::Manager;
     tauri::async_runtime::spawn_blocking(move || {
-        embedding_diagnostics_off_lock(&app_handle.state::<AppState>())
+        embedding_diagnostics_off_lock(&app_handle.state::<AppState>()).map_err(String::from)
     })
     .await
     .map_err(|error| format!("diagnostics worker failed: {error}"))?
@@ -113,26 +113,28 @@ pub async fn overlap_candidates(
 /// book is still open, and every listed note is still in the (privacy-gated) corpus.
 pub(crate) fn embedding_diagnostics_off_lock(
     state: &AppState,
-) -> Result<EmbeddingDiagnostics, String> {
-    let (book_root, job) = with_book!(state, book, {
+) -> Result<EmbeddingDiagnostics, OffLockQueryError> {
+    let (book_root, job) = {
+        let guard = lock_book(&state.book);
+        let book = guard.as_ref().ok_or(OffLockQueryError::NoBookOpen)?;
         let job = state
             .search_cache
             .prepare_embedding_diagnostics(book)
-            .map_err(|e| e.to_string())?;
-        Ok((book.root.clone(), job))
-    })?;
+            .map_err(OffLockQueryError::failed)?;
+        (book.root.clone(), job)
+    };
     let mut diagnostics = state.search_cache.finish_embedding_diagnostics(job);
-    with_book!(state, book, {
-        if book.root != book_root {
-            return Err("the open book changed while the diagnostics were running".to_string());
-        }
-        let membership = state
-            .search_cache
-            .current_corpus_membership(book)
-            .map_err(|e| e.to_string())?;
-        membership.retain_in_diagnostics(&mut diagnostics);
-        Ok(diagnostics)
-    })
+    let guard = lock_book(&state.book);
+    let book = guard.as_ref().ok_or(OffLockQueryError::NoBookOpen)?;
+    if book.root != book_root {
+        return Err(OffLockQueryError::BookChanged);
+    }
+    let membership = state
+        .search_cache
+        .current_corpus_membership(book)
+        .map_err(OffLockQueryError::failed)?;
+    membership.retain_in_diagnostics(&mut diagnostics);
+    Ok(diagnostics)
 }
 
 pub(crate) fn overlap_candidates_off_lock(

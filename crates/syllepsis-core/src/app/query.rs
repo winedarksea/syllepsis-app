@@ -195,15 +195,29 @@ pub(crate) fn resolve_served_note(
             tracing::warn!(reason = %crate::log_redaction::loggable(&reason), "resolve_served_note: invalid redirect chain");
             return Ok(None);
         }
+        Err(error) if is_unparseable_note_error(&error) => return Ok(None),
         Err(error) => return Err(error),
     };
-    let Some(note) = book.store.read_note_if_exists(&note_id)? else {
-        return Ok(None);
+    let note = match book.store.read_note_if_exists(&note_id) {
+        Ok(Some(note)) => note,
+        Ok(None) => return Ok(None),
+        Err(error) if is_unparseable_note_error(&error) => return Ok(None),
+        Err(error) => return Err(error),
     };
     if !category_privacy.note_is_searchable_by_default(&note) {
         return Ok(None);
     }
     Ok(Some((note, category_privacy)))
+}
+
+/// A note file that no longer parses answers like a missing note: it cannot be served, and a 500
+/// would only tell the client the id exists. The message can quote the file, so it is not logged.
+fn is_unparseable_note_error(error: &CoreError) -> bool {
+    let unparseable = matches!(error, CoreError::Parse { .. } | CoreError::Yaml(_));
+    if unparseable {
+        tracing::warn!("resolve_served_note: a note file could not be parsed");
+    }
+    unparseable
 }
 
 /// The `n` newest served notes of the unsorted queue (no prior). Unlike the in-app queue

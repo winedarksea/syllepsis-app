@@ -19,6 +19,41 @@ use crate::state::AppState;
 /// Error returned by book-scoped commands when no book is open.
 pub(crate) const NO_BOOK_OPEN_MESSAGE: &str = "no book is open";
 
+/// Why an off-lock query (prepare under the book lock, scan unlocked, re-check under the lock)
+/// failed. Typed so API callers can answer "no book" and "book changed" with their own status
+/// instead of matching message strings; Tauri commands just use the message.
+#[derive(Debug, PartialEq)]
+pub(crate) enum OffLockQueryError {
+    NoBookOpen,
+    /// Another book was opened while the unlocked part ran; its results must not be returned.
+    BookChanged,
+    Failed(String),
+}
+
+impl OffLockQueryError {
+    pub(crate) fn failed(error: impl std::fmt::Display) -> Self {
+        OffLockQueryError::Failed(error.to_string())
+    }
+}
+
+impl std::fmt::Display for OffLockQueryError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            OffLockQueryError::NoBookOpen => formatter.write_str(NO_BOOK_OPEN_MESSAGE),
+            OffLockQueryError::BookChanged => {
+                formatter.write_str("the open book changed while the query was running")
+            }
+            OffLockQueryError::Failed(message) => formatter.write_str(message),
+        }
+    }
+}
+
+impl From<OffLockQueryError> for String {
+    fn from(error: OffLockQueryError) -> String {
+        error.to_string()
+    }
+}
+
 /// The open-book mutex guard plus a timer for how long the caller waited and held the lock.
 ///
 /// Derefs to the `Option<Book>` it protects, so call sites use it like the bare guard. Fields drop

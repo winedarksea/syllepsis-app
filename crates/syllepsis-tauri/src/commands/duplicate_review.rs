@@ -9,7 +9,7 @@ use syllepsis_core::app::duplicate_review::{self as app, DuplicateReviewPair};
 use syllepsis_core::id::NoteId;
 use syllepsis_core::storage::NoteStore;
 
-use crate::book_lock::with_book;
+use crate::book_lock::{lock_book, with_book, OffLockQueryError};
 use crate::commands::search::embedding_diagnostics_off_lock;
 use crate::state::{AppState, CacheScope};
 
@@ -21,7 +21,7 @@ pub async fn duplicate_review_queue(
 ) -> Result<Vec<DuplicateReviewPair>, String> {
     use tauri::Manager;
     tauri::async_runtime::spawn_blocking(move || {
-        duplicate_review_queue_off_lock(&app_handle.state::<AppState>())
+        duplicate_review_queue_off_lock(&app_handle.state::<AppState>()).map_err(String::from)
     })
     .await
     .map_err(|error| format!("review queue worker failed: {error}"))?
@@ -29,20 +29,23 @@ pub async fn duplicate_review_queue(
 
 pub(crate) fn duplicate_review_queue_off_lock(
     state: &AppState,
-) -> Result<Vec<DuplicateReviewPair>, String> {
-    let book_root = with_book!(state, book, { Ok(book.root.clone()) })?;
+) -> Result<Vec<DuplicateReviewPair>, OffLockQueryError> {
+    let book_root = lock_book(&state.book)
+        .as_ref()
+        .map(|book| book.root.clone())
+        .ok_or(OffLockQueryError::NoBookOpen)?;
     let diagnostics = embedding_diagnostics_off_lock(state)?;
-    with_book!(state, book, {
-        if book.root != book_root {
-            return Err("the open book changed while the review queue was built".to_string());
-        }
-        let positions = state
-            .search_cache
-            .book_positions(book)
-            .map_err(|e| e.to_string())?;
-        app::duplicate_review_queue(book, &positions, diagnostics.duplicates)
-            .map_err(|e| e.to_string())
-    })
+    let guard = lock_book(&state.book);
+    let book = guard.as_ref().ok_or(OffLockQueryError::NoBookOpen)?;
+    if book.root != book_root {
+        return Err(OffLockQueryError::BookChanged);
+    }
+    let positions = state
+        .search_cache
+        .book_positions(book)
+        .map_err(OffLockQueryError::failed)?;
+    app::duplicate_review_queue(book, &positions, diagnostics.duplicates)
+        .map_err(OffLockQueryError::failed)
 }
 
 /// Keep the pair out of the queue until either note's text changes (a synced dismissal file).

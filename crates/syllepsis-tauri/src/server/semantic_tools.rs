@@ -12,7 +12,7 @@ use syllepsis_core::app::query_semantic::{
     served_related_notes, ApiDuplicatePair, ApiOverlapMatch, ApiRelatedNote,
 };
 
-use crate::book_lock::lock_book;
+use crate::book_lock::{lock_book, OffLockQueryError};
 use crate::commands::duplicate_review::duplicate_review_queue_off_lock;
 use crate::state::AppState;
 
@@ -93,9 +93,10 @@ pub(crate) fn duplicate_pairs_without_holding_lock(
     state: &AppState,
     n: usize,
 ) -> Result<Vec<ApiDuplicatePair>, ApiToolFailure> {
-    if lock_book(&state.book).is_none() {
-        return Err(ApiToolFailure::NoBookOpen);
-    }
-    let queue = duplicate_review_queue_off_lock(state).map_err(ApiToolFailure::Internal)?;
+    let queue = duplicate_review_queue_off_lock(state).map_err(|error| match error {
+        OffLockQueryError::NoBookOpen => ApiToolFailure::NoBookOpen,
+        OffLockQueryError::BookChanged => ApiToolFailure::BookChangedDuringQuery,
+        OffLockQueryError::Failed(message) => ApiToolFailure::Internal(message),
+    })?;
     Ok(api_duplicate_pairs(queue, n))
 }

@@ -157,6 +157,21 @@ fn rest_note_by_id_returns_the_missing_note_404_for_gated_notes() {
     }
 }
 
+#[test]
+fn rest_note_by_id_answers_an_unparseable_note_file_with_the_missing_note_404() {
+    let fixture = gated_book();
+    let note_path = fixture.book.root.join(format!("{}.md", fixture.served_id));
+    assert!(note_path.is_file());
+    std::fs::write(&note_path, "---\nid: [unclosed\n---\nbody\n").unwrap();
+
+    let missing_id = syllepsis_core::NoteId::generate("note", "missing");
+    let missing = response_status_and_body(note_response(&fixture.book, missing_id.as_str()));
+    assert_eq!(
+        response_status_and_body(note_response(&fixture.book, &fixture.served_id)),
+        missing
+    );
+}
+
 // ── MCP tools ─────────────────────────────────────────────────────────────────
 
 fn mcp_tool_payload(book: &Book, tool: &str, args: Value) -> Value {
