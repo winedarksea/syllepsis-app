@@ -54,7 +54,7 @@ pub fn duplicate_review_queue(
     duplicates: Vec<DuplicatePair>,
 ) -> CoreResult<Vec<DuplicateReviewPair>> {
     let category_privacy = category_privacy_flags(book)?;
-    let publish_withheld = publish_withheld_set(book)?;
+    let publish_withheld = publish_withheld_set(book, "review duplicates")?;
     let dismissals = dismissals::read_all_dismissals(book)?;
     let mut reviewable_notes: HashMap<String, Option<Note>> = HashMap::new();
     let mut queue = Vec::new();

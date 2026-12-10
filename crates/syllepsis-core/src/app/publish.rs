@@ -114,7 +114,7 @@ pub fn publish_site(
     render_code_block: &dyn Fn(&str, &str) -> Option<String>,
 ) -> CoreResult<PublishReport> {
     let all_notes = book.store.read_all_notes()?;
-    let all_categories = categories_refusing_unreadable_files(book)?;
+    let all_categories = categories_refusing_unreadable_files(book, "publish")?;
     // Links to a merged (trashed or purged) source follow it to its merge target's page, when
     // that target is itself published.
     let mut link_map = LinkMap::new();
@@ -427,24 +427,30 @@ fn cleanup_stale_files(
 
 /// The notes and categories a publish withholds (and a git publish must exclude), computed
 /// transitively over category parents and section containment; see [`publish::withheld`].
-pub fn publish_withheld_set(book: &Book) -> CoreResult<publish::withheld::PublishWithheldSet> {
+pub fn publish_withheld_set(
+    book: &Book,
+    operation: &str,
+) -> CoreResult<publish::withheld::PublishWithheldSet> {
     Ok(publish::withheld::compute_publish_withheld_set(
         &book.store.read_all_notes()?,
-        &categories_refusing_unreadable_files(book)?,
+        &categories_refusing_unreadable_files(book, operation)?,
     ))
 }
 
 /// Every category, or an error while any category file is unreadable. An unreadable category's
 /// privacy flags are unknown, and they govern its notes and child categories, so a privacy
 /// decision (site publish, git exclusion) must not be made without them; nothing is inferred.
+/// `operation` is the verb phrase the refusal names ("refusing to {operation}"), so a pull is
+/// not reported as a publish. It only changes the wording, never whether the refusal happens.
 pub(crate) fn categories_refusing_unreadable_files(
     book: &Book,
+    operation: &str,
 ) -> CoreResult<Vec<crate::model::Category>> {
     let categories = book.store.categories()?;
     let unreadable_paths = book.store.category_scan_issue_paths();
     if !unreadable_paths.is_empty() {
         return Err(crate::error::CoreError::InvalidBook(format!(
-            "refusing to publish while category file(s) cannot be read, because their privacy \
+            "refusing to {operation} while category file(s) cannot be read, because their privacy \
              settings decide which notes are private. Fix or remove: {}",
             unreadable_paths.join(", ")
         )));

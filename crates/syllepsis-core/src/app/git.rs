@@ -117,7 +117,7 @@ fn git_status_with_bin(book: &Book, git_bin: &str) -> CoreResult<GitStatusDto> {
         .filter(|branch| !branch.is_empty());
     // Read-only on purpose: untracking here would turn a conflicted private note (`UU`) into a
     // plain staged deletion and silently clear the commit guard.
-    let ignored_private_paths = privacy::git_withheld_paths(book)?;
+    let ignored_private_paths = privacy::git_withheld_paths(book, "show git status")?;
     let changed_files = parse_status(
         &run_git(&book.root, git_bin, &["status", "--porcelain=v1"])?.stdout,
         &ignored_private_paths,
@@ -153,7 +153,7 @@ fn git_stage_commit_with_bin(
     }
     // Refreshing also untracks newly withheld files; their staged removals go into this commit.
     let ignored_private_paths =
-        privacy::refresh_private_gitignore_with_bin(book, git_bin)?.excluded_paths;
+        privacy::refresh_private_gitignore_with_bin(book, git_bin, "commit")?.excluded_paths;
     let staged_private_removals =
         staged_deletions_among(&book.root, git_bin, &ignored_private_paths)?;
     if selected_paths.is_empty() && staged_private_removals.is_empty() {

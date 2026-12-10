@@ -193,7 +193,7 @@ fn status_and_refresh_never_clear_the_conflict_on_a_private_note() {
     assert_eq!(listed.status, "UU");
     assert!(!unmerged_index_entries(&book.root).is_empty());
 
-    privacy::refresh_private_gitignore_with_bin(&book, "git").unwrap();
+    privacy::refresh_private_gitignore_with_bin(&book, "git", "commit").unwrap();
     assert!(
         !unmerged_index_entries(&book.root).is_empty(),
         "a flag-change refresh must not untrack a conflicted file"
@@ -243,7 +243,7 @@ fn unparseable_note_file_is_withheld_from_git() {
     std::fs::write(book.root.join("id-less.md"), "no frontmatter at all\n").unwrap();
     book.store.refresh().unwrap();
 
-    let withheld = privacy::git_withheld_paths(&book).unwrap();
+    let withheld = privacy::git_withheld_paths(&book, "publish").unwrap();
     assert!(withheld.contains(&broken_file), "got: {withheld:?}");
     assert!(
         withheld.contains(&"id-less.md".to_string()),
@@ -264,7 +264,7 @@ fn unparseable_commentary_and_world_files_are_withheld_from_git() {
         std::fs::write(path, broken_bytes).unwrap();
     }
 
-    let withheld = privacy::git_withheld_paths(&book).unwrap();
+    let withheld = privacy::git_withheld_paths(&book, "publish").unwrap();
     for relative in skipped_files {
         assert!(
             withheld.contains(&relative.to_string()),
@@ -296,4 +296,31 @@ fn commit_is_refused_while_a_category_file_is_unreadable_and_its_note_stays_unco
         "{error}"
     );
     assert!(!tracked_files(&book.root).contains(&note_file));
+}
+
+#[test]
+fn unreadable_category_refusal_names_the_refused_git_operation() {
+    let Some((_dir, book)) = book_in_own_repository() else {
+        return;
+    };
+    let category_path = layout::categories_dir(&book.root).join("broken.md");
+    std::fs::create_dir_all(category_path.parent().unwrap()).unwrap();
+    std::fs::write(&category_path, "---\nname: [unclosed\n---\n").unwrap();
+
+    let pull = privacy::git_withheld_paths(&book, "pull")
+        .expect_err("pull must refuse")
+        .to_string();
+    assert!(pull.contains("refusing to pull while"), "{pull}");
+    assert!(
+        !pull.contains("publish"),
+        "pull must not be reported as a publish: {pull}"
+    );
+
+    let status = git_status_with_bin(&book, "git")
+        .expect_err("status must refuse")
+        .to_string();
+    assert!(
+        status.contains("refusing to show git status while"),
+        "{status}"
+    );
 }

@@ -83,7 +83,7 @@ fn subcategory_of_publish_excluded_category_is_withheld() {
     );
     assert_eq!(report.published_notes, 1);
 
-    let withheld = publish_withheld_set(&book).unwrap();
+    let withheld = publish_withheld_set(&book, "publish").unwrap();
     assert!(withheld.category_names.contains("secretsub"));
     assert_eq!(withheld.note_ids.len(), 1);
 }

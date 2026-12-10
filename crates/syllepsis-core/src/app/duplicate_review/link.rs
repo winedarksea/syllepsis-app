@@ -25,7 +25,7 @@ const UNTITLED_LINK_TEXT: &str = "(untitled)";
 /// title and id inside a published page. The returned note is the one actually written.
 pub fn link_duplicate_pair(book: &Book, from_id: &str, to_id: &str) -> CoreResult<NoteDto> {
     let (preferred_from, preferred_to) = read_reviewable_pair_for_action(book, from_id, to_id)?;
-    let publish_withheld = publish_withheld_set(book)?;
+    let publish_withheld = publish_withheld_set(book, "link duplicates")?;
     let (from, to) = link_direction(&publish_withheld, &preferred_from, &preferred_to);
     if body_links_to(&from.body, to) {
         return Ok(NoteDto::from_note(from));

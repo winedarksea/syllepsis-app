@@ -288,7 +288,7 @@ fn git_publish_withholds_every_review_file() {
         .to_string_lossy()
         .replace('\\', "/");
 
-    let withheld = crate::app::git::privacy::git_withheld_paths(&book).unwrap();
+    let withheld = crate::app::git::privacy::git_withheld_paths(&book, "publish").unwrap();
     assert!(withheld.contains(&relative), "{withheld:?}");
 }
 

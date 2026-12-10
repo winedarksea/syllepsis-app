@@ -47,7 +47,7 @@ pub struct GitignoreReport {
 /// repository, untrack every excluded path that is still in the index. Idempotent; clearing every
 /// exclusion removes the block.
 pub fn refresh_private_gitignore(book: &Book) -> CoreResult<GitignoreReport> {
-    refresh_private_gitignore_with_bin(book, "git")
+    refresh_private_gitignore_with_bin(book, "git", "update git exclusions")
 }
 
 /// [`refresh_private_gitignore`] for books under git (a `.git` entry at the book root), a no-op
@@ -60,11 +60,13 @@ pub fn refresh_private_gitignore_if_git_book(book: &Book) -> CoreResult<Option<G
     refresh_private_gitignore(book).map(Some)
 }
 
+/// `operation` names the action in a refusal (see [`categories_refusing_unreadable_files`]).
 pub(crate) fn refresh_private_gitignore_with_bin(
     book: &Book,
     git_bin: &str,
+    operation: &str,
 ) -> CoreResult<GitignoreReport> {
-    let excluded_paths = git_withheld_paths(book)?;
+    let excluded_paths = git_withheld_paths(book, operation)?;
     write_managed_gitignore_block(book, &excluded_paths)?;
     // A book nested inside an enclosing repository is refused by every git command, so its index
     // (the enclosing repo's) is left alone here too.
@@ -86,13 +88,13 @@ fn book_root_has_git_entry(book: &Book) -> bool {
 }
 
 /// Every book-relative path a git publish must not carry, sorted and deduplicated.
-pub(crate) fn git_withheld_paths(book: &Book) -> CoreResult<Vec<String>> {
+pub(crate) fn git_withheld_paths(book: &Book, operation: &str) -> CoreResult<Vec<String>> {
     let notes = book.store.read_all_notes()?;
     let commentary = book.read_all_commentary_notes()?;
     let worlds = book.store.worlds()?;
     let withheld = publish::withheld::compute_publish_withheld_set(
         &notes,
-        &crate::app::publish::categories_refusing_unreadable_files(book)?,
+        &crate::app::publish::categories_refusing_unreadable_files(book, operation)?,
     );
 
     let mut paths: BTreeSet<String> = BTreeSet::new();

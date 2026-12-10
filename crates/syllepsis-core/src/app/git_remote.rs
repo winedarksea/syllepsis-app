@@ -29,7 +29,7 @@ pub(super) fn git_pull_with_bin(book: &Book, git_bin: &str) -> CoreResult<GitCom
         ));
     }
     let upstream_commit = upstream_output.stdout.trim().to_string();
-    let withheld_paths = privacy::git_withheld_paths(book)?;
+    let withheld_paths = privacy::git_withheld_paths(book, "pull")?;
     let incoming_private_paths =
         incoming_paths_among(&book.root, git_bin, &upstream_commit, &withheld_paths)?;
     if !incoming_private_paths.is_empty() {
@@ -93,7 +93,7 @@ fn incoming_paths_among(
 pub(super) fn git_push_with_bin(book: &Book, git_bin: &str) -> CoreResult<GitCommandReport> {
     ensure_book_is_repository_root(book, git_bin)?;
     let ignored_private_paths =
-        privacy::refresh_private_gitignore_with_bin(book, git_bin)?.excluded_paths;
+        privacy::refresh_private_gitignore_with_bin(book, git_bin, "push")?.excluded_paths;
     // `git push` sends every commit the remote lacks, not just `HEAD`, so each one is checked.
     let unpushed_commits_with_private_paths =
         unpushed_commits_carrying(&book.root, git_bin, &ignored_private_paths)?;
