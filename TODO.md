@@ -231,6 +231,7 @@ Items the serene-wall work units (WU1-WU16) left open. Paths use the same prefix
 - **Merge drafts on lock:** saved merge drafts are dropped when a note is PIN-locked from the editor's privacy section. Other lock paths (pack import, sync) do not clear them.
 - **The stale-copy notice** (`body_recovered_from_stale_copy`) stays in the workspace banner after the user opens another note.
 - **Single-file export inlines images with no size cap**, so a book with large pictures makes a large HTML file.
+- **Self-hidden categories, open questions:** the published site still prints their headings (publish uses `render_split`, which hides none; publish is independent of local hiding by design, but Book View and the exports now drop them). Pack export's category picker hides them, though core export still accepts them. Kanban filter chips come from note categories, so hidden ones still show there. A category under an unreadable parent also counts as hidden (`CategoryPrivacyFlags::hides_category`), so its heading drops from Book View and it leaves the pickers; `docs/privacy-security.md` does not describe the Book View and picker effects yet.
 
 # Production to Android and MacOS
 

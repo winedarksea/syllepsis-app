@@ -325,12 +325,13 @@ export function TextImportView() {
   }, [commitDisabled, commitEntries, commitItems, openEditor, placement, preview, replacePreviewWithUnsavedRemainder, setCategories, setUnsortedCount]);
 
   const existingCategoryNames = useMemo(() => categories.map((c) => c.name), [categories]);
+  // Datalist suggestions: hidden categories are left out, but names the preview already uses stay.
   const knownCategoryNames = useMemo(() => {
-    const names = new Set(existingCategoryNames);
+    const names = new Set(categoriesForPickers(categories).map((c) => c.name));
     items.forEach((item) => item.categories.forEach((category) => names.add(category)));
     preview?.categories.forEach((category) => names.add(category.name));
     return [...names].sort();
-  }, [existingCategoryNames, items, preview]);
+  }, [categories, items, preview]);
 
   const largePreview = items.length > LARGE_PREVIEW_THRESHOLD;
   const visibleItems = largePreview && !showAll ? items.slice(0, RENDER_CAP) : items;

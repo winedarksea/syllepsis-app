@@ -190,3 +190,19 @@ fn self_hidden_category_loses_its_book_view_heading_but_keeps_its_notes() {
         ]
     );
 }
+
+#[test]
+fn a_category_listing_sent_back_to_create_category_never_persists_hidden_in_lists() {
+    let (_dir, book) = book();
+    create_category(&book, Category::new("journal")).unwrap();
+    let listing = category_listings(&book).unwrap().remove(0);
+    // The frontend spreads the store's listing into the category it saves.
+    let round_tripped: Category =
+        serde_json::from_value(serde_json::to_value(&listing).unwrap()).unwrap();
+    assert!(round_tripped.extra.contains_key("hidden_in_lists"));
+
+    create_category(&book, round_tripped).unwrap();
+
+    let stored = book.store.read_category("journal").unwrap();
+    assert!(!stored.extra.contains_key("hidden_in_lists"), "{stored:?}");
+}
