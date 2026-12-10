@@ -160,14 +160,17 @@ pub struct CategoryEmbeddingStats {
     pub has_vector: bool,
 }
 
+/// Counts only notes the default views show, so a note hidden by its category (not just by its
+/// own flags) is left out, matching `book_view`.
 pub fn category_embedding_stats(book: &Book, name: &str) -> CoreResult<CategoryEmbeddingStats> {
+    let category_privacy = category_privacy_flags(book)?;
     let notes: Vec<Note> = book
         .store
         .read_all_notes()?
         .into_iter()
         .filter(|n| {
             n.object_type != crate::model::ObjectType::Commentary
-                && n.metadata.is_visible_in_default_views()
+                && category_privacy.note_matches_visibility(n, NoteVisibility::Active)
                 && n.categories.iter().any(|c| c == name)
         })
         .collect();

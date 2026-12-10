@@ -252,3 +252,29 @@ fn corrupt_hidden_category_file_keeps_its_notes_out_of_search_and_the_index() {
         3
     );
 }
+
+#[test]
+fn category_embedding_stats_leaves_out_a_note_hidden_by_another_category() {
+    let (_d, book) = book();
+    book.store
+        .write_category(&Category::new("kitchen"))
+        .unwrap();
+    book.store.write_category(&Category::new("vault")).unwrap();
+    add_note(&book, "Stove", "open recipe", &["kitchen"]);
+    add_note(&book, "Diary", "secret recipe", &["kitchen", "vault"]);
+    assert_eq!(
+        category_embedding_stats(&book, "kitchen")
+            .unwrap()
+            .total_notes,
+        2
+    );
+
+    set_category_hide_tagged_notes(&book, "vault", true).unwrap();
+
+    assert_eq!(
+        category_embedding_stats(&book, "kitchen")
+            .unwrap()
+            .total_notes,
+        1
+    );
+}
