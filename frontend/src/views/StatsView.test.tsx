@@ -129,3 +129,19 @@ describe('StatsView Local AI action', () => {
     expect(screen.getByText(/Not included in this build/)).toBeTruthy();
   });
 });
+
+describe('StatsView device policy toggles', () => {
+  it('reverts the checkbox and shows the error when saving the policy fails', async () => {
+    apiMocks.updateLocalAiDevicePolicy.mockRejectedValue(new Error('disk full'));
+    await openLocalAiTab(true);
+
+    const embeddingsBox = screen.getByRole('checkbox', { name: 'Generate note embeddings on this device' }) as HTMLInputElement;
+    fireEvent.click(embeddingsBox);
+
+    expect((await screen.findByRole('alert')).textContent).toContain('disk full');
+    expect(apiMocks.updateLocalAiDevicePolicy).toHaveBeenCalledWith(
+      expect.objectContaining({ generate_note_embeddings: false }),
+    );
+    expect((screen.getByRole('checkbox', { name: 'Generate note embeddings on this device' }) as HTMLInputElement).checked).toBe(true);
+  });
+});

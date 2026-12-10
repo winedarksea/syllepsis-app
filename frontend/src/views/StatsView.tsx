@@ -125,8 +125,11 @@ export function StatsView() {
     setPolicy(updated);
     try {
       await api.updateLocalAiDevicePolicy(updated);
-    } catch {
+      setLocalAiError(null);
+    } catch (e) {
+      // Revert so the checkbox matches the saved policy, and say why it did not stick.
       setPolicy(prev);
+      setLocalAiError(String(e));
     }
   }, [policy]);
 
@@ -192,18 +195,22 @@ export function StatsView() {
       ) : <TabPlaceholder loading={statsLoading} error={statsError} />)}
 
       {tab === 'local-ai' && (localAi ? (
-        <LocalAiSection
-          localAi={localAi}
-          policy={policy}
-          onTogglePolicy={togglePolicy}
-          onAction={async () => {
-            if (!localAi.embedding_model_cached) {
-              await api.downloadBuiltinModel(localAi.embedding_model_id);
-            }
-            await api.enqueueAllStaleEmbeddings();
-            await loadLocalAi();
-          }}
-        />
+        <>
+          {/* A failed policy save lands here: the section below renders only its own action errors. */}
+          {localAiError && <div className="stats-error" role="alert">{localAiError}</div>}
+          <LocalAiSection
+            localAi={localAi}
+            policy={policy}
+            onTogglePolicy={togglePolicy}
+            onAction={async () => {
+              if (!localAi.embedding_model_cached) {
+                await api.downloadBuiltinModel(localAi.embedding_model_id);
+              }
+              await api.enqueueAllStaleEmbeddings();
+              await loadLocalAi();
+            }}
+          />
+        </>
       ) : <TabPlaceholder loading={localAiLoading} error={localAiError} />)}
 
       {tab === 'activity' && (operational ? (
