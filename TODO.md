@@ -303,28 +303,6 @@ In **Google Cloud Console → Google Auth Platform (OAuth consent screen)**:
 4. **Run the 14-day Closed Test & OAuth Verification in parallel:** Start your 12+ tester closed test (recruiting ~15–20 people) and submit your Google Cloud OAuth app for production/verification at the same time so you aren't waiting on them sequentially.
 
 ### Test on a lower resource phone (done 2026-12-07; procedure in docs/android.md)
-Galaxy A03s (Android 13, 3.8 GB RAM, 384×853 CSS px), synthetic 1,572-note stress book.
-
-What passed:
-- No crashes: a 5,000-event monkey run, trim-memory and rotation all ran clean.
-- No note loss: the stress book validated intact after the monkey run, and text was saved when
-  the app was backgrounded.
-- AI features show clear "not included in this build" states.
-- Release build: cold start 0.7–1.0 s, idle memory (PSS) 126–180 MB.
-
-Fixed during the pass:
-- Reload loop about once a second (inotify reports reads as changes).
-- The first-run screen led nowhere.
-- Buttons overlapped the status bar or ran off the screen edge.
-- Broken `confirm` and `prompt` dialogs.
-- Picked files arrive as `content://` URIs and couldn't be read.
-- Markdown, HTML, and pack exports now write to `content://` URIs from the save dialog.
-- Dialogs drew with a transparent background.
-- Insert image lost the image when there was no cursor.
-- An unsaved style card was lost when leaving through the sidebar.
-- Small tap targets, landscape toolbar, Book View contents panel, and macOS `._` metadata files
-  treated as notes.
-- Opening a book: warm reopen went from 9.5 s to about 3 s (housekeeping now runs in the background).
 
 Still open:
 - [ ] **Content is slow to appear on a big book, though the UI no longer freezes.** Fixed
