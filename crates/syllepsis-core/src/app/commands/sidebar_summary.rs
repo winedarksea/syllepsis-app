@@ -9,8 +9,8 @@ use super::*;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct SidebarSummary {
-    /// Same list and order as [`all_categories`].
-    pub categories: Vec<Category>,
+    /// Same list and order as [`category_listings`].
+    pub categories: Vec<CategoryListing>,
     /// Same count as `unsorted_notes(book)?.len()`.
     pub unsorted_note_count: usize,
 }
@@ -18,7 +18,7 @@ pub struct SidebarSummary {
 pub fn sidebar_summary(book: &Book) -> CoreResult<SidebarSummary> {
     let notes = book.store.read_all_notes()?;
     hydrate_categories_from_notes(book, &notes)?;
-    let categories = declared_categories_by_name(book)?;
+    let categories = category_listing::listings_for_declared_categories(book)?;
     let category_privacy = category_privacy_flags(book)?;
     let unsorted_note_count = notes
         .iter()

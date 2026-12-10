@@ -19,6 +19,7 @@ export type { SidebarSummary } from './generated/SidebarSummary';
 export type { BuildInfo } from './generated/BuildInfo';
 export type { BuiltinModelDeviceFit } from './generated/BuiltinModelDeviceFit';
 export type { Category } from './generated/Category';
+export type { CategoryListing } from './generated/CategoryListing';
 export type { CategoryEmbeddingStats } from './generated/CategoryEmbeddingStats';
 export type { CategoryMapping } from './generated/CategoryMapping';
 export type { Checkability } from './generated/Checkability';

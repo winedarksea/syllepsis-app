@@ -9,11 +9,11 @@ use syllepsis_core::model::Category;
 use crate::book_lock::{with_book, with_book_on_worker};
 use crate::state::AppState;
 
-/// All categories defined in the open book.
+/// All categories defined in the open book, each with its resolved `hidden_in_lists`.
 #[tauri::command]
-pub async fn all_categories(app_handle: AppHandle) -> Result<Vec<Category>, String> {
+pub async fn all_categories(app_handle: AppHandle) -> Result<Vec<app::CategoryListing>, String> {
     with_book_on_worker(app_handle, |_, _, book| {
-        app::all_categories(book).map_err(|e| e.to_string())
+        app::category_listings(book).map_err(|e| e.to_string())
     })
     .await
 }

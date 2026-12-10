@@ -3,7 +3,7 @@
 
 import { invoke } from './ipcTiming';
 import type {
-  BookInfo, TrackedBookInfo, Category, NoteDto, ObjectType, RenderItem, RenderNoteMarkdownRequest,
+  BookInfo, TrackedBookInfo, Category, CategoryListing, NoteDto, ObjectType, RenderItem, RenderNoteMarkdownRequest,
   NoteNeighbors, NoteNeighborSummary, NoteTitleEntry, NoteEmbeddingDetails, MergeNotesRequest, MergeNotesResult, MergeDraft, MergeCommitRequest, MergeUnifyJobRequest, MergeUnifyJobResult, SplitNoteRequest, SplitNoteResult,
   SearchResults, RelatedNote, EmbeddingDiagnostics, OverlapCandidate, DuplicateReviewPair, CategoryEmbeddingStats,
   GraphAnalysisRequest, GraphAnalysisResult,
@@ -171,7 +171,7 @@ export const api = {
   pinCommentary: (commentaryId: string) =>
     invoke<NoteDto>('pin_commentary', { commentaryId }),
 
-  allCategories: () => invoke<Category[]>('all_categories'),
+  allCategories: () => invoke<CategoryListing[]>('all_categories'),
   createCategory: (category: Category) => invoke<void>('create_category', { category }),
   deleteCategory: (name: string) => invoke<void>('delete_category', { name }),
   categoryEmbeddingStats: (name: string) => invoke<CategoryEmbeddingStats>('category_embedding_stats', { name }),

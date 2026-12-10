@@ -4,6 +4,7 @@
 // The top toolbar, meta panel, LLM tools, and save logic are always shared.
 
 import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from 'react';
+import { categoriesForPickers } from '../lib/categoryVisibility';
 import { LexicalComposer, type InitialConfigType } from '@lexical/react/LexicalComposer';
 import { RichTextPlugin } from '@lexical/react/LexicalRichTextPlugin';
 import { ContentEditable } from '@lexical/react/LexicalContentEditable';
@@ -337,6 +338,14 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
   const neighbors = useMemo<NoteNeighbors>(
     () => (bookOrder ? neighborsInBookOrder(bookOrder, noteId) : NO_NEIGHBORS),
     [bookOrder, noteId],
+  );
+  // Hidden categories stay out of the pickers, but the note's own categories and its "under
+  // category" target always show, so the current value is never blank.
+  const noteCategories = note?.categories;
+  const priorCategory = note?.prior && 'category' in note.prior.target ? note.prior.target.category : null;
+  const pickerCategories = useMemo(
+    () => categoriesForPickers(categories, [...(noteCategories ?? []), ...(priorCategory ? [priorCategory] : [])]),
+    [categories, noteCategories, priorCategory],
   );
   useEffect(() => {
     if (!secondaryLoadQueue || bookOrderFresh || bookPath === null) return;
@@ -1389,7 +1398,7 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
             <MetaPanel
               embeddedOpen={detailsOpen}
               note={note}
-              categories={categories}
+              categories={pickerCategories}
               noteTitles={noteTitles}
               requestNoteTitles={requestNoteTitles}
               onChange={handleMetaChange}
@@ -1613,7 +1622,7 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
           // Text note: Lexical rich text editor
           <LexicalComposer key={`${noteId}-${reloadKey}`} initialConfig={editorConfig}>
             <Toolbar compact={compact} />
-            <AutocompletePlugin categories={categories} notes={noteTitles} requestNotes={requestNoteTitles} />
+            <AutocompletePlugin categories={pickerCategories} notes={noteTitles} requestNotes={requestNoteTitles} />
             <div className="editor-body-wrap">
               <RichTextPlugin
                 contentEditable={<ContentEditable className="lexical-content-editable" aria-label="Note body" />}

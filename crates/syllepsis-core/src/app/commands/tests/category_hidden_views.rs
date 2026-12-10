@@ -147,3 +147,46 @@ fn tagged_note_count_covers_subcategories_and_skips_trash_and_commentary() {
     assert_eq!(category_hidden_note_count(&book, "journal").unwrap(), 1);
     assert_eq!(category_hidden_note_count(&book, "dreams").unwrap(), 1);
 }
+
+#[test]
+fn self_hidden_category_loses_its_book_view_heading_but_keeps_its_notes() {
+    let (_dir, book) = book();
+    create_category(&book, Category::new("journal")).unwrap();
+    let mut dreams = Category::new("dreams");
+    dreams.parent = Some("journal".into());
+    create_category(&book, dreams).unwrap();
+    create_category(&book, Category::new("garden")).unwrap();
+    sorted_tagged_note(&book, "entry", "journal");
+    sorted_tagged_note(&book, "dream", "dreams");
+    sorted_tagged_note(&book, "rose", "garden");
+
+    set_category_hidden(&book, "journal", true).unwrap();
+
+    let headings: Vec<String> = book_view(&book)
+        .unwrap()
+        .into_iter()
+        .filter_map(|item| match item {
+            RenderItem::Heading { category, .. } => Some(category),
+            RenderItem::Note(_) => None,
+        })
+        .collect();
+    // `dreams` is hidden through its ancestor.
+    assert_eq!(headings, vec!["garden"]);
+    let mut bodies = book_view_bodies(&book);
+    bodies.sort();
+    assert_eq!(bodies, vec!["dream-BODY", "entry-BODY", "rose-BODY"]);
+
+    let hidden_in_lists: Vec<(String, bool)> = category_listings(&book)
+        .unwrap()
+        .into_iter()
+        .map(|listing| (listing.category.name, listing.hidden_in_lists))
+        .collect();
+    assert_eq!(
+        hidden_in_lists,
+        vec![
+            ("dreams".to_string(), true),
+            ("garden".to_string(), false),
+            ("journal".to_string(), true),
+        ]
+    );
+}

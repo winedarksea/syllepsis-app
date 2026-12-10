@@ -5,8 +5,8 @@ pub mod position_index;
 pub mod tree;
 
 pub use book_render::{
-    flatten, render, render_split, to_markdown, to_markdown_anchored, ChapterRender, RenderItem,
-    RenderedNote, SplitRender,
+    flatten, render, render_hiding_categories, render_split, to_markdown, to_markdown_anchored,
+    ChapterRender, RenderItem, RenderedNote, SplitRender,
 };
 pub use position_index::{BookPosition, BookPositionIndex};
 pub use tree::{

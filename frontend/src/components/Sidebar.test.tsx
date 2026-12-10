@@ -87,4 +87,23 @@ describe('Sidebar desktop collapse controls', () => {
     expect(sidebar?.getAttribute('aria-hidden')).toBe('true');
     expect(sidebar?.hasAttribute('inert')).toBe(true);
   });
+
+  it('leaves hidden categories (resolved, ancestors included) out until "Show hidden" is pressed', () => {
+    const listing = (name: string, hiddenInLists: boolean) => ({
+      name, long_name: name, heading_level: 1, hidden_in_lists: hiddenInLists,
+    });
+    useStore.setState({
+      categories: [listing('garden', false), listing('journal', true), listing('dreams', true)],
+    });
+
+    render(
+      <Sidebar onNewNote={vi.fn()} onImportImage={vi.fn()} onNewDrawing={vi.fn()} onSwitchBook={vi.fn()} />,
+    );
+
+    expect(screen.getByRole('button', { name: /garden/ })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /dreams/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Show hidden (2)' }));
+    expect(screen.getByRole('button', { name: /dreams/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /journal/ })).toBeTruthy();
+  });
 });

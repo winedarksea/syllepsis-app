@@ -4,6 +4,7 @@ import { open as openDialog } from '@tauri-apps/plugin-dialog';
 import { api } from '../../lib/api';
 import { requestConfirmation } from '../../lib/confirmDialogStore';
 import { useStore } from '../../lib/store';
+import { categoriesForPickers } from '../../lib/categoryVisibility';
 import { Icon } from '../../components/Icon';
 import { PageHeader } from '../../components/PageHeader';
 import type {
@@ -373,7 +374,7 @@ export function TextImportView() {
             onPlacementCategoryChange={setPlacementCategory}
             placementNoteId={placementNoteId}
             onPlacementNoteIdChange={setPlacementNoteId}
-            categories={categories}
+            categories={categoriesForPickers(categories, placementCategory ? [placementCategory] : [])}
             notes={notes}
             busy={busy}
             onPreview={runPreview}

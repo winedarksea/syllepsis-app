@@ -6,6 +6,7 @@ import { open as openDialog, save as saveDialog } from '@tauri-apps/plugin-dialo
 import { api } from '../lib/api';
 import { requestTextInput } from '../lib/confirmDialogStore';
 import { useStore } from '../lib/store';
+import { categoriesForPickers } from '../lib/categoryVisibility';
 import { PageHeader } from '../components/PageHeader';
 import { usePinLockStore, isPinRequiredError } from '../lib/pinLock';
 import { useWorkspaceNoticeStore } from '../workspaceNoticeStore';
@@ -48,7 +49,7 @@ export function PacksView() {
       {error && <div className="pk-state pk-error" onClick={() => setError(null)}>{error}</div>}
 
       {tab === 'export' ? (
-        <ExportPanel categories={categories.map((c) => c.name)} onNotice={setNotice} onError={setError} />
+        <ExportPanel categories={categoriesForPickers(categories).map((c) => c.name)} onNotice={setNotice} onError={setError} />
       ) : (
         <ImportPanel localCategories={categories.map((c) => c.name)} onNotice={setNotice} onError={setError} />
       )}

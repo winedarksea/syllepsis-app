@@ -29,8 +29,13 @@ fn sidebar_summary_matches_all_categories_and_the_unsorted_count() {
             .map(|category| category.name.clone())
             .collect()
     };
+    let summary_categories: Vec<Category> = summary
+        .categories
+        .iter()
+        .map(|listing| listing.category.clone())
+        .collect();
     assert_eq!(
-        category_names(&summary.categories),
+        category_names(&summary_categories),
         category_names(&all_categories(&book).unwrap())
     );
     assert_eq!(
@@ -39,5 +44,5 @@ fn sidebar_summary_matches_all_categories_and_the_unsorted_count() {
     );
     // The hidden-tag note is withheld, and the tag-only "Garden" was declared by hydration.
     assert_eq!(summary.unsorted_note_count, 2);
-    assert!(category_names(&summary.categories).contains(&"Garden".to_string()));
+    assert!(category_names(&summary_categories).contains(&"Garden".to_string()));
 }

@@ -70,6 +70,8 @@ export function Sidebar({
 }: Props) {
   const { book, view, setView, categories, unsortedCount, hideUnsortedBadge, diagnosticsIssueCount, activeCategory, setActiveCategory } = useStore();
   const [newMenuOpen, setNewMenuOpen] = useState(false);
+  const [showHiddenCategories, setShowHiddenCategories] = useState(false);
+  const hiddenCategoryCount = categories.filter((cat) => cat.hidden_in_lists).length;
 
   type SyncMode = 'cloud' | 'git' | 'local';
   const [syncMode, setSyncMode] = useState<SyncMode>('local');
@@ -286,8 +288,9 @@ export function Sidebar({
 
       <div className="sidebar-section-header">Categories</div>
       <nav className="sidebar-categories">
-        {/* A hidden category (category-only flag) stays out of the list unless it is open. */}
-        {categories.filter((cat) => !cat.hidden || (view === 'category' && activeCategory === cat.name)).map((cat) => (
+        {/* A hidden category (itself or through an ancestor) stays out of the list unless it is
+            open or "Show hidden" is on; that toggle is how a hidden category is found to un-hide. */}
+        {categories.filter((cat) => showHiddenCategories || !cat.hidden_in_lists || (view === 'category' && activeCategory === cat.name)).map((cat) => (
           <button
             key={cat.name}
             className={`sidebar-item ${view === 'category' && activeCategory === cat.name ? 'active' : ''}`}
@@ -301,6 +304,15 @@ export function Sidebar({
         ))}
         {categories.length === 0 && (
           <span className="sidebar-empty">No categories yet</span>
+        )}
+        {hiddenCategoryCount > 0 && (
+          <button
+            className="sidebar-show-hidden"
+            onClick={() => setShowHiddenCategories((shown) => !shown)}
+            aria-pressed={showHiddenCategories}
+          >
+            {showHiddenCategories ? 'Hide hidden categories' : `Show hidden (${hiddenCategoryCount})`}
+          </button>
         )}
       </nav>
 

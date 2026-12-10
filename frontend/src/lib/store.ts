@@ -2,7 +2,7 @@
 
 import { create } from 'zustand';
 import type {
-  BookInfo, Category, GraphMode, KanbanColorBy, NoteScreenMode, Priority, TimelineColorBy,
+  BookInfo, CategoryListing, GraphMode, KanbanColorBy, NoteScreenMode, Priority, TimelineColorBy,
   TimelineDateField, TimelineGranularity,
 } from '../types';
 
@@ -118,7 +118,7 @@ function perBookStateForNewlyOpenedBook(book: BookInfo | null) {
     editorReturnView: null,
     activeCategory: null,
     activeWorld: null,
-    categories: [] as Category[],
+    categories: [] as CategoryListing[],
     unsortedCount: 0,
     diagnosticsIssueCount: 0,
     kanbanSelectedCategories: kanbanPrefs.selectedCategories,
@@ -177,8 +177,9 @@ interface AppStore {
   notifyLlmJobSubmitted: () => void;
 
   // Cached category list (refreshed when categories change)
-  categories: Category[];
-  setCategories: (cats: Category[]) => void;
+  /** Every declared category; pickers filter with `categoriesForPickers`. */
+  categories: CategoryListing[];
+  setCategories: (cats: CategoryListing[]) => void;
 
   // Unsorted count badge
   unsortedCount: number;

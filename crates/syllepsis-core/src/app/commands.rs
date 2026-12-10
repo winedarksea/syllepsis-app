@@ -22,6 +22,7 @@ use crate::model::{
     Category, ClassificationKind, Note, NoteStatus, NoteVisibility, ObjectType, PriorEdge,
 };
 use crate::publish;
+use crate::search::CategoryPrivacyFlags;
 use crate::sort::{self, RenderItem};
 use crate::storage::{layout, write_atomic, Book, NoteStore};
 use crdt_sidecar::{load_stored_crdt_sidecar, warn_unreadable_crdt_sidecar, StoredCrdtSidecar};
@@ -30,6 +31,7 @@ use regex::Regex;
 
 mod body_rewrite_guards;
 mod book_stats;
+mod category_listing;
 mod category_maintenance;
 pub(crate) mod crdt_sidecar;
 mod embedding_details;
@@ -48,6 +50,7 @@ mod split;
 mod table_csv;
 
 pub use book_stats::{book_stats, BookStats};
+pub use category_listing::{category_listings, CategoryListing};
 pub use category_maintenance::{
     cleanup_unused_default_categories, create_category, delete_category,
     unused_default_category_names,
@@ -152,12 +155,25 @@ pub fn note_matches_visibility(note: &Note, visibility: NoteVisibility) -> bool 
 /// (`hide_tagged_notes`) are left out like note-level hidden ones; this also drops them from the
 /// markdown/HTML exports built on it.
 pub fn book_view(book: &Book) -> CoreResult<Vec<RenderItem>> {
-    let (notes, categories) = book_view_notes_and_categories(book)?;
-    Ok(sort::render(notes, categories, &book.config.book_render))
+    let (notes, categories, category_privacy) = book_view_inputs(book)?;
+    Ok(render_book_view(book, notes, categories, &category_privacy))
+}
+
+/// Self-hidden categories (`hidden: true`, ancestors included) lose their heading; their notes
+/// stay in place, since hiding a category never hides its notes.
+fn render_book_view(
+    book: &Book,
+    notes: Vec<Note>,
+    categories: Vec<Category>,
+    category_privacy: &CategoryPrivacyFlags,
+) -> Vec<RenderItem> {
+    sort::render_hiding_categories(notes, categories, &book.config.book_render, &|name| {
+        category_privacy.hides_category(name)
+    })
 }
 
 /// The notes and categories [`book_view`] renders, with priors bridged over left-out notes.
-fn book_view_notes_and_categories(book: &Book) -> CoreResult<(Vec<Note>, Vec<Category>)> {
+fn book_view_inputs(book: &Book) -> CoreResult<(Vec<Note>, Vec<Category>, CategoryPrivacyFlags)> {
     let category_privacy = category_privacy_flags(book)?;
     let (mut notes, removed): (Vec<Note>, Vec<Note>) = book
         .store
@@ -167,15 +183,15 @@ fn book_view_notes_and_categories(book: &Book) -> CoreResult<(Vec<Note>, Vec<Cat
     // Successors of a hidden/archived/trashed mid-chain note keep their place in the book.
     sort::bridge_priors_over_removed_notes(&mut notes, &removed);
     let categories = book.store.categories()?;
-    Ok((notes, categories))
+    Ok((notes, categories, category_privacy))
 }
 
 /// Export the book view as a single linear markdown manuscript. Picture and Drawing notes show
 /// their image (the in-app Book View does not resolve `assets/` paths, so it is left without).
 pub fn export_markdown(book: &Book) -> CoreResult<String> {
-    let (mut notes, categories) = book_view_notes_and_categories(book)?;
+    let (mut notes, categories, category_privacy) = book_view_inputs(book)?;
     crate::app::publish::show_object_assets_inline(&book.root, &mut notes)?;
-    let view = sort::render(notes, categories, &book.config.book_render);
+    let view = render_book_view(book, notes, categories, &category_privacy);
     Ok(sort::to_markdown(&view))
 }
 

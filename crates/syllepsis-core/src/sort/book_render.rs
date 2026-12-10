@@ -74,12 +74,32 @@ pub fn render(
     flatten(&tree::build(notes, categories), limits)
 }
 
+/// Like [`render`], but a category for which `hides_category` is true (a self-hidden category,
+/// `hidden: true`) contributes no heading. Its notes still render in place: hiding a category
+/// never hides its notes.
+pub fn render_hiding_categories(
+    notes: Vec<Note>,
+    categories: Vec<Category>,
+    limits: &BookRenderConfig,
+    hides_category: &dyn Fn(&str) -> bool,
+) -> Vec<RenderItem> {
+    flatten_hiding_categories(&tree::build(notes, categories), limits, hides_category)
+}
+
 /// Flatten a prebuilt tree into ordered render items (chapters, then unattached branches).
 pub fn flatten(tree: &SortTree, limits: &BookRenderConfig) -> Vec<RenderItem> {
+    flatten_hiding_categories(tree, limits, &|_| false)
+}
+
+fn flatten_hiding_categories(
+    tree: &SortTree,
+    limits: &BookRenderConfig,
+    hides_category: &dyn Fn(&str) -> bool,
+) -> Vec<RenderItem> {
     let max_list_depth = max_list_depth(limits);
     let mut items = Vec::new();
     for root in &tree.roots {
-        flatten_category(root, max_list_depth, &mut items);
+        flatten_category(root, max_list_depth, hides_category, &mut items);
     }
     // Branches (sorted-but-unplaced clusters) render after the main narrative, no heading.
     flatten_notes(&tree.branches, max_list_depth, &mut items);
@@ -124,7 +144,7 @@ pub fn render_split(
         .filter(|root| category_has_notes(root))
         .map(|root| {
             let mut items = Vec::new();
-            flatten_category(root, max_list_depth, &mut items);
+            flatten_category(root, max_list_depth, &|_| false, &mut items);
             ChapterRender {
                 category: root.category.name.clone(),
                 heading_text: root.category.heading_text().to_string(),
@@ -149,16 +169,24 @@ fn max_list_depth(limits: &BookRenderConfig) -> u16 {
     limits.max_list_nesting_depth.max(1)
 }
 
-fn flatten_category(node: &CategoryNode, max_list_depth: u16, items: &mut Vec<RenderItem>) {
-    let level = node.category.heading_level.clamp(1, MAX_HEADING_LEVEL);
-    items.push(RenderItem::Heading {
-        level,
-        text: node.category.heading_text().to_string(),
-        category: node.category.name.clone(),
-    });
+/// Same walk as `position_index::PositionWalk::visit_category`, which also skips hidden headings.
+fn flatten_category(
+    node: &CategoryNode,
+    max_list_depth: u16,
+    hides_category: &dyn Fn(&str) -> bool,
+    items: &mut Vec<RenderItem>,
+) {
+    if !hides_category(&node.category.name) {
+        let level = node.category.heading_level.clamp(1, MAX_HEADING_LEVEL);
+        items.push(RenderItem::Heading {
+            level,
+            text: node.category.heading_text().to_string(),
+            category: node.category.name.clone(),
+        });
+    }
     flatten_notes(&node.notes, max_list_depth, items);
     for child in &node.children {
-        flatten_category(child, max_list_depth, items);
+        flatten_category(child, max_list_depth, hides_category, items);
     }
 }
 
