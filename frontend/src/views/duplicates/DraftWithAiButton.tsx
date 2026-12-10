@@ -4,7 +4,7 @@
 // asked first, and the body it replaced stays one click away ("Restore previous body") until the
 // next draft; restoring over edits made after the draft asks too. The backend job record is
 // discarded once read or when the preview closes. An applied draft is ordinary edited text: like
-// typing, it is mirrored into mergePreviewDraftStore (session memory) until commit or discard.
+// typing, it is mirrored into mergePreviewDraftStore (persisted per book) until commit or discard.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../../lib/api';

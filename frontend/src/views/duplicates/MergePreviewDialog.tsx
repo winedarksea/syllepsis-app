@@ -87,6 +87,10 @@ export function MergePreviewDialog({
   }, []);
 
   const notesById = useMemo(() => new Map(notes.map((note) => [note.id, note])), [notes]);
+  const pinLockedNoteIds = useMemo(
+    () => [request.target_note_id, ...request.source_note_ids].filter((noteId) => notesById.get(noteId)?.pin_locked === true),
+    [notesById, request],
+  );
   const noteLabel = useCallback((noteId: string) => {
     const note = notesById.get(noteId);
     return note ? mergeNoteLabel(note) : noteId;
@@ -123,11 +127,13 @@ export function MergePreviewDialog({
     if (phase !== 'editing' && phase !== 'committing') return;
     if (!draft || !edited) return;
     if (hasEditsBeyondDraft(draft, edited) || unconfirmedFields.length > 0) {
-      savePendingMergePreview({ request, draft, edited, conflictNotice, unconfirmedConflictFields: unconfirmedFields });
+      savePendingMergePreview({
+        request, draft, edited, conflictNotice, unconfirmedConflictFields: unconfirmedFields, pinLockedNoteIds,
+      });
     } else {
       clearPendingMergePreview(request.target_note_id);
     }
-  }, [clearPendingMergePreview, conflictNotice, draft, edited, phase, request, savePendingMergePreview, unconfirmedFields]);
+  }, [clearPendingMergePreview, conflictNotice, draft, edited, phase, pinLockedNoteIds, request, savePendingMergePreview, unconfirmedFields]);
 
   const updateField = (field: MergeEditableField, value: string) => {
     setEdited((current) => (current ? { ...current, [field]: value } : current));

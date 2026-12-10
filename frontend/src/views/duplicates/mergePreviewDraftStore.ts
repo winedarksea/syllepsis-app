@@ -2,12 +2,19 @@
 // the preview dialog. The dialog lives inside the noteId-keyed editor; anything that navigates
 // away (a link, a shortcut, a sync reload) unmounts it, and reopening the target restores the
 // preview from here. Only previews with edits are kept: an untouched draft is cheap to re-prepare.
-// In memory for the session, like the editor's own in-flight state.
-// Merge refuses PIN-locked notes today. If it ever allows them, this store must not keep their
-// decrypted text (edited fields or an applied AI draft) past the PIN session: drop such entries
-// on relock or never save them.
+//
+// Persisted to localStorage so a reload keeps them too. Drafts are grouped by book path because a
+// draft is a proposal against one book's notes: `pendingByTargetId` only ever shows the open
+// book's drafts. A restored draft is not re-prepared; committing re-checks content hashes and a
+// conflict re-prepares around the user's edits (see mergeDraftReconcile.ts).
+//
+// PIN-locked notes are never kept, in memory or on disk: their text is decrypted only for the PIN
+// session. Core refuses merges that involve a PIN-locked note today, so this guard covers a note
+// locked while its preview is open.
 
 import { create } from 'zustand';
+import { createJSONStorage, persist, type StateStorage } from 'zustand/middleware';
+import { useStore } from '../../lib/store';
 import type { MergeDraft, MergeNotesRequest } from '../../types';
 import type { MergeConflictNotice, MergeEditableFields } from './mergeDraftReconcile';
 
@@ -18,30 +25,164 @@ export interface PendingMergePreview {
   conflictNotice: MergeConflictNotice | null;
   /** Conflict fields still awaiting an explicit "keep mine". */
   unconfirmedConflictFields: (keyof MergeEditableFields)[];
+  /** Target and sources that are PIN-locked, per the caller's note list. Omitted when the caller
+   * has no lock info; such an entry is treated as unlocked. */
+  pinLockedNoteIds?: string[];
 }
 
+type PendingByTargetId = Record<string, PendingMergePreview>;
+type PendingByBookKey = Record<string, PendingByTargetId>;
+
 interface MergePreviewDraftState {
-  pendingByTargetId: Record<string, PendingMergePreview>;
+  /** Key of the open book (`NO_BOOK_KEY` when none). */
+  activeBookKey: string;
+  /** Every book's unfinished previews. Persisted. */
+  pendingByBookKey: PendingByBookKey;
+  /** `pendingByBookKey[activeBookKey]`: the open book's previews, read directly by the merge flow. */
+  pendingByTargetId: PendingByTargetId;
   savePendingMergePreview: (pending: PendingMergePreview) => void;
   clearPendingMergePreview: (targetNoteId: string) => void;
 }
 
-export const useMergePreviewDraftStore = create<MergePreviewDraftState>((set) => ({
-  pendingByTargetId: {},
-  savePendingMergePreview: (pending) => set((state) => ({
-    pendingByTargetId: { ...state.pendingByTargetId, [pending.request.target_note_id]: pending },
-  })),
-  clearPendingMergePreview: (targetNoteId) => set((state) => {
-    if (!(targetNoteId in state.pendingByTargetId)) return state;
-    const { [targetNoteId]: _cleared, ...rest } = state.pendingByTargetId;
-    return { pendingByTargetId: rest };
-  }),
-}));
+const MERGE_PREVIEW_DRAFTS_STORAGE_KEY = 'syllepsis.mergePreviewDrafts';
+const MERGE_PREVIEW_DRAFTS_STORAGE_VERSION = 1;
+const NO_BOOK_KEY = '';
 
-/** The pending preview for `request`, if one exists for the same target and sources. */
+function bookKeyOf(book: { path: string } | null): string {
+  return book?.path ?? NO_BOOK_KEY;
+}
+
+/** Without localStorage (no webview storage, or a blocked origin) the drafts stay in memory only. */
+function localStorageOrNull(): Storage | null {
+  try {
+    return globalThis.localStorage ?? null;
+  } catch {
+    return null;
+  }
+}
+
+const draftStorage: StateStorage = {
+  getItem: (name) => localStorageOrNull()?.getItem(name) ?? null,
+  setItem: (name, value) => localStorageOrNull()?.setItem(name, value),
+  removeItem: (name) => localStorageOrNull()?.removeItem(name),
+};
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isPinLockedPreview(pending: PendingMergePreview): boolean {
+  return (pending.pinLockedNoteIds?.length ?? 0) > 0;
+}
+
+function withoutPinLockedEntries(entries: PendingByTargetId): PendingByTargetId {
+  return Object.fromEntries(Object.entries(entries).filter(([, pending]) => !isPinLockedPreview(pending)));
+}
+
+function withoutTarget(entries: PendingByTargetId, targetNoteId: string): PendingByTargetId {
+  const { [targetNoteId]: _removed, ...rest } = entries;
+  return rest;
+}
+
+/** Entries for the open book, mirrored into `pendingByBookKey`. Empty books are dropped so
+ * localStorage does not accumulate keys for books whose drafts were all committed. */
+function stateWithActiveBookEntries(
+  state: MergePreviewDraftState,
+  entries: PendingByTargetId,
+): Pick<MergePreviewDraftState, 'pendingByBookKey' | 'pendingByTargetId'> {
+  const pendingByBookKey = { ...state.pendingByBookKey };
+  if (Object.keys(entries).length > 0) pendingByBookKey[state.activeBookKey] = entries;
+  else delete pendingByBookKey[state.activeBookKey];
+  return { pendingByBookKey, pendingByTargetId: entries };
+}
+
+/** A stored value is untrusted (older builds, hand edits): anything that would not type-check as
+ * a preview for its target is dropped rather than restored into the dialog. */
+function isStoredPendingPreview(candidate: unknown, targetNoteId: string): candidate is PendingMergePreview {
+  if (!isPlainRecord(candidate)) return false;
+  const { request, draft, edited, unconfirmedConflictFields } = candidate;
+  if (!isPlainRecord(request) || request.target_note_id !== targetNoteId) return false;
+  if (!Array.isArray(request.source_note_ids)) return false;
+  if (!isPlainRecord(draft) || !isPlainRecord(edited)) return false;
+  return typeof edited.title === 'string' && typeof edited.summary === 'string' && typeof edited.body === 'string'
+    && Array.isArray(unconfirmedConflictFields);
+}
+
+function sanitizeStoredPendingByBookKey(stored: unknown): PendingByBookKey {
+  if (!isPlainRecord(stored)) return {};
+  const sanitized: PendingByBookKey = {};
+  for (const [bookKey, storedEntries] of Object.entries(stored)) {
+    if (!isPlainRecord(storedEntries)) continue;
+    const validEntries: PendingByTargetId = {};
+    for (const [targetNoteId, storedPending] of Object.entries(storedEntries)) {
+      if (!isStoredPendingPreview(storedPending, targetNoteId)) continue;
+      if (isPinLockedPreview(storedPending)) continue;
+      validEntries[targetNoteId] = storedPending;
+    }
+    if (Object.keys(validEntries).length > 0) sanitized[bookKey] = validEntries;
+  }
+  return sanitized;
+}
+
+export const useMergePreviewDraftStore = create<MergePreviewDraftState>()(
+  persist(
+    (set) => ({
+      activeBookKey: bookKeyOf(useStore.getState().book),
+      pendingByBookKey: {},
+      pendingByTargetId: {},
+      savePendingMergePreview: (pending) => set((state) => {
+        const targetNoteId = pending.request.target_note_id;
+        // A locked preview replaces nothing: an earlier unlocked draft for the target is dropped too.
+        const entries = isPinLockedPreview(pending)
+          ? withoutTarget(state.pendingByTargetId, targetNoteId)
+          : { ...state.pendingByTargetId, [targetNoteId]: pending };
+        return stateWithActiveBookEntries(state, entries);
+      }),
+      clearPendingMergePreview: (targetNoteId) => set((state) => {
+        if (!(targetNoteId in state.pendingByTargetId)) return state;
+        return stateWithActiveBookEntries(state, withoutTarget(state.pendingByTargetId, targetNoteId));
+      }),
+    }),
+    {
+      name: MERGE_PREVIEW_DRAFTS_STORAGE_KEY,
+      version: MERGE_PREVIEW_DRAFTS_STORAGE_VERSION,
+      storage: createJSONStorage(() => draftStorage),
+      partialize: (state) => ({
+        pendingByBookKey: Object.fromEntries(
+          Object.entries(state.pendingByBookKey).map(([bookKey, entries]) => [bookKey, withoutPinLockedEntries(entries)]),
+        ),
+      }),
+      merge: (persistedState, currentState) => {
+        const stored = isPlainRecord(persistedState) ? persistedState.pendingByBookKey : undefined;
+        const pendingByBookKey = sanitizeStoredPendingByBookKey(stored);
+        return {
+          ...currentState,
+          pendingByBookKey,
+          pendingByTargetId: pendingByBookKey[currentState.activeBookKey] ?? {},
+        };
+      },
+    },
+  ),
+);
+
+// Switching books swaps in that book's drafts, so the shown set never mixes books.
+useStore.subscribe((state) => {
+  const nextBookKey = bookKeyOf(state.book);
+  if (nextBookKey === useMergePreviewDraftStore.getState().activeBookKey) return;
+  useMergePreviewDraftStore.setState((current) => ({
+    activeBookKey: nextBookKey,
+    pendingByTargetId: current.pendingByBookKey[nextBookKey] ?? {},
+  }));
+});
+
+/** The pending preview for `request`, if one exists for the same target and sources. A preview
+ * for the same target but other sources is stale for this merge and is dropped. */
 export function pendingMergePreviewFor(request: MergeNotesRequest): PendingMergePreview | null {
-  const pending = useMergePreviewDraftStore.getState().pendingByTargetId[request.target_note_id];
+  const store = useMergePreviewDraftStore.getState();
+  const pending = store.pendingByTargetId[request.target_note_id];
   if (!pending) return null;
   const sameSources = pending.request.source_note_ids.join('\n') === request.source_note_ids.join('\n');
-  return sameSources ? pending : null;
+  if (sameSources) return pending;
+  store.clearPendingMergePreview(request.target_note_id);
+  return null;
 }
