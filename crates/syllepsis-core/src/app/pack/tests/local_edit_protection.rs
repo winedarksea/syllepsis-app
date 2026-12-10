@@ -124,7 +124,7 @@ fn lock_imported_note(book: &Book, note_id: &str) {
 }
 
 #[test]
-fn preview_flags_only_pin_locked_local_notes_as_locked() {
+fn preview_flags_pin_locked_local_notes_as_locked_but_not_edited_ones() {
     let fixture = version_update_fixture();
     let plain_preview = preview_import(&fixture.target, &fixture.pack_v2).unwrap();
     assert_eq!(plain_preview.notes[0].status, ImportStatus::Update);

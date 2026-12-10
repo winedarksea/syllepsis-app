@@ -7,8 +7,9 @@ import type { NoteResolution } from "./NoteResolution";
  */
 export type ImportNotePreview = { id: string, title: string, status: ImportStatus, 
 /**
- * The local note is PIN-locked, so its contents are sealed and cannot be compared. The status
- * stays `LocallyModified`; this only lets the preview say "locked" instead of "locally edited".
+ * The local note is PIN-locked (sealed, cannot be compared) or lifecycle-locked (rewrites
+ * become proposals), so it is never auto-updated. The status stays `LocallyModified`; this
+ * only lets the preview say "locked" instead of "locally edited".
  */
 locked: boolean, 
 /**

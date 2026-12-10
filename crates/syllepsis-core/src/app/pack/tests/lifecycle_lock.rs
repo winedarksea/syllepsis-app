@@ -33,6 +33,7 @@ fn unchanged_lifecycle_locked_note_is_never_auto_updated() {
 
         let preview = preview_import(&fixture.target, &fixture.pack_v2).unwrap();
         assert_eq!(preview.notes[0].status, ImportStatus::LocallyModified);
+        assert!(preview.notes[0].locked, "{lock:?}: previewed as locked");
         assert_eq!(
             preview.notes[0].available_resolutions,
             vec![
