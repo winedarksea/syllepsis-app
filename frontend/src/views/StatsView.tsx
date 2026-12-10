@@ -1,6 +1,6 @@
 // Statistics & analytics dashboard: note counts, category usage, and other book health metrics.
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../lib/api';
 import { PageHeader } from '../components/PageHeader';
 import type { BookStats, LocalAiStatus, LocalAiDevicePolicy, OperationalActivitySummary } from '../types';
@@ -115,20 +115,28 @@ export function StatsView() {
     else if (tab === 'activity') loadOperational();
   }, [tab, loadStats, loadLocalAi, loadOperational]);
 
+  // Which toggle's save failure `localAiError` currently shows, if any.
+  const policyErrorKeyRef = useRef<'generate_note_embeddings' | 'pause_note_embeddings_on_battery' | null>(null);
   const togglePolicy = useCallback(async (
     key: 'generate_note_embeddings' | 'pause_note_embeddings_on_battery',
     value: boolean,
   ) => {
     if (!policy) return;
-    const prev = policy;
+    const previousValue = policy[key];
     const updated = { ...policy, [key]: value };
     setPolicy(updated);
     try {
       await api.updateLocalAiDevicePolicy(updated);
-      setLocalAiError(null);
+      // Clear only this toggle's own earlier error: another toggle's failure still stands.
+      if (policyErrorKeyRef.current === key) {
+        policyErrorKeyRef.current = null;
+        setLocalAiError(null);
+      }
     } catch (e) {
-      // Revert so the checkbox matches the saved policy, and say why it did not stick.
-      setPolicy(prev);
+      // Revert only this key, so the checkbox matches the saved policy without undoing a
+      // toggle of the other key made while this save was in flight; and say why.
+      setPolicy((current) => (current ? { ...current, [key]: previousValue } : current));
+      policyErrorKeyRef.current = key;
       setLocalAiError(String(e));
     }
   }, [policy]);
