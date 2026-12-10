@@ -8,4 +8,10 @@ export type LockedNote = { id: string, title: string, mode: LockMode,
 /**
  * When a pending lock removal takes effect (`None` when none is pending or it never can).
  */
-unlock_effective_at: string | null, };
+unlock_effective_at: string | null, 
+/**
+ * The mode the pending request lowers the lock to. Read it only alongside
+ * `unlock_effective_at`: `LockMode::None` means the pending request removes the lock, while
+ * any other value is a weaker lock the note keeps after the delay.
+ */
+unlock_target: LockMode, };

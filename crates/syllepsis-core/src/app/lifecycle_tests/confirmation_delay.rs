@@ -270,3 +270,30 @@ fn policy_overview_reports_pending_unlock_time() {
         Some(requested_at + Duration::hours(24))
     );
 }
+
+#[test]
+fn policy_overview_reports_pending_downgrade_target() {
+    let (_d, book) = book_with_confirmation_delay(24);
+    let id = locked_note(&book, "guarded", LockMode::FactCheckGate);
+    let requested_at = Utc::now();
+    set_note_lock_at(&book, &id, LockMode::UnlockDelay, requested_at).unwrap();
+
+    let overview = policy_overview(&book).unwrap();
+    let entry = &overview.locked_notes[0];
+    assert_eq!(entry.mode, LockMode::FactCheckGate);
+    assert_eq!(entry.unlock_target, LockMode::UnlockDelay);
+    assert_eq!(
+        entry.unlock_effective_at,
+        Some(requested_at + Duration::hours(24))
+    );
+}
+
+#[test]
+fn policy_overview_reports_removal_target_as_none() {
+    let (_d, book) = book_with_confirmation_delay(24);
+    let id = locked_note(&book, "guarded", LockMode::UnlockDelay);
+    set_note_lock_at(&book, &id, LockMode::None, Utc::now()).unwrap();
+
+    let overview = policy_overview(&book).unwrap();
+    assert_eq!(overview.locked_notes[0].unlock_target, LockMode::None);
+}

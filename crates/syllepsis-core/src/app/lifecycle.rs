@@ -78,6 +78,10 @@ pub struct LockedNote {
     pub mode: LockMode,
     /// When a pending lock removal takes effect (`None` when none is pending or it never can).
     pub unlock_effective_at: Option<DateTime<Utc>>,
+    /// The mode the pending request lowers the lock to. Read it only alongside
+    /// `unlock_effective_at`: `LockMode::None` means the pending request removes the lock, while
+    /// any other value is a weaker lock the note keeps after the delay.
+    pub unlock_target: LockMode,
 }
 
 /// The single "what is restricted in this book" snapshot the centralized policy view renders
@@ -271,6 +275,7 @@ pub fn policy_overview(book: &Book) -> CoreResult<PolicyOverview> {
                 title: note.title.clone(),
                 mode: life.lock,
                 unlock_effective_at: unlock_request_effective_at(life, &book.config.privacy),
+                unlock_target: life.unlock_request_target,
             });
         }
         if note.is_pin_locked() {

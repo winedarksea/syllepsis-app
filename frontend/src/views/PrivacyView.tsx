@@ -9,7 +9,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '../lib/api';
 import { useStore } from '../lib/store';
 import { PageHeader } from '../components/PageHeader';
-import type { NoteRef, PolicyOverview } from '../types';
+import type { LockedNote, LockMode, NoteRef, PolicyOverview } from '../types';
 import './PrivacyView.css';
 
 /** A removable capability chip: click to clear that restriction. */
@@ -35,6 +35,22 @@ function mergeRestricted(
     }
   }
   return [...map.values()].sort((a, b) => a.title.localeCompare(b.title));
+}
+
+/** Human label for a lock mode, as the locked-notes section names it. */
+function lockModeLabel(mode: LockMode): string {
+  return mode === 'unlock_delay' ? 'unlock delay' : 'fact-check gate';
+}
+
+/**
+ * The pending-request tag. A request to remove the lock reads "unlocks"; a request that only
+ * weakens it reads "becomes …" so the note is not shown as fully unlocked.
+ */
+function pendingChangeLabel(note: LockedNote, effectiveAt: string): string {
+  const time = new Date(effectiveAt).toLocaleString();
+  return note.unlock_target === 'none'
+    ? `unlocks ${time}`
+    : `becomes ${lockModeLabel(note.unlock_target)} ${time}`;
 }
 
 export function PrivacyView() {
@@ -133,9 +149,9 @@ export function PrivacyView() {
           {policy.locked_notes.map((n) => (
             <div key={n.id} className="pv-row">
               <button className="pv-name" onClick={() => openEditor(n.id)}>{n.title || '(untitled)'}</button>
-              <span className="pv-tag">{n.mode === 'unlock_delay' ? 'unlock delay' : 'fact-check gate'}</span>
+              <span className="pv-tag">{lockModeLabel(n.mode)}</span>
               {n.unlock_effective_at && (
-                <span className="pv-tag">unlocks {new Date(n.unlock_effective_at).toLocaleString()}</span>
+                <span className="pv-tag">{pendingChangeLabel(n, n.unlock_effective_at)}</span>
               )}
               <button className="pv-undo" disabled={busy} onClick={() => act(
                 () => api.setNoteLock(n.id, 'none'),
