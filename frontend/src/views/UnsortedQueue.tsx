@@ -11,23 +11,12 @@ import { displayTitle } from '../lib/utils';
 import { useStore } from '../lib/store';
 import { refreshSidebarSummary } from '../lib/sidebarRefresh';
 import { Icon } from '../components/Icon';
-import { PageHeader } from '../components/PageHeader';
 import { HiddenByCategoryBadge } from '../components/HiddenByCategoryBadge';
 import { PlacementSuggestionLine } from './PlacementSuggestionLine';
 import { usePlacementSuggestions } from './usePlacementSuggestions';
-import type { ClassificationKind, NoteDto, TimelineDateField } from '../types';
+import { NoteboxHeader, type NoteboxClassification, type NoteboxScope, type NoteboxSortDirection } from './NoteboxHeader';
+import type { NoteDto, TimelineDateField } from '../types';
 import './UnsortedQueue.css';
-
-const SORT_FIELDS: { id: TimelineDateField; label: string }[] = [
-  { id: 'created', label: 'Created' },
-  { id: 'updated', label: 'Updated' },
-  { id: 'scheduled', label: 'Scheduled' },
-  { id: 'started', label: 'Started' },
-  { id: 'due', label: 'Due' },
-  { id: 'completed', label: 'Completed' },
-];
-
-type FilterMode = 'unsorted' | 'all' | 'uncategorized';
 
 const WINDOW_SIZE = 30;
 
@@ -38,7 +27,7 @@ function peekHeldNotebox() {
   return peekHeldListView<HeldNoteboxState>('unsorted', NOTEBOX_HELD_KEY, useStore.getState().book?.path ?? null);
 }
 
-const CLASSIFICATION_LABELS: Record<ClassificationKind | 'all', string> = {
+const CLASSIFICATION_LABELS: Record<NoteboxClassification, string> = {
   all: 'All classifications',
   note: 'Note',
   qa: 'Q&A',
@@ -57,12 +46,6 @@ const CLASSIFICATION_LABELS: Record<ClassificationKind | 'all', string> = {
   analysis_or_interpretation: 'Analysis Or Interpretation',
   narrative: 'Narrative',
 };
-
-const ALL_CLASSIFICATIONS: Array<ClassificationKind | 'all'> = [
-  'all', 'note', 'qa', 'reference', 'quote', 'code', 'todo', 'idea',
-  'hypothesis', 'factual_claim', 'rule_or_requirement', 'principle', 'preference',
-  'procedure', 'context', 'analysis_or_interpretation', 'narrative',
-];
 
 // Sort key (epoch ms) for a note on the chosen date field; null when the date is absent.
 function noteSortKey(note: NoteDto, field: TimelineDateField): number | null {
@@ -92,12 +75,12 @@ function mergeNotesById(primaryNotes: NoteDto[], secondaryNotes: NoteDto[]): Not
 /** What the Notebox keeps while the editor is open, so Back shows it as it was left. */
 interface HeldNoteboxState {
   notes: NoteDto[];
-  filterMode: FilterMode;
+  filterMode: NoteboxScope;
   includeArchived: boolean;
   includePrivate: boolean;
   sortField: TimelineDateField;
-  sortDir: 'desc' | 'asc';
-  classificationFilter: ClassificationKind | 'all';
+  sortDir: NoteboxSortDirection;
+  classificationFilter: NoteboxClassification;
   visibleCount: number;
 }
 
@@ -112,17 +95,15 @@ export function UnsortedQueue() {
   ));
   const [loading, setLoading] = useState(heldAtMount === null);
   const [error, setError] = useState<string | null>(null);
-  const [filterMode, setFilterMode] = useState<FilterMode>(heldAtMount?.state.filterMode ?? 'unsorted');
+  const [filterMode, setFilterMode] = useState<NoteboxScope>(heldAtMount?.state.filterMode ?? 'unsorted');
   const [includeArchived, setIncludeArchived] = useState(heldAtMount?.state.includeArchived ?? false);
   const [includePrivate, setIncludePrivate] = useState(heldAtMount?.state.includePrivate ?? false);
   const [sortField, setSortField] = useState<TimelineDateField>(heldAtMount?.state.sortField ?? 'updated');
-  const [sortDir, setSortDir] = useState<'desc' | 'asc'>(heldAtMount?.state.sortDir ?? 'desc');
-  const [classificationFilter, setClassificationFilter] = useState<ClassificationKind | 'all'>(
+  const [sortDir, setSortDir] = useState<NoteboxSortDirection>(heldAtMount?.state.sortDir ?? 'desc');
+  const [classificationFilter, setClassificationFilter] = useState<NoteboxClassification>(
     heldAtMount?.state.classificationFilter ?? 'all',
   );
-  const [filterOpen, setFilterOpen] = useState(false);
   const [placementWarnings, setPlacementWarnings] = useState<string[]>([]);
-  const filterRef = useRef<HTMLDivElement | null>(null);
 
   // Windowing: the full note list can be large, so only the first `visibleCount` cards render,
   // growing by WINDOW_SIZE as the sentinel scrolls into view (same pattern as SearchView).
@@ -182,24 +163,6 @@ export function UnsortedQueue() {
     }
     refresh();
   }, [heldAtMount, refresh]);
-
-  // Close the filter popover on click-outside or Escape (pattern like the Sidebar "New" menu).
-  useEffect(() => {
-    if (!filterOpen) return;
-    const onPointerDown = (e: MouseEvent) => {
-      if (filterRef.current && !filterRef.current.contains(e.target as Node)) setFilterOpen(false);
-    };
-    const onKeyDown = (e: KeyboardEvent) => { if (e.key === 'Escape') setFilterOpen(false); };
-    document.addEventListener('mousedown', onPointerDown);
-    document.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.removeEventListener('mousedown', onPointerDown);
-      document.removeEventListener('keydown', onKeyDown);
-    };
-  }, [filterOpen]);
-
-  const activeFilterCount =
-    (classificationFilter !== 'all' ? 1 : 0) + (includeArchived ? 1 : 0) + (includePrivate ? 1 : 0);
 
   const sortedNotes = useMemo(() => {
     const direction = sortDir === 'asc' ? 1 : -1;
@@ -262,106 +225,32 @@ export function UnsortedQueue() {
     noteStructureMayHaveChanged();
   }, [forgetSuggestion]);
 
-  if (loading) return <div className="uq-state">Loading…</div>;
-  if (error) return <div className="uq-state uq-error">{error}</div>;
-
   return (
     <div className="uq-root">
-      <PageHeader title="Notebox">
-        <div className="uq-toolbar">
-          <div className="uq-filter-toggle" aria-label="Note mode">
-            <button
-              className={`uq-filter-btn ${filterMode === 'unsorted' ? 'active' : ''}`}
-              onClick={() => setFilterMode('unsorted')}
-            >
-              Unsorted
-            </button>
-            <button
-              className={`uq-filter-btn ${filterMode === 'all' ? 'active' : ''}`}
-              onClick={() => setFilterMode('all')}
-            >
-              All notes
-            </button>
-            <button
-              className={`uq-filter-btn ${filterMode === 'uncategorized' ? 'active' : ''}`}
-              onClick={() => setFilterMode('uncategorized')}
-            >
-              Uncategorized
-            </button>
-          </div>
-          <div className="uq-toolbar-utility">
-            <div className="uq-filter" ref={filterRef}>
-              <button
-                type="button"
-                className={`uq-filter-toggle-btn ${activeFilterCount > 0 ? 'active' : ''}`}
-                aria-expanded={filterOpen}
-                aria-haspopup="true"
-                onClick={() => setFilterOpen((v) => !v)}
-              >
-                <Icon name="filter_list" size={16} />
-                <span>Filter{activeFilterCount > 0 ? ` · ${activeFilterCount}` : ''}</span>
-              </button>
-              {filterOpen && (
-                <div className="uq-filter-popover" role="menu">
-                  <label className="uq-filter-field">
-                    <span className="uq-filter-label">Classification</span>
-                    <select
-                      className="uq-sort-select uq-classification-select"
-                      value={classificationFilter}
-                      aria-label="Classification"
-                      onChange={(e) => setClassificationFilter(e.target.value as ClassificationKind | 'all')}
-                    >
-                      {ALL_CLASSIFICATIONS.map((t) => (
-                        <option key={t} value={t}>{CLASSIFICATION_LABELS[t]}</option>
-                      ))}
-                    </select>
-                  </label>
-                  <label className="uq-filter-check">
-                    <input
-                      type="checkbox"
-                      checked={includeArchived}
-                      onChange={(e) => setIncludeArchived(e.target.checked)}
-                    />
-                    Include archived
-                  </label>
-                  <label className="uq-filter-check">
-                    <input
-                      type="checkbox"
-                      checked={includePrivate}
-                      onChange={(e) => setIncludePrivate(e.target.checked)}
-                    />
-                    Include private
-                  </label>
-                </div>
-              )}
-            </div>
-            <label className="uq-sort">
-              <span className="uq-sort-label">Sort</span>
-              <select
-                className="uq-sort-select"
-                value={sortField}
-                onChange={(e) => setSortField(e.target.value as TimelineDateField)}
-              >
-                {SORT_FIELDS.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
-              </select>
-              <button
-                className="uq-sort-dir"
-                type="button"
-                title={sortDir === 'desc' ? 'Newest first' : 'Oldest first'}
-                aria-label={sortDir === 'desc' ? 'Newest first' : 'Oldest first'}
-                onClick={() => setSortDir((d) => (d === 'desc' ? 'asc' : 'desc'))}
-              >
-                <Icon name={sortDir === 'desc' ? 'arrow_downward' : 'arrow_upward'} size={16} />
-              </button>
-            </label>
-          </div>
-        </div>
-      </PageHeader>
+      <NoteboxHeader
+        scope={filterMode}
+        onScopeChange={setFilterMode}
+        classification={classificationFilter}
+        classificationLabels={CLASSIFICATION_LABELS}
+        onClassificationChange={setClassificationFilter}
+        includeArchived={includeArchived}
+        onIncludeArchivedChange={setIncludeArchived}
+        includePrivate={includePrivate}
+        onIncludePrivateChange={setIncludePrivate}
+        sortField={sortField}
+        onSortFieldChange={setSortField}
+        sortDirection={sortDir}
+        onSortDirectionChange={setSortDir}
+      />
 
       {placementWarnings.map((warning) => (
         <p key={warning} className="uq-card-suggestion-note" role="status">{warning}</p>
       ))}
-      {sortedNotes.length === 0 ? (
+      {loading ? (
+        <div className="uq-state" role="status">Loading…</div>
+      ) : error !== null ? (
+        <div className="uq-state uq-error" role="alert">{error}</div>
+      ) : sortedNotes.length === 0 ? (
         <div className="uq-empty">
           {filterMode === 'unsorted' && <p>All caught up! Every note has been organised.</p>}
           {filterMode === 'all' && <p>No notes to show.</p>}

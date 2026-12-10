@@ -1,11 +1,10 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from 'react';
+import { useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from 'react';
 import { Icon } from '../components/Icon';
 import type { NoteScreenMode } from '../types';
 import './EditorHeader.css';
 
 export interface EditorHeaderProps {
   compact: boolean;
-  appNavigation?: ReactNode;
   moreButtonRef?: RefObject<HTMLButtonElement | null>;
   mode: NoteScreenMode;
   modeDisabled: boolean;
@@ -116,7 +115,6 @@ export function EditorHeader(props: EditorHeaderProps) {
     <header className={`editor-header${props.compact ? ' is-compact' : ''}`}>
       <div className="editor-header-main">
         <div className="editor-header-leading">
-          {props.appNavigation}
           <button type="button" className="editor-header-back" onClick={props.onBack} title="Back" aria-label="Back">
             <Icon name="arrow_back" size={18} /><span>Back</span>
           </button>

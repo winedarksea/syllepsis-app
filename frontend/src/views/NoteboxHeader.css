@@ -1,0 +1,175 @@
+.uq-root .page-header {
+  position: relative;
+  z-index: 1;
+}
+
+.uq-root .page-header-bar {
+  min-height: 56px;
+  padding-block: var(--sp-1);
+}
+
+.uq-root .page-header-tools {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+
+.uq-root .page-header-menu,
+.notebox-utility,
+.notebox-scope-label,
+.notebox-field select,
+.notebox-panel-option {
+  min-block-size: var(--touch-target-min);
+  min-inline-size: var(--touch-target-min);
+}
+
+.uq-root .page-header-menu {
+  border-color: transparent;
+}
+
+.notebox-toolbar,
+.notebox-utilities,
+.notebox-scope {
+  display: flex;
+  align-items: center;
+  max-inline-size: 100%;
+}
+
+.notebox-toolbar {
+  position: relative;
+  gap: var(--sp-2) var(--sp-4);
+  flex-wrap: wrap;
+}
+
+.notebox-scope {
+  align-items: stretch;
+  flex-wrap: wrap;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+.notebox-scope-option {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  cursor: pointer;
+}
+
+.notebox-scope-option input {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  clip-path: inset(50%);
+}
+
+.notebox-scope-label,
+.notebox-utility {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-1);
+  padding: var(--sp-1) var(--sp-2);
+  border-radius: var(--radius-md);
+  font-size: var(--font-size-sm);
+  color: var(--color-text-secondary);
+}
+
+.notebox-scope-label {
+  flex: 1 1 auto;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.notebox-scope-option:hover .notebox-scope-label,
+.notebox-utility:hover {
+  color: var(--color-text);
+  background: var(--color-surface-raised);
+}
+
+.notebox-scope-option input:checked + .notebox-scope-label,
+.notebox-utility.is-active,
+.notebox-utility[aria-expanded='true'] {
+  color: var(--color-text);
+  background: var(--color-accent-subtle);
+}
+
+.notebox-scope-option input:focus-visible + .notebox-scope-label {
+  position: relative;
+  outline: 2px solid var(--color-border-focus);
+  outline-offset: -2px;
+}
+
+.notebox-utilities {
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+
+.notebox-panel {
+  position: absolute;
+  inset-block-start: calc(100% + var(--sp-1));
+  inset-inline-end: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--sp-1);
+  inline-size: min(100%, 16rem);
+  max-block-size: min(20rem, var(--notebox-panel-available-height, 20rem));
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: var(--sp-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-md);
+  color: var(--color-text);
+  color-scheme: var(--color-scheme);
+  font-size: var(--font-size-sm);
+}
+
+.notebox-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+}
+
+.notebox-field select {
+  inline-size: 100%;
+  padding: var(--sp-1) var(--sp-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg);
+  color: var(--color-text);
+  font: inherit;
+}
+
+.notebox-panel-option {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  cursor: pointer;
+}
+
+.notebox-panel-option input {
+  accent-color: var(--color-accent);
+}
+
+.notebox-sort-order {
+  min-inline-size: 0;
+  padding-block-start: var(--sp-1);
+  border: 0;
+}
+
+@media (max-width: 900px) {
+  .uq-root .page-header-bar {
+    gap: var(--sp-1) var(--sp-2);
+    padding: var(--sp-2) var(--sp-3);
+  }
+
+  .uq-root .page-header-tools {
+    margin-block-start: 0;
+  }
+
+  .notebox-panel {
+    inset-inline: 0 auto;
+  }
+}

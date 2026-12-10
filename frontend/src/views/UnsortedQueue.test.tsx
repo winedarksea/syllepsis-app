@@ -65,7 +65,7 @@ describe('UnsortedQueue', () => {
     expect(api.listNotePreviews).not.toHaveBeenCalledWith('trash');
   });
 
-  it('filters by classification from the unlabeled classification select', async () => {
+  it('filters by classification and shows the active filter count', async () => {
     mockNotes({
       activeNotes: [
         noteDto({ id: 'note-kind', title: 'Plain Note', classification: 'note', sorted: false }),
@@ -83,6 +83,66 @@ describe('UnsortedQueue', () => {
 
     expect(screen.queryByText('Plain Note')).toBeNull();
     expect(screen.getByText('Quote Note')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Filter · 1' }).getAttribute('aria-expanded')).toBe('true');
+  });
+
+  it('selects one note scope at a time', async () => {
+    mockNotes({ activeNotes: [] });
+    render(<UnsortedQueue />);
+    await screen.findByText(/All caught up/);
+
+    const scopes = within(screen.getByRole('radiogroup', { name: 'Note scope' }));
+    expect(scopes.getByRole('radio', { checked: true }).getAttribute('value')).toBe('unsorted');
+    fireEvent.click(scopes.getByRole('radio', { name: 'All notes' }));
+    expect(scopes.getByRole('radio', { checked: true }).getAttribute('value')).toBe('all');
+    fireEvent.click(scopes.getByRole('radio', { name: 'Uncategorized' }));
+    expect(scopes.getByRole('radio', { checked: true }).getAttribute('value')).toBe('uncategorized');
+  });
+
+  it('sorts immediately when either the date field or direction changes', async () => {
+    const firstCreated = noteDto({ id: 'first-created', title: 'First created' });
+    firstCreated.metadata.dates.created = '2024-01-01T00:00:00Z';
+    firstCreated.metadata.dates.updated = '2024-01-04T00:00:00Z';
+    const lastCreated = noteDto({ id: 'last-created', title: 'Last created' });
+    lastCreated.metadata.dates.created = '2024-01-02T00:00:00Z';
+    lastCreated.metadata.dates.updated = '2024-01-03T00:00:00Z';
+    mockNotes({ activeNotes: [lastCreated, firstCreated] });
+    render(<UnsortedQueue />);
+    await screen.findByText('First created');
+
+    const shownTitles = () => screen.getAllByText(/^(First|Last) created$/).map((title) => title.textContent);
+    const sortButton = screen.getByRole('button', { name: 'Sort · Updated' });
+    expect(shownTitles()).toEqual(['First created', 'Last created']);
+    fireEvent.click(sortButton);
+    expect(screen.getByRole('radio', { name: 'Latest first', checked: true })).toBeTruthy();
+
+    fireEvent.change(screen.getByLabelText('Date field'), { target: { value: 'created' } });
+    expect(sortButton.textContent).toContain('Sort · Created');
+    expect(shownTitles()).toEqual(['Last created', 'First created']);
+    fireEvent.click(screen.getByRole('radio', { name: 'Earliest first' }));
+    expect(shownTitles()).toEqual(['First created', 'Last created']);
+    expect(sortButton.getAttribute('aria-expanded')).toBe('true');
+  });
+
+  it('switches between panels and dismisses them on Escape or an outside press', async () => {
+    mockNotes({ activeNotes: [] });
+    render(<UnsortedQueue />);
+    await screen.findByText(/All caught up/);
+
+    const filterButton = screen.getByRole('button', { name: 'Filter' });
+    const sortButton = screen.getByRole('button', { name: 'Sort · Updated' });
+    fireEvent.click(filterButton);
+    expect(document.activeElement).toBe(screen.getByLabelText('Classification'));
+    fireEvent.click(sortButton);
+    expect(screen.queryByRole('group', { name: 'Filters' })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByLabelText('Date field'));
+
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    expect(screen.queryByRole('group', { name: 'Sort notes' })).toBeNull();
+    expect(document.activeElement).toBe(sortButton);
+    fireEvent.click(filterButton);
+    fireEvent.pointerDown(screen.getByRole('heading', { name: 'Notebox' }));
+    expect(screen.queryByRole('group', { name: 'Filters' })).toBeNull();
   });
 
   it('includes archived notes in all Notebox modes without requesting trash', async () => {
@@ -116,11 +176,11 @@ describe('UnsortedQueue', () => {
     expect(screen.getByText('Archived Unsorted Note')).toBeTruthy();
     expect(within(screen.getByText('Archived Unsorted Note').closest('.uq-card')!).getByText('Archived')).toBeTruthy();
 
-    fireEvent.click(screen.getByRole('button', { name: 'All notes' }));
+    fireEvent.click(screen.getByRole('radio', { name: 'All notes' }));
     expect(screen.getByText('Active Sorted Note')).toBeTruthy();
     expect(screen.getByText('Archived Unsorted Note')).toBeTruthy();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Uncategorized' }));
+    fireEvent.click(screen.getByRole('radio', { name: 'Uncategorized' }));
     expect(screen.queryByText('Active Sorted Note')).toBeNull();
     expect(screen.getByText('Archived Unsorted Note')).toBeTruthy();
     expect(api.listNotePreviews).not.toHaveBeenCalledWith('trash');
@@ -136,8 +196,14 @@ describe('UnsortedQueue', () => {
     expect(api.listNotePreviews).not.toHaveBeenCalledWith('hidden');
     expect(screen.queryByText('Private Note')).toBeNull();
 
-    fireEvent.click(screen.getByRole('button', { name: /^Filter/ }));
-    fireEvent.click(screen.getByLabelText('Include private'));
+    const filterButton = screen.getByRole('button', { name: 'Filter' });
+    fireEvent.click(filterButton);
+    const includePrivate = screen.getByLabelText('Include private');
+    includePrivate.focus();
+    fireEvent.click(includePrivate);
+    expect(screen.getByText('Loading…')).toBeTruthy();
+    expect(document.activeElement).toBe(includePrivate);
+    expect(filterButton.getAttribute('aria-expanded')).toBe('true');
 
     await waitFor(() => expect(api.listNotePreviews).toHaveBeenCalledWith('hidden'));
     expect(await screen.findByText('Private Note')).toBeTruthy();

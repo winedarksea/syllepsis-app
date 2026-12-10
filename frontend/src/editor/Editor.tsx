@@ -27,7 +27,6 @@ import { Toolbar } from './Toolbar';
 import { api } from '../lib/api';
 import { useStore } from '../lib/store';
 import { refreshCategoriesIfNoteNamesNewOne } from '../lib/categoryRefreshAfterSave';
-import { SidebarMenuButton } from '../components/PageHeader';
 import { EditorHeader } from './EditorHeader';
 import { EditorHeading } from './EditorHeading';
 import { useCompactEditorLayout } from './useCompactEditorLayout';
@@ -1318,7 +1317,6 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
       <EditorHeader
         key={compact ? 'compact' : 'wide'}
         compact={compact}
-        appNavigation={<SidebarMenuButton />}
         moreButtonRef={moreButtonRef}
         onBack={handleBack}
         hasPrevious={!!neighbors.previous}

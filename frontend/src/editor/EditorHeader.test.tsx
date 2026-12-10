@@ -40,6 +40,32 @@ function renderCompactHeader(overrides: Partial<EditorHeaderProps> = {}) {
 }
 
 describe('EditorHeader compact mode picker', () => {
+  it('puts compact note navigation before save and overflow actions', () => {
+    renderCompactHeader();
+
+    const header = document.querySelector('.editor-header');
+    expect(header).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Back' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Open navigation' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Note mode: Edit' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Save' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'More editor actions' })).toBeTruthy();
+
+    const controls = Array.from(header!.querySelectorAll('button')).map((button) =>
+      button.getAttribute('aria-label') ?? button.textContent?.trim(),
+    );
+    expect(controls.slice(0, 4)).toEqual(['Back', 'Note mode: Edit', 'Save', 'More editor actions']);
+  });
+
+  it('keeps a dirty Save action visible with its existing callback', () => {
+    const { props } = renderCompactHeader({ dirty: true });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    expect(props.onSave).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: 'Save' }).classList.contains('is-dirty')).toBe(true);
+  });
+
   it('shows the current mode and marks it selected in the dropdown', () => {
     renderCompactHeader();
 

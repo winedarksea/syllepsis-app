@@ -1,7 +1,7 @@
 // Back from the editor: the Notebox shows the list it held at once, refetches nothing when
 // nothing changed, and after a save shows the saved note then revalidates once idle.
 
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../lib/api';
 import { useStore } from '../lib/store';
@@ -54,6 +54,30 @@ describe('UnsortedQueue held across an editor visit', () => {
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, DEFERRED_REVALIDATION_DELAY_MS + 100));
     });
+    expect(api.listNotePreviews).toHaveBeenCalledTimes(1);
+  });
+
+  it('restores the selected scope, filters, sort, and scroll position after opening a note', async () => {
+    const view = render(<UnsortedQueue />);
+    const note = await screen.findByText('First title');
+    fireEvent.click(screen.getByRole('radio', { name: 'All notes' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Filter' }));
+    fireEvent.change(screen.getByLabelText('Classification'), { target: { value: 'note' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Sort · Updated' }));
+    fireEvent.change(screen.getByLabelText('Date field'), { target: { value: 'created' } });
+    fireEvent.click(screen.getByRole('radio', { name: 'Earliest first' }));
+
+    const list = note.closest('.uq-list')!;
+    list.scrollTop = 96;
+    fireEvent.scroll(list);
+    view.unmount();
+
+    render(<UnsortedQueue />);
+    expect(screen.getByRole('radio', { name: 'All notes', checked: true })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Filter · 1' })).toBeTruthy();
+    expect(screen.getByText('First title').closest('.uq-list')?.scrollTop).toBe(96);
+    fireEvent.click(screen.getByRole('button', { name: 'Sort · Created' }));
+    expect(screen.getByRole('radio', { name: 'Earliest first', checked: true })).toBeTruthy();
     expect(api.listNotePreviews).toHaveBeenCalledTimes(1);
   });
 
