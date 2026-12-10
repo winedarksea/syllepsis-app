@@ -122,9 +122,9 @@ describe('PacksView', () => {
     });
     apiMocks.previewPack.mockResolvedValue(
       preview([
-        { id: 'note-new', title: 'New Note', status: 'new', available_resolutions: [] },
-        { id: 'note-update', title: 'Update Note', status: 'update', available_resolutions: [] },
-        { id: 'note-local', title: 'Local Note', status: 'locally_modified', available_resolutions: ALL_RESOLUTIONS },
+        { id: 'note-new', title: 'New Note', status: 'new', locked: false, available_resolutions: [] },
+        { id: 'note-update', title: 'Update Note', status: 'update', locked: false, available_resolutions: [] },
+        { id: 'note-local', title: 'Local Note', status: 'locally_modified', locked: false, available_resolutions: ALL_RESOLUTIONS },
       ]),
     );
     dialogMocks.saveDialog.mockResolvedValue('/packs/export.synpack.json');
@@ -166,7 +166,7 @@ describe('PacksView', () => {
       vi.clearAllMocks();
       apiMocks.importPack.mockResolvedValue(importReport());
       apiMocks.previewPack.mockResolvedValue(
-        preview([{ id: 'note-local', title: 'Local Note', status: 'locally_modified', available_resolutions: ALL_RESOLUTIONS }]),
+        preview([{ id: 'note-local', title: 'Local Note', status: 'locally_modified', locked: false, available_resolutions: ALL_RESOLUTIONS }]),
       );
       renderPacksView();
       await choosePack(`/packs/${resolution}.synpack.json`);
@@ -183,10 +183,26 @@ describe('PacksView', () => {
     }
   });
 
+  it('labels a PIN-locked local note "locked" instead of "locally edited"', async () => {
+    apiMocks.previewPack.mockResolvedValue(
+      preview([
+        { id: 'note-sealed', title: 'Sealed Note', status: 'locally_modified', locked: true, available_resolutions: ['skip', 'duplicate'] },
+        { id: 'note-edited', title: 'Edited Note', status: 'locally_modified', locked: false, available_resolutions: ALL_RESOLUTIONS },
+      ]),
+    );
+    renderPacksView();
+    await choosePack();
+
+    const sealedRow = screen.getByText('Sealed Note').closest('.pk-note-row');
+    const editedRow = screen.getByText('Edited Note').closest('.pk-note-row');
+    expect(sealedRow?.querySelector('.pk-status')?.textContent).toBe('locked');
+    expect(editedRow?.querySelector('.pk-status')?.textContent).toBe('locally edited');
+  });
+
   it('offers only the resolutions the backend will honor', async () => {
     apiMocks.previewPack.mockResolvedValue(
       preview([
-        { id: 'note-locked', title: 'Locked Note', status: 'locally_modified', available_resolutions: ['skip', 'duplicate'] },
+        { id: 'note-locked', title: 'Locked Note', status: 'locally_modified', locked: false, available_resolutions: ['skip', 'duplicate'] },
       ]),
     );
     renderPacksView();
@@ -199,10 +215,10 @@ describe('PacksView', () => {
   it('resets resolutions when a new pack is chosen', async () => {
     apiMocks.previewPack
       .mockResolvedValueOnce(
-        preview([{ id: 'note-a', title: 'Pack A Local', status: 'locally_modified', available_resolutions: ALL_RESOLUTIONS }]),
+        preview([{ id: 'note-a', title: 'Pack A Local', status: 'locally_modified', locked: false, available_resolutions: ALL_RESOLUTIONS }]),
       )
       .mockResolvedValueOnce(
-        preview([{ id: 'note-b', title: 'Pack B Local', status: 'locally_modified', available_resolutions: ALL_RESOLUTIONS }]),
+        preview([{ id: 'note-b', title: 'Pack B Local', status: 'locally_modified', locked: false, available_resolutions: ALL_RESOLUTIONS }]),
       );
     renderPacksView();
 

@@ -7,6 +7,11 @@ import type { NoteResolution } from "./NoteResolution";
  */
 export type ImportNotePreview = { id: string, title: string, status: ImportStatus, 
 /**
+ * The local note is PIN-locked, so its contents are sealed and cannot be compared. The status
+ * stays `LocallyModified`; this only lets the preview say "locked" instead of "locally edited".
+ */
+locked: boolean, 
+/**
  * The resolutions [`import_pack`] will honor for this note (empty unless `LocallyModified`).
  * Merge appears only when a real 3-way merge is possible; a PIN-locked note offers only Skip
  * and Duplicate; a lifecycle-locked note offers Skip, Commentary and Duplicate (a requested

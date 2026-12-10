@@ -316,7 +316,7 @@ function ImportPanel({ localCategories, onNotice, onError }: PanelProps & { loca
                     <label className="pk-check">
                       <input type="checkbox" checked={selected.has(n.id)} onChange={() => toggle(n.id)} />
                       <span className="pk-note-title">{n.title || '(untitled)'}</span>
-                      <span className="pk-status">{STATUS_LABEL[n.status]}</span>
+                      <span className="pk-status">{n.locked ? 'locked' : STATUS_LABEL[n.status]}</span>
                     </label>
                     {n.status === 'locally_modified' && selected.has(n.id) && (
                       <select

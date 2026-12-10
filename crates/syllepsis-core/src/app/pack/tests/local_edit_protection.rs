@@ -124,6 +124,30 @@ fn lock_imported_note(book: &Book, note_id: &str) {
 }
 
 #[test]
+fn preview_flags_only_pin_locked_local_notes_as_locked() {
+    let fixture = version_update_fixture();
+    let plain_preview = preview_import(&fixture.target, &fixture.pack_v2).unwrap();
+    assert_eq!(plain_preview.notes[0].status, ImportStatus::Update);
+    assert!(!plain_preview.notes[0].locked);
+
+    edit_local_body(&fixture.target, &fixture.note_id, "local edit");
+    let edited_preview = preview_import(&fixture.target, &fixture.pack_v2).unwrap();
+    assert_eq!(
+        edited_preview.notes[0].status,
+        ImportStatus::LocallyModified
+    );
+    assert!(!edited_preview.notes[0].locked, "an edit is not a PIN lock");
+
+    lock_imported_note(&fixture.target, &fixture.note_id);
+    let locked_preview = preview_import(&fixture.target, &fixture.pack_v2).unwrap();
+    assert_eq!(
+        locked_preview.notes[0].status,
+        ImportStatus::LocallyModified
+    );
+    assert!(locked_preview.notes[0].locked);
+}
+
+#[test]
 fn overwrite_merge_and_commentary_skip_a_pin_locked_note_and_report_it() {
     for resolution in [
         NoteResolution::Overwrite,

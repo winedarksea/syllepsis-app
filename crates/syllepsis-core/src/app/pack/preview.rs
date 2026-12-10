@@ -7,6 +7,7 @@ use super::classify::{available_resolutions, classify_incoming_note};
 use super::{CategoryMapping, ImportNotePreview, ImportPreview};
 use crate::app::pack_manifest::BookPackManifest;
 use crate::error::{CoreError, CoreResult};
+use crate::model::Note;
 use crate::pack::Pack;
 use crate::storage::{Book, NoteStore};
 
@@ -37,6 +38,10 @@ pub fn preview_import(book: &Book, pack: &Pack) -> CoreResult<ImportPreview> {
                 id: pn.id.clone(),
                 title: pn.title.clone(),
                 status: classification.status,
+                locked: classification
+                    .existing
+                    .as_ref()
+                    .is_some_and(Note::is_pin_locked),
                 available_resolutions: available_resolutions(
                     book,
                     &manifest,
