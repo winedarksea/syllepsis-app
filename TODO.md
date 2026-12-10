@@ -100,7 +100,7 @@ Review the key: data storage. Make sure that everything is well design, so users
 - **Android cleanup:** startup model provisioning (and the retired 300M cache removal) runs on desktop only.
 - **License:** the EmbeddingGemma 2 model card is tagged apache-2.0 but links the Gemma 4 license; confirm before shipping the bundle.
 - **Excalidraw text:** `@font-face` text in drawings rasterizes in a fallback font (the SVG sandbox loads no web fonts).
-- **Over 500 lines:** `storage/book.rs` (624) and `commands/notes.rs` (541) predate this work but grew slightly.
+- **Over 500 lines:** `storage/book.rs` (707) predates this work but grew.
 
 # OPEN AFTER REVIEW FIXES (2026-12-05)
 What is left of the 2026-12-04 and 2026-12-05 review findings after the fix waves, plus open items found while fixing. Paths are relative to `crates/syllepsis-core/src` (core), `crates/syllepsis-tauri/src` (tauri), or `frontend/src`.
@@ -123,7 +123,7 @@ What is left of the 2026-12-04 and 2026-12-05 review findings after the fix wave
 - **Sync local-apply gate does not cover external writers.** Since WU1 (2026-12-06), every local write made by a sync pass re-hashes the file under the book mutex (`sync/engine/local_apply_gate.rs`, tauri `book_mutex_gate.rs`). External editors do not take that mutex, so an external edit that lands between the gated re-hash and the atomic rename can still be overwritten. The local-AI worker's own `Book` writes `_embeddings/` without the mutex, and the legacy `ManagedCloudSyncEngine` writes are ungated.
 
 ## Privacy and security
-- **An unreadable category file blocks all git operations** (commit, status, push, pull) and site publish, because its privacy flags are unknown (`app/publish.rs` `categories_refusing_unreadable_files`, added 2026-12-05). This fails closed, but the error says "refusing to publish" even for pull. A pull could also be what repairs the file. Consider a pull-only exemption and clearer wording.
+- **An unreadable category file blocks all git operations** (commit, status, push, pull) and site publish, because its privacy flags are unknown (`app/publish.rs` `categories_refusing_unreadable_files`, added 2026-12-05). This fails closed; the error now names the refused operation (2026-12-09). A pull could also be what repairs the file: a pull-only exemption needs a design.
 - **The CSP (`tauri.conf.json`) blocks remote https images in notes and Excalidraw embeds.** Decide whether remote images should load (it widens the CSP) or stay blocked.
 - **Sync can apply a remote lock-mode change directly**, which skips the local confirmation delay. Needs a design decision.
 - **`unlock_book` silently recovers stale bodies when it resumes an interrupted rotation.** The other recovery paths now report this.
@@ -137,8 +137,7 @@ What is left of the 2026-12-04 and 2026-12-05 review findings after the fix wave
 - **Assets purge (F3): notes locked before `locked_asset_refs` existed keep the orphan sweep disabled.** This is safe and is only logged.
 - **The plugin `note_write` capability has no caller** (`PluginHost::run_import_with_note_writes` is unused). Previews are read-only.
 - **Category body leftovers (WU1).** Pack export drops a category's body (a format change). A category body is not PIN-encrypted (same as its frontmatter). `Book.metadata` goes stale after an external `_book.md` edit until the next `save_metadata` (not reachable today).
-- Code that sets `lifecycle.lock` directly (pack import, sync) should go through `set_note_lock_at` so `lock_set_at` and pending-downgrade fields stay consistent.
-- `update_note` runs inline tag extraction over a PIN-locked note's ciphertext body.
+- Optional tidy-up: `merge_privacy.rs` still sets `lifecycle.lock` directly; it could call `put_lock_in_force` like the other paths.
 - Re-initialising `gen/android` drops the `allowBackup` setting; re-apply it after any re-init.
 
 ## Release and CI
@@ -148,12 +147,8 @@ What is left of the 2026-12-04 and 2026-12-05 review findings after the fix wave
 - **`ci.yml` is unverified until its first GitHub run** (the `bundled-models` needs and `frontend/dist`).
 
 ## UI follow-ups
-- PrivacyView says "unlocks <time>" for a pending downgrade to unlock delay.
-- PacksView shows lifecycle-locked notes as "locally edited". Add a "locked" label.
-- There is no notice for `NoteDto.body_recovered_from_stale_copy` or `PinChangeStatus.notes_recovered_from_stale_base`.
 - tauri `commands/book.rs` and `sync/open.rs` discard `TrashPurgeOutcome.deletion_delay_rejected` and the orphan-sweep skip reasons with `let _ =`, so they only reach the log.
 - The managed sync report has no UI beyond the keycheck-conflict notice.
-- StatsView `togglePolicy` reverts silently when the device-policy update fails.
 - **Lexical limits (WU4).** Shift+Enter inside a list item or heading splits it on reload. A paragraph starting or ending with a line break, whitespace at bold edges, and link text containing brackets don't round-trip exactly. A `#` or `-` typed after Shift+Enter re-imports as a block once the note is edited. Old `snake\_case` escapes are rewritten on the next edit of that block.
 - The UnsortedQueue "Include private" test failed once under heavy machine load and passed on rerun, so it is timing-sensitive. `DraftWithAiButton.test.tsx` flakes about 1 run in 5.
 
@@ -162,17 +157,13 @@ What the 2026-12-06 plan run (WU1-WU26) left open. Paths use the same prefixes a
 
 ## Publish and export
 - **Section fragments.** Single-file and per-chapter publish link to the note, not the section (`publish/links.rs:10-15`). That is deliberate, because heading ids get de-duplication suffixes. A fix needs a per-note heading-id map. Print styling was dropped from the review.
-- **Single-file HTML export has broken relative asset images.**
-- **Image object notes are neither rendered nor copied by publish.**
 
 ## Sync, git and packs
 - **`_packs/` history keeps pre-lock baselines.** PIN lock clears the note's snapshot and hash in every manifest and conflict copy, import never records them for a locked note, and every sync pass that brings in a manifest or note scrubs again. A device that imported a pack before the lock reached it can sync its pre-lock snapshot back until that device's next pass scrubs it, and the remote keeps the stale copy until then. Git history and the cloud provider's file history keep old manifest versions (including the pre-lock snapshot). The legacy managed-cloud engine does not run the post-pass scrub.
 - **Dismissal files may resurrect through sync conflicts** (`_review/duplicate_dismissals/`). Accepted risk, see below.
 - **Git publish withholds all of `_review/`**, so git-synced books no longer carry duplicate dismissals.
 - **Git exclusion refresh gaps (WU3).** Text import, drawing and image creation, category delete and every sync pass now refresh it, but only the open-time path has a test. `commit_merge`, `create_category` and placement still fail the command if the refresh errors after their writes are committed.
-- **`git_init`, `git_push`, `git_stage_commit`** (core `app/git.rs`) and **`set_pin_hint`** (core `app/pinlock.rs`) have no callers. The git push and init UI was removed in b4f2070. Wire them up or delete them.
-- **`docs/sync-backup.md` is stale** about the git push and init UI.
-- **Registered Tauri commands with no frontend caller:** `delete_note`, `sync_status`, `sync_to_folder`, `sync_provider_descriptors`. Decide per command.
+- **USER DECISION PENDING: `git_init`, `git_push`, `git_stage_commit`** (core `app/git.rs`) have no callers (the UI was removed in b4f2070). Deleting them also leaves the privacy-checked commit/push implementation (`git_stage_commit_with_bin`, `remote::git_push_with_bin`) and its tests with no non-test caller, so that would go too. Kept for now (2026-12-09).
 
 ## Config
 - **`read_config` never validates config on open.** This is systemic. Graph values are sanitized when used (`GraphConfig::sanitized`). Other sections are not.
@@ -181,13 +172,9 @@ What the 2026-12-06 plan run (WU1-WU26) left open. Paths use the same prefixes a
 
 ## Privacy and API
 - **Free text and wikilinks can name hidden notes** in API bodies. The ids are filtered, the text is not. Needs a decision.
-- **An unparseable gated note returns 500 instead of 404** in the API.
-- **The duplicate queue returns 500 instead of 409** through the API when the book is locked.
 - **`create_commentary` refuses PIN-locked notes**, so the fact-check gate can't run on them, even though the other LLM tools work once unlocked (WU9).
 - **Hidden and search-excluded notes can be sent to LLM tools**, including unify. This matches the existing tools, but confirm it.
 - **Cloud LLM requests can't be cancelled mid-flight.** Cancel is only checked before the request is sent.
-- **Self-hidden categories (`hidden: true`) still appear** in book headings and category pickers.
-- **`category_embedding_stats` counts hidden notes** (`app/search.rs:161`).
 
 ## Detection, related notes and overlap
 - **A cold corpus build runs under the book lock** (API `related_notes`, and the carousel).
@@ -201,20 +188,19 @@ What the 2026-12-06 plan run (WU1-WU26) left open. Paths use the same prefixes a
 
 ## Merge, split and placement
 - **The split tail renders nested under the original as a list item** (render rule, `sort/book_render.rs`). Check that this is the intended reading.
-- **The merge preview draft store is memory-only.** Drafts are lost on reload (`mergePreviewDraftStore`).
 - **Opening a link from a duplicate or related card confirms, and the preview is lost on navigate.** Needs a read-only peek.
-- **The placement "All notes" picker includes descendants**, which the server then refuses.
+- **The placement "All notes" picker** still offers notes whose chain runs through non-active (hidden, archived, trashed) notes, which the server then refuses.
 
 ## Frontend, tests and code size
-- **Duplicated listener logic:** `useNoteEmbedded` and `useNotesChangedExternally`.
 - **The "Item N exceeds" message counts ticked items only** (`chunks.rs`).
 - **No test for `stop()` aborting after its timeout** (search API server).
 - **Files over 500 lines** (measured 2026-12-06):
-  - Frontend: `views/SettingsView.tsx` (1964), `types.ts` (1766), `editor/Editor.tsx` (1546; its save path is still inline and could move into a hook), `editor/DrawingEditor.tsx` (585), `views/SearchView.tsx` (531).
-  - Core: `app/text_import.rs` (786; split out `headings.rs`), `app/text_import/outline.rs` (666), `llm/onnx.rs` (724), `storage/book.rs` (614), `llm/service.rs` (524).
-  - Tauri: `secrets.rs` (553), `commands/notes.rs` (519), `commands/book.rs` (519).
+  - Frontend: `views/SettingsView.tsx` (1957), `editor/Editor.tsx` (1710; its save path is still inline and could move into a hook), `editor/DrawingEditor.tsx` (585), `views/SearchView.tsx` (531).
+  - Core: `app/text_import.rs` (794; split out `headings.rs`), `app/text_import/outline.rs` (666), `llm/onnx.rs` (724), `storage/book.rs` (707), `llm/service.rs` (525).
+  - Tauri: `commands/book.rs` (569).
 
 ## Accepted, kept as designed
+- **Typing can be lost on a hard kill** within the 1.5 s autosave delay (app killed in the foreground; backgrounding saves first). Accepted 2026-12-09 (user): no draft journal, since per-keystroke persistence could slow typing.
 - **Merge and split refuse locked sources.** Lock inheritance applies only with a delay of 0.
 - **Passage embedding batches only equal-length inputs.** Padded batches drifted by about 1e-2.
 - **Hidden-by-category notes have no search artifacts.** They are unsearchable even in hidden-mode search.
@@ -228,7 +214,7 @@ Items the serene-wall work units (WU1-WU16) left open. Paths use the same prefix
 
 ## Sync and deletion guard
 - **Copied notebook folders share a `book_id`**, so they share one cloud folder (marker lookup by `book_id`), and the config `expected_book_id` check cannot tell them apart.
-- **An open-time mass-deletion refusal has no dialog path.** Background and manual passes raise `MassDeletionDialog`; a refusal during open does not. `sync_to_folder` still has no UI caller.
+- **An open-time mass-deletion refusal has no dialog path.** Background and manual passes raise `MassDeletionDialog`; a refusal during open does not.
 - **The legacy managed engine deletes without the guard**: `sync/managed_embeddings.rs` deletes are unguarded, and `delete_cloud_book_prefix` runs unconditionally after a pass.
 - **Provider contract is undocumented:** a listing must reflect the provider's successful writes, otherwise the engine's recorded copy becomes `DeleteLocal` to the sync trash. Conflict copies now propagate deletions both ways; more copy tests wanted.
 - **NFS-style attribute caching** can serve a stale mtime, size or inode in the folder change token (dev:inode:ctime plus the racy-mtime window, `sync/folder_remote_files.rs`), so a changed file may look unchanged for a while.
@@ -236,13 +222,15 @@ Items the serene-wall work units (WU1-WU16) left open. Paths use the same prefix
 - **A sync-owned directory (`_crdt/`) that is itself a symlink to outside the book** is not contained.
 
 ## Tables and notes
-- **`delete_note` leaves `{id}.csv` behind** for a table note.
 - **USER DECISION PENDING: locked tables.** Grid edits on a lifecycle- or PIN-locked table bypass the proposal flow, and a locked table's source-text drafts never resurface in the grid.
 - **`update_note`'s no-op is unreachable when the slug drifts**, and clean saves do not stamp `markdown_version`. An unedited save still writes fix-ups (inline `#tag` not in categories, slug mismatch).
 
-## Embeddings
-- **`embeddings/hashing.rs` uses `DefaultHasher`** (`token_hash`, line 38) for token hashes. std does not promise its output across Rust versions, so hashing-embedder vectors can change after a toolchain bump. Use a fixed hash (the Loro peer code uses SHA-256) if any persisted vector depends on it.
 
+# OPEN AFTER THE 2026-12-09 TODO WAVE
+- **Manual desktop checks not run yet:** single-file HTML export with an image note opened offline; site publish with a Picture note; a hidden category gone from Book View headings and pickers but reachable through the sidebar's "Show hidden" toggle; purging a trashed table note leaves no `.csv`.
+- **Merge drafts on lock:** saved merge drafts are dropped when a note is PIN-locked from the editor's privacy section. Other lock paths (pack import, sync) do not clear them.
+- **The stale-copy notice** (`body_recovered_from_stale_copy`) stays in the workspace banner after the user opens another note.
+- **Single-file export inlines images with no size cap**, so a book with large pictures makes a large HTML file.
 
 # Production to Android and MacOS
 
@@ -345,11 +333,6 @@ Still open:
 
   Behaviour change: saves no longer sweep categories left unused by deletes, merges or sync.
   Book open finds those, and a worker job deletes them.
-- [ ] **Typing can be lost on a hard kill.** If the app is killed in the foreground during the
-  1.5 s autosave delay, the last edits are lost. Backgrounding first saves them. A draft journal
-  would close this.
-- [ ] **Stale plugin files in the APK.** `gen/android/app/src/main/assets/` still holds old
-  `plugins/` files; clear them before a release build.
 - [ ] **Layout:** Stats and Packs boxes are slightly cramped at 384 px. Style Cards chips and
   Statistics tabs scroll sideways, which is intended.
 - [ ] **On-device AI:** ONNX stays off on Android. The ML Kit (Gemini Nano) direction is
