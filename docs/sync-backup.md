@@ -144,10 +144,11 @@ Git is a dependency but used differently from standard version control:
 - **Commits** are more like official versions or releases — deliberate, meaningful snapshots.
 - **Saves and cloud syncs** (e.g. to Drive) happen in near-real time, below the commit level.
 
-Implemented in `app/git.rs` by shelling out to the installed `git` CLI (status, init, stage and
-commit, push, pull), not via the `git2` crate. Git is an external tool by design: failures surface
-with a hint so the user can finish in a terminal. Git is not a `SyncProvider`, so it does not run
-near-real-time sync.
+Implemented in `app/git.rs` by shelling out to the installed `git` CLI, not via the `git2` crate.
+Only **status** and **pull** are reachable in the app; init, commit and push are done in a terminal
+(the core keeps privacy-checked commit and push paths, covered by tests, that the app does not
+expose). Git is an external tool by design: failures surface with a hint so the user can finish in
+a terminal. Git is not a `SyncProvider`, so it does not run near-real-time sync.
 
 ## Data Integrity & Testing
 

@@ -16,7 +16,6 @@ use tauri::{AppHandle, Emitter, Manager, State};
 
 use syllepsis_core::app::git as git_app;
 use syllepsis_core::app::sync as app;
-use syllepsis_core::app::sync::SyncStatusDto;
 use syllepsis_core::id::NoteId;
 use syllepsis_core::markdown::split_frontmatter;
 use syllepsis_core::storage::{layout, Book, BookMetadata, NoteStore};
@@ -25,7 +24,7 @@ use syllepsis_core::sync::{
     summarize_activity, CloudIndexFragment, DeleteOutcome, IndexEntry, ListedRemoteFile,
     ManagedCloudSyncEngine, ManagedObjectEntry, ManagedObjectStore, NoteSyncActivity, PutOutcome,
     RemoteExpectation, RemoteListing, RemoteListingRequest, SyncActivitySummary, SyncEngine,
-    SyncProvider, SyncProviderDescriptor, SyncReport,
+    SyncProvider, SyncReport,
 };
 
 use crate::secrets::{KeyringVaultStore, SyncTokens, VaultStore};
@@ -113,8 +112,6 @@ mod tests_credentials;
 mod tests_delete;
 #[cfg(test)]
 mod tests_folder_naming;
-#[cfg(test)]
-mod tests_folder_sync;
 #[cfg(test)]
 mod tests_native_google_drive;
 #[cfg(test)]

@@ -88,11 +88,6 @@ pub fn unlock_book(book: &Book, pin: &str) -> CoreResult<BookKey> {
     pinlock::verify_pin(&book.root, pin)
 }
 
-/// Update the book's PIN hint without changing the PIN itself.
-pub fn set_pin_hint(book: &Book, hint: Option<String>) -> CoreResult<()> {
-    pinlock::keycheck::set_hint(&book.root, hint)
-}
-
 /// Change the book's PIN: verify the old one, mint a fresh keycheck (new salt/key), and
 /// re-encrypt every locked note and sealed commentary under the new key. The caller (tauri
 /// boundary) is responsible for dropping any remembered/vaulted key for this book afterward.

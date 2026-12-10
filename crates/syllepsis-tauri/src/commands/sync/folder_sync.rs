@@ -90,34 +90,6 @@ pub(super) fn forget_sync_state_blocking(
     })
 }
 
-/// This book's sync configuration and this device's actor identity.
-#[tauri::command]
-pub async fn sync_status(app_handle: AppHandle) -> Result<SyncStatusDto, String> {
-    with_book_on_worker(app_handle, |_, _, book| {
-        app::sync_status(book).map_err(|e| e.to_string())
-    })
-    .await
-}
-
-/// The sync targets the app knows how to offer (for the settings UI). No open book required.
-#[tauri::command]
-pub fn sync_provider_descriptors() -> Vec<SyncProviderDescriptor> {
-    descriptors_marking_shell_wired_cloud_providers(app::provider_descriptors())
-}
-
-/// The core flags only what the core implements; this shell also wires every provider in
-/// `cloud_descriptors()` through OpenDAL, so those ids are implemented in this build.
-pub(super) fn descriptors_marking_shell_wired_cloud_providers(
-    mut descriptors: Vec<SyncProviderDescriptor>,
-) -> Vec<SyncProviderDescriptor> {
-    for descriptor in &mut descriptors {
-        if descriptor_for(&descriptor.id).is_ok() {
-            descriptor.implemented = true;
-        }
-    }
-    descriptors
-}
-
 #[tauri::command]
 pub async fn git_status(app_handle: AppHandle) -> Result<git_app::GitStatusDto, String> {
     with_book_on_worker(app_handle, |_, _, book| {
