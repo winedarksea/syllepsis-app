@@ -74,3 +74,13 @@ fn single_file_export_inlines_a_picture_notes_image() {
 
     assert!(html.contains("src=\"data:image/png;base64,"), "{html}");
 }
+
+#[test]
+fn markdown_export_adds_no_dangling_asset_link_for_a_picture_note() {
+    let (dir, book) = book_with_kitchen();
+    let (_id, asset_path) = picture_in_kitchen(&dir, &book, "Stove");
+
+    let markdown = crate::app::commands::export_markdown(&book).unwrap();
+
+    assert!(!markdown.contains(&asset_path), "{markdown}");
+}

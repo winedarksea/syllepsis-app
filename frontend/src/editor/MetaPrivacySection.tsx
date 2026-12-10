@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { api } from '../lib/api';
 import { humanize } from '../lib/utils';
 import { usePinLockStore } from '../lib/pinLock';
+import { useMergePreviewDraftStore } from '../views/duplicates/mergePreviewDraftStore';
 import { SectionHead } from './MetaPanelParts';
 import type { NoteDto } from '../types';
 
@@ -57,7 +58,10 @@ export function MetaPrivacySection({
         const unlocked = await requestUnlock();
         if (!unlocked) return;
       }
-      onPersistedChange(await api.setNotePinLocked(note.id, !note.pin_locked));
+      const updated = await api.setNotePinLocked(note.id, !note.pin_locked);
+      // A saved merge draft holds this note's plaintext; once locked it must not outlive the lock.
+      if (updated.pin_locked) useMergePreviewDraftStore.getState().clearPendingMergePreviewsInvolvingNote(note.id);
+      onPersistedChange(updated);
     } catch (error) {
       setPinLockError(String(error));
     } finally {

@@ -70,7 +70,7 @@ describe('mergePreviewDraftStore persistence', () => {
     expect(pendingMergePreviewFor(REQUEST)).toEqual(pendingPreview());
   });
 
-  it('drops a restored draft whose sources no longer match the merge, rather than restoring it', async () => {
+  it('never restores a stored draft whose sources no longer match the merge', async () => {
     openBook('/books/field-notes');
     useMergePreviewDraftStore.getState().savePendingMergePreview(pendingPreview());
     await reloadFromDisk();
@@ -78,6 +78,14 @@ describe('mergePreviewDraftStore persistence', () => {
     const differentSources: MergeNotesRequest = { target_note_id: 'target', source_note_ids: ['other'] };
 
     expect(pendingMergePreviewFor(differentSources)).toBeNull();
+  });
+
+  it('drops every saved draft involving a note once that note is PIN-locked', () => {
+    openBook('/books/field-notes');
+    useMergePreviewDraftStore.getState().savePendingMergePreview(pendingPreview());
+
+    useMergePreviewDraftStore.getState().clearPendingMergePreviewsInvolvingNote('source');
+
     expect(useMergePreviewDraftStore.getState().pendingByTargetId).toEqual({});
     expect(storedDrafts()).toEqual({});
   });

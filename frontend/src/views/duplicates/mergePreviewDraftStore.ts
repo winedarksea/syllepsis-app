@@ -42,6 +42,8 @@ interface MergePreviewDraftState {
   pendingByTargetId: PendingByTargetId;
   savePendingMergePreview: (pending: PendingMergePreview) => void;
   clearPendingMergePreview: (targetNoteId: string) => void;
+  /** Drop every book's previews whose target or sources include `noteId` (it was PIN-locked). */
+  clearPendingMergePreviewsInvolvingNote: (noteId: string) => void;
 }
 
 const MERGE_PREVIEW_DRAFTS_STORAGE_KEY = 'syllepsis.mergePreviewDrafts';
@@ -63,7 +65,15 @@ function localStorageOrNull(): Storage | null {
 
 const draftStorage: StateStorage = {
   getItem: (name) => localStorageOrNull()?.getItem(name) ?? null,
-  setItem: (name, value) => localStorageOrNull()?.setItem(name, value),
+  // persist writes inside set(): a full quota must not throw out of the dialog's save effect.
+  // The draft then stays in memory only.
+  setItem: (name, value) => {
+    try {
+      localStorageOrNull()?.setItem(name, value);
+    } catch {
+      // Ignored on purpose; see above.
+    }
+  },
   removeItem: (name) => localStorageOrNull()?.removeItem(name),
 };
 
@@ -142,6 +152,16 @@ export const useMergePreviewDraftStore = create<MergePreviewDraftState>()(
         if (!(targetNoteId in state.pendingByTargetId)) return state;
         return stateWithActiveBookEntries(state, withoutTarget(state.pendingByTargetId, targetNoteId));
       }),
+      clearPendingMergePreviewsInvolvingNote: (noteId) => set((state) => {
+        const involvesNote = (pending: PendingMergePreview) =>
+          pending.request.target_note_id === noteId || pending.request.source_note_ids.includes(noteId);
+        const pendingByBookKey: PendingByBookKey = {};
+        for (const [bookKey, entries] of Object.entries(state.pendingByBookKey)) {
+          const kept = Object.fromEntries(Object.entries(entries).filter(([, pending]) => !involvesNote(pending)));
+          if (Object.keys(kept).length > 0) pendingByBookKey[bookKey] = kept;
+        }
+        return { pendingByBookKey, pendingByTargetId: pendingByBookKey[state.activeBookKey] ?? {} };
+      }),
     }),
     {
       name: MERGE_PREVIEW_DRAFTS_STORAGE_KEY,
@@ -176,13 +196,12 @@ useStore.subscribe((state) => {
 });
 
 /** The pending preview for `request`, if one exists for the same target and sources. A preview
- * for the same target but other sources is stale for this merge and is dropped. */
+ * for other sources is ignored, not cleared: this runs during render (a useState initializer),
+ * where updating the store would re-render other subscribers mid-render. The dialog's next save
+ * for this target replaces the stale entry. */
 export function pendingMergePreviewFor(request: MergeNotesRequest): PendingMergePreview | null {
-  const store = useMergePreviewDraftStore.getState();
-  const pending = store.pendingByTargetId[request.target_note_id];
+  const pending = useMergePreviewDraftStore.getState().pendingByTargetId[request.target_note_id];
   if (!pending) return null;
   const sameSources = pending.request.source_note_ids.join('\n') === request.source_note_ids.join('\n');
-  if (sameSources) return pending;
-  store.clearPendingMergePreview(request.target_note_id);
-  return null;
+  return sameSources ? pending : null;
 }

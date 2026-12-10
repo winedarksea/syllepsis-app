@@ -186,11 +186,19 @@ fn book_view_inputs(book: &Book) -> CoreResult<(Vec<Note>, Vec<Category>, Catego
     Ok((notes, categories, category_privacy))
 }
 
-/// Export the book view as a single linear markdown manuscript. Picture and Drawing notes show
-/// their image (the in-app Book View does not resolve `assets/` paths, so it is left without).
+/// Export the book view as a single linear markdown manuscript.
 pub fn export_markdown(book: &Book) -> CoreResult<String> {
+    book_view_markdown(book, false)
+}
+
+/// The book view as markdown. With `show_object_images`, Picture and Drawing notes get an
+/// `assets/...` image line: only for the HTML export, which inlines it. A saved `.md` file has no
+/// assets folder beside it, and the in-app Book View does not resolve `assets/` paths.
+fn book_view_markdown(book: &Book, show_object_images: bool) -> CoreResult<String> {
     let (mut notes, categories, category_privacy) = book_view_inputs(book)?;
-    crate::app::publish::show_object_assets_inline(&book.root, &mut notes)?;
+    if show_object_images {
+        crate::app::publish::show_object_assets_inline(&book.root, &mut notes)?;
+    }
     let view = render_book_view(book, notes, categories, &category_privacy);
     Ok(sort::to_markdown(&view))
 }
@@ -202,7 +210,7 @@ pub fn export_html(
     book: &Book,
     render_code_block: &dyn Fn(&str, &str) -> Option<String>,
 ) -> CoreResult<String> {
-    let markdown = export_markdown(book)?;
+    let markdown = book_view_markdown(book, true)?;
     let cleaned = dialect::strip_comments(&markdown);
     let inline_asset_image =
         |image_source: &str| crate::app::publish::inline_asset_data_uri(&book.root, image_source);
