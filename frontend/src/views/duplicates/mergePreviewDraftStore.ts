@@ -10,7 +10,10 @@
 //
 // PIN-locked notes are never kept, in memory or on disk: their text is decrypted only for the PIN
 // session. Core refuses merges that involve a PIN-locked note today, so this guard covers a note
-// locked while its preview is open.
+// locked while its preview is open, or locked elsewhere (sync, pack import) before it reopens:
+// the dialog refuses to restore and clears such drafts. Drafts also expire after
+// MERGE_PREVIEW_DRAFT_MAX_AGE_MS, so text of a note purged by a path that never reaches the
+// dialog (scheduled sweep, removed book) does not stay in localStorage indefinitely.
 
 import { create } from 'zustand';
 import { createJSONStorage, persist, type StateStorage } from 'zustand/middleware';
@@ -28,6 +31,8 @@ export interface PendingMergePreview {
   /** Target and sources that are PIN-locked, per the caller's note list. Omitted when the caller
    * has no lock info; such an entry is treated as unlocked. */
   pinLockedNoteIds?: string[];
+  /** When the draft was last saved (ms since epoch); drafts past the max age are not restored. */
+  savedAtMs?: number;
 }
 
 type PendingByTargetId = Record<string, PendingMergePreview>;
@@ -42,13 +47,18 @@ interface MergePreviewDraftState {
   pendingByTargetId: PendingByTargetId;
   savePendingMergePreview: (pending: PendingMergePreview) => void;
   clearPendingMergePreview: (targetNoteId: string) => void;
-  /** Drop every book's previews whose target or sources include `noteId` (it was PIN-locked). */
-  clearPendingMergePreviewsInvolvingNote: (noteId: string) => void;
+  /** Drop every book's previews whose target or sources include any of `noteIds` (PIN-locked or purged). */
+  clearPendingMergePreviewsInvolvingNotes: (noteIds: readonly string[]) => void;
 }
 
 const MERGE_PREVIEW_DRAFTS_STORAGE_KEY = 'syllepsis.mergePreviewDrafts';
 const MERGE_PREVIEW_DRAFTS_STORAGE_VERSION = 1;
 const NO_BOOK_KEY = '';
+const MERGE_PREVIEW_DRAFT_MAX_AGE_MS = 14 * 24 * 60 * 60 * 1000;
+// Typing in the preview saves on every keystroke; the localStorage write (all books' drafts,
+// full bodies) is coalesced so low-end devices do not stringify and write per character.
+// Pending writes are flushed when the page is hidden or unloaded.
+const MERGE_PREVIEW_DRAFT_WRITE_DEBOUNCE_MS = 500;
 
 function bookKeyOf(book: { path: string } | null): string {
   return book?.path ?? NO_BOOK_KEY;
@@ -63,18 +73,46 @@ function localStorageOrNull(): Storage | null {
   }
 }
 
-const draftStorage: StateStorage = {
-  getItem: (name) => localStorageOrNull()?.getItem(name) ?? null,
-  // persist writes inside set(): a full quota must not throw out of the dialog's save effect.
-  // The draft then stays in memory only.
-  setItem: (name, value) => {
+const pendingDraftWrites = new Map<string, string>();
+let pendingDraftWriteTimer: ReturnType<typeof setTimeout> | null = null;
+
+/** Write every coalesced draft value now. Exported for tests. */
+export function flushPendingMergePreviewDraftWrites(): void {
+  if (pendingDraftWriteTimer !== null) {
+    clearTimeout(pendingDraftWriteTimer);
+    pendingDraftWriteTimer = null;
+  }
+  for (const [name, value] of pendingDraftWrites) {
+    // persist writes inside set(): a full quota must not throw out of the dialog's save effect.
+    // The draft then stays in memory only.
     try {
       localStorageOrNull()?.setItem(name, value);
     } catch {
       // Ignored on purpose; see above.
     }
+  }
+  pendingDraftWrites.clear();
+}
+
+if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+  window.addEventListener('pagehide', flushPendingMergePreviewDraftWrites);
+  document.addEventListener('visibilitychange', () => {
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') flushPendingMergePreviewDraftWrites();
+  });
+}
+
+const draftStorage: StateStorage = {
+  getItem: (name) => pendingDraftWrites.get(name) ?? localStorageOrNull()?.getItem(name) ?? null,
+  setItem: (name, value) => {
+    pendingDraftWrites.set(name, value);
+    if (pendingDraftWriteTimer === null) {
+      pendingDraftWriteTimer = setTimeout(flushPendingMergePreviewDraftWrites, MERGE_PREVIEW_DRAFT_WRITE_DEBOUNCE_MS);
+    }
   },
-  removeItem: (name) => localStorageOrNull()?.removeItem(name),
+  removeItem: (name) => {
+    pendingDraftWrites.delete(name);
+    localStorageOrNull()?.removeItem(name);
+  },
 };
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
@@ -83,6 +121,15 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
 
 function isPinLockedPreview(pending: PendingMergePreview): boolean {
   return (pending.pinLockedNoteIds?.length ?? 0) > 0;
+}
+
+function isExpiredPreview(pending: PendingMergePreview, nowMs: number): boolean {
+  return pending.savedAtMs === undefined || nowMs - pending.savedAtMs > MERGE_PREVIEW_DRAFT_MAX_AGE_MS;
+}
+
+function involvesAnyNote(pending: PendingMergePreview, noteIds: readonly string[]): boolean {
+  return noteIds.includes(pending.request.target_note_id)
+    || pending.request.source_note_ids.some((sourceNoteId) => noteIds.includes(sourceNoteId));
 }
 
 function withoutPinLockedEntries(entries: PendingByTargetId): PendingByTargetId {
@@ -118,7 +165,7 @@ function isStoredPendingPreview(candidate: unknown, targetNoteId: string): candi
     && Array.isArray(unconfirmedConflictFields);
 }
 
-function sanitizeStoredPendingByBookKey(stored: unknown): PendingByBookKey {
+function sanitizeStoredPendingByBookKey(stored: unknown, nowMs: number): PendingByBookKey {
   if (!isPlainRecord(stored)) return {};
   const sanitized: PendingByBookKey = {};
   for (const [bookKey, storedEntries] of Object.entries(stored)) {
@@ -126,7 +173,7 @@ function sanitizeStoredPendingByBookKey(stored: unknown): PendingByBookKey {
     const validEntries: PendingByTargetId = {};
     for (const [targetNoteId, storedPending] of Object.entries(storedEntries)) {
       if (!isStoredPendingPreview(storedPending, targetNoteId)) continue;
-      if (isPinLockedPreview(storedPending)) continue;
+      if (isPinLockedPreview(storedPending) || isExpiredPreview(storedPending, nowMs)) continue;
       validEntries[targetNoteId] = storedPending;
     }
     if (Object.keys(validEntries).length > 0) sanitized[bookKey] = validEntries;
@@ -145,19 +192,18 @@ export const useMergePreviewDraftStore = create<MergePreviewDraftState>()(
         // A locked preview replaces nothing: an earlier unlocked draft for the target is dropped too.
         const entries = isPinLockedPreview(pending)
           ? withoutTarget(state.pendingByTargetId, targetNoteId)
-          : { ...state.pendingByTargetId, [targetNoteId]: pending };
+          : { ...state.pendingByTargetId, [targetNoteId]: { ...pending, savedAtMs: Date.now() } };
         return stateWithActiveBookEntries(state, entries);
       }),
       clearPendingMergePreview: (targetNoteId) => set((state) => {
         if (!(targetNoteId in state.pendingByTargetId)) return state;
         return stateWithActiveBookEntries(state, withoutTarget(state.pendingByTargetId, targetNoteId));
       }),
-      clearPendingMergePreviewsInvolvingNote: (noteId) => set((state) => {
-        const involvesNote = (pending: PendingMergePreview) =>
-          pending.request.target_note_id === noteId || pending.request.source_note_ids.includes(noteId);
+      clearPendingMergePreviewsInvolvingNotes: (noteIds) => set((state) => {
+        if (noteIds.length === 0) return state;
         const pendingByBookKey: PendingByBookKey = {};
         for (const [bookKey, entries] of Object.entries(state.pendingByBookKey)) {
-          const kept = Object.fromEntries(Object.entries(entries).filter(([, pending]) => !involvesNote(pending)));
+          const kept = Object.fromEntries(Object.entries(entries).filter(([, pending]) => !involvesAnyNote(pending, noteIds)));
           if (Object.keys(kept).length > 0) pendingByBookKey[bookKey] = kept;
         }
         return { pendingByBookKey, pendingByTargetId: pendingByBookKey[state.activeBookKey] ?? {} };
@@ -174,7 +220,7 @@ export const useMergePreviewDraftStore = create<MergePreviewDraftState>()(
       }),
       merge: (persistedState, currentState) => {
         const stored = isPlainRecord(persistedState) ? persistedState.pendingByBookKey : undefined;
-        const pendingByBookKey = sanitizeStoredPendingByBookKey(stored);
+        const pendingByBookKey = sanitizeStoredPendingByBookKey(stored, Date.now());
         return {
           ...currentState,
           pendingByBookKey,
@@ -195,13 +241,18 @@ useStore.subscribe((state) => {
   }));
 });
 
-/** The pending preview for `request`, if one exists for the same target and sources. A preview
- * for other sources is ignored, not cleared: this runs during render (a useState initializer),
- * where updating the store would re-render other subscribers mid-render. The dialog's next save
- * for this target replaces the stale entry. */
-export function pendingMergePreviewFor(request: MergeNotesRequest): PendingMergePreview | null {
+/** The pending preview for `request`, if one exists for the same target and sources, is not
+ * expired, and involves none of `currentlyPinLockedNoteIds` (locks can arrive by sync or pack
+ * import after the draft was saved). A refused preview is ignored, not cleared: this runs during
+ * render (a useState initializer), where updating the store would re-render other subscribers
+ * mid-render. The dialog clears locked drafts in an effect; its next save replaces stale ones. */
+export function pendingMergePreviewFor(
+  request: MergeNotesRequest,
+  currentlyPinLockedNoteIds: readonly string[],
+): PendingMergePreview | null {
   const pending = useMergePreviewDraftStore.getState().pendingByTargetId[request.target_note_id];
   if (!pending) return null;
+  if (isExpiredPreview(pending, Date.now()) || involvesAnyNote(pending, currentlyPinLockedNoteIds)) return null;
   const sameSources = pending.request.source_note_ids.join('\n') === request.source_note_ids.join('\n');
   return sameSources ? pending : null;
 }

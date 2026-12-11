@@ -48,6 +48,10 @@ export interface MergeBodyControls {
 
 type PreviewPhase = 'loading' | 'editing' | 'committing' | 'committed_with_warnings';
 
+function pinLockedParticipantIds(request: MergeNotesRequest, notesById: ReadonlyMap<string, NoteDto>): string[] {
+  return [request.target_note_id, ...request.source_note_ids].filter((noteId) => notesById.get(noteId)?.pin_locked === true);
+}
+
 export function MergePreviewDialog({
   request: requestAtMount,
   notes,
@@ -68,7 +72,10 @@ export function MergePreviewDialog({
   // with the user's edits instead of a fresh proposal.
   // Fixed for the dialog's lifetime: the parent remounts it for another merge.
   const [request] = useState(requestAtMount);
-  const [restoredPending] = useState(() => pendingMergePreviewFor(requestAtMount));
+  const [restoredPending] = useState(() => pendingMergePreviewFor(
+    requestAtMount,
+    pinLockedParticipantIds(requestAtMount, new Map(notes.map((note) => [note.id, note]))),
+  ));
   const [phase, setPhase] = useState<PreviewPhase>(restoredPending ? 'editing' : 'loading');
   const [draft, setDraft] = useState<MergeDraft | null>(restoredPending?.draft ?? null);
   const [edited, setEdited] = useState<MergeEditableFields | null>(restoredPending?.edited ?? null);
@@ -87,10 +94,14 @@ export function MergePreviewDialog({
   }, []);
 
   const notesById = useMemo(() => new Map(notes.map((note) => [note.id, note])), [notes]);
-  const pinLockedNoteIds = useMemo(
-    () => [request.target_note_id, ...request.source_note_ids].filter((noteId) => notesById.get(noteId)?.pin_locked === true),
-    [notesById, request],
+  const pinLockedNoteIds = useMemo(() => pinLockedParticipantIds(request, notesById), [notesById, request]);
+  const clearPendingMergePreviewsInvolvingNotes = useMergePreviewDraftStore(
+    (state) => state.clearPendingMergePreviewsInvolvingNotes,
   );
+  // A participant locked since its draft was saved (sync, pack import): drop the stored text.
+  useEffect(() => {
+    clearPendingMergePreviewsInvolvingNotes(pinLockedNoteIds);
+  }, [clearPendingMergePreviewsInvolvingNotes, pinLockedNoteIds]);
   const noteLabel = useCallback((noteId: string) => {
     const note = notesById.get(noteId);
     return note ? mergeNoteLabel(note) : noteId;

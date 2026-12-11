@@ -2,7 +2,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useStore } from '../../lib/store';
 import type { BookInfo, MergeDraft, MergeNotesRequest } from '../../types';
-import { pendingMergePreviewFor, useMergePreviewDraftStore, type PendingMergePreview } from './mergePreviewDraftStore';
+import {
+  flushPendingMergePreviewDraftWrites, pendingMergePreviewFor, useMergePreviewDraftStore, type PendingMergePreview,
+} from './mergePreviewDraftStore';
 
 const REQUEST: MergeNotesRequest = { target_note_id: 'target', source_note_ids: ['source'] };
 const DRAFT: MergeDraft = {
@@ -40,6 +42,7 @@ function openBook(path: string) {
 
 /** The on-disk state as the store last wrote it, parsed. */
 function storedDrafts(): Record<string, Record<string, unknown>> {
+  flushPendingMergePreviewDraftWrites();
   const raw = localStorage.getItem(STORAGE_KEY);
   return raw ? JSON.parse(raw).state.pendingByBookKey : {};
 }
@@ -47,14 +50,17 @@ function storedDrafts(): Record<string, Record<string, unknown>> {
 /** Simulates a reload: memory is emptied, the disk keeps what the store last wrote, then the
  * store reads the disk again. */
 async function reloadFromDisk() {
+  flushPendingMergePreviewDraftWrites();
   const diskSnapshot = localStorage.getItem(STORAGE_KEY);
   useMergePreviewDraftStore.setState({ pendingByBookKey: {}, pendingByTargetId: {} });
+  flushPendingMergePreviewDraftWrites();
   if (diskSnapshot === null) localStorage.removeItem(STORAGE_KEY);
   else localStorage.setItem(STORAGE_KEY, diskSnapshot);
   await useMergePreviewDraftStore.persist.rehydrate();
 }
 
 beforeEach(() => {
+  flushPendingMergePreviewDraftWrites();
   installInMemoryLocalStorage();
   useStore.setState({ book: null });
   useMergePreviewDraftStore.setState({ activeBookKey: '', pendingByBookKey: {}, pendingByTargetId: {} });
@@ -67,7 +73,7 @@ describe('mergePreviewDraftStore persistence', () => {
 
     await reloadFromDisk();
 
-    expect(pendingMergePreviewFor(REQUEST)).toEqual(pendingPreview());
+    expect(pendingMergePreviewFor(REQUEST, [])).toMatchObject(pendingPreview());
   });
 
   it('never restores a stored draft whose sources no longer match the merge', async () => {
@@ -77,14 +83,14 @@ describe('mergePreviewDraftStore persistence', () => {
 
     const differentSources: MergeNotesRequest = { target_note_id: 'target', source_note_ids: ['other'] };
 
-    expect(pendingMergePreviewFor(differentSources)).toBeNull();
+    expect(pendingMergePreviewFor(differentSources, [])).toBeNull();
   });
 
   it('drops every saved draft involving a note once that note is PIN-locked', () => {
     openBook('/books/field-notes');
     useMergePreviewDraftStore.getState().savePendingMergePreview(pendingPreview());
 
-    useMergePreviewDraftStore.getState().clearPendingMergePreviewsInvolvingNote('source');
+    useMergePreviewDraftStore.getState().clearPendingMergePreviewsInvolvingNotes(['source']);
 
     expect(useMergePreviewDraftStore.getState().pendingByTargetId).toEqual({});
     expect(storedDrafts()).toEqual({});
@@ -116,7 +122,7 @@ describe('mergePreviewDraftStore persistence', () => {
 
     await useMergePreviewDraftStore.persist.rehydrate();
 
-    expect(pendingMergePreviewFor(REQUEST)).toBeNull();
+    expect(pendingMergePreviewFor(REQUEST, [])).toBeNull();
   });
 
   it('shows only the open book\'s drafts, and restores another book\'s drafts when it is reopened', async () => {
@@ -124,11 +130,11 @@ describe('mergePreviewDraftStore persistence', () => {
     useMergePreviewDraftStore.getState().savePendingMergePreview(pendingPreview({ edited: { title: 'T', summary: '', body: 'book A edit' } }));
 
     openBook('/books/other');
-    expect(pendingMergePreviewFor(REQUEST)).toBeNull();
+    expect(pendingMergePreviewFor(REQUEST, [])).toBeNull();
     useMergePreviewDraftStore.getState().savePendingMergePreview(pendingPreview({ edited: { title: 'T', summary: '', body: 'book B edit' } }));
 
     openBook('/books/field-notes');
-    expect(pendingMergePreviewFor(REQUEST)?.edited.body).toBe('book A edit');
+    expect(pendingMergePreviewFor(REQUEST, [])?.edited.body).toBe('book A edit');
     expect(Object.keys(storedDrafts()).sort()).toEqual(['/books/field-notes', '/books/other']);
   });
 
@@ -139,5 +145,36 @@ describe('mergePreviewDraftStore persistence', () => {
     store.clearPendingMergePreview('target');
 
     expect(storedDrafts()).toEqual({});
+  });
+
+  it('refuses to restore a draft whose note was PIN-locked elsewhere since it was saved', async () => {
+    openBook('/books/field-notes');
+    useMergePreviewDraftStore.getState().savePendingMergePreview(pendingPreview());
+    await reloadFromDisk();
+
+    expect(pendingMergePreviewFor(REQUEST, ['source'])).toBeNull();
+  });
+
+  it('drops a draft older than the maximum age at load', async () => {
+    openBook('/books/field-notes');
+    const longAgoMs = Date.now() - 30 * 24 * 60 * 60 * 1000;
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({
+      state: { pendingByBookKey: { '/books/field-notes': { target: pendingPreview({ savedAtMs: longAgoMs }) } } },
+      version: 1,
+    }));
+
+    await useMergePreviewDraftStore.persist.rehydrate();
+
+    expect(pendingMergePreviewFor(REQUEST, [])).toBeNull();
+  });
+
+  it('coalesces keystroke saves into one localStorage write', () => {
+    openBook('/books/field-notes');
+    const store = useMergePreviewDraftStore.getState();
+    store.savePendingMergePreview(pendingPreview({ edited: { title: 'T', summary: '', body: 'a' } }));
+    store.savePendingMergePreview(pendingPreview({ edited: { title: 'T', summary: '', body: 'ab' } }));
+
+    expect(localStorage.getItem(STORAGE_KEY)).toBeNull();
+    expect((storedDrafts()['/books/field-notes'].target as PendingMergePreview).edited.body).toBe('ab');
   });
 });

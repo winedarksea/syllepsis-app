@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { api } from '../lib/api';
 import { useStore } from '../lib/store';
 import { PageHeader } from '../components/PageHeader';
+import { useMergePreviewDraftStore } from './duplicates/mergePreviewDraftStore';
 import type { PendingDeletion, TrashPurgeOutcome } from '../types';
 import './TrashView.css';
 
@@ -31,6 +32,12 @@ function purgeNotice(verb: string, outcome: TrashPurgeOutcome): string {
     ? ` ${plural(unreadable, 'note file')} could not be read and ${unreadable !== 1 ? 'were' : 'was'} left alone.`
     : '';
   return `${verb} ${plural(outcome.purged.length, 'note')}.${keptBack}${unreadableNotice}`;
+}
+
+/** Purged notes are gone for good: drop any saved merge draft holding their text. */
+function noticeAfterPurge(verb: string, outcome: TrashPurgeOutcome): string {
+  useMergePreviewDraftStore.getState().clearPendingMergePreviewsInvolvingNotes(outcome.purged);
+  return purgeNotice(verb, outcome);
 }
 
 export function TrashView() {
@@ -70,14 +77,14 @@ export function TrashView() {
     <div className="tv-root">
       <PageHeader title="Trash">
         <button className="tv-btn" disabled={busy || pending.length === 0}
-          onClick={() => act(async () => { setNotice(purgeNotice('Swept', await api.purgeExpired())); })}>
+          onClick={() => act(async () => { setNotice(noticeAfterPurge('Swept', await api.purgeExpired())); })}>
           Sweep now
         </button>
         {confirmDeleteAll ? (
           <span className="tv-confirm-inline">
             Delete all {pending.length} now?{' '}
             <button className="tv-btn tv-btn--danger" disabled={busy}
-              onClick={() => act(async () => { const outcome = await api.purgeAllTrash(); setConfirmDeleteAll(false); setNotice(purgeNotice('Permanently deleted', outcome)); })}>
+              onClick={() => act(async () => { const outcome = await api.purgeAllTrash(); setConfirmDeleteAll(false); setNotice(noticeAfterPurge('Permanently deleted', outcome)); })}>
               Confirm
             </button>
             {' '}

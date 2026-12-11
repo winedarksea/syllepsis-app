@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { StatsView } from './StatsView';
 import type { BookStats, LocalAiDevicePolicy, LocalAiStatus, LocalModelAvailability } from '../types';
@@ -142,6 +142,21 @@ describe('StatsView device policy toggles', () => {
     expect(apiMocks.updateLocalAiDevicePolicy).toHaveBeenCalledWith(
       expect.objectContaining({ generate_note_embeddings: false }),
     );
+    expect((screen.getByRole('checkbox', { name: 'Generate note embeddings on this device' }) as HTMLInputElement).checked).toBe(true);
+  });
+
+  it('after a failed save, shows the policy the backend actually saved, not a local guess', async () => {
+    apiMocks.updateLocalAiDevicePolicy.mockRejectedValue(new Error('disk full'));
+    await openLocalAiTab(true);
+    // A concurrent save of the battery toggle landed on disk before this one failed.
+    apiMocks.getLocalAiDevicePolicy.mockResolvedValue({ ...devicePolicy, pause_note_embeddings_on_battery: false });
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Generate note embeddings on this device' }));
+
+    expect((await screen.findByRole('alert')).textContent).toContain('disk full');
+    await waitFor(() => {
+      expect((screen.getByRole('checkbox', { name: 'Pause embedding generation on battery' }) as HTMLInputElement).checked).toBe(false);
+    });
     expect((screen.getByRole('checkbox', { name: 'Generate note embeddings on this device' }) as HTMLInputElement).checked).toBe(true);
   });
 });

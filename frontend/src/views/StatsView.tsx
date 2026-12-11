@@ -122,7 +122,6 @@ export function StatsView() {
     value: boolean,
   ) => {
     if (!policy) return;
-    const previousValue = policy[key];
     const updated = { ...policy, [key]: value };
     setPolicy(updated);
     try {
@@ -133,11 +132,15 @@ export function StatsView() {
         setLocalAiError(null);
       }
     } catch (e) {
-      // Revert only this key, so the checkbox matches the saved policy without undoing a
-      // toggle of the other key made while this save was in flight; and say why.
-      setPolicy((current) => (current ? { ...current, [key]: previousValue } : current));
+      // Re-read what is actually saved rather than reverting locally: a concurrent toggle's save
+      // carried this toggle's optimistic value too, so the backend is the only reliable source.
       policyErrorKeyRef.current = key;
       setLocalAiError(String(e));
+      try {
+        setPolicy(await api.getLocalAiDevicePolicy());
+      } catch (reloadError) {
+        setLocalAiError(`${String(e)} (re-reading the saved policy also failed: ${String(reloadError)})`);
+      }
     }
   }, [policy]);
 

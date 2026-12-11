@@ -60,7 +60,7 @@ export function MetaPrivacySection({
       }
       const updated = await api.setNotePinLocked(note.id, !note.pin_locked);
       // A saved merge draft holds this note's plaintext; once locked it must not outlive the lock.
-      if (updated.pin_locked) useMergePreviewDraftStore.getState().clearPendingMergePreviewsInvolvingNote(note.id);
+      if (updated.pin_locked) useMergePreviewDraftStore.getState().clearPendingMergePreviewsInvolvingNotes([note.id]);
       onPersistedChange(updated);
     } catch (error) {
       setPinLockError(String(error));
