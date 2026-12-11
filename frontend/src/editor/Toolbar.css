@@ -24,10 +24,14 @@
   color: var(--color-text);
 }
 .editor-format-toolbar.is-compact {
+  container: note-format-bar / inline-size;
   flex-wrap: nowrap;
   max-width: 100%;
   min-width: 0;
   overflow: visible;
+}
+@container note-format-bar (width < 320px) {
+  .editor-toolbar-menu-label { display: none; }
 }
 .editor-format-divider {
   width: 1px;

@@ -3,11 +3,13 @@
 // pasting a snippet into one cell can never wipe the rest of the data.
 
 import { useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import { parsePastedGrid, pasteGridIntoRows } from './tableCsv';
 
 type RowsTransform = (previousRows: string[][]) => string[][];
 
 interface TableGridEditorProps {
+  controlsHost?: HTMLElement | null;
   rows: string[][];
   /** True when the table could not be loaded: editing would overwrite data never shown. */
   readOnly: boolean;
@@ -24,7 +26,7 @@ function focusedCellPosition(target: EventTarget | null): { row: number; column:
   return Number.isInteger(row) && Number.isInteger(column) ? { row, column } : null;
 }
 
-export function TableGridEditor({ rows, readOnly, updateRows, onPasteError }: TableGridEditorProps) {
+export function TableGridEditor({ controlsHost, rows, readOnly, updateRows, onPasteError }: TableGridEditorProps) {
   const columnCount = rows[0]?.length ?? 0;
 
   const updateCell = useCallback((rowIndex: number, columnIndex: number, value: string) => {
@@ -80,41 +82,45 @@ export function TableGridEditor({ rows, readOnly, updateRows, onPasteError }: Ta
     }
   }, [onPasteError, readOnly, updateRows]);
 
+  const controls = (
+    <div className="table-editor-controls" role="group" aria-label="Table editing tools">
+      <button
+        className="table-ctrl-btn"
+        disabled={readOnly}
+        onClick={() => updateRows((previous) => [...previous, Array(previous[0]?.length ?? 3).fill('')])}
+      >
+        + Row
+      </button>
+      <button
+        className="table-ctrl-btn"
+        disabled={readOnly || rows.length <= 1}
+        onClick={() => updateRows((previous) => previous.length > 1 ? previous.slice(0, -1) : previous)}
+      >
+        − Row
+      </button>
+      <div className="table-ctrl-divider" />
+      <button
+        className="table-ctrl-btn"
+        disabled={readOnly}
+        onClick={() => updateRows((previous) => previous.map((row) => [...row, '']))}
+      >
+        + Col
+      </button>
+      <button
+        className="table-ctrl-btn"
+        disabled={readOnly || columnCount <= 1}
+        onClick={() => updateRows((previous) => (previous[0]?.length ?? 0) > 1
+          ? previous.map((row) => row.slice(0, -1))
+          : previous)}
+      >
+        − Col
+      </button>
+    </div>
+  );
+
   return (
     <div className="table-editor-area">
-      <div className="table-editor-controls">
-        <button
-          className="table-ctrl-btn"
-          disabled={readOnly}
-          onClick={() => updateRows((previous) => [...previous, Array(previous[0]?.length ?? 3).fill('')])}
-        >
-          + Row
-        </button>
-        <button
-          className="table-ctrl-btn"
-          disabled={readOnly || rows.length <= 1}
-          onClick={() => updateRows((previous) => previous.length > 1 ? previous.slice(0, -1) : previous)}
-        >
-          − Row
-        </button>
-        <div className="table-ctrl-divider" />
-        <button
-          className="table-ctrl-btn"
-          disabled={readOnly}
-          onClick={() => updateRows((previous) => previous.map((row) => [...row, '']))}
-        >
-          + Col
-        </button>
-        <button
-          className="table-ctrl-btn"
-          disabled={readOnly || columnCount <= 1}
-          onClick={() => updateRows((previous) => (previous[0]?.length ?? 0) > 1
-            ? previous.map((row) => row.slice(0, -1))
-            : previous)}
-        >
-          − Col
-        </button>
-      </div>
+      {controlsHost ? createPortal(controls, controlsHost) : controls}
       <div className="table-editor-scroll" onPaste={handlePaste}>
         <table className="table-grid">
           <tbody>

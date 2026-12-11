@@ -172,6 +172,10 @@ and run `cargo test --test android_manifest_backup`, which guards the manifest e
     `res/mipmap-*/ic_launcher_monochrome.png`, the bee keyed out of the cream. Regenerate with
     `python3 scripts/android-launcher-icon.py` (needs Pillow + numpy).
 
+16. **`AndroidManifest.xml` — `enableOnBackInvokedCallback="true"`** on `<application>`. Android 13
+    reads this setting at the application level so edge Back reaches the note's save flow.
+    Run `cargo test --test android_manifest_navigation` after regenerating the manifest.
+
 `cargo tauri icon` also rewrites the desktop and iOS icons under `icons/`. Those are not part of
 this list; revert them with `git checkout -- crates/syllepsis-tauri/icons` after regenerating.
 
@@ -295,5 +299,5 @@ Release is about 63 MB and has no DevTools. Sign a local release APK with the de
 - inotify reports reads as `Access` events. The watcher ignores them; before that, the app's
   own reads caused a reload about once a second.
 - The WebView reports safe-area insets even without `viewport-fit=cover`. `#root` pads by them.
-- Avoid BACK (keyevent 4) in scripts: it backgrounds the app. `run-as kill` cannot signal the app,
-  so use `am force-stop`.
+- System Back (keyevent 4) can background the app outside the note editor. Use `am force-stop`
+  for cold starts since `run-as kill` cannot signal the app.

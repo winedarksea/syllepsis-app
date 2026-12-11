@@ -45,7 +45,8 @@ describe('EditorHeader compact mode picker', () => {
 
     const header = document.querySelector('.editor-header');
     expect(header).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Back' })).toBeTruthy();
+    const back = screen.getByRole('button', { name: 'Back' });
+    expect(back.textContent).toBe('arrow_back');
     expect(screen.queryByRole('button', { name: 'Open navigation' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Note mode: Edit' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Save' })).toBeTruthy();
@@ -64,6 +65,22 @@ describe('EditorHeader compact mode picker', () => {
 
     expect(props.onSave).toHaveBeenCalledTimes(1);
     expect(screen.getByRole('button', { name: 'Save' }).classList.contains('is-dirty')).toBe(true);
+  });
+
+  it('uses the same Save control slot for clean, dirty and saving states', () => {
+    const { props, rerender } = renderCompactHeader();
+    const save = screen.getByRole<HTMLButtonElement>('button', { name: 'Save' });
+    expect(save.disabled).toBe(true);
+    expect(save.textContent).toBe('save');
+
+    rerender(<EditorHeader {...props} dirty />);
+    expect(screen.getByRole('button', { name: 'Save' })).toBe(save);
+    expect(save.disabled).toBe(false);
+
+    rerender(<EditorHeader {...props} dirty saving />);
+    expect(screen.getByRole('button', { name: 'Saving…' })).toBe(save);
+    expect(save.disabled).toBe(true);
+    expect(save.textContent).toBe('progress_activity');
   });
 
   it('shows the current mode and marks it selected in the dropdown', () => {

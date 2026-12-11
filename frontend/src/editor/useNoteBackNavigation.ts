@@ -1,0 +1,72 @@
+import { useCallback, useEffect, useEffectEvent, useRef } from 'react';
+import { onBackButtonPress } from '@tauri-apps/api/app';
+import { isTauri, type PluginListener } from '@tauri-apps/api/core';
+import { useStore } from '../lib/store';
+
+export type RegisterMenuDismissal = (dismiss: () => void) => () => void;
+
+export function useNoteBackNavigation(
+  persistBeforeLeaving: () => Promise<boolean>,
+  closeEditor: () => void,
+  dismissTransientPanel: () => boolean,
+) {
+  const leaving = useRef(false);
+  const menuDismissals = useRef(new Set<() => void>());
+
+  const handleBack = useCallback(async () => {
+    if (leaving.current) return;
+    leaving.current = true;
+    const { editingNoteId, view } = useStore.getState();
+    try {
+      if (!(await persistBeforeLeaving())) return;
+      const current = useStore.getState();
+      // A late save must not close a different note or view opened while it was pending.
+      if (current.editingNoteId === editingNoteId && current.view === view) closeEditor();
+    } finally {
+      leaving.current = false;
+    }
+  }, [closeEditor, persistBeforeLeaving]);
+
+  const registerMenuDismissal: RegisterMenuDismissal = useCallback((dismiss) => {
+    const dismissals = menuDismissals.current;
+    dismissals.add(dismiss);
+    return () => { dismissals.delete(dismiss); };
+  }, []);
+
+  const handleAndroidBack = useEffectEvent(() => {
+    // Dialogs can hold typed text or have an operation in flight. Their own controls decide when they close.
+    if (document.querySelector('dialog[open], [role="dialog"][aria-modal="true"]')) return;
+    const drawer = document.querySelector('.workspace.mobile-sidebar-open');
+    if (drawer) {
+      useStore.getState().setSidebarOpen(false);
+      return;
+    }
+    const dismissMenu = Array.from(menuDismissals.current).at(-1);
+    if (dismissMenu) {
+      dismissMenu();
+      return;
+    }
+    if (!dismissTransientPanel()) void handleBack();
+  });
+
+  useEffect(() => {
+    if (!isTauri() || !/Android/i.test(navigator.userAgent)) return;
+
+    let active = true;
+    let listener: PluginListener | undefined;
+    const reportListenerError = (error: unknown) => console.warn('Note Android Back listener:', error);
+    void onBackButtonPress(() => { if (active) handleAndroidBack(); })
+      .then((subscription) => {
+        if (!active) return subscription.unregister();
+        listener = subscription;
+      })
+      .catch(reportListenerError);
+
+    return () => {
+      active = false;
+      void listener?.unregister().catch(reportListenerError);
+    };
+  }, []);
+
+  return { handleBack, registerMenuDismissal };
+}

@@ -136,7 +136,8 @@ describe('Editor save queue', () => {
   it('queues a trailing save for edits typed while a save is in flight, and Back waits for it', async () => {
     const textarea = await renderSourceNote();
     const firstSave = deferred<NoteDto>();
-    mocks.updateNote.mockImplementationOnce(() => firstSave.promise);
+    const secondSave = deferred<NoteDto>();
+    mocks.updateNote.mockImplementationOnce(() => firstSave.promise).mockImplementationOnce(() => secondSave.promise);
 
     fireEvent.change(textarea, { target: { value: 'first edit' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
@@ -154,7 +155,13 @@ describe('Editor save queue', () => {
     expect(trailingSave.body).toBe('second edit');
     // The trailing save must build on the note the first save returned, not the stale closure.
     expect(trailingSave.baseline_body).toBe('first edit');
+    fireEvent.change(textarea, { target: { value: 'newest edit' } });
+    fireEvent.click(screen.getByRole('button', { name: /Back/ }));
+    expect(closeEditor).not.toHaveBeenCalled();
+    secondSave.resolve(unlockedNote({ body: 'second edit' }));
+
     await waitFor(() => expect(closeEditor).toHaveBeenCalledTimes(1));
+    expect(mocks.updateNote.mock.calls.map(([note]) => note.body)).toEqual(['first edit', 'second edit', 'newest edit']);
   });
 
   it('keeps the note dirty when it was edited while the save was running', async () => {

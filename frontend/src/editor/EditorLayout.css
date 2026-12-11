@@ -119,12 +119,22 @@
   padding-inline: var(--editor-gutter);
 }
 
-.editor-container--compact .table-editor-controls {
-  flex-wrap: wrap;
+.editor-compact-tools {
+  flex-shrink: 0;
 }
 
-.editor-container--compact .table-ctrl-btn {
-  min-height: 44px;
+.editor-compact-tools .table-editor-controls {
+  gap: var(--sp-1);
+  padding: 0 var(--editor-gutter) var(--sp-1);
+  overflow-x: auto;
+}
+
+.editor-compact-tools .table-ctrl-btn {
+  flex-shrink: 0;
+  min-height: var(--touch-target-min);
+  min-width: var(--touch-target-min);
+  padding-inline: var(--sp-2);
+  white-space: nowrap;
 }
 
 .editor-container--focus .editor-meta { display: none; }

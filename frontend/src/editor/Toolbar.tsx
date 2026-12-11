@@ -16,6 +16,7 @@ import { api } from '../lib/api';
 import { useStore } from '../lib/store';
 import { useWorkspaceNoticeStore } from '../workspaceNoticeStore';
 import { Icon } from '../components/Icon';
+import type { RegisterMenuDismissal } from './useNoteBackNavigation';
 import './Toolbar.css';
 
 const IMAGE_FILTER = [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg'] }];
@@ -47,8 +48,9 @@ function setSelectionIfValid(selection: RangeSelection): boolean {
   return true;
 }
 
-function MenuButton({ label, icon, children, onOpen }: {
+function MenuButton({ label, icon, children, onOpen, registerMenuDismissal }: {
   label: string; icon: string; children: ReactNode; onOpen: () => void;
+  registerMenuDismissal?: RegisterMenuDismissal;
 }) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -79,8 +81,9 @@ function MenuButton({ label, icon, children, onOpen }: {
   }, [close]);
   useEffect(() => {
     if (!open) return;
+    const unregisterMenuDismissal = registerMenuDismissal?.(() => close(true));
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') { event.preventDefault(); close(true); }
+      if (event.key === 'Escape' && !event.defaultPrevented) { event.preventDefault(); close(true); }
       if (event.key === 'Tab' && panelRef.current?.contains(document.activeElement)) {
         const menuButtons = Array.from(panelRef.current.querySelectorAll<HTMLButtonElement>('button:not([disabled])'));
         const activeIndex = menuButtons.indexOf(document.activeElement as HTMLButtonElement);
@@ -100,10 +103,11 @@ function MenuButton({ label, icon, children, onOpen }: {
     document.addEventListener('keydown', onKeyDown);
     document.addEventListener('pointerdown', onPointerDown);
     return () => {
+      unregisterMenuDismissal?.();
       document.removeEventListener('keydown', onKeyDown);
       document.removeEventListener('pointerdown', onPointerDown);
     };
-  }, [open, close, moveFocusAfterTrigger]);
+  }, [open, close, moveFocusAfterTrigger, registerMenuDismissal]);
   useLayoutEffect(() => {
     if (!open) return;
     const positionPanel = () => {
@@ -149,7 +153,7 @@ function MenuButton({ label, icon, children, onOpen }: {
         onMouseDown={(event) => { pointerActivation.current = true; event.preventDefault(); }}
         onClick={toggle}
       >
-        <Icon name={icon} size={18} /><span>{label}</span>
+        <Icon name={icon} size={18} /><span className="editor-toolbar-menu-label">{label}</span>
       </button>
       {open && createPortal(<div ref={panelRef} style={panelPosition} className="editor-toolbar-menu-panel" id={menuId} role="group" aria-label={`${label} options`} onClick={(event) => {
         if ((event.target as HTMLElement).closest('button')) close(false);
@@ -158,7 +162,11 @@ function MenuButton({ label, icon, children, onOpen }: {
   );
 }
 
-export function Toolbar({ compact = false }: { compact?: boolean }) {
+export function Toolbar({ compact = false, compactHost, registerMenuDismissal }: {
+  compact?: boolean;
+  compactHost?: HTMLElement | null;
+  registerMenuDismissal?: RegisterMenuDismissal;
+}) {
   const [editor] = useLexicalComposerContext();
   const latestWritingSelection = useRef<RangeSelection | null>(null);
 
@@ -289,14 +297,14 @@ export function Toolbar({ compact = false }: { compact?: boolean }) {
     ))}
   </>;
 
-  return (
-    <div className={`editor-format-toolbar${compact ? ' is-compact' : ''}`} onFocusCapture={handleToolbarFocus}>
+  const toolbar = (
+    <div className={`editor-format-toolbar${compact ? ' is-compact' : ''}`} role="group" aria-label="Formatting" onFocusCapture={handleToolbarFocus}>
       {compact ? <>
         {action('Bold (⌘B)', 'format_bold', () => formatText('bold'))}
         {action('Italic (⌘I)', 'format_italic', () => formatText('italic'))}
         {action('Bullet list', 'format_list_bulleted', () => formatSelectedLinesAsList(false))}
-        <MenuButton label="Format" icon="format_size" onOpen={rememberSelection}>{formatOptions}</MenuButton>
-        <MenuButton label="Insert" icon="add_circle_outline" onOpen={rememberSelection}>{insertOptions}</MenuButton>
+        <MenuButton label="Format" icon="format_size" onOpen={rememberSelection} registerMenuDismissal={registerMenuDismissal}>{formatOptions}</MenuButton>
+        <MenuButton label="Insert" icon="add_circle_outline" onOpen={rememberSelection} registerMenuDismissal={registerMenuDismissal}>{insertOptions}</MenuButton>
       </> : <>
         {action('Bold (⌘B)', 'format_bold', () => formatText('bold'))}
         {action('Italic (⌘I)', 'format_italic', () => formatText('italic'))}
@@ -311,7 +319,7 @@ export function Toolbar({ compact = false }: { compact?: boolean }) {
         {action('Remove list', 'format_clear', () => editor.dispatchCommand(REMOVE_LIST_COMMAND, undefined))}
         <span className="editor-format-divider" />
         {action('Insert image', 'image', insertImage, undefined, true)}
-        <MenuButton label="Insert syntax token" icon="add_circle_outline" onOpen={rememberSelection}>
+        <MenuButton label="Insert syntax token" icon="add_circle_outline" onOpen={rememberSelection} registerMenuDismissal={registerMenuDismissal}>
           {SYNTAX_SNIPPETS.map((snippet) => (
             <button key={snippet.label} type="button" className="editor-syntax-item" title={snippet.description} onMouseDown={keepSelection} onClick={() => restoreToolbarAction(() => insertSnippet(snippet.text))}>
               <code className="editor-syntax-item-code">{snippet.label}</code>
@@ -322,4 +330,5 @@ export function Toolbar({ compact = false }: { compact?: boolean }) {
       </>}
     </div>
   );
+  return compact && compactHost ? createPortal(toolbar, compactHost) : toolbar;
 }

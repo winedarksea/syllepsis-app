@@ -3,7 +3,7 @@
 // Table type uses an editable grid or a raw CSV textarea.
 // The top toolbar, meta panel, LLM tools, and save logic are always shared.
 
-import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from 'react';
+import { useCallback, useEffect, useId, useImperativeHandle, useMemo, useRef, useState, type Ref } from 'react';
 import { categoriesForPickers } from '../lib/categoryVisibility';
 import { LexicalComposer, type InitialConfigType } from '@lexical/react/LexicalComposer';
 import { RichTextPlugin } from '@lexical/react/LexicalRichTextPlugin';
@@ -32,6 +32,7 @@ import { refreshCategoriesIfNoteNamesNewOne } from '../lib/categoryRefreshAfterS
 import { EditorHeader } from './EditorHeader';
 import { EditorHeading } from './EditorHeading';
 import { useCompactEditorLayout } from './useCompactEditorLayout';
+import { useNoteBackNavigation } from './useNoteBackNavigation';
 import { MarkdownRenderer } from '../components/MarkdownRenderer';
 import { detectAccidentalWholeNoteCodeFence } from '../lib/wholeNoteFence';
 import { isPinRequiredError, usePinLockStore } from '../lib/pinLock';
@@ -124,8 +125,12 @@ const STALE_COPY_RECOVERY_NOTICE =
 
 function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
   const { compact, observeEditorWidth } = useCompactEditorLayout();
+  const [compactToolsHost, setCompactToolsHost] = useState<HTMLDivElement | null>(null);
+  const detailsId = useId();
+  const detailsRef = useRef<HTMLDivElement>(null);
+  const [detailsOpen, setDetailsOpen] = useState(false);
   const moreButtonRef = useRef<HTMLButtonElement>(null);
-  const focusMoreButton = useCallback(() => moreButtonRef.current?.focus(), []);
+  const focusMoreButton = useCallback(() => moreButtonRef.current?.focus({ preventScroll: true }), []);
   const [aiToolsOpen, setAiToolsOpen] = useState(false);
   const {
     closeEditor, openEditor, setCategories, setActiveCategory, setView, categories,
@@ -961,10 +966,25 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
 
   // noteEditingFinished is left to the unmount cleanup, which runs it once the final save settles;
   // calling it here too made Back wait on a second backend round trip.
-  const handleBack = useCallback(async () => {
-    if (!(await persistBeforeLeaving())) return;
-    closeEditor();
-  }, [closeEditor, persistBeforeLeaving]);
+  const persistBeforeBack = useCallback(async () => {
+    // New keystrokes can arrive during an in-flight save while repeated Back presses are coalesced.
+    do {
+      if (!(await saveExplicitly())) return false;
+    } while (editRevisionRef.current !== editRevisionAtLastCleanRef.current);
+    return true;
+  }, [saveExplicitly]);
+
+  const { handleBack, registerMenuDismissal } = useNoteBackNavigation(persistBeforeBack, closeEditor, () => {
+    if (findOpen) {
+      setFindOpen(false);
+    } else if (detailsOpen && !editorFocusMode) {
+      setDetailsOpen(false);
+    } else {
+      return false;
+    }
+    focusMoreButton();
+    return true;
+  });
 
   // Prev/Next switch notes; flush this note first so its edits land under its own id.
   const openNeighborNote = useCallback(async (neighborNoteId: string) => {
@@ -1319,6 +1339,21 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
   const isImageObject = note.type === 'picture' || note.type === 'drawing';
   const isLocked = hasLifecycleLock(note);
   const isPinLockedAndHidden = !!note.pin_locked && !note.unlocked;
+  const titleField = (
+    <input
+      className="editor-title"
+      aria-label="Note title"
+      value={title}
+      readOnly={mode === 'read'}
+      onChange={(event) => {
+        const nextTitle = event.target.value;
+        titleRef.current = nextTitle;
+        setTitle(nextTitle);
+        markDirty();
+      }}
+      placeholder="Note title…"
+    />
+  );
 
   const editorConfig: InitialConfigType = {
     namespace: `note-${noteId}`,
@@ -1342,6 +1377,16 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
       <EditorHeader
         key={compact ? 'compact' : 'wide'}
         compact={compact}
+        compactTitle={compact ? titleField : undefined}
+        compactDetails={compact ? {
+          id: detailsId,
+          open: detailsOpen,
+          onToggle: () => {
+            setDetailsOpen(!detailsOpen);
+            if (!detailsOpen) requestAnimationFrame(() => detailsRef.current?.focus());
+          },
+        } : undefined}
+        registerMenuDismissal={registerMenuDismissal}
         moreButtonRef={moreButtonRef}
         onBack={handleBack}
         hasPrevious={!!neighbors.previous}
@@ -1388,19 +1433,23 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
         onDelete={handleDelete}
       />
       <div className="editor-content">
+        {compact && mode === 'edit' && !isImageObject && !isPinLockedAndHidden && (
+          <div className="editor-compact-tools" ref={setCompactToolsHost} />
+        )}
         <EditorHeading
           compact={compact}
+          detailsId={detailsId}
+          detailsOpen={detailsOpen}
+          detailsRef={detailsRef}
+          onToggleDetails={() => setDetailsOpen((open) => !open)}
           note={note}
           title={title}
+          titleField={titleField}
           summary={summary}
           readOnly={mode === 'read'}
           summaryHidden={isPinLockedAndHidden}
           activity={noteActivity}
           charCount={!isTable || mode === 'source' ? charCount : null}
-          onTitleChange={(value) => {
-            setTitle(value);
-            markDirty();
-          }}
           onSummaryChange={(value) => {
             setSummary(value);
             markDirty();
@@ -1601,6 +1650,7 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
           </div>
         ) : isTable && mode !== 'source' ? (
           <TableGridEditor
+            controlsHost={compact ? compactToolsHost : null}
             rows={rows}
             readOnly={tableLoadError !== null}
             updateRows={updateTableRows}
@@ -1637,7 +1687,7 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
         ) : (
           // Text note: Lexical rich text editor
           <LexicalComposer key={`${noteId}-${reloadKey}`} initialConfig={editorConfig}>
-            <Toolbar compact={compact} />
+            <Toolbar compact={compact} compactHost={compactToolsHost} registerMenuDismissal={registerMenuDismissal} />
             <AutocompletePlugin categories={pickerCategories} notes={noteTitles} requestNotes={requestNoteTitles} />
             <div className="editor-body-wrap">
               <RichTextPlugin

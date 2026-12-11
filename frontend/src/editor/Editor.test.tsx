@@ -1,10 +1,11 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { onBackButtonPress } from '@tauri-apps/api/app';
 import { $createParagraphNode, $createTextNode, $getRoot, $getSelection, $isRangeSelection, type LexicalEditor, type ParagraphNode } from 'lexical';
 import { Editor } from './Editor';
 import { useStore } from '../lib/store';
 import type { NoteDto } from '../types';
-import { installLocalStorageStub, lockedNote, unlockedNote } from './editorTestFixtures';
+import { deferred, installLocalStorageStub, lockedNote, unlockedNote } from './editorTestFixtures';
 
 const mocks = vi.hoisted(() => ({
   getNote: vi.fn<() => Promise<NoteDto>>(),
@@ -13,6 +14,8 @@ const mocks = vi.hoisted(() => ({
   // Filled in by the mocked HistoryPlugin below so tests can drive the real Lexical editor.
   lexicalEditorHolder: { editor: null as LexicalEditor | null },
 }));
+
+vi.mock('@tauri-apps/api/app', () => ({ onBackButtonPress: vi.fn() }));
 
 vi.mock('../lib/api', () => ({
   api: {
@@ -369,5 +372,128 @@ describe('Editor focus mode layout controls', () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+});
+
+describe('Compact note chrome', () => {
+  beforeEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+    vi.stubGlobal('innerWidth', 384);
+    useStore.setState({ editorFocusMode: false, pluginsLoaded: true });
+    mocks.getNote.mockResolvedValue(unlockedNote({ title: 'A long title to read in Details', summary: 'A note summary' }));
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  it('keeps the title in the one-row header and formatting in Edit only', async () => {
+    render(<Editor noteId={unlockedNote().id} initialMode="read" />);
+    const header = within(await screen.findByRole('banner'));
+    const title = header.getByRole<HTMLInputElement>('textbox', { name: 'Note title' });
+    expect(title.readOnly).toBe(true);
+    expect(screen.queryByRole('group', { name: 'Formatting' })).toBeNull();
+    fireEvent.click(header.getByRole('button', { name: 'Note mode: Read' }));
+    fireEvent.click(header.getByRole('menuitemradio', { name: 'Source' }));
+    expect(title.readOnly).toBe(false);
+    expect(screen.queryByRole('group', { name: 'Formatting' })).toBeNull();
+    fireEvent.change(title, { target: { value: 'Title edited from Source' } });
+    fireEvent.click(header.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(mocks.updateNote.mock.calls[0]?.[0].title).toBe('Title edited from Source'));
+
+    fireEvent.click(header.getByRole('button', { name: 'Note mode: Source' }));
+    fireEvent.click(header.getByRole('menuitemradio', { name: 'Edit' }));
+    const formatting = await screen.findByRole('group', { name: 'Formatting' });
+    expect(formatting.parentElement?.classList.contains('editor-compact-tools')).toBe(true);
+    expect(formatting.parentElement?.previousElementSibling).toBeNull();
+    expect(header.getByRole('textbox', { name: 'Note title' })).toBe(title);
+  });
+
+  it('opens the full title and summary from More and returns focus on close', async () => {
+    render(<Editor noteId={unlockedNote().id} initialMode="read" />);
+    const more = await screen.findByRole('button', { name: 'More editor actions' });
+    expect(screen.queryByRole('region', { name: 'Note details' })).toBeNull();
+    fireEvent.click(more);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Details' }));
+    const details = screen.getByRole('region', { name: 'Note details' });
+    expect(within(details).getByText('A long title to read in Details')).toBeTruthy();
+    expect(within(details).getByDisplayValue('A note summary')).toBeTruthy();
+    await waitFor(() => expect(document.activeElement).toBe(details));
+    fireEvent.click(more);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Hide details' }));
+    expect(screen.queryByRole('region', { name: 'Note details' })).toBeNull();
+    expect(document.activeElement).toBe(more);
+  });
+});
+
+describe('Android system Back in a note', () => {
+  const unregister = vi.fn(async () => {});
+  const previousCloseEditor = useStore.getState().closeEditor;
+  const closeEditor = vi.fn();
+
+  beforeEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+    vi.stubGlobal('innerWidth', 384);
+    vi.stubGlobal('isTauri', true);
+    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Android');
+    vi.mocked(onBackButtonPress).mockResolvedValue({ plugin: 'app', event: 'back-button', channelId: 1, unregister });
+    useStore.setState({ closeEditor, pluginsLoaded: true, editorFocusMode: false });
+    mocks.getNote.mockResolvedValue(unlockedNote());
+  });
+
+  afterEach(() => {
+    cleanup();
+    useStore.setState({ closeEditor: previousCloseEditor });
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  function pressSystemBack() {
+    act(() => vi.mocked(onBackButtonPress).mock.calls[0][0]({ canGoBack: false }));
+  }
+
+  it('dismisses note menus and Details before leaving and unregisters on unmount', async () => {
+    const view = render(<Editor noteId={unlockedNote().id} initialMode="edit" />);
+    const format = await screen.findByRole('button', { name: 'Format' });
+    fireEvent.click(format);
+    pressSystemBack();
+    expect(screen.queryByRole('group', { name: 'Format options' })).toBeNull();
+    const more = screen.getByRole('button', { name: 'More editor actions' });
+    fireEvent.click(more);
+    pressSystemBack();
+    expect(screen.queryByRole('menu', { name: 'Editor actions' })).toBeNull();
+    fireEvent.click(more);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Details' }));
+    pressSystemBack();
+    expect(screen.queryByRole('region', { name: 'Note details' })).toBeNull();
+    expect(closeEditor).not.toHaveBeenCalled();
+    pressSystemBack();
+    await waitFor(() => expect(closeEditor).toHaveBeenCalledTimes(1));
+    view.unmount();
+    expect(unregister).toHaveBeenCalledTimes(1);
+  });
+
+  it('shares the arrow’s pending save and keeps the draft on failure', async () => {
+    const pending = deferred<NoteDto>();
+    mocks.updateNote.mockImplementationOnce(() => pending.promise);
+    render(<Editor noteId={unlockedNote().id} initialMode="source" />);
+    const source = await screen.findByRole<HTMLTextAreaElement>('textbox', { name: 'Note source' });
+    fireEvent.change(source, { target: { value: 'Unsaved Android draft' } });
+    pressSystemBack();
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    pressSystemBack();
+    expect(mocks.updateNote).toHaveBeenCalledTimes(1);
+    expect(closeEditor).not.toHaveBeenCalled();
+
+    pending.reject(new Error('disk full'));
+    expect(await screen.findByText(/disk full/)).toBeTruthy();
+    expect(source.value).toBe('Unsaved Android draft');
+    expect(closeEditor).not.toHaveBeenCalled();
+    pressSystemBack();
+    await waitFor(() => expect(closeEditor).toHaveBeenCalledTimes(1));
+    expect(mocks.updateNote.mock.calls[1]?.[0].body).toBe('Unsaved Android draft');
   });
 });

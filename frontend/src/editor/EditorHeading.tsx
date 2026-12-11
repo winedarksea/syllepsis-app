@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode, type Ref } from 'react';
 import { HiddenByCategoryBadge } from '../components/HiddenByCategoryBadge';
 import { Icon } from '../components/Icon';
 import type { NoteDto, NoteSyncActivity } from '../types';
@@ -7,25 +7,28 @@ import './EditorHeading.css';
 
 interface Props {
   compact: boolean;
+  detailsId: string;
+  detailsOpen: boolean;
+  detailsRef: Ref<HTMLDivElement>;
+  onToggleDetails: () => void;
   note: NoteDto;
   title: string;
+  titleField: ReactNode;
   summary: string;
   readOnly: boolean;
   summaryHidden: boolean;
   activity: NoteSyncActivity | null;
   charCount: number | null;
-  onTitleChange: (title: string) => void;
   onSummaryChange: (summary: string) => void;
   onCategoryClick: (category: string) => void;
   children: (detailsOpen: boolean) => ReactNode;
 }
 
 export function EditorHeading({
-  compact, note, title, summary, readOnly, summaryHidden, activity, charCount,
-  onTitleChange, onSummaryChange, onCategoryClick, children,
+  compact, detailsId, detailsOpen, detailsRef, onToggleDetails,
+  note, title, titleField, summary, readOnly, summaryHidden, activity, charCount,
+  onSummaryChange, onCategoryClick, children,
 }: Props) {
-  const detailsId = useId();
-  const [detailsOpen, setDetailsOpen] = useState(false);
   const [summaryFocused, setSummaryFocused] = useState(false);
   const summaryRef = useRef<HTMLTextAreaElement>(null);
 
@@ -37,33 +40,30 @@ export function EditorHeading({
   }
 
   return (
-    <div className="editor-meta">
-      <div className="editor-title-row">
-        <input
-          className="editor-title"
-          aria-label="Note title"
-          value={title}
-          readOnly={readOnly}
-          onChange={(event) => onTitleChange(event.target.value)}
-          placeholder="Note title…"
-        />
+    <div className="editor-meta" hidden={compact && !detailsOpen}>
+      {!compact && <div className="editor-title-row">
+        {titleField}
         <button
           className="editor-details-toggle"
           type="button"
           aria-expanded={detailsOpen}
           aria-controls={detailsId}
-          onClick={() => setDetailsOpen((open) => !open)}
+          onClick={onToggleDetails}
         >
           Details
           <Icon name={detailsOpen ? 'expand_less' : 'expand_more'} size={16} />
         </button>
-      </div>
+      </div>}
       <div
         id={detailsId}
+        ref={detailsRef}
         className="editor-details"
         data-expanded={detailsOpen}
-        hidden={compact && !detailsOpen}
+        role={compact ? 'region' : undefined}
+        aria-label={compact ? 'Note details' : undefined}
+        tabIndex={compact ? -1 : undefined}
       >
+        {compact && <p className="editor-details-full-title">{title || 'Untitled'}</p>}
         {(!summaryHidden && (!readOnly || summary)) && (
           <textarea
             ref={summaryRef}

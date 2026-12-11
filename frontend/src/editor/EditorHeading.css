@@ -125,6 +125,13 @@
   padding: var(--sp-1) var(--editor-gutter);
 }
 
+.editor-details-full-title {
+  margin: 0 0 var(--sp-2);
+  color: var(--color-heading);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
 .editor-container--compact .editor-details[data-expanded='true'] {
   max-height: none;
   overflow: visible;

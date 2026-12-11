@@ -1,10 +1,14 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from 'react';
+import { useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { Icon } from '../components/Icon';
 import type { NoteScreenMode } from '../types';
+import type { RegisterMenuDismissal } from './useNoteBackNavigation';
 import './EditorHeader.css';
 
 export interface EditorHeaderProps {
   compact: boolean;
+  compactTitle?: ReactNode;
+  compactDetails?: { id: string; open: boolean; onToggle: () => void };
+  registerMenuDismissal?: RegisterMenuDismissal;
   moreButtonRef?: RefObject<HTMLButtonElement | null>;
   mode: NoteScreenMode;
   modeDisabled: boolean;
@@ -44,6 +48,7 @@ const MODES: NoteScreenMode[] = ['read', 'edit', 'source'];
 type OpenMenu = 'mode' | 'more';
 
 export function EditorHeader(props: EditorHeaderProps) {
+  const { registerMenuDismissal, compactDetails } = props;
   const [openMenu, setOpenMenu] = useState<OpenMenu | null>(null);
   const modeMenuId = useId();
   const moreMenuId = useId();
@@ -69,20 +74,26 @@ export function EditorHeader(props: EditorHeaderProps) {
       if (event.target instanceof Node && !root?.contains(event.target)) setOpenMenu(null);
     }
 
-    function dismissWithEscape(event: KeyboardEvent) {
-      if (event.key !== 'Escape' || event.defaultPrevented) return;
-      event.preventDefault();
+    function dismissAndRestoreFocus() {
       setOpenMenu(null);
       trigger?.focus({ preventScroll: true });
     }
 
+    function dismissWithEscape(event: KeyboardEvent) {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      event.preventDefault();
+      dismissAndRestoreFocus();
+    }
+
+    const unregisterMenuDismissal = registerMenuDismissal?.(dismissAndRestoreFocus);
     document.addEventListener('pointerdown', dismissFromOutside);
     document.addEventListener('keydown', dismissWithEscape);
     return () => {
+      unregisterMenuDismissal?.();
       document.removeEventListener('pointerdown', dismissFromOutside);
       document.removeEventListener('keydown', dismissWithEscape);
     };
-  }, [moreTrigger, showingModeMenu, showingMoreMenu]);
+  }, [moreTrigger, registerMenuDismissal, showingModeMenu, showingMoreMenu]);
 
   function toggleMenu(menu: OpenMenu) {
     setOpenMenu((current) => current === menu ? null : menu);
@@ -106,8 +117,18 @@ export function EditorHeader(props: EditorHeaderProps) {
   }
 
   const saveButton = (
-    <button type="button" className={`editor-save-btn${props.dirty ? ' is-dirty' : ''}`} onClick={props.onSave} disabled={props.saving || !props.dirty} title={props.dirty ? 'Unsaved changes' : undefined}>
-      {props.saving ? 'Saving…' : 'Save'}
+    <button
+      type="button"
+      className={`editor-save-btn${props.dirty ? ' is-dirty' : ''}`}
+      onClick={props.onSave}
+      disabled={props.saving || !props.dirty}
+      aria-label={props.compact ? (props.saving ? 'Saving…' : 'Save') : undefined}
+      aria-busy={props.saving || undefined}
+      title={props.saving && props.compact ? 'Saving…' : props.dirty ? 'Unsaved changes' : undefined}
+    >
+      {props.compact
+        ? <Icon name={props.saving ? 'progress_activity' : 'save'} size={20} fill={props.dirty && !props.saving} />
+        : props.saving ? 'Saving…' : 'Save'}
     </button>
   );
 
@@ -116,8 +137,9 @@ export function EditorHeader(props: EditorHeaderProps) {
       <div className="editor-header-main">
         <div className="editor-header-leading">
           <button type="button" className="editor-header-back" onClick={props.onBack} title="Back" aria-label="Back">
-            <Icon name="arrow_back" size={18} /><span>Back</span>
+            <Icon name="arrow_back" size={18} />{!props.compact && <span>Back</span>}
           </button>
+          {props.compact && props.compactTitle}
           {!props.compact && <div className="editor-header-neighbors">
             <button type="button" className="editor-header-icon" disabled={!props.hasPrevious} onClick={props.onPrevious} title={props.previousTitle ?? 'Previous note'} aria-label="Previous note"><Icon name="chevron_left" size={20} /></button>
             <button type="button" className="editor-header-icon" disabled={!props.hasNext} onClick={props.onNext} title={props.nextTitle ?? 'Next note'} aria-label="Next note"><Icon name="chevron_right" size={20} /></button>
@@ -213,6 +235,13 @@ export function EditorHeader(props: EditorHeaderProps) {
               }}
             >
               {props.compact && <>
+                {compactDetails && <MenuAction
+                  icon="info"
+                  label={compactDetails.open ? 'Hide details' : 'Details'}
+                  controls={compactDetails.id}
+                  expanded={compactDetails.open}
+                  onClick={() => runMenuAction(compactDetails.onToggle)}
+                />}
                 <MenuAction icon="chevron_left" label="Previous" disabled={!props.hasPrevious} title={props.previousTitle} onClick={() => runMenuAction(props.onPrevious)} />
                 <MenuAction icon="chevron_right" label="Next" disabled={!props.hasNext} title={props.nextTitle} onClick={() => runMenuAction(props.onNext)} />
                 <MenuAction icon="search" label="Find" onClick={() => runMenuAction(props.onFind)} />
@@ -232,7 +261,6 @@ export function EditorHeader(props: EditorHeaderProps) {
       </div>
     </header>
   );
-
 }
 
 function moveOptionFocus(
@@ -259,10 +287,11 @@ function CommentaryButton({ count, onClick }: { count: number; onClick: () => vo
   </button>;
 }
 
-function MenuAction({ icon, label, onClick, disabled = false, title, danger = false, count }: {
+function MenuAction({ icon, label, onClick, disabled = false, title, danger = false, count, controls, expanded }: {
   icon: string; label: string; onClick: () => void; disabled?: boolean; title?: string; danger?: boolean; count?: number;
+  controls?: string; expanded?: boolean;
 }) {
-  return <button type="button" role="menuitem" tabIndex={-1} className={`editor-header-menu-item${danger ? ' is-danger' : ''}`} onClick={onClick} disabled={disabled} title={title}>
+  return <button type="button" role="menuitem" tabIndex={-1} className={`editor-header-menu-item${danger ? ' is-danger' : ''}`} onClick={onClick} disabled={disabled} title={title} aria-controls={controls} aria-expanded={expanded}>
     <Icon name={icon} size={18} /><span>{label}</span>{count ? <span className="editor-commentary-count">{count}</span> : null}
   </button>;
 }
