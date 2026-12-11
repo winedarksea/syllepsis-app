@@ -4,6 +4,7 @@ use super::*;
 use crate::app::pinlock::{set_book_pin, set_note_pin_locked};
 use crate::embeddings::test_providers::ConfiguredModelProvider;
 use crate::model::ObjectType;
+use crate::storage::NoteStore;
 
 fn book_with_note() -> (tempfile::TempDir, Book, Note) {
     let dir = tempfile::tempdir().unwrap();

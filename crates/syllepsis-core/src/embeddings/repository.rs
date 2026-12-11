@@ -20,7 +20,7 @@ use crate::error::{CoreError, CoreResult};
 use crate::model::Note;
 use crate::onnx::manifest::{self, Quantization};
 use crate::search::CategoryPrivacyFlags;
-use crate::storage::{layout, Book, NoteStore};
+use crate::storage::{layout, Book};
 
 pub fn configured_model_fingerprint(
     config: &EmbeddingConfig,
@@ -240,11 +240,14 @@ pub fn sidecar_preference_rank(book: &Book, bytes: &[u8]) -> (bool, u8, i64, Str
     let compatible = configured_model_fingerprint(&book.config.embedding)
         .map(|expected| sidecar.is_compatible_with(&expected))
         .unwrap_or(false);
-    let note = book.store.read_all_notes().ok().and_then(|notes| {
-        notes
-            .into_iter()
-            .find(|note| note.id.ulid() == sidecar.note_ulid)
-    });
+    // Found through the in-memory id index, then one file read: a full note scan per call made a
+    // sync pass ranking N concurrent records cost N whole-book reads.
+    let note = book
+        .store
+        .indexed_note_ids_including_unparseable()
+        .into_iter()
+        .find(|id| id.ulid() == sidecar.note_ulid)
+        .and_then(|id| book.store.read_note_if_exists(&id).ok().flatten());
     let freshness = EmbeddingFreshnessContext::for_book(book);
     let fresh_fields = note
         .as_ref()
