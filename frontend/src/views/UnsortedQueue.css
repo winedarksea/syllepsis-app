@@ -113,18 +113,10 @@
 .uq-card-suggestion-accept {
   min-block-size: 48px;
   min-inline-size: 48px;
-  padding-inline: var(--sp-2);
   color: var(--color-text);
   font-size: inherit;
   font-weight: 600;
 }
-
-.uq-card-suggestion-accept:hover,
-.uq-card-suggestion-accept:active {
-  background: var(--color-accent-subtle);
-}
-
-.uq-card-suggestion-accept:disabled { opacity: 0.6; cursor: default; }
 .uq-card-suggestion-note { flex-basis: 100%; color: var(--color-text-secondary); }
 .uq-root > .uq-card-suggestion-note { flex: 0 0 auto; padding-inline: var(--list-gutter); }
 

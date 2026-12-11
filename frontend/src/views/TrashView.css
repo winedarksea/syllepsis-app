@@ -4,21 +4,6 @@
   padding-bottom: var(--sp-8);
 }
 
-.tv-btn {
-  font-size: var(--font-size-sm);
-  font-weight: 500;
-  color: var(--color-text);
-  background: var(--color-bg);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  padding: var(--sp-2) var(--sp-3);
-  cursor: pointer;
-}
-.tv-btn:hover:not(:disabled) { border-color: var(--color-accent); color: var(--color-accent); }
-.tv-btn:disabled { opacity: 0.5; cursor: default; }
-.tv-btn--danger { color: var(--color-error); }
-.tv-btn--danger:hover:not(:disabled) { border-color: var(--color-error); color: var(--color-error); }
-
 .tv-confirm-inline {
   display: inline-flex;
   align-items: center;

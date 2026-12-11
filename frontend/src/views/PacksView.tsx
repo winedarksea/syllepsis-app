@@ -38,9 +38,9 @@ export function PacksView() {
   return (
     <div className="pk-root">
       <PageHeader title="Knowledge Packs">
-        <div className="pk-tabs">
-          <button className={`pk-tab ${tab === 'export' ? 'active' : ''}`} onClick={() => setTab('export')}>Export</button>
-          <button className={`pk-tab ${tab === 'import' ? 'active' : ''}`} onClick={() => setTab('import')}>Import</button>
+        <div className="segmented pk-tabs">
+          <button className={`segmented__item ${tab === 'export' ? 'is-active' : ''}`} onClick={() => setTab('export')}>Export</button>
+          <button className={`segmented__item ${tab === 'import' ? 'is-active' : ''}`} onClick={() => setTab('import')}>Import</button>
         </div>
       </PageHeader>
 
@@ -169,7 +169,7 @@ function ExportPanel({ categories, onNotice, onError }: PanelProps & { categorie
         ))}
       </div>
 
-      <button className="pk-btn pk-btn-primary" disabled={busy} onClick={exportPack}>
+      <button className="btn btn--primary pk-btn" disabled={busy} onClick={exportPack}>
         {exportAll ? 'Export book…' : 'Export pack…'}
       </button>
     </section>
@@ -284,7 +284,7 @@ function ImportPanel({ localCategories, onNotice, onError }: PanelProps & { loca
   return (
     <section className="pk-panel">
       <p className="pk-hint">Load a pack into this book. Locally-edited pack notes are protected from being overwritten.</p>
-      <button className="pk-btn" disabled={busy} onClick={choose}>Choose pack file…</button>
+      <button className="btn pk-btn" disabled={busy} onClick={choose}>Choose pack file…</button>
 
       {preview && (
         <>
@@ -305,7 +305,7 @@ function ImportPanel({ localCategories, onNotice, onError }: PanelProps & { loca
           </div>
 
           {importMode === 'new_book' ? (
-            <button className="pk-btn pk-btn-primary" disabled={busy || platformBooksFolder === undefined} onClick={runImportAsBook}>
+            <button className="btn btn--primary pk-btn" disabled={busy || platformBooksFolder === undefined} onClick={runImportAsBook}>
               Create new book from this pack…
             </button>
           ) : (
@@ -350,7 +350,7 @@ function ImportPanel({ localCategories, onNotice, onError }: PanelProps & { loca
                 </>
               )}
 
-              <button className="pk-btn pk-btn-primary" disabled={busy || selected.size === 0} onClick={runImport}>
+              <button className="btn btn--primary pk-btn" disabled={busy || selected.size === 0} onClick={runImport}>
                 Import {selected.size} note{selected.size !== 1 ? 's' : ''}
               </button>
             </>

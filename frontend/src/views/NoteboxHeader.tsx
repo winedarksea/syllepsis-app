@@ -41,7 +41,7 @@ export function NoteboxHeader({ scope, onScopeChange, ...options }: NoteboxHeade
       </div>
       <button
         type="button"
-        className="notebox-options-trigger"
+        className="btn btn--ghost btn--icon notebox-options-trigger"
         aria-label={optionsLabel}
         title={optionsLabel}
         aria-haspopup="dialog"

@@ -190,7 +190,7 @@ export function StatsView() {
           </div>
         }
       >
-        <button className="stats-refresh-btn" onClick={refresh}>Refresh</button>
+        <button className="btn stats-refresh-btn" onClick={refresh}>Refresh</button>
       </PageHeader>
 
       <div className="stats-body">

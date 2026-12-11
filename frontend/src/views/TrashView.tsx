@@ -76,22 +76,22 @@ export function TrashView() {
   return (
     <div className="tv-root">
       <PageHeader title="Trash">
-        <button className="tv-btn" disabled={busy || pending.length === 0}
+        <button className="btn" disabled={busy || pending.length === 0}
           onClick={() => act(async () => { setNotice(noticeAfterPurge('Swept', await api.purgeExpired())); })}>
           Sweep now
         </button>
         {confirmDeleteAll ? (
           <span className="tv-confirm-inline">
             Delete all {pending.length} now?{' '}
-            <button className="tv-btn tv-btn--danger" disabled={busy}
+            <button className="btn btn--danger" disabled={busy}
               onClick={() => act(async () => { const outcome = await api.purgeAllTrash(); setConfirmDeleteAll(false); setNotice(noticeAfterPurge('Permanently deleted', outcome)); })}>
               Confirm
             </button>
             {' '}
-            <button className="tv-btn" disabled={busy} onClick={() => setConfirmDeleteAll(false)}>Cancel</button>
+            <button className="btn" disabled={busy} onClick={() => setConfirmDeleteAll(false)}>Cancel</button>
           </span>
         ) : (
-          <button className="tv-btn tv-btn--danger" disabled={busy || pending.length === 0} onClick={() => setConfirmDeleteAll(true)}>
+          <button className="btn btn--danger" disabled={busy || pending.length === 0} onClick={() => setConfirmDeleteAll(true)}>
             Delete immediately
           </button>
         )}

@@ -60,18 +60,18 @@ export function PreviewItemCard({ item, displayNumber, compact, duplicateMatches
         {item.intended_prior && <span className="ti-prior">{item.intended_prior.kind}</span>}
         <span className="ti-item-header-spacer" />
         <button
-          className={`ti-icon-btn ti-accept-btn${item.accepted ? ' ti-accept-btn-on' : ''}`}
+          className={`btn btn--icon ti-icon-btn ti-accept-btn${item.accepted ? ' ti-accept-btn-on' : ''}`}
           onClick={() => onChange({ accepted: !item.accepted })}
           title={item.accepted ? 'Excluded from import when toggled off' : 'Rejected — click to include again'}
         >
           <Icon name={item.accepted ? 'check_circle' : 'radio_button_unchecked'} size={17} />
         </button>
         {compact && (
-          <button className="ti-icon-btn" onClick={() => setExpanded((value) => !value)} title={expanded ? 'Collapse' : 'Edit'}>
+          <button className="btn btn--icon ti-icon-btn" onClick={() => setExpanded((value) => !value)} title={expanded ? 'Collapse' : 'Edit'}>
             <Icon name={expanded ? 'unfold_less' : 'edit'} size={17} />
           </button>
         )}
-        <button className="ti-icon-btn" onClick={onRemove} title="Remove from import">
+        <button className="btn btn--icon ti-icon-btn" onClick={onRemove} title="Remove from import">
           <Icon name="close" size={17} />
         </button>
       </div>

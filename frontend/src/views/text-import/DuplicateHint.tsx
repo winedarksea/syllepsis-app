@@ -48,7 +48,7 @@ export function DuplicateHint({ matches, accepted, onUntick, confirmLeavePreview
         </span>
       ))}
       {accepted && (
-        <button type="button" className="ti-btn ti-duplicate-untick" onClick={onUntick}>
+        <button type="button" className="btn btn--sm ti-duplicate-untick" onClick={onUntick}>
           Don't import this one
         </button>
       )}

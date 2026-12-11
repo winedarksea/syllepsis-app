@@ -14,14 +14,12 @@
   background: var(--color-surface);
 }
 
-/* The sidebar menu button keeps the shared .page-header-menu look so every header matches. */
-.notebox-options-trigger:focus-visible,
+/* Visuals come from .btn.btn--ghost.btn--icon; only the 48px hit size is local. */
 .notebox-options-trigger {
+  position: relative;
   flex: 0 0 auto;
   min-inline-size: var(--notebox-control-size);
   min-block-size: var(--notebox-control-size);
-  border: 0;
-  border-radius: 50%;
 }
 
 .notebox-heading {
@@ -71,15 +69,7 @@
   pointer-events: none;
 }
 
-.notebox-options-trigger {
-  position: relative;
-  display: grid;
-  place-items: center;
-  color: var(--color-text-secondary);
-}
-
-.notebox-options-trigger[aria-expanded='true'],
-.notebox-options-trigger:active {
+.notebox-options-trigger[aria-expanded='true'] {
   color: var(--color-text);
   background: var(--color-accent-subtle);
 }
@@ -101,7 +91,6 @@
 }
 
 @media (hover: hover) {
-  .notebox-options-trigger:hover,
   .notebox-scope select:hover {
     color: var(--color-text);
     background: var(--color-surface-raised);

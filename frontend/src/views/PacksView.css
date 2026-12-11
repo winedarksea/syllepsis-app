@@ -4,20 +4,6 @@
   padding-bottom: var(--sp-8);
 }
 
-.pk-tabs { display: flex; gap: var(--sp-1); }
-
-.pk-tab {
-  font-size: var(--font-size-sm);
-  font-weight: 500;
-  color: var(--color-text-secondary);
-  background: var(--color-bg);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  padding: var(--sp-1) var(--sp-3);
-  cursor: pointer;
-}
-.pk-tab.active { color: var(--color-accent); border-color: var(--color-accent); }
-
 .pk-panel {
   padding: var(--sp-5) var(--sp-6) 0;
   max-width: 40rem;
@@ -111,25 +97,7 @@
   margin: var(--sp-3) 0;
 }
 
-.pk-btn {
-  font-size: var(--font-size-sm);
-  font-weight: 500;
-  color: var(--color-text);
-  background: var(--color-bg);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  padding: var(--sp-2) var(--sp-4);
-  margin: var(--sp-2) 0 var(--sp-5);
-  cursor: pointer;
-}
-.pk-btn:hover:not(:disabled) { border-color: var(--color-accent); color: var(--color-accent); }
-.pk-btn:disabled { opacity: 0.5; cursor: default; }
-.pk-btn-primary {
-  color: var(--color-text-inverse);
-  background: var(--color-accent);
-  border-color: var(--color-accent);
-}
-.pk-btn-primary:hover:not(:disabled) { background: var(--color-accent-hover); color: var(--color-text-inverse); }
+.pk-btn { margin: var(--sp-2) 0 var(--sp-5); }
 
 .pk-state { padding: var(--sp-4); color: var(--color-text-secondary); font-size: var(--font-size-sm); }
 .pk-error { color: var(--color-error); cursor: pointer; }
