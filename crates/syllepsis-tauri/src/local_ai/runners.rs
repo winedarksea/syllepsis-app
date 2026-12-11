@@ -1,12 +1,15 @@
-//! Model execution for each worker lane. Each lane owns its own runner, so the embedder
-//! (~200 MB) and the multi-GB decoder live in separate slots and never evict each other.
+//! Model execution for each worker lane. Each lane owns its own runner, so the embedder (its
+//! text session alone peaks near 1.8 GB on a long note with ORT's defaults; see
+//! `builtin_models.rs`) and the multi-GB decoder live in separate slots and never evict each
+//! other.
 
 use std::sync::atomic::AtomicU64;
 use std::sync::Arc;
 
 use syllepsis_core::app;
 use syllepsis_core::embeddings::{
-    generate_note_sidecar, try_select_embedder, Embedding, EmbeddingProvider,
+    generate_note_sidecar_for_device, try_select_embedder_with_capability, Embedding,
+    EmbeddingDeviceCapability, EmbeddingProvider,
 };
 use syllepsis_core::id::NoteId;
 use syllepsis_core::llm::{select_llm_provider, LlmService, Proposal};
@@ -146,13 +149,19 @@ impl LlmLaneRunner for OnnxLlmRunner {
 pub(super) struct OnnxEmbeddingRunner {
     worker_book: CachedWorkerBook,
     cached_embedder: Option<CachedModel<Box<dyn EmbeddingProvider>>>,
+    /// This device's parts and session tuning (from its runtime profile).
+    capability: EmbeddingDeviceCapability,
 }
 
 impl OnnxEmbeddingRunner {
-    pub(super) fn new(worker_book_generation: Arc<AtomicU64>) -> Self {
+    pub(super) fn new(
+        worker_book_generation: Arc<AtomicU64>,
+        capability: EmbeddingDeviceCapability,
+    ) -> Self {
         OnnxEmbeddingRunner {
             worker_book: CachedWorkerBook::new(worker_book_generation),
             cached_embedder: None,
+            capability,
         }
     }
 }
@@ -162,6 +171,7 @@ impl OnnxEmbeddingRunner {
 fn embedder_for<'cache>(
     cached_embedder: &'cache mut Option<CachedModel<Box<dyn EmbeddingProvider>>>,
     book: &Book,
+    capability: &EmbeddingDeviceCapability,
 ) -> Result<&'cache dyn EmbeddingProvider, String> {
     let cache_key = format!(
         "{}\n{}",
@@ -173,8 +183,12 @@ fn embedder_for<'cache>(
         .is_none_or(|cached| cached.cache_key != cache_key)
     {
         *cached_embedder = None;
-        let provider = try_select_embedder(book.models_root(), &book.config.embedding)
-            .map_err(|error| error.to_string())?;
+        let provider = try_select_embedder_with_capability(
+            book.models_root(),
+            &book.config.embedding,
+            capability,
+        )
+        .map_err(|error| error.to_string())?;
         *cached_embedder = Some(CachedModel {
             cache_key,
             model: provider,
@@ -192,7 +206,7 @@ impl EmbeddingLaneRunner for OnnxEmbeddingRunner {
         let book = self
             .worker_book
             .book_for(&job.book_root, &job.models_root)?;
-        embedder_for(&mut self.cached_embedder, book)?
+        embedder_for(&mut self.cached_embedder, book, &self.capability)?
             .try_embed_query(&job.query)
             .map_err(|error| error.to_string())
     }
@@ -205,8 +219,10 @@ impl EmbeddingLaneRunner for OnnxEmbeddingRunner {
         let Some(note) = read_job_note(book, &note_id)? else {
             return Ok(NoteEmbedOutcome::NoteNoLongerExists);
         };
-        let provider = embedder_for(&mut self.cached_embedder, book)?;
-        match generate_note_sidecar(book, provider, &note).map_err(|error| error.to_string())? {
+        let provider = embedder_for(&mut self.cached_embedder, book, &self.capability)?;
+        match generate_note_sidecar_for_device(book, provider, &note, &self.capability)
+            .map_err(|error| error.to_string())?
+        {
             Some(_) => Ok(NoteEmbedOutcome::Embedded),
             None => Ok(NoteEmbedOutcome::NotPermitted),
         }

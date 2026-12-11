@@ -1,10 +1,14 @@
 //! Session-scoped queues for every in-process model call, served by two lanes (see `lanes`).
 
+mod device_conditions;
+mod device_controls;
 mod device_policy;
 mod lanes;
 mod llm_submission;
-mod power;
+mod note_gate;
 mod runners;
+mod runtime_profile;
+mod status;
 #[cfg(test)]
 mod test_support;
 #[cfg(test)]
@@ -19,6 +23,8 @@ mod tests_lanes;
 mod tests_llm_cancel_timeout;
 #[cfg(test)]
 mod tests_note_enqueue;
+#[cfg(test)]
+mod tests_runtime_profile;
 mod worker_book_cache;
 mod worker_config;
 
@@ -28,15 +34,15 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
-use chrono::Utc;
-use serde::Serialize;
-use syllepsis_core::embeddings::{
-    note_embedding_is_stale_in, Embedding, EmbeddingFreshnessContext,
-};
+use syllepsis_core::embeddings::{note_embedding_is_stale_in, Embedding};
 use syllepsis_core::id::NoteId;
 use syllepsis_core::search::CategoryPrivacyFlags;
 use syllepsis_core::storage::{layout, Book, NoteStore};
 
+use device_conditions::DeviceConditionsCache;
+pub use device_conditions::{
+    DesktopDeviceConditionsSource, DeviceConditions, DeviceConditionsSource, PowerSource,
+};
 use device_policy::{read_device_policy_file, write_device_policy_file};
 pub use device_policy::{
     LocalAiDevicePolicy, FIRST_EMBEDDING_DEBOUNCE_SECONDS_RANGE, MODEL_IDLE_UNLOAD_SECONDS_RANGE,
@@ -47,32 +53,10 @@ use lanes::{
     record_failure, Lane,
 };
 use llm_submission::{LlmJob, LlmJobPayload};
-pub use power::PowerSource;
-use power::PowerSourceCache;
 use runners::{EmbeddingLaneRunner, LlmLaneRunner, OnnxEmbeddingRunner, OnnxLlmRunner};
+pub use runtime_profile::EmbeddingRuntimeProfile;
+pub use status::{LocalAiFailure, LocalAiWorkerStatus};
 pub use worker_config::LocalAiWorkerTimings;
-
-#[derive(Debug, Clone, Serialize)]
-#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
-pub struct LocalAiFailure {
-    pub occurred_at: chrono::DateTime<Utc>,
-    pub job: String,
-    pub message: String,
-}
-
-#[derive(Debug, Clone, Serialize)]
-#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
-pub struct LocalAiWorkerStatus {
-    pub current_job: Option<String>,
-    pub pending_llm_jobs: usize,
-    pub pending_query_jobs: usize,
-    pub pending_note_jobs: usize,
-    pub blocked_note_jobs: usize,
-    pub note_block_reason: Option<String>,
-    pub power_source: PowerSource,
-    pub policy: LocalAiDevicePolicy,
-    pub recent_failures: Vec<LocalAiFailure>,
-}
 
 struct QueryJob {
     book_root: PathBuf,
@@ -102,6 +86,17 @@ struct WorkerState {
     policy: LocalAiDevicePolicy,
     preferences_path: Option<PathBuf>,
     recent_failures: VecDeque<LocalAiFailure>,
+    /// False while the app is in the background (Android `onStop`); see
+    /// `EmbeddingRuntimeProfile::pause_while_app_hidden`.
+    app_visible: bool,
+    /// Set by the embedding lane after each job and unload, for the status view.
+    embedding_model_loaded: bool,
+    /// Control messages: each lane drops its loaded model at its next chance (memory pressure,
+    /// app hidden). Flags, not a channel, because the lanes already sleep on the state condvar.
+    generation_unload_requested: bool,
+    embedding_unload_requested: bool,
+    /// Note jobs wait until then after a load was deferred for lack of free memory.
+    memory_deferral_until: Option<Instant>,
 }
 
 /// A note sidecar the embedding lane just wrote. Listeners invalidate derived caches and tell the
@@ -119,11 +114,21 @@ struct Shared {
     /// One condvar for both lanes: every state change calls `notify_all`.
     wake: Condvar,
     timings: LocalAiWorkerTimings,
-    power: PowerSourceCache,
+    conditions: DeviceConditionsCache,
+    /// Fixed for the process: total RAM does not change while the app runs.
+    profile: EmbeddingRuntimeProfile,
     /// Bumped when the book changed wholesale (sync pass, external category/config edit) so each
     /// lane reopens its cached `Book` (see `worker_book_cache`). Shared with the lane runners.
     worker_book_generation: Arc<AtomicU64>,
     note_embedded_listener: Mutex<Option<NoteEmbeddedListener>>,
+}
+
+/// What the lanes share besides the queues; tests pass their own.
+struct WorkerSetup {
+    timings: LocalAiWorkerTimings,
+    worker_book_generation: Arc<AtomicU64>,
+    profile: EmbeddingRuntimeProfile,
+    conditions_source: Arc<dyn DeviceConditionsSource>,
 }
 
 #[derive(Clone)]
@@ -136,11 +141,17 @@ impl LocalAiWorker {
         let worker_book_generation = Arc::new(AtomicU64::new(0));
         let llm_book_generation = Arc::clone(&worker_book_generation);
         let embedding_book_generation = Arc::clone(&worker_book_generation);
+        let profile = EmbeddingRuntimeProfile::for_this_device();
+        let capability = profile.capability();
         Self::with_runners_sharing_book_generation(
             move || OnnxLlmRunner::new(llm_book_generation),
-            move || OnnxEmbeddingRunner::new(embedding_book_generation),
-            LocalAiWorkerTimings::default(),
-            worker_book_generation,
+            move || OnnxEmbeddingRunner::new(embedding_book_generation, capability),
+            WorkerSetup {
+                timings: LocalAiWorkerTimings::default(),
+                worker_book_generation,
+                profile,
+                conditions_source: Arc::new(DesktopDeviceConditionsSource),
+            },
         )
     }
 
@@ -157,8 +168,15 @@ impl LocalAiWorker {
         Self::with_runners_sharing_book_generation(
             make_llm_runner,
             make_embedding_runner,
-            timings,
-            Arc::new(AtomicU64::new(0)),
+            WorkerSetup {
+                timings,
+                worker_book_generation: Arc::new(AtomicU64::new(0)),
+                profile: EmbeddingRuntimeProfile::for_tier(
+                    syllepsis_core::onnx::DeviceMemoryTier::Full,
+                    false,
+                ),
+                conditions_source: Arc::new(test_support::PluggedInWithFreeMemory),
+            },
         )
     }
 
@@ -166,13 +184,18 @@ impl LocalAiWorker {
     fn with_runners_sharing_book_generation<GenerationRunner, EmbeddingRunner>(
         make_llm_runner: impl FnOnce() -> GenerationRunner + Send + 'static,
         make_embedding_runner: impl FnOnce() -> EmbeddingRunner + Send + 'static,
-        timings: LocalAiWorkerTimings,
-        worker_book_generation: Arc<AtomicU64>,
+        setup: WorkerSetup,
     ) -> LocalAiWorker
     where
         GenerationRunner: LlmLaneRunner,
         EmbeddingRunner: EmbeddingLaneRunner,
     {
+        let WorkerSetup {
+            timings,
+            worker_book_generation,
+            profile,
+            conditions_source,
+        } = setup;
         let shared = Arc::new(Shared {
             state: Mutex::new(WorkerState {
                 llm_jobs: VecDeque::new(),
@@ -187,9 +210,18 @@ impl LocalAiWorker {
                 policy: LocalAiDevicePolicy::default(),
                 preferences_path: None,
                 recent_failures: VecDeque::new(),
+                app_visible: true,
+                embedding_model_loaded: false,
+                generation_unload_requested: false,
+                embedding_unload_requested: false,
+                memory_deferral_until: None,
             }),
             wake: Condvar::new(),
-            power: PowerSourceCache::new(timings.power_source_cache_lifetime),
+            conditions: DeviceConditionsCache::new(
+                timings.device_conditions_cache_lifetime,
+                conditions_source,
+            ),
+            profile,
             timings,
             worker_book_generation,
             note_embedded_listener: Mutex::new(None),
@@ -360,7 +392,7 @@ impl LocalAiWorker {
         // never embedded, so they are never pending work.
         let category_privacy =
             CategoryPrivacyFlags::for_book(book).map_err(|error| error.to_string())?;
-        let freshness = EmbeddingFreshnessContext::for_book(book);
+        let freshness = self.freshness_context(book);
         lock_worker_state(&self.shared).note_block_reason = None;
         let mut queued = 0;
         for note in &notes {
@@ -406,35 +438,6 @@ impl LocalAiWorker {
             .recv()
             .map_err(|_| Lane::Embedding.stopped_message())?
     }
-
-    pub fn status(&self) -> LocalAiWorkerStatus {
-        let power_source = self.shared.power.current();
-        let state = lock_worker_state(&self.shared);
-        let policy_blocked = note_generation_blocked(&state.policy, &power_source);
-        let model_blocked = state.note_block_reason.is_some();
-        let pending_note_jobs = state.note_jobs.len() + state.blocked_note_jobs.len();
-        LocalAiWorkerStatus {
-            // Generation is what the user asked for, so it is the job worth showing.
-            current_job: state
-                .current_llm_job
-                .clone()
-                .or_else(|| state.current_embedding_job.clone()),
-            pending_llm_jobs: state.llm_jobs.len(),
-            pending_query_jobs: state.query_jobs.len(),
-            pending_note_jobs,
-            blocked_note_jobs: if policy_blocked || model_blocked {
-                pending_note_jobs
-            } else {
-                state.blocked_note_jobs.len()
-            },
-            note_block_reason: state.note_block_reason.clone().or_else(|| {
-                policy_blocked.then(|| note_generation_block_reason(&state.policy, &power_source))
-            }),
-            power_source,
-            policy: state.policy.clone(),
-            recent_failures: state.recent_failures.iter().cloned().collect(),
-        }
-    }
 }
 
 impl Default for LocalAiWorker {
@@ -455,21 +458,6 @@ fn spawn_lane(shared: &Arc<Shared>, lane: Lane, lane_loop: impl FnOnce() + Send 
 
 fn note_job_key(book_root: &Path, note_id: &str) -> String {
     format!("{}\n{note_id}", book_root.display())
-}
-
-fn note_generation_blocked(policy: &LocalAiDevicePolicy, power: &PowerSource) -> bool {
-    !policy.generate_note_embeddings
-        || (policy.pause_note_embeddings_on_battery && *power == PowerSource::Battery)
-}
-
-fn note_generation_block_reason(policy: &LocalAiDevicePolicy, power: &PowerSource) -> String {
-    if !policy.generate_note_embeddings {
-        return "Note embedding generation is disabled on this device".into();
-    }
-    if policy.pause_note_embeddings_on_battery && *power == PowerSource::Battery {
-        return "Note embedding generation is paused while on battery".into();
-    }
-    "Note embedding generation is paused".into()
 }
 
 fn model_unavailable(message: &str) -> bool {

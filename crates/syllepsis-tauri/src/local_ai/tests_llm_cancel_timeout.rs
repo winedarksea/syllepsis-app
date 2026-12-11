@@ -1,6 +1,7 @@
 //! Generation cancel and timeout: a cancel or timeout stops the decode and frees the lane, a job
 //! cancelled while queued never runs, and the timeout counts from when the job starts running.
 
+use chrono::Utc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::Sender;
 

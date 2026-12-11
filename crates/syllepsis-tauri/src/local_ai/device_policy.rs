@@ -32,16 +32,22 @@ pub struct LocalAiDevicePolicy {
     /// detection can run while the user is still writing it rather than a minute later.
     pub first_embedding_debounce_seconds: u64,
     pub model_idle_unload_seconds: u64,
+    /// Phones only: fetch the embedding model by themselves (on unmetered Wi-Fi, while charging,
+    /// with room to spare). "Remove model" turns it off so the model does not come straight back.
+    pub auto_download_embedding_model: bool,
 }
 
 impl Default for LocalAiDevicePolicy {
     fn default() -> Self {
         LocalAiDevicePolicy {
-            generate_note_embeddings: !cfg!(mobile),
-            pause_note_embeddings_on_battery: false,
+            generate_note_embeddings: true,
+            // Phones embed while charging by default; a constrained phone forces it regardless
+            // (local_ai runtime profile).
+            pause_note_embeddings_on_battery: cfg!(mobile),
             note_embedding_debounce_seconds: 60,
             first_embedding_debounce_seconds: 3,
             model_idle_unload_seconds: 30,
+            auto_download_embedding_model: true,
         }
     }
 }

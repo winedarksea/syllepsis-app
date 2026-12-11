@@ -1,5 +1,6 @@
 //! Lane behavior with fake runners: panics, lane death, query lane independence, and waits.
 
+use chrono::Utc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender};
 

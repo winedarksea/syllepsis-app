@@ -77,10 +77,7 @@ pub fn link_duplicate_pair(
             .read_note(&NoteId::parse(&updated.id).map_err(|e| e.to_string())?)
             .map_err(|e| e.to_string())?;
         // The core gate refused locked notes, but re-check before queuing a plaintext embedding.
-        if !stored.is_pin_locked()
-            && syllepsis_core::embeddings::note_embedding_is_stale(book, &stored)
-                .map_err(|e| e.to_string())?
-        {
+        if !stored.is_pin_locked() && state.local_ai.note_has_embedding_work(book, &stored)? {
             state
                 .local_ai
                 .enqueue_note(book, updated.id.clone(), false)?;

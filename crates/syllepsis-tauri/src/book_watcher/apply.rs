@@ -11,9 +11,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use syllepsis_core::embeddings::image_source::image_note_ids_for_asset_paths;
-use syllepsis_core::embeddings::{
-    note_embedding_is_stale, note_embedding_is_stale_in, EmbeddingFreshnessContext,
-};
+use syllepsis_core::embeddings::note_embedding_is_stale_in;
 use syllepsis_core::id::NoteId;
 use syllepsis_core::storage::{Book, ConfigReloadOutcome};
 use syllepsis_core::sync::{append_activity, SyncActivityEvent};
@@ -211,7 +209,7 @@ fn queue_pictures_of_changed_assets_off_lock(
     state.invalidate_derived_caches(CacheScope::for_note_ids(
         note_ids.iter().map(|note_id| note_id.as_str()),
     ));
-    let freshness = EmbeddingFreshnessContext::for_book(&book);
+    let freshness = state.local_ai.freshness_context(&book);
     for note_id in note_ids {
         if stop_requested.load(Ordering::SeqCst) {
             return;
@@ -248,7 +246,11 @@ fn queue_note_if_stale(state: &AppState, watched_book_root: &Path, note_id: &str
     let Ok(Some(note)) = book.store.read_note_if_exists(&parsed_note_id) else {
         return;
     };
-    if !note_embedding_is_stale(book, &note).unwrap_or(true) {
+    if !state
+        .local_ai
+        .note_has_embedding_work(book, &note)
+        .unwrap_or(true)
+    {
         return;
     }
     if let Err(error) = state

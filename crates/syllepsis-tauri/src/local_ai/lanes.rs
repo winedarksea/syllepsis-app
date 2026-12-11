@@ -18,10 +18,12 @@ use std::time::{Duration, Instant};
 use chrono::Utc;
 use syllepsis_core::llm::LLM_GENERATION_CANCELLED_MESSAGE;
 
+use super::device_conditions::DeviceConditions;
 use super::runners::{EmbeddingLaneRunner, LlmLaneRunner, NoteEmbedOutcome};
+use super::status::{policy_note_block_reason, waiting_for_free_memory};
 use super::{
-    model_unavailable, note_generation_blocked, note_job_key, LocalAiFailure, NoteEmbeddedEvent,
-    NoteJob, PowerSource, QueryJob, Shared, WorkerState,
+    model_unavailable, note_job_key, LocalAiFailure, NoteEmbeddedEvent, NoteJob, QueryJob, Shared,
+    WorkerState,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -162,6 +164,15 @@ pub(super) fn generation_lane_loop<Runner: LlmLaneRunner>(
                     state.current_llm_job = Some(format!("llm:{}", job.task.as_str()));
                     break job;
                 }
+                if std::mem::take(&mut state.generation_unload_requested)
+                    && runner.has_loaded_model()
+                {
+                    drop(state);
+                    runner.unload_model();
+                    tracing::info!("local AI: generation model unloaded on request");
+                    state = lock_worker_state(&shared);
+                    continue;
+                }
                 let idle_unload_after = Duration::from_secs(state.policy.model_idle_unload_seconds);
                 let idle_wait = time_until_idle_unload(
                     runner.has_loaded_model(),
@@ -238,22 +249,53 @@ enum EmbeddingLaneJob {
     Note(NoteJob),
 }
 
-/// Whether background note jobs may run now: no model block, no generation queued or running,
-/// and the device policy allows them.
-fn note_jobs_runnable(shared: &Shared, state: &WorkerState) -> bool {
+/// Whether background note jobs may run now: no model block, no generation queued or running, no
+/// pending free-memory retry, and the policy, profile and device conditions allow them.
+fn note_jobs_runnable(shared: &Shared, state: &WorkerState, conditions: &DeviceConditions) -> bool {
     if state.note_block_reason.is_some()
         || state.current_llm_job.is_some()
         || !state.llm_jobs.is_empty()
+        || waiting_for_free_memory(state)
     {
         return false;
     }
-    // Only ask for the power source when the policy depends on it.
-    let power = if state.policy.pause_note_embeddings_on_battery {
-        shared.power.current()
-    } else {
-        PowerSource::Unknown
-    };
-    !note_generation_blocked(&state.policy, &power)
+    policy_note_block_reason(shared, state, conditions).is_none()
+}
+
+/// Before a load (no model resident), whether the device has the free memory the profile asks
+/// for. Read fresh, outside the state lock: on Android it crosses JNI.
+fn has_room_to_load_model<Runner: EmbeddingLaneRunner>(shared: &Shared, runner: &Runner) -> bool {
+    if runner.has_loaded_model() || shared.profile.min_available_memory_mb_before_load.is_none() {
+        return true;
+    }
+    let available_memory_mb = shared.conditions.fresh().available_memory_mb;
+    let has_room = shared.profile.has_room_to_load(available_memory_mb);
+    if !has_room {
+        tracing::info!(
+            available_memory_mb,
+            required_mb = shared.profile.min_available_memory_mb_before_load,
+            "local AI: embedding model load deferred for lack of free memory"
+        );
+    }
+    has_room
+}
+
+/// Shown to a search whose query could not be embedded; search then ranks lexically.
+const QUERY_DEFERRED_LOW_MEMORY_MESSAGE: &str =
+    "not enough free memory to load the embedding model; search uses text matching only";
+
+/// Put a note job back to retry after the low-memory delay. A newer job queued for the same note
+/// meanwhile wins: it holds the later content.
+fn defer_note_job_for_memory(shared: &Shared, mut job: NoteJob) {
+    let retry_at = Instant::now() + shared.timings.low_memory_load_retry_delay;
+    job.due_at = retry_at;
+    let mut state = lock_worker_state(shared);
+    state.memory_deferral_until = Some(retry_at);
+    state.current_embedding_job = None;
+    state
+        .note_jobs
+        .entry(note_job_key(&job.book_root, &job.note_id))
+        .or_insert(job);
 }
 
 /// The embedding lane's sleep when it has nothing to run. Blocked note jobs (even overdue ones)
@@ -300,6 +342,8 @@ pub(super) fn embedding_lane_loop<Runner: EmbeddingLaneRunner>(
     let mut runner = make_runner();
     let mut last_job_finished = Instant::now();
     loop {
+        // Read with the state lock released (see `policy_note_block_reason`).
+        let mut conditions = shared.conditions.current();
         let job = {
             let mut state = lock_worker_state(&shared);
             loop {
@@ -307,7 +351,17 @@ pub(super) fn embedding_lane_loop<Runner: EmbeddingLaneRunner>(
                     state.current_embedding_job = Some("embedding:search-query".into());
                     break EmbeddingLaneJob::Query(job);
                 }
-                let runnable = note_jobs_runnable(&shared, &state);
+                if std::mem::take(&mut state.embedding_unload_requested)
+                    && runner.has_loaded_model()
+                {
+                    drop(state);
+                    runner.unload_model();
+                    tracing::info!("local AI: embedding model unloaded on request");
+                    state = lock_worker_state(&shared);
+                    state.embedding_model_loaded = false;
+                    continue;
+                }
+                let runnable = note_jobs_runnable(&shared, &state, &conditions);
                 if runnable {
                     if let Some(key) = next_ready_note_job(&state.note_jobs) {
                         let job = state.note_jobs.remove(&key).expect("key was just found");
@@ -316,7 +370,11 @@ pub(super) fn embedding_lane_loop<Runner: EmbeddingLaneRunner>(
                         break EmbeddingLaneJob::Note(job);
                     }
                 }
-                let idle_unload_after = Duration::from_secs(state.policy.model_idle_unload_seconds);
+                let idle_unload_after = Duration::from_secs(
+                    shared
+                        .profile
+                        .effective_idle_unload_seconds(state.policy.model_idle_unload_seconds),
+                );
                 let idle_wait = time_until_idle_unload(
                     runner.has_loaded_model(),
                     last_job_finished.elapsed(),
@@ -328,6 +386,7 @@ pub(super) fn embedding_lane_loop<Runner: EmbeddingLaneRunner>(
                     drop(state);
                     runner.unload_model();
                     state = lock_worker_state(&shared);
+                    state.embedding_model_loaded = false;
                     continue;
                 }
                 let wait = embedding_lane_wait(
@@ -336,10 +395,25 @@ pub(super) fn embedding_lane_loop<Runner: EmbeddingLaneRunner>(
                     idle_wait,
                     shared.timings.maximum_idle_poll_interval,
                 );
-                state = wait_for_wake(&shared, state, wait);
+                drop(wait_for_wake(&shared, state, wait));
+                conditions = shared.conditions.current();
+                state = lock_worker_state(&shared);
             }
         };
 
+        if !has_room_to_load_model(&shared, &runner) {
+            match job {
+                EmbeddingLaneJob::Query(job) => {
+                    let _ = job
+                        .response
+                        .send(Err(QUERY_DEFERRED_LOW_MEMORY_MESSAGE.to_string()));
+                    lock_worker_state(&shared).current_embedding_job = None;
+                }
+                EmbeddingLaneJob::Note(job) => defer_note_job_for_memory(&shared, job),
+            }
+            shared.wake.notify_all();
+            continue;
+        }
         let (label, error) = match job {
             EmbeddingLaneJob::Query(job) => {
                 let label = "embedding:search-query".to_string();
@@ -375,6 +449,11 @@ pub(super) fn embedding_lane_loop<Runner: EmbeddingLaneRunner>(
         last_job_finished = Instant::now();
         let mut state = lock_worker_state(&shared);
         state.current_embedding_job = None;
+        state.embedding_model_loaded = runner.has_loaded_model();
+        if state.embedding_model_loaded {
+            // The model is resident, so no load is pending a memory retry.
+            state.memory_deferral_until = None;
+        }
         if let Some(message) = error {
             let capacity = shared.timings.recent_failure_capacity;
             record_failure(&mut state, label, message, capacity);

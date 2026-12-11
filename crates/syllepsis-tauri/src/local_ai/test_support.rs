@@ -4,10 +4,78 @@
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
+use std::sync::atomic::AtomicU64;
+use std::sync::{Arc, Mutex};
+
+use super::device_conditions::{DeviceConditions, DeviceConditionsSource, PowerSource};
 use super::lanes::lock_worker_state;
-use super::{note_job_key, LocalAiWorker, NoteJob};
+use super::runners::{EmbeddingLaneRunner, LlmLaneRunner};
+use super::{
+    note_job_key, EmbeddingRuntimeProfile, LocalAiWorker, LocalAiWorkerTimings, NoteJob,
+    WorkerSetup,
+};
+
+/// Conditions a test can change while the worker runs (pair with a zero cache lifetime).
+pub(super) struct SwitchableConditions(pub(super) Mutex<DeviceConditions>);
+
+impl SwitchableConditions {
+    pub(super) fn new(conditions: DeviceConditions) -> Arc<SwitchableConditions> {
+        Arc::new(SwitchableConditions(Mutex::new(conditions)))
+    }
+
+    pub(super) fn set(&self, conditions: DeviceConditions) {
+        *self.0.lock().unwrap() = conditions;
+    }
+}
+
+impl DeviceConditionsSource for SwitchableConditions {
+    fn read(&self) -> DeviceConditions {
+        self.0.lock().unwrap().clone()
+    }
+}
+
+/// The default test device: on AC with plenty of free memory, so no gate fires unless a test
+/// sets one up.
+pub(super) struct PluggedInWithFreeMemory;
+
+/// Free memory reported by [`PluggedInWithFreeMemory`].
+const TEST_DEVICE_FREE_MEMORY_MB: u64 = 64 * 1024;
+
+impl DeviceConditionsSource for PluggedInWithFreeMemory {
+    fn read(&self) -> DeviceConditions {
+        DeviceConditions {
+            power_source: PowerSource::Ac,
+            available_memory_mb: Some(TEST_DEVICE_FREE_MEMORY_MB),
+            ..DeviceConditions::unknown()
+        }
+    }
+}
 
 impl LocalAiWorker {
+    /// A worker on a device with `profile`, reading `conditions_source`.
+    pub(super) fn with_runners_on_device<GenerationRunner, EmbeddingRunner>(
+        make_llm_runner: impl FnOnce() -> GenerationRunner + Send + 'static,
+        make_embedding_runner: impl FnOnce() -> EmbeddingRunner + Send + 'static,
+        timings: LocalAiWorkerTimings,
+        profile: EmbeddingRuntimeProfile,
+        conditions_source: Arc<dyn DeviceConditionsSource>,
+    ) -> LocalAiWorker
+    where
+        GenerationRunner: LlmLaneRunner,
+        EmbeddingRunner: EmbeddingLaneRunner,
+    {
+        Self::with_runners_sharing_book_generation(
+            make_llm_runner,
+            make_embedding_runner,
+            WorkerSetup {
+                timings,
+                worker_book_generation: Arc::new(AtomicU64::new(0)),
+                profile,
+                conditions_source,
+            },
+        )
+    }
+
     /// Ungated enqueue by path, for lane tests that have no book.
     pub(super) fn enqueue_note_path(
         &self,
