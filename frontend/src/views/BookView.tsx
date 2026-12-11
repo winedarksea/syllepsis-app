@@ -1,7 +1,7 @@
 // Renders the sorted book as a continuous document (headings + paragraphs/bullets), windowed so
 // only blocks near the viewport are mounted. Export buttons save the book as Markdown or HTML.
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { save as saveDialog, open as openDialog } from '@tauri-apps/plugin-dialog';
 import { api } from '../lib/api';
 import { useStore } from '../lib/store';
@@ -15,6 +15,7 @@ import type { NoteDto, PublishReport, RenderItem } from '../types';
 import { groupRenderItemsIntoBlocks } from './book/bookBlocks';
 import { BookToc } from './book/BookToc';
 import { useBookWindowing } from './book/useBookWindowing';
+import { useMeasuredElementHeight } from './book/useMeasuredElementHeight';
 import { WindowedBookDocument } from './book/WindowedBookDocument';
 import './BookView.css';
 
@@ -50,6 +51,9 @@ export function BookView() {
   const [publishReport, setPublishReport] = useState<PublishReport | null>(null);
   const [publishNotice, setPublishNotice] = useState<string | null>(null);
   const [narrowTocOpen, setNarrowTocOpen] = useState(false);
+  // The narrow Contents drawer opens below the header and the publish/error banners, so it
+  // never hides them; their height varies with how many rows the header tools wrap onto.
+  const [attachTopChrome, topChromeHeightPx] = useMeasuredElementHeight();
   // Publishing writes a site into a chosen folder; phones have no folder picker.
   const folderPickerAvailable = usePlatformBooksFolder() === null;
 
@@ -163,45 +167,51 @@ export function BookView() {
   }
 
   return (
-    <div className="bv-root selectable" ref={attachScroller}>
-      <PageHeader title={book?.name ?? 'Book'}>
-        {tocEntries.length > 0 && (
-          <button
-            className="bv-export-btn bv-toc-toggle"
-            onClick={() => setNarrowTocOpen((open) => !open)}
-            aria-expanded={narrowTocOpen}
-          >
-            Contents
-          </button>
-        )}
-        <button className="bv-export-btn" onClick={exportMarkdown} disabled={exporting}>
-          Export Markdown
-        </button>
-        <button className="bv-export-btn" onClick={exportHtml} disabled={exporting}>
-          Export HTML
-        </button>
-        {folderPickerAvailable && (
-          <button className="bv-export-btn" onClick={publish} disabled={exporting}>
-            Publish…
-          </button>
-        )}
-      </PageHeader>
-
-      {error && <div className="bv-publish-error" onClick={() => setError(null)}>{error}</div>}
-
-      {publishNotice && (
-        <div className="bv-publish-notice">
-          <span>{publishNotice}</span>
-          {publishReport && publishReport.excluded_private > 0 && (
-            <button className="bv-publish-link" onClick={() => setView('privacy')}>
-              Why were notes withheld?
+    <div
+      className="bv-root selectable"
+      ref={attachScroller}
+      style={topChromeHeightPx === null ? undefined : { '--bv-narrow-toc-offset': `${topChromeHeightPx}px` } as CSSProperties}
+    >
+      <div className="bv-top-chrome" ref={attachTopChrome}>
+        <PageHeader title={book?.name ?? 'Book'}>
+          {tocEntries.length > 0 && (
+            <button
+              className="bv-export-btn bv-toc-toggle"
+              onClick={() => setNarrowTocOpen((open) => !open)}
+              aria-expanded={narrowTocOpen}
+            >
+              Contents
             </button>
           )}
-          <button className="bv-publish-link" onClick={() => { setPublishNotice(null); setPublishReport(null); }}>
-            Dismiss
+          <button className="bv-export-btn" onClick={exportMarkdown} disabled={exporting}>
+            Export Markdown
           </button>
-        </div>
-      )}
+          <button className="bv-export-btn" onClick={exportHtml} disabled={exporting}>
+            Export HTML
+          </button>
+          {folderPickerAvailable && (
+            <button className="bv-export-btn" onClick={publish} disabled={exporting}>
+              Publish…
+            </button>
+          )}
+        </PageHeader>
+
+        {error && <div className="bv-publish-error" onClick={() => setError(null)}>{error}</div>}
+
+        {publishNotice && (
+          <div className="bv-publish-notice">
+            <span>{publishNotice}</span>
+            {publishReport && publishReport.excluded_private > 0 && (
+              <button className="bv-publish-link" onClick={() => setView('privacy')}>
+                Why were notes withheld?
+              </button>
+            )}
+            <button className="bv-publish-link" onClick={() => { setPublishNotice(null); setPublishReport(null); }}>
+              Dismiss
+            </button>
+          </div>
+        )}
+      </div>
 
       {publishReport && (
         <section className="bv-publish-report">

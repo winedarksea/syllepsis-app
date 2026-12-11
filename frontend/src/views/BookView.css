@@ -1,6 +1,5 @@
 .bv-root {
-  /* Clears the page header's first row so the narrow TOC panel opens beneath it. */
-  --bv-narrow-toc-offset: 72px;
+  /* --bv-narrow-toc-offset is set inline from the measured .bv-top-chrome height (BookView.tsx). */
   height: 100%;
   overflow-y: auto;
   /* The windowing virtualizer corrects scrollTop itself when a block above the viewport resizes;
@@ -24,6 +23,11 @@
 .bv-export-btn:disabled { opacity: 0.5; cursor: default; }
 
 /* Two-column layout: document + sticky TOC */
+/* Header plus publish/error banners: one measured box the narrow Contents drawer opens below. */
+.bv-top-chrome {
+  flex-shrink: 0;
+}
+
 .bv-body {
   display: flex;
   gap: var(--sp-8);
@@ -106,7 +110,8 @@
 /* The Contents button only matters where the side column is hidden. */
 .bv-toc-toggle { display: none; }
 
-/* Narrow shells: no room for the side column, so the TOC opens as a panel under the header. */
+/* Narrow shells: no room for the side column, so the TOC opens as a drawer under the header
+   and banners, capped to the viewport space left below them. */
 @media (max-width: 900px) {
   .bv-toc { display: none; }
   .bv-toc-toggle { display: inline-flex; }
@@ -118,7 +123,7 @@
     left: max(var(--sp-3), env(safe-area-inset-left, 0px));
     z-index: var(--z-book-narrow-toc);
     width: auto;
-    max-height: 60dvh;
+    max-height: calc(100dvh - env(safe-area-inset-top, 0px) - var(--bv-narrow-toc-offset) - var(--sp-3));
     padding: var(--sp-3);
     overflow-y: auto;
     background: var(--color-surface);
