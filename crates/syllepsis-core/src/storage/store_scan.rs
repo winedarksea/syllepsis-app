@@ -13,6 +13,7 @@ use std::collections::HashSet;
 
 use super::*;
 use crate::markdown::frontmatter::split_frontmatter;
+use crate::parallel::parallel_map_with_worker_count;
 
 /// Minimal frontmatter shape for the index scan — tolerates schema drift in other fields so a
 /// single newer/odd note can never lock the whole book out of being indexed.
@@ -104,6 +105,28 @@ impl FsNoteStore {
             }
         }
         Ok(())
+    }
+}
+
+impl FsNoteStore {
+    /// [`read_frontmatter_id`] for every file, in order, spread over `scan_worker_count` threads.
+    pub(super) fn read_frontmatter_ids(
+        &self,
+        files: &[PathBuf],
+    ) -> Vec<CoreResult<Option<NoteId>>> {
+        parallel_map_with_worker_count(files, self.scan_worker_count, |path| {
+            read_frontmatter_id(path)
+        })
+    }
+
+    /// [`read_indexed_note`] for every `(ulid, path)`, in order, over `scan_worker_count` threads.
+    pub(super) fn read_indexed_notes(
+        &self,
+        indexed_paths: &[(String, PathBuf)],
+    ) -> Vec<IndexedNoteRead> {
+        parallel_map_with_worker_count(indexed_paths, self.scan_worker_count, |(_, path)| {
+            read_indexed_note(path)
+        })
     }
 }
 

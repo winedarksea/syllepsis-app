@@ -21,7 +21,6 @@ use crate::error::{CoreError, CoreResult};
 use crate::id::NoteId;
 use crate::markdown::frontmatter;
 use crate::model::{Category, Note, World};
-use crate::parallel::parallel_map;
 use crate::spatial::LocationLookup;
 use crate::storage::atomic::write_atomic;
 use crate::storage::layout;
@@ -97,6 +96,8 @@ pub struct FsNoteStore {
     own_writes: OwnWriteLedger,
     /// Note and category changes through this store, for in-memory derived caches.
     change_log: crate::storage::store_change_log::StoreChangeLog,
+    /// Threads for whole-book scans: the available cores; a field so tests can pin it.
+    scan_worker_count: usize,
 }
 
 impl FsNoteStore {
@@ -113,6 +114,7 @@ impl FsNoteStore {
             world_scan_issues: RwLock::new(Vec::new()),
             own_writes: OwnWriteLedger::default(),
             change_log: Default::default(),
+            scan_worker_count: crate::parallel::available_worker_count(),
         };
         store.refresh()?;
         Ok(store)
@@ -130,7 +132,7 @@ impl FsNoteStore {
 
         // Only the per-file read + YAML parse runs in parallel. Grouping stays serial in walk
         // order: a duplicated id reports the first copy's id, and issues keep their order.
-        let frontmatter_ids = parallel_map(&files, |path| read_frontmatter_id(path));
+        let frontmatter_ids = self.read_frontmatter_ids(&files);
         let mut files_by_ulid: HashMap<String, DuplicatedNoteFiles> = HashMap::new();
         for (path, frontmatter_id) in files.into_iter().zip(frontmatter_ids) {
             match frontmatter_id {
@@ -217,7 +219,7 @@ use skipped_files::{
 
 #[path = "store_scan.rs"]
 mod scan;
-use scan::{read_frontmatter_id, read_indexed_note, IndexedNoteRead, NoteFileScan};
+use scan::{IndexedNoteRead, NoteFileScan};
 
 #[path = "store_frontmatter_files.rs"]
 mod frontmatter_files;
@@ -313,7 +315,7 @@ impl NoteStore for FsNoteStore {
             .collect();
         // Read + parse in parallel with no lock held; results are then applied serially in
         // snapshot order, so the first I/O error wins and issue order is unchanged.
-        let reads = parallel_map(&indexed_paths, |(_, path)| read_indexed_note(path));
+        let reads = self.read_indexed_notes(&indexed_paths);
         let mut notes = Vec::with_capacity(indexed_paths.len());
         let mut missing_ulids = Vec::new();
         let mut parse_issues = Vec::new();

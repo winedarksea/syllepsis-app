@@ -1,10 +1,14 @@
 //! Whole-book scans split per-file work across threads; these pin that the results still match a
-//! serial pass in walk/snapshot order (duplicate "first seen" id, issue order, error handling), on
-//! books large enough to spread over every worker. Also holds the ignored scan-timing benchmark.
+//! serial pass in walk/snapshot order (duplicate "first seen" id, issue order and text, error
+//! handling). The store's worker count is pinned so work spreads over several workers on any
+//! machine, including single-core CI. Also holds the ignored scan-timing benchmark.
 
 use super::*;
 use crate::search::overlap_test_support::{body_of_paragraphs, test_note};
+use scan::read_frontmatter_id;
 
+/// Workers the tests pin, independent of the machine's core count.
+const TEST_SCAN_WORKER_COUNT: usize = 4;
 /// Enough files that every worker gets many, so an ordering bug cannot hide in one worker.
 const MIXED_BOOK_GOOD_NOTE_COUNT: usize = 240;
 /// Every n-th good note gets a conflict copy with a different slug but the same ulid.
@@ -17,13 +21,16 @@ const MIXED_BOOK_NO_FRONTMATTER_EVERY: usize = 11;
 const MIXED_BOOK_BAD_BODY_EVERY: usize = 13;
 /// Subfolders the mixed book spreads its files over, so the walk recurses.
 const MIXED_BOOK_FOLDER_COUNT: usize = 4;
+/// Not valid UTF-8, so `read_to_string` fails with `InvalidData` rather than a parse error.
+const INVALID_UTF8_BYTES: &[u8] = &[0xff, 0xfe, 0xfd];
 
 fn write_serialized_note(path: &Path, note: &Note) {
     fs::create_dir_all(path.parent().unwrap()).unwrap();
     fs::write(path, frontmatter::serialize_note(note).unwrap()).unwrap();
 }
 
-/// A book mixing good notes, duplicated ids, bad ids, missing frontmatter and bad bodies.
+/// A book mixing good notes, duplicated ids, bad ids, missing frontmatter and bad bodies, scanned
+/// with [`TEST_SCAN_WORKER_COUNT`] workers.
 fn mixed_book() -> (tempfile::TempDir, FsNoteStore) {
     let dir = tempfile::tempdir().unwrap();
     for note_index in 0..MIXED_BOOK_GOOD_NOTE_COUNT {
@@ -56,8 +63,22 @@ fn mixed_book() -> (tempfile::TempDir, FsNoteStore) {
             .unwrap();
         }
     }
-    let store = FsNoteStore::open(dir.path()).unwrap();
+    let mut store = FsNoteStore::open(dir.path()).unwrap();
+    store.scan_worker_count = TEST_SCAN_WORKER_COUNT;
+    store.refresh().unwrap();
     (dir, store)
+}
+
+/// The index's `(ulid, path)` entries in iteration order: the order `read_all_notes` snapshots
+/// them in, as long as the index is not modified in between.
+fn index_snapshot(store: &FsNoteStore) -> Vec<(String, PathBuf)> {
+    store
+        .index
+        .read()
+        .unwrap()
+        .iter()
+        .map(|(ulid, entry)| (ulid.clone(), entry.path.clone()))
+        .collect()
 }
 
 #[test]
@@ -69,30 +90,23 @@ fn refresh_matches_a_serial_pass_in_walk_order() {
     let mut expected_first_id_by_ulid: HashMap<String, NoteId> = HashMap::new();
     let mut expected_file_count_by_ulid: HashMap<String, usize> = HashMap::new();
     for path in &files {
-        match read_frontmatter_id(path) {
+        let unreadable_reason = match read_frontmatter_id(path) {
             Ok(Some(id)) => {
                 let ulid = id.ulid().to_string();
                 *expected_file_count_by_ulid.entry(ulid.clone()).or_default() += 1;
                 expected_first_id_by_ulid.entry(ulid).or_insert(id);
+                continue;
             }
-            Ok(None) => expected_issues.push((store.relative_path(path), "missing frontmatter")),
-            Err(_) => expected_issues.push((store.relative_path(path), "error")),
-        }
+            Ok(None) => "missing frontmatter".to_string(),
+            Err(error) => error.to_string(),
+        };
+        expected_issues.push(NoteLoadIssue {
+            path: store.relative_path(path),
+            ulid: None,
+            error: unreadable_reason,
+        });
     }
-
-    let actual_issues = store.id_scan_issues.read().unwrap().clone();
-    let actual_issue_shapes: Vec<(String, &str)> = actual_issues
-        .iter()
-        .map(|issue| {
-            let kind = if issue.error == "missing frontmatter" {
-                "missing frontmatter"
-            } else {
-                "error"
-            };
-            (issue.path.clone(), kind)
-        })
-        .collect();
-    assert_eq!(actual_issue_shapes, expected_issues);
+    assert_eq!(*store.id_scan_issues.read().unwrap(), expected_issues);
 
     let duplicates = store.duplicate_note_files.read().unwrap();
     let expected_duplicate_count = expected_file_count_by_ulid
@@ -116,21 +130,14 @@ fn refresh_matches_a_serial_pass_in_walk_order() {
 fn read_all_notes_matches_a_serial_pass_in_snapshot_order() {
     let (_dir, store) = mixed_book();
 
-    let snapshot: Vec<(String, PathBuf)> = store
-        .index
-        .read()
-        .unwrap()
-        .iter()
-        .map(|(ulid, entry)| (ulid.clone(), entry.path.clone()))
-        .collect();
     let mut expected_note_ids = Vec::new();
     let mut expected_parse_issues = Vec::new();
-    for (ulid, path) in &snapshot {
-        match frontmatter::parse_note(&fs::read_to_string(path).unwrap()) {
+    for (ulid, path) in index_snapshot(&store) {
+        match frontmatter::parse_note(&fs::read_to_string(&path).unwrap()) {
             Ok(note) => expected_note_ids.push(note.id),
             Err(error) => expected_parse_issues.push(NoteLoadIssue {
-                path: store.relative_path(path),
-                ulid: Some(ulid.clone()),
+                path: store.relative_path(&path),
+                ulid: Some(ulid),
                 error: error.to_string(),
             }),
         }
@@ -147,28 +154,45 @@ fn read_all_notes_matches_a_serial_pass_in_snapshot_order() {
 }
 
 #[test]
-fn read_all_notes_io_error_leaves_index_and_parse_issues_untouched() {
+fn read_all_notes_returns_the_first_io_error_and_leaves_index_and_parse_issues_untouched() {
     let (_dir, store) = mixed_book();
     store.read_all_notes().unwrap();
     let parse_issues_before = store.parse_issues.read().unwrap().clone();
-    let index_size_before = store.index.read().unwrap().len();
+    assert!(
+        !parse_issues_before.is_empty(),
+        "fixture must plant bad bodies"
+    );
+    let snapshot = index_snapshot(&store);
+    let path_of = |ulid: &str| snapshot.iter().find(|(u, _)| u == ulid).unwrap().1.clone();
 
-    // One note deleted (would be pruned on success) and one replaced by a folder, which reads as
-    // an I/O error other than NotFound and must fail the whole call as before.
-    let mut indexed_paths: Vec<PathBuf> = store
-        .index
-        .read()
-        .unwrap()
-        .values()
-        .map(|entry| entry.path.clone())
+    // Repair one bad-body note, so a parse-issue swap wrongly applied on error would drop it.
+    let repaired_ulid = parse_issues_before[0].ulid.clone().unwrap();
+    let mut repaired = test_note("repaired", "now parses");
+    repaired.id = NoteId::with_ulid("note", "repaired", &repaired_ulid);
+    write_serialized_note(&path_of(&repaired_ulid), &repaired);
+
+    // Among parseable notes in snapshot order: the first becomes invalid UTF-8 (InvalidData), the
+    // second is deleted (would be pruned on success), the last becomes a folder (a different I/O
+    // error). The call must fail with the first error in snapshot order.
+    let bad_body_ulids: Vec<&str> = parse_issues_before
+        .iter()
+        .filter_map(|issue| issue.ulid.as_deref())
         .collect();
-    indexed_paths.sort();
-    fs::remove_file(&indexed_paths[0]).unwrap();
-    fs::remove_file(&indexed_paths[1]).unwrap();
-    fs::create_dir(&indexed_paths[1]).unwrap();
+    let good: Vec<&(String, PathBuf)> = snapshot
+        .iter()
+        .filter(|(ulid, _)| !bad_body_ulids.contains(&ulid.as_str()))
+        .collect();
+    let (first_error, deleted, last_error) = (good[0], good[1], good[good.len() - 1]);
+    fs::write(&first_error.1, INVALID_UTF8_BYTES).unwrap();
+    fs::remove_file(&deleted.1).unwrap();
+    fs::remove_file(&last_error.1).unwrap();
+    fs::create_dir(&last_error.1).unwrap();
 
-    assert!(store.read_all_notes().is_err());
-    assert_eq!(store.index.read().unwrap().len(), index_size_before);
+    match store.read_all_notes() {
+        Err(CoreError::Io(error)) => assert_eq!(error.kind(), ErrorKind::InvalidData),
+        other => panic!("expected the first I/O error in snapshot order, got {other:?}"),
+    }
+    assert_eq!(index_snapshot(&store), snapshot, "nothing pruned");
     assert_eq!(*store.parse_issues.read().unwrap(), parse_issues_before);
 }
 
@@ -177,6 +201,8 @@ const BENCHMARK_NOTE_COUNT: usize = 1_500;
 /// 40-word paragraphs per benchmark note body (~320 words).
 const BENCHMARK_PARAGRAPHS_PER_NOTE: usize = 8;
 const BENCHMARK_CATEGORIES_PER_NOTE: usize = 3;
+/// Distinct category names the benchmark notes draw from.
+const BENCHMARK_CATEGORY_POOL_SIZE: usize = 40;
 const BENCHMARK_REPETITIONS: usize = 5;
 
 fn median_milliseconds(mut samples: Vec<f64>) -> f64 {
@@ -198,7 +224,12 @@ fn store_scan_benchmark_on_fifteen_hundred_notes() {
         );
         note.summary = format!("Summary of benchmark note {note_index}.");
         note.categories = (0..BENCHMARK_CATEGORIES_PER_NOTE)
-            .map(|category| format!("category-{}", (note_index + category) % 40))
+            .map(|category| {
+                format!(
+                    "category-{}",
+                    (note_index + category) % BENCHMARK_CATEGORY_POOL_SIZE
+                )
+            })
             .collect();
         write_serialized_note(&dir.path().join(layout::note_filename(&note.id)), &note);
     }
