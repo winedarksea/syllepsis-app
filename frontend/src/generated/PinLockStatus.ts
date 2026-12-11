@@ -9,8 +9,8 @@ export type PinLockStatus = { configured: boolean, hint: string | null, unlocked
  */
 remembered_key_available: boolean, 
 /**
- * Locked notes whose unreadable body was re-encrypted from an older plaintext copy by this
- * call (a PIN change, or an unlock that finished an interrupted one); the UI asks the user to
- * check them. Empty for every other command.
+ * Locked notes whose unreadable body was restored from an older plaintext copy by this call
+ * (a PIN change, or an unlock or PIN removal that finished an interrupted change); the UI
+ * asks the user to check them. Empty for every other command.
  */
 notes_recovered_from_stale_base: Array<string>, };

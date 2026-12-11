@@ -1004,11 +1004,14 @@ function PinLockPanel({ onNotice, onError }: { onNotice: (m: string) => void; on
   const submitRemovePin = useCallback(async () => {
     setBusy(true);
     try {
-      await api.removeBookPin(oldPin);
+      const removed = await api.removeBookPin(oldPin);
       await refresh();
       resetForm();
       setMode('set');
-      onNotice('Book PIN removed — every locked note was decrypted back to plaintext.');
+      const recoveredCount = removed.notes_recovered_from_stale_base.length;
+      onNotice(recoveredCount === 0
+        ? 'Book PIN removed — every locked note was decrypted back to plaintext.'
+        : `Book PIN removed. ${notesRecoveredFromStaleBaseNotice(recoveredCount)}`);
     } catch (e) {
       onError(String(e));
     } finally {
