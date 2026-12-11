@@ -9,13 +9,12 @@ import { currentBookChangeMarks, runDeferredRevalidation } from '../lib/bookChan
 import { patchSavedNotesIntoList, peekHeldListView } from '../lib/heldListViewStore';
 import { useHeldListView } from '../lib/useHeldListView';
 import { requestConfirmation } from '../lib/confirmDialogStore';
-import { displayTitle } from '../lib/utils';
 import { useStore } from '../lib/store';
-import { Icon } from '../components/Icon';
 import { PageHeader } from '../components/PageHeader';
 import type { OverflowMenuEntry } from '../components/OverflowMenu';
 import { WorldLocationHelper } from '../components/WorldLocationHelper';
 import { CategoryPrivacyToggles } from './CategoryPrivacyToggles';
+import { CategoryNoteRow } from './CategoryNoteRow';
 import type { NoteDto, Category, CategoryEmbeddingStats } from '../types';
 import './CategoryView.css';
 
@@ -296,39 +295,9 @@ export function CategoryView() {
         <div className="cv-empty">No notes in this category yet.</div>
       ) : !editing && notes.length > 0 ? (
         <div className="cv-list selectable" ref={attachScrollElement}>
-          {notes.map((note) => (
-            <div
-              key={note.id}
-              className="cv-card"
-              onClick={() => openEditor(note.id)}
-              role="button"
-              tabIndex={0}
-              onKeyDown={(e) => e.key === 'Enter' && openEditor(note.id)}
-            >
-              <div className="cv-card-header">
-                <span className="cv-card-title">{displayTitle(note.title, note.summary, note.body)}</span>
-                {note.pin_locked && <Icon name="lock" size={12} title="PIN-locked" />}
-                <span className="cv-card-type">{note.type}</span>
-              </div>
-              {note.pin_locked ? (
-                <p className="cv-card-summary">Locked — enter PIN to view</p>
-              ) : (
-                <>
-                  {note.summary && <p className="cv-card-summary">{note.summary}</p>}
-                  {note.body && (
-                    <p className="cv-card-body">{note.body.slice(0, 180)}{note.body.length > 180 ? '…' : ''}</p>
-                  )}
-                </>
-              )}
-              <div className="cv-card-meta">
-                <span className={note.sorted ? 'cv-status cv-status-done' : 'cv-status cv-status-pending'}>
-                  <Icon name={note.sorted ? 'check_circle' : 'radio_button_unchecked'} size={13} />
-                  {note.sorted ? 'Sorted' : 'Unsorted'}
-                </span>
-                <span className="cv-card-date">{new Date(note.metadata.dates.updated).toLocaleDateString()}</span>
-              </div>
-            </div>
-          ))}
+          <ul className="cv-rows">
+            {notes.map((note) => <CategoryNoteRow key={note.id} note={note} onOpen={openEditor} />)}
+          </ul>
         </div>
       ) : null}
     </div>

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../lib/api';
+import { formatRelativeTime } from '../lib/formatDate';
 import { useStore } from '../lib/store';
 import type { QueuedLlmJobResult } from '../types';
 import { Icon } from './Icon';
@@ -23,25 +24,17 @@ function hasJobStillInFlight(jobs: QueuedLlmJobResult[]): boolean {
 
 const CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
 
+const ULID_TIMESTAMP_CHARS = 10;
+
 function relativeTime(jobId: string): string {
-  // Job IDs are ULIDs: first 10 chars encode a 48-bit ms timestamp in Crockford base-32
-  try {
-    const chars = jobId.slice(0, 10).toUpperCase();
-    let ms = 0;
-    for (const c of chars) {
-      const idx = CROCKFORD.indexOf(c);
-      if (idx === -1) return '';
-      ms = ms * 32 + idx;
-    }
-    const seconds = Math.max(0, Math.round((Date.now() - ms) / 1000));
-    if (seconds < 60) return 'just now';
-    const minutes = Math.round(seconds / 60);
-    if (minutes < 60) return `${minutes}m ago`;
-    const hours = Math.round(minutes / 60);
-    return hours < 48 ? `${hours}h ago` : `${Math.round(hours / 24)}d ago`;
-  } catch {
-    return '';
+  // Job IDs are ULIDs: the first 10 chars encode a 48-bit ms timestamp in Crockford base-32.
+  let createdAtMilliseconds = 0;
+  for (const c of jobId.slice(0, ULID_TIMESTAMP_CHARS).toUpperCase()) {
+    const idx = CROCKFORD.indexOf(c);
+    if (idx === -1) return '';
+    createdAtMilliseconds = createdAtMilliseconds * CROCKFORD.length + idx;
   }
+  return formatRelativeTime(createdAtMilliseconds);
 }
 
 function JobCard({

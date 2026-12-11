@@ -51,69 +51,39 @@
   padding: var(--sp-8);
 }
 
+/* Note rows build on styles/list-row.css; only category-specific layout lives here. */
 .cv-list {
   flex: 1;
+  min-block-size: 0;
   overflow-y: auto;
-  padding: var(--sp-4) var(--sp-6);
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-3);
-}
-
-.cv-card {
   background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  padding: var(--sp-4) var(--sp-5);
-  cursor: pointer;
-  transition: box-shadow var(--transition-fast), border-color var(--transition-fast);
-}
-.cv-card:hover {
-  border-color: var(--color-border-focus);
-  box-shadow: var(--shadow-sm);
 }
 
-.cv-card-header {
+.cv-rows {
+  list-style: none;
+}
+
+.cv-row-heading {
   display: flex;
   align-items: baseline;
-  gap: var(--sp-3);
-  margin-bottom: var(--sp-2);
+  gap: var(--sp-1);
+  min-inline-size: 0;
 }
 
-.cv-card-title {
-  font-weight: 600;
-  color: var(--color-heading);
-  flex: 1;
+.cv-row-heading .material-symbols-outlined {
+  flex-shrink: 0;
+  color: var(--color-accent);
 }
 
-.cv-card-type {
-  font-size: var(--font-size-xs);
-  color: var(--color-text-secondary);
-  text-transform: uppercase;
-  letter-spacing: 0.6px;
-}
-
-.cv-card-summary {
-  font-style: italic;
-  font-size: var(--font-size-sm);
-  color: var(--color-text-secondary);
-  margin-bottom: var(--sp-2);
-}
-
-.cv-card-body {
-  font-size: var(--font-size-sm);
-  color: var(--color-text);
-  margin-bottom: var(--sp-2);
-  line-height: var(--line-height-base);
-}
-
-.cv-card-meta {
+.cv-row-meta {
   display: flex;
-  justify-content: space-between;
+  flex-wrap: wrap;
   align-items: center;
-  font-size: var(--font-size-xs);
-  color: var(--color-text-secondary);
-  margin-top: var(--sp-2);
+  gap: var(--sp-1) var(--sp-3);
+}
+
+.cv-row-date {
+  margin-inline-start: auto;
 }
 
 .cv-status {
@@ -123,8 +93,6 @@
 }
 .cv-status-done { color: var(--color-secondary); }      /* moss = healthy/sorted */
 .cv-status-pending { color: var(--color-tertiary); }    /* ember = needs attention */
-
-.cv-card-date { font-family: var(--font-mono); }
 
 /* Inline category editor */
 .cv-edit-panel {
@@ -220,7 +188,7 @@
 }
 
 .cv-hidden-count {
-  padding: var(--sp-2) var(--sp-6) 0;
+  padding: var(--sp-2) var(--list-gutter);
   font-size: var(--font-size-sm);
   color: var(--color-text-secondary);
 }
