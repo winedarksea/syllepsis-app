@@ -23,6 +23,7 @@ const devicePolicy: LocalAiDevicePolicy = {
   note_embedding_debounce_seconds: 5,
   first_embedding_debounce_seconds: 3,
   model_idle_unload_seconds: 300,
+  auto_download_embedding_model: true,
 };
 
 const EMBEDDING_MODEL_MIN_RAM_MB = 2560;
@@ -39,6 +40,7 @@ function modelAvailability(
       kind: 'embedding',
       min_ram_mb: EMBEDDING_MODEL_MIN_RAM_MB,
       meets_ram_requirement: overrides.meetsRamRequirement ?? true,
+      memory_tier: (overrides.meetsRamRequirement ?? true) ? 'full' : 'unsupported',
     }],
   };
 }
@@ -55,8 +57,25 @@ function localAiStatus(
       pending_note_jobs: 0,
       blocked_note_jobs: 0,
       note_block_reason: null,
-      power_source: 'ac',
+      conditions: {
+        power_source: 'ac',
+        unmetered_network: null,
+        available_memory_mb: 4096,
+        power_save_mode: null,
+        thermal_status: null,
+      },
+      runtime_profile: {
+        tier: 'full',
+        require_charging: false,
+        idle_unload_seconds_cap: null,
+        min_available_memory_mb_before_load: null,
+        pause_while_app_hidden: false,
+        embeds_images: true,
+        full_note_max_tokens: null,
+      },
       policy: devicePolicy,
+      embedding_model_loaded: false,
+      waiting_for_free_memory: false,
       recent_failures: [],
     },
     embedding_coverage: {
@@ -66,10 +85,12 @@ function localAiStatus(
       missing_notes: 0,
       incompatible_notes: 0,
       blocked_notes: 0,
+      awaiting_other_device_notes: 0,
     },
     embedding_model_id: 'test-embedding-model',
     embedding_model_cached: modelCached,
     model_availability: availability,
+    model_provisioning: { state: 'not_applicable' },
   };
 }
 

@@ -31,12 +31,13 @@ import { Field, Toggle } from './settings/SettingsFields';
 import { EmbeddingImageFields } from './settings/EmbeddingImageFields';
 import { ModelUnavailableNotice } from './settings/ModelUnavailableNotice';
 import { modelUnavailableReason } from '../lib/modelAvailability';
+import { chargingRequiredByDevice, deviceManagesModelDownload } from '../lib/localAiDeviceStatus';
 import { useStore } from '../lib/store';
 import type { ThemePref } from '../lib/store';
 import type {
   BuildInfo, BookConfig, CloudLlmProviderDescriptor,
   PrivacyConfig, PublishConfig, PageMode, SyncConfig, SearchConfig, CleanupConfig, LlmConfig, ModelRef,
-  EmbeddingConfig, LocalAiDevicePolicy, LocalModelAvailability, ModelManifest,
+  EmbeddingConfig, LocalAiDevicePolicy, LocalAiStatus, LocalModelAvailability, ModelManifest,
   CloudSyncProviderDescriptor, CloudSyncProviderStatus, PluginDescriptor,
   SyncReport, CloudSyncFinished, DeleteCurrentBookReport,
   SearchApiStatus,
@@ -76,6 +77,7 @@ export function SettingsView({ launchMode = false }: Props) {
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [localAiPolicy, setLocalAiPolicy] = useState<LocalAiDevicePolicy | null>(null);
+  const [localAiStatus, setLocalAiStatus] = useState<LocalAiStatus | null>(null);
   const [embeddingModels, setEmbeddingModels] = useState<ModelManifest[]>([]);
   const [localModelAvailability, setLocalModelAvailability] = useState<LocalModelAvailability | null>(null);
   const [searchApiStatus, setSearchApiStatus] = useState<SearchApiStatus | null>(null);
@@ -100,6 +102,12 @@ export function SettingsView({ launchMode = false }: Props) {
     api.localModelAvailability().then(setLocalModelAvailability).catch((e) => reportError(String(e)));
     api.searchApiStatus().then(setSearchApiStatus).catch(() => undefined);
   }, [loadCloud, reportError]);
+
+  // Only to show what the device itself enforces (charging, phone download); the panel works
+  // without it, and it needs an open book.
+  useEffect(() => {
+    if (book) api.localAiStatus().then(setLocalAiStatus).catch(() => undefined);
+  }, [book]);
 
   const flash = useCallback((message: string) => {
     setNotice(message);
@@ -268,6 +276,7 @@ export function SettingsView({ launchMode = false }: Props) {
             <div className="sv-group-card">
               <DeviceEmbeddingPanel
                 value={localAiPolicy}
+                deviceStatus={localAiStatus}
                 onSaved={(policy) => {
                   setLocalAiPolicy(policy);
                   flash('Device embedding policy saved.');
@@ -1547,8 +1556,9 @@ export function SyncPanel({ value, saveConfig, onSaved, onError }: {
 
 // ── Device-local embedding policy ────────────────────────────────────────────────
 
-function DeviceEmbeddingPanel({ value, onSaved, onError }: {
+function DeviceEmbeddingPanel({ value, deviceStatus, onSaved, onError }: {
   value: LocalAiDevicePolicy;
+  deviceStatus: LocalAiStatus | null;
   onSaved: (value: LocalAiDevicePolicy) => void;
   onError: (message: string) => void;
 }) {
@@ -1558,6 +1568,7 @@ function DeviceEmbeddingPanel({ value, onSaved, onError }: {
     (error) => onError(String(error)),
   );
   const { hasInvalidNumberFields, reportFieldValidity } = useNumberFieldErrors();
+  const chargingForced = chargingRequiredByDevice(deviceStatus);
   return (
     <div className="sv-subpanel">
       <h4 className="sv-subhead">On-device embeddings</h4>
@@ -1571,12 +1582,27 @@ function DeviceEmbeddingPanel({ value, onSaved, onError }: {
           onChange={(enabled) => setDraft({ ...draft, generate_note_embeddings: enabled })}
         />
       </Field>
-      <Field label="Pause note embeddings on battery">
+      <Field
+        label="Pause note embeddings on battery"
+        hint={chargingForced ? 'Always on for this device: it has too little memory to embed on battery.' : undefined}
+      >
         <Toggle
-          checked={draft.pause_note_embeddings_on_battery}
+          checked={chargingForced || draft.pause_note_embeddings_on_battery}
+          disabled={chargingForced}
           onChange={(enabled) => setDraft({ ...draft, pause_note_embeddings_on_battery: enabled })}
         />
       </Field>
+      {deviceStatus && deviceManagesModelDownload(deviceStatus) && (
+        <Field
+          label="Download the embedding model automatically"
+          hint="Only on Wi-Fi while charging, with room to spare."
+        >
+          <Toggle
+            checked={draft.auto_download_embedding_model}
+            onChange={(enabled) => setDraft({ ...draft, auto_download_embedding_model: enabled })}
+          />
+        </Field>
+      )}
       <Field label="Embedding idle delay (seconds)">
         <SettingsNumberInput
           field="note_embedding_debounce_seconds"

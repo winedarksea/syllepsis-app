@@ -18,11 +18,16 @@ export function Field({ label, hint, children }: { label: string; hint?: React.R
   );
 }
 
-export function Toggle({ checked, onChange }: { checked: boolean; onChange: (b: boolean) => void }) {
+export function Toggle({ checked, onChange, disabled = false }: {
+  checked: boolean;
+  onChange: (b: boolean) => void;
+  disabled?: boolean;
+}) {
   return (
     <button
       role="switch"
       aria-checked={checked}
+      disabled={disabled}
       className={`sv-toggle ${checked ? 'on' : ''}`}
       onClick={() => onChange(!checked)}
     >

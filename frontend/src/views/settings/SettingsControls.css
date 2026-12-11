@@ -198,6 +198,8 @@ select.sv-input { cursor: pointer; text-overflow: ellipsis; }
   transition: transform var(--transition-fast);
 }
 .sv-toggle.on .sv-toggle-knob::after { transform: translateX(16px); }
+/* Locked by the device (e.g. charging-only on a low-memory phone): visible but not editable. */
+.sv-toggle:disabled { cursor: not-allowed; opacity: 0.55; }
 
 /* ── Cloud providers ── */
 .sv-providers { display: flex; flex-direction: column; gap: var(--sp-3); }

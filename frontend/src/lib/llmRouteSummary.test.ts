@@ -8,7 +8,7 @@ const localRoute = (available: boolean) =>
 const availability = (onnxCompiled: boolean, meetsRamRequirement: boolean): LocalModelAvailability => ({
   device_total_ram_mb: 3780,
   onnx_compiled: onnxCompiled,
-  models: [{ model_id: 'gemma-4-e2b', display_name: 'Gemma', kind: 'llm', min_ram_mb: 5120, meets_ram_requirement: meetsRamRequirement }],
+  models: [{ model_id: 'gemma-4-e2b', display_name: 'Gemma', kind: 'llm', min_ram_mb: 5120, meets_ram_requirement: meetsRamRequirement, memory_tier: meetsRamRequirement ? 'full' : 'unsupported' }],
 });
 
 describe('llmRouteSummary', () => {

@@ -43,6 +43,12 @@ max_context_tokens: number,
  */
 min_ram_mb: number, 
 /**
+ * Total RAM from which the model runs without the constrained-device limits (charging-only
+ * background work, eager unload, declined heavy parts). `None`: no constrained tier, a
+ * device either meets `min_ram_mb` and runs fully or does not run the model.
+ */
+full_tier_min_ram_mb: number | null, 
+/**
  * Compatible accelerated execution providers, best first; intersected with what the host
  * offers in [`select_execution_provider`](super::execution_provider::select_execution_provider).
  * Empty delegates to platform defaults. CPU remains the universal fallback.

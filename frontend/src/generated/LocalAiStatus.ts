@@ -2,10 +2,15 @@
 import type { EmbeddingCoverage } from "./EmbeddingCoverage";
 import type { LocalAiWorkerStatus } from "./LocalAiWorkerStatus";
 import type { LocalModelAvailability } from "./LocalModelAvailability";
+import type { ModelProvisioningStatus } from "./ModelProvisioningStatus";
 
 export type LocalAiStatus = { worker: LocalAiWorkerStatus, embedding_coverage: EmbeddingCoverage, embedding_model_id: string, embedding_model_cached: boolean, 
 /**
  * Build and device fit of every built-in model, so the status view can explain why the
  * embedding model cannot be downloaded instead of offering a download that would fail.
  */
-model_availability: LocalModelAvailability, };
+model_availability: LocalModelAvailability, 
+/**
+ * A phone's background download of the embedder; `not_applicable` on desktop.
+ */
+model_provisioning: ModelProvisioningStatus, };

@@ -1,7 +1,12 @@
-// The Stats "Local AI" tab: worker activity, embedding coverage, device policy toggles, and the
-// download/queue action, which is disabled when the build or device cannot run the model.
+// The Stats "Local AI" tab: worker activity, what this device can run (memory tier) and is doing,
+// embedding coverage, device policy toggles, and the download/queue and remove actions. The
+// download action is disabled when the build or device cannot run the model.
 
 import { useState } from 'react';
+import {
+  chargingRequiredByDevice, describeDeviceTier, describeModelProvisioning, describeWorkerState,
+  deviceManagesModelDownload,
+} from '../../lib/localAiDeviceStatus';
 import { modelUnavailableReason } from '../../lib/modelAvailability';
 import type { LocalAiDevicePolicy, LocalAiStatus } from '../../types';
 import { SummaryRow } from './StatsSummaryRow';
@@ -19,11 +24,27 @@ interface LocalAiSectionProps {
   policy: LocalAiDevicePolicy | null;
   onTogglePolicy: (key: 'generate_note_embeddings' | 'pause_note_embeddings_on_battery', value: boolean) => void;
   onAction: () => Promise<void>;
+  onRemoveModel: () => Promise<void>;
 }
 
-export function LocalAiSection({ localAi, policy, onTogglePolicy, onAction }: LocalAiSectionProps) {
+function powerLabel(powerSource: LocalAiStatus['worker']['conditions']['power_source']): string {
+  if (powerSource === 'battery') return 'on battery';
+  if (powerSource === 'ac') return 'charging';
+  return 'power unknown';
+}
+
+export function LocalAiSection({ localAi, policy, onTogglePolicy, onAction, onRemoveModel }: LocalAiSectionProps) {
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  const runAction = async (action: () => Promise<void>) => {
+    setBusy(true);
+    setActionError(null);
+    try { await action(); } catch (e) { setActionError(String(e)); } finally { setBusy(false); }
+  };
+  const tier = describeDeviceTier(localAi);
+  const provisioningLine = describeModelProvisioning(localAi);
+  const chargingForced = chargingRequiredByDevice(localAi);
+  const downloadInProgress = localAi.model_provisioning.state === 'downloading';
   const cov = localAi.embedding_coverage;
   const total = cov.total_notes || 1;
   // Disables the action outright: downloading or queueing would only fail on this build/device.
@@ -35,6 +56,11 @@ export function LocalAiSection({ localAi, policy, onTogglePolicy, onAction }: Lo
     { key: 'missing', label: 'Missing', count: cov.missing_notes, color: 'var(--color-text-tertiary)' },
     { key: 'incompatible', label: 'Incompatible', count: cov.incompatible_notes, color: 'var(--color-border)' },
     { key: 'blocked', label: 'Blocked', count: cov.blocked_notes, color: 'var(--color-error)' },
+    // Parts this device does not embed (images, very long notes), left for a larger device.
+    {
+      key: 'awaiting', label: 'Awaiting another device', count: cov.awaiting_other_device_notes,
+      color: 'var(--color-text-secondary)',
+    },
   ].filter((s) => s.count > 0);
 
   const friendlyJob = formatJobLabel(localAi.worker.current_job);
@@ -48,7 +74,7 @@ export function LocalAiSection({ localAi, policy, onTogglePolicy, onAction }: Lo
       <div className={`stats-job-banner${isIdle ? ' stats-job-banner-idle' : ''}`} title={rawJob}>
         <span className="stats-job-label">{friendlyJob}</span>
         <span className="stats-job-sub">
-          {localAi.worker.power_source === 'battery' ? 'on battery' : 'on AC'}
+          {powerLabel(localAi.worker.conditions.power_source)}
         </span>
       </div>
 
@@ -84,6 +110,9 @@ export function LocalAiSection({ localAi, policy, onTogglePolicy, onAction }: Lo
       </div>
 
       <div className="stats-summary-panel">
+        <SummaryRow label="This device" value={`${tier.label} (${tier.reason})`} />
+        <SummaryRow label="State" value={describeWorkerState(localAi)} />
+        {provisioningLine && <SummaryRow label="Model download" value={provisioningLine} />}
         <SummaryRow
           label="Model"
           value={`${localAi.embedding_model_id} (${unavailableReason ?? (localAi.embedding_model_cached ? 'cached' : 'not downloaded')})`}
@@ -119,10 +148,14 @@ export function LocalAiSection({ localAi, policy, onTogglePolicy, onAction }: Lo
           <label className="stats-policy-toggle">
             <input
               type="checkbox"
-              checked={policy.pause_note_embeddings_on_battery}
+              checked={chargingForced || policy.pause_note_embeddings_on_battery}
+              disabled={chargingForced}
               onChange={(e) => onTogglePolicy('pause_note_embeddings_on_battery', e.target.checked)}
             />
-            <span>Pause embedding generation on battery</span>
+            <span>
+              Pause embedding generation on battery
+              {chargingForced && ' (always on this device: limited memory)'}
+            </span>
           </label>
         </div>
       )}
@@ -130,16 +163,22 @@ export function LocalAiSection({ localAi, policy, onTogglePolicy, onAction }: Lo
       {actionError && <div className="stats-error" role="alert">{actionError}</div>}
       <button
         className="stats-refresh-btn"
-        disabled={busy || unavailableReason !== null}
+        disabled={busy || downloadInProgress || unavailableReason !== null}
         title={unavailableReason ?? undefined}
-        onClick={async () => {
-          setBusy(true);
-          setActionError(null);
-          try { await onAction(); } catch (e) { setActionError(String(e)); } finally { setBusy(false); }
-        }}
+        onClick={() => runAction(onAction)}
       >
         {localAi.embedding_model_cached ? 'Queue stale embeddings' : 'Download model and resume'}
       </button>
+      {deviceManagesModelDownload(localAi) && localAi.embedding_model_cached && (
+        <button
+          className="stats-refresh-btn"
+          disabled={busy}
+          title="Deletes the model files; synced note vectors stay usable for related notes"
+          onClick={() => runAction(onRemoveModel)}
+        >
+          Remove model
+        </button>
+      )}
     </section>
   );
 }

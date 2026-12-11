@@ -12,6 +12,7 @@ function availability(onnxCompiled: boolean, meetsRamRequirement: boolean, minRa
       kind: 'llm',
       min_ram_mb: minRamMb,
       meets_ram_requirement: meetsRamRequirement,
+      memory_tier: (meetsRamRequirement) ? 'full' : 'unsupported',
     }],
   };
 }

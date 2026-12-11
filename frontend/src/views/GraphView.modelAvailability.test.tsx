@@ -29,6 +29,7 @@ function availability(overrides: { onnxCompiled?: boolean; meetsRamRequirement?:
       kind: 'embedding',
       min_ram_mb: 2560,
       meets_ram_requirement: overrides.meetsRamRequirement ?? true,
+      memory_tier: (overrides.meetsRamRequirement ?? true) ? 'full' : 'unsupported',
     }],
   };
 }

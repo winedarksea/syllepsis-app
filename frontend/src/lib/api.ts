@@ -177,8 +177,8 @@ export const api = {
   categoryEmbeddingStats: (name: string) => invoke<CategoryEmbeddingStats>('category_embedding_stats', { name }),
 
   // Search & embeddings
-  search: (query: string, filter: SearchFilter) =>
-    invoke<SearchResults>('search', { query, filter }),
+  search: (query: string, filter: SearchFilter, options: { lexicalOnly?: boolean } = {}) =>
+    invoke<SearchResults>('search', { query, filter, lexicalOnly: options.lexicalOnly ?? false }),
   relatedNotes: (id: string) => invoke<RelatedNote[]>('related_notes', { id }),
   embeddingDiagnostics: () => invoke<EmbeddingDiagnostics>('embedding_diagnostics'),
   overlapCandidates: (id: string) => invoke<OverlapCandidate[]>('overlap_candidates', { id }),
@@ -219,6 +219,7 @@ export const api = {
   localModelAvailability: () => invoke<LocalModelAvailability>('local_model_availability'),
   downloadBuiltinModel: (modelId: string) =>
     invoke<ModelDownloadReport>('download_builtin_model', { modelId }),
+  removeLocalEmbeddingModel: () => invoke<void>('remove_local_embedding_model'),
 
   // Spatial worlds & overlays (Phase 5)
   listWorlds: () => invoke<World[]>('list_worlds'),

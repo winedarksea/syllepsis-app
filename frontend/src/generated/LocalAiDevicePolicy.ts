@@ -5,4 +5,9 @@ export type LocalAiDevicePolicy = { generate_note_embeddings: boolean, pause_not
  * Debounce for a note that has no embedding sidecar yet (a new capture), so overlap
  * detection can run while the user is still writing it rather than a minute later.
  */
-first_embedding_debounce_seconds: number, model_idle_unload_seconds: number, };
+first_embedding_debounce_seconds: number, model_idle_unload_seconds: number, 
+/**
+ * Phones only: fetch the embedding model by themselves (on unmetered Wi-Fi, while charging,
+ * with room to spare). "Remove model" turns it off so the model does not come straight back.
+ */
+auto_download_embedding_model: boolean, };

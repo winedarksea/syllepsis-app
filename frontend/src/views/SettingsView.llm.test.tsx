@@ -160,6 +160,7 @@ describe('LlmDefaultsPanel', () => {
         kind: 'llm',
         min_ram_mb: 5120,
         meets_ram_requirement: false,
+        memory_tier: 'unsupported',
       }],
     });
 

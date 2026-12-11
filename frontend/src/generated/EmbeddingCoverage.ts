@@ -5,4 +5,10 @@ export type EmbeddingCoverage = { total_notes: number, fresh_notes: number,
  * At least one stored vector is out of date (the note may still be `Embedded` through the
  * other one, but the worker has work to do).
  */
-stale_notes: number, missing_notes: number, incompatible_notes: number, blocked_notes: number, };
+stale_notes: number, 
+/**
+ * Stale only in parts this device declines (an image, a full note longer than it runs):
+ * usable now through the fresh parts, completed by a bigger device. Always zero on a device
+ * that produces every part.
+ */
+awaiting_other_device_notes: number, missing_notes: number, incompatible_notes: number, blocked_notes: number, };

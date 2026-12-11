@@ -4,9 +4,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../lib/api';
 import { PageHeader } from '../components/PageHeader';
 import type { BookStats, LocalAiStatus, LocalAiDevicePolicy, OperationalActivitySummary } from '../types';
+import { deviceManagesModelDownload } from '../lib/localAiDeviceStatus';
 import { LocalAiSection } from './stats/LocalAiSection';
 import { SummaryRow } from './stats/StatsSummaryRow';
 import './StatsView.css';
+
+// A phone's model download reports progress through the status; poll while it runs.
+const LOCAL_AI_DOWNLOAD_POLL_MS = 3000;
 
 type StatsTab = 'overview' | 'local-ai' | 'activity' | 'distribution';
 
@@ -115,6 +119,15 @@ export function StatsView() {
     else if (tab === 'activity') loadOperational();
   }, [tab, loadStats, loadLocalAi, loadOperational]);
 
+  const modelDownloading = localAi?.model_provisioning.state === 'downloading';
+  useEffect(() => {
+    if (tab !== 'local-ai' || !modelDownloading) return undefined;
+    const timer = window.setTimeout(() => {
+      api.localAiStatus().then(setLocalAi).catch((e) => setLocalAiError(String(e)));
+    }, LOCAL_AI_DOWNLOAD_POLL_MS);
+    return () => window.clearTimeout(timer);
+  }, [tab, modelDownloading, localAi]);
+
   // Which toggle's save failure `localAiError` currently shows, if any.
   const policyErrorKeyRef = useRef<'generate_note_embeddings' | 'pause_note_embeddings_on_battery' | null>(null);
   const togglePolicy = useCallback(async (
@@ -217,7 +230,14 @@ export function StatsView() {
               if (!localAi.embedding_model_cached) {
                 await api.downloadBuiltinModel(localAi.embedding_model_id);
               }
-              await api.enqueueAllStaleEmbeddings();
+              // A phone's download only starts here; the backend queues the notes once it lands.
+              if (localAi.embedding_model_cached || !deviceManagesModelDownload(localAi)) {
+                await api.enqueueAllStaleEmbeddings();
+              }
+              await loadLocalAi();
+            }}
+            onRemoveModel={async () => {
+              await api.removeLocalEmbeddingModel();
               await loadLocalAi();
             }}
           />

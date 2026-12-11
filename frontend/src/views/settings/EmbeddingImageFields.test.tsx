@@ -15,6 +15,7 @@ const visionModel: ModelManifest = {
   hidden_size: 768,
   max_context_tokens: 8192,
   min_ram_mb: 1024,
+  full_tier_min_ram_mb: null,
   preferred_execution_providers: [],
   pooling: 'mean',
   query_instruction: null,
