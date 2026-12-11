@@ -122,7 +122,7 @@ export function PinLockedPlaceholder() {
       <Icon name="lock" size={28} />
       <p>This note's summary and body are PIN-locked.</p>
       {hint && <p className="editor-pinlock-hint">Hint: {hint}</p>}
-      <button type="button" onClick={unlock} disabled={busy}>
+      <button type="button" className="btn btn--primary" onClick={unlock} disabled={busy}>
         {busy ? 'Unlocking…' : 'Unlock'}
       </button>
     </div>

@@ -76,7 +76,7 @@ export function DateField({
         {hasValue && (
           <button
             type="button"
-            className="dp-date-clear"
+            className="btn btn--ghost btn--sm dp-date-clear"
             onClick={() => onChange(undefined)}
             aria-label={`Clear ${label}`}
           >

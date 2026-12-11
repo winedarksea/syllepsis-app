@@ -154,11 +154,11 @@ export function MetaPanel({
                   ))}
                 </div>
 
-                <div className="dp-priority-group">
+                <div className="segmented dp-priority-group">
                   {PRIORITIES.map((p) => (
                     <button
                       key={p}
-                      className="dp-priority-btn"
+                      className="segmented__item dp-priority-btn"
                       aria-pressed={note.metadata.classification.priority === p}
                       onClick={() => patchMeta({
                         classification: { ...note.metadata.classification, priority: p },

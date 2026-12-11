@@ -1514,7 +1514,7 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
           <div className="editor-error-banner" role="alert">
             {error}
             {pinRelockedWithUnsavedEdits && (
-              <button type="button" className="editor-banner-action" onClick={() => void requestPinUnlock()}>
+              <button type="button" className="btn btn--sm editor-banner-action" onClick={() => void requestPinUnlock()}>
                 Unlock to save
               </button>
             )}
@@ -1523,7 +1523,7 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
         {splitPlacementWarnings.length > 0 && (
           <div className="editor-error-banner" role="status">
             <span>The note was split. {splitPlacementWarnings.join(' ')}</span>
-            <button type="button" className="editor-banner-action" onClick={() => setSplitPlacementWarnings([])}>
+            <button type="button" className="btn btn--sm editor-banner-action" onClick={() => setSplitPlacementWarnings([])}>
               Dismiss
             </button>
           </div>
@@ -1534,9 +1534,9 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
               This note was changed outside the editor (for example, an AI result was applied) while you
               had unsaved changes. Your text is kept here; saving is paused until you choose.
             </span>
-            <button type="button" onClick={keepEditorVersionAfterOutsideChange}>Keep my version</button>
+            <button type="button" className="btn btn--sm" onClick={keepEditorVersionAfterOutsideChange}>Keep my version</button>
             {!isTable && !isImageObject && (
-              <button type="button" onClick={() => void loadOutsideVersionKeepingMineAsProposal()}>
+              <button type="button" className="btn btn--sm" onClick={() => void loadOutsideVersionKeepingMineAsProposal()}>
                 Load new version (mine saved as a proposal)
               </button>
             )}
@@ -1568,12 +1568,13 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
             {isPinLockedAndHidden ? (
               // Restored text in a hidden note would be saved as an "unlocked: false" DTO, which
               // core answers by keeping the stored ciphertext: the restore would vanish.
-              <button type="button" onClick={() => void requestPinUnlock()}>Unlock to restore</button>
+              <button type="button" className="btn btn--sm" onClick={() => void requestPinUnlock()}>Unlock to restore</button>
             ) : (
-              <button type="button" onClick={restoreUnsavedEditRecovery}>Restore unsaved changes</button>
+              <button type="button" className="btn btn--sm" onClick={restoreUnsavedEditRecovery}>Restore unsaved changes</button>
             )}
             <button
               type="button"
+              className="btn btn--sm"
               onClick={async () => {
                 const confirmed = await requestConfirmation({
                   message: 'Discard the unsaved changes? This cannot be undone.',
@@ -1591,7 +1592,7 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
         {accidentalWholeNoteFence && !isTable && !isImageObject && (
           <div className="editor-repair-banner">
             <span>This note is stored as one fenced code block, so its markdown is shown as code.</span>
-            <button type="button" onClick={unwrapWholeNoteFence}>
+            <button type="button" className="btn btn--sm" onClick={unwrapWholeNoteFence}>
               Unwrap outer fence
             </button>
           </div>
@@ -1603,10 +1604,10 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
               <>
                 <span>Draft changes won't be saved automatically on this locked note.</span>
                 <div className="editor-locked-actions">
-                  <button onClick={() => void submitProposal()} disabled={submittingProposal}>
+                  <button className="btn btn--primary btn--sm" onClick={() => void submitProposal()} disabled={submittingProposal}>
                     {submittingProposal ? 'Submitting…' : 'Submit proposal'}
                   </button>
-                  <button onClick={discardDraft} disabled={submittingProposal}>
+                  <button className="btn btn--sm" onClick={discardDraft} disabled={submittingProposal}>
                     Discard draft
                   </button>
                 </div>

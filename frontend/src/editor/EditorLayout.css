@@ -111,10 +111,6 @@
   overflow: auto;
 }
 
-.editor-pinlock-placeholder button {
-  min-height: 44px;
-}
-
 .editor-container--compact .table-editor-area {
   padding-inline: var(--editor-gutter);
 }
