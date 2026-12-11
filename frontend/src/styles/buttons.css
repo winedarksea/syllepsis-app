@@ -5,7 +5,7 @@
 
    API: .btn [.btn--primary | .btn--ghost | .btn--danger | .btn--danger.btn--primary]
              [.btn--sm] [.btn--icon]
-        .segmented > .segmented__item[aria-selected='true' | aria-checked='true' | .is-active] */
+        .segmented > .segmented__item[aria-selected | aria-checked | aria-pressed = 'true' | .is-active] */
 
 :root {
   --btn-height: 32px;
@@ -132,7 +132,7 @@
 /* ── Segmented control ──
    One bordered strip of mutually exclusive options (mode switchers, view toggles). Put
    role="tablist" or "radiogroup" on the container; the selected item is styled from
-   aria-selected, aria-checked or .is-active. */
+   aria-selected, aria-checked, aria-pressed or .is-active. */
 
 .segmented {
   display: inline-flex;
@@ -173,6 +173,7 @@
 
 .segmented__item[aria-selected='true'],
 .segmented__item[aria-checked='true'],
+.segmented__item[aria-pressed='true'],
 .segmented__item.is-active {
   background: var(--color-surface-raised);
   color: var(--color-accent);
