@@ -711,37 +711,10 @@
   overflow-y: auto;
   padding: 0 var(--sp-6) var(--sp-6);
 }
+/* Typography comes from .prose (styles/prose.css); the column width from EditorLayout.css. */
 .editor-read-body {
-  max-width: 780px;
-  margin: 0 auto;
   overflow-wrap: anywhere;
-  font-size: var(--font-size-base);
-  line-height: var(--line-height-loose);
-  color: var(--color-text);
 }
-.editor-read-body table {
-  display: block;
-  max-width: 100%;
-  overflow-x: auto;
-}
-.editor-read-body img {
-  max-width: 100%;
-  height: auto;
-}
-.editor-read-body p,
-.editor-read-body ul,
-.editor-read-body ol,
-.editor-read-body blockquote,
-.editor-read-body pre {
-  margin: 0 0 var(--sp-4);
-}
-.editor-read-body pre {
-  overflow-x: auto;
-  padding: var(--sp-3);
-  border-radius: var(--radius-sm);
-  background: var(--color-surface-raised);
-}
-.editor-read-body a { color: var(--color-accent); text-decoration: underline; }
 
 .editor-locked-banner {
   margin: 0 var(--sp-6) var(--sp-3);
@@ -869,9 +842,6 @@
   overflow-y: auto;
   padding: var(--sp-4) var(--sp-6);
   outline: none;
-  font-size: var(--font-size-base);
-  line-height: var(--line-height-loose);
-  color: var(--color-text);
 }
 
 .lexical-placeholder {
@@ -884,17 +854,10 @@
 }
 
 .lexical-root { position: relative; }
-.lexical-paragraph { margin-bottom: var(--sp-4); }
-.lexical-h2 { font-family: var(--font-serif); font-size: var(--font-size-xl); font-weight: 600; color: var(--color-heading); margin: var(--sp-4) 0 var(--sp-2); }
-.lexical-h3 { font-family: var(--font-serif); font-size: var(--font-size-lg); font-weight: 600; color: var(--color-heading); margin: var(--sp-3) 0 var(--sp-2); }
-.lexical-quote { border-left: 3px solid var(--color-border); padding-left: var(--sp-4); color: var(--color-text-secondary); font-style: italic; margin-bottom: var(--sp-4); }
-.lexical-list-ul { list-style: disc; padding-left: var(--sp-6); margin-bottom: var(--sp-4); }
-.lexical-list-ol { list-style: decimal; padding-left: var(--sp-6); margin-bottom: var(--sp-4); }
-.lexical-listitem { margin-bottom: var(--sp-1); }
+.lexical-nested-listitem { list-style: none; }
 .lexical-bold { font-weight: 700; }
 .lexical-italic { font-style: italic; }
 .lexical-underline { text-decoration: underline; }
-.lexical-code-inline { font-family: var(--font-mono); font-size: 0.9em; background: var(--color-surface-raised); padding: 1px 4px; border-radius: var(--radius-sm); }
 
 /* Inline dialect node chips */
 .lexical-category-chip {

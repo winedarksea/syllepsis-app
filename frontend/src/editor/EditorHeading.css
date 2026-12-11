@@ -100,16 +100,19 @@
 .editor-activity-chip {
   max-width: 100%;
   min-width: 0;
-  padding: 2px var(--sp-2);
-  border-radius: var(--radius-sm);
   font-size: var(--font-size-xs);
 }
 
+.editor-activity-chip {
+  padding: 2px var(--sp-2);
+  border-radius: var(--radius-sm);
+}
+
+/* A quiet label, not a chip: the type is context, not an action. */
 .editor-type-badge {
-  font-family: var(--font-mono);
+  font-variant-caps: all-small-caps;
+  letter-spacing: 0.05em;
   color: var(--color-text-tertiary);
-  background: var(--color-surface-raised);
-  text-transform: uppercase;
 }
 
 .editor-activity-chip {

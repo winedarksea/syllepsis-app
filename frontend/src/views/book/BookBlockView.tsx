@@ -69,7 +69,7 @@ function BookNoteView({ note, onOpenNote }: { note: BookNoteItem; onOpenNote: Op
             <Icon name="lock" size={12} /> Locked — enter PIN to view
           </span>
         ) : content.trim() ? (
-          <MarkdownRenderer markdown={content} className="bv-rendered-note" />
+          <MarkdownRenderer markdown={content} className="bv-rendered-note prose" />
         ) : (
           <span className="bv-empty-body">(empty)</span>
         )}
