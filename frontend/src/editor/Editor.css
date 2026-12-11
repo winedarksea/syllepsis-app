@@ -6,23 +6,6 @@
   color: var(--color-text-secondary);
 }
 
-.editor-tool-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 44px;
-  min-height: 44px;
-  padding: var(--sp-1) var(--sp-2);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-xs);
-}
-.editor-tool-btn:hover:not(:disabled) {
-  color: var(--color-text);
-  border-color: var(--color-accent);
-}
-
 .commentary-panel {
   position: fixed;
   top: 0;
@@ -580,30 +563,6 @@
   flex-shrink: 0;
 }
 
-.editor-locked-actions button {
-  padding: var(--sp-1) var(--sp-3);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-  color: var(--color-accent);
-  background: var(--color-surface);
-  cursor: pointer;
-  font-size: var(--font-size-sm);
-}
-
-.editor-locked-actions button:first-child {
-  border-color: var(--color-accent);
-}
-
-.editor-locked-actions button:hover:not(:disabled) {
-  border-color: var(--color-accent);
-  background: color-mix(in srgb, var(--color-accent) 8%, var(--color-surface));
-}
-
-.editor-locked-actions button:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
 .editor-repair-banner {
   margin: 0 var(--sp-6) var(--sp-3);
   padding: var(--sp-2) var(--sp-3);
@@ -618,17 +577,8 @@
   font-size: var(--font-size-sm);
 }
 
-.editor-repair-banner button {
+.editor-repair-banner .btn {
   flex-shrink: 0;
-  padding: var(--sp-1) var(--sp-3);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-  color: var(--color-accent);
-  background: var(--color-surface);
-}
-
-.editor-repair-banner button:hover {
-  border-color: var(--color-accent);
 }
 
 .syl-cloze {
@@ -728,18 +678,6 @@
   gap: var(--sp-2);
   flex-shrink: 0;
 }
-
-.table-ctrl-btn {
-  padding: var(--sp-1) var(--sp-3);
-  font-size: var(--font-size-sm);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-  color: var(--color-text-secondary);
-  background: var(--color-surface);
-  transition: color var(--transition-fast), border-color var(--transition-fast);
-}
-.table-ctrl-btn:hover:not(:disabled) { color: var(--color-text); border-color: var(--color-accent); }
-.table-ctrl-btn:disabled { opacity: 0.4; cursor: default; }
 
 .table-ctrl-divider {
   width: 1px;
@@ -1131,23 +1069,10 @@ pre.plugin-block,
 /* Priority segmented control */
 .dp-priority-group {
   display: inline-flex;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
   overflow: hidden;
 }
 .dp-priority-btn {
   flex: 1;
-  padding: 3px var(--sp-3);
-  font-size: var(--font-size-xs);
-  color: var(--color-text-secondary);
-  background: transparent;
-  transition: background var(--transition-fast), color var(--transition-fast);
-}
-.dp-priority-btn + .dp-priority-btn { border-left: 1px solid var(--color-border); }
-.dp-priority-btn:hover { background: var(--color-surface-raised); color: var(--color-text); }
-.dp-priority-btn[aria-pressed="true"] {
-  background: color-mix(in srgb, var(--color-accent) 12%, var(--color-surface));
-  color: var(--color-accent);
 }
 
 /* Modifier chips (starred, archived) */
@@ -1229,14 +1154,9 @@ pre.plugin-block,
 }
 
 .dp-date-clear {
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-sm);
-  min-height: 44px;
-  padding: 0 var(--sp-2);
-  border-radius: var(--radius-sm);
   flex-shrink: 0;
 }
-.dp-date-clear:hover { color: var(--color-error); background: var(--color-surface-raised); }
+.dp-date-clear:hover:not(:disabled) { color: var(--color-error); }
 
 .dp-task-dates-grid {
   display: grid;

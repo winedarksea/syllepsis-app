@@ -85,14 +85,14 @@ export function TableGridEditor({ controlsHost, rows, readOnly, updateRows, onPa
   const controls = (
     <div className="table-editor-controls" role="group" aria-label="Table editing tools">
       <button
-        className="table-ctrl-btn"
+        className="btn btn--sm table-ctrl-btn"
         disabled={readOnly}
         onClick={() => updateRows((previous) => [...previous, Array(previous[0]?.length ?? 3).fill('')])}
       >
         + Row
       </button>
       <button
-        className="table-ctrl-btn"
+        className="btn btn--sm table-ctrl-btn"
         disabled={readOnly || rows.length <= 1}
         onClick={() => updateRows((previous) => previous.length > 1 ? previous.slice(0, -1) : previous)}
       >
@@ -100,14 +100,14 @@ export function TableGridEditor({ controlsHost, rows, readOnly, updateRows, onPa
       </button>
       <div className="table-ctrl-divider" />
       <button
-        className="table-ctrl-btn"
+        className="btn btn--sm table-ctrl-btn"
         disabled={readOnly}
         onClick={() => updateRows((previous) => previous.map((row) => [...row, '']))}
       >
         + Col
       </button>
       <button
-        className="table-ctrl-btn"
+        className="btn btn--sm table-ctrl-btn"
         disabled={readOnly || columnCount <= 1}
         onClick={() => updateRows((previous) => (previous[0]?.length ?? 0) > 1
           ? previous.map((row) => row.slice(0, -1))

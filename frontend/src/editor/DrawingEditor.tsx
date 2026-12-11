@@ -486,7 +486,7 @@ export function DrawingEditor({ note, markDirty, getSvgRef, onSaved }: Props) {
     <div className="drawing-editor-wrap">
       <div className="drawing-editor-chrome">
         <button
-          className="drawing-link-note-btn editor-tool-btn"
+          className="btn btn--sm drawing-link-note-btn"
           onClick={handleLinkSelectedOpen}
           disabled={!hasSelection}
           title={
@@ -498,7 +498,7 @@ export function DrawingEditor({ note, markDirty, getSvgRef, onSaved }: Props) {
           Link Selected to Note
         </button>
         <button
-          className="drawing-link-note-btn editor-tool-btn"
+          className="btn btn--sm drawing-link-note-btn"
           onClick={handleAddLinkOpen}
           title="Add a labeled box that links to a note"
         >
