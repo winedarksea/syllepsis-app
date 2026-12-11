@@ -179,6 +179,76 @@ describe('note activation in SVG views', () => {
   });
 });
 
+describe('world map temporary pin', () => {
+  function renderWorldStage(overlay: Overlay) {
+    const onOpenNote = vi.fn();
+    const view = render(
+      <WorldStage
+        overlay={overlay}
+        backdrop={null}
+        showGrid={false}
+        onOpenNote={onOpenNote}
+        onOpenCategory={vi.fn()}
+      />,
+    );
+    const svg = view.getByRole('img', { name: overlay.world.display_name });
+    const tap = (pointerId: number, clientX: number, clientY: number) => {
+      fireEvent.pointerDown(svg, { pointerId, clientX, clientY });
+      fireEvent.pointerUp(svg, { pointerId, clientX, clientY });
+    };
+    return { ...view, svg, tap, onOpenNote };
+  }
+
+  it('shows the token popover on an empty-space tap and closes it on Escape', () => {
+    const { tap, queryByRole, getByRole, getByTestId } = renderWorldStage(worldOverlay());
+
+    tap(1, 1000, 500);
+
+    expect(getByRole('dialog', { name: 'Map location' }).textContent).toContain('world-1/0.8333,0.8065');
+    expect(getByTestId('world-temp-pin')).toBeTruthy();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(queryByRole('dialog', { name: 'Map location' })).toBeNull();
+  });
+
+  it('opens the pin rather than dropping a temporary pin when a pin is tapped', () => {
+    const { tap, queryByRole, queryByTestId, onOpenNote } = renderWorldStage(worldOverlay());
+
+    tap(1, 600, 310);
+
+    expect(onOpenNote).toHaveBeenCalledWith('note-1');
+    expect(queryByRole('dialog', { name: 'Map location' })).toBeNull();
+    expect(queryByTestId('world-temp-pin')).toBeNull();
+  });
+
+  it('does not drop a pin when the tap becomes a drag', () => {
+    const { svg, queryByRole } = renderWorldStage(worldOverlay());
+
+    fireEvent.pointerDown(svg, { pointerId: 1, clientX: 1000, clientY: 500 });
+    fireEvent.pointerMove(svg, { pointerId: 1, clientX: 1060, clientY: 500 });
+    fireEvent.pointerUp(svg, { pointerId: 1, clientX: 1060, clientY: 500 });
+
+    expect(queryByRole('dialog', { name: 'Map location' })).toBeNull();
+  });
+
+  it('closes on an outside click and drops no pin off the edge of the earth map', () => {
+    const earthOverlay: Overlay = {
+      world: { id: 'earth', display_name: 'Earth', kind: 'geo' },
+      pins: [],
+      regions: [],
+    };
+    const { tap, queryByRole, getByRole } = renderWorldStage(earthOverlay);
+
+    tap(1, 600, 310);
+    expect(getByRole('dialog', { name: 'Map location' }).textContent).toContain('earth/');
+    fireEvent.pointerDown(document.body, { pointerId: 2, clientX: 0, clientY: 0 });
+    expect(queryByRole('dialog', { name: 'Map location' })).toBeNull();
+
+    // The Equal Earth outline is rounded, so the stage's top-left corner lies off the map.
+    tap(3, 2, 2);
+    expect(queryByRole('dialog', { name: 'Map location' })).toBeNull();
+  });
+});
+
 function graphResult(overrides: {
   mode?: GraphAnalysisResult['mode'];
   includeTimeline?: boolean;

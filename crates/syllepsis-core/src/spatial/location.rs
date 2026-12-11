@@ -138,6 +138,19 @@ mod tests {
         assert_eq!(q.value, LocationValue::Named("kitchen".into()));
     }
 
+    /// The World view's tap-to-copy pin writes these exact strings
+    /// (frontend `lib/worldLocationToken.ts`); both sides must agree on the grammar.
+    #[test]
+    fn parses_world_pin_copy_tokens() {
+        let geo = parse_location("earth/47.606200,-122.332100").unwrap();
+        assert_eq!(geo.world.as_deref(), Some(DEFAULT_WORLD_ID));
+        assert_eq!(geo.value, LocationValue::Pair(47.6062, -122.3321));
+
+        let img = parse_location("firstfloor/0.4200,0.3100").unwrap();
+        assert_eq!(img.world.as_deref(), Some("firstfloor"));
+        assert_eq!(img.value, LocationValue::Pair(0.42, 0.31));
+    }
+
     #[test]
     fn rejects_empty_tokens() {
         assert!(parse_location("   ").is_err());

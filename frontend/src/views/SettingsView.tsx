@@ -8,6 +8,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { open as openDialog } from '@tauri-apps/plugin-dialog';
 import { listen } from '@tauri-apps/api/event';
 import { api } from '../lib/api';
+import { copyTextToClipboard } from '../lib/clipboard';
 import { SettingsLayout, type SettingsSection } from './settings/SettingsLayout';
 import type { Update } from '@tauri-apps/plugin-updater';
 import { installUpdate } from '../lib/updater';
@@ -388,27 +389,6 @@ function SettingsError({ message, onDismiss }: { message: string; onDismiss: () 
       <pre className="sv-error-panel-message">{message}</pre>
     </div>
   );
-}
-
-/** Android WebViews do not always expose the asynchronous Clipboard API. */
-async function copyTextToClipboard(text: string): Promise<boolean> {
-  try {
-    if (navigator.clipboard) {
-      await navigator.clipboard.writeText(text);
-      return true;
-    }
-  } catch {
-    // Continue to the WebView-compatible fallback below.
-  }
-  const textarea = document.createElement('textarea');
-  textarea.value = text;
-  textarea.setAttribute('readonly', '');
-  textarea.style.cssText = 'position:fixed;opacity:0;pointer-events:none';
-  document.body.appendChild(textarea);
-  textarea.select();
-  const copied = document.execCommand('copy');
-  textarea.remove();
-  return copied;
 }
 
 // "Check for updates" control in the About section. Desktop-only under the hood: on mobile or
