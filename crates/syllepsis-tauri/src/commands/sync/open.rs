@@ -3,7 +3,7 @@
 use super::*;
 use crate::book_lock::{lock_book, run_on_worker};
 use crate::book_mutex_gate::BookMutexGate;
-use syllepsis_core::sync::{contained_join, LocalApplyGate, ManagedObjectListDepth};
+use syllepsis_core::sync::{contained_join, ManagedObjectListDepth};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
@@ -174,73 +174,6 @@ pub async fn open_cloud_book(
     .await
 }
 
-/// Whether opening ran the sync engine against an existing local copy.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) enum OpenTimeSyncOutcome {
-    /// The pass committed. A failed git-exclusion refresh after it is a message for the user,
-    /// never a failed open: failing would block opening the notebook until `.gitignore` is fixed.
-    Synced {
-        git_exclusion_refresh_failure: Option<String>,
-    },
-    SkippedBecauseSyncDisabled,
-}
-
-/// Runs the human-readable engine for an already-downloaded notebook, unless the user turned
-/// sync off for it. `connect_remote` is only called when syncing, so a disabled notebook makes
-/// no network calls at all.
-///
-/// `local_apply_gate` serialises the pass's local writes with other writers of the same folder:
-/// the folder being opened may already be the open book, whose editor saves run under the book
-/// mutex.
-pub(super) fn sync_existing_local_book_on_open(
-    book: &Book,
-    local_apply_gate: Arc<dyn LocalApplyGate>,
-    connect_remote: impl FnOnce() -> Result<Box<dyn SyncProvider>, String>,
-) -> Result<OpenTimeSyncOutcome, String> {
-    if !book.config.sync.enabled {
-        return Ok(OpenTimeSyncOutcome::SkippedBecauseSyncDisabled);
-    }
-    let remote = connect_remote()?;
-    let actor = syllepsis_core::sync::actor_id_for(&book.root).map_err(|e| e.to_string())?;
-    let author = if book.config.sync.author.trim().is_empty() {
-        actor.as_str().to_string()
-    } else {
-        book.config.sync.author.clone()
-    };
-    let report = SyncEngine::new_human_readable_remote(
-        book.root.clone(),
-        remote,
-        actor,
-        &book.config.sync,
-        book.metadata.book_id.clone(),
-        author,
-    )
-    .with_local_apply_gate(Arc::clone(&local_apply_gate))
-    .sync()
-    .map_err(|e| e.to_string())?;
-    // The withheld set is read from the in-memory index, which predates the pass, so it is re-read
-    // first. `book` is a separate instance, but its folder may be the open book's: run through the
-    // gate (the book mutex in the app) so the `.gitignore`/git-index rewrite cannot interleave
-    // with an editor save changing that book's withheld set.
-    let mut git_exclusion_refresh_failure = None;
-    local_apply_gate
-        .run(&mut || {
-            git_exclusion_refresh_failure =
-                crate::commands::publish::refresh_index_then_git_exclusion_after_committed_writes(
-                    book,
-                    OPEN_TIME_SYNC_COMPLETED_CHANGE,
-                );
-            syllepsis_core::app::sync::scrub_pack_history_after_sync_pass(book, &report);
-            Ok(())
-        })
-        .map_err(|e| e.to_string())?;
-    Ok(OpenTimeSyncOutcome::Synced {
-        git_exclusion_refresh_failure,
-    })
-}
-
-const OPEN_TIME_SYNC_COMPLETED_CHANGE: &str = "notebook synced";
-
 fn open_human_readable_cloud_book(
     app: &AppHandle,
     state: &AppState,
@@ -279,18 +212,36 @@ fn open_human_readable_cloud_book(
             };
             Ok(Box::new(sync_provider) as Box<dyn SyncProvider>)
         })?;
-        // Shown by the book picker as the open's sync notice (the workspace is not mounted yet).
-        if let OpenTimeSyncOutcome::Synced {
-            git_exclusion_refresh_failure: Some(message),
-        } = outcome
-        {
-            tracing::warn!(error = %message, "git exclusion refresh after open-time sync failed");
-            remember_cloud_remote_root_in_use(
-                &root,
-                provider,
-                &operator_root_from_remote_root(remote_root),
-            );
-            return open_downloaded_cloud_book(app, state, root, provider, Some(message));
+        let refusal_event = record_open_time_sync_outcome_for_pending_refusals(
+            state,
+            provider,
+            &metadata.book_id,
+            &outcome,
+        );
+        match outcome {
+            // Nothing was applied, so the notebook opens as it is on disk. Like any failed pass it
+            // does not re-point the notebook; the refusal names the folder its answer binds to.
+            OpenTimeSyncOutcome::MassDeletionRefused(_) => {
+                let info = open_downloaded_cloud_book(app, state, root, provider, None)?;
+                if let Some(event) = refusal_event {
+                    emit_cloud_sync_finished(app, event);
+                }
+                return Ok(info);
+            }
+            // Shown by the book picker as the open's sync notice (the workspace is not mounted yet).
+            OpenTimeSyncOutcome::Synced {
+                git_exclusion_refresh_failure: Some(message),
+            } => {
+                tracing::warn!(error = %message, "git exclusion refresh after open-time sync failed");
+                remember_cloud_remote_root_in_use(
+                    &root,
+                    provider,
+                    &operator_root_from_remote_root(remote_root),
+                );
+                return open_downloaded_cloud_book(app, state, root, provider, Some(message));
+            }
+            OpenTimeSyncOutcome::Synced { .. }
+            | OpenTimeSyncOutcome::SkippedBecauseSyncDisabled => {}
         }
     } else {
         download_human_readable_cloud_book(&store, remote_root, &root)?;
@@ -298,7 +249,7 @@ fn open_human_readable_cloud_book(
     // The folder the user picked is this device's copy from now on, whatever the notebook's name:
     // saved after a committed open-time pass, after a download, and also when sync is turned off
     // for the notebook (no pass ran), since the pick itself is the user's explicit choice. A failed
-    // pass returned above, so a refused pass never re-points the notebook.
+    // or refused pass returned above, so neither re-points the notebook.
     remember_cloud_remote_root_in_use(
         &root,
         provider,
