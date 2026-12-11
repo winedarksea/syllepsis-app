@@ -141,6 +141,8 @@ export type { ModelManifest } from './generated/ModelManifest';
 export type { ModelFile as ModelManifestFile } from './generated/ModelFile';
 export type { ModelRef } from './generated/ModelRef';
 export type { NoteDto } from './generated/NoteDto';
+export type { NoteboxBadge } from './generated/NoteboxBadge';
+export type { NoteboxBadgesConfig } from './generated/NoteboxBadgesConfig';
 export type { NoteEmbeddedPayload as NoteEmbedded } from './generated/NoteEmbeddedPayload';
 export type { NoteEmbeddingDetails } from './generated/NoteEmbeddingDetails';
 export type { NoteLoadIssue } from './generated/NoteLoadIssue';

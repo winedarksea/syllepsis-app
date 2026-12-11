@@ -1,8 +1,9 @@
 import { useId } from 'react';
 import { HiddenByCategoryBadge } from '../components/HiddenByCategoryBadge';
 import { Icon } from '../components/Icon';
+import { NoteBadge } from '../components/NoteBadge';
 import { displayTitle, humanize } from '../lib/utils';
-import type { NoteDto, TimelineDateField } from '../types';
+import type { NoteDto, NoteboxBadge, NoteboxBadgesConfig, TimelineDateField } from '../types';
 import type { PlacementSuggestions } from '../types/placement';
 import { NOTEBOX_CLASSIFICATIONS, NOTEBOX_SORT_FIELDS, noteDateValue } from './noteboxOptions';
 import { PlacementSuggestionLine } from './PlacementSuggestionLine';
@@ -14,11 +15,16 @@ interface NoteboxRowProps {
   note: NoteDto;
   sortField: TimelineDateField;
   suggestion?: PlacementSuggestions;
+  /** Undefined until fetched (or while badges are off). */
+  badges?: readonly NoteboxBadge[];
+  badgeThresholds?: NoteboxBadgesConfig | null;
   onOpen: (noteId: string) => void;
   onSuggestionAccepted: (note: NoteDto, notices: string[]) => void;
 }
 
-export function NoteboxRow({ note, sortField, suggestion, onOpen, onSuggestionAccepted }: NoteboxRowProps) {
+export function NoteboxRow({
+  note, sortField, suggestion, badges, badgeThresholds, onOpen, onSuggestionAccepted,
+}: NoteboxRowProps) {
   const rowId = useId();
   const classification = note.metadata.classification;
   const archived = note.metadata.lifecycle?.archived;
@@ -41,9 +47,11 @@ export function NoteboxRow({ note, sortField, suggestion, onOpen, onSuggestionAc
   const dateLabel = Number.isFinite(dateTimestamp)
     ? `${NOTEBOX_SORT_FIELDS[sortField]} ${dateFormatter.format(dateTimestamp)}`
     : null;
+  const shownBadges = badgeThresholds && badges?.length ? badges : [];
   const descriptionIds = [
     dateLabel && `${rowId}-date`,
     classification.starred && `${rowId}-starred`,
+    shownBadges.length > 0 && `${rowId}-badges`,
     hasStatus && `${rowId}-status`,
     preview && `${rowId}-preview`,
     metadata && `${rowId}-metadata`,
@@ -64,6 +72,11 @@ export function NoteboxRow({ note, sortField, suggestion, onOpen, onSuggestionAc
             {classification.starred && (
               <span className="uq-row-star" id={`${rowId}-starred`}>
                 <Icon name="star" size={16} fill title="Starred" />
+              </span>
+            )}
+            {badgeThresholds && shownBadges.length > 0 && (
+              <span className="uq-row-badges" id={`${rowId}-badges`}>
+                {shownBadges.map((badge) => <NoteBadge key={badge} badge={badge} thresholds={badgeThresholds} />)}
               </span>
             )}
           </span>

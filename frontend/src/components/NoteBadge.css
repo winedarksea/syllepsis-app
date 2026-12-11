@@ -1,0 +1,26 @@
+/* Each color has a fallback so a custom theme imported before these tokens existed still shows
+   readable badges (imported themes keep the tokens they were saved with). */
+.note-badge {
+  display: inline-flex;
+  align-items: center;
+  font-size: var(--font-size-xs);
+  line-height: var(--line-height-tight);
+  border-radius: var(--radius-sm);
+  padding: 1px var(--sp-2);
+  white-space: nowrap;
+}
+
+.note-badge-orphan {
+  color: var(--color-badge-orphan-fg, var(--color-tertiary));
+  background: var(--color-badge-orphan-bg, var(--color-tertiary-subtle));
+}
+
+.note-badge-dusty {
+  color: var(--color-badge-dusty-fg, var(--color-text-secondary));
+  background: var(--color-badge-dusty-bg, var(--color-surface-raised));
+}
+
+.note-badge-evergreen {
+  color: var(--color-badge-evergreen-fg, var(--color-secondary));
+  background: var(--color-badge-evergreen-bg, var(--color-secondary-subtle));
+}

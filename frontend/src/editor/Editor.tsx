@@ -79,6 +79,7 @@ import { markNoteBodyVisible } from '../lib/ipcTiming';
 import { SECONDARY_LOAD_PRIORITY, useDeferredNoteSecondaryLoads } from './useDeferredNoteSecondaryLoads';
 import { useLazyNoteTitles } from './useLazyNoteTitles';
 import { recordNoteSavedWhileListHeld } from '../lib/heldListViewStore';
+import { useRecordNoteOpen } from '../lib/useRecordNoteOpen';
 import {
   bookOrderIsFresh, neighborsInBookOrder, noteStructureMayHaveChanged, recordSavedNoteInBookOrder,
   refreshBookOrder, useBookOrderStore,
@@ -317,9 +318,14 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
   }, [applyCurrentBody, applyRawText, noteId, noticeIfBodyRecoveredFromStaleCopy, recordCellsLoaded,
     showTableCellsFromDisk, showTableCellsLoadFailure]);
 
+  // The one place a newly opened note finishes loading (a reload after an external change goes
+  // through reloadFromDisk instead), so every open route is counted here.
+  const recordNoteOpen = useRecordNoteOpen();
   useEffect(() => {
-    loadNoteIntoEditor(initialMode).catch((e) => setError(String(e)));
-  }, [initialMode, loadNoteIntoEditor]);
+    loadNoteIntoEditor(initialMode)
+      .then((loaded) => { if (loaded) recordNoteOpen(noteId); })
+      .catch((e) => setError(String(e)));
+  }, [initialMode, loadNoteIntoEditor, noteId, recordNoteOpen]);
 
   const pinLockUnlocked = usePinLockStore((s) => s.status?.unlocked ?? false);
 

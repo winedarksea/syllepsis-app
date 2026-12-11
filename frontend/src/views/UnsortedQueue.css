@@ -79,6 +79,14 @@
   min-inline-size: 0;
 }
 
+.uq-row-badges {
+  display: inline-flex;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+  gap: var(--sp-1);
+  align-self: center;
+}
+
 .uq-row-title,
 .uq-row-preview {
   display: -webkit-box;

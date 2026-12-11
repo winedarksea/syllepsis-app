@@ -21,10 +21,13 @@ const READ_ONLY_COMMANDS: ReadonlySet<string> = new Set([
   // external-change event.
   'note_editing_finished',
   'note_embedding_details', 'note_load_issues', 'note_neighbors', 'note_sync_activity',
-  'note_unlock_effective_at', 'operational_activity_summary', 'overlap_candidates',
+  'note_unlock_effective_at', 'notebox_badges', 'operational_activity_summary', 'overlap_candidates',
   'pending_mass_deletion_refusals', 'placement_suggestions', 'platform_books_folder',
   'policy_overview', 'prepare_merge', 'preview_pack', 'preview_plugin_import', 'preview_text_import',
   'read_drawing_svg', 'read_pack_manifest', 'read_table_data', 'read_text_import_file',
+  // Writes only the device-local open history (app data dir), never the book; counting it would
+  // make every note open refetch the held list views.
+  'record_note_open',
   'related_notes', 'render_note_markdown', 'resolve_note_link', 'run_render_plugin', 'search',
   'search_across_books', 'search_api_status', 'sidebar_summary', 'suggest_text_import_categories',
   'test_cloud_llm_provider_connection', 'unsorted_notes', 'world_backdrop', 'world_deletion_impact',
