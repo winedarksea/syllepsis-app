@@ -16,6 +16,7 @@ use syllepsis_core::config::PluginSandboxConfig;
 use syllepsis_core::plugin::PluginHost;
 use syllepsis_core::plugin::PluginRegistry;
 
+#[cfg(not(target_os = "android"))]
 use crate::book_lock::lock_book;
 use crate::commands::text_import::PickedFileAllowlist;
 use crate::state::AppState;

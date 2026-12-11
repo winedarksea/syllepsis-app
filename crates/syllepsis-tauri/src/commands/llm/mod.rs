@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, State};
 
 use syllepsis_core::app::llm::{self as app, LlmRouteStatus};
 use syllepsis_core::config::ModelRef;
@@ -26,7 +26,7 @@ use syllepsis_core::storage::Book;
 
 use crate::book_lock::{lock_book, with_book};
 use crate::commands::cloud_llm::cloud_provider_is_configured;
-use crate::state::{models_root_from_app_data, AppState, CacheScope};
+use crate::state::AppState;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
@@ -229,6 +229,8 @@ fn download_builtin_model_blocking(
     app: &AppHandle,
     model_id: String,
 ) -> Result<ModelDownloadReport, String> {
+    use crate::state::{models_root_from_app_data, CacheScope};
+    use tauri::Manager;
     let state = app.state::<AppState>();
     // Before any I/O, including resolving the cache directory.
     let manifest = builtin_manifest_fitting_device(&model_id, onnx::total_physical_memory_mb())?;
