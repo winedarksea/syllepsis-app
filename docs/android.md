@@ -160,12 +160,17 @@ and run `cargo test --test android_manifest_backup`, which guards the manifest e
     `src/main/assets/plugins` before each `rustBuild*` task. The Tauri CLI copies bundled
     resources there and never removes plugins that were deleted from `plugins/dist`.
 12. **`res/mipmap-anydpi-v26/ic_launcher.xml` — `<monochrome>` layer** pointing at
-    `@mipmap/ic_launcher_foreground` for Android 13+ themed icons.
+    `@mipmap/ic_launcher_monochrome` (bee silhouette, see item 15) for Android 13+ themed icons.
 13. **`res/mipmap-hdpi/ic_launcher.png` and `ic_launcher_round.png` — 72 px.** `cargo tauri icon`
     emits 49 px for hdpi, which is below the 72 px density bucket. Regenerate with
     `sips -z 72 72 crates/syllepsis-tauri/icons/icon.png`.
 14. **`res/drawable-v24/ic_launcher_foreground.xml` — deleted.** It is the Android Studio template
     robot vector, unused now that the adaptive icon references the mipmap PNG.
+15. **`res/mipmap-*/ic_launcher_foreground.png` — art shrunk to 78% of the canvas** with the
+    badge's outer rings painted cream, and **`res/values/ic_launcher_background.xml` — `#FFFAF1`**
+    (the badge cream). At full size the launcher mask clipped the wing tips. The same script writes
+    `res/mipmap-*/ic_launcher_monochrome.png`, the bee keyed out of the cream. Regenerate with
+    `python3 scripts/android-launcher-icon.py` (needs Pillow + numpy).
 
 `cargo tauri icon` also rewrites the desktop and iOS icons under `icons/`. Those are not part of
 this list; revert them with `git checkout -- crates/syllepsis-tauri/icons` after regenerating.
