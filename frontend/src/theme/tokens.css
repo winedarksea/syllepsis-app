@@ -57,7 +57,7 @@
   --sidebar-width: 220px;
 
   /* Stacking for floating chrome that must stay *under* modal dialogs. Ladder: content popovers
-     20–30, LLM progress 95–100, the mobile drawer 160–170, every modal (components/Dialog) 400,
+     20–30, LLM job tray and history 88–90, the mobile drawer 160–170, every modal (components/Dialog) 400,
      confirm 500, toasts 600, PIN/mass-deletion modals 1000. Modals share one layer, so one opened
      from another stacks by DOM order (portaled later = on top). The phone menu toggle and the LLM
      job tray used to sit above every dialog, so they floated over the modal a user was reading. */

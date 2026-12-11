@@ -148,6 +148,9 @@ function MassDeletionPrompt({ pending }: { pending: PendingMassDeletionRefusal }
     <Dialog
       open
       onClose={close}
+      // The refusal needs an explicit answer: no stray backdrop tap, and no closing mid-answer.
+      dismissible={!busy}
+      closeOnBackdropClick={false}
       role="alertdialog"
       title={`Confirm deleting ${countLabel}`}
       ariaDescribedBy={summaryId}

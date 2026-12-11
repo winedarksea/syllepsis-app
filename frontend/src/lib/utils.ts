@@ -29,7 +29,7 @@ function firstNonEmptyLineIndex(lines: string[]): number {
 }
 
 // Lines that carry no prose in a preview: code fences, horizontal rules, table separator rows.
-const STRUCTURAL_MARKDOWN_LINE = /^\s*(```|~~~|([-*_]\s*){3,}$|\|?\s*:?-{3,})/;
+const STRUCTURAL_MARKDOWN_LINE = /^\s*(```|~~~|([-*_]\s*){3,}$|\|?[\s:|-]*-{3,}[\s:|-]*$)/;
 
 /** Plain text of one markdown line: block markers, emphasis, code ticks and link syntax removed. */
 export function stripMarkdownLine(line: string): string {
@@ -49,8 +49,18 @@ export function stripMarkdownLine(line: string): string {
     .trim();
 }
 
+/** Stops once the preview cap is reached: rows render this for every note in a list. */
 function plainTextOfLines(lines: string[]): string {
-  return lines.map(stripMarkdownLine).filter(Boolean).join(' ');
+  const pieces: string[] = [];
+  let collectedCharacters = 0;
+  for (const line of lines) {
+    if (collectedCharacters > PREVIEW_TEXT_MAX_CHARS) break;
+    const stripped = stripMarkdownLine(line);
+    if (!stripped) continue;
+    pieces.push(stripped);
+    collectedCharacters += stripped.length + 1;
+  }
+  return pieces.join(' ');
 }
 
 /** Markdown text flattened to one bounded plain-text line, for previews of excerpts. */

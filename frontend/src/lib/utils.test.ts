@@ -20,6 +20,9 @@ describe('stripMarkdownLine', () => {
     ['```ts', ''],
     ['---', ''],
     ['|---|---|', ''],
+    ['| :--- | ---: |', ''],
+    // Prose that merely starts with dashes is not a rule.
+    ['--- Meeting notes', '--- Meeting notes'],
   ])('%s → %s', (line, expected) => {
     expect(stripMarkdownLine(line)).toBe(expected);
   });
@@ -32,6 +35,13 @@ describe('displayTitle', () => {
 });
 
 describe('derivePreviewText', () => {
+  it('stops reading a long body once the preview is full', () => {
+    const longBody = Array.from({ length: 5000 }, (_, index) => `line ${index}`).join('\n');
+    const preview = derivePreviewText('Title', '', longBody) ?? '';
+    expect(preview.startsWith('line 0 line 1')).toBe(true);
+    expect(preview.length).toBeLessThanOrEqual(281);
+  });
+
   it('uses the summary when the note has a title', () => {
     expect(derivePreviewText('Title', 'A summary', 'Body text')).toBe('A summary');
   });

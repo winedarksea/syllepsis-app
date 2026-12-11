@@ -204,7 +204,8 @@ export function LlmToolsMenu({ noteId, open, onClose, returnFocus, onQueued }: P
   // Closing never cancels a queued job, but mid-enqueue the dialog stays up so the outcome (or
   // its error) is seen. Typed style notes are the only input worth asking about.
   const closeUnlessStyleNotesTyped = useDiscardGuardedClose({
-    hasUnsavedInput: supportsStyleOptions && overrideNotes.trim() !== '',
+    // Not gated on the current task: notes typed under a style task survive a switch to another.
+    hasUnsavedInput: overrideNotes.trim() !== '',
     onClose,
     discardMessage: DISCARD_STYLE_NOTES_MESSAGE,
   });
