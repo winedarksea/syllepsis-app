@@ -7,6 +7,7 @@ import './index.css'
 // specialise them with equal-specificity selectors.
 import './styles/buttons.css'
 import './styles/list-row.css'
+import './styles/prose.css'
 import App from './App.tsx'
 
 createRoot(document.getElementById('root')!).render(

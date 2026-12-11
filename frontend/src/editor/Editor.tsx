@@ -205,9 +205,8 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
   const [proposalDraftDirty, setProposalDraftDirty] = useState(false);
   const [submittingProposal, setSubmittingProposal] = useState(false);
   const [unlockDelayHours, setUnlockDelayHours] = useState(24);
-  const [relatedNotesCollapsed, setRelatedNotesCollapsed] = useState(() =>
-    typeof window !== 'undefined' && !!window.matchMedia?.('(max-width: 720px)').matches,
-  );
+  // Collapsed to its one-line bar at every width so the note body gets the vertical space.
+  const [relatedNotesCollapsed, setRelatedNotesCollapsed] = useState(true);
 
   // Set when the table's cells could not be read: the grid stays read-only and saves skip the
   // cells, because the first edit to an empty stand-in grid would overwrite the real file.
@@ -1334,6 +1333,13 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
     if (enteringFocusMode) setRelatedNotesCollapsed(true);
   }, [editorFocusMode, setDesktopSidebarCollapsed, setEditorFocusMode, setSidebarOpen]);
 
+  // Focus mode persists across launches but the sidebar collapse does not, so re-apply it when
+  // the editor opens in Focus. Only the desktop sidebar: the phone drawer is already closed
+  // whenever a note opens, and its toggle must keep working.
+  useEffect(() => {
+    if (editorFocusMode) setDesktopSidebarCollapsed(true);
+  }, [editorFocusMode, setDesktopSidebarCollapsed]);
+
   // ── Render ──────────────────────────────────────────────────────────────────
 
   if (!note) {
@@ -1371,9 +1377,15 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
     theme: {
       root: 'lexical-root',
       paragraph: 'lexical-paragraph',
-      heading: { h2: 'lexical-h2', h3: 'lexical-h3' },
+      // Element styling comes from `.prose` on the contentEditable; these classes are hooks only.
+      heading: { h1: 'lexical-h1', h2: 'lexical-h2', h3: 'lexical-h3', h4: 'lexical-h4' },
       quote: 'lexical-quote',
-      list: { ul: 'lexical-list-ul', ol: 'lexical-list-ol', listitem: 'lexical-listitem' },
+      code: 'prose-code-block',
+      list: {
+        ul: 'lexical-list-ul', ol: 'lexical-list-ol', listitem: 'lexical-listitem',
+        // Lexical nests a list inside an extra <li>; without this class that wrapper shows a stray marker.
+        nested: { listitem: 'lexical-nested-listitem' },
+      },
       text: { bold: 'lexical-bold', italic: 'lexical-italic', underline: 'lexical-underline', code: 'lexical-code-inline', strikethrough: 'lexical-strikethrough' },
     },
   };
@@ -1651,7 +1663,7 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
           <div className="editor-read-wrap">
             <MarkdownRenderer
               markdown={bodyForRead}
-              className="editor-read-body"
+              className="editor-read-body prose"
               findPattern={findPattern}
               findMatchIndex={findIndex}
               onRendered={reportBodyRendered}
@@ -1700,7 +1712,7 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
             <AutocompletePlugin categories={pickerCategories} notes={noteTitles} requestNotes={requestNoteTitles} />
             <div className="editor-body-wrap">
               <RichTextPlugin
-                contentEditable={<ContentEditable className="lexical-content-editable" aria-label="Note body" />}
+                contentEditable={<ContentEditable className="lexical-content-editable prose" aria-label="Note body" />}
                 placeholder={<div className="lexical-placeholder">Write the note body here…</div>}
                 ErrorBoundary={({ onError, children }) => {
                   try { return <>{children}</>; }

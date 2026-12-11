@@ -1,0 +1,144 @@
+/* One typeset for note bodies. Book View, Read mode and the Edit (Lexical) surface all add
+   `.prose`; they differ only by overriding the variables below, never by restyling elements.
+   index.css zeroes every margin and padding, so each block element gets its spacing back here
+   (lists in particular need their padding or the markers are clipped).
+
+   Variable API (set on `.prose` or an ancestor that also carries it):
+     --prose-font-body / --prose-font-heading   body and heading families
+     --prose-size / --prose-line-height         body type
+     --prose-h1 … --prose-h4                    in-note heading sizes; h5/h6 use h4
+     --prose-block-gap                          space after paragraphs, lists, quotes, tables, code
+   --prose-measure lives on :root so layout containers (the editor column, the Book View
+   document) can size themselves to it; `ch` resolves in the font of whichever element uses it. */
+
+:root {
+  --prose-measure: 68ch;
+}
+
+.prose {
+  --prose-font-body: var(--font-sans);
+  --prose-font-heading: var(--font-serif);
+  --prose-size: var(--font-size-base);
+  --prose-line-height: var(--line-height-loose);
+  /* Note headings stay below Book View's chapter headings (.bv-h2 20px, .bv-h1 24px) so a
+     heading inside a note never reads as a new chapter. */
+  --prose-h1: 19px;
+  --prose-h2: var(--font-size-lg);
+  --prose-h3: 16px;
+  --prose-h4: var(--prose-size);
+  --prose-block-gap: var(--sp-4);
+  --prose-heading-gap-above: var(--sp-6);
+  --prose-heading-gap-below: var(--sp-2);
+  --prose-list-indent: 1.5em;
+  --prose-quote-rule-width: 3px;
+
+  font-family: var(--prose-font-body);
+  font-size: var(--prose-size);
+  line-height: var(--prose-line-height);
+  color: var(--color-text);
+}
+
+.prose :is(p, ul, ol, blockquote, pre, .prose-code-block, table, hr) {
+  margin: 0 0 var(--prose-block-gap);
+}
+
+.prose > :first-child { margin-top: 0; }
+.prose > :last-child { margin-bottom: 0; }
+
+.prose :is(h1, h2, h3, h4, h5, h6) {
+  margin: var(--prose-heading-gap-above) 0 var(--prose-heading-gap-below);
+  font-family: var(--prose-font-heading);
+  font-weight: 600;
+  line-height: var(--line-height-tight);
+  color: var(--color-heading);
+}
+
+.prose h1 { font-size: var(--prose-h1); }
+.prose h2 { font-size: var(--prose-h2); }
+.prose h3 { font-size: var(--prose-h3); }
+.prose :is(h4, h5, h6) { font-size: var(--prose-h4); }
+
+.prose ul { list-style: disc; }
+.prose ol { list-style: decimal; }
+.prose :is(ul, ol) { padding-left: var(--prose-list-indent); }
+.prose ul ul { list-style: circle; }
+.prose li { margin-bottom: var(--sp-1); }
+.prose li > :is(ul, ol) { margin: var(--sp-1) 0 0; }
+.prose li > p { margin-bottom: var(--sp-1); }
+/* Task items: the checkbox is the marker, so a bullet beside it would be noise. */
+.prose li:has(> input[type='checkbox']) { list-style: none; }
+.prose li > input[type='checkbox'] { margin-right: var(--sp-2); }
+
+.prose blockquote {
+  padding-left: var(--sp-4);
+  border-left: var(--prose-quote-rule-width) solid var(--color-border);
+  font-style: italic;
+  color: var(--color-text-secondary);
+}
+
+/* Tables scroll inside their own box: a wide table on a phone must not widen the page. */
+.prose table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  border-collapse: collapse;
+}
+
+.prose :is(th, td) {
+  padding: var(--sp-1) var(--sp-2);
+  border: 1px solid var(--color-border);
+  text-align: left;
+  vertical-align: top;
+  /* The note body wraps `anywhere` so long URLs fit; cells must not, or a narrow column splits
+     ordinary words mid-word. The table scrolls instead. */
+  overflow-wrap: normal;
+}
+
+.prose th {
+  font-weight: 600;
+  background: var(--color-surface);
+}
+
+.prose :not(pre) > code:not(.prose-code-block) {
+  padding: 1px var(--sp-1);
+  border-radius: var(--radius-sm);
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+  background: var(--color-surface-raised);
+}
+
+/* .prose-code-block: Lexical renders a code block as a bare <code>, not <pre>. */
+.prose :is(pre, .prose-code-block) {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  padding: var(--sp-3) var(--sp-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-base);
+  white-space: pre;
+  color: var(--color-text);
+  background: var(--color-surface-raised);
+}
+
+.prose pre code {
+  font: inherit;
+  white-space: inherit;
+}
+
+.prose hr {
+  border: none;
+  border-top: 1px solid var(--color-border);
+}
+
+.prose img {
+  max-width: 100%;
+  height: auto;
+}
+
+.prose a {
+  color: var(--color-accent);
+  text-decoration: underline;
+}

@@ -92,7 +92,9 @@ vi.mock('../components/RelatedCarousel', () => ({
 vi.mock('./OverlapBanner', () => ({ OverlapBanner: () => null }));
 
 vi.mock('../components/MarkdownRenderer', () => ({
-  MarkdownRenderer: ({ markdown }: { markdown: string }) => <div>{markdown}</div>,
+  MarkdownRenderer: ({ markdown, className }: { markdown: string; className?: string }) => (
+    <div data-testid="rendered-markdown" className={className}>{markdown}</div>
+  ),
 }));
 
 describe('Editor locked-note drafts', () => {
@@ -292,6 +294,17 @@ describe('Editor save flushes the pending body', () => {
     }
   });
 
+  it('typesets the edit surface and the read body with the shared prose stylesheet', async () => {
+    const lexicalEditor = await renderEditModeAtBaseline();
+    expect(lexicalEditor.getRootElement()?.classList.contains('prose')).toBe(true);
+
+    cleanup();
+    render(<Editor noteId={unlockedNote().id} initialMode="read" />);
+    const readBody = await screen.findByTestId('rendered-markdown');
+    expect(readBody.classList.contains('editor-read-body')).toBe(true);
+    expect(readBody.classList.contains('prose')).toBe(true);
+  });
+
   it('saves on an explicit save after a title-only edit', async () => {
     const lexicalEditor = await renderEditModeAtBaseline();
 
@@ -331,7 +344,10 @@ describe('Editor focus mode layout controls', () => {
   it('collapses related notes and both sidebar modes when entering focus mode', async () => {
     render(<Editor noteId={unlockedNote().id} initialMode="read" />);
 
-    expect((await screen.findByTestId('related-carousel')).textContent).toBe('related open');
+    const relatedCarousel = await screen.findByTestId('related-carousel');
+    expect(relatedCarousel.textContent).toBe('related collapsed');
+    fireEvent.click(relatedCarousel);
+    expect(screen.getByTestId('related-carousel').textContent).toBe('related open');
 
     fireEvent.click(screen.getByTitle('Focus mode'));
 
@@ -344,9 +360,7 @@ describe('Editor focus mode layout controls', () => {
   it('expands the desktop sidebar on exit without reopening mobile sidebar or changing related notes', async () => {
     render(<Editor noteId={unlockedNote().id} initialMode="read" />);
 
-    const relatedCarousel = await screen.findByTestId('related-carousel');
-    fireEvent.click(relatedCarousel);
-    expect(screen.getByTestId('related-carousel').textContent).toBe('related collapsed');
+    expect((await screen.findByTestId('related-carousel')).textContent).toBe('related collapsed');
 
     fireEvent.click(screen.getByTitle('Focus mode'));
     expect(screen.getByTestId('related-carousel').textContent).toBe('related collapsed');
@@ -357,6 +371,14 @@ describe('Editor focus mode layout controls', () => {
     expect(useStore.getState().desktopSidebarCollapsed).toBe(false);
     expect(useStore.getState().sidebarOpen).toBe(false);
     expect(screen.getByTestId('related-carousel').textContent).toBe('related collapsed');
+  });
+
+  it('collapses the desktop sidebar when the editor opens in a persisted focus mode', async () => {
+    useStore.setState({ editorFocusMode: true, sidebarOpen: false });
+    render(<Editor noteId={unlockedNote().id} initialMode="read" />);
+
+    await screen.findByTitle('Exit focus mode');
+    expect(useStore.getState().desktopSidebarCollapsed).toBe(true);
   });
 
   it('replaces the compact More button with Exit focus mode', async () => {
