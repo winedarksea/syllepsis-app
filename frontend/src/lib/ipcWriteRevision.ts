@@ -11,7 +11,7 @@ const READ_ONLY_COMMANDS: ReadonlySet<string> = new Set([
   'check_text_import_duplicates', 'chunk_text_import_for_llm', 'cloud_llm_provider_descriptors',
   'cloud_sync_provider_descriptors', 'cloud_sync_provider_statuses', 'duplicate_review_queue',
   'embedding_diagnostics', 'export_html', 'export_logs', 'export_markdown_to_file', 'export_pack',
-  'get_book_config', 'get_build_info', 'get_import_llm_job', 'get_local_ai_device_policy',
+  'get_book_config', 'get_book_cover', 'get_build_info', 'get_import_llm_job', 'get_local_ai_device_policy',
   'get_merge_unify_job', 'get_note', 'get_pin_lock_status', 'git_status', 'graph_analysis',
   'list_all_llm_jobs', 'list_cloud_books', 'list_cloud_llm_provider_models', 'list_commentary',
   'list_llm_jobs', 'list_note_titles', 'list_notes', 'list_plugins', 'list_style_cards',

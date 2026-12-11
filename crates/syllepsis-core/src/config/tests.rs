@@ -132,6 +132,16 @@ mod llm_prompt_override_tests {
     }
 
     #[test]
+    fn null_overrides_mean_no_override_not_the_literal_text() {
+        let config: LlmConfig =
+            serde_yaml::from_str("prompt_overrides:\n  summarize: ~\n  grammar: null\n").unwrap();
+        assert_eq!(config.prompt_override(LlmTask::Summarize), None);
+        assert_eq!(config.prompt_override(LlmTask::Grammar), None);
+        let config: LlmConfig = serde_yaml::from_str("prompt_overrides: null\n").unwrap();
+        assert!(config.prompt_overrides.is_empty());
+    }
+
+    #[test]
     fn an_unknown_task_key_is_dropped_without_failing_the_config() {
         let yaml = "prompt_overrides:\n  summarize: Be brief.\n  task_from_a_newer_app: Hi.\n";
         let config: LlmConfig = serde_yaml::from_str(yaml).unwrap();

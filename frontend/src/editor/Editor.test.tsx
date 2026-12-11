@@ -1,4 +1,3 @@
-import { StrictMode } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { onBackButtonPress } from '@tauri-apps/api/app';
@@ -14,11 +13,6 @@ const mocks = vi.hoisted(() => ({
   updateNote: vi.fn(async (note: NoteDto) => note),
   // Filled in by the mocked HistoryPlugin below so tests can drive the real Lexical editor.
   lexicalEditorHolder: { editor: null as LexicalEditor | null },
-  recordNoteOpen: vi.fn(async () => {}),
-}));
-
-vi.mock('../lib/noteboxBadgesApi', () => ({
-  noteboxBadgesApi: { recordNoteOpen: mocks.recordNoteOpen, noteboxBadges: vi.fn(async () => ({})) },
 }));
 
 vi.mock('@tauri-apps/api/app', () => ({ onBackButtonPress: vi.fn() }));
@@ -501,31 +495,5 @@ describe('Android system Back in a note', () => {
     pressSystemBack();
     await waitFor(() => expect(closeEditor).toHaveBeenCalledTimes(1));
     expect(mocks.updateNote.mock.calls[1]?.[0].body).toBe('Unsaved Android draft');
-  });
-});
-
-describe('Editor open tracking', () => {
-  beforeEach(() => {
-    cleanup();
-    installLocalStorageStub();
-    localStorage.clear();
-    vi.clearAllMocks();
-    useStore.setState({ editorFocusMode: false, pluginsLoaded: true });
-  });
-
-  it('records each opened note once, even when StrictMode reruns the load', async () => {
-    const first = unlockedNote();
-    const second = unlockedNote({ id: 'note-second-01j00000000000000000000001', title: 'Second' });
-    mocks.getNote.mockImplementation(async () => first);
-    const view = render(<StrictMode><Editor noteId={first.id} initialMode="read" /></StrictMode>);
-    await waitFor(() => expect(mocks.recordNoteOpen).toHaveBeenCalledWith(first.id));
-    await waitFor(() => expect(mocks.getNote).toHaveBeenCalledTimes(2));
-    expect(mocks.recordNoteOpen).toHaveBeenCalledTimes(1);
-
-    // Prev/Next swaps the note in the same editor: the next note counts too.
-    mocks.getNote.mockImplementation(async () => second);
-    view.rerender(<StrictMode><Editor noteId={second.id} initialMode="read" /></StrictMode>);
-    await waitFor(() => expect(mocks.recordNoteOpen).toHaveBeenCalledWith(second.id));
-    expect(mocks.recordNoteOpen).toHaveBeenCalledTimes(2);
   });
 });

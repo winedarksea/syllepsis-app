@@ -77,12 +77,17 @@ fn deserialize_prompt_overrides_skipping_unknown_tasks<'de, D>(
 where
     D: serde::Deserializer<'de>,
 {
-    let raw_overrides = BTreeMap::<String, String>::deserialize(deserializer)?;
+    // Option at both levels: serde_yaml hands `~`/`null` to a String as the literal text, which
+    // would then replace the whole system prompt. A null map or entry means "no override".
+    let raw_overrides =
+        Option::<BTreeMap<String, Option<String>>>::deserialize(deserializer)?.unwrap_or_default();
     let mut overrides = BTreeMap::new();
     for (task_name, prompt) in raw_overrides {
         match llm_task_named(&task_name) {
             Some(task) => {
-                overrides.insert(task, prompt);
+                if let Some(prompt) = prompt {
+                    overrides.insert(task, prompt);
+                }
             }
             None => tracing::warn!(
                 task = %task_name,
