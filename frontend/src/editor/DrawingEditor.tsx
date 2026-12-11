@@ -22,6 +22,9 @@ import type { NonDeletedExcalidrawElement, ExcalidrawElement } from '@excalidraw
 import { api } from '../lib/api';
 import { useStore } from '../lib/store';
 import type { NoteDto } from '../types';
+import { Dialog } from '../components/Dialog';
+
+const NOTE_PICKER_RESULT_LIMIT = 40;
 
 interface Props {
   note: NoteDto;
@@ -539,47 +542,44 @@ function NotePicker({
     mode === 'tag'
       ? 'Link the selected element(s) to a note'
       : 'Add a link to a note';
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState('');
   const filtered = notes.filter((n) => {
     const q = query.trim().toLowerCase();
     return !q || n.title.toLowerCase().includes(q) || n.id.toLowerCase().includes(q);
   });
 
+  // Only a search box lives here (the drawing is in the note and autosaves), so every cancel
+  // path closes at once.
   return (
-    <div className="editor-dialog-backdrop" role="presentation" onClick={onClose}>
-      <div
-        className="editor-dialog"
-        role="dialog"
-        aria-modal="true"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="editor-dialog-header">
-          <h3>{heading}</h3>
-          <button onClick={onClose} aria-label="Close">✕</button>
-        </div>
-        <div className="editor-dialog-body">
-          <input
-            className="editor-dialog-search"
-            autoFocus
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search notes…"
-          />
-          <div className="editor-merge-list">
-            {filtered.slice(0, 40).map((n) => (
-              <button
-                key={n.id}
-                className="editor-merge-row"
-                style={{ display: 'block', width: '100%', textAlign: 'left' }}
-                onClick={() => onSelect(n)}
-              >
-                <strong>{n.title || n.id}</strong>
-                {n.summary && <small style={{ display: 'block' }}>{n.summary}</small>}
-              </button>
-            ))}
-          </div>
-        </div>
+    <Dialog
+      open
+      onClose={onClose}
+      title={heading}
+      size="lg"
+      initialFocusRef={searchInputRef}
+      actions={<button className="btn" onClick={onClose}>Cancel</button>}
+    >
+      <input
+        ref={searchInputRef}
+        className="editor-dialog-search"
+        aria-label="Search notes"
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+        placeholder="Search notes…"
+      />
+      <div className="editor-merge-list">
+        {filtered.slice(0, NOTE_PICKER_RESULT_LIMIT).map((n) => (
+          <button
+            key={n.id}
+            className="editor-merge-row drawing-note-picker-row"
+            onClick={() => onSelect(n)}
+          >
+            <strong>{n.title || n.id}</strong>
+            {n.summary && <small>{n.summary}</small>}
+          </button>
+        ))}
       </div>
-    </div>
+    </Dialog>
   );
 }

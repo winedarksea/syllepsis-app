@@ -243,7 +243,7 @@ describe('MergePreviewDialog', () => {
   it('is a real modal: background inert, Escape asks before discarding edits', async () => {
     const { onClose } = renderPreview();
     fireEvent.change(await bodyEditor(), { target: { value: 'edited' } });
-    const dialog = screen.getByRole('dialog', { name: 'Merge preview' });
+    const dialog = screen.getByRole('dialog', { name: 'Review merge' });
     const background = [...document.body.children].filter((child) => !child.contains(dialog));
     expect(background.length).toBeGreaterThan(0);
     for (const element of background) expect(element.hasAttribute('inert')).toBe(true);

@@ -5,11 +5,9 @@
 // edits asks first.
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { createPortal } from 'react-dom';
-import { Icon } from '../../components/Icon';
-import { useModalDialog } from '../../components/useModalDialog';
+import { Dialog } from '../../components/Dialog';
+import { useDiscardGuardedClose } from '../../components/useDiscardGuardedClose';
 import { api } from '../../lib/api';
-import { requestConfirmation } from '../../lib/confirmDialogStore';
 import { mergeNoteLabel } from '../../editor/mergeCandidateRanking';
 import type { MergeDraft, MergeNotesRequest, MergeNotesResult, NoteDto } from '../../types';
 import {
@@ -86,7 +84,6 @@ export function MergePreviewDialog({
   const [followThroughWarnings, setFollowThroughWarnings] = useState<string[]>([]);
   const savePendingMergePreview = useMergePreviewDraftStore((state) => state.savePendingMergePreview);
   const clearPendingMergePreview = useMergePreviewDraftStore((state) => state.clearPendingMergePreview);
-  const dialogRef = useRef<HTMLDivElement>(null);
   const mountedRef = useRef(true);
   useEffect(() => {
     mountedRef.current = true;
@@ -214,127 +211,116 @@ export function MergePreviewDialog({
   };
 
   const busy = phase === 'loading' || phase === 'committing';
-  // Closing is refused only mid-commit (its result must be shown); a late prepare result after a
-  // close is ignored.
-  const requestClose = useCallback(async () => {
-    if (phase === 'committing') return;
-    const hasEdits = phase === 'editing' && draft && edited && hasEditsBeyondDraft(draft, edited);
-    if (hasEdits) {
-      const confirmed = await requestConfirmation({ message: DISCARD_MERGE_EDITS_MESSAGE, confirmLabel: 'Discard', destructive: true });
-      if (!confirmed) return;
-    }
-    clearPendingMergePreview(request.target_note_id);
-    onClose();
-  }, [clearPendingMergePreview, draft, edited, onClose, phase, request.target_note_id]);
-  useModalDialog(dialogRef, requestClose);
+  const hasUnsavedEdits = phase === 'editing' && draft !== null && edited !== null && hasEditsBeyondDraft(draft, edited);
+  // A late prepare result after a close is ignored, so closing while loading is fine.
+  const requestClose = useDiscardGuardedClose({
+    hasUnsavedInput: hasUnsavedEdits,
+    onClose: () => {
+      clearPendingMergePreview(request.target_note_id);
+      onClose();
+    },
+    discardMessage: DISCARD_MERGE_EDITS_MESSAGE,
+  });
+  const committing = phase === 'committing';
 
-  return createPortal(
-    // No backdrop-click close: a stray click must not throw away an edited merge.
-    <div className="editor-dialog-backdrop" role="presentation">
-      <div
-        ref={dialogRef}
-        className="editor-dialog merge-preview-dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-label="Merge preview"
-        tabIndex={-1}
-      >
-        <div className="editor-dialog-header">
-          <h3>{phase === 'committed_with_warnings' ? 'Merged, with warnings' : 'Review merge'}</h3>
-          <button onClick={requestClose} aria-label="Close" disabled={phase === 'committing'}><Icon name="close" size={16} /></button>
-        </div>
-        <div className="editor-dialog-body">
-          {phase === 'loading' && <p className="merge-preview-muted">Preparing the merge…</p>}
-          {phase === 'committed_with_warnings' && (
-            <ul className="merge-preview-warnings" role="list" aria-label="Follow-through warnings">
-              {followThroughWarnings.map((warning) => <li key={warning}>{warning}</li>)}
-            </ul>
+  return (
+    <Dialog
+      open
+      onClose={phase === 'committed_with_warnings' ? onClose : requestClose}
+      // Mid-commit the result must be shown. No backdrop-click close: a stray click must not
+      // throw away an edited merge.
+      dismissible={!committing}
+      closeOnBackdropClick={false}
+      title={phase === 'committed_with_warnings' ? 'Merged, with warnings' : 'Review merge'}
+      size="lg"
+      className="merge-preview-dialog"
+      actions={phase === 'committed_with_warnings' ? (
+        <button className="btn btn--primary" onClick={onClose}>Close</button>
+      ) : (
+        <>
+          <button className="btn" onClick={requestClose} disabled={committing}>Cancel</button>
+          {canReprepare && (
+            <button className="btn" onClick={() => void reprepare()} disabled={busy}>
+              Re-prepare
+            </button>
           )}
-          {(phase === 'editing' || phase === 'committing') && draft && edited && (
-            <>
-              <div className="editor-dialog-target">
-                Into: <strong>{noteLabel(draft.target_note_id)}</strong>
-              </div>
-              {restoredPending && !conflictNotice && (
-                <p className="merge-preview-muted" role="status">Restored your unfinished merge edits.</p>
-              )}
-              {conflictNotice && (
-                <MergeConflictSection
-                  notice={conflictNotice}
-                  noteLabel={noteLabel}
-                  unconfirmedFields={unconfirmedFields}
-                  onKeepMine={(field) => setUnconfirmedFields((current) => current.filter((pending) => pending !== field))}
-                />
-              )}
-              <label className="merge-preview-field">
-                Title
-                <input
-                  aria-label="Merged title"
-                  value={edited.title}
-                  onChange={(event) => updateField('title', event.target.value)}
-                  disabled={busy}
-                />
-              </label>
-              <label className="merge-preview-field">
-                Summary
-                <input
-                  aria-label="Merged summary"
-                  value={edited.summary}
-                  onChange={(event) => updateField('summary', event.target.value)}
-                  disabled={busy}
-                />
-              </label>
-              <div className="merge-preview-field">
-                <div className="merge-preview-body-header">
-                  <span>Body</span>
-                  {renderBodyActions?.({
-                    draft,
-                    editedBody: edited.body,
-                    replaceEditedBody: (body) => updateField('body', body),
-                    busy,
-                  })}
-                </div>
-                <textarea
-                  aria-label="Merged body"
-                  value={edited.body}
-                  rows={MERGED_BODY_EDITOR_ROWS}
-                  onChange={(event) => updateField('body', event.target.value)}
-                  disabled={busy}
-                />
-              </div>
-              <MergePrivacySection draft={draft} />
-              <MergeTrashedSourcesSection draft={draft} noteLabel={noteLabel} />
-              <MergeRepointsSection draft={draft} noteLabel={noteLabel} />
-            </>
+          <button
+            className="btn btn--primary"
+            disabled={busy || !draft || !edited || unconfirmedFields.length > 0}
+            onClick={() => void commit()}
+          >
+            {committing ? 'Merging…' : 'Commit merge'}
+          </button>
+        </>
+      )}
+    >
+      {phase === 'loading' && <p className="merge-preview-muted">Preparing the merge…</p>}
+      {phase === 'committed_with_warnings' && (
+        <ul className="merge-preview-warnings" role="list" aria-label="Follow-through warnings">
+          {followThroughWarnings.map((warning) => <li key={warning}>{warning}</li>)}
+        </ul>
+      )}
+      {(phase === 'editing' || phase === 'committing') && draft && edited && (
+        <>
+          <div className="editor-dialog-target">
+            Into: <strong>{noteLabel(draft.target_note_id)}</strong>
+          </div>
+          {restoredPending && !conflictNotice && (
+            <p className="merge-preview-muted" role="status">Restored your unfinished merge edits.</p>
           )}
-          {errorMessage && <div className="editor-dialog-error" role="alert">{errorMessage}</div>}
-          {unconfirmedFields.length > 0 && (
-            <p className="merge-preview-muted">Choose “Keep my …” for each changed field above before committing.</p>
+          {conflictNotice && (
+            <MergeConflictSection
+              notice={conflictNotice}
+              noteLabel={noteLabel}
+              unconfirmedFields={unconfirmedFields}
+              onKeepMine={(field) => setUnconfirmedFields((current) => current.filter((pending) => pending !== field))}
+            />
           )}
-        </div>
-        <div className="editor-dialog-actions">
-          {phase === 'committed_with_warnings' ? (
-            <button className="picker-btn picker-btn-primary" onClick={onClose}>Close</button>
-          ) : (
-            <>
-              <button className="picker-btn picker-btn-secondary" onClick={requestClose} disabled={phase === 'committing'}>Cancel</button>
-              {canReprepare && (
-                <button className="picker-btn picker-btn-secondary" onClick={() => void reprepare()} disabled={busy}>
-                  Re-prepare
-                </button>
-              )}
-              <button
-                className="picker-btn picker-btn-primary"
-                disabled={busy || !draft || !edited || unconfirmedFields.length > 0}
-                onClick={() => void commit()}
-              >
-                {phase === 'committing' ? 'Merging…' : 'Commit merge'}
-              </button>
-            </>
-          )}
-        </div>
-      </div>
-    </div>,
-    document.body,
+          <label className="merge-preview-field">
+            Title
+            <input
+              aria-label="Merged title"
+              value={edited.title}
+              onChange={(event) => updateField('title', event.target.value)}
+              disabled={busy}
+            />
+          </label>
+          <label className="merge-preview-field">
+            Summary
+            <input
+              aria-label="Merged summary"
+              value={edited.summary}
+              onChange={(event) => updateField('summary', event.target.value)}
+              disabled={busy}
+            />
+          </label>
+          <div className="merge-preview-field">
+            <div className="merge-preview-body-header">
+              <span>Body</span>
+              {renderBodyActions?.({
+                draft,
+                editedBody: edited.body,
+                replaceEditedBody: (body) => updateField('body', body),
+                busy,
+              })}
+            </div>
+            <textarea
+              aria-label="Merged body"
+              value={edited.body}
+              rows={MERGED_BODY_EDITOR_ROWS}
+              onChange={(event) => updateField('body', event.target.value)}
+              disabled={busy}
+            />
+          </div>
+          <MergePrivacySection draft={draft} />
+          <MergeTrashedSourcesSection draft={draft} noteLabel={noteLabel} />
+          <MergeRepointsSection draft={draft} noteLabel={noteLabel} />
+        </>
+      )}
+      {errorMessage && <div className="editor-dialog-error" role="alert">{errorMessage}</div>}
+      {unconfirmedFields.length > 0 && (
+        <p className="merge-preview-muted">Choose “Keep my …” for each changed field above before committing.</p>
+      )}
+    </Dialog>
   );
 }

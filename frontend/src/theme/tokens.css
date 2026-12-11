@@ -56,10 +56,11 @@
   /* Sidebar width */
   --sidebar-width: 220px;
 
-  /* Stacking for floating chrome that must stay *under* modal dialogs. Existing ladder: content
-     popovers 20–30, view dialogs 30–35, LLM progress/modal 95–100, editor dialogs 120, the
-     mobile drawer 160–170, PIN/mass-deletion modals 1000. The phone menu toggle and the LLM job
-     tray used to sit above every dialog, so they floated over the modal a user was reading. */
+  /* Stacking for floating chrome that must stay *under* modal dialogs. Ladder: content popovers
+     20–30, LLM progress 95–100, the mobile drawer 160–170, every modal (components/Dialog) 400,
+     confirm 500, toasts 600, PIN/mass-deletion modals 1000. Modals share one layer, so one opened
+     from another stacks by DOM order (portaled later = on top). The phone menu toggle and the LLM
+     job tray used to sit above every dialog, so they floated over the modal a user was reading. */
   --z-mobile-sidebar-toggle: 25;
   --z-book-narrow-toc: 26;
   --z-llm-job-history-panel: 88;
@@ -73,4 +74,8 @@
   --z-overflow-menu: 25;
   /* Toasts (components/ToastHost) stay readable over dialogs but under the PIN lock (1000). */
   --z-toast: 600;
+  /* The PIN prompt covers everything once the book locks; a sync pass refused as a mass deletion
+     is raised by a background sync and must not hide under whatever dialog is open. */
+  --z-pin-unlock-dialog: 1000;
+  --z-mass-deletion-dialog: 1000;
 }

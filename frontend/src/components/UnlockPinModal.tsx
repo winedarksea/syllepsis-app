@@ -2,12 +2,13 @@
 // once near the app root; opened via `usePinLockStore().requestUnlock()` from any call site
 // (editor, packs export, settings) that hit a `pin_required`/"book is locked" error.
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../lib/api';
 import { notesRecoveredFromStaleBaseNotice, usePinLockStore } from '../lib/pinLock';
 import { useStore } from '../lib/store';
 import { useWorkspaceNoticeStore } from '../workspaceNoticeStore';
 import { passBiometricGateIfAvailable } from '../lib/biometric';
+import { Dialog } from './Dialog';
 import './UnlockPinModal.css';
 
 // The gate also fails when biometrics are unavailable (no sensor, not enrolled, lockout), so the
@@ -26,6 +27,7 @@ export function UnlockPinModal() {
   const [remember, setRemember] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const pinInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (!modalOpen) {
@@ -76,44 +78,51 @@ export function UnlockPinModal() {
 
   const cancel = useCallback(() => resolveModal(false), [resolveModal]);
 
-  if (!modalOpen) return null;
-
+  // Escape cancels like the Cancel button (and, like it, not mid-unlock); a stray tap outside
+  // never does, so the prompt a locked note raised cannot vanish unnoticed.
   return (
-    <div className="upm-backdrop" role="presentation">
-      <form className="upm-panel" role="dialog" aria-modal="true" aria-labelledby="upm-title" onSubmit={submit}>
-        <h2 id="upm-title">Enter PIN</h2>
-        <p className="upm-hint">This book is PIN-locked. Enter your PIN to view or edit locked notes.</p>
-        {status?.hint && <p className="upm-book-hint">Hint: {status.hint}</p>}
-
-        <input
-          type="password"
-          inputMode="numeric"
-          autoFocus
-          value={pin}
-          onChange={(e) => setPin(e.target.value)}
-          placeholder="PIN"
-          className="upm-input"
-        />
-
-        <label className="upm-remember">
-          <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
-          <span>Remember on this device</span>
-        </label>
-
-        {error && <div className="upm-error">{error}</div>}
-
-        <div className="upm-actions">
-          <button type="button" className="upm-btn" onClick={cancel} disabled={busy}>Cancel</button>
-          {status?.remembered_key_available && (
-            <button type="button" className="upm-btn" onClick={useDeviceUnlock} disabled={busy}>
-              Use device unlock
-            </button>
-          )}
-          <button type="submit" className="upm-btn upm-btn-primary" disabled={busy || !pin}>
-            Unlock
+    <Dialog
+      open={modalOpen}
+      onClose={cancel}
+      dismissible={!busy}
+      closeOnBackdropClick={false}
+      title="Enter PIN"
+      size="sm"
+      backdropClassName="upm-backdrop"
+      onSubmit={submit}
+      initialFocusRef={pinInputRef}
+      actions={<>
+        <button type="button" className="btn" onClick={cancel} disabled={busy}>Cancel</button>
+        {status?.remembered_key_available && (
+          <button type="button" className="btn" onClick={useDeviceUnlock} disabled={busy}>
+            Use device unlock
           </button>
-        </div>
-      </form>
-    </div>
+        )}
+        <button type="submit" className="btn btn--primary" disabled={busy || !pin}>
+          Unlock
+        </button>
+      </>}
+    >
+      <p className="upm-hint">This book is PIN-locked. Enter your PIN to view or edit locked notes.</p>
+      {status?.hint && <p className="upm-book-hint">Hint: {status.hint}</p>}
+
+      <input
+        ref={pinInputRef}
+        type="password"
+        inputMode="numeric"
+        aria-label="PIN"
+        value={pin}
+        onChange={(e) => setPin(e.target.value)}
+        placeholder="PIN"
+        className="upm-input"
+      />
+
+      <label className="upm-remember">
+        <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
+        <span>Remember on this device</span>
+      </label>
+
+      {error && <div className="upm-error" role="alert">{error}</div>}
+    </Dialog>
   );
 }

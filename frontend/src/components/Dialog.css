@@ -30,6 +30,8 @@
   padding: var(--sp-5);
   background: var(--color-surface);
   color: var(--color-text);
+  /* Native selects and date pickers inside follow the theme. */
+  color-scheme: var(--color-scheme);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-lg);
 }

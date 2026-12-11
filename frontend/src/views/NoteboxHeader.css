@@ -108,39 +108,10 @@
   }
 }
 
-.notebox-options-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: var(--z-confirm-dialog);
-  display: grid;
-  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
-  place-items: center;
-  padding:
-    max(var(--sp-4), env(safe-area-inset-top, 0px))
-    max(var(--sp-4), env(safe-area-inset-right, 0px))
-    max(var(--sp-4), env(safe-area-inset-bottom, 0px))
-    max(var(--sp-4), env(safe-area-inset-left, 0px));
-  background: var(--color-backdrop, rgba(0, 0, 0, 0.36));
-}
-
-.notebox-options {
-  display: grid;
+/* Panel, backdrop and title come from Dialog.css; the sheet keeps its tighter rows. */
+.notebox-options .dialog-body {
   gap: var(--sp-1);
-  inline-size: min(100%, 25rem);
-  max-block-size: 100%;
-  overflow: auto;
   overscroll-behavior: contain;
-  padding: var(--sp-5);
-  border-radius: var(--radius-lg);
-  background: var(--color-surface);
-  color: var(--color-text);
-  color-scheme: var(--color-scheme);
-}
-
-.notebox-options h3 {
-  margin-block-end: var(--sp-2);
-  color: var(--color-heading);
-  font-size: var(--font-size-xl);
 }
 
 .notebox-options-field {
@@ -212,13 +183,14 @@
     padding-inline-start: 0;
   }
 
-  .notebox-options-backdrop {
-    place-items: end center;
+  /* A bottom sheet on phones: within thumb reach and clear of the gesture bar. */
+  .dialog-backdrop.notebox-options-backdrop {
+    align-items: flex-end;
     padding-block-end: 0;
     padding-inline: env(safe-area-inset-left, 0px) env(safe-area-inset-right, 0px);
   }
 
-  .notebox-options {
+  .dialog-panel.notebox-options {
     inline-size: 100%;
     padding-block-end: max(var(--sp-5), env(safe-area-inset-bottom, 0px));
     border-end-start-radius: 0;

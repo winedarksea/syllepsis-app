@@ -1,7 +1,8 @@
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { MutableRefObject } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DrawingEditor } from './DrawingEditor';
+import { queryConfirmDialog, renderConfirmDialogHost } from '../components/confirmDialogTestHelpers';
 import type { NoteDto } from '../types';
 
 // Vitest runs without globals, so RTL does not auto-unmount between tests.
@@ -181,5 +182,22 @@ describe('DrawingEditor canvas lifecycle', () => {
     expect(queryByText('Loading canvas…')).toBeNull();
     expect(getByTestId('excalidraw')).toBeTruthy();
     expect(mocks.readDrawingSvg).toHaveBeenCalledTimes(1);
+  });
+
+  // The drawing lives in the note and autosaves; the picker holds only a search, so Escape closes
+  // it without a discard question and leaves the canvas (and its strokes) mounted.
+  it('closes the link-to-note picker on Escape at once, keeping the canvas', async () => {
+    renderConfirmDialogHost();
+    const getSvgRef = { current: null } as MutableRefObject<(() => Promise<string | null>) | null>;
+    render(<DrawingEditor note={drawingNote()} markDirty={() => {}} getSvgRef={getSvgRef} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Add Link to Note' }));
+    const picker = screen.getByRole('dialog', { name: 'Add a link to a note' });
+    fireEvent.change(screen.getByLabelText('Search notes'), { target: { value: 'Linked' } });
+
+    fireEvent.keyDown(picker, { key: 'Escape' });
+
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(queryConfirmDialog()).toBeNull();
+    expect(screen.getByTestId('excalidraw')).toBeTruthy();
   });
 });

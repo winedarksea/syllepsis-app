@@ -218,49 +218,9 @@
   background: var(--color-surface-raised);
 }
 
-.wizard-backdrop {
-  position: fixed;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  padding: var(--sp-6);
-  background: rgba(0, 0, 0, 0.36);
-}
-
+/* Wizard panels (bookWizards WizardShell) take their panel, title and backdrop from components/Dialog. */
 .wizard-panel {
-  width: min(560px, 100%);
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  padding: var(--sp-5);
-  box-shadow: var(--shadow-lg);
-}
-
-.wizard-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--sp-3);
-  margin-bottom: var(--sp-4);
-}
-
-.wizard-header h2 {
-  margin: 0;
-  font-size: var(--font-size-xl);
-  color: var(--color-heading);
-}
-
-.wizard-close {
-  width: 32px;
-  height: 32px;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--color-border);
-  color: var(--color-text);
-  background: transparent;
-}
-
-.wizard-close:hover {
-  background: var(--color-surface-raised);
+  --dialog-width: 560px;
 }
 
 .wizard-form {

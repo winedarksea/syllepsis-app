@@ -1,14 +1,18 @@
 // Book-creation wizards shown from the BookPicker (new empty book, book from an exported pack)
 // and the modal shell every picker dialog uses.
 
-import { useCallback, useState } from 'react';
-import type { FormEvent, ReactNode } from 'react';
+import { useCallback, useRef, useState } from 'react';
+import type { FormEvent, ReactNode, RefObject } from 'react';
 import { open as openDialog } from '@tauri-apps/plugin-dialog';
 import { api } from './lib/api';
 import { BookParentFolderField } from './BookParentFolderField';
+import { Dialog } from './components/Dialog';
+import { useDiscardGuardedClose } from './components/useDiscardGuardedClose';
 import type { BookInfo } from './types';
 
 const PACK_FILTER = [{ name: 'Syllepsis pack', extensions: ['synpack.json', 'json'] }];
+const DEFAULT_BOOK_LANGUAGE = 'en';
+const DISCARD_NEW_BOOK_MESSAGE = 'Discard the book details you entered?';
 
 export interface BookWizardProps {
   onCancel: () => void;
@@ -17,8 +21,9 @@ export interface BookWizardProps {
 }
 
 export function CreateBookWizard({ onCancel, onCreated, onError }: BookWizardProps) {
+  const nameInputRef = useRef<HTMLInputElement>(null);
   const [name, setName] = useState('');
-  const [language, setLanguage] = useState('en');
+  const [language, setLanguage] = useState(DEFAULT_BOOK_LANGUAGE);
   const [location, setLocation] = useState('');
   const [parentPath, setParentPath] = useState('');
   const [busy, setBusy] = useState(false);
@@ -50,12 +55,18 @@ export function CreateBookWizard({ onCancel, onCreated, onError }: BookWizardPro
     }
   }, [language, location, name, onCreated, onError, parentPath]);
 
+  const closeUnlessEdited = useDiscardGuardedClose({
+    hasUnsavedInput: name.trim() !== '' || location.trim() !== '' || language !== DEFAULT_BOOK_LANGUAGE,
+    onClose: onCancel,
+    discardMessage: DISCARD_NEW_BOOK_MESSAGE,
+  });
+
   return (
-    <WizardShell title="Create New Book" onCancel={onCancel}>
+    <WizardShell title="Create New Book" onCancel={closeUnlessEdited} initialFocusRef={nameInputRef}>
       <form className="wizard-form" onSubmit={submit}>
         <label className="wizard-field">
           <span>Book name</span>
-          <input value={name} onChange={(event) => setName(event.target.value)} autoFocus />
+          <input ref={nameInputRef} value={name} onChange={(event) => setName(event.target.value)} />
         </label>
         <label className="wizard-field">
           <span>Primary language</span>
@@ -79,7 +90,7 @@ export function CreateBookWizard({ onCancel, onCreated, onError }: BookWizardPro
           onError={onError}
         />
         <div className="wizard-actions">
-          <button type="button" className="picker-btn picker-btn-secondary" onClick={onCancel}>
+          <button type="button" className="picker-btn picker-btn-secondary" onClick={closeUnlessEdited}>
             Cancel
           </button>
           <button type="submit" className="picker-btn picker-btn-primary" disabled={busy || !name.trim() || !parentPath}>
@@ -138,8 +149,14 @@ export function ImportBookWizard({ onCancel, onCreated, onError }: BookWizardPro
     }
   }, [bookName, onCreated, onError, packPath, parentPath]);
 
+  const closeUnlessEdited = useDiscardGuardedClose({
+    hasUnsavedInput: packPath !== '' || bookName.trim() !== '',
+    onClose: onCancel,
+    discardMessage: DISCARD_NEW_BOOK_MESSAGE,
+  });
+
   return (
-    <WizardShell title="Import Book" onCancel={onCancel}>
+    <WizardShell title="Import Book" onCancel={closeUnlessEdited}>
       <form className="wizard-form" onSubmit={submit}>
         <label className="wizard-field">
           <span>Pack file</span>
@@ -161,7 +178,7 @@ export function ImportBookWizard({ onCancel, onCreated, onError }: BookWizardPro
           onError={onError}
         />
         <div className="wizard-actions">
-          <button type="button" className="picker-btn picker-btn-secondary" onClick={onCancel}>
+          <button type="button" className="picker-btn picker-btn-secondary" onClick={closeUnlessEdited}>
             Cancel
           </button>
           <button type="submit" className="picker-btn picker-btn-primary" disabled={busy || !packPath || !parentPath || !bookName.trim()}>
@@ -173,23 +190,31 @@ export function ImportBookWizard({ onCancel, onCreated, onError }: BookWizardPro
   );
 }
 
-export function WizardShell({ title, onCancel, children, className = '' }: {
+/** Modal shell for the picker's wizards and its Settings. Escape runs `onCancel`, which wizards
+ * holding typed input route through useDiscardGuardedClose. No backdrop-click close: a stray tap
+ * beside a half-filled form (or the Settings sheet) must not dismiss it. */
+export function WizardShell({ title, onCancel, children, actions, className, initialFocusRef }: {
   title: string;
   onCancel: () => void;
   children: ReactNode;
+  /** Pinned footer buttons, for shells whose content has no Cancel of its own (Settings). */
+  actions?: ReactNode;
+  /** Variant class on both the panel and the backdrop (e.g. `sv-launch` for Settings). */
   className?: string;
+  initialFocusRef?: RefObject<HTMLElement | null>;
 }) {
   return (
-    <div className={`wizard-backdrop ${className}`} role="presentation">
-      <section className="wizard-panel" role="dialog" aria-modal="true" aria-labelledby="wizard-title">
-        <div className="wizard-header">
-          <h2 id="wizard-title">{title}</h2>
-          <button className="wizard-close" onClick={onCancel} aria-label="Close">
-            x
-          </button>
-        </div>
-        {children}
-      </section>
-    </div>
+    <Dialog
+      open
+      onClose={onCancel}
+      closeOnBackdropClick={false}
+      title={title}
+      className={['wizard-panel', className].filter(Boolean).join(' ')}
+      backdropClassName={className}
+      actions={actions}
+      initialFocusRef={initialFocusRef}
+    >
+      {children}
+    </Dialog>
   );
 }

@@ -5,8 +5,9 @@
 // failed). Every selected note stays visible as a removable chip whatever the search filter or
 // row limit, so nothing is merged (and trashed) without being seen.
 
-import { useEffect, useMemo, useState } from 'react';
-import { Icon } from '../components/Icon';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Dialog } from '../components/Dialog';
+import { useDiscardGuardedClose } from '../components/useDiscardGuardedClose';
 import { api } from '../lib/api';
 import { isMergeableNote } from './lockedDraft';
 import {
@@ -22,6 +23,7 @@ import type { NoteDto } from '../types';
 
 const MERGE_CANDIDATE_LIMIT = 40;
 const MERGE_CHIP_LABEL_MAX_CHARS = 60;
+const DISCARD_MERGE_SELECTION_MESSAGE = 'Discard the notes you picked to merge?';
 
 /** Resolves to an error message, or null once the selection was handed to the preview. */
 export type MergeSourcesHandler = (sourceIds: string[]) => Promise<string | null>;
@@ -58,6 +60,7 @@ export function MergeDialog({
   onClose: () => void;
   onContinue: MergeSourcesHandler;
 }) {
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<string[]>([]);
   const [merging, setMerging] = useState(false);
@@ -80,6 +83,12 @@ export function MergeDialog({
       : [...current, id]);
   };
 
+  const closeUnlessNotesPicked = useDiscardGuardedClose({
+    hasUnsavedInput: selected.length > 0,
+    onClose,
+    discardMessage: DISCARD_MERGE_SELECTION_MESSAGE,
+  });
+
   const runMerge = async () => {
     setMerging(true);
     setMergeError(null);
@@ -90,77 +99,78 @@ export function MergeDialog({
   };
 
   return (
-    <div className="editor-dialog-backdrop" role="presentation" onClick={merging ? undefined : onClose}>
-      <div className="editor-dialog" role="dialog" aria-modal="true" onClick={(event) => event.stopPropagation()}>
-        <div className="editor-dialog-header">
-          <h3>Merge into current note</h3>
-          <button onClick={onClose} aria-label="Close" disabled={merging}><Icon name="close" size={16} /></button>
-        </div>
-        <div className="editor-dialog-body">
-          <div className="editor-dialog-target">
-            Target: <strong>{target.title || target.id}</strong>
-          </div>
-          {selected.length > 0 && (
-            <div className="meta-chips editor-merge-selected" aria-label="Notes selected to merge">
-              {selected.map((id) => {
-                const label = mergeSourceLabel(notesById.get(id), id);
-                return (
-                  <span key={id} className="meta-chip">
-                    {label}
-                    <button
-                      type="button"
-                      className="meta-chip-x"
-                      onClick={() => toggle(id)}
-                      disabled={merging}
-                      aria-label={`Remove ${label} from merge`}
-                    >
-                      ×
-                    </button>
-                  </span>
-                );
-              })}
-            </div>
-          )}
-          <input
-            className="editor-dialog-search"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder="Search notes to merge..."
-            autoFocus
-          />
-          <div className="editor-merge-list">
-            {candidates.map(({ note, label, reason }) => {
-              const reasonText = mergeCandidateReasonText(reason);
-              return (
-                <label key={note.id} className="editor-merge-row">
-                  <input
-                    type="checkbox"
-                    checked={selected.includes(note.id)}
-                    onChange={() => toggle(note.id)}
-                  />
-                  <span className="editor-merge-copy">
-                    <strong>{label}</strong>
-                    <small>{note.summary || note.body.slice(0, 120)}</small>
-                  </span>
-                  {reasonText && <span className="editor-merge-reason">{reasonText}</span>}
-                </label>
-              );
-            })}
-          </div>
-          {mergeError && <div className="editor-dialog-error" role="alert">{mergeError}</div>}
-        </div>
-        <div className="editor-dialog-actions">
-          <button className="picker-btn picker-btn-secondary" onClick={onClose} disabled={merging}>Cancel</button>
-          <button
-            className="picker-btn picker-btn-primary"
-            disabled={selected.length === 0 || merging}
-            onClick={() => void runMerge()}
-          >
-            {merging ? 'Preparing…' : `Preview merge${selected.length ? ` of ${selected.length}` : ''}`}
-          </button>
-        </div>
+    <Dialog
+      open
+      onClose={closeUnlessNotesPicked}
+      // Mid hand-off the preview opens or the refusal shows here; either must be seen.
+      dismissible={!merging}
+      title="Merge into current note"
+      size="lg"
+      initialFocusRef={searchInputRef}
+      actions={<>
+        <button className="btn" onClick={closeUnlessNotesPicked} disabled={merging}>Cancel</button>
+        <button
+          className="btn btn--primary"
+          disabled={selected.length === 0 || merging}
+          onClick={() => void runMerge()}
+        >
+          {merging ? 'Preparing…' : `Preview merge${selected.length ? ` of ${selected.length}` : ''}`}
+        </button>
+      </>}
+    >
+      <div className="editor-dialog-target">
+        Target: <strong>{target.title || target.id}</strong>
       </div>
-    </div>
+      {selected.length > 0 && (
+        <div className="meta-chips editor-merge-selected" aria-label="Notes selected to merge">
+          {selected.map((id) => {
+            const label = mergeSourceLabel(notesById.get(id), id);
+            return (
+              <span key={id} className="meta-chip">
+                {label}
+                <button
+                  type="button"
+                  className="meta-chip-x"
+                  onClick={() => toggle(id)}
+                  disabled={merging}
+                  aria-label={`Remove ${label} from merge`}
+                >
+                  ×
+                </button>
+              </span>
+            );
+          })}
+        </div>
+      )}
+      <input
+        ref={searchInputRef}
+        className="editor-dialog-search"
+        value={query}
+        onChange={(event) => setQuery(event.target.value)}
+        placeholder="Search notes to merge..."
+        aria-label="Search notes to merge"
+      />
+      <div className="editor-merge-list">
+        {candidates.map(({ note, label, reason }) => {
+          const reasonText = mergeCandidateReasonText(reason);
+          return (
+            <label key={note.id} className="editor-merge-row">
+              <input
+                type="checkbox"
+                checked={selected.includes(note.id)}
+                onChange={() => toggle(note.id)}
+              />
+              <span className="editor-merge-copy">
+                <strong>{label}</strong>
+                <small>{note.summary || note.body.slice(0, 120)}</small>
+              </span>
+              {reasonText && <span className="editor-merge-reason">{reasonText}</span>}
+            </label>
+          );
+        })}
+      </div>
+      {mergeError && <div className="editor-dialog-error" role="alert">{mergeError}</div>}
+    </Dialog>
   );
 }
 

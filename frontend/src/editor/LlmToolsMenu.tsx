@@ -5,7 +5,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../lib/api';
 import { useStore } from '../lib/store';
 import { CloudLlmModelPicker } from '../components/CloudLlmModelPicker';
+import { Dialog } from '../components/Dialog';
 import { Icon } from '../components/Icon';
+import { useDiscardGuardedClose } from '../components/useDiscardGuardedClose';
 import { LOCAL_PROVIDER, llmRouteSummary } from '../lib/llmRouteSummary';
 import type {
   CloudLlmProviderDescriptor, LlmRouteStatus, LlmTask, LocalModelAvailability, ModelRef, QueuedLlmJobResult,
@@ -14,6 +16,7 @@ import type {
 } from '../types';
 
 const BUNDLED_LOCAL_MODEL = 'gemma-4-e2b';
+const DISCARD_STYLE_NOTES_MESSAGE = 'Discard the style notes you typed?';
 
 type RouteLookup = 'checking' | 'loaded' | 'failed';
 
@@ -50,7 +53,7 @@ interface Props {
 export function LlmToolsMenu({ noteId, open, onClose, returnFocus, onQueued }: Props) {
   // Wakes the job tray's gated poller, which stays idle while no job is in flight.
   const notifyLlmJobSubmitted = useStore((state) => state.notifyLlmJobSubmitted);
-  const dialogRef = useRef<HTMLDivElement>(null);
+  const taskSelectRef = useRef<HTMLSelectElement>(null);
   const wasOpen = useRef(false);
   const [routes, setRoutes] = useState<LlmRouteStatus[]>([]);
   const [routeLookup, setRouteLookup] = useState<RouteLookup>('checking');
@@ -77,26 +80,16 @@ export function LlmToolsMenu({ noteId, open, onClose, returnFocus, onQueued }: P
   const [error, setError] = useState<string | null>(null);
   const [localModelAvailability, setLocalModelAvailability] = useState<LocalModelAvailability | null>(null);
 
+  // The Dialog restores focus to whatever was focused before it opened; callers whose opener
+  // can unmount (an overflow menu item) point focus somewhere stable instead.
   useEffect(() => {
     if (open) {
-      if (!wasOpen.current) {
-        requestAnimationFrame(() => dialogRef.current?.querySelector<HTMLElement>('select, button, input, textarea')?.focus());
-      }
       wasOpen.current = true;
     } else if (wasOpen.current) {
       wasOpen.current = false;
       returnFocus?.();
     }
   }, [open, returnFocus]);
-
-  useEffect(() => {
-    if (!open) return;
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !busy) onClose();
-    };
-    document.addEventListener('keydown', handleKeyDown);
-    return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [busy, onClose, open]);
 
   useEffect(() => {
     if (!open) return;
@@ -208,142 +201,146 @@ export function LlmToolsMenu({ noteId, open, onClose, returnFocus, onQueued }: P
     task,
   ]);
 
+  // Closing never cancels a queued job, but mid-enqueue the dialog stays up so the outcome (or
+  // its error) is seen. Typed style notes are the only input worth asking about.
+  const closeUnlessStyleNotesTyped = useDiscardGuardedClose({
+    hasUnsavedInput: supportsStyleOptions && overrideNotes.trim() !== '',
+    onClose,
+    discardMessage: DISCARD_STYLE_NOTES_MESSAGE,
+  });
+
   return (
-    <>
-      {open && (
-        <div className="llm-modal-backdrop" role="presentation" onClick={(event) => { if (event.target === event.currentTarget && !busy) onClose(); }}>
-          <div ref={dialogRef} className="llm-modal llm-tool-dialog" role="dialog" aria-modal="true" aria-labelledby="llm-tool-dialog-title" onClick={(event) => event.stopPropagation()}>
-            <div className="llm-modal-header">
-              <h3 id="llm-tool-dialog-title">Run tool</h3>
-              {displayModel && (
-                <span className="llm-modal-model">{displayModel.provider}/{displayModel.model}</span>
-              )}
-            </div>
-            <div className="llm-tool-form">
-              {error && <div className="llm-tools-error inline" onClick={() => setError(null)}>{error}</div>}
-              <label className="llm-tool-field">
-                <span>Tool</span>
-                <select value={task} onChange={(event) => setTask(event.target.value as LlmTask)}>
-                  {TASKS.map((candidate) => (
-                    <option key={candidate.task} value={candidate.task}>{candidate.label}</option>
-                  ))}
-                </select>
-              </label>
-              <label className="llm-tool-field">
-                <span>Provider override</span>
-                <select
-                  value={overrideProvider}
-                  onChange={(e) => { setOverrideProvider(e.target.value); setOverrideModel(''); }}
-                >
-                  <option value="">Use route default</option>
-                  <option value={LOCAL_PROVIDER}>Local (bundled)</option>
-                  {descriptors.map((d) => (
-                    <option key={d.provider} value={d.provider}>{d.display_name}</option>
-                  ))}
-                </select>
-              </label>
-              {overrideProvider && overrideProvider !== LOCAL_PROVIDER && (
-                <label className="llm-tool-field">
-                  <span>Model</span>
-                  <CloudLlmModelPicker
-                    key={overrideProvider}
-                    provider={overrideProvider}
-                    value={overrideModel}
-                    onChange={setOverrideModel}
-                    modelPlaceholder="model name"
-                  />
-                </label>
-              )}
-              <div className={`llm-route-feedback${feedback.warning ? ' is-unavailable' : ''}`} role="status">
-                {feedback.warning && <Icon name="warning" size={18} className="llm-route-warning-icon" />}
-                <span>{feedback.message}</span>
-              </div>
-
-              {supportsSummaryOptions && (
-                <label className="llm-tool-field">
-                  <span>Summary format</span>
-                  <select value={summaryVariant} onChange={(event) => setSummaryVariant(event.target.value as SummaryVariant)}>
-                    <option value="plain">Plain</option>
-                    <option value="mnemonic">Mnemonic</option>
-                    <option value="acrostic">Acrostic</option>
-                  </select>
-                </label>
-              )}
-
-              {supportsStyleOptions && (
-                <>
-                  <label className="llm-tool-field">
-                    <span>Mode</span>
-                    <select value={rewriteMode} onChange={(event) => setRewriteMode(event.target.value as RewriteMode)}>
-                      <option value="standard">Standard</option>
-                      <option value="simplify">Simplify</option>
-                    </select>
-                  </label>
-                  <label className="llm-tool-field">
-                    <span>Style card</span>
-                    <select value={styleCardId} onChange={(event) => setStyleCardId(event.target.value)}>
-                      <option value="">No style card</option>
-                      {styleCards.map((card) => (
-                        <option key={card.id} value={card.id}>{card.name}</option>
-                      ))}
-                    </select>
-                  </label>
-                  <div className="llm-tool-overrides">
-                    <span className="llm-tool-overrides-label">Style overrides</span>
-                    <div className="llm-tool-overrides-grid">
-                      <label className="llm-tool-field">
-                        <span>Verbosity</span>
-                        <select value={overrideVerbosity} onChange={(e) => setOverrideVerbosity(e.target.value as StyleVerbosity | '')}>
-                          <option value="">Card default</option>
-                          {VERBOSITIES.map((v) => <option key={v} value={v}>{humanize(v)}</option>)}
-                        </select>
-                      </label>
-                      <label className="llm-tool-field">
-                        <span>Perspective</span>
-                        <select value={overridePerspective} onChange={(e) => setOverridePerspective(e.target.value as StylePerspective | '')}>
-                          <option value="">Card default</option>
-                          {PERSPECTIVES.map((p) => <option key={p} value={p}>{humanize(p)}</option>)}
-                        </select>
-                      </label>
-                      <label className="llm-tool-field">
-                        <span>Reading level</span>
-                        <select value={overrideReadingLevel} onChange={(e) => setOverrideReadingLevel(e.target.value as StyleReadingLevel | '')}>
-                          <option value="">Card default</option>
-                          {READING_LEVELS.map((r) => <option key={r} value={r}>{humanize(r)}</option>)}
-                        </select>
-                      </label>
-                      <label className="llm-tool-field">
-                        <span>Voice</span>
-                        <select value={overrideVoice} onChange={(e) => setOverrideVoice(e.target.value as StyleVoice | '')}>
-                          <option value="">Card default</option>
-                          {VOICES.map((v) => <option key={v} value={v}>{humanize(v)}</option>)}
-                        </select>
-                      </label>
-                    </div>
-                    <textarea
-                      className="llm-tool-override-notes"
-                      value={overrideNotes}
-                      onChange={(e) => setOverrideNotes(e.target.value)}
-                      rows={2}
-                      placeholder="Additional one-run style notes…"
-                    />
-                  </div>
-                </>
-              )}
-
-              <p className="llm-route-summary">Results arrive as commentary proposals to review.</p>
-            </div>
-            <div className="llm-modal-actions">
-              <button className="picker-btn picker-btn-secondary" onClick={onClose} disabled={busy}>
-                Cancel
-              </button>
-              <button className="picker-btn picker-btn-primary" onClick={enqueue} disabled={!canQueue}>
-                {busy ? 'Queueing...' : 'Queue job'}
-              </button>
-            </div>
-          </div>
-        </div>
+    <Dialog
+      open={open}
+      onClose={closeUnlessStyleNotesTyped}
+      dismissible={!busy}
+      title="Run tool"
+      className="llm-tool-dialog"
+      initialFocusRef={taskSelectRef}
+      actions={<>
+        <button className="btn" onClick={closeUnlessStyleNotesTyped} disabled={busy}>
+          Cancel
+        </button>
+        <button className="btn btn--primary" onClick={enqueue} disabled={!canQueue}>
+          {busy ? 'Queueing...' : 'Queue job'}
+        </button>
+      </>}
+    >
+      {displayModel && (
+        <span className="llm-modal-model">{displayModel.provider}/{displayModel.model}</span>
       )}
-    </>
+      {error && <div className="llm-tools-error inline" onClick={() => setError(null)}>{error}</div>}
+      <label className="llm-tool-field">
+        <span>Tool</span>
+        <select ref={taskSelectRef} value={task} onChange={(event) => setTask(event.target.value as LlmTask)}>
+          {TASKS.map((candidate) => (
+            <option key={candidate.task} value={candidate.task}>{candidate.label}</option>
+          ))}
+        </select>
+      </label>
+      <label className="llm-tool-field">
+        <span>Provider override</span>
+        <select
+          value={overrideProvider}
+          onChange={(e) => { setOverrideProvider(e.target.value); setOverrideModel(''); }}
+        >
+          <option value="">Use route default</option>
+          <option value={LOCAL_PROVIDER}>Local (bundled)</option>
+          {descriptors.map((d) => (
+            <option key={d.provider} value={d.provider}>{d.display_name}</option>
+          ))}
+        </select>
+      </label>
+      {overrideProvider && overrideProvider !== LOCAL_PROVIDER && (
+        <label className="llm-tool-field">
+          <span>Model</span>
+          <CloudLlmModelPicker
+            key={overrideProvider}
+            provider={overrideProvider}
+            value={overrideModel}
+            onChange={setOverrideModel}
+            modelPlaceholder="model name"
+          />
+        </label>
+      )}
+      <div className={`llm-route-feedback${feedback.warning ? ' is-unavailable' : ''}`} role="status">
+        {feedback.warning && <Icon name="warning" size={18} className="llm-route-warning-icon" />}
+        <span>{feedback.message}</span>
+      </div>
+
+      {supportsSummaryOptions && (
+        <label className="llm-tool-field">
+          <span>Summary format</span>
+          <select value={summaryVariant} onChange={(event) => setSummaryVariant(event.target.value as SummaryVariant)}>
+            <option value="plain">Plain</option>
+            <option value="mnemonic">Mnemonic</option>
+            <option value="acrostic">Acrostic</option>
+          </select>
+        </label>
+      )}
+
+      {supportsStyleOptions && (
+        <>
+          <label className="llm-tool-field">
+            <span>Mode</span>
+            <select value={rewriteMode} onChange={(event) => setRewriteMode(event.target.value as RewriteMode)}>
+              <option value="standard">Standard</option>
+              <option value="simplify">Simplify</option>
+            </select>
+          </label>
+          <label className="llm-tool-field">
+            <span>Style card</span>
+            <select value={styleCardId} onChange={(event) => setStyleCardId(event.target.value)}>
+              <option value="">No style card</option>
+              {styleCards.map((card) => (
+                <option key={card.id} value={card.id}>{card.name}</option>
+              ))}
+            </select>
+          </label>
+          <div className="llm-tool-overrides">
+            <span className="llm-tool-overrides-label">Style overrides</span>
+            <div className="llm-tool-overrides-grid">
+              <label className="llm-tool-field">
+                <span>Verbosity</span>
+                <select value={overrideVerbosity} onChange={(e) => setOverrideVerbosity(e.target.value as StyleVerbosity | '')}>
+                  <option value="">Card default</option>
+                  {VERBOSITIES.map((v) => <option key={v} value={v}>{humanize(v)}</option>)}
+                </select>
+              </label>
+              <label className="llm-tool-field">
+                <span>Perspective</span>
+                <select value={overridePerspective} onChange={(e) => setOverridePerspective(e.target.value as StylePerspective | '')}>
+                  <option value="">Card default</option>
+                  {PERSPECTIVES.map((p) => <option key={p} value={p}>{humanize(p)}</option>)}
+                </select>
+              </label>
+              <label className="llm-tool-field">
+                <span>Reading level</span>
+                <select value={overrideReadingLevel} onChange={(e) => setOverrideReadingLevel(e.target.value as StyleReadingLevel | '')}>
+                  <option value="">Card default</option>
+                  {READING_LEVELS.map((r) => <option key={r} value={r}>{humanize(r)}</option>)}
+                </select>
+              </label>
+              <label className="llm-tool-field">
+                <span>Voice</span>
+                <select value={overrideVoice} onChange={(e) => setOverrideVoice(e.target.value as StyleVoice | '')}>
+                  <option value="">Card default</option>
+                  {VOICES.map((v) => <option key={v} value={v}>{humanize(v)}</option>)}
+                </select>
+              </label>
+            </div>
+            <textarea
+              className="llm-tool-override-notes"
+              value={overrideNotes}
+              onChange={(e) => setOverrideNotes(e.target.value)}
+              rows={2}
+              placeholder="Additional one-run style notes…"
+            />
+          </div>
+        </>
+      )}
+
+      <p className="llm-route-summary">Results arrive as commentary proposals to review.</p>
+    </Dialog>
   );
 }
