@@ -8,6 +8,7 @@ pub mod config_dto;
 mod deferred_category_cleanup;
 pub mod diagnostics;
 pub mod duplicate_review;
+pub mod embedding_memory_probe;
 pub mod export;
 pub mod image_import;
 pub mod lifecycle;

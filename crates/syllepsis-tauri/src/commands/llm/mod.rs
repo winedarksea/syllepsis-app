@@ -259,20 +259,38 @@ fn download_builtin_model_blocking(
     })
 }
 
-/// No `onnx` on Android (Cargo.toml target split) — there is no local-model runtime to download
-/// for; local AI is desktop-only initially. The RAM gate still runs first so a phone that could
-/// never hold the model says so, as it will once a phone runtime exists.
+/// On a phone only the embedder downloads, and in the background: the provisioner fetches it
+/// over unmetered network (a press here skips the charger wait) and reports progress in the
+/// Local AI status. The LLM stays desktop-only. The RAM gate runs first either way.
 #[cfg(target_os = "android")]
 #[tauri::command]
 pub fn download_builtin_model(
     _app: AppHandle,
-    _state: State<AppState>,
+    state: State<AppState>,
     model_id: String,
 ) -> Result<ModelDownloadReport, String> {
     builtin_manifest_fitting_device(&model_id, onnx::total_physical_memory_mb())?;
-    Err(format!(
-        "local model {model_id} cannot be downloaded on Android: local AI is desktop-only"
-    ))
+    if model_id != onnx::EMBEDDINGGEMMA_ID {
+        return Err(format!(
+            "local model {model_id} cannot be downloaded on Android: only the embedding model runs on phones"
+        ));
+    }
+    request_phone_embedding_model_download(&state)?;
+    Ok(ModelDownloadReport {
+        model_id,
+        downloaded_files: Vec::new(),
+    })
+}
+
+#[cfg(all(target_os = "android", target_arch = "aarch64"))]
+fn request_phone_embedding_model_download(state: &AppState) -> Result<(), String> {
+    crate::model_provisioning_runner::request_embedding_model_download(state)
+}
+
+/// 32-bit and x86 Android builds carry no ONNX runtime (Cargo.toml target split).
+#[cfg(all(target_os = "android", not(target_arch = "aarch64")))]
+fn request_phone_embedding_model_download(_state: &AppState) -> Result<(), String> {
+    Err("local embeddings need a 64-bit ARM phone".to_string())
 }
 
 #[cfg(test)]

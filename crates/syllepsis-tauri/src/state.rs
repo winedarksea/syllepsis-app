@@ -83,6 +83,8 @@ pub struct AppState {
     /// The open book's external-change watcher (`book_watcher`).
     pub file_watcher: Mutex<Option<BookWatcher>>,
     pub local_ai: LocalAiWorker,
+    /// Phones' automatic embedding-model download (`model_provisioning`).
+    pub model_provisioner: crate::model_provisioning::SharedEmbeddingModelProvisioner,
     pub llm_jobs: Arc<Mutex<HashMap<String, QueuedLlmJobRecord>>>,
     /// Import-split chunk jobs (session-scoped, pre-note flow — never commentary notes).
     pub import_llm_jobs: Arc<Mutex<HashMap<String, ImportLlmJobResult>>>,
@@ -137,6 +139,7 @@ impl AppState {
             search_cache: SearchCorpusCache::default(),
             file_watcher: Mutex::new(None),
             local_ai: LocalAiWorker::new(),
+            model_provisioner: Default::default(),
             llm_jobs: Arc::new(Mutex::new(HashMap::new())),
             import_llm_jobs: Arc::new(Mutex::new(HashMap::new())),
             merge_unify_jobs: Arc::new(Mutex::new(HashMap::new())),

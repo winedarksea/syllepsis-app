@@ -1,6 +1,8 @@
 //! Tauri app library: registers state, plugins, and all IPC commands.
 
 #[cfg(target_os = "android")]
+mod android_device_conditions;
+#[cfg(target_os = "android")]
 mod android_memory_trim;
 #[cfg(target_os = "android")]
 mod android_secure_vault_backend;
@@ -13,9 +15,14 @@ pub mod commands;
 pub(crate) mod git_test_support;
 pub mod local_ai;
 pub mod logging;
-// No `onnx` on Android (Cargo.toml target split), so there is no embedding model to provision.
+// Desktop installs the embedder from the app bundle; phones download it under conditions
+// (model_provisioning_runner).
 #[cfg(not(target_os = "android"))]
 mod model_bootstrap;
+pub mod model_provisioning;
+// Every build with the ONNX runtime: all but non-aarch64 Android (Cargo.toml target split).
+#[cfg(any(not(target_os = "android"), target_arch = "aarch64"))]
+pub mod model_provisioning_runner;
 pub mod perf_config;
 pub mod pin_session;
 pub mod search_api_config;
@@ -26,10 +33,11 @@ pub mod state;
 
 use commands::{
     book::*, categories::*, cloud_llm::*, commentary::*, config::*, diagnostics::*,
-    duplicate_review::*, export::*, image_import::*, lifecycle::*, llm::*, local_ai::*, merge::*,
-    merge_unify_llm::*, note_listings::*, notes::*, pack::*, pinlock::*, placement::*,
-    platform_books_folder::*, plugins::*, publish::*, search::*, serve::*, spatial::*,
-    style_cards::*, sync::*, table_data::*, text_import::*, text_import_llm::*,
+    duplicate_review::*, embedding_memory_probe::*, export::*, image_import::*, lifecycle::*,
+    llm::*, local_ai::*, merge::*, merge_unify_llm::*, note_listings::*, notes::*, pack::*,
+    pinlock::*, placement::*, platform_books_folder::*, plugins::*, publish::*, search::*,
+    serve::*, spatial::*, style_cards::*, sync::*, table_data::*, text_import::*,
+    text_import_llm::*,
 };
 use state::AppState;
 use tauri::{Emitter, Manager};
@@ -121,7 +129,8 @@ pub fn run() {
     {
         builder = builder
             .plugin(tauri_plugin_syllepsis_android::init_google_drive_auth())
-            .plugin(tauri_plugin_syllepsis_android::init_secure_vault());
+            .plugin(tauri_plugin_syllepsis_android::init_secure_vault())
+            .plugin(tauri_plugin_syllepsis_android::init_device_conditions());
     }
     builder
         .manage(AppState::default())
@@ -143,6 +152,8 @@ pub fn run() {
             android_secure_vault_backend::install_and_warm_android_secure_vault(app.handle());
             #[cfg(target_os = "android")]
             android_memory_trim::install_memory_trim_handle(app.handle());
+            #[cfg(target_os = "android")]
+            android_device_conditions::install_android_device_conditions(app.handle());
             // Before managed auto-sync below resolves Google Drive credentials.
             #[cfg(target_os = "android")]
             commands::sync::install_native_google_drive_authorization(app.handle());
@@ -165,6 +176,8 @@ pub fn run() {
             install_note_embedded_listener(app.handle());
             commands::sync::start_managed_cloud_auto_sync(app.handle().clone());
             commands::pinlock::start_pin_session_relock_poll(app.handle().clone());
+            #[cfg(all(target_os = "android", target_arch = "aarch64"))]
+            model_provisioning_runner::start_embedding_model_provisioning(app.handle());
             #[cfg(not(target_os = "android"))]
             {
                 // Model provisioning never blocks launch: a model that fails to install shows as
@@ -277,6 +290,8 @@ pub fn run() {
             dismiss_duplicate_pair,
             link_duplicate_pair,
             local_ai_status,
+            remove_local_embedding_model,
+            embedding_memory_probe,
             enqueue_all_stale_embeddings,
             note_editing_finished,
             graph_analysis,

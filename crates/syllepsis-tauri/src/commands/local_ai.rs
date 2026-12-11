@@ -23,6 +23,8 @@ pub struct LocalAiStatus {
     /// Build and device fit of every built-in model, so the status view can explain why the
     /// embedding model cannot be downloaded instead of offering a download that would fail.
     pub model_availability: onnx::LocalModelAvailability,
+    /// A phone's background download of the embedder; `not_applicable` on desktop.
+    pub model_provisioning: crate::model_provisioning::ModelProvisioningStatus,
 }
 
 #[tauri::command]
@@ -31,13 +33,15 @@ pub async fn local_ai_status(app_handle: AppHandle) -> Result<LocalAiStatus, Str
 }
 
 fn local_ai_status_now(app: &AppHandle, state: &AppState) -> Result<LocalAiStatus, String> {
+    let device_capability = state.local_ai.runtime_profile().capability();
     let (mut coverage, embedding_model_id) = {
         let guard = lock_book(&state.book);
         let book = guard
             .as_ref()
             .ok_or_else(|| "no book is open".to_string())?;
         (
-            search_app::embedding_coverage(book).map_err(|error| error.to_string())?,
+            search_app::embedding_coverage_on_device(book, &device_capability)
+                .map_err(|error| error.to_string())?,
             book.config.embedding.model_id.clone(),
         )
     };
@@ -47,16 +51,21 @@ fn local_ai_status_now(app: &AppHandle, state: &AppState) -> Result<LocalAiStatu
         .path()
         .app_data_dir()
         .map_err(|error| format!("resolve app data dir: {error}"))?;
+    // A text-only device never fetches the vision encoder, so its model is complete without it.
+    let device_manifest = if device_capability.embed_images {
+        embedding_manifest
+    } else {
+        embedding_manifest.without_vision_encoder_files()
+    };
     let embedding_model_cached =
-        ModelCache::new(models_root_from_app_data(&app_data_dir)).is_cached(&embedding_manifest);
+        ModelCache::new(models_root_from_app_data(&app_data_dir)).is_cached(&device_manifest);
     let worker = state.local_ai.status();
     let needs_embeddings =
         coverage.stale_notes + coverage.missing_notes + coverage.incompatible_notes;
     coverage.blocked_notes = worker.blocked_note_jobs.min(needs_embeddings);
-    if !worker.policy.generate_note_embeddings
-        || (worker.policy.pause_note_embeddings_on_battery
-            && worker.power_source == crate::local_ai::PowerSource::Battery)
-    {
+    // A gate that holds every note job (no charger, app hidden, policy off, low memory) blocks
+    // every note needing work, queued or not.
+    if worker.note_block_reason.is_some() && worker.blocked_note_jobs == worker.pending_note_jobs {
         coverage.blocked_notes = needs_embeddings;
     }
     Ok(LocalAiStatus {
@@ -65,6 +74,7 @@ fn local_ai_status_now(app: &AppHandle, state: &AppState) -> Result<LocalAiStatu
         embedding_model_id,
         embedding_model_cached,
         model_availability: onnx::local_model_availability(onnx::total_physical_memory_mb()),
+        model_provisioning: state.model_provisioner.status(),
     })
 }
 
@@ -78,7 +88,24 @@ pub fn update_local_ai_device_policy(
     state: State<AppState>,
     policy: LocalAiDevicePolicy,
 ) -> Result<LocalAiDevicePolicy, String> {
-    state.local_ai.update_policy(policy)
+    let updated = state.local_ai.update_policy(policy)?;
+    // Automatic download may have been switched on or off.
+    state.model_provisioner.wake_up();
+    Ok(updated)
+}
+
+/// Settings' "Remove model": frees the disk and keeps the model from downloading again until
+/// the user asks for it.
+#[cfg(any(not(target_os = "android"), target_arch = "aarch64"))]
+#[tauri::command]
+pub fn remove_local_embedding_model(state: State<AppState>) -> Result<(), String> {
+    crate::model_provisioning_runner::remove_embedding_model(&state)
+}
+
+#[cfg(all(target_os = "android", not(target_arch = "aarch64")))]
+#[tauri::command]
+pub fn remove_local_embedding_model(_state: State<AppState>) -> Result<(), String> {
+    Err("local embeddings need a 64-bit ARM phone".to_string())
 }
 
 #[tauri::command]
@@ -116,9 +143,7 @@ fn note_editing_finished_on_worker(
             .store
             .read_note(&id)
             .map_err(|error| error.to_string())?;
-        if syllepsis_core::embeddings::note_embedding_is_stale(book, &note)
-            .map_err(|error| error.to_string())?
-        {
+        if state.local_ai.note_has_embedding_work(book, &note)? {
             state.local_ai.enqueue_note(book, note_id, true)?;
         }
     }

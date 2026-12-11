@@ -15,8 +15,8 @@ use syllepsis_core::onnx::{
 use syllepsis_core::storage::layout;
 use tauri::{AppHandle, Manager};
 
-use crate::book_lock::lock_book;
-use crate::state::{models_root_from_app_data, AppState, CacheScope};
+use crate::model_provisioning_runner::resume_embedding_queue;
+use crate::state::models_root_from_app_data;
 
 pub fn provision_default_embedding_model(app: &AppHandle) -> Result<(), String> {
     let app_data_dir = app
@@ -338,15 +338,6 @@ fn spawn_llm_download_fallback(destination_root: PathBuf) {
             }
         })
         .expect("start local LLM model bootstrap");
-}
-
-fn resume_embedding_queue(app: &AppHandle) {
-    let state = app.state::<AppState>();
-    state.invalidate_derived_caches(CacheScope::All);
-    let guard = lock_book(&state.book);
-    if let Some(book) = guard.as_ref() {
-        let _ = state.local_ai.enqueue_all_stale(book, true);
-    }
 }
 
 #[cfg(test)]
