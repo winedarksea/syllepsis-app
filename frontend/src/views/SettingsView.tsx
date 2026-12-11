@@ -1465,6 +1465,12 @@ export function SyncPanel({ value, saveConfig, onSaved, onError }: {
       <Field label="External-edit skew (seconds)" hint="Clock-skew guard for detecting edits made outside the app.">
         <SettingsNumberInput field="external_edit_skew_secs" range={SETTING_NUMBER_RANGES.sync.external_edit_skew_secs} value={draft.external_edit_skew_secs} onChange={(n) => setDraft({ ...draft, external_edit_skew_secs: n })} onFieldValidity={reportFieldValidity} />
       </Field>
+      <Field
+        label="Share note vectors through cloud sync"
+        hint="Devices that generate search vectors upload them, so phones get semantic search without computing it. Turning this off stops sharing; vectors already in the cloud folder stay there."
+      >
+        <Toggle checked={draft.share_embeddings_via_cloud} onChange={(b) => setDraft({ ...draft, share_embeddings_via_cloud: b })} />
+      </Field>
       {draft.crdt_backend !== 'loro' && (
         <p className="sv-error">
           <a href={LORO_URL} target="_blank" rel="noreferrer">Loro</a> is recommended for concurrent note edits. LWW cloud sync still works, but conflicting note bodies will not merge at character level.

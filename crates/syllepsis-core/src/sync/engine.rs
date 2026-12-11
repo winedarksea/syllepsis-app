@@ -33,6 +33,7 @@ use crate::sync::state::SyncState;
 use crate::sync::walk::SkippedSyncPath;
 use crate::sync::{is_embedding_sidecar, is_local_only, is_note_md, is_sidecar};
 use deferral::{DeferralReason, DeferredSyncPath};
+use embedding_scope::{count_excluding_embedding_records, split_embedding_record_actions};
 use file_primitives::{is_under_skipped_path, LocalFingerprints};
 use local_apply_gate::{LocalApplyGate, LocalApplyOutcome, NoLocalApplyGate};
 use remote_writes::{ListedRemoteVersion, RemoteWriteOutcome};
@@ -155,10 +156,12 @@ impl SyncEngine {
         }
     }
 
-    /// Build an engine for remotes intended to stay human-readable. Local CRDT and embedding
-    /// sidecars remain local implementation details; markdown and other user-authored files sync.
-    /// `book_id` and `author` are stamped into the cloud-index fragment this device publishes; an
-    /// empty `author` falls back to the device actor.
+    /// Build an engine for remotes intended to stay human-readable (everyday cloud sync). CRDT
+    /// sidecars remain a local implementation detail; markdown and other user-authored files sync,
+    /// and so do embedding records when the book shares them
+    /// ([`SyncConfig::share_embeddings_via_cloud`]), so a device that does not generate vectors
+    /// still gets them. `book_id` and `author` are stamped into the cloud-index fragment this
+    /// device publishes; an empty `author` falls back to the device actor.
     pub fn new_human_readable_remote(
         book_root: impl Into<PathBuf>,
         provider: Box<dyn SyncProvider>,
@@ -169,7 +172,7 @@ impl SyncEngine {
     ) -> SyncEngine {
         let mut engine = SyncEngine::new(book_root, provider, actor, cfg);
         engine.sync_crdt_sidecars = false;
-        engine.sync_embedding_sidecars = false;
+        engine.sync_embedding_sidecars = cfg.share_embeddings_via_cloud;
         engine.book_id = book_id.into();
         let author = author.into();
         if !author.trim().is_empty() {
@@ -212,6 +215,7 @@ impl SyncEngine {
             book_id: &self.book_id,
             synced_state: &state,
             folder_racy_mtime_window: self.folder_racy_mtime_window,
+            include_embedding_sidecars: self.sync_embedding_sidecars,
         })?;
         let remote_skipped_paths = listing.skipped_paths;
         self.note_unreadable_index_fragments(
@@ -222,6 +226,11 @@ impl SyncEngine {
         let mut remote_all = BTreeMap::new();
         let mut listed_versions = BTreeMap::new();
         for entry in listing.entries {
+            // Out of scope this pass: not even remembered, so turning sharing off leaves the
+            // remote records alone and nothing about them in this device's state.
+            if !self.sync_embedding_sidecars && is_embedding_sidecar(&entry.path) {
+                continue;
+            }
             if contained_join(&self.book_root, &entry.path).is_none() {
                 report.refused_remote_paths.push(entry.path);
                 continue;
@@ -273,11 +282,15 @@ impl SyncEngine {
         //    wrong folder (remote or local) than a real mass delete. Refused before any planned
         //    action is applied (step 2's derived sidecar writes have already happened), unless
         //    this pass carries the user's answer to this exact deletion set (see `deletion_guard`).
+        //    Embedding records are regenerable, so the guard neither sees nor counts them, and they
+        //    are applied after every note action (see `embedding_scope`).
+        let (primary_actions, embedding_record_actions) =
+            split_embedding_record_actions(plan(&local, &remote_primary, &state, is_note_md));
         let actions = guard_planned_deletions(
-            plan(&local, &remote_primary, &state, is_note_md),
+            primary_actions,
             &SyncableFileCounts {
-                local: local.len(),
-                remote: remote_primary.len(),
+                local: count_excluding_embedding_records(&local),
+                remote: count_excluding_embedding_records(&remote_primary),
             },
             &MassDeletionDestination {
                 book_id: &self.book_id,
@@ -296,6 +309,13 @@ impl SyncEngine {
             }
             self.apply(action, &local, &remote_all, &mut state, &mut report)?;
         }
+        self.apply_embedding_record_actions(
+            embedding_record_actions,
+            &local,
+            &remote_all,
+            &mut state,
+            &mut report,
+        )?;
 
         // 5. Forget state for primary files now absent on both sides (deleted everywhere); sidecar
         //    state is pruned alongside its note in the delete handlers. A path first recorded in
@@ -457,6 +477,7 @@ fn push_once(paths: &mut Vec<String>, path: &str) {
 pub(super) mod conflict_copy;
 pub mod deferral;
 mod embedding_conflict;
+mod embedding_scope;
 mod file_primitives;
 mod fingerprint_learning;
 mod index_publish;

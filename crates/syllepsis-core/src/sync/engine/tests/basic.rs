@@ -60,7 +60,7 @@ fn embedding_sidecars_sync_without_entering_the_note_scan() {
 }
 
 #[test]
-fn human_readable_remote_does_not_publish_sidecar_files() {
+fn human_readable_remote_shares_embedding_records_but_never_crdt_sidecars() {
     let (_tmp, a, _b) = two_devices();
     let mut note = a.book.new_note(ObjectType::Note, "readable").unwrap();
     note.body = "visible markdown".into();
@@ -70,6 +70,28 @@ fn human_readable_remote_does_not_publish_sidecar_files() {
     let report = a.human_readable_engine().sync().unwrap();
 
     assert!(report.pushed.iter().any(|path| path.ends_with(".md")));
+    assert!(a.remote.join(format!("{}.md", note.id.as_str())).exists());
+    assert!(!a.remote.join("_crdt").exists());
+    assert!(a
+        .remote
+        .join(format!("_embeddings/{}.svec", note.id.ulid()))
+        .exists());
+}
+
+#[test]
+fn human_readable_remote_keeps_embedding_records_local_when_sharing_is_off() {
+    let (_tmp, a, _b) = two_devices_with(SyncConfig {
+        crdt_backend: crate::crdt::LWW_BACKEND.to_string(),
+        share_embeddings_via_cloud: false,
+        ..SyncConfig::default()
+    });
+    let mut note = a.book.new_note(ObjectType::Note, "readable").unwrap();
+    note.body = "visible markdown".into();
+    a.book.save_note(&note).unwrap();
+    crate::embeddings::repository::write_test_sidecars(&a.book, &[note.clone()]);
+
+    a.human_readable_engine().sync().unwrap();
+
     assert!(a.remote.join(format!("{}.md", note.id.as_str())).exists());
     assert!(!a.remote.join("_crdt").exists());
     assert!(!a.remote.join("_embeddings").exists());

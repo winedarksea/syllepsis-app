@@ -231,6 +231,9 @@ pub fn build_remote_listing(
     let mut fragments = Vec::new();
     let mut unreadable_index_fragments = Vec::new();
     for file in files {
+        if !request.include_embedding_sidecars && crate::sync::is_embedding_sidecar(&file.path) {
+            continue;
+        }
         if !is_cloud_index_path(&file.path) {
             user_files.push(file);
             continue;

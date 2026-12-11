@@ -12,6 +12,7 @@ fn request(state: &SyncState) -> RemoteListingRequest<'_> {
         folder_racy_mtime_window: std::time::Duration::from_millis(
             crate::config::SyncConfig::default().folder_listing_racy_mtime_window_milliseconds,
         ),
+        include_embedding_sidecars: true,
     }
 }
 

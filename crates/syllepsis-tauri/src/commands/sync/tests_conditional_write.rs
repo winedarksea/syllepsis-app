@@ -181,6 +181,7 @@ fn listing_reports_a_corrupt_index_fragment_instead_of_dropping_it() {
                 syllepsis_core::config::SyncConfig::default()
                     .folder_listing_racy_mtime_window_milliseconds,
             ),
+            include_embedding_sidecars: true,
         })
         .unwrap();
 
