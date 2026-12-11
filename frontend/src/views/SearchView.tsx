@@ -96,6 +96,8 @@ function relativeDate(iso: string): string {
 }
 
 const WINDOW_SIZE = 15;
+// How long the full search may take before text-only hits are shown while it finishes.
+const LEXICAL_PREVIEW_DELAY_MS = 400;
 
 export function SearchView() {
   const { openEditor } = useStore();
@@ -163,10 +165,26 @@ export function SearchView() {
         .finally(() => { if (isLatestRequest()) setLoading(false); });
     } else {
       const filter = buildFilter(cats, freshIdx, lenIdx, types, kinds, starred, lifecycleVisibility);
+      let fullResultsArrived = false;
+      // A slow full search usually means the embedder is loading: show text matches meanwhile.
+      const lexicalTimer = setTimeout(() => {
+        api.search(q, filter, { lexicalOnly: true })
+          .then((r) => {
+            if (isLatestRequest() && !fullResultsArrived) { setResults(r); setCrossBookResults(null); }
+          })
+          .catch(() => undefined); // The full search reports its own error.
+      }, LEXICAL_PREVIEW_DELAY_MS);
       api.search(q, filter)
-        .then((r) => { if (isLatestRequest()) { setResults(r); setCrossBookResults(null); setError(null); } })
+        .then((r) => {
+          fullResultsArrived = true;
+          if (isLatestRequest()) { setResults(r); setCrossBookResults(null); setError(null); }
+        })
         .catch((e) => { if (isLatestRequest()) setError(String(e)); })
-        .finally(() => { if (isLatestRequest()) setLoading(false); });
+        .finally(() => {
+          fullResultsArrived = true;
+          clearTimeout(lexicalTimer);
+          if (isLatestRequest()) setLoading(false);
+        });
     }
   }, []);
 

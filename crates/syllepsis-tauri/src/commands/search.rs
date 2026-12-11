@@ -28,12 +28,16 @@ pub struct CrossBookNote {
 }
 
 /// Run a full search; `filter` narrows the hits (empty filter = return all matches).
+/// `lexical_only` skips the query embedding: the search view shows those hits while a cold
+/// embedder is still loading (seconds on a phone), then replaces them with the full results.
 #[tauri::command]
 pub async fn search(
     app_handle: tauri::AppHandle,
     query: String,
     filter: SearchFilter,
+    lexical_only: Option<bool>,
 ) -> Result<SearchResults, String> {
+    let wants_query_embedding = !lexical_only.unwrap_or(false);
     use tauri::Manager;
     tauri::async_runtime::spawn_blocking(move || {
         let state = app_handle.state::<AppState>();
@@ -42,6 +46,7 @@ pub async fn search(
         let (book_root, models_root) = with_book!(state, book, {
             Ok((book.root.clone(), book.models_root().map(PathBuf::from)))
         })?;
+        let models_root = models_root.filter(|_| wants_query_embedding);
         let query_embedding = models_root.and_then(|models_root| {
             state
                 .local_ai
