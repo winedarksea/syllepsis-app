@@ -13,6 +13,7 @@ import { displayTitle } from '../lib/utils';
 import { useStore } from '../lib/store';
 import { Icon } from '../components/Icon';
 import { PageHeader } from '../components/PageHeader';
+import type { OverflowMenuEntry } from '../components/OverflowMenu';
 import { WorldLocationHelper } from '../components/WorldLocationHelper';
 import { CategoryPrivacyToggles } from './CategoryPrivacyToggles';
 import type { NoteDto, Category, CategoryEmbeddingStats } from '../types';
@@ -231,6 +232,26 @@ export function CategoryView() {
       : `${embeddingStats.embedded_notes}/${embeddingStats.total_notes} notes embedded · vector ${embeddingStats.has_vector ? '✓' : '✗'}`
     : null;
 
+  const categoryHasNotes = notes.length > 0 || hiddenNoteCount > 0;
+  const categoryHeaderActions: OverflowMenuEntry[] = [
+    {
+      key: 'edit',
+      label: editing ? 'Close category editor' : 'Edit category',
+      icon: editing ? 'close' : 'edit',
+      onSelect: () => setEditing((open) => !open),
+      ariaExpanded: editing,
+    },
+    {
+      key: 'delete',
+      label: 'Delete category',
+      icon: 'delete',
+      danger: true,
+      onSelect: handleDelete,
+      disabled: !cat || categoryHasNotes || deleting,
+      title: categoryHasNotes ? 'Only empty categories can be deleted' : 'Delete empty category',
+    },
+  ];
+
   return (
     <div className="cv-root">
       <PageHeader
@@ -252,19 +273,8 @@ export function CategoryView() {
             )}
           </>
         }
-      >
-        <button className="cv-edit-toggle" onClick={() => setEditing((v) => !v)} title="Edit category">
-          <Icon name={editing ? 'close' : 'edit'} size={15} />
-        </button>
-        <button
-          className="cv-delete-toggle"
-          onClick={handleDelete}
-          disabled={!cat || notes.length > 0 || hiddenNoteCount > 0 || deleting}
-          title={notes.length > 0 || hiddenNoteCount > 0 ? 'Only empty categories can be deleted' : 'Delete empty category'}
-        >
-          <Icon name="delete" size={15} />
-        </button>
-      </PageHeader>
+        overflowActions={categoryHeaderActions}
+      />
 
       {editing && cat && (
         <CategoryEditor

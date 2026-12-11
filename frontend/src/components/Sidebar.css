@@ -119,6 +119,12 @@
   overflow-y: auto;
 }
 
+/* Desktop keeps the original layout (only categories scroll); the phone drawer turns this
+   wrapper into the single scroller, see App.css. */
+.sidebar-scroll-region {
+  display: contents;
+}
+
 .sidebar-item {
   display: flex;
   align-items: center;

@@ -283,44 +283,47 @@ export function Sidebar({
         </div>
       )}
 
-      <nav className="sidebar-nav">
-        {CORE_NAV.map(renderNavItem)}
-      </nav>
+      {/* Phone drawer: only this region scrolls, so the footer's New Note stays pinned in view. */}
+      <div className="sidebar-scroll-region">
+        <nav className="sidebar-nav">
+          {CORE_NAV.map(renderNavItem)}
+        </nav>
 
-      <div className="sidebar-section-header">Tools</div>
-      <nav className="sidebar-nav">
-        {TOOLS_NAV.map(renderNavItem)}
-      </nav>
+        <div className="sidebar-section-header">Tools</div>
+        <nav className="sidebar-nav">
+          {TOOLS_NAV.map(renderNavItem)}
+        </nav>
 
-      <div className="sidebar-section-header">Categories</div>
-      <nav className="sidebar-categories">
-        {/* A hidden category (itself or through an ancestor) stays out of the list unless it is
-            open or "Show hidden" is on; that toggle is how a hidden category is found to un-hide. */}
-        {categories.filter((cat) => showHiddenCategories || !cat.hidden_in_lists || (view === 'category' && activeCategory === cat.name)).map((cat) => (
-          <button
-            key={cat.name}
-            className={`sidebar-item ${view === 'category' && activeCategory === cat.name ? 'active' : ''}`}
-            onClick={() => handleCategory(cat)}
-          >
-            {cat.icon
-              ? <span className="sidebar-item-icon sidebar-item-emoji">{cat.icon}</span>
-              : <Icon name="tag" className="sidebar-item-icon" size={19} />}
-            <span>{cat.long_name || cat.name}</span>
-          </button>
-        ))}
-        {categories.length === 0 && (
-          <span className="sidebar-empty">No categories yet</span>
-        )}
-        {hiddenCategoryCount > 0 && (
-          <button
-            className="sidebar-show-hidden"
-            onClick={() => setShowHiddenCategories((shown) => !shown)}
-            aria-pressed={showHiddenCategories}
-          >
-            {showHiddenCategories ? 'Hide hidden categories' : `Show hidden (${hiddenCategoryCount})`}
-          </button>
-        )}
-      </nav>
+        <div className="sidebar-section-header">Categories</div>
+        <nav className="sidebar-categories">
+          {/* A hidden category (itself or through an ancestor) stays out of the list unless it is
+              open or "Show hidden" is on; that toggle is how a hidden category is found to un-hide. */}
+          {categories.filter((cat) => showHiddenCategories || !cat.hidden_in_lists || (view === 'category' && activeCategory === cat.name)).map((cat) => (
+            <button
+              key={cat.name}
+              className={`sidebar-item ${view === 'category' && activeCategory === cat.name ? 'active' : ''}`}
+              onClick={() => handleCategory(cat)}
+            >
+              {cat.icon
+                ? <span className="sidebar-item-icon sidebar-item-emoji">{cat.icon}</span>
+                : <Icon name="tag" className="sidebar-item-icon" size={19} />}
+              <span>{cat.long_name || cat.name}</span>
+            </button>
+          ))}
+          {categories.length === 0 && (
+            <span className="sidebar-empty">No categories yet</span>
+          )}
+          {hiddenCategoryCount > 0 && (
+            <button
+              className="sidebar-show-hidden"
+              onClick={() => setShowHiddenCategories((shown) => !shown)}
+              aria-pressed={showHiddenCategories}
+            >
+              {showHiddenCategories ? 'Hide hidden categories' : `Show hidden (${hiddenCategoryCount})`}
+            </button>
+          )}
+        </nav>
+      </div>
 
       <div className="sidebar-footer">
         <div className="sidebar-new-group">

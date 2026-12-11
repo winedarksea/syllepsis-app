@@ -657,15 +657,7 @@
   }
 }
 
-/* Tablet: narrow sidebar */
 @media (max-width: 900px) {
-  .sidebar {
-    width: 200px;
-    min-width: 160px;
-  }
-  .sidebar span {
-    font-size: var(--font-size-xs);
-  }
   .stats-grid {
     grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
   }
@@ -681,8 +673,8 @@
     position: fixed;
     inset: 0 auto 0 0;
     z-index: 170;
-    width: min(320px, calc(100vw - 48px)) !important;
-    min-width: 0 !important;
+    width: min(320px, calc(100vw - 48px));
+    min-width: 0;
     height: 100dvh;
     max-height: 100dvh;
     padding-top: max(var(--sp-3), env(safe-area-inset-top));
@@ -690,8 +682,7 @@
     border-right: 1px solid var(--color-border);
     border-bottom: none;
     box-shadow: var(--shadow-md, 0 8px 24px rgba(0, 0, 0, 0.25));
-    overflow-y: auto;
-    overscroll-behavior: contain;
+    overflow: hidden;
     transform: translateX(-100%);
     transition: transform var(--transition-base);
     will-change: transform;
@@ -702,6 +693,16 @@
   .sidebar-section-header,
   .sidebar-footer {
     flex-shrink: 0;
+  }
+
+  /* Nav and categories scroll together; header and footer (New Note, sync) stay pinned. */
+  .sidebar-scroll-region {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
   }
 
   .sidebar-categories {
@@ -788,9 +789,6 @@
   }
 
   /* Stats */
-  .stats-root {
-    padding: var(--sp-4);
-  }
   .stats-grid {
     grid-template-columns: repeat(2, 1fr);
   }
@@ -825,7 +823,6 @@
   .sidebar-item,
   .picker-btn,
   .sc-new-btn,
-  .bv-export-btn,
   .stats-refresh-btn {
     min-height: 44px;
   }

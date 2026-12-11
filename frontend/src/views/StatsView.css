@@ -15,16 +15,37 @@
   gap: var(--sp-6);
 }
 
-/* Tab bar (rendered as PageHeader's secondary row) */
+/* The header and body pad the page; the root adds none so phones get a single gutter. */
+@media (max-width: 640px) {
+  .stats-body {
+    padding: var(--sp-4) var(--list-gutter);
+  }
+}
+
+/* Tab bar (rendered as PageHeader's secondary row). min-width: 0 lets it shrink below its tabs'
+   width and scroll; it bleeds through the header gutter so tabs scroll edge to edge, and the
+   matching inline padding keeps the first and last tab fully reachable. */
 .stats-tabs {
   display: flex;
+  flex: 1 1 100%;
   gap: 0;
+  min-width: 0;
+  margin-inline: calc(-1 * var(--page-header-gutter));
+  padding-inline: var(--page-header-gutter);
+  scroll-padding-inline: var(--page-header-gutter);
   overflow-x: auto;
-  flex: 1;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
   border-bottom: 2px solid var(--color-border);
 }
 
+/* The tab strip's underline is the header's bottom edge; no gap and second rule below it. */
+.page-header-secondary:has(> .stats-tabs) {
+  padding-block-end: 0;
+}
+
 .stats-tab {
+  flex: 0 0 auto;
   font-size: var(--font-size-sm);
   font-weight: 500;
   color: var(--color-text-secondary);
@@ -328,10 +349,6 @@
 }
 
 @media (max-width: 400px) {
-  .stats-root {
-    padding: var(--sp-4) var(--sp-4);
-  }
-
   .stats-summary-row {
     grid-template-columns: 1fr;
     gap: var(--sp-1);

@@ -19,7 +19,7 @@ sheet Done button are already migrated and are the reference examples.
      `:disabled` rules unless also listed). Rules listed under "also keep" stay verbatim except
      for the stated edit.
 3. Remove the class from `App.css`'s shared `@media (pointer: coarse)` list
-   (`.sidebar-item, .picker-btn, .sc-new-btn, .bv-export-btn, .stats-refresh-btn { min-height: 44px }`)
+   (`.sidebar-item, .picker-btn, .sc-new-btn, .stats-refresh-btn { min-height: 44px }`)
    when you migrate it; `.btn` already enforces `--touch-target-min` on coarse pointers. Delete
    the rule once its list is empty.
 4. Re-grep tests (`*.test.tsx`, `components/confirmDialogTestHelpers.tsx`) and
@@ -45,7 +45,7 @@ rows only after WU3 has merged, and re-check the class still exists first. Rows 
 | 2 | `picker-btn` + `picker-btn-secondary` (or `picker-btn` alone) | `btn` | same as row 1 | BookParentFolderField.tsx, BookPicker.tsx **[after WU3]**, CloudBookWizard.tsx, bookWizards.tsx, editor/CommentaryPanel.tsx, editor/LlmToolsMenu.tsx, editor/MergeDialog.tsx, editor/SplitDialog.tsx, views/duplicates/DraftWithAiButton.tsx, views/duplicates/MergePreviewDialog.tsx, views/duplicates/MergePreviewSections.tsx | App.css |
 | 3 | `picker-retry` | (stays with row 2's classes) | `picker-retry { width: auto; margin-top: var(--sp-3); }` (unchanged) | BookPicker.tsx **[after WU3]** | App.css |
 | 4 | `picker-settings-btn` | `btn btn--ghost btn--icon` | `picker-settings-btn { position: absolute; top: var(--sp-4); right: var(--sp-4); }` | BookPicker.tsx **[after WU3]** | App.css |
-| 5 | `bv-export-btn` | `btn` | — (on the TOC toggle keep `bv-toc-toggle` and its two `display` rules unchanged) | views/BookView.tsx **[after WU3]** | views/BookView.css, App.css coarse list |
+| 5 | ~~`bv-export-btn`~~ | done (WU5: exports moved to PageHeader `overflowActions`; Contents is `btn bv-toc-toggle`) | | | |
 | 6 | `cv-edit-btn` | `btn` | — | views/CategoryView.tsx | views/CategoryView.css |
 | 7 | `cv-edit-btn cv-edit-btn-primary` | `btn btn--primary` | — | views/CategoryView.tsx | views/CategoryView.css |
 | 8 | `cv-delete-toggle` | `btn btn--ghost btn--icon btn--sm` | `cv-delete-toggle` keeps only `.cv-delete-toggle:hover:not(:disabled) { color: var(--color-error); }` | views/CategoryView.tsx | views/CategoryView.css |
