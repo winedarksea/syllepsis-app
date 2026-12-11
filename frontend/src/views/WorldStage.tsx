@@ -179,7 +179,7 @@ export function WorldStage({
     <div className="wv-stage-wrap">
       <div className="wv-stage-toolbar">
         <span>{camera.zoom.toFixed(1)}×</span>
-        <button onClick={cameraController.reset}>Fit world</button>
+        <button className="btn" onClick={cameraController.reset}>Fit world</button>
         {cursorLabel && <code>{cursorLabel}</code>}
       </div>
       <svg

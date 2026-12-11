@@ -57,7 +57,7 @@ export function ForgetSyncStateButton({ provider, displayName, onError, onForgot
 
   return (
     <div className="sv-forget-sync-state">
-      <button className="sv-btn" disabled={busy} onClick={forget}>Forget sync state</button>
+      <button className="btn" disabled={busy} onClick={forget}>Forget sync state</button>
       {feedback && <p className="sv-connection-feedback success">{feedback}</p>}
     </div>
   );

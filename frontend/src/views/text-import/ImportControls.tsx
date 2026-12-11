@@ -64,12 +64,12 @@ export function ImportControls(props: ImportControlsProps) {
             ))}
           </select>
           {source === TEXT_SOURCE ? (
-            <button className="ti-btn" disabled={busy} onClick={onChooseFile}>
+            <button className="btn" disabled={busy} onClick={onChooseFile}>
               <Icon name="folder_open" size={18} />
               <span>Choose file</span>
             </button>
           ) : (
-            <button className="ti-btn ti-btn-primary" disabled={busy} onClick={onChoosePluginFile}>
+            <button className="btn btn--primary" disabled={busy} onClick={onChoosePluginFile}>
               <Icon name="folder_open" size={18} />
               <span>Choose {activePlugin?.name ?? 'file'}</span>
             </button>
@@ -190,17 +190,17 @@ export function ImportControls(props: ImportControlsProps) {
 
       <div className="ti-actions">
         {source === TEXT_SOURCE ? (
-          <button className="ti-btn ti-btn-primary" disabled={busy || !sourceText.trim()} onClick={onPreview}>
+          <button className="btn btn--primary" disabled={busy || !sourceText.trim()} onClick={onPreview}>
             <Icon name="visibility" size={18} />
             <span>Preview import</span>
           </button>
         ) : (
-          <button className="ti-btn" disabled={busy} onClick={onChoosePluginFile}>
+          <button className="btn" disabled={busy} onClick={onChoosePluginFile}>
             <Icon name="visibility" size={18} />
             <span>Re-run preview</span>
           </button>
         )}
-        <button className="ti-btn ti-btn-primary" disabled={commitDisabled} onClick={onCommit}>
+        <button className="btn btn--primary" disabled={commitDisabled} onClick={onCommit}>
           <Icon name="upload_file" size={18} />
           <span>Import {commitCount || ''} note{commitCount === 1 ? '' : 's'}</span>
         </button>

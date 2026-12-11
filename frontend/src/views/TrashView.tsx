@@ -10,11 +10,11 @@ import { useMergePreviewDraftStore } from './duplicates/mergePreviewDraftStore';
 import type { PendingDeletion, TrashPurgeOutcome } from '../types';
 import './TrashView.css';
 
-function daysUntil(iso: string): string {
+function purgeLabel(iso: string): string {
   const ms = new Date(iso).getTime() - Date.now();
   const days = Math.ceil(ms / 86_400_000);
-  if (days <= 0) return 'due now';
-  return days === 1 ? 'in 1 day' : `in ${days} days`;
+  if (days <= 0) return 'Purge due now';
+  return days === 1 ? 'Purges in 1 day' : `Purges in ${days} days`;
 }
 
 function plural(count: number, noun: string): string {
@@ -76,22 +76,22 @@ export function TrashView() {
   return (
     <div className="tv-root">
       <PageHeader title="Trash">
-        <button className="tv-btn" disabled={busy || pending.length === 0}
+        <button className="btn" disabled={busy || pending.length === 0}
           onClick={() => act(async () => { setNotice(noticeAfterPurge('Swept', await api.purgeExpired())); })}>
           Sweep now
         </button>
         {confirmDeleteAll ? (
           <span className="tv-confirm-inline">
             Delete all {pending.length} now?{' '}
-            <button className="tv-btn tv-btn--danger" disabled={busy}
+            <button className="btn btn--danger" disabled={busy}
               onClick={() => act(async () => { const outcome = await api.purgeAllTrash(); setConfirmDeleteAll(false); setNotice(noticeAfterPurge('Permanently deleted', outcome)); })}>
               Confirm
             </button>
             {' '}
-            <button className="tv-btn" disabled={busy} onClick={() => setConfirmDeleteAll(false)}>Cancel</button>
+            <button className="btn" disabled={busy} onClick={() => setConfirmDeleteAll(false)}>Cancel</button>
           </span>
         ) : (
-          <button className="tv-btn tv-btn--danger" disabled={busy || pending.length === 0} onClick={() => setConfirmDeleteAll(true)}>
+          <button className="btn btn--danger" disabled={busy || pending.length === 0} onClick={() => setConfirmDeleteAll(true)}>
             Delete immediately
           </button>
         )}
@@ -112,16 +112,20 @@ export function TrashView() {
       ) : (
         <section className="tv-list">
           <p className="tv-hint">Marked for deletion; permanently removed after the delay. Restore to cancel.</p>
-          {pending.map((p) => (
-            <div key={p.id} className="tv-row">
-              <button className="tv-name" onClick={() => openEditor(p.id)}>{p.title || '(untitled)'}</button>
-              <span className="tv-meta">purges {daysUntil(p.purge_at)}</span>
-              <button className="tv-undo" disabled={busy} onClick={() => act(async () => {
-                const restored = await api.restoreNote(p.id);
-                setNotice(restored.restore_notice ? `Restored. ${restored.restore_notice}` : 'Restored.');
-              })}>Restore</button>
-            </div>
-          ))}
+          <ul className="tv-rows">
+            {pending.map((p) => (
+              <li key={p.id} className="list-row tv-row">
+                <button type="button" className="list-row__body tv-name" onClick={() => openEditor(p.id)}>
+                  <span className="list-row__title">{p.title || '(untitled)'}</span>
+                  <span className="list-row__meta">{purgeLabel(p.purge_at)}</span>
+                </button>
+                <button type="button" className="btn btn--sm tv-undo" disabled={busy} onClick={() => act(async () => {
+                  const restored = await api.restoreNote(p.id);
+                  setNotice(restored.restore_notice ? `Restored. ${restored.restore_notice}` : 'Restored.');
+                })}>Restore</button>
+              </li>
+            ))}
+          </ul>
         </section>
       )}
     </div>

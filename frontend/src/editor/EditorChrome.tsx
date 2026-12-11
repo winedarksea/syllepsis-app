@@ -122,7 +122,7 @@ export function PinLockedPlaceholder() {
       <Icon name="lock" size={28} />
       <p>This note's summary and body are PIN-locked.</p>
       {hint && <p className="editor-pinlock-hint">Hint: {hint}</p>}
-      <button type="button" onClick={unlock} disabled={busy}>
+      <button type="button" className="btn btn--primary" onClick={unlock} disabled={busy}>
         {busy ? 'Unlocking…' : 'Unlock'}
       </button>
     </div>
@@ -137,17 +137,4 @@ export function BodyStats({ count, visible }: { count: number | null; visible: b
       {count.toLocaleString()} chars
     </span>
   );
-}
-
-
-export function formatRelativeTime(value: string) {
-  const timestamp = new Date(value).getTime();
-  if (Number.isNaN(timestamp)) return value;
-  const seconds = Math.max(0, Math.round((Date.now() - timestamp) / 1000));
-  if (seconds < 60) return 'just now';
-  const minutes = Math.round(seconds / 60);
-  if (minutes < 60) return `${minutes}m ago`;
-  const hours = Math.round(minutes / 60);
-  if (hours < 48) return `${hours}h ago`;
-  return `${Math.round(hours / 24)}d ago`;
 }

@@ -10,6 +10,7 @@ import { SettingsView } from './views/SettingsView';
 import { CreateBookWizard, ImportBookWizard, WizardShell } from './bookWizards';
 import { CloudBookWizard } from './CloudBookWizard';
 import { usePlatformBooksFolder } from './lib/platformBooksFolder';
+import { showToast } from './lib/toastStore';
 import honeybeeLogo from './assets/honeybee-logo.svg';
 import type { BookInfo, TrackedBookInfo } from './types';
 
@@ -61,7 +62,8 @@ export function BookPicker() {
     try {
       const info = await api.openBook(path);
       if (info.open_warning) {
-        alert(`${missingBookFilesMessage(info)}\n\nOpening with in-memory defaults.`);
+        // Sticky: the book opens anyway, and the user should see why it may look empty.
+        showToast({ kind: 'info', sticky: true, message: `${missingBookFilesMessage(info)} Opening with in-memory defaults.` });
       }
       await finishOpeningBook(info);
     } catch (error) {
@@ -91,7 +93,7 @@ export function BookPicker() {
 
   const handleBookCreated = useCallback(async (info: BookInfo) => {
     if (info.sync_notice) {
-      alert(info.sync_notice);
+      showToast({ kind: 'info', sticky: true, message: info.sync_notice });
     }
     await finishOpeningBook(info);
   }, [finishOpeningBook]);
@@ -102,7 +104,7 @@ export function BookPicker() {
     <div className="picker-root">
       <div className="picker-card">
         <button
-          className="picker-settings-btn"
+          className="btn btn--ghost btn--icon picker-settings-btn"
           onClick={() => setShowSettings(true)}
           title="Settings"
           aria-label="Settings"
@@ -123,7 +125,7 @@ export function BookPicker() {
           ) : listingError ? (
             <div className="picker-empty">
               <p role="alert">Could not load books. {listingError}</p>
-              <button type="button" className="picker-btn picker-btn-secondary picker-retry" onClick={reloadTrackedBooks}>
+              <button type="button" className="btn picker-btn picker-retry" onClick={reloadTrackedBooks}>
                 Retry
               </button>
             </div>
@@ -153,7 +155,7 @@ export function BookPicker() {
                   {book.status && <span className="tracked-book-status">{book.status}</span>}
                 </button>
                 {!book.available && (
-                  <button className="tracked-book-forget" onClick={() => handleForget(book.path)} disabled={isOpeningBook}>
+                  <button className="btn btn--sm tracked-book-forget" onClick={() => handleForget(book.path)} disabled={isOpeningBook}>
                     Forget
                   </button>
                 )}
@@ -163,18 +165,18 @@ export function BookPicker() {
         </div>
 
         <div className="picker-actions">
-          <button className="picker-btn picker-btn-primary" onClick={() => setMode('create')} disabled={isOpeningBook}>
+          <button className="btn btn--primary picker-btn" onClick={() => setMode('create')} disabled={isOpeningBook}>
             Create New Book
           </button>
-          <button className="picker-btn picker-btn-secondary" onClick={() => setMode('import')} disabled={isOpeningBook}>
+          <button className="btn picker-btn" onClick={() => setMode('import')} disabled={isOpeningBook}>
             Import Book
           </button>
           {platformBooksFolder === null && (
-            <button className="picker-btn picker-btn-secondary" onClick={handleAddExisting} disabled={isOpeningBook}>
+            <button className="btn picker-btn" onClick={handleAddExisting} disabled={isOpeningBook}>
               Add Existing Book...
             </button>
           )}
-          <button className="picker-btn picker-btn-secondary" onClick={() => setMode('cloud')} disabled={isOpeningBook}>
+          <button className="btn picker-btn" onClick={() => setMode('cloud')} disabled={isOpeningBook}>
             Load from Cloud
           </button>
         </div>
@@ -205,7 +207,12 @@ export function BookPicker() {
       )}
 
       {showSettings && (
-        <WizardShell title="Settings" className="sv-launch" onCancel={() => setShowSettings(false)}>
+        <WizardShell
+          title="Settings"
+          className="sv-launch"
+          onCancel={() => setShowSettings(false)}
+          actions={<button type="button" className="btn btn--primary" onClick={() => setShowSettings(false)}>Done</button>}
+        >
           <SettingsView launchMode />
         </WizardShell>
       )}

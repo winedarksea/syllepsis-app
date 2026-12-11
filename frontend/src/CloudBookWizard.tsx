@@ -157,7 +157,7 @@ export function CloudBookWizard({ onCancel, onCreated, onError }: BookWizardProp
           <span>{selectedDescriptor?.display_name ?? 'Cloud'} is {selectedStatus?.connected ? 'connected' : 'not connected'}.</span>
           <button
             type="button"
-            className="picker-btn picker-btn-secondary"
+            className="btn picker-btn"
             disabled={!selectedProvider || busy === selectedProvider}
             onClick={connect}
           >
@@ -205,10 +205,10 @@ export function CloudBookWizard({ onCancel, onCreated, onError }: BookWizardProp
         )}
 
         <div className="wizard-actions">
-          <button type="button" className="picker-btn picker-btn-secondary" onClick={onCancel}>
+          <button type="button" className="btn picker-btn" onClick={onCancel}>
             Cancel
           </button>
-          <button type="button" className="picker-btn picker-btn-secondary" disabled={!selectedStatus?.connected} onClick={loadBooks}>
+          <button type="button" className="btn picker-btn" disabled={!selectedStatus?.connected} onClick={loadBooks}>
             Refresh
           </button>
         </div>

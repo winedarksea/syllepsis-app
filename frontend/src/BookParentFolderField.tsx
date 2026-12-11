@@ -35,7 +35,7 @@ export function BookParentFolderField({ parentPath, setParentPath, onChooseParen
         <input value={parentPath} readOnly placeholder="Choose a folder" />
         <button
           type="button"
-          className="picker-btn picker-btn-secondary"
+          className="btn picker-btn"
           onClick={onChooseParent}
           disabled={platformBooksFolder === undefined}
         >

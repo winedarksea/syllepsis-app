@@ -2,7 +2,8 @@ import { useRef, useState, type ReactNode, type Ref } from 'react';
 import { HiddenByCategoryBadge } from '../components/HiddenByCategoryBadge';
 import { Icon } from '../components/Icon';
 import type { NoteDto, NoteSyncActivity } from '../types';
-import { activityLabel, BodyStats, formatRelativeTime } from './EditorChrome';
+import { formatRelativeTime } from '../lib/formatDate';
+import { activityLabel, BodyStats } from './EditorChrome';
 import './EditorHeading.css';
 
 interface Props {
@@ -89,7 +90,8 @@ export function EditorHeading({
           />
         )}
         <div className="editor-categories">
-          <span className="editor-type-badge">{note.type}</span>
+          {/* Plain notes are the default and need no label; only other types are called out. */}
+          {note.type !== 'note' && <span className="editor-type-badge">{note.type}</span>}
           <HiddenByCategoryBadge note={note} />
           {activity && (
             <span className="editor-activity-chip" title={activity.detail}>

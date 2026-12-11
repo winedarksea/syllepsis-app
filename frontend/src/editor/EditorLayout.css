@@ -95,7 +95,7 @@
   display: block;
   padding: var(--sp-1) var(--editor-writing-padding-inline);
   font-size: var(--font-size-xs);
-  color: var(--color-text-tertiary);
+  color: var(--color-text-secondary);
 }
 
 .editor-body-wrap .editor-body-stats {
@@ -109,10 +109,6 @@
 .editor-content .editor-pinlock-placeholder {
   min-height: max(var(--editor-minimum-writing-height), 11rem);
   overflow: auto;
-}
-
-.editor-pinlock-placeholder button {
-  min-height: 44px;
 }
 
 .editor-container--compact .table-editor-area {
@@ -137,19 +133,40 @@
   white-space: nowrap;
 }
 
-.editor-container--focus .editor-meta { display: none; }
+/* The writing column: one centred measure for Edit, Read and Source, borderless so the note
+   reads as a page rather than a form field. The measure is the prose measure plus the
+   surface's own inline padding, so the text itself runs 68ch. */
+.editor-container {
+  --editor-writing-column: calc(var(--prose-measure) + 2 * var(--editor-writing-padding-inline));
+}
 
-.editor-container--focus :is(.editor-body-wrap, .editor-read-wrap) {
+.editor-content :is(.editor-body-wrap, .editor-body-wrap:focus-within, .editor-read-wrap) {
   border-color: transparent;
   margin-inline: 0;
 }
 
-.editor-container--focus :is(.lexical-content-editable, .editor-raw-textarea, .editor-read-body) {
+.editor-content :is(.lexical-content-editable, .editor-raw-textarea) {
   width: 100%;
-  max-width: 50rem;
+  max-width: var(--editor-writing-column);
   margin-inline: auto;
 }
 
-.editor-container--focus .lexical-placeholder {
-  left: max(var(--editor-writing-padding-inline), calc(50% - 25rem + var(--editor-writing-padding-inline)));
+/* The read body carries no padding of its own (its wrap does), so it takes the bare measure. */
+.editor-content .editor-read-body {
+  max-width: var(--prose-measure);
+  margin-inline: auto;
+}
+
+.editor-content .lexical-placeholder {
+  left: max(
+    var(--editor-writing-padding-inline),
+    calc(50% - var(--editor-writing-column) / 2 + var(--editor-writing-padding-inline))
+  );
+}
+
+/* Focus strips the chrome around the column: title/meta and the formatting toolbar here; the
+   app sidebar through the store (Editor collapses the desktop sidebar and closes the drawer).
+   The header with the Focus toggle stays so Focus can always be left. */
+.editor-container--focus :is(.editor-meta, .editor-format-toolbar) {
+  display: none;
 }

@@ -1,5 +1,6 @@
+/* Wider than Dialog's lg: the merged body is edited side by side with its notices. */
 .merge-preview-dialog {
-  width: min(860px, 96vw);
+  --dialog-width: 860px;
 }
 
 .merge-preview-field {
@@ -68,6 +69,6 @@
 }
 
 .merge-preview-muted {
-  color: var(--color-text-tertiary);
+  color: var(--color-text-secondary);
   font-size: var(--font-size-sm);
 }

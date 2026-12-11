@@ -156,7 +156,7 @@ function CardEditor({ initial, restoredDraft, onSave, onCancel, busy, onBusyChan
       <div className="sc-exemplars">
         <div className="sc-subhead">
           Patterns
-          <button className="sc-add-exemplar-btn" onClick={addPattern}>+ Add</button>
+          <button className="btn btn--sm" onClick={addPattern}>+ Add</button>
         </div>
         {card.patterns.map((p, i) => (
           <div key={i} className="sc-exemplar-row">
@@ -167,7 +167,7 @@ function CardEditor({ initial, restoredDraft, onSave, onCancel, busy, onBusyChan
               rows={2}
               placeholder="Describe a recurring style element or anti-pattern…"
             />
-            <button className="sc-remove-btn" onClick={() => removePattern(i)} title="Remove">×</button>
+            <button className="btn btn--ghost btn--icon btn--sm sc-remove-btn" onClick={() => removePattern(i)} title="Remove">×</button>
           </div>
         ))}
       </div>
@@ -175,7 +175,7 @@ function CardEditor({ initial, restoredDraft, onSave, onCancel, busy, onBusyChan
       <div className="sc-exemplars">
         <div className="sc-subhead">
           Exemplars
-          <button className="sc-add-exemplar-btn" onClick={addExemplar}>+ Add</button>
+          <button className="btn btn--sm" onClick={addExemplar}>+ Add</button>
         </div>
         {card.exemplars.map((ex, i) => (
           <div key={i} className="sc-exemplar-row">
@@ -186,14 +186,14 @@ function CardEditor({ initial, restoredDraft, onSave, onCancel, busy, onBusyChan
               rows={2}
               placeholder="1–3 sentence snippet…"
             />
-            <button className="sc-remove-btn" onClick={() => removeExemplar(i)} title="Remove">×</button>
+            <button className="btn btn--ghost btn--icon btn--sm sc-remove-btn" onClick={() => removeExemplar(i)} title="Remove">×</button>
           </div>
         ))}
       </div>
 
       <div className="sc-editor-actions">
-        <button className="sc-btn" onClick={onCancel} disabled={busy}>Cancel</button>
-        <button className="sc-btn sc-btn-primary" onClick={submit} disabled={busy}>
+        <button className="btn" onClick={onCancel} disabled={busy}>Cancel</button>
+        <button className="btn btn--primary" onClick={submit} disabled={busy}>
           {busy ? 'Saving…' : 'Save'}
         </button>
       </div>
@@ -225,11 +225,11 @@ function CardDetail({
           </div>
           <div className="sc-detail-actions">
             {builtin ? (
-              <button className="sc-btn" onClick={onDuplicate}>Duplicate</button>
+              <button className="btn" onClick={onDuplicate}>Duplicate</button>
             ) : (
               <>
-                <button className="sc-btn" onClick={onEdit}>Edit</button>
-                <button className="sc-btn sc-btn-danger" onClick={onDelete}>Delete</button>
+                <button className="btn" onClick={onEdit}>Edit</button>
+                <button className="btn btn--danger" onClick={onDelete}>Delete</button>
               </>
             )}
           </div>
@@ -414,7 +414,7 @@ export function StyleCardsView() {
           <h2 className="sc-sidebar-title">Style Cards</h2>
           <button
             ref={newButtonRef}
-            className="sc-new-btn"
+            className="btn btn--primary"
             onClick={async () => {
               if (!(await canLeaveEditorWithoutLosingChanges())) return;
               rememberListPosition(null);
@@ -465,7 +465,7 @@ export function StyleCardsView() {
         {(editing || selectedCard) && (
           <div className="sc-detail-navigation">
             <SidebarMenuButton />
-            <button ref={detailBackButton} className="sc-back-btn" type="button" onClick={returnToList} disabled={editorSaving}>
+            <button ref={detailBackButton} className="btn btn--ghost sc-back-btn" type="button" onClick={returnToList} disabled={editorSaving}>
               <Icon name="arrow_back" size={18} /> Back to Style Cards
             </button>
           </div>

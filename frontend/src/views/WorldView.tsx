@@ -1,15 +1,18 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { open as openDialog } from '@tauri-apps/plugin-dialog';
 import { api } from '../lib/api';
 import { requestConfirmation } from '../lib/confirmDialogStore';
 import { useStore } from '../lib/store';
+import { Dialog } from '../components/Dialog';
 import { Icon } from '../components/Icon';
+import { useDiscardGuardedClose } from '../components/useDiscardGuardedClose';
 import { PageHeader } from '../components/PageHeader';
 import type { NoteDto, Overlay, World } from '../types';
 import { WorldStage } from './WorldStage';
 import './WorldView.css';
 
 const IMAGE_FILTER = [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg'] }];
+const DISCARD_NEW_WORLD_MESSAGE = 'Discard the world you started setting up?';
 
 function lastWorldKey(bookPath: string | undefined): string | null {
   return bookPath ? `syllepsis.lastWorld.${bookPath}` : null;
@@ -119,7 +122,7 @@ export function WorldView() {
             {worlds.map((world) => (
               <button
                 key={world.id}
-                className={`wv-world-tab ${activeWorld === world.id ? 'active' : ''}`}
+                className={`btn wv-world-tab ${activeWorld === world.id ? 'active' : ''}`}
                 onClick={() => setActiveWorld(world.id)}
               >
                 <Icon name={world.kind === 'image' ? 'map' : 'public'} size={16} />
@@ -130,15 +133,15 @@ export function WorldView() {
         }
       >
         <div className="wv-header-actions">
-          <button onClick={toggleGrid} className={showGrid ? 'active' : ''}>
+          <button onClick={toggleGrid} className={`btn ${showGrid ? 'active' : ''}`}>
             <Icon name="grid_on" size={17} /> Grid
           </button>
           {selectedWorld?.id !== 'earth' && (
-            <button onClick={deleteSelectedWorld} title="Delete selected world">
+            <button className="btn" onClick={deleteSelectedWorld} title="Delete selected world">
               <Icon name="delete" size={17} />
             </button>
           )}
-          <button className="wv-create-button" onClick={() => setShowCreate(true)}>
+          <button className="btn btn--primary wv-create-button" onClick={() => setShowCreate(true)}>
             <Icon name="add" size={17} /> New world
           </button>
         </div>
@@ -177,6 +180,7 @@ function CreateWorldDialog({ onCancel, onCreated }: {
   onCancel: () => void;
   onCreated: (world: World) => Promise<void>;
 }) {
+  const displayNameInputRef = useRef<HTMLInputElement>(null);
   const [displayName, setDisplayName] = useState('');
   const [images, setImages] = useState<NoteDto[]>([]);
   const [selectedAssetUuid, setSelectedAssetUuid] = useState('');
@@ -205,6 +209,13 @@ function CreateWorldDialog({ onCancel, onCreated }: {
     if (!selectedAssetUuid) return;
     api.assetData(selectedAssetUuid).then(setPreview).catch((caught) => setError(String(caught)));
   }, [selectedAssetUuid]);
+
+  // An imported image is already a note; only the typed name and the picked backdrop would be lost.
+  const closeUnlessEdited = useDiscardGuardedClose({
+    hasUnsavedInput: displayName.trim() !== '' || selectedAssetUuid !== '',
+    onClose: onCancel,
+    discardMessage: DISCARD_NEW_WORLD_MESSAGE,
+  });
 
   const importImage = async () => {
     const selected = await openDialog({ multiple: false, title: 'Choose world backdrop', filters: IMAGE_FILTER });
@@ -238,42 +249,43 @@ function CreateWorldDialog({ onCancel, onCreated }: {
   };
 
   return (
-    <div className="wv-dialog-backdrop">
-      <section className="wv-dialog" role="dialog" aria-modal="true" aria-labelledby="wv-create-title">
-        <div className="wv-dialog-heading">
-          <h3 id="wv-create-title">Create image world</h3>
-          <button onClick={onCancel} aria-label="Close">×</button>
-        </div>
-        {error && <div className="wv-error-banner">{error}</div>}
-        <label>
-          Display name
-          <input value={displayName} onChange={(event) => setDisplayName(event.target.value)} autoFocus />
-        </label>
-        <label>
-          Backdrop image
-          <select value={selectedAssetUuid} onChange={(event) => setSelectedAssetUuid(event.target.value)}>
-            <option value="">Choose a Picture or Drawing…</option>
-            {images.map((image) => (
-              <option key={image.id} value={image.asset?.uuid}>{image.title || image.asset?.original_filename}</option>
-            ))}
-          </select>
-        </label>
-        <button className="wv-import-button" onClick={importImage} disabled={busy}>
-          Import a new image…
+    <Dialog
+      open
+      onClose={closeUnlessEdited}
+      dismissible={!busy}
+      title="Create image world"
+      className="wv-dialog"
+      initialFocusRef={displayNameInputRef}
+      actions={<>
+        <button className="btn" onClick={closeUnlessEdited} disabled={busy}>Cancel</button>
+        <button className="btn btn--primary" onClick={create} disabled={busy || !displayName.trim() || !selectedAssetUuid}>
+          {busy ? 'Working…' : 'Create world'}
         </button>
-        {selectedImage?.asset && (
-          <div className="wv-create-preview">
-            {preview && <img src={preview} alt="" loading="lazy" decoding="async" />}
-            <span>{selectedImage.asset.intrinsic_dimensions[0]} × {selectedImage.asset.intrinsic_dimensions[1]}</span>
-          </div>
-        )}
-        <div className="wv-dialog-actions">
-          <button onClick={onCancel}>Cancel</button>
-          <button className="wv-create-button" onClick={create} disabled={busy || !displayName.trim() || !selectedAssetUuid}>
-            {busy ? 'Working…' : 'Create world'}
-          </button>
+      </>}
+    >
+      {error && <div className="wv-error-banner" role="alert">{error}</div>}
+      <label>
+        Display name
+        <input ref={displayNameInputRef} value={displayName} onChange={(event) => setDisplayName(event.target.value)} />
+      </label>
+      <label>
+        Backdrop image
+        <select value={selectedAssetUuid} onChange={(event) => setSelectedAssetUuid(event.target.value)}>
+          <option value="">Choose a Picture or Drawing…</option>
+          {images.map((image) => (
+            <option key={image.id} value={image.asset?.uuid}>{image.title || image.asset?.original_filename}</option>
+          ))}
+        </select>
+      </label>
+      <button className="btn wv-import-button" onClick={importImage} disabled={busy}>
+        Import a new image…
+      </button>
+      {selectedImage?.asset && (
+        <div className="wv-create-preview">
+          {preview && <img src={preview} alt="" loading="lazy" decoding="async" />}
+          <span>{selectedImage.asset.intrinsic_dimensions[0]} × {selectedImage.asset.intrinsic_dimensions[1]}</span>
         </div>
-      </section>
-    </div>
+      )}
+    </Dialog>
   );
 }

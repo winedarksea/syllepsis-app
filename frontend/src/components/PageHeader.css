@@ -1,4 +1,7 @@
 .page-header {
+  /* Inline padding of the bar and secondary row; content that scrolls edge to edge (tab strips)
+     bleeds through it with a negative margin. */
+  --page-header-gutter: var(--sp-6);
   flex-shrink: 0;
   background: var(--color-surface);
   border-bottom: 1px solid var(--color-border);
@@ -9,17 +12,26 @@
   align-items: center;
   gap: var(--sp-3);
   flex-wrap: wrap;
-  padding: var(--sp-4) var(--sp-6);
+  padding: var(--sp-4) var(--page-header-gutter);
 }
 
 .page-header-title {
   display: inline-flex;
   align-items: center;
   gap: var(--sp-2);
-  flex: 0 0 auto;
+  flex: 0 1 auto;
+  min-width: 0;
   font-size: var(--font-size-xl);
   font-weight: 700;
   color: var(--color-heading);
+}
+
+/* Long names truncate rather than push the tools off a narrow screen. */
+.page-header-title-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .page-header-tools {
@@ -35,27 +47,13 @@
   align-items: center;
   gap: var(--sp-2);
   flex-wrap: wrap;
-  padding: var(--sp-2) var(--sp-6) var(--sp-3);
+  padding: var(--sp-2) var(--page-header-gutter) var(--sp-3);
 }
 
 /* In-flow sidebar toggle: hidden on desktop where the sidebar is persistent. */
 .page-header-menu {
   display: none;
-  align-items: center;
-  justify-content: center;
   flex: 0 0 auto;
-  width: 40px;
-  height: 40px;
-  color: var(--color-text-secondary);
-  background: transparent;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  transition: color var(--transition-fast), background var(--transition-fast);
-}
-
-.page-header-menu:hover {
-  color: var(--color-text);
-  background: var(--color-surface-raised);
 }
 
 /* Narrow shell (matches the sidebar-collapse breakpoint in App.css): show the in-flow menu
@@ -69,5 +67,28 @@
     flex-basis: 100%;
     margin-left: 0;
     margin-top: var(--sp-2);
+  }
+}
+
+/* Headers whose secondary actions collapse into a menu are compact enough to keep their tools
+   beside the title: they only wrap between the phone and sidebar breakpoints, and at phone width
+   the bar is a single row (the title truncates). */
+@media (max-width: 900px) {
+  .page-header--tools-beside-title .page-header-tools {
+    flex-basis: auto;
+    flex-wrap: nowrap;
+    margin-left: auto;
+    margin-top: 0;
+  }
+}
+
+@media (max-width: 640px) {
+  /* Same phone gutter as list rows and the Notebox header, so page edges line up. */
+  .page-header {
+    --page-header-gutter: var(--list-gutter);
+  }
+
+  .page-header--tools-beside-title .page-header-bar {
+    flex-wrap: nowrap;
   }
 }

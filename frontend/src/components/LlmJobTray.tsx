@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../lib/api';
+import { formatRelativeTime } from '../lib/formatDate';
 import { useStore } from '../lib/store';
 import type { QueuedLlmJobResult } from '../types';
 import { Icon } from './Icon';
@@ -23,25 +24,17 @@ function hasJobStillInFlight(jobs: QueuedLlmJobResult[]): boolean {
 
 const CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
 
+const ULID_TIMESTAMP_CHARS = 10;
+
 function relativeTime(jobId: string): string {
-  // Job IDs are ULIDs: first 10 chars encode a 48-bit ms timestamp in Crockford base-32
-  try {
-    const chars = jobId.slice(0, 10).toUpperCase();
-    let ms = 0;
-    for (const c of chars) {
-      const idx = CROCKFORD.indexOf(c);
-      if (idx === -1) return '';
-      ms = ms * 32 + idx;
-    }
-    const seconds = Math.max(0, Math.round((Date.now() - ms) / 1000));
-    if (seconds < 60) return 'just now';
-    const minutes = Math.round(seconds / 60);
-    if (minutes < 60) return `${minutes}m ago`;
-    const hours = Math.round(minutes / 60);
-    return hours < 48 ? `${hours}h ago` : `${Math.round(hours / 24)}d ago`;
-  } catch {
-    return '';
+  // Job IDs are ULIDs: the first 10 chars encode a 48-bit ms timestamp in Crockford base-32.
+  let createdAtMilliseconds = 0;
+  for (const c of jobId.slice(0, ULID_TIMESTAMP_CHARS).toUpperCase()) {
+    const idx = CROCKFORD.indexOf(c);
+    if (idx === -1) return '';
+    createdAtMilliseconds = createdAtMilliseconds * CROCKFORD.length + idx;
   }
+  return formatRelativeTime(createdAtMilliseconds);
 }
 
 function JobCard({
@@ -70,19 +63,19 @@ function JobCard({
         {job.error && <span className="llm-job-error">{job.error}</span>}
       </div>
       <div className="llm-job-actions" onClick={(e) => e.stopPropagation()}>
-        <button title="Open result" onClick={() => onOpen(job)}>
+        <button className="btn btn--ghost btn--sm" title="Open result" onClick={() => onOpen(job)}>
           <Icon name="open_in_new" size={14} />
         </button>
         {job.status === 'complete' && job.commentary_id && !job.auto_applied && (
-          <button className="llm-job-apply-btn" onClick={() => onOpen(job)}>Review</button>
+          <button className="btn btn--primary btn--sm" onClick={() => onOpen(job)}>Review</button>
         )}
         {isJobInFlight(job) && (
-          <button className="llm-job-cancel-btn" title="Stop this job" onClick={() => onCancel(job.job_id)}>
+          <button className="btn btn--ghost btn--sm llm-job-cancel-btn" title="Stop this job" onClick={() => onCancel(job.job_id)}>
             Cancel
           </button>
         )}
         {!isJobInFlight(job) && onDismiss && (
-          <button title="Dismiss" onClick={() => onDismiss(job.job_id)}>
+          <button className="btn btn--ghost btn--sm" title="Dismiss" onClick={() => onDismiss(job.job_id)}>
             <Icon name="close" size={14} />
           </button>
         )}
@@ -223,7 +216,7 @@ export function LlmJobTray() {
         ))}
         <div className="llm-job-tray-footer">
           <button
-            className="llm-job-history-btn"
+            className="btn btn--ghost btn--sm"
             onClick={() => setHistoryOpen((v) => !v)}
             title="Job history"
           >

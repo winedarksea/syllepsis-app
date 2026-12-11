@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MergeDialog } from './MergeDialog';
 import { SplitDialog } from './SplitDialog';
 import { lockedNote, unlockedNote } from './editorTestFixtures';
+import { answerConfirmDialog, queryConfirmDialog, renderConfirmDialogHost } from '../components/confirmDialogTestHelpers';
 import type { OverlapCandidate, RelatedNote } from '../types';
 
 const mocks = vi.hoisted(() => ({
@@ -220,5 +221,65 @@ describe('SplitDialog', () => {
 
     expect((await screen.findByRole('alert')).textContent).toMatch(/PIN-locked/);
     expect(onClose).not.toHaveBeenCalled();
+  });
+});
+
+describe('Merge and Split dialogs never drop input on Escape', () => {
+  function renderMergeDialog(onClose: () => void) {
+    renderConfirmDialogHost();
+    render(
+      <MergeDialog
+        target={TARGET}
+        allNotes={[unlockedNote({ id: 'plain', title: 'Plain source' })]}
+        onClose={onClose}
+        onContinue={vi.fn()}
+      />,
+    );
+    return screen.getByRole('dialog', { name: 'Merge into current note' });
+  }
+
+  it('closes a merge picker with nothing picked at once', () => {
+    const onClose = vi.fn();
+    fireEvent.keyDown(renderMergeDialog(onClose), { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(queryConfirmDialog()).toBeNull();
+  });
+
+  it('asks before Escape or a backdrop click drops the picked notes, and closes only on Discard', async () => {
+    const onClose = vi.fn();
+    const dialog = renderMergeDialog(onClose);
+    fireEvent.click(screen.getByRole('checkbox'));
+
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    expect(await answerConfirmDialog(false)).toBe('Discard the notes you picked to merge?');
+    // One question per close attempt, not one per key press.
+    expect(queryConfirmDialog()).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+    expect((screen.getByRole('checkbox') as HTMLInputElement).checked).toBe(true);
+
+    fireEvent.click(dialog.parentElement!);
+    await answerConfirmDialog(true);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks before Escape drops a typed split title', async () => {
+    renderConfirmDialogHost();
+    const onClose = vi.fn();
+    render(<SplitDialog body="alpha beta" defaultOffset={5} onClose={onClose} onSplit={vi.fn()} />);
+    const dialog = screen.getByRole('dialog', { name: 'Split note' });
+
+    fireEvent.change(screen.getByPlaceholderText('Optional'), { target: { value: 'Beta' } });
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    expect(await answerConfirmDialog(false)).toBe('Discard the split offset and title you entered?');
+    expect(onClose).not.toHaveBeenCalled();
+    expect((screen.getByPlaceholderText('Optional') as HTMLInputElement).value).toBe('Beta');
+  });
+
+  it('closes an untouched split dialog on Escape at once', () => {
+    const onClose = vi.fn();
+    render(<SplitDialog body="alpha beta" defaultOffset={5} onClose={onClose} onSplit={vi.fn()} />);
+    fireEvent.keyDown(screen.getByRole('dialog', { name: 'Split note' }), { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });

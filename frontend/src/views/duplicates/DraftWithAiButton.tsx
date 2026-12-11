@@ -150,18 +150,18 @@ export function DraftWithAiButton({ controls }: { controls: MergeBodyControls })
       {phase === 'running' ? (
         <>
           <span className="merge-preview-muted" role="status">Drafting with AI…</span>
-          <button type="button" className="picker-btn picker-btn-secondary" onClick={cancelDraft}>Cancel draft</button>
+          <button type="button" className="btn" onClick={cancelDraft}>Cancel draft</button>
         </>
       ) : (
         <>
           {previousBody !== null && (
-            <button type="button" className="picker-btn picker-btn-secondary" onClick={restorePreviousBody} disabled={busy}>
+            <button type="button" className="btn" onClick={restorePreviousBody} disabled={busy}>
               Restore previous body
             </button>
           )}
           <button
             type="button"
-            className="picker-btn picker-btn-secondary"
+            className="btn"
             onClick={() => void startDraft()}
             disabled={busy || routeUnavailable}
             title={routeUnavailable ? `No runnable model for AI drafts (${route.provider}/${route.model})` : undefined}

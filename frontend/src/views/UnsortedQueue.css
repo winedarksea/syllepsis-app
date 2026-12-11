@@ -1,5 +1,7 @@
+/* Notebox rows build on styles/list-row.css (.list-row, __body, __title, __meta, __preview);
+   only Notebox-specific layout lives here. Horizontal padding follows --list-gutter. */
+
 .uq-root {
-  --notebox-gutter: var(--sp-4);
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -12,7 +14,7 @@
   display: grid;
   place-content: center;
   flex: 1;
-  padding: var(--notebox-gutter);
+  padding: var(--list-gutter);
   color: var(--color-text-secondary);
   text-align: center;
 }
@@ -30,38 +32,9 @@
   list-style: none;
 }
 
-.uq-row + .uq-row {
-  border-top: 1px solid color-mix(in srgb, var(--color-border) 55%, transparent);
-}
-
-.uq-card {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--sp-1);
-  inline-size: 100%;
-  min-block-size: 48px;
-  padding: var(--sp-3) var(--notebox-gutter);
-  font: inherit;
-  text-align: start;
-  overflow-wrap: anywhere;
-}
-
-.uq-card:active {
-  background: var(--color-accent-subtle);
-}
-
-.uq-card:focus-visible {
-  outline-offset: -2px;
-}
-
+/* The suggestion line belongs to the row above it, so the row's own bottom padding moves there. */
 .uq-row:has(> .uq-card-suggestion) > .uq-card {
   padding-block-end: 0;
-}
-
-@media (hover: hover) {
-  .uq-card:hover {
-    background: var(--color-surface-raised);
-  }
 }
 
 .uq-row-heading {
@@ -87,39 +60,12 @@
   align-self: center;
 }
 
-.uq-row-title,
-.uq-row-preview {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow: hidden;
-}
-
-.uq-row-title {
-  min-inline-size: 0;
-  color: var(--color-heading);
-  font-size: var(--font-size-base);
-  font-weight: 600;
-  line-height: var(--line-height-tight);
-}
-
 .uq-row-date {
   margin-inline-start: auto;
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-xs);
-}
-
-.uq-row-preview {
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-sm);
-  line-height: var(--line-height-tight);
 }
 
 .uq-row-metadata {
-  min-inline-size: 0;
   overflow: hidden;
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-xs);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -133,11 +79,12 @@
 
 .uq-row-status {
   flex-wrap: wrap;
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-xs);
 }
 
-.uq-row-star,
+.uq-row-star {
+  color: var(--color-star);
+}
+
 .uq-row-status .material-symbols-outlined {
   color: var(--color-accent);
 }
@@ -152,7 +99,7 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 0 var(--sp-2);
-  padding: 0 var(--notebox-gutter) var(--sp-1);
+  padding: 0 var(--list-gutter) var(--sp-1);
   color: var(--color-text-secondary);
   font-size: var(--font-size-sm);
   overflow-wrap: anywhere;
@@ -166,27 +113,13 @@
 .uq-card-suggestion-accept {
   min-block-size: 48px;
   min-inline-size: 48px;
-  padding-inline: var(--sp-2);
   color: var(--color-text);
   font-size: inherit;
   font-weight: 600;
 }
-
-.uq-card-suggestion-accept:hover,
-.uq-card-suggestion-accept:active {
-  background: var(--color-accent-subtle);
-}
-
-.uq-card-suggestion-accept:disabled { opacity: 0.6; cursor: default; }
 .uq-card-suggestion-note { flex-basis: 100%; color: var(--color-text-secondary); }
-.uq-root > .uq-card-suggestion-note { flex: 0 0 auto; padding-inline: var(--notebox-gutter); }
+.uq-root > .uq-card-suggestion-note { flex: 0 0 auto; padding-inline: var(--list-gutter); }
 
 .uq-sentinel {
   height: 1px;
-}
-
-@media (max-width: 640px) {
-  .uq-root {
-    --notebox-gutter: var(--sp-3);
-  }
 }

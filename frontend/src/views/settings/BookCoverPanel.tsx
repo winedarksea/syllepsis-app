@@ -66,11 +66,11 @@ export function BookCoverPanel({ bookId, onNotice, onError }: BookCoverPanelProp
         )}
       </Field>
       <div className="sv-savebar">
-        <button className="sv-btn" disabled={saving || savedCover === null} onClick={() => save(null)}>
+        <button className="btn" disabled={saving || savedCover === null} onClick={() => save(null)}>
           Clear
         </button>
         <button
-          className="sv-btn sv-btn-primary"
+          className="btn btn--primary"
           disabled={saving || !dirty}
           onClick={() => save(trimmedDraft || null)}
         >

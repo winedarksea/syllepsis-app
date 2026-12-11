@@ -9,22 +9,12 @@
   font-size: var(--font-size-xs);
   text-transform: uppercase;
   letter-spacing: 0.6px;
-  color: var(--color-text-tertiary);
+  color: var(--color-text-secondary);
   margin-bottom: var(--sp-2);
 }
 
 .rc-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-1);
   margin-bottom: var(--sp-2);
-  border-radius: var(--radius-sm);
-  padding: 2px var(--sp-2);
-  transition: background var(--transition-fast), color var(--transition-fast);
-}
-.rc-toggle:hover {
-  color: var(--color-text-secondary);
-  background: var(--color-hover);
 }
 
 .rc-chevron {
@@ -36,7 +26,7 @@
 .rc-state {
   padding: var(--sp-3) var(--sp-6);
   font-size: var(--font-size-sm);
-  color: var(--color-text-tertiary);
+  color: var(--color-text-secondary);
 }
 
 .rc-track {

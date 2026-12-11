@@ -55,6 +55,7 @@ function BookNoteView({ note, onOpenNote }: { note: BookNoteItem; onOpenNote: Op
             <span>This note is stored as one fenced code block.</span>
             <button
               type="button"
+              className="btn btn--sm"
               onClick={(event) => {
                 event.stopPropagation();
                 onOpenNote(note.id, 'source');
@@ -69,7 +70,7 @@ function BookNoteView({ note, onOpenNote }: { note: BookNoteItem; onOpenNote: Op
             <Icon name="lock" size={12} /> Locked — enter PIN to view
           </span>
         ) : content.trim() ? (
-          <MarkdownRenderer markdown={content} className="bv-rendered-note" />
+          <MarkdownRenderer markdown={content} className="bv-rendered-note prose" />
         ) : (
           <span className="bv-empty-body">(empty)</span>
         )}

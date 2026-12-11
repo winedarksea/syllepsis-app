@@ -212,6 +212,23 @@ Items the serene-wall work units (WU1-WU16) left open. Paths use the same prefix
 - **`update_note`'s no-op is unreachable when the slug drifts**, and clean saves do not stamp `markdown_version`. An unedited save still writes fix-ups (inline `#tag` not in categories, slug mismatch).
 
 
+# OPEN AFTER THE 2026-12-11 UX REVIEW PASS
+
+Branch `ux/review-pass-2026-12`. Done: one prose stylesheet for Book/Read/Edit, Focus layout default, phone shell (pinned drawer footer, header overflow menus), tokens/contrast, shared `.btn`/`.segmented`/`.list-row`, every modal on `Dialog` with discard-guarded close, toasts, `describeError`, `lib/formatDate`. Leftovers:
+
+- Edit mode shows pipe tables as the raw monospace PipeTableNode block; the prose table style only reaches Read and Book View.
+- Settings on the launch screen (BookPicker WizardShell) closes on Escape or Done without asking, so unsaved Settings draft edits can be dropped (the old "x" did the same).
+- Flaky under full-suite load (pass alone, 1s `waitFor`): `SettingsView.staleConfig.test.tsx` "shows the file error from a refused save…" and `DraftWithAiButton.test.tsx` "fills an unedited body…". Raise their timeouts or cut suite parallelism.
+- Not migrated (flagged do-not-migrate): EditorHeader icon buttons and mode switcher, Toolbar/find bar, Sidebar buttons, graph camera controls, switches, `stats-tab` underline tabs, link-style buttons (would need `.btn--link`), chips.
+- `EditorLayout.css` keeps a 44px min-height on all banner buttons on every pointer type; `.btn` already handles coarse pointers.
+- Dates still formatted ad hoc in Diagnostics, Privacy, CloudBookWizard and the editor's meta/lock controls; move them to `lib/formatDate`.
+- Search "Open" button takes ~60px of row width on phones; Category rows put the date in the meta line while Notebox puts it on the title row.
+- Stats Refresh button wraps to its own row on phones.
+- Merge dialog shows "Target:" and the note name on separate lines.
+- style_todo.md items 4, 5 and 8 are partly open (Notebox wide-window width and sorted-field date, summary-field affordance, desktop toolbar overflow, locale/label casing, the rest of the z-index ladder).
+- Book View renders a task item as a bullet plus a literal `[ ]` (Read mode shows a checkbox); the Book renderer lacks task-list support.
+- A03s final sweep (Stress Book): no overflow except the Stats tab strip, which scrolls; Android Back closes the page-header menu. PSS was 1.18 GB because the phone (USB = charging) was embedding 1,566 queued notes; JS heap 31 MB.
+
 # OPEN AFTER THE 2026-12-10 FEATURE WAVE
 - **Manual desktop checks not run yet (`cargo tauri dev`):**
   - drop a world-map pin, copy the token, paste it into a note's location, and confirm the note's pin lands there

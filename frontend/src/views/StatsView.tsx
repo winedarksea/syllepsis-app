@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../lib/api';
+import { formatRelativeTime } from '../lib/formatDate';
 import { PageHeader } from '../components/PageHeader';
 import type { BookStats, LocalAiStatus, LocalAiDevicePolicy, OperationalActivitySummary } from '../types';
 import { deviceManagesModelDownload } from '../lib/localAiDeviceStatus';
@@ -189,7 +190,7 @@ export function StatsView() {
           </div>
         }
       >
-        <button className="stats-refresh-btn" onClick={refresh}>Refresh</button>
+        <button className="btn stats-refresh-btn" onClick={refresh}>Refresh</button>
       </PageHeader>
 
       <div className="stats-body">
@@ -273,11 +274,11 @@ export function StatsView() {
             <div className="stats-summary-panel">
               <SummaryRow
                 label="Latest external update"
-                value={formatRelativeTime(operational.activity.latest_external_update_at)}
+                value={formatLatestActivity(operational.activity.latest_external_update_at)}
               />
               <SummaryRow
                 label="Latest remote Loro merge"
-                value={formatRelativeTime(operational.activity.latest_remote_loro_merge_at)}
+                value={formatLatestActivity(operational.activity.latest_remote_loro_merge_at)}
               />
               <SummaryRow
                 label="Latest conflict path"
@@ -382,15 +383,6 @@ export function StatsView() {
   );
 }
 
-function formatRelativeTime(value: string | null | undefined) {
-  if (!value) return 'None';
-  const timestamp = new Date(value).getTime();
-  if (Number.isNaN(timestamp)) return value;
-  const seconds = Math.max(0, Math.round((Date.now() - timestamp) / 1000));
-  if (seconds < 60) return 'just now';
-  const minutes = Math.round(seconds / 60);
-  if (minutes < 60) return `${minutes}m ago`;
-  const hours = Math.round(minutes / 60);
-  if (hours < 48) return `${hours}h ago`;
-  return `${Math.round(hours / 24)}d ago`;
+function formatLatestActivity(value: string | null | undefined) {
+  return value ? formatRelativeTime(value) : 'None';
 }

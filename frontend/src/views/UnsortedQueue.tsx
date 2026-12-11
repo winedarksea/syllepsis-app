@@ -17,6 +17,8 @@ import {
   noteDateValue, type NoteboxClassification, type NoteboxScope, type NoteboxSortDirection,
 } from './noteboxOptions';
 import type { NoteDto, TimelineDateField } from '../types';
+import { DescribedErrorMessage } from '../components/DescribedErrorMessage';
+import { describeError, type DescribedError } from '../lib/describeError';
 import './UnsortedQueue.css';
 
 const WINDOW_SIZE = 30;
@@ -63,7 +65,7 @@ export function UnsortedQueue() {
       : []
   ));
   const [loading, setLoading] = useState(heldAtMount === null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<DescribedError | null>(null);
   const [filterMode, setFilterMode] = useState<NoteboxScope>(heldAtMount?.state.filterMode ?? 'unsorted');
   const [includeArchived, setIncludeArchived] = useState(heldAtMount?.state.includeArchived ?? false);
   const [includePrivate, setIncludePrivate] = useState(heldAtMount?.state.includePrivate ?? false);
@@ -115,7 +117,7 @@ export function UnsortedQueue() {
         setUnsortedCount(activeNotes.filter((note) => !note.sorted).length);
       })
       .catch((e) => {
-        if (!isSuperseded()) setError(String(e));
+        if (!isSuperseded()) setError(describeError(e));
       })
       .finally(() => {
         if (!isSuperseded()) setLoading(false);
@@ -218,7 +220,7 @@ export function UnsortedQueue() {
       {loading ? (
         <div className="uq-state" role="status">Loading…</div>
       ) : error !== null ? (
-        <div className="uq-state uq-error" role="alert">{error}</div>
+        <DescribedErrorMessage className="uq-state uq-error" error={error} />
       ) : sortedNotes.length === 0 ? (
         <div className="uq-empty">
           {classificationFilter !== 'all' ? (

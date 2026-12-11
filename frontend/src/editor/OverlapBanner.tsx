@@ -89,7 +89,7 @@ export function OverlapBanner({ noteId, savedBody, secondaryLoadQueue }: Props) 
         <span className="overlap-banner-title">Possibly already in the book</span>
         <button
           type="button"
-          className="overlap-banner-dismiss"
+          className="btn btn--sm overlap-banner-dismiss"
           onClick={() => setDismissedSignature(signature)}
           title="Hide until the overlapping notes change"
         >

@@ -73,7 +73,7 @@ interface Props {
 }
 
 export function SettingsView({ launchMode = false }: Props) {
-  const { book, themePref, setThemePref, closeBook, hideUnsortedBadge, setHideUnsortedBadge } = useStore();
+  const { book, themePref, setThemePref, closeBook, hideSidebarBadges, setHideSidebarBadges } = useStore();
   const [build, setBuild] = useState<BuildInfo | null>(null);
   const [descriptors, setDescriptors] = useState<CloudLlmProviderDescriptor[]>([]);
   const [plugins, setPlugins] = useState<PluginDescriptor[]>([]);
@@ -258,13 +258,13 @@ export function SettingsView({ launchMode = false }: Props) {
       content: (
         <>
           <Field label="Color mode" hint="System follows your device’s light or dark mode.">
-            <div className="sv-segmented" role="radiogroup" aria-label="Theme mode">
+            <div className="segmented sv-segmented" role="radiogroup" aria-label="Theme mode">
               {THEME_OPTIONS.map((opt) => (
                 <button
                   key={opt.value}
                   role="radio"
                   aria-checked={themePref === opt.value}
-                  className={`sv-segment ${themePref === opt.value ? 'active' : ''}`}
+                  className={`segmented__item ${themePref === opt.value ? 'is-active' : ''}`}
                   onClick={() => setThemePref(opt.value)}
                 >
                   <Icon name={opt.icon} size={16} />
@@ -274,7 +274,7 @@ export function SettingsView({ launchMode = false }: Props) {
             </div>
           </Field>
           <Field label="Show sidebar badges" hint="Show counts beside Notebox and Diagnostics.">
-            <Toggle checked={!hideUnsortedBadge} onChange={(value) => setHideUnsortedBadge(!value)} />
+            <Toggle checked={!hideSidebarBadges} onChange={(value) => setHideSidebarBadges(!value)} />
           </Field>
           <ThemePicker onNotice={flash} onError={reportError} />
         </>
@@ -403,10 +403,10 @@ function SettingsError({ message, onDismiss }: { message: string; onDismiss: () 
           <span>Error</span>
         </div>
         <div className="sv-error-panel-actions">
-          <button className="sv-btn sv-btn-compact" type="button" onClick={copyError}>
+          <button className="btn btn--sm" type="button" onClick={copyError}>
             {copied ? 'Copied' : 'Copy'}
           </button>
-          <button className="sv-btn sv-btn-compact" type="button" onClick={onDismiss}>Dismiss</button>
+          <button className="btn btn--sm" type="button" onClick={onDismiss}>Dismiss</button>
         </div>
       </div>
       <pre className="sv-error-panel-message">{message}</pre>
@@ -456,12 +456,12 @@ function UpdateChecker() {
       {state.kind === 'available' ? (
         <div className="sv-update-row">
           <span>Version {state.version} is available.</span>
-          <button className="sv-btn" onClick={onInstall}>Download &amp; restart</button>
+          <button className="btn" onClick={onInstall}>Download &amp; restart</button>
         </div>
       ) : (
         <div className="sv-update-row">
           <button
-            className="sv-btn"
+            className="btn"
             onClick={onCheck}
             disabled={state.kind === 'checking' || state.kind === 'installing'}
           >
@@ -483,7 +483,7 @@ function SaveBar({ saving, dirty, disabled = false, onSave }: { saving: boolean;
   return (
     <div className="sv-savebar sv-section-save">
       {dirty && <span className="sv-save-status" role="status">Unsaved changes</span>}
-      <button className="sv-btn sv-btn-primary" disabled={saving || disabled || !dirty} onClick={onSave}>
+      <button className="btn btn--primary" disabled={saving || disabled || !dirty} onClick={onSave}>
         {saving ? 'Saving…' : 'Save'}
       </button>
     </div>
@@ -605,7 +605,7 @@ function ThemePicker({ onNotice, onError }: { onNotice: (m: string) => void; onE
               {preview}
               <button
                 type="button"
-                className="sv-theme-delete"
+                className="btn btn--ghost btn--sm sv-theme-delete"
                 aria-label={`Remove theme ${themeOption.name}`}
                 onClick={() => {
                   removeCustomTheme(themeOption.id);
@@ -620,8 +620,8 @@ function ThemePicker({ onNotice, onError }: { onNotice: (m: string) => void; onE
         })}
       </div>
       <div className="sv-themes-actions">
-        <button className="sv-btn" onClick={copyTemplate}>Copy template</button>
-        <button className="sv-btn" onClick={importTheme}>Import theme…</button>
+        <button className="btn" onClick={copyTemplate}>Copy template</button>
+        <button className="btn" onClick={importTheme}>Import theme…</button>
       </div>
     </div>
   );
@@ -788,7 +788,7 @@ function CloudProvidersPanel({ descriptors, onChanged, onError }: {
               </div>
               <div className="sv-savebar">
                 <button
-                  className="sv-btn sv-btn-test"
+                  className="btn"
                   disabled={busy !== null}
                   onClick={() => testConnection(d)}
                 >
@@ -796,13 +796,13 @@ function CloudProvidersPanel({ descriptors, onChanged, onError }: {
                   {busy?.provider === d.provider && busy.operation === 'test' ? 'Testing…' : 'Test connection'}
                 </button>
                 <button
-                  className="sv-btn sv-btn-primary"
+                  className="btn btn--primary"
                   disabled={busy !== null || (!keys[d.provider]?.trim() && !urls[d.provider]?.trim())}
                   onClick={() => save(d)}
                 >
                   {busy?.provider === d.provider && busy.operation === 'save' ? 'Saving…' : 'Save'}
                 </button>
-                <button className="sv-btn" disabled={busy !== null} onClick={() => clear(d)}>
+                <button className="btn" disabled={busy !== null} onClick={() => clear(d)}>
                   {busy?.provider === d.provider && busy.operation === 'clear' ? 'Clearing…' : 'Clear saved'}
                 </button>
               </div>
@@ -1052,7 +1052,7 @@ function PinLockPanel({ onNotice, onError }: { onNotice: (m: string) => void; on
             {status.hint ? ` — hint: “${status.hint}”` : ' — no hint set'}
           </p>
           <div className="sv-savebar">
-            <button className="sv-btn" disabled={busy || !status.unlocked} onClick={lockNow}>Lock now</button>
+            <button className="btn" disabled={busy || !status.unlocked} onClick={lockNow}>Lock now</button>
           </div>
 
           <div className="sv-choice-row">
@@ -1082,7 +1082,7 @@ function PinLockPanel({ onNotice, onError }: { onNotice: (m: string) => void; on
                 <input className="sv-input" value={hint} onChange={(e) => setHint(e.target.value)} />
               </Field>
               <div className="sv-savebar">
-                <button className="sv-btn sv-btn-primary" disabled={busy || !oldPin || !pin} onClick={submitChangePin}>
+                <button className="btn btn--primary" disabled={busy || !oldPin || !pin} onClick={submitChangePin}>
                   {busy ? 'Changing…' : 'Change PIN'}
                 </button>
               </div>
@@ -1093,7 +1093,7 @@ function PinLockPanel({ onNotice, onError }: { onNotice: (m: string) => void; on
             <>
               <p className="sv-delete-book-warning">Removing the PIN decrypts every currently locked note.</p>
               <div className="sv-savebar">
-                <button className="sv-btn sv-btn-danger" disabled={busy || !oldPin} onClick={submitRemovePin}>
+                <button className="btn btn--danger" disabled={busy || !oldPin} onClick={submitRemovePin}>
                   {busy ? 'Removing…' : 'Remove PIN'}
                 </button>
               </div>
@@ -1112,7 +1112,7 @@ function PinLockPanel({ onNotice, onError }: { onNotice: (m: string) => void; on
             <input className="sv-input" value={hint} onChange={(e) => setHint(e.target.value)} />
           </Field>
           <div className="sv-savebar">
-            <button className="sv-btn sv-btn-primary" disabled={busy || !pin} onClick={submitNewPin}>
+            <button className="btn btn--primary" disabled={busy || !pin} onClick={submitNewPin}>
               {busy ? 'Setting…' : 'Set PIN'}
             </button>
           </div>
@@ -1198,7 +1198,7 @@ function PublishPanel({ value, saveConfig, onSaved, onNotice, onError }: {
       <SaveBar saving={saving} dirty={dirty} onSave={commit} />
       <div className="sv-subhead">Git exclusions</div>
       <Field label="Refresh git exclusions" hint="Rewrites .gitignore so publish-excluded and private notes stay out of a git-published repository.">
-        <button className="sv-btn" disabled={refreshing} onClick={refreshGitignore}>
+        <button className="btn" disabled={refreshing} onClick={refreshGitignore}>
           {refreshing ? 'Refreshing…' : 'Refresh git exclusions'}
         </button>
       </Field>
@@ -1299,12 +1299,12 @@ function DeviceCloudSyncPanel({ onError }: { onError: (m: string) => void }) {
               />
               <div className="sv-actions">
                 {connectLabel && (
-                  <button className="sv-btn" disabled={busy} onClick={() => connectFlow.connect(provider.provider)}>
+                  <button className="btn" disabled={busy} onClick={() => connectFlow.connect(provider.provider)}>
                     {connectLabel}
                   </button>
                 )}
                 {status?.connected && (
-                  <button className="sv-btn" disabled={busy} onClick={() => connectFlow.disconnect(provider.provider)}>Disconnect saved</button>
+                  <button className="btn" disabled={busy} onClick={() => connectFlow.disconnect(provider.provider)}>Disconnect saved</button>
                 )}
               </div>
             </div>
@@ -1479,7 +1479,7 @@ export function SyncPanel({ value, saveConfig, onSaved, onError }: {
         <Toggle checked={draft.share_embeddings_via_cloud} onChange={(b) => setDraft({ ...draft, share_embeddings_via_cloud: b })} />
       </Field>
       {draft.crdt_backend !== 'loro' && (
-        <p className="sv-error">
+        <p className="sv-hint">
           <a href={LORO_URL} target="_blank" rel="noreferrer">Loro</a> is recommended for concurrent note edits. LWW cloud sync still works, but conflicting note bodies will not merge at character level.
         </p>
       )}
@@ -1505,25 +1505,25 @@ export function SyncPanel({ value, saveConfig, onSaved, onError }: {
               />
               <div className="sv-actions">
                 {connectLabel && (
-                  <button className="sv-btn" disabled={providerBusy} onClick={() => connectFlow.connect(provider.provider)}>
+                  <button className="btn" disabled={providerBusy} onClick={() => connectFlow.connect(provider.provider)}>
                     {connectLabel}
                   </button>
                 )}
                 {/* A lost grant is fixed with Reconnect first; neither action could succeed until then. */}
                 {status?.connected && !status.needs_reconnect && !status.active_for_current_book && (
-                  <button className="sv-btn" disabled={providerBusy} onClick={() => activateCloud(provider.provider)}>
+                  <button className="btn" disabled={providerBusy} onClick={() => activateCloud(provider.provider)}>
                     Use for this notebook
                   </button>
                 )}
                 <button
-                  className="sv-btn"
+                  className="btn"
                   disabled={dirty || saving || providerBusy || !status?.active_for_current_book || status.needs_reconnect}
                   onClick={() => runCloudSync(provider.provider)}
                 >
                   Sync now
                 </button>
                 {status?.connected && (
-                  <button className="sv-btn" disabled={providerBusy} onClick={() => connectFlow.disconnect(provider.provider)}>Disconnect saved</button>
+                  <button className="btn" disabled={providerBusy} onClick={() => connectFlow.disconnect(provider.provider)}>Disconnect saved</button>
                 )}
               </div>
               <PendingMassDeletionRefusalBanner
@@ -1817,7 +1817,7 @@ function PluginsPanel({ plugins, onPluginInstalled, onPluginsChanged, onError }:
         side by side in the same folder.
       </p>
       <div className="sv-savebar">
-        <button className="sv-btn sv-btn-primary" onClick={addPlugin} disabled={installing}>
+        <button className="btn btn--primary" onClick={addPlugin} disabled={installing}>
           {installing ? 'Installing…' : 'Add plugin…'}
         </button>
       </div>
@@ -1874,7 +1874,7 @@ function DeleteBookPanel({
       </Field>
       <div className="sv-savebar">
         <button
-          className="sv-btn sv-btn-danger"
+          className="btn btn--danger btn--primary"
           onClick={deleteBook}
           disabled={!canDelete || deleting}
         >
@@ -1955,29 +1955,29 @@ function SearchApiPanel({
           <Field label="Bearer token" hint="Required on every request. Treat like a password.">
             <div className="sv-token-row">
               <code className="sv-token">{status.token}</code>
-              <button className="sv-btn sv-btn-compact" type="button" onClick={() => copy(status.token!)}>Copy</button>
-              <button className="sv-btn sv-btn-compact" type="button" disabled={busy} onClick={regenerate}>Rotate</button>
+              <button className="btn btn--sm" type="button" onClick={() => copy(status.token!)}>Copy</button>
+              <button className="btn btn--sm" type="button" disabled={busy} onClick={regenerate}>Rotate</button>
             </div>
           </Field>
 
           <Field label="REST base URL" hint="All /api/* routes require the bearer token.">
             <div className="sv-token-row">
               <code className="sv-token">{status.rest_url}</code>
-              <button className="sv-btn sv-btn-compact" type="button" onClick={() => copy(status.rest_url)}>Copy</button>
+              <button className="btn btn--sm" type="button" onClick={() => copy(status.rest_url)}>Copy</button>
             </div>
           </Field>
 
           <Field label="MCP endpoint" hint="JSON-RPC 2.0 — tools: search, get_note, recent_notes, core_notes, notes_by_category.">
             <div className="sv-token-row">
               <code className="sv-token">{status.mcp_url}</code>
-              <button className="sv-btn sv-btn-compact" type="button" onClick={() => copy(status.mcp_url)}>Copy</button>
+              <button className="btn btn--sm" type="button" onClick={() => copy(status.mcp_url)}>Copy</button>
             </div>
           </Field>
 
           <Field label="MCP client config" hint="Paste into your MCP client (Claude Desktop, Cursor, etc.).">
             <div className="sv-token-row">
               <code className="sv-token sv-token-config">{mcpConfig}</code>
-              <button className="sv-btn sv-btn-compact" type="button" onClick={() => copy(mcpConfig)}>Copy</button>
+              <button className="btn btn--sm" type="button" onClick={() => copy(mcpConfig)}>Copy</button>
             </div>
           </Field>
         </>

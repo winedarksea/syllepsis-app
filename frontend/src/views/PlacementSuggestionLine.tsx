@@ -67,7 +67,7 @@ export function PlacementSuggestionLine({ noteId, suggestion, onAccepted }: Prop
       <span>Suggested: {parts.join(' · ')}</span>
       <button
         type="button"
-        className="uq-card-suggestion-accept"
+        className="btn btn--ghost btn--sm uq-card-suggestion-accept"
         disabled={accepting}
         onClick={accept}
       >

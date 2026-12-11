@@ -205,9 +205,8 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
   const [proposalDraftDirty, setProposalDraftDirty] = useState(false);
   const [submittingProposal, setSubmittingProposal] = useState(false);
   const [unlockDelayHours, setUnlockDelayHours] = useState(24);
-  const [relatedNotesCollapsed, setRelatedNotesCollapsed] = useState(() =>
-    typeof window !== 'undefined' && !!window.matchMedia?.('(max-width: 720px)').matches,
-  );
+  // Collapsed to its one-line bar at every width so the note body gets the vertical space.
+  const [relatedNotesCollapsed, setRelatedNotesCollapsed] = useState(true);
 
   // Set when the table's cells could not be read: the grid stays read-only and saves skip the
   // cells, because the first edit to an empty stand-in grid would overwrite the real file.
@@ -1330,9 +1329,20 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
     const enteringFocusMode = !editorFocusMode;
     setEditorFocusMode(enteringFocusMode);
     setSidebarOpen(false);
-    setDesktopSidebarCollapsed(enteringFocusMode);
     if (enteringFocusMode) setRelatedNotesCollapsed(true);
-  }, [editorFocusMode, setDesktopSidebarCollapsed, setEditorFocusMode, setSidebarOpen]);
+  }, [editorFocusMode, setEditorFocusMode, setSidebarOpen]);
+
+  // Focus hides the desktop sidebar only while the editor is on screen: Focus persists across
+  // launches and the collapse flag is global, so collapse on open and give the sidebar back when
+  // the editor closes (or Focus ends), or every other view would inherit a hidden sidebar. The
+  // sidebar goes back to how the user left it, not to "expanded". The phone drawer is already
+  // closed whenever a note opens, and its toggle must keep working.
+  useEffect(() => {
+    if (!editorFocusMode) return;
+    const sidebarCollapsedBeforeFocus = useStore.getState().desktopSidebarCollapsed;
+    setDesktopSidebarCollapsed(true);
+    return () => setDesktopSidebarCollapsed(sidebarCollapsedBeforeFocus);
+  }, [editorFocusMode, setDesktopSidebarCollapsed]);
 
   // ── Render ──────────────────────────────────────────────────────────────────
 
@@ -1371,9 +1381,15 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
     theme: {
       root: 'lexical-root',
       paragraph: 'lexical-paragraph',
-      heading: { h2: 'lexical-h2', h3: 'lexical-h3' },
+      // Element styling comes from `.prose` on the contentEditable; these classes are hooks only.
+      heading: { h1: 'lexical-h1', h2: 'lexical-h2', h3: 'lexical-h3', h4: 'lexical-h4' },
       quote: 'lexical-quote',
-      list: { ul: 'lexical-list-ul', ol: 'lexical-list-ol', listitem: 'lexical-listitem' },
+      code: 'prose-code-block',
+      list: {
+        ul: 'lexical-list-ul', ol: 'lexical-list-ol', listitem: 'lexical-listitem',
+        // Lexical nests a list inside an extra <li>; without this class that wrapper shows a stray marker.
+        nested: { listitem: 'lexical-nested-listitem' },
+      },
       text: { bold: 'lexical-bold', italic: 'lexical-italic', underline: 'lexical-underline', code: 'lexical-code-inline', strikethrough: 'lexical-strikethrough' },
     },
   };
@@ -1499,7 +1515,7 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
           <div className="editor-error-banner" role="alert">
             {error}
             {pinRelockedWithUnsavedEdits && (
-              <button type="button" className="editor-banner-action" onClick={() => void requestPinUnlock()}>
+              <button type="button" className="btn btn--sm editor-banner-action" onClick={() => void requestPinUnlock()}>
                 Unlock to save
               </button>
             )}
@@ -1508,7 +1524,7 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
         {splitPlacementWarnings.length > 0 && (
           <div className="editor-error-banner" role="status">
             <span>The note was split. {splitPlacementWarnings.join(' ')}</span>
-            <button type="button" className="editor-banner-action" onClick={() => setSplitPlacementWarnings([])}>
+            <button type="button" className="btn btn--sm editor-banner-action" onClick={() => setSplitPlacementWarnings([])}>
               Dismiss
             </button>
           </div>
@@ -1519,9 +1535,9 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
               This note was changed outside the editor (for example, an AI result was applied) while you
               had unsaved changes. Your text is kept here; saving is paused until you choose.
             </span>
-            <button type="button" onClick={keepEditorVersionAfterOutsideChange}>Keep my version</button>
+            <button type="button" className="btn btn--sm" onClick={keepEditorVersionAfterOutsideChange}>Keep my version</button>
             {!isTable && !isImageObject && (
-              <button type="button" onClick={() => void loadOutsideVersionKeepingMineAsProposal()}>
+              <button type="button" className="btn btn--sm" onClick={() => void loadOutsideVersionKeepingMineAsProposal()}>
                 Load new version (mine saved as a proposal)
               </button>
             )}
@@ -1553,12 +1569,13 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
             {isPinLockedAndHidden ? (
               // Restored text in a hidden note would be saved as an "unlocked: false" DTO, which
               // core answers by keeping the stored ciphertext: the restore would vanish.
-              <button type="button" onClick={() => void requestPinUnlock()}>Unlock to restore</button>
+              <button type="button" className="btn btn--sm" onClick={() => void requestPinUnlock()}>Unlock to restore</button>
             ) : (
-              <button type="button" onClick={restoreUnsavedEditRecovery}>Restore unsaved changes</button>
+              <button type="button" className="btn btn--sm" onClick={restoreUnsavedEditRecovery}>Restore unsaved changes</button>
             )}
             <button
               type="button"
+              className="btn btn--sm"
               onClick={async () => {
                 const confirmed = await requestConfirmation({
                   message: 'Discard the unsaved changes? This cannot be undone.',
@@ -1576,7 +1593,7 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
         {accidentalWholeNoteFence && !isTable && !isImageObject && (
           <div className="editor-repair-banner">
             <span>This note is stored as one fenced code block, so its markdown is shown as code.</span>
-            <button type="button" onClick={unwrapWholeNoteFence}>
+            <button type="button" className="btn btn--sm" onClick={unwrapWholeNoteFence}>
               Unwrap outer fence
             </button>
           </div>
@@ -1588,10 +1605,10 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
               <>
                 <span>Draft changes won't be saved automatically on this locked note.</span>
                 <div className="editor-locked-actions">
-                  <button onClick={() => void submitProposal()} disabled={submittingProposal}>
+                  <button className="btn btn--primary btn--sm" onClick={() => void submitProposal()} disabled={submittingProposal}>
                     {submittingProposal ? 'Submitting…' : 'Submit proposal'}
                   </button>
-                  <button onClick={discardDraft} disabled={submittingProposal}>
+                  <button className="btn btn--sm" onClick={discardDraft} disabled={submittingProposal}>
                     Discard draft
                   </button>
                 </div>
@@ -1651,7 +1668,7 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
           <div className="editor-read-wrap">
             <MarkdownRenderer
               markdown={bodyForRead}
-              className="editor-read-body"
+              className="editor-read-body prose"
               findPattern={findPattern}
               findMatchIndex={findIndex}
               onRendered={reportBodyRendered}
@@ -1700,7 +1717,7 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
             <AutocompletePlugin categories={pickerCategories} notes={noteTitles} requestNotes={requestNoteTitles} />
             <div className="editor-body-wrap">
               <RichTextPlugin
-                contentEditable={<ContentEditable className="lexical-content-editable" aria-label="Note body" />}
+                contentEditable={<ContentEditable className="lexical-content-editable prose" aria-label="Note body" />}
                 placeholder={<div className="lexical-placeholder">Write the note body here…</div>}
                 ErrorBoundary={({ onError, children }) => {
                   try { return <>{children}</>; }

@@ -93,12 +93,12 @@ export function GraphControls({ visibleSemanticEdges }: GraphControlsProps) {
           <h2 className="gv-title">Graph</h2>
         </div>
 
-        <div className="gv-mode-segments" role="group" aria-label="Graph organization">
+        <div className="segmented gv-mode-segments" role="group" aria-label="Graph organization">
           {TOP_MODES.map((mode) => (
             <button
               type="button"
               key={mode.id}
-              className={topMode === mode.id ? 'active' : ''}
+              className={topMode === mode.id ? 'segmented__item is-active' : 'segmented__item'}
               aria-pressed={topMode === mode.id}
               onClick={() => selectTopMode(mode.id)}
             >
@@ -135,12 +135,12 @@ export function GraphControls({ visibleSemanticEdges }: GraphControlsProps) {
       {topMode === 'clusters' && (
         <div className="gv-preset-segments">
           <span className="gv-preset-label">Method</span>
-          <div className="gv-preset-group" role="group" aria-label="Cluster method">
+          <div className="segmented gv-preset-group" role="group" aria-label="Cluster method">
             {CLUSTER_PRESETS.map((preset) => (
               <button
                 type="button"
                 key={preset.id}
-                className={store.graphMode === preset.id ? 'active' : ''}
+                className={store.graphMode === preset.id ? 'segmented__item is-active' : 'segmented__item'}
                 aria-pressed={store.graphMode === preset.id}
                 onClick={() => selectPreset(preset.id)}
               >
@@ -202,7 +202,7 @@ export function GraphControls({ visibleSemanticEdges }: GraphControlsProps) {
             <span>Color</span>
             <button
               type="button"
-              className={store.timelineColorBy === 'category' ? 'active' : ''}
+              className={store.timelineColorBy === 'category' ? 'btn btn--sm active' : 'btn btn--sm'}
               aria-pressed={store.timelineColorBy === 'category'}
               onClick={() => store.setTimelineColorBy('category')}
             >
@@ -210,7 +210,7 @@ export function GraphControls({ visibleSemanticEdges }: GraphControlsProps) {
             </button>
             <button
               type="button"
-              className={store.timelineColorBy === 'cluster' ? 'active' : ''}
+              className={store.timelineColorBy === 'cluster' ? 'btn btn--sm active' : 'btn btn--sm'}
               aria-pressed={store.timelineColorBy === 'cluster'}
               onClick={() => store.setTimelineColorBy('cluster')}
             >
@@ -263,7 +263,7 @@ export function GraphControls({ visibleSemanticEdges }: GraphControlsProps) {
           {topMode === 'clusters' && (
             <button
               type="button"
-              className="gv-advanced-toggle"
+              className="btn btn--ghost btn--sm"
               aria-expanded={store.graphAdvancedOpen}
               onClick={() => store.setGraphAdvancedOpen(!store.graphAdvancedOpen)}
             >

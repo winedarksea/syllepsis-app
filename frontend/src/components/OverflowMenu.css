@@ -1,0 +1,51 @@
+/* --overflow-menu-available-height lets a host with its own viewport (the editor under the soft
+   keyboard) cap the menu to the space actually visible. */
+.overflow-menu {
+  position: relative;
+  display: inline-flex;
+}
+
+.overflow-menu-popover {
+  position: absolute;
+  z-index: var(--z-overflow-menu);
+  top: calc(100% + var(--sp-1));
+  min-width: 184px;
+  max-width: calc(100vw - var(--sp-6));
+  max-height: min(32rem, calc(var(--overflow-menu-available-height, 100dvh) - 5rem));
+  overflow-y: auto;
+  padding: var(--sp-1);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+}
+
+.overflow-menu-popover--end { right: 0; }
+.overflow-menu-popover--start { left: 0; }
+
+.overflow-menu-item {
+  width: 100%;
+  min-height: var(--touch-target-min);
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: 0 var(--sp-3);
+  border: none;
+  background: transparent;
+  text-align: left;
+  border-radius: var(--radius-sm);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  cursor: pointer;
+}
+
+.overflow-menu-item-label { flex: 1; }
+.overflow-menu-item:hover:not(:disabled),
+.overflow-menu-item:focus-visible { color: var(--color-text); background: var(--color-surface-raised); }
+.overflow-menu-item:disabled { opacity: .42; cursor: default; }
+.overflow-menu-item.is-danger { color: var(--color-error); }
+
+.overflow-menu-separator {
+  height: 1px;
+  margin: var(--sp-1) var(--sp-2);
+  background: var(--color-border);
+}

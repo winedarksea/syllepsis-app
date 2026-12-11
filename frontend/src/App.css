@@ -25,15 +25,7 @@
   position: absolute;
   top: var(--sp-4);
   right: var(--sp-4);
-  display: grid;
-  place-items: center;
-  width: 36px;
-  height: 36px;
-  border-radius: var(--radius-md);
-  color: var(--color-text-secondary);
-  cursor: pointer;
 }
-.picker-settings-btn:hover { color: var(--color-accent); background: var(--color-surface-raised); }
 
 .picker-logo {
   width: 36px;
@@ -58,9 +50,9 @@
 
 .picker-error {
   padding: var(--sp-3);
-  border: 1px solid var(--color-danger, #b42318);
+  border: 1px solid var(--color-error);
   border-radius: var(--radius-md);
-  color: var(--color-danger, #b42318);
+  color: var(--color-error);
   background: var(--color-surface-raised);
   font-size: var(--font-size-sm);
   cursor: pointer;
@@ -159,18 +151,15 @@
   color: var(--color-accent);
 }
 
+/* Unavailable rows carry the backend's "not found on disk" status (crates/syllepsis-tauri/src/commands/book.rs),
+   which is a problem state, so it takes the error colour instead of the accent. */
+.tracked-book-row.unavailable .tracked-book-status {
+  color: var(--color-error);
+}
+
 .tracked-book-forget {
   align-self: center;
   margin-right: var(--sp-3);
-  padding: var(--sp-2) var(--sp-3);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  color: var(--color-text);
-  background: var(--color-surface);
-}
-
-.tracked-book-forget:hover {
-  background: var(--color-surface-raised);
 }
 
 .picker-actions {
@@ -180,81 +169,14 @@
   width: 100%;
 }
 
+/* Launch-screen and wizard actions fill their grid cell; look and states come from .btn. */
 .picker-btn {
   width: 100%;
-  padding: var(--sp-3) var(--sp-4);
-  border-radius: var(--radius-md);
-  font-size: var(--font-size-base);
-  font-weight: 500;
-  transition: background var(--transition-base);
-  border: 1px solid transparent;
 }
 
-.picker-btn-primary {
-  background: var(--color-accent);
-  color: var(--color-text-inverse);
-}
-.picker-btn:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-
-.picker-btn-primary:hover {
-  background: var(--color-accent-hover);
-}
-
-.picker-btn-secondary {
-  background: transparent;
-  color: var(--color-text);
-  border-color: var(--color-border);
-}
-.picker-btn-secondary:hover {
-  background: var(--color-surface-raised);
-}
-
-.wizard-backdrop {
-  position: fixed;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  padding: var(--sp-6);
-  background: rgba(0, 0, 0, 0.36);
-}
-
+/* Wizard panels (bookWizards WizardShell) take their panel, title and backdrop from components/Dialog. */
 .wizard-panel {
-  width: min(560px, 100%);
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  padding: var(--sp-5);
-  box-shadow: var(--shadow-lg, 0 18px 60px rgba(0, 0, 0, 0.24));
-}
-
-.wizard-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--sp-3);
-  margin-bottom: var(--sp-4);
-}
-
-.wizard-header h2 {
-  margin: 0;
-  font-size: var(--font-size-xl);
-  color: var(--color-heading);
-}
-
-.wizard-close {
-  width: 32px;
-  height: 32px;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--color-border);
-  color: var(--color-text);
-  background: transparent;
-}
-
-.wizard-close:hover {
-  background: var(--color-surface-raised);
+  --dialog-width: 560px;
 }
 
 .wizard-form {
@@ -321,7 +243,7 @@
 
 .wizard-hint {
   font-size: var(--font-size-xs);
-  color: var(--color-text-tertiary);
+  color: var(--color-text-secondary);
   line-height: 1.4;
 }
 
@@ -411,17 +333,8 @@
   overflow-y: auto;
 }
 
-.note-load-issues-banner button {
+.note-load-issues-banner .btn {
   flex-shrink: 0;
-  padding: var(--sp-1) var(--sp-3);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-  color: var(--color-accent);
-  background: var(--color-surface);
-}
-
-.note-load-issues-banner button:hover {
-  border-color: var(--color-accent);
 }
 
 .workspace-notice-banner {
@@ -438,13 +351,8 @@
   border-radius: var(--radius-md);
 }
 
-.workspace-notice-banner button {
+.workspace-notice-banner .btn {
   flex-shrink: 0;
-  padding: var(--sp-1) var(--sp-3);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-  color: var(--color-accent);
-  background: var(--color-surface);
 }
 
 .mobile-sidebar-toggle,
@@ -503,14 +411,14 @@
 .llm-job-status-badge {
   display: inline-block;
   font-size: var(--font-size-xs);
-  color: var(--color-text-tertiary);
+  color: var(--color-text-secondary);
   text-transform: uppercase;
   letter-spacing: 0.4px;
 }
 
 .llm-job-time {
   font-size: var(--font-size-xs);
-  color: var(--color-text-tertiary);
+  color: var(--color-text-secondary);
 }
 
 .llm-job-status,
@@ -519,36 +427,16 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: var(--font-size-xs);
-  color: var(--color-text-tertiary);
+  color: var(--color-text-secondary);
 }
 
 .llm-job-error { color: var(--color-error); }
-
-.llm-job-apply-btn {
-  background: var(--color-accent);
-  color: var(--color-text-inverse);
-  border-color: transparent !important;
-  font-weight: 600;
-}
-.llm-job-apply-btn:hover { background: var(--color-accent-hover); }
 
 .llm-job-tray-footer {
   display: flex;
   justify-content: flex-end;
   padding-top: var(--sp-1);
 }
-
-.llm-job-history-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-1);
-  font-size: var(--font-size-xs);
-  color: var(--color-text-tertiary);
-  padding: var(--sp-1) var(--sp-2);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-}
-.llm-job-history-btn:hover { color: var(--color-text-secondary); background: var(--color-hover); }
 
 .llm-job-history-panel {
   position: fixed;
@@ -589,18 +477,6 @@
   display: flex;
   align-items: center;
   gap: var(--sp-1);
-}
-
-.llm-job-actions button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 26px;
-  padding: var(--sp-1) var(--sp-2);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-xs);
 }
 
 /* ── Responsive layout ── */
@@ -651,15 +527,7 @@
   }
 }
 
-/* Tablet: narrow sidebar */
 @media (max-width: 900px) {
-  .sidebar {
-    width: 200px;
-    min-width: 160px;
-  }
-  .sidebar span {
-    font-size: var(--font-size-xs);
-  }
   .stats-grid {
     grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
   }
@@ -675,8 +543,8 @@
     position: fixed;
     inset: 0 auto 0 0;
     z-index: 170;
-    width: min(320px, calc(100vw - 48px)) !important;
-    min-width: 0 !important;
+    width: min(320px, calc(100vw - 48px));
+    min-width: 0;
     height: 100dvh;
     max-height: 100dvh;
     padding-top: max(var(--sp-3), env(safe-area-inset-top));
@@ -684,8 +552,7 @@
     border-right: 1px solid var(--color-border);
     border-bottom: none;
     box-shadow: var(--shadow-md, 0 8px 24px rgba(0, 0, 0, 0.25));
-    overflow-y: auto;
-    overscroll-behavior: contain;
+    overflow: hidden;
     transform: translateX(-100%);
     transition: transform var(--transition-base);
     will-change: transform;
@@ -696,6 +563,16 @@
   .sidebar-section-header,
   .sidebar-footer {
     flex-shrink: 0;
+  }
+
+  /* Nav and categories scroll together; header and footer (New Note, sync) stay pinned. */
+  .sidebar-scroll-region {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
   }
 
   .sidebar-categories {
@@ -782,9 +659,6 @@
   }
 
   /* Stats */
-  .stats-root {
-    padding: var(--sp-4);
-  }
   .stats-grid {
     grid-template-columns: repeat(2, 1fr);
   }
@@ -816,11 +690,7 @@
 
 /* Touch targets: ensure minimum 44×44 px tap area on touch devices */
 @media (pointer: coarse) {
-  .sidebar-item,
-  .picker-btn,
-  .sc-new-btn,
-  .bv-export-btn,
-  .stats-refresh-btn {
+  .sidebar-item {
     min-height: 44px;
   }
 

@@ -4,14 +4,6 @@
   padding-bottom: var(--sp-8);
 }
 
-.dr-refresh {
-  padding: var(--sp-1) var(--sp-4);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  font-size: var(--font-size-sm);
-}
-.dr-refresh:disabled { opacity: 0.45; cursor: default; }
-
 .dr-state {
   padding: var(--sp-8);
   text-align: center;
@@ -110,7 +102,7 @@
 .dr-note-link:hover { text-decoration: underline; }
 .dr-chapter {
   font-size: var(--font-size-xs);
-  color: var(--color-text-tertiary);
+  color: var(--color-text-secondary);
 }
 
 .dr-body {
@@ -138,15 +130,3 @@
   gap: var(--sp-2);
   margin-top: var(--sp-4);
 }
-.dr-action {
-  padding: var(--sp-1) var(--sp-4);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  font-size: var(--font-size-sm);
-}
-.dr-action-primary {
-  background: var(--color-accent);
-  border-color: var(--color-accent);
-  color: var(--color-text-inverse);
-}
-.dr-action:disabled { opacity: 0.45; cursor: default; }

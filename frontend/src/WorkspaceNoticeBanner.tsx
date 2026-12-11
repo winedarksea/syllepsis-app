@@ -10,7 +10,7 @@ export function WorkspaceNoticeBanner() {
   return (
     <div className="workspace-notice-banner" role="status">
       <div className="workspace-notice-banner-text">{notice.message}</div>
-      <button type="button" onClick={dismiss}>Dismiss</button>
+      <button type="button" className="btn btn--sm" onClick={dismiss}>Dismiss</button>
     </div>
   );
 }

@@ -12,18 +12,6 @@
 
 .bv-cover-icon { font-size: var(--font-size-xl); line-height: 1; }
 
-.bv-export-btn {
-  padding: var(--sp-1) var(--sp-4);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  font-size: var(--font-size-sm);
-  color: var(--color-text-secondary);
-  background: var(--color-surface);
-  transition: all var(--transition-fast);
-}
-.bv-export-btn:hover:not(:disabled) { border-color: var(--color-accent); color: var(--color-accent); }
-.bv-export-btn:disabled { opacity: 0.5; cursor: default; }
-
 /* Two-column layout: document + sticky TOC */
 /* Header plus publish/error banners: one measured box the narrow Contents drawer opens below. */
 .bv-top-chrome {
@@ -41,10 +29,14 @@
   box-sizing: border-box;
 }
 
+/* Sized to the shared prose measure, set in the Book body face so `ch` counts the same
+   characters the notes are typeset in. */
 .bv-document {
   flex: 1;
-  max-width: 700px;
+  max-width: var(--prose-measure);
   min-width: 0;
+  font-family: var(--font-serif);
+  font-size: var(--font-size-lg);
 }
 
 /* Windowed: the document is a spacer of the book's full measured height, and each mounted
@@ -75,7 +67,7 @@
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.08em;
-  color: var(--color-text-tertiary);
+  color: var(--color-text-secondary);
   margin-bottom: var(--sp-2);
   padding-bottom: var(--sp-1);
   border-bottom: 1px solid var(--color-border);
@@ -107,7 +99,7 @@
 .bv-toc-h3 > a { padding-left: var(--sp-3); font-size: var(--font-size-xs); }
 .bv-toc-h4 > a,
 .bv-toc-h5 > a,
-.bv-toc-h6 > a { padding-left: var(--sp-5); font-size: var(--font-size-xs); color: var(--color-text-tertiary); }
+.bv-toc-h6 > a { padding-left: var(--sp-5); font-size: var(--font-size-xs); color: var(--color-text-secondary); }
 
 /* The Contents button only matters where the side column is hidden. */
 .bv-toc-toggle { display: none; }
@@ -315,58 +307,25 @@
   max-width: 100%;
 }
 
-.bv-rendered-note {
+/* Typography comes from .prose (styles/prose.css). Book View is the one fully serif surface:
+   it overrides only the prose variables, never the element rules. */
+.bv-rendered-note.prose {
+  --prose-font-body: var(--font-serif);
+  --prose-size: var(--font-size-lg);
+  --prose-h2: 18px;
+  --prose-h3: var(--prose-size);
+  --prose-block-gap: var(--sp-3);
   width: 100%;
   max-width: 100%;
   overflow-wrap: anywhere;
 }
 
-.bv-rendered-note p,
-.bv-rendered-note ul,
-.bv-rendered-note ol,
-.bv-rendered-note blockquote,
-.bv-rendered-note table,
-.bv-rendered-note pre,
 .bv-rendered-note .syl-plugin-render--code-block {
-  margin: 0 0 var(--sp-3);
-}
-
-.bv-rendered-note > :last-child {
-  margin-bottom: 0;
-}
-
-.bv-rendered-note table {
-  display: block;
-  max-width: 100%;
-  overflow-x: auto;
-}
-
-.bv-rendered-note img {
-  max-width: 100%;
-  height: auto;
+  margin: 0 0 var(--prose-block-gap);
 }
 
 .bv-rendered-note pre {
-  display: block;
-  width: 100%;
-  max-width: 100%;
-  min-width: 0;
-  overflow-x: auto;
-  white-space: pre;
-  font-family: var(--font-mono);
-  font-size: var(--font-size-sm);
-  line-height: var(--line-height-base);
-  background: var(--color-surface-raised);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-  padding: var(--sp-3) var(--sp-4);
-  color: var(--color-text);
   cursor: default;
-}
-
-.bv-rendered-note pre code {
-  font: inherit;
-  white-space: inherit;
 }
 
 .bv-repair-callout {
@@ -385,17 +344,8 @@
   line-height: var(--line-height-base);
 }
 
-.bv-repair-callout button {
+.bv-repair-callout .btn {
   flex-shrink: 0;
-  padding: var(--sp-1) var(--sp-3);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-  color: var(--color-accent);
-  background: var(--color-surface);
-}
-
-.bv-repair-callout button:hover {
-  border-color: var(--color-accent);
 }
 
 .bv-empty-body {

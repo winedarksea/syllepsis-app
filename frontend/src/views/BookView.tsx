@@ -10,6 +10,10 @@ import { currentBookChangeMarks, runDeferredRevalidation } from '../lib/bookChan
 import { peekHeldListView } from '../lib/heldListViewStore';
 import { useHeldListView } from '../lib/useHeldListView';
 import { PageHeader } from '../components/PageHeader';
+import type { OverflowMenuEntry } from '../components/OverflowMenu';
+import { DescribedErrorMessage } from '../components/DescribedErrorMessage';
+import { describeError, type DescribedError } from '../lib/describeError';
+import { showErrorToast, showToast } from '../lib/toastStore';
 import { usePlatformBooksFolder } from '../lib/platformBooksFolder';
 import { useBookCover } from '../lib/bookCoverStore';
 import type { NoteDto, PublishReport, RenderItem } from '../types';
@@ -47,7 +51,7 @@ export function BookView() {
     heldAtMount ? patchSavedNotesIntoRenderItems(heldAtMount.state, heldAtMount.savedNotes) : []
   ));
   const [loading, setLoading] = useState(heldAtMount === null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<DescribedError | null>(null);
   const [exporting, setExporting] = useState(false);
   const [publishReport, setPublishReport] = useState<PublishReport | null>(null);
   const [publishNotice, setPublishNotice] = useState<string | null>(null);
@@ -96,7 +100,7 @@ export function BookView() {
           setError(null);
           if (bookPath !== null) seedBookOrderFromBookView(bookPath, renderItems, readAtStructureRevision);
         })
-        .catch((e) => setError(String(e)))
+        .catch((e) => setError(describeError(e)))
         .finally(() => setLoading(false));
     };
     if (!heldAtMount) {
@@ -121,7 +125,8 @@ export function BookView() {
     setExporting(true);
     try {
       await api.exportMarkdownToFile(path);
-    } catch (e) { alert(String(e)); }
+      showToast({ kind: 'success', message: `Exported Markdown to ${path}` });
+    } catch (e) { showErrorToast(e, 'Markdown export failed'); }
     finally { setExporting(false); }
   }, [book]);
 
@@ -135,7 +140,8 @@ export function BookView() {
     setExporting(true);
     try {
       await api.exportHtml(path);
-    } catch (e) { alert(String(e)); }
+      showToast({ kind: 'success', message: `Exported HTML to ${path}` });
+    } catch (e) { showErrorToast(e, 'HTML export failed'); }
     finally { setExporting(false); }
   }, [book]);
 
@@ -153,12 +159,20 @@ export function BookView() {
         `${report.missing_assets.length > 0 ? ` · ${report.missing_assets.length} missing asset${report.missing_assets.length !== 1 ? 's' : ''}` : ''}` +
         ` → ${report.index_path}`,
       );
-    } catch (e) { setError(String(e)); }
+    } catch (e) { setError(describeError(e)); }
     finally { setExporting(false); }
   }, []);
 
+  const bookHeaderActions: OverflowMenuEntry[] = [
+    { key: 'export-markdown', label: 'Export Markdown', onSelect: exportMarkdown, disabled: exporting },
+    { key: 'export-html', label: 'Export HTML', onSelect: exportHtml, disabled: exporting },
+    ...(folderPickerAvailable
+      ? [{ key: 'publish', label: 'Publish…', onSelect: publish, disabled: exporting }]
+      : []),
+  ];
+
   if (loading) return <div className="bv-state">Loading book…</div>;
-  if (error && items.length === 0) return <div className="bv-state bv-error">{error}</div>;
+  if (error && items.length === 0) return <DescribedErrorMessage className="bv-state bv-error" error={error} />;
   if (items.length === 0) {
     return (
       <div className="bv-state bv-empty">
@@ -178,30 +192,25 @@ export function BookView() {
         <PageHeader
           title={book?.name ?? 'Book'}
           icon={cover ? <span className="bv-cover-icon" aria-hidden="true">{cover}</span> : undefined}
+          overflowActions={bookHeaderActions}
         >
           {tocEntries.length > 0 && (
             <button
-              className="bv-export-btn bv-toc-toggle"
+              type="button"
+              className="btn bv-toc-toggle"
               onClick={() => setNarrowTocOpen((open) => !open)}
               aria-expanded={narrowTocOpen}
             >
               Contents
             </button>
           )}
-          <button className="bv-export-btn" onClick={exportMarkdown} disabled={exporting}>
-            Export Markdown
-          </button>
-          <button className="bv-export-btn" onClick={exportHtml} disabled={exporting}>
-            Export HTML
-          </button>
-          {folderPickerAvailable && (
-            <button className="bv-export-btn" onClick={publish} disabled={exporting}>
-              Publish…
-            </button>
-          )}
         </PageHeader>
 
-        {error && <div className="bv-publish-error" onClick={() => setError(null)}>{error}</div>}
+        {error && (
+          <div className="bv-publish-error" onClick={() => setError(null)} title="Click to dismiss">
+            <DescribedErrorMessage error={error} />
+          </div>
+        )}
 
         {publishNotice && (
           <div className="bv-publish-notice">

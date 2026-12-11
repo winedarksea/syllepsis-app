@@ -1,0 +1,74 @@
+/* One modal look for the app. --shadow-lg is flat in the current themes, so the panel is separated
+   from the page by its hairline border and the dimmed backdrop rather than a shadow. Margins keep
+   it clear of the phone's notch and gesture bar; the body scrolls, title and actions stay put. */
+.dialog-backdrop {
+  --dialog-margin: var(--sp-4);
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-dialog);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  padding:
+    max(var(--dialog-margin), env(safe-area-inset-top))
+    max(var(--dialog-margin), env(safe-area-inset-right))
+    max(var(--dialog-margin), env(safe-area-inset-bottom))
+    max(var(--dialog-margin), env(safe-area-inset-left));
+  background: var(--color-backdrop);
+}
+
+.dialog-panel {
+  --dialog-width: 480px;
+  width: min(var(--dialog-width), 100%);
+  max-height: 100%;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+  margin: 0;
+  padding: var(--sp-5);
+  background: var(--color-surface);
+  color: var(--color-text);
+  /* Native selects and date pickers inside follow the theme. */
+  color-scheme: var(--color-scheme);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+}
+
+.dialog-panel--sm { --dialog-width: 420px; }
+.dialog-panel--md { --dialog-width: 480px; }
+.dialog-panel--lg { --dialog-width: 640px; }
+
+.dialog-panel:focus {
+  outline: none;
+}
+
+.dialog-title {
+  flex: none;
+  margin: 0;
+  font-size: var(--font-size-xl);
+  color: var(--color-heading);
+  overflow-wrap: anywhere;
+}
+
+.dialog-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  display: grid;
+  gap: var(--sp-3);
+}
+
+.dialog-actions {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--sp-2);
+}
+
+@media (max-width: 480px) {
+  .dialog-backdrop { --dialog-margin: var(--sp-3); }
+  .dialog-panel { padding: var(--sp-4); }
+}

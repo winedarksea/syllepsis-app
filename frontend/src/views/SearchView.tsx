@@ -5,12 +5,13 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../lib/api';
-import { displayTitle } from '../lib/utils';
 import { useStore } from '../lib/store';
 import { PageHeader } from '../components/PageHeader';
 import type { SearchResults, CrossBookNote, ClassificationKind, ObjectType, SearchFilter, NoteVisibility } from '../types';
 import { RelatedCarousel } from '../components/RelatedCarousel';
-import { formatSearchRelevancePercent } from '../lib/searchRelevance';
+import { CrossBookHitRow, SearchHitRow } from './SearchHitRow';
+import { DescribedErrorMessage } from '../components/DescribedErrorMessage';
+import { describeError, type DescribedError } from '../lib/describeError';
 import './SearchView.css';
 
 const ALL_OBJECT_TYPES: ObjectType[] = [
@@ -85,16 +86,6 @@ function buildFilter(
   };
 }
 
-function relativeDate(iso: string): string {
-  const diff = Date.now() - new Date(iso).getTime();
-  const days = Math.floor(diff / 86400000);
-  if (days === 0) return 'today';
-  if (days === 1) return '1d ago';
-  if (days < 30) return `${days}d ago`;
-  if (days < 365) return `${Math.floor(days / 30)}mo ago`;
-  return `${Math.floor(days / 365)}y ago`;
-}
-
 const WINDOW_SIZE = 15;
 // How long the full search may take before text-only hits are shown while it finishes.
 const LEXICAL_PREVIEW_DELAY_MS = 400;
@@ -121,12 +112,12 @@ export function SearchView() {
   const [results, setResults] = useState<SearchResults | null>(null);
   const [crossBookResults, setCrossBookResults] = useState<CrossBookNote[] | null>(null);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<DescribedError | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
 
   // Windowing
   const [visibleCount, setVisibleCount] = useState(WINDOW_SIZE);
-  const sentinelRef = useRef<HTMLDivElement | null>(null);
+  const sentinelRef = useRef<HTMLLIElement | null>(null);
   const observerRef = useRef<IntersectionObserver | null>(null);
 
   const debounce = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -161,7 +152,7 @@ export function SearchView() {
     if (crossBook) {
       api.searchAcrossBooks(q)
         .then((r) => { if (isLatestRequest()) { setCrossBookResults(r); setResults(null); } })
-        .catch((e) => { if (isLatestRequest()) setError(String(e)); })
+        .catch((e) => { if (isLatestRequest()) setError(describeError(e)); })
         .finally(() => { if (isLatestRequest()) setLoading(false); });
     } else {
       const filter = buildFilter(cats, freshIdx, lenIdx, types, kinds, starred, lifecycleVisibility);
@@ -179,7 +170,7 @@ export function SearchView() {
           fullResultsArrived = true;
           if (isLatestRequest()) { setResults(r); setCrossBookResults(null); setError(null); }
         })
-        .catch((e) => { if (isLatestRequest()) setError(String(e)); })
+        .catch((e) => { if (isLatestRequest()) setError(describeError(e)); })
         .finally(() => {
           fullResultsArrived = true;
           clearTimeout(lexicalTimer);
@@ -245,16 +236,6 @@ export function SearchView() {
     setAllBooks(false);
   }, []);
 
-  function scoreTooltip(hit: SearchResults['hits'][0]): string {
-    const s = hit.ranking_signals;
-    return (
-      `Relevance ${formatSearchRelevancePercent(hit)} | ` +
-      `RRF total ${s.total.toFixed(3)} = ` +
-      `exact ${s.exact.toFixed(3)} + bm25 ${s.bm25.toFixed(3)} + vector ${s.vector.toFixed(3)}` +
-      (s.vector_similarity > 0 ? ` | cos ${s.vector_similarity.toFixed(3)}` : '')
-    );
-  }
-
   const visibleFacets = results?.facets ?? [];
   const FACET_THRESHOLD = 8;
   const displayedFacets = showAllFacets ? visibleFacets : visibleFacets.slice(0, FACET_THRESHOLD);
@@ -265,18 +246,18 @@ export function SearchView() {
   const shownCrossBookHits = crossBookHits.slice(0, visibleCount);
 
   return (
-    <div className="sv-root">
+    <div className="search-root">
       {/* ── Header ── */}
       <PageHeader>
         <input
-          className="sv-input"
+          className="search-input"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder={allBooks ? 'Search across all tracked books…' : 'Search your book — exact, keyword, and meaning…'}
           autoFocus
         />
         <button
-          className={`sv-filter-toggle ${panelOpen ? 'active' : ''}`}
+          className={`btn btn--sm sv-filter-toggle ${panelOpen ? 'btn--primary' : ''}`}
           onClick={() => setPanelOpen((v) => !v)}
           title="Toggle search filters"
         >
@@ -406,7 +387,7 @@ export function SearchView() {
 
           {numActive > 0 && (
             <div className="sv-filter-row sv-filter-actions">
-              <button className="sv-filter-clear" onClick={clearAll}>Clear all filters</button>
+              <button className="btn btn--ghost btn--sm sv-filter-clear" onClick={clearAll}>Clear all filters</button>
             </div>
           )}
         </div>
@@ -450,9 +431,9 @@ export function SearchView() {
       )}
 
       <div className="sv-body">
-        {error && <div className="sv-state sv-error">{error}</div>}
+        {error && <DescribedErrorMessage className="sv-state search-error" error={error} />}
         {!query.trim() && (
-          <div className="sv-state sv-hint">
+          <div className="sv-state search-hint">
             {allBooks
               ? 'Search all your tracked books to find notes and create cross-book links.'
               : 'Type to search across every note.'}
@@ -465,56 +446,21 @@ export function SearchView() {
           <div className="sv-state">No matches.</div>
         )}
         {!allBooks && hits.length > 0 && (
-          <div className="sv-results">
+          <ul className="sv-results">
             {shownHits.map((hit) => (
-              <div
+              <SearchHitRow
                 key={hit.note_id}
-                className={`sv-hit ${preview === hit.note_id ? 'selected' : ''}`}
-                onClick={() => setPreview(hit.note_id)}
-                onDoubleClick={() => openEditor(hit.note_id)}
-                role="button"
-                tabIndex={0}
-                onKeyDown={(e) => e.key === 'Enter' && openEditor(hit.note_id)}
-              >
-                <div className="sv-hit-header">
-                  <span className="sv-hit-title">{displayTitle(hit.title, hit.summary)}</span>
-                  <div className="sv-hit-meta">
-                    {hit.starred && <span className="sv-hit-star" title="Starred">★</span>}
-                    {hit.archived && <span className="sv-hit-type">archived</span>}
-                    {hit.marked_for_deletion_at && <span className="sv-hit-type">trash</span>}
-                    {hit.status && <span className="sv-hit-type">{hit.status.replace(/_/g, ' ')}</span>}
-                    <span className="sv-hit-type">{hit.classification.replace(/_/g, ' ')}</span>
-                    {hit.object_type !== 'note' && <span className="sv-hit-type">{hit.object_type}</span>}
-                    <span className="sv-hit-date">{relativeDate(hit.updated)}</span>
-                    <span
-                      className="sv-hit-score"
-                      title={scoreTooltip(hit)}
-                      aria-label="Ranking score details"
-                    >
-                      {formatSearchRelevancePercent(hit)}
-                    </span>
-                    <button
-                      className="sv-hit-open"
-                      onClick={(e) => { e.stopPropagation(); openEditor(hit.note_id); }}
-                    >
-                      Open
-                    </button>
-                  </div>
-                </div>
-                {hit.summary && <p className="sv-hit-summary">{hit.summary}</p>}
-                {hit.snippet && <p className="sv-hit-snippet">{hit.snippet}</p>}
-                {hit.categories.length > 0 && (
-                  <div className="sv-hit-tags">
-                    {hit.categories.map((c) => <span key={c} className="sv-tag">#{c}</span>)}
-                  </div>
-                )}
-              </div>
+                hit={hit}
+                selected={preview === hit.note_id}
+                onSelect={setPreview}
+                onOpen={openEditor}
+              />
             ))}
             {/* Intersection sentinel for windowed reveal */}
             {visibleCount < hits.length && (
-              <div ref={sentinelRef} className="sv-sentinel" aria-hidden="true" />
+              <li ref={sentinelRef} className="sv-sentinel" aria-hidden="true" />
             )}
-          </div>
+          </ul>
         )}
 
         {/* Cross-book results */}
@@ -522,24 +468,13 @@ export function SearchView() {
           <div className="sv-state">No matches in other books.</div>
         )}
         {allBooks && crossBookResults && crossBookResults.length > 0 && (
-          <div className="sv-results">
-            {shownCrossBookHits.map((hit) => (
-              <div key={`${hit.book_path}/${hit.note_id}`} className="sv-hit sv-hit-cross-book">
-                <div className="sv-hit-header">
-                  <span className="sv-hit-title">{displayTitle(hit.title, hit.summary)}</span>
-                  <span className="sv-cross-book-badge">{hit.book_name}</span>
-                </div>
-                {hit.summary && <p className="sv-hit-summary">{hit.summary}</p>}
-                <div className="sv-cross-book-link-hint">
-                  Link syntax: <code>[{displayTitle(hit.title, hit.summary)}](book:{hit.book_name}/{hit.note_id})</code>
-                </div>
-              </div>
-            ))}
+          <ul className="sv-results">
+            {shownCrossBookHits.map((hit) => <CrossBookHitRow key={`${hit.book_path}/${hit.note_id}`} hit={hit} />)}
             {/* Intersection sentinel for windowed reveal */}
             {visibleCount < crossBookHits.length && (
-              <div ref={sentinelRef} className="sv-sentinel" aria-hidden="true" />
+              <li ref={sentinelRef} className="sv-sentinel" aria-hidden="true" />
             )}
-          </div>
+          </ul>
         )}
       </div>
 

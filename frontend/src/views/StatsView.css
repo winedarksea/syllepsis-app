@@ -11,20 +11,42 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: var(--sp-6) var(--sp-8);
+  /* Matches the page header gutter (--page-header-gutter is scoped to .page-header). */
+  padding: var(--sp-6);
   gap: var(--sp-6);
 }
 
-/* Tab bar (rendered as PageHeader's secondary row) */
+/* The header and body pad the page; the root adds none so phones get a single gutter. */
+@media (max-width: 640px) {
+  .stats-body {
+    padding: var(--sp-4) var(--list-gutter);
+  }
+}
+
+/* Tab bar (rendered as PageHeader's secondary row). min-width: 0 lets it shrink below its tabs'
+   width and scroll; it bleeds through the header gutter so tabs scroll edge to edge, and the
+   matching inline padding keeps the first and last tab fully reachable. */
 .stats-tabs {
   display: flex;
+  flex: 1 1 100%;
   gap: 0;
+  min-width: 0;
+  margin-inline: calc(-1 * var(--page-header-gutter));
+  padding-inline: var(--page-header-gutter);
+  scroll-padding-inline: var(--page-header-gutter);
   overflow-x: auto;
-  flex: 1;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
   border-bottom: 2px solid var(--color-border);
 }
 
+/* The tab strip's underline is the header's bottom edge; no gap and second rule below it. */
+.page-header-secondary:has(> .stats-tabs) {
+  padding-block-end: 0;
+}
+
 .stats-tab {
+  flex: 0 0 auto;
   font-size: var(--font-size-sm);
   font-weight: 500;
   color: var(--color-text-secondary);
@@ -44,18 +66,7 @@
   font-weight: 600;
 }
 
-.stats-refresh-btn {
-  padding: var(--sp-1) var(--sp-4);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  font-size: var(--font-size-sm);
-  color: var(--color-text-secondary);
-  background: var(--color-surface);
-  transition: all var(--transition-fast);
-  white-space: nowrap;
-}
-.stats-refresh-btn:hover:not(:disabled) { border-color: var(--color-accent); color: var(--color-accent); }
-.stats-refresh-btn:disabled { opacity: 0.5; cursor: default; }
+.stats-refresh-btn { white-space: nowrap; }
 
 .stats-state {
   display: flex;
@@ -77,7 +88,7 @@
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.6px;
-  color: var(--color-text-tertiary);
+  color: var(--color-text-secondary);
 }
 
 .stats-section-sublabel {
@@ -118,7 +129,7 @@
 
 .stats-card-sub {
   font-size: var(--font-size-xs);
-  color: var(--color-text-tertiary);
+  color: var(--color-text-secondary);
 }
 
 /* Current-job banner */
@@ -151,7 +162,7 @@
 
 .stats-job-sub {
   font-size: var(--font-size-xs);
-  color: var(--color-text-tertiary);
+  color: var(--color-text-secondary);
   white-space: nowrap;
   flex-shrink: 0;
 }
@@ -172,7 +183,7 @@
 
 .stats-cov-count {
   font-size: var(--font-size-sm);
-  color: var(--color-text-tertiary);
+  color: var(--color-text-secondary);
   font-family: var(--font-mono);
   white-space: nowrap;
 }
@@ -203,7 +214,7 @@
   align-items: center;
   gap: var(--sp-1);
   font-size: var(--font-size-xs);
-  color: var(--color-text-tertiary);
+  color: var(--color-text-secondary);
 }
 
 .stats-seg-dot {
@@ -284,14 +295,14 @@
 
 .stats-bar-count {
   font-size: var(--font-size-xs);
-  color: var(--color-text-tertiary);
+  color: var(--color-text-secondary);
   font-family: var(--font-mono);
   text-align: right;
 }
 
 .stats-hint {
   font-size: var(--font-size-xs);
-  color: var(--color-text-tertiary);
+  color: var(--color-text-secondary);
   padding-top: var(--sp-1);
 }
 
@@ -328,10 +339,6 @@
 }
 
 @media (max-width: 400px) {
-  .stats-root {
-    padding: var(--sp-4) var(--sp-4);
-  }
-
   .stats-summary-row {
     grid-template-columns: 1fr;
     gap: var(--sp-1);

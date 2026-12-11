@@ -121,7 +121,7 @@ export function DuplicatePairCard({
       <div className="dr-actions">
         <button
           type="button"
-          className="dr-action dr-action-primary"
+          className="btn btn--primary"
           disabled={busy}
           onClick={() => onMerge([loaded.aNote, loaded.bNote])}
           title={`Merge into “${titleOf(mergeTarget)}” (m)`}
@@ -130,14 +130,14 @@ export function DuplicatePairCard({
         </button>
         <button
           type="button"
-          className="dr-action"
+          className="btn"
           disabled={busy}
           onClick={onLink}
           title={`Add “See also: ${titleOf(linkTarget)}” to “${titleOf(linkSource)}” (l)`}
         >
           Link
         </button>
-        <button type="button" className="dr-action" disabled={busy} onClick={onDismiss} title="Not duplicates (d)">
+        <button type="button" className="btn" disabled={busy} onClick={onDismiss} title="Not duplicates (d)">
           Dismiss
         </button>
       </div>

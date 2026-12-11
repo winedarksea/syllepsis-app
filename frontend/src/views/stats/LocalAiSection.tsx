@@ -162,7 +162,7 @@ export function LocalAiSection({ localAi, policy, onTogglePolicy, onAction, onRe
 
       {actionError && <div className="stats-error" role="alert">{actionError}</div>}
       <button
-        className="stats-refresh-btn"
+        className="btn stats-refresh-btn"
         disabled={busy || downloadInProgress || unavailableReason !== null}
         title={unavailableReason ?? undefined}
         onClick={() => runAction(onAction)}
@@ -171,7 +171,7 @@ export function LocalAiSection({ localAi, policy, onTogglePolicy, onAction, onRe
       </button>
       {deviceManagesModelDownload(localAi) && localAi.embedding_model_cached && (
         <button
-          className="stats-refresh-btn"
+          className="btn stats-refresh-btn"
           disabled={busy}
           title="Deletes the model files; synced note vectors stay usable for related notes"
           onClick={() => runAction(onRemoveModel)}

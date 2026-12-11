@@ -16,7 +16,7 @@
   border-radius: var(--radius-sm);
   background: var(--color-surface-raised);
   font-size: var(--font-size-sm);
-  color: var(--color-text-primary);
+  color: var(--color-text);
 }
 
 .unsaved-edit-notice-actions {

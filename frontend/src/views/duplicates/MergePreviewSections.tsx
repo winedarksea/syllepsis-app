@@ -106,7 +106,7 @@ export function MergeConflictSection({
             <textarea readOnly value={notice.freshValuesBesideEdits[field]} rows={field === 'body' ? 6 : 2} />
           </label>
           {unconfirmedFields.includes(field) ? (
-            <button type="button" className="picker-btn picker-btn-secondary" onClick={() => onKeepMine(field)}>
+            <button type="button" className="btn" onClick={() => onKeepMine(field)}>
               Keep my {field}
             </button>
           ) : (

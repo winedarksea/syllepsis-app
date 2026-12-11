@@ -34,9 +34,8 @@ export function RelatedCarousel({ noteId, collapsed, onCollapsedChange, secondar
     noteId,
     spacingMs: EMBEDDING_VIEW_QUERY_SPACING_MS,
   });
-  const [internalCollapsed, setInternalCollapsed] = useState(() =>
-    typeof window !== 'undefined' && !!window.matchMedia?.('(max-width: 720px)').matches,
-  );
+  // Starts as the one-line bar at every width: related notes are a detour, not part of the note.
+  const [internalCollapsed, setInternalCollapsed] = useState(true);
   const isCollapsed = collapsed ?? internalCollapsed;
 
   const related = relatedState.notes;
@@ -78,7 +77,7 @@ export function RelatedCarousel({ noteId, collapsed, onCollapsedChange, secondar
   return (
     <div className="rc-root">
       <button
-        className="rc-label rc-toggle"
+        className="rc-label btn btn--ghost btn--sm rc-toggle"
         onClick={() => setCollapsedState(!isCollapsed)}
         title={isCollapsed ? 'Show related notes' : 'Hide related notes'}
       >

@@ -9,20 +9,17 @@
   align-items: center;
   gap: var(--sp-2);
   min-block-size: 56px;
-  padding: var(--sp-1) var(--notebox-gutter);
+  padding: var(--sp-1) var(--list-gutter);
   border-bottom: 1px solid var(--color-border);
   background: var(--color-surface);
 }
 
-.notebox-header .page-header-menu,
-.notebox-header .page-header-menu:focus-visible,
-.notebox-options-trigger:focus-visible,
+/* Visuals come from .btn.btn--ghost.btn--icon; only the 48px hit size is local. */
 .notebox-options-trigger {
+  position: relative;
   flex: 0 0 auto;
   min-inline-size: var(--notebox-control-size);
   min-block-size: var(--notebox-control-size);
-  border: 0;
-  border-radius: 50%;
 }
 
 .notebox-heading {
@@ -72,15 +69,7 @@
   pointer-events: none;
 }
 
-.notebox-options-trigger {
-  position: relative;
-  display: grid;
-  place-items: center;
-  color: var(--color-text-secondary);
-}
-
-.notebox-options-trigger[aria-expanded='true'],
-.notebox-options-trigger:active {
+.notebox-options-trigger[aria-expanded='true'] {
   color: var(--color-text);
   background: var(--color-accent-subtle);
 }
@@ -102,46 +91,16 @@
 }
 
 @media (hover: hover) {
-  .notebox-options-trigger:hover,
   .notebox-scope select:hover {
     color: var(--color-text);
     background: var(--color-surface-raised);
   }
 }
 
-.notebox-options-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: var(--z-confirm-dialog);
-  display: grid;
-  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
-  place-items: center;
-  padding:
-    max(var(--sp-4), env(safe-area-inset-top, 0px))
-    max(var(--sp-4), env(safe-area-inset-right, 0px))
-    max(var(--sp-4), env(safe-area-inset-bottom, 0px))
-    max(var(--sp-4), env(safe-area-inset-left, 0px));
-  background: var(--color-backdrop, rgba(0, 0, 0, 0.36));
-}
-
-.notebox-options {
-  display: grid;
+/* Panel, backdrop and title come from Dialog.css; the sheet keeps its tighter rows. */
+.notebox-options .dialog-body {
   gap: var(--sp-1);
-  inline-size: min(100%, 25rem);
-  max-block-size: 100%;
-  overflow: auto;
   overscroll-behavior: contain;
-  padding: var(--sp-5);
-  border-radius: var(--sp-4);
-  background: var(--color-surface);
-  color: var(--color-text);
-  color-scheme: var(--color-scheme);
-}
-
-.notebox-options h3 {
-  margin-block-end: var(--sp-2);
-  color: var(--color-heading);
-  font-size: var(--font-size-xl);
 }
 
 .notebox-options-field {
@@ -190,20 +149,15 @@
   accent-color: var(--color-accent);
 }
 
+/* Visuals come from .btn.btn--primary; height matches the sheet's other 48px controls. */
 .notebox-options-done {
   justify-self: end;
   min-block-size: var(--notebox-control-size);
-  padding-inline: var(--sp-5);
-  border-radius: var(--sp-6);
-  background: var(--color-accent-subtle);
-  color: var(--color-text);
-  font: inherit;
-  font-weight: 600;
 }
 
 @media (max-width: 640px) {
   .notebox-header {
-    padding: 0 max(0px, calc(var(--notebox-gutter) - var(--sp-2)));
+    padding: 0 max(0px, calc(var(--list-gutter) - var(--sp-2)));
     gap: var(--sp-1);
   }
 
@@ -218,13 +172,14 @@
     padding-inline-start: 0;
   }
 
-  .notebox-options-backdrop {
-    place-items: end center;
+  /* A bottom sheet on phones: within thumb reach and clear of the gesture bar. */
+  .dialog-backdrop.notebox-options-backdrop {
+    align-items: flex-end;
     padding-block-end: 0;
     padding-inline: env(safe-area-inset-left, 0px) env(safe-area-inset-right, 0px);
   }
 
-  .notebox-options {
+  .dialog-panel.notebox-options {
     inline-size: 100%;
     padding-block-end: max(var(--sp-5), env(safe-area-inset-bottom, 0px));
     border-end-start-radius: 0;

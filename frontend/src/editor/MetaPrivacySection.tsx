@@ -43,7 +43,7 @@ export function MetaPrivacySection({
 
   const togglePinLock = async () => {
     if (pinLockDisabledReason) {
-      window.alert(pinLockDisabledReason);
+      setPinLockError(pinLockDisabledReason);
       return;
     }
     setPinLockError(null);

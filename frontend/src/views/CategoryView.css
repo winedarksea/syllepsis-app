@@ -8,20 +8,21 @@
 .cv-icon { font-size: var(--font-size-xl); }
 
 .cv-count {
+  margin-inline-start: var(--sp-2);
   font-size: var(--font-size-sm);
   font-weight: 400;
-  color: var(--color-text-tertiary);
+  color: var(--color-text-secondary);
 }
 
 .cv-hashtag {
   font-size: var(--font-size-sm);
-  color: var(--color-text-tertiary);
+  color: var(--color-text-secondary);
   font-family: var(--font-mono);
 }
 
 .cv-heading-level {
   font-size: var(--font-size-xs);
-  color: var(--color-text-tertiary);
+  color: var(--color-text-secondary);
   background: var(--color-surface-raised);
   padding: 1px var(--sp-2);
   border-radius: var(--radius-sm);
@@ -29,7 +30,7 @@
 
 .cv-embedding-stats {
   font-size: var(--font-size-xs);
-  color: var(--color-text-tertiary);
+  color: var(--color-text-secondary);
 }
 
 .cv-state {
@@ -50,69 +51,39 @@
   padding: var(--sp-8);
 }
 
+/* Note rows build on styles/list-row.css; only category-specific layout lives here. */
 .cv-list {
   flex: 1;
+  min-block-size: 0;
   overflow-y: auto;
-  padding: var(--sp-4) var(--sp-6);
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-3);
-}
-
-.cv-card {
   background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  padding: var(--sp-4) var(--sp-5);
-  cursor: pointer;
-  transition: box-shadow var(--transition-fast), border-color var(--transition-fast);
-}
-.cv-card:hover {
-  border-color: var(--color-border-focus);
-  box-shadow: var(--shadow-sm);
 }
 
-.cv-card-header {
+.cv-rows {
+  list-style: none;
+}
+
+.cv-row-heading {
   display: flex;
   align-items: baseline;
-  gap: var(--sp-3);
-  margin-bottom: var(--sp-2);
+  gap: var(--sp-1);
+  min-inline-size: 0;
 }
 
-.cv-card-title {
-  font-weight: 600;
-  color: var(--color-heading);
-  flex: 1;
+.cv-row-heading .material-symbols-outlined {
+  flex-shrink: 0;
+  color: var(--color-accent);
 }
 
-.cv-card-type {
-  font-size: var(--font-size-xs);
-  color: var(--color-text-tertiary);
-  text-transform: uppercase;
-  letter-spacing: 0.6px;
-}
-
-.cv-card-summary {
-  font-style: italic;
-  font-size: var(--font-size-sm);
-  color: var(--color-text-secondary);
-  margin-bottom: var(--sp-2);
-}
-
-.cv-card-body {
-  font-size: var(--font-size-sm);
-  color: var(--color-text);
-  margin-bottom: var(--sp-2);
-  line-height: var(--line-height-base);
-}
-
-.cv-card-meta {
+.cv-row-meta {
   display: flex;
-  justify-content: space-between;
+  flex-wrap: wrap;
   align-items: center;
-  font-size: var(--font-size-xs);
-  color: var(--color-text-tertiary);
-  margin-top: var(--sp-2);
+  gap: var(--sp-1) var(--sp-3);
+}
+
+.cv-row-date {
+  margin-inline-start: auto;
 }
 
 .cv-status {
@@ -122,37 +93,6 @@
 }
 .cv-status-done { color: var(--color-secondary); }      /* moss = healthy/sorted */
 .cv-status-pending { color: var(--color-tertiary); }    /* ember = needs attention */
-
-.cv-card-date { font-family: var(--font-mono); }
-
-/* Category edit toggle */
-.cv-edit-toggle {
-  display: inline-flex;
-  align-items: center;
-  padding: var(--sp-1);
-  border-radius: var(--radius-sm);
-  color: var(--color-text-tertiary);
-  transition: color var(--transition-fast), background var(--transition-fast);
-  margin-left: auto;
-}
-.cv-edit-toggle:hover { color: var(--color-accent); background: var(--color-surface-raised); }
-
-.cv-delete-toggle {
-  display: inline-flex;
-  align-items: center;
-  padding: var(--sp-1);
-  border-radius: var(--radius-sm);
-  color: var(--color-text-tertiary);
-  transition: color var(--transition-fast), background var(--transition-fast), opacity var(--transition-fast);
-}
-.cv-delete-toggle:hover:not(:disabled) {
-  color: var(--color-error);
-  background: var(--color-surface-raised);
-}
-.cv-delete-toggle:disabled {
-  opacity: 0.45;
-  cursor: default;
-}
 
 /* Inline category editor */
 .cv-edit-panel {
@@ -197,7 +137,7 @@
 .cv-edit-readonly {
   font-family: var(--font-mono);
   font-size: var(--font-size-sm);
-  color: var(--color-text-tertiary);
+  color: var(--color-text-secondary);
   padding: var(--sp-1) var(--sp-2);
   background: var(--color-bg);
   border: 1px solid var(--color-border);
@@ -218,24 +158,6 @@
   margin-top: var(--sp-1);
 }
 
-.cv-edit-btn {
-  padding: var(--sp-1) var(--sp-4);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  font-size: var(--font-size-sm);
-  color: var(--color-text-secondary);
-  background: var(--color-surface);
-  transition: all var(--transition-fast);
-}
-.cv-edit-btn:hover:not(:disabled) { border-color: var(--color-accent); color: var(--color-text); }
-.cv-edit-btn-primary {
-  background: var(--color-accent);
-  color: var(--color-text-inverse);
-  border-color: var(--color-accent);
-}
-.cv-edit-btn-primary:hover:not(:disabled) { background: var(--color-accent-hover); border-color: var(--color-accent-hover); }
-.cv-edit-btn:disabled { opacity: 0.5; cursor: default; }
-
 .cv-edit-check {
   display: flex;
   align-items: center;
@@ -248,7 +170,7 @@
 }
 
 .cv-hidden-count {
-  padding: var(--sp-2) var(--sp-6) 0;
+  padding: var(--sp-2) var(--list-gutter);
   font-size: var(--font-size-sm);
-  color: var(--color-text-tertiary);
+  color: var(--color-text-secondary);
 }

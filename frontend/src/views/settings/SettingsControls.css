@@ -104,65 +104,11 @@ select.sv-input { cursor: pointer; text-overflow: ellipsis; }
   background: var(--color-tag-bg);
 }
 
-.sv-btn {
-  font-size: var(--font-size-sm);
-  font-weight: 500;
-  color: var(--color-text);
-  background: var(--color-bg);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  padding: var(--sp-2) var(--sp-4);
-  max-width: 100%;
-  white-space: normal;
-  cursor: pointer;
-}
-.sv-btn-compact {
-  padding: var(--sp-1) var(--sp-2);
-  font-size: var(--font-size-xs);
-}
-.sv-btn-test {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-1);
-}
-.sv-btn:hover:not(:disabled) { border-color: var(--color-accent); color: var(--color-accent); }
-.sv-btn:disabled { opacity: 0.45; cursor: default; }
-
-.sv-btn-primary {
-  color: var(--color-text-inverse);
-  background: var(--color-accent);
-  border-color: var(--color-accent);
-}
-.sv-btn-primary:hover:not(:disabled) { background: var(--color-accent-hover); color: var(--color-text-inverse); }
-
 /* ── Segmented control (theme) ── */
 .sv-segmented {
   display: inline-grid;
   grid-auto-flow: column;
   grid-auto-columns: minmax(0, 1fr);
-  max-width: 100%;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-}
-.sv-segment {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-wrap: wrap;
-  gap: var(--sp-1);
-  font-size: var(--font-size-sm);
-  font-weight: 500;
-  color: var(--color-text-secondary);
-  background: var(--color-bg);
-  padding: var(--sp-2) var(--sp-3);
-  cursor: pointer;
-  border-right: 1px solid var(--color-border);
-}
-.sv-segment:last-child { border-right: none; }
-.sv-segment:hover { color: var(--color-accent); }
-.sv-segment.active {
-  color: var(--color-text-inverse);
-  background: var(--color-accent);
 }
 
 /* ── Toggle switch ── */
@@ -276,7 +222,7 @@ select.sv-input { cursor: pointer; text-overflow: ellipsis; }
   overflow-wrap: anywhere;
 }
 /* The message wraps; the action button beside it keeps its label on one line. */
-.sv-connection-feedback .sv-btn {
+.sv-connection-feedback .btn {
   flex-shrink: 0;
   white-space: nowrap;
 }
@@ -325,9 +271,9 @@ select.sv-input { cursor: pointer; text-overflow: ellipsis; }
     width: 100%;
   }
 
-  .sv-btn,
+  .btn,
   .sv-input,
-  .sv-segment,
+  .segmented__item,
   .sv-choice-option { min-height: var(--touch-target-min); }
 
   .sv-provider-footer {
@@ -351,7 +297,7 @@ select.sv-input { cursor: pointer; text-overflow: ellipsis; }
 .sv-token {
   font-family: var(--font-mono, ui-monospace, monospace);
   font-size: 0.8em;
-  background: var(--color-surface-2, var(--color-bg-2));
+  background: var(--color-surface-raised);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-sm);
   padding: 2px 6px;

@@ -66,3 +66,27 @@ describe('UnlockPinModal stale-copy recovery report', () => {
     expect(useWorkspaceNoticeStore.getState().notice).toBeNull();
   });
 });
+
+describe('UnlockPinModal dismissal', () => {
+  it('cancels on Escape but never on a click beside the prompt', () => {
+    render(<UnlockPinModal />);
+    const dialog = screen.getByRole('dialog', { name: 'Enter PIN' });
+
+    fireEvent.click(dialog.parentElement!);
+    expect(usePinLockStore.getState().modalOpen).toBe(true);
+
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    expect(usePinLockStore.getState().modalOpen).toBe(false);
+  });
+
+  it('stays up on Escape while an unlock is running', async () => {
+    mocks.unlockBook.mockReturnValue(new Promise(() => {}));
+    render(<UnlockPinModal />);
+    fireEvent.change(screen.getByPlaceholderText('PIN'), { target: { value: '1234' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Unlock' }));
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Cancel' }) as HTMLButtonElement).disabled).toBe(true));
+
+    fireEvent.keyDown(screen.getByRole('dialog', { name: 'Enter PIN' }), { key: 'Escape' });
+    expect(usePinLockStore.getState().modalOpen).toBe(true);
+  });
+});

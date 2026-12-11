@@ -62,7 +62,6 @@ input, textarea {
 :focus-visible {
   outline: 2px solid var(--color-border-focus);
   outline-offset: 1px;
-  border-radius: var(--radius-sm);
 }
 
 ::-webkit-scrollbar { width: 6px; height: 6px; }
