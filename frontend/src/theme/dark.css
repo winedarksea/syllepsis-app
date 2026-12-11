@@ -38,6 +38,14 @@
 
   --color-unsorted-badge: #c8754d;/* ember — needs attention */
 
+  /* Notebox badges: Orphan (needs a link or category), Dusty (long untouched), Evergreen (often opened) */
+  --color-badge-orphan-bg: #2e2117;
+  --color-badge-orphan-fg: #e09a76;
+  --color-badge-dusty-bg: #2a2e30;
+  --color-badge-dusty-fg: #a9b0ae;
+  --color-badge-evergreen-bg: #24302a;
+  --color-badge-evergreen-fg: #8fbf7c;
+
   --color-sidebar-bg: #1a1f22;
   --color-sidebar-active: #2c3438;/* Lava Stone tonal fill */
   --color-sidebar-text: #b8c0be;

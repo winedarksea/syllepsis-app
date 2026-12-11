@@ -79,6 +79,7 @@ import { markNoteBodyVisible } from '../lib/ipcTiming';
 import { SECONDARY_LOAD_PRIORITY, useDeferredNoteSecondaryLoads } from './useDeferredNoteSecondaryLoads';
 import { useLazyNoteTitles } from './useLazyNoteTitles';
 import { recordNoteSavedWhileListHeld } from '../lib/heldListViewStore';
+import { useRecordNoteOpen } from '../lib/useRecordNoteOpen';
 import {
   bookOrderIsFresh, neighborsInBookOrder, noteStructureMayHaveChanged, recordSavedNoteInBookOrder,
   refreshBookOrder, useBookOrderStore,
@@ -262,13 +263,16 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
 
   const bookPath = useStore((state) => state.book?.path ?? null);
   const showWorkspaceNotice = useWorkspaceNoticeStore((state) => state.showWorkspaceNotice);
+  const clearNoticeForOtherNote = useWorkspaceNoticeStore((state) => state.clearNoticeForOtherNote);
   // Called once per fetch of the note, never per render. Saving re-encrypts the body, so the user
-  // must see that a recovered body may be stale before they edit it.
+  // must see that a recovered body may be stale before they edit it. The notice is tagged with the
+  // note so it does not linger (and mislead) after the user moves to another note.
   const noticeIfBodyRecoveredFromStaleCopy = useCallback((loaded: NoteDto) => {
+    clearNoticeForOtherNote(loaded.id);
     if (loaded.body_recovered_from_stale_copy && bookPath) {
-      showWorkspaceNotice(bookPath, STALE_COPY_RECOVERY_NOTICE);
+      showWorkspaceNotice(bookPath, STALE_COPY_RECOVERY_NOTICE, loaded.id);
     }
-  }, [bookPath, showWorkspaceNotice]);
+  }, [bookPath, clearNoticeForOtherNote, showWorkspaceNotice]);
 
   // Fetches the note (and a table's cells) and shows it, replacing the editor contents. Returns
   // false without touching the editor when `stillWanted` says the result is no longer wanted.
@@ -314,9 +318,14 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
   }, [applyCurrentBody, applyRawText, noteId, noticeIfBodyRecoveredFromStaleCopy, recordCellsLoaded,
     showTableCellsFromDisk, showTableCellsLoadFailure]);
 
+  // The one place a newly opened note finishes loading (a reload after an external change goes
+  // through reloadFromDisk instead), so every open route is counted here.
+  const recordNoteOpen = useRecordNoteOpen();
   useEffect(() => {
-    loadNoteIntoEditor(initialMode).catch((e) => setError(String(e)));
-  }, [initialMode, loadNoteIntoEditor]);
+    loadNoteIntoEditor(initialMode)
+      .then((loaded) => { if (loaded) recordNoteOpen(noteId); })
+      .catch((e) => setError(String(e)));
+  }, [initialMode, loadNoteIntoEditor, noteId, recordNoteOpen]);
 
   const pinLockUnlocked = usePinLockStore((s) => s.status?.unlocked ?? false);
 

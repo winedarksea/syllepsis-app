@@ -8,6 +8,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { open as openDialog } from '@tauri-apps/plugin-dialog';
 import { listen } from '@tauri-apps/api/event';
 import { api } from '../lib/api';
+import { copyTextToClipboard } from '../lib/clipboard';
 import { SettingsLayout, type SettingsSection } from './settings/SettingsLayout';
 import type { Update } from '@tauri-apps/plugin-updater';
 import { installUpdate } from '../lib/updater';
@@ -29,6 +30,8 @@ import {
 } from '../lib/massDeletionRefusalStore';
 import { Field, Toggle } from './settings/SettingsFields';
 import { EmbeddingImageFields } from './settings/EmbeddingImageFields';
+import { BookCoverPanel } from './settings/BookCoverPanel';
+import { LlmPromptsPanel } from './settings/LlmPromptsPanel';
 import { ModelUnavailableNotice } from './settings/ModelUnavailableNotice';
 import { modelUnavailableReason } from '../lib/modelAvailability';
 import { chargingRequiredByDevice, deviceManagesModelDownload } from '../lib/localAiDeviceStatus';
@@ -50,7 +53,7 @@ import { getIconSet } from '../theme/icons/sets';
 import { Icon } from '../components/Icon';
 import { PageHeader } from '../components/PageHeader';
 import { CloudLlmModelPicker } from '../components/CloudLlmModelPicker';
-import { usePinLockStore } from '../lib/pinLock';
+import { notesRecoveredFromStaleBaseNotice, usePinLockStore } from '../lib/pinLock';
 import './SettingsView.css';
 import './settings/SettingsControls.css';
 
@@ -121,6 +124,12 @@ export function SettingsView({ launchMode = false }: Props) {
   const configFileError = book && config?.config_file_error;
 
   const bookSections: SettingsSection[] = book ? [
+    {
+      id: 'book',
+      title: 'Book',
+      summary: 'Cover emoji',
+      content: <BookCoverPanel bookId={book.book_id} onNotice={flash} onError={reportError} />,
+    },
     ...(config ? [
       {
         id: 'book-ai',
@@ -136,6 +145,12 @@ export function SettingsView({ launchMode = false }: Props) {
             onError={reportConfigSaveError}
           />
         ),
+      },
+      {
+        id: 'book-ai-prompts',
+        title: 'AI prompts',
+        summary: 'Edit the instructions each AI tool sends',
+        content: <LlmPromptsPanel llm={config.llm} saveConfig={saveConfigSection} onSaved={flash} onError={reportConfigSaveError} />,
       },
       {
         id: 'privacy',
@@ -397,27 +412,6 @@ function SettingsError({ message, onDismiss }: { message: string; onDismiss: () 
       <pre className="sv-error-panel-message">{message}</pre>
     </div>
   );
-}
-
-/** Android WebViews do not always expose the asynchronous Clipboard API. */
-async function copyTextToClipboard(text: string): Promise<boolean> {
-  try {
-    if (navigator.clipboard) {
-      await navigator.clipboard.writeText(text);
-      return true;
-    }
-  } catch {
-    // Continue to the WebView-compatible fallback below.
-  }
-  const textarea = document.createElement('textarea');
-  textarea.value = text;
-  textarea.setAttribute('readonly', '');
-  textarea.style.cssText = 'position:fixed;opacity:0;pointer-events:none';
-  document.body.appendChild(textarea);
-  textarea.select();
-  const copied = document.execCommand('copy');
-  textarea.remove();
-  return copied;
 }
 
 // "Check for updates" control in the About section. Desktop-only under the hood: on mobile or
@@ -848,7 +842,9 @@ export function LlmDefaultsPanel({ config, providers, localModelAvailability = n
     setMaxTokens(llm.max_new_tokens);
     setProvider(llm.provider);
     setModel(llm.provider === LOCAL_PROVIDER ? '' : llm.routing.summarize.model);
-  }, [llm]);
+    // Fields, not the `llm` object: a prompt save in the always-mounted prompts panel replaces
+    // `config.llm` and must not wipe an unsaved edit here.
+  }, [llm.enabled, llm.auto_accept, llm.max_new_tokens, llm.provider, llm.routing.summarize.model]);
 
   const save = useCallback(async () => {
     const isLocal = provider === LOCAL_PROVIDER;
@@ -1002,8 +998,7 @@ function PinLockPanel({ onNotice, onError }: { onNotice: (m: string) => void; on
       const recoveredCount = changed.notes_recovered_from_stale_base.length;
       onNotice(recoveredCount === 0
         ? 'Book PIN changed — every locked note was re-encrypted under the new PIN.'
-        : `Book PIN changed. ${recoveredCount} locked note${recoveredCount === 1 ? '' : 's'} could not be read and `
-          + 'were re-encrypted from an older plaintext copy: open and check them.');
+        : `Book PIN changed. ${notesRecoveredFromStaleBaseNotice(recoveredCount)}`);
     } catch (e) {
       onError(String(e));
     } finally {
@@ -1014,11 +1009,14 @@ function PinLockPanel({ onNotice, onError }: { onNotice: (m: string) => void; on
   const submitRemovePin = useCallback(async () => {
     setBusy(true);
     try {
-      await api.removeBookPin(oldPin);
+      const removed = await api.removeBookPin(oldPin);
       await refresh();
       resetForm();
       setMode('set');
-      onNotice('Book PIN removed — every locked note was decrypted back to plaintext.');
+      const recoveredCount = removed.notes_recovered_from_stale_base.length;
+      onNotice(recoveredCount === 0
+        ? 'Book PIN removed — every locked note was decrypted back to plaintext.'
+        : `Book PIN removed. ${notesRecoveredFromStaleBaseNotice(recoveredCount)}`);
     } catch (e) {
       onError(String(e));
     } finally {

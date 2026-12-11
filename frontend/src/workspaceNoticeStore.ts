@@ -8,16 +8,25 @@ interface WorkspaceNotice {
   /** The book the notice belongs to; a notice never shows in another book's workspace. */
   bookPath: string;
   message: string;
+  /** Set when the notice is about one note; it is cleared once a different note loads. */
+  noteId?: string;
 }
 
 interface WorkspaceNoticeState {
   notice: WorkspaceNotice | null;
-  showWorkspaceNotice: (bookPath: string, message: string) => void;
+  showWorkspaceNotice: (bookPath: string, message: string, noteId?: string) => void;
   dismissWorkspaceNotice: () => void;
+  /** Drops a notice tagged with a note other than `loadedNoteId`; untagged notices stay. */
+  clearNoticeForOtherNote: (loadedNoteId: string) => void;
 }
 
 export const useWorkspaceNoticeStore = create<WorkspaceNoticeState>((set) => ({
   notice: null,
-  showWorkspaceNotice: (bookPath, message) => set({ notice: { bookPath, message } }),
+  showWorkspaceNotice: (bookPath, message, noteId) => set({ notice: { bookPath, message, noteId } }),
   dismissWorkspaceNotice: () => set({ notice: null }),
+  clearNoticeForOtherNote: (loadedNoteId) => set((state) => {
+    const taggedNoteId = state.notice?.noteId;
+    if (taggedNoteId === undefined || taggedNoteId === loadedNoteId) return state;
+    return { notice: null };
+  }),
 }));

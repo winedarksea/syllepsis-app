@@ -67,7 +67,7 @@ const PIN_NOTE = unlockedNote({ id: 'pin-note', title: 'Secret', body: 'decrypte
 const NOTES_BY_ID = new Map([TEXT_NOTE, TABLE_NOTE, PIN_NOTE].map((n) => [n.id, n]));
 
 function pinStatus(unlocked: boolean): PinLockStatus {
-  return { configured: true, hint: null, unlocked, idle_relock_minutes: 5, remembered_key_available: false };
+  return { configured: true, hint: null, unlocked, idle_relock_minutes: 5, remembered_key_available: false, notes_recovered_from_stale_base: [] };
 }
 
 function unsavedChangesDot() {

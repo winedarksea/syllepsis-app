@@ -1,0 +1,17 @@
+.llm-prompts { display: flex; flex-direction: column; gap: var(--sp-4); }
+.llm-prompt-editor { display: flex; flex-direction: column; gap: var(--sp-2); }
+.llm-prompt-header { display: flex; align-items: center; gap: var(--sp-2); }
+.llm-prompt-label { font-weight: 600; font-size: var(--font-size-sm); }
+.llm-prompt-modified {
+  font-size: var(--font-size-xs);
+  color: var(--color-accent);
+  border: 1px solid currentColor;
+  border-radius: var(--radius-md);
+  padding: 0 var(--sp-1);
+}
+.llm-prompt-textarea {
+  width: 100%;
+  font-family: var(--font-mono);
+  resize: vertical;
+}
+.llm-prompt-actions { display: flex; justify-content: flex-end; gap: var(--sp-2); }

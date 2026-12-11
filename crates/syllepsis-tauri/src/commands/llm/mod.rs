@@ -10,6 +10,7 @@ mod tests_pin_locked_jobs;
 
 pub use queued_jobs::*;
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -18,6 +19,7 @@ use tauri::{AppHandle, State};
 
 use syllepsis_core::app::llm::{self as app, LlmRouteStatus};
 use syllepsis_core::config::ModelRef;
+use syllepsis_core::llm::prompts::default_system_prompt;
 use syllepsis_core::llm::{LlmTask, LOCAL_PROVIDER};
 use syllepsis_core::onnx::{
     self, FileIntegrity, LocalModelAvailability, ModelCache, ModelManifest,
@@ -46,6 +48,16 @@ pub struct ModelDownloadReport {
 pub(crate) enum EffectiveLlmExecution {
     Local { model_ref: ModelRef },
     Cloud { model_ref: ModelRef },
+}
+
+/// Built-in system prompt for every LLM task, so Settings can show it beside a book override
+/// and restore it. Needs no open book: the defaults are compiled in.
+#[tauri::command]
+pub fn llm_default_prompts() -> BTreeMap<LlmTask, String> {
+    LlmTask::ALL
+        .into_iter()
+        .map(|task| (task, default_system_prompt(task).to_string()))
+        .collect()
 }
 
 /// Effective provider/model route for every LLM task.
@@ -298,6 +310,18 @@ fn request_phone_embedding_model_download(_state: &AppState) -> Result<(), Strin
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn default_prompts_cover_every_task_keyed_by_serde_name() {
+        let prompts = llm_default_prompts();
+        assert_eq!(prompts.len(), LlmTask::ALL.len());
+        assert!(prompts.values().all(|prompt| !prompt.trim().is_empty()));
+        let json = serde_json::to_value(&prompts).unwrap();
+        assert!(json["import_split"]
+            .as_str()
+            .unwrap()
+            .contains("JSON array"));
+    }
 
     #[test]
     fn download_report_serializes_integrity_as_a_typed_enum() {

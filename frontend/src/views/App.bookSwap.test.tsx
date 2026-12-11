@@ -8,7 +8,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../App';
 import { useStore } from '../lib/store';
 import { usePinLockStore } from '../lib/pinLock';
-import type { BookInfo, NoteLoadIssue, PinLockStatus } from '../types';
+import type { BookInfo, MassDeletionRefusal, NoteLoadIssue, PinLockStatus } from '../types';
 import { answerTextInputDialog } from '../components/confirmDialogTestHelpers';
 import { deferred } from '../editor/editorTestFixtures';
 import type { Editor } from '../editor/Editor';
@@ -34,6 +34,7 @@ const apiMocks = vi.hoisted(() => ({
   openCloudBook: vi.fn(),
   previewPack: vi.fn(),
   importPackAsBook: vi.fn(),
+  pendingMassDeletionRefusals: vi.fn(),
 }));
 
 vi.mock('@tauri-apps/plugin-dialog', () => ({
@@ -100,7 +101,7 @@ const bookA: BookInfo ={ name: 'Book A', path: '/books/a', book_id: 'book-1', op
 const bookB: BookInfo = { name: 'Book B', path: '/books/b', book_id: 'book-2', open_warning: null };
 
 function pinStatus(hint: string): PinLockStatus {
-  return { configured: true, hint, unlocked: false, idle_relock_minutes: 5, remembered_key_available: false };
+  return { configured: true, hint, unlocked: false, idle_relock_minutes: 5, remembered_key_available: false, notes_recovered_from_stale_base: [] };
 }
 
 function loadIssue(path: string): NoteLoadIssue {
@@ -113,6 +114,25 @@ const loadIssuesByBookPath: Record<string, NoteLoadIssue[]> = {
   [bookA.path]: [loadIssue('a/broken.md')],
   [bookB.path]: [loadIssue('b/broken.md')],
 };
+
+// Pending mass-deletion refusals the backend holds, per book path (open-time refusals included).
+let pendingRefusalsByBookPath: Record<string, MassDeletionRefusal[]> = {};
+
+function refusalRecordedWhileOpeningBookB(): MassDeletionRefusal {
+  return {
+    book_id: bookB.book_id,
+    provider: 'drive',
+    resolved_remote_root: '/Syllepsis/Book B',
+    refused_directions: [{ direction: 'local', reason: 'opposite_side_empty' }],
+    local_deletion_paths: ['one.md', 'two.md'],
+    remote_deletion_paths: [],
+    local_deletion_count: 2,
+    remote_deletion_count: 0,
+    local_syncable_file_count: 2,
+    remote_syncable_file_count: 0,
+    refusal_fingerprint: 'fp-open',
+  };
+}
 
 function openBookAWithPerBookState() {
   backendOpenBookPath = bookA.path;
@@ -139,7 +159,39 @@ describe('swapping the open book', () => {
       backendOpenBookPath === bookA.path
         ? Promise.resolve(pinStatus('book A hint'))
         : Promise.reject(new Error('status unavailable')));
+    pendingRefusalsByBookPath = {};
+    apiMocks.pendingMassDeletionRefusals.mockImplementation(() =>
+      Promise.resolve(pendingRefusalsByBookPath[backendOpenBookPath] ?? []));
   });
+
+  /** From an open book A: close it, then open Cloud Book B (book B) through the picker. */
+  async function closeBookAThenOpenCloudBookB() {
+    openBookAWithPerBookState();
+    render(<App />);
+    await waitFor(() => expect(usePinLockStore.getState().status?.hint).toBe('book A hint'));
+
+    act(() => useStore.getState().closeBook());
+    apiMocks.cloudSyncProviderDescriptors.mockResolvedValue([
+      { provider: 'drive', display_name: 'Drive', auth_url_base: '' },
+    ]);
+    apiMocks.cloudSyncProviderStatuses.mockResolvedValue([
+      { provider: 'drive', display_name: 'Drive', connected: true, needs_reconnect: false, requires_loro: false, active_for_current_book: false },
+    ]);
+    apiMocks.listCloudBooks.mockResolvedValue({
+      books: [{ book_id: 'b', name: 'Cloud Book B', updated_at: '2026-01-01T00:00:00Z', remote_root: 'r', layout: 'flat' }],
+      unreadable_entries: [],
+    });
+    apiMocks.openCloudBook.mockImplementation(() => {
+      backendOpenBookPath = bookB.path;
+      return Promise.resolve(bookB);
+    });
+    dialogMocks.openDialog.mockResolvedValueOnce('/books');
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Load from Cloud' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Choose...' }));
+    await waitFor(() => expect(screen.getByPlaceholderText('Choose a folder')).toHaveProperty('value', '/books'));
+    fireEvent.click(await screen.findByRole('button', { name: /Cloud Book B/ }));
+  }
 
   it('import-as-book remounts the workspace and clears book A state', async () => {
     openBookAWithPerBookState();
@@ -184,31 +236,7 @@ describe('swapping the open book', () => {
   });
 
   it('opening a cloud notebook after closing a book starts clean', async () => {
-    openBookAWithPerBookState();
-    render(<App />);
-    await waitFor(() => expect(usePinLockStore.getState().status?.hint).toBe('book A hint'));
-
-    act(() => useStore.getState().closeBook());
-    apiMocks.cloudSyncProviderDescriptors.mockResolvedValue([
-      { provider: 'drive', display_name: 'Drive', auth_url_base: '' },
-    ]);
-    apiMocks.cloudSyncProviderStatuses.mockResolvedValue([
-      { provider: 'drive', display_name: 'Drive', connected: true, needs_reconnect: false, requires_loro: false, active_for_current_book: false },
-    ]);
-    apiMocks.listCloudBooks.mockResolvedValue({
-      books: [{ book_id: 'b', name: 'Cloud Book B', updated_at: '2026-01-01T00:00:00Z', remote_root: 'r', layout: 'flat' }],
-      unreadable_entries: [],
-    });
-    apiMocks.openCloudBook.mockImplementation(() => {
-      backendOpenBookPath = bookB.path;
-      return Promise.resolve(bookB);
-    });
-    dialogMocks.openDialog.mockResolvedValueOnce('/books');
-
-    fireEvent.click(await screen.findByRole('button', { name: 'Load from Cloud' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Choose...' }));
-    await waitFor(() => expect(screen.getByPlaceholderText('Choose a folder')).toHaveProperty('value', '/books'));
-    fireEvent.click(await screen.findByRole('button', { name: /Cloud Book B/ }));
+    await closeBookAThenOpenCloudBookB();
 
     await screen.findByText(/b\/broken\.md/);
     expect(useStore.getState().book?.path).toBe(bookB.path);
@@ -216,6 +244,15 @@ describe('swapping the open book', () => {
     expect(useStore.getState().editingNoteId).toBeNull();
     // Book B's status could not be read: book A's must not be shown in its place.
     expect(usePinLockStore.getState().status).toBeNull();
+  });
+
+  it('shows the mass-deletion dialog for a refusal recorded while the cloud notebook was opening', async () => {
+    // The open-time pass refused and emitted its event before the workspace (and its listener) mounted.
+    pendingRefusalsByBookPath[bookB.path] = [refusalRecordedWhileOpeningBookB()];
+    await closeBookAThenOpenCloudBookB();
+
+    expect(await screen.findByRole('alertdialog', { name: 'Confirm deleting 2 files' })).toBeTruthy();
+    expect(useStore.getState().book?.path).toBe(bookB.path);
   });
 
   it('closing the workspace cancels a pending unlock prompt', async () => {

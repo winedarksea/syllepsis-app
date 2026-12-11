@@ -68,9 +68,12 @@ pub fn chunk_items_for_llm(
             for (part_number, part) in split_on_lines(&piece, max_chars).into_iter().enumerate() {
                 let mut warnings = Vec::new();
                 if part_number == 0 {
+                    // Number by the preview item's own index, not the slice position: callers
+                    // pass only the selected items, so slice positions do not match what the
+                    // user sees in the preview list.
                     warnings.push(format!(
                         "Item {} exceeds the chunk size and was split across chunks; the model sees it in pieces.",
-                        item_index + 1
+                        item.index + 1
                     ));
                 }
                 chunks.push(TextImportLlmChunk {
@@ -221,6 +224,23 @@ mod tests {
             .collect::<Vec<_>>()
             .join("\n");
         assert_eq!(rejoined, long_body);
+    }
+
+    #[test]
+    fn oversized_item_warning_uses_the_preview_number_for_a_non_contiguous_selection() {
+        let long_body = (0..10)
+            .map(|i| format!("line {i} {}", "x".repeat(30)))
+            .collect::<Vec<_>>()
+            .join("\n");
+        // The user selected preview items 3 and 8 only; the oversized one is slice position 1.
+        let items = vec![item(2, None, "small"), item(7, None, &long_body)];
+        let chunks = chunk_items_for_llm(&items, 120);
+        let warning = chunks
+            .iter()
+            .flat_map(|chunk| chunk.warnings.iter())
+            .next()
+            .expect("oversized item is warned about");
+        assert!(warning.starts_with("Item 8 exceeds"), "got: {warning}");
     }
 
     #[test]

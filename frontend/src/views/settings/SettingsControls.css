@@ -361,3 +361,8 @@ select.sv-input { cursor: pointer; text-overflow: ellipsis; }
 }
 
 .sv-token-config { white-space: pre-wrap; }
+
+.sv-book-cover-preview {
+  font-size: var(--font-size-2xl);
+  line-height: 1;
+}

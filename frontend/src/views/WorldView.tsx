@@ -147,6 +147,9 @@ export function WorldView() {
       {error && <div className="wv-error-banner" onClick={() => setError(null)}>{error}</div>}
       {overlay ? (
         <WorldStage
+          // Keyed by world so a temporary pin (and its coordinate token) never carries over
+          // onto a different world's map.
+          key={overlay.world.id}
           overlay={overlay}
           backdrop={backdrop}
           showGrid={showGrid}

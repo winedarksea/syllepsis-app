@@ -38,6 +38,14 @@
 
   --color-unsorted-badge: #a45a36;/* ember — needs attention */
 
+  /* Notebox badges: Orphan (needs a link or category), Dusty (long untouched), Evergreen (often opened) */
+  --color-badge-orphan-bg: #f0e1d8;
+  --color-badge-orphan-fg: #8a4527;
+  --color-badge-dusty-bg: #e3e1db;
+  --color-badge-dusty-fg: #5c5953;
+  --color-badge-evergreen-bg: #dde3d7;
+  --color-badge-evergreen-fg: #456040;
+
   --color-sidebar-bg: #f3f0e8;    /* Bone */
   --color-sidebar-active: #dde4e6;/* Glacial Dust tonal fill */
   --color-sidebar-text: #555e61;

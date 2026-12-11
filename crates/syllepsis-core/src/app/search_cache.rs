@@ -43,6 +43,11 @@ pub use import_duplicates::{ImportDuplicateCheckJob, ImportDuplicateQueryEmbeddi
 #[path = "search_cache_import_duplicates.rs"]
 mod import_duplicates;
 
+use notebox_badges::NoteboxBadgeIndex;
+
+#[path = "search_cache_notebox_badges.rs"]
+mod notebox_badges;
+
 /// What changed, for [`SearchCorpusCache::invalidate`] (and the Tauri shell's
 /// `invalidate_derived_caches`).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -112,6 +117,8 @@ struct CachedSearchCorpus {
     snapshot: Arc<CachedSearchEngine>,
     /// Shingles, overlap scan and book positions, updated with the same dirty notes.
     overlap: OverlapCacheEntry,
+    /// Links and metadata for the Notebox badges, updated with the same dirty notes.
+    notebox_badges: NoteboxBadgeIndex,
 }
 
 #[derive(Default)]
@@ -175,6 +182,7 @@ impl SearchCorpusCache {
                                 &cached.category_privacy,
                                 &book.config.overlap,
                             );
+                            cached.notebox_badges.apply_note_changes(&rereads);
                             cached.snapshot = Arc::new(CachedSearchEngine::new(engine));
                         }
                         cached.store_cursor = next_cursor;
@@ -256,6 +264,7 @@ fn build_full(
     // to bridge over them).
     let all_notes = book.store.read_all_notes()?;
     let overlap = OverlapCacheEntry::from_all_notes(&all_notes, &category_privacy);
+    let notebox_badges = NoteboxBadgeIndex::from_all_notes(&all_notes);
     let mut notes: Vec<Note> = all_notes
         .into_iter()
         .filter(|note| category_privacy.note_is_searchable_in(note, NoteVisibility::Active))
@@ -270,6 +279,7 @@ fn build_full(
         category_privacy,
         snapshot: Arc::new(CachedSearchEngine::new(engine)),
         overlap,
+        notebox_badges,
     })
 }
 

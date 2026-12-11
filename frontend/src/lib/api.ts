@@ -7,7 +7,7 @@ import type {
   NoteNeighbors, NoteNeighborSummary, NoteTitleEntry, NoteEmbeddingDetails, MergeNotesRequest, MergeNotesResult, MergeDraft, MergeCommitRequest, MergeUnifyJobRequest, MergeUnifyJobResult, SplitNoteRequest, SplitNoteResult,
   SearchResults, RelatedNote, EmbeddingDiagnostics, OverlapCandidate, DuplicateReviewPair, CategoryEmbeddingStats,
   GraphAnalysisRequest, GraphAnalysisResult,
-  LlmRouteStatus, QueuedLlmJobRequest, QueuedLlmJobResult,
+  LlmRouteStatus, LlmTask, QueuedLlmJobRequest, QueuedLlmJobResult,
   CloudLlmConnectionTestResult, CloudLlmModel, CloudLlmProviderDescriptor, CloudLlmProviderSettings,
   ModelManifest, ModelDownloadReport, LocalModelAvailability,
   BuildInfo, BookConfig, PrivacyConfig, SyncConfig, SearchConfig, CleanupConfig, LlmConfig, PublishConfig,
@@ -17,7 +17,7 @@ import type {
   DeleteCurrentBookReport, DeletionOverride, ForgetSyncStateReport, MassDeletionRefusal, SyncReport,
   World, Overlay, LookupEntry, CreateImageWorldRequest, WorldDeletionImpact,
   LockMode, PolicyOverview, TrashPurgeOutcome, RestoredNote,
-  PinLockStatus, PinChangeStatus,
+  PinLockStatus,
   ExportSpec, ExportPackResult, PackManifest, ImportPreview, ImportOptions, ImportReport,
   PublishReport, GitignoreReport,
   BookStats, SidebarSummary, StyleCard, CrossBookNote, SearchFilter, CreateNoteOptions, NoteVisibility, NoteLoadIssue,
@@ -94,6 +94,11 @@ export const api = {
   openBook: (path: string) => invoke<BookInfo>('open_book', { path }),
   listTrackedBooks: () => invoke<TrackedBookInfo[]>('list_tracked_books'),
   forgetTrackedBook: (path: string) => invoke<void>('forget_tracked_book', { path }),
+  // The cover emoji (`_book.md` `cover`); null when unset or not displayable.
+  getBookCover: () => invoke<string | null>('get_book_cover'),
+  // Blank or null clears it. Resolves to the saved (trimmed) value.
+  setBookCover: (expectedBookId: string, cover: string | null) =>
+    invoke<string | null>('set_book_cover', { expectedBookId, cover }),
   platformBooksFolder: () => invoke<string | null>('platform_books_folder'),
   createBookInParent: (parentPath: string, name: string, language?: string, location?: string) =>
     invoke<BookInfo>('create_book_in_parent', {
@@ -198,6 +203,8 @@ export const api = {
 
   // LLM
   llmRouteStatuses: () => invoke<LlmRouteStatus[]>('llm_route_statuses'),
+  /** Built-in system prompt per task, shown beside a book's override in Settings. */
+  llmDefaultPrompts: () => invoke<Partial<Record<LlmTask, string>>>('llm_default_prompts'),
   cloudLlmProviderDescriptors: () =>
     invoke<CloudLlmProviderDescriptor[]>('cloud_llm_provider_descriptors'),
   saveCloudLlmProviderSettings: (settings: CloudLlmProviderSettings) =>
@@ -274,7 +281,7 @@ export const api = {
     invoke<PinLockStatus>('unlock_book_with_device_credential'),
   lockBookNow: () => invoke<PinLockStatus>('lock_book_now'),
   changeBookPin: (oldPin: string, newPin: string, hint?: string | null) =>
-    invoke<PinChangeStatus>('change_book_pin', { oldPin, newPin, hint: hint ?? null }),
+    invoke<PinLockStatus>('change_book_pin', { oldPin, newPin, hint: hint ?? null }),
   removeBookPin: (pin: string) => invoke<PinLockStatus>('remove_book_pin', { pin }),
   setNotePinLocked: (id: string, locked: boolean) =>
     invoke<NoteDto>('set_note_pin_locked', { id, locked }),

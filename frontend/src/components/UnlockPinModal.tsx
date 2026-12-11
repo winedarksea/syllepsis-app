@@ -4,7 +4,9 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../lib/api';
-import { usePinLockStore } from '../lib/pinLock';
+import { notesRecoveredFromStaleBaseNotice, usePinLockStore } from '../lib/pinLock';
+import { useStore } from '../lib/store';
+import { useWorkspaceNoticeStore } from '../workspaceNoticeStore';
 import { passBiometricGateIfAvailable } from '../lib/biometric';
 import './UnlockPinModal.css';
 
@@ -17,6 +19,8 @@ export function UnlockPinModal() {
   const status = usePinLockStore((s) => s.status);
   const resolveModal = usePinLockStore((s) => s.resolveModal);
   const refresh = usePinLockStore((s) => s.refresh);
+  const bookPath = useStore((s) => s.book?.path ?? null);
+  const showWorkspaceNotice = useWorkspaceNoticeStore((s) => s.showWorkspaceNotice);
 
   const [pin, setPin] = useState('');
   const [remember, setRemember] = useState(false);
@@ -38,15 +42,21 @@ export function UnlockPinModal() {
     setBusy(true);
     setError(null);
     try {
-      await api.unlockBook(pin, remember);
+      const unlocked = await api.unlockBook(pin, remember);
       await refresh();
       resolveModal(true);
+      // The modal closes on success, so the report goes to the workspace banner. Non-empty only
+      // when this unlock finished an interrupted PIN change that hit an unreadable note.
+      const recoveredCount = unlocked.notes_recovered_from_stale_base.length;
+      if (recoveredCount > 0 && bookPath) {
+        showWorkspaceNotice(bookPath, `Finished an interrupted PIN change. ${notesRecoveredFromStaleBaseNotice(recoveredCount)}`);
+      }
     } catch (err) {
       setError(String(err));
     } finally {
       setBusy(false);
     }
-  }, [pin, remember, refresh, resolveModal]);
+  }, [pin, remember, refresh, resolveModal, bookPath, showWorkspaceNotice]);
 
   const useDeviceUnlock = useCallback(async () => {
     setBusy(true);

@@ -77,6 +77,10 @@ pub struct PinLockStatus {
     pub idle_relock_minutes: u32,
     /// Whether "unlock with device credential" is available for this book on this device.
     pub remembered_key_available: bool,
+    /// Locked notes whose unreadable body was restored from an older plaintext copy by this call
+    /// (a PIN change, or an unlock or PIN removal that finished an interrupted change); the UI
+    /// asks the user to check them. Empty for every other command.
+    pub notes_recovered_from_stale_base: Vec<String>,
 }
 
 fn status(state: &AppState) -> Result<PinLockStatus, String> {
@@ -107,6 +111,7 @@ fn status_with_vault_store(
                 .is_unlocked_for_book(&book.metadata.book_id),
             idle_relock_minutes: book.config.privacy.pin_idle_relock_minutes,
             remembered_key_available,
+            notes_recovered_from_stale_base: Vec::new(),
         })
     })
 }
@@ -159,20 +164,24 @@ pub async fn unlock_book(
 ) -> Result<PinLockStatus, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
-        let (key, book_id) = with_book!(state, book, {
-            let key = app::unlock_book(book, &pin).map_err(|e| e.to_string())?;
-            Ok::<_, String>((key, book.metadata.book_id.clone()))
+        let (outcome, book_id) = with_book!(state, book, {
+            let outcome =
+                app::unlock_book_reporting_recovery(book, &pin).map_err(|e| e.to_string())?;
+            Ok::<_, String>((outcome, book.metadata.book_id.clone()))
         })?;
         if remember {
-            remember_key(&state, &book_id, &key)?;
+            remember_key(&state, &book_id, &outcome.key)?;
         }
         state
             .pin_session
             .lock()
             .unwrap()
-            .unlock(key, book_id, SystemTime::now());
+            .unlock(outcome.key, book_id, SystemTime::now());
         emit_session_changed(&app);
-        status(&state)
+        Ok(PinLockStatus {
+            notes_recovered_from_stale_base: outcome.notes_recovered_from_stale_base,
+            ..status(&state)?
+        })
     })
     .await
     .map_err(|e| e.to_string())?
@@ -260,16 +269,6 @@ pub fn lock_book_now(app: AppHandle, state: State<AppState>) -> Result<PinLockSt
     status(&state)
 }
 
-/// Result of [`change_book_pin`]: the usual status plus the ids of locked notes whose unreadable
-/// body was re-encrypted from an older plaintext copy (the UI should ask the user to check them).
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
-pub struct PinChangeStatus {
-    #[serde(flatten)]
-    pub status: PinLockStatus,
-    pub notes_recovered_from_stale_base: Vec<String>,
-}
-
 /// Change the book's PIN (requires the old one). Re-encrypts every locked note under the new key
 /// and drops any remembered device key, since it no longer matches.
 ///
@@ -281,7 +280,7 @@ pub async fn change_book_pin(
     old_pin: String,
     new_pin: String,
     hint: Option<String>,
-) -> Result<PinChangeStatus, String> {
+) -> Result<PinLockStatus, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
         let (outcome, book_id) = with_book!(state, book, {
@@ -296,9 +295,9 @@ pub async fn change_book_pin(
             .unwrap()
             .unlock(outcome.new_key, book_id, SystemTime::now());
         emit_session_changed(&app);
-        Ok(PinChangeStatus {
-            status: status(&state)?,
+        Ok(PinLockStatus {
             notes_recovered_from_stale_base: outcome.notes_recovered_from_stale_base,
+            ..status(&state)?
         })
     })
     .await
@@ -314,17 +313,26 @@ pub async fn change_book_pin(
 pub async fn remove_book_pin(app: AppHandle, pin: String) -> Result<PinLockStatus, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
-        let book_id = with_book!(state, book, {
-            let key = app::unlock_book(book, &pin).map_err(|e| e.to_string())?;
-            app::remove_book_pin(book, &key).map_err(|e| e.to_string())?;
+        let (book_id, notes_recovered_from_stale_base) = with_book!(state, book, {
+            // Finishing an interrupted PIN change here can restore notes from a stale copy; they
+            // are about to be written back as plaintext, so the user must hear about it.
+            let outcome =
+                app::unlock_book_reporting_recovery(book, &pin).map_err(|e| e.to_string())?;
+            app::remove_book_pin(book, &outcome.key).map_err(|e| e.to_string())?;
             // Every note is publishable again: keep the git exclusion in step.
             refresh_git_exclusion_after_flag_change(book)?;
-            Ok::<_, String>(book.metadata.book_id.clone())
+            Ok::<_, String>((
+                book.metadata.book_id.clone(),
+                outcome.notes_recovered_from_stale_base,
+            ))
         })?;
         let _ = forget_remembered_key(&state, &book_id);
         state.pin_session.lock().unwrap().lock();
         emit_session_changed(&app);
-        status(&state)
+        Ok(PinLockStatus {
+            notes_recovered_from_stale_base,
+            ..status(&state)?
+        })
     })
     .await
     .map_err(|e| e.to_string())?

@@ -57,8 +57,9 @@ pub struct LlmTaskOptions {
     pub cancellation: crate::llm::cancellation::LlmCancellationFlag,
 }
 
-/// System prompt per task (role + output contract).
-fn system_prompt(task: LlmTask) -> &'static str {
+/// Built-in system prompt per task (role + output contract). A book may replace it whole
+/// (`LlmConfig::prompt_overrides`); Settings shows this text for "Restore default".
+pub fn default_system_prompt(task: LlmTask) -> &'static str {
     match task {
         LlmTask::Summarize => {
             "You are a concise editor. Summarize the note in one or two plain sentences \
@@ -119,6 +120,16 @@ fn system_prompt(task: LlmTask) -> &'static str {
     }
 }
 
+/// The system prompt actually sent: a non-blank book override replaces the default whole, since
+/// the user owns the entire wording. A blank override (e.g. a textarea cleared by mistake) would
+/// send the model no role or output contract at all, so it falls back to the default.
+pub fn resolve_system_prompt(task: LlmTask, system_prompt_override: Option<&str>) -> String {
+    match system_prompt_override {
+        Some(override_text) if !override_text.trim().is_empty() => override_text.to_string(),
+        _ => default_system_prompt(task).to_string(),
+    }
+}
+
 /// The note text the model reasons over: title, summary, and body with comments removed.
 fn note_text(note: &Note) -> String {
     let mut parts = Vec::new();
@@ -168,16 +179,26 @@ fn body_revision_text(note: &Note) -> String {
 /// book's existing categories are offered so the model can reuse them instead of inventing
 /// near-duplicates.
 pub fn build(task: LlmTask, note: &Note, known_categories: &[String]) -> (String, String) {
-    build_with_options(task, note, known_categories, &LlmTaskOptions::default())
+    build_with_options(
+        task,
+        note,
+        known_categories,
+        &LlmTaskOptions::default(),
+        None,
+    )
 }
 
+/// `system_prompt_override` is the book's override for `task` (see [`resolve_system_prompt`]).
+/// It replaces only the system prompt: the user prompt (note text, known categories, style
+/// card, per-run options) is still assembled here, so an override cannot drop the note itself.
 pub fn build_with_options(
     task: LlmTask,
     note: &Note,
     known_categories: &[String],
     options: &LlmTaskOptions,
+    system_prompt_override: Option<&str>,
 ) -> (String, String) {
-    let system = system_prompt(task).to_string();
+    let system = resolve_system_prompt(task, system_prompt_override);
     let mut user = if matches!(task, LlmTask::Grammar | LlmTask::Rewrite) {
         body_revision_text(note)
     } else if task == LlmTask::GenerateFromSummary {
@@ -318,7 +339,7 @@ mod tests {
             rewrite_mode: RewriteMode::Simplify,
             ..Default::default()
         };
-        let (_sys, user) = build_with_options(LlmTask::Rewrite, &note(), &[], &options);
+        let (_sys, user) = build_with_options(LlmTask::Rewrite, &note(), &[], &options, None);
         assert!(user.contains("Plainspoken"));
         assert!(user.contains("Short sentences."));
         assert!(user.contains("Prefer bullet-like paragraphs."));
@@ -341,7 +362,7 @@ mod tests {
             style_overrides: Some("Keep every measurement exactly as written.".into()),
             ..Default::default()
         };
-        let (_sys, user) = build_with_options(LlmTask::ImportSplit, &note(), &[], &options);
+        let (_sys, user) = build_with_options(LlmTask::ImportSplit, &note(), &[], &options, None);
         assert!(user.contains("Additional instructions for this run:"));
         assert!(user.contains("Keep every measurement exactly as written."));
     }
@@ -385,8 +406,40 @@ mod tests {
             &note(),
             &[],
             &Default::default(),
+            None,
         );
         assert!(user.contains("Turn off power first"));
         assert!(!user.contains("switch off the breaker"));
+    }
+
+    #[test]
+    fn non_blank_override_replaces_the_whole_system_prompt() {
+        let custom = "Summarize as a haiku. Output only the haiku.";
+        let (system, user) = build_with_options(
+            LlmTask::Summarize,
+            &note(),
+            &[],
+            &LlmTaskOptions::default(),
+            Some(custom),
+        );
+        assert_eq!(system, custom);
+        assert!(
+            user.contains("Breaker safety"),
+            "the note text is still sent"
+        );
+    }
+
+    #[test]
+    fn blank_or_missing_override_falls_back_to_the_default_prompt() {
+        for blank_override in [None, Some(""), Some("  \n\t ")] {
+            let (system, _user) = build_with_options(
+                LlmTask::FactCheck,
+                &note(),
+                &[],
+                &LlmTaskOptions::default(),
+                blank_override,
+            );
+            assert_eq!(system, default_system_prompt(LlmTask::FactCheck));
+        }
     }
 }

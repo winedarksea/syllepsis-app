@@ -11,20 +11,23 @@ const READ_ONLY_COMMANDS: ReadonlySet<string> = new Set([
   'check_text_import_duplicates', 'chunk_text_import_for_llm', 'cloud_llm_provider_descriptors',
   'cloud_sync_provider_descriptors', 'cloud_sync_provider_statuses', 'duplicate_review_queue',
   'embedding_diagnostics', 'export_html', 'export_logs', 'export_markdown_to_file', 'export_pack',
-  'get_book_config', 'get_build_info', 'get_import_llm_job', 'get_local_ai_device_policy',
+  'get_book_config', 'get_book_cover', 'get_build_info', 'get_import_llm_job', 'get_local_ai_device_policy',
   'get_merge_unify_job', 'get_note', 'get_pin_lock_status', 'git_status', 'graph_analysis',
   'list_all_llm_jobs', 'list_cloud_books', 'list_cloud_llm_provider_models', 'list_commentary',
   'list_llm_jobs', 'list_note_titles', 'list_notes', 'list_plugins', 'list_style_cards',
-  'list_tracked_books', 'list_worlds', 'llm_route_statuses', 'local_ai_status',
+  'list_tracked_books', 'list_worlds', 'llm_default_prompts', 'llm_route_statuses', 'local_ai_status',
   'local_model_availability', 'location_lookup',
   // Expedites an embed and nudges a debounced sync; any change a sync pulls arrives as an
   // external-change event.
   'note_editing_finished',
   'note_embedding_details', 'note_load_issues', 'note_neighbors', 'note_sync_activity',
-  'note_unlock_effective_at', 'operational_activity_summary', 'overlap_candidates',
+  'note_unlock_effective_at', 'notebox_badges', 'operational_activity_summary', 'overlap_candidates',
   'pending_mass_deletion_refusals', 'placement_suggestions', 'platform_books_folder',
   'policy_overview', 'prepare_merge', 'preview_pack', 'preview_plugin_import', 'preview_text_import',
   'read_drawing_svg', 'read_pack_manifest', 'read_table_data', 'read_text_import_file',
+  // Writes only the device-local open history (app data dir), never the book; counting it would
+  // make every note open refetch the held list views.
+  'record_note_open',
   'related_notes', 'render_note_markdown', 'resolve_note_link', 'run_render_plugin', 'search',
   'search_across_books', 'search_api_status', 'sidebar_summary', 'suggest_text_import_categories',
   'test_cloud_llm_provider_connection', 'unsorted_notes', 'world_backdrop', 'world_deletion_impact',

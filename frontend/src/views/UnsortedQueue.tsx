@@ -11,6 +11,7 @@ import { useStore } from '../lib/store';
 import { refreshSidebarSummary } from '../lib/sidebarRefresh';
 import { NoteboxRow } from './NoteboxRow';
 import { usePlacementSuggestions } from './usePlacementSuggestions';
+import { useNoteboxBadges } from './useNoteboxBadges';
 import { NoteboxHeader } from './NoteboxHeader';
 import {
   noteDateValue, type NoteboxClassification, type NoteboxScope, type NoteboxSortDirection,
@@ -180,6 +181,7 @@ export function UnsortedQueue() {
 
   const shownNotes = useMemo(() => sortedNotes.slice(0, visibleCount), [sortedNotes, visibleCount]);
   const { suggestionsByNoteId, forgetSuggestion } = usePlacementSuggestions(shownNotes);
+  const { badgesByNoteId, badgeConfig } = useNoteboxBadges(shownNotes);
 
   // An accepted suggestion sorts the note (it leaves the Unsorted list and the badge count) and
   // may tag it with a new category. This is the Notebox's only write, and the workspace relies
@@ -238,6 +240,8 @@ export function UnsortedQueue() {
                 note={note}
                 sortField={sortField}
                 suggestion={suggestionsByNoteId.get(note.id)}
+                badges={badgeConfig?.enabled ? badgesByNoteId.get(note.id) : undefined}
+                badgeThresholds={badgeConfig}
                 onOpen={openEditor}
                 onSuggestionAccepted={handleSuggestionAccepted}
               />

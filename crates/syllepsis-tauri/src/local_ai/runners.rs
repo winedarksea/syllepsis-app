@@ -7,6 +7,7 @@ use std::sync::atomic::AtomicU64;
 use std::sync::Arc;
 
 use syllepsis_core::app;
+use syllepsis_core::config::LlmConfig;
 use syllepsis_core::embeddings::{
     generate_note_sidecar_for_device, try_select_embedder_with_capability, Embedding,
     EmbeddingDeviceCapability, EmbeddingProvider,
@@ -70,10 +71,17 @@ impl LlmLaneRunner for OnnxLlmRunner {
         let book = self
             .worker_book
             .book_for(&job.book_root, &job.models_root)?;
+        // Prompt overrides are read from the book per call, so editing one must not reload the
+        // decoder: leave them out of the key.
+        let llm_config_affecting_the_service = LlmConfig {
+            prompt_overrides: Default::default(),
+            ..book.config.llm.clone()
+        };
         let cache_key = format!(
             "{}\n{}",
             book.root.display(),
-            serde_json::to_string(&book.config.llm).map_err(|error| error.to_string())?
+            serde_json::to_string(&llm_config_affecting_the_service)
+                .map_err(|error| error.to_string())?
         );
         if self
             .cached_llm_service

@@ -68,11 +68,26 @@ function DeletionPathList({ summary, paths }: { summary: string; paths: string[]
 }
 
 /** Mounted once per workspace. Keyed by the book path in App, so a book switch unmounts it and
- * discards the pending refusal. */
+ * discards the pending refusal; the next mount re-reads the backend's pending refusals. */
 export function MassDeletionDialog() {
   const pending = useMassDeletionRefusalStore((state) => state.pending);
 
   useEffect(() => () => useMassDeletionRefusalStore.getState().discardPendingRefusal(), []);
+
+  // A pass refused while the book was opening (or one left unanswered from an earlier visit)
+  // emitted its event before this listener existed, so the backend's pending record is read once
+  // on mount. A refusal that already reached the store is newer and stays.
+  useEffect(() => {
+    const bookPathAtMount = useStore.getState().book?.path ?? null;
+    let disposed = false;
+    api.pendingMassDeletionRefusals().then((refusals) => {
+      const store = useMassDeletionRefusalStore.getState();
+      const firstPending = refusals[0];
+      if (disposed || store.pending || !firstPending) return;
+      store.openRefusal(firstPending, { kind: 'cloud', provider: firstPending.provider }, bookPathAtMount);
+    }).catch((error) => console.warn('reading pending mass-deletion refusals failed', error));
+    return () => { disposed = true; };
+  }, []);
 
   useEffect(() => {
     let disposed = false;

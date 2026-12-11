@@ -63,3 +63,46 @@ fn change_book_pin_reports_nothing_when_every_note_decrypts() {
     let outcome = change_book_pin(&book, "1234", "5678", None).unwrap();
     assert!(outcome.notes_recovered_from_stale_base.is_empty());
 }
+
+/// Starts a 1234 -> 5678 rotation that "crashes" before re-encrypting anything; the new keycheck
+/// is already on disk, so the next PIN entry finishes the rotation.
+fn interrupt_rotation_before_first_reencrypt(book: &Book) {
+    let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        pinlock::rotation::rotate_book_pin_observing_each_reencrypt(
+            book,
+            "1234",
+            "5678",
+            None,
+            &decrypt_note_with_recovery,
+            &|_note| panic!("simulated crash mid-rotation"),
+        )
+    }));
+    assert!(
+        outcome.is_err(),
+        "the simulated crash must interrupt the rotation"
+    );
+    assert!(pinlock::has_interrupted_rotation(book));
+}
+
+#[test]
+fn unlock_reports_notes_a_resumed_rotation_restored_from_a_stale_copy() {
+    let (_dir, book, _key, damaged) = book_with_damaged_locked_note("older plaintext");
+    interrupt_rotation_before_first_reencrypt(&book);
+
+    let outcome = unlock_book_reporting_recovery(&book, "1234").unwrap();
+
+    assert_eq!(
+        outcome.notes_recovered_from_stale_base,
+        vec![damaged.id.as_str().to_string()]
+    );
+    let stored = book.store.read_note(&damaged.id).unwrap();
+    let plain = pinlock::decrypt_note(&stored, &outcome.key).unwrap();
+    assert_eq!(plain.body, "older plaintext");
+}
+
+#[test]
+fn unlock_without_an_interrupted_rotation_reports_nothing() {
+    let (_dir, book, _key, _damaged) = book_with_damaged_locked_note("older plaintext");
+    let outcome = unlock_book_reporting_recovery(&book, "1234").unwrap();
+    assert!(outcome.notes_recovered_from_stale_base.is_empty());
+}

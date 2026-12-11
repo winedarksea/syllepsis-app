@@ -26,9 +26,11 @@ use crate::onnx::{manifest, ModelCache};
 use crate::pinlock::BookKey;
 use crate::storage::{Book, NoteStore};
 
+mod queued_jobs;
 mod results;
 pub mod unify;
 
+pub use queued_jobs::{QueuedLlmJobRequest, QueuedLlmJobResult, QueuedLlmJobStatus};
 pub use results::{
     store_llm_result_as_commentary, store_llm_result_as_commentary_with_pin_key, StoredLlmResult,
 };
@@ -110,72 +112,6 @@ pub struct CloudLlmCompletion {
     /// Echo of [`CloudLlmPrompt::base_summary_sha256`].
     #[serde(default)]
     pub base_summary_sha256: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
-pub struct QueuedLlmJobRequest {
-    pub target_note_id: String,
-    pub task: LlmTask,
-    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
-    pub model_override: Option<ModelRef>,
-    #[serde(default)]
-    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
-    pub style_card_id: Option<String>,
-    #[serde(default)]
-    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
-    pub style_overrides: Option<String>,
-    #[serde(default)]
-    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
-    pub summary_variant: crate::llm::prompts::SummaryVariant,
-    #[serde(default)]
-    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
-    pub rewrite_mode: crate::llm::prompts::RewriteMode,
-    /// When set, the stored commentary result will have `approves_commentary_id` pointing at this
-    /// proposal. Used to auto-link a fact-check to the proposal it evaluates.
-    #[serde(default)]
-    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
-    pub for_proposal_id: Option<String>,
-}
-
-impl QueuedLlmJobRequest {
-    pub fn task_options(&self) -> LlmTaskOptions {
-        LlmTaskOptions {
-            style_card_id: self.style_card_id.clone(),
-            style_overrides: self.style_overrides.clone(),
-            summary_variant: self.summary_variant,
-            rewrite_mode: self.rewrite_mode,
-            ..Default::default()
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
-pub enum QueuedLlmJobStatus {
-    Queued,
-    Running,
-    Complete,
-    Failed,
-    /// Stopped by the user before a result was stored; any late result is discarded.
-    Cancelled,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
-pub struct QueuedLlmJobResult {
-    pub job_id: String,
-    pub status: QueuedLlmJobStatus,
-    pub target_note_id: String,
-    pub task: LlmTask,
-    pub proposal: Option<Proposal>,
-    #[serde(default)]
-    pub commentary_id: Option<String>,
-    /// `auto_accept` applied the stored proposal to the note.
-    #[serde(default)]
-    pub auto_applied: bool,
-    pub error: Option<String>,
 }
 
 /// Build the LLM service for this book, selecting the configured ONNX local model.
@@ -271,7 +207,13 @@ pub fn prepare_cloud_prompt_for_note_with_options(
         model_override.unwrap_or_else(|| task.model_ref(&book.config.llm.routing).clone());
     reject_non_cloud_route(task, &model_ref)?;
     let known_categories = known_categories(book)?;
-    let (system, user) = prompts::build_with_options(task, note, &known_categories, options);
+    let (system, user) = prompts::build_with_options(
+        task,
+        note,
+        &known_categories,
+        options,
+        book.config.llm.prompt_override(task),
+    );
 
     Ok(CloudLlmPrompt {
         target_note_id: note.id.to_string(),
@@ -359,6 +301,7 @@ pub fn generate_proposal_for_note_with_service_and_options(
 ) -> CoreResult<Proposal> {
     refuse_pin_locked_note(note)?;
     let known_categories = known_categories(book)?;
+    let system_prompt_override = book.config.llm.prompt_override(task);
     let mut proposal = match model_override {
         Some(model_ref) => service.generate_with_model_ref_and_options(
             task,
@@ -366,8 +309,15 @@ pub fn generate_proposal_for_note_with_service_and_options(
             note,
             &known_categories,
             options,
+            system_prompt_override,
         ),
-        None => service.generate_with_options(task, note, &known_categories, options),
+        None => service.generate_with_options(
+            task,
+            note,
+            &known_categories,
+            options,
+            system_prompt_override,
+        ),
     }?;
     proposal.base_body_sha256 = Some(note_body_sha256_hex(&note.body));
     proposal.base_summary_sha256 = Some(note_body_sha256_hex(&note.summary));
@@ -498,6 +448,8 @@ mod tests;
 mod tests_body_archive_and_summary_staleness;
 #[cfg(test)]
 mod tests_pin_locked;
+#[cfg(test)]
+mod tests_prompt_overrides;
 #[cfg(test)]
 mod tests_results;
 #[cfg(test)]

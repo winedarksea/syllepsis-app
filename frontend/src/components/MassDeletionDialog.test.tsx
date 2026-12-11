@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   listeners: {} as Record<string, (event: { payload: unknown }) => void>,
   syncToFolder: vi.fn(),
   syncManagedCloudNow: vi.fn(),
+  pendingMassDeletionRefusals: vi.fn(),
 }));
 
 vi.mock('@tauri-apps/api/event', () => ({
@@ -22,6 +23,7 @@ vi.mock('../lib/api', () => ({
   api: {
     syncToFolder: mocks.syncToFolder,
     syncManagedCloudNow: mocks.syncManagedCloudNow,
+    pendingMassDeletionRefusals: mocks.pendingMassDeletionRefusals,
   },
 }));
 
@@ -61,6 +63,7 @@ describe('MassDeletionDialog', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.listeners = {};
+    mocks.pendingMassDeletionRefusals.mockResolvedValue([]);
     useStore.setState({ book: { name: 'Field Notes', path: OPEN_BOOK_PATH, book_id: OPEN_BOOK_ID, open_warning: null } });
     useMassDeletionRefusalStore.setState({ pending: null });
   });
@@ -189,6 +192,29 @@ describe('MassDeletionDialog', () => {
       kind: 'propagate_confirmed_deletions',
       refusal_fingerprint: 'fp-1',
     }));
+  });
+
+  it('shows a refusal recorded while the book was opening, whose event fired before it mounted', async () => {
+    mocks.pendingMassDeletionRefusals.mockResolvedValue([refusalWith()]);
+    mocks.syncManagedCloudNow.mockResolvedValue(undefined);
+    render(<MassDeletionDialog />);
+
+    expect(await screen.findByRole('alertdialog', { name: 'Confirm deleting 3 files' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Delete 3 files' }));
+    await waitFor(() => expect(mocks.syncManagedCloudNow).toHaveBeenCalledWith(
+      'dropbox',
+      { kind: 'propagate_confirmed_deletions', refusal_fingerprint: 'fp-1' },
+    ));
+  });
+
+  it('keeps a newer refusal that reached the store before the pending refusals were read', async () => {
+    mocks.pendingMassDeletionRefusals.mockResolvedValue([refusalWith({ refusal_fingerprint: 'fp-old' })]);
+    openRefusalFor(CLOUD_TARGET, refusalWith({ refusal_fingerprint: 'fp-new' }));
+    render(<MassDeletionDialog />);
+
+    await waitFor(() => expect(mocks.pendingMassDeletionRefusals).toHaveBeenCalled());
+    await act(async () => {});
+    expect(useMassDeletionRefusalStore.getState().pending?.refusal.refusal_fingerprint).toBe('fp-new');
   });
 
   it('closes without retrying on Cancel and on Escape', () => {

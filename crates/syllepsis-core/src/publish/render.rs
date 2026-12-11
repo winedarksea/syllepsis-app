@@ -59,6 +59,7 @@ pub fn build_export_html(
     body_markdown: &str,
     render_code_block: &dyn Fn(&str, &str) -> Option<String>,
     inline_image_source: InlineImageSource,
+    icon_href: Option<&str>,
 ) -> String {
     let mut body_html = String::new();
     let mut opts = Options::empty();
@@ -74,12 +75,13 @@ pub fn build_export_html(
         MarkdownRenderPolicy::STANDALONE_EXPORT,
     );
     let escaped_title = escape_html(title);
+    let icon_link = super::favicon::icon_link_tag(icon_href);
     format!(
         "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n\
 <meta charset=\"UTF-8\">\n\
 <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n\
 <title>{escaped_title}</title>\n\
-<style>\n\
+{icon_link}<style>\n\
 body {{ font-family: Georgia, serif; max-width: 800px; margin: 40px auto; padding: 0 24px; line-height: 1.7; color: #1a1a1a; }}\n\
 h1, h2, h3, h4 {{ font-family: inherit; margin: 1.4em 0 0.4em; }}\n\
 blockquote {{ border-left: 3px solid #ccc; margin: 1em 0; padding-left: 1em; color: #555; }}\n\

@@ -86,7 +86,7 @@ fn delete_current_book_blocking(
         crate::book_watcher::start_for_open_book_or_log(app);
         return Err(error);
     }
-    *lock_book(&state.book) = None;
+    state.replace_open_book(None);
     state.invalidate_llm_service();
     // The deleted book's plaintext corpus must not outlive it in memory.
     state.invalidate_derived_caches(crate::state::CacheScope::All);

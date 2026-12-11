@@ -15,6 +15,7 @@ pub mod commands;
 pub(crate) mod git_test_support;
 pub mod local_ai;
 pub mod logging;
+pub mod note_open_history;
 // Desktop installs the embedder from the app bundle; phones download it under conditions
 // (model_provisioning_runner).
 #[cfg(not(target_os = "android"))]
@@ -32,12 +33,12 @@ pub mod server;
 pub mod state;
 
 use commands::{
-    book::*, categories::*, cloud_llm::*, commentary::*, config::*, diagnostics::*,
-    duplicate_review::*, embedding_memory_probe::*, export::*, image_import::*, lifecycle::*,
-    llm::*, local_ai::*, merge::*, merge_unify_llm::*, note_listings::*, notes::*, pack::*,
-    pinlock::*, placement::*, platform_books_folder::*, plugins::*, publish::*, search::*,
-    serve::*, spatial::*, style_cards::*, sync::*, table_data::*, text_import::*,
-    text_import_llm::*,
+    book::*, book_cover::*, categories::*, cloud_llm::*, commentary::*, config::*,
+    diagnostics::*, duplicate_review::*, embedding_memory_probe::*, export::*, image_import::*,
+    lifecycle::*, llm::*, local_ai::*, merge::*, merge_unify_llm::*, note_listings::*,
+    notebox_badges::*, notes::*, pack::*, pinlock::*, placement::*, platform_books_folder::*,
+    plugins::*, publish::*, search::*, serve::*, spatial::*, style_cards::*, sync::*,
+    table_data::*, text_import::*, text_import_llm::*,
 };
 use state::AppState;
 use tauri::{Emitter, Manager};
@@ -172,6 +173,9 @@ pub fn run() {
                 app.state::<AppState>()
                     .local_ai
                     .configure_preferences_path(app_data_dir.join("local-ai-device-policy.json"));
+                app.state::<AppState>()
+                    .note_open_history
+                    .configure_directory(app_data_dir.join("note-open-history"));
             }
             install_note_embedded_listener(app.handle());
             commands::sync::start_managed_cloud_auto_sync(app.handle().clone());
@@ -226,6 +230,8 @@ pub fn run() {
             platform_books_folder,
             list_tracked_books,
             forget_tracked_book,
+            get_book_cover,
+            set_book_cover,
             // book config / settings
             get_book_config,
             update_privacy_config,
@@ -270,6 +276,8 @@ pub fn run() {
             insert_note_after,
             add_note_category,
             placement_suggestions,
+            notebox_badges,
+            record_note_open,
             set_note_workflow_status,
             list_commentary,
             create_commentary,
@@ -298,6 +306,7 @@ pub fn run() {
             search_across_books,
             // llm
             llm_route_statuses,
+            llm_default_prompts,
             cloud_llm_provider_descriptors,
             save_cloud_llm_provider_settings,
             clear_cloud_llm_provider_settings,

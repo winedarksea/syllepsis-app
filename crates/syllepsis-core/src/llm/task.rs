@@ -10,7 +10,8 @@ use serde::{Deserialize, Serialize};
 use crate::config::{LlmRouting, ModelRef};
 
 /// One LLM-assisted operation on a note.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+// `Ord` lets the task key a `BTreeMap` (per-book prompt overrides) with a stable YAML order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 #[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub enum LlmTask {
@@ -36,6 +37,19 @@ pub enum LlmTask {
 }
 
 impl LlmTask {
+    /// Every task, in declaration order (e.g. for listing default prompts in Settings).
+    pub const ALL: [LlmTask; 9] = [
+        LlmTask::Summarize,
+        LlmTask::FactCheck,
+        LlmTask::DevilsAdvocate,
+        LlmTask::Grammar,
+        LlmTask::CategorySuggest,
+        LlmTask::Rewrite,
+        LlmTask::GenerateFromSummary,
+        LlmTask::ImportSplit,
+        LlmTask::Unify,
+    ];
+
     /// Stable snake_case identifier (matches the serde representation).
     pub fn as_str(self) -> &'static str {
         match self {

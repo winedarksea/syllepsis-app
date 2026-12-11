@@ -77,6 +77,7 @@ fn export_escapes_raw_html() {
         "<iframe src=\"https://evil\"></iframe>",
         &|_, _| None,
         &|_| None,
+        None,
     );
     assert!(!html.contains("<iframe"), "got: {html}");
 }

@@ -121,3 +121,59 @@ mod sync_config_tests {
         assert!(reread.validate().is_ok());
     }
 }
+
+mod llm_prompt_override_tests {
+    use super::super::*;
+    use crate::llm::LlmTask;
+
+    #[test]
+    fn no_overrides_writes_no_prompt_overrides_key() {
+        let yaml = serde_yaml::to_string(&LlmConfig::default()).unwrap();
+        assert!(!yaml.contains("prompt_overrides"), "{yaml}");
+        let reparsed: LlmConfig = serde_yaml::from_str(&yaml).unwrap();
+        assert!(reparsed.prompt_overrides.is_empty());
+        assert!(reparsed.extra.is_empty());
+    }
+
+    #[test]
+    fn overrides_round_trip_keyed_by_task_serde_name() {
+        let mut config = LlmConfig::default();
+        config
+            .prompt_overrides
+            .insert(LlmTask::FactCheck, "Check facts.".into());
+        let yaml = serde_yaml::to_string(&config).unwrap();
+        assert!(yaml.contains("fact_check: Check facts."), "{yaml}");
+        let reparsed: LlmConfig = serde_yaml::from_str(&yaml).unwrap();
+        assert_eq!(
+            reparsed.prompt_override(LlmTask::FactCheck),
+            Some("Check facts.")
+        );
+        assert_eq!(reparsed.prompt_override(LlmTask::Summarize), None);
+        assert!(
+            reparsed.extra.is_empty(),
+            "overrides are not swallowed by the flattened extra map"
+        );
+    }
+
+    #[test]
+    fn null_overrides_mean_no_override_not_the_literal_text() {
+        let config: LlmConfig =
+            serde_yaml::from_str("prompt_overrides:\n  summarize: ~\n  grammar: null\n").unwrap();
+        assert_eq!(config.prompt_override(LlmTask::Summarize), None);
+        assert_eq!(config.prompt_override(LlmTask::Grammar), None);
+        let config: LlmConfig = serde_yaml::from_str("prompt_overrides: null\n").unwrap();
+        assert!(config.prompt_overrides.is_empty());
+    }
+
+    #[test]
+    fn an_unknown_task_key_is_dropped_without_failing_the_config() {
+        let yaml = "prompt_overrides:\n  summarize: Be brief.\n  task_from_a_newer_app: Hi.\n";
+        let config: LlmConfig = serde_yaml::from_str(yaml).unwrap();
+        assert_eq!(
+            config.prompt_override(LlmTask::Summarize),
+            Some("Be brief.")
+        );
+        assert_eq!(config.prompt_overrides.len(), 1);
+        assert!(config.extra.is_empty());
+    }
+}

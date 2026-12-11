@@ -183,6 +183,24 @@ fn follow_merge_redirects(
     )))
 }
 
+/// [`follow_merge_redirects`] for a merged source known only by its ulid and its first target.
+/// The source → `first_target` hop counts against `hop_limit`, as it does when
+/// [`resolve_note_redirect`] starts at the source, so the publish aliases a chain exactly when
+/// the resolver would resolve it.
+fn follow_merge_redirects_after_first_hop(
+    first_target: &NoteId,
+    hop_limit: usize,
+    step_for: impl FnMut(&NoteId) -> CoreResult<RedirectStep>,
+) -> CoreResult<Option<NoteId>> {
+    match hop_limit.checked_sub(1) {
+        Some(remaining_hops) => follow_merge_redirects(first_target, remaining_hops, step_for),
+        None => Err(CoreError::InvalidBook(format!(
+            "the merge redirect to {} takes more than {hop_limit} hops",
+            first_target.as_str()
+        ))),
+    }
+}
+
 /// Source ulid → final target ulid for every merged note the publish might see a link to: the
 /// trashed sources among `all_notes` and every purged redirect file. Links to a source then
 /// resolve to the target's page when (and only when) the target itself is published.
@@ -193,13 +211,31 @@ pub fn merge_redirect_aliases(
     book: &Book,
     all_notes: &[Note],
 ) -> CoreResult<HashMap<String, String>> {
-    let notes_by_ulid: HashMap<&str, &Note> = all_notes.iter().map(|n| (n.id.ulid(), n)).collect();
+    let merge_pointers: HashMap<String, Option<NoteId>> = all_notes
+        .iter()
+        .map(|note| {
+            (
+                note.id.ulid().to_string(),
+                note.metadata.lifecycle.merged_into.clone(),
+            )
+        })
+        .collect();
+    merge_redirect_aliases_for_pointers(book, &merge_pointers)
+}
+
+/// [`merge_redirect_aliases`] over a reduced view of the store: every existing note's ulid and
+/// its `merged_into`, for callers that keep that view cached instead of whole notes.
+pub(crate) fn merge_redirect_aliases_for_pointers(
+    book: &Book,
+    merge_pointers: &HashMap<String, Option<NoteId>>,
+) -> CoreResult<HashMap<String, String>> {
     let purged_redirects = read_all_purged_merge_redirects(book)?;
     let hop_limit = book.config.merge.redirect_hop_limit;
-    let resolve_in_memory = |start: &NoteId| {
-        follow_merge_redirects(start, hop_limit, |current| {
-            Ok(match notes_by_ulid.get(current.ulid()) {
-                Some(note) => step_for_existing_note(note),
+    let resolve_in_memory = |first_target: &NoteId| {
+        follow_merge_redirects_after_first_hop(first_target, hop_limit, |current| {
+            Ok(match merge_pointers.get(current.ulid()) {
+                Some(Some(next)) => RedirectStep::MergedNote(next.clone()),
+                Some(None) => RedirectStep::Live,
                 None => match purged_redirects.get(current.ulid()) {
                     Some(next) => RedirectStep::PurgedRedirect(next.clone()),
                     None => RedirectStep::Missing,
@@ -208,12 +244,16 @@ pub fn merge_redirect_aliases(
         })
     };
 
-    // A purged source has no note id left, only its ulid, so its chain is walked from the
-    // target its redirect file names.
-    let chain_starts = all_notes
+    // Each chain is walked from the merged note's own target: a purged source has no note id
+    // left, only its ulid and the target its redirect file names. That first hop still counts
+    // against the cap (`follow_merge_redirects_after_first_hop`).
+    let chain_starts = merge_pointers
         .iter()
-        .filter(|note| note.metadata.lifecycle.merged_into.is_some())
-        .map(|note| (note.id.ulid().to_string(), note.id.clone()))
+        .filter_map(|(ulid, merged_into)| {
+            merged_into
+                .as_ref()
+                .map(|merged_into| (ulid.clone(), merged_into.clone()))
+        })
         .chain(
             purged_redirects
                 .iter()
@@ -227,7 +267,7 @@ pub fn merge_redirect_aliases(
             }
             Ok(_) => {}
             Err(error) => {
-                tracing::warn!(error = %crate::log_redaction::loggable(&error), "publish skips a merge redirect")
+                tracing::warn!(error = %crate::log_redaction::loggable(&error), "skipping a merge redirect")
             }
         }
     }

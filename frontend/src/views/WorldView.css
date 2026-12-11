@@ -139,19 +139,48 @@
 .wv-svg-pin,
 .wv-svg-region,
 .wv-svg-region-marker { cursor: pointer; }
-.wv-svg-pin circle {
+.wv-svg-pin-halo {
+  /* Stroke widths come from TSX attributes: they are divided by camera zoom there. */
+  fill: none;
+  stroke: color-mix(in srgb, #000 70%, transparent);
+}
+.wv-svg-pin-dot {
   fill: var(--color-accent);
-  stroke: var(--color-text-inverse);
-  stroke-width: 2px;
-  filter:
-    drop-shadow(0 0 1.5px color-mix(in srgb, #000 50%, transparent))
-    drop-shadow(0 0 1px color-mix(in srgb, #fff 45%, transparent));
+  stroke: #fff;
   transition: filter 120ms ease;
 }
-.wv-svg-pin:hover circle {
+.wv-svg-pin:hover .wv-svg-pin-dot {
   filter:
     drop-shadow(0 1px 2px color-mix(in srgb, #000 60%, transparent))
     drop-shadow(0 0 5px color-mix(in srgb, var(--color-accent) 80%, transparent));
+}
+.wv-svg-temp-pin {
+  fill: none;
+  stroke: var(--color-accent);
+  pointer-events: none;
+  filter:
+    drop-shadow(0 0 1px #000)
+    drop-shadow(0 0 1px #fff);
+}
+
+.wv-pin-popover {
+  position: fixed;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  /* Sit just above and right of the tapped point so the temp pin stays visible. */
+  transform: translate(12px, calc(-100% - 12px));
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-md);
+  font-size: var(--font-size-xs);
+}
+.wv-pin-popover code {
+  font-family: var(--font-mono);
+  user-select: all;
 }
 .wv-svg-pin text,
 .wv-svg-region-marker text {

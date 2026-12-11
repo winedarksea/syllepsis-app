@@ -109,6 +109,50 @@ fn resolve_refuses_a_redirect_loop_and_a_chain_past_the_hop_limit() {
     assert_eq!(resolved(&book, &c).as_deref(), Some(e.as_str()));
 }
 
+/// The publish alias map applies the same cap as the resolver, counting the source's own hop,
+/// for a trashed source and for a purged one.
+#[test]
+fn publish_aliases_stop_at_the_hop_limit_exactly_where_resolve_does() {
+    let (_dir, mut book) = book();
+    let c = note_with_body(&book, "c", "C");
+    let d = note_with_body(&book, "d", "D");
+    let e = note_with_body(&book, "e", "E");
+    set_merged_into(&book, &c, &d);
+    set_merged_into(&book, &d, &e);
+    let c_ulid = NoteId::parse(&c).unwrap().ulid().to_string();
+    let d_ulid = NoteId::parse(&d).unwrap().ulid().to_string();
+    let e_ulid = NoteId::parse(&e).unwrap().ulid().to_string();
+    let aliases = |book: &Book| {
+        let notes = book.store.read_all_notes().unwrap();
+        merge_redirect_aliases(book, &notes).unwrap()
+    };
+
+    book.config.merge.redirect_hop_limit = 1;
+    assert!(resolve_note_redirect(&book, &c).is_err());
+    let capped = aliases(&book);
+    assert_eq!(capped.get(&c_ulid), None, "{capped:?}");
+    assert_eq!(capped.get(&d_ulid), Some(&e_ulid));
+    book.config.merge.redirect_hop_limit = 2;
+    assert_eq!(aliases(&book).get(&c_ulid), Some(&e_ulid));
+
+    // A purged source: its redirect file is its first hop.
+    let c_id = NoteId::parse(&c).unwrap();
+    write_purged_merge_redirect(
+        &book,
+        &stored(&book, &c),
+        &CategoryPrivacyFlags::default(),
+        Utc::now(),
+    )
+    .unwrap();
+    book.delete_note(&c_id).unwrap();
+    book.config.merge.redirect_hop_limit = 1;
+    assert!(resolve_note_redirect(&book, &c).is_err());
+    assert_eq!(aliases(&book).get(&c_ulid), None);
+    book.config.merge.redirect_hop_limit = 2;
+    assert_eq!(resolved(&book, &c).as_deref(), Some(e.as_str()));
+    assert_eq!(aliases(&book).get(&c_ulid), Some(&e_ulid));
+}
+
 #[test]
 fn purging_a_merged_source_writes_a_redirect_that_keeps_resolving() {
     let (_dir, book) = book();

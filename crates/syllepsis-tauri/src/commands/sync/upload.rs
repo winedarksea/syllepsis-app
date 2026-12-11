@@ -55,7 +55,7 @@ impl CloudSyncFinished {
     }
 }
 
-fn emit_cloud_sync_finished(app: &AppHandle, payload: CloudSyncFinished) {
+pub(super) fn emit_cloud_sync_finished(app: &AppHandle, payload: CloudSyncFinished) {
     if let Err(error) = app.emit("cloud-sync-finished", payload) {
         tracing::warn!(error = %error, "failed to emit cloud-sync-finished");
     }

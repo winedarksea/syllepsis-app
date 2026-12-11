@@ -10,7 +10,7 @@ import type { BookInfo, NoteDto } from '../types';
 import { installLocalStorageStub, unlockedNote } from './editorTestFixtures';
 
 const mocks = vi.hoisted(() => ({
-  getNote: vi.fn<() => Promise<NoteDto>>(),
+  getNote: vi.fn<(id?: string) => Promise<NoteDto>>(),
 }));
 
 vi.mock('../lib/api', () => {
@@ -77,5 +77,28 @@ describe('Editor stale-copy recovery notice', () => {
     await waitFor(() => expect(mocks.getNote).toHaveBeenCalled());
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(useWorkspaceNoticeStore.getState().notice).toBeNull();
+  });
+
+  it('clears the notice once a different note loads', async () => {
+    const recoveredNote = { ...unlockedNote(), body_recovered_from_stale_copy: true };
+    const otherNote = unlockedNote({ id: 'note-other-01j00000000000000000000000', title: 'Other' });
+    mocks.getNote.mockImplementation(async (id?: string) => (id === otherNote.id ? otherNote : recoveredNote));
+
+    const { rerender } = render(<Editor noteId={recoveredNote.id} initialMode="read" />);
+    await waitFor(() => expect(useWorkspaceNoticeStore.getState().notice?.noteId).toBe(recoveredNote.id));
+
+    rerender(<Editor noteId={otherNote.id} initialMode="read" />);
+    await waitFor(() => expect(useWorkspaceNoticeStore.getState().notice).toBeNull());
+  });
+
+  it('keeps a notice that is not tied to a note when another note loads', async () => {
+    mocks.getNote.mockResolvedValue(unlockedNote());
+    useWorkspaceNoticeStore.getState().showWorkspaceNotice('/books/open', 'Book-wide notice');
+
+    render(<Editor noteId={unlockedNote().id} initialMode="read" />);
+
+    await waitFor(() => expect(mocks.getNote).toHaveBeenCalled());
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(useWorkspaceNoticeStore.getState().notice?.message).toBe('Book-wide notice');
   });
 });

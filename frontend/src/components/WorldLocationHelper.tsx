@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api } from '../lib/api';
+import { joinWorldLocationToken } from '../lib/worldLocationToken';
 import type { World } from '../types';
 import './WorldLocationHelper.css';
 
@@ -21,7 +22,7 @@ export function WorldLocationHelper({ onApply }: Props) {
   const buildToken = (): string | null => {
     const w = worldId.trim(), x = coordX.trim(), y = coordY.trim();
     if (!x || !y) return null;
-    return w ? `${w}/${x},${y}` : `${x},${y}`;
+    return joinWorldLocationToken(w, x, y);
   };
 
   const isImage = !!worldId && worlds.find((w) => w.id === worldId)?.kind === 'image';

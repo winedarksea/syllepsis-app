@@ -4,17 +4,29 @@
 
 use super::*;
 
+/// What every page of the site shares: its title, language, and favicon.
+pub(super) struct SiteIdentity {
+    pub(super) site_title: String,
+    pub(super) lang: String,
+    /// The book cover emoji favicon (`publish::favicon`), `None` when no cover is set.
+    pub(super) icon_href: Option<String>,
+}
+
 // ── single mode ──────────────────────────────────────────────────────────────────────
 
 pub(super) fn render_single(
     split: &SplitRender,
     facts: &HashMap<String, NoteFacts>,
-    site_title: &str,
-    lang: &str,
+    site: &SiteIdentity,
     cfg: &crate::config::PublishConfig,
     render_code_block: &dyn Fn(&str, &str) -> Option<String>,
     mut link_map: LinkMap,
 ) -> RenderOutcome {
+    let SiteIdentity {
+        site_title,
+        lang,
+        icon_href,
+    } = site;
     for chapter in &split.chapters {
         for item in &chapter.items {
             if let RenderItem::Note(n) = item {
@@ -62,6 +74,7 @@ pub(super) fn render_single(
         index_href: None,
         prev: None,
         next: None,
+        icon_href: icon_href.clone(),
     };
     let html = site::render_page(&meta, &body_html);
 
@@ -88,12 +101,16 @@ pub(super) fn render_single(
 pub(super) fn render_per_chapter(
     split: &SplitRender,
     facts: &HashMap<String, NoteFacts>,
-    site_title: &str,
-    lang: &str,
+    site: &SiteIdentity,
     cfg: &crate::config::PublishConfig,
     render_code_block: &dyn Fn(&str, &str) -> Option<String>,
     mut link_map: LinkMap,
 ) -> RenderOutcome {
+    let SiteIdentity {
+        site_title,
+        lang,
+        icon_href,
+    } = site;
     let filenames = chapter_filenames(&split.chapters);
     let chapter_pages: Vec<String> = filenames
         .iter()
@@ -153,6 +170,7 @@ pub(super) fn render_per_chapter(
                 href: format!("../{}", chapter_pages[idx + 1]),
                 title: split.chapters[idx + 1].heading_text.clone(),
             }),
+            icon_href: icon_href.clone(),
         };
         pages.push((page.clone(), site::render_page(&meta, &body_html)));
     }
@@ -204,6 +222,7 @@ pub(super) fn render_per_chapter(
         index_href: None,
         prev: None,
         next: None,
+        icon_href: icon_href.clone(),
     };
     pages.insert(
         0,
@@ -234,12 +253,16 @@ pub(super) fn render_per_chapter(
 pub(super) fn render_per_note(
     split: &SplitRender,
     facts: &HashMap<String, NoteFacts>,
-    site_title: &str,
-    lang: &str,
+    site: &SiteIdentity,
     cfg: &crate::config::PublishConfig,
     render_code_block: &dyn Fn(&str, &str) -> Option<String>,
     mut link_map: LinkMap,
 ) -> RenderOutcome {
+    let SiteIdentity {
+        site_title,
+        lang,
+        icon_href,
+    } = site;
     // Linear note order: chapters' notes in document order, then loose notes.
     let mut note_ids: Vec<String> = Vec::new();
     for chapter in &split.chapters {
@@ -329,6 +352,7 @@ pub(super) fn render_per_note(
                         .unwrap_or_else(|| "(untitled)".to_string()),
                 }
             }),
+            icon_href: icon_href.clone(),
         };
         pages.push((page, site::render_page(&meta, &body_html)));
     }
@@ -394,6 +418,7 @@ pub(super) fn render_per_note(
         index_href: None,
         prev: None,
         next: None,
+        icon_href: icon_href.clone(),
     };
     pages.insert(
         0,

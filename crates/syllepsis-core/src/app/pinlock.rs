@@ -37,6 +37,15 @@ pub struct PinChangeOutcome {
     pub notes_recovered_from_stale_base: Vec<String>,
 }
 
+/// Outcome of [`unlock_book_reporting_recovery`]: the verified key, plus the locked notes a
+/// resumed (interrupted) PIN change re-encrypted from an older plaintext copy. Empty unless an
+/// interrupted rotation was finished and hit a damaged note.
+#[derive(Debug)]
+pub struct PinUnlockOutcome {
+    pub key: BookKey,
+    pub notes_recovered_from_stale_base: Vec<String>,
+}
+
 /// Outcome of [`set_note_pin_locked`]. Serializes as the note's [`NoteDto`] fields plus the extra
 /// fields below, so a consumer that only expects a `NoteDto` keeps working.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -80,12 +89,44 @@ pub fn set_book_pin(book: &Book, pin: &str, hint: Option<String>) -> CoreResult<
 /// PIN change was interrupted, it is finished first (either the old or the new PIN works) and the
 /// key of the resulting keycheck is returned.
 pub fn unlock_book(book: &Book, pin: &str) -> CoreResult<BookKey> {
+    unlock_book_reporting_recovery(book, pin).map(|outcome| outcome.key)
+}
+
+/// [`unlock_book`], also reporting notes that finishing an interrupted PIN change restored from a
+/// stale copy. The user-facing unlock uses this so such notes are never re-encrypted silently.
+pub fn unlock_book_reporting_recovery(book: &Book, pin: &str) -> CoreResult<PinUnlockOutcome> {
+    let recovered_note_ids = std::cell::RefCell::new(std::collections::BTreeSet::new());
+    let decrypt_and_record_recovery = |book: &Book, note: &crate::model::Note, key: &BookKey| {
+        decrypt_recording_stale_recovery(book, note, key, &recovered_note_ids)
+    };
     if let Some(current_key) =
-        pinlock::resume_interrupted_rotation(book, pin, &decrypt_note_with_recovery)?
+        pinlock::resume_interrupted_rotation(book, pin, &decrypt_and_record_recovery)?
     {
-        return Ok(current_key);
+        return Ok(PinUnlockOutcome {
+            key: current_key,
+            notes_recovered_from_stale_base: recovered_note_ids.into_inner().into_iter().collect(),
+        });
     }
-    pinlock::verify_pin(&book.root, pin)
+    Ok(PinUnlockOutcome {
+        key: pinlock::verify_pin(&book.root, pin)?,
+        notes_recovered_from_stale_base: Vec::new(),
+    })
+}
+
+/// Decrypts `note`, adding its id to `recovered_note_ids` when the body came from a stale copy.
+fn decrypt_recording_stale_recovery(
+    book: &Book,
+    note: &crate::model::Note,
+    key: &BookKey,
+    recovered_note_ids: &std::cell::RefCell<std::collections::BTreeSet<String>>,
+) -> CoreResult<crate::model::Note> {
+    let decrypted = decrypt_note_reporting_recovery(book, note, key)?;
+    if decrypted.recovered_from_stale_base {
+        recovered_note_ids
+            .borrow_mut()
+            .insert(note.id.as_str().to_string());
+    }
+    Ok(decrypted.note)
 }
 
 /// Change the book's PIN: verify the old one, mint a fresh keycheck (new salt/key), and
@@ -103,13 +144,7 @@ pub fn change_book_pin(
 ) -> CoreResult<PinChangeOutcome> {
     let recovered_note_ids = std::cell::RefCell::new(std::collections::BTreeSet::new());
     let decrypt_and_record_recovery = |book: &Book, note: &crate::model::Note, key: &BookKey| {
-        let decrypted = decrypt_note_reporting_recovery(book, note, key)?;
-        if decrypted.recovered_from_stale_base {
-            recovered_note_ids
-                .borrow_mut()
-                .insert(note.id.as_str().to_string());
-        }
-        Ok(decrypted.note)
+        decrypt_recording_stale_recovery(book, note, key, &recovered_note_ids)
     };
     let new_key = pinlock::rotation::rotate_book_pin(
         book,

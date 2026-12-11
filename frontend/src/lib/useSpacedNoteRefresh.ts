@@ -16,6 +16,9 @@ export const EMBEDDING_VIEW_QUERY_SPACING_MS = 2000;
 export const PLACEMENT_SUGGESTION_REFRESH_THROTTLE_MS = 5_000;
 /** Notebox placement suggestions: one automatic retry after a failed page. */
 export const PLACEMENT_SUGGESTION_RETRY_DELAY_MS = 3_000;
+/** Notebox badges: an external change (a sync pull may touch many notes) refetches the visible
+ * cards at most this often. */
+export const NOTEBOX_BADGE_REFRESH_THROTTLE_MS = 5_000;
 /** How long the editor waits for the `note-updated` event its own placement causes. */
 export const OWN_NOTE_UPDATE_EXPECTATION_MS = 10_000;
 

@@ -5,6 +5,8 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use crate::llm::task::LlmTask;
+
 /// LLM features. The default is local inference through the bundled ONNX model. If the model is
 /// not cached or loadable, generation returns a clear setup error.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -33,6 +35,14 @@ pub struct LlmConfig {
     /// The local prefill can't be cancelled or timed out, so an oversized merge would hold the
     /// worker; a larger one is refused, never truncated, since the merge commit trashes sources.
     pub unify_max_input_chars: usize,
+    /// Per-book replacements for a task's whole system prompt, keyed by the task's serde name.
+    /// A blank entry means "use the built-in default" (see `llm::prompts::resolve_system_prompt`).
+    #[serde(
+        default,
+        skip_serializing_if = "BTreeMap::is_empty",
+        deserialize_with = "deserialize_prompt_overrides_skipping_unknown_tasks"
+    )]
+    pub prompt_overrides: BTreeMap<LlmTask, String>,
     #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
     #[cfg_attr(feature = "ts-bindings", ts(skip))]
     pub extra: BTreeMap<String, serde_yaml::Value>,
@@ -51,8 +61,52 @@ impl Default for LlmConfig {
             local_job_timeout_seconds: 600,
             // About 6k tokens: well inside the bundled model's context and a bounded CPU prefill.
             unify_max_input_chars: 24_000,
+            prompt_overrides: BTreeMap::new(),
             extra: BTreeMap::new(),
         }
+    }
+}
+
+/// Reads `prompt_overrides`, dropping keys that name no known task. `_config.yaml` syncs between
+/// devices, so a task added by a newer app version (or a hand-edit typo) must not make the whole
+/// config unreadable on this one. The dropped entries stay in the file: config writes put them
+/// back from disk (`unknown_keys::UnknownTaskPromptOverrides`).
+fn deserialize_prompt_overrides_skipping_unknown_tasks<'de, D>(
+    deserializer: D,
+) -> Result<BTreeMap<LlmTask, String>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    // Option at both levels: serde_yaml hands `~`/`null` to a String as the literal text, which
+    // would then replace the whole system prompt. A null map or entry means "no override".
+    let raw_overrides =
+        Option::<BTreeMap<String, Option<String>>>::deserialize(deserializer)?.unwrap_or_default();
+    let mut overrides = BTreeMap::new();
+    for (task_name, prompt) in raw_overrides {
+        match llm_task_named(&task_name) {
+            Some(task) => {
+                if let Some(prompt) = prompt {
+                    overrides.insert(task, prompt);
+                }
+            }
+            None => tracing::warn!(
+                task = %task_name,
+                "ignoring llm.prompt_overrides entry for an unknown task (kept on disk)"
+            ),
+        }
+    }
+    Ok(overrides)
+}
+
+/// The task whose serde name is `task_name`, if this build knows one.
+pub(crate) fn llm_task_named(task_name: &str) -> Option<LlmTask> {
+    serde_yaml::from_value::<LlmTask>(serde_yaml::Value::String(task_name.to_string())).ok()
+}
+
+impl LlmConfig {
+    /// The book's system-prompt override for `task`, if one is stored (it may still be blank).
+    pub fn prompt_override(&self, task: LlmTask) -> Option<&str> {
+        self.prompt_overrides.get(&task).map(String::as_str)
     }
 }
 

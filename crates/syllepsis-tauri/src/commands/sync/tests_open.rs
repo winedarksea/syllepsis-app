@@ -384,3 +384,77 @@ fn open_time_git_exclusion_refresh_runs_inside_the_local_apply_gate() {
         "the exclusion rewrite must hold the book lock so it cannot interleave with a save"
     );
 }
+
+/// A refusal at open applies nothing and is not an open failure: it is recorded as pending, like a
+/// manual or background refusal, so the workspace dialog finds it once the notebook is open.
+#[test]
+fn an_open_time_mass_deletion_refusal_is_recorded_as_pending_and_the_open_proceeds() {
+    const SYNCED_NOTE_COUNT: usize = 6;
+    let temp = tempdir().unwrap();
+    let book = Book::create(temp.path().join("Field-Notes"), "Field Notes").unwrap();
+    let note_ids: Vec<_> = (0..SYNCED_NOTE_COUNT)
+        .map(|n| {
+            let mut note = book
+                .new_note(ObjectType::Note, format!("note {n}"))
+                .unwrap();
+            note.body = format!("body {n}");
+            book.save_note(&note).unwrap();
+            note.id
+        })
+        .collect();
+    let remote_dir = temp.path().join("remote");
+    fs::create_dir_all(&remote_dir).unwrap();
+    assert_synced_without_git_exclusion_failure(sync_on_open_with_folder_remote(
+        &book,
+        &remote_dir,
+    ));
+    // Another device or a wrong folder emptied the remote: the next pass plans deleting every note here.
+    for note_id in &note_ids {
+        fs::remove_file(remote_dir.join(layout::note_filename(note_id))).unwrap();
+    }
+
+    let outcome = sync_on_open_with_folder_remote(&book, &remote_dir);
+
+    let OpenTimeSyncOutcome::MassDeletionRefused(refusal) = &outcome else {
+        panic!("expected a mass-deletion refusal, got {outcome:?}");
+    };
+    let state = AppState::new();
+    let event = record_open_time_sync_outcome_for_pending_refusals(
+        &state,
+        &refusal.provider,
+        &book.metadata.book_id,
+        &outcome,
+    )
+    .expect("a refusal is announced once the notebook opens");
+    assert_eq!(event.mass_deletion_refusal.as_ref(), Some(refusal));
+    assert_eq!(
+        event.book_id.as_deref(),
+        Some(book.metadata.book_id.as_str())
+    );
+    assert_eq!(
+        state
+            .pending_mass_deletion_refusals
+            .for_book(&book.metadata.book_id),
+        vec![(**refusal).clone()]
+    );
+    for note_id in &note_ids {
+        assert!(
+            book.root.join(layout::note_filename(note_id)).exists(),
+            "a refused pass deletes nothing"
+        );
+    }
+
+    // Answering it elsewhere and opening again with a committed pass settles the pending refusal.
+    record_open_time_sync_outcome_for_pending_refusals(
+        &state,
+        &refusal.provider,
+        &book.metadata.book_id,
+        &OpenTimeSyncOutcome::Synced {
+            git_exclusion_refresh_failure: None,
+        },
+    );
+    assert!(state
+        .pending_mass_deletion_refusals
+        .for_book(&book.metadata.book_id)
+        .is_empty());
+}

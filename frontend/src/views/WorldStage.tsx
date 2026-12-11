@@ -1,6 +1,6 @@
-import { useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import type {
-  MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent,
+  MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, WheelEvent as ReactWheelEvent,
 } from 'react';
 import type { Overlay, OverlayRegion, Pin, WorldPoint } from '../types';
 import lowDetailEarthUrl from '../assets/earth/countries-equal-earth-low.svg';
@@ -8,6 +8,9 @@ import highDetailEarthUrl from '../assets/earth/countries-equal-earth-high.svg';
 import { useWorldCamera, type WorldCamera } from './useWorldCamera';
 import { WorldGrid } from './WorldGrid';
 import { equalEarthInverseNormalized, equalEarthNormalized } from './worldProjection';
+import { formatWorldPointToken } from '../lib/worldLocationToken';
+import { PinMark, TempPinMark } from './WorldPinMarks';
+import { WorldPinPopover } from './WorldPinPopover';
 import {
   findNearestActivatablePoint, SvgActivationTracker, svgClientPoint, svgUserPointToClient,
 } from './graphInteraction';
@@ -16,6 +19,12 @@ const STAGE_WIDTH = 1200;
 const EARTH_HEIGHT = 620;
 const WORLD_PIN_ACTIVATION_RADIUS_PX = 16;
 const WORLD_REGION_MARKER_ACTIVATION_RADIUS_PX = 14;
+
+interface TempPin {
+  point: WorldPoint;
+  token: string;
+  anchor: { clientX: number; clientY: number };
+}
 
 interface Props {
   overlay: Overlay;
@@ -36,6 +45,8 @@ export function WorldStage({
   const { camera } = cameraController;
   const activationTracker = useRef(new SvgActivationTracker());
   const [cursorLabel, setCursorLabel] = useState<string | null>(null);
+  const [tempPin, setTempPin] = useState<TempPin | null>(null);
+  const closeTempPin = useCallback(() => setTempPin(null), []);
   const viewBox = `${camera.x} ${camera.y} ${STAGE_WIDTH / camera.zoom} ${height / camera.zoom}`;
   const highDetailVisible = world.kind === 'geo' && camera.zoom >= 2.2;
 
@@ -108,6 +119,35 @@ export function WorldStage({
     return null;
   };
 
+  /** The world coordinate under a stage point, or `null` when the point is off the map. */
+  const worldPointAtStagePoint = (stagePoint: { x: number; y: number }): WorldPoint | null => {
+    const normalizedX = stagePoint.x / STAGE_WIDTH;
+    const normalizedY = stagePoint.y / height;
+    // The stage letterboxes inside its box, so taps in the side bars land outside [0, 1]; the
+    // Equal Earth inverse tolerates a sliver past ±180°, which Rust would refuse to resolve.
+    const insideStage = normalizedX >= 0 && normalizedX <= 1 && normalizedY >= 0 && normalizedY <= 1;
+    if (!insideStage) return null;
+    if (world.kind === 'image') return { kind: 'plane', x: normalizedX, y: normalizedY };
+    const coordinate = equalEarthInverseNormalized(normalizedX, normalizedY);
+    return coordinate ? { kind: 'geo', lon: coordinate[0], lat: coordinate[1] } : null;
+  };
+
+  const dropTempPin = (event: ReactPointerEvent<SVGSVGElement>) => {
+    const point = worldPointAtStagePoint(clientToStagePoint(event));
+    setTempPin(point && {
+      point,
+      token: formatWorldPointToken(world.id, point),
+      anchor: { clientX: event.clientX, clientY: event.clientY },
+    });
+  };
+
+  // The popover is anchored at the tap's viewport position, so a zoom that moves the map
+  // under it would leave it pointing at the wrong place.
+  const handleWheel = (event: ReactWheelEvent<SVGSVGElement>) => {
+    setTempPin(null);
+    cameraController.onWheel(event);
+  };
+
   const handlePointerDown = (event: ReactPointerEvent<SVGSVGElement>) => {
     cameraController.onPointerDown(event);
     activationTracker.current.pointerDown(event);
@@ -124,6 +164,8 @@ export function WorldStage({
       const target = resolveActivationTarget(event);
       if (target?.kind === 'note') onOpenNote(target.id);
       if (target?.kind === 'category') onOpenCategory(target.name);
+      // Only a tap that hits nothing drops a pin; drags never produce an activation point.
+      if (target === null) dropTempPin(event);
     }
     cameraController.onPointerUp(event);
   };
@@ -143,7 +185,7 @@ export function WorldStage({
       <svg
         className="wv-svg-stage"
         viewBox={viewBox}
-        onWheel={cameraController.onWheel}
+        onWheel={handleWheel}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
@@ -180,14 +222,19 @@ export function WorldStage({
         {overlay.pins.map((pin, index) => (
           <PinMark
             key={`${index}-${pin.target.kind}`}
-            pin={pin}
-            width={STAGE_WIDTH}
-            height={height}
+            position={project(pin.point, STAGE_WIDTH, height)}
+            label={pinLabel(pin)}
             zoom={camera.zoom}
             imageWorld={world.kind === 'image'}
           />
         ))}
+        {tempPin && (
+          <TempPinMark position={project(tempPin.point, STAGE_WIDTH, height)} zoom={camera.zoom} />
+        )}
       </svg>
+      {tempPin && (
+        <WorldPinPopover token={tempPin.token} anchor={tempPin.anchor} onClose={closeTempPin} />
+      )}
       <div className="wv-legend">
         {overlay.pins.length} pin{overlay.pins.length === 1 ? '' : 's'} · {overlay.regions.length} region{overlay.regions.length === 1 ? '' : 's'}
       </div>
@@ -229,18 +276,8 @@ function isStagePointInsideRegion(
     && point.y <= top + shape.height * height;
 }
 
-function PinMark({ pin, width, height, zoom, imageWorld }: {
-  pin: Pin; width: number; height: number; zoom: number; imageWorld?: boolean;
-}) {
-  const position = project(pin.point, width, height);
-  const label = pin.target.kind === 'note' ? pin.target.title : `#${pin.target.name}`;
-  const labelSize = imageWorld ? 15 : 12;
-  return (
-    <g className="wv-svg-pin" transform={`translate(${position.x} ${position.y})`}>
-      <circle r={7 / zoom} />
-      <text x={9 / zoom} y={-8 / zoom} fontSize={labelSize / zoom}>{label || '(untitled)'}</text>
-    </g>
-  );
+function pinLabel(pin: Pin) {
+  return pin.target.kind === 'note' ? pin.target.title : `#${pin.target.name}`;
 }
 
 function RegionMark({ region, width, height, zoom, imageWorld }: {

@@ -5,7 +5,7 @@
 
 use pulldown_cmark::{Event, Options, Parser};
 
-use crate::publish::{escape_html, STYLE};
+use crate::publish::{escape_html, favicon, STYLE};
 
 /// A prev/next/index navigation link.
 #[derive(Debug, Clone)]
@@ -36,6 +36,8 @@ pub struct PageMeta<'a> {
     pub index_href: Option<&'a str>,
     pub prev: Option<NavLink>,
     pub next: Option<NavLink>,
+    /// `<link rel="icon">` href (the book cover emoji favicon), `None` when no cover is set.
+    pub icon_href: Option<String>,
 }
 
 /// Render one HTML page: doctype/head with SEO meta, a header linking back to the index, the
@@ -83,6 +85,7 @@ pub fn render_page(meta: &PageMeta, body_html: &str) -> String {
             "<link rel=\"alternate\" type=\"application/atom+xml\" title=\"{escaped_site_title}\" href=\"{feed_href}\">\n"
         ));
     }
+    head.push_str(&favicon::icon_link_tag(meta.icon_href.as_deref()));
     head.push_str(&format!("<style>{STYLE}</style>"));
 
     let header_href = meta.index_href.unwrap_or(".");
@@ -178,6 +181,7 @@ mod tests {
             index_href: None,
             prev: None,
             next: None,
+            icon_href: None,
         }
     }
 

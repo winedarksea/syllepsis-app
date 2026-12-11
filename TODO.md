@@ -3,26 +3,15 @@ Test the merge, split, and fork note tools
 
 Device storage vs app storage for the app (like Obsidian, able to choose with more permissions for the book)
 
-When the user is going across the world map, it shows the coordinates (useful). What might be nice is when a user clicks (perhaps click, drops a temporary pin, then has a 'copy' button), it copies those coordinates (perhaps world / x /y) such that they can paste them exactly into a note's location metadata.
-
-The current "dots" for notes placed on worlds can be difficult to see when the world map/image is colorful.
-
 Add basic OTel logging / telemetry option
 
-Consider adding "aliases" to the metadata for the notes.
+Consider adding "aliases" to the metadata for the notes. (Note links key on the ULID, so there is no title resolver for aliases to plug into yet.)
 stylistic_elements are not used
 
 Graph
 Future extension: have an option to drag to select notes, then run the "merge notes" tool to combine those notes.
 
-Badges on notes (shown in notebox). Badges should be able to vary by theme.
-"Evergreen" badge: A note that the user searches for and opens constantly.
-"Dusty" badge: A note that hasn't been opened in 2 years (maybe it needs archiving).
-"Orphan" badge: A note with no links to it and no tags (hard to find).
-"Cluster Hub" badge: A note that your vector model identifies as the absolute semantic center of a massive cluster of other notes.
-
-Settings
-Settings should be able to edit the prompts for each LLM tool (with a "restore to default" option too).
+Notebox badges: Orphan, Dusty and Evergreen are done (2026-12-10 wave; thresholds in `notebox_badges` config, no Settings panel yet). Still open: "Cluster Hub" badge, a note that your vector model identifies as the absolute semantic center of a massive cluster of other notes.
 
 side by side note comparison
 
@@ -32,10 +21,9 @@ Show stats that reward the user for making progress on adding and sorting notes.
 Embeddings need to be switchable. We will have only one bundled version, but we may update that in a year or two. Also if users select another (heavier or lighter) embedding model, it needs to regenerate all embeddings.
 Future extension: see if we can get "generate summary" working on images too. (Image to Text LLM)
 
-It's not clear the setting `Unload model after idle (seconds)` is worth it. It might actually be wasting compute to load and reload it (EmbeddingGemma 2 int8 measured about 0.6 GB RSS for short notes and 1.8 GB at the default 2,048-token budget; the vision encoder adds 0.7 GB at the default image budget). It should maybe only clean up on app exit?
+It's not clear the setting `Unload model after idle (seconds)` is worth it. It might actually be wasting compute to load and reload it (EmbeddingGemma 2 int8 measured about 0.6 GB RSS for short notes and 1.8 GB at the default 2,048-token budget; the vision encoder adds 0.7 GB at the default image budget). It should maybe only clean up on app exit? (The default is now 600 s, up from 30 s.)
 
 Book view should maybe have a toggle for "show tree". Showing the tree would show for cateogries and notes any other side branches that don't fit the main flow (just showing title and summaries for these).
-Book view needs a clear layout on screen size, and no overlap of the table of contents
 
 Tree view and recommended view that sorts in a 'proposed' book order (via embedding or possibly LLM) and then users can drag or confirm the sort to speed up note sorting
 
@@ -46,9 +34,7 @@ Keychain prompts: tokens now live in one keychain item that is read once per ses
 
 Test knowledge pack import/export, and import of a new version of an existing knowledge pack
 
-Boundary types are generated with ts-rs (`--features ts-bindings`, CI checks `frontend/src/generated`); the command-wrapper layer in `api.ts` is still hand-typed. `model/metadata.rs` (528) and `app/llm.rs` (504) went over 500 lines from the derive annotations: split them.
-
-Make the book "cover" (like the category icon) visible in settings. Can be either an emoji character or an SVG. Either way it becomes the favicon/icon of the published site, if published.
+Boundary types are generated with ts-rs (`--features ts-bindings`, CI checks `frontend/src/generated`); the command-wrapper layer in `api.ts` is still hand-typed.
 
 # GITHUB ACTIONS
 These are the plan's explicit manual/secret steps:
@@ -126,7 +112,6 @@ What is left of the 2026-12-04 and 2026-12-05 review findings after the fix wave
 - **An unreadable category file blocks all git operations** (commit, status, push, pull) and site publish, because its privacy flags are unknown (`app/publish.rs` `categories_refusing_unreadable_files`, added 2026-12-05). This fails closed; the error now names the refused operation (2026-12-09). A pull could also be what repairs the file: a pull-only exemption needs a design.
 - **The CSP (`tauri.conf.json`) blocks remote https images in notes and Excalidraw embeds.** Decide whether remote images should load (it widens the CSP) or stay blocked.
 - **Sync can apply a remote lock-mode change directly**, which skips the local confirmation delay. Needs a design decision.
-- **`unlock_book` silently recovers stale bodies when it resumes an interrupted rotation.** The other recovery paths now report this.
 
 ## Functional bugs
 - **Pack "Duplicate" resolution never receives later pack updates.** Needs a design that maps pack ids to local ids.
@@ -142,12 +127,11 @@ What is left of the 2026-12-04 and 2026-12-05 review findings after the fix wave
 
 ## Release and CI
 - **The release workflow is unverified until the first tag push** (`release.yml`): asset names, the draft-release asset download, the empty environment-name expression on branch dispatch, and Windows `--config` quoting. The user must create the GitHub `release` environment (secrets live there) before tagging.
-- **`android.yml` and `website.yml` still pin actions to tags, not SHAs** (`release.yml` and `ci.yml` are pinned).
 - **The bundled LLM is pinned to HF revision `5cd5514`** (`onnx/builtin_models.rs`), which predates the upstream `tokenizer_config.json` change to the response template and `reasoning_content`. Archives are sha256-verified on extraction. Re-pin and re-verify the hashes if that change is wanted.
 - **`ci.yml` is unverified until its first GitHub run** (the `bundled-models` needs and `frontend/dist`).
 
 ## UI follow-ups
-- tauri `commands/book.rs` and `sync/open.rs` discard `TrashPurgeOutcome.deletion_delay_rejected` and the orphan-sweep skip reasons with `let _ =`, so they only reach the log.
+- tauri `commands/book.rs` and `sync/open.rs` discard `TrashPurgeOutcome.deletion_delay_rejected` and the orphan-sweep skip reasons; failures are only logged (`tracing::warn!`), never shown.
 - The managed sync report has no UI beyond the keycheck-conflict notice.
 - **Lexical limits (WU4).** Shift+Enter inside a list item or heading splits it on reload. A paragraph starting or ending with a line break, whitespace at bold edges, and link text containing brackets don't round-trip exactly. A `#` or `-` typed after Shift+Enter re-imports as a block once the note is edited. Old `snake\_case` escapes are rewritten on the next edit of that block.
 - The UnsortedQueue "Include private" test failed once under heavy machine load and passed on rerun, so it is timing-sensitive. `DraftWithAiButton.test.tsx` flakes about 1 run in 5.
@@ -166,7 +150,7 @@ What the 2026-12-06 plan run (WU1-WU26) left open. Paths use the same prefixes a
 
 ## Config
 - **`read_config` never validates config on open.** This is systemic. Graph values are sanitized when used (`GraphConfig::sanitized`). Other sections are not.
-- **No Settings UI for these config sections:** `book_render` (including `max_list_nesting_depth`), `graph`, `overlap`, `placement`, `import_duplicates`, `passages`, `external_change_watcher`, `first_embedding_debounce_seconds` (device policy), the `unify` routing slot, and the LLM local job timeout and input caps.
+- **No Settings UI for these config sections:** `notebox_badges` (thresholds and `enabled`), `book_render` (including `max_list_nesting_depth`), `graph`, `overlap`, `placement`, `import_duplicates`, `passages`, `external_change_watcher`, `first_embedding_debounce_seconds` (device policy), the `unify` routing slot, and the LLM local job timeout and input caps.
 - **Untuned thresholds.** `search.related_minimum_similarity` (0.3) and the import `minimum_semantic_similarity` (0.85) are guesses. Tune both on a real book.
 
 ## Privacy and API
@@ -193,15 +177,14 @@ What the 2026-12-06 plan run (WU1-WU26) left open. Paths use the same prefixes a
 ## Merge, split and placement
 - **The split tail renders nested under the original as a list item** (render rule, `sort/book_render.rs`). Check that this is the intended reading.
 - **Opening a link from a duplicate or related card confirms, and the preview is lost on navigate.** Needs a read-only peek.
-- **The placement "All notes" picker** still offers notes whose chain runs through non-active (hidden, archived, trashed) notes, which the server then refuses.
+- **The placement "All notes" picker** still offers notes whose chain runs through non-active (hidden, archived, trashed) notes, which the server then refuses. (Could not be reproduced on 2026-12-10; re-check before working on it.)
 
 ## Frontend, tests and code size
-- **The "Item N exceeds" message counts ticked items only** (`chunks.rs`).
 - **No test for `stop()` aborting after its timeout** (search API server).
 - **Files over 500 lines** (measured 2026-12-06):
   - Frontend: `views/SettingsView.tsx` (1957), `editor/Editor.tsx` (1710; its save path is still inline and could move into a hook), `editor/DrawingEditor.tsx` (585), `views/SearchView.tsx` (531).
-  - Core: `app/text_import.rs` (794; split out `headings.rs`), `app/text_import/outline.rs` (666), `llm/onnx.rs` (724), `storage/book.rs` (707), `llm/service.rs` (525).
-  - Tauri: `commands/book.rs` (569).
+  - Core: `app/text_import.rs` (794; split out `headings.rs`), `app/text_import/outline.rs` (666), `llm/onnx.rs` (724), `storage/book.rs` (707+), `llm/service.rs` (537 after the 2026-12-10 wave).
+  - Tauri: `commands/book.rs` (575 after the 2026-12-10 wave).
 
 ## Accepted, kept as designed
 - **Typing can be lost on a hard kill** within the 1.5 s autosave delay (app killed in the foreground; backgrounding saves first). Accepted 2026-12-09 (user): no draft journal, since per-keystroke persistence could slow typing.
@@ -218,7 +201,6 @@ Items the serene-wall work units (WU1-WU16) left open. Paths use the same prefix
 
 ## Sync and deletion guard
 - **Copied notebook folders share a `book_id`**, so they share one cloud folder (marker lookup by `book_id`), and the config `expected_book_id` check cannot tell them apart.
-- **An open-time mass-deletion refusal has no dialog path.** Background and manual passes raise `MassDeletionDialog`; a refusal during open does not.
 - **The legacy managed engine deletes without the guard**: `sync/managed_embeddings.rs` deletes are unguarded, and `delete_cloud_book_prefix` runs unconditionally after a pass.
 - **Provider contract is undocumented:** a listing must reflect the provider's successful writes, otherwise the engine's recorded copy becomes `DeleteLocal` to the sync trash. Conflict copies now propagate deletions both ways; more copy tests wanted.
 - **NFS-style attribute caching** can serve a stale mtime, size or inode in the folder change token (dev:inode:ctime plus the racy-mtime window, `sync/folder_remote_files.rs`), so a changed file may look unchanged for a while.
@@ -230,10 +212,32 @@ Items the serene-wall work units (WU1-WU16) left open. Paths use the same prefix
 - **`update_note`'s no-op is unreachable when the slug drifts**, and clean saves do not stamp `markdown_version`. An unedited save still writes fix-ups (inline `#tag` not in categories, slug mismatch).
 
 
+# OPEN AFTER THE 2026-12-10 FEATURE WAVE
+- **Manual desktop checks not run yet (`cargo tauri dev`):**
+  - drop a world-map pin, copy the token, paste it into a note's location, and confirm the note's pin lands there
+  - pin dots read on a colorful image world
+  - set a book cover emoji, publish, and check the favicon
+  - edit the Summarize prompt, run it, then Restore default
+  - open a note 8 times and see Evergreen; an unlinked, category-less note shows Orphan
+
+  Book View's narrow contents drawer was checked headless only.
+- **Open-time mass-deletion refusal:**
+  - The picked remote folder is not remembered on a refusal, so with several cloud copies the dialog's retry can resolve to a different folder and be refused again. Nothing is deleted, because the answer is fingerprint-bound.
+  - The Rust test stops at the open-time sync layer; the full open needs a mock `AppHandle`.
+  - A refusal the user cancelled shows again on the next open of that book in the same session.
+- **Book cover:**
+  - Capped at 16 bytes, not one grapheme, so some multi-person emoji are refused.
+  - `get_book_cover` takes no expected book id, unlike `set_book_cover`.
+  - A save adopts a `book_id` that a peer changed on disk.
+- **Note open history** (`<app data>/note-open-history/<book_id>.json`) never drops entries for deleted notes.
+- **LLM prompt overrides:**
+  - A non-scalar override value (a mapping or a list) still makes `_config.yaml` unparseable.
+  - `LlmService::generate` and `generate_with_model_ref` ignore overrides. They have no production callers today.
+  - `config::llm` imports `llm::task`, while `llm::task` already imports `config`, so the two modules depend on each other.
+
 # OPEN AFTER THE 2026-12-09 TODO WAVE
 - **Manual desktop checks not run yet:** single-file HTML export with an image note opened offline; site publish with a Picture note; a hidden category gone from Book View headings and pickers but reachable through the sidebar's "Show hidden" toggle; purging a trashed table note leaves no `.csv`.
 - **Merge drafts:** saved drafts are dropped when a note is PIN-locked from the editor, when the merge dialog opens and finds a participant now locked (sync, pack import), and when Trash purges a note. Scheduled sweeps and removed books are covered only by the 14-day draft expiry.
-- **The stale-copy notice** (`body_recovered_from_stale_copy`) stays in the workspace banner after the user opens another note.
 - **Single-file export inlines images with no size cap**, so a book with large pictures makes a large HTML file (each image is now read once).
 - **Self-hidden categories, open questions:** only the on-screen Book View drops their headings; the Markdown/HTML exports and the published site keep them, so no note is attributed to the wrong chapter (user, 2026-12-10). Pack export lists them, marked "(hidden)" (user, 2026-12-10). Kanban filter chips come from note categories, so hidden ones still show there. A category under an unreadable parent also counts as hidden (`CategoryPrivacyFlags::hides_category`), so its heading drops from Book View and it leaves the pickers; `docs/privacy-security.md` does not describe the Book View and picker effects yet.
 - **Git wrappers kept (user, 2026-12-10):** core `git_init`/`git_push`/`git_stage_commit` (`app/git.rs`) have no callers since the UI was removed in b4f2070, but they and the privacy-checked commit/push behind them (`git_stage_commit_with_bin`, `remote::git_push_with_bin`) stay for a future commit/push UI.
