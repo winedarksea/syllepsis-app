@@ -174,7 +174,6 @@ export type { PassageMatch } from './generated/PassageMatch';
 export type { PassageRange } from './generated/PassageRange';
 export type { PendingDeletion } from './generated/PendingDeletion';
 export type { Pin } from './generated/Pin';
-export type { PinChangeStatus } from './generated/PinChangeStatus';
 export type { PinLockStatus } from './generated/PinLockStatus';
 export type { PlacementConfig } from './generated/PlacementConfig';
 export type { PluginDescriptor } from './generated/PluginDescriptor';

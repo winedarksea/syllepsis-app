@@ -20,6 +20,9 @@ pub const NOTE_EMBEDDING_DEBOUNCE_SECONDS_RANGE: RangeInclusive<u64> = 0..=ONE_D
 pub const FIRST_EMBEDDING_DEBOUNCE_SECONDS_RANGE: RangeInclusive<u64> = 0..=ONE_DAY_IN_SECONDS;
 /// Zero is meaningful: unload a model as soon as its lane goes idle.
 pub const MODEL_IDLE_UNLOAD_SECONDS_RANGE: RangeInclusive<u64> = 0..=ONE_DAY_IN_SECONDS;
+/// Ten minutes: reloading the embedder costs seconds of CPU and hundreds of MB of churn, so a
+/// short idle gap (the old 30 s) unloaded and reloaded it between ordinary bursts of note saves.
+pub const DEFAULT_MODEL_IDLE_UNLOAD_SECONDS: u64 = 600;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -41,7 +44,7 @@ impl Default for LocalAiDevicePolicy {
             pause_note_embeddings_on_battery: false,
             note_embedding_debounce_seconds: 60,
             first_embedding_debounce_seconds: 3,
-            model_idle_unload_seconds: 30,
+            model_idle_unload_seconds: DEFAULT_MODEL_IDLE_UNLOAD_SECONDS,
         }
     }
 }

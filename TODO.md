@@ -32,7 +32,7 @@ Show stats that reward the user for making progress on adding and sorting notes.
 Embeddings need to be switchable. We will have only one bundled version, but we may update that in a year or two. Also if users select another (heavier or lighter) embedding model, it needs to regenerate all embeddings.
 Future extension: see if we can get "generate summary" working on images too. (Image to Text LLM)
 
-It's not clear the setting `Unload model after idle (seconds)` is worth it. It might actually be wasting compute to load and reload it (EmbeddingGemma 2 int8 measured about 0.6 GB RSS for short notes and 1.8 GB at the default 2,048-token budget; the vision encoder adds 0.7 GB at the default image budget). It should maybe only clean up on app exit?
+It's not clear the setting `Unload model after idle (seconds)` is worth it. It might actually be wasting compute to load and reload it (EmbeddingGemma 2 int8 measured about 0.6 GB RSS for short notes and 1.8 GB at the default 2,048-token budget; the vision encoder adds 0.7 GB at the default image budget). It should maybe only clean up on app exit? (The default is now 600 s, up from 30 s.)
 
 Book view should maybe have a toggle for "show tree". Showing the tree would show for cateogries and notes any other side branches that don't fit the main flow (just showing title and summaries for these).
 Book view needs a clear layout on screen size, and no overlap of the table of contents
@@ -142,12 +142,11 @@ What is left of the 2026-12-04 and 2026-12-05 review findings after the fix wave
 
 ## Release and CI
 - **The release workflow is unverified until the first tag push** (`release.yml`): asset names, the draft-release asset download, the empty environment-name expression on branch dispatch, and Windows `--config` quoting. The user must create the GitHub `release` environment (secrets live there) before tagging.
-- **`android.yml` and `website.yml` still pin actions to tags, not SHAs** (`release.yml` and `ci.yml` are pinned).
 - **The bundled LLM is pinned to HF revision `5cd5514`** (`onnx/builtin_models.rs`), which predates the upstream `tokenizer_config.json` change to the response template and `reasoning_content`. Archives are sha256-verified on extraction. Re-pin and re-verify the hashes if that change is wanted.
 - **`ci.yml` is unverified until its first GitHub run** (the `bundled-models` needs and `frontend/dist`).
 
 ## UI follow-ups
-- tauri `commands/book.rs` and `sync/open.rs` discard `TrashPurgeOutcome.deletion_delay_rejected` and the orphan-sweep skip reasons with `let _ =`, so they only reach the log.
+- tauri `commands/book.rs` and `sync/open.rs` discard `TrashPurgeOutcome.deletion_delay_rejected` and the orphan-sweep skip reasons; failures are only logged (`tracing::warn!`), never shown.
 - The managed sync report has no UI beyond the keycheck-conflict notice.
 - **Lexical limits (WU4).** Shift+Enter inside a list item or heading splits it on reload. A paragraph starting or ending with a line break, whitespace at bold edges, and link text containing brackets don't round-trip exactly. A `#` or `-` typed after Shift+Enter re-imports as a block once the note is edited. Old `snake\_case` escapes are rewritten on the next edit of that block.
 - The UnsortedQueue "Include private" test failed once under heavy machine load and passed on rerun, so it is timing-sensitive. `DraftWithAiButton.test.tsx` flakes about 1 run in 5.

@@ -105,12 +105,16 @@ fn open_book_now(app: &AppHandle, state: &AppState, path: String) -> Result<Book
     state.invalidate_llm_service();
     state.invalidate_derived_caches(CacheScope::All);
     if let Some(book) = lock_book(&state.book).as_ref() {
-        let _ = syllepsis_core::app::lifecycle::purge_expired_now(book);
+        if let Err(error) = syllepsis_core::app::lifecycle::purge_expired_now(book) {
+            tracing::warn!(error = %error, "expired trash purge on open failed");
+        }
         // Clears index rows left from before lock/exclude purged them eagerly.
         if let Err(error) = syllepsis_core::app::search::prune_unsearchable_index_rows(book) {
             tracing::warn!(error = %error, "search index prune on open failed");
         }
-        let _ = syllepsis_core::app::image_assets::cleanup_stale_imports(book);
+        if let Err(error) = syllepsis_core::app::image_assets::cleanup_stale_imports(book) {
+            tracing::warn!(error = %error, "stale image import cleanup on open failed");
+        }
     }
     super::book_open_maintenance::spawn_deferred_open_maintenance(
         app,
@@ -145,7 +149,9 @@ pub fn create_book_in_parent(
     state.invalidate_llm_service();
     state.invalidate_derived_caches(CacheScope::All);
     if let Some(book) = lock_book(&state.book).as_ref() {
-        let _ = state.local_ai.enqueue_all_stale(book, true);
+        if let Err(error) = state.local_ai.enqueue_all_stale(book, true) {
+            tracing::warn!(error = %error, "embedding enqueue for new book failed");
+        }
     }
     crate::book_watcher::start_for_open_book_or_log(&app);
     Ok(info)

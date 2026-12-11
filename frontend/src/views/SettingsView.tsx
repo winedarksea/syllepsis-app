@@ -49,7 +49,7 @@ import { getIconSet } from '../theme/icons/sets';
 import { Icon } from '../components/Icon';
 import { PageHeader } from '../components/PageHeader';
 import { CloudLlmModelPicker } from '../components/CloudLlmModelPicker';
-import { usePinLockStore } from '../lib/pinLock';
+import { notesRecoveredFromStaleBaseNotice, usePinLockStore } from '../lib/pinLock';
 import './SettingsView.css';
 import './settings/SettingsControls.css';
 
@@ -993,8 +993,7 @@ function PinLockPanel({ onNotice, onError }: { onNotice: (m: string) => void; on
       const recoveredCount = changed.notes_recovered_from_stale_base.length;
       onNotice(recoveredCount === 0
         ? 'Book PIN changed — every locked note was re-encrypted under the new PIN.'
-        : `Book PIN changed. ${recoveredCount} locked note${recoveredCount === 1 ? '' : 's'} could not be read and `
-          + 'were re-encrypted from an older plaintext copy: open and check them.');
+        : `Book PIN changed. ${notesRecoveredFromStaleBaseNotice(recoveredCount)}`);
     } catch (e) {
       onError(String(e));
     } finally {

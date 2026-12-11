@@ -397,12 +397,16 @@ fn open_downloaded_cloud_book(
     state.invalidate_llm_service();
     state.invalidate_derived_caches(crate::state::CacheScope::All);
     if let Some(book) = lock_book(&state.book).as_ref() {
-        let _ = syllepsis_core::app::lifecycle::purge_expired_now(book);
+        if let Err(error) = syllepsis_core::app::lifecycle::purge_expired_now(book) {
+            tracing::warn!(error = %error, "expired trash purge on open failed");
+        }
         // Clears index rows left from before lock/exclude purged them eagerly.
         if let Err(error) = syllepsis_core::app::search::prune_unsearchable_index_rows(book) {
             tracing::warn!(error = %error, "search index prune on open failed");
         }
-        let _ = state.local_ai.enqueue_all_stale(book, false);
+        if let Err(error) = state.local_ai.enqueue_all_stale(book, false) {
+            tracing::warn!(error = %error, "embedding enqueue on open failed");
+        }
     }
     crate::book_watcher::start_for_open_book_or_log(app);
     Ok(info)

@@ -47,6 +47,13 @@ export const usePinLockStore = create<PinLockState>((set) => ({
   },
 }));
 
+/** Tells the user which locked notes were restored from an older copy (`notes_recovered_from_stale_base`):
+ * their newest ciphertext was unreadable, so their content may be out of date. */
+export function notesRecoveredFromStaleBaseNotice(recoveredCount: number): string {
+  return `${recoveredCount} locked note${recoveredCount === 1 ? '' : 's'} could not be read and `
+    + 'were re-encrypted from an older plaintext copy: open and check them.';
+}
+
 /** True for the two error strings the backend uses to signal "an unlock is required". */
 export function isPinRequiredError(error: unknown): boolean {
   const message = String(error);

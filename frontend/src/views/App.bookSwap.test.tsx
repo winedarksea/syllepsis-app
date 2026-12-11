@@ -100,7 +100,7 @@ const bookA: BookInfo ={ name: 'Book A', path: '/books/a', book_id: 'book-1', op
 const bookB: BookInfo = { name: 'Book B', path: '/books/b', book_id: 'book-2', open_warning: null };
 
 function pinStatus(hint: string): PinLockStatus {
-  return { configured: true, hint, unlocked: false, idle_relock_minutes: 5, remembered_key_available: false };
+  return { configured: true, hint, unlocked: false, idle_relock_minutes: 5, remembered_key_available: false, notes_recovered_from_stale_base: [] };
 }
 
 function loadIssue(path: string): NoteLoadIssue {

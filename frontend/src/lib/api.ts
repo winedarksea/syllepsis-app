@@ -17,7 +17,7 @@ import type {
   DeleteCurrentBookReport, DeletionOverride, ForgetSyncStateReport, MassDeletionRefusal, SyncReport,
   World, Overlay, LookupEntry, CreateImageWorldRequest, WorldDeletionImpact,
   LockMode, PolicyOverview, TrashPurgeOutcome, RestoredNote,
-  PinLockStatus, PinChangeStatus,
+  PinLockStatus,
   ExportSpec, ExportPackResult, PackManifest, ImportPreview, ImportOptions, ImportReport,
   PublishReport, GitignoreReport,
   BookStats, SidebarSummary, StyleCard, CrossBookNote, SearchFilter, CreateNoteOptions, NoteVisibility, NoteLoadIssue,
@@ -273,7 +273,7 @@ export const api = {
     invoke<PinLockStatus>('unlock_book_with_device_credential'),
   lockBookNow: () => invoke<PinLockStatus>('lock_book_now'),
   changeBookPin: (oldPin: string, newPin: string, hint?: string | null) =>
-    invoke<PinChangeStatus>('change_book_pin', { oldPin, newPin, hint: hint ?? null }),
+    invoke<PinLockStatus>('change_book_pin', { oldPin, newPin, hint: hint ?? null }),
   removeBookPin: (pin: string) => invoke<PinLockStatus>('remove_book_pin', { pin }),
   setNotePinLocked: (id: string, locked: boolean) =>
     invoke<NoteDto>('set_note_pin_locked', { id, locked }),
