@@ -95,11 +95,15 @@ pub fn update_local_ai_device_policy(
 }
 
 /// Settings' "Remove model": frees the disk and keeps the model from downloading again until
-/// the user asks for it.
+/// the user asks for it. Async: it waits for a running download to pause.
 #[cfg(any(not(target_os = "android"), target_arch = "aarch64"))]
 #[tauri::command]
-pub fn remove_local_embedding_model(state: State<AppState>) -> Result<(), String> {
-    crate::model_provisioning_runner::remove_embedding_model(&state)
+pub async fn remove_local_embedding_model(app: AppHandle) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::model_provisioning_runner::remove_embedding_model(&app.state::<AppState>())
+    })
+    .await
+    .map_err(|error| format!("model removal worker failed: {error}"))?
 }
 
 #[cfg(all(target_os = "android", not(target_arch = "aarch64")))]

@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use syllepsis_core::onnx::{
-    builtin, download_missing, DownloadControl, HttpModelFetcher, ModelCache, ModelManifest,
-    DOWNLOAD_PAUSED_MESSAGE_PREFIX, EMBEDDINGGEMMA_ID,
+    builtin, download_missing, is_paused_download_error, DownloadControl, HttpModelFetcher,
+    ModelCache, ModelManifest, EMBEDDINGGEMMA_ID,
 };
 use syllepsis_core::storage::layout;
 use tauri::{AppHandle, Manager};
@@ -90,7 +90,11 @@ fn provisioning_loop(app: &AppHandle, provisioner: &EmbeddingModelProvisioner, m
                 provisioner.sleep(EmbeddingModelProvisioner::waiting_recheck_interval());
             }
             ProvisioningStep::Download => {
-                match download_with_pausing(app, provisioner, &cache, &manifest, user_requested) {
+                let download_guard = provisioner.download_guard();
+                let outcome =
+                    download_with_pausing(app, provisioner, &cache, &manifest, user_requested);
+                drop(download_guard);
+                match outcome {
                     // The next pass reports Installed.
                     Ok(()) => {
                         tracing::info!("embedding model downloaded");
@@ -98,10 +102,10 @@ fn provisioning_loop(app: &AppHandle, provisioner: &EmbeddingModelProvisioner, m
                         resume_embedding_queue(app);
                     }
                     // The next pass reports what it is waiting for.
-                    Err(message) if message.starts_with(DOWNLOAD_PAUSED_MESSAGE_PREFIX) => {
+                    Err(DownloadFailure::Paused) => {
                         tracing::info!("embedding model download paused");
                     }
-                    Err(message) => {
+                    Err(DownloadFailure::Failed(message)) => {
                         tracing::error!(error = %message, "embedding model download failed");
                         provisioner.set_status(ModelProvisioningStatus::Failed { message });
                         provisioner
@@ -119,16 +123,18 @@ fn download_with_pausing(
     cache: &ModelCache,
     manifest: &ModelManifest,
     user_requested: bool,
-) -> Result<(), String> {
+) -> Result<(), DownloadFailure> {
     let conditions_app = app.clone();
     let progress_app = app.clone();
     let fetcher = HttpModelFetcher::with_control(DownloadControl {
         keep_going: Box::new(move || {
-            let conditions = conditions_app
-                .state::<AppState>()
-                .local_ai
-                .device_conditions();
-            conditions.unmetered_network == Some(true)
+            let state = conditions_app.state::<AppState>();
+            // Removal turns automatic download off and clears the request: stop at once.
+            let still_wanted = state.model_provisioner.user_requested()
+                || state.local_ai.policy().auto_download_embedding_model;
+            let conditions = state.local_ai.device_conditions();
+            still_wanted
+                && conditions.unmetered_network == Some(true)
                 && (user_requested || conditions.is_charging(true))
         }),
         on_progress: Box::new(move |item, bytes_done| {
@@ -147,7 +153,7 @@ fn download_with_pausing(
                 });
         }),
     })
-    .map_err(|error| error.to_string())?;
+    .map_err(|error| DownloadFailure::Failed(error.to_string()))?;
     provisioner.set_status(ModelProvisioningStatus::Downloading {
         file_name: String::new(),
         bytes_done: 0,
@@ -155,7 +161,19 @@ fn download_with_pausing(
     });
     download_missing(cache, manifest, &fetcher)
         .map(|_| ())
-        .map_err(|error| error.to_string())
+        .map_err(|error| {
+            if is_paused_download_error(&error) {
+                DownloadFailure::Paused
+            } else {
+                DownloadFailure::Failed(error.to_string())
+            }
+        })
+}
+
+enum DownloadFailure {
+    /// Conditions stopped holding; the `.part` bytes are kept for a ranged resume.
+    Paused,
+    Failed(String),
 }
 
 /// A newly available embedder: drop caches built without it and queue the stale notes.
@@ -179,18 +197,21 @@ pub fn request_embedding_model_download(state: &AppState) -> Result<(), String> 
 }
 
 /// "Remove model": turn automatic download off (so it does not come straight back), drop the
-/// loaded model and delete its files. A running job finishes on the open session first; unix
-/// keeps deleted files readable until it closes them.
+/// loaded model and delete its files. A running download pauses within one chunk and is waited
+/// for, so it never writes on into a deleted folder. A running embedding job finishes on its open
+/// session; unix keeps deleted files readable until they are closed. Blocks: never call it on
+/// the Android main thread, which the download's conditions read may be waiting for.
 pub fn remove_embedding_model(state: &AppState) -> Result<(), String> {
-    let mut policy = state.local_ai.policy();
-    policy.auto_download_embedding_model = false;
-    state.local_ai.update_policy(policy)?;
-    state.local_ai.request_model_unload();
     let models_root = state
         .model_provisioner
         .models_root()
         .ok_or_else(|| "the model directory is unknown".to_string())?;
+    let mut policy = state.local_ai.policy();
+    policy.auto_download_embedding_model = false;
+    state.local_ai.update_policy(policy)?;
     state.model_provisioner.clear_user_request();
+    state.local_ai.request_model_unload();
+    let _download_paused = state.model_provisioner.download_guard();
     remove_model_directory(&models_root, EMBEDDINGGEMMA_ID)?;
     state.invalidate_derived_caches(CacheScope::All);
     state.model_provisioner.wake_up();

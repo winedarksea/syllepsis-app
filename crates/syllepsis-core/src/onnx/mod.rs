@@ -58,7 +58,7 @@ pub use status::{
 pub use verify::{verify_manifest, FileIntegrity};
 
 #[cfg(feature = "onnx")]
-pub use http::{DownloadControl, HttpModelFetcher, DOWNLOAD_PAUSED_MESSAGE_PREFIX};
+pub use http::{is_paused_download_error, DownloadControl, HttpModelFetcher};
 #[cfg(feature = "onnx")]
 pub use tokenizer::ModelTokenizer;
 

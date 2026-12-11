@@ -17,8 +17,14 @@ const MAX_DOWNLOAD_ATTEMPTS: usize = 5;
 const INITIAL_RETRY_DELAY: Duration = Duration::from_secs(1);
 /// Bytes streamed between checks of [`DownloadControl::keep_going`] and progress reports.
 const STREAM_CHUNK_BYTES: usize = 256 * 1024;
-/// Prefix of the error a paused download returns, so callers can tell a pause from a failure.
-pub const DOWNLOAD_PAUSED_MESSAGE_PREFIX: &str = "model download paused";
+/// Starts the message of the error a paused download returns; see [`is_paused_download_error`].
+const DOWNLOAD_PAUSED_MESSAGE_PREFIX: &str = "model download paused";
+
+/// Whether `error` is a download pausing (its `.part` bytes kept), not failing. Matches the error
+/// itself: its `Display` adds a "model error: " prefix.
+pub fn is_paused_download_error(error: &CoreError) -> bool {
+    matches!(error, CoreError::Model(message) if message.starts_with(DOWNLOAD_PAUSED_MESSAGE_PREFIX))
+}
 
 /// Called with a file and the bytes of it on disk so far.
 pub type DownloadProgressCallback = Box<dyn Fn(&DownloadItem, u64) + Send + Sync>;
@@ -81,7 +87,7 @@ impl HttpModelFetcher {
 
 impl ModelFetcher for HttpModelFetcher {
     fn fetch(&self, item: &DownloadItem) -> CoreResult<()> {
-        let part = item.dest.with_extension("part");
+        let part = partial_download_path(&item.dest);
         remove_oversized_partial_file(&part, item.size_bytes)?;
 
         let mut last_error = None;
@@ -203,6 +209,17 @@ impl HttpModelFetcher {
     }
 }
 
+/// `<file name>.part`, never `with_extension`: `model.onnx` and `model.onnx_data` would share
+/// `model.part`, and a paused download of one would resume as the other.
+fn partial_download_path(destination: &std::path::Path) -> std::path::PathBuf {
+    let mut file_name = destination
+        .file_name()
+        .map(std::ffi::OsStr::to_os_string)
+        .unwrap_or_default();
+    file_name.push(".part");
+    destination.with_file_name(file_name)
+}
+
 fn paused_error(item: &DownloadItem, kept_bytes: u64) -> CoreError {
     CoreError::Model(format!(
         "{DOWNLOAD_PAUSED_MESSAGE_PREFIX}: {} ({kept_bytes} bytes kept for resume)",
@@ -224,4 +241,34 @@ fn remove_oversized_partial_file(
         std::fs::remove_file(part)?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn weights_and_their_external_data_never_share_a_partial_file() {
+        let directory = std::path::Path::new("models/embeddinggemma-2/onnx");
+        let weights = partial_download_path(&directory.join("model_quantized.onnx"));
+        let data = partial_download_path(&directory.join("model_quantized.onnx_data"));
+        assert_eq!(weights, directory.join("model_quantized.onnx.part"));
+        assert_eq!(data, directory.join("model_quantized.onnx_data.part"));
+    }
+
+    #[test]
+    fn a_pause_is_told_apart_from_a_failure_whatever_its_display_prefix() {
+        let item = DownloadItem {
+            url: "https://example.invalid/model.onnx".into(),
+            dest: std::path::PathBuf::from("model.onnx"),
+            sha256: None,
+            size_bytes: Some(10),
+        };
+        let paused = paused_error(&item, 4);
+        assert!(paused.to_string().starts_with("model error: "));
+        assert!(is_paused_download_error(&paused));
+        assert!(!is_paused_download_error(&CoreError::Model(
+            "HTTP 503 for https://example.invalid/model.onnx".into()
+        )));
+    }
 }

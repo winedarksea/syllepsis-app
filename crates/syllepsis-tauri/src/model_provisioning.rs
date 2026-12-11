@@ -139,6 +139,9 @@ pub struct EmbeddingModelProvisioner {
     wake: Condvar,
     wake_flag: Mutex<bool>,
     models_root: Mutex<Option<PathBuf>>,
+    /// Held for the whole of a download, so removal can wait for it to pause before deleting
+    /// the folder it writes into.
+    download_in_progress: Mutex<()>,
 }
 
 impl Default for EmbeddingModelProvisioner {
@@ -149,6 +152,7 @@ impl Default for EmbeddingModelProvisioner {
             wake: Condvar::new(),
             wake_flag: Mutex::new(false),
             models_root: Mutex::new(None),
+            download_in_progress: Mutex::new(()),
         }
     }
 }
@@ -206,6 +210,12 @@ impl EmbeddingModelProvisioner {
             .wait_timeout_while(flag, timeout, |woken| !*woken)
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         *flag = false;
+    }
+
+    /// Held by the provisioning thread while it downloads; taken by removal to wait until a
+    /// running download has paused.
+    pub fn download_guard(&self) -> std::sync::MutexGuard<'_, ()> {
+        lock(&self.download_in_progress)
     }
 
     pub fn waiting_recheck_interval() -> Duration {
