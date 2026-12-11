@@ -40,7 +40,7 @@ export function ExportLogsButton({ onError }: { onError: (error: unknown) => voi
         Save the app’s recent logs as a zip to attach to a bug report. Logs never include note text,
         titles, or account credentials.
       </p>
-      <button className="sv-btn" disabled={busy} onClick={exportLogs}>Export logs</button>
+      <button className="btn" disabled={busy} onClick={exportLogs}>Export logs</button>
       {feedback && <p className="sv-connection-feedback success">{feedback}</p>}
     </div>
   );

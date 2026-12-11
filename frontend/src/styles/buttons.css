@@ -1,0 +1,191 @@
+/* Shared button primitives. Loaded from main.tsx after index.css and before any view CSS, so a
+   view's own selector (same specificity, later in the cascade) can specialise layout without
+   !important. Views add layout-only modifiers (margin, width, alignment) and leave colour,
+   border, radius, height and hover to these classes.
+
+   API: .btn [.btn--primary | .btn--ghost | .btn--danger | .btn--danger.btn--primary]
+             [.btn--sm] [.btn--icon]
+        .segmented > .segmented__item[aria-selected='true' | aria-checked='true' | .is-active] */
+
+:root {
+  --btn-height: 32px;
+  --btn-height-sm: 26px;
+  --btn-padding-inline: var(--sp-3);
+  --btn-padding-inline-sm: var(--sp-2);
+  /* Fills darken by mixing toward black and tints mix the role colour toward transparent, so the
+     same rule reads correctly in every theme, including user-imported ones. */
+  --btn-fill-hover-darken: 14%;
+  --btn-tint-hover-strength: 10%;
+  --btn-disabled-opacity: 0.45;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-1);
+  /* min- not fixed height: long labels (settings, narrow phones) wrap instead of overflowing. */
+  min-block-size: var(--btn-height);
+  max-inline-size: 100%;
+  padding: 0 var(--btn-padding-inline);
+  border: var(--stroke-hairline) solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg);
+  color: var(--color-text);
+  font-family: var(--font-sans);
+  font-size: var(--font-size-sm);
+  font-weight: 500;
+  line-height: var(--line-height-tight);
+  text-align: center;
+  white-space: normal;
+  cursor: pointer;
+  transition: background-color var(--transition-fast), border-color var(--transition-fast),
+    color var(--transition-fast);
+}
+
+.btn:hover:not(:disabled) {
+  background: var(--color-surface-raised);
+}
+
+/* Same ring as the global :focus-visible in index.css, restated so a view rule resetting outline
+   or radius on its own class can't silently drop it. */
+.btn:focus-visible {
+  outline: 2px solid var(--color-border-focus);
+  outline-offset: 1px;
+}
+
+.btn:disabled {
+  opacity: var(--btn-disabled-opacity);
+  cursor: default;
+}
+
+/* ── Variants ── */
+
+.btn--primary {
+  border-color: var(--color-accent-strong);
+  background: var(--color-accent-strong);
+  color: var(--color-text-inverse);
+}
+.btn--primary:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--color-accent-strong), black var(--btn-fill-hover-darken));
+  background: color-mix(in srgb, var(--color-accent-strong), black var(--btn-fill-hover-darken));
+}
+
+.btn--ghost {
+  border-color: transparent;
+  background: transparent;
+  color: var(--color-text-secondary);
+}
+.btn--ghost:hover:not(:disabled) {
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+}
+
+.btn--danger {
+  border-color: var(--color-error);
+  background: transparent;
+  color: var(--color-error);
+}
+.btn--danger:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--color-error) var(--btn-tint-hover-strength), transparent);
+}
+
+/* Filled destructive: reserved for the final, irreversible action (e.g. Delete notebook). */
+.btn--danger.btn--primary {
+  border-color: var(--color-error);
+  background: var(--color-error);
+  color: var(--color-text-inverse);
+}
+.btn--danger.btn--primary:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--color-error), black var(--btn-fill-hover-darken));
+  background: color-mix(in srgb, var(--color-error), black var(--btn-fill-hover-darken));
+}
+
+/* ── Sizes ── */
+
+.btn--sm {
+  min-block-size: var(--btn-height-sm);
+  padding-inline: var(--btn-padding-inline-sm);
+  font-size: var(--font-size-xs);
+}
+
+.btn--icon {
+  min-inline-size: var(--btn-height);
+  padding: 0;
+}
+.btn--icon.btn--sm {
+  min-inline-size: var(--btn-height-sm);
+}
+
+/* Fingers need the platform minimum regardless of the visual size chosen for desktop. */
+@media (pointer: coarse) {
+  .btn,
+  .btn--sm {
+    min-block-size: var(--touch-target-min);
+  }
+  .btn--icon,
+  .btn--icon.btn--sm {
+    min-inline-size: var(--touch-target-min);
+  }
+}
+
+/* ── Segmented control ──
+   One bordered strip of mutually exclusive options (mode switchers, view toggles). Put
+   role="tablist" or "radiogroup" on the container; the selected item is styled from
+   aria-selected, aria-checked or .is-active. */
+
+.segmented {
+  display: inline-flex;
+  flex: 0 0 auto;
+  max-inline-size: 100%;
+  border: var(--stroke-hairline) solid var(--color-border);
+  border-radius: var(--radius-sm);
+}
+
+.segmented__item {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-1);
+  min-block-size: var(--btn-height);
+  min-inline-size: var(--btn-height);
+  padding-inline: var(--sp-3);
+  background: transparent;
+  color: var(--color-text-secondary);
+  font-family: var(--font-sans);
+  font-size: var(--font-size-xs);
+  cursor: pointer;
+}
+.segmented__item + .segmented__item {
+  border-inline-start: var(--stroke-hairline) solid var(--color-border);
+}
+
+.segmented__item:hover:not(:disabled) {
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+}
+
+/* Inset so the ring isn't clipped by the neighbouring item or the strip's border. */
+.segmented__item:focus-visible {
+  outline: 2px solid var(--color-border-focus);
+  outline-offset: -2px;
+}
+
+.segmented__item[aria-selected='true'],
+.segmented__item[aria-checked='true'],
+.segmented__item.is-active {
+  background: var(--color-surface-raised);
+  color: var(--color-accent);
+}
+
+.segmented__item:disabled {
+  opacity: var(--btn-disabled-opacity);
+  cursor: default;
+}
+
+@media (pointer: coarse) {
+  .segmented__item {
+    min-block-size: var(--touch-target-min);
+    min-inline-size: var(--touch-target-min);
+  }
+}

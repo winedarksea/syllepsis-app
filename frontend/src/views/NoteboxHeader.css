@@ -9,7 +9,7 @@
   align-items: center;
   gap: var(--sp-2);
   min-block-size: 56px;
-  padding: var(--sp-1) var(--notebox-gutter);
+  padding: var(--sp-1) var(--list-gutter);
   border-bottom: 1px solid var(--color-border);
   background: var(--color-surface);
 }
@@ -132,7 +132,7 @@
   overflow: auto;
   overscroll-behavior: contain;
   padding: var(--sp-5);
-  border-radius: var(--sp-4);
+  border-radius: var(--radius-lg);
   background: var(--color-surface);
   color: var(--color-text);
   color-scheme: var(--color-scheme);
@@ -190,20 +190,15 @@
   accent-color: var(--color-accent);
 }
 
+/* Visuals come from .btn.btn--primary; height matches the sheet's other 48px controls. */
 .notebox-options-done {
   justify-self: end;
   min-block-size: var(--notebox-control-size);
-  padding-inline: var(--sp-5);
-  border-radius: var(--sp-6);
-  background: var(--color-accent-subtle);
-  color: var(--color-text);
-  font: inherit;
-  font-weight: 600;
 }
 
 @media (max-width: 640px) {
   .notebox-header {
-    padding: 0 max(0px, calc(var(--notebox-gutter) - var(--sp-2)));
+    padding: 0 max(0px, calc(var(--list-gutter) - var(--sp-2)));
     gap: var(--sp-1);
   }
 

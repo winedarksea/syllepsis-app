@@ -1,0 +1,90 @@
+/* Shared list-row primitive: flat rows on a surface, separated by hairlines, aligned to one
+   gutter so headers and rows line up. Markup:
+
+   <ul>
+     <li class="list-row">
+       <button class="list-row__body">           (or <a>; the whole row is the hit target)
+         <span class="list-row__title">…</span>
+         <span class="list-row__meta">…</span>
+         <span class="list-row__preview">…</span>
+       </button>
+     </li>
+   </ul>
+
+   Views keep only their own layout (heading rows, badges, trailing actions) in their CSS. */
+
+:root {
+  --list-gutter: var(--sp-4);
+  --list-row-min-height: 48px;
+  --list-row-separator-strength: 55%;
+  --list-row-preview-lines: 2;
+}
+
+/* Phones: a tighter gutter returns width to the text at 360px. */
+@media (max-width: 640px) {
+  :root {
+    --list-gutter: var(--sp-3);
+  }
+}
+
+.list-row + .list-row {
+  border-top: var(--stroke-hairline) solid
+    color-mix(in srgb, var(--color-border) var(--list-row-separator-strength), transparent);
+}
+
+.list-row__body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--sp-1);
+  inline-size: 100%;
+  min-block-size: var(--list-row-min-height);
+  padding: var(--sp-3) var(--list-gutter);
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.list-row__body:active {
+  background: var(--color-accent-subtle);
+}
+
+/* Inset: rows are edge-to-edge, so an outset ring would be clipped by the scroll container. */
+.list-row__body:focus-visible {
+  outline-offset: -2px;
+}
+
+/* Hover tint only where hover exists; on touch it would stick after a tap. */
+@media (hover: hover) {
+  .list-row__body:hover {
+    background: var(--color-surface-raised);
+  }
+}
+
+.list-row__title,
+.list-row__preview {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--list-row-preview-lines);
+  overflow: hidden;
+}
+
+.list-row__title {
+  min-inline-size: 0;
+  color: var(--color-heading);
+  font-size: var(--font-size-base);
+  font-weight: 600;
+  line-height: var(--line-height-tight);
+}
+
+.list-row__meta {
+  min-inline-size: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+}
+
+.list-row__preview {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-tight);
+}

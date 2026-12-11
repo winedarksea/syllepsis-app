@@ -58,17 +58,17 @@ export function NoteboxRow({
   ].filter(Boolean).join(' ');
 
   return (
-    <li className="uq-row">
+    <li className="list-row uq-row">
       <button
         type="button"
-        className="uq-card selectable"
+        className="list-row__body uq-card selectable"
         onClick={() => onOpen(note.id)}
         aria-labelledby={`${rowId}-title`}
         aria-describedby={descriptionIds || undefined}
       >
         <span className="uq-row-heading">
           <span className="uq-row-label">
-            <span className="uq-row-title" id={`${rowId}-title`}>{title}</span>
+            <span className="list-row__title uq-row-title" id={`${rowId}-title`}>{title}</span>
             {classification.starred && (
               <span className="uq-row-star" id={`${rowId}-starred`}>
                 <Icon name="star" size={16} fill title="Starred" />
@@ -80,10 +80,10 @@ export function NoteboxRow({
               </span>
             )}
           </span>
-          {dateLabel && <time className="uq-row-date" dateTime={date} id={`${rowId}-date`}>{dateLabel}</time>}
+          {dateLabel && <time className="list-row__meta uq-row-date" dateTime={date} id={`${rowId}-date`}>{dateLabel}</time>}
         </span>
         {hasStatus && (
-          <span className="uq-row-status" id={`${rowId}-status`}>
+          <span className="list-row__meta uq-row-status" id={`${rowId}-status`}>
             {archived && <span>Archived</span>}
             {privateNote && <span>Private</span>}
             <HiddenByCategoryBadge note={note} />
@@ -97,8 +97,8 @@ export function NoteboxRow({
             )}
           </span>
         )}
-        {preview && <span className="uq-row-preview" id={`${rowId}-preview`}>{preview}</span>}
-        {metadata && <span className="uq-row-metadata" id={`${rowId}-metadata`}>{metadata}</span>}
+        {preview && <span className="list-row__preview" id={`${rowId}-preview`}>{preview}</span>}
+        {metadata && <span className="list-row__meta uq-row-metadata" id={`${rowId}-metadata`}>{metadata}</span>}
       </button>
       {suggestion && !note.sorted && (
         <PlacementSuggestionLine noteId={note.id} suggestion={suggestion} onAccepted={onSuggestionAccepted} />

@@ -122,7 +122,7 @@ export function NoteboxOptionsDialog({
             </label>
           ))}
         </fieldset>
-        <button type="button" className="notebox-options-done" onClick={onDismiss}>Done</button>
+        <button type="button" className="btn btn--primary notebox-options-done" onClick={onDismiss}>Done</button>
       </div>
     </div>,
     document.body,

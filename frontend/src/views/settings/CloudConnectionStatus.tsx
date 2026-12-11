@@ -62,7 +62,7 @@ export function CloudConnectionStatus({
       {status?.needs_reconnect && !connectPhase && (
         <div className="sv-connection-feedback warning">
           <span>{displayName} no longer accepts this device's sign-in, so sync is paused.</span>
-          <button className="sv-btn" disabled={busy} onClick={onReconnect}>Reconnect</button>
+          <button className="btn" disabled={busy} onClick={onReconnect}>Reconnect</button>
         </div>
       )}
       {connectPhase && (

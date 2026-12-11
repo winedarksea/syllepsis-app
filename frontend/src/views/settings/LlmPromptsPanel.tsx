@@ -138,7 +138,7 @@ function LlmPromptEditor({ task, defaultPrompt, storedOverride, disabled, saving
       <div className="llm-prompt-actions">
         <button
           type="button"
-          className="sv-btn"
+          className="btn"
           disabled={disabled || (storedOverride === undefined && !dirty)}
           onClick={restoreDefault}
         >
@@ -146,7 +146,7 @@ function LlmPromptEditor({ task, defaultPrompt, storedOverride, disabled, saving
         </button>
         <button
           type="button"
-          className="sv-btn sv-btn-primary"
+          className="btn btn--primary"
           disabled={disabled || !dirty}
           onClick={() => { void onSave(task, draftIsDefault ? null : draft); }}
         >

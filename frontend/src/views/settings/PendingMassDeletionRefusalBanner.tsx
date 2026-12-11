@@ -22,7 +22,7 @@ export function PendingMassDeletionRefusalBanner({ refusal }: { refusal: MassDel
       <span>
         Sync paused: {deletionCount === 1 ? '1 deletion needs' : `${deletionCount} deletions need`} confirmation.
       </span>
-      <button className="sv-btn" onClick={review}>Review</button>
+      <button className="btn" onClick={review}>Review</button>
     </div>
   );
 }
