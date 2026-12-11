@@ -24,6 +24,7 @@ pub mod device_memory;
 pub mod download;
 pub mod execution_provider;
 pub mod manifest;
+pub mod session_tuning;
 pub mod status;
 pub mod verify;
 
@@ -38,8 +39,9 @@ use serde::{Deserialize, Serialize};
 
 pub use cache::ModelCache;
 pub use device_memory::{
-    check_model_fits_device_memory, device_meets_ram_requirement, local_model_availability,
-    total_physical_memory_mb, BuiltinModelDeviceFit, LocalModelAvailability, ONNX_RUNTIME_COMPILED,
+    available_physical_memory_mb, check_model_fits_device_memory, device_meets_ram_requirement,
+    device_memory_tier, local_model_availability, total_physical_memory_mb, BuiltinModelDeviceFit,
+    DeviceMemoryTier, LocalModelAvailability, ONNX_RUNTIME_COMPILED,
 };
 pub use download::{download_missing, file_url, plan_download, DownloadItem, ModelFetcher};
 pub use execution_provider::{
@@ -49,13 +51,14 @@ pub use manifest::{
     builtin, builtin_manifests, ModelFile, ModelKind, ModelManifest, PoolingStrategy, Quantization,
     BUNDLED_LLM_ID, EMBEDDINGGEMMA_ID,
 };
+pub use session_tuning::OnnxSessionTuning;
 pub use status::{
     inspect_model_cache, ModelCacheStatus, ModelFileCacheState, ModelFileCacheStatus,
 };
 pub use verify::{verify_manifest, FileIntegrity};
 
 #[cfg(feature = "onnx")]
-pub use http::HttpModelFetcher;
+pub use http::{DownloadControl, HttpModelFetcher, DOWNLOAD_PAUSED_MESSAGE_PREFIX};
 #[cfg(feature = "onnx")]
 pub use tokenizer::ModelTokenizer;
 

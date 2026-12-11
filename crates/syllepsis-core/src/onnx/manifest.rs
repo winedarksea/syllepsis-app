@@ -146,6 +146,11 @@ pub struct ModelManifest {
     pub max_context_tokens: usize,
     /// Approximate RAM needed to load and run; gates the optional larger models behind a check.
     pub min_ram_mb: u32,
+    /// Total RAM from which the model runs without the constrained-device limits (charging-only
+    /// background work, eager unload, declined heavy parts). `None`: no constrained tier, a
+    /// device either meets `min_ram_mb` and runs fully or does not run the model.
+    #[serde(default)]
+    pub full_tier_min_ram_mb: Option<u32>,
     /// Compatible accelerated execution providers, best first; intersected with what the host
     /// offers in [`select_execution_provider`](super::execution_provider::select_execution_provider).
     /// Empty delegates to platform defaults. CPU remains the universal fallback.
@@ -223,12 +228,34 @@ impl ModelManifest {
             .find(|f| f.role == FileRole::VisionEncoder)
     }
 
+    /// The files a device that never embeds images needs: every file but the vision encoder
+    /// graph and its external data. Same id, so it shares the full manifest's cache directory;
+    /// a later full download adds only the encoder.
+    pub fn without_vision_encoder_files(&self) -> ModelManifest {
+        let encoder_data_name = self
+            .vision_encoder_file()
+            .map(|encoder| external_data_file_name(encoder.file_name()));
+        let mut text_only = self.clone();
+        text_only.files.retain(|file| {
+            file.role != FileRole::VisionEncoder
+                && !(file.role == FileRole::WeightsData
+                    && Some(file.file_name()) == encoder_data_name.as_deref())
+        });
+        text_only
+    }
+
     /// `processor_config.json` (`FileRole::ProcessorConfig`).
     pub fn processor_config_file(&self) -> Option<&ModelFile> {
         self.files
             .iter()
             .find(|f| f.role == FileRole::ProcessorConfig)
     }
+}
+
+/// The external-data file ORT loads beside `graph_file_name`: the Hugging Face ONNX exports name
+/// it after the graph with a `_data` suffix (`model.onnx` → `model.onnx_data`).
+fn external_data_file_name(graph_file_name: &str) -> String {
+    format!("{graph_file_name}_data")
 }
 
 /// All models the app ships knowledge of. Downloaded lazily on first use; nothing here implies
@@ -267,6 +294,27 @@ pub const LEGACY_EMBEDDING_MODEL_IDS: &[&str] =
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn text_only_manifest_drops_exactly_the_vision_encoder_and_its_data() {
+        let full = builtin(EMBEDDINGGEMMA_ID).unwrap();
+        let text_only = full.without_vision_encoder_files();
+        let names: Vec<&str> = text_only
+            .files
+            .iter()
+            .map(|file| file.file_name())
+            .collect();
+        assert!(!names.contains(&"vision_encoder_quantized.onnx"));
+        assert!(!names.contains(&"vision_encoder_quantized.onnx_data"));
+        assert!(names.contains(&"model_quantized.onnx"));
+        assert!(names.contains(&"model_quantized.onnx_data"));
+        assert!(names.contains(&"tokenizer.json"));
+        assert_eq!(text_only.files.len(), full.files.len() - 2);
+        assert_eq!(text_only.id, full.id);
+        // A text-only model has nothing to drop.
+        let llm = builtin(BUNDLED_LLM_ID).unwrap();
+        assert_eq!(llm.without_vision_encoder_files(), llm);
+    }
 
     #[test]
     fn registry_has_one_embedder_and_one_llm() {

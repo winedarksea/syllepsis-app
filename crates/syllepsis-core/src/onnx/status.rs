@@ -158,6 +158,7 @@ mod tests {
             hidden_size: 3,
             max_context_tokens: 8,
             min_ram_mb: 1,
+            full_tier_min_ram_mb: None,
             preferred_execution_providers: vec![ExecutionProvider::Cpu],
             pooling: None,
             query_instruction: None,

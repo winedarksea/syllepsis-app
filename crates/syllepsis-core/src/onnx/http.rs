@@ -7,7 +7,7 @@
 //! serves LFS weights from a CDN via 302) are followed by reqwest's default policy.
 
 use std::fs::OpenOptions;
-use std::io::Write;
+use std::io::{Read, Write};
 use std::time::Duration;
 
 use crate::error::{CoreError, CoreResult};
@@ -15,10 +15,33 @@ use crate::onnx::download::{DownloadItem, ModelFetcher};
 
 const MAX_DOWNLOAD_ATTEMPTS: usize = 5;
 const INITIAL_RETRY_DELAY: Duration = Duration::from_secs(1);
+/// Bytes streamed between checks of [`DownloadControl::keep_going`] and progress reports.
+const STREAM_CHUNK_BYTES: usize = 256 * 1024;
+/// Prefix of the error a paused download returns, so callers can tell a pause from a failure.
+pub const DOWNLOAD_PAUSED_MESSAGE_PREFIX: &str = "model download paused";
+
+/// Called with a file and the bytes of it on disk so far.
+pub type DownloadProgressCallback = Box<dyn Fn(&DownloadItem, u64) + Send + Sync>;
+
+/// Lets a caller pause a download between chunks (a phone unplugged or left Wi-Fi) and follow its
+/// progress. A paused file keeps its `.part` bytes and resumes with a Range request next time.
+pub struct DownloadControl {
+    /// Checked between chunks; `false` pauses.
+    pub keep_going: Box<dyn Fn() -> bool + Send + Sync>,
+    /// Bytes of `item` on disk so far, after each chunk.
+    pub on_progress: DownloadProgressCallback,
+}
 
 /// Downloads model files over HTTPS with a blocking client.
 pub struct HttpModelFetcher {
     client: reqwest::blocking::Client,
+    control: Option<DownloadControl>,
+}
+
+/// Why one attempt stopped short.
+enum AttemptError {
+    Paused,
+    Failed(String),
 }
 
 impl HttpModelFetcher {
@@ -30,7 +53,29 @@ impl HttpModelFetcher {
             .connect_timeout(std::time::Duration::from_secs(30))
             .build()
             .map_err(|e| CoreError::Model(format!("http client init failed: {e}")))?;
-        Ok(HttpModelFetcher { client })
+        Ok(HttpModelFetcher {
+            client,
+            control: None,
+        })
+    }
+
+    /// A fetcher that can be paused and reports progress (see [`DownloadControl`]).
+    pub fn with_control(control: DownloadControl) -> CoreResult<HttpModelFetcher> {
+        let mut fetcher = Self::new()?;
+        fetcher.control = Some(control);
+        Ok(fetcher)
+    }
+
+    fn should_keep_going(&self) -> bool {
+        self.control
+            .as_ref()
+            .is_none_or(|control| (control.keep_going)())
+    }
+
+    fn report_progress(&self, item: &DownloadItem, bytes_on_disk: u64) {
+        if let Some(control) = &self.control {
+            (control.on_progress)(item, bytes_on_disk);
+        }
     }
 }
 
@@ -49,7 +94,14 @@ impl ModelFetcher for HttpModelFetcher {
                 break;
             }
 
+            if !self.should_keep_going() {
+                return Err(paused_error(item, existing_bytes));
+            }
             match self.download_attempt(item, &part, existing_bytes) {
+                Err(AttemptError::Paused) => {
+                    let kept_bytes = part.metadata().map(|metadata| metadata.len()).unwrap_or(0);
+                    return Err(paused_error(item, kept_bytes));
+                }
                 Ok(()) => {
                     let downloaded_bytes =
                         part.metadata().map(|metadata| metadata.len()).unwrap_or(0);
@@ -64,7 +116,7 @@ impl ModelFetcher for HttpModelFetcher {
                         item.size_bytes.unwrap()
                     ));
                 }
-                Err(error) => last_error = Some(error),
+                Err(AttemptError::Failed(error)) => last_error = Some(error),
             }
 
             if attempt < MAX_DOWNLOAD_ATTEMPTS {
@@ -101,16 +153,17 @@ impl HttpModelFetcher {
         item: &DownloadItem,
         part: &std::path::Path,
         existing_bytes: u64,
-    ) -> Result<(), String> {
+    ) -> Result<(), AttemptError> {
+        let failed = AttemptError::Failed;
         let mut request = self.client.get(&item.url);
         if existing_bytes > 0 {
             request = request.header(reqwest::header::RANGE, format!("bytes={existing_bytes}-"));
         }
         let mut response = request
             .send()
-            .map_err(|error| format!("GET failed: {error}"))?
+            .map_err(|error| failed(format!("GET failed: {error}")))?
             .error_for_status()
-            .map_err(|error| format!("GET returned error: {error}"))?;
+            .map_err(|error| failed(format!("GET returned error: {error}")))?;
 
         let server_honored_range =
             existing_bytes > 0 && response.status() == reqwest::StatusCode::PARTIAL_CONTENT;
@@ -120,13 +173,41 @@ impl HttpModelFetcher {
             .append(server_honored_range)
             .truncate(!server_honored_range)
             .open(part)
-            .map_err(|error| format!("open {}: {error}", part.display()))?;
+            .map_err(|error| failed(format!("open {}: {error}", part.display())))?;
 
-        std::io::copy(&mut response, &mut file)
-            .map_err(|error| format!("stream response into {}: {error}", part.display()))?;
+        let mut bytes_on_disk = if server_honored_range {
+            existing_bytes
+        } else {
+            0
+        };
+        let mut buffer = vec![0_u8; STREAM_CHUNK_BYTES];
+        loop {
+            let read = response.read(&mut buffer).map_err(|error| {
+                failed(format!("stream response into {}: {error}", part.display()))
+            })?;
+            if read == 0 {
+                break;
+            }
+            file.write_all(&buffer[..read])
+                .map_err(|error| failed(format!("write {}: {error}", part.display())))?;
+            bytes_on_disk += read as u64;
+            self.report_progress(item, bytes_on_disk);
+            if !self.should_keep_going() {
+                file.flush()
+                    .map_err(|error| failed(format!("flush {}: {error}", part.display())))?;
+                return Err(AttemptError::Paused);
+            }
+        }
         file.flush()
-            .map_err(|error| format!("flush {}: {error}", part.display()))
+            .map_err(|error| failed(format!("flush {}: {error}", part.display())))
     }
+}
+
+fn paused_error(item: &DownloadItem, kept_bytes: u64) -> CoreError {
+    CoreError::Model(format!(
+        "{DOWNLOAD_PAUSED_MESSAGE_PREFIX}: {} ({kept_bytes} bytes kept for resume)",
+        item.url
+    ))
 }
 
 fn remove_oversized_partial_file(

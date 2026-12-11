@@ -37,6 +37,19 @@ pub fn total_physical_memory_mb() -> Option<u64> {
     })
 }
 
+/// Memory the OS could hand out now (free plus reclaimable cache), in MiB; `None` when not
+/// reported. Read fresh on every call, unlike the total: it is the input to a just-in-time
+/// "is there room to load the model" check.
+pub fn available_physical_memory_mb() -> Option<u64> {
+    use sysinfo::{MemoryRefreshKind, System};
+    let mut system = System::new();
+    system.refresh_memory_specifics(MemoryRefreshKind::nothing().with_ram());
+    match system.available_memory() {
+        0 => None,
+        available_bytes => Some(available_bytes / BYTES_PER_MEBIBYTE),
+    }
+}
+
 /// True when a device with `device_total_mb` can hold a model needing `min_ram_mb`. Unknown RAM
 /// counts as fitting; see [`check_model_fits_device_memory`] for why.
 pub fn device_meets_ram_requirement(min_ram_mb: u32, device_total_mb: Option<u64>) -> bool {
@@ -71,6 +84,39 @@ pub fn check_model_fits_device_memory(
     })
 }
 
+/// How a device's total RAM relates to a model's two floors.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
+pub enum DeviceMemoryTier {
+    /// Below [`ModelManifest::min_ram_mb`]: the model is never fetched or loaded.
+    Unsupported,
+    /// Between the floors: the model runs under the constrained runtime profile.
+    Constrained,
+    /// At or above [`ModelManifest::full_tier_min_ram_mb`] (or the model has no constrained tier).
+    Full,
+}
+
+/// The tier of a device with `device_total_mb` for `manifest`. Unknown RAM is `Full`, failing
+/// open for the reason given on [`check_model_fits_device_memory`].
+pub fn device_memory_tier(
+    manifest: &ModelManifest,
+    device_total_mb: Option<u64>,
+) -> DeviceMemoryTier {
+    let Some(device_mb) = device_total_mb else {
+        return DeviceMemoryTier::Full;
+    };
+    if device_mb < u64::from(manifest.min_ram_mb) {
+        return DeviceMemoryTier::Unsupported;
+    }
+    match manifest.full_tier_min_ram_mb {
+        Some(full_tier_floor) if device_mb < u64::from(full_tier_floor) => {
+            DeviceMemoryTier::Constrained
+        }
+        _ => DeviceMemoryTier::Full,
+    }
+}
+
 /// One built-in model's fit on this device, for the Settings and Local AI status views.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
@@ -81,6 +127,7 @@ pub struct BuiltinModelDeviceFit {
     pub min_ram_mb: u32,
     /// False only when the device's RAM is known and below `min_ram_mb`.
     pub meets_ram_requirement: bool,
+    pub memory_tier: DeviceMemoryTier,
 }
 
 /// What the UI needs to say why a local model is unavailable: "not included in this build"
@@ -103,6 +150,7 @@ pub fn local_model_availability(device_total_mb: Option<u64>) -> LocalModelAvail
                 manifest.min_ram_mb,
                 device_total_mb,
             ),
+            memory_tier: device_memory_tier(&manifest, device_total_mb),
             model_id: manifest.id,
             display_name: manifest.display_name,
             kind: manifest.kind,
@@ -180,6 +228,43 @@ mod tests {
     }
 
     #[test]
+    fn embedder_tiers_follow_its_two_floors() {
+        let embedder = builtin(EMBEDDINGGEMMA_ID).unwrap();
+        let tier = |mb| device_memory_tier(&embedder, Some(mb));
+        assert_eq!(tier(2_559), DeviceMemoryTier::Unsupported);
+        assert_eq!(tier(2_560), DeviceMemoryTier::Constrained);
+        // A phone sold as 4 GB reports about 3.7 GB.
+        assert_eq!(tier(3_700), DeviceMemoryTier::Constrained);
+        assert_eq!(tier(5_119), DeviceMemoryTier::Constrained);
+        assert_eq!(tier(5_120), DeviceMemoryTier::Full);
+        assert_eq!(device_memory_tier(&embedder, None), DeviceMemoryTier::Full);
+    }
+
+    #[test]
+    fn a_model_without_a_constrained_tier_is_full_or_unsupported() {
+        let llm = builtin(BUNDLED_LLM_ID).unwrap();
+        assert_eq!(
+            device_memory_tier(&llm, Some(5_119)),
+            DeviceMemoryTier::Unsupported
+        );
+        assert_eq!(
+            device_memory_tier(&llm, Some(5_120)),
+            DeviceMemoryTier::Full
+        );
+    }
+
+    #[test]
+    fn availability_reports_the_tier() {
+        let availability = local_model_availability(Some(3_700));
+        let embedder = availability
+            .models
+            .iter()
+            .find(|model| model.model_id == EMBEDDINGGEMMA_ID)
+            .unwrap();
+        assert_eq!(embedder.memory_tier, DeviceMemoryTier::Constrained);
+    }
+
+    #[test]
     fn availability_keeps_the_llm_on_a_6gb_phone() {
         // A phone sold as 6 GB reports about 5.5 GB.
         let availability = local_model_availability(Some(5_500));
@@ -187,6 +272,13 @@ mod tests {
             .models
             .iter()
             .all(|model| model.meets_ram_requirement));
+    }
+
+    #[test]
+    fn this_machine_reports_available_memory_below_its_total() {
+        let available = available_physical_memory_mb().expect("available memory is reported");
+        assert!(available > 0);
+        assert!(available <= total_physical_memory_mb().unwrap());
     }
 
     #[test]

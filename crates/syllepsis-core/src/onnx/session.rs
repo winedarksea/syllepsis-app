@@ -21,6 +21,7 @@ use crate::onnx::execution_provider::{
     select_execution_provider, ExecutionProvider, ExecutionProviderChoice, Platform,
 };
 use crate::onnx::manifest::ModelManifest;
+use crate::onnx::session_tuning::OnnxSessionTuning;
 use crate::onnx::RuntimeDiagnostics;
 
 /// A loaded model session plus the diagnostics describing how it runs.
@@ -30,8 +31,18 @@ pub struct ModelSession {
 }
 
 impl ModelSession {
-    /// Load the model's weights file and place it on the chosen execution provider.
+    /// Load the model's weights file with ORT's default session options.
     pub fn load(weights_path: &Path, manifest: &ModelManifest) -> CoreResult<ModelSession> {
+        Self::load_tuned(weights_path, manifest, &OnnxSessionTuning::default())
+    }
+
+    /// Load the model's weights file, place it on the chosen execution provider, and apply the
+    /// device's session tuning (threads, CPU arena, memory pattern).
+    pub fn load_tuned(
+        weights_path: &Path,
+        manifest: &ModelManifest,
+        tuning: &OnnxSessionTuning,
+    ) -> CoreResult<ModelSession> {
         let available = available_providers();
         let choice = select_execution_provider(
             &manifest.preferred_execution_providers,
@@ -39,12 +50,18 @@ impl ModelSession {
             Platform::host(),
         );
         log_execution_provider_choice(manifest, weights_path, &available, &choice);
+        tracing::info!(model = %manifest.id, tuning = %tuning.label(), "onnx: session tuning");
         let mut builder = Session::builder()
             .map_err(map_ort_err)?
-            .with_execution_providers(dispatches(&choice))
+            .with_execution_providers(dispatches(&choice, tuning))
             .map_err(map_ort_err)?
             .with_optimization_level(GraphOptimizationLevel::Level3)
+            .map_err(map_ort_err)?
+            .with_memory_pattern(tuning.memory_pattern_enabled)
             .map_err(map_ort_err)?;
+        if let Some(threads) = tuning.intra_op_threads {
+            builder = builder.with_intra_threads(threads).map_err(map_ort_err)?;
+        }
         let session = builder
             .commit_from_file(weights_path)
             .map_err(map_ort_err)?;
@@ -80,7 +97,10 @@ fn available_providers() -> Vec<ExecutionProvider> {
 }
 
 /// The ort dispatch list for a choice: the accelerated provider first (if any), CPU always last.
-fn dispatches(choice: &ExecutionProviderChoice) -> Vec<ExecutionProviderDispatch> {
+fn dispatches(
+    choice: &ExecutionProviderChoice,
+    tuning: &OnnxSessionTuning,
+) -> Vec<ExecutionProviderDispatch> {
     let mut list = Vec::new();
     match choice.provider {
         ExecutionProvider::CoreMl => list.push(coreml_dispatch()),
@@ -88,7 +108,11 @@ fn dispatches(choice: &ExecutionProviderChoice) -> Vec<ExecutionProviderDispatch
         ExecutionProvider::DirectMl => list.push(ep::DirectML::default().build()),
         ExecutionProvider::Cpu => {}
     }
-    list.push(ep::CPU::default().build());
+    list.push(
+        ep::CPU::default()
+            .with_arena_allocator(tuning.cpu_arena_enabled)
+            .build(),
+    );
     list
 }
 

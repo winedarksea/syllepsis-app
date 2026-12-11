@@ -15,6 +15,10 @@ use crate::onnx::manifest::{
 /// Kept below what a phone sold as 4 GB reports (about 3.7 GB after the firmware's carve-out) so
 /// such phones keep the embedder once a phone runtime ships one.
 const EMBEDDINGGEMMA_2_MIN_RAM_MB: u32 = 2_560;
+/// Below this EmbeddingGemma 2 runs in the constrained tier: a phone sold as 4 GB (~3.7 GB
+/// reported) holds the model only beside a trimmed app, so it embeds while charging and unloads
+/// eagerly. Matches the LLM floor: a device that can hold the LLM holds the embedder freely.
+const EMBEDDINGGEMMA_2_FULL_TIER_MIN_RAM_MB: u32 = 5_120;
 /// RAM floor for Gemma 4 E2B. Total device RAM, not free RAM, so the floor has to leave room for
 /// the OS and the app beside the model's ~3 GB working set. A 4 GB phone (~3.7 GB reported) would
 /// pass a bare 3 GB floor and then thrash or be killed; 5 GB gates those phones out while 6 GB
@@ -86,6 +90,7 @@ pub(super) fn embeddinggemma_2() -> ModelManifest {
         hidden_size: 768,
         max_context_tokens: 8_192,
         min_ram_mb: EMBEDDINGGEMMA_2_MIN_RAM_MB,
+        full_tier_min_ram_mb: Some(EMBEDDINGGEMMA_2_FULL_TIER_MIN_RAM_MB),
         // Never CoreML: its EP rejects the text graph's zero-row media inputs (every text pass
         // sends `video_features`/`audio_features` with no rows), and the spike measured the
         // vision encoder slower on CoreML than CPU (5.4 s vs 3.3 s at 140 tokens).
@@ -175,6 +180,7 @@ pub(super) fn gemma_4_e2b() -> ModelManifest {
         hidden_size: 1536,
         max_context_tokens: 8_192,
         min_ram_mb: GEMMA_4_E2B_MIN_RAM_MB,
+        full_tier_min_ram_mb: None,
         preferred_execution_providers: vec![
             ExecutionProvider::CoreMl,
             ExecutionProvider::Cuda,
