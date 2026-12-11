@@ -104,7 +104,7 @@ export function BookPicker() {
     <div className="picker-root">
       <div className="picker-card">
         <button
-          className="picker-settings-btn"
+          className="btn btn--ghost btn--icon picker-settings-btn"
           onClick={() => setShowSettings(true)}
           title="Settings"
           aria-label="Settings"
@@ -125,7 +125,7 @@ export function BookPicker() {
           ) : listingError ? (
             <div className="picker-empty">
               <p role="alert">Could not load books. {listingError}</p>
-              <button type="button" className="picker-btn picker-btn-secondary picker-retry" onClick={reloadTrackedBooks}>
+              <button type="button" className="btn picker-btn picker-retry" onClick={reloadTrackedBooks}>
                 Retry
               </button>
             </div>
@@ -155,7 +155,7 @@ export function BookPicker() {
                   {book.status && <span className="tracked-book-status">{book.status}</span>}
                 </button>
                 {!book.available && (
-                  <button className="tracked-book-forget" onClick={() => handleForget(book.path)} disabled={isOpeningBook}>
+                  <button className="btn btn--sm tracked-book-forget" onClick={() => handleForget(book.path)} disabled={isOpeningBook}>
                     Forget
                   </button>
                 )}
@@ -165,18 +165,18 @@ export function BookPicker() {
         </div>
 
         <div className="picker-actions">
-          <button className="picker-btn picker-btn-primary" onClick={() => setMode('create')} disabled={isOpeningBook}>
+          <button className="btn btn--primary picker-btn" onClick={() => setMode('create')} disabled={isOpeningBook}>
             Create New Book
           </button>
-          <button className="picker-btn picker-btn-secondary" onClick={() => setMode('import')} disabled={isOpeningBook}>
+          <button className="btn picker-btn" onClick={() => setMode('import')} disabled={isOpeningBook}>
             Import Book
           </button>
           {platformBooksFolder === null && (
-            <button className="picker-btn picker-btn-secondary" onClick={handleAddExisting} disabled={isOpeningBook}>
+            <button className="btn picker-btn" onClick={handleAddExisting} disabled={isOpeningBook}>
               Add Existing Book...
             </button>
           )}
-          <button className="picker-btn picker-btn-secondary" onClick={() => setMode('cloud')} disabled={isOpeningBook}>
+          <button className="btn picker-btn" onClick={() => setMode('cloud')} disabled={isOpeningBook}>
             Load from Cloud
           </button>
         </div>

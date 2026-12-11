@@ -15,6 +15,7 @@ export function CloudReconnectNoticeBanner() {
           </div>
           <button
             type="button"
+            className="btn btn--sm"
             onClick={() => {
               dismissReconnectNotice(notice.provider);
               setView('settings');
@@ -22,7 +23,7 @@ export function CloudReconnectNoticeBanner() {
           >
             Open Settings
           </button>
-          <button type="button" onClick={() => dismissReconnectNotice(notice.provider)}>Dismiss</button>
+          <button type="button" className="btn btn--sm" onClick={() => dismissReconnectNotice(notice.provider)}>Dismiss</button>
         </div>
       ))}
     </>

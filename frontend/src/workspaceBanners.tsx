@@ -32,7 +32,7 @@ export function NoteLoadIssuesBanner() {
           </ul>
         </details>
       </div>
-      <button type="button" onClick={() => setDismissed(true)}>Dismiss</button>
+      <button type="button" className="btn btn--sm" onClick={() => setDismissed(true)}>Dismiss</button>
     </div>
   );
 }
@@ -42,7 +42,7 @@ export function DismissibleErrorBanner({ message, onDismiss }: { message: string
   return (
     <div className="note-load-issues-banner" role="alert">
       <div className="note-load-issues-banner-text">{message}</div>
-      <button type="button" onClick={onDismiss}>Dismiss</button>
+      <button type="button" className="btn btn--sm" onClick={onDismiss}>Dismiss</button>
     </div>
   );
 }

@@ -90,10 +90,10 @@ export function CreateBookWizard({ onCancel, onCreated, onError }: BookWizardPro
           onError={onError}
         />
         <div className="wizard-actions">
-          <button type="button" className="picker-btn picker-btn-secondary" onClick={closeUnlessEdited}>
+          <button type="button" className="btn picker-btn" onClick={closeUnlessEdited}>
             Cancel
           </button>
-          <button type="submit" className="picker-btn picker-btn-primary" disabled={busy || !name.trim() || !parentPath}>
+          <button type="submit" className="btn btn--primary picker-btn" disabled={busy || !name.trim() || !parentPath}>
             Create Book
           </button>
         </div>
@@ -162,7 +162,7 @@ export function ImportBookWizard({ onCancel, onCreated, onError }: BookWizardPro
           <span>Pack file</span>
           <div className="path-picker">
             <input value={packPath} readOnly placeholder="Choose a .synpack.json file" />
-            <button type="button" className="picker-btn picker-btn-secondary" onClick={choosePack}>
+            <button type="button" className="btn picker-btn" onClick={choosePack}>
               Choose...
             </button>
           </div>
@@ -178,10 +178,10 @@ export function ImportBookWizard({ onCancel, onCreated, onError }: BookWizardPro
           onError={onError}
         />
         <div className="wizard-actions">
-          <button type="button" className="picker-btn picker-btn-secondary" onClick={closeUnlessEdited}>
+          <button type="button" className="btn picker-btn" onClick={closeUnlessEdited}>
             Cancel
           </button>
-          <button type="submit" className="picker-btn picker-btn-primary" disabled={busy || !packPath || !parentPath || !bookName.trim()}>
+          <button type="submit" className="btn btn--primary picker-btn" disabled={busy || !packPath || !parentPath || !bookName.trim()}>
             Import Book
           </button>
         </div>

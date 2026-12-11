@@ -25,15 +25,7 @@
   position: absolute;
   top: var(--sp-4);
   right: var(--sp-4);
-  display: grid;
-  place-items: center;
-  width: 36px;
-  height: 36px;
-  border-radius: var(--radius-md);
-  color: var(--color-text-secondary);
-  cursor: pointer;
 }
-.picker-settings-btn:hover { color: var(--color-accent); background: var(--color-surface-raised); }
 
 .picker-logo {
   width: 36px;
@@ -168,15 +160,6 @@
 .tracked-book-forget {
   align-self: center;
   margin-right: var(--sp-3);
-  padding: var(--sp-2) var(--sp-3);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  color: var(--color-text);
-  background: var(--color-surface);
-}
-
-.tracked-book-forget:hover {
-  background: var(--color-surface-raised);
 }
 
 .picker-actions {
@@ -186,36 +169,9 @@
   width: 100%;
 }
 
+/* Launch-screen and wizard actions fill their grid cell; look and states come from .btn. */
 .picker-btn {
   width: 100%;
-  padding: var(--sp-3) var(--sp-4);
-  border-radius: var(--radius-md);
-  font-size: var(--font-size-base);
-  font-weight: 500;
-  transition: background var(--transition-base);
-  border: 1px solid transparent;
-}
-
-.picker-btn-primary {
-  background: var(--color-accent);
-  color: var(--color-text-inverse);
-}
-.picker-btn:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-
-.picker-btn-primary:hover {
-  background: var(--color-accent-hover);
-}
-
-.picker-btn-secondary {
-  background: transparent;
-  color: var(--color-text);
-  border-color: var(--color-border);
-}
-.picker-btn-secondary:hover {
-  background: var(--color-surface-raised);
 }
 
 /* Wizard panels (bookWizards WizardShell) take their panel, title and backdrop from components/Dialog. */
@@ -377,17 +333,8 @@
   overflow-y: auto;
 }
 
-.note-load-issues-banner button {
+.note-load-issues-banner .btn {
   flex-shrink: 0;
-  padding: var(--sp-1) var(--sp-3);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-  color: var(--color-accent);
-  background: var(--color-surface);
-}
-
-.note-load-issues-banner button:hover {
-  border-color: var(--color-accent);
 }
 
 .workspace-notice-banner {
@@ -404,13 +351,8 @@
   border-radius: var(--radius-md);
 }
 
-.workspace-notice-banner button {
+.workspace-notice-banner .btn {
   flex-shrink: 0;
-  padding: var(--sp-1) var(--sp-3);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-  color: var(--color-accent);
-  background: var(--color-surface);
 }
 
 .mobile-sidebar-toggle,
@@ -748,10 +690,7 @@
 
 /* Touch targets: ensure minimum 44×44 px tap area on touch devices */
 @media (pointer: coarse) {
-  .sidebar-item,
-  .picker-btn,
-  .sc-new-btn,
-  .stats-refresh-btn {
+  .sidebar-item {
     min-height: 44px;
   }
 
