@@ -21,6 +21,7 @@ use crate::error::{CoreError, CoreResult};
 use crate::id::NoteId;
 use crate::markdown::frontmatter;
 use crate::model::{Category, Note, World};
+use crate::parallel::parallel_map;
 use crate::spatial::LocationLookup;
 use crate::storage::atomic::write_atomic;
 use crate::storage::layout;
@@ -127,9 +128,12 @@ impl FsNoteStore {
             unfollowed_folder_issues: mut issues,
         } = self.scan_note_files()?;
 
+        // Only the per-file read + YAML parse runs in parallel. Grouping stays serial in walk
+        // order: a duplicated id reports the first copy's id, and issues keep their order.
+        let frontmatter_ids = parallel_map(&files, |path| read_frontmatter_id(path));
         let mut files_by_ulid: HashMap<String, DuplicatedNoteFiles> = HashMap::new();
-        for path in files {
-            match read_frontmatter_id(&path) {
+        for (path, frontmatter_id) in files.into_iter().zip(frontmatter_ids) {
+            match frontmatter_id {
                 Ok(Some(id)) => {
                     files_by_ulid
                         .entry(id.ulid().to_string())
@@ -213,7 +217,7 @@ use skipped_files::{
 
 #[path = "store_scan.rs"]
 mod scan;
-use scan::{read_frontmatter_id, NoteFileScan};
+use scan::{read_frontmatter_id, read_indexed_note, IndexedNoteRead, NoteFileScan};
 
 #[path = "store_frontmatter_files.rs"]
 mod frontmatter_files;
@@ -307,27 +311,25 @@ impl NoteStore for FsNoteStore {
             .iter()
             .map(|(ulid, entry)| (ulid.clone(), entry.path.clone()))
             .collect();
+        // Read + parse in parallel with no lock held; results are then applied serially in
+        // snapshot order, so the first I/O error wins and issue order is unchanged.
+        let reads = parallel_map(&indexed_paths, |(_, path)| read_indexed_note(path));
         let mut notes = Vec::with_capacity(indexed_paths.len());
         let mut missing_ulids = Vec::new();
         let mut parse_issues = Vec::new();
-        for (ulid, path) in indexed_paths {
-            let content = match fs::read_to_string(&path) {
-                Ok(content) => content,
-                Err(error) if error.kind() == ErrorKind::NotFound => {
-                    missing_ulids.push(ulid);
-                    continue;
-                }
-                Err(error) => return Err(error.into()),
-            };
-            // A corrupt note (bad frontmatter, bad enum/date field, etc) must never take the
-            // whole book down: report it and leave the file untouched, don't propagate `?`.
-            match frontmatter::parse_note(&content) {
-                Ok(note) => notes.push(note),
-                Err(error) => parse_issues.push(NoteLoadIssue {
+        for ((ulid, path), read) in indexed_paths.into_iter().zip(reads) {
+            match read {
+                IndexedNoteRead::Parsed(note) => notes.push(note),
+                IndexedNoteRead::FileMissing => missing_ulids.push(ulid),
+                // A corrupt note (bad frontmatter, bad enum/date field, etc) must never take the
+                // whole book down: report it and leave the file untouched, don't propagate `?`.
+                IndexedNoteRead::ParseFailed(error) => parse_issues.push(NoteLoadIssue {
                     path: self.relative_path(&path),
                     ulid: Some(ulid),
                     error: error.to_string(),
                 }),
+                // Returns before the index prune and parse-issue swap below, as before.
+                IndexedNoteRead::ReadFailed(error) => return Err(error.into()),
             }
         }
         if !missing_ulids.is_empty() {
@@ -489,3 +491,7 @@ mod tests_skipped_files;
 #[cfg(test)]
 #[path = "store_tests_scan_freshness.rs"]
 mod tests_scan_freshness;
+
+#[cfg(test)]
+#[path = "store_tests_parallel_scan.rs"]
+mod tests_parallel_scan;

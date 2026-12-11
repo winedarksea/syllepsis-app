@@ -19,10 +19,10 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
+use crate::parallel::parallel_map;
 use crate::search::overlap::{score_pair, OverlapDirection, PairScore};
 use crate::search::overlap_context::OverlapContext;
 use crate::search::overlap_lsh::lsh_partners_by_note;
-use crate::search::parallel::parallel_map;
 
 /// Which note of a pair holds the other. `a`/`b` are ordered by note ulid.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -112,7 +112,7 @@ fn scan_rows(
     partners_of: impl Fn(usize) -> Vec<usize> + Sync,
 ) -> Vec<OverlapPair> {
     let row_set: HashSet<usize> = rows.iter().copied().collect();
-    parallel_map(rows, |row| {
+    parallel_map(rows, |&row| {
         let mut partners = partners_of(row);
         partners.sort_unstable();
         partners.dedup();

@@ -21,6 +21,7 @@
 //! - [`pack`] — portable, versioned knowledge packs that import into an existing book.
 //! - [`publish`] — read-only static-site export and the private-content git exclusion.
 //! - [`text`] — the single tokenizer shared by embeddings and search.
+//! - [`parallel`] — order-preserving per-item work across cores (scoped threads, no pool).
 
 pub mod app;
 pub mod config;
@@ -35,6 +36,7 @@ pub mod markdown;
 pub mod model;
 pub mod onnx;
 pub mod pack;
+pub mod parallel;
 pub mod pinlock;
 pub mod plugin;
 pub mod publish;

@@ -12,8 +12,8 @@
 
 use std::collections::HashMap;
 
+use crate::parallel::parallel_map;
 use crate::search::overlap_context::OverlapContext;
-use crate::search::parallel::parallel_map;
 
 /// Fixed seed: signatures must not change between runs, or the scan's candidates would.
 const HYPERPLANE_SEED: u64 = 0x5eed_0f1a_7e5c_a9e1;
@@ -28,7 +28,7 @@ pub fn lsh_partners_by_note(context: &OverlapContext) -> Vec<Vec<usize>> {
     let hyperplanes = hyperplane_signs(bands * bits_per_band * dimensions);
     let note_indices: Vec<usize> = (0..context.passages.len()).collect();
 
-    let keys_by_note: Vec<Vec<u64>> = parallel_map(&note_indices, |note| {
+    let keys_by_note: Vec<Vec<u64>> = parallel_map(&note_indices, |&note| {
         let mut keys: Vec<u64> = context.passages[note]
             .iter()
             .flat_map(|passage| {
@@ -64,7 +64,7 @@ pub fn lsh_partners_by_note(context: &OverlapContext) -> Vec<Vec<usize>> {
             }
         }
     }
-    parallel_map(&note_indices, |note| {
+    parallel_map(&note_indices, |&note| {
         let mut partners = colliding[note].clone();
         partners.sort_unstable();
         partners.dedup();

@@ -1,5 +1,6 @@
 //! The note-file walk behind [`FsNoteStore::refresh`]: which files are notes, and how symlinked
-//! folders are handled.
+//! folders are handled. Also the per-file reads of the two whole-book scans (`refresh`,
+//! `read_all_notes`), which are pure apart from the file read so they can run on worker threads.
 //!
 //! Symlinked folders are followed (a book may link `Ideas -> ~/Dropbox/Ideas`); dropping them would
 //! hide real notes from the index, and managed sync would then treat those notes as remote-only.
@@ -117,5 +118,29 @@ pub(super) fn read_frontmatter_id(path: &Path) -> CoreResult<Option<NoteId>> {
     match serde_yaml::from_str::<IdOnly>(&frontmatter) {
         Ok(parsed) => Ok(Some(parsed.id)),
         Err(error) => Err(error.into()),
+    }
+}
+
+/// Outcome of reading and parsing one indexed note file in `read_all_notes`.
+// Nearly every outcome is `Parsed`, so boxing the note would only add an allocation per note.
+#[allow(clippy::large_enum_variant)]
+pub(super) enum IndexedNoteRead {
+    Parsed(Note),
+    /// Removed since the last scan; the caller prunes it from the index.
+    FileMissing,
+    ParseFailed(CoreError),
+    /// Any other I/O failure; the caller fails the whole read.
+    ReadFailed(std::io::Error),
+}
+
+pub(super) fn read_indexed_note(path: &Path) -> IndexedNoteRead {
+    let content = match fs::read_to_string(path) {
+        Ok(content) => content,
+        Err(error) if error.kind() == ErrorKind::NotFound => return IndexedNoteRead::FileMissing,
+        Err(error) => return IndexedNoteRead::ReadFailed(error),
+    };
+    match frontmatter::parse_note(&content) {
+        Ok(note) => IndexedNoteRead::Parsed(note),
+        Err(error) => IndexedNoteRead::ParseFailed(error),
     }
 }
