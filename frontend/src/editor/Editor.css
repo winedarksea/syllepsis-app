@@ -1100,6 +1100,7 @@
 
 /* ── Plugin-rendered code blocks (code_block_renderer plugins) ───────────────── */
 .plugin-block,
+.prose .plugin-block,
 .editor-read-body .syl-plugin-render--code-block {
   margin: 0.6em 0;
   border-radius: 6px;
@@ -1108,7 +1109,8 @@
 }
 .plugin-block pre,
 .editor-read-body .syl-plugin-render--code-block pre.plugin-codeblock,
-pre.plugin-block {
+pre.plugin-block,
+.prose pre.plugin-block {
   margin: 0;
   padding: 12px 14px;
   background: var(--color-surface-raised);

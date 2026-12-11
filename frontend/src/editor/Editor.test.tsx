@@ -375,10 +375,15 @@ describe('Editor focus mode layout controls', () => {
 
   it('collapses the desktop sidebar when the editor opens in a persisted focus mode', async () => {
     useStore.setState({ editorFocusMode: true, sidebarOpen: false });
-    render(<Editor noteId={unlockedNote().id} initialMode="read" />);
+    const { unmount } = render(<Editor noteId={unlockedNote().id} initialMode="read" />);
 
     await screen.findByTitle('Exit focus mode');
     expect(useStore.getState().desktopSidebarCollapsed).toBe(true);
+
+    // Leaving the editor gives the sidebar back to every other view.
+    unmount();
+    expect(useStore.getState().desktopSidebarCollapsed).toBe(false);
+    expect(useStore.getState().editorFocusMode).toBe(true);
   });
 
   it('replaces the compact More button with Exit focus mode', async () => {

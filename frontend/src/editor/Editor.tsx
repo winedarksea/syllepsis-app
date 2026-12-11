@@ -1333,11 +1333,14 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
     if (enteringFocusMode) setRelatedNotesCollapsed(true);
   }, [editorFocusMode, setDesktopSidebarCollapsed, setEditorFocusMode, setSidebarOpen]);
 
-  // Focus mode persists across launches but the sidebar collapse does not, so re-apply it when
-  // the editor opens in Focus. Only the desktop sidebar: the phone drawer is already closed
-  // whenever a note opens, and its toggle must keep working.
+  // Focus hides the desktop sidebar only while the editor is on screen: Focus persists across
+  // launches and the collapse flag is global, so collapse on open and give the sidebar back when
+  // the editor closes, or every other view would inherit a hidden sidebar. The phone drawer is
+  // already closed whenever a note opens, and its toggle must keep working.
   useEffect(() => {
-    if (editorFocusMode) setDesktopSidebarCollapsed(true);
+    if (!editorFocusMode) return;
+    setDesktopSidebarCollapsed(true);
+    return () => setDesktopSidebarCollapsed(false);
   }, [editorFocusMode, setDesktopSidebarCollapsed]);
 
   // ── Render ──────────────────────────────────────────────────────────────────

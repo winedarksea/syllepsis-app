@@ -103,11 +103,6 @@
   font-size: var(--font-size-xs);
 }
 
-.editor-activity-chip {
-  padding: 2px var(--sp-2);
-  border-radius: var(--radius-sm);
-}
-
 /* A quiet label, not a chip: the type is context, not an action. */
 .editor-type-badge {
   font-variant-caps: all-small-caps;
@@ -116,6 +111,8 @@
 }
 
 .editor-activity-chip {
+  padding: 2px var(--sp-2);
+  border-radius: var(--radius-sm);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
