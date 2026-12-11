@@ -123,10 +123,11 @@ export function WorldStage({
   const worldPointAtStagePoint = (stagePoint: { x: number; y: number }): WorldPoint | null => {
     const normalizedX = stagePoint.x / STAGE_WIDTH;
     const normalizedY = stagePoint.y / height;
-    if (world.kind === 'image') {
-      const insideImage = normalizedX >= 0 && normalizedX <= 1 && normalizedY >= 0 && normalizedY <= 1;
-      return insideImage ? { kind: 'plane', x: normalizedX, y: normalizedY } : null;
-    }
+    // The stage letterboxes inside its box, so taps in the side bars land outside [0, 1]; the
+    // Equal Earth inverse tolerates a sliver past ±180°, which Rust would refuse to resolve.
+    const insideStage = normalizedX >= 0 && normalizedX <= 1 && normalizedY >= 0 && normalizedY <= 1;
+    if (!insideStage) return null;
+    if (world.kind === 'image') return { kind: 'plane', x: normalizedX, y: normalizedY };
     const coordinate = equalEarthInverseNormalized(normalizedX, normalizedY);
     return coordinate ? { kind: 'geo', lon: coordinate[0], lat: coordinate[1] } : null;
   };

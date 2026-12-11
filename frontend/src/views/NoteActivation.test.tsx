@@ -246,6 +246,11 @@ describe('world map temporary pin', () => {
     // The Equal Earth outline is rounded, so the stage's top-left corner lies off the map.
     tap(3, 2, 2);
     expect(queryByRole('dialog', { name: 'Map location' })).toBeNull();
+
+    // Just past the right edge at the equator: the inverse projection still answers (lon > 180°),
+    // but that token would never resolve, so no pin.
+    tap(4, 1203, 292);
+    expect(queryByRole('dialog', { name: 'Map location' })).toBeNull();
   });
 });
 
