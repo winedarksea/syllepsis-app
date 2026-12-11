@@ -26,7 +26,7 @@ describe('verify header cleanup', () => {
       view: 'unsorted',
       categories: [],
       unsortedCount: 0,
-      hideUnsortedBadge: false,
+      hideSidebarBadges: false,
       diagnosticsIssueCount: 0,
       activeCategory: null,
       desktopSidebarCollapsed: false,

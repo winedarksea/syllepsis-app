@@ -9,6 +9,9 @@ import type {
 export type ClustersPreset = 'pillars' | 'communities' | 'density';
 import type { Theme } from '../theme/themes';
 import { DEFAULT_THEME_ID, themeById } from '../theme/themes';
+import {
+  migrateLegacyUnsortedBadgePreference, SIDEBAR_BADGES_HIDDEN_STORAGE_KEY,
+} from './sidebarBadgePreferenceStorage';
 
 export type View =
   | 'book' | 'unsorted' | 'category' | 'editor' | 'search' | 'graph'
@@ -20,7 +23,6 @@ export type ThemePref = 'light' | 'dark' | 'system';
 const THEME_PREF_KEY = 'syllepsis.themePref';
 const THEME_ID_KEY = 'syllepsis.themeId';
 const CUSTOM_THEMES_KEY = 'syllepsis.customThemes';
-const HIDE_UNSORTED_BADGE_KEY = 'syllepsis.hideUnsortedBadge';
 const EDITOR_FOCUS_KEY = 'syllepsis.editorFocusMode';
 const KANBAN_PREFS_PREFIX = 'syllepsis.kanbanPrefs';
 const DEFAULT_KANBAN_PRIORITIES: Priority[] = ['standard', 'important', 'core'];
@@ -184,8 +186,8 @@ interface AppStore {
   // Unsorted count badge
   unsortedCount: number;
   setUnsortedCount: (n: number) => void;
-  hideUnsortedBadge: boolean;
-  setHideUnsortedBadge: (v: boolean) => void;
+  hideSidebarBadges: boolean;
+  setHideSidebarBadges: (v: boolean) => void;
 
   // Distraction-free editor toggle (persisted). Collapses meta + secondary toolbar actions.
   editorFocusMode: boolean;
@@ -272,6 +274,9 @@ interface AppStore {
   removeCustomTheme: (id: string) => void;
 }
 
+// Runs before the first read so a user who hid the badges under the old key keeps that choice.
+migrateLegacyUnsortedBadgePreference(browserStorage());
+
 export const useStore = create<AppStore>((set) => ({
   book: null,
   // Opening a book always starts from a clean per-book slate, whether or not another book was
@@ -352,10 +357,10 @@ export const useStore = create<AppStore>((set) => ({
 
   unsortedCount: 0,
   setUnsortedCount: (unsortedCount) => set({ unsortedCount }),
-  hideUnsortedBadge: browserStorage()?.getItem(HIDE_UNSORTED_BADGE_KEY) === 'true',
-  setHideUnsortedBadge: (hideUnsortedBadge) => {
-    browserStorage()?.setItem(HIDE_UNSORTED_BADGE_KEY, String(hideUnsortedBadge));
-    set({ hideUnsortedBadge });
+  hideSidebarBadges: browserStorage()?.getItem(SIDEBAR_BADGES_HIDDEN_STORAGE_KEY) === 'true',
+  setHideSidebarBadges: (hideSidebarBadges) => {
+    browserStorage()?.setItem(SIDEBAR_BADGES_HIDDEN_STORAGE_KEY, String(hideSidebarBadges));
+    set({ hideSidebarBadges });
   },
 
   editorFocusMode: browserStorage()?.getItem(EDITOR_FOCUS_KEY) === 'true',

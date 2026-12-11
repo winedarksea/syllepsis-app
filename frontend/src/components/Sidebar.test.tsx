@@ -25,7 +25,7 @@ describe('Sidebar desktop collapse controls', () => {
       view: 'unsorted',
       categories: [],
       unsortedCount: 0,
-      hideUnsortedBadge: false,
+      hideSidebarBadges: false,
       diagnosticsIssueCount: 0,
       activeCategory: null,
       desktopSidebarCollapsed: false,

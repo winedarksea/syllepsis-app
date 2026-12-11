@@ -68,7 +68,7 @@ export function Sidebar({
   isDesktopCollapsed = false,
   onDesktopCollapse,
 }: Props) {
-  const { book, view, setView, categories, unsortedCount, hideUnsortedBadge, diagnosticsIssueCount, activeCategory, setActiveCategory } = useStore();
+  const { book, view, setView, categories, unsortedCount, hideSidebarBadges, diagnosticsIssueCount, activeCategory, setActiveCategory } = useStore();
   const [newMenuOpen, setNewMenuOpen] = useState(false);
   const [showHiddenCategories, setShowHiddenCategories] = useState(false);
   const hiddenCategoryCount = categories.filter((cat) => cat.hidden_in_lists).length;
@@ -209,10 +209,10 @@ export function Sidebar({
     >
       <Icon name={item.icon} slot={item.slot} className="sidebar-item-icon" size={19} />
       <span>{item.label}</span>
-      {item.view === 'unsorted' && unsortedCount > 0 && !hideUnsortedBadge && (
+      {item.view === 'unsorted' && unsortedCount > 0 && !hideSidebarBadges && (
         <span className="sidebar-badge">{unsortedCount}</span>
       )}
-      {item.view === 'diagnostics' && diagnosticsIssueCount > 0 && !hideUnsortedBadge && (
+      {item.view === 'diagnostics' && diagnosticsIssueCount > 0 && !hideSidebarBadges && (
         <span className="sidebar-badge sidebar-badge--diag">{diagnosticsIssueCount}</span>
       )}
     </button>

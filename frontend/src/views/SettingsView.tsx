@@ -73,7 +73,7 @@ interface Props {
 }
 
 export function SettingsView({ launchMode = false }: Props) {
-  const { book, themePref, setThemePref, closeBook, hideUnsortedBadge, setHideUnsortedBadge } = useStore();
+  const { book, themePref, setThemePref, closeBook, hideSidebarBadges, setHideSidebarBadges } = useStore();
   const [build, setBuild] = useState<BuildInfo | null>(null);
   const [descriptors, setDescriptors] = useState<CloudLlmProviderDescriptor[]>([]);
   const [plugins, setPlugins] = useState<PluginDescriptor[]>([]);
@@ -274,7 +274,7 @@ export function SettingsView({ launchMode = false }: Props) {
             </div>
           </Field>
           <Field label="Show sidebar badges" hint="Show counts beside Notebox and Diagnostics.">
-            <Toggle checked={!hideUnsortedBadge} onChange={(value) => setHideUnsortedBadge(!value)} />
+            <Toggle checked={!hideSidebarBadges} onChange={(value) => setHideSidebarBadges(!value)} />
           </Field>
           <ThemePicker onNotice={flash} onError={reportError} />
         </>
