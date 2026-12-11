@@ -37,7 +37,11 @@ pub struct LlmConfig {
     pub unify_max_input_chars: usize,
     /// Per-book replacements for a task's whole system prompt, keyed by the task's serde name.
     /// A blank entry means "use the built-in default" (see `llm::prompts::resolve_system_prompt`).
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[serde(
+        default,
+        skip_serializing_if = "BTreeMap::is_empty",
+        deserialize_with = "deserialize_prompt_overrides_skipping_unknown_tasks"
+    )]
     pub prompt_overrides: BTreeMap<LlmTask, String>,
     #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
     #[cfg_attr(feature = "ts-bindings", ts(skip))]
@@ -61,6 +65,31 @@ impl Default for LlmConfig {
             extra: BTreeMap::new(),
         }
     }
+}
+
+/// Reads `prompt_overrides`, dropping keys that name no known task. `_config.yaml` syncs between
+/// devices, so a task added by a newer app version (or a hand-edit typo) must not make the whole
+/// config unreadable on this one.
+fn deserialize_prompt_overrides_skipping_unknown_tasks<'de, D>(
+    deserializer: D,
+) -> Result<BTreeMap<LlmTask, String>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let raw_overrides = BTreeMap::<String, String>::deserialize(deserializer)?;
+    let mut overrides = BTreeMap::new();
+    for (task_name, prompt) in raw_overrides {
+        match serde_yaml::from_value::<LlmTask>(serde_yaml::Value::String(task_name.clone())) {
+            Ok(task) => {
+                overrides.insert(task, prompt);
+            }
+            Err(_) => tracing::warn!(
+                task = %task_name,
+                "ignoring llm.prompt_overrides entry for an unknown task"
+            ),
+        }
+    }
+    Ok(overrides)
 }
 
 impl LlmConfig {

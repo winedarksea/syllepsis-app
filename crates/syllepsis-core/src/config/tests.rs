@@ -130,4 +130,16 @@ mod llm_prompt_override_tests {
             "overrides are not swallowed by the flattened extra map"
         );
     }
+
+    #[test]
+    fn an_unknown_task_key_is_dropped_without_failing_the_config() {
+        let yaml = "prompt_overrides:\n  summarize: Be brief.\n  task_from_a_newer_app: Hi.\n";
+        let config: LlmConfig = serde_yaml::from_str(yaml).unwrap();
+        assert_eq!(
+            config.prompt_override(LlmTask::Summarize),
+            Some("Be brief.")
+        );
+        assert_eq!(config.prompt_overrides.len(), 1);
+        assert!(config.extra.is_empty());
+    }
 }
