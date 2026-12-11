@@ -3,8 +3,7 @@
 // answers carry its fingerprint, so they apply to exactly the set shown: Delete applies all of it,
 // Keep restores all of it. A changed set is refused again; Cancel and Escape do nothing more.
 
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { useCallback, useEffect, useId, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import { api } from '../lib/api';
 import { useStore } from '../lib/store';
@@ -16,7 +15,7 @@ import {
   type PendingMassDeletionRefusal,
 } from '../lib/massDeletionRefusalStore';
 import type { CloudSyncFinished, DeletionOverride, MassDeletionRefusal, RefusedDeletionDirection } from '../types';
-import { useModalDialog } from './useModalDialog';
+import { Dialog } from './Dialog';
 import './MassDeletionDialog.css';
 
 const PROVIDER_LABELS: Record<string, string> = {
@@ -112,12 +111,11 @@ export function MassDeletionDialog() {
 function MassDeletionPrompt({ pending }: { pending: PendingMassDeletionRefusal }) {
   const { refusal, target, bookPath } = pending;
   const bookName = useStore((state) => state.book?.name);
-  const dialogRef = useRef<HTMLDivElement>(null);
+  const summaryId = useId();
   const [submitting, setSubmitting] = useState<'delete' | 'keep' | null>(null);
   const [retryError, setRetryError] = useState<string | null>(null);
 
   const close = useCallback(() => useMassDeletionRefusalStore.getState().discardPendingRefusal(), []);
-  useModalDialog(dialogRef, close);
 
   const retry = useCallback(async (override: DeletionOverride, action: 'delete' | 'keep') => {
     setSubmitting(action);
@@ -146,54 +144,50 @@ function MassDeletionPrompt({ pending }: { pending: PendingMassDeletionRefusal }
   const countLabel = pluralFiles(refusal.local_deletion_count + refusal.remote_deletion_count);
   const remote = remoteDescription(refusal);
 
-  return createPortal(
-    <div className="mdd-backdrop" role="presentation">
-      <div
-        ref={dialogRef}
-        className="mdd-panel"
-        role="alertdialog"
-        aria-modal="true"
-        aria-labelledby="mdd-title"
-        aria-describedby="mdd-summary"
-        tabIndex={-1}
-      >
-        <h2 id="mdd-title">Confirm deleting {countLabel}</h2>
-        <dl className="mdd-facts">
-          <dt>Book</dt>
-          <dd>{bookName ?? 'Open book'}</dd>
-          <dt>Syncing with</dt>
-          <dd>{remote}</dd>
-        </dl>
-        <div id="mdd-summary" className="mdd-reason">
-          {refusal.refused_directions.map((refused) => (
-            <p key={refused.direction}>{refusedDirectionSentence(refusal, refused)}</p>
-          ))}
-        </div>
-        <DeletionPathList
-          summary={`${pluralFiles(refusal.local_deletion_count)} would be deleted from this device`}
-          paths={refusal.local_deletion_paths}
-        />
-        <DeletionPathList
-          summary={`${pluralFiles(refusal.remote_deletion_count)} would be deleted from ${remote}`}
-          paths={refusal.remote_deletion_paths}
-        />
-        <p className="mdd-hint">
-          Nothing has changed yet. Delete applies every deletion listed (files on this device go to the sync
-          trash); each deleted note&apos;s sync history (its <code>_crdt</code> sidecar) is removed on both sides
-          too. Keep restores every listed file instead: files missing here are downloaded, files missing on
-          the remote are uploaded from this device. Either way, the same sync may still move a local note to the
-          sync trash when it settles a PIN-lock conflict.
-        </p>
-        {retryError && <p className="mdd-error" role="alert">{retryError}</p>}
-        <div className="mdd-actions">
-          <button type="button" onClick={close}>Cancel</button>
-          <button type="button" onClick={keepFiles} disabled={busy}>Keep {countLabel}</button>
-          <button type="button" className="mdd-danger" onClick={deleteConfirmed} disabled={busy}>
-            Delete {countLabel}
-          </button>
-        </div>
+  return (
+    <Dialog
+      open
+      onClose={close}
+      role="alertdialog"
+      title={`Confirm deleting ${countLabel}`}
+      ariaDescribedBy={summaryId}
+      // Above editor dialogs and the confirm dialog: a sync pass can be refused while either is up.
+      backdropClassName="mdd-backdrop"
+      actions={<>
+        <button type="button" className="btn" onClick={close}>Cancel</button>
+        <button type="button" className="btn" onClick={keepFiles} disabled={busy}>Keep {countLabel}</button>
+        <button type="button" className="btn btn--danger btn--primary" onClick={deleteConfirmed} disabled={busy}>
+          Delete {countLabel}
+        </button>
+      </>}
+    >
+      <dl className="mdd-facts">
+        <dt>Book</dt>
+        <dd>{bookName ?? 'Open book'}</dd>
+        <dt>Syncing with</dt>
+        <dd>{remote}</dd>
+      </dl>
+      <div id={summaryId} className="mdd-reason">
+        {refusal.refused_directions.map((refused) => (
+          <p key={refused.direction}>{refusedDirectionSentence(refusal, refused)}</p>
+        ))}
       </div>
-    </div>,
-    document.body,
+      <DeletionPathList
+        summary={`${pluralFiles(refusal.local_deletion_count)} would be deleted from this device`}
+        paths={refusal.local_deletion_paths}
+      />
+      <DeletionPathList
+        summary={`${pluralFiles(refusal.remote_deletion_count)} would be deleted from ${remote}`}
+        paths={refusal.remote_deletion_paths}
+      />
+      <p className="mdd-hint">
+        Nothing has changed yet. Delete applies every deletion listed (files on this device go to the sync
+        trash); each deleted note&apos;s sync history (its <code>_crdt</code> sidecar) is removed on both sides
+        too. Keep restores every listed file instead: files missing here are downloaded, files missing on
+        the remote are uploaded from this device. Either way, the same sync may still move a local note to the
+        sync trash when it settles a PIN-lock conflict.
+      </p>
+      {retryError && <p className="mdd-error" role="alert">{retryError}</p>}
+    </Dialog>
   );
 }

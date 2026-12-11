@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { LlmToolsMenu } from './LlmToolsMenu';
+import { answerConfirmDialog, renderConfirmDialogHost } from '../components/confirmDialogTestHelpers';
 import type { QueuedLlmJobRequest } from '../types';
 
 const mocks = vi.hoisted(() => ({
@@ -176,5 +177,54 @@ describe('LlmToolsMenu', () => {
       provider: 'openai_compatible',
       model: 'gpt-5.4-lab',
     });
+  });
+});
+
+describe('LlmToolsMenu dismissal', () => {
+  beforeEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+  });
+
+  it('ignores Escape and backdrop clicks while a job is being queued, and closes on Escape otherwise', async () => {
+    let finishEnqueue: () => void = () => {};
+    mocks.enqueueLlmJob.mockImplementationOnce(() => new Promise((resolve) => {
+      finishEnqueue = () => resolve({
+        job_id: 'job-1', status: 'queued', target_note_id: 'note-1', task: 'summarize', proposal: null, error: null,
+      });
+    }));
+    const onClose = vi.fn();
+    render(<LlmToolsMenu noteId="note-1" open onClose={onClose} />);
+    const queueButton = screen.getByRole('button', { name: /queue job/i }) as HTMLButtonElement;
+    await waitFor(() => expect(queueButton.disabled).toBe(false));
+
+    fireEvent.click(queueButton);
+    const dialog = screen.getByRole('dialog', { name: 'Run tool' });
+    await screen.findByRole('button', { name: 'Queueing...' });
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    fireEvent.click(dialog.parentElement!);
+    expect(onClose).not.toHaveBeenCalled();
+
+    finishEnqueue();
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+  });
+
+  it('closes on Escape when idle', async () => {
+    const onClose = vi.fn();
+    render(<LlmToolsMenu noteId="note-1" open onClose={onClose} />);
+    fireEvent.keyDown(await screen.findByRole('dialog', { name: 'Run tool' }), { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks before Escape discards typed style notes', async () => {
+    renderConfirmDialogHost();
+    const onClose = vi.fn();
+    render(<LlmToolsMenu noteId="note-1" open onClose={onClose} />);
+    fireEvent.change(await screen.findByRole('combobox', { name: 'Tool' }), { target: { value: 'rewrite' } });
+    fireEvent.change(screen.getByPlaceholderText(/additional one-run style notes/i), { target: { value: 'Shorter.' } });
+
+    fireEvent.keyDown(screen.getByRole('dialog', { name: 'Run tool' }), { key: 'Escape' });
+    expect(await answerConfirmDialog(false)).toBe('Discard the style notes you typed?');
+    expect(onClose).not.toHaveBeenCalled();
   });
 });

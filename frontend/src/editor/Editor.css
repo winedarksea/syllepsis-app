@@ -50,8 +50,7 @@
   font-weight: 600;
 }
 
-.commentary-panel-header button,
-.commentary-detail-header button {
+.commentary-panel-header button {
   display: inline-flex;
   color: var(--color-text-secondary);
 }
@@ -143,50 +142,14 @@
   line-height: 1.35;
 }
 
-.commentary-detail-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 35;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: var(--sp-4);
-  background: rgba(0, 0, 0, 0.45);
-}
-
+/* Panel, title and actions come from components/Dialog; wide so a body diff fits two columns. */
 .commentary-detail {
-  width: min(980px, 96vw);
-  max-height: 92vh;
-  display: flex;
-  flex-direction: column;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  background: var(--color-surface);
-  overflow: hidden;
+  --dialog-width: 980px;
 }
 
-.commentary-detail-header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--sp-4);
-  padding: var(--sp-4);
-  border-bottom: 1px solid var(--color-border);
-}
-
-.commentary-detail-header h2 {
-  margin: 0 0 var(--sp-1);
-  font-size: var(--font-size-lg);
-}
-
-.commentary-detail-header span {
+.commentary-detail-meta {
   font-size: var(--font-size-xs);
   color: var(--color-text-secondary);
-}
-
-.commentary-detail-markdown {
-  padding: var(--sp-5);
-  overflow: auto;
 }
 
 .commentary-diff {
@@ -194,8 +157,6 @@
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: var(--sp-3);
-  padding: var(--sp-4);
-  overflow: auto;
 }
 
 .commentary-diff-column {
@@ -232,14 +193,6 @@
   background: var(--color-secondary-subtle);
   border-left: 2px solid var(--color-secondary);
   padding-left: 2px;
-}
-
-.commentary-detail-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: var(--sp-2);
-  padding: var(--sp-3) var(--sp-4);
-  border-top: 1px solid var(--color-border);
 }
 
 @media (max-width: 720px) {
@@ -322,15 +275,9 @@
   cursor: pointer;
 }
 
+/* Panel, title and actions come from components/Dialog. */
 .llm-tool-dialog {
-  width: min(560px, 94vw);
-}
-
-.llm-tool-form {
-  display: grid;
-  gap: var(--sp-3);
-  padding: var(--sp-5);
-  overflow-y: auto;
+  --dialog-width: 560px;
 }
 
 .llm-tool-field {
@@ -415,114 +362,7 @@
   color: var(--color-error);
 }
 
-.llm-progress-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 95;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--color-backdrop, rgba(0, 0, 0, 0.28));
-}
-
-.llm-progress {
-  width: min(360px, 86vw);
-  display: grid;
-  grid-template-columns: 36px 1fr;
-  gap: var(--sp-3);
-  align-items: center;
-  padding: var(--sp-4);
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow-md, 0 4px 16px rgba(0, 0, 0, 0.18));
-}
-
-.llm-progress-spinner {
-  width: 28px;
-  height: 28px;
-  border: 3px solid var(--color-border);
-  border-top-color: var(--color-accent);
-  border-radius: 50%;
-  animation: llm-spin 0.9s linear infinite;
-}
-
-.llm-progress-copy {
-  min-width: 0;
-}
-
-.llm-progress-title {
-  font-size: var(--font-size-sm);
-  font-weight: 600;
-  color: var(--color-heading);
-}
-
-.llm-progress-detail,
-.llm-progress-time {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--font-size-xs);
-  color: var(--color-text-secondary);
-}
-
-.llm-progress-time {
-  margin-top: 2px;
-  font-family: var(--font-mono);
-}
-
-@keyframes llm-spin {
-  to { transform: rotate(360deg); }
-}
-
-.llm-modal-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 100;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--color-backdrop, rgba(0, 0, 0, 0.4));
-}
-.llm-modal {
-  width: min(640px, 90vw);
-  max-height: 80vh;
-  display: flex;
-  flex-direction: column;
-  background: var(--color-surface);
-  border-radius: var(--radius-lg);
-  border: 1px solid var(--color-border);
-  overflow: hidden;
-}
-.llm-modal-header {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--sp-3);
-  padding: var(--sp-4) var(--sp-5);
-  border-bottom: 1px solid var(--color-border);
-}
-.llm-modal-header h3 { font-size: var(--font-size-lg); font-weight: 600; color: var(--color-heading); }
-.llm-modal-model { font-size: var(--font-size-xs); color: var(--color-text-secondary); font-family: var(--font-mono); }
-.llm-modal-content {
-  flex: 1;
-  overflow-y: auto;
-  margin: 0;
-  padding: var(--sp-5);
-  white-space: pre-wrap;
-  word-break: break-word;
-  font-family: var(--font-sans, inherit);
-  font-size: var(--font-size-base);
-  line-height: var(--line-height-loose);
-  color: var(--color-text);
-}
-.llm-modal-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: var(--sp-3);
-  padding: var(--sp-4) var(--sp-5);
-  border-top: 1px solid var(--color-border);
-}
+.llm-modal-model { font-size: var(--font-size-xs); color: var(--color-text-secondary); font-family: var(--font-mono); overflow-wrap: anywhere; }
 
 /* Metadata panel */
 .meta-panel {
@@ -977,57 +817,8 @@
   border-radius: 2px;
 }
 
-.editor-dialog-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 120;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: var(--sp-4);
-  background: var(--color-backdrop, rgba(0, 0, 0, 0.42));
-}
-
-.editor-dialog {
-  width: min(680px, 94vw);
-  max-height: 88vh;
-  display: flex;
-  flex-direction: column;
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  overflow: hidden;
-}
-
-.editor-dialog-header,
-.editor-dialog-actions {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--sp-3);
-  padding: var(--sp-4);
-  border-bottom: 1px solid var(--color-border);
-}
-
-.editor-dialog-actions {
-  justify-content: flex-end;
-  border-top: 1px solid var(--color-border);
-  border-bottom: none;
-}
-
-.editor-dialog-header h3 {
-  font-size: var(--font-size-lg);
-  color: var(--color-heading);
-  font-weight: 600;
-}
-
-.editor-dialog-body {
-  display: grid;
-  gap: var(--sp-3);
-  padding: var(--sp-4);
-  overflow-y: auto;
-}
-
+/* Inner layout for the editor's dialogs (Merge, Split, the drawing note picker); panel, title and
+   actions come from components/Dialog. */
 .editor-dialog-target,
 .editor-dialog-field {
   display: grid;
@@ -1212,6 +1003,19 @@ pre.plugin-block,
   padding: var(--sp-2) var(--sp-4);
   border-bottom: 1px solid var(--color-border);
   background: var(--color-surface);
+}
+
+.drawing-note-picker-row {
+  display: block;
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  color: var(--color-text);
+  cursor: pointer;
+}
+
+.drawing-note-picker-row small {
+  display: block;
 }
 
 /* Excalidraw fills its parent — parent must have an explicit height. */

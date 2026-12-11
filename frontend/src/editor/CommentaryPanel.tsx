@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../lib/api';
 import { MarkdownRenderer } from '../components/MarkdownRenderer';
+import { Dialog } from '../components/Dialog';
 import { Icon } from '../components/Icon';
 import type { CommentaryReviewWarning, CommentarySummary, NoteDto } from '../types';
 
@@ -141,6 +142,7 @@ export function CommentaryPanel({
   }, [items, lockMode]);
 
   const selected = items.find((item) => item.id === selectedId) ?? null;
+  const closeDetail = useCallback(() => setSelectedId(null), []);
   const groups = useMemo(() => {
     const grouped: Record<'Proposals' | 'Feedback' | 'Pinned', CommentarySummary[]> = {
       Proposals: [],
@@ -300,74 +302,74 @@ export function CommentaryPanel({
           )
         ))}
       </aside>
-      {selected && (
-        <div className="commentary-detail-backdrop" onClick={() => setSelectedId(null)}>
-          <div className="commentary-detail" role="dialog" aria-modal="true" onClick={(event) => event.stopPropagation()}>
-            <div className="commentary-detail-header">
-              <div>
-                <h2>{selected.title}</h2>
-                <span>{label(selected.metadata.kind)} · {label(selected.metadata.source)} · {label(selected.metadata.status)}</span>
-              </div>
-              <button onClick={() => setSelectedId(null)} title="Close detail">
-                <Icon name="close" size={18} />
+      <Dialog
+        open={selected !== null}
+        onClose={closeDetail}
+        // Mid apply/pin/delete the outcome (or its error) must be seen.
+        dismissible={!busy}
+        title={selected?.title}
+        size="lg"
+        className="commentary-detail"
+        actions={selected && <>
+          <button className="btn" onClick={closeDetail} disabled={busy}>
+            Back
+          </button>
+          {selected.metadata.kind === 'proposal' && (
+            <>
+              <button
+                className="btn btn--primary"
+                onClick={() => void apply(false)}
+                disabled={busy || !gate.allowed}
+                title={gate.reason ?? undefined}
+              >
+                Apply
               </button>
-            </div>
-            {selected.sealed ? (
-              <div className="commentary-gate-notice">{SEALED_COMMENTARY_TEXT}</div>
-            ) : selected.metadata.kind === 'proposal' && selected.metadata.target_field === 'body' ? (
-              <DiffPreview
-                base={selected.metadata.base_body ?? ''}
-                current={currentBody}
-                proposed={selected.body}
-              />
-            ) : (
-              <MarkdownRenderer markdown={selected.body} className="commentary-detail-markdown" />
-            )}
-            {(selected.metadata.review_warnings ?? []).map((warning) => (
-              <div key={warning} className="commentary-gate-notice">{REVIEW_WARNING_TEXT[warning]}</div>
-            ))}
-            {gate.reason && (
-              <div className="commentary-gate-notice">{gate.reason}</div>
-            )}
-            {error && <div className="commentary-gate-notice" role="alert">{error}</div>}
-            <div className="commentary-detail-actions">
-              <button className="picker-btn picker-btn-secondary" onClick={() => setSelectedId(null)} disabled={busy}>
-                Back
-              </button>
-              {selected.metadata.kind === 'proposal' && (
-                <>
-                  <button
-                    className="picker-btn picker-btn-primary"
-                    onClick={() => void apply(false)}
-                    disabled={busy || !gate.allowed}
-                    title={gate.reason ?? undefined}
-                  >
-                    Apply
-                  </button>
-                  {selected.metadata.target_field !== 'categories' && (
-                    <button
-                      className="picker-btn picker-btn-secondary"
-                      onClick={() => void apply(true)}
-                      disabled={busy || !gate.allowed}
-                      title={gate.reason ?? undefined}
-                    >
-                      Replace current
-                    </button>
-                  )}
-                </>
-              )}
-              {selected.metadata.status !== 'pinned' && (
-                <button className="picker-btn picker-btn-secondary" onClick={pin} disabled={busy}>
-                  Pin
+              {selected.metadata.target_field !== 'categories' && (
+                <button
+                  className="btn"
+                  onClick={() => void apply(true)}
+                  disabled={busy || !gate.allowed}
+                  title={gate.reason ?? undefined}
+                >
+                  Replace current
                 </button>
               )}
-              <button className="picker-btn picker-btn-secondary" onClick={dismiss} disabled={busy}>
-                Delete
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+            </>
+          )}
+          {selected.metadata.status !== 'pinned' && (
+            <button className="btn" onClick={pin} disabled={busy}>
+              Pin
+            </button>
+          )}
+          <button className="btn" onClick={dismiss} disabled={busy}>
+            Delete
+          </button>
+        </>}
+      >
+        {selected && <>
+          <span className="commentary-detail-meta">
+            {label(selected.metadata.kind)} · {label(selected.metadata.source)} · {label(selected.metadata.status)}
+          </span>
+          {selected.sealed ? (
+            <div className="commentary-gate-notice">{SEALED_COMMENTARY_TEXT}</div>
+          ) : selected.metadata.kind === 'proposal' && selected.metadata.target_field === 'body' ? (
+            <DiffPreview
+              base={selected.metadata.base_body ?? ''}
+              current={currentBody}
+              proposed={selected.body}
+            />
+          ) : (
+            <MarkdownRenderer markdown={selected.body} className="commentary-detail-markdown" />
+          )}
+          {(selected.metadata.review_warnings ?? []).map((warning) => (
+            <div key={warning} className="commentary-gate-notice">{REVIEW_WARNING_TEXT[warning]}</div>
+          ))}
+          {gate.reason && (
+            <div className="commentary-gate-notice">{gate.reason}</div>
+          )}
+          {error && <div className="commentary-gate-notice" role="alert">{error}</div>}
+        </>}
+      </Dialog>
     </>
   );
 }

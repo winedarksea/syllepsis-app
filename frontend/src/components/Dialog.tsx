@@ -32,6 +32,8 @@ export interface DialogProps {
   ariaLabelledBy?: string;
   ariaDescribedBy?: string;
   size?: DialogSize;
+  /** Panel element id, for a trigger's aria-controls. */
+  id?: string;
   /** Extra classes on the panel / backdrop (e.g. a feature's own z-index or accent). */
   className?: string;
   backdropClassName?: string;
@@ -59,6 +61,7 @@ function OpenDialog({
   ariaLabelledBy,
   ariaDescribedBy,
   size = 'md',
+  id,
   className,
   backdropClassName,
   onSubmit,
@@ -100,6 +103,7 @@ function OpenDialog({
     {actions && <div className="dialog-actions">{actions}</div>}
   </>;
   const panelAttributes = {
+    id,
     className: panelClassName,
     role,
     'aria-modal': true,
