@@ -320,6 +320,13 @@ pub struct SyncConfig {
     /// rewrite inside the filesystem's mtime granularity would not move the mtime. Must cover the
     /// coarsest granularity a sync folder plausibly has (FAT/exFAT 2 s; HFS+, network mounts 1 s).
     pub folder_listing_racy_mtime_window_milliseconds: u64,
+    /// Whether everyday cloud sync (Google Drive and other human-readable remotes) also carries
+    /// the per-note embedding records (`_embeddings/{ulid}.svec`), so a device that cannot or
+    /// does not generate vectors (a phone) still gets semantic search from one that does. Records
+    /// are never merged: concurrent copies keep the better-ranked one, and a stale copy is
+    /// regenerated locally. CRDT sidecars stay local on those remotes either way. Turning this off
+    /// stops the exchange; records already on the remote are left there.
+    pub share_embeddings_via_cloud: bool,
     #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
     #[cfg_attr(feature = "ts-bindings", ts(skip))]
     pub extra: BTreeMap<String, serde_yaml::Value>,
@@ -337,6 +344,7 @@ impl Default for SyncConfig {
             external_change_watcher: ExternalChangeWatcherConfig::default(),
             persistently_deferred_after_consecutive_passes: 3,
             folder_listing_racy_mtime_window_milliseconds: 2_000,
+            share_embeddings_via_cloud: true,
             extra: BTreeMap::new(),
         }
     }

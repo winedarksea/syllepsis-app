@@ -97,3 +97,27 @@ mod llm_routing_tests {
         assert!(with_slot.extra.is_empty());
     }
 }
+
+mod sync_config_tests {
+    use super::super::*;
+
+    #[test]
+    fn existing_sync_configs_without_the_embedding_share_flag_turn_it_on() {
+        // Books written before the flag existed must start sharing vectors over cloud sync.
+        let sync: SyncConfig = serde_yaml::from_str("enabled: true\ncrdt_backend: lww\n").unwrap();
+        assert!(sync.share_embeddings_via_cloud);
+        assert!(sync.extra.is_empty(), "a known key: {:?}", sync.extra);
+    }
+
+    #[test]
+    fn a_disabled_embedding_share_flag_round_trips_through_yaml() {
+        let sync = SyncConfig {
+            share_embeddings_via_cloud: false,
+            ..SyncConfig::default()
+        };
+        let yaml = serde_yaml::to_string(&sync).unwrap();
+        let reread: SyncConfig = serde_yaml::from_str(&yaml).unwrap();
+        assert!(!reread.share_embeddings_via_cloud);
+        assert!(reread.validate().is_ok());
+    }
+}

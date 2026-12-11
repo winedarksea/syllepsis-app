@@ -87,6 +87,7 @@ function config(): BookConfig {
       external_change_watcher: { quiet_period_milliseconds: 300, maximum_batch_delay_milliseconds: 2000 },
       persistently_deferred_after_consecutive_passes: 3,
       folder_listing_racy_mtime_window_milliseconds: 2000,
+      share_embeddings_via_cloud: true,
     },
     publish: {
       site_title: null,

@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CloudSyncProviderStatus, SyncConfig } from '../types';
 
@@ -21,6 +21,7 @@ const SYNC_CONFIG = {
   conflict_marker: 'conflict',
   external_edit_skew_secs: 2,
   author: '',
+  share_embeddings_via_cloud: true,
 } as unknown as SyncConfig;
 
 function driveStatus(overrides: Partial<CloudSyncProviderStatus>): CloudSyncProviderStatus {
@@ -75,5 +76,33 @@ describe('SyncPanel cloud provider actions', () => {
     await renderPanelWith(driveStatus({ needs_reconnect: true, active_for_current_book: true }));
 
     expect(syncNowButton().disabled).toBe(true);
+  });
+});
+
+describe('SyncPanel vector sharing', () => {
+  afterEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+  });
+
+  it('saves the per-book vector-sharing switch with the sync settings', async () => {
+    mocks.cloudSyncProviderDescriptors.mockResolvedValue([]);
+    mocks.cloudSyncProviderStatuses.mockResolvedValue([]);
+    mocks.pendingMassDeletionRefusals.mockResolvedValue([]);
+    const saveConfig = vi.fn(async () => ({}));
+    render(<SyncPanel value={SYNC_CONFIG} saveConfig={saveConfig as never} onSaved={vi.fn()} onError={vi.fn()} />);
+
+    const sharing = within(screen.getByRole('group', { name: 'Share note vectors through cloud sync' })).getByRole('switch');
+    expect(sharing.getAttribute('aria-checked')).toBe('true');
+    fireEvent.click(sharing);
+    expect(sharing.getAttribute('aria-checked')).toBe('false');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(saveConfig).toHaveBeenCalledTimes(1));
+    expect(saveConfig).toHaveBeenCalledWith(
+      'sync',
+      expect.objectContaining({ share_embeddings_via_cloud: false }),
+      expect.any(Function),
+    );
   });
 });
