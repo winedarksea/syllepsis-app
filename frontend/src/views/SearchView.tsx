@@ -11,6 +11,8 @@ import { PageHeader } from '../components/PageHeader';
 import type { SearchResults, CrossBookNote, ClassificationKind, ObjectType, SearchFilter, NoteVisibility } from '../types';
 import { RelatedCarousel } from '../components/RelatedCarousel';
 import { formatSearchRelevancePercent } from '../lib/searchRelevance';
+import { DescribedErrorMessage } from '../components/DescribedErrorMessage';
+import { describeError, type DescribedError } from '../lib/describeError';
 import './SearchView.css';
 
 const ALL_OBJECT_TYPES: ObjectType[] = [
@@ -121,7 +123,7 @@ export function SearchView() {
   const [results, setResults] = useState<SearchResults | null>(null);
   const [crossBookResults, setCrossBookResults] = useState<CrossBookNote[] | null>(null);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<DescribedError | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
 
   // Windowing
@@ -161,7 +163,7 @@ export function SearchView() {
     if (crossBook) {
       api.searchAcrossBooks(q)
         .then((r) => { if (isLatestRequest()) { setCrossBookResults(r); setResults(null); } })
-        .catch((e) => { if (isLatestRequest()) setError(String(e)); })
+        .catch((e) => { if (isLatestRequest()) setError(describeError(e)); })
         .finally(() => { if (isLatestRequest()) setLoading(false); });
     } else {
       const filter = buildFilter(cats, freshIdx, lenIdx, types, kinds, starred, lifecycleVisibility);
@@ -179,7 +181,7 @@ export function SearchView() {
           fullResultsArrived = true;
           if (isLatestRequest()) { setResults(r); setCrossBookResults(null); setError(null); }
         })
-        .catch((e) => { if (isLatestRequest()) setError(String(e)); })
+        .catch((e) => { if (isLatestRequest()) setError(describeError(e)); })
         .finally(() => {
           fullResultsArrived = true;
           clearTimeout(lexicalTimer);
@@ -450,7 +452,7 @@ export function SearchView() {
       )}
 
       <div className="sv-body">
-        {error && <div className="sv-state sv-error">{error}</div>}
+        {error && <DescribedErrorMessage className="sv-state sv-error" error={error} />}
         {!query.trim() && (
           <div className="sv-state sv-hint">
             {allBooks

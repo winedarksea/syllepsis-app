@@ -8,6 +8,7 @@ import { BookPicker } from './BookPicker';
 import { Workspace } from './Workspace';
 import { DismissibleErrorBanner } from './workspaceBanners';
 import { ConfirmDialogHost } from './components/ConfirmDialog';
+import { ToastHost } from './components/ToastHost';
 import { useThemeOnDocumentBody } from './lib/useThemeOnDocumentBody';
 import { useCloudReconnectNoticeListener } from './lib/cloudReconnectNotice';
 import './App.css';
@@ -71,8 +72,9 @@ export default function App() {
       {/* Keyed by path so swapping books (import-as-book) remounts every per-book component:
           load-issues banner, Sidebar sync provider, LLM job tray, PIN status. */}
       {book ? <Workspace key={book.path} /> : <BookPicker />}
-      {/* Outside the keyed Workspace so confirmations work on the BookPicker too. */}
+      {/* Outside the keyed Workspace so confirmations and toasts work on the BookPicker too. */}
       <ConfirmDialogHost />
+      <ToastHost />
     </div>
   );
 }

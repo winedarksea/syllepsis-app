@@ -10,6 +10,7 @@ import { SettingsView } from './views/SettingsView';
 import { CreateBookWizard, ImportBookWizard, WizardShell } from './bookWizards';
 import { CloudBookWizard } from './CloudBookWizard';
 import { usePlatformBooksFolder } from './lib/platformBooksFolder';
+import { showToast } from './lib/toastStore';
 import honeybeeLogo from './assets/honeybee-logo.svg';
 import type { BookInfo, TrackedBookInfo } from './types';
 
@@ -61,7 +62,8 @@ export function BookPicker() {
     try {
       const info = await api.openBook(path);
       if (info.open_warning) {
-        alert(`${missingBookFilesMessage(info)}\n\nOpening with in-memory defaults.`);
+        // Sticky: the book opens anyway, and the user should see why it may look empty.
+        showToast({ kind: 'info', sticky: true, message: `${missingBookFilesMessage(info)} Opening with in-memory defaults.` });
       }
       await finishOpeningBook(info);
     } catch (error) {
@@ -91,7 +93,7 @@ export function BookPicker() {
 
   const handleBookCreated = useCallback(async (info: BookInfo) => {
     if (info.sync_notice) {
-      alert(info.sync_notice);
+      showToast({ kind: 'info', sticky: true, message: info.sync_notice });
     }
     await finishOpeningBook(info);
   }, [finishOpeningBook]);

@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { Icon } from '../components/Icon';
+import { OverflowMenu, type OverflowMenuEntry } from '../components/OverflowMenu';
 import type { NoteScreenMode } from '../types';
 import type { RegisterMenuDismissal } from './useNoteBackNavigation';
 import './EditorHeader.css';
@@ -45,37 +46,32 @@ export interface EditorHeaderProps {
 
 const MODE_LABELS = { read: 'Read', edit: 'Edit', source: 'Source' } as const;
 const MODES: NoteScreenMode[] = ['read', 'edit', 'source'];
-type OpenMenu = 'mode' | 'more';
 
 export function EditorHeader(props: EditorHeaderProps) {
   const { registerMenuDismissal, compactDetails } = props;
-  const [openMenu, setOpenMenu] = useState<OpenMenu | null>(null);
+  const [modeMenuOpen, setModeMenuOpen] = useState(false);
   const modeMenuId = useId();
-  const moreMenuId = useId();
   const modeRoot = useRef<HTMLDivElement>(null);
-  const moreRoot = useRef<HTMLDivElement>(null);
   const modeTrigger = useRef<HTMLButtonElement>(null);
   const localMoreTrigger = useRef<HTMLButtonElement>(null);
   const moreTrigger = props.moreButtonRef ?? localMoreTrigger;
   const exitFocusButton = useRef<HTMLButtonElement>(null);
 
-  const showingModeMenu = openMenu === 'mode' && props.compact && !props.modeDisabled;
-  const showingMoreMenu = openMenu === 'more' && (!props.compact || !props.focusMode);
+  const showingModeMenu = modeMenuOpen && props.compact && !props.modeDisabled;
 
   useEffect(() => {
-    if (!showingModeMenu && !showingMoreMenu) return;
+    if (!showingModeMenu) return;
 
-    const root = showingModeMenu ? modeRoot.current : moreRoot.current;
-    const trigger = showingModeMenu ? modeTrigger.current : moreTrigger.current;
-    const initialItem = showingModeMenu ? '[aria-checked="true"]' : '[role="menuitem"]:not(:disabled)';
-    root?.querySelector<HTMLButtonElement>(initialItem)?.focus({ preventScroll: true });
+    const root = modeRoot.current;
+    const trigger = modeTrigger.current;
+    root?.querySelector<HTMLButtonElement>('[aria-checked="true"]')?.focus({ preventScroll: true });
 
     function dismissFromOutside(event: PointerEvent) {
-      if (event.target instanceof Node && !root?.contains(event.target)) setOpenMenu(null);
+      if (event.target instanceof Node && !root?.contains(event.target)) setModeMenuOpen(false);
     }
 
     function dismissAndRestoreFocus() {
-      setOpenMenu(null);
+      setModeMenuOpen(false);
       trigger?.focus({ preventScroll: true });
     }
 
@@ -93,28 +89,43 @@ export function EditorHeader(props: EditorHeaderProps) {
       document.removeEventListener('pointerdown', dismissFromOutside);
       document.removeEventListener('keydown', dismissWithEscape);
     };
-  }, [moreTrigger, registerMenuDismissal, showingModeMenu, showingMoreMenu]);
+  }, [registerMenuDismissal, showingModeMenu]);
 
-  function toggleMenu(menu: OpenMenu) {
-    setOpenMenu((current) => current === menu ? null : menu);
-  }
-
-  function handleMenuKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
+  function handleModeMenuKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
     const items = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'));
     moveOptionFocus(event, items, 'ArrowDown', 'ArrowUp');
   }
 
-  function runMenuAction(action: () => void) {
-    setOpenMenu(null);
-    moreTrigger.current?.focus({ preventScroll: true });
-    action();
-  }
-
   function toggleCompactFocus() {
-    setOpenMenu(null);
+    setModeMenuOpen(false);
     props.onFocus();
     requestAnimationFrame(() => (props.focusMode ? moreTrigger : exitFocusButton).current?.focus({ preventScroll: true }));
   }
+
+  const compactMenuItems: OverflowMenuEntry[] = props.compact ? [
+    ...(compactDetails ? [{
+      key: 'details', icon: 'info', label: compactDetails.open ? 'Hide details' : 'Details', onSelect: compactDetails.onToggle,
+      ariaControls: compactDetails.id, ariaExpanded: compactDetails.open,
+    }] : []),
+    { key: 'previous', icon: 'chevron_left', label: 'Previous', disabled: !props.hasPrevious, title: props.previousTitle, onSelect: props.onPrevious },
+    { key: 'next', icon: 'chevron_right', label: 'Next', disabled: !props.hasNext, title: props.nextTitle, onSelect: props.onNext },
+    { key: 'find', icon: 'search', label: 'Find', onSelect: props.onFind },
+    {
+      key: 'commentary', icon: 'forum', label: 'Commentary', onSelect: props.onCommentary,
+      trailing: props.commentaryCount ? <span className="editor-commentary-count">{props.commentaryCount}</span> : null,
+    },
+    { key: 'focus', icon: 'center_focus_strong', label: 'Focus', onSelect: toggleCompactFocus },
+    { type: 'separator', key: 'compact-divider' },
+  ] : [];
+  const moreMenuItems: OverflowMenuEntry[] = [
+    ...compactMenuItems,
+    { key: 'merge', icon: 'merge_type', label: 'Merge', onSelect: props.onMerge, disabled: props.mergeDisabled, title: props.mergeTitle },
+    { key: 'fork', icon: 'content_copy', label: props.forking ? 'Forking…' : 'Fork', onSelect: props.onFork, disabled: props.forkDisabled, title: props.forkTitle ?? 'Duplicate this note' },
+    { key: 'split', icon: 'call_split', label: 'Split', onSelect: props.onSplit, disabled: props.splitDisabled, title: props.splitTitle },
+    { key: 'ai-tools', icon: 'auto_awesome', label: 'AI Tools', onSelect: props.onAiTools, disabled: !!props.aiToolsDisabledReason, title: props.aiToolsDisabledReason },
+    { type: 'separator', key: 'delete-divider' },
+    { key: 'delete', icon: 'delete', label: 'Delete', onSelect: props.onDelete, danger: true },
+  ];
 
   const saveButton = (
     <button
@@ -154,7 +165,7 @@ export function EditorHeader(props: EditorHeaderProps) {
                 aria-haspopup="menu"
                 aria-expanded={showingModeMenu}
                 aria-controls={showingModeMenu ? modeMenuId : undefined}
-                onClick={() => toggleMenu('mode')}
+                onClick={() => setModeMenuOpen((current) => !current)}
               >
                 {MODE_LABELS[props.mode]}<Icon name="expand_more" size={18} />
               </button>
@@ -164,9 +175,9 @@ export function EditorHeader(props: EditorHeaderProps) {
                   className="editor-header-popover editor-header-mode-menu"
                   role="menu"
                   aria-label="Note mode"
-                  onKeyDown={handleMenuKeyDown}
+                  onKeyDown={handleModeMenuKeyDown}
                   onBlur={(event) => {
-                    if (!modeRoot.current?.contains(event.relatedTarget)) setOpenMenu(null);
+                    if (!modeRoot.current?.contains(event.relatedTarget)) setModeMenuOpen(false);
                   }}
                 >
                   {MODES.map((candidate) => (
@@ -177,7 +188,7 @@ export function EditorHeader(props: EditorHeaderProps) {
                       tabIndex={-1}
                       aria-checked={candidate === props.mode}
                       onClick={() => {
-                        setOpenMenu(null);
+                        setModeMenuOpen(false);
                         modeTrigger.current?.focus({ preventScroll: true });
                         props.onModeChange(candidate);
                       }}
@@ -222,41 +233,18 @@ export function EditorHeader(props: EditorHeaderProps) {
           </>}
           {saveButton}
           {props.compact && props.focusMode && <button type="button" className="editor-header-focus" ref={exitFocusButton} onClick={toggleCompactFocus} title="Exit focus mode" aria-label="Exit focus mode"><Icon name="close_fullscreen" size={18} /></button>}
-          {(!props.compact || !props.focusMode) && <div className="editor-header-popover-root" ref={moreRoot}>
-            <button type="button" ref={moreTrigger} className="editor-header-icon editor-header-more-trigger" onClick={() => toggleMenu('more')} aria-haspopup="menu" aria-expanded={showingMoreMenu} aria-controls={showingMoreMenu ? moreMenuId : undefined} aria-label="More editor actions" title="More"><Icon name="more_vert" size={20} />{!props.compact && <span>More</span>}</button>
-            {showingMoreMenu && <div
-              id={moreMenuId}
-              className="editor-header-popover editor-header-more-menu"
-              role="menu"
-              aria-label="Editor actions"
-              onKeyDown={handleMenuKeyDown}
-              onBlur={(event) => {
-                if (!moreRoot.current?.contains(event.relatedTarget)) setOpenMenu(null);
-              }}
-            >
-              {props.compact && <>
-                {compactDetails && <MenuAction
-                  icon="info"
-                  label={compactDetails.open ? 'Hide details' : 'Details'}
-                  controls={compactDetails.id}
-                  expanded={compactDetails.open}
-                  onClick={() => runMenuAction(compactDetails.onToggle)}
-                />}
-                <MenuAction icon="chevron_left" label="Previous" disabled={!props.hasPrevious} title={props.previousTitle} onClick={() => runMenuAction(props.onPrevious)} />
-                <MenuAction icon="chevron_right" label="Next" disabled={!props.hasNext} title={props.nextTitle} onClick={() => runMenuAction(props.onNext)} />
-                <MenuAction icon="search" label="Find" onClick={() => runMenuAction(props.onFind)} />
-                <MenuAction icon="forum" label="Commentary" onClick={() => runMenuAction(props.onCommentary)} count={props.commentaryCount} />
-                <MenuAction icon="center_focus_strong" label="Focus" onClick={toggleCompactFocus} />
-                <div className="editor-header-menu-divider" />
-              </>}
-              <MenuAction icon="merge_type" label="Merge" onClick={() => runMenuAction(props.onMerge)} disabled={props.mergeDisabled} title={props.mergeTitle} />
-              <MenuAction icon="content_copy" label={props.forking ? 'Forking…' : 'Fork'} onClick={() => runMenuAction(props.onFork)} disabled={props.forkDisabled} title={props.forkTitle ?? 'Duplicate this note'} />
-              <MenuAction icon="call_split" label="Split" onClick={() => runMenuAction(props.onSplit)} disabled={props.splitDisabled} title={props.splitTitle} />
-              <MenuAction icon="auto_awesome" label="AI Tools" onClick={() => runMenuAction(props.onAiTools)} disabled={!!props.aiToolsDisabledReason} title={props.aiToolsDisabledReason} />
-              <div className="editor-header-menu-divider" />
-              <MenuAction icon="delete" label="Delete" onClick={() => runMenuAction(props.onDelete)} danger />
-            </div>}
-          </div>}
+          {(!props.compact || !props.focusMode) && <OverflowMenu
+            className="editor-header-popover-root"
+            items={moreMenuItems}
+            triggerRef={moreTrigger}
+            triggerClassName="editor-header-icon editor-header-more-trigger"
+            triggerAriaLabel="More editor actions"
+            triggerTitle="More"
+            triggerContent={<><Icon name="more_vert" size={20} />{!props.compact && <span>More</span>}</>}
+            menuAriaLabel="Editor actions"
+            menuClassName="editor-header-more-menu"
+            registerDismissal={registerMenuDismissal}
+          />}
         </div>
       </div>
     </header>
@@ -284,14 +272,5 @@ function moveOptionFocus(
 function CommentaryButton({ count, onClick }: { count: number; onClick: () => void }) {
   return <button type="button" className="editor-header-icon editor-commentary-btn" onClick={onClick} title="Open commentary" aria-label={count ? `Open commentary, ${count} items` : 'Open commentary'}>
     <Icon name="forum" size={18} />{count > 0 && <span className="editor-commentary-count">{count}</span>}
-  </button>;
-}
-
-function MenuAction({ icon, label, onClick, disabled = false, title, danger = false, count, controls, expanded }: {
-  icon: string; label: string; onClick: () => void; disabled?: boolean; title?: string; danger?: boolean; count?: number;
-  controls?: string; expanded?: boolean;
-}) {
-  return <button type="button" role="menuitem" tabIndex={-1} className={`editor-header-menu-item${danger ? ' is-danger' : ''}`} onClick={onClick} disabled={disabled} title={title} aria-controls={controls} aria-expanded={expanded}>
-    <Icon name={icon} size={18} /><span>{label}</span>{count ? <span className="editor-commentary-count">{count}</span> : null}
   </button>;
 }
