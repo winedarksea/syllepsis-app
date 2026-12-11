@@ -66,6 +66,32 @@ Denies the clear_token command without any pre-configured scope.
 <tr>
 <td>
 
+`syllepsis-android:allow-get-device-conditions`
+
+</td>
+<td>
+
+Enables the get_device_conditions command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`syllepsis-android:deny-get-device-conditions`
+
+</td>
+<td>
+
+Denies the get_device_conditions command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `syllepsis-android:allow-read-vault`
 
 </td>

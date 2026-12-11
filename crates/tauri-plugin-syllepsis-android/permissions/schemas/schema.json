@@ -319,6 +319,18 @@
           "markdownDescription": "Denies the clear_token command without any pre-configured scope."
         },
         {
+          "description": "Enables the get_device_conditions command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-get-device-conditions",
+          "markdownDescription": "Enables the get_device_conditions command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the get_device_conditions command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-get-device-conditions",
+          "markdownDescription": "Denies the get_device_conditions command without any pre-configured scope."
+        },
+        {
           "description": "Enables the read_vault command without any pre-configured scope.",
           "type": "string",
           "const": "allow-read-vault",

@@ -60,6 +60,34 @@ tasks.matching { it.name.startsWith("rustBuild") }.configureEach {
     dependsOn(clearStaleBundledPluginAssetsTask)
 }
 
+// ONNX Runtime's prebuilt static archive is compiled against the NDK's shared C++ runtime, so the
+// Rust library links `libc++_shared.so` (ort-sys static_link) and the app would fail to load
+// without it. Copied from the NDK tauri-cli builds with (NDK_HOME), else the one AGP resolves,
+// into the gitignored jniLibs folder the Rust library is merged from. arm64 only: the only ABI
+// built with `onnx` (crates/syllepsis-tauri/Cargo.toml).
+val cppSharedRuntimeRelativePath = "sysroot/usr/lib/aarch64-linux-android/libc++_shared.so"
+val copyCppSharedRuntimeTask = tasks.register<Copy>("copyCppSharedRuntimeForOnnx") {
+    val ndkDirectory = System.getenv("NDK_HOME")?.let { file(it) } ?: android.ndkDirectory
+    val runtimeLibraries = fileTree(ndkDirectory.resolve("toolchains/llvm/prebuilt")) {
+        include("*/$cppSharedRuntimeRelativePath")
+    }
+    from(runtimeLibraries)
+    into(layout.projectDirectory.dir("src/main/jniLibs/arm64-v8a"))
+    eachFile { path = name }
+    includeEmptyDirs = false
+    doLast {
+        if (runtimeLibraries.isEmpty) {
+            throw GradleException(
+                "libc++_shared.so not found under $ndkDirectory; ONNX Runtime cannot load without it. " +
+                    "Set NDK_HOME to an installed NDK (see docs/android.md)."
+            )
+        }
+    }
+}
+tasks.matching { it.name.matches(Regex("merge.*JniLibFolders")) }.configureEach {
+    dependsOn(copyCppSharedRuntimeTask)
+}
+
 android {
     compileSdk = 36
     namespace = "com.syllepsis.app"
