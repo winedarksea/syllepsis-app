@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CategoryView } from './CategoryView';
 import { useStore } from '../lib/store';
-import type { Category } from '../types';
+import type { CategoryListing } from '../types';
 
 const apiMocks = vi.hoisted(() => ({
   listNotePreviews: vi.fn(),
@@ -21,7 +21,7 @@ vi.mock('../components/Icon', () => ({
   Icon: ({ name }: { name: string }) => <span aria-hidden="true">{name}</span>,
 }));
 
-const workCategory: Category = { name: 'work', long_name: 'Work', heading_level: 2 };
+const workCategory: CategoryListing = { name: 'work', long_name: 'Work', heading_level: 2, hidden_in_lists: false };
 
 beforeEach(() => {
   useStore.setState({

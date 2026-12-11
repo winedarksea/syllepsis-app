@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { PacksView } from './PacksView';
 import { useStore } from '../lib/store';
-import type { BookInfo, Category, ImportPreview, ImportReport, NoteResolution } from '../types';
+import type { BookInfo, CategoryListing, ImportPreview, ImportReport, NoteResolution } from '../types';
 
 const dialogMocks = vi.hoisted(() => ({
   openDialog: vi.fn(),
@@ -76,11 +76,12 @@ function renderPacksView() {
     book_id: 'book-1',
     open_warning: null,
   };
-  const categories: Category[] = [
+  const categories: CategoryListing[] = [
     {
       name: 'garden',
       long_name: 'Garden',
       heading_level: 1,
+      hidden_in_lists: false,
     },
   ];
   useStore.setState({

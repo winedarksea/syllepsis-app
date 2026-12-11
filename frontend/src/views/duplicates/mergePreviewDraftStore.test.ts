@@ -12,7 +12,11 @@ const DRAFT: MergeDraft = {
   categories: [], successor_repoints: [], base_content_hashes: { target: 'h1', source: 'h2' },
   privacy: { flags: { hidden: false, exclude_from_search: false, exclude_from_publish: false }, lock: 'none', warnings: [] },
 };
-const STORAGE_KEY = useMergePreviewDraftStore.persist.getOptions().name;
+const persistenceOptions = useMergePreviewDraftStore.persist.getOptions();
+if (persistenceOptions.name === undefined) {
+  throw new Error('Expected a persistence key for merge preview drafts');
+}
+const STORAGE_KEY = persistenceOptions.name;
 
 function pendingPreview(overrides: Partial<PendingMergePreview> = {}): PendingMergePreview {
   return {

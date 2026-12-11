@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { BookInfo, Category, NoteDto } from '../types';
+import type { BookInfo, CategoryListing, NoteDto } from '../types';
 import { unlockedNote } from '../editor/editorTestFixtures';
 
 const mocks = vi.hoisted(() => ({ bookOrder: vi.fn() }));
@@ -83,7 +83,7 @@ describe('book order cache', () => {
 
   it('goes stale when a category edit can move chapters or hide notes', async () => {
     await refreshBookOrder(BOOK);
-    const garden = { name: 'garden', long_name: 'garden', heading_level: 2 } as Category;
+    const garden: CategoryListing = { name: 'garden', long_name: 'garden', heading_level: 2, hidden_in_lists: false };
     useStore.setState({ categories: [garden] });
     expect(bookOrderIsFresh(freshState(), BOOK)).toBe(false);
 

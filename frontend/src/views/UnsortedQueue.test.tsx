@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../lib/api';
 import { placementApi } from '../lib/placementApi';
 import { useStore } from '../lib/store';
-import type { BookConfig, Category, ClassificationKind, NoteDto } from '../types';
+import type { BookConfig, CategoryListing, ClassificationKind, NoteDto } from '../types';
 import { UnsortedQueue } from './UnsortedQueue';
 import { PLACEMENT_SUGGESTION_RETRY_DELAY_MS } from '../lib/useSpacedNoteRefresh';
 
@@ -271,7 +271,7 @@ describe('UnsortedQueue placement suggestions', () => {
     // The badge count comes from the active list (sorted notes excluded), with no second scan.
     expect(useStore.getState().unsortedCount).toBe(2);
 
-    const plumbing = { name: 'plumbing', long_name: 'Plumbing', heading_level: 2 } as Category;
+    const plumbing: CategoryListing = { name: 'plumbing', long_name: 'Plumbing', heading_level: 2, hidden_in_lists: false };
     vi.mocked(api.sidebarSummary).mockResolvedValue({ categories: [plumbing], unsorted_note_count: 1 });
     fireEvent.click(screen.getByRole('button', { name: 'Accept' }));
 

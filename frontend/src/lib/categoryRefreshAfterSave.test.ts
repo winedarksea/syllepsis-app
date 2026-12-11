@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Category, NoteDto } from '../types';
+import type { CategoryListing, NoteDto } from '../types';
 
 const apiMocks = vi.hoisted(() => ({ allCategories: vi.fn() }));
 vi.mock('./api', () => ({ api: apiMocks }));
@@ -7,7 +7,7 @@ vi.mock('./api', () => ({ api: apiMocks }));
 import { useStore } from './store';
 import { refreshCategoriesIfNoteNamesNewOne } from './categoryRefreshAfterSave';
 
-const journal: Category = { name: 'journal', long_name: 'Journal', heading_level: 2 } as Category;
+const journal: CategoryListing = { name: 'journal', long_name: 'Journal', heading_level: 2, hidden_in_lists: false };
 
 function savedNote(fields: Partial<NoteDto>): NoteDto {
   return { id: 'n1', title: 't', summary: '', body: '', categories: [], ...fields } as NoteDto;

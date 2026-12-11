@@ -104,7 +104,7 @@ describe('opening a book resets per-book state', () => {
       editingNoteId: 'note-a',
       commentaryFocusId: 'commentary-a',
       editorReturnView: 'graph',
-      categories: [{ name: 'garden', long_name: 'Garden', heading_level: 1 }],
+      categories: [{ name: 'garden', long_name: 'Garden', heading_level: 1, hidden_in_lists: false }],
       unsortedCount: 4,
     });
 
