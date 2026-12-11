@@ -12,16 +12,94 @@ export function humanize(value: string): string {
   return result;
 }
 
+const DERIVED_TITLE_MAX_CHARS = 80;
+/** List previews are clamped to two lines by CSS; this only bounds the text kept in the DOM. */
+const PREVIEW_TEXT_MAX_CHARS = 280;
+
+function truncateWithEllipsis(text: string, maxChars: number): string {
+  return text.length > maxChars ? text.slice(0, maxChars) + '…' : text;
+}
+
+function isPlaceholderTitle(title: string): boolean {
+  return !title || PLACEHOLDER_TITLES.has(title);
+}
+
+function firstNonEmptyLineIndex(lines: string[]): number {
+  return lines.findIndex((line) => line.trim().length > 0);
+}
+
+// Lines that carry no prose in a preview: code fences, horizontal rules, table separator rows.
+const STRUCTURAL_MARKDOWN_LINE = /^\s*(```|~~~|([-*_]\s*){3,}$|\|?\s*:?-{3,})/;
+
+/** Plain text of one markdown line: block markers, emphasis, code ticks and link syntax removed. */
+export function stripMarkdownLine(line: string): string {
+  if (STRUCTURAL_MARKDOWN_LINE.test(line)) return '';
+  return line
+    .replace(/^\s*(>\s*)+/, '')
+    .replace(/^\s*#{1,6}\s+/, '')
+    .replace(/^\s*([-*+]|\d+[.)])\s+/, '')
+    .replace(/^\s*\[[ xX]\]\s+/, '')
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_match, target: string, alias?: string) => alias ?? target)
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/`([^`]*)`/g, '$1')
+    .replace(/(\*\*|__|~~)(\S(?:.*?\S)?)\1/g, '$2')
+    // Single markers only around whole words, so snake_case identifiers survive.
+    .replace(/(^|[^\w*])([*_])(\S(?:.*?\S)?)\2(?![\w*])/g, '$1$3')
+    .trim();
+}
+
+function plainTextOfLines(lines: string[]): string {
+  return lines.map(stripMarkdownLine).filter(Boolean).join(' ');
+}
+
+/** Markdown text flattened to one bounded plain-text line, for previews of excerpts. */
+export function markdownToPlainPreview(text: string | null | undefined): string {
+  return truncateWithEllipsis(plainTextOfLines((text ?? '').split('\n')), PREVIEW_TEXT_MAX_CHARS);
+}
+
 export function displayTitle(title: string, summary?: string, body?: string): string {
-  if (title && !PLACEHOLDER_TITLES.has(title)) return title;
+  if (!isPlaceholderTitle(title)) return title;
   if (summary) {
     const line = summary.split('\n')[0].trim();
-    if (line) return line.length > 80 ? line.slice(0, 80) + '…' : line;
+    if (line) return truncateWithEllipsis(line, DERIVED_TITLE_MAX_CHARS);
   }
   if (body) {
-    const line = body.split('\n').find((l) => l.trim().length > 0) ?? '';
-    const stripped = line.replace(/^[#>\-*+\s]+/, '').trim();
-    if (stripped) return stripped.length > 80 ? stripped.slice(0, 80) + '…' : stripped;
+    const lines = body.split('\n');
+    const index = firstNonEmptyLineIndex(lines);
+    const stripped = index === -1 ? '' : stripMarkdownLine(lines[index]);
+    if (stripped) return truncateWithEllipsis(stripped, DERIVED_TITLE_MAX_CHARS);
   }
   return '(untitled)';
+}
+
+/** The lines left after dropping the first non-empty one (the one displayTitle borrowed). */
+function linesAfterFirstNonEmpty(lines: string[]): string[] {
+  return lines.slice(firstNonEmptyLineIndex(lines) + 1);
+}
+
+/**
+ * Plain-text preview to show under `displayTitle(title, summary, body)`. Prefers the summary,
+ * then the body; whichever line displayTitle borrowed as the title is left out so it does not
+ * show twice. Undefined when nothing is left.
+ */
+export function derivePreviewText(title: string, summary?: string, body?: string): string | undefined {
+  const summaryLines = (summary ?? '').split('\n');
+  const bodyLines = (body ?? '').split('\n');
+  const summaryHasText = firstNonEmptyLineIndex(summaryLines) !== -1;
+  let candidateSources: string[][];
+  if (!isPlaceholderTitle(title)) {
+    candidateSources = [summaryLines, bodyLines];
+  } else if (summaryHasText) {
+    candidateSources = [linesAfterFirstNonEmpty(summaryLines), bodyLines];
+  } else {
+    const titleLineIndex = firstNonEmptyLineIndex(bodyLines);
+    const titleCameFromBody = titleLineIndex !== -1 && stripMarkdownLine(bodyLines[titleLineIndex]) !== '';
+    candidateSources = [titleCameFromBody ? bodyLines.slice(titleLineIndex + 1) : bodyLines];
+  }
+  const shownTitle = displayTitle(title, summary, body);
+  const preview = candidateSources
+    .map(plainTextOfLines)
+    .find((text) => text && text !== shownTitle);
+  return preview ? truncateWithEllipsis(preview, PREVIEW_TEXT_MAX_CHARS) : undefined;
 }

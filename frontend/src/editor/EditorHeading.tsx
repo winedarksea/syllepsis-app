@@ -2,7 +2,8 @@ import { useRef, useState, type ReactNode, type Ref } from 'react';
 import { HiddenByCategoryBadge } from '../components/HiddenByCategoryBadge';
 import { Icon } from '../components/Icon';
 import type { NoteDto, NoteSyncActivity } from '../types';
-import { activityLabel, BodyStats, formatRelativeTime } from './EditorChrome';
+import { formatRelativeTime } from '../lib/formatDate';
+import { activityLabel, BodyStats } from './EditorChrome';
 import './EditorHeading.css';
 
 interface Props {

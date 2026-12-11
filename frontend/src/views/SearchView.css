@@ -69,95 +69,57 @@
 .search-hint { color: var(--color-text-tertiary); }
 .search-error { color: var(--color-error); }
 
+/* Hit rows build on styles/list-row.css; only search-specific layout lives here. */
 .sv-results {
-  padding: var(--sp-4) var(--sp-6);
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-3);
-}
-
-.sv-hit {
+  list-style: none;
   background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  padding: var(--sp-4) var(--sp-5);
-  cursor: pointer;
-  transition: box-shadow var(--transition-fast), border-color var(--transition-fast);
 }
-.sv-hit:hover { border-color: var(--color-border-focus); box-shadow: var(--shadow-sm); }
-.sv-hit.selected { border-color: var(--color-accent); }
 
-/* Title and meta share a row while they fit; otherwise the meta drops onto its own line rather
-   than squeezing the title into a narrow column. */
-.sv-hit-header {
+/* The Open button sits beside the row body rather than inside it (no nested buttons). */
+.sv-hit-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+}
+
+/* Selection drives the related-notes carousel; an inset bar marks it without boxing the row. */
+.sv-hit-row.selected {
+  background: var(--color-accent-subtle);
+  box-shadow: inset var(--sp-1) 0 0 var(--color-accent);
+}
+
+.sv-hit-heading {
   display: flex;
-  flex-wrap: wrap;
   align-items: baseline;
-  justify-content: space-between;
-  gap: var(--sp-1) var(--sp-3);
-  margin-bottom: var(--sp-2);
+  gap: var(--sp-2);
+  min-inline-size: 0;
 }
 
-/* break-word, not anywhere: only a token longer than the line breaks, and it does not shrink the
-   title's min-content width, so ordinary words stay whole and the header wraps instead. */
-.sv-hit-title {
-  min-width: 0;
-  font-weight: 600;
-  font-size: var(--font-size-base);
-  color: var(--color-heading);
-  overflow-wrap: break-word;
+.sv-hit-star {
+  flex-shrink: 0;
+  color: var(--color-star);
 }
 
 .sv-hit-meta {
-  display: inline-flex;
+  display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  gap: var(--sp-1) var(--sp-2);
+  align-items: baseline;
+  gap: var(--sp-1) var(--sp-3);
 }
 
 .sv-hit-score {
-  font-size: var(--font-size-xs);
-  color: var(--color-text-secondary);
   font-family: var(--font-mono);
-  letter-spacing: 0.01em;
-  opacity: 0.85;
-}
-
-.sv-hit-open {
-  font-size: var(--font-size-xs);
-  color: var(--color-accent);
-  padding: 2px var(--sp-2);
-  border-radius: var(--radius-sm);
-}
-.sv-hit-open:hover { background: var(--color-tag-bg); }
-
-.sv-hit-summary {
-  font-style: italic;
-  font-size: var(--font-size-sm);
-  color: var(--color-text-secondary);
-  margin-bottom: var(--sp-1);
-}
-
-.sv-hit-snippet {
-  font-size: var(--font-size-sm);
-  color: var(--color-text);
-  line-height: var(--line-height-base);
-  margin-bottom: var(--sp-2);
 }
 
 .sv-hit-tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--sp-1);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.sv-tag {
-  font-size: var(--font-size-xs);
-  background: var(--color-tag-bg);
-  color: var(--color-tag-text);
-  border: 1px solid var(--color-tag-border);
-  border-radius: var(--radius-sm);
-  padding: 1px var(--sp-2);
+.sv-hit-open {
+  margin-inline-end: calc(var(--list-gutter) - var(--sp-2));
+  color: var(--color-accent);
 }
 
 /* ── Filter toggle button ── */
@@ -277,24 +239,6 @@
 .sv-chip:hover { background: color-mix(in srgb, var(--color-accent) 22%, transparent); }
 
 /* ── Hit metadata badges ── */
-.sv-hit-star {
-  font-size: var(--font-size-xs);
-  color: var(--color-star);
-}
-
-.sv-hit-type {
-  font-size: var(--font-size-xs);
-  color: var(--color-text-secondary);
-  font-family: var(--font-mono);
-  opacity: 0.75;
-}
-
-.sv-hit-date {
-  font-size: var(--font-size-xs);
-  color: var(--color-text-secondary);
-  opacity: 0.75;
-}
-
 /* Windowing sentinel — invisible, just triggers IntersectionObserver */
 .sv-sentinel {
   height: 1px;
@@ -319,9 +263,16 @@
   border-color: var(--color-accent);
 }
 
-/* Cross-book results */
+/* Cross-book results: not clickable, so a plain body with the list-row spacing. */
 .sv-hit-cross-book {
   background: color-mix(in srgb, var(--color-accent) 4%, transparent);
+}
+
+.sv-cross-book-body {
+  display: grid;
+  gap: var(--sp-1);
+  padding: var(--sp-3) var(--list-gutter);
+  overflow-wrap: anywhere;
 }
 
 .sv-cross-book-badge {
@@ -334,11 +285,6 @@
   flex-shrink: 0;
 }
 
-.sv-cross-book-link-hint {
-  font-size: var(--font-size-xs);
-  color: var(--color-text-secondary);
-  margin-top: var(--sp-1);
-}
 .sv-cross-book-link-hint code {
   font-family: var(--font-mono);
   background: var(--color-surface-raised);

@@ -2,6 +2,7 @@
 
 import type { KeyboardEvent, PointerEvent } from 'react';
 import { Icon } from '../components/Icon';
+import { formatListDate } from '../lib/formatDate';
 import { humanize } from '../lib/utils';
 import type { GraphAnalysisNode, NoteStatus } from '../types';
 import { NOTE_STATUS_LABELS, NOTE_STATUS_OPTIONS } from './kanbanModel';
@@ -127,7 +128,7 @@ export function KanbanCard({
         </div>
       )}
       <time className="kb-card-date" dateTime={node.updated}>
-        Updated {formatShortDate(node.updated)}
+        Updated {formatListDate(node.updated) ?? node.updated}
       </time>
     </article>
   );
@@ -137,10 +138,4 @@ export function KanbanCard({
 // controls must not bubble to that handler, or changing a status also opens the note.
 function stopKeyEventFromStatusControl(event: KeyboardEvent<HTMLElement>) {
   event.stopPropagation();
-}
-
-function formatShortDate(value: string): string {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return value;
-  return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 }

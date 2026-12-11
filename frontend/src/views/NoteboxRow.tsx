@@ -2,14 +2,12 @@ import { useId } from 'react';
 import { HiddenByCategoryBadge } from '../components/HiddenByCategoryBadge';
 import { Icon } from '../components/Icon';
 import { NoteBadge } from '../components/NoteBadge';
-import { displayTitle, humanize } from '../lib/utils';
+import { formatListDate } from '../lib/formatDate';
+import { derivePreviewText, displayTitle, humanize } from '../lib/utils';
 import type { NoteDto, NoteboxBadge, NoteboxBadgesConfig, TimelineDateField } from '../types';
 import type { PlacementSuggestions } from '../types/placement';
 import { NOTEBOX_CLASSIFICATIONS, NOTEBOX_SORT_FIELDS, noteDateValue } from './noteboxOptions';
 import { PlacementSuggestionLine } from './PlacementSuggestionLine';
-
-const localDateFormatter = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
-const calendarDateFormatter = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeZone: 'UTC' });
 
 interface NoteboxRowProps {
   note: NoteDto;
@@ -32,21 +30,15 @@ export function NoteboxRow({
   const hasStatus = archived || privateNote || note.pin_locked || Boolean(note.hidden_by_categories?.length);
 
   const title = note.pin_locked ? displayTitle(note.title) : displayTitle(note.title, note.summary, note.body);
-  const preview = note.pin_locked
-    ? undefined
-    : [note.summary, note.body].map((value) => value.trim()).find((value) => value && value !== title);
+  const preview = note.pin_locked ? undefined : derivePreviewText(note.title, note.summary, note.body);
   const metadata = [
     classification.kind === 'note' ? null : NOTEBOX_CLASSIFICATIONS[classification.kind],
     note.type === 'note' ? null : humanize(note.type),
     ...note.categories.map((category) => `#${category}`),
   ].filter(Boolean).join(' · ');
   const date = noteDateValue(note, sortField);
-  const dateTimestamp = date ? Date.parse(date) : NaN;
-  // Calendar dates are stored without a time zone. Formatting their timestamp in UTC keeps the day intact.
-  const dateFormatter = date?.length === 10 ? calendarDateFormatter : localDateFormatter;
-  const dateLabel = Number.isFinite(dateTimestamp)
-    ? `${NOTEBOX_SORT_FIELDS[sortField]} ${dateFormatter.format(dateTimestamp)}`
-    : null;
+  const formattedDate = formatListDate(date);
+  const dateLabel = formattedDate ? `${NOTEBOX_SORT_FIELDS[sortField]} ${formattedDate}` : null;
   const shownBadges = badgeThresholds && badges?.length ? badges : [];
   const descriptionIds = [
     dateLabel && `${rowId}-date`,
