@@ -26,8 +26,13 @@
   width: 100%;
 }
 
+/* Kept in the accessibility tree (not display:none) so the first toast inserted is announced;
+   absolutely positioned so an empty region takes no flex gap. */
 .toast-region:empty {
-  display: none;
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
 }
 
 .toast {

@@ -4,7 +4,9 @@
 // Two live regions: errors interrupt (role="alert"), everything else waits politely. Both stay
 // mounted while empty because screen readers only announce changes to regions that already exist.
 
+import { useEffect } from 'react';
 import { createPortal } from 'react-dom';
+import { usePinLockStore } from '../lib/pinLock';
 import { useToastStore, visibleToastsOf, type Toast } from '../lib/toastStore';
 import { Icon } from './Icon';
 import './DescribedErrorMessage.css';
@@ -18,7 +20,13 @@ const ICON_BY_KIND: Record<Toast['kind'], string> = {
 
 export function ToastHost() {
   const queuedToasts = useToastStore((state) => state.queuedToasts);
-  const visibleToasts = visibleToastsOf(queuedToasts);
+  const pinUnlockPromptOpen = usePinLockStore((state) => state.modalOpen);
+  // Toasts can carry note titles and paths, and the unlock prompt's backdrop is translucent:
+  // clear them when it opens and show none while it is up.
+  useEffect(() => {
+    if (pinUnlockPromptOpen) useToastStore.getState().dismissAllToasts();
+  }, [pinUnlockPromptOpen]);
+  const visibleToasts = pinUnlockPromptOpen ? [] : visibleToastsOf(queuedToasts);
   const errorToasts = visibleToasts.filter((toast) => toast.kind === 'error');
   const otherToasts = visibleToasts.filter((toast) => toast.kind !== 'error');
 

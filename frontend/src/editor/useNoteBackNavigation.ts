@@ -35,7 +35,7 @@ export function useNoteBackNavigation(
 
   const handleAndroidBack = useEffectEvent(() => {
     // Dialogs can hold typed text or have an operation in flight. Their own controls decide when they close.
-    if (document.querySelector('dialog[open], [role="dialog"][aria-modal="true"]')) return;
+    if (document.querySelector('dialog[open], [role="dialog"][aria-modal="true"], [role="alertdialog"][aria-modal="true"]')) return;
     const drawer = document.querySelector('.workspace.mobile-sidebar-open');
     if (drawer) {
       useStore.getState().setSidebarOpen(false);
