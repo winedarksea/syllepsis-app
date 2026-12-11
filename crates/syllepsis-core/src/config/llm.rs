@@ -5,6 +5,8 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use crate::llm::task::LlmTask;
+
 /// LLM features. The default is local inference through the bundled ONNX model. If the model is
 /// not cached or loadable, generation returns a clear setup error.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -33,6 +35,10 @@ pub struct LlmConfig {
     /// The local prefill can't be cancelled or timed out, so an oversized merge would hold the
     /// worker; a larger one is refused, never truncated, since the merge commit trashes sources.
     pub unify_max_input_chars: usize,
+    /// Per-book replacements for a task's whole system prompt, keyed by the task's serde name.
+    /// A blank entry means "use the built-in default" (see `llm::prompts::resolve_system_prompt`).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub prompt_overrides: BTreeMap<LlmTask, String>,
     #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
     #[cfg_attr(feature = "ts-bindings", ts(skip))]
     pub extra: BTreeMap<String, serde_yaml::Value>,
@@ -51,8 +57,16 @@ impl Default for LlmConfig {
             local_job_timeout_seconds: 600,
             // About 6k tokens: well inside the bundled model's context and a bounded CPU prefill.
             unify_max_input_chars: 24_000,
+            prompt_overrides: BTreeMap::new(),
             extra: BTreeMap::new(),
         }
+    }
+}
+
+impl LlmConfig {
+    /// The book's system-prompt override for `task`, if one is stored (it may still be blank).
+    pub fn prompt_override(&self, task: LlmTask) -> Option<&str> {
+        self.prompt_overrides.get(&task).map(String::as_str)
     }
 }
 

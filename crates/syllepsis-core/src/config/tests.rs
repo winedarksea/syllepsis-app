@@ -97,3 +97,37 @@ mod llm_routing_tests {
         assert!(with_slot.extra.is_empty());
     }
 }
+
+mod llm_prompt_override_tests {
+    use super::super::*;
+    use crate::llm::LlmTask;
+
+    #[test]
+    fn no_overrides_writes_no_prompt_overrides_key() {
+        let yaml = serde_yaml::to_string(&LlmConfig::default()).unwrap();
+        assert!(!yaml.contains("prompt_overrides"), "{yaml}");
+        let reparsed: LlmConfig = serde_yaml::from_str(&yaml).unwrap();
+        assert!(reparsed.prompt_overrides.is_empty());
+        assert!(reparsed.extra.is_empty());
+    }
+
+    #[test]
+    fn overrides_round_trip_keyed_by_task_serde_name() {
+        let mut config = LlmConfig::default();
+        config
+            .prompt_overrides
+            .insert(LlmTask::FactCheck, "Check facts.".into());
+        let yaml = serde_yaml::to_string(&config).unwrap();
+        assert!(yaml.contains("fact_check: Check facts."), "{yaml}");
+        let reparsed: LlmConfig = serde_yaml::from_str(&yaml).unwrap();
+        assert_eq!(
+            reparsed.prompt_override(LlmTask::FactCheck),
+            Some("Check facts.")
+        );
+        assert_eq!(reparsed.prompt_override(LlmTask::Summarize), None);
+        assert!(
+            reparsed.extra.is_empty(),
+            "overrides are not swallowed by the flattened extra map"
+        );
+    }
+}

@@ -207,7 +207,13 @@ pub fn prepare_cloud_prompt_for_note_with_options(
         model_override.unwrap_or_else(|| task.model_ref(&book.config.llm.routing).clone());
     reject_non_cloud_route(task, &model_ref)?;
     let known_categories = known_categories(book)?;
-    let (system, user) = prompts::build_with_options(task, note, &known_categories, options);
+    let (system, user) = prompts::build_with_options(
+        task,
+        note,
+        &known_categories,
+        options,
+        book.config.llm.prompt_override(task),
+    );
 
     Ok(CloudLlmPrompt {
         target_note_id: note.id.to_string(),
@@ -295,6 +301,7 @@ pub fn generate_proposal_for_note_with_service_and_options(
 ) -> CoreResult<Proposal> {
     refuse_pin_locked_note(note)?;
     let known_categories = known_categories(book)?;
+    let system_prompt_override = book.config.llm.prompt_override(task);
     let mut proposal = match model_override {
         Some(model_ref) => service.generate_with_model_ref_and_options(
             task,
@@ -302,8 +309,15 @@ pub fn generate_proposal_for_note_with_service_and_options(
             note,
             &known_categories,
             options,
+            system_prompt_override,
         ),
-        None => service.generate_with_options(task, note, &known_categories, options),
+        None => service.generate_with_options(
+            task,
+            note,
+            &known_categories,
+            options,
+            system_prompt_override,
+        ),
     }?;
     proposal.base_body_sha256 = Some(note_body_sha256_hex(&note.body));
     proposal.base_summary_sha256 = Some(note_body_sha256_hex(&note.summary));
@@ -434,6 +448,8 @@ mod tests;
 mod tests_body_archive_and_summary_staleness;
 #[cfg(test)]
 mod tests_pin_locked;
+#[cfg(test)]
+mod tests_prompt_overrides;
 #[cfg(test)]
 mod tests_results;
 #[cfg(test)]

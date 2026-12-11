@@ -15,7 +15,7 @@ const READ_ONLY_COMMANDS: ReadonlySet<string> = new Set([
   'get_merge_unify_job', 'get_note', 'get_pin_lock_status', 'git_status', 'graph_analysis',
   'list_all_llm_jobs', 'list_cloud_books', 'list_cloud_llm_provider_models', 'list_commentary',
   'list_llm_jobs', 'list_note_titles', 'list_notes', 'list_plugins', 'list_style_cards',
-  'list_tracked_books', 'list_worlds', 'llm_route_statuses', 'local_ai_status',
+  'list_tracked_books', 'list_worlds', 'llm_default_prompts', 'llm_route_statuses', 'local_ai_status',
   'local_model_availability', 'location_lookup',
   // Expedites an embed and nudges a debounced sync; any change a sync pulls arrives as an
   // external-change event.

@@ -285,6 +285,7 @@ pub fn run() {
             search_across_books,
             // llm
             llm_route_statuses,
+            llm_default_prompts,
             cloud_llm_provider_descriptors,
             save_cloud_llm_provider_settings,
             clear_cloud_llm_provider_settings,

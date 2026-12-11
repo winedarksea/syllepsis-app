@@ -7,7 +7,7 @@ import type {
   NoteNeighbors, NoteNeighborSummary, NoteTitleEntry, NoteEmbeddingDetails, MergeNotesRequest, MergeNotesResult, MergeDraft, MergeCommitRequest, MergeUnifyJobRequest, MergeUnifyJobResult, SplitNoteRequest, SplitNoteResult,
   SearchResults, RelatedNote, EmbeddingDiagnostics, OverlapCandidate, DuplicateReviewPair, CategoryEmbeddingStats,
   GraphAnalysisRequest, GraphAnalysisResult,
-  LlmRouteStatus, QueuedLlmJobRequest, QueuedLlmJobResult,
+  LlmRouteStatus, LlmTask, QueuedLlmJobRequest, QueuedLlmJobResult,
   CloudLlmConnectionTestResult, CloudLlmModel, CloudLlmProviderDescriptor, CloudLlmProviderSettings,
   ModelManifest, ModelDownloadReport, LocalModelAvailability,
   BuildInfo, BookConfig, PrivacyConfig, SyncConfig, SearchConfig, CleanupConfig, LlmConfig, PublishConfig,
@@ -203,6 +203,8 @@ export const api = {
 
   // LLM
   llmRouteStatuses: () => invoke<LlmRouteStatus[]>('llm_route_statuses'),
+  /** Built-in system prompt per task, shown beside a book's override in Settings. */
+  llmDefaultPrompts: () => invoke<Partial<Record<LlmTask, string>>>('llm_default_prompts'),
   cloudLlmProviderDescriptors: () =>
     invoke<CloudLlmProviderDescriptor[]>('cloud_llm_provider_descriptors'),
   saveCloudLlmProviderSettings: (settings: CloudLlmProviderSettings) =>

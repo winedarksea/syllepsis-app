@@ -31,6 +31,7 @@ import {
 import { Field, Toggle } from './settings/SettingsFields';
 import { EmbeddingImageFields } from './settings/EmbeddingImageFields';
 import { BookCoverPanel } from './settings/BookCoverPanel';
+import { LlmPromptsPanel } from './settings/LlmPromptsPanel';
 import { ModelUnavailableNotice } from './settings/ModelUnavailableNotice';
 import { modelUnavailableReason } from '../lib/modelAvailability';
 import { useStore } from '../lib/store';
@@ -136,6 +137,12 @@ export function SettingsView({ launchMode = false }: Props) {
             onError={reportConfigSaveError}
           />
         ),
+      },
+      {
+        id: 'book-ai-prompts',
+        title: 'AI prompts',
+        summary: 'Edit the instructions each AI tool sends',
+        content: <LlmPromptsPanel llm={config.llm} saveConfig={saveConfigSection} onSaved={flash} onError={reportConfigSaveError} />,
       },
       {
         id: 'privacy',

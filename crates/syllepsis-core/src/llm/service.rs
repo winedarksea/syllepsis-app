@@ -64,15 +64,19 @@ impl LlmService {
             note,
             known_categories,
             &LlmTaskOptions::default(),
+            None,
         )
     }
 
+    /// `system_prompt_override` is the book's override for `task`, passed per call (not held
+    /// here) so editing a prompt never forces the long-lived local decoder to reload.
     pub fn generate_with_options(
         &self,
         task: LlmTask,
         note: &Note,
         known_categories: &[String],
         options: &LlmTaskOptions,
+        system_prompt_override: Option<&str>,
     ) -> CoreResult<Proposal> {
         self.generate_with_model_ref_and_options(
             task,
@@ -80,6 +84,7 @@ impl LlmService {
             note,
             known_categories,
             options,
+            system_prompt_override,
         )
     }
 
@@ -90,6 +95,7 @@ impl LlmService {
         note: &Note,
         known_categories: &[String],
         options: &LlmTaskOptions,
+        system_prompt_override: Option<&str>,
     ) -> CoreResult<Proposal> {
         if !self.provider.is_live() {
             return Err(CoreError::Llm(format!(
@@ -97,7 +103,13 @@ impl LlmService {
                 self.provider.name()
             )));
         }
-        let (system, user) = prompts::build_with_options(task, note, known_categories, options);
+        let (system, user) = prompts::build_with_options(
+            task,
+            note,
+            known_categories,
+            options,
+            system_prompt_override,
+        );
         if self.provider.name() != model_ref.provider {
             return Err(CoreError::Llm(format!(
                 "task {} targets provider {}, but active provider is {}",
@@ -378,7 +390,7 @@ mod tests {
         options.cancellation.cancel();
 
         let error = svc
-            .generate_with_options(LlmTask::Rewrite, &note("body"), &[], &options)
+            .generate_with_options(LlmTask::Rewrite, &note("body"), &[], &options, None)
             .unwrap_err();
 
         assert!(error
