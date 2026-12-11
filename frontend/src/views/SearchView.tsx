@@ -267,11 +267,11 @@ export function SearchView() {
   const shownCrossBookHits = crossBookHits.slice(0, visibleCount);
 
   return (
-    <div className="sv-root">
+    <div className="search-root">
       {/* ── Header ── */}
       <PageHeader>
         <input
-          className="sv-input"
+          className="search-input"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder={allBooks ? 'Search across all tracked books…' : 'Search your book — exact, keyword, and meaning…'}
@@ -452,9 +452,9 @@ export function SearchView() {
       )}
 
       <div className="sv-body">
-        {error && <DescribedErrorMessage className="sv-state sv-error" error={error} />}
+        {error && <DescribedErrorMessage className="sv-state search-error" error={error} />}
         {!query.trim() && (
-          <div className="sv-state sv-hint">
+          <div className="sv-state search-hint">
             {allBooks
               ? 'Search all your tracked books to find notes and create cross-book links.'
               : 'Type to search across every note.'}

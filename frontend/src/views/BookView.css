@@ -12,18 +12,6 @@
 
 .bv-cover-icon { font-size: var(--font-size-xl); line-height: 1; }
 
-.bv-export-btn {
-  padding: var(--sp-1) var(--sp-4);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  font-size: var(--font-size-sm);
-  color: var(--color-text-secondary);
-  background: var(--color-surface);
-  transition: all var(--transition-fast);
-}
-.bv-export-btn:hover:not(:disabled) { border-color: var(--color-accent); color: var(--color-accent); }
-.bv-export-btn:disabled { opacity: 0.5; cursor: default; }
-
 /* Two-column layout: document + sticky TOC */
 /* Header plus publish/error banners: one measured box the narrow Contents drawer opens below. */
 .bv-top-chrome {

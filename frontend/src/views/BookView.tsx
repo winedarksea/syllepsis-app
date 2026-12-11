@@ -10,6 +10,7 @@ import { currentBookChangeMarks, runDeferredRevalidation } from '../lib/bookChan
 import { peekHeldListView } from '../lib/heldListViewStore';
 import { useHeldListView } from '../lib/useHeldListView';
 import { PageHeader } from '../components/PageHeader';
+import type { OverflowMenuEntry } from '../components/OverflowMenu';
 import { DescribedErrorMessage } from '../components/DescribedErrorMessage';
 import { describeError, type DescribedError } from '../lib/describeError';
 import { showErrorToast, showToast } from '../lib/toastStore';
@@ -162,6 +163,14 @@ export function BookView() {
     finally { setExporting(false); }
   }, []);
 
+  const bookHeaderActions: OverflowMenuEntry[] = [
+    { key: 'export-markdown', label: 'Export Markdown', onSelect: exportMarkdown, disabled: exporting },
+    { key: 'export-html', label: 'Export HTML', onSelect: exportHtml, disabled: exporting },
+    ...(folderPickerAvailable
+      ? [{ key: 'publish', label: 'Publish…', onSelect: publish, disabled: exporting }]
+      : []),
+  ];
+
   if (loading) return <div className="bv-state">Loading book…</div>;
   if (error && items.length === 0) return <DescribedErrorMessage className="bv-state bv-error" error={error} />;
   if (items.length === 0) {
@@ -183,25 +192,16 @@ export function BookView() {
         <PageHeader
           title={book?.name ?? 'Book'}
           icon={cover ? <span className="bv-cover-icon" aria-hidden="true">{cover}</span> : undefined}
+          overflowActions={bookHeaderActions}
         >
           {tocEntries.length > 0 && (
             <button
-              className="bv-export-btn bv-toc-toggle"
+              type="button"
+              className="btn bv-toc-toggle"
               onClick={() => setNarrowTocOpen((open) => !open)}
               aria-expanded={narrowTocOpen}
             >
               Contents
-            </button>
-          )}
-          <button className="bv-export-btn" onClick={exportMarkdown} disabled={exporting}>
-            Export Markdown
-          </button>
-          <button className="bv-export-btn" onClick={exportHtml} disabled={exporting}>
-            Export HTML
-          </button>
-          {folderPickerAvailable && (
-            <button className="bv-export-btn" onClick={publish} disabled={exporting}>
-              Publish…
             </button>
           )}
         </PageHeader>

@@ -14,8 +14,7 @@
   background: var(--color-surface);
 }
 
-.notebox-header .page-header-menu,
-.notebox-header .page-header-menu:focus-visible,
+/* The sidebar menu button keeps the shared .page-header-menu look so every header matches. */
 .notebox-options-trigger:focus-visible,
 .notebox-options-trigger {
   flex: 0 0 auto;

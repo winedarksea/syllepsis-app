@@ -1,18 +1,21 @@
-.sv-root {
+.search-root {
   display: flex;
   flex-direction: column;
   height: 100%;
   overflow: hidden;
+  /* Long URLs in snippets break instead of widening the page; ordinary words stay whole. */
+  overflow-wrap: break-word;
 }
 
 /* The search input is the header, so let its PageHeader tools row fill the bar width. */
-.sv-root .page-header-tools {
+.search-root .page-header-tools {
   flex: 1;
 }
 
-.sv-input {
+.search-input {
   flex: 1;
   width: auto;
+  min-width: 0;
   padding: var(--sp-3) var(--sp-4);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
@@ -22,7 +25,7 @@
   outline: none;
   transition: border-color var(--transition-fast);
 }
-.sv-input:focus { border-color: var(--color-border-focus); }
+.search-input:focus { border-color: var(--color-border-focus); }
 
 .sv-facets {
   display: flex;
@@ -63,8 +66,8 @@
   padding: var(--sp-8);
   color: var(--color-text-secondary);
 }
-.sv-hint { color: var(--color-text-tertiary); }
-.sv-error { color: var(--color-error); }
+.search-hint { color: var(--color-text-tertiary); }
+.search-error { color: var(--color-error); }
 
 .sv-results {
   padding: var(--sp-4) var(--sp-6);
@@ -84,24 +87,32 @@
 .sv-hit:hover { border-color: var(--color-border-focus); box-shadow: var(--shadow-sm); }
 .sv-hit.selected { border-color: var(--color-accent); }
 
+/* Title and meta share a row while they fit; otherwise the meta drops onto its own line rather
+   than squeezing the title into a narrow column. */
 .sv-hit-header {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   justify-content: space-between;
-  gap: var(--sp-3);
+  gap: var(--sp-1) var(--sp-3);
   margin-bottom: var(--sp-2);
 }
 
+/* break-word, not anywhere: only a token longer than the line breaks, and it does not shrink the
+   title's min-content width, so ordinary words stay whole and the header wraps instead. */
 .sv-hit-title {
+  min-width: 0;
   font-weight: 600;
   font-size: var(--font-size-base);
   color: var(--color-heading);
+  overflow-wrap: break-word;
 }
 
 .sv-hit-meta {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--sp-2);
+  gap: var(--sp-1) var(--sp-2);
 }
 
 .sv-hit-score {

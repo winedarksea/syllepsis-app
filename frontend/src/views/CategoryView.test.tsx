@@ -47,7 +47,7 @@ afterEach(() => {
 
 async function openEditorAndSave() {
   render(<CategoryView />);
-  fireEvent.click(await screen.findByTitle('Edit category'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Edit category' }));
   fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 }
 
