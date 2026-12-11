@@ -55,6 +55,7 @@ function BookNoteView({ note, onOpenNote }: { note: BookNoteItem; onOpenNote: Op
             <span>This note is stored as one fenced code block.</span>
             <button
               type="button"
+              className="btn btn--sm"
               onClick={(event) => {
                 event.stopPropagation();
                 onOpenNote(note.id, 'source');

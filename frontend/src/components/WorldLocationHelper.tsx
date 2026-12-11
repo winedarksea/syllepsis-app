@@ -50,7 +50,7 @@ export function WorldLocationHelper({ onApply }: Props) {
             <input value={coordY} onChange={(e) => setCoordY(e.target.value)} placeholder="0.0" />
           </div>
           <button
-            className="wlh-apply"
+            className="btn btn--primary btn--sm wlh-apply"
             disabled={!coordX.trim() || !coordY.trim()}
             onClick={() => {
               const token = buildToken();

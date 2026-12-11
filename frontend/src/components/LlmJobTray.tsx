@@ -63,19 +63,19 @@ function JobCard({
         {job.error && <span className="llm-job-error">{job.error}</span>}
       </div>
       <div className="llm-job-actions" onClick={(e) => e.stopPropagation()}>
-        <button title="Open result" onClick={() => onOpen(job)}>
+        <button className="btn btn--ghost btn--sm" title="Open result" onClick={() => onOpen(job)}>
           <Icon name="open_in_new" size={14} />
         </button>
         {job.status === 'complete' && job.commentary_id && !job.auto_applied && (
-          <button className="llm-job-apply-btn" onClick={() => onOpen(job)}>Review</button>
+          <button className="btn btn--primary btn--sm" onClick={() => onOpen(job)}>Review</button>
         )}
         {isJobInFlight(job) && (
-          <button className="llm-job-cancel-btn" title="Stop this job" onClick={() => onCancel(job.job_id)}>
+          <button className="btn btn--ghost btn--sm llm-job-cancel-btn" title="Stop this job" onClick={() => onCancel(job.job_id)}>
             Cancel
           </button>
         )}
         {!isJobInFlight(job) && onDismiss && (
-          <button title="Dismiss" onClick={() => onDismiss(job.job_id)}>
+          <button className="btn btn--ghost btn--sm" title="Dismiss" onClick={() => onDismiss(job.job_id)}>
             <Icon name="close" size={14} />
           </button>
         )}
@@ -216,7 +216,7 @@ export function LlmJobTray() {
         ))}
         <div className="llm-job-tray-footer">
           <button
-            className="llm-job-history-btn"
+            className="btn btn--ghost btn--sm"
             onClick={() => setHistoryOpen((v) => !v)}
             title="Job history"
           >

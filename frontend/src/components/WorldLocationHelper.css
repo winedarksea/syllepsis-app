@@ -43,15 +43,7 @@
 
 .wlh-apply {
   align-self: flex-start;
-  padding: var(--sp-1) var(--sp-3);
-  background: var(--color-accent);
-  color: var(--color-text-inverse);
-  border-radius: var(--radius-sm);
-  font-size: var(--font-size-sm);
-  transition: background var(--transition-fast);
 }
-.wlh-apply:hover:not(:disabled) { background: var(--color-accent-hover); }
-.wlh-apply:disabled { opacity: 0.5; cursor: default; }
 
 .wlh-hint {
   font-size: var(--font-size-xs);

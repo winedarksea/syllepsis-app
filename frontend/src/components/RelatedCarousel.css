@@ -14,17 +14,7 @@
 }
 
 .rc-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-1);
   margin-bottom: var(--sp-2);
-  border-radius: var(--radius-sm);
-  padding: 2px var(--sp-2);
-  transition: background var(--transition-fast), color var(--transition-fast);
-}
-.rc-toggle:hover {
-  color: var(--color-text-secondary);
-  background: var(--color-hover);
 }
 
 .rc-chevron {

@@ -9,18 +9,6 @@
   color: var(--color-text-secondary);
 }
 
-.dg-run-btn {
-  padding: var(--sp-1) var(--sp-4);
-  background: var(--color-accent);
-  color: var(--color-text-inverse);
-  border-radius: var(--radius-md);
-  font-size: var(--font-size-sm);
-  font-weight: 500;
-  transition: background var(--transition-fast);
-}
-.dg-run-btn:hover:not(:disabled) { background: var(--color-accent-hover); }
-.dg-run-btn:disabled { opacity: 0.45; cursor: default; }
-
 .dg-state {
   padding: var(--sp-8);
   text-align: center;

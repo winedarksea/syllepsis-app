@@ -271,7 +271,7 @@ export function KanbanBoard({ nodes, loading, onOpenNote, onWorkflowUpdated }: K
           <button
             key={section.id}
             type="button"
-            className={activeSection === section.id ? 'active' : ''}
+            className={activeSection === section.id ? 'btn active' : 'btn'}
             aria-pressed={activeSection === section.id}
             onClick={() => setActiveSection(section.id)}
           >

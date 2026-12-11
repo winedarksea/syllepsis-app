@@ -77,7 +77,7 @@ export function RelatedCarousel({ noteId, collapsed, onCollapsedChange, secondar
   return (
     <div className="rc-root">
       <button
-        className="rc-label rc-toggle"
+        className="rc-label btn btn--ghost btn--sm rc-toggle"
         onClick={() => setCollapsedState(!isCollapsed)}
         title={isCollapsed ? 'Show related notes' : 'Hide related notes'}
       >

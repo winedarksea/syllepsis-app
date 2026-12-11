@@ -52,30 +52,7 @@
 
 .gv-mode-segments {
   display: flex;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
   overflow: hidden;
-}
-
-.gv-mode-segments button {
-  padding: 6px var(--sp-3);
-  border-right: 1px solid var(--color-border);
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-sm);
-  transition: color var(--transition-fast), background var(--transition-fast);
-}
-
-.gv-mode-segments button:last-child {
-  border-right: none;
-}
-
-.gv-mode-segments button:hover {
-  color: var(--color-accent);
-}
-
-.gv-mode-segments button.active {
-  color: var(--color-text-inverse);
-  background: var(--color-accent);
 }
 
 .gv-mode-select {
@@ -147,18 +124,6 @@
   white-space: nowrap;
 }
 
-.gv-advanced-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-1);
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-sm);
-}
-
-.gv-advanced-toggle:hover {
-  color: var(--color-accent);
-}
-
 .gv-advanced-panel {
   display: flex;
   align-items: center;
@@ -185,34 +150,7 @@
 
 .gv-preset-group {
   display: flex;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
   overflow: hidden;
-}
-
-.gv-preset-group button {
-  display: inline-flex;
-  align-items: baseline;
-  gap: var(--sp-2);
-  padding: 5px var(--sp-3);
-  border-right: 1px solid var(--color-border);
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-sm);
-  transition: color var(--transition-fast), background var(--transition-fast);
-}
-
-.gv-preset-group button:last-child {
-  border-right: none;
-}
-
-.gv-preset-group button:hover {
-  color: var(--color-accent);
-  background: var(--color-surface-raised);
-}
-
-.gv-preset-group button.active {
-  color: var(--color-text-inverse);
-  background: var(--color-accent);
 }
 
 .gv-preset-algorithm {
@@ -256,14 +194,7 @@
   font-size: var(--font-size-sm);
 }
 
-.gv-timeline-color button {
-  padding: 4px var(--sp-3);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-  color: var(--color-text-secondary);
-}
-
-.gv-timeline-color button.active {
+.gv-timeline-color .btn.active {
   color: var(--color-text-inverse);
   background: var(--color-accent);
   border-color: var(--color-accent);
