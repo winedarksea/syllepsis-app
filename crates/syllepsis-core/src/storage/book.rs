@@ -77,7 +77,7 @@ pub struct BookMetadata {
     /// Optional real-world location (e.g. city of construction) for LLM lookups.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub location: Option<String>,
-    /// Cover image/icon reference (SVG/JPG/PNG object id or path).
+    /// Cover emoji icon (see `app::book_cover`, which validates it on write and read).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cover: Option<String>,
     /// Friendly display names for opaque identity-provider handles (`handle → alias`).
@@ -468,7 +468,7 @@ fn write_book_meta(root: &Path, metadata: &BookMetadata) -> CoreResult<String> {
     Ok(serialized)
 }
 
-fn read_book_meta(root: &Path) -> CoreResult<Option<(BookMetadata, bool)>> {
+pub(crate) fn read_book_meta(root: &Path) -> CoreResult<Option<(BookMetadata, bool)>> {
     let path = layout::book_meta_path(root);
     if !path.exists() {
         return Ok(None);

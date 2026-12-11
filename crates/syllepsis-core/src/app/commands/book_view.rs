@@ -76,10 +76,13 @@ pub fn export_html(
     let cleaned = dialect::strip_comments(&markdown);
     let inline_asset_image =
         |image_source: &str| crate::app::publish::inline_asset_data_uri(&book.root, image_source);
+    let icon_href = crate::app::book_cover::displayable_book_cover(&book.metadata)
+        .map(crate::publish::favicon::emoji_favicon_href);
     Ok(crate::publish::build_export_html(
         &book.metadata.name,
         &cleaned,
         render_code_block,
         &inline_asset_image,
+        icon_href.as_deref(),
     ))
 }

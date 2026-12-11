@@ -37,7 +37,7 @@ use crate::storage::{Book, NoteStore};
 
 #[path = "publish_page_modes.rs"]
 mod page_modes;
-use page_modes::{render_per_chapter, render_per_note, render_single};
+use page_modes::{render_per_chapter, render_per_note, render_single, SiteIdentity};
 
 #[path = "publish_assets.rs"]
 mod assets;
@@ -173,11 +173,15 @@ pub fn publish_site(
         .collect();
 
     let publish_cfg = book.config.publish.clone();
-    let site_title = publish_cfg
-        .site_title
-        .clone()
-        .unwrap_or_else(|| book.metadata.name.clone());
-    let lang = book.metadata.language.clone();
+    let site = SiteIdentity {
+        site_title: publish_cfg
+            .site_title
+            .clone()
+            .unwrap_or_else(|| book.metadata.name.clone()),
+        lang: book.metadata.language.clone(),
+        icon_href: crate::app::book_cover::displayable_book_cover(&book.metadata)
+            .map(crate::publish::favicon::emoji_favicon_href),
+    };
 
     let split = sort::render_split(public, categories, &book.config.book_render);
 
@@ -187,8 +191,7 @@ pub fn publish_site(
         PageMode::Single => render_single(
             &split,
             &facts,
-            &site_title,
-            &lang,
+            &site,
             &publish_cfg,
             render_code_block,
             link_map,
@@ -196,8 +199,7 @@ pub fn publish_site(
         PageMode::PerChapter => render_per_chapter(
             &split,
             &facts,
-            &site_title,
-            &lang,
+            &site,
             &publish_cfg,
             render_code_block,
             link_map,
@@ -205,8 +207,7 @@ pub fn publish_site(
         PageMode::PerNote => render_per_note(
             &split,
             &facts,
-            &site_title,
-            &lang,
+            &site,
             &publish_cfg,
             render_code_block,
             link_map,
@@ -224,8 +225,12 @@ pub fn publish_site(
     if let Some(base_url) = &publish_cfg.base_url {
         let sitemap = feed::render_sitemap(base_url, &outcome.sitemap_entries());
         std::fs::write(out_dir.join("sitemap.xml"), sitemap)?;
-        let atom =
-            feed::render_atom_feed(base_url, &site_title, Utc::now(), outcome.feed_entries());
+        let atom = feed::render_atom_feed(
+            base_url,
+            &site.site_title,
+            Utc::now(),
+            outcome.feed_entries(),
+        );
         std::fs::write(out_dir.join("feed.xml"), atom)?;
     }
     let robots = feed::render_robots_txt(publish_cfg.base_url.as_deref());

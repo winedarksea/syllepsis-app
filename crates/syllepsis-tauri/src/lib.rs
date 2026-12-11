@@ -25,7 +25,7 @@ pub mod server;
 pub mod state;
 
 use commands::{
-    book::*, categories::*, cloud_llm::*, commentary::*, config::*, diagnostics::*,
+    book::*, book_cover::*, categories::*, cloud_llm::*, commentary::*, config::*, diagnostics::*,
     duplicate_review::*, export::*, image_import::*, lifecycle::*, llm::*, local_ai::*, merge::*,
     merge_unify_llm::*, note_listings::*, notes::*, pack::*, pinlock::*, placement::*,
     platform_books_folder::*, plugins::*, publish::*, search::*, serve::*, spatial::*,
@@ -213,6 +213,8 @@ pub fn run() {
             platform_books_folder,
             list_tracked_books,
             forget_tracked_book,
+            get_book_cover,
+            set_book_cover,
             // book config / settings
             get_book_config,
             update_privacy_config,

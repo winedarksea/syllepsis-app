@@ -11,6 +11,7 @@ import { peekHeldListView } from '../lib/heldListViewStore';
 import { useHeldListView } from '../lib/useHeldListView';
 import { PageHeader } from '../components/PageHeader';
 import { usePlatformBooksFolder } from '../lib/platformBooksFolder';
+import { useBookCover } from '../lib/bookCoverStore';
 import type { NoteDto, PublishReport, RenderItem } from '../types';
 import { groupRenderItemsIntoBlocks } from './book/bookBlocks';
 import { BookToc } from './book/BookToc';
@@ -56,6 +57,7 @@ export function BookView() {
   const [attachTopChrome, topChromeHeightPx] = useMeasuredElementHeight();
   // Publishing writes a site into a chosen folder; phones have no folder picker.
   const folderPickerAvailable = usePlatformBooksFolder() === null;
+  const cover = useBookCover(book?.book_id ?? null);
 
   const { blocks, tocEntries } = useMemo(() => groupRenderItemsIntoBlocks(items), [items]);
   const scrollerRef = useRef<HTMLDivElement>(null);
@@ -173,7 +175,10 @@ export function BookView() {
       style={topChromeHeightPx === null ? undefined : { '--bv-narrow-toc-offset': `${topChromeHeightPx}px` } as CSSProperties}
     >
       <div className="bv-top-chrome" ref={attachTopChrome}>
-        <PageHeader title={book?.name ?? 'Book'}>
+        <PageHeader
+          title={book?.name ?? 'Book'}
+          icon={cover ? <span className="bv-cover-icon" aria-hidden="true">{cover}</span> : undefined}
+        >
           {tocEntries.length > 0 && (
             <button
               className="bv-export-btn bv-toc-toggle"

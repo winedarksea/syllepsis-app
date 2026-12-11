@@ -1,6 +1,7 @@
 //! Application layer: the framework-agnostic command surface and its DTOs. The Tauri shell
 //! wraps these as commands; a PWA worker can call them directly.
 
+pub mod book_cover;
 pub mod commands;
 pub mod commentary;
 pub mod dto;

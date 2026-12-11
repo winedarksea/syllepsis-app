@@ -4,12 +4,14 @@ import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BookView } from '../BookView';
 import { useStore } from '../../lib/store';
+import { useBookCoverStore } from '../../lib/bookCoverStore';
 import type { RenderItem } from '../../types';
 
 const apiMocks = vi.hoisted(() => ({
   bookView: vi.fn(),
   renderNoteMarkdown: vi.fn(),
   platformBooksFolder: vi.fn(),
+  getBookCover: vi.fn(),
 }));
 vi.mock('../../lib/api', () => ({ api: apiMocks }));
 vi.mock('@tauri-apps/plugin-dialog', () => ({ open: vi.fn(), save: vi.fn() }));
@@ -59,6 +61,8 @@ beforeEach(() => {
   apiMocks.bookView.mockResolvedValue(items);
   apiMocks.renderNoteMarkdown.mockImplementation(({ markdown }: { markdown: string }) => Promise.resolve(`<p>${markdown}</p>`));
   apiMocks.platformBooksFolder.mockResolvedValue(null);
+  apiMocks.getBookCover.mockResolvedValue(null);
+  useBookCoverStore.setState({ bookId: null, cover: null });
   useStore.setState({ book: null, openEditor: vi.fn(), setActiveCategory: vi.fn(), setView: vi.fn() });
 });
 
@@ -78,5 +82,15 @@ describe('Book View narrow contents offset', () => {
     act(() => { for (const callback of topChromeObserverCallbacks) callback(); });
 
     expect(narrowTocOffset()).toBe(`${WRAPPED_HEADER_HEIGHT_PX}px`);
+  });
+});
+
+describe('Book View cover', () => {
+  it('shows the book cover emoji beside the title', async () => {
+    apiMocks.getBookCover.mockResolvedValue('🌲');
+    useStore.setState({ book: { name: 'Field Book', path: '/b', book_id: 'book-1', open_warning: null } });
+    render(<BookView />);
+    const title = await screen.findByRole('heading', { name: /Field Book/ });
+    await vi.waitFor(() => expect(title.querySelector('.bv-cover-icon')?.textContent).toBe('🌲'));
   });
 });

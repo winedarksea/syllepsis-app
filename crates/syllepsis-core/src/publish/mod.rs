@@ -8,6 +8,7 @@
 //! without touching the filesystem. The book-aware side (gathering visible notes, writing files) lives in
 //! [`crate::app::publish`].
 
+pub mod favicon;
 pub mod feed;
 pub mod links;
 mod render;

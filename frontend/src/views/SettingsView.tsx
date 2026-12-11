@@ -30,6 +30,7 @@ import {
 } from '../lib/massDeletionRefusalStore';
 import { Field, Toggle } from './settings/SettingsFields';
 import { EmbeddingImageFields } from './settings/EmbeddingImageFields';
+import { BookCoverPanel } from './settings/BookCoverPanel';
 import { ModelUnavailableNotice } from './settings/ModelUnavailableNotice';
 import { modelUnavailableReason } from '../lib/modelAvailability';
 import { useStore } from '../lib/store';
@@ -114,6 +115,12 @@ export function SettingsView({ launchMode = false }: Props) {
   const configFileError = book && config?.config_file_error;
 
   const bookSections: SettingsSection[] = book ? [
+    {
+      id: 'book',
+      title: 'Book',
+      summary: 'Cover emoji',
+      content: <BookCoverPanel bookId={book.book_id} onNotice={flash} onError={reportError} />,
+    },
     ...(config ? [
       {
         id: 'book-ai',
