@@ -22,8 +22,7 @@ use crate::model::{
     Category, ClassificationKind, Note, NoteStatus, NoteVisibility, ObjectType, PriorEdge,
 };
 use crate::publish;
-use crate::search::CategoryPrivacyFlags;
-use crate::sort::{self, RenderItem};
+use crate::sort::RenderItem;
 use crate::storage::{layout, write_atomic, Book, NoteStore};
 use crdt_sidecar::{load_stored_crdt_sidecar, warn_unreadable_crdt_sidecar, StoredCrdtSidecar};
 use pulldown_cmark::Options;
@@ -31,6 +30,7 @@ use regex::Regex;
 
 mod body_rewrite_guards;
 mod book_stats;
+mod book_view;
 mod category_listing;
 mod category_maintenance;
 pub(crate) mod crdt_sidecar;
@@ -50,6 +50,7 @@ mod split;
 mod table_csv;
 
 pub use book_stats::{book_stats, BookStats};
+pub use book_view::{book_view, export_html, export_markdown};
 pub use category_listing::{category_listings, CategoryListing};
 pub use category_maintenance::{
     cleanup_unused_default_categories, create_category, delete_category,
@@ -149,77 +150,6 @@ pub fn note_matches_visibility(note: &Note, visibility: NoteVisibility) -> bool 
                 && note.metadata.lifecycle.marked_for_deletion_at.is_none()
         }
     }
-}
-
-/// Render all sorted notes as the continuous book view. Notes hidden by a category
-/// (`hide_tagged_notes`) are left out like note-level hidden ones; this also drops them from the
-/// markdown/HTML exports built on it.
-pub fn book_view(book: &Book) -> CoreResult<Vec<RenderItem>> {
-    let (notes, categories, category_privacy) = book_view_inputs(book)?;
-    Ok(render_book_view(book, notes, categories, &category_privacy))
-}
-
-/// Self-hidden categories (`hidden: true`, ancestors included) lose their heading; their notes
-/// stay in place, since hiding a category never hides its notes.
-fn render_book_view(
-    book: &Book,
-    notes: Vec<Note>,
-    categories: Vec<Category>,
-    category_privacy: &CategoryPrivacyFlags,
-) -> Vec<RenderItem> {
-    sort::render_hiding_categories(notes, categories, &book.config.book_render, &|name| {
-        category_privacy.hides_category(name)
-    })
-}
-
-/// The notes and categories [`book_view`] renders, with priors bridged over left-out notes.
-fn book_view_inputs(book: &Book) -> CoreResult<(Vec<Note>, Vec<Category>, CategoryPrivacyFlags)> {
-    let category_privacy = category_privacy_flags(book)?;
-    let (mut notes, removed): (Vec<Note>, Vec<Note>) = book
-        .store
-        .read_all_notes()?
-        .into_iter()
-        .partition(|n| category_privacy.note_matches_visibility(n, NoteVisibility::Active));
-    // Successors of a hidden/archived/trashed mid-chain note keep their place in the book.
-    sort::bridge_priors_over_removed_notes(&mut notes, &removed);
-    let categories = book.store.categories()?;
-    Ok((notes, categories, category_privacy))
-}
-
-/// Export the book view as a single linear markdown manuscript.
-pub fn export_markdown(book: &Book) -> CoreResult<String> {
-    book_view_markdown(book, false)
-}
-
-/// The book view as markdown. With `show_object_images`, Picture and Drawing notes get an
-/// `assets/...` image line: only for the HTML export, which inlines it. A saved `.md` file has no
-/// assets folder beside it, and the in-app Book View does not resolve `assets/` paths.
-fn book_view_markdown(book: &Book, show_object_images: bool) -> CoreResult<String> {
-    let (mut notes, categories, category_privacy) = book_view_inputs(book)?;
-    if show_object_images {
-        crate::app::publish::show_object_assets_inline(&book.root, &mut notes)?;
-    }
-    let view = render_book_view(book, notes, categories, &category_privacy);
-    Ok(sort::to_markdown(&view))
-}
-
-/// Export the book view as an HTML document, routing plugin-claimed code blocks through
-/// `render_code_block`. Pass `&|_, _| None` for a plain export with no plugin rendering.
-/// `assets/...` images are inlined as `data:` URIs so the single saved file shows them.
-pub fn export_html(
-    book: &Book,
-    render_code_block: &dyn Fn(&str, &str) -> Option<String>,
-) -> CoreResult<String> {
-    let markdown = book_view_markdown(book, true)?;
-    let cleaned = dialect::strip_comments(&markdown);
-    let inline_asset_image =
-        |image_source: &str| crate::app::publish::inline_asset_data_uri(&book.root, image_source);
-    Ok(crate::publish::build_export_html(
-        &book.metadata.name,
-        &cleaned,
-        render_code_block,
-        &inline_asset_image,
-    ))
 }
 
 /// The unsorted queue: quick captures awaiting organization. Excludes hidden (archived/private,

@@ -163,7 +163,6 @@ What the 2026-12-06 plan run (WU1-WU26) left open. Paths use the same prefixes a
 - **Dismissal files may resurrect through sync conflicts** (`_review/duplicate_dismissals/`). Accepted risk, see below.
 - **Git publish withholds all of `_review/`**, so git-synced books no longer carry duplicate dismissals.
 - **Git exclusion refresh gaps (WU3).** Text import, drawing and image creation, category delete and every sync pass now refresh it, but only the open-time path has a test. `commit_merge`, `create_category` and placement still fail the command if the refresh errors after their writes are committed.
-- **USER DECISION PENDING: `git_init`, `git_push`, `git_stage_commit`** (core `app/git.rs`) have no callers (the UI was removed in b4f2070). Deleting them also leaves the privacy-checked commit/push implementation (`git_stage_commit_with_bin`, `remote::git_push_with_bin`) and its tests with no non-test caller, so that would go too. Kept for now (2026-12-09).
 
 ## Config
 - **`read_config` never validates config on open.** This is systemic. Graph values are sanitized when used (`GraphConfig::sanitized`). Other sections are not.
@@ -228,10 +227,11 @@ Items the serene-wall work units (WU1-WU16) left open. Paths use the same prefix
 
 # OPEN AFTER THE 2026-12-09 TODO WAVE
 - **Manual desktop checks not run yet:** single-file HTML export with an image note opened offline; site publish with a Picture note; a hidden category gone from Book View headings and pickers but reachable through the sidebar's "Show hidden" toggle; purging a trashed table note leaves no `.csv`.
-- **Merge drafts on lock:** saved merge drafts are dropped when a note is PIN-locked from the editor's privacy section. Other lock paths (pack import, sync) do not clear them.
+- **Merge drafts:** saved drafts are dropped when a note is PIN-locked from the editor, when the merge dialog opens and finds a participant now locked (sync, pack import), and when Trash purges a note. Scheduled sweeps and removed books are covered only by the 14-day draft expiry.
 - **The stale-copy notice** (`body_recovered_from_stale_copy`) stays in the workspace banner after the user opens another note.
-- **Single-file export inlines images with no size cap**, so a book with large pictures makes a large HTML file.
-- **Self-hidden categories, open questions:** the published site still prints their headings (publish uses `render_split`, which hides none; publish is independent of local hiding by design, but Book View and the exports now drop them). Pack export's category picker hides them, though core export still accepts them. Kanban filter chips come from note categories, so hidden ones still show there. A category under an unreadable parent also counts as hidden (`CategoryPrivacyFlags::hides_category`), so its heading drops from Book View and it leaves the pickers; `docs/privacy-security.md` does not describe the Book View and picker effects yet.
+- **Single-file export inlines images with no size cap**, so a book with large pictures makes a large HTML file (each image is now read once).
+- **Self-hidden categories, open questions:** only the on-screen Book View drops their headings; the Markdown/HTML exports and the published site keep them, so no note is attributed to the wrong chapter (user, 2026-12-10). Pack export lists them, marked "(hidden)" (user, 2026-12-10). Kanban filter chips come from note categories, so hidden ones still show there. A category under an unreadable parent also counts as hidden (`CategoryPrivacyFlags::hides_category`), so its heading drops from Book View and it leaves the pickers; `docs/privacy-security.md` does not describe the Book View and picker effects yet.
+- **Git wrappers kept (user, 2026-12-10):** core `git_init`/`git_push`/`git_stage_commit` (`app/git.rs`) have no callers since the UI was removed in b4f2070, but they and the privacy-checked commit/push behind them (`git_stage_commit_with_bin`, `remote::git_push_with_bin`) stay for a future commit/push UI.
 
 # Production to Android and MacOS
 

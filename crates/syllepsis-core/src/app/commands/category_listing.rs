@@ -17,11 +17,13 @@ pub struct CategoryListing {
 /// All declared categories (sidebar order) with their resolved list visibility.
 pub fn category_listings(book: &Book) -> CoreResult<Vec<CategoryListing>> {
     hydrate_categories_from_note_metadata(book)?;
-    listings_for_declared_categories(book)
+    listings_for_declared_categories(book, &category_privacy_flags(book)?)
 }
 
-pub(super) fn listings_for_declared_categories(book: &Book) -> CoreResult<Vec<CategoryListing>> {
-    let category_privacy = category_privacy_flags(book)?;
+pub(super) fn listings_for_declared_categories(
+    book: &Book,
+    category_privacy: &crate::search::CategoryPrivacyFlags,
+) -> CoreResult<Vec<CategoryListing>> {
     Ok(declared_categories_by_name(book)?
         .into_iter()
         .map(|category| CategoryListing {

@@ -18,8 +18,8 @@ pub struct SidebarSummary {
 pub fn sidebar_summary(book: &Book) -> CoreResult<SidebarSummary> {
     let notes = book.store.read_all_notes()?;
     hydrate_categories_from_notes(book, &notes)?;
-    let categories = category_listing::listings_for_declared_categories(book)?;
     let category_privacy = category_privacy_flags(book)?;
+    let categories = category_listing::listings_for_declared_categories(book, &category_privacy)?;
     let unsorted_note_count = notes
         .iter()
         .filter(|note| is_active_unsorted_note(note, &category_privacy))

@@ -383,18 +383,21 @@ fn rollback_import(book: &Book, relative_path: &str) {
     let _ = std::fs::remove_file(sidecar_path);
 }
 
-/// Media type of a supported image file, sniffed from its bytes rather than its extension.
-pub(crate) fn image_media_type(path: &Path) -> CoreResult<&'static str> {
-    Ok(inspect_image(path)?.media_type)
+/// Media type of a supported image, sniffed from its bytes rather than its file extension.
+pub(crate) fn image_media_type_of_bytes(bytes: &[u8]) -> CoreResult<&'static str> {
+    Ok(inspect_image_bytes(bytes)?.media_type)
 }
 
 fn inspect_image(path: &Path) -> CoreResult<InspectedImage> {
-    let bytes = std::fs::read(path)?;
-    if crate::embeddings::image_input::is_svg_bytes(&bytes) {
-        return inspect_svg(&bytes);
+    inspect_image_bytes(&std::fs::read(path)?)
+}
+
+fn inspect_image_bytes(bytes: &[u8]) -> CoreResult<InspectedImage> {
+    if crate::embeddings::image_input::is_svg_bytes(bytes) {
+        return inspect_svg(bytes);
     }
 
-    let format = image::guess_format(&bytes)
+    let format = image::guess_format(bytes)
         .map_err(|_| CoreError::parse("image", "unsupported or corrupt image data"))?;
     let (extension, media_type) = match format {
         image::ImageFormat::Png => ("png", "image/png"),

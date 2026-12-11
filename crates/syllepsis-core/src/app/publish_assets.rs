@@ -122,8 +122,8 @@ pub(crate) fn inline_asset_data_uri(book_root: &Path, image_source: &str) -> Opt
     let lexically_contained = crate::sync::contained_join(book_root, image_source)?;
     let canonical_assets_directory = book_root.join(ASSETS_DIRECTORY).canonicalize().ok()?;
     let source = contained_regular_file(&lexically_contained, &canonical_assets_directory)?;
-    let media_type = crate::app::image_assets::image_media_type(&source).ok()?;
     let bytes = std::fs::read(&source).ok()?;
+    let media_type = crate::app::image_assets::image_media_type_of_bytes(&bytes).ok()?;
     use base64::Engine as _;
     Some(format!(
         "data:{media_type};base64,{}",

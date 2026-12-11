@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { PacksView } from './PacksView';
 import { useStore } from '../lib/store';
@@ -260,6 +260,18 @@ describe('PacksView', () => {
       },
       '/packs/export.synpack.json',
     );
+  });
+
+  it('export lists a hidden category, marked, so it can be exported without un-hiding', async () => {
+    renderPacksView();
+    act(() => {
+      useStore.setState({
+        categories: [{ name: 'journal', long_name: 'Journal', heading_level: 1, hidden_in_lists: true }],
+      });
+    });
+
+    const journal = screen.getByLabelText(/#journal/);
+    expect(journal.closest('label')?.textContent).toBe('#journal (hidden)');
   });
 
   it('export reports how many locked notes were skipped', async () => {

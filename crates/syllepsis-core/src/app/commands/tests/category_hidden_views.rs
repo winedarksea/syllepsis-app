@@ -176,6 +176,11 @@ fn self_hidden_category_loses_its_book_view_heading_but_keeps_its_notes() {
     bodies.sort();
     assert_eq!(bodies, vec!["dream-BODY", "entry-BODY", "rose-BODY"]);
 
+    // Exports keep the heading, so journal's notes are never attributed to another chapter.
+    let manuscript = export_markdown(&book).unwrap();
+    assert!(manuscript.contains("journal"), "{manuscript}");
+    assert!(manuscript.contains("dreams"), "{manuscript}");
+
     let hidden_in_lists: Vec<(String, bool)> = category_listings(&book)
         .unwrap()
         .into_iter()

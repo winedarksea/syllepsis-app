@@ -188,3 +188,7 @@
   border-color: var(--color-accent);
   background: var(--color-tag-bg);
 }
+
+.pk-hidden-mark {
+  color: var(--color-text-tertiary);
+}

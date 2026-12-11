@@ -6,12 +6,11 @@ import { open as openDialog, save as saveDialog } from '@tauri-apps/plugin-dialo
 import { api } from '../lib/api';
 import { requestTextInput } from '../lib/confirmDialogStore';
 import { useStore } from '../lib/store';
-import { categoriesForPickers } from '../lib/categoryVisibility';
 import { PageHeader } from '../components/PageHeader';
 import { usePinLockStore, isPinRequiredError } from '../lib/pinLock';
 import { useWorkspaceNoticeStore } from '../workspaceNoticeStore';
 import { usePlatformBooksFolder } from '../lib/platformBooksFolder';
-import type { ImportPreview, ImportReport, BookInfo, NoteResolution, LockedNoteHandling } from '../types';
+import type { ImportPreview, ImportReport, BookInfo, NoteResolution, LockedNoteHandling, CategoryListing } from '../types';
 import './PacksView.css';
 
 const PACK_FILTER = [{ name: 'Syllepsis pack', extensions: ['synpack.json', 'json'] }];
@@ -49,7 +48,7 @@ export function PacksView() {
       {error && <div className="pk-state pk-error" onClick={() => setError(null)}>{error}</div>}
 
       {tab === 'export' ? (
-        <ExportPanel categories={categoriesForPickers(categories).map((c) => c.name)} onNotice={setNotice} onError={setError} />
+        <ExportPanel categories={categories} onNotice={setNotice} onError={setError} />
       ) : (
         <ImportPanel localCategories={categories.map((c) => c.name)} onNotice={setNotice} onError={setError} />
       )}
@@ -62,7 +61,9 @@ interface PanelProps {
   onError: (m: string) => void;
 }
 
-function ExportPanel({ categories, onNotice, onError }: PanelProps & { categories: string[] }) {
+// Exporting is deliberate, so hidden categories are listed too, marked, rather than forcing an
+// un-hide first (user decision, 2026-12-10).
+function ExportPanel({ categories, onNotice, onError }: PanelProps & { categories: CategoryListing[] }) {
   const { book } = useStore();
   const requestUnlock = usePinLockStore((s) => s.requestUnlock);
   const [id, setId] = useState('');
@@ -160,10 +161,10 @@ function ExportPanel({ categories, onNotice, onError }: PanelProps & { categorie
       <div className="pk-subhead">Categories to include</div>
       {categories.length === 0 && <div className="pk-state">No categories in this book yet.</div>}
       <div className={`pk-checklist${exportAll ? ' pk-checklist-disabled' : ''}`}>
-        {categories.map((cat) => (
-          <label key={cat} className="pk-check">
-            <input type="checkbox" checked={selected.has(cat)} onChange={() => toggle(cat)} disabled={exportAll} />
-            <span>#{cat}</span>
+        {categories.map(({ name, hidden_in_lists }) => (
+          <label key={name} className="pk-check">
+            <input type="checkbox" checked={selected.has(name)} onChange={() => toggle(name)} disabled={exportAll} />
+            <span>#{name}{hidden_in_lists && <span className="pk-hidden-mark"> (hidden)</span>}</span>
           </label>
         ))}
       </div>
