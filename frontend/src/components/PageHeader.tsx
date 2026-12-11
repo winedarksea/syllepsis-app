@@ -20,7 +20,7 @@ export function SidebarMenuButton() {
   const sidebarOpen = useStore((s) => s.sidebarOpen);
   return (
     <button
-      className="page-header-menu"
+      className="btn btn--ghost btn--icon page-header-menu"
       type="button"
       onClick={() => setSidebarOpen(true)}
       aria-label="Open navigation"

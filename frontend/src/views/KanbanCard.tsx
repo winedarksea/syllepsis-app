@@ -81,7 +81,7 @@ export function KanbanCard({
         {node.starred && <Icon name="star" size={15} fill className="kb-star" title="Starred" />}
         <button
           type="button"
-          className="kb-status-menu-button"
+          className="btn btn--ghost btn--icon btn--sm kb-status-menu-button"
           aria-expanded={menuOpen}
           aria-label={`Change status for ${node.title}`}
           onClick={(event) => {

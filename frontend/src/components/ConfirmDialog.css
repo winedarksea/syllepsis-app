@@ -28,20 +28,3 @@
   color: var(--color-text);
   font-size: var(--font-size-base);
 }
-
-.confirm-dialog-panel .confirm-dialog-cancel,
-.confirm-dialog-panel .confirm-dialog-accept {
-  font-size: var(--font-size-sm);
-  padding: var(--sp-2) var(--sp-4);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  background: var(--color-surface-raised);
-  color: var(--color-text);
-  cursor: pointer;
-}
-
-.confirm-dialog-panel.confirm-dialog-destructive .confirm-dialog-accept {
-  color: var(--color-text-inverse);
-  background: var(--color-error);
-  border-color: var(--color-error);
-}

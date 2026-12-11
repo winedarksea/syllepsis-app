@@ -101,8 +101,8 @@ function CategoryEditor({ cat, onSave, onCancel, onPrivacyChanged }: {
       <CategoryPrivacyToggles cat={cat} onChanged={onPrivacyChanged} />
       {saveError && <div className="cv-error" role="alert">{saveError}</div>}
       <div className="cv-edit-actions">
-        <button className="cv-edit-btn" onClick={onCancel} disabled={busy}>Cancel</button>
-        <button className="cv-edit-btn cv-edit-btn-primary" onClick={submit} disabled={busy}>
+        <button className="btn" onClick={onCancel} disabled={busy}>Cancel</button>
+        <button className="btn btn--primary" onClick={submit} disabled={busy}>
           {busy ? 'Saving…' : 'Save'}
         </button>
       </div>

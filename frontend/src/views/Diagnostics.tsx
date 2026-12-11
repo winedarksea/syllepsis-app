@@ -97,7 +97,7 @@ export function Diagnostics() {
         <span className="dg-last-run">
           {lastRun ? `Last run: ${new Date(lastRun).toLocaleString()}` : 'Not run yet'}
         </span>
-        <button className="dg-run-btn" onClick={run} disabled={running}>
+        <button className="btn btn--primary" onClick={run} disabled={running}>
           {running ? 'Running…' : 'Run checks'}
         </button>
       </PageHeader>

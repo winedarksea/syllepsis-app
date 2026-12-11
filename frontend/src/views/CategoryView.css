@@ -158,24 +158,6 @@
   margin-top: var(--sp-1);
 }
 
-.cv-edit-btn {
-  padding: var(--sp-1) var(--sp-4);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  font-size: var(--font-size-sm);
-  color: var(--color-text-secondary);
-  background: var(--color-surface);
-  transition: all var(--transition-fast);
-}
-.cv-edit-btn:hover:not(:disabled) { border-color: var(--color-accent); color: var(--color-text); }
-.cv-edit-btn-primary {
-  background: var(--color-accent);
-  color: var(--color-text-inverse);
-  border-color: var(--color-accent);
-}
-.cv-edit-btn-primary:hover:not(:disabled) { background: var(--color-accent-hover); border-color: var(--color-accent-hover); }
-.cv-edit-btn:disabled { opacity: 0.5; cursor: default; }
-
 .cv-edit-check {
   display: flex;
   align-items: center;

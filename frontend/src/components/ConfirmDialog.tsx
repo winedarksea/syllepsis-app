@@ -58,10 +58,10 @@ function ConfirmDialogPanel({ request }: { request: PendingDialogRequest }) {
       className={`confirm-dialog-panel${destructive ? ' confirm-dialog-destructive' : ''}`}
       backdropClassName="confirm-dialog-backdrop"
       actions={<>
-        <button ref={cancelButtonRef} type="button" className="confirm-dialog-cancel" onClick={cancel}>
+        <button ref={cancelButtonRef} type="button" className="btn confirm-dialog-cancel" onClick={cancel}>
           Cancel
         </button>
-        <button ref={confirmButtonRef} type="submit" className="confirm-dialog-accept">
+        <button ref={confirmButtonRef} type="submit" className={destructive ? 'btn btn--danger btn--primary confirm-dialog-accept' : 'btn btn--primary confirm-dialog-accept'}>
           {request.confirmLabel ?? DEFAULT_CONFIRM_LABEL}
         </button>
       </>}

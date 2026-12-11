@@ -490,31 +490,11 @@
 
 .llm-job-error { color: var(--color-error); }
 
-.llm-job-apply-btn {
-  background: var(--color-accent);
-  color: var(--color-text-inverse);
-  border-color: transparent !important;
-  font-weight: 600;
-}
-.llm-job-apply-btn:hover { background: var(--color-accent-hover); }
-
 .llm-job-tray-footer {
   display: flex;
   justify-content: flex-end;
   padding-top: var(--sp-1);
 }
-
-.llm-job-history-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-1);
-  font-size: var(--font-size-xs);
-  color: var(--color-text-secondary);
-  padding: var(--sp-1) var(--sp-2);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-}
-.llm-job-history-btn:hover { color: var(--color-text-secondary); background: var(--color-hover); }
 
 .llm-job-history-panel {
   position: fixed;
@@ -555,18 +535,6 @@
   display: flex;
   align-items: center;
   gap: var(--sp-1);
-}
-
-.llm-job-actions button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 26px;
-  padding: var(--sp-1) var(--sp-2);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-xs);
 }
 
 /* ── Responsive layout ── */
