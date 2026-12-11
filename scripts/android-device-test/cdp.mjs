@@ -54,7 +54,7 @@ const SWITCH_SEL = {
   modeMenuItem: '[role=menuitemradio]',                  // EditorHeader.tsx: compact mode popover items
   readBody: '.editor-read-body',                         // Editor.tsx: MarkdownRenderer in read mode
   editBody: '.lexical-content-editable',                 // Editor.tsx: Lexical ContentEditable (aria-label "Note body")
-  noteboxCard: '.uq-list .uq-card',                      // UnsortedQueue.tsx: role=button cards, open on click
+  noteboxCard: '.uq-list .uq-card',                      // NoteboxRow.tsx: note-opening buttons
 };
 
 const roundMs = (value) => (value === null ? null : Math.round(value * 10) / 10);

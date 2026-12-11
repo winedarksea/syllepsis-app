@@ -1,4 +1,4 @@
-// Notebox — review surface showing unsorted notes by default, with an "All notes" toggle.
+// Notebox — review surface showing unsorted notes by default.
 // The sidebar badge always reflects the unsorted-only count regardless of the filter.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -7,14 +7,14 @@ import { currentBookChangeMarks, runDeferredRevalidation } from '../lib/bookChan
 import { noteStructureMayHaveChanged } from '../lib/bookOrderStore';
 import { patchSavedNotesIntoList, peekHeldListView } from '../lib/heldListViewStore';
 import { useHeldListView } from '../lib/useHeldListView';
-import { displayTitle } from '../lib/utils';
 import { useStore } from '../lib/store';
 import { refreshSidebarSummary } from '../lib/sidebarRefresh';
-import { Icon } from '../components/Icon';
-import { HiddenByCategoryBadge } from '../components/HiddenByCategoryBadge';
-import { PlacementSuggestionLine } from './PlacementSuggestionLine';
+import { NoteboxRow } from './NoteboxRow';
 import { usePlacementSuggestions } from './usePlacementSuggestions';
-import { NoteboxHeader, type NoteboxClassification, type NoteboxScope, type NoteboxSortDirection } from './NoteboxHeader';
+import { NoteboxHeader } from './NoteboxHeader';
+import {
+  noteDateValue, type NoteboxClassification, type NoteboxScope, type NoteboxSortDirection,
+} from './noteboxOptions';
 import type { NoteDto, TimelineDateField } from '../types';
 import './UnsortedQueue.css';
 
@@ -27,40 +27,8 @@ function peekHeldNotebox() {
   return peekHeldListView<HeldNoteboxState>('unsorted', NOTEBOX_HELD_KEY, useStore.getState().book?.path ?? null);
 }
 
-const CLASSIFICATION_LABELS: Record<NoteboxClassification, string> = {
-  all: 'All classifications',
-  note: 'Note',
-  qa: 'Q&A',
-  reference: 'Reference',
-  quote: 'Quote',
-  code: 'Code',
-  todo: 'Todo',
-  idea: 'Idea',
-  hypothesis: 'Hypothesis',
-  factual_claim: 'Factual Claim',
-  rule_or_requirement: 'Rule Or Requirement',
-  principle: 'Principle',
-  preference: 'Preference',
-  procedure: 'Procedure',
-  context: 'Context',
-  analysis_or_interpretation: 'Analysis Or Interpretation',
-  narrative: 'Narrative',
-};
-
-// Sort key (epoch ms) for a note on the chosen date field; null when the date is absent.
 function noteSortKey(note: NoteDto, field: TimelineDateField): number | null {
-  const dates = note.metadata.dates;
-  const raw = field === 'created'
-    ? dates.created
-    : field === 'updated'
-      ? dates.updated
-      : field === 'scheduled'
-        ? dates.scheduled?.date
-        : field === 'started'
-          ? dates.started?.date
-          : field === 'due'
-            ? dates.due?.date
-            : dates.completed?.date;
+  const raw = noteDateValue(note, field);
   if (!raw) return null;
   const parsed = Date.parse(raw);
   return Number.isNaN(parsed) ? null : parsed;
@@ -231,7 +199,6 @@ export function UnsortedQueue() {
         scope={filterMode}
         onScopeChange={setFilterMode}
         classification={classificationFilter}
-        classificationLabels={CLASSIFICATION_LABELS}
         onClassificationChange={setClassificationFilter}
         includeArchived={includeArchived}
         onIncludeArchivedChange={setIncludeArchived}
@@ -252,72 +219,30 @@ export function UnsortedQueue() {
         <div className="uq-state uq-error" role="alert">{error}</div>
       ) : sortedNotes.length === 0 ? (
         <div className="uq-empty">
-          {filterMode === 'unsorted' && <p>All caught up! Every note has been organised.</p>}
-          {filterMode === 'all' && <p>No notes to show.</p>}
-          {filterMode === 'uncategorized' && <p>No uncategorized notes. All notes have at least one category.</p>}
+          {classificationFilter !== 'all' ? (
+            <p>No notes match this classification.</p>
+          ) : (
+            <>
+              {filterMode === 'unsorted' && <p>All caught up! Every note has been organized.</p>}
+              {filterMode === 'all' && <p>No notes to show.</p>}
+              {filterMode === 'uncategorized' && <p>No uncategorized notes. All notes have at least one category.</p>}
+            </>
+          )}
         </div>
       ) : (
         <div className="uq-list" ref={attachScrollElement}>
-          {shownNotes.map((note) => (
-            <div
-              key={note.id}
-              className="uq-card selectable"
-              onClick={() => openEditor(note.id)}
-              role="button"
-              tabIndex={0}
-              onKeyDown={(e) => e.key === 'Enter' && openEditor(note.id)}
-            >
-              <div className="uq-card-header">
-                <span className="uq-card-title">{displayTitle(note.title, note.summary, note.body)}</span>
-                {note.metadata.classification.starred && (
-                  <Icon name="star" size={14} fill className="uq-card-star" title="Starred" />
-                )}
-                {includeArchived && note.metadata.lifecycle?.archived && (
-                  <span className="uq-card-type uq-card-type--archived">Archived</span>
-                )}
-                {includePrivate && note.metadata.lifecycle?.hidden && (
-                  <span className="uq-card-type uq-card-type--private">Private</span>
-                )}
-                <HiddenByCategoryBadge note={note} />
-                {note.pin_locked && (
-                  <span className="uq-card-type uq-card-type--private" title="PIN-locked">
-                    <Icon name="lock" size={11} /> Locked
-                  </span>
-                )}
-                <span className="uq-card-type">{CLASSIFICATION_LABELS[note.metadata.classification.kind]}</span>
-                {note.type !== 'note' && <span className="uq-card-type">{note.type}</span>}
-              </div>
-              {note.pin_locked ? (
-                <p className="uq-card-summary uq-card-summary--locked">Locked — enter PIN to view</p>
-              ) : (
-                <>
-                  {note.summary && (
-                    <p className="uq-card-summary">{note.summary}</p>
-                  )}
-                  {note.body && (
-                    <p className="uq-card-body">{note.body.slice(0, 200)}{note.body.length > 200 ? '…' : ''}</p>
-                  )}
-                </>
-              )}
-              {suggestionsByNoteId.has(note.id) && !note.sorted && (
-                <PlacementSuggestionLine
-                  noteId={note.id}
-                  suggestion={suggestionsByNoteId.get(note.id)!}
-                  onAccepted={handleSuggestionAccepted}
-                />
-              )}
-              {note.categories.length > 0 && (
-                <div className="uq-card-tags">
-                  {note.categories.map((c) => (
-                    <span key={c} className="uq-tag">#{c}</span>
-                  ))}
-                </div>
-              )}
-              <div className="uq-card-date">
-                {new Date(note.metadata.dates.created).toLocaleDateString()}
-              </div>
-            </div>
-          ))}
+          <ul className="uq-rows" role="list" aria-label="Notes">
+            {shownNotes.map((note) => (
+              <NoteboxRow
+                key={note.id}
+                note={note}
+                sortField={sortField}
+                suggestion={suggestionsByNoteId.get(note.id)}
+                onOpen={openEditor}
+                onSuggestionAccepted={handleSuggestionAccepted}
+              />
+            ))}
+          </ul>
           {/* Intersection sentinel for windowed reveal */}
           {visibleCount < sortedNotes.length && (
             <div ref={sentinelRef} className="uq-sentinel" aria-hidden="true" />

@@ -1,159 +1,184 @@
 .uq-root {
+  --notebox-gutter: var(--sp-4);
   display: flex;
   flex-direction: column;
   height: 100%;
+  min-inline-size: 0;
   overflow: hidden;
 }
 
-.uq-state {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex: 1;
-  color: var(--color-text-secondary);
-}
-.uq-error { color: var(--color-error); }
-
+.uq-state,
 .uq-empty {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: var(--sp-4);
+  display: grid;
+  place-content: center;
   flex: 1;
+  padding: var(--notebox-gutter);
   color: var(--color-text-secondary);
-  font-size: var(--font-size-base);
   text-align: center;
-  padding: var(--sp-8);
 }
+
+.uq-error { color: var(--color-error); }
 
 .uq-list {
   flex: 1;
+  min-block-size: 0;
   overflow-y: auto;
-  padding: var(--sp-4) var(--sp-6);
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-3);
+  background: var(--color-surface);
+}
+
+.uq-rows {
+  list-style: none;
+}
+
+.uq-row + .uq-row {
+  border-top: 1px solid color-mix(in srgb, var(--color-border) 55%, transparent);
 }
 
 .uq-card {
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  padding: var(--sp-4) var(--sp-5);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--sp-1);
+  inline-size: 100%;
+  min-block-size: 48px;
+  padding: var(--sp-3) var(--notebox-gutter);
+  font: inherit;
+  text-align: start;
   overflow-wrap: anywhere;
-  cursor: pointer;
-  transition: box-shadow var(--transition-fast), border-color var(--transition-fast);
-}
-.uq-card:hover {
-  border-color: var(--color-border-focus);
-  box-shadow: var(--shadow-sm);
 }
 
-.uq-card-header {
-  display: flex;
-  align-items: baseline;
-  gap: var(--sp-3);
-  margin-bottom: var(--sp-2);
+.uq-card:active {
+  background: var(--color-accent-subtle);
 }
 
-.uq-card-title {
-  font-weight: 600;
-  font-size: var(--font-size-base);
-  color: var(--color-heading);
-  flex: 1;
+.uq-card:focus-visible {
+  outline-offset: -2px;
 }
 
-.uq-card-type {
-  font-family: var(--font-mono);
-  font-size: var(--font-size-xs);
-  color: var(--color-text-tertiary);
-  text-transform: uppercase;
-  letter-spacing: 0.6px;
+.uq-row:has(> .uq-card-suggestion) > .uq-card {
+  padding-block-end: 0;
 }
 
-.uq-card-type--archived,
-.uq-card-type--private {
-  color: var(--color-text-secondary);
-  background: var(--color-surface-raised);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-  padding: 1px var(--sp-2);
-}
-.uq-card-type--private {
-  color: var(--color-accent);
-  border-color: var(--color-accent-subtle);
+@media (hover: hover) {
+  .uq-card:hover {
+    background: var(--color-surface-raised);
+  }
 }
 
-.uq-card-star {
-  color: #f5a623;
-  flex-shrink: 0;
-}
-
-.uq-card-summary {
-  font-style: italic;
-  font-size: var(--font-size-sm);
-  color: var(--color-text-secondary);
-  margin-bottom: var(--sp-2);
-}
-
-.uq-card-summary--locked {
-  color: var(--color-text-tertiary);
-}
-
-.uq-card-body {
-  font-size: var(--font-size-sm);
-  color: var(--color-text);
-  margin-bottom: var(--sp-2);
-  line-height: var(--line-height-base);
-}
-
-.uq-card-tags {
+.uq-row-heading {
   display: flex;
   flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--sp-1) var(--sp-3);
+}
+
+.uq-row-label {
+  display: flex;
+  flex: 1 1 12ch;
+  align-items: baseline;
   gap: var(--sp-1);
-  margin-bottom: var(--sp-2);
+  min-inline-size: 0;
 }
 
-.uq-tag {
+.uq-row-title,
+.uq-row-preview {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
+.uq-row-title {
+  min-inline-size: 0;
+  color: var(--color-heading);
+  font-size: var(--font-size-base);
+  font-weight: 600;
+  line-height: var(--line-height-tight);
+}
+
+.uq-row-date {
+  margin-inline-start: auto;
+  color: var(--color-text-secondary);
   font-size: var(--font-size-xs);
-  background: var(--color-tag-bg);
-  color: var(--color-tag-text);
-  border: 1px solid var(--color-tag-border);
-  border-radius: var(--radius-sm);
-  padding: 1px var(--sp-2);
 }
 
-/* Similarity-ranked placement suggestion with one-click accept */
+.uq-row-preview {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-tight);
+}
+
+.uq-row-metadata {
+  min-inline-size: 0;
+  overflow: hidden;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.uq-row-status,
+.uq-row-locked {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1) var(--sp-2);
+}
+
+.uq-row-status {
+  flex-wrap: wrap;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+}
+
+.uq-row-star,
+.uq-row-status .material-symbols-outlined {
+  color: var(--color-accent);
+}
+
+.uq-row-status .hidden-by-category-badge {
+  color: var(--color-text-secondary);
+  white-space: normal;
+}
+
 .uq-card-suggestion {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: var(--sp-2);
-  font-size: var(--font-size-xs);
+  gap: 0 var(--sp-2);
+  padding: 0 var(--notebox-gutter) var(--sp-1);
   color: var(--color-text-secondary);
-  margin-bottom: var(--sp-2);
+  font-size: var(--font-size-sm);
+  overflow-wrap: anywhere;
 }
+
+.uq-card-suggestion > span:first-child {
+  flex: 1 1 12ch;
+  min-inline-size: 0;
+}
+
 .uq-card-suggestion-accept {
-  padding: 1px var(--sp-2);
-  font-size: var(--font-size-xs);
-  color: var(--color-accent);
+  min-block-size: 48px;
+  min-inline-size: 48px;
+  padding-inline: var(--sp-2);
+  color: var(--color-text);
+  font-size: inherit;
+  font-weight: 600;
+}
+
+.uq-card-suggestion-accept:hover,
+.uq-card-suggestion-accept:active {
   background: var(--color-accent-subtle);
-  border: none;
-  border-radius: var(--radius-sm);
-  cursor: pointer;
 }
+
 .uq-card-suggestion-accept:disabled { opacity: 0.6; cursor: default; }
-.uq-card-suggestion-note { flex-basis: 100%; color: var(--color-text-tertiary); }
+.uq-card-suggestion-note { flex-basis: 100%; color: var(--color-text-secondary); }
+.uq-root > .uq-card-suggestion-note { flex: 0 0 auto; padding-inline: var(--notebox-gutter); }
 
-.uq-card-date {
-  font-family: var(--font-mono);
-  font-size: var(--font-size-xs);
-  color: var(--color-text-tertiary);
-  margin-top: var(--sp-1);
-}
-
-/* Windowing sentinel — invisible, just triggers IntersectionObserver */
 .uq-sentinel {
   height: 1px;
+}
+
+@media (max-width: 640px) {
+  .uq-root {
+    --notebox-gutter: var(--sp-3);
+  }
 }

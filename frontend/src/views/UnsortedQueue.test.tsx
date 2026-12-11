@@ -1,4 +1,5 @@
 import { StrictMode } from 'react';
+import { onBackButtonPress } from '@tauri-apps/api/app';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../lib/api';
@@ -7,6 +8,8 @@ import { useStore } from '../lib/store';
 import type { BookConfig, CategoryListing, ClassificationKind, NoteDto } from '../types';
 import { UnsortedQueue } from './UnsortedQueue';
 import { PLACEMENT_SUGGESTION_RETRY_DELAY_MS } from '../lib/useSpacedNoteRefresh';
+
+vi.mock('@tauri-apps/api/app', () => ({ onBackButtonPress: vi.fn() }));
 
 vi.mock('../lib/api', () => ({
   api: {
@@ -42,6 +45,8 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 describe('UnsortedQueue', () => {
@@ -58,9 +63,9 @@ describe('UnsortedQueue', () => {
     expect(screen.queryByRole('button', { name: /^Active$/i })).toBeNull();
     expect(screen.queryByRole('button', { name: /^Archived$/i })).toBeNull();
     expect(screen.queryByRole('button', { name: /^Trash$/i })).toBeNull();
-    // Classification select lives inside the Filter popover, hidden until opened.
     expect(screen.queryByLabelText('Classification')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: /^Filter/ }));
+    expect(screen.queryByLabelText('Date field')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /^Filter and sort/ }));
     expect(screen.getByLabelText('Classification')).toBeTruthy();
     expect(api.listNotePreviews).not.toHaveBeenCalledWith('trash');
   });
@@ -78,12 +83,16 @@ describe('UnsortedQueue', () => {
     expect(await screen.findByText('Plain Note')).toBeTruthy();
     expect(await screen.findByText('Quote Note')).toBeTruthy();
 
-    fireEvent.click(screen.getByRole('button', { name: /^Filter/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^Filter and sort/ }));
     fireEvent.change(screen.getByLabelText('Classification'), { target: { value: 'quote' } });
 
     expect(screen.queryByText('Plain Note')).toBeNull();
     expect(screen.getByText('Quote Note')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Filter · 1' }).getAttribute('aria-expanded')).toBe('true');
+    const options = screen.getByRole('dialog', { name: 'Filter and sort' });
+    fireEvent.change(screen.getByLabelText('Classification'), { target: { value: 'idea' } });
+    expect(screen.getByText('No notes match this classification.')).toBeTruthy();
+    fireEvent.click(within(options).getByRole('button', { name: 'Done' }));
+    expect(screen.getByRole('button', { name: 'Filter and sort, 1 active filter' })).toBeTruthy();
   });
 
   it('selects one note scope at a time', async () => {
@@ -91,12 +100,13 @@ describe('UnsortedQueue', () => {
     render(<UnsortedQueue />);
     await screen.findByText(/All caught up/);
 
-    const scopes = within(screen.getByRole('radiogroup', { name: 'Note scope' }));
-    expect(scopes.getByRole('radio', { checked: true }).getAttribute('value')).toBe('unsorted');
-    fireEvent.click(scopes.getByRole('radio', { name: 'All notes' }));
-    expect(scopes.getByRole('radio', { checked: true }).getAttribute('value')).toBe('all');
-    fireEvent.click(scopes.getByRole('radio', { name: 'Uncategorized' }));
-    expect(scopes.getByRole('radio', { checked: true }).getAttribute('value')).toBe('uncategorized');
+    const scope = screen.getByRole<HTMLSelectElement>('combobox', { name: 'Note scope' });
+    expect(scope.value).toBe('unsorted');
+    expect(Array.from(scope.options, (option) => option.text)).toEqual(['Unsorted', 'All notes', 'Uncategorized']);
+    fireEvent.change(scope, { target: { value: 'all' } });
+    expect(scope.value).toBe('all');
+    fireEvent.change(scope, { target: { value: 'uncategorized' } });
+    expect(scope.value).toBe('uncategorized');
   });
 
   it('sorts immediately when either the date field or direction changes', async () => {
@@ -111,38 +121,108 @@ describe('UnsortedQueue', () => {
     await screen.findByText('First created');
 
     const shownTitles = () => screen.getAllByText(/^(First|Last) created$/).map((title) => title.textContent);
-    const sortButton = screen.getByRole('button', { name: 'Sort · Updated' });
+    const sortButton = screen.getByRole('button', { name: 'Filter and sort' });
     expect(shownTitles()).toEqual(['First created', 'Last created']);
     fireEvent.click(sortButton);
     expect(screen.getByRole('radio', { name: 'Latest first', checked: true })).toBeTruthy();
 
     fireEvent.change(screen.getByLabelText('Date field'), { target: { value: 'created' } });
-    expect(sortButton.textContent).toContain('Sort · Created');
+    expect(screen.queryByText(/^Updated /)).toBeNull();
+    expect(screen.getAllByText(/^Created /)).toHaveLength(2);
     expect(shownTitles()).toEqual(['Last created', 'First created']);
     fireEvent.click(screen.getByRole('radio', { name: 'Earliest first' }));
     expect(shownTitles()).toEqual(['First created', 'Last created']);
     expect(sortButton.getAttribute('aria-expanded')).toBe('true');
   });
 
-  it('switches between panels and dismisses them on Escape or an outside press', async () => {
+  it('dismisses the options with Done, Escape, or a backdrop press and returns focus', async () => {
     mockNotes({ activeNotes: [] });
     render(<UnsortedQueue />);
     await screen.findByText(/All caught up/);
 
-    const filterButton = screen.getByRole('button', { name: 'Filter' });
-    const sortButton = screen.getByRole('button', { name: 'Sort · Updated' });
-    fireEvent.click(filterButton);
+    const optionsButton = screen.getByRole('button', { name: 'Filter and sort' });
+    fireEvent.click(optionsButton);
     expect(document.activeElement).toBe(screen.getByLabelText('Classification'));
-    fireEvent.click(sortButton);
-    expect(screen.queryByRole('group', { name: 'Filters' })).toBeNull();
-    expect(document.activeElement).toBe(screen.getByLabelText('Date field'));
-
+    const doneButton = screen.getByRole('button', { name: 'Done' });
+    doneButton.focus();
+    fireEvent.keyDown(doneButton, { key: 'Tab' });
+    expect(document.activeElement).toBe(screen.getByLabelText('Classification'));
     fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
-    expect(screen.queryByRole('group', { name: 'Sort notes' })).toBeNull();
-    expect(document.activeElement).toBe(sortButton);
-    fireEvent.click(filterButton);
-    fireEvent.pointerDown(screen.getByRole('heading', { name: 'Notebox' }));
-    expect(screen.queryByRole('group', { name: 'Filters' })).toBeNull();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(optionsButton);
+
+    fireEvent.click(optionsButton);
+    fireEvent.click(screen.getByRole('dialog').parentElement!);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(optionsButton);
+
+    fireEvent.click(optionsButton);
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(optionsButton);
+  });
+
+  it('handles Android Back only for the lifetime of the options sheet', async () => {
+    vi.stubGlobal('isTauri', true);
+    vi.spyOn(window.navigator, 'userAgent', 'get').mockReturnValue('Android');
+    const unregister = vi.fn(async () => {});
+    vi.mocked(onBackButtonPress).mockResolvedValueOnce({ plugin: 'app', event: 'back-button', channelId: 1, unregister });
+    mockNotes({ activeNotes: [] });
+    render(<UnsortedQueue />);
+    await screen.findByText(/All caught up/);
+
+    const optionsButton = screen.getByRole('button', { name: 'Filter and sort' });
+    expect(onBackButtonPress).not.toHaveBeenCalled();
+    await act(async () => { fireEvent.click(optionsButton); });
+    const [onBack] = vi.mocked(onBackButtonPress).mock.calls[0];
+    act(() => onBack({ canGoBack: false }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(optionsButton);
+    expect(unregister).toHaveBeenCalledOnce();
+  });
+
+  it('matches the displayed calendar date to the sort field and keeps undated notes last', async () => {
+    const undated = noteDto({ id: 'undated', title: 'Undated' });
+    const earlier = noteDto({ id: 'earlier', title: 'Earlier' });
+    earlier.metadata.dates.due = { date: '2024-02-15' };
+    const later = noteDto({ id: 'later', title: 'Later' });
+    later.metadata.dates.due = { date: '2024-02-20' };
+    mockNotes({ activeNotes: [undated, earlier, later] });
+    render(<UnsortedQueue />);
+    await screen.findByText('Earlier');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Filter and sort' }));
+    fireEvent.change(screen.getByLabelText('Date field'), { target: { value: 'due' } });
+    const rows = () => screen.getAllByText(/^(Earlier|Later|Undated)$/).map((title) => title.textContent);
+    expect(rows()).toEqual(['Later', 'Earlier', 'Undated']);
+    const calendarDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeZone: 'UTC' });
+    expect(screen.getByText(`Due ${calendarDate.format(new Date('2024-02-15'))}`).getAttribute('datetime')).toBe('2024-02-15');
+    expect(screen.getAllByText(/^Due /)).toHaveLength(2);
+
+    fireEvent.click(screen.getByRole('radio', { name: 'Earliest first' }));
+    expect(rows()).toEqual(['Earlier', 'Later', 'Undated']);
+  });
+
+  it('shows one preview per row and keeps locked content out of the list', async () => {
+    const summary = { ...noteDto({ id: 'summary', title: 'Summarized' }), summary: 'Summary text', body: 'Unshown body' };
+    const body = { ...noteDto({ id: 'body', title: 'Body only' }), body: 'Body preview' };
+    const locked = {
+      ...noteDto({ id: 'locked', title: 'New Note' }),
+      summary: 'Sensitive summary',
+      body: 'Sensitive body',
+      pin_locked: true,
+    };
+    mockNotes({ activeNotes: [summary, body, locked] });
+    render(<UnsortedQueue />);
+
+    await screen.findByRole('button', { name: 'Summarized' });
+    expect(screen.getByText('Summary text')).toBeTruthy();
+    expect(screen.getByText('Body preview')).toBeTruthy();
+    expect(screen.getByText('Locked')).toBeTruthy();
+    expect(screen.queryByText('Unshown body')).toBeNull();
+    expect(screen.queryByText(/Sensitive/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Summarized' }));
+    expect(useStore.getState().editingNoteId).toBe('summary');
   });
 
   it('includes archived notes in all Notebox modes without requesting trash', async () => {
@@ -166,27 +246,28 @@ describe('UnsortedQueue', () => {
 
     render(<UnsortedQueue />);
 
-    expect(await screen.findByText('All caught up! Every note has been organised.')).toBeTruthy();
+    expect(await screen.findByText('All caught up! Every note has been organized.')).toBeTruthy();
     expect(api.listNotePreviews).not.toHaveBeenCalledWith('archived');
 
-    fireEvent.click(screen.getByRole('button', { name: /^Filter/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^Filter and sort/ }));
     fireEvent.click(screen.getByLabelText('Include archived'));
 
     await waitFor(() => expect(api.listNotePreviews).toHaveBeenCalledWith('archived'));
     expect(screen.getByText('Archived Unsorted Note')).toBeTruthy();
     expect(within(screen.getByText('Archived Unsorted Note').closest('.uq-card')!).getByText('Archived')).toBeTruthy();
 
-    fireEvent.click(screen.getByRole('radio', { name: 'All notes' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    fireEvent.change(screen.getByLabelText('Note scope'), { target: { value: 'all' } });
     expect(screen.getByText('Active Sorted Note')).toBeTruthy();
     expect(screen.getByText('Archived Unsorted Note')).toBeTruthy();
 
-    fireEvent.click(screen.getByRole('radio', { name: 'Uncategorized' }));
+    fireEvent.change(screen.getByLabelText('Note scope'), { target: { value: 'uncategorized' } });
     expect(screen.queryByText('Active Sorted Note')).toBeNull();
     expect(screen.getByText('Archived Unsorted Note')).toBeTruthy();
     expect(api.listNotePreviews).not.toHaveBeenCalledWith('trash');
   });
 
-  it('includes hidden notes when Include private is toggled in the Filter popover', async () => {
+  it('includes hidden notes when Include private is toggled in the options dialog', async () => {
     const privateNote = noteDto({ id: 'private-note', title: 'Private Note', sorted: false, hidden: true });
     mockNotes({ activeNotes: [], privateNotes: [privateNote] });
 
@@ -196,7 +277,7 @@ describe('UnsortedQueue', () => {
     expect(api.listNotePreviews).not.toHaveBeenCalledWith('hidden');
     expect(screen.queryByText('Private Note')).toBeNull();
 
-    const filterButton = screen.getByRole('button', { name: 'Filter' });
+    const filterButton = screen.getByRole('button', { name: 'Filter and sort' });
     fireEvent.click(filterButton);
     const includePrivate = screen.getByLabelText('Include private');
     includePrivate.focus();
@@ -209,8 +290,7 @@ describe('UnsortedQueue', () => {
     expect(await screen.findByText('Private Note')).toBeTruthy();
     expect(within(screen.getByText('Private Note').closest('.uq-card')!).getByText('Private')).toBeTruthy();
 
-    // Active-filter count chip reflects the single active filter.
-    expect(screen.getByRole('button', { name: /^Filter · 1/ })).toBeTruthy();
+    expect(filterButton.getAttribute('aria-label')).toBe('Filter and sort, 1 active filter');
   });
 
   it('keeps the latest refresh when StrictMode double-runs the mount effect and the first response resolves last', async () => {
@@ -273,7 +353,9 @@ describe('UnsortedQueue placement suggestions', () => {
 
     const plumbing: CategoryListing = { name: 'plumbing', long_name: 'Plumbing', heading_level: 2, hidden_in_lists: false };
     vi.mocked(api.sidebarSummary).mockResolvedValue({ categories: [plumbing], unsorted_note_count: 1 });
-    fireEvent.click(screen.getByRole('button', { name: 'Accept' }));
+    const accept = screen.getByRole('button', { name: 'Accept' });
+    expect(accept.closest('.uq-card')).toBeNull();
+    fireEvent.click(accept);
 
     await waitFor(() => expect(screen.queryByText('Capture')).toBeNull());
     expect(placementApi.insertNoteAfter).toHaveBeenCalledWith('capture', 'anchor', 'new_paragraph', true);

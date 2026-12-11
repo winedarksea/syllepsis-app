@@ -60,12 +60,12 @@ describe('UnsortedQueue held across an editor visit', () => {
   it('restores the selected scope, filters, sort, and scroll position after opening a note', async () => {
     const view = render(<UnsortedQueue />);
     const note = await screen.findByText('First title');
-    fireEvent.click(screen.getByRole('radio', { name: 'All notes' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Filter' }));
+    fireEvent.change(screen.getByLabelText('Note scope'), { target: { value: 'all' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Filter and sort' }));
     fireEvent.change(screen.getByLabelText('Classification'), { target: { value: 'note' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Sort · Updated' }));
     fireEvent.change(screen.getByLabelText('Date field'), { target: { value: 'created' } });
     fireEvent.click(screen.getByRole('radio', { name: 'Earliest first' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
 
     const list = note.closest('.uq-list')!;
     list.scrollTop = 96;
@@ -73,10 +73,11 @@ describe('UnsortedQueue held across an editor visit', () => {
     view.unmount();
 
     render(<UnsortedQueue />);
-    expect(screen.getByRole('radio', { name: 'All notes', checked: true })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Filter · 1' })).toBeTruthy();
+    expect(screen.getByRole<HTMLSelectElement>('combobox', { name: 'Note scope' }).value).toBe('all');
     expect(screen.getByText('First title').closest('.uq-list')?.scrollTop).toBe(96);
-    fireEvent.click(screen.getByRole('button', { name: 'Sort · Created' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Filter and sort, 1 active filter' }));
+    expect(screen.getByRole<HTMLSelectElement>('combobox', { name: 'Classification' }).value).toBe('note');
+    expect(screen.getByRole<HTMLSelectElement>('combobox', { name: 'Date field' }).value).toBe('created');
     expect(screen.getByRole('radio', { name: 'Earliest first', checked: true })).toBeTruthy();
     expect(api.listNotePreviews).toHaveBeenCalledTimes(1);
   });

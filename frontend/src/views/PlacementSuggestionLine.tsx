@@ -2,7 +2,6 @@
 // after X (moving X's former successors after it), then tags it with Y.
 
 import { useState } from 'react';
-import type { KeyboardEvent, MouseEvent } from 'react';
 import { placementApi } from '../lib/placementApi';
 import { anchorLabel } from '../lib/placementLabels';
 import type { NoteDto, PriorKind } from '../types';
@@ -26,8 +25,7 @@ export function PlacementSuggestionLine({ noteId, suggestion, onAccepted }: Prop
   const category = suggestion.category;
   if (!anchor && !category) return null;
 
-  const accept = async (event: MouseEvent) => {
-    event.stopPropagation();
+  const accept = async () => {
     setAccepting(true);
     setAcceptError(null);
     try {
@@ -72,7 +70,6 @@ export function PlacementSuggestionLine({ noteId, suggestion, onAccepted }: Prop
         className="uq-card-suggestion-accept"
         disabled={accepting}
         onClick={accept}
-        onKeyDown={(e: KeyboardEvent) => e.stopPropagation()}
       >
         Accept
       </button>
