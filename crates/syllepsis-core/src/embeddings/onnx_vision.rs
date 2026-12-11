@@ -12,6 +12,7 @@ use crate::embeddings::image_preprocess::PreparedImage;
 use crate::error::{CoreError, CoreResult};
 use crate::onnx::manifest::ModelManifest;
 use crate::onnx::session::{map_ort_err, ModelSession};
+use crate::onnx::session_tuning::OnnxSessionTuning;
 
 /// Encoder output for one image: `rows × width` values, one row per image soft token.
 pub(super) struct ImageFeatures {
@@ -39,8 +40,9 @@ impl VisionEncoderSession {
         graph_path: &Path,
         manifest: &ModelManifest,
         output_name: &str,
+        session_tuning: &OnnxSessionTuning,
     ) -> CoreResult<VisionEncoderSession> {
-        let loaded = ModelSession::load(graph_path, manifest)?;
+        let loaded = ModelSession::load_tuned(graph_path, manifest, session_tuning)?;
         let inputs: Vec<&str> = loaded.session.inputs().iter().map(|i| i.name()).collect();
         for required in [PIXEL_VALUES_INPUT_NAME, POSITION_IDS_INPUT_NAME] {
             if !inputs.contains(&required) {

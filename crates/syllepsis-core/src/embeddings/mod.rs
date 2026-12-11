@@ -10,6 +10,7 @@
 
 pub mod chunk;
 pub mod corpus_loader;
+pub mod device_capability;
 pub mod freshness;
 pub mod hashing;
 pub mod image_input;
@@ -47,7 +48,11 @@ mod onnx_vision;
 mod svg_raster;
 
 pub use chunk::{chunk_text, Chunk};
-pub use corpus_loader::{load_embedding_corpus, EmbeddingCoverage, LoadedEmbeddingCorpus};
+pub use corpus_loader::{
+    load_embedding_corpus, load_embedding_corpus_on_device, EmbeddingCoverage,
+    LoadedEmbeddingCorpus,
+};
+pub use device_capability::EmbeddingDeviceCapability;
 pub use freshness::{EmbeddingFreshnessContext, TextEmbeddingPolicy};
 pub use hashing::HashingEmbedder;
 pub use note::{
@@ -61,10 +66,14 @@ pub use passages::{segment_passages, PassageSpan};
 pub use provider::{EmbeddingProvider, ImageEmbeddingOutcome, ProviderInfo};
 pub use quantized::{QuantizedEmbedding, QuantizedView};
 pub use repository::{
-    configured_model_fingerprint, generate_note_sidecar, note_embedding_is_stale,
-    note_embedding_is_stale_in, sidecar_preference_rank, stale_or_missing_note_ids,
+    configured_model_fingerprint, generate_note_sidecar, generate_note_sidecar_for_device,
+    note_embedding_is_stale, note_embedding_is_stale_in, note_embedding_is_stale_on_device,
+    sidecar_preference_rank, stale_or_missing_note_ids,
 };
-pub use selection::{select_embedder, try_select_embedder, try_select_embedder_for_device};
+pub use selection::{
+    run_embedding_memory_probe, select_embedder, try_select_embedder,
+    try_select_embedder_for_device, try_select_embedder_with_capability,
+};
 pub use sidecar::{
     full_note_source_hash, read_sidecar, summary_source_hash, write_sidecar_atomic,
     EmbeddingModelFingerprint, NoteEmbeddingSidecar, StoredEmbedding, INPUT_POLICY_VERSION,

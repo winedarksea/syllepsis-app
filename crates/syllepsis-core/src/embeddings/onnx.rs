@@ -17,6 +17,7 @@ use ort::session::SessionInputValue;
 use ort::value::Tensor;
 
 use crate::config::{EmbeddingConfig, ImageEmbeddingConfig};
+use crate::embeddings::device_capability::EmbeddingDeviceCapability;
 use crate::embeddings::image_input::ImageInput;
 use crate::embeddings::input::{fit_document_token_ids, SpecialTokenLayout};
 use crate::embeddings::onnx_graph_inputs::{
@@ -35,6 +36,9 @@ use crate::onnx::manifest::{ModelManifest, PoolingStrategy};
 use crate::onnx::session::{map_ort_err, ModelSession};
 use crate::onnx::tokenizer::ModelTokenizer;
 use crate::onnx::RuntimeDiagnostics;
+
+#[path = "onnx_memory_probe.rs"]
+pub mod memory_probe;
 
 /// A manifest-described ONNX embedder behind the embedding seam.
 pub struct OnnxEmbedder {
@@ -83,6 +87,17 @@ impl OnnxEmbedder {
         manifest: &ModelManifest,
         cfg: &EmbeddingConfig,
     ) -> CoreResult<OnnxEmbedder> {
+        Self::load_for_device(cache, manifest, cfg, &EmbeddingDeviceCapability::default())
+    }
+
+    /// [`Self::load`] with this device's session tuning and vision allowance. Neither changes the
+    /// vectors produced, only how large and fast a run is and whether images can be embedded.
+    pub fn load_for_device(
+        cache: &ModelCache,
+        manifest: &ModelManifest,
+        cfg: &EmbeddingConfig,
+        device_options: &EmbeddingDeviceCapability,
+    ) -> CoreResult<OnnxEmbedder> {
         let weights = manifest
             .weights_file()
             .ok_or_else(|| CoreError::Model("manifest has no weights".into()))?;
@@ -90,10 +105,23 @@ impl OnnxEmbedder {
             .tokenizer_file()
             .ok_or_else(|| CoreError::Model("manifest has no tokenizer".into()))?;
 
-        let loaded = ModelSession::load(&cache.file_path(manifest, weights), manifest)?;
+        let loaded = ModelSession::load_tuned(
+            &cache.file_path(manifest, weights),
+            manifest,
+            &device_options.session_tuning,
+        )?;
         let input_names = outlet_names(loaded.session.inputs());
         let media_feature_inputs = media_feature_inputs(loaded.session.inputs())?;
-        let image_path = ImageEmbeddingPath::from_manifest(cache, manifest, &media_feature_inputs)?;
+        let image_path = if device_options.embed_images {
+            ImageEmbeddingPath::from_manifest(
+                cache,
+                manifest,
+                &media_feature_inputs,
+                &device_options.session_tuning,
+            )?
+        } else {
+            None
+        };
         let tokenizer = ModelTokenizer::from_file(&cache.file_path(manifest, tok_file))?;
         let special_tokens = SpecialTokenLayout::from_encodings(
             &tokenizer.encode("frame probe", true)?,

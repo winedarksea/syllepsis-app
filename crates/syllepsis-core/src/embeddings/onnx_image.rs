@@ -24,6 +24,7 @@ use crate::embeddings::vector::Embedding;
 use crate::error::{CoreError, CoreResult};
 use crate::onnx::cache::ModelCache;
 use crate::onnx::manifest::ModelManifest;
+use crate::onnx::session_tuning::OnnxSessionTuning;
 
 /// Image placeholder token ids from the model's `config.json`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -63,6 +64,7 @@ pub(super) struct ImageEmbeddingPath {
     encoder_output_name: String,
     features_input_name: String,
     manifest: ModelManifest,
+    session_tuning: OnnxSessionTuning,
     encoder: OnceLock<VisionEncoderSession>,
     /// Held while the encoder loads, so concurrent first images load one session, not two.
     encoder_loading: Mutex<()>,
@@ -80,6 +82,7 @@ impl ImageEmbeddingPath {
         cache: &ModelCache,
         manifest: &ModelManifest,
         text_media_inputs: &[(String, usize)],
+        session_tuning: &OnnxSessionTuning,
     ) -> CoreResult<Option<ImageEmbeddingPath>> {
         let Some(vision) = &manifest.vision else {
             return Ok(None);
@@ -117,6 +120,7 @@ impl ImageEmbeddingPath {
             encoder_output_name: vision.vision_output_name.clone(),
             features_input_name: vision.image_features_input_name.clone(),
             manifest: manifest.clone(),
+            session_tuning: *session_tuning,
             encoder: OnceLock::new(),
             encoder_loading: Mutex::new(()),
         }))
@@ -142,6 +146,7 @@ impl ImageEmbeddingPath {
             &self.encoder_graph,
             &self.manifest,
             &self.encoder_output_name,
+            &self.session_tuning,
         )?;
         let warmup = image::RgbImage::from_pixel(
             WARMUP_IMAGE_SIDE,

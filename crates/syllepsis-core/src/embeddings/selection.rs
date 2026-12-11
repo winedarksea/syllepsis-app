@@ -11,6 +11,7 @@
 use std::path::Path;
 
 use crate::config::EmbeddingConfig;
+use crate::embeddings::device_capability::EmbeddingDeviceCapability;
 use crate::embeddings::provider::EmbeddingProvider;
 use crate::embeddings::HashingEmbedder;
 use crate::error::{CoreError, CoreResult};
@@ -37,20 +38,36 @@ pub fn try_select_embedder(
     models_root: Option<&Path>,
     cfg: &EmbeddingConfig,
 ) -> CoreResult<Box<dyn EmbeddingProvider>> {
-    try_select_embedder_for_device(models_root, cfg, total_physical_memory_mb())
+    try_select_embedder_with_capability(models_root, cfg, &EmbeddingDeviceCapability::default())
 }
 
-/// [`try_select_embedder`] with the device's total RAM passed in, so tests can pose as a small
-/// device. The RAM gate runs before any cache I/O, ahead of the ONNX-only path, so a device that
-/// cannot hold the model is told so instead of "not downloaded".
+/// [`try_select_embedder`] on a device whose embedder runs with `capability`'s session tuning and
+/// may lack the vision encoder files (a text-only device never fetches them).
+pub fn try_select_embedder_with_capability(
+    models_root: Option<&Path>,
+    cfg: &EmbeddingConfig,
+    capability: &EmbeddingDeviceCapability,
+) -> CoreResult<Box<dyn EmbeddingProvider>> {
+    try_select_embedder_for_device(models_root, cfg, total_physical_memory_mb(), capability)
+}
+
+/// [`try_select_embedder_with_capability`] with the device's total RAM passed in, so tests can
+/// pose as a small device. The RAM gate runs before any cache I/O, ahead of the ONNX-only path,
+/// so a device that cannot hold the model is told so instead of "not downloaded".
 pub fn try_select_embedder_for_device(
     models_root: Option<&Path>,
     cfg: &EmbeddingConfig,
     device_total_mb: Option<u64>,
+    capability: &EmbeddingDeviceCapability,
 ) -> CoreResult<Box<dyn EmbeddingProvider>> {
-    let model = manifest::builtin(&cfg.model_id)
+    let full_model = manifest::builtin(&cfg.model_id)
         .ok_or_else(|| CoreError::Model(format!("unknown embedding model {}", cfg.model_id)))?;
-    check_model_fits_device_memory(&model, device_total_mb)?;
+    check_model_fits_device_memory(&full_model, device_total_mb)?;
+    let model = if capability.embed_images {
+        full_model
+    } else {
+        full_model.without_vision_encoder_files()
+    };
 
     #[cfg(feature = "onnx")]
     {
@@ -66,12 +83,51 @@ pub fn try_select_embedder_for_device(
                 model.id
             )));
         }
-        OnnxEmbedder::load(&cache, &model, cfg)
+        OnnxEmbedder::load_for_device(&cache, &model, cfg, capability)
             .map(|provider| Box::new(provider) as Box<dyn EmbeddingProvider>)
     }
     #[cfg(not(feature = "onnx"))]
     {
-        let _ = models_root;
+        let _ = (models_root, capability);
+        Err(CoreError::Model(format!(
+            "this build does not include local ONNX embeddings (model {})",
+            model.id
+        )))
+    }
+}
+
+/// Run the embedder memory probe (see `onnx::memory_probe`) for the cached model `model_id` under
+/// each tuning, as JSON for a debug report. `Err` on a build without ONNX or an uncached model.
+pub fn run_embedding_memory_probe(
+    models_root: &Path,
+    model_id: &str,
+    tunings: &[crate::onnx::OnnxSessionTuning],
+) -> CoreResult<serde_json::Value> {
+    let model = manifest::builtin(model_id)
+        .ok_or_else(|| CoreError::Model(format!("unknown embedding model {model_id}")))?;
+    #[cfg(feature = "onnx")]
+    {
+        use crate::embeddings::onnx::memory_probe;
+        use crate::onnx::ModelCache;
+
+        let cache = ModelCache::new(models_root);
+        if !cache.is_cached(&model) {
+            return Err(CoreError::Model(format!(
+                "embedding model {} is not downloaded",
+                model.id
+            )));
+        }
+        let tunings = if tunings.is_empty() {
+            memory_probe::default_probe_tunings()
+        } else {
+            tunings.to_vec()
+        };
+        let runs = memory_probe::run_embedding_memory_probe(&cache, &model, &tunings);
+        serde_json::to_value(runs).map_err(|error| CoreError::Model(error.to_string()))
+    }
+    #[cfg(not(feature = "onnx"))]
+    {
+        let _ = (models_root, tunings);
         Err(CoreError::Model(format!(
             "this build does not include local ONNX embeddings (model {})",
             model.id
@@ -155,11 +211,15 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let cfg = embedding_config();
         let small_device_mb = required_embedder_ram_mb(&cfg) - 1;
-        let err =
-            match try_select_embedder_for_device(Some(dir.path()), &cfg, Some(small_device_mb)) {
-                Ok(_) => panic!("a device below min_ram_mb must not load the embedder"),
-                Err(err) => err,
-            };
+        let err = match try_select_embedder_for_device(
+            Some(dir.path()),
+            &cfg,
+            Some(small_device_mb),
+            &EmbeddingDeviceCapability::default(),
+        ) {
+            Ok(_) => panic!("a device below min_ram_mb must not load the embedder"),
+            Err(err) => err,
+        };
         assert!(
             matches!(err, CoreError::InsufficientDeviceMemory { device_mb, .. } if device_mb == small_device_mb),
             "expected the RAM gate, got {err:?}"
@@ -174,6 +234,7 @@ mod tests {
             Some(dir.path()),
             &cfg,
             Some(required_embedder_ram_mb(&cfg)),
+            &EmbeddingDeviceCapability::default(),
         ) {
             Ok(_) => panic!("an empty cache must not load the embedder"),
             Err(err) => err,

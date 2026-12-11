@@ -8,6 +8,7 @@
 //! corpus loader, the worker's staleness checks, sync conflict ranking — on the same rule.
 
 use crate::config::{EmbeddingConfig, PassageConfig};
+use crate::embeddings::device_capability::EmbeddingDeviceCapability;
 use crate::embeddings::image_source::{ImageSourceResolver, NoteImageExpectation};
 use crate::model::Note;
 use crate::onnx::manifest::builtin;
@@ -32,17 +33,29 @@ impl TextEmbeddingPolicy {
     }
 }
 
-/// Everything one pass judges freshness by: the text policy and the note → image resolver. Built
-/// once per pass (the resolver scans assets at most once and shares the book's hash cache).
+/// Everything one pass judges freshness by: the text policy, the note → image resolver, and the
+/// parts this device produces. Built once per pass (the resolver scans assets at most once and
+/// shares the book's hash cache).
 pub struct EmbeddingFreshnessContext {
     pub text: TextEmbeddingPolicy,
     pub images: ImageSourceResolver,
+    /// Decides only what counts as work for *this* device (`NoteEmbeddingSidecar::has_work_for_device`); what is fresh stays the book's rule, identical on every device.
+    pub device: EmbeddingDeviceCapability,
 }
 
 impl EmbeddingFreshnessContext {
+    /// The book's rule on a device that produces every part.
     pub fn for_book(book: &Book) -> EmbeddingFreshnessContext {
+        Self::for_book_on_device(book, EmbeddingDeviceCapability::default())
+    }
+
+    pub fn for_book_on_device(
+        book: &Book,
+        device: EmbeddingDeviceCapability,
+    ) -> EmbeddingFreshnessContext {
         let config = &book.config.embedding;
         EmbeddingFreshnessContext {
+            device,
             text: TextEmbeddingPolicy::from_config(config),
             images: ImageSourceResolver::new(
                 &book.root,
@@ -55,5 +68,11 @@ impl EmbeddingFreshnessContext {
 
     pub fn image_expectation(&self, note: &Note) -> NoteImageExpectation {
         self.images.resolve(note)
+    }
+
+    /// Whether this device embeds `note`'s full-note vector under the book's budget.
+    pub fn device_produces_full_note(&self, note: &Note) -> bool {
+        self.device
+            .produces_full_note_for(note, self.text.max_document_tokens)
     }
 }

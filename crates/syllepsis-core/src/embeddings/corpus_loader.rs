@@ -8,6 +8,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::embeddings::device_capability::EmbeddingDeviceCapability;
 use crate::embeddings::freshness::EmbeddingFreshnessContext;
 use crate::embeddings::note::{
     note_has_embeddable_content, AwaitingEmbeddingReason, NoteEmbeddingStatus, NoteVectors,
@@ -26,6 +27,10 @@ pub struct EmbeddingCoverage {
     /// At least one stored vector is out of date (the note may still be `Embedded` through the
     /// other one, but the worker has work to do).
     pub stale_notes: usize,
+    /// Stale only in parts this device declines (an image, a full note longer than it runs):
+    /// usable now through the fresh parts, completed by a bigger device. Always zero on a device
+    /// that produces every part.
+    pub awaiting_other_device_notes: usize,
     pub missing_notes: usize,
     pub incompatible_notes: usize,
     pub blocked_notes: usize,
@@ -38,8 +43,18 @@ pub struct LoadedEmbeddingCorpus {
 }
 
 pub fn load_embedding_corpus(book: &Book, notes: &[Note]) -> CoreResult<LoadedEmbeddingCorpus> {
+    load_embedding_corpus_on_device(book, notes, &EmbeddingDeviceCapability::default())
+}
+
+/// [`load_embedding_corpus`] whose coverage tells this device's work (`stale_notes`) apart from
+/// parts left to a bigger device (`awaiting_other_device_notes`). The vectors are identical.
+pub fn load_embedding_corpus_on_device(
+    book: &Book,
+    notes: &[Note],
+    capability: &EmbeddingDeviceCapability,
+) -> CoreResult<LoadedEmbeddingCorpus> {
     let expected = configured_model_fingerprint(&book.config.embedding)?;
-    let freshness = EmbeddingFreshnessContext::for_book(book);
+    let freshness = EmbeddingFreshnessContext::for_book_on_device(book, *capability);
     let mut coverage = EmbeddingCoverage {
         total_notes: notes.len(),
         ..EmbeddingCoverage::default()
@@ -82,8 +97,10 @@ pub fn load_embedding_corpus(book: &Book, notes: &[Note]) -> CoreResult<LoadedEm
         }
         if sidecar.is_fully_fresh(note, &freshness) {
             coverage.fresh_notes += 1;
-        } else {
+        } else if sidecar.has_work_for_device(note, &freshness) {
             coverage.stale_notes += 1;
+        } else {
+            coverage.awaiting_other_device_notes += 1;
         }
         vectors.push(NoteVectors::from_sidecar(
             note,

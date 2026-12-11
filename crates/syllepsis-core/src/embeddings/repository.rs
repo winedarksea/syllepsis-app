@@ -5,6 +5,7 @@
 use sha2::Digest;
 
 use crate::config::EmbeddingConfig;
+use crate::embeddings::device_capability::EmbeddingDeviceCapability;
 use crate::embeddings::freshness::EmbeddingFreshnessContext;
 use crate::embeddings::image_input::ImageInput;
 use crate::embeddings::image_source::{image_source_hash, NoteImageExpectation};
@@ -50,6 +51,19 @@ pub fn generate_note_sidecar(
     provider: &dyn EmbeddingProvider,
     note: &Note,
 ) -> CoreResult<Option<NoteEmbeddingSidecar>> {
+    generate_note_sidecar_for_device(book, provider, note, &EmbeddingDeviceCapability::default())
+}
+
+/// [`generate_note_sidecar`] on a device that may decline parts (see
+/// [`EmbeddingDeviceCapability`]). It writes the parts it makes and keeps every stored part that
+/// is still fresh; a declined part that is stale is left out, so a bigger device's complete
+/// sidecar outranks this one in sync and replaces it.
+pub fn generate_note_sidecar_for_device(
+    book: &Book,
+    provider: &dyn EmbeddingProvider,
+    note: &Note,
+    capability: &EmbeddingDeviceCapability,
+) -> CoreResult<Option<NoteEmbeddingSidecar>> {
     let expected = configured_model_fingerprint(&book.config.embedding)?;
     if provider.name() != expected.model_id {
         return Err(CoreError::Model(format!(
@@ -65,7 +79,7 @@ pub fn generate_note_sidecar(
             expected.dimensions
         )));
     }
-    let freshness = EmbeddingFreshnessContext::for_book(book);
+    let freshness = EmbeddingFreshnessContext::for_book_on_device(book, *capability);
     let text_policy = &freshness.text;
     let path = layout::embedding_sidecar_path(&book.root, &note.id);
     if !stored_note_permits_sidecar(book, note)? {
@@ -86,7 +100,8 @@ pub fn generate_note_sidecar(
             .full_note
             .as_ref()
             .map(|stored| stored.vector.clone()),
-        _ => provider.embed_full_note(note)?,
+        _ if freshness.device_produces_full_note(note) => provider.embed_full_note(note)?,
+        _ => None,
     };
     let passage_set = build_passage_set(
         provider,
@@ -97,12 +112,19 @@ pub fn generate_note_sidecar(
             .as_ref()
             .and_then(|sidecar| sidecar.passage_set.as_ref()),
     )?;
-    let image = note_image_embedding(
-        provider,
-        &freshness,
-        note,
-        existing.as_ref().and_then(|sidecar| sidecar.image.as_ref()),
-    )?;
+    let image = if capability.embed_images {
+        note_image_embedding(
+            provider,
+            &freshness,
+            note,
+            existing.as_ref().and_then(|sidecar| sidecar.image.as_ref()),
+        )?
+    } else {
+        existing
+            .as_ref()
+            .filter(|sidecar| sidecar.image_is_fresh(&freshness.image_expectation(note)))
+            .and_then(|sidecar| sidecar.image.clone())
+    };
     // Embedding is slow; the note may have been locked or excluded while it ran. Re-check just
     // before writing, and again after: a lock that saved the note and purged the sidecar between
     // the two would otherwise be undone by this write.
@@ -205,7 +227,7 @@ pub fn stale_or_missing_note_ids(book: &Book, notes: &[Note]) -> CoreResult<Vec<
             let Ok(sidecar) = read_sidecar_for_model_dimensions(&path, expected.dimensions) else {
                 return true;
             };
-            !sidecar.is_compatible_with(&expected) || !sidecar.is_fully_fresh(note, &freshness)
+            !sidecar.is_compatible_with(&expected) || sidecar.has_work_for_device(note, &freshness)
         })
         .map(|note| note.id.to_string())
         .collect())
@@ -213,6 +235,20 @@ pub fn stale_or_missing_note_ids(book: &Book, notes: &[Note]) -> CoreResult<Vec<
 
 pub fn note_embedding_is_stale(book: &Book, note: &Note) -> CoreResult<bool> {
     note_embedding_is_stale_in(book, note, &EmbeddingFreshnessContext::for_book(book))
+}
+
+/// Whether `note` has embedding work this device can do: [`note_embedding_is_stale`] with the
+/// parts a device declines left out (see [`NoteEmbeddingSidecar::has_work_for_device`]).
+pub fn note_embedding_is_stale_on_device(
+    book: &Book,
+    note: &Note,
+    capability: &EmbeddingDeviceCapability,
+) -> CoreResult<bool> {
+    note_embedding_is_stale_in(
+        book,
+        note,
+        &EmbeddingFreshnessContext::for_book_on_device(book, *capability),
+    )
 }
 
 /// [`note_embedding_is_stale`] for a sweep over many notes: one context means one asset-registry
@@ -227,7 +263,7 @@ pub fn note_embedding_is_stale_in(
     let Ok(sidecar) = read_sidecar_for_model_dimensions(&path, expected.dimensions) else {
         return Ok(true);
     };
-    Ok(!sidecar.is_compatible_with(&expected) || !sidecar.is_fully_fresh(note, freshness))
+    Ok(!sidecar.is_compatible_with(&expected) || sidecar.has_work_for_device(note, freshness))
 }
 
 /// Deterministic preference used when two devices generated the same note's sidecar concurrently.

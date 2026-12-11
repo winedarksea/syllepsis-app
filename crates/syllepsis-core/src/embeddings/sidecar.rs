@@ -126,6 +126,18 @@ impl NoteEmbeddingSidecar {
             && self.image_is_fresh(&context.image_expectation(note))
     }
 
+    /// Some part is stale and this device can redo it. A part the device declines (an image on
+    /// a text-only device, a full note longer than it runs) is not work here: a bigger device
+    /// fills it, and requeueing the note would only reload the model for nothing.
+    pub fn has_work_for_device(&self, note: &Note, context: &EmbeddingFreshnessContext) -> bool {
+        !self.summary_is_fresh(note)
+            || !self.passage_set_is_fresh(note, &context.text.passages)
+            || (!self.full_note_is_fresh(note, &context.text)
+                && context.device_produces_full_note(note))
+            || (!self.image_is_fresh(&context.image_expectation(note))
+                && context.device.embed_images)
+    }
+
     /// The stored image part matches what the note's image now is. An image whose bytes are not
     /// here yet cannot be judged: a stored part of the same asset is kept as fresh, one of another
     /// asset (the picture was replaced) is not.

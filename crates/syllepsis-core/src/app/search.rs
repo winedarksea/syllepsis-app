@@ -13,8 +13,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::app::search_cache::SearchCorpusCache;
 use crate::embeddings::{
-    category_vector, load_embedding_corpus, try_select_embedder, Embedding, EmbeddingCoverage,
-    NoteVectors,
+    category_vector, load_embedding_corpus, load_embedding_corpus_on_device, try_select_embedder,
+    Embedding, EmbeddingCoverage, EmbeddingDeviceCapability, NoteVectors,
 };
 use crate::error::CoreResult;
 use crate::id::NoteId;
@@ -146,9 +146,18 @@ pub fn overlap_candidates(
 }
 
 pub fn embedding_coverage(book: &Book) -> CoreResult<EmbeddingCoverage> {
+    embedding_coverage_on_device(book, &EmbeddingDeviceCapability::default())
+}
+
+/// [`embedding_coverage`] split by what this device can complete (see
+/// [`EmbeddingCoverage::awaiting_other_device_notes`]).
+pub fn embedding_coverage_on_device(
+    book: &Book,
+    capability: &EmbeddingDeviceCapability,
+) -> CoreResult<EmbeddingCoverage> {
     // Coverage only needs the loaded vector corpus, not a built engine.
     let notes = searchable_notes(book, NoteVisibility::Active, &category_privacy_flags(book)?)?;
-    Ok(load_embedding_corpus(book, &notes)?.coverage)
+    Ok(load_embedding_corpus_on_device(book, &notes, capability)?.coverage)
 }
 
 /// Embedding coverage for a single category.
