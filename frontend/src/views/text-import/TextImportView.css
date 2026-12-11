@@ -219,7 +219,7 @@
   display: inline-flex;
   align-items: center;
   min-height: 24px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   padding: 0 var(--sp-2);
   font-size: var(--font-size-xs);
   font-weight: 700;
@@ -441,7 +441,7 @@
 
 .ti-chip-add input {
   border: 1px dashed var(--color-border);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: transparent;
   color: var(--color-text);
   font-size: var(--font-size-xs);

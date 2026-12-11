@@ -16,8 +16,8 @@
 }
 .tv-btn:hover:not(:disabled) { border-color: var(--color-accent); color: var(--color-accent); }
 .tv-btn:disabled { opacity: 0.5; cursor: default; }
-.tv-btn--danger { color: var(--color-danger, #c0392b); }
-.tv-btn--danger:hover:not(:disabled) { border-color: var(--color-danger, #c0392b); color: var(--color-danger, #c0392b); }
+.tv-btn--danger { color: var(--color-error); }
+.tv-btn--danger:hover:not(:disabled) { border-color: var(--color-error); color: var(--color-error); }
 
 .tv-confirm-inline {
   display: inline-flex;
@@ -49,7 +49,7 @@
 
 .tv-hint {
   font-size: var(--font-size-sm);
-  color: var(--color-text-tertiary);
+  color: var(--color-text-secondary);
   margin-bottom: var(--sp-3);
 }
 
@@ -76,7 +76,7 @@
 .tv-meta {
   font-family: var(--font-mono);
   font-size: var(--font-size-xs);
-  color: var(--color-text-tertiary);
+  color: var(--color-text-secondary);
   margin-left: auto;
 }
 

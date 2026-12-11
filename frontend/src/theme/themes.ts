@@ -75,7 +75,9 @@ export const TOKEN_KEYS: readonly string[] = [
   '--color-badge-orphan-bg', '--color-badge-orphan-fg', '--color-badge-dusty-bg', '--color-badge-dusty-fg',
   '--color-badge-evergreen-bg', '--color-badge-evergreen-fg',
   '--color-sidebar-bg', '--color-sidebar-active', '--color-sidebar-text', '--color-scaffold',
-  '--shadow-sm', '--shadow-md',
+  '--shadow-sm', '--shadow-md', '--shadow-lg',
+  '--color-accent-strong', '--color-star',
+  '--color-code-keyword', '--color-code-string', '--color-code-comment', '--color-code-number', '--color-code-function',
 ];
 
 // ── Nordic / Icelandic (default) — mirrors theme/light.css and theme/dark.css ──
@@ -100,7 +102,10 @@ const NORDIC: Theme = {
     '--color-badge-dusty-bg': '#e3e1db', '--color-badge-dusty-fg': '#5c5953',
     '--color-badge-evergreen-bg': '#dde3d7', '--color-badge-evergreen-fg': '#456040',
     '--color-sidebar-bg': '#f3f0e8', '--color-sidebar-active': '#dde4e6', '--color-sidebar-text': '#555e61',
-    '--color-scaffold': '#9a9992', '--shadow-sm': 'none', '--shadow-md': 'none',
+    '--color-scaffold': '#9a9992', '--shadow-sm': 'none', '--shadow-md': 'none', '--shadow-lg': 'none',
+    '--color-accent-strong': '#1f5f7d', '--color-star': '#9a6a14',
+    '--color-code-keyword': '#a626a4', '--color-code-string': '#2e6b2c', '--color-code-comment': '#565e62',
+    '--color-code-number': '#8a5a00', '--color-code-function': '#2f5fc4',
   },
   dark: {
     '--color-bg': '#111416', '--color-surface': '#20262a', '--color-surface-raised': '#2c3438',
@@ -118,7 +123,10 @@ const NORDIC: Theme = {
     '--color-badge-dusty-bg': '#2a2e30', '--color-badge-dusty-fg': '#a9b0ae',
     '--color-badge-evergreen-bg': '#24302a', '--color-badge-evergreen-fg': '#8fbf7c',
     '--color-sidebar-bg': '#1a1f22', '--color-sidebar-active': '#2c3438', '--color-sidebar-text': '#b8c0be',
-    '--color-scaffold': '#6e7779', '--shadow-sm': 'none', '--shadow-md': 'none',
+    '--color-scaffold': '#6e7779', '--shadow-sm': 'none', '--shadow-md': 'none', '--shadow-lg': 'none',
+    '--color-accent-strong': '#6fa8c7', '--color-star': '#f2c15c',
+    '--color-code-keyword': '#d19ad8', '--color-code-string': '#a3cf7a', '--color-code-comment': '#9aa5a2',
+    '--color-code-number': '#e8b96a', '--color-code-function': '#8cc4e8',
   },
 };
 
@@ -145,7 +153,10 @@ const NAVIGATORS_ARCHIVE: Theme = {
     '--color-badge-dusty-bg': '#e4dccb', '--color-badge-dusty-fg': '#5e5442',
     '--color-badge-evergreen-bg': '#dfe5d6', '--color-badge-evergreen-fg': '#44603f',
     '--color-sidebar-bg': '#ece0c6', '--color-sidebar-active': '#e0d0ad', '--color-sidebar-text': '#5c5240',
-    '--color-scaffold': '#b8a888', '--shadow-sm': 'none', '--shadow-md': 'none',
+    '--color-scaffold': '#b8a888', '--shadow-sm': 'none', '--shadow-md': 'none', '--shadow-lg': 'none',
+    '--color-accent-strong': '#7a5a22', '--color-star': '#8a5f10',
+    '--color-code-keyword': '#8b3a62', '--color-code-string': '#44622a', '--color-code-comment': '#5e5544',
+    '--color-code-number': '#7a4a10', '--color-code-function': '#2f4f8a',
   },
   // Dark "The Constellation": deep-space indigo/slate ground, glowing gold/brass accents.
   dark: {
@@ -164,7 +175,10 @@ const NAVIGATORS_ARCHIVE: Theme = {
     '--color-badge-dusty-bg': '#252a3d', '--color-badge-dusty-fg': '#a6a3b8',
     '--color-badge-evergreen-bg': '#1f2b26', '--color-badge-evergreen-fg': '#8fbf7c',
     '--color-sidebar-bg': '#0c1018', '--color-sidebar-active': '#222840', '--color-sidebar-text': '#b3b0c2',
-    '--color-scaffold': '#4a5170', '--shadow-sm': 'none', '--shadow-md': 'none',
+    '--color-scaffold': '#4a5170', '--shadow-sm': 'none', '--shadow-md': 'none', '--shadow-lg': 'none',
+    '--color-accent-strong': '#c9a44a', '--color-star': '#e6c061',
+    '--color-code-keyword': '#d6a2e6', '--color-code-string': '#a9d98a', '--color-code-comment': '#9b97b0',
+    '--color-code-number': '#e6c27a', '--color-code-function': '#9fc3f0',
   },
 };
 

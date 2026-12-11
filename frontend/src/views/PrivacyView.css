@@ -14,8 +14,8 @@
 .pv-intro {
   margin: var(--sp-4) var(--sp-6) 0;
   font-size: var(--font-size-sm);
-  color: var(--color-text-tertiary);
-  line-height: var(--line-height-normal);
+  color: var(--color-text-secondary);
+  line-height: var(--line-height-base);
 }
 
 .pv-notice {
@@ -38,7 +38,7 @@
 
 .pv-hint {
   font-size: var(--font-size-sm);
-  color: var(--color-text-tertiary);
+  color: var(--color-text-secondary);
   margin-bottom: var(--sp-3);
 }
 

@@ -200,7 +200,7 @@
   border: 1px solid var(--color-border);
   border-radius: var(--radius-sm);
   font-size: var(--font-size-xs);
-  color: var(--color-text-tertiary);
+  color: var(--color-text-secondary);
 }
 .sv-pill.ok {
   color: var(--color-accent);
@@ -261,7 +261,7 @@
 .sv-theme-name { font-size: var(--font-size-sm); font-weight: 600; color: var(--color-text); }
 .sv-theme-tag {
   font-size: var(--font-size-xs);
-  color: var(--color-text-tertiary);
+  color: var(--color-text-secondary);
   font-style: italic;
 }
 .sv-card-icons {
@@ -303,7 +303,7 @@
 .sv-plugins-title { font-size: var(--font-size-sm); font-weight: 600; color: var(--color-text); }
 .sv-plugins-text {
   font-size: var(--font-size-sm);
-  color: var(--color-text-tertiary);
+  color: var(--color-text-secondary);
   line-height: var(--line-height-base);
   margin-top: 2px;
 }
@@ -336,7 +336,7 @@
 .sv-update { margin-top: var(--sp-4); }
 .sv-update-row { display: flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap; }
 .sv-update-note { font-size: var(--font-size-sm); color: var(--color-text-secondary); }
-.sv-update-error { font-size: var(--font-size-sm); color: var(--color-danger, #d9534f); }
+.sv-update-error { font-size: var(--font-size-sm); color: var(--color-error); }
 
 /* ── Plugins list ───────────────────────────────────────────────────────────── */
 .sv-plugin-list { display: flex; flex-direction: column; gap: var(--sp-2); }
@@ -350,7 +350,7 @@
 }
 .sv-plugin-body { flex: 1; min-width: 0; }
 .sv-plugin-head { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
-.sv-plugin-version { font-size: var(--font-size-xs); color: var(--color-text-tertiary); }
+.sv-plugin-version { font-size: var(--font-size-xs); color: var(--color-text-secondary); }
 .sv-plugin-badge {
   font-size: var(--font-size-xs);
   padding: 1px var(--sp-2);

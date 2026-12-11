@@ -39,7 +39,7 @@
   background: var(--color-tag-bg);
   color: var(--color-tag-text);
   border: 1px solid var(--color-tag-border);
-  border-radius: var(--radius-pill, 999px);
+  border-radius: var(--radius-pill);
   padding: 2px var(--sp-3);
   cursor: pointer;
   transition: background var(--transition-fast), color var(--transition-fast);
@@ -106,7 +106,7 @@
 
 .sv-hit-score {
   font-size: var(--font-size-xs);
-  color: var(--color-text-tertiary);
+  color: var(--color-text-secondary);
   font-family: var(--font-mono);
   letter-spacing: 0.01em;
   opacity: 0.85;
@@ -224,7 +224,7 @@
 
 .sv-filter-clear {
   font-size: var(--font-size-xs);
-  color: var(--color-text-tertiary);
+  color: var(--color-text-secondary);
   padding: 2px var(--sp-2);
 }
 .sv-filter-clear:hover { color: var(--color-error); }
@@ -258,7 +258,7 @@
   background: color-mix(in srgb, var(--color-accent) 12%, transparent);
   color: var(--color-accent);
   border: 1px solid color-mix(in srgb, var(--color-accent) 35%, transparent);
-  border-radius: var(--radius-pill, 999px);
+  border-radius: var(--radius-pill);
   padding: 2px var(--sp-3);
   cursor: pointer;
   transition: background var(--transition-fast);
@@ -268,19 +268,19 @@
 /* ── Hit metadata badges ── */
 .sv-hit-star {
   font-size: var(--font-size-xs);
-  color: var(--color-accent);
+  color: var(--color-star);
 }
 
 .sv-hit-type {
   font-size: var(--font-size-xs);
-  color: var(--color-text-tertiary);
+  color: var(--color-text-secondary);
   font-family: var(--font-mono);
   opacity: 0.75;
 }
 
 .sv-hit-date {
   font-size: var(--font-size-xs);
-  color: var(--color-text-tertiary);
+  color: var(--color-text-secondary);
   opacity: 0.75;
 }
 
@@ -316,7 +316,7 @@
 .sv-cross-book-badge {
   font-size: var(--font-size-xs);
   background: var(--color-surface-raised);
-  color: var(--color-text-tertiary);
+  color: var(--color-text-secondary);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-sm);
   padding: 1px var(--sp-2);
@@ -325,7 +325,7 @@
 
 .sv-cross-book-link-hint {
   font-size: var(--font-size-xs);
-  color: var(--color-text-tertiary);
+  color: var(--color-text-secondary);
   margin-top: var(--sp-1);
 }
 .sv-cross-book-link-hint code {

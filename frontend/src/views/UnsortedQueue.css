@@ -137,7 +137,10 @@
   font-size: var(--font-size-xs);
 }
 
-.uq-row-star,
+.uq-row-star {
+  color: var(--color-star);
+}
+
 .uq-row-status .material-symbols-outlined {
   color: var(--color-accent);
 }

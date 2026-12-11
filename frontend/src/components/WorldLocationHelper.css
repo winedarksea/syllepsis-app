@@ -28,7 +28,7 @@
 
 .wlh-label {
   font-size: var(--font-size-xs);
-  color: var(--color-text-tertiary);
+  color: var(--color-text-secondary);
 }
 
 .wlh-row select,
@@ -55,6 +55,6 @@
 
 .wlh-hint {
   font-size: var(--font-size-xs);
-  color: var(--color-text-tertiary);
+  color: var(--color-text-secondary);
   margin: 0;
 }

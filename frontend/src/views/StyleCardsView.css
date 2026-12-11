@@ -89,7 +89,7 @@
 
 .sc-list-item-attrs {
   font-size: var(--font-size-xs);
-  color: var(--color-text-tertiary);
+  color: var(--color-text-secondary);
 }
 
 /* Main content */
@@ -204,7 +204,7 @@
   font-size: var(--font-size-xs);
   text-transform: uppercase;
   letter-spacing: 0.6px;
-  color: var(--color-text-tertiary);
+  color: var(--color-text-secondary);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -324,7 +324,7 @@
   font-size: var(--font-size-xs);
   text-transform: uppercase;
   letter-spacing: 0.5px;
-  color: var(--color-text-tertiary);
+  color: var(--color-text-secondary);
 }
 .sc-attr-value {
   font-size: var(--font-size-sm);
@@ -358,7 +358,7 @@
   font-size: var(--font-size-xs);
   text-transform: uppercase;
   letter-spacing: 0.6px;
-  color: var(--color-text-tertiary);
+  color: var(--color-text-secondary);
   padding: var(--sp-3) var(--sp-5) var(--sp-1);
   flex-shrink: 0;
 }
@@ -380,7 +380,7 @@
   font-size: var(--font-size-xs);
   text-transform: uppercase;
   letter-spacing: 0.5px;
-  color: var(--color-text-tertiary);
+  color: var(--color-text-secondary);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-sm);
   padding: 1px var(--sp-2);

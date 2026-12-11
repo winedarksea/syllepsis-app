@@ -75,7 +75,7 @@
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.08em;
-  color: var(--color-text-tertiary);
+  color: var(--color-text-secondary);
   margin-bottom: var(--sp-2);
   padding-bottom: var(--sp-1);
   border-bottom: 1px solid var(--color-border);
@@ -107,7 +107,7 @@
 .bv-toc-h3 > a { padding-left: var(--sp-3); font-size: var(--font-size-xs); }
 .bv-toc-h4 > a,
 .bv-toc-h5 > a,
-.bv-toc-h6 > a { padding-left: var(--sp-5); font-size: var(--font-size-xs); color: var(--color-text-tertiary); }
+.bv-toc-h6 > a { padding-left: var(--sp-5); font-size: var(--font-size-xs); color: var(--color-text-secondary); }
 
 /* The Contents button only matters where the side column is hidden. */
 .bv-toc-toggle { display: none; }

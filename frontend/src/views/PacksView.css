@@ -25,7 +25,7 @@
 
 .pk-hint {
   font-size: var(--font-size-sm);
-  color: var(--color-text-tertiary);
+  color: var(--color-text-secondary);
   margin-bottom: var(--sp-3);
 }
 
@@ -82,7 +82,7 @@
 .pk-note-title { flex: 1; }
 .pk-status {
   font-size: var(--font-size-xs);
-  color: var(--color-text-tertiary);
+  color: var(--color-text-secondary);
 }
 .pk-status-locally_modified .pk-status { color: var(--color-tertiary); }
 .pk-status-new .pk-status { color: var(--color-accent); }

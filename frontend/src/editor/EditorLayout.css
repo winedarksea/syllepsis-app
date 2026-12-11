@@ -95,7 +95,7 @@
   display: block;
   padding: var(--sp-1) var(--editor-writing-padding-inline);
   font-size: var(--font-size-xs);
-  color: var(--color-text-tertiary);
+  color: var(--color-text-secondary);
 }
 
 .editor-body-wrap .editor-body-stats {

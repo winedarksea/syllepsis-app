@@ -58,9 +58,9 @@
 
 .picker-error {
   padding: var(--sp-3);
-  border: 1px solid var(--color-danger, #b42318);
+  border: 1px solid var(--color-error);
   border-radius: var(--radius-md);
-  color: var(--color-danger, #b42318);
+  color: var(--color-error);
   background: var(--color-surface-raised);
   font-size: var(--font-size-sm);
   cursor: pointer;
@@ -159,6 +159,12 @@
   color: var(--color-accent);
 }
 
+/* Unavailable rows carry the backend's "not found on disk" status (crates/syllepsis-tauri/src/commands/book.rs),
+   which is a problem state, so it takes the error colour instead of the accent. */
+.tracked-book-row.unavailable .tracked-book-status {
+  color: var(--color-error);
+}
+
 .tracked-book-forget {
   align-self: center;
   margin-right: var(--sp-3);
@@ -227,7 +233,7 @@
   border: 1px solid var(--color-border);
   border-radius: var(--radius-lg);
   padding: var(--sp-5);
-  box-shadow: var(--shadow-lg, 0 18px 60px rgba(0, 0, 0, 0.24));
+  box-shadow: var(--shadow-lg);
 }
 
 .wizard-header {
@@ -321,7 +327,7 @@
 
 .wizard-hint {
   font-size: var(--font-size-xs);
-  color: var(--color-text-tertiary);
+  color: var(--color-text-secondary);
   line-height: 1.4;
 }
 
@@ -503,14 +509,14 @@
 .llm-job-status-badge {
   display: inline-block;
   font-size: var(--font-size-xs);
-  color: var(--color-text-tertiary);
+  color: var(--color-text-secondary);
   text-transform: uppercase;
   letter-spacing: 0.4px;
 }
 
 .llm-job-time {
   font-size: var(--font-size-xs);
-  color: var(--color-text-tertiary);
+  color: var(--color-text-secondary);
 }
 
 .llm-job-status,
@@ -519,7 +525,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: var(--font-size-xs);
-  color: var(--color-text-tertiary);
+  color: var(--color-text-secondary);
 }
 
 .llm-job-error { color: var(--color-error); }
@@ -543,7 +549,7 @@
   align-items: center;
   gap: var(--sp-1);
   font-size: var(--font-size-xs);
-  color: var(--color-text-tertiary);
+  color: var(--color-text-secondary);
   padding: var(--sp-1) var(--sp-2);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-sm);

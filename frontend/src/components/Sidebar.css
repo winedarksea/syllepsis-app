@@ -110,7 +110,7 @@
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.8px;
-  color: var(--color-text-tertiary);
+  color: var(--color-text-secondary);
   padding: var(--sp-3) var(--sp-4) var(--sp-1);
 }
 
@@ -173,7 +173,7 @@
 }
 
 .sidebar-badge--diag {
-  background: var(--color-unsorted-badge);
+  background: var(--color-error);
 }
 
 .sidebar-empty {
@@ -187,7 +187,7 @@
   background: none;
   border: none;
   font-size: var(--font-size-sm);
-  color: var(--color-text-tertiary);
+  color: var(--color-text-secondary);
   padding: var(--sp-2) var(--sp-3);
   cursor: pointer;
 }

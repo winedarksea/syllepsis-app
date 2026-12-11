@@ -15,6 +15,16 @@
   --color-accent: #2f7fa3;        /* Geothermal Blue — primary actions, links, selection */
   --color-accent-hover: #266a8a;
   --color-accent-subtle: #d7e3e8; /* pale glacial tonal fill */
+  /* Darker accent for text-bearing fills: 6.2:1 against text-inverse (AA needs 4.5:1). */
+  --color-accent-strong: #1f5f7d;
+  --color-star: #9a6a14;          /* ochre star; 3.7:1 on glacial dust for the icon glyph */
+
+  /* Code block syntax colours, each readable on the surface-raised code background. */
+  --color-code-keyword: #a626a4;
+  --color-code-string: #2e6b2c;
+  --color-code-comment: #565e62;
+  --color-code-number: #8a5a00;
+  --color-code-function: #2f5fc4;
 
   --color-secondary: #6f8767;     /* Moss — categories, spatial regions, secondary active */
   --color-secondary-subtle: #dde3d7;
@@ -56,7 +66,8 @@
   /* Graph/contour scaffolding hairline */
   --color-scaffold: #9a9992;
 
-  /* Flat tonal — no drop shadows in this theme */
+  /* Flat tonal — no drop shadows in this theme; overlays separate by their border instead */
   --shadow-sm: none;
   --shadow-md: none;
+  --shadow-lg: none;
 }

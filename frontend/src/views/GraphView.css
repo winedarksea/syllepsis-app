@@ -45,7 +45,7 @@
 
 .gv-mode-description {
   display: block;
-  color: var(--color-text-tertiary);
+  color: var(--color-text-secondary);
   font-size: var(--font-size-xs);
   line-height: var(--line-height-tight);
 }
@@ -178,7 +178,7 @@
 }
 
 .gv-preset-label {
-  color: var(--color-text-tertiary);
+  color: var(--color-text-secondary);
   font-size: var(--font-size-sm);
   white-space: nowrap;
 }
@@ -304,7 +304,7 @@
   padding: 3px var(--sp-4);
   border-bottom: 1px solid color-mix(in srgb, var(--color-border) 70%, transparent);
   background: var(--color-surface);
-  color: var(--color-text-tertiary);
+  color: var(--color-text-secondary);
   font-family: var(--font-mono);
   font-size: var(--font-size-xs);
   text-align: right;
@@ -660,7 +660,7 @@
   border: 1px solid color-mix(in srgb, var(--color-border) 70%, transparent);
   border-radius: var(--radius-sm);
   background: color-mix(in srgb, var(--color-surface) 90%, transparent);
-  color: var(--color-text-tertiary);
+  color: var(--color-text-secondary);
   font-size: var(--font-size-xs);
   pointer-events: none;
 }

@@ -110,7 +110,7 @@
 .dr-note-link:hover { text-decoration: underline; }
 .dr-chapter {
   font-size: var(--font-size-xs);
-  color: var(--color-text-tertiary);
+  color: var(--color-text-secondary);
 }
 
 .dr-body {

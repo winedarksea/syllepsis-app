@@ -9,7 +9,7 @@
   font-size: var(--font-size-xs);
   text-transform: uppercase;
   letter-spacing: 0.6px;
-  color: var(--color-text-tertiary);
+  color: var(--color-text-secondary);
   margin-bottom: var(--sp-2);
 }
 
@@ -36,7 +36,7 @@
 .rc-state {
   padding: var(--sp-3) var(--sp-6);
   font-size: var(--font-size-sm);
-  color: var(--color-text-tertiary);
+  color: var(--color-text-secondary);
 }
 
 .rc-track {

@@ -10,18 +10,18 @@
 .cv-count {
   font-size: var(--font-size-sm);
   font-weight: 400;
-  color: var(--color-text-tertiary);
+  color: var(--color-text-secondary);
 }
 
 .cv-hashtag {
   font-size: var(--font-size-sm);
-  color: var(--color-text-tertiary);
+  color: var(--color-text-secondary);
   font-family: var(--font-mono);
 }
 
 .cv-heading-level {
   font-size: var(--font-size-xs);
-  color: var(--color-text-tertiary);
+  color: var(--color-text-secondary);
   background: var(--color-surface-raised);
   padding: 1px var(--sp-2);
   border-radius: var(--radius-sm);
@@ -29,7 +29,7 @@
 
 .cv-embedding-stats {
   font-size: var(--font-size-xs);
-  color: var(--color-text-tertiary);
+  color: var(--color-text-secondary);
 }
 
 .cv-state {
@@ -87,7 +87,7 @@
 
 .cv-card-type {
   font-size: var(--font-size-xs);
-  color: var(--color-text-tertiary);
+  color: var(--color-text-secondary);
   text-transform: uppercase;
   letter-spacing: 0.6px;
 }
@@ -111,7 +111,7 @@
   justify-content: space-between;
   align-items: center;
   font-size: var(--font-size-xs);
-  color: var(--color-text-tertiary);
+  color: var(--color-text-secondary);
   margin-top: var(--sp-2);
 }
 
@@ -197,7 +197,7 @@
 .cv-edit-readonly {
   font-family: var(--font-mono);
   font-size: var(--font-size-sm);
-  color: var(--color-text-tertiary);
+  color: var(--color-text-secondary);
   padding: var(--sp-1) var(--sp-2);
   background: var(--color-bg);
   border: 1px solid var(--color-border);
@@ -250,5 +250,5 @@
 .cv-hidden-count {
   padding: var(--sp-2) var(--sp-6) 0;
   font-size: var(--font-size-sm);
-  color: var(--color-text-tertiary);
+  color: var(--color-text-secondary);
 }
