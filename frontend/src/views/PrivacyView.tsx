@@ -153,7 +153,7 @@ export function PrivacyView() {
               {n.unlock_effective_at && (
                 <span className="pv-tag">{pendingChangeLabel(n, n.unlock_effective_at)}</span>
               )}
-              <button className="pv-undo" disabled={busy} onClick={() => act(
+              <button className="btn btn--sm" disabled={busy} onClick={() => act(
                 () => api.setNoteLock(n.id, 'none'),
                 policy.confirmation_delay_hours === 0
                   ? 'Unlocked.'
@@ -185,7 +185,7 @@ export function PrivacyView() {
           {policy.archived_notes.map((n) => (
             <div key={n.id} className="pv-row">
               <button className="pv-name" onClick={() => openEditor(n.id)}>{n.title || '(untitled)'}</button>
-              <button className="pv-undo" disabled={busy} onClick={() => act(() => api.setNoteArchived(n.id, false), 'Unarchived.')}>Unarchive</button>
+              <button className="btn btn--sm" disabled={busy} onClick={() => act(() => api.setNoteArchived(n.id, false), 'Unarchived.')}>Unarchive</button>
             </div>
           ))}
         </section>

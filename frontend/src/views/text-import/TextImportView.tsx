@@ -482,7 +482,7 @@ export function TextImportView() {
                 </div>
 
                 {largePreview && !showAll && (
-                  <button className="ti-btn ti-show-all" onClick={() => setShowAll(true)}>
+                  <button className="btn ti-show-all" onClick={() => setShowAll(true)}>
                     Show all {items.length} items
                   </button>
                 )}

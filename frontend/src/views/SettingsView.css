@@ -272,18 +272,7 @@
   grid-template-rows: 1fr auto;
 }
 
-.sv-theme-delete {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--sp-1);
-  min-height: var(--touch-target-min);
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-xs);
-  cursor: pointer;
-}
-
-.sv-theme-delete:hover { color: var(--color-error); }
+.sv-theme-delete:hover:not(:disabled) { color: var(--color-error); }
 
 /* ── Plugins placeholder ── */
 .sv-plugins {

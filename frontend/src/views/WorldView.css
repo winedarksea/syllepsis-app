@@ -17,31 +17,11 @@
   gap: var(--sp-2);
 }
 
-.wv-header-actions button,
-.wv-stage-toolbar button,
-.wv-world-tab {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-1);
-  padding: var(--sp-2) var(--sp-3);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  background: var(--color-surface);
-  color: var(--color-text-secondary);
-  cursor: pointer;
-}
-
-.wv-header-actions button:hover,
-.wv-stage-toolbar button:hover,
-.wv-world-tab:hover {
-  border-color: var(--color-border-focus);
-}
-
-.wv-header-actions button.active,
+.wv-header-actions .btn.active,
 .wv-world-tab.active {
-  border-color: var(--color-accent) !important;
-  color: var(--color-accent) !important;
-  background: var(--color-accent-subtle) !important;
+  border-color: var(--color-accent);
+  color: var(--color-accent);
+  background: var(--color-accent-subtle);
 }
 
 .wv-world-tabs {

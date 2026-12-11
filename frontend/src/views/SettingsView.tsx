@@ -258,13 +258,13 @@ export function SettingsView({ launchMode = false }: Props) {
       content: (
         <>
           <Field label="Color mode" hint="System follows your device’s light or dark mode.">
-            <div className="sv-segmented" role="radiogroup" aria-label="Theme mode">
+            <div className="segmented sv-segmented" role="radiogroup" aria-label="Theme mode">
               {THEME_OPTIONS.map((opt) => (
                 <button
                   key={opt.value}
                   role="radio"
                   aria-checked={themePref === opt.value}
-                  className={`sv-segment ${themePref === opt.value ? 'active' : ''}`}
+                  className={`segmented__item ${themePref === opt.value ? 'is-active' : ''}`}
                   onClick={() => setThemePref(opt.value)}
                 >
                   <Icon name={opt.icon} size={16} />
@@ -605,7 +605,7 @@ function ThemePicker({ onNotice, onError }: { onNotice: (m: string) => void; onE
               {preview}
               <button
                 type="button"
-                className="sv-theme-delete"
+                className="btn btn--ghost btn--sm sv-theme-delete"
                 aria-label={`Remove theme ${themeOption.name}`}
                 onClick={() => {
                   removeCustomTheme(themeOption.id);

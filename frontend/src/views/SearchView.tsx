@@ -257,7 +257,7 @@ export function SearchView() {
           autoFocus
         />
         <button
-          className={`sv-filter-toggle ${panelOpen ? 'active' : ''}`}
+          className={`btn btn--sm sv-filter-toggle ${panelOpen ? 'btn--primary' : ''}`}
           onClick={() => setPanelOpen((v) => !v)}
           title="Toggle search filters"
         >
@@ -387,7 +387,7 @@ export function SearchView() {
 
           {numActive > 0 && (
             <div className="sv-filter-row sv-filter-actions">
-              <button className="sv-filter-clear" onClick={clearAll}>Clear all filters</button>
+              <button className="btn btn--ghost btn--sm sv-filter-clear" onClick={clearAll}>Clear all filters</button>
             </div>
           )}
         </div>

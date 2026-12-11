@@ -77,7 +77,7 @@
   min-width: 0;
 }
 
-.ti-field-row .ti-btn {
+.ti-field-row .btn {
   flex-shrink: 0;
 }
 
@@ -130,42 +130,7 @@
   margin-top: var(--sp-4);
 }
 
-.ti-btn,
 .ti-icon-btn {
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  background: var(--color-surface-raised);
-  color: var(--color-text);
-  cursor: pointer;
-}
-
-.ti-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--sp-2);
-  min-height: 36px;
-  padding: 0 var(--sp-3);
-  font-weight: 600;
-}
-
-.ti-btn-primary {
-  background: var(--color-accent);
-  border-color: var(--color-accent);
-  color: var(--color-text-inverse);
-}
-
-.ti-btn:disabled {
-  opacity: 0.55;
-  cursor: default;
-}
-
-.ti-icon-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 30px;
-  height: 30px;
   margin-left: auto;
 }
 
@@ -358,12 +323,6 @@
 .ti-subpanel-header h4 {
   margin: 0;
   font-size: var(--font-size-sm);
-}
-
-.ti-btn-small {
-  min-height: 28px;
-  padding: 0 var(--sp-2);
-  font-size: var(--font-size-xs);
 }
 
 /* Keyword suggestions */
@@ -591,6 +550,5 @@
 }
 
 .ti-duplicate-untick {
-  min-height: 28px;
   margin-left: auto;
 }

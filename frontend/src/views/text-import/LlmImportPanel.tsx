@@ -95,12 +95,12 @@ export function LlmImportPanel(props: LlmImportPanelProps) {
               />
             </label>
             {running ? (
-              <button className="ti-btn" onClick={onCancel}>
+              <button className="btn" onClick={onCancel}>
                 <Icon name="stop_circle" size={18} />
                 <span>{progress ? `Cancel (${progress})` : 'Cancel'}</span>
               </button>
             ) : (
-              <button className="ti-btn ti-btn-primary" disabled={!routeAvailable || chunksAreStale || !chunks || chunks.length === 0} onClick={onRunAll}>
+              <button className="btn btn--primary" disabled={!routeAvailable || chunksAreStale || !chunks || chunks.length === 0} onClick={onRunAll}>
                 <Icon name="auto_awesome" size={18} />
                 <span>Run AI split{chunks ? ` (${chunks.length} chunk${chunks.length === 1 ? '' : 's'})` : ''}</span>
               </button>
@@ -109,7 +109,7 @@ export function LlmImportPanel(props: LlmImportPanelProps) {
           {chunkingError && (
             <div className="ti-error" role="alert">
               Could not split the preview into AI chunks: {chunkingError}{' '}
-              <button className="ti-btn ti-btn-small" onClick={onRetryChunking}>Retry</button>
+              <button className="btn btn--sm" onClick={onRetryChunking}>Retry</button>
             </div>
           )}
           {chunksAreStale && !chunkingError && (
@@ -170,7 +170,7 @@ function ChunkReview({ chunk, job, side, checks, running, runBlocked, routeAvail
           chunk {chunk.index + 1} · {deterministicItems.length} item{deterministicItems.length === 1 ? '' : 's'} · {statusLabel}
         </span>
         <span className="ti-item-header-spacer" />
-        <button className="ti-btn ti-btn-small" disabled={running || runBlocked || !routeAvailable} onClick={onRun}>
+        <button className="btn btn--sm" disabled={running || runBlocked || !routeAvailable} onClick={onRun}>
           {job ? 'Re-run' : 'Run'}
         </button>
       </div>

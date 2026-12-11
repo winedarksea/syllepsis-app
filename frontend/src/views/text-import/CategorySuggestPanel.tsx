@@ -52,7 +52,7 @@ export function CategorySuggestPanel({ items, itemKeys, existingCategories, onAp
     <section className="ti-subpanel">
       <div className="ti-subpanel-header">
         <h4>Category suggestions</h4>
-        <button className="ti-btn" disabled={busy || items.length === 0} onClick={run}>
+        <button className="btn" disabled={busy || items.length === 0} onClick={run}>
           <Icon name="label" size={17} />
           <span>{suggestions ? 'Refresh' : 'Suggest categories'}</span>
         </button>
@@ -77,7 +77,7 @@ export function CategorySuggestPanel({ items, itemKeys, existingCategories, onAp
                   {exists && <span className="ti-suggestion-exists"> · already exists</span>}
                 </span>
                 <button
-                  className="ti-btn ti-btn-small"
+                  className="btn btn--sm"
                   disabled={wasApplied}
                   onClick={() => {
                     onApply(suggestion.name, suggestion.itemKeys);
@@ -87,7 +87,7 @@ export function CategorySuggestPanel({ items, itemKeys, existingCategories, onAp
                   {wasApplied ? 'Applied' : `Apply to ${count}`}
                 </button>
                 <button
-                  className="ti-icon-btn"
+                  className="btn btn--icon ti-icon-btn"
                   onClick={() => setDismissed((current) => new Set(current).add(suggestion.name))}
                   title="Dismiss suggestion"
                 >

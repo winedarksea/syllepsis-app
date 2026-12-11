@@ -66,18 +66,7 @@
   font-weight: 600;
 }
 
-.stats-refresh-btn {
-  padding: var(--sp-1) var(--sp-4);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  font-size: var(--font-size-sm);
-  color: var(--color-text-secondary);
-  background: var(--color-surface);
-  transition: all var(--transition-fast);
-  white-space: nowrap;
-}
-.stats-refresh-btn:hover:not(:disabled) { border-color: var(--color-accent); color: var(--color-accent); }
-.stats-refresh-btn:disabled { opacity: 0.5; cursor: default; }
+.stats-refresh-btn { white-space: nowrap; }
 
 .stats-state {
   display: flex;

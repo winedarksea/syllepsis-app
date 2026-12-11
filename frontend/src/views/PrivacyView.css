@@ -74,18 +74,6 @@
   margin-left: auto;
 }
 
-.pv-undo {
-  font-size: var(--font-size-xs);
-  font-weight: 600;
-  color: var(--color-accent);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-  padding: 2px var(--sp-2);
-  cursor: pointer;
-}
-.pv-undo:hover:not(:disabled) { border-color: var(--color-accent); }
-.pv-undo:disabled { opacity: 0.5; cursor: default; }
-
 /* Capability chips in merged privacy sections */
 .pv-caps {
   display: flex;

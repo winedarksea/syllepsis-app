@@ -135,7 +135,7 @@ export function DuplicateReview() {
   return (
     <div className="dr-root">
       <PageHeader title="Duplicate review">
-        <button type="button" className="dr-refresh" onClick={load} disabled={busy}>Refresh</button>
+        <button type="button" className="btn" onClick={load} disabled={busy}>Refresh</button>
       </PageHeader>
       {loadError && <div className="dr-state dr-error">{loadError}</div>}
       {!queue && !loadError && <div className="dr-state">Scanning for duplicates…</div>}

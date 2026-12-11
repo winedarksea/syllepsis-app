@@ -124,21 +124,8 @@
 
 /* ── Filter toggle button ── */
 .sv-filter-toggle {
-  padding: var(--sp-1) var(--sp-3);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  font-size: var(--font-size-sm);
-  color: var(--color-text-secondary);
-  background: var(--color-surface);
   white-space: nowrap;
-  transition: all var(--transition-fast);
   flex-shrink: 0;
-}
-.sv-filter-toggle:hover { border-color: var(--color-accent); color: var(--color-accent); }
-.sv-filter-toggle.active {
-  background: var(--color-accent);
-  color: var(--color-text-inverse);
-  border-color: var(--color-accent);
 }
 
 /* ── Collapsible filter panel ── */
@@ -195,12 +182,7 @@
 
 .sv-filter-actions { justify-content: flex-end; }
 
-.sv-filter-clear {
-  font-size: var(--font-size-xs);
-  color: var(--color-text-secondary);
-  padding: 2px var(--sp-2);
-}
-.sv-filter-clear:hover { color: var(--color-error); }
+.sv-filter-clear:hover:not(:disabled) { color: var(--color-error); }
 
 /* Inline category facets inside the filter panel */
 .sv-facets-inline {
