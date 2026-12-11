@@ -2,25 +2,26 @@
 //! embedder (`DeviceMemoryTier`). Operational config, not user policy: the device policy holds
 //! what the user chose, and a profile can only tighten it (force charging, unload sooner).
 //!
-//! The constrained values come from the on-device memory spike recorded in docs/android.md
-//! ("Local embedder on small phones"). Change them there and here together.
+//! The constrained values come from the memory probe recorded in docs/android.md ("Local embedder
+//! on small phones"; 4 GB arm64 emulator, A03s run pending). Change them there and here together.
 
 use serde::Serialize;
 use syllepsis_core::embeddings::EmbeddingDeviceCapability;
 use syllepsis_core::onnx::{DeviceMemoryTier, OnnxSessionTuning};
 
-/// Free memory a constrained device must report before the embedder loads. The text session
-/// peaked well under this in the spike; the rest is headroom so the load itself cannot push the
-/// WebView into the low-memory killer's reach.
+/// Free memory a constrained device must report before the embedder loads. The probe's worst
+/// case (a 2048-token full note) peaked about 830 MB above the app's baseline; the rest is
+/// headroom so the load cannot push the WebView into the low-memory killer's reach.
 const CONSTRAINED_MIN_AVAILABLE_MEMORY_MB_BEFORE_LOAD: u64 = 1_000;
 /// Longest full-note pass a constrained device runs (tokens; see
 /// `EmbeddingDeviceCapability::full_note_max_tokens`). It covers the default book budget, so such
 /// a device embeds every full note unless a book raises its budget above this; then longer notes
 /// get their full-note vector from a bigger device.
 const CONSTRAINED_FULL_NOTE_MAX_TOKENS: usize = 2_048;
-/// Two of the phone's cores: inference keeps running beside the UI instead of starving it, and
-/// fewer threads hold less scratch memory.
-const CONSTRAINED_INTRA_OP_THREADS: usize = 2;
+/// Half of an 8-core budget phone, leaving the rest to the UI. In the probe 4 threads (arena and
+/// memory pattern off) both peaked lowest and ran fastest: 2 threads took 1.7x as long, and the
+/// longer-lived intermediate tensors held more memory, not less.
+const CONSTRAINED_INTRA_OP_THREADS: usize = 4;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]

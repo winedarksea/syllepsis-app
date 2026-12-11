@@ -11,20 +11,21 @@ a release build ships is external: the `ANDROID_*` GitHub secrets and the Play C
 
 - **`tauri.android.conf.json`** — overrides `beforeBuildCommand` to only build the frontend (no
   model staging or archiving) and sets `bundle.resources` to `null` for `bundled-model-archives`,
-  so the APK packages no model files. Local ONNX models are not part of the Android build: the
-  `onnx` feature is excluded, and `model_bootstrap` and `download_builtin_model` are desktop-only.
-  On-device AI is therefore unavailable on Android for now; cloud AI works with the user's own key.
-  Local AI on Android is a later phase (likely ML Kit GenAI for the LLM); the RAM gate in
-  `syllepsis-core/src/onnx/device_memory.rs` is already compiled for Android.
-- **`Cargo.toml` target split** — on `target_os = "android"`, `syllepsis-core` is pulled with
-  only the `loro` feature (no `extism`/wasmtime, no `onnx`/ort), and `keyring` (no Android
-  backend) is desktop-only.
+  so the APK packages no model files. Arm64 phones download the embedding model themselves
+  (`model_provisioning_runner`; see "Local embedder on small phones" below); the local LLM stays
+  desktop-only (likely ML Kit GenAI later), and cloud AI works with the user's own key.
+- **`Cargo.toml` target split** — on Android aarch64, `syllepsis-core` is pulled with `onnx` +
+  `loro` (no `extism`/wasmtime); other Android targets get `loro` only. `keyring` (no Android
+  backend) is desktop-only. The prebuilt ORT links `libc++_shared.so`; tauri-cli sees that and
+  symlinks the NDK's copy into `jniLibs/arm64-v8a` next to the Rust library. Never add a Gradle
+  `Copy` into that folder: it writes through the symlink and truncates the NDK's own file.
 - **CI** — `android-build.yml` (reusable): JDK 17 + Android SDK + NDK 28.2.13676358 + Rust
   1.94.1. On a release tag, `release.yml`'s `android` job builds a signed `--apk --aab` (signing
   from a `keystore.properties` written from the `ANDROID_*` secrets of the `release`
   environment), runs the 16 KB alignment check, and uploads both to the draft release.
   `android.yml` (workflow_dispatch only) builds a debug APK as a workflow artifact with no
-  secrets. `ci.yml`'s `android-check` runs `cargo check --target aarch64-linux-android`.
+  secrets. `ci.yml`'s `android-check` runs `cargo check --target aarch64-linux-android`, and
+  core is clippy-checked with both Android feature sets.
 - **Play compliance** — `minSdk` 31 (`bundle.android.minSdkVersion` in `tauri.conf.json`), 16 KB
   page alignment via the `aarch64-linux-android` linker flag in the repo-root `.cargo/config.toml`
   (NDK r28 aligns by default; the local r27 toolchain needs the flag), and `versionCode` derived
@@ -38,8 +39,8 @@ a release build ships is external: the `ANDROID_*` GitHub secrets and the Play C
 
 ### 1. cfg-gate the Android-excluded features in source ✅
 
-Because Android drops `extism`, `onnx`, and `keyring`, every `syllepsis-tauri` code path that
-uses them is gated for `target_os = "android"`:
+Because Android drops `extism` and `keyring` (and `onnx` off arm64), every `syllepsis-tauri`
+code path that uses them is gated for `target_os = "android"`:
 
 - **`src/secrets.rs`** — `KeyringVaultStore` keeps its name. On Android the vault is an encrypted
   store backed by the Android Keystore, so cloud tokens and LLM API keys persist across launches
@@ -47,23 +48,24 @@ uses them is gated for `target_os = "android"`:
 - **`src/commands/plugins.rs`** — `PluginRuntime.host` exists only off-Android; all callers go
   through `set_book_root`/`render_code_block` helpers so the gating lives in one file, and the
   two WASM-executing commands return "not supported" errors on Android.
-- **`src/commands/llm/mod.rs`** — `download_builtin_model` runs the RAM gate, then refuses
-  (no local-model runtime on Android); and **`src/lib.rs`** — `model_bootstrap` is desktop-only.
-  Core needs no gating of its own here: the `onnx` feature is simply off, so local selection
-  fails (the RAM gate first, then "compiled without ONNX") and `local_model_availability`
-  reports `onnx_compiled: false`.
+- **`src/commands/llm/mod.rs`** — on Android `download_builtin_model` runs the RAM gate, then
+  hands the embedder to the background provisioner and refuses the LLM; **`src/lib.rs`** —
+  `model_bootstrap` (bundled archive) is desktop-only, `model_provisioning_runner` exists
+  wherever ONNX does. On non-arm64 Android the `onnx` feature is off, so local selection fails
+  and `local_model_availability` reports `onnx_compiled: false`.
 
 To iterate on the Android target when touching these paths:
 
 ```sh
 rustup target add aarch64-linux-android wasm32-wasip1
 cd crates/syllepsis-tauri
-cargo check --target aarch64-linux-android --config tauri.android.conf.json
+cargo check --target aarch64-linux-android
 ```
 
-> The **open risk** is `ort`/onnxruntime linking on Android. If it can't be made to link, the
-> fallback is desktop-only semantic search on Android initially — which the feature split above
-> already assumes (no `onnx` on Android).
+A bare `cargo check` also needs the NDK compiler variables (`CC_aarch64_linux_android`,
+`AR_aarch64_linux_android`, `CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER`); `cargo tauri android`
+sets them itself. (`--config tauri.android.conf.json` is a tauri-cli flag; cargo's `--config`
+takes TOML and rejects it.)
 
 ### 2. Initialize and commit the Android project ✅
 
@@ -175,6 +177,10 @@ and run `cargo test --test android_manifest_backup`, which guards the manifest e
 16. **`AndroidManifest.xml` — `enableOnBackInvokedCallback="true"`** on `<application>`. Android 13
     reads this setting at the application level so edge Back reaches the note's save flow.
     Run `cargo test --test android_manifest_navigation` after regenerating the manifest.
+17. **`MainActivity.kt` — lifecycle and memory hooks.** `onStart`/`onStop` call
+    `nativeSetAppVisible` (constrained phones pause embedding and unload the model while hidden),
+    `onTrimMemory` calls `nativeReleaseModelMemory` at `RUNNING_LOW`/`RUNNING_CRITICAL` and
+    `nativeReleaseMemoryCaches` from `BACKGROUND` up (`src/android_memory_trim.rs`).
 
 `cargo tauri icon` also rewrites the desktop and iOS icons under `icons/`. Those are not part of
 this list; revert them with `git checkout -- crates/syllepsis-tauri/icons` after regenerating.
@@ -244,6 +250,65 @@ smoke test, add `--debug`. Check Play's 16 KB page requirement on the output (CI
 (from the repo root; it finds the NDK and build-tools under `ANDROID_HOME`).
 
 Install the APK on a device and confirm the app launches and (with a connected account) syncs.
+
+## Local embedder on small phones
+
+Arm64 phones run EmbeddingGemma 2 (int8) for semantic search and related notes. The local LLM
+stays desktop-only.
+
+**Tiers** (`DeviceMemoryTier`, from total RAM against the manifest): below `min_ram_mb`
+(2560 MB) the model is unavailable; below `full_tier_min_ram_mb` (5120 MB) the device is
+*constrained*; above that it runs as on desktop. A constrained phone
+(`local_ai/runtime_profile.rs`):
+
+- embeds text only: the 195 MB vision encoder is never downloaded;
+- embeds notes only while charging, and Settings shows that toggle locked;
+- pauses note jobs and unloads the model while the app is hidden, and unloads as soon as the
+  queue drains;
+- loads only with at least 1000 MB free: below that, note jobs wait 2 minutes and searches use
+  text matching;
+- runs ORT with 4 intra-op threads, CPU arena off, memory pattern off;
+- runs a full-note pass of up to 2048 tokens, which covers the default book budget.
+
+Searches run on battery. While a cold model loads, the search view shows text-only matches
+after 400 ms.
+
+**Download** (`model_provisioning_runner.rs`): automatic only on unmetered network while
+charging, and only with room for the files plus 512 MB. It pauses between 256 KiB chunks when any
+of these stops holding, and resumes from the `.part` file. "Download model" in Stats skips the
+charger wait. "Remove model" deletes the files and turns automatic download off.
+
+**Vectors from other devices.** Drive sync carries `_embeddings/` (per-book
+`sync.share_embeddings_via_cloud`, default on), so a phone uses the vectors a laptop made. A
+phone writes partial sidecars: parts it does not produce, such as images, stay as another
+device's fresh copy, and coverage counts those notes as "awaiting another device".
+
+**Measurements** (`embedding-memory-probe.sh`, 2026-12-11, arm64 emulator with 4 GB RAM,
+text-only model installed). The app's baseline RSS before load was 300 to 385 MB.
+
+| ORT tuning | load peak | 8×220-word passages | 2048-token full note | 2048 time |
+|---|---|---|---|---|
+| defaults (auto threads, arena, mem pattern) | 828 MB | 1246 MB | 1454 MB | 6.4 s |
+| 4 threads, arena on | 735 MB | 1148 MB | 1321 MB | 3.7 s |
+| **4 threads, arena off, mem pattern off** | 831 MB | 1155 MB | **1218 MB** | 3.9 s |
+| 2 threads, arena off, mem pattern off | 830 MB | 1162 MB | 1387 MB | 6.5 s |
+
+In the app, embedding a long note on the constrained profile peaked at 944 MB PSS. A cold search
+(load plus query) took 1.7 s, and a text-only search took 8 ms.
+
+**Still to run on the Galaxy A03s** (3.8 GB RAM, 8× Cortex-A53, much slower than the
+emulator):
+
+1. `./embedding-memory-probe.sh a03s`, then confirm the constants above.
+2. Unplug: `dumpsys battery unplug`. Edit a note, and Stats should show "Waiting for a
+   charger". Search still works.
+3. Plug back in: `dumpsys battery reset`. The job should run within about a minute.
+4. Hide the app (Home), edit a note over CDP, and check that the job is held.
+5. Send `am send-trim-memory com.syllepsis.app RUNNING_CRITICAL`, and logcat should show
+   "memory trim: released local models".
+
+`cdp-raw-eval.mjs` evaluates over raw CDP where Playwright's `connectOverCDP` fails (API 35
+emulator images).
 
 ## Device test on a low-resource phone
 

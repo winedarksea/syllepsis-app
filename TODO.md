@@ -336,8 +336,12 @@ Still open:
   Book open finds those, and a worker job deletes them.
 - [ ] **Layout:** Stats and Packs boxes are slightly cramped at 384 px. Style Cards chips and
   Statistics tabs scroll sideways, which is intended.
-- [ ] **On-device AI:** ONNX stays off on Android. The ML Kit (Gemini Nano) direction is
-  undecided.
+- [ ] **On-device embeddings on the A03s** (feat/embed-android, 2026-12-11): EmbeddingGemma 2
+  runs on arm64 phones, text-only and charging-only below 5 GB RAM. Verified on a 4 GB arm64
+  emulator only. On the A03s: run `scripts/android-device-test/embedding-memory-probe.sh a03s`,
+  confirm the constrained profile constants in `local_ai/runtime_profile.rs` (threads, arena,
+  1000 MB free-memory floor), and repeat the charger, hide and trim checks in docs/android.md.
+  The local LLM stays desktop-only; the ML Kit (Gemini Nano) direction is undecided.
 - [ ] **Verify the memory-trim hook on the A03s** (commit 27988ae). Background the app, run
   `adb shell am send-trim-memory com.syllepsis.app BACKGROUND`, and check logcat for "memory trim:
   released search and graph caches". Then reopen the app and search to confirm the cache rebuilds.

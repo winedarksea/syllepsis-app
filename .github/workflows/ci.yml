@@ -80,12 +80,16 @@ jobs:
       - name: Test
         run: cargo test --workspace
 
-      # `-p syllepsis-core` alone selects only core, so this is Android's feature set (loro, no
-      # onnx/extism): catches cfg-gating mistakes the unified desktop build hides.
-      - name: Clippy (core, Android feature set)
+      # `-p syllepsis-core` alone selects only core, so these are Android's feature sets:
+      # arm64 phones get onnx + loro (no extism), 32-bit/x86 builds loro only. They catch
+      # cfg-gating mistakes the unified desktop build hides.
+      - name: Clippy (core, Android arm64 feature set)
+        run: cargo clippy -p syllepsis-core --all-targets --features loro,onnx -- -D warnings
+
+      - name: Clippy (core, Android feature set without ONNX)
         run: cargo clippy -p syllepsis-core --all-targets --features loro -- -D warnings
 
-      - name: Test (core, Android feature set)
+      - name: Test (core, Android feature set without ONNX)
         run: cargo test -p syllepsis-core --features loro
 
       # frontend/src/generated is ts-rs output for the boundary DTOs. ts-rs emits one

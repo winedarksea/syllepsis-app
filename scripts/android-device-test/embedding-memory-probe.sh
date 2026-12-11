@@ -15,7 +15,8 @@ adb shell getprop ro.product.model > "$OUT-device.txt"
 adb shell cat /proc/meminfo | head -3 >> "$OUT-device.txt"
 adb shell dumpsys meminfo "$PACKAGE" > "$OUT-meminfo-before.txt"
 echo "== probing (several minutes on a small phone)"
-node cdp.mjs eval "window.__TAURI_INTERNALS__.invoke('embedding_memory_probe')" > "$OUT-probe.json"
+node cdp.mjs setup > /dev/null
+node cdp-raw-eval.mjs "window.__TAURI_INTERNALS__.invoke('embedding_memory_probe').then(JSON.stringify)" > "$OUT-probe.json"
 adb shell dumpsys meminfo "$PACKAGE" > "$OUT-meminfo-after.txt"
 
 grep -E "TOTAL PSS" "$OUT-meminfo-before.txt" "$OUT-meminfo-after.txt" || true

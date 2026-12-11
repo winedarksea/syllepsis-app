@@ -166,7 +166,7 @@ jobs:
           } > crates/syllepsis-tauri/gen/android/keystore.properties
 
       # The android overlay config drops model prep + the bundled-models resource so the APK
-      # stays small (no `onnx` on Android, see docs/android.md). The inline config sets the
+      # stays small: phones download the embedding model themselves (docs/android.md). The inline config sets the
       # tag-derived versionCode; later --config values win.
       - name: Build signed release APK + AAB
         if: inputs.signed-release
