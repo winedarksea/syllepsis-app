@@ -27,7 +27,7 @@ function config(): BookConfig {
     book_id: 'book-1',
     config_file_error: null,
     // Sections the LLM panel never reads.
-    ...({} as Pick<BookConfig, 'graph' | 'book_render' | 'merge' | 'import_duplicates'>),
+    ...({} as Pick<BookConfig, 'graph' | 'book_render' | 'merge' | 'import_duplicates' | 'notebox_badges'>),
     markdown: { dialect_version: '1' },
     summary: { max_chars: 400, max_fraction_of_body: 0.2 },
     cleanup: { default_vanish_days: 30, deletion_delay_days: 30, todo_archive_days: 30 },

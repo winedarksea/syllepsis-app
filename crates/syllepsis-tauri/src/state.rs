@@ -6,6 +6,7 @@ use crate::commands::merge_unify_llm::MergeUnifyJobResult;
 use crate::commands::sync::PendingMassDeletionRefusals;
 use crate::commands::text_import_llm::ImportLlmJobResult;
 use crate::local_ai::LocalAiWorker;
+use crate::note_open_history::NoteOpenHistoryRegistry;
 use crate::pin_session::PinSession;
 use crate::secrets::CachedSecretsVault;
 use crate::server::ServerHandle;
@@ -127,6 +128,9 @@ pub struct AppState {
     /// Shared (`Arc`) so a queued local generation can look the key up when the lane picks the
     /// job up, not when it was queued (`local_ai::PinKeySource`).
     pub pin_session: Arc<Mutex<PinSession>>,
+    /// Device-local note opens for the Notebox badges, with its own lock so recording an open
+    /// never waits for the book.
+    pub note_open_history: NoteOpenHistoryRegistry,
 }
 
 impl AppState {
@@ -152,6 +156,7 @@ impl AppState {
             pending_mass_deletion_refusals: PendingMassDeletionRefusals::default(),
             search_api_server: tokio::sync::Mutex::new(None),
             pin_session: Arc::new(Mutex::new(PinSession::new())),
+            note_open_history: NoteOpenHistoryRegistry::default(),
         }
     }
 

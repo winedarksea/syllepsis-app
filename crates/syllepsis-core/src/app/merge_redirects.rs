@@ -193,13 +193,31 @@ pub fn merge_redirect_aliases(
     book: &Book,
     all_notes: &[Note],
 ) -> CoreResult<HashMap<String, String>> {
-    let notes_by_ulid: HashMap<&str, &Note> = all_notes.iter().map(|n| (n.id.ulid(), n)).collect();
+    let merge_pointers: HashMap<String, Option<NoteId>> = all_notes
+        .iter()
+        .map(|note| {
+            (
+                note.id.ulid().to_string(),
+                note.metadata.lifecycle.merged_into.clone(),
+            )
+        })
+        .collect();
+    merge_redirect_aliases_for_pointers(book, &merge_pointers)
+}
+
+/// [`merge_redirect_aliases`] over a reduced view of the store: every existing note's ulid and
+/// its `merged_into`, for callers that keep that view cached instead of whole notes.
+pub(crate) fn merge_redirect_aliases_for_pointers(
+    book: &Book,
+    merge_pointers: &HashMap<String, Option<NoteId>>,
+) -> CoreResult<HashMap<String, String>> {
     let purged_redirects = read_all_purged_merge_redirects(book)?;
     let hop_limit = book.config.merge.redirect_hop_limit;
     let resolve_in_memory = |start: &NoteId| {
         follow_merge_redirects(start, hop_limit, |current| {
-            Ok(match notes_by_ulid.get(current.ulid()) {
-                Some(note) => step_for_existing_note(note),
+            Ok(match merge_pointers.get(current.ulid()) {
+                Some(Some(next)) => RedirectStep::MergedNote(next.clone()),
+                Some(None) => RedirectStep::Live,
                 None => match purged_redirects.get(current.ulid()) {
                     Some(next) => RedirectStep::PurgedRedirect(next.clone()),
                     None => RedirectStep::Missing,
@@ -208,12 +226,16 @@ pub fn merge_redirect_aliases(
         })
     };
 
-    // A purged source has no note id left, only its ulid, so its chain is walked from the
-    // target its redirect file names.
-    let chain_starts = all_notes
+    // Each chain is walked from the merged note's own target: a purged source has no note id
+    // left, only its ulid and the target its redirect file names. Starting one hop in gives the
+    // same answer for a trashed source (the source itself is never an alias of itself).
+    let chain_starts = merge_pointers
         .iter()
-        .filter(|note| note.metadata.lifecycle.merged_into.is_some())
-        .map(|note| (note.id.ulid().to_string(), note.id.clone()))
+        .filter_map(|(ulid, merged_into)| {
+            merged_into
+                .as_ref()
+                .map(|merged_into| (ulid.clone(), merged_into.clone()))
+        })
         .chain(
             purged_redirects
                 .iter()
@@ -227,7 +249,7 @@ pub fn merge_redirect_aliases(
             }
             Ok(_) => {}
             Err(error) => {
-                tracing::warn!(error = %crate::log_redaction::loggable(&error), "publish skips a merge redirect")
+                tracing::warn!(error = %crate::log_redaction::loggable(&error), "skipping a merge redirect")
             }
         }
     }

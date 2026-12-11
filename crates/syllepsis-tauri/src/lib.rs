@@ -13,6 +13,7 @@ pub mod commands;
 pub(crate) mod git_test_support;
 pub mod local_ai;
 pub mod logging;
+pub mod note_open_history;
 // No `onnx` on Android (Cargo.toml target split), so there is no embedding model to provision.
 #[cfg(not(target_os = "android"))]
 mod model_bootstrap;
@@ -27,9 +28,9 @@ pub mod state;
 use commands::{
     book::*, book_cover::*, categories::*, cloud_llm::*, commentary::*, config::*, diagnostics::*,
     duplicate_review::*, export::*, image_import::*, lifecycle::*, llm::*, local_ai::*, merge::*,
-    merge_unify_llm::*, note_listings::*, notes::*, pack::*, pinlock::*, placement::*,
-    platform_books_folder::*, plugins::*, publish::*, search::*, serve::*, spatial::*,
-    style_cards::*, sync::*, table_data::*, text_import::*, text_import_llm::*,
+    merge_unify_llm::*, note_listings::*, notebox_badges::*, notes::*, pack::*, pinlock::*,
+    placement::*, platform_books_folder::*, plugins::*, publish::*, search::*, serve::*,
+    spatial::*, style_cards::*, sync::*, table_data::*, text_import::*, text_import_llm::*,
 };
 use state::AppState;
 use tauri::{Emitter, Manager};
@@ -161,6 +162,9 @@ pub fn run() {
                 app.state::<AppState>()
                     .local_ai
                     .configure_preferences_path(app_data_dir.join("local-ai-device-policy.json"));
+                app.state::<AppState>()
+                    .note_open_history
+                    .configure_directory(app_data_dir.join("note-open-history"));
             }
             install_note_embedded_listener(app.handle());
             commands::sync::start_managed_cloud_auto_sync(app.handle().clone());
@@ -259,6 +263,8 @@ pub fn run() {
             insert_note_after,
             add_note_category,
             placement_suggestions,
+            notebox_badges,
+            record_note_open,
             set_note_workflow_status,
             list_commentary,
             create_commentary,

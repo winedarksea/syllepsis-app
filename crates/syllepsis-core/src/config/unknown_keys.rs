@@ -31,6 +31,7 @@ impl Config {
         self.merge.extra = previous.merge.extra.clone();
         self.placement.extra = previous.placement.extra.clone();
         self.import_duplicates.extra = previous.import_duplicates.extra.clone();
+        self.notebox_badges.extra = previous.notebox_badges.extra.clone();
         self.extra = previous.extra.clone();
     }
 }

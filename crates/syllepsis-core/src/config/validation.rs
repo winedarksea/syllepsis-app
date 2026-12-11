@@ -17,7 +17,7 @@ use super::{
 };
 
 /// One hundred years: longer than any retention a person would deliberately set.
-const ONE_HUNDRED_YEARS_IN_DAYS: u32 = 36_500;
+pub(super) const ONE_HUNDRED_YEARS_IN_DAYS: u32 = 36_500;
 const TEN_YEARS_IN_HOURS: u32 = 87_600;
 
 /// Why a config value was refused. `setting` is the dotted `_config.yaml` key so the message
@@ -74,6 +74,7 @@ impl Config {
         self.merge.validate()?;
         self.placement.validate()?;
         self.import_duplicates.validate()?;
+        self.notebox_badges.validate()?;
         self.llm.validate()?;
         self.sync.validate()
     }

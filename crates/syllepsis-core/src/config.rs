@@ -35,6 +35,8 @@ pub struct Config {
     pub placement: PlacementConfig,
     /// Text import's "possibly already in the book" check.
     pub import_duplicates: ImportDuplicateCheckConfig,
+    /// Notebox Orphan/Dusty/Evergreen badge thresholds.
+    pub notebox_badges: NoteboxBadgesConfig,
     /// Top-level `_config.yaml` sections this build does not know (written by a newer build, a
     /// sync peer, or the user in another editor). Captured on parse and written back verbatim so
     /// a save never drops them; `BTreeMap` keeps their output order stable across rewrites.
@@ -529,3 +531,5 @@ mod placement;
 pub use placement::PlacementConfig;
 mod import_duplicates;
 pub use import_duplicates::ImportDuplicateCheckConfig;
+mod notebox_badges;
+pub use notebox_badges::NoteboxBadgesConfig;

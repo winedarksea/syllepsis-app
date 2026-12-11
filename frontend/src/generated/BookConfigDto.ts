@@ -7,6 +7,7 @@ import type { ImportDuplicateCheckConfig } from "./ImportDuplicateCheckConfig";
 import type { LlmConfig } from "./LlmConfig";
 import type { MarkdownConfig } from "./MarkdownConfig";
 import type { MergeConfig } from "./MergeConfig";
+import type { NoteboxBadgesConfig } from "./NoteboxBadgesConfig";
 import type { OverlapConfig } from "./OverlapConfig";
 import type { PlacementConfig } from "./PlacementConfig";
 import type { PrivacyConfig } from "./PrivacyConfig";
@@ -45,4 +46,8 @@ placement: PlacementConfig,
 /**
  * Text import's "possibly already in the book" check.
  */
-import_duplicates: ImportDuplicateCheckConfig, };
+import_duplicates: ImportDuplicateCheckConfig, 
+/**
+ * Notebox Orphan/Dusty/Evergreen badge thresholds.
+ */
+notebox_badges: NoteboxBadgesConfig, };
