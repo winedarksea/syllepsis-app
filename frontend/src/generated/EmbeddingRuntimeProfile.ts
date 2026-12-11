@@ -11,6 +11,10 @@ require_charging: boolean,
  */
 idle_unload_seconds_cap: number | null, 
 /**
+ * The same bound when the last job was a search query, which often has a follow-up.
+ */
+query_idle_unload_seconds_cap: number | null, 
+/**
  * A load is deferred (note jobs) or refused (queries) below this much free memory.
  */
 min_available_memory_mb_before_load: number | null, 

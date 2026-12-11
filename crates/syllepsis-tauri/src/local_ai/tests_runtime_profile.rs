@@ -171,17 +171,35 @@ fn queries_run_on_battery_on_a_constrained_phone() {
 }
 
 #[test]
-fn constrained_profile_unloads_as_soon_as_the_queue_drains() {
+fn constrained_profile_unloads_as_soon_as_the_note_queue_drains() {
+    let (worker, log) = worker_on(
+        constrained_phone(),
+        SwitchableConditions::new(plugged_in(PLENTY_OF_FREE_MEMORY_MB)),
+    );
+    enqueue(&worker, "note-1");
+    wait_until("the eager unload", || {
+        log.unloads.load(Ordering::SeqCst) == 1
+    });
+    assert_eq!(log.notes_embedded.load(Ordering::SeqCst), 1);
+    wait_until("status to show the model unloaded", || {
+        !worker.status().embedding_model_loaded
+    });
+}
+
+#[test]
+fn constrained_profile_keeps_the_model_after_a_search_for_the_next_one() {
     let (worker, log) = worker_on(
         constrained_phone(),
         SwitchableConditions::new(plugged_in(PLENTY_OF_FREE_MEMORY_MB)),
     );
     query(&worker).unwrap();
-    wait_until("the eager unload", || {
+    std::thread::sleep(QUIET_PERIOD);
+    assert_eq!(log.unloads.load(Ordering::SeqCst), 0);
+    assert!(worker.status().embedding_model_loaded);
+    // A note job after the search ends the window: the drained queue unloads at once.
+    enqueue(&worker, "note-1");
+    wait_until("the unload after the note job", || {
         log.unloads.load(Ordering::SeqCst) == 1
-    });
-    wait_until("status to show the model unloaded", || {
-        !worker.status().embedding_model_loaded
     });
 }
 

@@ -27,6 +27,7 @@ function constrainedPhoneStatus(overrides: Partial<LocalAiStatus> = {}): LocalAi
         tier: 'constrained',
         require_charging: true,
         idle_unload_seconds_cap: 0,
+        query_idle_unload_seconds_cap: 60,
         min_available_memory_mb_before_load: 1000,
         pause_while_app_hidden: true,
         embeds_images: false,

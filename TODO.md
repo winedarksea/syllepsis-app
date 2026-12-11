@@ -184,6 +184,11 @@ What the 2026-12-06 plan run (WU1-WU26) left open. Paths use the same prefixes a
 - **The Diagnostics "awaiting" count is not live.** It refreshes on open, not on embed. It needs a cheap Rust-side count.
 - **Rescans rebuild the whole corpus cache**, the graph cache drops on every notes change, and `embedding_coverage` is uncached.
 - **`insert_note_after` reads every note** to find successors (`app/commands/placement.rs` ~66).
+- **Hybrid search ranks stopword matches above the best vector match.** The text side matches
+  words like "a", and rank fusion puts any note found by both sides above a note found only by
+  vectors. On the A03s, "fixing a bike" ranked "Bicycle maintenance" fourth although its vector
+  similarity was highest (0.76 against 0.52 to 0.56). A stale note (text match only) also ties
+  with the top vector-only hit. Not phone-specific.
 
 ## Merge, split and placement
 - **The split tail renders nested under the original as a list item** (render rule, `sort/book_render.rs`). Check that this is the intended reading.
@@ -336,16 +341,21 @@ Still open:
   Book open finds those, and a worker job deletes them.
 - [ ] **Layout:** Stats and Packs boxes are slightly cramped at 384 px. Style Cards chips and
   Statistics tabs scroll sideways, which is intended.
-- [ ] **On-device embeddings on the A03s** (feat/embed-android, 2026-12-11): EmbeddingGemma 2
-  runs on arm64 phones, text-only and charging-only below 5 GB RAM. Verified on a 4 GB arm64
-  emulator only. On the A03s: run `scripts/android-device-test/embedding-memory-probe.sh a03s`,
-  confirm the constrained profile constants in `local_ai/runtime_profile.rs` (threads, arena,
-  1000 MB free-memory floor), and repeat the charger, hide and trim checks in docs/android.md.
-  The local LLM stays desktop-only; the ML Kit (Gemini Nano) direction is undecided.
-- [ ] **Verify the memory-trim hook on the A03s** (commit 27988ae). Background the app, run
-  `adb shell am send-trim-memory com.syllepsis.app BACKGROUND`, and check logcat for "memory trim:
-  released search and graph caches". Then reopen the app and search to confirm the cache rebuilds.
-  Also check the Play vitals P90 memory and the DEX size in App bundle explorer once data exists.
+- [x] **On-device embeddings on the A03s** (feat/embed-android, verified 2026-12-11): EmbeddingGemma 2
+  runs on arm64 phones, text-only and charging-only below 5 GB RAM. The probe confirmed 4 threads
+  with arena off and the 1000 MB floor; download, charger, hide and trim checks passed. Results
+  are in docs/android.md ("Local embedder on small phones"). The A03s run added a 60 s keep-loaded
+  window after a search: a load takes 12 s there, a query under 2 s. The local LLM stays
+  desktop-only; the ML Kit (Gemini Nano) direction is undecided.
+- [ ] **Phone embedding is slow on long notes:** about 4 minutes for an 8,000-token note on the
+  A03s, while charging. A stress-size book (1,500 notes) would take hours on first embed unless
+  Drive brings a laptop's vectors.
+- [ ] **Stats shows a raw block reason while the phone downloads the model** ("model error:
+  embedding model embeddinggemma-2 is not downloaded"). The download line is right; the reason
+  should say the model is downloading.
+- [ ] **Memory-trim hook** (commit 27988ae): verified on the A03s 2026-12-11 (BACKGROUND trim
+  while hidden released caches and models; the next search rebuilt them in 150 ms). Still to check:
+  Play vitals P90 memory and the DEX size in App bundle explorer once data exists.
 - [ ] **Policy note:** the Gemma 4 E2B memory floor (5,120 MB) also hides the local LLM on
   desktops with less than 5 GB of RAM.
 - [ ] Imported pictures are titled "Picked image" on Android: reading the real file name

@@ -3,15 +3,16 @@
 //! what the user chose, and a profile can only tighten it (force charging, unload sooner).
 //!
 //! The constrained values come from the memory probe recorded in docs/android.md ("Local embedder
-//! on small phones"; 4 GB arm64 emulator, A03s run pending). Change them there and here together.
+//! on small phones"; 4 GB arm64 emulator and Galaxy A03s). Change them there and here together.
 
 use serde::Serialize;
 use syllepsis_core::embeddings::EmbeddingDeviceCapability;
 use syllepsis_core::onnx::{DeviceMemoryTier, OnnxSessionTuning};
 
 /// Free memory a constrained device must report before the embedder loads. The probe's worst
-/// case (a 2048-token full note) peaked about 830 MB above the app's baseline; the rest is
-/// headroom so the load cannot push the WebView into the low-memory killer's reach.
+/// case (a 2048-token full note) peaked about 830 MB above the app's baseline on the emulator
+/// and 715 MB on the A03s; the rest is headroom so the load cannot push the WebView into the
+/// low-memory killer's reach.
 const CONSTRAINED_MIN_AVAILABLE_MEMORY_MB_BEFORE_LOAD: u64 = 1_000;
 /// Longest full-note pass a constrained device runs (tokens; see
 /// `EmbeddingDeviceCapability::full_note_max_tokens`). It covers the default book budget, so such
@@ -19,9 +20,14 @@ const CONSTRAINED_MIN_AVAILABLE_MEMORY_MB_BEFORE_LOAD: u64 = 1_000;
 /// get their full-note vector from a bigger device.
 const CONSTRAINED_FULL_NOTE_MAX_TOKENS: usize = 2_048;
 /// Half of an 8-core budget phone, leaving the rest to the UI. In the probe 4 threads (arena and
-/// memory pattern off) both peaked lowest and ran fastest: 2 threads took 1.7x as long, and the
-/// longer-lived intermediate tensors held more memory, not less.
+/// memory pattern off) peaked lowest on the emulator, and on both devices 2 threads took 1.7x as
+/// long while holding no less memory (longer-lived intermediate tensors).
 const CONSTRAINED_INTRA_OP_THREADS: usize = 4;
+/// How long a constrained device keeps the embedder after a search (seconds; the policy's idle
+/// unload still bounds it). On the A03s a load takes about 12 s and a query under 2 s, and
+/// searches come in bursts as the user refines them: unloading after each one made every search
+/// pay the load. Note jobs still unload at once, and hiding the app or a memory trim unloads.
+const CONSTRAINED_QUERY_IDLE_UNLOAD_SECONDS: u64 = 60;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
@@ -31,6 +37,8 @@ pub struct EmbeddingRuntimeProfile {
     pub require_charging: bool,
     /// Upper bound on the policy's idle unload; `Some(0)` unloads as soon as the queue drains.
     pub idle_unload_seconds_cap: Option<u64>,
+    /// The same bound when the last job was a search query, which often has a follow-up.
+    pub query_idle_unload_seconds_cap: Option<u64>,
     /// A load is deferred (note jobs) or refused (queries) below this much free memory.
     pub min_available_memory_mb_before_load: Option<u64>,
     /// Note jobs pause, and the model unloads, while the app is in the background.
@@ -51,6 +59,7 @@ impl EmbeddingRuntimeProfile {
                 tier,
                 require_charging: is_mobile,
                 idle_unload_seconds_cap: Some(0),
+                query_idle_unload_seconds_cap: Some(CONSTRAINED_QUERY_IDLE_UNLOAD_SECONDS),
                 min_available_memory_mb_before_load: Some(
                     CONSTRAINED_MIN_AVAILABLE_MEMORY_MB_BEFORE_LOAD,
                 ),
@@ -68,6 +77,7 @@ impl EmbeddingRuntimeProfile {
                 tier,
                 require_charging: false,
                 idle_unload_seconds_cap: None,
+                query_idle_unload_seconds_cap: None,
                 min_available_memory_mb_before_load: None,
                 pause_while_app_hidden: false,
                 embeds_images: true,
@@ -94,12 +104,20 @@ impl EmbeddingRuntimeProfile {
         }
     }
 
-    /// The policy's idle unload, tightened by this profile.
-    pub fn effective_idle_unload_seconds(&self, policy_idle_unload_seconds: u64) -> u64 {
-        self.idle_unload_seconds_cap
-            .map_or(policy_idle_unload_seconds, |cap| {
-                cap.min(policy_idle_unload_seconds)
-            })
+    /// The policy's idle unload, tightened by this profile's cap for the last job's kind.
+    pub fn effective_idle_unload_seconds(
+        &self,
+        policy_idle_unload_seconds: u64,
+        last_job_was_query: bool,
+    ) -> u64 {
+        let cap = if last_job_was_query {
+            self.query_idle_unload_seconds_cap
+        } else {
+            self.idle_unload_seconds_cap
+        };
+        cap.map_or(policy_idle_unload_seconds, |cap| {
+            cap.min(policy_idle_unload_seconds)
+        })
     }
 
     /// Whether `available_memory_mb` leaves room to load the model. Unknown free memory passes:
@@ -123,20 +141,31 @@ mod tests {
     fn full_tier_keeps_desktop_behaviour() {
         let profile = EmbeddingRuntimeProfile::for_tier(DeviceMemoryTier::Full, true);
         assert!(!profile.require_charging);
-        assert_eq!(profile.effective_idle_unload_seconds(30), 30);
+        assert_eq!(profile.effective_idle_unload_seconds(30, false), 30);
+        assert_eq!(profile.effective_idle_unload_seconds(30, true), 30);
         assert!(profile.has_room_to_load(Some(1)));
         assert!(profile.capability().produces_every_part(usize::MAX));
         assert_eq!(profile.session_tuning, OnnxSessionTuning::default());
     }
 
     #[test]
-    fn constrained_phone_requires_charging_and_unloads_at_once() {
+    fn constrained_phone_requires_charging_and_unloads_at_once_after_note_jobs() {
         let profile = EmbeddingRuntimeProfile::for_tier(DeviceMemoryTier::Constrained, true);
         assert!(profile.require_charging);
-        assert_eq!(profile.effective_idle_unload_seconds(30), 0);
+        assert_eq!(profile.effective_idle_unload_seconds(30, false), 0);
         assert!(profile.pause_while_app_hidden);
         assert!(!profile.capability().embed_images);
         assert!(!profile.session_tuning.cpu_arena_enabled);
+    }
+
+    #[test]
+    fn constrained_phone_keeps_the_model_briefly_after_a_search_within_the_policy() {
+        let profile = EmbeddingRuntimeProfile::for_tier(DeviceMemoryTier::Constrained, true);
+        assert_eq!(
+            profile.effective_idle_unload_seconds(600, true),
+            CONSTRAINED_QUERY_IDLE_UNLOAD_SECONDS
+        );
+        assert_eq!(profile.effective_idle_unload_seconds(30, true), 30);
     }
 
     #[test]

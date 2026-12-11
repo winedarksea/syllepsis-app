@@ -68,6 +68,7 @@ function localAiStatus(
         tier: 'full',
         require_charging: false,
         idle_unload_seconds_cap: null,
+        query_idle_unload_seconds_cap: null,
         min_available_memory_mb_before_load: null,
         pause_while_app_hidden: false,
         embeds_images: true,

@@ -341,6 +341,7 @@ pub(super) fn embedding_lane_loop<Runner: EmbeddingLaneRunner>(
     };
     let mut runner = make_runner();
     let mut last_job_finished = Instant::now();
+    let mut last_job_was_query = false;
     loop {
         // Read with the state lock released (see `policy_note_block_reason`).
         let mut conditions = shared.conditions.current();
@@ -370,11 +371,11 @@ pub(super) fn embedding_lane_loop<Runner: EmbeddingLaneRunner>(
                         break EmbeddingLaneJob::Note(job);
                     }
                 }
-                let idle_unload_after = Duration::from_secs(
-                    shared
-                        .profile
-                        .effective_idle_unload_seconds(state.policy.model_idle_unload_seconds),
-                );
+                let idle_unload_after =
+                    Duration::from_secs(shared.profile.effective_idle_unload_seconds(
+                        state.policy.model_idle_unload_seconds,
+                        last_job_was_query,
+                    ));
                 let idle_wait = time_until_idle_unload(
                     runner.has_loaded_model(),
                     last_job_finished.elapsed(),
@@ -414,6 +415,7 @@ pub(super) fn embedding_lane_loop<Runner: EmbeddingLaneRunner>(
             shared.wake.notify_all();
             continue;
         }
+        last_job_was_query = matches!(job, EmbeddingLaneJob::Query(_));
         let (label, error) = match job {
             EmbeddingLaneJob::Query(job) => {
                 let label = "embedding:search-query".to_string();

@@ -263,8 +263,9 @@ stays desktop-only.
 
 - embeds text only: the 195 MB vision encoder is never downloaded;
 - embeds notes only while charging, and Settings shows that toggle locked;
-- pauses note jobs and unloads the model while the app is hidden, and unloads as soon as the
-  queue drains;
+- pauses note jobs and unloads the model while the app is hidden. It unloads as soon as the
+  note queue drains, but keeps the model for up to 60 s after a search (bounded by the policy's
+  idle unload, 30 s by default), since searches come in bursts;
 - loads only with at least 1000 MB free: below that, note jobs wait 2 minutes and searches use
   text matching;
 - runs ORT with 4 intra-op threads, CPU arena off, memory pattern off;
@@ -283,8 +284,26 @@ charger wait. "Remove model" deletes the files and turns automatic download off.
 phone writes partial sidecars: parts it does not produce, such as images, stay as another
 device's fresh copy, and coverage counts those notes as "awaiting another device".
 
-**Measurements** (`embedding-memory-probe.sh`, 2026-12-11, arm64 emulator with 4 GB RAM,
-text-only model installed). The app's baseline RSS before load was 300 to 385 MB.
+**Measurements** (`embedding-memory-probe.sh`, 2026-12-11, text-only model installed, worst
+case a 2048-token full note).
+
+Galaxy A03s (SM-A037F, 3.8 GB RAM, 8× Cortex-A53, Android 13; about 1.8 GB free before the
+probe, app baseline RSS 379 MB). Load takes about 12.4 s with every tuning:
+
+| ORT tuning | query | 8×220-word passages | 2048-token full note | 2048 time |
+|---|---|---|---|---|
+| defaults (auto threads, arena, mem pattern) | 1.4 s | 29 s | 1094 MB | 60 s |
+| 4 threads, arena on | 1.4 s | 31 s | 1160 MB | 63 s |
+| **4 threads, arena off, mem pattern off** | 1.7 s | 33 s | 1081 MB | 66 s |
+| 2 threads, arena off, mem pattern off | 2.6 s | 57 s | 1102 MB | 108 s |
+
+Only the first run starts from a clean heap: later runs start from 800 to 1000 MB because the
+allocator keeps freed pages after five loads in a row, so their peaks compare poorly. The first
+run peaked about 715 MB above baseline, inside the 1000 MB free-memory floor. Threads decide
+speed: 2 threads take 1.7× as long as 4. In the app, memory returns after each unload (four
+search cycles settled at 250 to 575 MB PSS, with no growth).
+
+4 GB arm64 emulator (app baseline RSS 300 to 385 MB):
 
 | ORT tuning | load peak | 8×220-word passages | 2048-token full note | 2048 time |
 |---|---|---|---|---|
@@ -293,19 +312,20 @@ text-only model installed). The app's baseline RSS before load was 300 to 385 MB
 | **4 threads, arena off, mem pattern off** | 831 MB | 1155 MB | **1218 MB** | 3.9 s |
 | 2 threads, arena off, mem pattern off | 830 MB | 1162 MB | 1387 MB | 6.5 s |
 
-In the app, embedding a long note on the constrained profile peaked at 944 MB PSS. A cold search
-(load plus query) took 1.7 s, and a text-only search took 8 ms.
+**In the app on the A03s** (debug build, 6-note synthetic book):
 
-**Still to run on the Galaxy A03s** (3.8 GB RAM, 8× Cortex-A53, much slower than the
-emulator):
-
-1. `./embedding-memory-probe.sh a03s`, then confirm the constants above.
-2. Unplug: `dumpsys battery unplug`. Edit a note, and Stats should show "Waiting for a
-   charger". Search still works.
-3. Plug back in: `dumpsys battery reset`. The job should run within about a minute.
-4. Hide the app (Home), edit a note over CDP, and check that the job is held.
-5. Send `am send-trim-memory com.syllepsis.app RUNNING_CRITICAL`, and logcat should show
-   "memory trim: released local models".
+- The text-only model (330 MB) downloaded by itself on Wi-Fi with USB power, in under a minute.
+- Six notes embedded in about 4 minutes: the long note (about 8,000 tokens) alone took 3.7 min.
+- A cold search takes about 14 s (load plus query); follow-up searches within the window take
+  1.3 to 1.9 s; text-only matches take about 60 ms.
+- On battery, an edited note waits with "Waiting for a charger" while search still works; back on
+  power it re-embeds within about 30 s.
+- Home unloads the model at once, even inside the post-search window, and holds note jobs; back
+  in the foreground the held job finishes within about 15 s.
+- `RUNNING_CRITICAL` unloads the model. `BACKGROUND`, sent while hidden, also releases the search
+  and graph caches, and the next search rebuilds them in 150 ms. Android 13 refuses a background
+  trim level for a foreground app.
+- `logcat -b crash` stayed empty.
 
 `cdp-raw-eval.mjs` evaluates over raw CDP where Playwright's `connectOverCDP` fails (API 35
 emulator images).
