@@ -833,7 +833,9 @@ export function LlmDefaultsPanel({ config, providers, localModelAvailability = n
     setMaxTokens(llm.max_new_tokens);
     setProvider(llm.provider);
     setModel(llm.provider === LOCAL_PROVIDER ? '' : llm.routing.summarize.model);
-  }, [llm]);
+    // Fields, not the `llm` object: a prompt save in the always-mounted prompts panel replaces
+    // `config.llm` and must not wipe an unsaved edit here.
+  }, [llm.enabled, llm.auto_accept, llm.max_new_tokens, llm.provider, llm.routing.summarize.model]);
 
   const save = useCallback(async () => {
     const isLocal = provider === LOCAL_PROVIDER;

@@ -510,6 +510,7 @@ impl Default for PluginSandboxConfig {
 #[cfg(test)]
 mod tests;
 mod unknown_keys;
+pub use unknown_keys::UnknownTaskPromptOverrides;
 mod validation;
 pub use validation::ConfigValidationError;
 mod llm;

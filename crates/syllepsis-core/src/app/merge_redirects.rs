@@ -183,6 +183,24 @@ fn follow_merge_redirects(
     )))
 }
 
+/// [`follow_merge_redirects`] for a merged source known only by its ulid and its first target.
+/// The source → `first_target` hop counts against `hop_limit`, as it does when
+/// [`resolve_note_redirect`] starts at the source, so the publish aliases a chain exactly when
+/// the resolver would resolve it.
+fn follow_merge_redirects_after_first_hop(
+    first_target: &NoteId,
+    hop_limit: usize,
+    step_for: impl FnMut(&NoteId) -> CoreResult<RedirectStep>,
+) -> CoreResult<Option<NoteId>> {
+    match hop_limit.checked_sub(1) {
+        Some(remaining_hops) => follow_merge_redirects(first_target, remaining_hops, step_for),
+        None => Err(CoreError::InvalidBook(format!(
+            "the merge redirect to {} takes more than {hop_limit} hops",
+            first_target.as_str()
+        ))),
+    }
+}
+
 /// Source ulid → final target ulid for every merged note the publish might see a link to: the
 /// trashed sources among `all_notes` and every purged redirect file. Links to a source then
 /// resolve to the target's page when (and only when) the target itself is published.
@@ -213,8 +231,8 @@ pub(crate) fn merge_redirect_aliases_for_pointers(
 ) -> CoreResult<HashMap<String, String>> {
     let purged_redirects = read_all_purged_merge_redirects(book)?;
     let hop_limit = book.config.merge.redirect_hop_limit;
-    let resolve_in_memory = |start: &NoteId| {
-        follow_merge_redirects(start, hop_limit, |current| {
+    let resolve_in_memory = |first_target: &NoteId| {
+        follow_merge_redirects_after_first_hop(first_target, hop_limit, |current| {
             Ok(match merge_pointers.get(current.ulid()) {
                 Some(Some(next)) => RedirectStep::MergedNote(next.clone()),
                 Some(None) => RedirectStep::Live,
@@ -227,8 +245,8 @@ pub(crate) fn merge_redirect_aliases_for_pointers(
     };
 
     // Each chain is walked from the merged note's own target: a purged source has no note id
-    // left, only its ulid and the target its redirect file names. Starting one hop in gives the
-    // same answer for a trashed source (the source itself is never an alias of itself).
+    // left, only its ulid and the target its redirect file names. That first hop still counts
+    // against the cap (`follow_merge_redirects_after_first_hop`).
     let chain_starts = merge_pointers
         .iter()
         .filter_map(|(ulid, merged_into)| {

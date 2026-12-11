@@ -133,6 +133,49 @@ fn a_save_keeps_unknown_keys_written_to_disk_by_another_build() {
 }
 
 #[test]
+fn a_save_keeps_prompt_overrides_for_tasks_only_a_newer_build_knows() {
+    use crate::llm::LlmTask;
+    let directory = tempfile::tempdir().unwrap();
+    let book = new_book(&directory);
+    edit_config_externally(
+        &book,
+        "llm:\n",
+        "llm:\n  prompt_overrides:\n    summarize: Be brief.\n    task_from_a_newer_app: Keep me.\n",
+    );
+    let mut book = Book::open(&book.root).unwrap();
+    assert_eq!(book.config.llm.prompt_overrides.len(), 1);
+
+    // A settings save of the whole llm section, as the prompts panel sends it.
+    let mut llm = book.config.llm.clone();
+    llm.prompt_overrides
+        .insert(LlmTask::FactCheck, "Check facts.".into());
+    let revision = book.config_revision().to_string();
+    book.update_config_if_unchanged(&revision, |config| config.llm = llm)
+        .unwrap();
+    let text = std::fs::read_to_string(layout::config_path(&book.root)).unwrap();
+    assert!(text.contains("task_from_a_newer_app: Keep me."), "{text}");
+
+    let reopened = Book::open(&book.root).unwrap();
+    assert_eq!(
+        reopened.config.llm.prompt_override(LlmTask::Summarize),
+        Some("Be brief.")
+    );
+    assert_eq!(
+        reopened.config.llm.prompt_override(LlmTask::FactCheck),
+        Some("Check facts.")
+    );
+    assert_eq!(reopened.config.llm.prompt_overrides.len(), 2);
+
+    // A save that never touches the llm section keeps it too.
+    let mut book = reopened;
+    let revision = book.config_revision().to_string();
+    book.update_config_if_unchanged(&revision, |config| config.search.result_limit = 21)
+        .unwrap();
+    let text = std::fs::read_to_string(layout::config_path(&book.root)).unwrap();
+    assert!(text.contains("task_from_a_newer_app: Keep me."), "{text}");
+}
+
+#[test]
 fn reload_adopts_external_edits_and_ignores_the_books_own_writes() {
     let directory = tempfile::tempdir().unwrap();
     let mut book = new_book(&directory);

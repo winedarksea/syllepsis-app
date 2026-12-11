@@ -71,17 +71,26 @@ fn save_and_load_round_trip_and_a_corrupt_file_starts_fresh() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("history").join("book.json");
     assert_eq!(
-        NoteOpenHistory::load_or_start_fresh(&path),
+        NoteOpenHistory::load(&path).unwrap(),
         NoteOpenHistory::default()
     );
     let mut history = NoteOpenHistory::default();
     history.record_open(NOTE_ULID, at_day(3));
     history.save(&path).unwrap();
-    assert_eq!(NoteOpenHistory::load_or_start_fresh(&path), history);
+    assert_eq!(NoteOpenHistory::load(&path).unwrap(), history);
 
     std::fs::write(&path, b"{ not json").unwrap();
     assert_eq!(
-        NoteOpenHistory::load_or_start_fresh(&path),
+        NoteOpenHistory::load(&path).unwrap(),
         NoteOpenHistory::default()
     );
+}
+
+#[test]
+fn a_read_error_other_than_missing_is_returned_not_treated_as_empty() {
+    let directory = tempfile::tempdir().unwrap();
+    // A directory where the file should be: reading fails, but not with NotFound.
+    let path = directory.path().join("book.json");
+    std::fs::create_dir(&path).unwrap();
+    assert!(NoteOpenHistory::load(&path).is_err());
 }

@@ -4,7 +4,8 @@
 //! book would turn every open into a synced change.
 //!
 //! The file is derived, non-note data, so a corrupt file is replaced by an empty history with a
-//! warning instead of failing the open that tried to record into it.
+//! warning instead of failing the open that tried to record into it. A file that cannot be read
+//! right now is an error instead, so a transient failure never erases the history.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -47,20 +48,18 @@ impl Default for NoteOpenHistory {
 }
 
 impl NoteOpenHistory {
-    /// The history at `path`; empty when the file is missing, and empty with a warning when it is
-    /// unreadable or does not parse.
-    pub fn load_or_start_fresh(path: &Path) -> NoteOpenHistory {
+    /// The history at `path`; empty when the file is missing, and empty with a warning when it
+    /// does not parse (a corrupt file holds nothing worth keeping). Any other read error is
+    /// returned: the file may be fine, and starting fresh would let the next save overwrite it.
+    pub fn load(path: &Path) -> CoreResult<NoteOpenHistory> {
         let bytes = match std::fs::read(path) {
             Ok(bytes) => bytes,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                return NoteOpenHistory::default()
+                return Ok(NoteOpenHistory::default())
             }
-            Err(error) => {
-                tracing::warn!(%error, "note open history unreadable; starting fresh");
-                return NoteOpenHistory::default();
-            }
+            Err(error) => return Err(error.into()),
         };
-        match serde_json::from_slice::<NoteOpenHistory>(&bytes) {
+        Ok(match serde_json::from_slice::<NoteOpenHistory>(&bytes) {
             Ok(mut history) => {
                 history.retention_window_days = history.retention_window_days.clamp(
                     *NoteboxBadgesConfig::EVERGREEN_WINDOW_DAYS_RANGE.start(),
@@ -72,7 +71,7 @@ impl NoteOpenHistory {
                 tracing::warn!(%error, "note open history does not parse; starting fresh");
                 NoteOpenHistory::default()
             }
-        }
+        })
     }
 
     /// Atomic, so a crash mid-write leaves the previous history rather than a corrupt file.

@@ -125,7 +125,11 @@ function config(): BookConfig {
 }
 
 function renderPanel(panelConfig: BookConfig = config(), localModelAvailability: LocalModelAvailability | null = null) {
-  render(
+  return render(panelElement(panelConfig, localModelAvailability));
+}
+
+function panelElement(panelConfig: BookConfig, localModelAvailability: LocalModelAvailability | null = null) {
+  return (
     <LlmDefaultsPanel
       config={panelConfig}
       localModelAvailability={localModelAvailability}
@@ -139,7 +143,7 @@ function renderPanel(panelConfig: BookConfig = config(), localModelAvailability:
       saveConfig={(_section, _draft, send) => send({ expectedBookId: panelConfig.book_id, expectedConfigRevision: panelConfig.config_revision })}
       onSaved={vi.fn()}
       onError={vi.fn()}
-    />,
+    />
   );
 }
 
@@ -213,6 +217,23 @@ describe('LlmDefaultsPanel', () => {
     expect(Object.values(saved.routing)).toEqual(
       Array(7).fill({ provider: 'openai_compatible', model: 'gpt-5.4-lab' }),
     );
+  });
+
+  it('keeps an unsaved edit when a prompt save replaces the llm config', () => {
+    const panelConfig = config();
+    const { rerender } = renderPanel(panelConfig);
+    const aiFeatures = screen.getAllByRole('switch')[0];
+    fireEvent.click(aiFeatures);
+    expect(aiFeatures.getAttribute('aria-checked')).toBe('false');
+
+    // What the prompts panel's save hands back: a new llm object, the defaults unchanged.
+    const afterPromptSave: BookConfig = {
+      ...panelConfig,
+      llm: { ...panelConfig.llm, prompt_overrides: { summarize: 'Be brief.' } },
+    };
+    rerender(panelElement(afterPromptSave));
+
+    expect(screen.getAllByRole('switch')[0].getAttribute('aria-checked')).toBe('false');
   });
 
   it('keeps a hand-set unify route when saving', async () => {

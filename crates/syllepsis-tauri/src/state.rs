@@ -176,6 +176,20 @@ impl AppState {
         self.search_cache.invalidate(scope);
     }
 
+    /// Install `book` as the open book, or close the open book with `None`. Every open, create,
+    /// import and close goes through here so the note open history always follows the open book;
+    /// it switches under the book lock (the documented lock order), so no recorded open can land
+    /// in the previous book's history.
+    #[track_caller]
+    pub fn replace_open_book(&self, book: Option<Book>) {
+        let mut open_book = lock_book(&self.book);
+        match &book {
+            Some(book) => self.note_open_history.set_open_book(&book.metadata.book_id),
+            None => self.note_open_history.clear_open_book(),
+        }
+        *open_book = book;
+    }
+
     /// Graph analysis for the open book, reusing the result for an unchanged corpus and request
     /// (see `GRAPH_RESULTS_CACHED_PER_CORPUS`).
     pub fn analyze_graph(
@@ -254,6 +268,47 @@ mod tests {
             .unwrap()
             .as_ref()
             .map_or(0, |entry| entry.results_by_request.len())
+    }
+
+    /// The import, cloud-download and delete commands open or close the book outside
+    /// `commands/book.rs`; they all go through `replace_open_book`, which must move the open
+    /// history along with the book.
+    #[test]
+    fn replacing_the_open_book_switches_and_clears_the_note_open_history() {
+        let directory = tempfile::tempdir().unwrap();
+        let first = Book::create(directory.path().join("first"), "First").unwrap();
+        let second = Book::create(directory.path().join("second"), "Second").unwrap();
+        let second_book_id = second.metadata.book_id.clone();
+        let first_book_id = first.metadata.book_id.clone();
+        let note_id = "note-a-01jh5k3q2x9y8w7v6t5s4r3q2p";
+        let note_ulid = "01jh5k3q2x9y8w7v6t5s4r3q2p";
+        let state = AppState::new();
+        let now = chrono::Utc::now();
+        let window = chrono::Duration::days(30);
+        let opens_in = |book_id: &str| {
+            state
+                .note_open_history
+                .read_for_book(book_id, 30, now, |history| {
+                    history.opens_within(note_ulid, now, window)
+                })
+                .unwrap()
+        };
+
+        state.replace_open_book(Some(first));
+        state.replace_open_book(Some(second));
+        state
+            .note_open_history
+            .record_open_in_open_book(note_id, now)
+            .unwrap();
+        assert_eq!(opens_in(&second_book_id), 1);
+        assert_eq!(opens_in(&first_book_id), 0);
+
+        state.replace_open_book(None);
+        assert!(lock_book(&state.book).is_none());
+        assert!(state
+            .note_open_history
+            .record_open_in_open_book(note_id, now)
+            .is_err());
     }
 
     #[test]

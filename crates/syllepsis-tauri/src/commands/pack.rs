@@ -154,7 +154,7 @@ pub fn import_pack_as_book(
         sync_notice: None,
     };
     track_book_path(&app, &book_path)?;
-    *lock_book(&state.book) = Some(book);
+    state.replace_open_book(Some(book));
     state.pin_session.lock().unwrap().lock();
     state.invalidate_llm_service();
     if let Some(book) = lock_book(&state.book).as_ref() {

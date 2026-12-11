@@ -100,10 +100,7 @@ fn open_book_now(app: &AppHandle, state: &AppState, path: String) -> Result<Book
         sync_notice: None,
     };
     track_book_path(app, &book_path)?;
-    state
-        .note_open_history
-        .set_open_book(&book.metadata.book_id);
-    *lock_book(&state.book) = Some(book);
+    state.replace_open_book(Some(book));
     state.pin_session.lock().unwrap().lock();
     state.invalidate_llm_service();
     state.invalidate_derived_caches(CacheScope::All);
@@ -147,10 +144,7 @@ pub fn create_book_in_parent(
         .map_err(|e| e.to_string())?;
     let info = book_info(&book_path, &book);
     track_book_path(&app, &book_path)?;
-    state
-        .note_open_history
-        .set_open_book(&book.metadata.book_id);
-    *lock_book(&state.book) = Some(book);
+    state.replace_open_book(Some(book));
     state.pin_session.lock().unwrap().lock();
     state.invalidate_llm_service();
     state.invalidate_derived_caches(CacheScope::All);

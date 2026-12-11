@@ -39,9 +39,14 @@ impl NoteOpenHistoryRegistry {
         state.loaded = None;
     }
 
-    /// Called when a book is opened or created: later opens are recorded for it.
+    /// Called (via `AppState::replace_open_book`) when a book opens: later opens are recorded for it.
     pub fn set_open_book(&self, book_id: &str) {
         self.lock_state().open_book_id = Some(book_id.to_string());
+    }
+
+    /// Called when the open book is closed: later opens are refused until another book opens.
+    pub fn clear_open_book(&self) {
+        self.lock_state().open_book_id = None;
     }
 
     /// Record one open of `note_id` in the open book's history and save it.
@@ -57,7 +62,7 @@ impl NoteOpenHistoryRegistry {
             .clone()
             .ok_or_else(|| NO_BOOK_OPEN_MESSAGE.to_string())?;
         let history_path = history_path(&state, &book_id)?;
-        let history = loaded_history(&mut state, &book_id, &history_path);
+        let history = loaded_history(&mut state, &book_id, &history_path)?;
         history.record_open(note_id.ulid(), now);
         save_history(history, &history_path)
     }
@@ -73,7 +78,7 @@ impl NoteOpenHistoryRegistry {
     ) -> Result<T, String> {
         let mut state = self.lock_state();
         let history_path = history_path(&state, book_id)?;
-        let history = loaded_history(&mut state, book_id, &history_path);
+        let history = loaded_history(&mut state, book_id, &history_path)?;
         if history.adopt_retention_window(evergreen_window_days, now) {
             save_history(history, &history_path)?;
         }
@@ -103,29 +108,32 @@ fn history_path(state: &RegistryState, book_id: &str) -> Result<Option<PathBuf>,
         .map(|directory| directory.join(format!("{book_id}.json"))))
 }
 
+/// `book_id`'s history, loading it on first use. A failed load is not cached, so the next call
+/// retries, and nothing is saved over a file that could not be read.
 fn loaded_history<'a>(
     state: &'a mut RegistryState,
     book_id: &str,
     history_path: &Option<PathBuf>,
-) -> &'a mut NoteOpenHistory {
+) -> Result<&'a mut NoteOpenHistory, String> {
     let loaded_for_book = state
         .loaded
         .as_ref()
         .is_some_and(|loaded| loaded.book_id == book_id);
     if !loaded_for_book {
+        let history = match history_path {
+            Some(path) => NoteOpenHistory::load(path).map_err(|error| error.to_string())?,
+            None => NoteOpenHistory::default(),
+        };
         state.loaded = Some(LoadedHistory {
             book_id: book_id.to_string(),
-            history: history_path
-                .as_deref()
-                .map(NoteOpenHistory::load_or_start_fresh)
-                .unwrap_or_default(),
+            history,
         });
     }
-    &mut state
+    Ok(&mut state
         .loaded
         .as_mut()
         .expect("history was just loaded")
-        .history
+        .history)
 }
 
 fn save_history(history: &NoteOpenHistory, history_path: &Option<PathBuf>) -> Result<(), String> {
@@ -169,6 +177,24 @@ mod tests {
             })
             .unwrap();
         assert_eq!(other_book_opens, 0);
+    }
+
+    #[test]
+    fn an_unreadable_history_file_is_an_error_and_is_not_overwritten() {
+        let directory = tempfile::tempdir().unwrap();
+        // A directory where the history file should be: reading fails with something other
+        // than NotFound, as a transient I/O error would.
+        std::fs::create_dir(directory.path().join("book-1.json")).unwrap();
+        let registry = NoteOpenHistoryRegistry::default();
+        registry.configure_directory(directory.path().to_path_buf());
+        registry.set_open_book("book-1");
+        assert!(registry
+            .record_open_in_open_book(NOTE_ID, Utc::now())
+            .is_err());
+        assert!(registry
+            .read_for_book("book-1", 30, Utc::now(), |_| ())
+            .is_err());
+        assert!(directory.path().join("book-1.json").is_dir());
     }
 
     #[test]

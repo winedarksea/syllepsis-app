@@ -344,7 +344,7 @@ fn open_downloaded_cloud_book(
     };
     crate::commands::book::track_book_path(app, &root)?;
     save_active_cloud_provider_for_book_root(&root, Some(provider))?;
-    *lock_book(&state.book) = Some(book);
+    state.replace_open_book(Some(book));
     state.invalidate_llm_service();
     state.invalidate_derived_caches(crate::state::CacheScope::All);
     if let Some(book) = lock_book(&state.book).as_ref() {

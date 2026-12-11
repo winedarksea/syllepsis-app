@@ -69,7 +69,8 @@ impl Default for LlmConfig {
 
 /// Reads `prompt_overrides`, dropping keys that name no known task. `_config.yaml` syncs between
 /// devices, so a task added by a newer app version (or a hand-edit typo) must not make the whole
-/// config unreadable on this one.
+/// config unreadable on this one. The dropped entries stay in the file: config writes put them
+/// back from disk (`unknown_keys::UnknownTaskPromptOverrides`).
 fn deserialize_prompt_overrides_skipping_unknown_tasks<'de, D>(
     deserializer: D,
 ) -> Result<BTreeMap<LlmTask, String>, D::Error>
@@ -79,17 +80,22 @@ where
     let raw_overrides = BTreeMap::<String, String>::deserialize(deserializer)?;
     let mut overrides = BTreeMap::new();
     for (task_name, prompt) in raw_overrides {
-        match serde_yaml::from_value::<LlmTask>(serde_yaml::Value::String(task_name.clone())) {
-            Ok(task) => {
+        match llm_task_named(&task_name) {
+            Some(task) => {
                 overrides.insert(task, prompt);
             }
-            Err(_) => tracing::warn!(
+            None => tracing::warn!(
                 task = %task_name,
-                "ignoring llm.prompt_overrides entry for an unknown task"
+                "ignoring llm.prompt_overrides entry for an unknown task (kept on disk)"
             ),
         }
     }
     Ok(overrides)
+}
+
+/// The task whose serde name is `task_name`, if this build knows one.
+pub(crate) fn llm_task_named(task_name: &str) -> Option<LlmTask> {
+    serde_yaml::from_value::<LlmTask>(serde_yaml::Value::String(task_name.to_string())).ok()
 }
 
 impl LlmConfig {
