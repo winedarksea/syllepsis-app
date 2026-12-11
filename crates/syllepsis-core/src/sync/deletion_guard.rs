@@ -25,7 +25,9 @@
 //!
 //! What a confirmed or ordinary pass does beyond the listed paths: deleting a note also deletes
 //! its CRDT sidecar (`_crdt/...`) on both sides, since sidecars ride along with their note and are
-//! never listed separately. Independently of this guard, lock-state conflict resolution (a note
+//! never listed separately. Embedding records (`_embeddings/`) are neither guarded nor counted:
+//! they are regenerable, and the engine applies their deletions outside this guard (see
+//! `sync/engine/embedding_scope.rs`). Independently of this guard, lock-state conflict resolution (a note
 //! PIN-locked on one side and edited on the other) can move a local note to the sync trash.
 
 use std::collections::BTreeSet;

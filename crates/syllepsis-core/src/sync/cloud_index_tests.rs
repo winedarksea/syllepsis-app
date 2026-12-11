@@ -253,6 +253,7 @@ fn build_remote_listing_reports_unreadable_and_foreign_fragments() {
         folder_racy_mtime_window: std::time::Duration::from_millis(
             crate::config::SyncConfig::default().folder_listing_racy_mtime_window_milliseconds,
         ),
+        include_embedding_sidecars: true,
     };
     let listing = build_remote_listing(
         files,
@@ -288,4 +289,40 @@ fn fragment_path_is_filesystem_safe() {
     let path = fragment_path("Alice Smith", "actor/42");
     assert_eq!(path, "_sync_index/index-Alice_Smith-actor_42.json");
     assert!(is_cloud_index_path(&path));
+}
+
+#[test]
+fn a_listing_without_embedding_records_in_scope_never_downloads_them() {
+    // Sharing turned off: an unindexed record on the remote must not be downloaded every pass
+    // just to hash it, since the engine would ignore it anyway.
+    let state = SyncState::default();
+    let request = RemoteListingRequest {
+        book_id: "book-1",
+        synced_state: &state,
+        folder_racy_mtime_window: std::time::Duration::from_millis(
+            crate::config::SyncConfig::default().folder_listing_racy_mtime_window_milliseconds,
+        ),
+        include_embedding_sidecars: false,
+    };
+    let files = vec![
+        listed(
+            "_embeddings/01ARZ3NDEKTSV4RRFFQ69G5FAV.svec",
+            fingerprint(9, 1),
+        ),
+        listed("note.md", fingerprint(4, 1)),
+    ];
+    let mut hashed = Vec::new();
+    let listing = build_remote_listing(
+        files,
+        &request,
+        |_| Err(crate::error::CoreError::Sync("no fragments".into())),
+        |path| {
+            hashed.push(path.to_string());
+            Ok("rev".to_string())
+        },
+    )
+    .unwrap();
+    assert_eq!(hashed, vec!["note.md".to_string()]);
+    let paths: Vec<&str> = listing.entries.iter().map(|e| e.path.as_str()).collect();
+    assert_eq!(paths, vec!["note.md"]);
 }

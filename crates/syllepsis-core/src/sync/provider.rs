@@ -47,6 +47,10 @@ pub struct RemoteListingRequest<'a> {
     ///
     /// [`SyncConfig::folder_listing_racy_mtime_window_milliseconds`]: crate::config::SyncConfig::folder_listing_racy_mtime_window_milliseconds
     pub folder_racy_mtime_window: std::time::Duration,
+    /// False when the pass leaves embedding records out of scope (sharing them over this remote is
+    /// turned off): a listing may then leave `_embeddings/` out instead of downloading records
+    /// nobody vouches for just to hash them. The engine ignores any it still returns.
+    pub include_embedding_sidecars: bool,
 }
 
 /// One listing of the remote.
