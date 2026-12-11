@@ -10,6 +10,8 @@ import {
 import type { Category, ClassificationKind, CloudSyncFinished, ObjectType } from '../types';
 import type { SignatureSlot } from '../theme/themes';
 import { Icon } from './Icon';
+import { describeError } from '../lib/describeError';
+import { showToast, type ToastKind } from '../lib/toastStore';
 import './Sidebar.css';
 
 interface Props {
@@ -80,7 +82,9 @@ export function Sidebar({
   const [syncMsg, setSyncMsg] = useState<string | null>(null);
   const syncMsgTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const showSyncMsg = useCallback((msg: string) => {
+  // The tooltip serves desktop hover; the toast is what phones (no hover) actually see.
+  const showSyncMsg = useCallback((msg: string, kind: ToastKind = 'info', detail?: string) => {
+    showToast({ message: msg, kind, detail });
     setSyncMsg(msg);
     if (syncMsgTimer.current) clearTimeout(syncMsgTimer.current);
     syncMsgTimer.current = setTimeout(() => setSyncMsg(null), 3000);
@@ -123,10 +127,11 @@ export function Sidebar({
         // The mass-deletion dialog carries the detail and the choice; nothing was synced.
         showSyncMsg('Sync paused until you confirm the deletions');
       } else if (error) {
-        showSyncMsg(`Sync error: ${error}`);
+        const { summary, detail } = describeError(error);
+        showSyncMsg(`Sync error: ${summary}`, 'error', detail);
       } else if (report) {
         const total = report.pushed.length + report.pulled.length + report.merged.length;
-        showSyncMsg(total > 0 ? `Synced (${total} changes)` : 'Up to date');
+        showSyncMsg(total > 0 ? `Synced (${total} changes)` : 'Up to date', 'success');
       }
     }).then((fn) => {
       if (disposed) { fn(); return; }
@@ -149,7 +154,7 @@ export function Sidebar({
       } else if (syncMode === 'git') {
         await api.gitPull();
         setSyncing(false);
-        showSyncMsg('Git pull complete');
+        showSyncMsg('Git pull complete', 'success');
       } else {
         await api.operationalActivitySummary();
         setSyncing(false);
@@ -158,7 +163,8 @@ export function Sidebar({
     } catch (e) {
       setSyncing(false);
       if (syncMode === 'cloud' && activeProvider && routeSyncPassRejection(e, { kind: 'cloud', provider: activeProvider }, bookPathAtStart)) return;
-      showSyncMsg(describeSyncPassFailure(e));
+      const { summary, detail } = describeError(describeSyncPassFailure(e));
+      showSyncMsg(summary, 'error', detail);
     }
   }, [syncing, syncMode, activeProvider, showSyncMsg]);
 

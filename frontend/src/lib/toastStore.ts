@@ -1,0 +1,108 @@
+// Transient app-wide messages (sync results, failed actions) shown by the single <ToastHost /> in
+// App. Replaces window.alert, which returns immediately in the Android WebView. Toasts queue: a few
+// show at once, the rest wait, and each auto-dismiss timer starts only once its toast is on screen
+// so a burst of messages is not dismissed before anyone could read it.
+
+import { create } from 'zustand';
+import { describeError } from './describeError';
+
+export type ToastKind = 'info' | 'success' | 'error';
+
+export interface ToastRequest {
+  message: string;
+  /** Raw text (e.g. the full backend error) shown behind a disclosure. */
+  detail?: string;
+  kind: ToastKind;
+  /** Stay until dismissed. Defaults to true for errors so a failure is never missed. */
+  sticky?: boolean;
+}
+
+export interface Toast {
+  toastId: number;
+  message: string;
+  detail?: string;
+  kind: ToastKind;
+  sticky: boolean;
+}
+
+export const TOAST_CONFIG = {
+  autoDismissMillisecondsByKind: { info: 4000, success: 4000, error: 8000 } satisfies Record<ToastKind, number>,
+  stickyByDefaultByKind: { info: false, success: false, error: true } satisfies Record<ToastKind, boolean>,
+  maximumVisibleToasts: 3,
+} as const;
+
+interface ToastState {
+  /** Oldest first; the first `maximumVisibleToasts` are on screen. */
+  queuedToasts: Toast[];
+  showToast: (request: ToastRequest) => number;
+  dismissToast: (toastId: number) => void;
+  dismissAllToasts: () => void;
+}
+
+const autoDismissTimers = new Map<number, ReturnType<typeof setTimeout>>();
+let nextToastId = 1;
+
+export function visibleToastsOf(queuedToasts: Toast[]): Toast[] {
+  return queuedToasts.slice(0, TOAST_CONFIG.maximumVisibleToasts);
+}
+
+export const useToastStore = create<ToastState>((set, get) => {
+  function startTimersForVisibleToasts() {
+    for (const toast of visibleToastsOf(get().queuedToasts)) {
+      if (toast.sticky || autoDismissTimers.has(toast.toastId)) continue;
+      const timer = setTimeout(
+        () => get().dismissToast(toast.toastId),
+        TOAST_CONFIG.autoDismissMillisecondsByKind[toast.kind],
+      );
+      autoDismissTimers.set(toast.toastId, timer);
+    }
+  }
+
+  return {
+    queuedToasts: [],
+    showToast: (request) => {
+      // A repeated failure (e.g. every sync pass erroring the same way) should not stack copies.
+      const duplicate = get().queuedToasts.find((toast) =>
+        toast.kind === request.kind && toast.message === request.message && toast.detail === request.detail);
+      if (duplicate) return duplicate.toastId;
+      const toast: Toast = {
+        toastId: nextToastId++,
+        message: request.message,
+        detail: request.detail,
+        kind: request.kind,
+        sticky: request.sticky ?? TOAST_CONFIG.stickyByDefaultByKind[request.kind],
+      };
+      set((state) => ({ queuedToasts: [...state.queuedToasts, toast] }));
+      startTimersForVisibleToasts();
+      return toast.toastId;
+    },
+    dismissToast: (toastId) => {
+      const timer = autoDismissTimers.get(toastId);
+      if (timer) clearTimeout(timer);
+      autoDismissTimers.delete(toastId);
+      set((state) => ({ queuedToasts: state.queuedToasts.filter((toast) => toast.toastId !== toastId) }));
+      startTimersForVisibleToasts();
+    },
+    dismissAllToasts: () => {
+      for (const timer of autoDismissTimers.values()) clearTimeout(timer);
+      autoDismissTimers.clear();
+      set({ queuedToasts: [] });
+    },
+  };
+});
+
+/** Callable from anywhere (event handlers, async catch blocks); returns the toast's id. */
+export function showToast(request: ToastRequest): number {
+  return useToastStore.getState().showToast(request);
+}
+
+/** Error toast from a caught value: `context` names what failed ("Publish failed"), the summary
+ * says why, and the raw error goes behind the disclosure. */
+export function showErrorToast(error: unknown, context?: string): number {
+  const { summary, detail } = describeError(error);
+  return showToast({ kind: 'error', message: context ? `${context}: ${summary}` : summary, detail });
+}
+
+export function dismissToast(toastId: number) {
+  useToastStore.getState().dismissToast(toastId);
+}

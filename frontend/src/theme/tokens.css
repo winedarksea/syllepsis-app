@@ -67,4 +67,10 @@
   /* In-app confirm/prompt (components/ConfirmDialog): raised from inside editor dialogs and the
      mobile drawer, so it sits above them; the PIN modal (1000) still covers it when the book locks. */
   --z-confirm-dialog: 500;
+  /* Shared modal shell (components/Dialog): under the confirm dialog, which may be raised from it. */
+  --z-dialog: 400;
+  /* Header overflow menus (components/OverflowMenu): a content popover. */
+  --z-overflow-menu: 25;
+  /* Toasts (components/ToastHost) stay readable over dialogs but under the PIN lock (1000). */
+  --z-toast: 600;
 }
