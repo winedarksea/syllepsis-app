@@ -75,15 +75,17 @@ pub fn default_probe_tunings() -> Vec<OnnxSessionTuning> {
     ]
 }
 
-/// Run every case under every tuning. One failing case or load is recorded, not fatal.
+/// Run every case under every tuning; the image case only when `embed_images` (the vision
+/// encoder is installed). One failing case or load is recorded, not fatal.
 pub fn run_embedding_memory_probe(
     cache: &ModelCache,
     manifest: &ModelManifest,
     tunings: &[OnnxSessionTuning],
+    embed_images: bool,
 ) -> Vec<EmbeddingProbeRun> {
     tunings
         .iter()
-        .map(|tuning| probe_one_tuning(cache, manifest, *tuning))
+        .map(|tuning| probe_one_tuning(cache, manifest, *tuning, embed_images))
         .collect()
 }
 
@@ -91,10 +93,11 @@ fn probe_one_tuning(
     cache: &ModelCache,
     manifest: &ModelManifest,
     tuning: OnnxSessionTuning,
+    embed_images: bool,
 ) -> EmbeddingProbeRun {
     let capability = EmbeddingDeviceCapability {
         session_tuning: tuning,
-        embed_images: true,
+        embed_images,
         full_note_max_tokens: None,
     };
     let rss_before_load_mb = current_rss_mb();
@@ -134,9 +137,11 @@ fn probe_one_tuning(
                 embed_exact_token_count(&embedder, tokens)
             }));
     }
-    run.cases.push(measure("image_280_soft_tokens", || {
-        embed_probe_image(&embedder)
-    }));
+    if embed_images {
+        run.cases.push(measure("image_280_soft_tokens", || {
+            embed_probe_image(&embedder)
+        }));
+    }
     run
 }
 

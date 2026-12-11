@@ -111,18 +111,24 @@ pub fn run_embedding_memory_probe(
         use crate::onnx::ModelCache;
 
         let cache = ModelCache::new(models_root);
-        if !cache.is_cached(&model) {
+        // A text-only phone never downloads the vision encoder: probe what is installed.
+        let text_only = model.without_vision_encoder_files();
+        let (model, embed_images) = if cache.is_cached(&model) {
+            (model, true)
+        } else if cache.is_cached(&text_only) {
+            (text_only, false)
+        } else {
             return Err(CoreError::Model(format!(
                 "embedding model {} is not downloaded",
                 model.id
             )));
-        }
+        };
         let tunings = if tunings.is_empty() {
             memory_probe::default_probe_tunings()
         } else {
             tunings.to_vec()
         };
-        let runs = memory_probe::run_embedding_memory_probe(&cache, &model, &tunings);
+        let runs = memory_probe::run_embedding_memory_probe(&cache, &model, &tunings, embed_images);
         serde_json::to_value(runs).map_err(|error| CoreError::Model(error.to_string()))
     }
     #[cfg(not(feature = "onnx"))]
