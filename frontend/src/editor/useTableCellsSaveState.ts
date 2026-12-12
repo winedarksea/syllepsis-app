@@ -28,16 +28,27 @@ export function useTableCellsSaveState() {
   const staleTableConflictRef = useRef<StaleTableDataError | null>(null);
   const [staleTableConflict, setStaleTableConflictState] = useState<StaleTableDataError | null>(null);
 
+  // Counts every time the rows are replaced from outside the grid (loaded or reloaded from disk,
+  // CSV typed in source mode). The grid is keyed by it, so its undo toasts, which hold cells and
+  // indices from the replaced rows, are withdrawn instead of writing a discarded draft back.
+  const [cellsReplacedGeneration, setCellsReplacedGeneration] = useState(0);
+
   const setStaleTableConflict = useCallback((conflict: StaleTableDataError | null) => {
     staleTableConflictRef.current = conflict;
     setStaleTableConflictState(conflict);
   }, []);
 
-  /** Shows `nextRows` without counting an edit (CSV typed in source mode was counted as typed). */
-  const showRows = useCallback((nextRows: string[][]) => {
+  const setRows = useCallback((nextRows: string[][]) => {
     latestRowsRef.current = nextRows;
     setRowsState(nextRows);
   }, []);
+
+  /** Replaces the rows from outside the grid without counting an edit (CSV typed in source mode
+   *  was counted as typed). */
+  const showRows = useCallback((nextRows: string[][]) => {
+    setRows(nextRows);
+    setCellsReplacedGeneration((generation) => generation + 1);
+  }, [setRows]);
 
   const readLatestRows = useCallback(() => latestRowsRef.current, []);
 
@@ -47,9 +58,9 @@ export function useTableCellsSaveState() {
 
   /** A grid edit: applied to the latest rows (not React's pending state) and counted at once. */
   const editRows = useCallback((transform: (previousRows: string[][]) => string[][]) => {
-    showRows(transform(latestRowsRef.current));
+    setRows(transform(latestRowsRef.current));
     markCellsEdited();
-  }, [markCellsEdited, showRows]);
+  }, [markCellsEdited, setRows]);
 
   /** The grid now shows the file at `csvRevision` (null when the cells could not be read). */
   const recordCellsLoaded = useCallback((loadedRows: string[][], csvRevision: string | null) => {
@@ -83,6 +94,7 @@ export function useTableCellsSaveState() {
 
   return {
     rows,
+    cellsReplacedGeneration,
     readLatestRows,
     showRows,
     editRows,

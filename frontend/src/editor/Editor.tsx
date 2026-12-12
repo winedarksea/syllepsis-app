@@ -212,7 +212,7 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
   const [tableLoadError, setTableLoadError] = useState<string | null>(null);
   const tableLoadFailedRef = useRef(false);
   const {
-    rows,
+    rows, cellsReplacedGeneration,
     readLatestRows,
     showRows,
     editRows,
@@ -1541,7 +1541,7 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
             />
           </div>
         ) : isTable && mode !== 'source' ? (
-          <TableGridEditor
+          <TableGridEditor key={cellsReplacedGeneration}
             controlsHost={compact ? compactToolsHost : null}
             rows={rows}
             readOnly={tableLoadError !== null}
