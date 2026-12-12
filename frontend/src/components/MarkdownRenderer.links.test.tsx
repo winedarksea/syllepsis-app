@@ -73,6 +73,13 @@ describe('MarkdownRenderer link clicks', () => {
     expect(mocks.openUrl).not.toHaveBeenCalled();
   });
 
+  it('opens the note of a link that names a heading, without the heading slug', async () => {
+    const { container } = await renderWithHtml('<p><a href="syllepsis://note/abc-123#results">x</a></p>');
+    expect(clickLink(container)).toBe(false);
+    await waitFor(() => expect(mocks.openEditor).toHaveBeenCalledWith('abc-123'));
+    expect(mocks.resolveNoteLink).toHaveBeenCalledWith('abc-123');
+  });
+
   it('opens the note a merged note now lives in', async () => {
     mocks.resolveNoteLink.mockResolvedValue('merged-target');
     const { container } = await renderWithHtml('<p><a href="syllepsis://note/merged-source">x</a></p>');
