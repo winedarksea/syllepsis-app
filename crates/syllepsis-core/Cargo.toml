@@ -31,6 +31,8 @@ ammonia = "4"
 # Total physical RAM for the local-model RAM gate (onnx::device_memory). Always on, not behind
 # `onnx`, so builds without the ONNX runtime (Android) still report device fit. Only the
 # `system` feature: no disk/network/process probes.
+# Grapheme clusters, so a book cover is "one emoji as the user sees it" (ZWJ families, flags).
+unicode-segmentation = "1"
 sysinfo = { version = "0.38", default-features = false, features = ["system"] }
 
 # PIN-lock crypto (always-on, not feature-gated): XChaCha20-Poly1305 AEAD, Argon2id KDF, and

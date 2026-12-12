@@ -5,8 +5,9 @@ import { useEffect, useState } from 'react';
 import { loadBookCover, saveBookCover } from '../../lib/bookCoverStore';
 import { Field } from './SettingsFields';
 
-/** UTF-16 units: room for one emoji. The backend's byte limit is the real check. */
-const BOOK_COVER_INPUT_MAX_LENGTH = 16;
+/** UTF-16 units: the backend's 64-byte cap is at most 32 units (room for a skin-toned ZWJ
+ * family). The backend's one-grapheme rule is the real check. */
+const BOOK_COVER_INPUT_MAX_LENGTH = 32;
 
 interface BookCoverPanelProps {
   bookId: string;

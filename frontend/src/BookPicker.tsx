@@ -81,6 +81,10 @@ export function BookPicker() {
         // Sticky: the book opens anyway, and the user should see why it may look empty.
         showToast({ kind: 'info', sticky: true, message: `${missingBookFilesMessage(info)} Opening with in-memory defaults.` });
       }
+      // Open-time maintenance the user must act on (e.g. a trash purge refused by a bad delay).
+      if (info.sync_notice) {
+        showToast({ kind: 'info', sticky: true, message: info.sync_notice });
+      }
       await finishOpeningBook(info);
     } catch (error) {
       setError(String(error));

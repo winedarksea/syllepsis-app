@@ -23,6 +23,7 @@ use axum::{
 };
 use std::net::TcpListener;
 use std::sync::Arc;
+use std::time::Duration;
 use tauri::{async_runtime::JoinHandle, AppHandle};
 use tokio::sync::oneshot;
 
@@ -43,16 +44,22 @@ pub struct ServerHandle {
 }
 
 impl ServerHandle {
-    /// Signal shutdown and wait until the server task has ended (aborting it after
-    /// [`SEARCH_API_GRACEFUL_SHUTDOWN_TIMEOUT`]). Only then is the port free: rebinding right after a bare
-    /// signal raced the old listener and failed with EADDRINUSE.
+    /// Signal shutdown and wait until the server task has ended, aborting it after
+    /// [`SEARCH_API_GRACEFUL_SHUTDOWN_TIMEOUT`]. Only then is the port free: rebinding right after
+    /// a bare signal raced the old listener and failed with EADDRINUSE.
     pub async fn stop(self) {
+        self.stop_with_timeout(SEARCH_API_GRACEFUL_SHUTDOWN_TIMEOUT)
+            .await;
+    }
+
+    /// [`Self::stop`] with an explicit grace period for in-flight requests.
+    pub async fn stop_with_timeout(self, graceful_shutdown_timeout: Duration) {
         let ServerHandle {
             shutdown_tx,
             mut server_task,
         } = self;
         let _ = shutdown_tx.send(());
-        if tokio::time::timeout(SEARCH_API_GRACEFUL_SHUTDOWN_TIMEOUT, &mut server_task)
+        if tokio::time::timeout(graceful_shutdown_timeout, &mut server_task)
             .await
             .is_err()
         {
@@ -254,6 +261,52 @@ mod tests {
             let second = serve_router_on(&addr, Router::new())
                 .expect("the old listener must be gone once stop() returns");
             second.stop().await;
+        });
+    }
+
+    #[test]
+    fn stop_aborts_a_handler_that_never_resolves_and_frees_the_port() {
+        use std::io::Write;
+        /// Short, so the test is quick; far below the default so a fallback to it would show.
+        const SHORT_GRACEFUL_SHUTDOWN_TIMEOUT: Duration = Duration::from_millis(200);
+        let probe = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = probe.local_addr().unwrap().to_string();
+        drop(probe);
+        tauri::async_runtime::block_on(async {
+            let (handler_entered_tx, handler_entered_rx) = oneshot::channel::<()>();
+            let handler_entered_tx = Arc::new(std::sync::Mutex::new(Some(handler_entered_tx)));
+            let hanging_router = Router::new().route(
+                "/hang",
+                get(move || {
+                    let handler_entered_tx = Arc::clone(&handler_entered_tx);
+                    async move {
+                        if let Some(entered) = handler_entered_tx.lock().unwrap().take() {
+                            let _ = entered.send(());
+                        }
+                        std::future::pending::<()>().await;
+                    }
+                }),
+            );
+            let server = serve_router_on(&addr, hanging_router).unwrap();
+            let mut client = std::net::TcpStream::connect(&addr).unwrap();
+            client
+                .write_all(b"GET /hang HTTP/1.1\r\nHost: localhost\r\n\r\n")
+                .unwrap();
+            handler_entered_rx.await.unwrap();
+
+            let stop_started = std::time::Instant::now();
+            server
+                .stop_with_timeout(SHORT_GRACEFUL_SHUTDOWN_TIMEOUT)
+                .await;
+            assert!(
+                stop_started.elapsed() < SEARCH_API_GRACEFUL_SHUTDOWN_TIMEOUT,
+                "stop waited {:?}",
+                stop_started.elapsed()
+            );
+            let rebound = serve_router_on(&addr, Router::new())
+                .expect("the aborted server's listener must be gone once stop returns");
+            rebound.stop().await;
+            drop(client);
         });
     }
 

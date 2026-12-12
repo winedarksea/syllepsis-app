@@ -17,6 +17,7 @@ use crate::model_provisioning::{
     free_storage_mb, missing_model_mb, provisioning_step, EmbeddingModelProvisioner,
     ModelProvisioningStatus, ProvisioningInputs, ProvisioningStep,
 };
+use crate::retired_model_caches::remove_every_retired_model_cache;
 use crate::state::{models_root_from_app_data, AppState, CacheScope};
 
 /// How long an installed or turned-off provisioner sleeps before re-checking; any change it must
@@ -38,7 +39,11 @@ pub fn start_embedding_model_provisioning(app: &AppHandle) {
     let thread_app = app.clone();
     let spawned = std::thread::Builder::new()
         .name("syllepsis-model-provisioner".into())
-        .spawn(move || provisioning_loop(&thread_app, &provisioner, &models_root));
+        .spawn(move || {
+            // Off the launch path: removing an old model's weights is a large delete.
+            remove_every_retired_model_cache(&models_root);
+            provisioning_loop(&thread_app, &provisioner, &models_root)
+        });
     if let Err(error) = spawned {
         tracing::error!(%error, "model provisioning thread failed to start");
     }
