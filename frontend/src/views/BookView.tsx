@@ -16,10 +16,12 @@ import { describeError, type DescribedError } from '../lib/describeError';
 import { showErrorToast, showToast } from '../lib/toastStore';
 import { usePlatformBooksFolder } from '../lib/platformBooksFolder';
 import { useBookCover } from '../lib/bookCoverStore';
-import type { NoteDto, PublishReport, RenderItem } from '../types';
+import type { NoteDto, NoteScreenMode, PublishReport, RenderItem } from '../types';
 import { groupRenderItemsIntoBlocks } from './book/bookBlocks';
 import { BookToc } from './book/BookToc';
 import { useBookWindowing } from './book/useBookWindowing';
+import { useBookScrollSpy } from './book/useBookScrollSpy';
+import { BookViewEmptyState } from './book/BookViewEmptyState';
 import { useMeasuredElementHeight } from './book/useMeasuredElementHeight';
 import { WindowedBookDocument } from './book/WindowedBookDocument';
 import './BookView.css';
@@ -65,10 +67,18 @@ export function BookView() {
 
   const { blocks, tocEntries } = useMemo(() => groupRenderItemsIntoBlocks(items), [items]);
   const scrollerRef = useRef<HTMLDivElement>(null);
+  // Also kept as state so the scroll spy starts once the scroller mounts after loading.
+  const [scrollerElement, setScrollerElement] = useState<HTMLDivElement | null>(null);
   const documentRef = useRef<HTMLDivElement>(null);
   // Changes whenever an element above the document appears or goes, shifting where it starts.
   const layoutAboveDocumentKey = [loading, blocks.length > 0, !!error, !!publishNotice, !!publishReport].join('|');
   const { virtualizer, scrollToBlock } = useBookWindowing(blocks, scrollerRef, documentRef, layoutAboveDocumentKey);
+  const currentHeadingId = useBookScrollSpy(virtualizer, scrollerElement, tocEntries);
+  // Book View is for reading: a passage opens in Read, with Edit one click away in the editor.
+  const openNoteForReading = useCallback(
+    (id: string, mode: NoteScreenMode = 'read') => openEditor(id, mode),
+    [openEditor],
+  );
   const selectTocBlock = useCallback((blockIndex: number) => {
     scrollToBlock(blockIndex);
     setNarrowTocOpen(false);
@@ -112,6 +122,7 @@ export function BookView() {
 
   const attachScroller = useCallback((element: HTMLDivElement | null) => {
     scrollerRef.current = element;
+    setScrollerElement(element);
     attachScrollElement(element);
   }, [attachScrollElement]);
 
@@ -173,14 +184,7 @@ export function BookView() {
 
   if (loading) return <div className="bv-state">Loading book…</div>;
   if (error && items.length === 0) return <DescribedErrorMessage className="bv-state bv-error" error={error} />;
-  if (items.length === 0) {
-    return (
-      <div className="bv-state bv-empty">
-        <p>No sorted notes yet.</p>
-        <p>Categorise notes in the Notebox to start building your book.</p>
-      </div>
-    );
-  }
+  if (items.length === 0) return <BookViewEmptyState />;
 
   return (
     <div
@@ -259,11 +263,11 @@ export function BookView() {
           blocks={blocks}
           virtualizer={virtualizer}
           documentRef={documentRef}
-          onOpenNote={openEditor}
+          onOpenNote={openNoteForReading}
           onOpenCategory={openCategory}
         />
         {tocEntries.length > 0 && (
-          <BookToc entries={tocEntries} narrowOpen={narrowTocOpen} onSelectBlock={selectTocBlock} />
+          <BookToc entries={tocEntries} currentHeadingId={currentHeadingId} narrowOpen={narrowTocOpen} onSelectBlock={selectTocBlock} />
         )}
       </div>
     </div>

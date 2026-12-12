@@ -87,7 +87,7 @@ describe('DuplicateReview', () => {
     mocks.duplicateReviewQueue.mockResolvedValue([reviewPair()]);
     const { container } = render(<DuplicateReview />);
     expect(await screen.findByText('Kitchen › Wiring')).toBeTruthy();
-    expect(screen.getByText('unsorted')).toBeTruthy();
+    expect(screen.getByText('not in book')).toBeTruthy();
     await waitFor(() => expect(container.querySelectorAll('mark.dr-match')).toHaveLength(2));
     for (const mark of container.querySelectorAll('mark.dr-match')) {
       expect(mark.textContent).toBe(SHORT_BODY);

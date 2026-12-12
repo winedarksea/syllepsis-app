@@ -52,7 +52,7 @@ beforeEach(() => {
   topChromeHeightPx = SINGLE_ROW_HEADER_HEIGHT_PX;
   topChromeObserverCallbacks.length = 0;
   const items: RenderItem[] = [
-    { kind: 'heading', level: 2, text: 'Chapter 0', category: 'chapter-0' },
+    { kind: 'heading', level: 2, depth: 0, text: 'Chapter 0', category: 'chapter-0' },
     {
       kind: 'note', id: 'n0', title: '', summary: '', body: 'Note 0',
       join: 'new_paragraph', list_depth: 0, indented: false, numbered: false, pin_locked: false,

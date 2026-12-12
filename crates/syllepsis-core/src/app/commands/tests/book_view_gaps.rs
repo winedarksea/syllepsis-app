@@ -9,7 +9,7 @@ fn chained_note(book: &Book, title: &str, prior: PriorEdge) -> String {
     note.body = format!("{title}-BODY");
     note.prior = Some(prior);
     note.sorted = true;
-    update_note(book, note).unwrap().id
+    update_note_with_prior(book, note).unwrap().id
 }
 
 fn follows(id: &str) -> PriorEdge {

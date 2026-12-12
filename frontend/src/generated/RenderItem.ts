@@ -4,4 +4,10 @@ import type { RenderedNote } from "./RenderedNote";
 /**
  * One element of the rendered book, in document order.
  */
-export type RenderItem = { "kind": "heading", level: number, text: string, category: string, } | { "kind": "note" } & RenderedNote;
+export type RenderItem = { "kind": "heading", level: number, 
+/**
+ * Tree depth among shown headings: 0 for a top-level chapter, +1 per shown ancestor
+ * heading. A hidden ancestor adds nothing (same rule as `BookPosition::chapter_path`),
+ * so this indents a table of contents; `level` is the configured markdown level.
+ */
+depth: number, text: string, category: string, } | { "kind": "note" } & RenderedNote;

@@ -1,4 +1,6 @@
 const PLACEHOLDER_TITLES = new Set(['New Note', 'New Title']);
+/** What displayTitle shows when neither title, summary nor body yields one. */
+export const UNTITLED_DISPLAY_TITLE = '(untitled)';
 
 // `snake_case` -> `Title Case`, e.g. for classification/status enum values shown in list rows.
 // Memoized: the same small set of enum values gets re-humanized on every render of every row in
@@ -80,7 +82,12 @@ export function displayTitle(title: string, summary?: string, body?: string): st
     const stripped = index === -1 ? '' : stripMarkdownLine(lines[index]);
     if (stripped) return truncateWithEllipsis(stripped, DERIVED_TITLE_MAX_CHARS);
   }
-  return '(untitled)';
+  return UNTITLED_DISPLAY_TITLE;
+}
+
+/** The title a note list row shows. PIN-locked notes use only the stored title so no body text leaks. */
+export function noteListTitle(note: { title: string; summary?: string; body?: string; pin_locked?: boolean }): string {
+  return note.pin_locked ? displayTitle(note.title) : displayTitle(note.title, note.summary, note.body);
 }
 
 /** The lines left after dropping the first non-empty one (the one displayTitle borrowed). */

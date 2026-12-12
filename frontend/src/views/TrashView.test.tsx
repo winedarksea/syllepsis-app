@@ -26,6 +26,8 @@ vi.mock('../components/Icon', () => ({
   Icon: ({ name }: { name: string }) => <span aria-hidden="true">{name}</span>,
 }));
 
+const MILLISECONDS_PER_DAY = 86_400_000;
+
 function pending(id: string, title: string): PendingDeletion {
   return {
     id,
@@ -152,7 +154,27 @@ describe('TrashView', () => {
     apiMocks.policyOverview.mockResolvedValue(overview([]));
     render(<TrashView />);
 
-    expect(await screen.findByText('Trash is empty.')).toBeTruthy();
-    expect(screen.getByText(/14 days/)).toBeTruthy();
+    expect(await screen.findByText('Trash is empty')).toBeTruthy();
+    expect(screen.getByText(/wait here for 14 days before being removed, and can be restored/)).toBeTruthy();
+  });
+
+  it('renders rows in the shared list column with the purge countdown and deletion date', async () => {
+    // Just under three days ahead so the ceil-to-days countdown reads exactly 3 at render time.
+    const purgeInJustUnderThreeDays = new Date(Date.now() + 3 * MILLISECONDS_PER_DAY - 60_000).toISOString();
+    apiMocks.policyOverview.mockResolvedValue(overview([
+      { ...pending('n1', 'Doomed Note'), purge_at: purgeInJustUnderThreeDays },
+    ]));
+    const { container } = render(<TrashView />);
+    await screen.findByText('Doomed Note');
+
+    const row = container.querySelector('.list-row-column .list-row');
+    expect(row?.querySelector('.list-row__heading .list-row__title')?.textContent).toBe('Doomed Note');
+    const metaLine = row?.querySelector('.list-row__meta-line');
+    expect(metaLine?.querySelector('span')?.textContent).toBe('Purges in 3 days');
+    const deletionDate = metaLine?.querySelector('time.list-row__date');
+    expect(deletionDate?.getAttribute('dateTime')).toBe('2026-07-01T00:00:00Z');
+    const expectedDeletionDateText = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' })
+      .format(Date.parse('2026-07-01T00:00:00Z'));
+    expect(deletionDate?.textContent).toBe(expectedDeletionDateText);
   });
 });

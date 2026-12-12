@@ -9,7 +9,7 @@ import { useStore } from '../lib/store';
 import { usePinLockStore } from '../lib/pinLock';
 import { useUnsavedEditRecoveryStore } from './unsavedEditRecovery';
 import type { NoteDto, PinLockStatus, TableData } from '../types';
-import { deferred, installLocalStorageStub, unlockedNote } from './editorTestFixtures';
+import { deferred, installLocalStorageStub, openTuckedSummaryField, unlockedNote, unsavedChangesIndicator } from './editorTestFixtures';
 
 const mocks = vi.hoisted(() => ({
   getNote: vi.fn<(id: string) => Promise<NoteDto>>(),
@@ -68,10 +68,6 @@ const NOTES_BY_ID = new Map([TEXT_NOTE, TABLE_NOTE, PIN_NOTE].map((n) => [n.id, 
 
 function pinStatus(unlocked: boolean): PinLockStatus {
   return { configured: true, hint: null, unlocked, idle_relock_minutes: 5, remembered_key_available: false, notes_recovered_from_stale_base: [] };
-}
-
-function unsavedChangesDot() {
-  return screen.queryByTitle('Unsaved changes');
 }
 
 async function renderSourceNote(noteId = TEXT_NOTE.id, bodyText = 'baseline body') {
@@ -138,7 +134,7 @@ describe('saving text notes', () => {
     fireEvent.change(textarea, { target: { value: 'hello\n' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 
-    await waitFor(() => expect(unsavedChangesDot()).toBeNull());
+    await waitFor(() => expect(unsavedChangesIndicator()).toBeNull());
     // A "merge" would switch to read mode and replace the textarea.
     expect((document.querySelector('.editor-raw-textarea') as HTMLTextAreaElement).value).toBe('hello\n');
   });
@@ -147,7 +143,7 @@ describe('saving text notes', () => {
     const { textarea } = await renderSourceNote();
     fireEvent.change(textarea, { target: { value: 'hello\n' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(unsavedChangesDot()).toBeNull());
+    await waitFor(() => expect(unsavedChangesIndicator()).toBeNull());
 
     fireEvent.change(textarea, { target: { value: 'hello\nworld' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
@@ -244,13 +240,13 @@ describe('note changed outside the editor', () => {
 
     expect(await screen.findByDisplayValue('applied rewrite')).toBeTruthy();
     expect(mocks.createCommentary).toHaveBeenCalledWith(TEXT_NOTE.id, 'proposal', 'typed words');
-    expect(unsavedChangesDot()).toBeNull();
+    expect(unsavedChangesIndicator()).toBeNull();
   });
 
   it('keeps edited title and summary too when loading the new version', async () => {
     const { textarea } = await renderSourceNote();
     await waitFor(() => expect(mocks.tauriEventHandlers.has('note-updated')).toBe(true));
-    fireEvent.change(screen.getByPlaceholderText(/One-line summary/), { target: { value: 'my typed summary' } });
+    fireEvent.change(openTuckedSummaryField(), { target: { value: 'my typed summary' } });
     fireEvent.change(screen.getByDisplayValue('Unlocked'), { target: { value: 'My typed title' } });
     fireEvent.change(textarea, { target: { value: 'typed words' } });
     emitNoteUpdated(TEXT_NOTE.id);
@@ -345,7 +341,7 @@ describe('failed final save on unmount', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Restore unsaved changes' }));
 
     expect((document.querySelector('.editor-raw-textarea') as HTMLTextAreaElement).value).toBe('words that must survive');
-    expect(unsavedChangesDot()).toBeTruthy();
+    expect(unsavedChangesIndicator()).toBeTruthy();
     expect(useUnsavedEditRecoveryStore.getState().recoveriesByNoteId[TEXT_NOTE.id]).toBeUndefined();
   });
 });

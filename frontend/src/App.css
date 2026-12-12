@@ -641,10 +641,6 @@
 /* Very narrow shell: reuse the phone-oriented content density. */
 @media (max-width: 640px) {
   /* Editor adjustments */
-  .editor-meta {
-    padding: var(--sp-3) var(--sp-3) var(--sp-2);
-  }
-
   .editor-title {
     font-size: var(--font-size-lg);
   }

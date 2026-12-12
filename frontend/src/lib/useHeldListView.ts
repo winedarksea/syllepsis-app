@@ -11,8 +11,10 @@ import { currentBookChangeMarks, type BookChangeMarks } from './bookChangeMarks'
 interface Options<State> {
   view: HeldListViewName;
   key: string;
-  /** The state to hold if the view unmounts now (read on unmount, so pass the latest each render). */
-  snapshot: State;
+  /** The state to hold if the view unmounts now (read on unmount, so pass the latest each render).
+   * A function is called at unmount: for state set in the same event that leaves the view (the
+   * view unmounts without rendering it), read from refs. */
+  snapshot: State | (() => State);
   /** True once items are shown (loaded without error): only then is there anything worth holding. */
   ready: boolean;
 }
@@ -24,6 +26,10 @@ export interface HeldListViewBinding<State> {
   attachScrollElement: (element: HTMLElement | null) => void;
   /** Call when a backend read succeeds, with the marks taken before the read started. */
   recordShownStateFreshAsOf: (marks: BookChangeMarks) => void;
+}
+
+function readSnapshot<State>(snapshot: State | (() => State)): State {
+  return typeof snapshot === 'function' ? (snapshot as () => State)() : snapshot;
 }
 
 export function useHeldListView<State>({ view, key, snapshot, ready }: Options<State>): HeldListViewBinding<State> {
@@ -69,7 +75,7 @@ export function useHeldListView<State>({ view, key, snapshot, ready }: Options<S
     const identity = identityRef.current;
     if (readyRef.current && identity.bookPath !== null) {
       holdListView(
-        identity.view, identity.key, identity.bookPath, snapshotRef.current, scrollTopRef.current,
+        identity.view, identity.key, identity.bookPath, readSnapshot(snapshotRef.current), scrollTopRef.current,
         shownStateFreshAsOfRef.current,
       );
     }

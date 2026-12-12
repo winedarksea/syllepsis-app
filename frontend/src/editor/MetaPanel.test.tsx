@@ -1,10 +1,9 @@
-import { useState } from 'react';
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { FlexDate, NoteDto, NoteStatus, NoteTitleEntry } from '../types';
+import type { Category, FlexDate, NoteDto, NoteStatus, NoteTitleEntry } from '../types';
 import { MetaPanel } from './MetaPanel';
 import { placementApi } from '../lib/placementApi';
-import { applyPersistedPlacement, type PersistedPlacement } from './persistedPlacement';
+import { requestPlaceInBook, type PlacementEditorSession } from '../placement';
 
 vi.mock('../lib/api', () => ({
   api: {
@@ -16,9 +15,10 @@ vi.mock('../lib/api', () => ({
 vi.mock('../lib/placementApi', () => ({
   placementApi: {
     placementSuggestions: vi.fn(),
-    insertNoteAfter: vi.fn(),
   },
 }));
+
+vi.mock('../placement', () => ({ requestPlaceInBook: vi.fn() }));
 
 vi.mock('../components/Icon', () => ({
   Icon: ({ name }: { name: string }) => <span aria-hidden="true">{name}</span>,
@@ -99,200 +99,124 @@ describe('MetaPanel workflow status dates', () => {
   });
 });
 
-describe('MetaPanel position placement', () => {
-  it('reads the note title list only when the position section opens', () => {
+describe('MetaPanel Place in book section', () => {
+  beforeEach(() => {
+    vi.useRealTimers();
+    vi.mocked(placementApi.placementSuggestions).mockReset();
     vi.mocked(placementApi.placementSuggestions).mockResolvedValue([]);
+    vi.mocked(requestPlaceInBook).mockReset();
+    vi.mocked(requestPlaceInBook).mockResolvedValue({ kind: 'cancelled' });
+  });
+
+  it('reads the note title list only when the section opens', () => {
     const requestNoteTitles = vi.fn();
     renderMetaPanel({ requestNoteTitles });
     fireEvent.click(screen.getByRole('button', { name: /details & metadata/i }));
     expect(requestNoteTitles).not.toHaveBeenCalled();
 
-    fireEvent.click(screen.getByRole('button', { name: /position/i }));
+    fireEvent.click(screen.getByRole('button', { name: /place in book/i }));
     expect(requestNoteTitles).toHaveBeenCalled();
   });
 
-  beforeEach(() => {
-    vi.useRealTimers();
-    vi.mocked(placementApi.placementSuggestions).mockReset();
-    vi.mocked(placementApi.insertNoteAfter).mockReset();
+  it('shows a note outside the book with one Place in book button and no position selects', async () => {
+    renderMetaPanel();
+    openPositionSection();
+    await act(async () => {});
+
+    expect(screen.getByTestId('note-position-summary').textContent).toBe('Not in book');
+    expect(screen.getByRole('button', { name: 'Place in book…' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Remove from book…' })).toBeNull();
+    expect(screen.queryByRole('combobox', { name: 'Position' })).toBeNull();
+    expect(screen.queryByText('Unsorted')).toBeNull();
   });
 
-  it('defaults "After note" to the best suggestion and places through insert_note_after', async () => {
-    const note = noteDto();
-    const untitled = { ...noteDto(), id: 'untitled', title: '', summary: '', body: 'First line here\nmore' };
-    vi.mocked(placementApi.placementSuggestions).mockResolvedValue([{
-      note_id: 'note-1',
-      anchors: [{
-        note_id: 'anchor', title: 'Sink', summary: '', body_first_line: '', chapter_path: ['Plumbing'],
-        similarity: 0.8,
-      }],
-      category: null,
-    }]);
-    vi.mocked(placementApi.insertNoteAfter).mockResolvedValue({
-      note: {
-        ...note,
-        body: 'server copy',
-        sorted: true,
-        prior: { target: { note: 'anchor' }, kind: 'new_paragraph' },
-      },
-      repositioned_note_ids: ['moved'],
-      warnings: [],
-    });
+  it('describes an in-book note by its anchor and opens the dialog for move and remove', async () => {
+    const note = { ...noteDto(), sorted: true, prior: { target: { note: 'anchor' }, kind: 'new_paragraph' as const } };
+    const anchor = { ...noteDto(), id: 'anchor', title: 'Kitchen' };
+    const suggestion = { note_id: 'note-1', anchors: [], category: null };
+    vi.mocked(placementApi.placementSuggestions).mockResolvedValue([suggestion]);
+    const placementEditorSession = editorSessionStub();
     const onChange = vi.fn();
-    const onPersistedPlacement = vi.fn();
-    const saveBeforeLockChange = vi.fn(async () => true);
-    renderMetaPanel({ note, onChange, onPersistedPlacement, saveBeforeLockChange, allNotes: [note, untitled] });
-
+    renderMetaPanel({ note, allNotes: [note, anchor], placementEditorSession, onChange, liveTitle: 'Typed, not yet saved' });
     openPositionSection();
     await waitFor(() => expect(placementApi.placementSuggestions).toHaveBeenCalledWith(['note-1']));
-    // Let the suggestions land before switching mode.
     await act(async () => {});
-    fireEvent.change(screen.getByLabelText('Position'), { target: { value: 'note' } });
 
-    await waitFor(() => expect(onPersistedPlacement).toHaveBeenCalled());
-    expect(saveBeforeLockChange).toHaveBeenCalled();
-    expect(placementApi.insertNoteAfter).toHaveBeenCalledWith('note-1', 'anchor', 'new_paragraph', true);
-    // Only the placement: the server copy's text never reaches the editor.
-    expect(onPersistedPlacement).toHaveBeenCalledWith({
-      prior: { target: { note: 'anchor' }, kind: 'new_paragraph' },
-      updated: '2026-06-01T00:00:00Z',
-    });
+    expect(screen.getByTestId('note-position-summary').textContent).toBe('In book · after Kitchen');
+    fireEvent.click(screen.getByRole('button', { name: 'Move in book…' }));
+    expect(requestPlaceInBook).toHaveBeenLastCalledWith(expect.objectContaining({
+      noteId: 'note-1', initialMode: 'place', suggestion, editorSession: placementEditorSession,
+      // The editor's live title, not the saved one.
+      noteTitle: 'Typed, not yet saved',
+    }));
+    await act(async () => {});
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove from book…' }));
+    expect(requestPlaceInBook).toHaveBeenLastCalledWith(expect.objectContaining({
+      noteId: 'note-1', initialMode: 'remove', editorSession: placementEditorSession,
+    }));
+    await act(async () => {});
+    // Opening the dialog is not a field edit: nothing reaches the editor's draft.
     expect(onChange).not.toHaveBeenCalled();
   });
 
-  it('leaves the note unplaced without a suggestion and labels untitled notes by their first line', async () => {
-    const note = noteDto();
-    const untitled = { ...noteDto(), id: 'untitled', title: '', summary: '', body: '# First line here\nmore' };
-    vi.mocked(placementApi.placementSuggestions).mockResolvedValue([
-      { note_id: 'note-1', anchors: [], category: null },
-    ]);
-    vi.mocked(placementApi.insertNoteAfter).mockResolvedValue({
-      note: { ...note, sorted: true, prior: { target: { note: 'untitled' }, kind: 'new_paragraph' } },
-      repositioned_note_ids: [],
-      warnings: ['one successor could not be moved'],
-    });
-    const onChange = vi.fn();
-    renderMetaPanel({ note, onChange, allNotes: [note, untitled] });
-
+  it('names the heading a note opens', async () => {
+    const note = { ...noteDto(), sorted: true, prior: { target: { category: 'garden' }, kind: 'new_paragraph' as const } };
+    renderMetaPanel({ note, categories: [{ name: 'garden', long_name: 'The Garden' } as Category] });
     openPositionSection();
-    await waitFor(() => expect(placementApi.placementSuggestions).toHaveBeenCalled());
-    fireEvent.change(screen.getByLabelText('Position'), { target: { value: 'note' } });
-
-    const picker = screen.getByLabelText('After note') as HTMLSelectElement;
-    expect(picker.value).toBe('');
-    expect(within(picker).getByText('Not placed: choose a note')).toBeTruthy();
-    expect(within(picker).getByText('First line here')).toBeTruthy();
-    expect(onChange).not.toHaveBeenCalled();
-    expect(placementApi.insertNoteAfter).not.toHaveBeenCalled();
-
-    fireEvent.change(picker, { target: { value: 'untitled' } });
-    await waitFor(() => expect(placementApi.insertNoteAfter).toHaveBeenCalledWith(
-      'note-1', 'untitled', 'new_paragraph', false,
-    ));
-    expect(await screen.findByText('one successor could not be moved')).toBeTruthy();
+    await act(async () => {});
+    expect(screen.getByTestId('note-position-summary').textContent).toBe('In book · opens The Garden');
   });
 });
 
-describe('MetaPanel placement keeps the editor text current', () => {
+describe('MetaPanel category combobox', () => {
   beforeEach(() => {
     vi.useRealTimers();
-    vi.mocked(placementApi.placementSuggestions).mockReset();
-    vi.mocked(placementApi.placementSuggestions).mockResolvedValue([]);
-    vi.mocked(placementApi.insertNoteAfter).mockReset();
   });
 
-  it('keeps the body the pre-placement save wrote, so the next save baseline is current', async () => {
-    const anchorNote = { ...noteDto(), id: 'anchor', title: 'Anchor', sorted: true };
-    vi.mocked(placementApi.insertNoteAfter).mockResolvedValue({
-      note: {
-        ...noteDto(),
-        body: 'stale server copy',
-        sorted: true,
-        prior: { target: { note: 'anchor' }, kind: 'new_paragraph' },
-        metadata: { ...noteDto().metadata, dates: { ...noteDto().metadata.dates, updated: '2026-07-01T00:00:00Z' } },
-      },
-      repositioned_note_ids: [],
-      warnings: [],
-    });
-    let editorNote: NoteDto = noteDto();
-    // Stands in for the Editor: its note is the save baseline, replaced by each save.
-    function EditorHarness() {
-      const [note, setNote] = useState<NoteDto>(noteDto());
-      editorNote = note;
-      return (
-        <MetaPanel
-          note={note}
-          categories={[]}
-          noteTitles={titleEntries([note, anchorNote])}
-          requestNoteTitles={vi.fn()}
-          onChange={vi.fn()}
-          onPersistedChange={setNote}
-          onPersistedPlacement={(placement) => setNote((current) => applyPersistedPlacement(current, placement))}
-          saveBeforeLockChange={async () => {
-            setNote((current) => ({ ...current, body: 'saved body' }));
-            return true;
-          }}
-        />
-      );
-    }
-    render(<EditorHarness />);
+  function openCategories() {
+    fireEvent.click(screen.getByRole('button', { name: /details & metadata/i }));
+    fireEvent.click(screen.getByRole('button', { name: /categories/i }));
+    return screen.getByRole('combobox', { name: 'Add category' });
+  }
 
-    openPositionSection();
-    await act(async () => {});
-    fireEvent.change(screen.getByLabelText('Position'), { target: { value: 'note' } });
-    fireEvent.change(screen.getByLabelText('After note'), { target: { value: 'anchor' } });
-
-    await waitFor(() => expect(editorNote.prior).toEqual({ target: { note: 'anchor' }, kind: 'new_paragraph' }));
-    expect(editorNote.body).toBe('saved body');
-    expect(editorNote.metadata.dates.updated).toBe('2026-07-01T00:00:00Z');
+  it('adds nothing when a typed name is left by blur or Tab', () => {
+    const onChange = vi.fn();
+    renderMetaPanel({ onChange, categories: [{ name: 'garden', long_name: 'Garden' } as Category] });
+    const input = openCategories();
+    fireEvent.change(input, { target: { value: 'kitchen' } });
+    fireEvent.keyDown(input, { key: 'Tab' });
+    fireEvent.blur(input);
+    expect(onChange).not.toHaveBeenCalled();
   });
 
-  it('re-checks the anchor only when it was picked from the Suggested group', async () => {
-    const note = { ...noteDto(), sorted: true, prior: { target: { note: 'other' }, kind: 'new_paragraph' as const } };
-    const sink = { ...noteDto(), id: 'sink', title: 'Sink' };
-    const other = { ...noteDto(), id: 'other', title: 'Other' };
-    vi.mocked(placementApi.placementSuggestions).mockResolvedValue([{
-      note_id: 'note-1',
-      anchors: [{ note_id: 'sink', title: 'Sink', summary: '', body_first_line: '', chapter_path: [], similarity: 0.8 }],
-      category: null,
-    }]);
-    vi.mocked(placementApi.insertNoteAfter).mockRejectedValue('refused');
-    renderMetaPanel({ note, allNotes: [note, sink, other] });
-    openPositionSection();
-    await act(async () => {});
-    const picker = screen.getByLabelText('After note');
+  it('creates a category only from the explicit Create option, and picks existing ones', () => {
+    const onChange = vi.fn();
+    renderMetaPanel({ onChange, categories: [{ name: 'garden', long_name: 'Garden' } as Category] });
+    const input = openCategories();
 
-    fireEvent.change(picker, { target: { value: 'suggested:sink' } });
-    await waitFor(() => expect(placementApi.insertNoteAfter).toHaveBeenCalledTimes(1));
-    expect(placementApi.insertNoteAfter).toHaveBeenLastCalledWith('note-1', 'sink', 'new_paragraph', true);
-    await screen.findByText('refused');
+    fireEvent.change(input, { target: { value: 'kitchen' } });
+    fireEvent.click(screen.getByRole('option', { name: 'Create "kitchen"' }));
+    expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ categories: ['kitchen'] }));
 
-    fireEvent.change(picker, { target: { value: 'sink' } });
-    await waitFor(() => expect(placementApi.insertNoteAfter).toHaveBeenCalledTimes(2));
-    expect(placementApi.insertNoteAfter).toHaveBeenLastCalledWith('note-1', 'sink', 'new_paragraph', false);
-  });
-
-  it('does not offer the note\'s own descendants after it', async () => {
-    const note = noteDto();
-    const child = { ...noteDto(), id: 'child', title: 'Child', prior: { target: { note: 'note-1' }, kind: 'new_paragraph' as const } };
-    const grandchild = { ...noteDto(), id: 'grandchild', title: 'Grandchild', prior: { target: { note: 'child' }, kind: 'new_paragraph' as const } };
-    const unrelated = { ...noteDto(), id: 'unrelated', title: 'Unrelated' };
-    renderMetaPanel({ note, allNotes: [note, child, grandchild, unrelated] });
-
-    openPositionSection();
-    await act(async () => {});
-    fireEvent.change(screen.getByLabelText('Position'), { target: { value: 'note' } });
-
-    const picker = screen.getByLabelText('After note');
-    expect(within(picker).getByText('Unrelated')).toBeTruthy();
-    expect(within(picker).queryByText('Child')).toBeNull();
-    expect(within(picker).queryByText('Grandchild')).toBeNull();
+    fireEvent.change(input, { target: { value: 'gar' } });
+    fireEvent.click(screen.getByRole('option', { name: 'garden' }));
+    expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ categories: ['garden'] }));
+    expect(onChange).toHaveBeenCalledTimes(2);
   });
 });
+
+function editorSessionStub(): PlacementEditorSession {
+  return {
+    saveDraftFirst: vi.fn(async () => true),
+    runExclusive: vi.fn((work) => work()),
+    applyPlacedNote: vi.fn(),
+  };
+}
 
 function openPositionSection() {
   fireEvent.click(screen.getByRole('button', { name: /details & metadata/i }));
-  fireEvent.click(screen.getByRole('button', { name: /position/i }));
+  fireEvent.click(screen.getByRole('button', { name: /place in book/i }));
 }
 
 /** The bodyless entries `list_note_titles` would return for these notes. */
@@ -311,28 +235,33 @@ function renderMetaPanel({
   note = noteDto(),
   onChange = vi.fn(),
   onPersistedChange = vi.fn(),
-  onPersistedPlacement = vi.fn(),
+  placementEditorSession = editorSessionStub(),
   saveBeforeLockChange = async () => true,
   allNotes = [],
   requestNoteTitles = vi.fn(),
+  categories = [],
+  liveTitle = note.title,
 }: {
   note?: NoteDto;
   onChange?: (next: NoteDto) => void;
   onPersistedChange?: (next: NoteDto) => void;
-  onPersistedPlacement?: (placement: PersistedPlacement) => void;
+  placementEditorSession?: PlacementEditorSession;
   saveBeforeLockChange?: () => Promise<boolean>;
   allNotes?: NoteDto[];
   requestNoteTitles?: () => void;
+  categories?: Category[];
+  liveTitle?: string;
 } = {}) {
   return render(
     <MetaPanel
       note={note}
-      categories={[]}
+      categories={categories}
       noteTitles={titleEntries(allNotes)}
       requestNoteTitles={requestNoteTitles}
       onChange={onChange}
       onPersistedChange={onPersistedChange}
-      onPersistedPlacement={onPersistedPlacement}
+      placementEditorSession={placementEditorSession}
+      liveTitle={liveTitle}
       saveBeforeLockChange={saveBeforeLockChange}
     />,
   );

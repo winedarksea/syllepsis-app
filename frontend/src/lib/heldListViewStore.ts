@@ -7,7 +7,7 @@ import { create } from 'zustand';
 import { bookChangedSince, type BookChangeMarks } from './bookChangeMarks';
 import type { NoteDto } from '../types';
 
-export type HeldListViewName = 'unsorted' | 'category' | 'book';
+export type HeldListViewName = 'unsorted' | 'category' | 'book' | 'search';
 
 export interface HeldListView<State> {
   view: HeldListViewName;

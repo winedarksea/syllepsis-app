@@ -3,7 +3,7 @@
 //! unescaped category names, and unpublished-link placeholders.
 
 use super::*;
-use crate::app::commands::{create_note, update_note};
+use crate::app::commands::{create_note, update_note_with_prior};
 use crate::app::lifecycle::{
     set_category_exclude_from_publish, set_note_archived, set_note_exclude_from_publish,
 };
@@ -35,7 +35,7 @@ fn note_with_prior(
     note.categories = cats.iter().map(|c| c.to_string()).collect();
     note.prior = Some(prior);
     note.sorted = true;
-    update_note(book, note).unwrap().id
+    update_note_with_prior(book, note).unwrap().id
 }
 
 fn follows(id: &str) -> PriorEdge {

@@ -42,6 +42,10 @@ mod note_listings;
 mod note_save;
 mod pin_locked_save;
 mod placement;
+mod placement_book_order;
+mod placement_plan;
+mod placement_preview;
+mod placement_removal;
 pub mod placement_suggestions;
 mod render;
 pub(crate) mod save_reconcile;
@@ -72,9 +76,21 @@ pub use note_listings::{
     book_order, list_note_titles, NoteTitleEntry, LIST_BODY_PREVIEW_MAX_CHARS,
 };
 use note_save::merge_inline_categories;
+#[cfg(test)]
+pub(crate) use note_save::update_note_with_prior;
 pub use note_save::{update_note, update_note_deferring_category_cleanup, NoteSaveOutcome};
 pub use pin_locked_save::refuse_stale_pin_locked_editor_save;
-pub use placement::{add_note_category, insert_note_after, NotePlacement};
+pub use placement::{add_note_category, insert_note_after, place_note, NotePlacement};
+pub use placement_book_order::PlacementNoteRef;
+pub(crate) use placement_plan::prior_note_target;
+pub use placement_plan::{plan_note_placement, PlacementPlan, PlacementTarget};
+pub use placement_preview::{
+    placement_targets, preview_note_placement, PlacementPreview, PlacementTargetNote,
+};
+pub use placement_removal::{
+    preview_note_removal, remove_note_from_book, NoteRemoval, NoteRemovalPreview,
+    RemovalReattachment, RemovalScope,
+};
 pub use placement_suggestions::{
     placement_suggestions, CategorySuggestion, PlacementAnchor, PlacementSuggestions,
 };

@@ -16,10 +16,13 @@ use serde::{Deserialize, Serialize};
 use crate::config::BookRenderConfig;
 use crate::id::NoteId;
 use crate::model::{Category, Note, PriorKind};
+use crate::sort::reading_order::{ReadingOrderStep, ReadingOrderWalk};
 use crate::sort::tree::{self, CategoryNode, NoteNode, SortTree};
 
 /// Maximum markdown heading depth; deeper categories clamp to H6.
 const MAX_HEADING_LEVEL: u8 = 6;
+/// `RenderItem::Heading::depth` of a root category (a chapter).
+const TOP_LEVEL_HEADING_DEPTH: u16 = 0;
 
 /// Markdown list markers; nested and continuation lines indent past `marker + space`.
 const BULLET_MARKER: &str = "-";
@@ -33,6 +36,10 @@ pub enum RenderItem {
     /// A category rendered as a chapter/section heading.
     Heading {
         level: u8,
+        /// Tree depth among shown headings: 0 for a top-level chapter, +1 per shown ancestor
+        /// heading. A hidden ancestor adds nothing (same rule as `BookPosition::chapter_path`),
+        /// so this indents a table of contents; `level` is the configured markdown level.
+        depth: u16,
         text: String,
         category: String,
     },
@@ -96,13 +103,13 @@ fn flatten_hiding_categories(
     limits: &BookRenderConfig,
     hides_category: &dyn Fn(&str) -> bool,
 ) -> Vec<RenderItem> {
-    let max_list_depth = max_list_depth(limits);
     let mut items = Vec::new();
-    for root in &tree.roots {
-        flatten_category(root, max_list_depth, hides_category, &mut items);
-    }
-    // Branches (sorted-but-unplaced clusters) render after the main narrative, no heading.
-    flatten_notes(&tree.branches, max_list_depth, &mut items);
+    ReadingOrderWalk::new(
+        hides_category,
+        max_list_depth(limits),
+        push_render_items(&mut items),
+    )
+    .whole_tree(tree);
     items
 }
 
@@ -144,7 +151,8 @@ pub fn render_split(
         .filter(|root| category_has_notes(root))
         .map(|root| {
             let mut items = Vec::new();
-            flatten_category(root, max_list_depth, &|_| false, &mut items);
+            ReadingOrderWalk::new(&|_| false, max_list_depth, push_render_items(&mut items))
+                .category(root);
             ChapterRender {
                 category: root.category.name.clone(),
                 heading_text: root.category.heading_text().to_string(),
@@ -154,7 +162,8 @@ pub fn render_split(
         .collect();
 
     let mut loose = Vec::new();
-    flatten_notes(&tree.branches, max_list_depth, &mut loose);
+    ReadingOrderWalk::new(&|_| false, max_list_depth, push_render_items(&mut loose))
+        .loose_notes(&tree.branches);
 
     SplitRender { chapters, loose }
 }
@@ -169,49 +178,24 @@ fn max_list_depth(limits: &BookRenderConfig) -> u16 {
     limits.max_list_nesting_depth.max(1)
 }
 
-/// Same walk as `position_index::PositionWalk::visit_category`, which also skips hidden headings.
-fn flatten_category(
-    node: &CategoryNode,
-    max_list_depth: u16,
-    hides_category: &dyn Fn(&str) -> bool,
-    items: &mut Vec<RenderItem>,
-) {
-    if !hides_category(&node.category.name) {
-        let level = node.category.heading_level.clamp(1, MAX_HEADING_LEVEL);
-        items.push(RenderItem::Heading {
-            level,
+/// The [`ReadingOrderWalk`] visitor that turns each step into render items: a shown heading
+/// becomes a `Heading` (hidden headings contribute nothing), a note a `Note`.
+fn push_render_items(items: &mut Vec<RenderItem>) -> impl FnMut(ReadingOrderStep<'_>) + '_ {
+    move |step| match step {
+        ReadingOrderStep::Category {
+            node,
+            heading_shown: true,
+            shown_ancestor_headings,
+        } => items.push(RenderItem::Heading {
+            level: node.category.heading_level.clamp(1, MAX_HEADING_LEVEL),
+            depth: TOP_LEVEL_HEADING_DEPTH + shown_ancestor_headings,
             text: node.category.heading_text().to_string(),
             category: node.category.name.clone(),
-        });
-    }
-    flatten_notes(&node.notes, max_list_depth, items);
-    for child in &node.children {
-        flatten_category(child, max_list_depth, hides_category, items);
-    }
-}
-
-/// Depth-first preorder over a note forest. A list item under a list item nests one deeper, up
-/// to `max_list_depth`; deeper items render at the cap as siblings. Iterative with an explicit stack: a book chain can be thousands
-/// of notes long, and callers run on small-stack threads (Tauri main thread, REST/MCP workers).
-fn flatten_notes(nodes: &[NoteNode], max_list_depth: u16, items: &mut Vec<RenderItem>) {
-    // Pushed in reverse so the first sibling pops first, preserving document order.
-    let mut pending: Vec<(&NoteNode, u16)> = nodes.iter().rev().map(|node| (node, 0)).collect();
-    while let Some((node, parent_depth)) = pending.pop() {
-        let is_list = node.join.is_list_item();
-        let list_depth = if is_list {
-            parent_depth.saturating_add(1).min(max_list_depth)
-        } else {
-            0
-        };
-        items.push(RenderItem::Note(rendered_note(node, list_depth)));
-        // Children inherit this node's list depth only if this node is a list item.
-        let child_parent_depth = if is_list { list_depth } else { 0 };
-        pending.extend(
-            node.children
-                .iter()
-                .rev()
-                .map(|child| (child, child_parent_depth)),
-        );
+        }),
+        ReadingOrderStep::Category { .. } => {}
+        ReadingOrderStep::Note {
+            node, list_depth, ..
+        } => items.push(RenderItem::Note(rendered_note(node, list_depth))),
     }
 }
 

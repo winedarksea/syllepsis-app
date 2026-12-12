@@ -128,6 +128,17 @@ fn hit_populates_new_fields() {
     assert_eq!(hit.object_type, ObjectType::Note);
     // body_len reflects char count of the body
     assert!(hit.body_len > 0);
+    // first_line is the body's opening line, so untitled notes have a label
+    assert!(!hit.first_line.is_empty());
+}
+
+#[test]
+fn search_hit_first_line_is_the_plain_text_opening_line() {
+    let mut untitled = note("", "\n## Porch **repairs**\nsecond line", &["house"]);
+    untitled.title = String::new();
+    let e = engine(vec![untitled]);
+    let results = e.search("porch", &[]);
+    assert_eq!(results.hits[0].first_line, "Porch repairs");
 }
 
 #[test]

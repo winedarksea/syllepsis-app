@@ -66,15 +66,28 @@ fn update_note_still_cleans_up_inline_when_a_tag_is_removed() {
 }
 
 #[test]
-fn moving_a_note_off_a_category_start_flags_cleanup() {
+fn an_editor_save_never_changes_the_stored_prior() {
     let (_dir, book) = book();
     create_category(&book, Category::new("chapter")).unwrap();
-    let mut note = create_note(&book, ObjectType::Note, "opener", None).unwrap();
-    note.prior = Some(PriorEdge::starts_category("chapter"));
-    let mut note = update_note(&book, note).unwrap();
+    let note = create_note(&book, ObjectType::Note, "opener", None).unwrap();
+    let mut note = update_note_with_prior(
+        &book,
+        NoteDto {
+            prior: Some(PriorEdge::starts_category("chapter")),
+            ..note
+        },
+    )
+    .unwrap();
 
+    // A stale editor copy that still says "not in book" (or names another place) only saves text.
     note.prior = None;
+    note.body = "edited".into();
     let outcome = update_note_deferring_category_cleanup(&book, note).unwrap();
 
-    assert!(outcome.category_cleanup_needed);
+    assert!(!outcome.category_cleanup_needed);
+    assert_eq!(
+        outcome.note.prior,
+        Some(PriorEdge::starts_category("chapter"))
+    );
+    assert_eq!(outcome.note.body, "edited");
 }

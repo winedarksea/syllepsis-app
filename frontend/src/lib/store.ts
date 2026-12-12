@@ -12,11 +12,26 @@ import { DEFAULT_THEME_ID, themeById } from '../theme/themes';
 import {
   migrateLegacyUnsortedBadgePreference, SIDEBAR_BADGES_HIDDEN_STORAGE_KEY,
 } from './sidebarBadgePreferenceStorage';
+import { browserStorage } from './browserStorage';
+import {
+  DEFAULT_KANBAN_PREFS, DEFAULT_KANBAN_PRIORITIES, readKanbanPrefs, writeKanbanPrefs, type KanbanPrefs,
+} from './kanbanPreferences';
 
 export type View =
   | 'book' | 'unsorted' | 'category' | 'editor' | 'search' | 'graph'
   | 'diagnostics' | 'duplicate_review' | 'worlds' | 'privacy' | 'packs' | 'text_import' | 'stats' | 'style_cards'
   | 'trash' | 'settings';
+
+export interface OpenEditorOptions {
+  focusBody?: boolean;
+}
+
+export interface EditorFocusBodyRequest {
+  noteId: string;
+  token: number;
+}
+
+let nextEditorFocusBodyRequestToken = 1;
 
 export type ThemePref = 'light' | 'dark' | 'system';
 
@@ -24,61 +39,6 @@ const THEME_PREF_KEY = 'syllepsis.themePref';
 const THEME_ID_KEY = 'syllepsis.themeId';
 const CUSTOM_THEMES_KEY = 'syllepsis.customThemes';
 const EDITOR_FOCUS_KEY = 'syllepsis.editorFocusMode';
-const KANBAN_PREFS_PREFIX = 'syllepsis.kanbanPrefs';
-const DEFAULT_KANBAN_PRIORITIES: Priority[] = ['standard', 'important', 'core'];
-
-interface KanbanPrefs {
-  selectedCategories: string[];
-  selectedPriorities: Priority[];
-  showNoStatus: boolean;
-  colorBy: KanbanColorBy;
-}
-
-const DEFAULT_KANBAN_PREFS: KanbanPrefs = {
-  selectedCategories: [],
-  selectedPriorities: DEFAULT_KANBAN_PRIORITIES,
-  showNoStatus: true,
-  colorBy: 'classification',
-};
-
-function browserStorage(): Storage | null {
-  try {
-    return globalThis.localStorage ?? null;
-  } catch {
-    return null;
-  }
-}
-
-function kanbanPrefsKey(book: BookInfo | null): string | null {
-  return book ? `${KANBAN_PREFS_PREFIX}.${book.path}` : null;
-}
-
-function readKanbanPrefs(book: BookInfo | null): KanbanPrefs {
-  const key = kanbanPrefsKey(book);
-  if (!key) return DEFAULT_KANBAN_PREFS;
-  try {
-    const parsed = JSON.parse(browserStorage()?.getItem(key) ?? 'null') as Partial<KanbanPrefs> | null;
-    return {
-      selectedCategories: Array.isArray(parsed?.selectedCategories) ? parsed.selectedCategories : [],
-      selectedPriorities: Array.isArray(parsed?.selectedPriorities) && parsed.selectedPriorities.length
-        ? parsed.selectedPriorities.filter((priority): priority is Priority =>
-          DEFAULT_KANBAN_PRIORITIES.includes(priority as Priority))
-        : DEFAULT_KANBAN_PRIORITIES,
-      showNoStatus: typeof parsed?.showNoStatus === 'boolean' ? parsed.showNoStatus : true,
-      colorBy: parsed?.colorBy === 'category' || parsed?.colorBy === 'importance'
-        ? parsed.colorBy
-        : 'classification',
-    };
-  } catch {
-    return DEFAULT_KANBAN_PREFS;
-  }
-}
-
-function writeKanbanPrefs(book: BookInfo | null, prefs: KanbanPrefs) {
-  const key = kanbanPrefsKey(book);
-  if (key) browserStorage()?.setItem(key, JSON.stringify(prefs));
-}
-
 function readSystemTheme(): 'light' | 'dark' {
   return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
 }
@@ -115,13 +75,16 @@ function perBookStateForNewlyOpenedBook(book: BookInfo | null) {
   return {
     view: 'unsorted' as View,
     editingNoteId: null,
+    editorFocusBodyRequest: null,
     commentaryFocusId: null,
     editingMode: 'read' as NoteScreenMode,
     editorReturnView: null,
     activeCategory: null,
     activeWorld: null,
     categories: [] as CategoryListing[],
+    categoryNoteCounts: {} as Record<string, number>,
     unsortedCount: 0,
+    sidebarSummaryLoaded: false,
     diagnosticsIssueCount: 0,
     kanbanSelectedCategories: kanbanPrefs.selectedCategories,
     kanbanSelectedPriorities: kanbanPrefs.selectedPriorities,
@@ -160,7 +123,12 @@ interface AppStore {
   editingNoteId: string | null;
   editingMode: NoteScreenMode;
   editorReturnView: View | null;
-  openEditor: (id: string, mode?: NoteScreenMode) => void;
+  /** `focusBody` asks the editor to put the caret in the note body once it has loaded (new notes). */
+  openEditor: (id: string, mode?: NoteScreenMode, options?: OpenEditorOptions) => void;
+  /** Pending body-focus request from `openEditor(..., { focusBody: true })`; the editor clears it
+   * with `consumeEditorFocusBodyRequest` once handled. `token` differs per request. */
+  editorFocusBodyRequest: EditorFocusBodyRequest | null;
+  consumeEditorFocusBodyRequest: (token: number) => void;
   openCommentary: (noteId: string, commentaryId?: string | null) => void;
   closeEditor: () => void;
   commentaryFocusId: string | null;
@@ -182,10 +150,16 @@ interface AppStore {
   /** Every declared category; pickers filter with `categoriesForPickers`. */
   categories: CategoryListing[];
   setCategories: (cats: CategoryListing[]) => void;
+  /** Category name → active notes in it or any subcategory (from the sidebar summary). */
+  categoryNoteCounts: Record<string, number>;
+  setCategoryNoteCounts: (counts: Record<string, number>) => void;
 
   // Unsorted count badge
   unsortedCount: number;
   setUnsortedCount: (n: number) => void;
+  /** False until this book's first sidebar summary lands, so a 0 count is not taken as real. */
+  sidebarSummaryLoaded: boolean;
+  setSidebarSummaryLoaded: (loaded: boolean) => void;
   hideSidebarBadges: boolean;
   setHideSidebarBadges: (v: boolean) => void;
 
@@ -274,6 +248,29 @@ interface AppStore {
   removeCustomTheme: (id: string) => void;
 }
 
+type KanbanPreferenceFields = Pick<
+  AppStore, 'book' | 'kanbanSelectedCategories' | 'kanbanSelectedPriorities' | 'kanbanShowNoStatus' | 'kanbanColorBy'
+>;
+
+/** Applies `changes` over the current Kanban prefs, persists the whole set for the open book and
+ * returns the store patch. */
+function persistKanbanPrefs(state: KanbanPreferenceFields, changes: Partial<KanbanPrefs>) {
+  const prefs: KanbanPrefs = {
+    selectedCategories: state.kanbanSelectedCategories,
+    selectedPriorities: state.kanbanSelectedPriorities,
+    showNoStatus: state.kanbanShowNoStatus,
+    colorBy: state.kanbanColorBy,
+    ...changes,
+  };
+  writeKanbanPrefs(state.book, prefs);
+  return {
+    kanbanSelectedCategories: prefs.selectedCategories,
+    kanbanSelectedPriorities: prefs.selectedPriorities,
+    kanbanShowNoStatus: prefs.showNoStatus,
+    kanbanColorBy: prefs.colorBy,
+  };
+}
+
 // Runs before the first read so a user who hid the badges under the old key keeps that choice.
 migrateLegacyUnsortedBadgePreference(browserStorage());
 
@@ -318,17 +315,25 @@ export const useStore = create<AppStore>((set) => ({
   editingNoteId: null,
   editingMode: 'read',
   editorReturnView: null,
-  openEditor: (id, mode = 'edit') =>
+  openEditor: (id, mode = 'edit', options) =>
     set((state) => ({
       editingNoteId: id,
+      editorFocusBodyRequest: options?.focusBody
+        ? { noteId: id, token: nextEditorFocusBodyRequestToken++ }
+        : null,
       commentaryFocusId: null,
       editingMode: mode,
       editorReturnView: state.view === 'editor' ? state.editorReturnView : state.view,
       view: 'editor',
     })),
+  editorFocusBodyRequest: null,
+  // Only the request it was given is cleared: a newer request raised meanwhile stays pending.
+  consumeEditorFocusBodyRequest: (token) =>
+    set((state) => (state.editorFocusBodyRequest?.token === token ? { editorFocusBodyRequest: null } : {})),
   openCommentary: (noteId, commentaryId = null) =>
     set((state) => ({
       editingNoteId: noteId,
+      editorFocusBodyRequest: null,
       commentaryFocusId: commentaryId,
       editingMode: 'read',
       editorReturnView: state.view === 'editor' ? state.editorReturnView : state.view,
@@ -337,6 +342,7 @@ export const useStore = create<AppStore>((set) => ({
   closeEditor: () =>
     set((state) => ({
       editingNoteId: null,
+      editorFocusBodyRequest: null,
       commentaryFocusId: null,
       editingMode: 'read',
       editorReturnView: null,
@@ -354,9 +360,13 @@ export const useStore = create<AppStore>((set) => ({
 
   categories: [],
   setCategories: (categories) => set({ categories }),
+  categoryNoteCounts: {},
+  setCategoryNoteCounts: (categoryNoteCounts) => set({ categoryNoteCounts }),
 
   unsortedCount: 0,
   setUnsortedCount: (unsortedCount) => set({ unsortedCount }),
+  sidebarSummaryLoaded: false,
+  setSidebarSummaryLoaded: (sidebarSummaryLoaded) => set({ sidebarSummaryLoaded }),
   hideSidebarBadges: browserStorage()?.getItem(SIDEBAR_BADGES_HIDDEN_STORAGE_KEY) === 'true',
   setHideSidebarBadges: (hideSidebarBadges) => {
     browserStorage()?.setItem(SIDEBAR_BADGES_HIDDEN_STORAGE_KEY, String(hideSidebarBadges));
@@ -415,52 +425,17 @@ export const useStore = create<AppStore>((set) => ({
   setShowGraphPriorRelationships: (showGraphPriorRelationships) =>
     set({ showGraphPriorRelationships }),
   kanbanSelectedCategories: DEFAULT_KANBAN_PREFS.selectedCategories,
-  setKanbanSelectedCategories: (kanbanSelectedCategories) =>
-    set((state) => {
-      writeKanbanPrefs(state.book, {
-        selectedCategories: kanbanSelectedCategories,
-        selectedPriorities: state.kanbanSelectedPriorities,
-        showNoStatus: state.kanbanShowNoStatus,
-        colorBy: state.kanbanColorBy,
-      });
-      return { kanbanSelectedCategories };
-    }),
+  setKanbanSelectedCategories: (selectedCategories) =>
+    set((state) => persistKanbanPrefs(state, { selectedCategories })),
   kanbanSelectedPriorities: DEFAULT_KANBAN_PREFS.selectedPriorities,
-  setKanbanSelectedPriorities: (kanbanSelectedPriorities) =>
-    set((state) => {
-      const selectedPriorities = kanbanSelectedPriorities.length
-        ? kanbanSelectedPriorities
-        : DEFAULT_KANBAN_PRIORITIES;
-      writeKanbanPrefs(state.book, {
-        selectedCategories: state.kanbanSelectedCategories,
-        selectedPriorities,
-        showNoStatus: state.kanbanShowNoStatus,
-        colorBy: state.kanbanColorBy,
-      });
-      return { kanbanSelectedPriorities: selectedPriorities };
-    }),
+  setKanbanSelectedPriorities: (selectedPriorities) =>
+    set((state) => persistKanbanPrefs(state, {
+      selectedPriorities: selectedPriorities.length ? selectedPriorities : DEFAULT_KANBAN_PRIORITIES,
+    })),
   kanbanShowNoStatus: DEFAULT_KANBAN_PREFS.showNoStatus,
-  setKanbanShowNoStatus: (kanbanShowNoStatus) =>
-    set((state) => {
-      writeKanbanPrefs(state.book, {
-        selectedCategories: state.kanbanSelectedCategories,
-        selectedPriorities: state.kanbanSelectedPriorities,
-        showNoStatus: kanbanShowNoStatus,
-        colorBy: state.kanbanColorBy,
-      });
-      return { kanbanShowNoStatus };
-    }),
+  setKanbanShowNoStatus: (showNoStatus) => set((state) => persistKanbanPrefs(state, { showNoStatus })),
   kanbanColorBy: DEFAULT_KANBAN_PREFS.colorBy,
-  setKanbanColorBy: (kanbanColorBy) =>
-    set((state) => {
-      writeKanbanPrefs(state.book, {
-        selectedCategories: state.kanbanSelectedCategories,
-        selectedPriorities: state.kanbanSelectedPriorities,
-        showNoStatus: state.kanbanShowNoStatus,
-        colorBy: kanbanColorBy,
-      });
-      return { kanbanColorBy };
-    }),
+  setKanbanColorBy: (colorBy) => set((state) => persistKanbanPrefs(state, { colorBy })),
 
   pluginRenderLanguages: [],
   setPluginRenderLanguages: (pluginRenderLanguages) => set({ pluginRenderLanguages }),

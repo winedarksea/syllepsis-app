@@ -104,3 +104,8 @@
   background: var(--color-hover);
   color: var(--color-text);
 }
+
+.toast-action {
+  flex-shrink: 0;
+  align-self: center;
+}

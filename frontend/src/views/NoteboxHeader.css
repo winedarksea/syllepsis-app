@@ -1,100 +1,34 @@
+/* Notebox header: layout comes from PageHeader.css, buttons from .btn. Only the Notebox-specific
+   bits live here: the one-line scope/sort/filter controls and the bottom-sheet Filters dialog. */
+
 .notebox-header,
 .notebox-options-backdrop {
   --notebox-control-size: 48px;
 }
 
 .notebox-header {
-  display: flex;
   flex: 0 0 auto;
-  align-items: center;
-  gap: var(--sp-2);
-  min-block-size: 56px;
-  padding: var(--sp-1) var(--list-gutter);
-  border-bottom: 1px solid var(--color-border);
-  background: var(--color-surface);
 }
 
-/* Visuals come from .btn.btn--ghost.btn--icon; only the 48px hit size is local. */
-.notebox-options-trigger {
-  position: relative;
-  flex: 0 0 auto;
-  min-inline-size: var(--notebox-control-size);
-  min-block-size: var(--notebox-control-size);
-}
-
-.notebox-heading {
-  display: flex;
-  flex: 1;
-  min-inline-size: 0;
-  align-items: center;
-  gap: var(--sp-3);
-}
-
-.notebox-heading h2 {
-  color: var(--color-heading);
-  font-size: var(--font-size-xl);
-  font-weight: 700;
-  line-height: var(--line-height-tight);
-  overflow-wrap: anywhere;
-}
-
-.notebox-scope {
-  position: relative;
-  max-inline-size: 100%;
-  color: var(--color-text-secondary);
-}
-
-.notebox-scope select {
-  appearance: none;
-  display: block;
-  max-inline-size: 100%;
-  min-block-size: var(--notebox-control-size);
-  padding-inline: var(--sp-2) var(--sp-6);
-  border: 0;
-  border-radius: var(--radius-md);
-  background: transparent;
-  color: inherit;
-  color-scheme: var(--color-scheme);
-  font: inherit;
-  font-size: var(--font-size-sm);
-  text-overflow: ellipsis;
-  cursor: pointer;
-}
-
-.notebox-scope > .material-symbols-outlined {
-  position: absolute;
-  inset-inline-end: var(--sp-1);
-  inset-block-start: 50%;
-  transform: translateY(-50%);
-  pointer-events: none;
-}
-
-.notebox-options-trigger[aria-expanded='true'] {
-  color: var(--color-text);
-  background: var(--color-accent-subtle);
-}
-
-.notebox-filter-count {
-  position: absolute;
-  inset-block-start: var(--sp-1);
-  inset-inline-end: 0;
-  display: grid;
-  place-items: center;
-  min-inline-size: var(--sp-4);
-  min-block-size: var(--sp-4);
-  padding-inline: var(--sp-1);
-  border-radius: var(--sp-4);
-  background: var(--color-accent-subtle);
-  color: var(--color-text);
-  font-size: var(--font-size-xs);
-  line-height: 1;
-}
-
-@media (hover: hover) {
-  .notebox-scope select:hover {
-    color: var(--color-text);
-    background: var(--color-surface-raised);
+/* "New note" is the only first-row tool, so it stays beside the title on narrow shells instead of
+   taking a row of its own (PageHeader moves tools to their own row below 900px). */
+@media (max-width: 900px) {
+  .notebox-header .page-header-tools {
+    flex-basis: auto;
+    margin-top: 0;
+    margin-left: auto;
   }
+}
+
+.notebox-new-note,
+.notebox-scope-trigger,
+.notebox-filters-trigger {
+  white-space: nowrap;
+}
+
+.notebox-scope-count {
+  color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
 }
 
 /* Panel, backdrop and title come from Dialog.css; the sheet keeps its tighter rows. */
@@ -120,21 +54,6 @@
   font: inherit;
 }
 
-.notebox-options-date {
-  padding-block-start: var(--sp-3);
-  border-top: 1px solid var(--color-border);
-}
-
-.notebox-options-order {
-  min-inline-size: 0;
-  margin-block-start: var(--sp-2);
-  border: 0;
-}
-
-.notebox-options-order legend {
-  color: var(--color-text-secondary);
-}
-
 .notebox-options-choice {
   display: flex;
   align-items: center;
@@ -156,22 +75,6 @@
 }
 
 @media (max-width: 640px) {
-  .notebox-header {
-    padding: 0 max(0px, calc(var(--list-gutter) - var(--sp-2)));
-    gap: var(--sp-1);
-  }
-
-  .notebox-heading {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 0;
-    padding-block-start: var(--sp-2);
-  }
-
-  .notebox-scope select {
-    padding-inline-start: 0;
-  }
-
   /* A bottom sheet on phones: within thumb reach and clear of the gesture bar. */
   .dialog-backdrop.notebox-options-backdrop {
     align-items: flex-end;

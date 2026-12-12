@@ -1,7 +1,7 @@
 //! Static-site publish: page modes, privacy withholding, manifest cleanup, feed/sitemap.
 
 use super::*;
-use crate::app::commands::{create_note, update_note};
+use crate::app::commands::{create_note, update_note_with_prior};
 use crate::app::lifecycle::{
     set_category_private, set_note_exclude_from_publish, set_note_hidden, set_note_private,
 };
@@ -29,7 +29,7 @@ fn sorted_note(book: &Book, title: &str, body: &str, cats: &[&str]) -> String {
         cats.first().copied().unwrap_or("intro"),
     ));
     n.sorted = true;
-    update_note(book, n).unwrap().id
+    update_note_with_prior(book, n).unwrap().id
 }
 
 #[test]
@@ -141,7 +141,7 @@ fn per_chapter_puts_loose_notes_on_index_page() {
         crate::model::PriorKind::NewParagraph,
     ));
     n.sorted = true;
-    update_note(&book, n).unwrap();
+    update_note_with_prior(&book, n).unwrap();
 
     let out = dir.path().join("site");
     let report = publish_site(&book, &out, &|_, _| None).unwrap();

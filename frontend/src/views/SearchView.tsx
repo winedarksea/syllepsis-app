@@ -1,484 +1,232 @@
 // The search-centred web of results: a query box, collapsible filter panel, and ranked hits
-// fused from exact + BM25 + vector retrieval (RRF). Selecting a hit previews its related
-// notes and opens it in the editor.
-// Also supports cross-book search across all tracked books.
+// fused from exact + BM25 + vector retrieval (RRF). A click or Enter opens a hit in Read mode;
+// the related-notes carousel follows the highlighted hit. Also supports cross-book search.
+// The session (query, filters, results, window, scroll, opened hit) is held across an editor
+// visit, so Back returns to it as it was left (search/useHeldSearchSession.ts).
 
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { api } from '../lib/api';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useStore } from '../lib/store';
 import { PageHeader } from '../components/PageHeader';
-import type { SearchResults, CrossBookNote, ClassificationKind, ObjectType, SearchFilter, NoteVisibility } from '../types';
+import { EmptyState } from '../components/EmptyState';
 import { RelatedCarousel } from '../components/RelatedCarousel';
-import { CrossBookHitRow, SearchHitRow } from './SearchHitRow';
 import { DescribedErrorMessage } from '../components/DescribedErrorMessage';
-import { describeError, type DescribedError } from '../lib/describeError';
+import type { CrossBookNote, SearchResults } from '../types';
+import {
+  activeSearchFilterCount, DEFAULT_SEARCH_FILTERS, searchRequestKey, type SearchFilterState,
+} from './search/searchFilters';
+import { SearchFilterPanel } from './search/SearchFilterPanel';
+import { SearchFilterChips } from './search/SearchFilterChips';
+import { CrossBookHitList, SearchHitList } from './search/SearchResultsList';
+import { useSearchRequests } from './search/useSearchRequests';
+import { peekHeldSearchSession, useHeldSearchSession, type OpenedSearchHit } from './search/useHeldSearchSession';
+import { useSearchResultKeyboard } from './search/useSearchResultKeyboard';
+import { patchSavedNotesIntoSearchResults } from './search/patchSavedNotesIntoSearchHits';
 import './SearchView.css';
 
-const ALL_OBJECT_TYPES: ObjectType[] = [
-  'note', 'table', 'picture', 'drawing',
-];
+/** Rows rendered at first, and added each time the end of the window is reached. */
+export const SEARCH_RESULTS_WINDOW_SIZE = 15;
 
-const ALL_CLASSIFICATIONS: ClassificationKind[] = [
-  'note', 'qa', 'reference', 'quote', 'code', 'todo', 'idea',
-  'hypothesis', 'factual_claim', 'rule_or_requirement', 'principle', 'preference',
-  'procedure', 'context', 'analysis_or_interpretation', 'narrative',
-];
+export const OPENED_HIT_NO_LONGER_MATCHES_MESSAGE = 'That note no longer matches this search';
 
-const FRESHNESS_PRESETS: { label: string; days: number | null }[] = [
-  { label: 'Any time', days: null },
-  { label: 'Today', days: 1 },
-  { label: '7 days', days: 7 },
-  { label: '30 days', days: 30 },
-  { label: 'This year', days: 365 },
-];
-
-const LENGTH_PRESETS: { label: string; min: number | null; max: number | null }[] = [
-  { label: 'Any length', min: null, max: null },
-  { label: 'Short (< 200)', min: null, max: 200 },
-  { label: 'Medium (200–1000)', min: 200, max: 1000 },
-  { label: 'Long (> 1000)', min: 1000, max: null },
-];
-
-function activeFilterCount(
-  categories: string[],
-  freshnessIndex: number,
-  lengthIndex: number,
-  objectTypes: ObjectType[],
-  classifications: ClassificationKind[],
-  starredOnly: boolean,
-  allBooks: boolean,
-  visibility: NoteVisibility,
-): number {
-  return (
-    (categories.length > 0 ? 1 : 0) +
-    (freshnessIndex > 0 ? 1 : 0) +
-    (lengthIndex > 0 ? 1 : 0) +
-    (objectTypes.length > 0 ? 1 : 0) +
-    (classifications.length > 0 ? 1 : 0) +
-    (starredOnly ? 1 : 0) +
-    (allBooks ? 1 : 0) +
-    (visibility !== 'active' ? 1 : 0)
-  );
+/** Focus may move to a result only when the user is not already somewhere else (typing a query). */
+function focusIsInListOrNowhere(list: HTMLElement | null): boolean {
+  const active = document.activeElement;
+  return !active || active === document.body || (list?.contains(active) ?? false);
 }
-
-function buildFilter(
-  categories: string[],
-  freshnessIndex: number,
-  lengthIndex: number,
-  objectTypes: ObjectType[],
-  classifications: ClassificationKind[],
-  starredOnly: boolean,
-  visibility: NoteVisibility,
-): SearchFilter {
-  const preset = FRESHNESS_PRESETS[freshnessIndex];
-  const lenPreset = LENGTH_PRESETS[lengthIndex];
-  return {
-    visibility,
-    categories,
-    updated_after: preset.days
-      ? new Date(Date.now() - preset.days * 24 * 3600 * 1000).toISOString()
-      : null,
-    min_body_len: lenPreset.min,
-    max_body_len: lenPreset.max,
-    object_types: objectTypes,
-    classifications,
-    starred_only: starredOnly,
-  };
-}
-
-const WINDOW_SIZE = 15;
-// How long the full search may take before text-only hits are shown while it finishes.
-const LEXICAL_PREVIEW_DELAY_MS = 400;
 
 export function SearchView() {
   const { openEditor } = useStore();
+  const [heldAtMount] = useState(() => peekHeldSearchSession());
+  const held = heldAtMount?.state ?? null;
 
-  // Query
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useState(held?.query ?? '');
+  const [filters, setFilters] = useState<SearchFilterState>(held?.filters ?? DEFAULT_SEARCH_FILTERS);
+  const [filterPanelOpen, setFilterPanelOpen] = useState(held?.filterPanelOpen ?? false);
+  const [visibleCount, setVisibleCount] = useState(held?.visibleCount ?? SEARCH_RESULTS_WINDOW_SIZE);
+  const [notice, setNotice] = useState<string | null>(null);
+  const openedHitRef = useRef<OpenedSearchHit | null>(held?.openedHit ?? null);
+  const filterPanelId = useId();
+  const listRef = useRef<HTMLUListElement | null>(null);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Filter panel state
-  const [panelOpen, setPanelOpen] = useState(false);
-  const [allBooks, setAllBooks] = useState(false);
-  const [categories, setCategories] = useState<string[]>([]);
-  const [freshnessIndex, setFreshnessIndex] = useState(0);
-  const [lengthIndex, setLengthIndex] = useState(0);
-  const [objectTypes, setObjectTypes] = useState<ObjectType[]>([]);
-  const [classifications, setClassifications] = useState<ClassificationKind[]>([]);
-  const [starredOnly, setStarredOnly] = useState(false);
-  const [visibility, setVisibility] = useState<NoteVisibility>('active');
-  const [showAllFacets, setShowAllFacets] = useState(false);
+  // Notes saved in the editor show their new title at once; the snippet waits for revalidation.
+  const [restoredShown] = useState(() => (heldAtMount ? {
+    ...heldAtMount.state.shown,
+    results: patchSavedNotesIntoSearchResults(heldAtMount.state.shown.results, heldAtMount.savedNotes),
+  } : null));
+  const requests = useSearchRequests({
+    query, filters, restored: restoredShown, restoredFreshAsOf: heldAtMount?.marks ?? null,
+  });
+  const hits = useMemo(() => requests.results?.hits ?? [], [requests.results]);
+  const crossBookNotes = requests.crossBookResults ?? [];
+  const activeFilterCount = activeSearchFilterCount(filters);
 
-  // Results
-  const [results, setResults] = useState<SearchResults | null>(null);
-  const [crossBookResults, setCrossBookResults] = useState<CrossBookNote[] | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<DescribedError | null>(null);
-  const [preview, setPreview] = useState<string | null>(null);
+  const ensureVisibleCount = useCallback((count: number) => {
+    setVisibleCount((current) => Math.max(current, Math.ceil(count / SEARCH_RESULTS_WINDOW_SIZE) * SEARCH_RESULTS_WINDOW_SIZE));
+  }, []);
+  const revealMoreResults = useCallback(() => setVisibleCount((current) => current + SEARCH_RESULTS_WINDOW_SIZE), []);
 
-  // Windowing
-  const [visibleCount, setVisibleCount] = useState(WINDOW_SIZE);
-  const sentinelRef = useRef<HTMLLIElement | null>(null);
-  const observerRef = useRef<IntersectionObserver | null>(null);
+  const openHitAt = useCallback((index: number) => {
+    const hit = hits[index];
+    if (!hit) return;
+    openedHitRef.current = { noteId: hit.note_id, index };
+    openEditor(hit.note_id, 'read');
+  }, [hits, openEditor]);
 
-  const debounce = useRef<ReturnType<typeof setTimeout> | null>(null);
-  // Responses can arrive out of order; only the most recently issued request may update state.
-  const latestRequestIdRef = useRef(0);
+  const keyboard = useSearchResultKeyboard({
+    resultCount: hits.length,
+    visibleCount,
+    ensureVisibleCount,
+    listElementRef: listRef,
+    searchInputRef,
+    onOpenResult: openHitAt,
+    initialHighlightedIndex: held?.openedHit?.index ?? -1,
+  });
+  const { highlightResult, clearHighlight } = keyboard;
 
-  const numActive = activeFilterCount(categories, freshnessIndex, lengthIndex, objectTypes, classifications, starredOnly, allBooks, visibility);
+  // Back from the editor: focus returns to the hit that was opened (the scroll is restored
+  // separately, so focusing must not scroll).
+  useEffect(() => {
+    const opened = held?.openedHit;
+    if (opened) highlightResult(opened.index, { focus: true, preventScroll: true });
+    // Mount only: later highlights come from the user.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
-  const run = useCallback((
-    q: string,
-    cats: string[],
-    freshIdx: number,
-    lenIdx: number,
-    types: ObjectType[],
-    kinds: ClassificationKind[],
-    starred: boolean,
-    crossBook: boolean,
-    lifecycleVisibility: NoteVisibility,
-  ) => {
-    // Bumping the id also abandons any in-flight request, so its late response is ignored.
-    const requestId = ++latestRequestIdRef.current;
-    const isLatestRequest = () => requestId === latestRequestIdRef.current;
-    if (!q.trim()) {
-      setLoading(false);
-      setResults(null);
-      setCrossBookResults(null);
+  // A new query or filter starts a new result list: back to the first window, no highlight.
+  const requestKey = searchRequestKey(query, filters);
+  const requestKeyRef = useRef(requestKey);
+  useEffect(() => {
+    if (requestKeyRef.current === requestKey) return;
+    requestKeyRef.current = requestKey;
+    setVisibleCount(SEARCH_RESULTS_WINDOW_SIZE);
+    clearHighlight();
+    setNotice(null);
+    openedHitRef.current = null;
+  }, [requestKey, clearHighlight]);
+
+  // Reconciled after the revalidated results render, so the highlight sees the new list.
+  const [revalidatedResults, setRevalidatedResults] = useState<SearchResults | null>(null);
+  const onRevalidated = useCallback((fresh: SearchResults | CrossBookNote[]) => {
+    if (!Array.isArray(fresh)) setRevalidatedResults(fresh);
+  }, []);
+  useEffect(() => {
+    if (!revalidatedResults) return;
+    setRevalidatedResults(null);
+    const opened = openedHitRef.current;
+    if (!opened) return;
+    const freshIndex = revalidatedResults.hits.findIndex((hit) => hit.note_id === opened.noteId);
+    const focus = focusIsInListOrNowhere(listRef.current);
+    if (freshIndex >= 0) {
+      openedHitRef.current = { noteId: opened.noteId, index: freshIndex };
+      highlightResult(freshIndex, { focus, preventScroll: true });
       return;
     }
-    setLoading(true);
-    setError(null);
-    setVisibleCount(WINDOW_SIZE);
-    if (crossBook) {
-      api.searchAcrossBooks(q)
-        .then((r) => { if (isLatestRequest()) { setCrossBookResults(r); setResults(null); } })
-        .catch((e) => { if (isLatestRequest()) setError(describeError(e)); })
-        .finally(() => { if (isLatestRequest()) setLoading(false); });
-    } else {
-      const filter = buildFilter(cats, freshIdx, lenIdx, types, kinds, starred, lifecycleVisibility);
-      let fullResultsArrived = false;
-      // A slow full search usually means the embedder is loading: show text matches meanwhile.
-      const lexicalTimer = setTimeout(() => {
-        api.search(q, filter, { lexicalOnly: true })
-          .then((r) => {
-            if (isLatestRequest() && !fullResultsArrived) { setResults(r); setCrossBookResults(null); }
-          })
-          .catch(() => undefined); // The full search reports its own error.
-      }, LEXICAL_PREVIEW_DELAY_MS);
-      api.search(q, filter)
-        .then((r) => {
-          fullResultsArrived = true;
-          if (isLatestRequest()) { setResults(r); setCrossBookResults(null); setError(null); }
-        })
-        .catch((e) => { if (isLatestRequest()) setError(describeError(e)); })
-        .finally(() => {
-          fullResultsArrived = true;
-          clearTimeout(lexicalTimer);
-          if (isLatestRequest()) setLoading(false);
-        });
-    }
-  }, []);
+    openedHitRef.current = null;
+    setNotice(OPENED_HIT_NO_LONGER_MATCHES_MESSAGE);
+    if (revalidatedResults.hits.length > 0) highlightResult(opened.index, { focus });
+  }, [revalidatedResults, highlightResult]);
 
-  // Debounced search on any filter/query change
-  useEffect(() => {
-    if (debounce.current) clearTimeout(debounce.current);
-    debounce.current = setTimeout(
-      () => run(query, categories, freshnessIndex, lengthIndex, objectTypes, classifications, starredOnly, allBooks, visibility),
-      300,
-    );
-    return () => { if (debounce.current) clearTimeout(debounce.current); };
-  }, [query, categories, freshnessIndex, lengthIndex, objectTypes, classifications, starredOnly, allBooks, visibility, run]);
-
-  // IntersectionObserver for windowed reveal — shared between current-book hits and cross-book
-  // results since only one of the two is ever populated at a time (mutually exclusive on `allBooks`).
-  useEffect(() => {
-    if (observerRef.current) observerRef.current.disconnect();
-    const total = allBooks ? (crossBookResults?.length ?? 0) : (results?.hits.length ?? 0);
-    if (visibleCount >= total) return;
-    observerRef.current = new IntersectionObserver(
-      (entries) => {
-        if (entries[0].isIntersecting) {
-          setVisibleCount((c) => Math.min(c + WINDOW_SIZE, total));
-        }
+  const attachScrollElement = useHeldSearchSession({
+    heldAtMount,
+    readSnapshot: () => ({
+      query, filters, filterPanelOpen, visibleCount, openedHit: openedHitRef.current,
+      shown: {
+        results: requests.results, crossBookResults: requests.crossBookResults,
+        resultsRequestKey: requests.resultsRequestKey,
       },
-      { threshold: 0.1 },
-    );
-    if (sentinelRef.current) observerRef.current.observe(sentinelRef.current);
-    return () => observerRef.current?.disconnect();
-  }, [results, crossBookResults, visibleCount, allBooks]);
+    }),
+    ready: requests.error === null,
+    resultsFreshAsOf: requests.resultsFreshAsOf,
+    requestKey,
+    revalidateSilently: requests.revalidateSilently,
+    onRevalidated,
+  });
 
-  const toggleCategory = useCallback((cat: string) => {
-    setCategories((prev) =>
-      prev.includes(cat) ? prev.filter((c) => c !== cat) : [...prev, cat],
-    );
-  }, []);
-
-  const toggleObjectType = useCallback((type: ObjectType) => {
-    setObjectTypes((prev) =>
-      prev.includes(type) ? prev.filter((t) => t !== type) : [...prev, type],
-    );
-  }, []);
-
-  const toggleClassification = useCallback((classification: ClassificationKind) => {
-    setClassifications((prev) =>
-      prev.includes(classification) ? prev.filter((c) => c !== classification) : [...prev, classification],
-    );
-  }, []);
-
-  const clearAll = useCallback(() => {
-    setCategories([]);
-    setFreshnessIndex(0);
-    setLengthIndex(0);
-    setObjectTypes([]);
-    setClassifications([]);
-    setStarredOnly(false);
-    setVisibility('active');
-    setAllBooks(false);
-  }, []);
-
-  const visibleFacets = results?.facets ?? [];
-  const FACET_THRESHOLD = 8;
-  const displayedFacets = showAllFacets ? visibleFacets : visibleFacets.slice(0, FACET_THRESHOLD);
-
-  const hits = results?.hits ?? [];
-  const shownHits = hits.slice(0, visibleCount);
-  const crossBookHits = crossBookResults ?? [];
-  const shownCrossBookHits = crossBookHits.slice(0, visibleCount);
+  const clearFilters = useCallback(() => setFilters(DEFAULT_SEARCH_FILTERS), []);
+  const trimmedQuery = query.trim();
+  const highlightedHit = keyboard.highlightedIndex >= 0 ? hits[keyboard.highlightedIndex] : undefined;
+  const clearFiltersAction = activeFilterCount > 0
+    ? { label: 'Clear filters', onClick: clearFilters, primary: false }
+    : undefined;
+  const showResultsSettled = !requests.loading && trimmedQuery !== '';
 
   return (
     <div className="search-root">
-      {/* ── Header ── */}
       <PageHeader>
+        {/* `.search-input` is the Cmd/Ctrl+K focus target (Workspace). */}
         <input
+          ref={searchInputRef}
           className="search-input"
           value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder={allBooks ? 'Search across all tracked books…' : 'Search your book — exact, keyword, and meaning…'}
-          autoFocus
+          onChange={(event) => setQuery(event.target.value)}
+          onKeyDown={keyboard.onSearchInputKeyDown}
+          placeholder={filters.allBooks ? 'Search across all tracked books…' : 'Search your book — exact, keyword, and meaning…'}
+          aria-label="Search"
+          autoFocus={!held?.openedHit}
         />
         <button
-          className={`btn btn--sm sv-filter-toggle ${panelOpen ? 'btn--primary' : ''}`}
-          onClick={() => setPanelOpen((v) => !v)}
+          type="button"
+          className={`btn btn--sm sv-filter-toggle ${filterPanelOpen ? 'btn--primary' : ''}`}
+          onClick={() => setFilterPanelOpen((open) => !open)}
+          aria-expanded={filterPanelOpen}
+          aria-controls={filterPanelId}
           title="Toggle search filters"
         >
-          Filters{numActive > 0 ? ` (${numActive})` : ''}
+          Filters{activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}
         </button>
       </PageHeader>
 
-      {/* ── Collapsible filter panel ── */}
-      {panelOpen && (
-        <div className="sv-filter-panel">
-          <div className="sv-filter-row">
-            <label className="sv-filter-label">Visibility</label>
-            <select
-              className="sv-filter-select"
-              value={visibility}
-              onChange={(e) => setVisibility(e.target.value as NoteVisibility)}
-              disabled={allBooks}
-            >
-              <option value="active">Active</option>
-              <option value="archived">Archived</option>
-              <option value="trash">Trash</option>
-            </select>
-          </div>
-
-          <div className="sv-filter-row">
-            <label className="sv-filter-label">Updated</label>
-            <select
-              className="sv-filter-select"
-              value={freshnessIndex}
-              onChange={(e) => setFreshnessIndex(Number(e.target.value))}
-            >
-              {FRESHNESS_PRESETS.map((p, i) => (
-                <option key={p.label} value={i}>{p.label}</option>
-              ))}
-            </select>
-          </div>
-
-          <div className="sv-filter-row">
-            <label className="sv-filter-label">Length</label>
-            <select
-              className="sv-filter-select"
-              value={lengthIndex}
-              onChange={(e) => setLengthIndex(Number(e.target.value))}
-            >
-              {LENGTH_PRESETS.map((p, i) => (
-                <option key={p.label} value={i}>{p.label}</option>
-              ))}
-            </select>
-          </div>
-
-          <div className="sv-filter-row sv-filter-row--top">
-            <label className="sv-filter-label">Storage</label>
-            <div className="sv-filter-checkgroup">
-              {ALL_OBJECT_TYPES.map((t) => (
-                <label key={t} className="sv-filter-check">
-                  <input
-                    type="checkbox"
-                    checked={objectTypes.includes(t)}
-                    onChange={() => toggleObjectType(t)}
-                  />
-                  {t}
-                </label>
-              ))}
-            </div>
-          </div>
-
-          <div className="sv-filter-row sv-filter-row--top">
-            <label className="sv-filter-label">Classification</label>
-            <div className="sv-filter-checkgroup">
-              {ALL_CLASSIFICATIONS.map((classification) => (
-                <label key={classification} className="sv-filter-check">
-                  <input
-                    type="checkbox"
-                    checked={classifications.includes(classification)}
-                    onChange={() => toggleClassification(classification)}
-                  />
-                  {classification.replace(/_/g, ' ')}
-                </label>
-              ))}
-            </div>
-          </div>
-
-          <div className="sv-filter-row">
-            <label className="sv-filter-check sv-filter-label">
-              <input
-                type="checkbox"
-                checked={starredOnly}
-                onChange={(e) => setStarredOnly(e.target.checked)}
-              />
-              Starred only
-            </label>
-          </div>
-
-          <div className="sv-filter-row">
-            <label className="sv-filter-check sv-filter-label">
-              <input
-                type="checkbox"
-                checked={allBooks}
-                onChange={(e) => setAllBooks(e.target.checked)}
-              />
-              Search all books
-            </label>
-          </div>
-
-          {/* Category facets inside the panel */}
-          {!allBooks && visibleFacets.length > 0 && (
-            <div className="sv-filter-row sv-filter-row--top">
-              <label className="sv-filter-label">Categories</label>
-              <div className="sv-facets-inline">
-                {displayedFacets.map((f) => (
-                  <button
-                    key={f.category}
-                    className={`sv-facet ${categories.includes(f.category) ? 'active' : ''}`}
-                    onClick={() => toggleCategory(f.category)}
-                  >
-                    #{f.category} <span className="sv-facet-count">{f.count}</span>
-                  </button>
-                ))}
-                {visibleFacets.length > FACET_THRESHOLD && (
-                  <button className="sv-facets-more" onClick={() => setShowAllFacets((v) => !v)}>
-                    {showAllFacets ? 'Show less' : `+${visibleFacets.length - FACET_THRESHOLD} more`}
-                  </button>
-                )}
-              </div>
-            </div>
-          )}
-
-          {numActive > 0 && (
-            <div className="sv-filter-row sv-filter-actions">
-              <button className="btn btn--ghost btn--sm sv-filter-clear" onClick={clearAll}>Clear all filters</button>
-            </div>
-          )}
-        </div>
+      {filterPanelOpen && (
+        <SearchFilterPanel
+          id={filterPanelId}
+          filters={filters}
+          onChange={setFilters}
+          facets={requests.results?.facets ?? []}
+          activeFilterCount={activeFilterCount}
+          onClearAll={clearFilters}
+        />
       )}
+      {!filterPanelOpen && <SearchFilterChips filters={filters} onChange={setFilters} />}
 
-      {/* ── Active filter chips ── */}
-      {numActive > 0 && !panelOpen && (
-        <div className="sv-active-chips">
-          {categories.map((c) => (
-            <button key={c} className="sv-chip" onClick={() => toggleCategory(c)}>
-              #{c} ×
-            </button>
-          ))}
-          {freshnessIndex > 0 && (
-            <button className="sv-chip" onClick={() => setFreshnessIndex(0)}>
-              {FRESHNESS_PRESETS[freshnessIndex].label} ×
-            </button>
-          )}
-          {lengthIndex > 0 && (
-            <button className="sv-chip" onClick={() => setLengthIndex(0)}>
-              {LENGTH_PRESETS[lengthIndex].label} ×
-            </button>
-          )}
-          {objectTypes.map((t) => (
-            <button key={t} className="sv-chip" onClick={() => toggleObjectType(t)}>
-              {t} ×
-            </button>
-          ))}
-          {classifications.map((classification) => (
-            <button key={classification} className="sv-chip" onClick={() => toggleClassification(classification)}>
-              {classification.replace(/_/g, ' ')} ×
-            </button>
-          ))}
-          {starredOnly && (
-            <button className="sv-chip" onClick={() => setStarredOnly(false)}>★ starred ×</button>
-          )}
-          {allBooks && (
-            <button className="sv-chip" onClick={() => setAllBooks(false)}>all books ×</button>
-          )}
-        </div>
-      )}
-
-      <div className="sv-body">
-        {error && <DescribedErrorMessage className="sv-state search-error" error={error} />}
-        {!query.trim() && (
-          <div className="sv-state search-hint">
-            {allBooks
-              ? 'Search all your tracked books to find notes and create cross-book links.'
+      <div className="sv-body" ref={attachScrollElement}>
+        <div className="sv-notice" role="status">{notice}</div>
+        {requests.error && <DescribedErrorMessage className="sv-state search-error" error={requests.error} />}
+        {!trimmedQuery && (
+          <EmptyState
+            title={filters.allBooks ? 'Search all books' : 'Search your book'}
+            description={filters.allBooks
+              ? 'Find notes in your tracked books and copy a cross-book link.'
               : 'Type to search across every note.'}
-          </div>
+          />
         )}
-        {loading && <div className="sv-state">Searching…</div>}
+        {requests.loading && <div className="sv-state" role="status">Searching…</div>}
 
-        {/* Current-book results */}
-        {!allBooks && results && hits.length === 0 && query.trim() && !loading && (
-          <div className="sv-state">No matches.</div>
+        {!filters.allBooks && requests.results && hits.length === 0 && showResultsSettled && (
+          <EmptyState title={`No notes match “${trimmedQuery}”`} action={clearFiltersAction} />
         )}
-        {!allBooks && hits.length > 0 && (
-          <ul className="sv-results">
-            {shownHits.map((hit) => (
-              <SearchHitRow
-                key={hit.note_id}
-                hit={hit}
-                selected={preview === hit.note_id}
-                onSelect={setPreview}
-                onOpen={openEditor}
-              />
-            ))}
-            {/* Intersection sentinel for windowed reveal */}
-            {visibleCount < hits.length && (
-              <li ref={sentinelRef} className="sv-sentinel" aria-hidden="true" />
-            )}
-          </ul>
+        {!filters.allBooks && hits.length > 0 && (
+          <SearchHitList
+            hits={hits}
+            visibleCount={visibleCount}
+            onRevealMore={revealMoreResults}
+            highlightedIndex={keyboard.highlightedIndex}
+            listRef={listRef}
+            onOpen={openHitAt}
+            onKeyDown={keyboard.onResultKeyDown}
+            onFocus={keyboard.onResultFocus}
+          />
         )}
 
-        {/* Cross-book results */}
-        {allBooks && crossBookResults !== null && crossBookResults.length === 0 && query.trim() && !loading && (
-          <div className="sv-state">No matches in other books.</div>
+        {filters.allBooks && requests.crossBookResults !== null && crossBookNotes.length === 0 && showResultsSettled && (
+          <EmptyState title={`No notes in other books match “${trimmedQuery}”`} action={clearFiltersAction} />
         )}
-        {allBooks && crossBookResults && crossBookResults.length > 0 && (
-          <ul className="sv-results">
-            {shownCrossBookHits.map((hit) => <CrossBookHitRow key={`${hit.book_path}/${hit.note_id}`} hit={hit} />)}
-            {/* Intersection sentinel for windowed reveal */}
-            {visibleCount < crossBookHits.length && (
-              <li ref={sentinelRef} className="sv-sentinel" aria-hidden="true" />
-            )}
-          </ul>
+        {filters.allBooks && crossBookNotes.length > 0 && (
+          <CrossBookHitList notes={crossBookNotes} visibleCount={visibleCount} onRevealMore={revealMoreResults} />
         )}
       </div>
 
-      {!allBooks && preview && <RelatedCarousel noteId={preview} />}
+      {!filters.allBooks && highlightedHit && <RelatedCarousel noteId={highlightedHit.note_id} />}
     </div>
   );
 }

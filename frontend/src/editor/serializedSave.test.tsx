@@ -80,3 +80,92 @@ describe('createSerializedSaver', () => {
     expect(harness.persistLatestContent).toHaveBeenCalledTimes(2);
   });
 });
+
+describe('createSerializedSaver runExclusive', () => {
+  it('waits for the running persist before starting the work', async () => {
+    const harness = saverHarness();
+    const runningSave = harness.saver.save();
+    const work = vi.fn(async () => 'placed');
+    const exclusive = harness.saver.runExclusive(work);
+    await flushMicrotasks();
+    expect(work).not.toHaveBeenCalled();
+
+    harness.pendingPersists[0].resolve(true);
+    await runningSave;
+    await expect(exclusive).resolves.toBe('placed');
+    expect(work).toHaveBeenCalledTimes(1);
+  });
+
+  it('holds saves requested during the work and runs one trailing save after release', async () => {
+    const harness = saverHarness();
+    const workDone = deferred<void>();
+    let persistsDuringWork = -1;
+    const exclusive = harness.saver.runExclusive(async () => {
+      const first = harness.saver.save();
+      const second = harness.saver.save();
+      expect(first).toBe(second);
+      await workDone.promise;
+      persistsDuringWork = harness.persistLatestContent.mock.calls.length;
+      // Wrapped: returning the promise itself would make the work wait for the held save.
+      return { trailingSave: first };
+    });
+    await flushMicrotasks();
+    workDone.resolve();
+    const { trailingSave } = await exclusive;
+    expect(persistsDuringWork).toBe(0);
+    await flushMicrotasks();
+    expect(harness.persistLatestContent).toHaveBeenCalledTimes(1);
+
+    harness.pendingPersists[0].resolve(true);
+    await expect(trailingSave).resolves.toBe(true);
+  });
+
+  it('keeps a trailing save queued before the hold until the work has run', async () => {
+    const harness = saverHarness();
+    void harness.saver.save();
+    const trailingSave = harness.saver.save();
+    const order: string[] = [];
+    harness.persistLatestContent.mockImplementation(() => {
+      order.push('persist');
+      const pending = deferred<boolean>();
+      harness.pendingPersists.push(pending);
+      return pending.promise;
+    });
+    const exclusive = harness.saver.runExclusive(async () => { order.push('work'); });
+
+    harness.pendingPersists[0].resolve(true);
+    await exclusive;
+    await flushMicrotasks();
+    expect(order).toEqual(['work', 'persist']);
+    harness.pendingPersists[1].resolve(true);
+    await expect(trailingSave).resolves.toBe(true);
+  });
+
+  it('releases the queue when the work throws', async () => {
+    const harness = saverHarness();
+    let heldSave: Promise<boolean> | null = null;
+    const exclusive = harness.saver.runExclusive(async () => {
+      heldSave = harness.saver.save();
+      throw new Error('refused');
+    });
+    await expect(exclusive).rejects.toThrow('refused');
+    await flushMicrotasks();
+    expect(harness.persistLatestContent).toHaveBeenCalledTimes(1);
+    harness.pendingPersists[0].resolve(true);
+    await expect(heldSave!).resolves.toBe(true);
+  });
+
+  it('runs exclusive work one at a time', async () => {
+    const harness = saverHarness();
+    const firstWorkDone = deferred<void>();
+    const secondWork = vi.fn(async () => {});
+    const first = harness.saver.runExclusive(() => firstWorkDone.promise);
+    const second = harness.saver.runExclusive(secondWork);
+    await flushMicrotasks();
+    expect(secondWork).not.toHaveBeenCalled();
+    firstWorkDone.resolve();
+    await first;
+    await second;
+    expect(secondWork).toHaveBeenCalledTimes(1);
+  });
+});

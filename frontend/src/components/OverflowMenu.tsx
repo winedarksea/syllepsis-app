@@ -1,7 +1,8 @@
 // "More actions" button plus its menu, following the WAI-ARIA menu-button pattern: opening focuses
 // the first enabled item, arrows / Home / End move between items, Escape closes and returns focus
 // to the trigger, and a click or focus move outside closes it. Used by the editor header and by
-// page headers that collapse their actions on narrow screens.
+// page headers that collapse their actions on narrow screens. Radio items (menuitemradio) and
+// labelled groups let a menu hold a single choice, e.g. the list sort control.
 
 import { useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { Icon } from './Icon';
@@ -31,10 +32,35 @@ export interface OverflowMenuSeparator {
   key: string;
 }
 
+/** One choice of a set (role="menuitemradio"); the checked one shows a check mark. */
+export interface OverflowMenuRadioItem {
+  type: 'radio';
+  key: string;
+  label: string;
+  checked: boolean;
+  onSelect: () => void;
+  disabled?: boolean;
+  title?: string;
+}
+
+export type OverflowMenuGroupMember = OverflowMenuItem | OverflowMenuRadioItem | OverflowMenuSeparator;
+
+/** Items under a visible heading that also names them for assistive tech (role="group"). Groups do not nest. */
+export interface OverflowMenuGroup {
+  type: 'group';
+  key: string;
+  label: string;
+  items: OverflowMenuGroupMember[];
+}
+
+/** Plain actions: what hosts that may also render the entries as inline buttons (PageHeader) accept. */
 export type OverflowMenuEntry = OverflowMenuItem | OverflowMenuSeparator;
 
+/** Everything a menu can hold, including single-choice radio items and groups. */
+export type OverflowMenuAnyEntry = OverflowMenuGroupMember | OverflowMenuGroup;
+
 export interface OverflowMenuProps {
-  items: OverflowMenuEntry[];
+  items: OverflowMenuAnyEntry[];
   /** Accessible name of the trigger button. */
   triggerAriaLabel: string;
   triggerTitle?: string;
@@ -54,6 +80,7 @@ export interface OverflowMenuProps {
 }
 
 const MENU_ITEM_ICON_SIZE = 18;
+const FOCUSABLE_MENU_ITEM_SELECTOR = '[role="menuitem"]:not(:disabled), [role="menuitemradio"]:not(:disabled)';
 const DEFAULT_TRIGGER_ICON_SIZE = 20;
 
 export function OverflowMenu({
@@ -75,10 +102,16 @@ export function OverflowMenu({
   const localTriggerRef = useRef<HTMLButtonElement>(null);
   const trigger = triggerRef ?? localTriggerRef;
 
+  // Focus moves only when the menu opens. Kept apart from the listener effect below, whose deps
+  // (an inline registerDismissal) can change on every render and must not pull focus back.
+  useEffect(() => {
+    if (!open) return;
+    rootRef.current?.querySelector<HTMLButtonElement>(FOCUSABLE_MENU_ITEM_SELECTOR)?.focus({ preventScroll: true });
+  }, [open]);
+
   useEffect(() => {
     if (!open) return;
     const root = rootRef.current;
-    root?.querySelector<HTMLButtonElement>('[role="menuitem"]:not(:disabled)')?.focus({ preventScroll: true });
 
     function closeOnOutsidePointer(event: PointerEvent) {
       if (event.target instanceof Node && !root?.contains(event.target)) setOpen(false);
@@ -107,14 +140,14 @@ export function OverflowMenu({
     };
   }, [open, trigger, registerDismissal]);
 
-  function selectItem(item: OverflowMenuItem) {
+  function selectItem(item: OverflowMenuItem | OverflowMenuRadioItem) {
     setOpen(false);
     trigger.current?.focus({ preventScroll: true });
     item.onSelect();
   }
 
   function moveFocusWithKeys(event: ReactKeyboardEvent<HTMLDivElement>) {
-    const enabledItems = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not(:disabled)'));
+    const enabledItems = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>(FOCUSABLE_MENU_ITEM_SELECTOR));
     if (enabledItems.length === 0) return;
     const index = enabledItems.findIndex((item) => item === document.activeElement);
     let next: number;
@@ -125,6 +158,49 @@ export function OverflowMenu({
     else return;
     event.preventDefault();
     enabledItems[next].focus();
+  }
+
+  function renderGroupMember(entry: OverflowMenuGroupMember) {
+    if (entry.type === 'separator') return <div key={entry.key} className="overflow-menu-separator" role="separator" />;
+    if (entry.type === 'radio') {
+      return (
+        <button
+          key={entry.key}
+          type="button"
+          role="menuitemradio"
+          aria-checked={entry.checked}
+          tabIndex={-1}
+          className={`overflow-menu-item overflow-menu-item--radio${entry.checked ? ' is-checked' : ''}`}
+          onClick={() => selectItem(entry)}
+          disabled={entry.disabled}
+          title={entry.title}
+        >
+          {/* The check is decorative (aria-checked carries the state); the icon-sized slot keeps labels aligned. */}
+          <span className="overflow-menu-item-check" aria-hidden="true" style={{ width: MENU_ITEM_ICON_SIZE }}>
+            {entry.checked && <Icon name="check" size={MENU_ITEM_ICON_SIZE} />}
+          </span>
+          <span className="overflow-menu-item-label">{entry.label}</span>
+        </button>
+      );
+    }
+    return (
+      <button
+        key={entry.key}
+        type="button"
+        role="menuitem"
+        tabIndex={-1}
+        className={`overflow-menu-item${entry.danger ? ' is-danger' : ''}`}
+        onClick={() => selectItem(entry)}
+        disabled={entry.disabled}
+        title={entry.title}
+        aria-controls={entry.ariaControls}
+        aria-expanded={entry.ariaExpanded}
+      >
+        {entry.icon && <Icon name={entry.icon} size={MENU_ITEM_ICON_SIZE} />}
+        <span className="overflow-menu-item-label">{entry.label}</span>
+        {entry.trailing}
+      </button>
+    );
   }
 
   return (
@@ -153,26 +229,14 @@ export function OverflowMenu({
             if (!rootRef.current?.contains(event.relatedTarget)) setOpen(false);
           }}
         >
-          {items.map((entry) => entry.type === 'separator'
-            ? <div key={entry.key} className="overflow-menu-separator" role="separator" />
-            : (
-              <button
-                key={entry.key}
-                type="button"
-                role="menuitem"
-                tabIndex={-1}
-                className={`overflow-menu-item${entry.danger ? ' is-danger' : ''}`}
-                onClick={() => selectItem(entry)}
-                disabled={entry.disabled}
-                title={entry.title}
-                aria-controls={entry.ariaControls}
-                aria-expanded={entry.ariaExpanded}
-              >
-                {entry.icon && <Icon name={entry.icon} size={MENU_ITEM_ICON_SIZE} />}
-                <span className="overflow-menu-item-label">{entry.label}</span>
-                {entry.trailing}
-              </button>
-            ))}
+          {items.map((entry) => entry.type === 'group'
+            ? (
+              <div key={entry.key} role="group" aria-labelledby={`${menuId}-${entry.key}`} className="overflow-menu-group">
+                <div id={`${menuId}-${entry.key}`} className="overflow-menu-group-label">{entry.label}</div>
+                {entry.items.map(renderGroupMember)}
+              </div>
+            )
+            : renderGroupMember(entry))}
         </div>
       )}
     </div>

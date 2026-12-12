@@ -11,7 +11,7 @@ fn create_edit_and_render_a_book() {
     a.body = "Opening line. #intro".into();
     a.prior = Some(PriorEdge::starts_category("intro"));
     a.sorted = true;
-    let a = update_note(&book, a).unwrap();
+    let a = update_note_with_prior(&book, a).unwrap();
     // Inline #intro folded into categories.
     assert!(a.categories.contains(&"intro".to_string()));
 
@@ -29,7 +29,7 @@ fn editing_a_note_declares_its_inline_categories() {
 
     let mut note = create_note(&book, ObjectType::Note, "first", None).unwrap();
     note.body = "An idea worth keeping. #research".into();
-    update_note(&book, note).unwrap();
+    update_note_with_prior(&book, note).unwrap();
 
     // The inline #research tag should now be a declared category visible in the sidebar.
     let declared: Vec<String> = all_categories(&book)
@@ -75,12 +75,12 @@ fn book_stats_computes_new_overview_counters() {
     core_note.body = "one two three four five".to_string();
     core_note.metadata.classification.priority = Priority::Core;
     core_note.metadata.authorship.ai_generated = true;
-    update_note(&book, core_note).unwrap();
+    update_note_with_prior(&book, core_note).unwrap();
 
     // Categorized note.
     let mut categorized = create_note(&book, ObjectType::Note, "categorized", None).unwrap();
     categorized.categories = vec!["science".into()];
-    update_note(&book, categorized).unwrap();
+    update_note_with_prior(&book, categorized).unwrap();
 
     // Overdue, not-done task.
     let mut overdue = create_note(&book, ObjectType::Note, "overdue", None).unwrap();
@@ -88,7 +88,7 @@ fn book_stats_computes_new_overview_counters() {
         date: NaiveDate::from_ymd_opt(2020, 1, 1),
         ..Default::default()
     });
-    update_note(&book, overdue).unwrap();
+    update_note_with_prior(&book, overdue).unwrap();
 
     // Trashed note: soft-deleted and pending purge, not merely scheduled to self-destruct.
     let trashed = create_note(&book, ObjectType::Note, "trashed", None).unwrap();
@@ -116,12 +116,12 @@ fn list_notes_with_hidden_visibility_returns_only_hidden_notes() {
     // Hidden (private) note, still active (not pending deletion).
     let mut hidden = create_note(&book, ObjectType::Note, "hidden", None).unwrap();
     hidden.metadata.lifecycle.hidden = true;
-    let hidden = update_note(&book, hidden).unwrap();
+    let hidden = update_note_with_prior(&book, hidden).unwrap();
 
     // Hidden note that is also pending deletion: excluded from the Hidden view.
     let mut hidden_trashed = create_note(&book, ObjectType::Note, "hidden_trashed", None).unwrap();
     hidden_trashed.metadata.lifecycle.hidden = true;
-    let hidden_trashed = update_note(&book, hidden_trashed).unwrap();
+    let hidden_trashed = update_note_with_prior(&book, hidden_trashed).unwrap();
     crate::app::lifecycle::request_deletion(&book, &hidden_trashed.id).unwrap();
 
     let listed = list_notes_with_visibility(&book, NoteVisibility::Hidden).unwrap();
@@ -139,7 +139,7 @@ fn auto_declaring_categories_preserves_existing_customizations() {
 
     let mut note = create_note(&book, ObjectType::Note, "first", None).unwrap();
     note.body = "More. #research".into();
-    update_note(&book, note).unwrap();
+    update_note_with_prior(&book, note).unwrap();
 
     let stored = book.store.read_category("research").unwrap();
     assert_eq!(stored.long_name, "Deep Research");
@@ -151,11 +151,11 @@ fn removing_the_last_inline_reference_prunes_default_category() {
     let (_dir, book) = book();
     let mut note = create_note(&book, ObjectType::Note, "first", None).unwrap();
     note.body = "Draft #ca".into();
-    let mut note = update_note(&book, note).unwrap();
+    let mut note = update_note_with_prior(&book, note).unwrap();
     assert!(book.store.read_category("ca").is_ok());
 
     note.body = "Draft".into();
-    let note = update_note(&book, note).unwrap();
+    let note = update_note_with_prior(&book, note).unwrap();
 
     assert!(!note.categories.contains(&"ca".to_string()));
     assert!(book.store.read_category("ca").is_err());
@@ -204,7 +204,7 @@ fn cleanup_preserves_custom_empty_categories() {
 
     let mut note = create_note(&book, ObjectType::Note, "first", None).unwrap();
     note.body = "Trigger cleanup".into();
-    update_note(&book, note).unwrap();
+    update_note_with_prior(&book, note).unwrap();
 
     for name in [
         "custom_name",
@@ -224,7 +224,7 @@ fn delete_category_rejects_note_and_structure_references() {
     create_category(&book, Category::new("used")).unwrap();
     let mut tagged = create_note(&book, ObjectType::Note, "tagged", None).unwrap();
     tagged.categories = vec!["used".into()];
-    update_note(&book, tagged).unwrap();
+    update_note_with_prior(&book, tagged).unwrap();
 
     assert!(matches!(
         delete_category(&book, "used").unwrap_err(),
@@ -234,7 +234,7 @@ fn delete_category_rejects_note_and_structure_references() {
     create_category(&book, Category::new("chapter")).unwrap();
     let mut sorted = create_note(&book, ObjectType::Note, "sorted", None).unwrap();
     sorted.prior = Some(PriorEdge::starts_category("chapter"));
-    update_note(&book, sorted).unwrap();
+    update_note_with_prior(&book, sorted).unwrap();
 
     assert!(matches!(
         delete_category(&book, "chapter").unwrap_err(),

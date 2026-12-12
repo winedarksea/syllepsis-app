@@ -8,11 +8,11 @@ fn list_note_titles_matches_list_notes_order_and_carries_the_first_body_line() {
     let (_dir, book) = book();
     let mut beta = create_note(&book, ObjectType::Note, "Beta", None).unwrap();
     beta.body = "\n\n  first real line  \nsecond".into();
-    update_note(&book, beta).unwrap();
+    update_note_with_prior(&book, beta).unwrap();
     let alpha = create_note(&book, ObjectType::Note, "alpha", None).unwrap();
     let mut trashed = create_note(&book, ObjectType::Note, "Gamma", None).unwrap();
     trashed.metadata.lifecycle.archived = true;
-    update_note(&book, trashed).unwrap();
+    update_note_with_prior(&book, trashed).unwrap();
 
     let titles = list_note_titles(&book).unwrap();
     let full: Vec<String> = list_notes(&book)
@@ -34,19 +34,19 @@ fn book_order_matches_book_view_order_and_neighbors() {
     let mut first = create_note(&book, ObjectType::Note, "Opening", None).unwrap();
     first.prior = Some(PriorEdge::starts_category("chapter"));
     first.summary = "line one\nline two".into();
-    let first = update_note(&book, first).unwrap();
+    let first = update_note_with_prior(&book, first).unwrap();
     let mut second = create_note(&book, ObjectType::Note, "Middle", None).unwrap();
     second.prior = Some(PriorEdge::follows(
         NoteId::parse(&first.id).unwrap(),
         PriorKind::NewParagraph,
     ));
-    let second = update_note(&book, second).unwrap();
+    let second = update_note_with_prior(&book, second).unwrap();
     let mut third = create_note(&book, ObjectType::Note, "Close", None).unwrap();
     third.prior = Some(PriorEdge::follows(
         NoteId::parse(&second.id).unwrap(),
         PriorKind::NewParagraph,
     ));
-    let third = update_note(&book, third).unwrap();
+    let third = update_note_with_prior(&book, third).unwrap();
     create_note(&book, ObjectType::Note, "Unsorted", None).unwrap();
 
     let order = book_order(&book).unwrap();
@@ -77,7 +77,7 @@ fn a_body_preview_is_truncated_on_a_char_boundary_and_can_never_be_saved() {
     let (_dir, book) = book();
     let mut note = create_note(&book, ObjectType::Note, "Long", None).unwrap();
     note.body = "é".repeat(LIST_BODY_PREVIEW_MAX_CHARS + 50);
-    update_note(&book, note).unwrap();
+    update_note_with_prior(&book, note).unwrap();
 
     let preview = list_notes(&book)
         .unwrap()
@@ -88,7 +88,7 @@ fn a_body_preview_is_truncated_on_a_char_boundary_and_can_never_be_saved() {
     assert_eq!(preview.body.chars().count(), LIST_BODY_PREVIEW_MAX_CHARS);
     assert!(preview.body_is_preview);
 
-    let refused = update_note(&book, preview.clone());
+    let refused = update_note_with_prior(&book, preview.clone());
     assert!(
         matches!(refused, Err(CoreError::InvalidBook(_))),
         "{refused:?}"

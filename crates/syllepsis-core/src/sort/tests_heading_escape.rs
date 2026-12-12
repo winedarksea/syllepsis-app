@@ -3,6 +3,7 @@ use super::*;
 fn heading(text: &str) -> RenderItem {
     RenderItem::Heading {
         level: 2,
+        depth: 0,
         text: text.into(),
         category: "c".into(),
     }

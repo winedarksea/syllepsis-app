@@ -15,9 +15,10 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use super::{NoteReread, SearchCorpusCache};
-use crate::app::commands::placement_suggestions::prior_note_ulid;
+use crate::app::commands::prior_note_target;
 use crate::config::OverlapConfig;
 use crate::error::CoreResult;
+use crate::id::NoteId;
 use crate::model::{Note, NoteVisibility};
 use crate::search::overlap_scan::OverlapScan;
 use crate::search::shingles::{ShingleIndex, ShingleSettings};
@@ -136,7 +137,7 @@ impl OverlapCacheEntry {
     pub(super) fn successor_ulids_by_prior_ulid(&self) -> HashMap<String, Vec<String>> {
         let mut successors: HashMap<String, Vec<String>> = HashMap::new();
         for (note_ulid, entry) in &self.book_order_notes {
-            if let Some(prior_ulid) = prior_note_ulid(&entry.note) {
+            if let Some(prior_ulid) = prior_note_target(&entry.note).map(NoteId::ulid) {
                 successors
                     .entry(prior_ulid.to_string())
                     .or_default()

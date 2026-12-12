@@ -14,8 +14,7 @@ use crate::app::search_cache::SearchCorpusCache;
 use crate::config::PlacementConfig;
 use crate::embeddings::{category_vector, Embedding, NoteVectors};
 use crate::error::CoreResult;
-use crate::id::NoteId;
-use crate::model::{Category, Note, PriorRef};
+use crate::model::{Category, Note};
 use crate::search::SemanticCorpus;
 use crate::sort::BookPositionIndex;
 use crate::storage::Book;
@@ -168,7 +167,7 @@ fn nearest_sorted_anchors(
 /// The note and everything that follows it through stored `prior` edges. Raw (unbridged) edges
 /// are a superset of the book view's bridged descendants (bridging only skips removed notes), and
 /// exactly the edges `insert_note_after`'s cycle check walks.
-fn note_and_descendant_ulids(
+pub(crate) fn note_and_descendant_ulids(
     note: &Note,
     successor_ulids_by_prior_ulid: &HashMap<String, Vec<String>>,
 ) -> HashSet<String> {
@@ -236,12 +235,4 @@ fn first_non_blank_line(text: &str) -> &str {
         .map(str::trim)
         .find(|line| !line.is_empty())
         .unwrap_or("")
-}
-
-/// The ulid of the note a stored `prior` follows, when it follows a note.
-pub(crate) fn prior_note_ulid(note: &Note) -> Option<&str> {
-    match &note.prior.as_ref()?.target {
-        PriorRef::Note(id) => Some(NoteId::ulid(id)),
-        PriorRef::Category(_) => None,
-    }
 }

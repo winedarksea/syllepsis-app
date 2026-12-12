@@ -1,63 +1,126 @@
+// Notebox header on the shared PageHeader: title and a labelled "New note" button on the first row;
+// scope ("Not in book · 7"), sort and "Filters (n)" on the second.
+
 import { useCallback, useId, useState } from 'react';
 import { Icon } from '../components/Icon';
-import { SidebarMenuButton } from '../components/PageHeader';
-import { NoteboxOptionsDialog, type NoteboxOptionsProps } from './NoteboxOptionsDialog';
-import { NOTEBOX_SCOPES, type NoteboxScope } from './noteboxOptions';
+import { ListSortMenu } from '../components/ListSortMenu';
+import { OverflowMenu, type OverflowMenuRadioItem } from '../components/OverflowMenu';
+import { PageHeader } from '../components/PageHeader';
+import { registerAndroidBackDismissal } from '../lib/androidBackDismissal';
+import { APP_SHORTCUTS, labelWithShortcut } from '../lib/appShortcuts';
+import type { ListSortOrder } from '../lib/listSortOrder';
+import { createNoteFromNotebox } from './createNoteFromNotebox';
+import { NoteboxOptionsDialog } from './NoteboxOptionsDialog';
+import {
+  NOTEBOX_SCOPES, activeNoteboxFilterCount, type NoteboxFilters, type NoteboxScope,
+} from './noteboxOptions';
 import './NoteboxHeader.css';
 
-interface NoteboxHeaderProps extends NoteboxOptionsProps {
+const HEADER_BUTTON_ICON_SIZE = 18;
+
+interface NoteboxHeaderProps {
   scope: NoteboxScope;
   onScopeChange: (scope: NoteboxScope) => void;
+  /** Notes shown for the current scope and filters; null while the first load runs. */
+  shownNoteCount: number | null;
+  sortOrder: ListSortOrder;
+  onSortOrderChange: (order: ListSortOrder) => void;
+  filters: NoteboxFilters;
+  onFiltersChange: (filters: NoteboxFilters) => void;
 }
 
-export function NoteboxHeader({ scope, onScopeChange, ...options }: NoteboxHeaderProps) {
-  const [optionsOpen, setOptionsOpen] = useState(false);
-  const optionsId = useId();
-  const closeOptions = useCallback(() => setOptionsOpen(false), []);
-  const activeFilterCount = Number(options.classification !== 'all')
-    + Number(options.includeArchived)
-    + Number(options.includePrivate);
-  const optionsLabel = activeFilterCount === 0
-    ? 'Filter and sort'
-    : `Filter and sort, ${activeFilterCount} active ${activeFilterCount === 1 ? 'filter' : 'filters'}`;
+
+function NoteboxScopeMenu({ scope, onScopeChange, shownNoteCount }: Pick<NoteboxHeaderProps, 'scope' | 'onScopeChange' | 'shownNoteCount'>) {
+  const scopeItems: OverflowMenuRadioItem[] = (Object.entries(NOTEBOX_SCOPES) as [NoteboxScope, string][])
+    .map(([value, label]) => ({
+      type: 'radio',
+      key: value,
+      label,
+      checked: value === scope,
+      onSelect: () => { if (value !== scope) onScopeChange(value); },
+    }));
+  const scopeLabel = NOTEBOX_SCOPES[scope];
+  const accessibleLabel = shownNoteCount === null
+    ? `Showing: ${scopeLabel}`
+    : `Showing: ${scopeLabel}, ${shownNoteCount} ${shownNoteCount === 1 ? 'note' : 'notes'}`;
+  return (
+    <OverflowMenu
+      items={scopeItems}
+      className="notebox-scope"
+      triggerClassName="btn btn--ghost btn--sm notebox-scope-trigger"
+      triggerAriaLabel={accessibleLabel}
+      triggerTitle={accessibleLabel}
+      triggerContent={(
+        <>
+          <span className="notebox-scope-label">{scopeLabel}</span>
+          {shownNoteCount !== null && <span className="notebox-scope-count">· {shownNoteCount}</span>}
+          <Icon name="expand_more" size={HEADER_BUTTON_ICON_SIZE} />
+        </>
+      )}
+      menuAriaLabel="Which notes to show"
+      align="start"
+      registerDismissal={registerAndroidBackDismissal}
+    />
+  );
+}
+
+export function NoteboxHeader({
+  scope, onScopeChange, shownNoteCount, sortOrder, onSortOrderChange, filters, onFiltersChange,
+}: NoteboxHeaderProps) {
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const filtersDialogId = useId();
+  const closeFilters = useCallback(() => setFiltersOpen(false), []);
+  const activeFilterCount = activeNoteboxFilterCount(filters);
+  const filtersLabel = activeFilterCount === 0 ? 'Filters' : `Filters (${activeFilterCount})`;
 
   return (
-    <header className="notebox-header">
-      <SidebarMenuButton />
-      <div className="notebox-heading">
-        <h2>Notebox</h2>
-        <div className="notebox-scope">
-          <select
-            aria-label="Note scope"
-            value={scope}
-            onChange={(event) => onScopeChange(event.target.value as NoteboxScope)}
-          >
-            {Object.entries(NOTEBOX_SCOPES).map(([value, label]) => (
-              <option key={value} value={value}>{label}</option>
-            ))}
-          </select>
-          <Icon name="expand_more" size={16} />
-        </div>
-      </div>
-      <button
-        type="button"
-        className="btn btn--ghost btn--icon notebox-options-trigger"
-        aria-label={optionsLabel}
-        title={optionsLabel}
-        aria-haspopup="dialog"
-        aria-expanded={optionsOpen}
-        aria-controls={optionsOpen ? optionsId : undefined}
-        onClick={(event) => {
-          event.currentTarget.focus({ preventScroll: true });
-          setOptionsOpen(true);
-        }}
+    <div className="notebox-header">
+      <PageHeader
+        title="Notebox"
+        secondary={(
+          <>
+            <NoteboxScopeMenu scope={scope} onScopeChange={onScopeChange} shownNoteCount={shownNoteCount} />
+            <ListSortMenu
+              order={sortOrder}
+              onChange={onSortOrderChange}
+              ariaLabel="Sort the Notebox"
+              registerDismissal={registerAndroidBackDismissal}
+            />
+            <button
+              type="button"
+              className="btn btn--ghost btn--sm notebox-filters-trigger"
+              aria-haspopup="dialog"
+              aria-expanded={filtersOpen}
+              aria-controls={filtersOpen ? filtersDialogId : undefined}
+              onClick={(event) => {
+                event.currentTarget.focus({ preventScroll: true });
+                setFiltersOpen(true);
+              }}
+            >
+              <Icon name="tune" size={HEADER_BUTTON_ICON_SIZE} />
+              {filtersLabel}
+            </button>
+          </>
+        )}
       >
-        <Icon name="tune" size={22} />
-        {activeFilterCount > 0 && <span className="notebox-filter-count" aria-hidden="true">{activeFilterCount}</span>}
-      </button>
-      {optionsOpen && (
-        <NoteboxOptionsDialog {...options} id={optionsId} onDismiss={closeOptions} />
+        <button
+          type="button"
+          className="btn btn--primary notebox-new-note"
+          title={labelWithShortcut('New note', APP_SHORTCUTS.newNote.id)}
+          onClick={createNoteFromNotebox}
+        >
+          <Icon name="add" size={HEADER_BUTTON_ICON_SIZE} />
+          New note
+        </button>
+      </PageHeader>
+      {filtersOpen && (
+        <NoteboxOptionsDialog
+          id={filtersDialogId}
+          filters={filters}
+          onFiltersChange={onFiltersChange}
+          onDismiss={closeFilters}
+        />
       )}
-    </header>
+    </div>
   );
 }

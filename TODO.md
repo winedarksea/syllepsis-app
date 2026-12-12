@@ -170,11 +170,11 @@ What the 2026-12-06 plan run (WU1-WU26) left open. Paths use the same prefixes a
 ## Merge, split and placement
 - **The split tail renders nested under the original as a list item** (render rule, `sort/book_render.rs`). Check that this is the intended reading.
 - **Opening a link from a duplicate or related card confirms, and the preview is lost on navigate.** Needs a read-only peek.
-- **The placement "All notes" picker** still offers notes whose chain runs through non-active (hidden, archived, trashed) notes, which the server then refuses. (Could not be reproduced on 2026-12-10; re-check before working on it.)
+- **The placement "All notes" picker** was replaced on 2026-12-12 by the Place in book dialog, whose targets come from `placement_targets` (in-book, privacy-gated notes only); the old picker issue is closed.
 
 ## Frontend, tests and code size
 - **Files over 500 lines** (measured 2026-12-06):
-  - Frontend: `views/SettingsView.tsx` (1957), `editor/Editor.tsx` (1710; its save path is still inline and could move into a hook), `editor/DrawingEditor.tsx` (585), `views/SearchView.tsx` (531).
+  - Frontend (re-measured 2026-12-12): `views/SettingsView.tsx` (1978), `editor/Editor.tsx` (1654; autosave, find, focus mode, neighbours and banners moved out in the 2026-12-12 wave, the rest is still inline), `editor/DrawingEditor.tsx` (585), `views/StyleCardsView.tsx` (508), `views/text-import/TextImportView.tsx` (501). `views/SearchView.tsx` was split into `views/search/` (232).
   - Core: `app/text_import.rs` (794; split out `headings.rs`), `app/text_import/outline.rs` (666), `llm/onnx.rs` (724), `storage/book.rs` (707+), `llm/service.rs` (537 after the 2026-12-10 wave).
   - Tauri: `commands/book.rs` (575 after the 2026-12-10 wave).
 
@@ -209,7 +209,7 @@ Items the serene-wall work units (WU1-WU16) left open. Paths use the same prefix
 Branch `ux/review-pass-2026-12`. Done: one prose stylesheet for Book/Read/Edit, Focus layout default, phone shell (pinned drawer footer, header overflow menus), tokens/contrast, shared `.btn`/`.segmented`/`.list-row`, every modal on `Dialog` with discard-guarded close, toasts, `describeError`, `lib/formatDate`. Leftovers:
 
 - Not migrated (flagged do-not-migrate): EditorHeader icon buttons and mode switcher, Toolbar/find bar, Sidebar buttons, graph camera controls, switches, `stats-tab` underline tabs, link-style buttons (would need `.btn--link`), chips.
-- Category rows put the date in the meta line while Notebox puts it on the title row.
+- ~~Category rows put the date in the meta line while Notebox puts it on the title row.~~ Both use the shared `.list-row__meta-line` with the sorted field's date last (2026-12-12).
 - style_todo.md items 4, 5 and 8 are partly open (Notebox wide-window width and sorted-field date, summary-field affordance, desktop toolbar overflow, locale/label casing, the rest of the z-index ladder).
 - A03s final sweep (Stress Book): no overflow except the Stats tab strip, which scrolls; Android Back closes the page-header menu. PSS was 1.18 GB because the phone (USB = charging) was embedding 1,566 queued notes; JS heap 31 MB.
 
@@ -382,4 +382,40 @@ discarding; Search Open is an icon at 384 px with no overflow. Leftovers:
   may have shown focus loss too and are worth a quick recheck.
 - **`retired_model_caches`** and other module gates were checked by code review only for
   non-aarch64 Android; no build for that target was run.
+
+# OPEN AFTER THE 2026-12-12 CAPTURE → PLACE → REVIEW WAVE
+Branch `ux/capture-place-review-2026-12`, merged to main (not pushed). Done:
+- **Place in book.** One "Place in book" dialog (`frontend/src/placement/`) for the editor and the Notebox, with a preview, Remove from book with two scopes, and Place and next. Backend: `place_note`, `preview_note_placement`, `placement_targets`, `remove_note_from_book`, `preview_note_removal`. The unused `insert_note_after` command is removed.
+- **Notebox redesign:** scope and sort in the header, a Filters dialog, and an action strip on each row.
+- **Sort and rows:** the sort menu is shared and persists per view. Category view uses the same row layout.
+- **Search:** the session survives Back, there are first-line titles and word-snapped snippets, one click opens a result in Read, and arrow keys move through results.
+- **Book View:** the contents list is indented by depth and highlights the current chapter. Passages open in Read, and an empty book shows a starting point.
+- **Sidebar:** category tree with counts; the Tools group can collapse.
+- **Editor:** heading aligned to the writing column, quiet save status, a category combobox, and keyboard shortcuts (Cmd/Ctrl+N, Cmd/Ctrl+K, Cmd/Ctrl+S).
+- **Triage loop:** Previous/Next follow the Notebox order when a note was opened from it.
+- **New notes:** an untouched new note (text notes only) goes to Trash when you leave it, with Undo.
+
+Checked in the mocked Playwright harness (27 checks × desktop/phone × light/dark). Not checked on the A03s or in the desktop app.
+
+**Decisions made during the wave (change them if they are wrong):**
+- **Moving a note** carries its own followers with it. The alternative is to move only this note.
+- **Remove "this note and following"** stops at the next heading and leaves subsections alone. Hidden notes in that range stay in the book and are counted in the preview.
+- **Editor saves (`update_note`) now keep the stored `prior`.** Only the placement, merge, split and import paths change position.
+- **Placement commands no longer run** the cleanup of unused default categories.
+- **Sidebar category counts** show even when badges are hidden.
+- **Search:** with single-click open, the related-notes carousel follows only the keyboard highlight.
+- **Notebox Add category** keeps the row visible until the scope, filters or sort change or the list refetches. A placed note leaves the Not-in-book list at once.
+- **New-note cleanup** only applies when every part of the note still matches its creation snapshot. It covers `note` type only, never tables, drawings or pictures. Any save, dirty state, pending save or placement keeps the note.
+- **"New note"** is written in sentence case everywhere.
+
+**Leftovers:**
+- **Place in book on a phone:** check the dialog and Place and next on the A03s, including whether the keyboard covers the target list.
+- **New-note cleanup:**
+  - In the background path (leaving by switching view, not by Back or Next), the Notebox can briefly show the discarded note if it re-reads before the trash write lands.
+  - Snapshots live in memory only.
+- **Triage loop:** each Previous/Next step makes one `get_note` call per candidate.
+- **Place in book dialog without an editor session:** it does not register `expectOwnNoteUpdate`, so another open editor on that note reloads.
+- **Flaky under full-suite load** (they pass alone): `SettingsView.staleConfig.test.tsx`, `LlmPromptsPanel.test.tsx`, `DraftWithAiButton`, `BookView.windowing.test.tsx` (once).
+- **Core `insert_note_after`** stays, because split uses it.
+- **Legacy `.list-row__meta`** is no longer used by any view (`list-row.css`); remove it after a check.
 

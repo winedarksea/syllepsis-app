@@ -2,6 +2,7 @@
 
 pub mod book_render;
 pub mod position_index;
+pub mod reading_order;
 pub mod tree;
 
 pub use book_render::{
@@ -9,6 +10,7 @@ pub use book_render::{
     ChapterRender, RenderItem, RenderedNote, SplitRender,
 };
 pub use position_index::{BookPosition, BookPositionIndex};
+pub use reading_order::{ReadingOrderStep, ReadingOrderWalk};
 pub use tree::{
     bridge_priors_over_removed_notes, bridged_prior_for_removed, build, CategoryNode, NoteNode,
     SortTree,

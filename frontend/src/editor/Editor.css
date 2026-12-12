@@ -478,6 +478,14 @@
   color: var(--color-text);
   min-width: 100px;
 }
+/* The category combobox wraps its own input: keep the chip row's borderless look on it. */
+.meta-chip-input .category-combobox-input {
+  border: none;
+  background: transparent;
+  outline: none;
+  font: inherit;
+  color: inherit;
+}
 
 .editor-autocomplete-menu {
   display: flex;
@@ -506,8 +514,8 @@
   background: transparent;
   border: none;
   outline: none;
-  font-family: var(--font-mono);
-  font-size: var(--font-size-sm);
+  font-family: var(--editor-source-font-family);
+  font-size: var(--editor-source-font-size);
   line-height: var(--line-height-loose);
   color: var(--color-text);
   resize: none;
@@ -668,7 +676,7 @@
   display: flex;
   flex-direction: column;
   min-height: 0;
-  padding: var(--sp-3) var(--sp-6) var(--sp-6);
+  padding: var(--sp-3) var(--editor-gutter) var(--sp-6);
   gap: var(--sp-3);
 }
 
@@ -871,7 +879,7 @@ pre.plugin-block,
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding: var(--sp-5);
+  padding: var(--editor-image-object-padding);
   display: grid;
   gap: var(--sp-3);
   align-content: start;
@@ -943,7 +951,7 @@ pre.plugin-block,
   display: flex;
   align-items: center;
   gap: var(--sp-2);
-  padding: var(--sp-2) var(--sp-4);
+  padding: var(--sp-2) var(--editor-drawing-chrome-padding-inline);
   border-bottom: 1px solid var(--color-border);
   background: var(--color-surface);
 }

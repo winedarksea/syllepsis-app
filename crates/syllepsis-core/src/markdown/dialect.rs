@@ -104,6 +104,14 @@ pub fn parse_clozes(text: &str) -> Vec<Cloze> {
         .collect()
 }
 
+/// Replace every `||cloze||` span (delimiters included) with `replacement`, so a preview never
+/// reveals the hidden answer.
+pub fn mask_clozes(text: &str, replacement: &str) -> String {
+    CLOZE_RE
+        .replace_all(text, regex::NoExpand(replacement))
+        .into_owned()
+}
+
 /// Remove `%%comment%%` spans (including multi-line) from rendered output.
 pub fn strip_comments(text: &str) -> String {
     COMMENT_RE.replace_all(text, "").into_owned()

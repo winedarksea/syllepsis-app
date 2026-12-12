@@ -6,7 +6,7 @@ use crate::model::PriorRef;
 fn note_with_body(book: &Book, title: &str, body: &str) -> NoteDto {
     let mut note = create_note(book, ObjectType::Note, title, None).unwrap();
     note.body = body.into();
-    update_note(book, note).unwrap()
+    update_note_with_prior(book, note).unwrap()
 }
 
 fn stored_body(book: &Book, id: &str) -> String {
@@ -127,14 +127,14 @@ fn note_neighbors_never_return_a_pin_locked_neighbours_ciphertext_summary() {
     create_category(&book, Category::new("chapter")).unwrap();
     let mut first = create_note(&book, ObjectType::Note, "first", None).unwrap();
     first.prior = Some(PriorEdge::starts_category("chapter"));
-    first = update_note(&book, first).unwrap();
+    first = update_note_with_prior(&book, first).unwrap();
     let mut second = create_note(&book, ObjectType::Note, "second", None).unwrap();
     second.summary = "secret summary".into();
     second.prior = Some(PriorEdge::follows(
         NoteId::parse(&first.id).unwrap(),
         crate::model::PriorKind::NewParagraph,
     ));
-    second = update_note(&book, second).unwrap();
+    second = update_note_with_prior(&book, second).unwrap();
     set_note_pin_locked(&book, &second.id, true, &key).unwrap();
     let stored_summary = book
         .store

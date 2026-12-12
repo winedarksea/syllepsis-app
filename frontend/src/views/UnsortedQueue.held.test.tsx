@@ -1,5 +1,6 @@
 // Back from the editor: the Notebox shows the list it held at once, refetches nothing when
-// nothing changed, and after a save shows the saved note then revalidates once idle.
+// nothing changed, and after a save shows the saved note then revalidates once idle. The sort
+// order is not held; it comes back from the persisted preference.
 
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -11,6 +12,7 @@ import { unlockedNote } from '../editor/editorTestFixtures';
 import { dropHeldListView, peekHeldListView, recordNoteSavedWhileListHeld } from '../lib/heldListViewStore';
 import { recordInvokedCommand } from '../lib/ipcWriteRevision';
 import { DEFERRED_REVALIDATION_DELAY_MS } from '../lib/bookChangeMarks';
+import { memoryLocalStorage } from './noteboxTestFixtures';
 
 vi.mock('../lib/api', () => ({
   LIST_BODY_PREVIEW_MAX_CHARS: 240,
@@ -36,6 +38,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
 });
 
 async function openThenLeaveNotebox() {
@@ -58,13 +61,15 @@ describe('UnsortedQueue held across an editor visit', () => {
   });
 
   it('restores the selected scope, filters, sort, and scroll position after opening a note', async () => {
+    vi.stubGlobal('localStorage', memoryLocalStorage());
     const view = render(<UnsortedQueue />);
     const note = await screen.findByText('First title');
-    fireEvent.change(screen.getByLabelText('Note scope'), { target: { value: 'all' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Filter and sort' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Showing: Not in book/ }));
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'All notes' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Sorted by/ }));
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'Created' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Filters' }));
     fireEvent.change(screen.getByLabelText('Classification'), { target: { value: 'note' } });
-    fireEvent.change(screen.getByLabelText('Date field'), { target: { value: 'created' } });
-    fireEvent.click(screen.getByRole('radio', { name: 'Earliest first' }));
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
 
     const list = note.closest('.uq-list')!;
@@ -73,12 +78,11 @@ describe('UnsortedQueue held across an editor visit', () => {
     view.unmount();
 
     render(<UnsortedQueue />);
-    expect(screen.getByRole<HTMLSelectElement>('combobox', { name: 'Note scope' }).value).toBe('all');
+    expect(screen.getByRole('button', { name: 'Showing: All notes, 1 note' })).toBeTruthy();
     expect(screen.getByText('First title').closest('.uq-list')?.scrollTop).toBe(96);
-    fireEvent.click(screen.getByRole('button', { name: 'Filter and sort, 1 active filter' }));
+    expect(screen.getByRole('button', { name: 'Sorted by created, latest first' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Filters (1)' }));
     expect(screen.getByRole<HTMLSelectElement>('combobox', { name: 'Classification' }).value).toBe('note');
-    expect(screen.getByRole<HTMLSelectElement>('combobox', { name: 'Date field' }).value).toBe('created');
-    expect(screen.getByRole('radio', { name: 'Earliest first', checked: true })).toBeTruthy();
     expect(api.listNotePreviews).toHaveBeenCalledTimes(1);
   });
 

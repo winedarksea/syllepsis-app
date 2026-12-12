@@ -23,7 +23,7 @@ const NOTES_PER_CHAPTER = 50;
 function stressBook(): RenderItem[] {
   const items: RenderItem[] = [];
   for (let chapter = 0; chapter < CHAPTER_COUNT; chapter++) {
-    items.push({ kind: 'heading', level: 2, text: `Chapter ${chapter}`, category: `chapter-${chapter}` });
+    items.push({ kind: 'heading', level: 2, depth: 0, text: `Chapter ${chapter}`, category: `chapter-${chapter}` });
     for (let n = 0; n < NOTES_PER_CHAPTER; n++) {
       items.push({
         kind: 'note', id: `c${chapter}n${n}`, title: '', summary: '', body: `Note ${chapter}.${n}`,
@@ -119,10 +119,22 @@ describe('Book View windowing', () => {
     expect(screen.queryByRole('heading', { name: 'Chapter 0' })).toBeNull();
   });
 
-  it('opens a mounted note in the editor when it is clicked', async () => {
+  it('opens a mounted note in Read mode when it is clicked', async () => {
     await renderLoadedBook();
     const firstNote = await screen.findByText('Note 0.0');
     fireEvent.click(firstNote);
-    expect(useStore.getState().openEditor).toHaveBeenCalledWith('c0n0');
+    expect(useStore.getState().openEditor).toHaveBeenCalledWith('c0n0', 'read');
+  });
+
+  it('marks the chapter scrolled to from the contents as the current one', async () => {
+    await renderLoadedBook();
+    const contents = screen.getByRole('navigation', { name: 'Table of contents' });
+    const chapterLink = (name: string) => Array.from(contents.querySelectorAll('a')).find((a) => a.textContent === name)!;
+    expect(chapterLink('Chapter 0').getAttribute('aria-current')).toBe('location');
+
+    await act(async () => { fireEvent.click(chapterLink('Chapter 12')); });
+
+    await waitFor(() => expect(chapterLink('Chapter 12').getAttribute('aria-current')).toBe('location'));
+    expect(contents.querySelectorAll('[aria-current]').length).toBe(1);
   });
 });

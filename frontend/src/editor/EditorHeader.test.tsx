@@ -45,7 +45,7 @@ describe('EditorHeader compact mode picker', () => {
 
     const header = document.querySelector('.editor-header');
     expect(header).toBeTruthy();
-    const back = screen.getByRole('button', { name: 'Back' });
+    const back = screen.getByRole('button', { name: 'Back to Notebox' });
     expect(back.textContent).toBe('arrow_back');
     expect(screen.queryByRole('button', { name: 'Open navigation' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Note mode: Edit' })).toBeTruthy();
@@ -55,7 +55,7 @@ describe('EditorHeader compact mode picker', () => {
     const controls = Array.from(header!.querySelectorAll('button')).map((button) =>
       button.getAttribute('aria-label') ?? button.textContent?.trim(),
     );
-    expect(controls.slice(0, 4)).toEqual(['Back', 'Note mode: Edit', 'Save', 'More editor actions']);
+    expect(controls.slice(0, 4)).toEqual(['Back to Notebox', 'Note mode: Edit', 'Save', 'More editor actions']);
   });
 
   it('keeps a dirty Save action visible with its existing callback', () => {

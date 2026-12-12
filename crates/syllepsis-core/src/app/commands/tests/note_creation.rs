@@ -7,7 +7,7 @@ fn new_note_inherits_categories() {
     let (_dir, book) = book();
     let mut source = create_note(&book, ObjectType::Note, "source", None).unwrap();
     source.categories = vec!["energy".into(), "design".into()];
-    let source = update_note(&book, source).unwrap();
+    let source = update_note_with_prior(&book, source).unwrap();
 
     let child = create_note(&book, ObjectType::Note, "child", Some(&source.id)).unwrap();
     assert_eq!(
@@ -104,7 +104,7 @@ fn locked_note_direct_body_edit_becomes_commentary_proposal() {
 
     let mut edit = get_note(&book, &note.id).unwrap();
     edit.body = "a direct overwrite that should be refused".into();
-    let updated = update_note(&book, edit).unwrap();
+    let updated = update_note_with_prior(&book, edit).unwrap();
     assert_eq!(updated.body, "");
     let commentary = book.read_all_commentary_notes().unwrap();
     assert_eq!(commentary.len(), 1);
@@ -125,7 +125,10 @@ fn locked_note_direct_body_edit_becomes_commentary_proposal() {
     crate::app::lifecycle::finalize_due_unlock_requests(&book, after_confirmation_delay).unwrap();
     let mut edit = get_note(&book, &note.id).unwrap();
     edit.body = "now editable".into();
-    assert_eq!(update_note(&book, edit).unwrap().body, "now editable");
+    assert_eq!(
+        update_note_with_prior(&book, edit).unwrap().body,
+        "now editable"
+    );
 }
 
 #[test]
@@ -136,7 +139,7 @@ fn unsorted_queue_excludes_sorted_and_archived() {
     let mut sorted = create_note(&book, ObjectType::Note, "placed", None).unwrap();
     sorted.prior = Some(PriorEdge::starts_category("c"));
     sorted.sorted = true;
-    update_note(&book, sorted).unwrap();
+    update_note_with_prior(&book, sorted).unwrap();
 
     let queue = unsorted_notes(&book).unwrap();
     assert_eq!(queue.len(), 1);
@@ -184,13 +187,13 @@ fn note_neighbors_follow_book_order() {
     create_category(&book, Category::new("chapter")).unwrap();
     let mut first = create_note(&book, ObjectType::Note, "first", None).unwrap();
     first.prior = Some(PriorEdge::starts_category("chapter"));
-    first = update_note(&book, first).unwrap();
+    first = update_note_with_prior(&book, first).unwrap();
     let mut second = create_note(&book, ObjectType::Note, "second", None).unwrap();
     second.prior = Some(PriorEdge::follows(
         NoteId::parse(&first.id).unwrap(),
         crate::model::PriorKind::NewParagraph,
     ));
-    second = update_note(&book, second).unwrap();
+    second = update_note_with_prior(&book, second).unwrap();
 
     let first_neighbors = note_neighbors(&book, &first.id).unwrap();
     assert!(first_neighbors.previous.is_none());

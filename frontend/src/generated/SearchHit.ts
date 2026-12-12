@@ -11,7 +11,13 @@ export type SearchHit = { note_id: string, title: string, summary: string,
 /**
  * A short body excerpt around the match (or the start of the note).
  */
-snippet: string, categories: Array<string>, 
+snippet: string, 
+/**
+ * The body's first line with visible text, as plain text (markdown, comments and image alt
+ * text removed, clozes masked as "…"), capped at `SEARCH_HIT_FIRST_LINE_MAX_CHARS`: the
+ * label for an untitled note.
+ */
+first_line: string, categories: Array<string>, 
 /**
  * Fused RRF score; only comparable within one result set.
  */

@@ -3,7 +3,7 @@
 //! became private leave the index.
 
 use super::*;
-use crate::app::commands::{create_note, update_note};
+use crate::app::commands::{create_note, update_note_with_prior};
 use crate::app::git::test_support::{book_in_own_repository, git_stdout, tracked_files};
 use crate::app::lifecycle::{set_category_exclude_from_publish, set_note_private};
 use crate::model::{
@@ -28,7 +28,7 @@ fn note_with(
     dto.categories = cats.iter().map(|c| c.to_string()).collect();
     dto.sorted = prior.is_some();
     dto.prior = prior;
-    let id = update_note(book, dto).unwrap().id;
+    let id = update_note_with_prior(book, dto).unwrap().id;
     book.store
         .read_note(&crate::id::NoteId::parse(&id).unwrap())
         .unwrap()

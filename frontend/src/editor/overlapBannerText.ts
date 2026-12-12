@@ -85,9 +85,9 @@ function formatParagraphRuns(spans: [number, number][]): string {
   return runs.length > MAX_LISTED_PARAGRAPH_RUNS ? `${labels.join(', ')}, …` : labels.join(', ');
 }
 
-/** Where the candidate sits in the book: "Ch. 2 › Kitchen", "no chapter" or "unsorted". */
+/** Where the candidate sits in the book: "Ch. 2 › Kitchen", "no chapter" or "not in book". */
 export function bookPositionLabel(position: BookPosition | null): string {
-  if (position === null) return 'unsorted';
+  if (position === null) return 'not in book';
   if (position.chapter_path.length === 0) return 'no chapter';
   return position.chapter_path.join(CHAPTER_PATH_SEPARATOR);
 }

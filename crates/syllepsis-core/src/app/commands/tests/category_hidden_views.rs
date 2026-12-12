@@ -11,7 +11,7 @@ fn tagged_note(book: &Book, title: &str, categories: &[&str]) -> String {
     let mut note = create_note(book, ObjectType::Note, title, None).unwrap();
     note.body = format!("{title}-BODY");
     note.categories = categories.iter().map(|c| c.to_string()).collect();
-    update_note(book, note).unwrap().id
+    update_note_with_prior(book, note).unwrap().id
 }
 
 fn titles(notes: &[NoteDto]) -> Vec<String> {
@@ -34,7 +34,7 @@ fn sorted_tagged_note(book: &Book, title: &str, category: &str) {
     note.body = format!("{title}-BODY");
     note.categories = vec![category.to_string()];
     note.prior = Some(PriorEdge::starts_category(category));
-    update_note(book, note).unwrap();
+    update_note_with_prior(book, note).unwrap();
 }
 
 #[test]
@@ -98,7 +98,7 @@ fn saving_a_note_into_a_note_hiding_category_reports_the_badge() {
     set_category_hide_tagged_notes(&book, "vault", true).unwrap();
     let mut note = create_note(&book, ObjectType::Note, "moved", None).unwrap();
     note.categories = vec!["vault".into()];
-    let saved = update_note(&book, note).unwrap();
+    let saved = update_note_with_prior(&book, note).unwrap();
     assert_eq!(saved.hidden_by_categories, vec!["vault".to_string()]);
 }
 

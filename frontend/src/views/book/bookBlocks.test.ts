@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { groupRenderItemsIntoBlocks } from './bookBlocks';
 import type { PriorKind, RenderItem } from '../../types';
 
-function heading(text: string, category: string, level = 2): RenderItem {
-  return { kind: 'heading', level, text, category };
+function heading(text: string, category: string, level = 2, depth = 0): RenderItem {
+  return { kind: 'heading', level, depth, text, category };
 }
 
 function note(id: string, join: PriorKind = 'new_paragraph'): RenderItem {
@@ -38,5 +38,12 @@ describe('groupRenderItemsIntoBlocks', () => {
       ['bv-h-work-log-2', 4],
     ]);
     expect(new Set(blocks.map((block) => block.key)).size).toBe(blocks.length);
+  });
+
+  it('carries each heading\'s tree depth into its contents entry', () => {
+    const { tocEntries } = groupRenderItemsIntoBlocks([
+      heading('House', 'house', 2, 0), heading('Kitchen', 'house/kitchen', 3, 1), heading('Sink', 'house/kitchen/sink', 4, 2),
+    ]);
+    expect(tocEntries.map((entry) => entry.depth)).toEqual([0, 1, 2]);
   });
 });

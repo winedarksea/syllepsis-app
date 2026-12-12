@@ -1,15 +1,19 @@
 //! Placing a note in the sort tree relative to another note.
 
 use chrono::Utc;
-use std::collections::HashSet;
 
+use super::placement_book_order::PlacementSnapshot;
+use super::placement_plan::{
+    plan_note_placement, refuse_unsuitable_placement_target, PlacementPlan, PlacementTarget,
+};
 use crate::app::dto::NoteDto;
 use crate::error::{CoreError, CoreResult};
 use crate::id::NoteId;
-use crate::model::{Note, PriorEdge, PriorKind, PriorRef};
+use crate::model::{Note, PriorKind, PriorRef};
+use crate::search::CategoryPrivacyFlags;
 use crate::storage::{Book, NoteStore};
 
-/// What [`insert_note_after`] saved, and what it could not move.
+/// What [`place_note`] / [`insert_note_after`] saved, and what it could not do.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct NotePlacement {
     /// Every note saved: the moved note, then each re-pointed successor. The shell tells open
@@ -20,10 +24,12 @@ pub struct NotePlacement {
     /// Note files that could not be read while looking for successors. Any of them that
     /// followed `after_id` was not moved.
     pub unreadable_note_count: usize,
+    /// Why `add_category` could not be added after the note was placed (the placement stands).
+    pub category_not_added: Option<String>,
 }
 
 impl NotePlacement {
-    /// User-facing warnings for everything that was not moved.
+    /// User-facing warnings for everything that was not done.
     pub fn warnings(&self) -> Vec<String> {
         let mut warnings = self.unmoved_successor_errors.clone();
         if self.unreadable_note_count > 0 {
@@ -32,6 +38,7 @@ impl NotePlacement {
                 self.unreadable_note_count
             ));
         }
+        warnings.extend(self.category_not_added.iter().cloned());
         warnings
     }
 }
@@ -46,49 +53,113 @@ impl NotePlacement {
 /// one of its predecessors), or when the moved note itself cannot be saved. After that, a
 /// successor whose save fails is reported in [`NotePlacement`] and the rest are still moved: it
 /// keeps following `after_id`, so the order is off but nothing is detached.
+///
+/// No privacy or in-book checks on `after_id` (split places after an original that may be
+/// unsorted); user-chosen placements go through [`place_note`].
 pub fn insert_note_after(
     book: &Book,
     note_id: &NoteId,
     after_id: &NoteId,
     kind: PriorKind,
 ) -> CoreResult<NotePlacement> {
-    if note_id.same_identity(after_id) {
-        return Err(CoreError::InvalidBook(
-            "a note cannot be placed after itself".to_string(),
-        ));
-    }
-    let mut note = book.store.read_note(note_id)?;
-    let after = book.store.read_note(after_id)?;
-    refuse_placement_cycle(book, &note, &after)?;
-
-    let successors: Vec<Note> = book
-        .store
-        .read_all_notes()?
-        .into_iter()
-        .filter(|candidate| !candidate.id.same_identity(&note.id))
-        .filter(|candidate| {
-            prior_note_target(candidate).is_some_and(|p| p.same_identity(&after.id))
-        })
-        .collect();
+    let notes = book.store.read_all_notes()?;
     // Read right after the scan above, which refreshed it.
     let unreadable_note_count = book.store.unreadable_note_file_count();
+    let categories = book.store.categories()?;
+    let target = PlacementTarget::AfterNote {
+        after_id: after_id.clone(),
+        join: kind,
+    };
+    let plan = plan_note_placement(&notes, &categories, note_id, &target)?;
+    commit_placement_plan(&plan, &notes, |note| book.save_note(note)).map(|outcome| NotePlacement {
+        unreadable_note_count,
+        ..outcome
+    })
+}
 
+/// Place `note_id` at `target`: the one write path behind the "Place in book" dialog.
+///
+/// Contract: an `Err` means nothing was written. Every check runs first (target, plan, and the
+/// `add_category` name, same order as `preview_note_placement`); then the note is saved with its
+/// new `prior`, then the re-pointed successors (failures listed, as [`insert_note_after`] does),
+/// then `add_category` is added through [`add_note_category`] (its protections apply). A category
+/// that cannot be added then is a warning: the placement stands.
+pub fn place_note(
+    book: &Book,
+    note_id: &NoteId,
+    target: &PlacementTarget,
+    add_category: Option<&str>,
+) -> CoreResult<NotePlacement> {
+    place_note_saving_with(book, note_id, target, add_category, |note| {
+        book.save_note(note)
+    })
+}
+
+/// [`place_note`] with the `prior` saves routed through `save_note`, so tests can fail one.
+pub(super) fn place_note_saving_with(
+    book: &Book,
+    note_id: &NoteId,
+    target: &PlacementTarget,
+    add_category: Option<&str>,
+    save_note: impl FnMut(&Note) -> CoreResult<()>,
+) -> CoreResult<NotePlacement> {
+    let snapshot = PlacementSnapshot::read(book)?;
+    refuse_unsuitable_placement_target(&snapshot.notes, &snapshot.category_privacy, target)?;
+    let plan = plan_note_placement(&snapshot.notes, &snapshot.categories, note_id, target)?;
+    if let Some(category_name) = add_category {
+        refuse_unaddable_category(category_name, &snapshot.category_privacy)?;
+    }
+    let mut placement = commit_placement_plan(&plan, &snapshot.notes, save_note)?;
+    placement.unreadable_note_count = snapshot.unreadable_note_count;
+    if let Some(category_name) = add_category {
+        // `update_note` keeps the stored `prior`, so tagging after the placement keeps it.
+        if let Err(category_error) = add_note_category(book, note_id, category_name) {
+            placement.category_not_added = Some(format!(
+                "The note was placed, but #{category_name} could not be added: {category_error}"
+            ));
+        }
+    }
+    Ok(placement)
+}
+
+/// Write a plan from `notes`, the snapshot it was made from: the placed note first, then each
+/// successor. Every note is resolved before the first write, so an `Err` means nothing was saved.
+fn commit_placement_plan(
+    plan: &PlacementPlan,
+    notes: &[Note],
+    mut save_note: impl FnMut(&Note) -> CoreResult<()>,
+) -> CoreResult<NotePlacement> {
+    let from_snapshot = |id: &NoteId| {
+        notes
+            .iter()
+            .find(|candidate| candidate.id.same_identity(id))
+            .cloned()
+            .ok_or_else(|| {
+                CoreError::InvalidBook(format!(
+                    "note {id} is missing from the placement snapshot; nothing was moved"
+                ))
+            })
+    };
+    let mut note = from_snapshot(&plan.note_id)?;
+    let successors = plan
+        .successor_ids_to_repoint
+        .iter()
+        .map(from_snapshot)
+        .collect::<CoreResult<Vec<Note>>>()?;
     let now = Utc::now();
-    note.prior = Some(PriorEdge::follows(after.id.clone(), kind));
+    note.prior = Some(plan.new_prior.clone());
     note.metadata.dates.updated = now;
-    book.save_note(&note)?;
+    save_note(&note)?;
     let mut placement = NotePlacement {
         saved_note_ids: vec![note.id.clone()],
-        unmoved_successor_errors: Vec::new(),
-        unreadable_note_count,
+        ..NotePlacement::default()
     };
-
     for mut successor in successors {
         if let Some(edge) = successor.prior.as_mut() {
             edge.target = PriorRef::Note(note.id.clone());
         }
         successor.metadata.dates.updated = now;
-        match book.save_note(&successor) {
+        match save_note(&successor) {
             Ok(()) => placement.saved_note_ids.push(successor.id),
             Err(save_error) => placement.unmoved_successor_errors.push(format!(
                 "'{}' could not be moved after '{}': {save_error}",
@@ -112,18 +183,8 @@ pub fn add_note_category(
     note_id: &NoteId,
     category_name: &str,
 ) -> CoreResult<NoteDto> {
-    if category_name.is_empty() || category_name.chars().any(char::is_whitespace) {
-        return Err(CoreError::InvalidBook(format!(
-            "'{category_name}' is not a category name (names are non-empty, without spaces)"
-        )));
-    }
     let category_privacy = crate::app::search::category_privacy_flags(book)?;
-    if category_privacy.withholds_category_from_api(category_name) {
-        return Err(CoreError::InvalidBook(format!(
-            "#{category_name} is hidden or excluded from search; add it from the note's \
-             categories if you mean to"
-        )));
-    }
+    refuse_unaddable_category(category_name, &category_privacy)?;
     let stored = book.store.read_note(note_id)?;
     if stored.categories.iter().any(|name| name == category_name) {
         return Ok(NoteDto::with_hidden_by_categories(
@@ -138,31 +199,22 @@ pub fn add_note_category(
     super::update_note(book, edit)
 }
 
-fn prior_note_target(note: &Note) -> Option<&NoteId> {
-    match &note.prior.as_ref()?.target {
-        PriorRef::Note(id) => Some(id),
-        PriorRef::Category(_) => None,
+/// The category checks of [`add_note_category`], shared with the placement preview so it can
+/// refuse up front what the commit would refuse.
+pub(super) fn refuse_unaddable_category(
+    category_name: &str,
+    category_privacy: &CategoryPrivacyFlags,
+) -> CoreResult<()> {
+    if category_name.is_empty() || category_name.chars().any(char::is_whitespace) {
+        return Err(CoreError::InvalidBook(format!(
+            "'{category_name}' is not a category name (names are non-empty, without spaces)"
+        )));
     }
-}
-
-/// Walk `after`'s predecessors; meeting `note` there means `note → after → … → note`.
-fn refuse_placement_cycle(book: &Book, note: &Note, after: &Note) -> CoreResult<()> {
-    let mut visited: HashSet<String> = HashSet::from([after.id.ulid().to_string()]);
-    let mut current_prior = prior_note_target(after).cloned();
-    while let Some(predecessor_id) = current_prior {
-        if predecessor_id.same_identity(&note.id) {
-            return Err(CoreError::InvalidBook(format!(
-                "cannot place '{}' after '{}': it comes before it, so the order would loop",
-                note.title, after.title
-            )));
-        }
-        if !visited.insert(predecessor_id.ulid().to_string()) {
-            return Ok(()); // an existing loop not involving `note`
-        }
-        current_prior = match book.store.read_note_if_exists(&predecessor_id)? {
-            Some(predecessor) => prior_note_target(&predecessor).cloned(),
-            None => None,
-        };
+    if category_privacy.withholds_category_from_api(category_name) {
+        return Err(CoreError::InvalidBook(format!(
+            "#{category_name} is hidden or excluded from search; add it from the note's \
+             categories if you mean to"
+        )));
     }
     Ok(())
 }
