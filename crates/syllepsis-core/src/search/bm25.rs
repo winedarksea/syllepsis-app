@@ -30,8 +30,13 @@ impl Bm25Index {
     /// Build the index from each document's full text. Document `i` is addressed by its index,
     /// which the caller maps back to a note id.
     pub fn build(documents: &[String]) -> Bm25Index {
-        let mut term_freqs = Vec::with_capacity(documents.len());
-        let mut doc_lengths = Vec::with_capacity(documents.len());
+        Bm25Index::build_from_texts(documents.iter().map(String::as_str))
+    }
+
+    /// [`build`](Self::build) over borrowed document texts.
+    pub fn build_from_texts<'text>(documents: impl Iterator<Item = &'text str>) -> Bm25Index {
+        let mut term_freqs = Vec::new();
+        let mut doc_lengths = Vec::new();
         let mut doc_freq: HashMap<String, u32> = HashMap::new();
         let mut total_length = 0usize;
 
@@ -54,7 +59,7 @@ impl Bm25Index {
             term_freqs.push(freqs);
         }
 
-        let doc_count = documents.len();
+        let doc_count = doc_lengths.len();
         let avg_doc_length = if doc_count > 0 {
             total_length as f32 / doc_count as f32
         } else {

@@ -32,7 +32,7 @@ fn engine() -> SearchEngine {
 fn open_index(engine: &mut SearchEngine) -> (tempfile::TempDir, SqliteSearchIndex) {
     let dir = tempfile::tempdir().unwrap();
     let mut index = SqliteSearchIndex::open(dir.path()).unwrap();
-    index.rebuild_from_engine(engine).unwrap();
+    index.sync_from_engine(engine).unwrap();
     (dir, index)
 }
 
@@ -287,5 +287,77 @@ fn a_v3_file_loses_its_stored_vectors_and_categories() {
         )
         .unwrap();
     assert_eq!(leftover_tables, 0);
+    assert_eq!(index.persisted_note_count().unwrap(), 0);
+}
+
+#[test]
+fn a_sync_rewrites_only_new_changed_and_removed_notes() {
+    let kitchen = note("Kitchen wiring", "breaker panel outlets", &["electrical"]);
+    let garden = note("Garden", "compost roses soil", &["garden"]);
+    let dir = tempfile::tempdir().unwrap();
+    let mut index = SqliteSearchIndex::open(dir.path()).unwrap();
+    let first = engine_from(vec![kitchen.clone(), garden.clone()]);
+    assert_eq!(
+        index.sync_from_engine(&first).unwrap(),
+        IndexSyncChanges {
+            rows_deleted: 0,
+            rows_inserted: 2
+        }
+    );
+    assert_eq!(
+        index.sync_from_engine(&first).unwrap(),
+        IndexSyncChanges::default()
+    );
+
+    let mut edited_garden = garden.clone();
+    edited_garden.body.push_str(" mulch");
+    let edited = engine_from(vec![kitchen.clone(), edited_garden]);
+    assert_eq!(
+        index.sync_from_engine(&edited).unwrap(),
+        IndexSyncChanges {
+            rows_deleted: 1,
+            rows_inserted: 1
+        }
+    );
+    let results = index
+        .search(&edited, "mulch", &SearchFilter::default(), None)
+        .unwrap();
+    assert_eq!(results.hits[0].title, "Garden");
+}
+
+#[test]
+fn a_note_that_leaves_the_engine_leaves_no_text_in_the_file() {
+    let kept = note("Kitchen wiring", "breaker panel outlets", &[]);
+    let removed = note("Diary", "zebracornsyncmarker private words", &[]);
+    let dir = tempfile::tempdir().unwrap();
+    let mut index = SqliteSearchIndex::open(dir.path()).unwrap();
+    index
+        .sync_from_engine(&engine_from(vec![kept.clone(), removed]))
+        .unwrap();
+    index.sync_from_engine(&engine_from(vec![kept])).unwrap();
+    assert_eq!(index.persisted_note_count().unwrap(), 1);
+    drop(index);
+    let bytes = std::fs::read(dir.path().join(SQLITE_SEARCH_DB)).unwrap();
+    assert!(!bytes
+        .windows("zebracornsyncmarker".len())
+        .any(|window| window == b"zebracornsyncmarker"));
+}
+
+#[test]
+fn a_cached_generation_already_synced_skips_the_diff() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut index = SqliteSearchIndex::open(dir.path()).unwrap();
+    let engine = engine();
+    index
+        .sync_from_cached_engine(&engine, "generation-1")
+        .unwrap();
+    index.conn.execute("DELETE FROM notes", []).unwrap();
+    // Same generation: trusted without reading rows (the missing rows prove no diff ran).
+    assert_eq!(
+        index
+            .sync_from_cached_engine(&engine, "generation-1")
+            .unwrap(),
+        IndexSyncChanges::default()
+    );
     assert_eq!(index.persisted_note_count().unwrap(), 0);
 }

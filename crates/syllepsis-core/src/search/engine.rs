@@ -12,7 +12,7 @@
 //! its snapshot into `_derived/search.sqlite` for FTS5 ranking.
 
 use std::collections::BTreeMap;
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 use crate::config::{Config, SearchConfig};
 use crate::embeddings::note::{embed_notes, NoteVectors};
@@ -22,7 +22,7 @@ use crate::search::exact::match_exact_lowered;
 use crate::search::filter::SearchFilter;
 use crate::search::first_line::first_plain_text_line;
 use crate::search::hybrid_fusion::fuse_hybrid_lanes;
-use crate::search::lexical_index::LexicalIndex;
+use crate::search::lexical_index::{LexicalDocument, LexicalIndex};
 use crate::search::results::{
     FacetCount, RelatedNote, SearchHit, SearchRankingSignals, SearchResults,
 };
@@ -59,8 +59,30 @@ impl SearchEngine {
         vectors: Vec<NoteVectors>,
         config: &Config,
     ) -> SearchEngine {
+        SearchEngine::from_corpus(SemanticCorpus::new(notes, vectors), config)
+    }
+
+    /// A successor of `previous` over shared notes and vectors (unchanged ones carried over by
+    /// pointer). When `previous` had built its lexical index, the new one is built now from it,
+    /// redoing the text work only for notes that are not the very same `Arc` as before.
+    pub fn refreshed_from(
+        previous: &SearchEngine,
+        notes: Vec<Arc<Note>>,
+        vectors: Vec<Arc<NoteVectors>>,
+        config: &Config,
+    ) -> SearchEngine {
+        let engine = SearchEngine::from_corpus(SemanticCorpus::from_shared(notes, vectors), config);
+        if let Some(previous_lexical) = previous.lexical.get() {
+            let lexical =
+                LexicalIndex::refreshed(previous_lexical, &previous.corpus, engine.corpus.notes());
+            let _ = engine.lexical.set(lexical);
+        }
+        engine
+    }
+
+    fn from_corpus(corpus: SemanticCorpus, config: &Config) -> SearchEngine {
         SearchEngine {
-            corpus: SemanticCorpus::new(notes, vectors),
+            corpus,
             lexical: OnceLock::new(),
             provider: Box::new(crate::embeddings::HashingEmbedder::new(0)),
             search_cfg: config.search.clone(),
@@ -82,7 +104,13 @@ impl SearchEngine {
         query_embedding: Option<&crate::embeddings::Embedding>,
     ) -> SearchResults {
         let lexical = self.lexical();
-        let exact = ids_only(match_exact_lowered(lexical.documents_lower(), query));
+        let exact = ids_only(match_exact_lowered(
+            lexical
+                .documents()
+                .iter()
+                .map(|document| document.text_lower()),
+            query,
+        ));
         let bm25 = ids_only(lexical.bm25().score(query, &self.search_cfg));
         let vector_scored: Vec<(usize, f32)> = query_embedding
             .map(|embedding| self.vector_ranking_embedding(embedding))
@@ -105,21 +133,17 @@ impl SearchEngine {
         SearchResults { hits, facets }
     }
 
-    pub fn notes(&self) -> &[Note] {
+    pub fn notes(&self) -> &[Arc<Note>] {
         self.corpus.notes()
     }
 
-    /// Builds the lexical index on first call.
-    pub fn documents(&self) -> &[String] {
+    /// Each note's lexical document, parallel to [`notes`](Self::notes). Builds the lexical index
+    /// on first call.
+    pub fn lexical_documents(&self) -> &[Arc<LexicalDocument>] {
         self.lexical().documents()
     }
 
-    /// Builds the lexical index on first call.
-    pub fn documents_lower(&self) -> &[String] {
-        self.lexical().documents_lower()
-    }
-
-    pub fn vectors(&self) -> &[NoteVectors] {
+    pub fn vectors(&self) -> &[Arc<NoteVectors>] {
         self.corpus.vectors()
     }
 

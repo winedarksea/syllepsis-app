@@ -47,7 +47,7 @@ fn sqlite_search(
 ) -> SearchResults {
     let dir = tempfile::tempdir().unwrap();
     let mut index = SqliteSearchIndex::open(dir.path()).unwrap();
-    index.rebuild_from_engine(engine).unwrap();
+    index.sync_from_engine(engine).unwrap();
     index
         .search(engine, query, &SearchFilter::default(), query_embedding)
         .unwrap()

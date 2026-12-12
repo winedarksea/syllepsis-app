@@ -90,8 +90,26 @@ pub fn search_with_query_embedding(
     filter: &SearchFilter,
     query_embedding: Option<&Embedding>,
 ) -> CoreResult<SearchResults> {
+    search_recording_stage_timings(
+        book,
+        cache,
+        query,
+        filter,
+        query_embedding,
+        &mut SearchStageTimings::default(),
+    )
+}
+
+/// [`search_with_query_embedding`], adding each stage's time to `timings` (also logged).
+pub fn search_recording_stage_timings(
+    book: &Book,
+    cache: &SearchCorpusCache,
+    query: &str,
+    filter: &SearchFilter,
+    query_embedding: Option<&Embedding>,
+    timings: &mut SearchStageTimings,
+) -> CoreResult<SearchResults> {
     let started = std::time::Instant::now();
-    let mut timings = SearchStageTimings::default();
     let (mut results, category_privacy) = if filter.visibility == NoteVisibility::Active {
         // The cache reads the category flags on every call (fail-closed privacy) and hands them
         // back, so the facet filter below reuses that read.
@@ -100,20 +118,15 @@ pub fn search_with_query_embedding(
         })?;
         // Built before the sync so its time is not counted as index time.
         time_stage(&mut timings.lexical_build, || {
-            cached.engine().documents_lower()
+            cached.engine().lexical_documents()
         });
         let results = cache.with_search_index(book, |index| {
-            // The index is rewritten only when the cached engine's content changed.
+            // Only notes whose indexed text changed are rewritten, and nothing at all when the
+            // index was already synced from this generation.
             time_stage(&mut timings.index_sync, || {
-                index.rebuild_from_engine_for_generation(cached.engine(), cached.generation())
+                index.sync_from_cached_engine(cached.engine(), cached.generation())
             })?;
-            index.search_timed(
-                cached.engine(),
-                query,
-                filter,
-                query_embedding,
-                &mut timings,
-            )
+            index.search_timed(cached.engine(), query, filter, query_embedding, timings)
         })?;
         (results, category_privacy)
     } else {
@@ -123,12 +136,10 @@ pub fn search_with_query_embedding(
         let (engine, _) = time_stage(&mut timings.corpus_refresh, || {
             engine_for(book, filter.visibility, &category_privacy)
         })?;
-        time_stage(&mut timings.lexical_build, || engine.documents_lower());
+        time_stage(&mut timings.lexical_build, || engine.lexical_documents());
         let results = cache.with_search_index(book, |index| {
-            time_stage(&mut timings.index_sync, || {
-                index.rebuild_from_engine(&engine)
-            })?;
-            index.search_timed(&engine, query, filter, query_embedding, &mut timings)
+            time_stage(&mut timings.index_sync, || index.sync_from_engine(&engine))?;
+            index.search_timed(&engine, query, filter, query_embedding, timings)
         })?;
         (results, category_privacy)
     };
@@ -320,3 +331,7 @@ mod golden_tests;
 #[cfg(test)]
 #[path = "search_tests_benchmark.rs"]
 mod benchmark_tests;
+
+#[cfg(test)]
+#[path = "search_tests_incremental.rs"]
+mod incremental_tests;

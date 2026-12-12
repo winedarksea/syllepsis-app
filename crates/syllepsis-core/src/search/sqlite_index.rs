@@ -6,7 +6,6 @@
 //! no vector or category ever needs to be written to (or read back from) disk.
 
 use rusqlite::{params, Connection};
-use sha2::{Digest, Sha256};
 use std::path::Path;
 
 use crate::embeddings::Embedding;
@@ -45,79 +44,6 @@ impl SqliteSearchIndex {
         SqliteSearchIndex::open(derived_dir).map(Some)
     }
 
-    /// Rewrite the index from `engine` unless it already holds the same content, judged by
-    /// hashing every document and vector.
-    pub fn rebuild_from_engine(&mut self, engine: &SearchEngine) -> CoreResult<()> {
-        let snapshot_key = engine_snapshot_hash(engine);
-        self.rebuild_unless_snapshot_key_matches(engine, &snapshot_key)
-    }
-
-    /// Rewrite the index from a cached engine unless it was last written from the same cache
-    /// `generation`, skipping the whole-corpus hash. Generations are never reused (see
-    /// `app::search_cache`), and the `gen:` prefix keeps them apart from content hashes.
-    pub fn rebuild_from_engine_for_generation(
-        &mut self,
-        engine: &SearchEngine,
-        generation: &str,
-    ) -> CoreResult<()> {
-        self.rebuild_unless_snapshot_key_matches(engine, &format!("gen:{generation}"))
-    }
-
-    fn rebuild_unless_snapshot_key_matches(
-        &mut self,
-        engine: &SearchEngine,
-        snapshot_key: &str,
-    ) -> CoreResult<()> {
-        let existing_key = self
-            .conn
-            .query_row(
-                "SELECT value FROM search_meta WHERE key = 'snapshot_hash'",
-                [],
-                |row| row.get::<_, String>(0),
-            )
-            .ok();
-        if existing_key.as_deref() == Some(snapshot_key) {
-            return Ok(());
-        }
-        let tx = self.conn.transaction()?;
-        tx.execute_batch(
-            "
-            DELETE FROM notes;
-            DELETE FROM note_fts;
-            ",
-        )?;
-
-        for (idx, note) in engine.notes().iter().enumerate() {
-            tx.execute(
-                "INSERT INTO notes(note_index, note_id, title, summary, snippet_source, document)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                params![
-                    idx as i64,
-                    note.id.to_string(),
-                    note.title,
-                    note.summary,
-                    note.body,
-                    engine.documents()[idx],
-                ],
-            )?;
-            tx.execute(
-                "INSERT INTO note_fts(rowid, title, summary, document) VALUES (?1, ?2, ?3, ?4)",
-                params![
-                    idx as i64 + 1,
-                    note.title,
-                    note.summary,
-                    engine.documents()[idx],
-                ],
-            )?;
-        }
-        tx.execute(
-            "INSERT OR REPLACE INTO search_meta(key, value) VALUES ('snapshot_hash', ?1)",
-            params![snapshot_key],
-        )?;
-        tx.commit()?;
-        Ok(())
-    }
-
     pub fn search(
         &self,
         engine: &SearchEngine,
@@ -143,11 +69,16 @@ impl SqliteSearchIndex {
         query_embedding: Option<&Embedding>,
         timings: &mut SearchStageTimings,
     ) -> CoreResult<SearchResults> {
-        let documents_lower = time_stage(&mut timings.lexical_build, || engine.documents_lower());
+        let documents = time_stage(&mut timings.lexical_build, || engine.lexical_documents());
         let exact = time_stage(&mut timings.exact_lane, || {
-            ids_only(match_exact_lowered(documents_lower, query))
+            ids_only(match_exact_lowered(
+                documents.iter().map(|document| document.text_lower()),
+                query,
+            ))
         });
-        let fts = time_stage(&mut timings.fts_lane, || self.fts_ranked_indices(query))?;
+        let fts = time_stage(&mut timings.fts_lane, || {
+            self.fts_ranked_indices(engine, query)
+        })?;
         // The engine holds the same fresh vectors the index used to store, and ranks them the
         // same way (best part per note, positive cosines only, stable in note order).
         let vector_scored = time_stage(&mut timings.vector_lane, || match query_embedding {
@@ -192,34 +123,38 @@ impl SqliteSearchIndex {
         Ok(count as usize)
     }
 
-    fn fts_ranked_indices(&self, query: &str) -> CoreResult<Vec<usize>> {
+    /// Engine indices of the notes FTS5 matches, best BM25 first. Ties go to the lower engine
+    /// index (note id order), which is the order the rows had when rowids were engine indices.
+    fn fts_ranked_indices(&self, engine: &SearchEngine, query: &str) -> CoreResult<Vec<usize>> {
         let fts_query = fts_query(query);
         if fts_query.is_empty() {
             return Ok(Vec::new());
         }
         let mut stmt = self.conn.prepare(
-            "SELECT rowid - 1 AS note_index
-             FROM note_fts
-             WHERE note_fts MATCH ?1
-             ORDER BY bm25(note_fts)",
+            "SELECT notes.note_id, bm25(note_fts)
+             FROM note_fts JOIN notes ON notes.fts_rowid = note_fts.rowid
+             WHERE note_fts MATCH ?1",
         )?;
-        let rows = stmt.query_map(params![fts_query], |row| row.get::<_, i64>(0))?;
-        let mut out = Vec::new();
+        let rows = stmt.query_map(params![fts_query], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, f64>(1)?))
+        })?;
+        let corpus = engine.semantic_corpus();
+        let mut ranked: Vec<(usize, f64)> = Vec::new();
         for row in rows {
-            out.push(row? as usize);
+            let (note_id, bm25_score) = row?;
+            // The index is synced from this engine before every search, so every row maps.
+            if let Some(index) = corpus.index_of(&note_id) {
+                ranked.push((index, bm25_score));
+            }
         }
-        Ok(out)
+        // FTS5's bm25() is lower-is-better.
+        ranked.sort_by(|(left_index, left_score), (right_index, right_score)| {
+            left_score
+                .total_cmp(right_score)
+                .then(left_index.cmp(right_index))
+        });
+        Ok(ranked.into_iter().map(|(index, _)| index).collect())
     }
-}
-
-/// Hashes exactly what the index stores per note: its id and document text.
-fn engine_snapshot_hash(engine: &SearchEngine) -> String {
-    let mut hasher = Sha256::new();
-    for (index, note) in engine.notes().iter().enumerate() {
-        hasher.update(note.id.as_str().as_bytes());
-        hasher.update(engine.documents()[index].as_bytes());
-    }
-    format!("{:x}", hasher.finalize())
 }
 
 fn ids_only(ranked: Vec<(usize, f32)>) -> Vec<usize> {
@@ -236,6 +171,11 @@ mod purge;
 
 #[path = "sqlite_index_schema.rs"]
 mod schema;
+
+#[path = "sqlite_index_sync.rs"]
+mod sync;
+
+pub use sync::IndexSyncChanges;
 
 impl From<rusqlite::Error> for CoreError {
     fn from(error: rusqlite::Error) -> Self {

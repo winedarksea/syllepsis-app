@@ -14,18 +14,20 @@
 /// lowercased documents once and calls [`match_exact_lowered`] instead.
 pub fn match_exact(documents: &[String], query: &str) -> Vec<(usize, f32)> {
     let lowered: Vec<String> = documents.iter().map(|doc| doc.to_lowercase()).collect();
-    match_exact_lowered(&lowered, query)
+    match_exact_lowered(lowered.iter().map(String::as_str), query)
 }
 
 /// Same ranking as [`match_exact`], but takes documents that are already lowercased (the needle
 /// is still lowercased here, once, per query).
-pub fn match_exact_lowered(documents_lower: &[String], query: &str) -> Vec<(usize, f32)> {
+pub fn match_exact_lowered<'text>(
+    documents_lower: impl Iterator<Item = &'text str>,
+    query: &str,
+) -> Vec<(usize, f32)> {
     let needle = query.trim().to_lowercase();
     if needle.is_empty() {
         return Vec::new();
     }
     let mut ranked: Vec<(usize, f32)> = documents_lower
-        .iter()
         .enumerate()
         .filter_map(|(i, doc)| {
             let count = doc.matches(&needle).count();

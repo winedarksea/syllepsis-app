@@ -1,5 +1,5 @@
 //! Targeted row removal for notes that must leave the index (locked, excluded, or purged) without
-//! waiting for the next full rebuild. Relies on the `secure_delete` settings applied at open.
+//! waiting for the next search's sync. Relies on the `secure_delete` settings applied at open.
 
 use rusqlite::{params, OptionalExtension, Transaction};
 
@@ -42,30 +42,27 @@ impl SqliteSearchIndex {
 }
 
 fn delete_rows_for(tx: &Transaction<'_>, note_id: &str) -> CoreResult<bool> {
-    let note_index: Option<i64> = tx
+    let fts_rowid: Option<i64> = tx
         .query_row(
-            "SELECT note_index FROM notes WHERE note_id = ?1",
+            "SELECT fts_rowid FROM notes WHERE note_id = ?1",
             params![note_id],
             |row| row.get(0),
         )
         .optional()?;
-    let Some(note_index) = note_index else {
+    let Some(fts_rowid) = fts_rowid else {
         return Ok(false);
     };
-    tx.execute(
-        "DELETE FROM notes WHERE note_index = ?1",
-        params![note_index],
-    )?;
-    // FTS rows are keyed by note_index + 1 (see `rebuild_from_engine`).
-    tx.execute(
-        "DELETE FROM note_fts WHERE rowid = ?1",
-        params![note_index + 1],
-    )?;
+    tx.execute("DELETE FROM notes WHERE fts_rowid = ?1", params![fts_rowid])?;
+    tx.execute("DELETE FROM note_fts WHERE rowid = ?1", params![fts_rowid])?;
     Ok(true)
 }
 
-/// The remaining rows no longer match any engine snapshot, so the next search must rebuild.
+/// The remaining rows no longer match the recorded cache generation's engine, so the next search
+/// must diff instead of taking the same-generation shortcut.
 fn invalidate_snapshot(tx: &Transaction<'_>) -> CoreResult<()> {
-    tx.execute("DELETE FROM search_meta WHERE key = 'snapshot_hash'", [])?;
+    tx.execute(
+        "DELETE FROM search_meta WHERE key = ?1",
+        params![super::sync::SYNCED_GENERATION_KEY],
+    )?;
     Ok(())
 }

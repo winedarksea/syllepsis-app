@@ -194,12 +194,12 @@ fn search_index_records_the_cache_generation_it_was_written_from() {
     .unwrap();
     let stored: String = connection
         .query_row(
-            "SELECT value FROM search_meta WHERE key = 'snapshot_hash'",
+            "SELECT value FROM search_meta WHERE key = 'synced_generation'",
             [],
             |row| row.get(0),
         )
         .unwrap();
-    assert_eq!(stored, format!("gen:{generation}"));
+    assert_eq!(stored, generation);
 }
 
 #[test]
@@ -285,4 +285,40 @@ fn a_deleted_index_file_is_reopened_rather_than_written_through_the_old_connecti
     assert!(layout::derived_dir(&book.root)
         .join(crate::search::sqlite_index::SQLITE_SEARCH_DB)
         .exists());
+}
+
+#[test]
+fn a_refresh_carries_unchanged_notes_and_their_lexical_documents_by_pointer() {
+    let (_dir, book) = book();
+    let unchanged = add(&book, "Compost", "compost soil", &[]);
+    let mut edited = add(&book, "Wiring", "breaker panel", &[]);
+    let cache = SearchCorpusCache::default();
+    crate::app::search::search(&book, &cache, "compost", &SearchFilter::default()).unwrap();
+    let before = cache.engine(&book).unwrap();
+
+    edited.body.push_str(" outlets");
+    book.save_note(&edited).unwrap();
+    let after = cache.engine(&book).unwrap();
+
+    let position = |snapshot: &CachedSearchEngine, note: &Note| {
+        snapshot
+            .engine()
+            .semantic_corpus()
+            .index_of(note.id.as_str())
+            .unwrap()
+    };
+    let (old, new) = (position(&before, &unchanged), position(&after, &unchanged));
+    assert!(Arc::ptr_eq(
+        &before.engine().notes()[old],
+        &after.engine().notes()[new]
+    ));
+    assert!(Arc::ptr_eq(
+        &before.engine().lexical_documents()[old],
+        &after.engine().lexical_documents()[new]
+    ));
+    let (old, new) = (position(&before, &edited), position(&after, &edited));
+    assert!(!Arc::ptr_eq(
+        &before.engine().lexical_documents()[old],
+        &after.engine().lexical_documents()[new]
+    ));
 }

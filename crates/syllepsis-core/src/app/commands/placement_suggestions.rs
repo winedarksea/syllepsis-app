@@ -196,6 +196,7 @@ fn suggestible_category_vectors<'a>(
         .iter()
         .zip(corpus.vectors())
         .filter(|(_, vectors)| vectors.has_semantic_signal())
+        .map(|(note, vectors)| (note.as_ref(), vectors.as_ref()))
         .collect();
     inputs
         .suggestible_categories

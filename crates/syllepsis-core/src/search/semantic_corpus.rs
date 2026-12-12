@@ -1,8 +1,12 @@
 //! [`SemanticCorpus`]: the notes, their vectors and an id index — everything related notes,
 //! diagnostics and vector ranking need, and nothing lexical. Kept apart from the lexical index so
 //! the related carousel (on every note open) and diagnostics never pay for document text or BM25.
+//!
+//! Notes and vectors are shared (`Arc`) so a cache refresh carries unchanged notes into the next
+//! corpus by pointer instead of cloning their text and vectors.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use crate::config::SearchConfig;
 use crate::embeddings::{Embedding, NoteVectors, PassageVectors};
@@ -10,15 +14,22 @@ use crate::model::Note;
 use crate::search::results::RelatedNote;
 
 pub struct SemanticCorpus {
-    notes: Vec<Note>,
+    notes: Vec<Arc<Note>>,
     /// Parallel to `notes`.
-    vectors: Vec<NoteVectors>,
+    vectors: Vec<Arc<NoteVectors>>,
     /// note id (string form) -> index into `notes`/`vectors`, for O(1) lookup by [`related`](Self::related).
     note_id_index: HashMap<String, usize>,
 }
 
 impl SemanticCorpus {
     pub fn new(notes: Vec<Note>, vectors: Vec<NoteVectors>) -> SemanticCorpus {
+        SemanticCorpus::from_shared(
+            notes.into_iter().map(Arc::new).collect(),
+            vectors.into_iter().map(Arc::new).collect(),
+        )
+    }
+
+    pub fn from_shared(notes: Vec<Arc<Note>>, vectors: Vec<Arc<NoteVectors>>) -> SemanticCorpus {
         debug_assert_eq!(notes.len(), vectors.len());
         let note_id_index = notes
             .iter()
@@ -32,11 +43,11 @@ impl SemanticCorpus {
         }
     }
 
-    pub fn notes(&self) -> &[Note] {
+    pub fn notes(&self) -> &[Arc<Note>] {
         &self.notes
     }
 
-    pub fn vectors(&self) -> &[NoteVectors] {
+    pub fn vectors(&self) -> &[Arc<NoteVectors>] {
         &self.vectors
     }
 

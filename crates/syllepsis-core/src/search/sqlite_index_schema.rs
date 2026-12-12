@@ -5,9 +5,9 @@ use rusqlite::params;
 use super::SqliteSearchIndex;
 use crate::error::CoreResult;
 
-// v4: vectors and categories no longer stored (ranked from memory); bumping drops a v3 file's
-// tables, so its plaintext-derived vector blobs leave the disk (secure_delete zeroes the pages).
-const SCHEMA_VERSION: i64 = 4;
+// v5: rows keyed by note id with a content hash, for diff syncs (v4 dropped stored vectors and
+// categories). Bumping drops older files' tables; secure_delete zeroes their pages.
+const SCHEMA_VERSION: i64 = 5;
 
 impl SqliteSearchIndex {
     /// The index holds note plaintext, so deleted rows must not survive in free pages: SQLite's
@@ -48,13 +48,12 @@ impl SqliteSearchIndex {
                 key TEXT PRIMARY KEY,
                 value TEXT NOT NULL
             );
+            -- One row per indexed note; fts_rowid is its note_fts rowid. Only the FTS row holds
+            -- note text.
             CREATE TABLE notes(
-                note_index INTEGER PRIMARY KEY,
+                fts_rowid INTEGER PRIMARY KEY,
                 note_id TEXT NOT NULL UNIQUE,
-                title TEXT NOT NULL,
-                summary TEXT NOT NULL,
-                snippet_source TEXT NOT NULL,
-                document TEXT NOT NULL
+                content_hash BLOB NOT NULL
             );
             CREATE VIRTUAL TABLE note_fts
                 USING fts5(title, summary, document, tokenize = 'unicode61');

@@ -24,20 +24,20 @@ struct GoldenHit {
 }
 
 #[derive(Serialize)]
-struct GoldenCaseResult {
+pub(super) struct GoldenCaseResult {
     case: String,
     hits: Vec<GoldenHit>,
     facets: Vec<FacetCount>,
 }
 
-struct GoldenCase {
-    name: &'static str,
+pub(super) struct GoldenCase {
+    pub(super) name: &'static str,
     query: &'static str,
     filter: SearchFilter,
     embed_query: bool,
 }
 
-fn golden_cases() -> Vec<GoldenCase> {
+pub(super) fn golden_cases() -> Vec<GoldenCase> {
     let case = |name, query, filter, embed_query| GoldenCase {
         name,
         query,
@@ -110,7 +110,11 @@ fn golden_cases() -> Vec<GoldenCase> {
     ]
 }
 
-fn run_case(book: &Book, cache: &SearchCorpusCache, case: &GoldenCase) -> GoldenCaseResult {
+pub(super) fn run_case(
+    book: &Book,
+    cache: &SearchCorpusCache,
+    case: &GoldenCase,
+) -> GoldenCaseResult {
     let query_embedding = case
         .embed_query
         .then(|| fixture_query_embedding(book, case.query));
@@ -137,7 +141,7 @@ fn run_case(book: &Book, cache: &SearchCorpusCache, case: &GoldenCase) -> Golden
     }
 }
 
-fn snapshot_json(results: &[GoldenCaseResult]) -> String {
+pub(super) fn snapshot_json(results: &[GoldenCaseResult]) -> String {
     serde_json::to_string_pretty(results).unwrap() + "\n"
 }
 

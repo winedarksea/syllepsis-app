@@ -311,19 +311,19 @@ fn build_full(
 pub(super) type NoteReread = (String, Option<Note>);
 
 /// A new engine with the dirty notes reread (or dropped when gone or gated); every other note and
-/// its vectors are carried over. The lexical index is rebuilt lazily by the new engine.
+/// its vectors are carried over by pointer, and with them their lexical documents.
 fn refresh_notes(
     book: &Book,
     previous: &SearchEngine,
     dirty_note_ulids: &BTreeSet<String>,
     category_privacy: &CategoryPrivacyFlags,
 ) -> CoreResult<(SearchEngine, Vec<NoteReread>)> {
-    let mut entries: Vec<(Note, NoteVectors)> = previous
+    let mut entries: Vec<(Arc<Note>, Arc<NoteVectors>)> = previous
         .notes()
         .iter()
         .zip(previous.vectors())
         .filter(|(note, _)| !dirty_note_ulids.contains(note.id.ulid()))
-        .map(|(note, vectors)| (note.clone(), vectors.clone()))
+        .map(|(note, vectors)| (Arc::clone(note), Arc::clone(vectors)))
         .collect();
     let cached_ids: HashMap<&str, &NoteId> = previous
         .notes()
@@ -357,12 +357,12 @@ fn refresh_notes(
         }
         let mut loaded = load_embedding_corpus(book, std::slice::from_ref(&note))?;
         let vectors = loaded.vectors.pop().expect("one vector set per note");
-        entries.push((note, vectors));
+        entries.push((Arc::new(note), Arc::new(vectors)));
     }
     entries.sort_by(|(left, _), (right, _)| left.id.as_str().cmp(right.id.as_str()));
-    let (notes, vectors): (Vec<Note>, Vec<NoteVectors>) = entries.into_iter().unzip();
+    let (notes, vectors): (Vec<Arc<Note>>, Vec<Arc<NoteVectors>>) = entries.into_iter().unzip();
     Ok((
-        SearchEngine::build_from_vectors(notes, vectors, &book.config),
+        SearchEngine::refreshed_from(previous, notes, vectors, &book.config),
         rereads,
     ))
 }

@@ -3,29 +3,54 @@
 
 use std::time::{Duration, Instant};
 
+use super::search_recording_stage_timings;
 use super::search_test_fixture::{fixture_query_embedding, search_fixture_book};
-use super::search_with_query_embedding;
 use crate::app::search_cache::{CacheScope, SearchCorpusCache};
 use crate::model::NoteVisibility;
 use crate::search::search_stage_timings::fractional_millis;
-use crate::search::SearchFilter;
+use crate::search::{SearchFilter, SearchStageTimings};
 use crate::storage::{Book, NoteStore};
 
 const BENCHMARK_NOTE_COUNT: usize = 1_500;
 const WARM_REPEAT_RUNS: usize = 5;
 const BENCHMARK_QUERY: &str = "compost garden soil";
 
-fn timed_search(book: &Book, cache: &SearchCorpusCache, filter: &SearchFilter) -> Duration {
+fn timed_search(
+    book: &Book,
+    cache: &SearchCorpusCache,
+    filter: &SearchFilter,
+) -> (Duration, SearchStageTimings) {
     let query_embedding = fixture_query_embedding(book, BENCHMARK_QUERY);
+    let mut timings = SearchStageTimings::default();
     let started = Instant::now();
-    search_with_query_embedding(book, cache, BENCHMARK_QUERY, filter, Some(&query_embedding))
-        .unwrap();
-    started.elapsed()
+    search_recording_stage_timings(
+        book,
+        cache,
+        BENCHMARK_QUERY,
+        filter,
+        Some(&query_embedding),
+        &mut timings,
+    )
+    .unwrap();
+    (started.elapsed(), timings)
 }
 
-fn report(label: &str, elapsed: Duration) {
+fn report(label: &str, (elapsed, timings): (Duration, SearchStageTimings)) {
+    let stages = [
+        ("refresh", timings.corpus_refresh),
+        ("privacy", timings.category_privacy_scan),
+        ("lexical", timings.lexical_build),
+        ("sync", timings.index_sync),
+        ("exact", timings.exact_lane),
+        ("fts", timings.fts_lane),
+        ("vector", timings.vector_lane),
+        ("facets", timings.facet_counts),
+        ("hits", timings.hit_shaping),
+    ]
+    .map(|(name, duration)| format!("{name} {:.2}", fractional_millis(duration)))
+    .join(" ");
     println!(
-        "search benchmark | {label:<32} | {:>9.2} ms",
+        "search benchmark | {label:<32} | {:>9.2} ms | {stages}",
         fractional_millis(elapsed)
     );
 }
@@ -40,11 +65,14 @@ fn search_timing_benchmark() {
 
     report("cold search", timed_search(book, &cache, &active));
 
-    let mut warm_runs: Vec<Duration> = (0..WARM_REPEAT_RUNS)
+    let mut warm_runs: Vec<(Duration, SearchStageTimings)> = (0..WARM_REPEAT_RUNS)
         .map(|_| timed_search(book, &cache, &active))
         .collect();
-    warm_runs.sort();
-    report("warm repeat (median)", warm_runs[WARM_REPEAT_RUNS / 2]);
+    warm_runs.sort_by_key(|(elapsed, _)| *elapsed);
+    report(
+        "warm repeat (median)",
+        warm_runs.swap_remove(WARM_REPEAT_RUNS / 2),
+    );
 
     let edited_id = &fixture.note_ids[BENCHMARK_NOTE_COUNT / 2];
     let mut edited = book.store.read_note(edited_id).unwrap();
