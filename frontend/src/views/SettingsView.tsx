@@ -4,7 +4,7 @@
 // (read only for explicit credential actions); book config → _config.yaml via section updaters.
 // App-level sections always render; book-level sections only when a book is open.
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { open as openDialog } from '@tauri-apps/plugin-dialog';
 import { listen } from '@tauri-apps/api/event';
 import { api } from '../lib/api';
@@ -18,6 +18,7 @@ import { SettingsNumberInput } from './settings/SettingsNumberInput';
 import { useNumberFieldErrors } from './settings/numberFields';
 import { SETTING_NUMBER_RANGES } from './settings/settingsNumberRanges';
 import { useBookConfig } from './settings/useBookConfig';
+import { SettingsDirtyReportContext, useAggregateSettingsDirty, useSectionDraft } from './settings/useSectionDraft';
 import type { SaveConfigSection } from './settings/useBookConfig';
 import { ForgetSyncStateButton } from './settings/ForgetSyncStateButton';
 import { CloudConnectionStatus } from './settings/CloudConnectionStatus';
@@ -70,9 +71,11 @@ interface Props {
   // When opened as a modal on the launch screen, WizardShell supplies the title, so skip the
   // page header here.
   launchMode?: boolean;
+  /** Called when "some section has an unsaved draft" flips, so a host can guard its close. */
+  onDirtyChange?: (dirty: boolean) => void;
 }
 
-export function SettingsView({ launchMode = false }: Props) {
+export function SettingsView({ launchMode = false, onDirtyChange }: Props) {
   const { book, themePref, setThemePref, closeBook, hideSidebarBadges, setHideSidebarBadges } = useStore();
   const [build, setBuild] = useState<BuildInfo | null>(null);
   const [descriptors, setDescriptors] = useState<CloudLlmProviderDescriptor[]>([]);
@@ -84,6 +87,7 @@ export function SettingsView({ launchMode = false }: Props) {
   const [embeddingModels, setEmbeddingModels] = useState<ModelManifest[]>([]);
   const [localModelAvailability, setLocalModelAvailability] = useState<LocalModelAvailability | null>(null);
   const [searchApiStatus, setSearchApiStatus] = useState<SearchApiStatus | null>(null);
+  const reportSectionDraftDirty = useAggregateSettingsDirty(onDirtyChange);
 
   const reportError = useCallback((message: string) => {
     setNotice(null);
@@ -362,27 +366,29 @@ export function SettingsView({ launchMode = false }: Props) {
   ];
 
   return (
-    <div className="sv-root">
-      {!launchMode && <PageHeader title="Settings" />}
+    <SettingsDirtyReportContext.Provider value={reportSectionDraftDirty}>
+      <div className="sv-root">
+        {!launchMode && <PageHeader title="Settings" />}
 
-      {(notice || error || configFileError) && (
-        <div className="sv-feedback">
-          {notice && <div className="sv-notice" onClick={() => setNotice(null)}>{notice}</div>}
-          {error && <SettingsError message={error} onDismiss={() => setError(null)} />}
-          {configFileError && (
-            <p className="sv-error" role="alert">
-              _config.yaml on disk cannot be read, so settings show its last readable version and saves are refused until it is fixed or removed: {configFileError}
-            </p>
-          )}
-        </div>
-      )}
+        {(notice || error || configFileError) && (
+          <div className="sv-feedback">
+            {notice && <div className="sv-notice" onClick={() => setNotice(null)}>{notice}</div>}
+            {error && <SettingsError message={error} onDismiss={() => setError(null)} />}
+            {configFileError && (
+              <p className="sv-error" role="alert">
+                _config.yaml on disk cannot be read, so settings show its last readable version and saves are refused until it is fixed or removed: {configFileError}
+              </p>
+            )}
+          </div>
+        )}
 
-      <SettingsLayout
-        bookSections={bookSections}
-        deviceSections={deviceSections}
-        defaultSectionId={book && config ? 'book-ai' : 'appearance'}
-      />
-    </div>
+        <SettingsLayout
+          bookSections={bookSections}
+          deviceSections={deviceSections}
+          defaultSectionId={book && config ? 'book-ai' : 'appearance'}
+        />
+      </div>
+    </SettingsDirtyReportContext.Provider>
   );
 }
 
@@ -488,22 +494,6 @@ function SaveBar({ saving, dirty, disabled = false, onSave }: { saving: boolean;
       </button>
     </div>
   );
-}
-
-// Small hook: a section's draft + dirty + save lifecycle around an updater command.
-// `onError` receives the raw rejection so a stale-config refusal (`StaleConfigError`) stays typed.
-function useSectionDraft<T>(value: T, save: (draft: T) => Promise<void>, onError: (error: unknown) => void) {
-  const [draft, setDraft] = useState<T>(value);
-  const [saving, setSaving] = useState(false);
-  useEffect(() => { setDraft(value); }, [value]);
-  const dirty = useMemo(() => JSON.stringify(draft) !== JSON.stringify(value), [draft, value]);
-  const commit = useCallback(async () => {
-    setSaving(true);
-    try { await save(draft); }
-    catch (e) { onError(e); }
-    finally { setSaving(false); }
-  }, [draft, save, onError]);
-  return { draft, setDraft, dirty, saving, commit };
 }
 
 // ── Theme family picker (app-level) ────────────────────────────────────────────
