@@ -11,15 +11,19 @@ use crate::model::PriorKind;
 
 pub mod chunks;
 pub mod commit;
+pub mod commit_origin;
 pub mod frontmatter;
 pub mod keywords;
 pub mod outline;
+pub mod page_ranges;
 
 pub use commit::{
     commit_text_import, TextImportCommitFailure, TextImportCommitRequest, TextImportPlacement,
     TextImportReport,
 };
+pub use commit_origin::{TextImportOriginRequest, TextImportSourceDetails};
 pub use frontmatter::TextImportFrontmatter;
+pub use page_ranges::{assign_page_ranges, SourcePageSpan};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -146,6 +150,14 @@ pub struct TextImportPreviewItem {
     /// UI indent level for promoted notes (0 for regular items).
     #[serde(default)]
     pub depth: u8,
+    /// First and last source page (1-based, inclusive) this item's text came from. Only a paged
+    /// source (a PDF plugin import) sets them; see [`page_ranges::assign_page_ranges`].
+    #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(optional))]
+    pub page_start: Option<u32>,
+    #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(optional))]
+    pub page_end: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -237,6 +249,8 @@ pub fn preview_text_import(source_text: &str, options: &TextImportOptions) -> Te
                 categories: Vec::new(),
                 parent_index: None,
                 depth: 0,
+                page_start: None,
+                page_end: None,
             }
         })
         .collect();
@@ -790,5 +804,7 @@ fn dedupe_categories(categories: Vec<TextImportCategoryPreview>) -> Vec<TextImpo
 mod tests;
 #[cfg(test)]
 mod tests_commit_atomicity;
+#[cfg(test)]
+mod tests_commit_origin;
 #[cfg(test)]
 mod tests_import_text_preservation;

@@ -80,8 +80,10 @@ mod run {
                 "plugin '{plugin_id}' is not an import source"
             )));
         }
-        let text = host.run_import(plugin_id, bytes)?;
-        Ok(text_import::preview_text_import(&text, options))
+        let output = host.run_import(plugin_id, bytes)?;
+        let mut preview = text_import::preview_text_import(&output.text, options);
+        text_import::assign_page_ranges(&mut preview, &output.text, &output.pages);
+        Ok(preview)
     }
 
     /// Render a fenced code block with the first *enabled* plugin that claims its language;

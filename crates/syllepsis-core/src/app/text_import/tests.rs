@@ -105,6 +105,7 @@ fn outline_commit_starts_a_chain_per_section() {
             categories: preview.categories,
             placement: TextImportPlacement::Unsorted,
             frontmatter: None,
+            origin: None,
         },
     )
     .unwrap();
@@ -147,6 +148,7 @@ fn commit_merges_extra_item_categories() {
             categories: preview.categories,
             placement: TextImportPlacement::Unsorted,
             frontmatter: None,
+            origin: None,
         },
     )
     .unwrap();
@@ -180,6 +182,7 @@ fn commit_applies_frontmatter_tags_and_dates_to_every_note() {
             categories: preview.categories,
             placement: TextImportPlacement::Unsorted,
             frontmatter: preview.frontmatter,
+            origin: None,
         },
     )
     .unwrap();
@@ -237,6 +240,7 @@ fn commit_chains_imported_notes_in_order() {
             categories: preview.categories,
             placement: TextImportPlacement::Unsorted,
             frontmatter: None,
+            origin: None,
         },
     )
     .unwrap();
@@ -295,6 +299,7 @@ fn commit_applies_status_and_aliases_only_to_first_note() {
             categories: preview.categories,
             placement: TextImportPlacement::Unsorted,
             frontmatter: preview.frontmatter,
+            origin: None,
         },
     )
     .unwrap();

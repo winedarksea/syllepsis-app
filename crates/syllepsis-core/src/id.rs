@@ -29,7 +29,7 @@ static MONOTONIC: LazyLock<Mutex<Generator>> = LazyLock::new(|| Mutex::new(Gener
 /// Mint the next monotonic ulid as a lowercased string. Falls back to a random ulid only on
 /// the astronomically rare monotonic overflow (>2^80 ids in one millisecond) or a poisoned
 /// lock — never a silent heuristic, just a guaranteed-valid id.
-fn next_ulid() -> String {
+pub(crate) fn next_ulid() -> String {
     let ulid = MONOTONIC
         .lock()
         .map(|mut gen| gen.generate().unwrap_or_else(|_| Ulid::new()))
