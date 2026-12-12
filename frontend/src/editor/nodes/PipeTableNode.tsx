@@ -1,68 +1,22 @@
-/* eslint-disable react-refresh/only-export-components -- Lexical node file: mixes a class, helper fns, and an internal React component by design */
-// A markdown pipe table kept verbatim. The rich-text editor has no table model, and treating the
-// rows as paragraphs let the markdown exporter escape and re-format cell text (dropping `\|`
-// escapes changes the column structure). This node stores the exact source lines and edits them
-// as plain text, so every edit-mode save writes the table back unchanged.
+// A markdown pipe table, stored as its exact source lines. The rich-text editor has no table
+// model, and treating the rows as paragraphs let the markdown exporter escape and re-format cell
+// text (dropping `\|` escapes changes the column structure). The node keeps the source verbatim
+// until the user edits it (in the grid or the Source view, see PipeTableBlock), so a save without
+// an edit writes the table back unchanged.
 
 import { DecoratorBlockNode } from '@lexical/react/LexicalDecoratorBlockNode';
 import type { SerializedDecoratorBlockNode } from '@lexical/react/LexicalDecoratorBlockNode';
-import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext';
 import { $getNodeByKey } from 'lexical';
-import type { ElementFormatType, LexicalNode, NodeKey, Spread } from 'lexical';
-import { useEffect, useRef } from 'react';
+import type { ElementFormatType, LexicalEditor, LexicalNode, NodeKey, Spread } from 'lexical';
+import { PipeTableBlock } from './PipeTableBlock';
 
 export type SerializedPipeTableNode = Spread<{ markdown: string }, SerializedDecoratorBlockNode>;
 
-// Lexical listens on its root element, so keys typed here would otherwise also be handled as
-// editor input. Stopped on the textarea itself, which is why the value is read natively too.
-const EVENTS_KEPT_FROM_THE_EDITOR = [
-  'keydown', 'keyup', 'keypress', 'beforeinput', 'paste', 'cut', 'copy', 'drop', 'dragstart',
-  'compositionstart', 'compositionupdate', 'compositionend',
-];
-
-function PipeTableBlock({ nodeKey, markdown }: { nodeKey: NodeKey; markdown: string }) {
-  const [editor] = useLexicalComposerContext();
-  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
-
-  useEffect(() => {
-    const textarea = textareaRef.current;
-    if (!textarea) return;
-    const keepFromEditor = (event: Event) => event.stopPropagation();
-    const commitTypedText = (event: Event) => {
-      event.stopPropagation();
-      const typed = textarea.value;
-      editor.update(() => {
-        const node = $getNodeByKey(nodeKey);
-        if ($isPipeTableNode(node)) node.setMarkdown(typed);
-      });
-    };
-    for (const type of EVENTS_KEPT_FROM_THE_EDITOR) textarea.addEventListener(type, keepFromEditor);
-    textarea.addEventListener('input', commitTypedText);
-    return () => {
-      for (const type of EVENTS_KEPT_FROM_THE_EDITOR) textarea.removeEventListener(type, keepFromEditor);
-      textarea.removeEventListener('input', commitTypedText);
-    };
-  }, [editor, nodeKey]);
-
-  // Uncontrolled so a re-render after each committed keystroke never moves the caret; only an
-  // outside change (undo) is written back.
-  useEffect(() => {
-    const textarea = textareaRef.current;
-    if (textarea && textarea.value !== markdown) textarea.value = markdown;
-  }, [markdown]);
-
-  return (
-    <div className="pipe-table-block" contentEditable={false}>
-      <textarea
-        ref={textareaRef}
-        className="pipe-table-source"
-        defaultValue={markdown}
-        rows={Math.max(2, markdown.split('\n').length)}
-        spellCheck={false}
-        aria-label="Markdown table"
-      />
-    </div>
-  );
+function writePipeTableMarkdown(editor: LexicalEditor, nodeKey: NodeKey, markdown: string) {
+  editor.update(() => {
+    const node = $getNodeByKey(nodeKey);
+    if ($isPipeTableNode(node)) node.setMarkdown(markdown);
+  });
 }
 
 export class PipeTableNode extends DecoratorBlockNode {
@@ -96,7 +50,9 @@ export class PipeTableNode extends DecoratorBlockNode {
   getTextContent(): string { return this.getLatest().__markdown; }
 
   decorate() {
-    return <PipeTableBlock nodeKey={this.getKey()} markdown={this.__markdown} />;
+    return (
+      <PipeTableBlock nodeKey={this.getKey()} markdown={this.__markdown} writeMarkdownToNode={writePipeTableMarkdown} />
+    );
   }
 }
 
