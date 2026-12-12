@@ -34,6 +34,7 @@ pub mod llm;
 pub mod log_redaction;
 pub mod markdown;
 pub mod model;
+pub mod note_links;
 pub mod onnx;
 pub mod pack;
 pub mod parallel;

@@ -1,0 +1,149 @@
+{
+  "_comment": "Shared test vectors for the note-link URL and heading-slug rules. Read by crates/syllepsis-core/src/note_links/shared_vector_tests.rs and frontend/src/lib/noteLinks.test.ts; change both implementations with these.",
+  "headingSlug": [
+    {
+      "text": "Overview",
+      "slug": "overview"
+    },
+    {
+      "text": "Results of the Trial",
+      "slug": "results-trial"
+    },
+    {
+      "text": "Café Montréal",
+      "slug": "cafe-montreal"
+    },
+    {
+      "text": "Straße & œuvre",
+      "slug": "strasse-oeuvre"
+    },
+    {
+      "text": "日本語 heading",
+      "slug": "heading"
+    },
+    {
+      "text": "The",
+      "slug": "the"
+    },
+    {
+      "text": "Trial 14: mounting angle (left ear)",
+      "slug": "trial-14-mounting-angle-left-ear"
+    },
+    {
+      "text": "Trial 14: mounting angle (left ear) again",
+      "slug": "trial-14-mounting-angle-left-ear"
+    },
+    {
+      "text": "supercalifragilisticexpialidociousness is long",
+      "slug": "supercalifragilisticexpialidocio"
+    },
+    {
+      "text": "!!!",
+      "slug": "section"
+    },
+    {
+      "text": "",
+      "slug": "section"
+    }
+  ],
+  "uniqueHeadingSlugs": [
+    {
+      "headings": [
+        "Notes",
+        "Notes",
+        "!!!",
+        "Notes",
+        "???"
+      ],
+      "slugs": [
+        "notes",
+        "notes-2",
+        "section",
+        "notes-3",
+        "section-2"
+      ]
+    }
+  ],
+  "buildNoteLinkUrl": [
+    {
+      "noteId": "note-a-01jh5k3q2x9y8w7v6t5s4r3q2p",
+      "headingSlug": null,
+      "url": "syllepsis://note/note-a-01jh5k3q2x9y8w7v6t5s4r3q2p"
+    },
+    {
+      "noteId": "note-a-01jh5k3q2x9y8w7v6t5s4r3q2p",
+      "headingSlug": "",
+      "url": "syllepsis://note/note-a-01jh5k3q2x9y8w7v6t5s4r3q2p"
+    },
+    {
+      "noteId": "note-a-01jh5k3q2x9y8w7v6t5s4r3q2p",
+      "headingSlug": "results",
+      "url": "syllepsis://note/note-a-01jh5k3q2x9y8w7v6t5s4r3q2p#results"
+    }
+  ],
+  "parseNoteLinkUrl": [
+    {
+      "url": "syllepsis://note/note-a-01jh5k3q2x9y8w7v6t5s4r3q2p",
+      "parsed": {
+        "noteRef": "note-a-01jh5k3q2x9y8w7v6t5s4r3q2p",
+        "headingSlug": null
+      }
+    },
+    {
+      "url": "syllepsis://note/note-a-01jh5k3q2x9y8w7v6t5s4r3q2p#results",
+      "parsed": {
+        "noteRef": "note-a-01jh5k3q2x9y8w7v6t5s4r3q2p",
+        "headingSlug": "results"
+      }
+    },
+    {
+      "url": "syllepsis://note/note-a-01jh5k3q2x9y8w7v6t5s4r3q2p#",
+      "parsed": {
+        "noteRef": "note-a-01jh5k3q2x9y8w7v6t5s4r3q2p",
+        "headingSlug": ""
+      }
+    },
+    {
+      "url": "syllepsis://note/",
+      "parsed": null
+    },
+    {
+      "url": "syllepsis://note/#results",
+      "parsed": null
+    },
+    {
+      "url": "https://example.com",
+      "parsed": null
+    }
+  ],
+  "noteLinkMarkdown": [
+    {
+      "linkText": "Trial 14",
+      "noteId": "note-trial-14-01jh5k3q2x9y8w7v6t5s4r3q2p",
+      "headingSlug": null,
+      "markdown": "[Trial 14](syllepsis://note/note-trial-14-01jh5k3q2x9y8w7v6t5s4r3q2p)"
+    },
+    {
+      "linkText": "A [b] \\ c\n  d",
+      "noteId": "note-a-01jh5k3q2x9y8w7v6t5s4r3q2p",
+      "headingSlug": "setup",
+      "markdown": "[A \\[b\\] \\\\ c d](syllepsis://note/note-a-01jh5k3q2x9y8w7v6t5s4r3q2p#setup)"
+    },
+    {
+      "linkText": "Draft",
+      "noteId": "note-my draft (v2)-01jh5k3q2x9y8w7v6t5s4r3q2p",
+      "headingSlug": null,
+      "markdown": "[Draft](<syllepsis://note/note-my draft (v2)-01jh5k3q2x9y8w7v6t5s4r3q2p>)"
+    }
+  ],
+  "ulidTail": [
+    {
+      "noteRef": "note-old-slug-01jh5k3q2x9y8w7v6t5s4r3q2p",
+      "ulid": "01jh5k3q2x9y8w7v6t5s4r3q2p"
+    },
+    {
+      "noteRef": "01jh5k3q2x9y8w7v6t5s4r3q2p",
+      "ulid": "01jh5k3q2x9y8w7v6t5s4r3q2p"
+    }
+  ]
+}

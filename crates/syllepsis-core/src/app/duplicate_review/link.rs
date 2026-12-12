@@ -8,9 +8,9 @@ use crate::app::dto::NoteDto;
 use crate::app::publish::publish_withheld_set;
 use crate::error::CoreResult;
 use crate::model::Note;
+use crate::note_links::{note_link_markdown, NOTE_LINK_URL_PREFIX};
 use crate::storage::Book;
 
-const NOTE_LINK_SCHEME: &str = "syllepsis://note/";
 const SEE_ALSO_PREFIX: &str = "See also: ";
 const UNTITLED_LINK_TEXT: &str = "(untitled)";
 
@@ -38,10 +38,14 @@ pub fn link_duplicate_pair(book: &Book, from_id: &str, to_id: &str) -> CoreResul
 }
 
 fn body_with_see_also_link(body: &str, to: &Note) -> String {
+    let link_text = if to.title.trim().is_empty() {
+        UNTITLED_LINK_TEXT
+    } else {
+        to.title.as_str()
+    };
     let link_line = format!(
-        "{SEE_ALSO_PREFIX}[{}]({NOTE_LINK_SCHEME}{})",
-        escaped_link_text(&to.title),
-        to.id.as_str()
+        "{SEE_ALSO_PREFIX}{}",
+        note_link_markdown(link_text, to.id.as_str(), None)
     );
     let kept_body = body.trim_end();
     if kept_body.is_empty() {
@@ -49,23 +53,6 @@ fn body_with_see_also_link(body: &str, to: &Note) -> String {
     } else {
         format!("{kept_body}\n\n{link_line}\n")
     }
-}
-
-/// The title as markdown link text: brackets and backslashes escaped so a title cannot end the
-/// link early, line breaks flattened so it stays one line.
-fn escaped_link_text(title: &str) -> String {
-    let flattened = title.split_whitespace().collect::<Vec<_>>().join(" ");
-    if flattened.is_empty() {
-        return UNTITLED_LINK_TEXT.to_string();
-    }
-    let mut escaped = String::with_capacity(flattened.len());
-    for character in flattened.chars() {
-        if matches!(character, '[' | ']' | '\\') {
-            escaped.push('\\');
-        }
-        escaped.push(character);
-    }
-    escaped
 }
 
 /// Whether either note's body links to the other (keyed on the ulid, so a link with a stale slug
@@ -77,8 +64,8 @@ pub(super) fn notes_link_each_other(a_note: &Note, b_note: &Note) -> bool {
 fn body_links_to(body: &str, target: &Note) -> bool {
     let target_ulid = target.id.ulid();
     let mut rest = body;
-    while let Some(start) = rest.find(NOTE_LINK_SCHEME) {
-        let after_scheme = &rest[start + NOTE_LINK_SCHEME.len()..];
+    while let Some(start) = rest.find(NOTE_LINK_URL_PREFIX) {
+        let after_scheme = &rest[start + NOTE_LINK_URL_PREFIX.len()..];
         let id_length = after_scheme
             .find(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '_'))
             .unwrap_or(after_scheme.len());
