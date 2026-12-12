@@ -17,6 +17,7 @@ import { useStore } from '../lib/store';
 import { useWorkspaceNoticeStore } from '../workspaceNoticeStore';
 import { Icon } from '../components/Icon';
 import type { RegisterMenuDismissal } from './useNoteBackNavigation';
+import { $insertEmptyPipeTable } from './insertPipeTable';
 import './Toolbar.css';
 
 const IMAGE_FILTER = [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg'] }];
@@ -288,6 +289,7 @@ export function Toolbar({ compact = false, compactHost, registerMenuDismissal }:
   </>;
   const insertOptions = <>
     {action('Insert image', 'image', insertImage, 'Insert image', true)}
+    {action('Insert table', 'table', $insertEmptyPipeTable, 'Insert table')}
     <span className="editor-format-divider" />
     {SYNTAX_SNIPPETS.map((snippet) => (
       <button key={snippet.label} type="button" className="editor-syntax-item" title={snippet.description} onMouseDown={keepSelection} onClick={() => restoreToolbarAction(() => insertSnippet(snippet.text))}>
@@ -319,6 +321,7 @@ export function Toolbar({ compact = false, compactHost, registerMenuDismissal }:
         {action('Remove list', 'format_clear', () => editor.dispatchCommand(REMOVE_LIST_COMMAND, undefined))}
         <span className="editor-format-divider" />
         {action('Insert image', 'image', insertImage, undefined, true)}
+        {action('Insert table', 'table', $insertEmptyPipeTable)}
         <MenuButton label="Insert syntax token" icon="add_circle_outline" onOpen={rememberSelection} registerMenuDismissal={registerMenuDismissal}>
           {SYNTAX_SNIPPETS.map((snippet) => (
             <button key={snippet.label} type="button" className="editor-syntax-item" title={snippet.description} onMouseDown={keepSelection} onClick={() => restoreToolbarAction(() => insertSnippet(snippet.text))}>
