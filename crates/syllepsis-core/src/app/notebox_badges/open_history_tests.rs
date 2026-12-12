@@ -100,6 +100,10 @@ fn retaining_live_notes_drops_only_the_records_of_deleted_notes() {
     let mut history = NoteOpenHistory::default();
     history.record_open("01KEPTKEPTKEPTKEPTKEPTKEPT", at_day(0));
     history.record_open("01gonegonegonegonegonegone", at_day(0));
+    assert_eq!(
+        history.recorded_note_ulids(),
+        vec!["01gonegonegonegonegonegone", "01keptkeptkeptkeptkeptkept"]
+    );
     assert!(!history.retain_live_notes(|_| true));
     assert!(history.retain_live_notes(|note_ulid| note_ulid == "01keptkeptkeptkeptkeptkept"));
     assert!(history.last_opened("01keptkeptkeptkeptkeptkept").is_some());

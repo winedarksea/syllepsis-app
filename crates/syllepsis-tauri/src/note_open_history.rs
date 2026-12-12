@@ -26,7 +26,7 @@ struct RegistryState {
 struct LoadedHistory {
     book_id: String,
     history: NoteOpenHistory,
-    /// Whether records of notes missing from the book were dropped since this load. Recording
+    /// Whether records of deleted notes were dropped since this load. Recording
     /// an open loads without the book, so pruning waits for the first read that has it.
     pruned_to_live_notes: bool,
 }
@@ -72,15 +72,16 @@ impl NoteOpenHistoryRegistry {
     }
 
     /// Run `read` over `book_id`'s history after it adopts the book's Evergreen window. On the
-    /// first read after a load, records of notes not in `live_note_ulids()` (lowercase ulids)
-    /// are dropped, which also clears notes a sync peer deleted; `None` means the live set is
-    /// incomplete right now, and pruning waits for a later load. Saved when either changed it.
+    /// first read after a load, `deleted_note_ulids` gets every recorded (lowercase) ulid and
+    /// returns those whose notes are confirmed gone from the book, here or via a sync peer;
+    /// their records are dropped. `None` means it cannot tell right now, and pruning waits for a
+    /// later load. Saved when either step changed the history.
     pub fn read_for_book<T>(
         &self,
         book_id: &str,
         evergreen_window_days: u32,
         now: DateTime<Utc>,
-        live_note_ulids: impl FnOnce() -> Option<HashSet<String>>,
+        deleted_note_ulids: impl FnOnce(Vec<String>) -> Option<HashSet<String>>,
         read: impl FnOnce(&NoteOpenHistory) -> T,
     ) -> Result<T, String> {
         let mut state = self.lock_state();
@@ -89,10 +90,11 @@ impl NoteOpenHistoryRegistry {
         let mut changed = false;
         if !loaded.pruned_to_live_notes {
             loaded.pruned_to_live_notes = true;
-            if let Some(live_note_ulids) = live_note_ulids() {
+            let recorded_note_ulids = loaded.history.recorded_note_ulids();
+            if let Some(deleted_note_ulids) = deleted_note_ulids(recorded_note_ulids) {
                 changed |= loaded
                     .history
-                    .retain_live_notes(|note_ulid| live_note_ulids.contains(note_ulid));
+                    .retain_live_notes(|note_ulid| !deleted_note_ulids.contains(note_ulid));
             }
         }
         let history = &mut loaded.history;
@@ -185,7 +187,7 @@ mod tests {
                 "book-1",
                 30,
                 now,
-                || None,
+                |_| None,
                 |history| history.opens_within(NOTE_ULID, now, window),
             )
             .unwrap();
@@ -195,7 +197,7 @@ mod tests {
                 "book-2",
                 30,
                 now,
-                || None,
+                |_| None,
                 |history| history.opens_within(NOTE_ULID, now, window),
             )
             .unwrap();
@@ -215,7 +217,7 @@ mod tests {
             .record_open_in_open_book(NOTE_ID, Utc::now())
             .is_err());
         assert!(registry
-            .read_for_book("book-1", 30, Utc::now(), || None, |_| ())
+            .read_for_book("book-1", 30, Utc::now(), |_| None, |_| ())
             .is_err());
         assert!(directory.path().join("book-1.json").is_dir());
     }
@@ -233,10 +235,13 @@ mod tests {
         registry
             .record_open_in_open_book(DELETED_NOTE_ID, now)
             .unwrap();
-        let live_notes = || Some(HashSet::from([NOTE_ULID.to_string()]));
+        let deleted_notes = |recorded: Vec<String>| {
+            assert_eq!(recorded.len(), 2);
+            Some(HashSet::from([DELETED_NOTE_ULID.to_string()]))
+        };
         let last_opened = |registry: &NoteOpenHistoryRegistry, note_ulid: &str| {
             registry
-                .read_for_book("book-1", 30, now, live_notes, |history| {
+                .read_for_book("book-1", 30, now, deleted_notes, |history| {
                     history.last_opened(note_ulid)
                 })
                 .unwrap()
@@ -252,7 +257,7 @@ mod tests {
                 "book-1",
                 30,
                 now,
-                || None,
+                |_| None,
                 |history| history.last_opened(DELETED_NOTE_ULID),
             )
             .unwrap();

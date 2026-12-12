@@ -109,6 +109,11 @@ impl NoteOpenHistory {
         true
     }
 
+    /// The lowercase ulids of every note with a record.
+    pub fn recorded_note_ulids(&self) -> Vec<String> {
+        self.notes.keys().cloned().collect()
+    }
+
     /// Drop the records of notes for which `is_live_note_ulid` (given a lowercase ulid) is false:
     /// notes deleted here or by a sync peer would otherwise keep their history forever. Returns
     /// whether anything was dropped (the caller then saves).

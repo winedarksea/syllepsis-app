@@ -57,29 +57,50 @@ pub(crate) fn notebox_badges_in_book(
         .notebox_badge_facts(book, &note_ulids)
         .map_err(|error| error.to_string())?;
     let now = Utc::now();
-    // The badge facts above refreshed the store, so its index is the live note set.
     state.note_open_history.read_for_book(
         &book.metadata.book_id,
         cfg.evergreen_window_days,
         now,
-        || live_note_ulids_if_complete(book),
+        |recorded_note_ulids| deleted_note_ulids_among(book, recorded_note_ulids),
         |history| badges_by_note_id(&note_ids, &book_facts, history, &cfg, now),
     )
 }
 
-/// Every note ulid the store indexes (lowercase), or `None` while some note file's id cannot
-/// be read: that note is still in the book, and pruning would drop its open history.
-fn live_note_ulids_if_complete(book: &Book) -> Option<HashSet<String>> {
-    if !book.store.unparseable_note_paths().is_empty() {
-        return None;
-    }
-    Some(
-        book.store
+/// Which of `recorded_note_ulids` (lowercase) name notes gone from the book, or `None` when that
+/// cannot be told. The store index is only as fresh as the last open, pull or own write, so a
+/// note that appeared on disk since (a cloud placeholder materializing) would look deleted:
+/// a candidate is confirmed against a fresh scan first. The rescan runs only when some recorded
+/// note is missing from the index, at most once per history load.
+fn deleted_note_ulids_among(
+    book: &Book,
+    recorded_note_ulids: Vec<String>,
+) -> Option<HashSet<String>> {
+    let missing_from_index = |recorded_note_ulids: Vec<String>| -> HashSet<String> {
+        let indexed: HashSet<String> = book
+            .store
             .indexed_note_ids_including_unparseable()
             .iter()
             .map(|note_id| note_id.ulid().to_ascii_lowercase())
-            .collect(),
-    )
+            .collect();
+        recorded_note_ulids
+            .into_iter()
+            .filter(|note_ulid| !indexed.contains(note_ulid))
+            .collect()
+    };
+    let candidates = missing_from_index(recorded_note_ulids);
+    if candidates.is_empty() {
+        return Some(candidates);
+    }
+    if let Err(error) = book.store.refresh() {
+        tracing::warn!(%error, "note open history prune skipped: the book rescan failed");
+        return None;
+    }
+    // A file whose id cannot be read may be one of the candidates; keep every record until it
+    // parses again.
+    if !book.store.unparseable_note_paths().is_empty() {
+        return None;
+    }
+    Some(missing_from_index(candidates.into_iter().collect()))
 }
 
 #[cfg(test)]
@@ -131,5 +152,33 @@ mod tests {
         assert!(notebox_badges_in_book(&state, &book, &[orphan])
             .unwrap()
             .is_empty());
+    }
+
+    #[test]
+    fn a_note_written_behind_the_index_keeps_its_open_history() {
+        let state = AppState::new();
+        let (_dir, book) = open_book(&state);
+        let kept = note_with_body(&book, "Kept", "body");
+        let kept_ulid = NoteId::parse(&kept).unwrap().ulid().to_ascii_lowercase();
+        // A note written through another handle: on disk, but not in this handle's index, as
+        // a sync download or a materialized cloud placeholder would be.
+        let other_handle = Book::open(&book.root).unwrap();
+        let arrived = note_with_body(&other_handle, "Arrived", "body");
+        let arrived_ulid = NoteId::parse(&arrived).unwrap().ulid().to_ascii_lowercase();
+        assert!(!book
+            .store
+            .indexed_note_ids_including_unparseable()
+            .iter()
+            .any(|note_id| note_id.ulid().eq_ignore_ascii_case(&arrived_ulid)));
+        let gone_ulid = "01jh5k3q2x9y8w7v6t5s4r3q2y".to_string();
+        let recorded = vec![kept_ulid.clone(), arrived_ulid, gone_ulid.clone()];
+        assert_eq!(
+            deleted_note_ulids_among(&book, recorded),
+            Some(HashSet::from([gone_ulid]))
+        );
+        assert_eq!(
+            deleted_note_ulids_among(&book, vec![kept_ulid]),
+            Some(HashSet::new())
+        );
     }
 }

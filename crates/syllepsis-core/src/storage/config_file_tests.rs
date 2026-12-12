@@ -231,6 +231,36 @@ fn a_save_keeps_a_prompt_overrides_list_it_could_not_read() {
 }
 
 #[test]
+fn saving_an_override_over_an_unreadable_prompt_overrides_list_is_refused() {
+    use crate::llm::LlmTask;
+    let directory = tempfile::tempdir().unwrap();
+    let book = new_book(&directory);
+    edit_config_externally(
+        &book,
+        "llm:\n",
+        "llm:\n  prompt_overrides:\n  - summarize\n",
+    );
+    let mut book = Book::open(&book.root).unwrap();
+    let before = std::fs::read_to_string(layout::config_path(&book.root)).unwrap();
+    let revision = book.config_revision().to_string();
+    let error = book
+        .update_config_if_unchanged(&revision, |config| {
+            config
+                .llm
+                .prompt_overrides
+                .insert(LlmTask::Summarize, "Be brief.".into());
+        })
+        .unwrap_err();
+    assert!(
+        error.to_string().contains("llm.prompt_overrides"),
+        "{error}"
+    );
+    let after = std::fs::read_to_string(layout::config_path(&book.root)).unwrap();
+    assert_eq!(after, before);
+    assert!(book.config.llm.prompt_overrides.is_empty());
+}
+
+#[test]
 fn reload_adopts_external_edits_and_ignores_the_books_own_writes() {
     let directory = tempfile::tempdir().unwrap();
     let mut book = new_book(&directory);

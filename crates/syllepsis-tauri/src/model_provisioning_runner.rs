@@ -13,11 +13,11 @@ use syllepsis_core::storage::layout;
 use tauri::{AppHandle, Manager};
 
 use crate::book_lock::lock_book;
-use crate::model_bootstrap::remove_every_retired_model_cache;
 use crate::model_provisioning::{
     free_storage_mb, missing_model_mb, provisioning_step, EmbeddingModelProvisioner,
     ModelProvisioningStatus, ProvisioningInputs, ProvisioningStep,
 };
+use crate::retired_model_caches::remove_every_retired_model_cache;
 use crate::state::{models_root_from_app_data, AppState, CacheScope};
 
 /// How long an installed or turned-off provisioner sleeps before re-checking; any change it must

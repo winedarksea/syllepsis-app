@@ -295,7 +295,7 @@ mod tests {
                     book_id,
                     30,
                     now,
-                    || None,
+                    |_| None,
                     |history| history.opens_within(note_ulid, now, window),
                 )
                 .unwrap()

@@ -55,8 +55,9 @@ impl SkippedPromptOverrides {
     }
 
     /// `config` as `_config.yaml` text with these parts put back into `llm.prompt_overrides`.
-    /// A value the client wrote for the same task wins over the skipped one: the user replaced a
-    /// prompt this build could not read.
+    /// A value the client wrote for the same task wins over a skipped entry: the user replaced a
+    /// prompt this build could not read. An unreadable whole value cannot be merged with
+    /// overrides the client wrote, so that save is refused rather than deleting the hand edit.
     pub fn serialize_config_with_them(&self, config: &Config) -> CoreResult<String> {
         if self.is_empty() {
             return Ok(serde_yaml::to_string(config)?);
@@ -72,10 +73,17 @@ impl SkippedPromptOverrides {
             .as_mapping_mut()
             .ok_or_else(not_a_mapping)?;
         if let Some(unreadable_whole_value) = &self.unreadable_whole_value {
-            // Only when the client set no override: a mapping it wrote replaces the
-            // unreadable value, since the two cannot be merged.
-            llm.entry(Value::from(PROMPT_OVERRIDES_KEY))
-                .or_insert_with(|| unreadable_whole_value.clone());
+            if llm.contains_key(PROMPT_OVERRIDES_KEY) {
+                return Err(CoreError::InvalidBook(format!(
+                    "not saved: `{LLM_SECTION_KEY}.{PROMPT_OVERRIDES_KEY}` in _config.yaml is \
+                     not a mapping of task to prompt, so the prompt overrides cannot be saved \
+                     without deleting it; fix or remove it in the file first"
+                )));
+            }
+            llm.insert(
+                Value::from(PROMPT_OVERRIDES_KEY),
+                unreadable_whole_value.clone(),
+            );
             return Ok(serde_yaml::to_string(&serialized)?);
         }
         let overrides = llm
