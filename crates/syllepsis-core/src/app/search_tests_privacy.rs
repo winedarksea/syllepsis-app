@@ -6,30 +6,13 @@ use crate::app::lifecycle::request_deletion;
 use crate::app::pinlock::{set_book_pin, set_note_pin_locked};
 use crate::id::NoteId;
 use crate::model::ObjectType;
+use crate::search::index_file_test_support::{bytes_contain, search_index_file_bytes};
 use crate::storage::Book;
 
 fn book() -> (tempfile::TempDir, Book) {
     let dir = tempfile::tempdir().unwrap();
     let book = Book::create(dir.path(), "Test").unwrap();
     (dir, book)
-}
-
-fn search_sqlite_bytes(book: &Book) -> Vec<u8> {
-    let path = layout::derived_dir(&book.root).join("search.sqlite");
-    let mut bytes = std::fs::read(path).unwrap();
-    // A rollback journal or WAL left beside the database would also hold page images.
-    for suffix in ["search.sqlite-journal", "search.sqlite-wal"] {
-        if let Ok(extra) = std::fs::read(layout::derived_dir(&book.root).join(suffix)) {
-            bytes.extend(extra);
-        }
-    }
-    bytes
-}
-
-fn contains_bytes(haystack: &[u8], needle: &str) -> bool {
-    haystack
-        .windows(needle.len())
-        .any(|window| window == needle.as_bytes())
 }
 
 fn visibility_filter(visibility: NoteVisibility) -> SearchFilter {
@@ -88,8 +71,8 @@ fn purge_note_from_index_scrubs_plaintext_from_the_sqlite_file() {
         &SearchFilter::default(),
     )
     .unwrap();
-    assert!(contains_bytes(
-        &search_sqlite_bytes(&book),
+    assert!(bytes_contain(
+        &search_index_file_bytes(&layout::derived_dir(&book.root)),
         "zebracornsecret"
     ));
 
@@ -98,8 +81,8 @@ fn purge_note_from_index_scrubs_plaintext_from_the_sqlite_file() {
     let index = SqliteSearchIndex::open(&layout::derived_dir(&book.root)).unwrap();
     assert_eq!(index.persisted_note_count().unwrap(), 0);
     drop(index);
-    assert!(!contains_bytes(
-        &search_sqlite_bytes(&book),
+    assert!(!bytes_contain(
+        &search_index_file_bytes(&layout::derived_dir(&book.root)),
         "zebracornsecret"
     ));
 }
@@ -140,10 +123,10 @@ fn prune_drops_rows_for_locked_excluded_and_deleted_notes() {
     let index = SqliteSearchIndex::open(&layout::derived_dir(&book.root)).unwrap();
     assert_eq!(index.persisted_note_count().unwrap(), 1);
     drop(index);
-    let bytes = search_sqlite_bytes(&book);
-    assert!(contains_bytes(&bytes, "keepword"));
+    let bytes = search_index_file_bytes(&layout::derived_dir(&book.root));
+    assert!(bytes_contain(&bytes, "keepword"));
     for word in ["lockword", "excludeword", "deleteword"] {
-        assert!(!contains_bytes(&bytes, word), "{word} survived the prune");
+        assert!(!bytes_contain(&bytes, word), "{word} survived the prune");
     }
 }
 
@@ -180,8 +163,8 @@ fn rebuild_after_exclusion_scrubs_the_excluded_note_text() {
     )
     .unwrap();
 
-    assert!(!contains_bytes(
-        &search_sqlite_bytes(&book),
+    assert!(!bytes_contain(
+        &search_index_file_bytes(&layout::derived_dir(&book.root)),
         "quokkaplaintext"
     ));
 }
@@ -198,7 +181,10 @@ fn indexed_note_with_marker(book: &Book, marker: &str) -> String {
         &SearchFilter::default(),
     )
     .unwrap();
-    assert!(contains_bytes(&search_sqlite_bytes(book), marker));
+    assert!(bytes_contain(
+        &search_index_file_bytes(&layout::derived_dir(&book.root)),
+        marker
+    ));
     note.id
 }
 
@@ -210,7 +196,10 @@ fn locking_a_note_scrubs_its_plaintext_from_the_index_immediately() {
 
     set_note_pin_locked(&book, &id, true, &key).unwrap();
 
-    assert!(!contains_bytes(&search_sqlite_bytes(&book), "lockmarkerqx"));
+    assert!(!bytes_contain(
+        &search_index_file_bytes(&layout::derived_dir(&book.root)),
+        "lockmarkerqx"
+    ));
 }
 
 #[test]
@@ -222,9 +211,9 @@ fn excluding_or_privatizing_a_note_scrubs_its_plaintext_immediately() {
     crate::app::lifecycle::set_note_exclude_from_search(&book, &excluded, true).unwrap();
     crate::app::lifecycle::set_note_private(&book, &private, true).unwrap();
 
-    let bytes = search_sqlite_bytes(&book);
-    assert!(!contains_bytes(&bytes, "excludemarkerqx"));
-    assert!(!contains_bytes(&bytes, "privatemarkerqx"));
+    let bytes = search_index_file_bytes(&layout::derived_dir(&book.root));
+    assert!(!bytes_contain(&bytes, "excludemarkerqx"));
+    assert!(!bytes_contain(&bytes, "privatemarkerqx"));
 }
 
 #[test]
@@ -235,8 +224,8 @@ fn purging_trash_scrubs_the_purged_note_from_the_index() {
 
     crate::app::lifecycle::purge_all_trash(&book).unwrap();
 
-    assert!(!contains_bytes(
-        &search_sqlite_bytes(&book),
+    assert!(!bytes_contain(
+        &search_index_file_bytes(&layout::derived_dir(&book.root)),
         "trashmarkerqx"
     ));
 }

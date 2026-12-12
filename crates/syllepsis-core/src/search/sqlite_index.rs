@@ -142,10 +142,12 @@ impl SqliteSearchIndex {
         let mut ranked: Vec<(usize, f64)> = Vec::new();
         for row in rows {
             let (note_id, bm25_score) = row?;
-            // The index is synced from this engine before every search, so every row maps.
-            if let Some(index) = corpus.index_of(&note_id) {
-                ranked.push((index, bm25_score));
-            }
+            // Every search syncs the index from this engine first, so a row that maps to no note
+            // means the two diverged: fail rather than silently drop a match.
+            let index = corpus.index_of(&note_id).ok_or_else(|| {
+                CoreError::Model("search index row has no note in the search corpus".into())
+            })?;
+            ranked.push((index, bm25_score));
         }
         // FTS5's bm25() is lower-is-better.
         ranked.sort_by(|(left_index, left_score), (right_index, right_score)| {
@@ -176,6 +178,8 @@ mod schema;
 mod sync;
 
 pub use sync::IndexSyncChanges;
+#[cfg(test)]
+pub(crate) use sync::SYNCED_GENERATION_KEY;
 
 impl From<rusqlite::Error> for CoreError {
     fn from(error: rusqlite::Error) -> Self {

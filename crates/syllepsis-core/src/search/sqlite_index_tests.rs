@@ -5,6 +5,7 @@ use crate::config::Config;
 use crate::embeddings::HashingEmbedder;
 use crate::model::{ClassificationKind, Note, ObjectType};
 use crate::search::filter::SearchFilter;
+use crate::search::index_file_test_support::search_index_file_contains;
 
 fn note(title: &str, body: &str, cats: &[&str]) -> Note {
     let mut note = Note::new(ObjectType::Note, title, "syllepsis_001");
@@ -337,10 +338,10 @@ fn a_note_that_leaves_the_engine_leaves_no_text_in_the_file() {
     index.sync_from_engine(&engine_from(vec![kept])).unwrap();
     assert_eq!(index.persisted_note_count().unwrap(), 1);
     drop(index);
-    let bytes = std::fs::read(dir.path().join(SQLITE_SEARCH_DB)).unwrap();
-    assert!(!bytes
-        .windows("zebracornsyncmarker".len())
-        .any(|window| window == b"zebracornsyncmarker"));
+    assert!(!search_index_file_contains(
+        dir.path(),
+        "zebracornsyncmarker"
+    ));
 }
 
 #[test]

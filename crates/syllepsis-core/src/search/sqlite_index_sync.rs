@@ -12,7 +12,7 @@ use crate::error::CoreResult;
 use crate::search::SearchEngine;
 
 /// `search_meta` key naming the cache generation whose engine the rows were last synced from.
-pub(super) const SYNCED_GENERATION_KEY: &str = "synced_generation";
+pub(crate) const SYNCED_GENERATION_KEY: &str = "synced_generation";
 
 /// What one sync changed, for tests and timing logs.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -78,7 +78,7 @@ struct StoredRow {
 /// insert the engine's new and changed notes.
 fn apply_diff(tx: &Transaction<'_>, engine: &SearchEngine) -> CoreResult<IndexSyncChanges> {
     let documents = engine.lexical_documents();
-    let stored: HashMap<String, StoredRow> = {
+    let stored_rows_by_note_id: HashMap<String, StoredRow> = {
         let mut stmt = tx.prepare("SELECT fts_rowid, note_id, content_hash FROM notes")?;
         let rows = stmt.query_map([], |row| {
             Ok((
@@ -101,7 +101,7 @@ fn apply_diff(tx: &Transaction<'_>, engine: &SearchEngine) -> CoreResult<IndexSy
     let mut changes = IndexSyncChanges::default();
     let mut delete_note = tx.prepare("DELETE FROM notes WHERE fts_rowid = ?1")?;
     let mut delete_fts = tx.prepare("DELETE FROM note_fts WHERE rowid = ?1")?;
-    let mut outdated_fts_rowids: Vec<i64> = stored
+    let mut outdated_fts_rowids: Vec<i64> = stored_rows_by_note_id
         .iter()
         .filter(|(note_id, stored_row)| !unchanged_in_engine(note_id, stored_row))
         .map(|(_, stored_row)| stored_row.fts_rowid)
@@ -121,7 +121,7 @@ fn apply_diff(tx: &Transaction<'_>, engine: &SearchEngine) -> CoreResult<IndexSy
         .prepare("INSERT INTO note_fts(rowid, title, summary, document) VALUES (?1, ?2, ?3, ?4)")?;
     for (note, document) in engine.notes().iter().zip(documents) {
         let note_id = note.id.as_str();
-        if stored
+        if stored_rows_by_note_id
             .get(note_id)
             .is_some_and(|stored_row| unchanged_in_engine(note_id, stored_row))
         {

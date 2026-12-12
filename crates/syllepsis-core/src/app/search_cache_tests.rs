@@ -194,8 +194,8 @@ fn search_index_records_the_cache_generation_it_was_written_from() {
     .unwrap();
     let stored: String = connection
         .query_row(
-            "SELECT value FROM search_meta WHERE key = 'synced_generation'",
-            [],
+            "SELECT value FROM search_meta WHERE key = ?1",
+            [crate::search::sqlite_index::SYNCED_GENERATION_KEY],
             |row| row.get(0),
         )
         .unwrap();

@@ -12,6 +12,7 @@ use crate::app::pinlock::{set_book_pin, set_note_pin_locked};
 use crate::app::search_cache::{CacheScope, SearchCorpusCache};
 use crate::embeddings::repository::write_test_sidecars;
 use crate::model::ObjectType;
+use crate::search::index_file_test_support::search_index_file_contains;
 use crate::search::sqlite_index::SQLITE_SEARCH_DB;
 use crate::storage::{layout, Book, NoteStore};
 
@@ -62,13 +63,6 @@ fn indexed_note_ids(book: &Book) -> Vec<String> {
     rows.collect::<Result<_, _>>().unwrap()
 }
 
-fn index_file_contains(book: &Book, needle: &str) -> bool {
-    let bytes = std::fs::read(layout::derived_dir(&book.root).join(SQLITE_SEARCH_DB)).unwrap();
-    bytes
-        .windows(needle.len())
-        .any(|window| window == needle.as_bytes())
-}
-
 #[test]
 fn incremental_index_matches_a_fresh_index_through_a_sequence_of_changes() {
     let fixture = search_fixture_book(SEQUENCE_FIXTURE_NOTE_COUNT);
@@ -82,7 +76,10 @@ fn incremental_index_matches_a_fresh_index_through_a_sequence_of_changes() {
     write_test_sidecars(book, std::slice::from_ref(&created));
     cache.invalidate(CacheScope::note(&created.id));
     assert_incremental_matches_fresh(book, &cache, "creating a note");
-    assert!(index_file_contains(book, LOCKED_NOTE_MARKER));
+    assert!(search_index_file_contains(
+        &layout::derived_dir(&book.root),
+        LOCKED_NOTE_MARKER
+    ));
 
     let edited_id = &fixture.note_ids[1];
     let mut edited = book.store.read_note(edited_id).unwrap();
@@ -120,5 +117,8 @@ fn incremental_index_matches_a_fresh_index_through_a_sequence_of_changes() {
     cache.invalidate(CacheScope::All);
     assert_incremental_matches_fresh(book, &cache, "PIN-locking a note");
     assert!(!indexed_note_ids(book).contains(&created.id.to_string()));
-    assert!(!index_file_contains(book, LOCKED_NOTE_MARKER));
+    assert!(!search_index_file_contains(
+        &layout::derived_dir(&book.root),
+        LOCKED_NOTE_MARKER
+    ));
 }

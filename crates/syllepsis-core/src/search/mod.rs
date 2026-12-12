@@ -15,6 +15,8 @@ pub mod filter;
 pub mod first_line;
 pub(crate) mod hybrid_fusion;
 pub mod import_duplicates;
+#[cfg(test)]
+pub(crate) mod index_file_test_support;
 pub mod lexical_index;
 pub mod overlap;
 pub mod overlap_context;
@@ -44,7 +46,7 @@ pub use results::{
 };
 pub use search_stage_timings::SearchStageTimings;
 pub use semantic_corpus::SemanticCorpus;
-pub use sqlite_index::SqliteSearchIndex;
+pub use sqlite_index::{IndexSyncChanges, SqliteSearchIndex};
 
 /// Whether a note's **own** flags allow derived search artifacts (index rows, embedding sidecars),
 /// in any visibility mode. A locked note has only ciphertext and an excluded note has opted out of
