@@ -13,6 +13,7 @@ pub mod engine;
 pub mod exact;
 pub mod filter;
 pub mod first_line;
+pub(crate) mod hit_passages;
 pub(crate) mod hybrid_fusion;
 pub mod import_duplicates;
 #[cfg(test)]
@@ -26,6 +27,7 @@ pub mod overlap_scan;
 pub(crate) mod overlap_test_support;
 #[cfg(test)]
 pub(crate) mod ranking_test_support;
+pub(crate) mod rendered_text_blocks;
 pub mod results;
 pub mod rrf;
 pub mod search_stage_timings;
@@ -42,7 +44,8 @@ pub use overlap::{OverlapCandidate, OverlapDirection, PassageMatch, PassageRange
 pub use overlap_scan::PairDirection;
 pub use results::{
     AwaitingEmbeddingNote, BlindSpot, DuplicateKind, DuplicatePair, EmbeddingDiagnostics,
-    FacetCount, RelatedNote, SearchHit, SearchRankingSignals, SearchResults,
+    FacetCount, PassageMatchKind, RelatedNote, SearchHit, SearchHitPassage, SearchRankingSignals,
+    SearchResults,
 };
 pub use search_stage_timings::SearchStageTimings;
 pub use semantic_corpus::SemanticCorpus;

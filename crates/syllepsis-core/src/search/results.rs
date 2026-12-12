@@ -59,6 +59,36 @@ pub struct SearchHit {
     /// Lifecycle badges for explicit archived/trash search modes.
     pub archived: bool,
     pub marked_for_deletion_at: Option<DateTime<Utc>>,
+    /// Where in the note the query matched, best first, at most `search.max_passages_per_hit`.
+    /// Empty when the note has no matching paragraph and no fresh passage vectors.
+    pub passages: Vec<SearchHitPassage>,
+}
+
+/// Why a passage was chosen for a hit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
+pub enum PassageMatchKind {
+    /// The paragraph contains query words.
+    Literal,
+    /// No paragraph contains the words; this stored passage is the closest by meaning.
+    Meaning,
+}
+
+/// One place inside a hit's note worth opening at. Holds rendered text, never byte offsets:
+/// offsets in the markdown do not map onto what Read or Edit mode shows.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
+pub struct SearchHitPassage {
+    /// Text of the nearest heading at or before the passage; `None` above the first heading.
+    pub heading: Option<String>,
+    /// Display excerpt of the paragraph, windowed around the match, with "…" where cut.
+    pub excerpt: String,
+    /// A short run of the paragraph's rendered text, copied verbatim (never cut mid-word nor
+    /// ellipsized), for Find to locate the passage in the open note. Contains the match for a
+    /// literal passage.
+    pub quote: String,
+    pub match_kind: PassageMatchKind,
 }
 
 impl SearchHit {
