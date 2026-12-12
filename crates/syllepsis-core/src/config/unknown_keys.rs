@@ -2,45 +2,63 @@
 
 use serde_yaml::{Mapping, Value};
 
-use super::llm::llm_task_named;
+use super::llm::is_usable_prompt_override_entry;
 use super::Config;
 use crate::error::{CoreError, CoreResult};
 
 const LLM_SECTION_KEY: &str = "llm";
 const PROMPT_OVERRIDES_KEY: &str = "prompt_overrides";
 
-/// `llm.prompt_overrides` entries in `_config.yaml` that name a task this build does not know
-/// (written by a newer build). The typed map drops them on read, so the client only ever sees
-/// tasks it can show; every config write splices them back in from the file it replaces, so
-/// this build never deletes a newer build's prompt.
+/// The parts of `llm.prompt_overrides` in `_config.yaml` that the typed map skips on read:
+/// entries naming a task this build does not know (written by a newer build), and entries or a
+/// whole value of the wrong shape (a list, a nested map, a number). The client only ever sees
+/// tasks it can show; every config write splices these back in from the file it replaces, so
+/// this build never deletes a newer build's prompt or a hand-edit it could not read.
 #[derive(Debug, Clone, Default, PartialEq)]
-pub struct UnknownTaskPromptOverrides(Mapping);
+pub struct SkippedPromptOverrides {
+    /// Skipped entries of a well-formed mapping.
+    skipped_entries: Mapping,
+    /// The whole value, when it was neither a mapping nor null.
+    unreadable_whole_value: Option<Value>,
+}
 
-impl UnknownTaskPromptOverrides {
-    /// The unknown-task entries in `config_yaml`, the text of `_config.yaml`.
+impl SkippedPromptOverrides {
+    /// The skipped `prompt_overrides` parts in `config_yaml`, the text of `_config.yaml`.
     pub fn from_config_yaml(config_yaml: &str) -> CoreResult<Self> {
         let raw_config: Value = serde_yaml::from_str(config_yaml)?;
-        let unknown_entries = raw_config
+        let Some(raw_overrides) = raw_config
             .get(LLM_SECTION_KEY)
             .and_then(|llm| llm.get(PROMPT_OVERRIDES_KEY))
-            .and_then(Value::as_mapping)
-            .map(|overrides| {
-                overrides
+        else {
+            return Ok(SkippedPromptOverrides::default());
+        };
+        let skipped = match raw_overrides {
+            Value::Null => SkippedPromptOverrides::default(),
+            Value::Mapping(raw_entries) => SkippedPromptOverrides {
+                skipped_entries: raw_entries
                     .iter()
-                    .filter(|(task, _)| {
-                        task.as_str()
-                            .is_some_and(|task_name| llm_task_named(task_name).is_none())
-                    })
+                    .filter(|(task, prompt)| !is_usable_prompt_override_entry(task, prompt))
                     .map(|(task, prompt)| (task.clone(), prompt.clone()))
-                    .collect()
-            })
-            .unwrap_or_default();
-        Ok(UnknownTaskPromptOverrides(unknown_entries))
+                    .collect(),
+                unreadable_whole_value: None,
+            },
+            unreadable => SkippedPromptOverrides {
+                skipped_entries: Mapping::new(),
+                unreadable_whole_value: Some(unreadable.clone()),
+            },
+        };
+        Ok(skipped)
     }
 
-    /// `config` as `_config.yaml` text with these entries added to `llm.prompt_overrides`.
+    fn is_empty(&self) -> bool {
+        self.skipped_entries.is_empty() && self.unreadable_whole_value.is_none()
+    }
+
+    /// `config` as `_config.yaml` text with these parts put back into `llm.prompt_overrides`.
+    /// A value the client wrote for the same task wins over the skipped one: the user replaced a
+    /// prompt this build could not read.
     pub fn serialize_config_with_them(&self, config: &Config) -> CoreResult<String> {
-        if self.0.is_empty() {
+        if self.is_empty() {
             return Ok(serde_yaml::to_string(config)?);
         }
         let mut serialized = serde_yaml::to_value(config)?;
@@ -53,13 +71,22 @@ impl UnknownTaskPromptOverrides {
             .or_insert_with(|| Value::Mapping(Mapping::new()))
             .as_mapping_mut()
             .ok_or_else(not_a_mapping)?;
+        if let Some(unreadable_whole_value) = &self.unreadable_whole_value {
+            // Only when the client set no override: a mapping it wrote replaces the
+            // unreadable value, since the two cannot be merged.
+            llm.entry(Value::from(PROMPT_OVERRIDES_KEY))
+                .or_insert_with(|| unreadable_whole_value.clone());
+            return Ok(serde_yaml::to_string(&serialized)?);
+        }
         let overrides = llm
             .entry(Value::from(PROMPT_OVERRIDES_KEY))
             .or_insert_with(|| Value::Mapping(Mapping::new()))
             .as_mapping_mut()
             .ok_or_else(not_a_mapping)?;
-        for (task, prompt) in &self.0 {
-            overrides.insert(task.clone(), prompt.clone());
+        for (task, prompt) in &self.skipped_entries {
+            overrides
+                .entry(task.clone())
+                .or_insert_with(|| prompt.clone());
         }
         Ok(serde_yaml::to_string(&serialized)?)
     }

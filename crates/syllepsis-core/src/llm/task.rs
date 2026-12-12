@@ -7,8 +7,6 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::config::{LlmRouting, ModelRef};
-
 /// One LLM-assisted operation on a note.
 // `Ord` lets the task key a `BTreeMap` (per-book prompt overrides) with a stable YAML order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -65,25 +63,6 @@ impl LlmTask {
         }
     }
 
-    /// The configured provider/model this task routes to.
-    pub fn model_ref(self, routing: &LlmRouting) -> &ModelRef {
-        match self {
-            LlmTask::Summarize => &routing.summarize,
-            LlmTask::FactCheck => &routing.fact_check,
-            LlmTask::DevilsAdvocate => &routing.devils_advocate,
-            LlmTask::Grammar => &routing.grammar,
-            LlmTask::CategorySuggest => &routing.category_suggest,
-            LlmTask::Rewrite => &routing.rewrite,
-            // Use the rewrite route until routing config grows a dedicated slot. This keeps the
-            // task available without changing existing book config schemas.
-            LlmTask::GenerateFromSummary => &routing.rewrite,
-            LlmTask::ImportSplit => &routing.import_split,
-            // Unifying is a rewrite of several notes into one, so it shares the rewrite model
-            // until the book sets its own slot.
-            LlmTask::Unify => routing.unify.as_ref().unwrap_or(&routing.rewrite),
-        }
-    }
-
     /// Whether accepting this task's proposal replaces the note body (Grammar/Rewrite) versus
     /// attaching an annotation alongside it (the rest).
     pub fn replaces_body(self) -> bool {
@@ -106,23 +85,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn routes_each_task_to_its_model() {
-        let routing = LlmRouting::default();
-        assert_eq!(
-            LlmTask::FactCheck.model_ref(&routing).model,
-            crate::onnx::manifest::BUNDLED_LLM_ID
-        );
-        assert_eq!(
-            LlmTask::Summarize.model_ref(&routing).provider,
-            crate::llm::selection::LOCAL_PROVIDER
-        );
-        assert_eq!(
-            LlmTask::Summarize.model_ref(&routing).model,
-            crate::onnx::manifest::BUNDLED_LLM_ID
-        );
-    }
-
-    #[test]
     fn body_replacing_tasks_are_grammar_and_rewrite() {
         assert!(LlmTask::Grammar.replaces_body());
         assert!(LlmTask::Rewrite.replaces_body());
@@ -131,17 +93,6 @@ mod tests {
         assert!(!LlmTask::Summarize.replaces_body());
         // A unify draft fills the merge preview; it never replaces a stored body by itself.
         assert!(!LlmTask::Unify.replaces_body());
-    }
-
-    #[test]
-    fn unify_shares_the_rewrite_route_until_its_own_slot_is_set() {
-        let mut routing = LlmRouting {
-            rewrite: ModelRef::new("anthropic", "rewrite-model"),
-            ..LlmRouting::default()
-        };
-        assert_eq!(LlmTask::Unify.model_ref(&routing).model, "rewrite-model");
-        routing.unify = Some(ModelRef::new("anthropic", "unify-model"));
-        assert_eq!(LlmTask::Unify.model_ref(&routing).model, "unify-model");
     }
 
     #[test]
