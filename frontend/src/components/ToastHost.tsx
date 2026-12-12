@@ -4,7 +4,7 @@
 // Two live regions: errors interrupt (role="alert"), everything else waits politely. Both stay
 // mounted while empty because screen readers only announce changes to regions that already exist.
 
-import { useEffect } from 'react';
+import { useEffect, useRef, type FocusEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { usePinLockStore } from '../lib/pinLock';
 import { useToastStore, visibleToastsOf, type Toast } from '../lib/toastStore';
@@ -44,9 +44,36 @@ export function ToastHost() {
 }
 
 function ToastCard({ toast }: { toast: Toast }) {
-  const dismiss = () => useToastStore.getState().dismissToast(toast.toastId);
+  const { dismissToast, pauseAutoDismiss, resumeAutoDismiss } = useToastStore.getState();
+  const dismiss = () => dismissToast(toast.toastId);
+  // Where focus was before it entered this toast: the action's toast disappears on use, and focus
+  // goes back there instead of falling to <body>.
+  const focusBeforeToastRef = useRef<HTMLElement | null>(null);
+  const focusEnteredFrom = (event: FocusEvent<HTMLDivElement>) => {
+    const from = event.relatedTarget;
+    if (from instanceof HTMLElement && !event.currentTarget.contains(from)) focusBeforeToastRef.current = from;
+    pauseAutoDismiss(toast.toastId, 'focus');
+  };
+  const focusLeft = (event: FocusEvent<HTMLDivElement>) => {
+    const to = event.relatedTarget;
+    if (to instanceof Node && event.currentTarget.contains(to)) return;
+    resumeAutoDismiss(toast.toastId, 'focus');
+  };
+  const runAction = () => {
+    const focusBeforeToast = focusBeforeToastRef.current;
+    dismiss();
+    toast.action?.onAction();
+    if (focusBeforeToast?.isConnected) focusBeforeToast.focus();
+  };
   return (
-    <div className={`toast toast--${toast.kind}`} data-toast-id={toast.toastId}>
+    <div
+      className={`toast toast--${toast.kind}`}
+      data-toast-id={toast.toastId}
+      onPointerEnter={() => pauseAutoDismiss(toast.toastId, 'pointer')}
+      onPointerLeave={() => resumeAutoDismiss(toast.toastId, 'pointer')}
+      onFocus={focusEnteredFrom}
+      onBlur={focusLeft}
+    >
       <Icon name={ICON_BY_KIND[toast.kind]} size={18} className="toast-icon" />
       <div className="toast-content">
         <p className="toast-message">{toast.message}</p>
@@ -61,10 +88,8 @@ function ToastCard({ toast }: { toast: Toast }) {
         <button
           type="button"
           className="btn btn--ghost btn--sm toast-action"
-          onClick={() => {
-            dismiss();
-            toast.action?.onAction();
-          }}
+          aria-label={toast.action.accessibleLabel}
+          onClick={runAction}
         >
           {toast.action.label}
         </button>

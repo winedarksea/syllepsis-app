@@ -7,6 +7,7 @@ import { Editor } from './Editor';
 import { useStore } from '../lib/store';
 import { endEditorNoteSequence, startEditorNoteSequence, useEditorNoteSequenceStore } from '../lib/editorNoteSequenceStore';
 import { useToastStore } from '../lib/toastStore';
+import { forgetAllCreationSnapshots, recordNewNoteCreationSnapshot } from '../lib/newNoteCreationSnapshots';
 import { PlaceInBookDialogHost } from '../placement/PlaceInBookDialogHost';
 import { usePlaceInBookDialogStore } from '../placement/placeInBookDialogStore';
 import type { NoteDto, PriorEdge } from '../types';
@@ -28,6 +29,7 @@ const mocks = vi.hoisted(() => ({
   getNote: vi.fn<(id: string) => Promise<NoteDto>>(),
   updateNote: vi.fn<(note: NoteDto) => Promise<NoteDto>>(),
   placeNote: vi.fn<(id: string) => Promise<PlaceNoteResult>>(),
+  requestDeletion: vi.fn<(id: string) => Promise<NoteDto>>(),
 }));
 
 vi.mock('@tauri-apps/api/app', () => ({ onBackButtonPress: vi.fn() }));
@@ -46,7 +48,7 @@ vi.mock('../lib/api', () => ({
     noteSyncActivity: vi.fn(async () => null),
     allCategories: vi.fn(async () => []),
     locationLookup: vi.fn(async () => []),
-    requestDeletion: vi.fn(),
+    requestDeletion: mocks.requestDeletion,
   },
 }));
 vi.mock('../lib/placementApi', () => ({
@@ -77,6 +79,10 @@ let storedNotes: Map<string, NoteDto>;
 
 function storeNote(note: NoteDto) {
   storedNotes.set(note.id, note);
+}
+
+function withMarkedForDeletion(note: NoteDto): NoteDto {
+  return { ...note, metadata: { ...note.metadata, lifecycle: { marked_for_deletion_at: '2026-12-12T00:00:00Z' } } };
 }
 
 /** Renders whatever note the app store says the editor shows, like Workspace does. */
@@ -118,6 +124,7 @@ beforeEach(() => {
   installLocalStorageStub();
   vi.clearAllMocks();
   endEditorNoteSequence();
+  forgetAllCreationSnapshots();
   useToastStore.getState().dismissAllToasts();
   storedNotes = new Map(LIST_ORDER.map((id) => [id, unlockedNote({ id, title: TITLES[id], body: `${TITLES[id]} body` })]));
   mocks.getNote.mockImplementation(async (id) => {
@@ -131,6 +138,11 @@ beforeEach(() => {
     const saved = { ...note, prior: onDisk.prior, sorted: onDisk.sorted };
     storeNote(saved);
     return saved;
+  });
+  mocks.requestDeletion.mockImplementation(async (id) => {
+    const trashed = withMarkedForDeletion(storedNotes.get(id)!);
+    storeNote(trashed);
+    return trashed;
   });
   useStore.setState({
     editorFocusMode: false,
@@ -178,6 +190,31 @@ describe('Previous/Next over the Notebox list', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Back to Notebox' }));
     await waitFor(() => expect(useStore.getState().view).toBe('unsorted'));
     expect(useEditorNoteSequenceStore.getState().sequence).toBeNull();
+  });
+
+  it('does not lead back to an untouched new note discarded on the way', async () => {
+    // Birch was created this session and never touched.
+    recordNewNoteCreationSnapshot(storedNotes.get('note-b')!);
+    render(<EditorForOpenNote />);
+    openFromNotebox('note-b');
+    await waitForEditorOn('note-b');
+
+    fireEvent.click(nextButton());
+    await waitForEditorOn('note-c');
+    expect(mocks.requestDeletion).toHaveBeenCalledWith('note-b');
+    expect(previousButton().title).toBe('Previous in Notebox: Alder');
+    fireEvent.click(previousButton());
+    await waitForEditorOn('note-a');
+  });
+
+  it('skips a note that is in Trash', async () => {
+    storeNote(withMarkedForDeletion(storedNotes.get('note-b')!));
+    render(<EditorForOpenNote />);
+    openFromNotebox('note-a');
+    await waitForEditorOn('note-a');
+
+    fireEvent.click(nextButton());
+    await waitForEditorOn('note-c');
   });
 
   it('skips a note that cannot be loaded and says so', async () => {

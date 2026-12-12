@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { storedNoteIsUntouchedSinceCreation } from './newNoteCreationSnapshots';
+import {
+  creationSnapshotOf, forgetAllCreationSnapshots, recordNewNoteCreationSnapshot, storedNoteIsUntouchedSinceCreation,
+} from './newNoteCreationSnapshots';
 import { unlockedNote } from '../editor/editorTestFixtures';
 import type { NoteDto } from '../types';
 
@@ -26,6 +28,7 @@ describe('storedNoteIsUntouchedSinceCreation', () => {
     ['locked asset references', withMetadata(CREATED, { locked_asset_refs: ['asset'] })],
     ['a later update', withMetadata(CREATED, { dates: { ...CREATED.metadata.dates, updated: '2026-12-12T00:00:00Z' } })],
     ['a body preview', { ...CREATED, body_is_preview: true }],
+    ['a mark for deletion', withMetadata(CREATED, { lifecycle: { marked_for_deletion_at: '2026-12-12T00:00:00Z' } })],
   ])('keeps a note with %s', (_change, stored) => {
     expect(storedNoteIsUntouchedSinceCreation(stored, CREATED)).toBe(false);
   });
@@ -33,5 +36,15 @@ describe('storedNoteIsUntouchedSinceCreation', () => {
   it('keeps a note whose update time cannot be read', () => {
     const unreadable = withMetadata(CREATED, { dates: { ...CREATED.metadata.dates, updated: 'not a date' } });
     expect(storedNoteIsUntouchedSinceCreation(unreadable, unreadable)).toBe(false);
+  });
+});
+
+describe('creation snapshots', () => {
+  it.each(['table', 'drawing', 'picture', 'commentary'] as const)('never records a %s, whose content is not all in the body', (type) => {
+    forgetAllCreationSnapshots();
+    const created = { ...CREATED, type };
+    recordNewNoteCreationSnapshot(created);
+    expect(creationSnapshotOf(created.id)).toBeNull();
+    expect(storedNoteIsUntouchedSinceCreation(created, created)).toBe(false);
   });
 });

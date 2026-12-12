@@ -66,4 +66,29 @@ describe('toastStore', () => {
     expect(second).toBe(first);
     expect(queuedMessages()).toEqual(['Sync failed']);
   });
+
+  it('holds the auto-dismiss while paused, then gives the full time again', () => {
+    const toastId = showToast({ message: 'Saved', kind: 'success' });
+    const store = useToastStore.getState();
+    store.pauseAutoDismiss(toastId, 'pointer');
+    store.pauseAutoDismiss(toastId, 'focus');
+    vi.advanceTimersByTime(TOAST_CONFIG.autoDismissMillisecondsByKind.success * 3);
+    store.resumeAutoDismiss(toastId, 'pointer');
+    vi.advanceTimersByTime(TOAST_CONFIG.autoDismissMillisecondsByKind.success * 3);
+    expect(queuedMessages()).toEqual(['Saved']);
+
+    store.resumeAutoDismiss(toastId, 'focus');
+    vi.advanceTimersByTime(TOAST_CONFIG.autoDismissMillisecondsByKind.success - 1);
+    expect(queuedMessages()).toEqual(['Saved']);
+    vi.advanceTimersByTime(1);
+    expect(queuedMessages()).toEqual([]);
+  });
+
+  it('gives a toast with an action the longer timeout', () => {
+    showToast({ message: 'Empty note discarded', kind: 'info', action: { label: 'Undo', onAction: () => {} } });
+    vi.advanceTimersByTime(TOAST_CONFIG.autoDismissMillisecondsWithAction - 1);
+    expect(queuedMessages()).toEqual(['Empty note discarded']);
+    vi.advanceTimersByTime(1);
+    expect(queuedMessages()).toEqual([]);
+  });
 });

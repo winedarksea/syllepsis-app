@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => ({
   updateNote: vi.fn<(note: NoteDto) => Promise<NoteDto>>(),
   requestDeletion: vi.fn<(id: string) => Promise<NoteDto>>(),
   restoreNote: vi.fn<(id: string) => Promise<RestoredNote>>(),
+  saveTableData: vi.fn<() => Promise<string>>(),
 }));
 
 vi.mock('@tauri-apps/api/app', () => ({ onBackButtonPress: vi.fn() }));
@@ -29,6 +30,8 @@ vi.mock('../lib/api', () => ({
     updateNote: mocks.updateNote,
     requestDeletion: mocks.requestDeletion,
     restoreNote: mocks.restoreNote,
+    saveTableData: mocks.saveTableData,
+    readTableData: vi.fn(async () => ({ rows: [['new cell', '']], csv_revision: 'revision-created' })),
     sidebarSummary: vi.fn(() => new Promise(() => {})),
     listNoteTitles: vi.fn(async () => []),
     listNotes: vi.fn(async () => []),
@@ -212,6 +215,25 @@ describe('Untouched new note cleanup', () => {
     await createAndOpenNewNote();
     const onDisk = storedNotes.get(NEW_NOTE_ID)!;
     storedNotes.set(NEW_NOTE_ID, { ...onDisk, metadata: { ...onDisk.metadata, lifecycle: { lock: 'unlock_delay' } } });
+    pressBack();
+
+    await waitFor(() => expect(useStore.getState().view).toBe('unsorted'));
+    await settle();
+    expect(mocks.requestDeletion).not.toHaveBeenCalled();
+  });
+
+  it('keeps a new table whose cells were saved: its content is not in the body', async () => {
+    const createdTable = unlockedNote({ id: 'note-new-table', type: 'table', title: '', summary: '', body: '' });
+    storedNotes.set(createdTable.id, createdTable);
+    mocks.createNote.mockImplementation(async () => createdTable);
+    mocks.saveTableData.mockResolvedValue('revision-after-save');
+    // Worst case for the check: saving cells leaves the note record itself as created.
+    mocks.updateNote.mockImplementation(async () => createdTable);
+    render(<EditorForOpenNote />);
+    await act(async () => { await createNoteAndOpenEditor('table'); });
+    fireEvent.change(await screen.findByDisplayValue('new cell'), { target: { value: 'filled in' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(mocks.saveTableData).toHaveBeenCalled());
     pressBack();
 
     await waitFor(() => expect(useStore.getState().view).toBe('unsorted'));

@@ -5,7 +5,7 @@
 // A snapshot is dropped for good (the note is kept) as soon as anything could have written to the
 // note: any editor save of it, even one that wrote the same text back. Being empty is never enough.
 
-import type { NoteDto } from '../types';
+import type { NoteDto, ObjectType } from '../types';
 import { useStore } from './store';
 
 export interface NewNoteCreationSnapshot {
@@ -13,11 +13,16 @@ export interface NewNoteCreationSnapshot {
   note: NoteDto;
 }
 
+/** Types whose whole content is title, summary and body. A table's cells live in a separate CSV
+ * (save_table_data) and drawings/pictures in assets, so those are never judged untouched. */
+const TYPES_WHOLLY_IN_TITLE_SUMMARY_AND_BODY: ReadonlySet<ObjectType> = new Set<ObjectType>(['note']);
+
 const snapshotsByNoteId = new Map<string, NewNoteCreationSnapshot>();
 let unsubscribeFromSaves: (() => void) | null = null;
 
 /** Called with the note `create_note` returned, before the editor opens it. */
 export function recordNewNoteCreationSnapshot(createdNote: NoteDto) {
+  if (!TYPES_WHOLLY_IN_TITLE_SUMMARY_AND_BODY.has(createdNote.type)) return;
   ensureSavesDropSnapshots();
   snapshotsByNoteId.set(createdNote.id, { bookPath: useStore.getState().book?.path ?? null, note: createdNote });
 }
@@ -67,6 +72,7 @@ function sameInstant(left: string, right: string): boolean {
  * doubt answers false (keep the note). */
 export function storedNoteIsUntouchedSinceCreation(stored: NoteDto, created: NoteDto): boolean {
   return stored.id === created.id
+    && TYPES_WHOLLY_IN_TITLE_SUMMARY_AND_BODY.has(created.type)
     && stored.type === created.type
     && stored.title === created.title
     && stored.summary === created.summary
@@ -79,6 +85,7 @@ export function storedNoteIsUntouchedSinceCreation(stored: NoteDto, created: Not
     && !stored.pin_locked
     && !stored.body_is_preview
     && (stored.metadata.lifecycle?.lock ?? 'none') === 'none'
+    && !stored.metadata.lifecycle?.marked_for_deletion_at
     && (stored.metadata.locked_asset_refs?.length ?? 0) === 0
     && sameInstant(stored.metadata.dates.updated, created.metadata.dates.updated);
 }

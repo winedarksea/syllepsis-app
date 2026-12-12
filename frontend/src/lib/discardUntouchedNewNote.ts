@@ -5,13 +5,17 @@
 
 import { api } from './api';
 import { noteStructureMayHaveChanged } from './bookOrderStore';
-import { creationSnapshotOf, forgetCreationSnapshot, storedNoteIsUntouchedSinceCreation } from './newNoteCreationSnapshots';
+import { markNoteLeftSequence } from './editorNoteSequenceStore';
+import {
+  creationSnapshotOf, forgetCreationSnapshot, storedNoteIsUntouchedSinceCreation, type NewNoteCreationSnapshot,
+} from './newNoteCreationSnapshots';
 import { refreshSidebarSummary } from './sidebarRefresh';
 import { showErrorToast, showToast } from './toastStore';
 import { usePlaceInBookDialogStore } from '../placement/placeInBookDialogStore';
 
 export const EMPTY_NOTE_DISCARDED_MESSAGE = 'Empty note discarded';
 export const DISCARDED_NOTE_RESTORED_MESSAGE = 'Note restored';
+export const UNDO_DISCARD_ACCESSIBLE_LABEL = 'Undo: restore the discarded note';
 
 export interface DiscardUntouchedNewNoteRequest {
   noteId: string;
@@ -22,7 +26,9 @@ export interface DiscardUntouchedNewNoteRequest {
   refreshSidebarAfterwards: boolean;
 }
 
-const discardsInProgress = new Set<string>();
+/** Running discards by note id: a second caller (Back pressed during a background discard) awaits
+ * the same run, so it never moves on before the trash write settled. */
+const discardsInProgress = new Map<string, Promise<void>>();
 
 function placementIsPendingFor(noteId: string): boolean {
   const { pendingRequests, committingRequests } = usePlaceInBookDialogStore.getState();
@@ -43,46 +49,54 @@ function restoreDiscardedNote(noteId: string, announce: boolean) {
 }
 
 /** Resolves once the note was discarded or kept; never rejects. */
-export async function discardNoteIfUntouchedSinceCreation(request: DiscardUntouchedNewNoteRequest): Promise<void> {
+export function discardNoteIfUntouchedSinceCreation(request: DiscardUntouchedNewNoteRequest): Promise<void> {
+  const running = discardsInProgress.get(request.noteId);
+  if (running) return running;
+  const snapshot = creationSnapshotOf(request.noteId);
+  if (!snapshot || request.noteIsInUse() || placementIsPendingFor(request.noteId)) return Promise.resolve();
+  const discard = discardCheckedNote(request, snapshot).finally(() => discardsInProgress.delete(request.noteId));
+  discardsInProgress.set(request.noteId, discard);
+  return discard;
+}
+
+async function discardCheckedNote(request: DiscardUntouchedNewNoteRequest, snapshot: NewNoteCreationSnapshot): Promise<void> {
   const { noteId, noteIsInUse } = request;
-  const snapshot = creationSnapshotOf(noteId);
-  if (!snapshot || discardsInProgress.has(noteId)) return;
-  if (noteIsInUse() || placementIsPendingFor(noteId)) return;
-  discardsInProgress.add(noteId);
+  let stored;
   try {
-    let stored;
-    try {
-      stored = await api.getNote(noteId);
-    } catch {
-      // Cannot prove it untouched: keep it, and do not try again.
-      forgetCreationSnapshot(noteId);
-      return;
-    }
-    // In use again: keep the snapshot, leaving it untouched later can still discard it.
-    if (noteIsInUse() || placementIsPendingFor(noteId)) return;
-    if (creationSnapshotOf(noteId) !== snapshot || !storedNoteIsUntouchedSinceCreation(stored, snapshot.note)) {
-      forgetCreationSnapshot(noteId);
-      return;
-    }
+    stored = await api.getNote(noteId);
+  } catch {
+    // Cannot prove it untouched: keep it, and do not try again.
     forgetCreationSnapshot(noteId);
-    try {
-      await api.requestDeletion(noteId);
-    } catch (error) {
-      console.warn('Could not move an untouched new note to Trash; it is kept.', error);
-      return;
-    }
-    if (noteIsInUse()) {
-      // The writer came back to it while it was being trashed: put it back at once.
-      restoreDiscardedNote(noteId, false);
-      return;
-    }
-    if (request.refreshSidebarAfterwards) refreshSidebarSummary();
-    showToast({
-      kind: 'info',
-      message: EMPTY_NOTE_DISCARDED_MESSAGE,
-      action: { label: 'Undo', onAction: () => restoreDiscardedNote(noteId, true) },
-    });
-  } finally {
-    discardsInProgress.delete(noteId);
+    return;
   }
+  // In use again: keep the snapshot, leaving it untouched later can still discard it.
+  if (noteIsInUse() || placementIsPendingFor(noteId)) return;
+  if (creationSnapshotOf(noteId) !== snapshot || !storedNoteIsUntouchedSinceCreation(stored, snapshot.note)) {
+    forgetCreationSnapshot(noteId);
+    return;
+  }
+  forgetCreationSnapshot(noteId);
+  try {
+    await api.requestDeletion(noteId);
+  } catch (error) {
+    console.warn('Could not move an untouched new note to Trash; it is kept.', error);
+    return;
+  }
+  if (noteIsInUse()) {
+    // The writer came back to it while it was being trashed: put it back at once.
+    restoreDiscardedNote(noteId, false);
+    return;
+  }
+  // A list the editor walks (triage loop) must not lead back to it.
+  markNoteLeftSequence(noteId);
+  if (request.refreshSidebarAfterwards) refreshSidebarSummary();
+  showToast({
+    kind: 'info',
+    message: EMPTY_NOTE_DISCARDED_MESSAGE,
+    action: {
+      label: 'Undo',
+      accessibleLabel: UNDO_DISCARD_ACCESSIBLE_LABEL,
+      onAction: () => restoreDiscardedNote(noteId, true),
+    },
+  });
 }

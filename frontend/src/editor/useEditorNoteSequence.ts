@@ -73,7 +73,9 @@ export function useEditorNoteSequence({ noteId, bookOrder, leaveCurrentNote }: E
       let candidateIsListed: boolean;
       try {
         const candidateNote = await api.getNote(candidate.noteId);
-        candidateIsListed = !(active.placedNotesLeaveList && candidateNote.sorted);
+        // In Trash (e.g. a discarded empty note) or, where placing leaves the list, in the book.
+        candidateIsListed = !candidateNote.metadata.lifecycle?.marked_for_deletion_at
+          && !(active.placedNotesLeaveList && candidateNote.sorted);
       } catch {
         showToast({ kind: 'info', message: couldNotOpenMessage(candidate, active.originLabel) });
         candidateIsListed = false;

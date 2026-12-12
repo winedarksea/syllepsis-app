@@ -800,9 +800,9 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
   // Gate for actions that leave or rewrite the note: true when nothing is unsaved or the save
   // landed. Callers must abort on false so the user's unsaved text stays in the editor.
   const persistBeforeLeaving = useCallback(async (): Promise<boolean> => {
-    if (!dirtyRef.current) return true;
+    if (!editorHasUnsavedEdits()) return true;
     return saveRef.current();
-  }, []);
+  }, [editorHasUnsavedEdits]);
 
   // Lock/PIN toggles and commentary Apply rewrite the stored note on the server. Unsaved text
   // must reach disk first: Apply would replace it, and once a note is locked the editor's

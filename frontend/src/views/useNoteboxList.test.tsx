@@ -63,7 +63,6 @@ describe('useNoteboxList', () => {
     await waitFor(() => expect(result.current.loading).toBe(false));
 
     const newestFirstIds = [...notes].reverse().map((note) => note.id);
-    expect(result.current.orderedNoteIds).toEqual(newestFirstIds);
     expect(result.current.orderedNotes.map((note) => note.id)).toEqual(newestFirstIds);
     expect(result.current.shownNotes).toHaveLength(NOTEBOX_WINDOW_SIZE);
     expect(result.current.hasMoreRows).toBe(true);
@@ -108,6 +107,6 @@ describe('useNoteboxList', () => {
     await act(async () => { pendingActiveReads[0]([noteboxNoteFixture({ id: 'stale', title: 'Stale' })]); });
 
     expect(result.current.loading).toBe(false);
-    expect([...result.current.orderedNoteIds].sort()).toEqual(['archived', 'fresh']);
+    expect(result.current.orderedNotes.map((note) => note.id).sort()).toEqual(['archived', 'fresh']);
   });
 });
