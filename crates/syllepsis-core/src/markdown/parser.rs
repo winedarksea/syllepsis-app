@@ -22,31 +22,54 @@ pub struct SectionAnchor {
     pub slug: String,
 }
 
+/// A heading with where it sits in the body: lets a match or a cursor find its nearest section
+/// (search passages) and lets a split land exactly before a heading.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HeadingSpan {
+    pub anchor: SectionAnchor,
+    /// Byte offset in the body where the heading's markdown starts (its `#` or setext text).
+    pub byte_start: usize,
+    /// Byte offset just past the heading's markdown (a setext underline included).
+    pub byte_end: usize,
+}
+
 /// Enumerate the headings in a body, in document order.
 pub fn section_anchors(body: &str) -> Vec<SectionAnchor> {
-    let mut anchors = Vec::new();
-    let mut current: Option<(u8, String)> = None;
+    heading_spans(body)
+        .into_iter()
+        .map(|span| span.anchor)
+        .collect()
+}
 
-    for event in Parser::new_ext(body, Options::empty()) {
+/// The headings of `body` with their byte ranges in `body`, in document order.
+pub fn heading_spans(body: &str) -> Vec<HeadingSpan> {
+    let mut spans = Vec::new();
+    let mut current: Option<(u8, String, usize)> = None;
+
+    for (event, range) in Parser::new_ext(body, Options::empty()).into_offset_iter() {
         match event {
             Event::Start(Tag::Heading { level, .. }) => {
-                current = Some((heading_level_to_u8(level), String::new()));
+                current = Some((heading_level_to_u8(level), String::new(), range.start));
             }
             Event::Text(text) | Event::Code(text) => {
-                if let Some((_, ref mut buffer)) = current {
+                if let Some((_, ref mut buffer, _)) = current {
                     buffer.push_str(&text);
                 }
             }
             Event::End(TagEnd::Heading(_)) => {
-                if let Some((level, text)) = current.take() {
+                if let Some((level, text, byte_start)) = current.take() {
                     let slug = slugify(&text);
-                    anchors.push(SectionAnchor { level, text, slug });
+                    spans.push(HeadingSpan {
+                        anchor: SectionAnchor { level, text, slug },
+                        byte_start,
+                        byte_end: range.end,
+                    });
                 }
             }
             _ => {}
         }
     }
-    anchors
+    spans
 }
 
 /// Render a body to HTML, stripping `%%comments%%` first. Standard CommonMark plus tables and
@@ -87,6 +110,23 @@ mod tests {
         assert_eq!(anchors[0].slug, "overview");
         assert_eq!(anchors[1].level, 2);
         assert_eq!(anchors[1].slug, "energy-loads");
+    }
+
+    #[test]
+    fn heading_spans_point_at_each_heading_in_the_body() {
+        let body = "Intro.\n\n# Trial 14\n\nText.\n\nSetext *title*\n---\n\nMore.";
+        let spans = heading_spans(body);
+        assert_eq!(spans.len(), 2);
+        assert_eq!(
+            &body[spans[0].byte_start..spans[0].byte_end].trim_end(),
+            &"# Trial 14"
+        );
+        assert_eq!(spans[0].anchor.slug, "trial-14");
+        assert_eq!(spans[1].anchor.text, "Setext title");
+        assert_eq!(
+            &body[spans[1].byte_start..spans[1].byte_end].trim_end(),
+            &"Setext *title*\n---"
+        );
     }
 
     #[test]
