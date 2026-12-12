@@ -201,6 +201,10 @@ impl EmbeddingConfig {
 impl SearchConfig {
     /// RRF scores are `1 / (k + rank + 1)`, so zero is valid and negatives risk division by zero.
     pub const RRF_K_RANGE: RangeInclusive<f32> = 0.0..=1_000.0;
+    /// Must be > 0: zero would silence the vector lane. The floor is a readable 0.01 rather than
+    /// the smallest positive float because the range is shown in error messages; the ceiling
+    /// stops one lane from making the other two irrelevant by accident.
+    pub const RRF_VECTOR_WEIGHT_RANGE: RangeInclusive<f32> = 0.01..=100.0;
     pub const CATEGORY_UPWEIGHT_RANGE: RangeInclusive<f32> = 0.0..=10.0;
     /// Zero is valid BM25 (term frequency ignored beyond presence).
     pub const BM25_K1_RANGE: RangeInclusive<f32> = 0.0..=10.0;
@@ -212,6 +216,11 @@ impl SearchConfig {
 
     pub fn validate(&self) -> Result<(), ConfigValidationError> {
         require_within("search.rrf_k", self.rrf_k, &Self::RRF_K_RANGE)?;
+        require_within(
+            "search.rrf_vector_weight",
+            self.rrf_vector_weight,
+            &Self::RRF_VECTOR_WEIGHT_RANGE,
+        )?;
         require_within(
             "search.category_upweight",
             self.category_upweight,
