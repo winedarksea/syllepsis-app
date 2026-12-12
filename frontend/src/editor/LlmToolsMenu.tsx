@@ -128,6 +128,8 @@ export function LlmToolsMenu({ noteId, open, onClose, returnFocus, onQueued }: P
   const displayModel = modelOverride ?? (route ? { provider: route.provider, model: route.model } : null);
   const supportsSummaryOptions = task === 'summarize';
   const supportsStyleOptions = task === 'rewrite' || task === 'generate_from_summary';
+  // Simplify trims an existing body; Generate writes a new one, so the mode does not apply.
+  const supportsRewriteMode = task === 'rewrite';
   const feedback = routeLookup === 'loaded'
     ? llmRouteSummary(route, localModelAvailability, modelOverride)
     : routeLookup === 'checking'
@@ -172,7 +174,7 @@ export function LlmToolsMenu({ noteId, open, onClose, returnFocus, onQueued }: P
         style_card_id: supportsStyleOptions && styleCardId ? styleCardId : null,
         style_overrides: supportsStyleOptions ? styleOverrides : null,
         summary_variant: supportsSummaryOptions ? summaryVariant : 'plain',
-        rewrite_mode: supportsStyleOptions ? rewriteMode : 'standard',
+        rewrite_mode: supportsRewriteMode ? rewriteMode : 'standard',
       });
       onQueued?.(job);
       notifyLlmJobSubmitted();
@@ -282,13 +284,15 @@ export function LlmToolsMenu({ noteId, open, onClose, returnFocus, onQueued }: P
 
       {supportsStyleOptions && (
         <>
-          <label className="llm-tool-field">
-            <span>Mode</span>
-            <select value={rewriteMode} onChange={(event) => setRewriteMode(event.target.value as RewriteMode)}>
-              <option value="standard">Standard</option>
-              <option value="simplify">Simplify</option>
-            </select>
-          </label>
+          {supportsRewriteMode && (
+            <label className="llm-tool-field">
+              <span>Mode</span>
+              <select value={rewriteMode} onChange={(event) => setRewriteMode(event.target.value as RewriteMode)}>
+                <option value="standard">Standard</option>
+                <option value="simplify">Simplify</option>
+              </select>
+            </label>
+          )}
           <label className="llm-tool-field">
             <span>Style card</span>
             <select value={styleCardId} onChange={(event) => setStyleCardId(event.target.value)}>

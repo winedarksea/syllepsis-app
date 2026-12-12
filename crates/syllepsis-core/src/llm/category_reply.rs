@@ -125,7 +125,9 @@ fn entry_reads_like_prose(entry: &str) -> bool {
     if words.iter().any(|word| REFUSAL_WORDS.contains(word)) {
         return true;
     }
-    words.len() >= MIN_WORDS_FOR_PRONOUN_LED_PROSE
+    // Counted on spaces only: a hyphenated tag ("my-home-office") is one word, as the prompt
+    // asks tags to be written.
+    lowercase.split_whitespace().count() >= MIN_WORDS_FOR_PRONOUN_LED_PROSE
         && words
             .first()
             .is_some_and(|first| PRONOUN_LEAD_WORDS.contains(first))
@@ -222,6 +224,8 @@ mod tests {
         let parsed =
             parse_category_list("Küche, Straße, Ärger, 日本, café-notes", &default_limits());
         assert_eq!(parsed, vec!["küche", "straße", "café-notes"]);
+        let hyphenated = parse_category_list("my-home-office, this-week-plan", &default_limits());
+        assert_eq!(hyphenated, vec!["my-home-office", "this-week-plan"]);
         let decomposed = parse_category_list("Ku\u{308}che", &default_limits());
         assert_eq!(decomposed, vec!["ku\u{308}che"]);
     }

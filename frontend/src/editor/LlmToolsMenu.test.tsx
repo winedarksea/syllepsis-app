@@ -135,6 +135,15 @@ describe('LlmToolsMenu', () => {
     });
   });
 
+  it('offers the simplify mode for rewrite only, not for generate from summary', async () => {
+    renderDialog();
+    const toolSelect = await screen.findByRole('combobox', { name: 'Tool' });
+    fireEvent.change(toolSelect, { target: { value: 'generate_from_summary' } });
+
+    expect(screen.queryByLabelText(/^Mode$/)).toBeNull();
+    expect(screen.getByLabelText(/style card/i)).toBeTruthy();
+  });
+
   it('serializes a selected cloud model override into a queued job request', async () => {
     renderDialog();
     await screen.findByRole('combobox', { name: 'Tool' });
