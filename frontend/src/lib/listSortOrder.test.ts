@@ -82,6 +82,16 @@ describe('compareNotesBy', () => {
     expect(sortedIds(notes, { field: 'title', direction: 'desc' })).toEqual(['n10', 'n2', 'banana', 'apple', 'untitled']);
   });
 
+  it('orders by the title the row shows: placeholder titles derive from the body, locked notes do not', () => {
+    const derivedFromBody = { ...noteWith('derived', 'New Note'), body: 'Apricot jam' };
+    const emptyDerived = { ...noteWith('empty', 'New Note'), body: '   ' };
+    const lockedWithBody = { ...noteWith('locked', 'New Note'), body: 'Aardvark', pin_locked: true };
+    const notes = [noteWith('banana', 'Banana'), emptyDerived, derivedFromBody, lockedWithBody];
+    // The locked note's body never names it, so it is untitled and sorts last with the empty one.
+    expect(sortedIds(notes, { field: 'title', direction: 'asc' })).toEqual(['derived', 'banana', 'empty', 'locked']);
+    expect(sortedIds(notes, { field: 'title', direction: 'desc' })).toEqual(['banana', 'derived', 'empty', 'locked']);
+  });
+
   it('breaks ties by most recently updated, then id', () => {
     const notes = [
       noteWith('b-same', 'Same', { updated: '2024-01-05T00:00:00Z' }),

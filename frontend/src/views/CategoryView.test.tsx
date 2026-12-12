@@ -1,9 +1,10 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CategoryView } from './CategoryView';
 import { useStore } from '../lib/store';
 import { installLocalStorageStub, unlockedNote } from '../editor/editorTestFixtures';
 import { LIST_SORT_STORAGE_KEYS } from '../lib/listSortPreferenceStore';
+import { formatListDate } from '../lib/formatDate';
 import type { CategoryListing, NoteDto } from '../types';
 
 const apiMocks = vi.hoisted(() => ({
@@ -149,7 +150,13 @@ describe('CategoryView note list', () => {
       expect(line.lastElementChild?.classList.contains('list-row__date')).toBe(true);
       for (const child of Array.from(line.children)) expect(child.textContent?.trim()).not.toBe('');
     }
-    expect(screen.queryByText(/Unsorted|Sorted/)).toBeNull();
+    expect(metaLines.map((line) => line.lastElementChild?.textContent)).toEqual(
+      ['Cherry', 'Banana', 'Apple'].map((title) => {
+        const note = notes.find((candidate) => candidate.title === title)!;
+        return `Updated ${formatListDate(note.metadata.dates.updated)}`;
+      }),
+    );
+    for (const oldWording of ['Sorted', 'Unsorted']) expect(screen.queryByText(oldWording)).toBeNull();
     expect(document.querySelector('.list-row-column ul')).toBeTruthy();
   });
 
@@ -159,5 +166,32 @@ describe('CategoryView note list', () => {
     expect(await screen.findByText('No notes in this category yet')).toBeTruthy();
     expect(document.querySelector('.empty-state')).toBeTruthy();
     expect(screen.queryByRole('button', { name: /^Sorted by/ })).toBeNull();
+  });
+
+  it('hides the sort control when there is only one note', async () => {
+    apiMocks.listNotePreviews.mockResolvedValue([notes[0]]);
+
+    render(<CategoryView />);
+    await screen.findByText('Banana');
+
+    expect(screen.queryByRole('button', { name: /^Sorted by/ })).toBeNull();
+  });
+
+  it('re-sorts when a refresh brings changed dates', async () => {
+    apiMocks.listNotePreviews.mockResolvedValue(notes);
+    render(<CategoryView />);
+    await screen.findByText('Cherry');
+    expect(shownTitles()).toEqual(['Cherry', 'Banana', 'Apple']);
+
+    // Apple was edited since: it now has the latest updated date.
+    apiMocks.listNotePreviews.mockResolvedValue([
+      ...notes.slice(0, 2),
+      workNote('n-apple', 'Apple', '2026-07-09T00:00:00Z'),
+    ]);
+    // Changing the active category reloads the page; coming back to 'work' fetches again.
+    act(() => useStore.setState({ activeCategory: 'other' }));
+    await waitFor(() => expect(apiMocks.listNotePreviews).toHaveBeenCalledTimes(2));
+    act(() => useStore.setState({ activeCategory: 'work' }));
+    await waitFor(() => expect(shownTitles()).toEqual(['Apple', 'Cherry', 'Banana']));
   });
 });

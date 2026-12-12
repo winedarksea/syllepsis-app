@@ -312,7 +312,7 @@ export function CategoryView() {
         <div className="cv-list selectable" ref={attachScrollElement}>
           <div className="list-row-column">
             <ul className="cv-rows">
-              {sortedNotes.map((note) => <CategoryNoteRow key={note.id} note={note} onOpen={openEditor} />)}
+              {sortedNotes.map((note) => <CategoryNoteRow key={note.id} note={note} onOpen={openEditor} sortOrder={sortOrder} />)}
             </ul>
           </div>
         </div>
