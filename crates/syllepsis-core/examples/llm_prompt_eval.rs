@@ -16,8 +16,8 @@ use std::path::{Path, PathBuf};
 use serde::Deserialize;
 use syllepsis_core::app::llm::unify::{unify_draft_body, unify_input_body};
 use syllepsis_core::config::LlmCategoryReplyLimits;
+use syllepsis_core::llm::import_split_reply::parse_import_split_response;
 use syllepsis_core::llm::prompts::{build_with_options, LlmTaskOptions};
-use syllepsis_core::llm::service::parse_import_split_response;
 use syllepsis_core::llm::{parse_category_list, parse_fact_check_response, LlmTask};
 use syllepsis_core::model::{Note, ObjectType};
 
@@ -168,7 +168,11 @@ fn assessment_matches(debug_name: &str, label: &str) -> bool {
 fn source_lines_in_order(source: &str, bodies: &[String]) -> Result<(), String> {
     let joined = bodies.join("\n");
     let mut cursor = 0;
-    for line in source.lines().map(str::trim).filter(|line| !line.is_empty()) {
+    for line in source
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+    {
         match joined[cursor..].find(line) {
             Some(offset) => cursor += offset + line.len(),
             None => return Err(format!("source line missing or out of order: {line:?}")),
@@ -224,7 +228,10 @@ fn check_case(fixture: &Fixture, reply: &str) -> Vec<String> {
     }
     if let Some(count) = fixture.expect_note_count {
         if consumed.note_bodies.len() != count {
-            failures.push(format!("{} notes, expected {count}", consumed.note_bodies.len()));
+            failures.push(format!(
+                "{} notes, expected {count}",
+                consumed.note_bodies.len()
+            ));
         }
     }
     if fixture.expect_source_coverage {
@@ -257,7 +264,9 @@ fn check(fixtures_dir: &Path, replies_dir: &Path) -> Result<bool, Box<dyn std::e
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.as_slice() {
-        [command, fixtures, out] if command == "render" => render(Path::new(fixtures), Path::new(out)),
+        [command, fixtures, out] if command == "render" => {
+            render(Path::new(fixtures), Path::new(out))
+        }
         [command, fixtures, replies] if command == "check" => {
             if !check(Path::new(fixtures), Path::new(replies))? {
                 std::process::exit(1);

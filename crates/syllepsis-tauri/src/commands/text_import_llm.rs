@@ -14,8 +14,8 @@ use ulid::Ulid;
 
 use syllepsis_core::app::llm::QueuedLlmJobStatus;
 use syllepsis_core::config::{LlmCategoryReplyLimits, ModelRef};
+use syllepsis_core::llm::import_split_reply::{parse_import_split_response, ProposedImportNote};
 use syllepsis_core::llm::prompts::LlmTaskOptions;
-use syllepsis_core::llm::service::{parse_import_split_response, ProposedImportNote};
 use syllepsis_core::llm::{LlmCancellationFlag, LlmTask, Proposal};
 use syllepsis_core::model::{Note, ObjectType};
 

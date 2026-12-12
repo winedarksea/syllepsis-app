@@ -12,6 +12,7 @@
 use crate::app::commands::{distinct_source_ids, MergeNotesRequest};
 use crate::error::{CoreError, CoreResult};
 use crate::id::NoteId;
+use crate::llm::reply_fences::unwrap_whole_reply_fence;
 use crate::markdown::dialect::strip_comments;
 use crate::model::{Note, ObjectType};
 use crate::pinlock::BookKey;
@@ -24,9 +25,6 @@ const UNIFY_TARGET_LABEL: &str = "Target note (the merged note keeps this note's
 /// Heads each source's section, followed by "(i of n):".
 const UNIFY_SOURCE_LABEL: &str = "Note to merge in";
 const UNIFY_SECTION_SEPARATOR: &str = "\n\n---\n\n";
-/// Opening fences a model may wrap the whole reply in, longest first so "```markdown" is not
-/// read as "```" plus a stray word.
-const WRAPPING_FENCE_OPENERS: [&str; 3] = ["```markdown", "```md", "```"];
 
 /// The transient note carrying the unify input: the target's title, and a body holding the
 /// labelled, comment-stripped text of the target and of each distinct source. It keeps the
@@ -105,23 +103,11 @@ fn participant_text(note: &Note) -> String {
     parts.join("\n")
 }
 
-/// The merged body from a unify reply: trimmed, with one fence wrapping the whole reply removed.
-/// A reply holding any other fence is kept as is: "```a``` text ```b```" starts and ends with a
-/// fence without being wrapped in one.
-/// An empty reply is an error rather than a draft that would blank the preview's body.
+/// The merged body from a unify reply: trimmed, with one fence wrapping the whole reply removed
+/// ([`unwrap_whole_reply_fence`]). An empty reply is an error rather than a draft that would
+/// blank the preview's body.
 pub fn unify_draft_body(reply: &str) -> CoreResult<String> {
-    let trimmed = reply.trim();
-    let unwrapped = WRAPPING_FENCE_OPENERS
-        .iter()
-        .find_map(|opener| {
-            trimmed
-                .strip_prefix(opener)
-                .filter(|rest| rest.starts_with('\n'))
-                .and_then(|rest| rest.trim_end().strip_suffix("```"))
-                .filter(|inner| !inner.contains("```"))
-        })
-        .unwrap_or(trimmed)
-        .trim();
+    let unwrapped = unwrap_whole_reply_fence(reply);
     if unwrapped.is_empty() {
         return Err(CoreError::Llm(
             "the model returned an empty draft; the merged body was left unchanged".to_string(),

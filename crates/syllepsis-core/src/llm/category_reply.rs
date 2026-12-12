@@ -71,9 +71,9 @@ pub fn parse_category_list(text: &str, limits: &LlmCategoryReplyLimits) -> Vec<S
         let token: String = words
             .join("-")
             .chars()
-            .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+            .filter(|c| is_tag_character(*c))
             .collect();
-        if token.is_empty()
+        if !starts_like_a_tag(&token)
             || token.chars().count() > limits.max_chars_per_category
             || NON_ANSWER_TOKENS.contains(&token.as_str())
         {
@@ -84,6 +84,21 @@ pub fn parse_category_list(text: &str, limits: &LlmCategoryReplyLimits) -> Vec<S
         }
     }
     out
+}
+
+/// Tag characters after the first, as the dialect's tag grammar reads them (`[\w-]`, Unicode
+/// `\w`): `küche` stays `küche` rather than becoming `kche`.
+fn is_tag_character(c: char) -> bool {
+    c.is_alphanumeric() || c == '-' || c == '_'
+}
+
+/// The dialect's tag grammar starts a tag with an ASCII letter or digit (`markdown::dialect`
+/// `CATEGORY_RE`). An entry that cannot is dropped, never rewritten into a different word.
+fn starts_like_a_tag(token: &str) -> bool {
+    token
+        .chars()
+        .next()
+        .is_some_and(|c| c.is_ascii_alphanumeric())
 }
 
 /// Sentence structure, not just punctuation: a `?` or `!`, a full stop or colon followed by a
@@ -196,6 +211,13 @@ mod tests {
             &default_limits(),
         );
         assert_eq!(parsed, vec!["electrical"]);
+    }
+
+    #[test]
+    fn category_parser_keeps_non_ascii_letters_and_drops_entries_that_cannot_start_a_tag() {
+        let parsed =
+            parse_category_list("Küche, Straße, Ärger, 日本, café-notes", &default_limits());
+        assert_eq!(parsed, vec!["küche", "straße", "café-notes"]);
     }
 
     #[test]
