@@ -89,8 +89,12 @@ pub fn parse_category_list(text: &str, limits: &LlmCategoryReplyLimits) -> Vec<S
 /// Tag characters after the first, as the dialect's tag grammar reads them (`[\w-]`, Unicode
 /// `\w`): `küche` stays `küche` rather than becoming `kche`.
 fn is_tag_character(c: char) -> bool {
-    c.is_alphanumeric() || c == '-' || c == '_'
+    c.is_alphanumeric() || c == '-' || c == '_' || COMBINING_DIACRITICAL_MARKS.contains(&c)
 }
+
+/// Decomposed accents (`u` + U+0308 for `ü`) are part of `\w`; dropping them would turn a word
+/// into a different one.
+const COMBINING_DIACRITICAL_MARKS: std::ops::RangeInclusive<char> = '\u{0300}'..='\u{036F}';
 
 /// The dialect's tag grammar starts a tag with an ASCII letter or digit (`markdown::dialect`
 /// `CATEGORY_RE`). An entry that cannot is dropped, never rewritten into a different word.
@@ -218,6 +222,8 @@ mod tests {
         let parsed =
             parse_category_list("Küche, Straße, Ärger, 日本, café-notes", &default_limits());
         assert_eq!(parsed, vec!["küche", "straße", "café-notes"]);
+        let decomposed = parse_category_list("Ku\u{308}che", &default_limits());
+        assert_eq!(decomposed, vec!["ku\u{308}che"]);
     }
 
     #[test]

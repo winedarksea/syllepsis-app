@@ -26,28 +26,49 @@ pub fn parse_fact_check_response(text: &str) -> (FactCheckAssessment, String) {
         return (assessment, text.to_string());
     }
 
-    let after_assessment = &lines[assessment_index + 1..];
-    let explanation = match after_assessment
+    let explanation = explanation_without_assessment_line(&lines, assessment_index);
+    // A label with nothing to back it is not a verdict the gate should act on.
+    if explanation.is_empty() {
+        return (FactCheckAssessment::ResponseFailed, text.to_string());
+    }
+    (assessment, explanation)
+}
+
+/// Every line of the reply except the assessment line, with the first `notes:` key (and any block
+/// indicator after it) removed and the block under it dedented. Nothing else is dropped: text a
+/// model puts before the key, or between the label and the key, stays in the explanation.
+fn explanation_without_assessment_line(lines: &[&str], assessment_index: usize) -> String {
+    let other_lines: Vec<&str> = lines
+        .iter()
+        .enumerate()
+        .filter(|(index, _)| *index != assessment_index)
+        .map(|(_, line)| *line)
+        .collect();
+    let Some(notes_index) = other_lines
         .iter()
         .position(|line| value_after_key(line, NOTES_KEY).is_some())
-    {
-        Some(notes_offset) => {
-            let inline = value_after_key(after_assessment[notes_offset], NOTES_KEY)
-                .unwrap_or_default()
-                .trim();
-            let following = dedent(&after_assessment[notes_offset + 1..]);
-            if is_block_scalar_indicator(inline) || inline.is_empty() {
-                following
-            } else if following.trim().is_empty() {
-                strip_matching_quotes(inline).to_string()
-            } else {
-                format!("{inline}\n{following}")
-            }
-        }
-        // A label with no `notes:` key: the text after it is still the explanation.
-        None => dedent(after_assessment),
+    else {
+        return dedent(&other_lines).trim().to_string();
     };
-    (assessment, explanation.trim().to_string())
+    let inline = value_after_key(other_lines[notes_index], NOTES_KEY)
+        .unwrap_or_default()
+        .trim();
+    let before = dedent(&other_lines[..notes_index]);
+    let after = dedent(&other_lines[notes_index + 1..]);
+    let inline = if is_block_scalar_indicator(inline) {
+        ""
+    } else if after.trim().is_empty() {
+        strip_matching_quotes(inline)
+    } else {
+        inline
+    };
+    [before.trim(), inline, after.trim_end()]
+        .into_iter()
+        .filter(|part| !part.trim().is_empty())
+        .collect::<Vec<_>>()
+        .join("\n")
+        .trim()
+        .to_string()
 }
 
 /// The rest of `line` after `key` at its start (ignoring leading space and case), or `None`.
@@ -57,8 +78,11 @@ fn value_after_key<'a>(line: &'a str, key: &str) -> Option<&'a str> {
     head.eq_ignore_ascii_case(key).then(|| &line[key.len()..])
 }
 
+/// The label is the first word after the key, so a trailing remark (`STRONG_EVIDENCE # ok`)
+/// does not hide it.
 fn assessment_from_label(raw_label: &str) -> FactCheckAssessment {
-    let label = strip_matching_quotes(raw_label.trim()).trim();
+    let first_word = raw_label.split_whitespace().next().unwrap_or_default();
+    let label = strip_matching_quotes(first_word);
     match label.to_ascii_uppercase().as_str() {
         "STRONG_EVIDENCE" => FactCheckAssessment::StrongEvidence,
         "SOME_QUESTIONABLE_POINTS" => FactCheckAssessment::SomeQuestionablePoints,
@@ -76,11 +100,13 @@ fn is_block_scalar_indicator(value: &str) -> bool {
         && chars.all(|c| matches!(c, '-' | '+') || c.is_ascii_digit())
 }
 
+/// `"text"` → `text`, only when the quotes wrap the whole value: `"A" and "B"` is kept as is.
 fn strip_matching_quotes(value: &str) -> &str {
     for quote in ['"', '\''] {
         if let Some(inner) = value
             .strip_prefix(quote)
             .and_then(|rest| rest.strip_suffix(quote))
+            .filter(|inner| !inner.contains(quote))
         {
             return inner;
         }
@@ -196,6 +222,32 @@ mod tests {
             parse_fact_check_response("assessment: SOME_QUESTIONABLE_POINTS\n\nThe date is off.");
         assert_eq!(assessment, FactCheckAssessment::SomeQuestionablePoints);
         assert_eq!(notes, "The date is off.");
+    }
+
+    #[test]
+    fn text_around_the_keys_is_kept_and_a_bare_label_fails_closed() {
+        let (assessment, notes) =
+            parse_fact_check_response("notes: Claim 2 has no source.\nassessment: FULL_FAILURE");
+        assert_eq!(assessment, FactCheckAssessment::FullFailure);
+        assert_eq!(notes, "Claim 2 has no source.");
+        let (_, notes) = parse_fact_check_response(
+            "assessment: SOME_QUESTIONABLE_POINTS\nThe date is off.\nnotes: Otherwise fine.",
+        );
+        assert_eq!(notes, "The date is off.\nOtherwise fine.");
+        let bare = "assessment: STRONG_EVIDENCE";
+        assert_eq!(
+            parse_fact_check_response(bare),
+            (FactCheckAssessment::ResponseFailed, bare.to_string())
+        );
+    }
+
+    #[test]
+    fn quotes_inside_a_one_line_explanation_and_remarks_after_the_label_are_kept_apart() {
+        let (assessment, notes) = parse_fact_check_response(
+            "assessment: MANY_QUESTIONABLE_POINTS # see below\nnotes: \"Trial A\" and \"Trial B\"",
+        );
+        assert_eq!(assessment, FactCheckAssessment::ManyQuestionablePoints);
+        assert_eq!(notes, "\"Trial A\" and \"Trial B\"");
     }
 
     #[test]
