@@ -29,8 +29,14 @@ describe('buildCategoryComboboxOptions', () => {
   });
 
   it('never offers excluded categories, not even as Create', () => {
-    const options = buildCategoryComboboxOptions('work', categories, ['work']);
-    expect(options).toEqual([]);
+    expect(buildCategoryComboboxOptions('work', categories, ['work'])).toEqual([]);
+    // Excluded name that is not in the picker list (e.g. a hidden category on the note).
+    expect(buildCategoryComboboxOptions('#private', categories, ['private'])).toEqual([]);
+  });
+
+  it('suppresses Create when the text matches a known name in another casing', () => {
+    expect(buildCategoryComboboxOptions('Work', categories)).toEqual([{ kind: 'existing', name: 'work' }]);
+    expect(buildCategoryComboboxOptions('WORK', categories, ['work'])).toEqual([]);
   });
 
   it('caps existing matches but keeps the Create option', () => {
@@ -43,7 +49,9 @@ describe('buildCategoryComboboxOptions', () => {
 describe('findExactAvailableCategory', () => {
   it('finds an exact, non-excluded name', () => {
     expect(findExactAvailableCategory(' #work', categories)).toBe('work');
-    expect(findExactAvailableCategory('Work', categories)).toBeUndefined();
+    expect(findExactAvailableCategory('Work', categories)).toBe('work');
+    expect(findExactAvailableCategory('work', ['Work', 'work'])).toBe('work');
+    expect(findExactAvailableCategory('garden', categories)).toBeUndefined();
     expect(findExactAvailableCategory('work', categories, ['work'])).toBeUndefined();
   });
 });

@@ -1,4 +1,5 @@
-/* Popup matches the OverflowMenu popover so pickers and menus read as one family. */
+/* The listbox and options reuse the OverflowMenu popover/item classes; only list resets, the
+   active (aria-activedescendant) highlight and truncation live here. */
 .category-combobox {
   position: relative;
   display: inline-flex;
@@ -11,38 +12,17 @@
 }
 
 .category-combobox-listbox {
-  position: absolute;
-  z-index: var(--z-overflow-menu);
-  top: calc(100% + var(--sp-1));
-  left: 0;
-  min-width: 184px;
-  max-width: calc(100vw - var(--sp-6));
-  max-height: min(20rem, calc(var(--overflow-menu-available-height, 100dvh) - 5rem));
-  overflow-y: auto;
   margin: 0;
-  padding: var(--sp-1);
   list-style: none;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  background: var(--color-surface);
 }
 
 .category-combobox-listbox[hidden] { display: none; }
 
 .category-combobox-option {
-  min-height: var(--touch-target-min);
-  display: flex;
-  align-items: center;
-  padding: 0 var(--sp-3);
-  border-radius: var(--radius-sm);
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-sm);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  cursor: pointer;
 }
 
-.category-combobox-option:hover,
 .category-combobox-option.is-active { color: var(--color-text); background: var(--color-surface-raised); }
 .category-combobox-option.is-create { font-style: italic; }

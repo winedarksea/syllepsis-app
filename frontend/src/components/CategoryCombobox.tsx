@@ -2,12 +2,13 @@
 // a new category is created only by choosing the explicit `Create "x"` option. Tab and blur never
 // commit, so leaving the field half-typed cannot add a stray category to a note.
 
-import { useId, useMemo, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { useEffect, useId, useMemo, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import {
   buildCategoryComboboxOptions,
   findExactAvailableCategory,
   type CategoryComboboxOption,
 } from './categoryComboboxOptions';
+import './OverflowMenu.css';
 import './CategoryCombobox.css';
 
 export interface CategoryComboboxProps {
@@ -24,6 +25,12 @@ export interface CategoryComboboxProps {
 }
 
 const NO_ACTIVE_OPTION = -1;
+/** keyCode some browsers report for keys that belong to an IME composition. */
+const IME_COMPOSITION_KEY_CODE = 229;
+
+function optionKey(option: CategoryComboboxOption): string {
+  return `${option.kind}:${option.name}`;
+}
 
 function optionLabel(option: CategoryComboboxOption): string {
   return option.kind === 'create' ? `Create "${option.name}"` : option.name;
@@ -40,7 +47,9 @@ export function CategoryCombobox({
 }: CategoryComboboxProps) {
   const [typedText, setTypedText] = useState('');
   const [open, setOpen] = useState(false);
-  const [activeIndex, setActiveIndex] = useState(NO_ACTIVE_OPTION);
+  // Tracked by option key, not index: when `categories`/`excluded` change under an open popup the
+  // highlight disappears instead of silently landing on a different name.
+  const [activeOptionKey, setActiveOptionKey] = useState<string | null>(null);
   const listboxId = useId();
 
   const options = useMemo(
@@ -49,28 +58,37 @@ export function CategoryCombobox({
   );
   const popupShown = open && !disabled && options.length > 0;
   const optionId = (index: number) => `${listboxId}-option-${index}`;
-  const activeOptionShown = popupShown && activeIndex >= 0 && activeIndex < options.length;
+  const activeIndex = popupShown && activeOptionKey !== null
+    ? options.findIndex((option) => optionKey(option) === activeOptionKey)
+    : NO_ACTIVE_OPTION;
+  const activeOptionShown = activeIndex !== NO_ACTIVE_OPTION;
+  const activeOptionElementId = activeOptionShown ? optionId(activeIndex) : undefined;
+
+  // After render, so an option revealed by opening the popup (ArrowUp lands on the last) exists.
+  useEffect(() => {
+    if (activeOptionElementId) document.getElementById(activeOptionElementId)?.scrollIntoView?.({ block: 'nearest' });
+  }, [activeOptionElementId]);
 
   function choose(option: CategoryComboboxOption) {
     setTypedText('');
     setOpen(false);
-    setActiveIndex(NO_ACTIVE_OPTION);
+    setActiveOptionKey(null);
     onChoose(option.name, option.kind === 'create');
   }
 
   function moveActive(step: 1 | -1) {
     if (options.length === 0) return;
     // Opening with an arrow lands on the first (Down) or last (Up) option.
-    const startingIndex = popupShown ? activeIndex : NO_ACTIVE_OPTION;
-    const next = startingIndex === NO_ACTIVE_OPTION
+    const next = activeIndex === NO_ACTIVE_OPTION
       ? (step === 1 ? 0 : options.length - 1)
-      : (startingIndex + step + options.length) % options.length;
+      : (activeIndex + step + options.length) % options.length;
     setOpen(true);
-    setActiveIndex(next);
-    document.getElementById(optionId(next))?.scrollIntoView?.({ block: 'nearest' });
+    setActiveOptionKey(optionKey(options[next]));
   }
 
   function handleKeyDown(event: ReactKeyboardEvent<HTMLInputElement>) {
+    // Enter/arrows/Escape mid-composition belong to the IME (confirming a candidate), not to us.
+    if (event.nativeEvent.isComposing || event.keyCode === IME_COMPOSITION_KEY_CODE) return;
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault();
       moveActive(event.key === 'ArrowDown' ? 1 : -1);
@@ -88,7 +106,7 @@ export function CategoryCombobox({
         event.preventDefault();
         event.stopPropagation();
         setOpen(false);
-        setActiveIndex(NO_ACTIVE_OPTION);
+        setActiveOptionKey(null);
       } else if (typedText) {
         event.preventDefault();
         event.stopPropagation();
@@ -107,7 +125,7 @@ export function CategoryCombobox({
         aria-autocomplete="list"
         aria-expanded={popupShown}
         aria-controls={listboxId}
-        aria-activedescendant={activeOptionShown ? optionId(activeIndex) : undefined}
+        aria-activedescendant={activeOptionElementId}
         autoComplete="off"
         spellCheck={false}
         value={typedText}
@@ -116,25 +134,25 @@ export function CategoryCombobox({
         onChange={(event) => {
           setTypedText(event.target.value);
           setOpen(true);
-          setActiveIndex(NO_ACTIVE_OPTION);
+          setActiveOptionKey(null);
         }}
         onClick={() => setOpen(true)}
         onKeyDown={handleKeyDown}
         onBlur={() => {
           setOpen(false);
-          setActiveIndex(NO_ACTIVE_OPTION);
+          setActiveOptionKey(null);
         }}
       />
       {/* Always rendered so aria-controls points at a real element; hidden while closed. */}
-      <ul id={listboxId} role="listbox" aria-label={ariaLabel} className="category-combobox-listbox" hidden={!popupShown}>
+      <ul id={listboxId} role="listbox" aria-label={ariaLabel} className="overflow-menu-popover overflow-menu-popover--start category-combobox-listbox" hidden={!popupShown}>
         {popupShown && options.map((option, index) => (
           <li
-            key={`${option.kind}:${option.name}`}
+            key={optionKey(option)}
             id={optionId(index)}
             role="option"
             aria-selected={index === activeIndex}
             className={[
-              'category-combobox-option',
+              'overflow-menu-item category-combobox-option',
               option.kind === 'create' ? 'is-create' : '',
               index === activeIndex ? 'is-active' : '',
             ].filter(Boolean).join(' ')}

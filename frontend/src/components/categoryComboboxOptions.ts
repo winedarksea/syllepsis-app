@@ -22,9 +22,9 @@ function compareCaseInsensitive(left: string, right: string): number {
 
 /**
  * Options for the current text. `excludedCategories` (already on the note) are never offered,
- * not even as Create. An empty query lists every available category (capped). Exact-match
- * comparison is case-sensitive because stored names are; a differently cased existing name
- * still ranks first as a prefix match.
+ * not even as Create. An empty query lists every available category (capped). Create is
+ * suppressed when the text matches an existing or excluded name ignoring case, so `Work` never
+ * spawns a near-duplicate of `work`.
  */
 export function buildCategoryComboboxOptions(
   typedText: string,
@@ -51,20 +51,27 @@ export function buildCategoryComboboxOptions(
     .slice(0, maxVisibleMatches)
     .map((name) => ({ kind: 'existing', name }));
 
-  const namesAnExistingCategory = existingCategories.includes(normalisedQuery);
-  if (normalisedQuery && !namesAnExistingCategory && !excluded.has(normalisedQuery)) {
+  const matchesKnownNameIgnoringCase = [...existingCategories, ...excludedCategories]
+    .some((name) => name.toLowerCase() === loweredQuery);
+  if (normalisedQuery && !matchesKnownNameIgnoringCase) {
     options.push({ kind: 'create', name: normalisedQuery });
   }
   return options;
 }
 
-/** The available existing category the text names exactly, if any (Enter with nothing active). */
+/**
+ * The available (offered) category the text names, ignoring case; an exact-case name wins over
+ * other casings. Used for Enter with nothing active.
+ */
 export function findExactAvailableCategory(
   typedText: string,
   existingCategories: readonly string[],
   excludedCategories: readonly string[] = [],
 ): string | undefined {
   const normalisedQuery = normaliseCategoryName(typedText);
-  if (!normalisedQuery || excludedCategories.includes(normalisedQuery)) return undefined;
-  return existingCategories.includes(normalisedQuery) ? normalisedQuery : undefined;
+  if (!normalisedQuery) return undefined;
+  const loweredQuery = normalisedQuery.toLowerCase();
+  const available = existingCategories.filter((name) => !excludedCategories.includes(name));
+  if (available.includes(normalisedQuery)) return normalisedQuery;
+  return available.find((name) => name.toLowerCase() === loweredQuery);
 }
