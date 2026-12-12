@@ -69,7 +69,7 @@ struct FakeEmbeddingRunner {
 
 impl EmbeddingLaneRunner for FakeEmbeddingRunner {
     fn embed_query(&mut self, job: &QueryJob) -> Result<Embedding, String> {
-        if job.query == "panic" {
+        if matches!(&job.purpose, QueryJobPurpose::Embed(query) if query == "panic") {
             panic!("embedder exploded");
         }
         Ok(Embedding(vec![1.0]))

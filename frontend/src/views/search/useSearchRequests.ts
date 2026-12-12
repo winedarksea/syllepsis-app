@@ -40,6 +40,8 @@ export interface SearchRequests extends ShownSearchResults {
    * fresh results, or null when the query/filters moved on, it failed, or a newer search
    * superseded it. */
   revalidateSilently: (expectedRequestKey: string) => Promise<SearchResults | CrossBookNote[] | null>;
+  /** Asks the backend to get the first query's work done ahead (search box focused). */
+  prepareSearch: () => void;
 }
 
 const EMPTY_SHOWN_RESULTS: ShownSearchResults = { results: null, crossBookResults: null, resultsRequestKey: null };
@@ -68,6 +70,13 @@ export function useSearchRequests({ query, filters, restored, restoredFreshAsOf 
     lexicalPreviewTimerRef.current = null;
   }, []);
   useEffect(() => cancelLexicalPreview, [cancelLexicalPreview]);
+
+  // Search opened: the backend readies the corpus, index and query model before the first query
+  // (a cold model takes seconds on a phone). Best effort: a failure surfaces on the search itself.
+  const prepareSearch = useCallback(() => {
+    api.prepareSearch().catch(() => undefined);
+  }, []);
+  useEffect(() => { prepareSearch(); }, [prepareSearch]);
 
   const startRequest = useCallback(() => {
     cancelLexicalPreview();
@@ -159,5 +168,5 @@ export function useSearchRequests({ query, filters, restored, restoredFreshAsOf 
     }
   }, [startRequest]);
 
-  return { ...shown, loading, error, resultsFreshAsOf, revalidateSilently };
+  return { ...shown, loading, error, resultsFreshAsOf, revalidateSilently, prepareSearch };
 }

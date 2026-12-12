@@ -299,6 +299,7 @@ pub fn run() {
             category_embedding_stats,
             // search & embeddings
             search,
+            prepare_search,
             related_notes,
             embedding_diagnostics,
             overlap_candidates,

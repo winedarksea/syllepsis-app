@@ -196,3 +196,45 @@ fn clearing_query_embeddings_reaches_an_idle_embedding_lane() {
         .recv_timeout(TEST_TIMEOUT)
         .expect("the embedding lane never cleared its query embeddings");
 }
+
+/// Reports each warm-up job it runs.
+struct WarmUpRecordingRunner {
+    warmed_up: Sender<()>,
+}
+
+impl EmbeddingLaneRunner for WarmUpRecordingRunner {
+    fn embed_query(&mut self, job: &QueryJob) -> Result<Embedding, String> {
+        if matches!(job.purpose, QueryJobPurpose::WarmUpEmbedder) {
+            let _ = self.warmed_up.send(());
+        }
+        Ok(Embedding(vec![1.0]))
+    }
+    fn embed_note(&mut self, _job: &NoteJob) -> Result<NoteEmbedOutcome, String> {
+        Ok(NoteEmbedOutcome::Embedded)
+    }
+    fn has_loaded_model(&self) -> bool {
+        false
+    }
+    fn unload_model(&mut self) {}
+}
+
+#[test]
+fn a_warm_up_request_runs_on_the_embedding_lane_without_a_waiting_caller() {
+    let (warmed_up_tx, warmed_up_rx) = mpsc::channel();
+    let worker = LocalAiWorker::with_runners(
+        || NeverUsedLlmRunner,
+        move || WarmUpRecordingRunner {
+            warmed_up: warmed_up_tx,
+        },
+        LocalAiWorkerTimings::default(),
+    );
+    worker
+        .request_query_embedder_warm_up(
+            PathBuf::from("/nonexistent/book"),
+            PathBuf::from("/nonexistent/models"),
+        )
+        .unwrap();
+    warmed_up_rx
+        .recv_timeout(TEST_TIMEOUT)
+        .expect("the embedding lane never ran the warm-up");
+}

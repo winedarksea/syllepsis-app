@@ -7,6 +7,7 @@ mod lanes;
 mod llm_submission;
 mod note_gate;
 mod query_embedding_cache;
+mod query_warm_up;
 mod runners;
 mod runtime_profile;
 mod status;
@@ -54,6 +55,7 @@ use lanes::{
     record_failure, Lane,
 };
 use llm_submission::{LlmJob, LlmJobPayload};
+use query_warm_up::QueryJobPurpose;
 use runners::{EmbeddingLaneRunner, LlmLaneRunner, OnnxEmbeddingRunner, OnnxLlmRunner};
 pub use runtime_profile::EmbeddingRuntimeProfile;
 pub use status::{LocalAiFailure, LocalAiWorkerStatus};
@@ -62,7 +64,7 @@ pub use worker_config::LocalAiWorkerTimings;
 struct QueryJob {
     book_root: PathBuf,
     models_root: PathBuf,
-    query: String,
+    purpose: QueryJobPurpose,
     response: mpsc::SyncSender<Result<Embedding, String>>,
 }
 
@@ -441,7 +443,7 @@ impl LocalAiWorker {
             state.query_jobs.push_back(QueryJob {
                 book_root,
                 models_root,
-                query,
+                purpose: QueryJobPurpose::Embed(query),
                 response: response_tx,
             });
         }

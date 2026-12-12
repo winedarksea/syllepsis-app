@@ -17,6 +17,7 @@ use syllepsis_core::llm::{select_llm_provider, LlmService, Proposal};
 use syllepsis_core::storage::Book;
 
 use super::query_embedding_cache::QueryEmbeddingCache;
+use super::query_warm_up::{warm_up_answer, QueryJobPurpose};
 use super::worker_book_cache::{read_job_note, CachedWorkerBook};
 use super::{LlmJob, LlmJobPayload, NoteJob, QueryJob};
 use crate::pin_session::PinKeySource;
@@ -226,15 +227,22 @@ impl EmbeddingLaneRunner for OnnxEmbeddingRunner {
         let book = self
             .worker_book
             .book_for(&job.book_root, &job.models_root)?;
+        let query = match &job.purpose {
+            QueryJobPurpose::Embed(query) => query,
+            QueryJobPurpose::WarmUpEmbedder => {
+                embedder_for(&mut self.cached_embedder, book, &self.capability)?;
+                return Ok(warm_up_answer());
+            }
+        };
         let cache_key = embedder_cache_key(book)?;
-        if let Some(embedding) = self.query_embeddings.get(&cache_key, &job.query) {
+        if let Some(embedding) = self.query_embeddings.get(&cache_key, query) {
             return Ok(embedding);
         }
         let embedding = embedder_for(&mut self.cached_embedder, book, &self.capability)?
-            .try_embed_query(&job.query)
+            .try_embed_query(query)
             .map_err(|error| error.to_string())?;
         self.query_embeddings
-            .insert(&cache_key, job.query.clone(), embedding.clone());
+            .insert(&cache_key, query.clone(), embedding.clone());
         Ok(embedding)
     }
 

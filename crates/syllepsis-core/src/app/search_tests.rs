@@ -248,3 +248,27 @@ fn repeated_consumers_do_not_rewrite_or_recompute_note_embeddings() {
         .unwrap();
     assert_eq!(before, after);
 }
+
+#[test]
+fn prepare_search_leaves_nothing_for_the_first_query_to_build_or_sync() {
+    let (_d, book) = book();
+    add(
+        &book,
+        "Kitchen",
+        "breaker panel and outlets",
+        &["electrical"],
+    );
+    let cache = SearchCorpusCache::default();
+    prepare_search(&book, &cache).unwrap();
+
+    let snapshot = cache.engine(&book).unwrap();
+    assert_eq!(snapshot.engine().lexical_index_state(), (true, false));
+    let changes = cache
+        .with_search_index(&book, |index| {
+            index.sync_from_cached_engine(snapshot.engine(), snapshot.generation())
+        })
+        .unwrap();
+    assert_eq!(changes, crate::search::IndexSyncChanges::default());
+    let results = search(&book, &cache, "breaker", &SearchFilter::default()).unwrap();
+    assert_eq!(results.hits.len(), 1);
+}

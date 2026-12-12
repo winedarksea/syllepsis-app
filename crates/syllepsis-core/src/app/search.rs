@@ -158,6 +158,18 @@ pub fn search_recording_stage_timings(
     Ok(results)
 }
 
+/// Get the `Active` search ready before the first query (Search just opened): refresh the cached
+/// corpus, build its document text and sync the index, so the query pays only for ranking. Runs
+/// the same privacy-gated refresh as a search.
+pub fn prepare_search(book: &Book, cache: &SearchCorpusCache) -> CoreResult<()> {
+    let (cached, _) = cache.engine_and_category_privacy(book)?;
+    cached.engine().lexical_documents();
+    cache.with_search_index(book, |index| {
+        index.sync_from_cached_engine(cached.engine(), cached.generation())
+    })?;
+    Ok(())
+}
+
 /// Notes related to `id` for the related carousel (vector neighbors, category-upweighted).
 pub fn related_notes(
     book: &Book,

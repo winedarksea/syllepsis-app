@@ -11,6 +11,7 @@ import { LEXICAL_PREVIEW_DELAY_MS, SEARCH_DEBOUNCE_MS } from './search/useSearch
 vi.mock('../lib/api', () => ({
   api: {
     search: vi.fn(),
+    prepareSearch: vi.fn(async () => undefined),
     searchAcrossBooks: vi.fn(),
     relatedNotes: vi.fn(async () => []),
   },
@@ -69,6 +70,19 @@ afterEach(() => {
 });
 
 describe('SearchView', () => {
+  it('asks the backend to prepare search when it opens and when the search box gets focus', () => {
+    vi.mocked(api.prepareSearch).mockClear();
+    render(<SearchView />);
+    const callsAtOpen = vi.mocked(api.prepareSearch).mock.calls.length;
+    expect(callsAtOpen).toBeGreaterThanOrEqual(1);
+
+    const input = screen.getByPlaceholderText(SEARCH_PLACEHOLDER);
+    fireEvent.blur(input);
+    fireEvent.focus(input);
+    expect(vi.mocked(api.prepareSearch).mock.calls.length).toBe(callsAtOpen + 1);
+    expect(api.search).not.toHaveBeenCalled();
+  });
+
   it('drops a superseded search\'s pending text-only preview', () => {
     vi.useFakeTimers();
     try {

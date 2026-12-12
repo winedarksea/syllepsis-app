@@ -78,6 +78,30 @@ pub async fn search(
     .map_err(|error| format!("search worker failed: {error}"))?
 }
 
+/// Search just opened: get the corpus, its text and the index ready, and ask the embedding lane
+/// to load the query model, so the first query waits for neither. Never blocks on the model: the
+/// load is queued, gated like a query (free memory), and unloaded again by the query idle cap if
+/// no search follows.
+#[tauri::command]
+pub async fn prepare_search(app_handle: tauri::AppHandle) -> Result<(), String> {
+    use tauri::Manager;
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app_handle.state::<AppState>();
+        let (book_root, models_root) = with_book!(state, book, {
+            app::prepare_search(book, &state.search_cache).map_err(|e| e.to_string())?;
+            Ok((book.root.clone(), book.models_root().map(PathBuf::from)))
+        })?;
+        match models_root {
+            Some(models_root) => state
+                .local_ai
+                .request_query_embedder_warm_up(book_root, models_root),
+            None => Ok(()),
+        }
+    })
+    .await
+    .map_err(|error| format!("search preparation worker failed: {error}"))?
+}
+
 /// Notes related to `id` for the related carousel.
 #[tauri::command]
 pub async fn related_notes(

@@ -17,6 +17,7 @@ import { OPENED_HIT_NO_LONGER_MATCHES_MESSAGE, SearchView } from './SearchView';
 vi.mock('../lib/api', () => ({
   api: {
     search: vi.fn(),
+    prepareSearch: vi.fn(async () => undefined),
     searchAcrossBooks: vi.fn(),
     relatedNotes: vi.fn(async () => []),
   },

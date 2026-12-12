@@ -161,6 +161,7 @@ export function SearchView() {
           value={query}
           onChange={(event) => setQuery(event.target.value)}
           onKeyDown={keyboard.onSearchInputKeyDown}
+          onFocus={requests.prepareSearch}
           placeholder={filters.allBooks ? 'Search across all tracked books…' : 'Search your book — exact, keyword, and meaning…'}
           aria-label="Search"
           autoFocus={!held?.openedHit}

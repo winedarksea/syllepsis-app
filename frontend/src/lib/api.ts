@@ -186,6 +186,8 @@ export const api = {
   // Search & embeddings
   search: (query: string, filter: SearchFilter, options: { lexicalOnly?: boolean } = {}) =>
     invoke<SearchResults>('search', { query, filter, lexicalOnly: options.lexicalOnly ?? false }),
+  /** Warm the search corpus, index and query model (Search opened); resolves before the model loads. */
+  prepareSearch: () => invoke<void>('prepare_search'),
   relatedNotes: (id: string) => invoke<RelatedNote[]>('related_notes', { id }),
   embeddingDiagnostics: () => invoke<EmbeddingDiagnostics>('embedding_diagnostics'),
   overlapCandidates: (id: string) => invoke<OverlapCandidate[]>('overlap_candidates', { id }),
