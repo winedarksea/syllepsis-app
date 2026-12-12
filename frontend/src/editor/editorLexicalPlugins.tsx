@@ -1,5 +1,6 @@
-// Lexical plugins used by the note editor: body initialisation from markdown, Cmd/Ctrl+S, find-in-
-// note selection, and the #category / @note / date-token autocomplete menu.
+// Lexical plugins used by the note editor: body initialisation from markdown, find-in-note
+// selection, and the #category / @note / date-token autocomplete menu. (Cmd/Ctrl+S is an app
+// shortcut registered by Editor, so it also works from the title and Details fields.)
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext';
@@ -20,18 +21,6 @@ export function InitBodyPlugin({ body, transformers }: { body: string; transform
       $importNoteMarkdown(body, transformers);
     }, { tag: 'init-body' });
   }, [editor, body, transformers]);
-  return null;
-}
-
-export function SaveShortcutPlugin({ onSave }: { onSave: () => void }) {
-  const [editor] = useLexicalComposerContext();
-  useEffect(() => {
-    const handler = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key === 's') { e.preventDefault(); onSave(); }
-    };
-    editor.getRootElement()?.addEventListener('keydown', handler);
-    return () => editor.getRootElement()?.removeEventListener('keydown', handler);
-  }, [editor, onSave]);
   return null;
 }
 

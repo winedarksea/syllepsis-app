@@ -8,7 +8,7 @@ import { useStore } from '../lib/store';
 import type { BookInfo, NoteDto, NoteNeighbors, TableData } from '../types';
 import { useBookOrderStore } from '../lib/bookOrderStore';
 import { StaleTableDataError } from '../lib/tableDataSaveErrors';
-import { deferred, installLocalStorageStub, unlockedNote } from './editorTestFixtures';
+import { deferred, installLocalStorageStub, unlockedNote, unsavedChangesIndicator } from './editorTestFixtures';
 
 const mocks = vi.hoisted(() => ({
   getNote: vi.fn<(id: string) => Promise<NoteDto>>(),
@@ -93,10 +93,6 @@ const TABLE_ROWS_BY_ID: Record<string, string[][]> = {
 const closeEditor = vi.fn();
 const openEditor = vi.fn();
 
-function unsavedChangesDot() {
-  return screen.queryByTitle('Unsaved changes');
-}
-
 async function renderSourceNote(bookSwitchRef?: React.Ref<EditorBookSwitchHandle>) {
   render(<Editor noteId={unlockedNote().id} initialMode="source" bookSwitchRef={bookSwitchRef} />);
   return (await screen.findByDisplayValue('baseline body')) as HTMLTextAreaElement;
@@ -144,7 +140,7 @@ describe('Editor save queue', () => {
     await waitFor(() => expect(mocks.updateNote).toHaveBeenCalledTimes(1));
 
     fireEvent.change(textarea, { target: { value: 'second edit' } });
-    fireEvent.click(screen.getByRole('button', { name: /Back/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^Back to / }));
     // Back must not close while the newest text is still unsaved.
     expect(closeEditor).not.toHaveBeenCalled();
 
@@ -156,7 +152,7 @@ describe('Editor save queue', () => {
     // The trailing save must build on the note the first save returned, not the stale closure.
     expect(trailingSave.baseline_body).toBe('first edit');
     fireEvent.change(textarea, { target: { value: 'newest edit' } });
-    fireEvent.click(screen.getByRole('button', { name: /Back/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^Back to / }));
     expect(closeEditor).not.toHaveBeenCalled();
     secondSave.resolve(unlockedNote({ body: 'second edit' }));
 
@@ -175,14 +171,14 @@ describe('Editor save queue', () => {
     firstSave.resolve({ ...unlockedNote(), body: 'first edit' });
 
     await screen.findByRole('button', { name: 'Save' });
-    expect(unsavedChangesDot()).toBeTruthy();
+    expect(unsavedChangesIndicator()).toBeTruthy();
   });
 
   it('clears dirty once a save completes with no newer edits', async () => {
     const textarea = await renderSourceNote();
     fireEvent.change(textarea, { target: { value: 'only edit' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(unsavedChangesDot()).toBeNull());
+    await waitFor(() => expect(unsavedChangesIndicator()).toBeNull());
   });
 
   it('refuses a book switch until a newer draft typed during the save reaches disk', async () => {
@@ -227,7 +223,7 @@ describe('Editor actions abort after a failed save', () => {
     const textarea = await renderSourceNote();
     mocks.updateNote.mockRejectedValueOnce(new Error('disk full'));
     fireEvent.change(textarea, { target: { value: 'unsaved words' } });
-    fireEvent.click(screen.getByRole('button', { name: /Back/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^Back to / }));
 
     expect(await screen.findByText(/disk full/)).toBeTruthy();
     expect(closeEditor).not.toHaveBeenCalled();
@@ -407,7 +403,7 @@ describe('Editor table source mode', () => {
 
     expect(await screen.findByText(/unterminated quote/i)).toBeTruthy();
     expect(mocks.saveTableData).not.toHaveBeenCalled();
-    expect(unsavedChangesDot()).toBeTruthy();
+    expect(unsavedChangesIndicator()).toBeTruthy();
   });
 });
 
@@ -432,7 +428,7 @@ describe('Editor table cells vs. the CSV on disk', () => {
     fireEvent.change(firstCell, { target: { value: 'first' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(mocks.saveTableData).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(unsavedChangesDot()).toBeNull());
+    await waitFor(() => expect(unsavedChangesIndicator()).toBeNull());
 
     fireEvent.change(screen.getByDisplayValue('first'), { target: { value: 'second' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
@@ -455,7 +451,7 @@ describe('Editor table cells vs. the CSV on disk', () => {
     await editCellsIntoAStaleConflict();
 
     expect(screen.getByDisplayValue('my edit')).toBeTruthy();
-    expect(unsavedChangesDot()).toBeTruthy();
+    expect(unsavedChangesIndicator()).toBeTruthy();
     expect(screen.getByRole('button', { name: /Reload table/ })).toBeTruthy();
     expect(mocks.updateNote).not.toHaveBeenCalled();
   });
@@ -469,7 +465,7 @@ describe('Editor table cells vs. the CSV on disk', () => {
     expect(mocks.saveTableData.mock.calls[1]).toEqual([
       TABLE_NOTE_A.id, [['my edit', 'a2']], 'revision-written-elsewhere',
     ]);
-    await waitFor(() => expect(unsavedChangesDot()).toBeNull());
+    await waitFor(() => expect(unsavedChangesIndicator()).toBeNull());
     expect(screen.queryByRole('button', { name: 'Overwrite with my version' })).toBeNull();
   });
 
@@ -480,7 +476,7 @@ describe('Editor table cells vs. the CSV on disk', () => {
     fireEvent.click(screen.getByRole('button', { name: /Reload table/ }));
 
     expect(await screen.findByDisplayValue('theirs')).toBeTruthy();
-    await waitFor(() => expect(unsavedChangesDot()).toBeNull());
+    await waitFor(() => expect(unsavedChangesIndicator()).toBeNull());
     expect(mocks.saveTableData).toHaveBeenCalledTimes(1);
   });
 
@@ -499,14 +495,14 @@ describe('Editor table cells vs. the CSV on disk', () => {
     firstSave.resolve('revision-after-first-save');
     await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeTruthy());
     // The first save must not have marked the later edit saved.
-    expect(unsavedChangesDot()).toBeTruthy();
+    expect(unsavedChangesIndicator()).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(mocks.saveTableData).toHaveBeenCalledTimes(2));
     expect(mocks.saveTableData.mock.calls[1]).toEqual([
       TABLE_NOTE_A.id, [['second', 'a2']], 'revision-after-first-save',
     ]);
-    await waitFor(() => expect(unsavedChangesDot()).toBeNull());
+    await waitFor(() => expect(unsavedChangesIndicator()).toBeNull());
   });
 });
 
@@ -541,6 +537,6 @@ describe('Editor drawing save', () => {
 
     expect(await screen.findByText(/Drawing export failed: boom/)).toBeTruthy();
     expect(mocks.updateNote).not.toHaveBeenCalled();
-    expect(unsavedChangesDot()).toBeTruthy();
+    expect(unsavedChangesIndicator()).toBeTruthy();
   });
 });

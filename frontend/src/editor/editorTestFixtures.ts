@@ -3,6 +3,8 @@
 import { fireEvent, screen } from '@testing-library/react';
 import { vi } from 'vitest';
 import type { NoteDto } from '../types';
+import { isApplePlatform } from '../lib/appShortcuts';
+import { AUTOSAVE_DELAY_AFTER_LAST_EDIT_MS } from './editorTimings';
 
 export function lockedNote(): NoteDto {
   return {
@@ -78,4 +80,17 @@ export function openTuckedSummaryField(): HTMLTextAreaElement {
   fireEvent.click(screen.getByRole('button', { name: /Details/ }));
   fireEvent.click(screen.getByRole('button', { name: /Add summary/ }));
   return screen.getByLabelText<HTMLTextAreaElement>('Note summary');
+}
+
+/** Presses Cmd+<key> on Apple platforms and Ctrl+<key> elsewhere, as the shortcut registry expects. */
+export function pressModifierShortcut(target: Element, key: string) {
+  fireEvent.keyDown(target, isApplePlatform() ? { key, metaKey: true } : { key, ctrlKey: true });
+}
+
+/** waitFor options that give up well before autosave fires, so a save seen came from Save itself. */
+export const BEFORE_AUTOSAVE_WAIT_OPTIONS = { timeout: AUTOSAVE_DELAY_AFTER_LAST_EDIT_MS / 3 };
+
+/** The dirty marker on the Save button (the save status text also covers failed saves). */
+export function unsavedChangesIndicator(): Element | null {
+  return document.querySelector('.editor-save-btn.is-dirty');
 }

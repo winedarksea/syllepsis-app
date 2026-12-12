@@ -5,7 +5,7 @@
 
 import { useCallback, useEffect, useId, useImperativeHandle, useMemo, useRef, useState, type Ref } from 'react';
 import { categoriesForPickers } from '../lib/categoryVisibility';
-import { LexicalComposer, type InitialConfigType } from '@lexical/react/LexicalComposer';
+import { LexicalComposer } from '@lexical/react/LexicalComposer';
 import { RichTextPlugin } from '@lexical/react/LexicalRichTextPlugin';
 import { LexicalErrorBoundary } from '@lexical/react/LexicalErrorBoundary';
 import { ContentEditable } from '@lexical/react/LexicalContentEditable';
@@ -14,16 +14,8 @@ import { OnChangePlugin } from '@lexical/react/LexicalOnChangePlugin';
 import { ListPlugin } from '@lexical/react/LexicalListPlugin';
 import { MarkdownShortcutPlugin } from '@lexical/react/LexicalMarkdownShortcutPlugin';
 import type { Transformer } from '@lexical/markdown';
-import { HeadingNode, QuoteNode } from '@lexical/rich-text';
-import { ListNode, ListItemNode } from '@lexical/list';
-import { CodeNode, CodeHighlightNode } from '@lexical/code-core';
-import { LinkNode } from '@lexical/link';
 import { $getRoot } from 'lexical';
 import type { EditorState, LexicalEditor } from 'lexical';
-import { CategoryNode } from './nodes/CategoryNode';
-import { ClozeNode } from './nodes/ClozeNode';
-import { PluginBlockNode } from './nodes/PluginBlockNode';
-import { PipeTableNode } from './nodes/PipeTableNode';
 import { $exportNoteMarkdown, noteMarkdownTransformers } from './noteMarkdown';
 import { Toolbar } from './Toolbar';
 import { api } from '../lib/api';
@@ -48,7 +40,6 @@ import { MetaPanel } from './MetaPanel';
 import { LlmToolsMenu } from './LlmToolsMenu';
 import { CommentaryPanel } from './CommentaryPanel';
 import { DrawingEditor } from './DrawingEditor';
-import { clampFindIndex, findLiteralMatches } from './find';
 import { useSerializedSave } from './serializedSave';
 import { parseCsvForSave, rowsToCsv } from './tableCsv';
 import { TableGridEditor } from './TableGridEditor';
@@ -65,12 +56,17 @@ import { SplitDialog } from './SplitDialog';
 import { hasLifecycleLock, readLockedDraft, removeLockedDraft, writeLockedDraft } from './lockedDraft';
 import { useUnsavedEditRecoveryStore, type UnsavedEditRecovery } from './unsavedEditRecovery';
 import { bodyAsStoredOnDisk } from './storedBody';
-import {
-  AutocompletePlugin, InitBodyPlugin, LexicalFindPlugin, SaveShortcutPlugin,
-} from './editorLexicalPlugins';
-import {
-  BodyStats, FindBar, PinLockedPlaceholder, centerTextareaSelection, displayNeighbor, isImageObjectType,
-} from './EditorChrome';
+import { AutocompletePlugin, InitBodyPlugin, LexicalFindPlugin } from './editorLexicalPlugins';
+import { FocusNewlyCreatedNoteBodyPlugin } from './FocusNewlyCreatedNoteBodyPlugin';
+import { BodyStats, FindBar, PinLockedPlaceholder, displayNeighbor, isImageObjectType } from './EditorChrome';
+import { buildNoteEditorLexicalConfig } from './noteEditorLexicalConfig';
+import { NoteTitleField } from './NoteTitleField';
+import { useFindInNote } from './useFindInNote';
+import { useEditorAutosave } from './useEditorAutosave';
+import { useEditorFocusMode } from './useEditorFocusMode';
+import { BODY_MARKDOWN_COALESCE_DELAY_MS } from './editorTimings';
+import { EditorProblemBanners } from './EditorProblemBanners';
+import { APP_SHORTCUTS, useAppShortcut } from '../lib/appShortcuts';
 import { useNotesChangedExternally } from '../lib/useNotesChangedExternally';
 import { storedNoteDiffersFromBaselines } from './externalNoteChange';
 import { applyPersistedPlacement, type PersistedPlacement } from './persistedPlacement';
@@ -137,7 +133,6 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
   const {
     closeEditor, openEditor, setCategories, setActiveCategory, setView, categories,
     pluginRenderLanguages, pluginsLoaded, noteReloadSignal, commentaryFocusId, clearCommentaryFocus,
-    editorFocusMode, setEditorFocusMode, setSidebarOpen, setDesktopSidebarCollapsed,
     notifyLlmJobSubmitted, bumpNoteSaved,
   } = useStore();
 
@@ -187,18 +182,16 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
   const [dirty, setDirty] = useState(false);
   const [revision, setRevision] = useState(0);
   const [saving, setSaving] = useState(false);
+  // True from a failed save until one succeeds (or the note is reloaded clean): "Not saved".
+  const [saveFailed, setSaveFailed] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const errorBannerId = useId();
   // Ordering problems reported by a split that did happen (both halves saved).
   const [splitPlacementWarnings, setSplitPlacementWarnings] = useState<string[]>([]);
   const [noteActivity, setNoteActivity] = useState<NoteSyncActivity | null>(null);
   const [imageData, setImageData] = useState<string | null>(null);
   const [charCount, setCharCount] = useState<number | null>(null);
-  const [findOpen, setFindOpen] = useState(false);
-  const [findPattern, setFindPattern] = useState('');
-  const [findIndex, setFindIndex] = useState(0);
   const [editModeSearchText, setEditModeSearchText] = useState('');
-  const [findHasNavigated, setFindHasNavigated] = useState(false);
-  const [findNavigationRequest, setFindNavigationRequest] = useState(0);
   const [splitDialogOpen, setSplitDialogOpen] = useState(false);
   const [forking, setForking] = useState(false);
   const [commentaryOpen, setCommentaryOpen] = useState(false);
@@ -208,6 +201,8 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
   const [unlockDelayHours, setUnlockDelayHours] = useState(24);
   // Collapsed to its one-line bar at every width so the note body gets the vertical space.
   const [relatedNotesCollapsed, setRelatedNotesCollapsed] = useState(true);
+  const collapseRelatedNotes = useCallback(() => setRelatedNotesCollapsed(true), []);
+  const { editorFocusMode, toggleEditorFocusMode } = useEditorFocusMode({ onEnterFocusMode: collapseRelatedNotes });
 
   // Set when the table's cells could not be read: the grid stays read-only and saves skip the
   // cells, because the first edit to an empty stand-in grid would overwrite the real file.
@@ -469,7 +464,7 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
   const handleEditorChange = useCallback((state: EditorState, _editor: LexicalEditor, tags: Set<string>) => {
     pendingEditorStateRef.current = state;
     if (bodyComputeTimerRef.current) clearTimeout(bodyComputeTimerRef.current);
-    bodyComputeTimerRef.current = setTimeout(flushPendingBody, 250);
+    bodyComputeTimerRef.current = setTimeout(flushPendingBody, BODY_MARKDOWN_COALESCE_DELAY_MS);
     if (!tags.has('init-body')) {
       if (isLockedRef.current) {
         // Body edits on locked notes are held as drafts — don't trigger autosave.
@@ -525,6 +520,16 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
   const summaryTextRef = useRef(summary);
   summaryTextRef.current = summary;
 
+  const recordSaveFailure = useCallback((message: string) => {
+    lastSaveErrorRef.current = message;
+    setError(message);
+    setSaveFailed(true);
+  }, []);
+  const recordSaveSuccess = useCallback(() => {
+    lastSaveErrorRef.current = null;
+    setSaveFailed(false);
+  }, []);
+
   // Every input is read through refs, not this render's closure: a queued trailing save starts in
   // the same microtask the previous save settles in, before React re-renders with the note that
   // save returned, so closure values would send a stale baseline body.
@@ -532,8 +537,7 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
     const noteAtSnapshot = noteRef.current;
     if (!noteAtSnapshot) return false;
     if (noteChangedElsewhereWhileDirtyRef.current) {
-      lastSaveErrorRef.current = NOTE_CHANGED_ELSEWHERE_MESSAGE;
-      setError(NOTE_CHANGED_ELSEWHERE_MESSAGE);
+      recordSaveFailure(NOTE_CHANGED_ELSEWHERE_MESSAGE);
       return false;
     }
     // Capture all content synchronously, before the first await: the save queue compares edit
@@ -562,8 +566,7 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
         ? parseCsvForSave(rawTextAtSnapshot)
         : { ok: false as const, error: TABLE_SOURCE_TEXT_NOT_FROM_CSV_MESSAGE };
       if (!parsedCsv.ok) {
-        lastSaveErrorRef.current = parsedCsv.error;
-        setError(parsedCsv.error);
+        recordSaveFailure(parsedCsv.error);
         return false;
       }
       tableRowsAtSnapshot = parsedCsv.rows;
@@ -654,7 +657,7 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
           noteRef.current = noteWithSentBodyAsBaseline;
           setNote(noteWithSentBodyAsBaseline);
           refreshCategoriesIfNoteNamesNewOne(updated);
-          lastSaveErrorRef.current = null;
+          recordSaveSuccess();
           bumpNoteSaved(noteId);
           return true;
         }
@@ -671,7 +674,7 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
         }
         refreshCategoriesIfNoteNamesNewOne(updated);
       }
-      lastSaveErrorRef.current = null;
+      recordSaveSuccess();
       bumpNoteSaved(noteId);
       return true;
     } catch (e) {
@@ -680,27 +683,26 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
       const message = noteAtSnapshot.pin_locked && isPinRequiredError(e)
         ? PIN_RELOCKED_UNSAVED_MESSAGE
         : e instanceof StaleTableDataError ? e.message : String(e);
-      lastSaveErrorRef.current = message;
-      setError(message);
+      recordSaveFailure(message);
       return false;
     } finally {
       setSaving(false);
     }
-  }, [noteId, applyCurrentBody, applyRawText, readLatestBodyMarkdown, bumpNoteSaved,
-    snapshotCellsForSave, recordCellsSaved, setStaleTableConflict]);
+  }, [noteId, applyCurrentBody, applyRawText, readLatestBodyMarkdown, bumpNoteSaved, recordSaveFailure,
+    recordSaveSuccess, snapshotCellsForSave, recordCellsSaved, setStaleTableConflict]);
 
+  // Every clean point (a landed save, a reload, merge, split or applied commentary) matches disk.
   const markNoteClean = useCallback(() => {
     setDirty(false);
+    setSaveFailed(false);
     dirtyRef.current = false;
     editRevisionAtLastCleanRef.current = editRevisionRef.current;
   }, []);
   const readEditRevision = useCallback(() => editRevisionRef.current, []);
   const reportUnexpectedSaveError = useCallback((unexpectedError: unknown) => {
-    const message = `Save failed: ${String(unexpectedError)}`;
-    lastSaveErrorRef.current = message;
-    setError(message);
+    recordSaveFailure(`Save failed: ${String(unexpectedError)}`);
     setSaving(false);
-  }, []);
+  }, [recordSaveFailure]);
   // Stable for the component's lifetime; resolves true once the latest content is on disk.
   const { save } = useSerializedSave({
     persistLatestContent: persistLatestNoteContent,
@@ -726,22 +728,23 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
   // The next open replaces the backend's active book, so an unmount save is too late here.
   useImperativeHandle(bookSwitchRef, () => ({ saveBeforeSwitch }), [saveBeforeSwitch]);
 
-  useEffect(() => {
-    if (!dirty) return;
-    const timer = setTimeout(() => { void saveRef.current(); }, 1500);
-    return () => clearTimeout(timer);
-  }, [revision, dirty]);
+  useEditorAutosave({ dirty, editRevision: revision, dirtyRef, saveRef });
 
-  useEffect(() => {
-    const flush = () => { if (dirtyRef.current) void saveRef.current(); };
-    const onVisibility = () => { if (document.hidden) flush(); };
-    window.addEventListener('blur', flush);
-    document.addEventListener('visibilitychange', onVisibility);
+  // Cmd/Ctrl+S from any field inside this editor (title, summary, details, body), not elsewhere.
+  const editorContainerRef = useRef<HTMLDivElement | null>(null);
+  useAppShortcut({
+    ...APP_SHORTCUTS.saveNote,
+    handler: () => { void saveExplicitly(); },
+    when: (event) => event.target instanceof Node && !!editorContainerRef.current?.contains(event.target),
+  });
+  const attachEditorContainer = useCallback((element: HTMLDivElement) => {
+    editorContainerRef.current = element;
+    const stopObservingWidth = observeEditorWidth(element);
     return () => {
-      window.removeEventListener('blur', flush);
-      document.removeEventListener('visibilitychange', onVisibility);
+      editorContainerRef.current = null;
+      stopObservingWidth?.();
     };
-  }, []);
+  }, [observeEditorWidth]);
 
   // Synchronous copy of what the user typed, kept in case the unmount flush fails.
   const captureUnsavedEditRecovery = useCallback((): Omit<UnsavedEditRecovery, 'failureMessage'> => {
@@ -764,7 +767,8 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
   }, [noteId, readLatestRows]);
 
   // Flush a pending save when the editor unmounts (e.g. switching to Settings or another view
-  // mid-edit, which clears the autosave debounce). Without this, up to 1.5s of edits could be lost.
+  // mid-edit, which clears the autosave debounce). Without this, the edits typed during the
+  // autosave pause (AUTOSAVE_DELAY_AFTER_LAST_EDIT_MS) could be lost.
   // If that save fails, the typed text goes to the recovery store, since this editor is gone.
   // noteEditingFinished runs only after that save settles: it expedites the note's embed, which
   // would otherwise read the previous version, and the newer save would then wait the full debounce.
@@ -973,6 +977,19 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
     markDirty();
   }, [applyCurrentBody, applyRawText, discardRecovery, markCellsEdited, markDirty, noteId, pendingRecovery]);
 
+  const bodyForRead = useMemo(
+    () => mode === 'source' ? rawText : mode === 'read' ? body : currentBody,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [mode, rawText, revision, body, currentBody],
+  );
+
+  const {
+    findOpen, setFindOpen, findPattern, setFindPattern, findIndex, findMatchCount, activeFindMatch,
+    findHasNavigated, findNavigationRequest, moveFind,
+  } = useFindInNote({
+    noteId, mode, rawText, editModeSearchText, readModeText: bodyForRead, rawTextareaRef, rawTextRef,
+  });
+
   // noteEditingFinished is left to the unmount cleanup, which runs it once the final save settles;
   // calling it here too made Back wait on a second backend round trip.
   const persistBeforeBack = useCallback(async () => {
@@ -1092,12 +1109,6 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
     markDirty();
   }, [applyCurrentBody, applyRawText, body, markDirty]);
 
-  const bodyForRead = useMemo(
-    () => mode === 'source' ? rawText : mode === 'read' ? body : currentBody,
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [mode, rawText, revision, body, currentBody],
-  );
-
   const accidentalWholeNoteFence = useMemo(
     () => (mode === 'read' || mode === 'source')
       ? detectAccidentalWholeNoteCodeFence(bodyForRead)
@@ -1114,61 +1125,6 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
     setCharCount(text.length);
   }, [mode, rawText, revision, currentBody]);
 
-  const findSearchText = useMemo(() => {
-    if (mode === 'source') return rawText;
-    if (mode === 'edit') return editModeSearchText;
-    return bodyForRead;
-  }, [bodyForRead, editModeSearchText, mode, rawText]);
-
-  const findMatches = useMemo(
-    () => findLiteralMatches(findSearchText, findPattern),
-    [findPattern, findSearchText],
-  );
-  const findMatchCount = findMatches.length;
-  const activeFindMatch = findMatches[findIndex] ?? null;
-
-  const moveFind = useCallback((direction: 1 | -1) => {
-    if (findMatchCount === 0) return;
-    setFindIndex((current) => {
-      const next = findHasNavigated
-        ? (current + direction + findMatchCount) % findMatchCount
-        : direction === 1 ? 0 : findMatchCount - 1;
-      return next;
-    });
-    setFindHasNavigated(true);
-    setFindNavigationRequest((request) => request + 1);
-  }, [findHasNavigated, findMatchCount]);
-
-  useEffect(() => {
-    setFindIndex(0);
-    setFindHasNavigated(false);
-  }, [findPattern, mode, noteId]);
-
-  useEffect(() => {
-    setFindIndex((current) => clampFindIndex(current, findMatchCount));
-  }, [findMatchCount]);
-
-  useEffect(() => {
-    if (mode !== 'source' || !activeFindMatch || !findHasNavigated) return;
-    requestAnimationFrame(() => {
-      const el = rawTextareaRef.current;
-      if (!el) return;
-      el.focus();
-      el.setSelectionRange(activeFindMatch.start, activeFindMatch.end);
-      centerTextareaSelection(el, rawTextRef.current, activeFindMatch.start);
-    });
-  }, [activeFindMatch, findHasNavigated, findNavigationRequest, mode]);
-
-  useEffect(() => {
-    const handler = (event: KeyboardEvent) => {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'f') {
-        event.preventDefault();
-        setFindOpen(true);
-      }
-    };
-    window.addEventListener('keydown', handler);
-    return () => window.removeEventListener('keydown', handler);
-  }, []);
 
   // Split resolves to the error text SplitDialog shows, or null on success.
   const handleMergeCommitted = useCallback((result: MergeNotesResult) => {
@@ -1326,25 +1282,6 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
     }
   }, [note, noteId, discardDraft, notifyLlmJobSubmitted, readLatestBodyMarkdown]);
 
-  const toggleEditorFocusMode = useCallback(() => {
-    const enteringFocusMode = !editorFocusMode;
-    setEditorFocusMode(enteringFocusMode);
-    setSidebarOpen(false);
-    if (enteringFocusMode) setRelatedNotesCollapsed(true);
-  }, [editorFocusMode, setEditorFocusMode, setSidebarOpen]);
-
-  // Focus hides the desktop sidebar only while the editor is on screen: Focus persists across
-  // launches and the collapse flag is global, so collapse on open and give the sidebar back when
-  // the editor closes (or Focus ends), or every other view would inherit a hidden sidebar. The
-  // sidebar goes back to how the user left it, not to "expanded". The phone drawer is already
-  // closed whenever a note opens, and its toggle must keep working.
-  useEffect(() => {
-    if (!editorFocusMode) return;
-    const sidebarCollapsedBeforeFocus = useStore.getState().desktopSidebarCollapsed;
-    setDesktopSidebarCollapsed(true);
-    return () => setDesktopSidebarCollapsed(sidebarCollapsedBeforeFocus);
-  }, [editorFocusMode, setDesktopSidebarCollapsed]);
-
   // ── Render ──────────────────────────────────────────────────────────────────
 
   if (!note) {
@@ -1360,44 +1297,20 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
   const isLocked = hasLifecycleLock(note);
   const isPinLockedAndHidden = !!note.pin_locked && !note.unlocked;
   const titleField = (
-    <input
-      className="editor-title"
-      aria-label="Note title"
-      value={title}
+    <NoteTitleField
+      title={title}
       readOnly={mode === 'read'}
-      onChange={(event) => {
-        const nextTitle = event.target.value;
+      onTitleChange={(nextTitle) => {
         titleRef.current = nextTitle;
         setTitle(nextTitle);
         markDirty();
       }}
-      placeholder="Note title…"
     />
   );
 
-  const editorConfig: InitialConfigType = {
-    namespace: `note-${noteId}`,
-    nodes: [CategoryNode, ClozeNode, PluginBlockNode, PipeTableNode, HeadingNode, QuoteNode, ListNode, ListItemNode, CodeNode, CodeHighlightNode, LinkNode],
-    onError: (err) => setError(err.message),
-    theme: {
-      root: 'lexical-root',
-      paragraph: 'lexical-paragraph',
-      // Element styling comes from `.prose` on the contentEditable; these classes are hooks only.
-      heading: { h1: 'lexical-h1', h2: 'lexical-h2', h3: 'lexical-h3', h4: 'lexical-h4' },
-      quote: 'lexical-quote',
-      code: 'prose-code-block',
-      list: {
-        ul: 'lexical-list-ul', ol: 'lexical-list-ol', listitem: 'lexical-listitem',
-        // Lexical nests a list inside an extra <li>; without this class that wrapper shows a stray marker.
-        nested: { listitem: 'lexical-nested-listitem' },
-      },
-      text: { bold: 'lexical-bold', italic: 'lexical-italic', underline: 'lexical-underline', code: 'lexical-code-inline', strikethrough: 'lexical-strikethrough' },
-    },
-  };
-
   return (
     <div
-      ref={observeEditorWidth}
+      ref={attachEditorContainer}
       className={`editor-container selectable${compact ? ' editor-container--compact' : ''}${editorFocusMode ? ' editor-container--focus' : ''}`}
     >
       <EditorHeader
@@ -1416,15 +1329,17 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
         moreButtonRef={moreButtonRef}
         onBack={handleBack}
         hasPrevious={!!neighbors.previous}
-        previousTitle={neighbors.previous ? `Previous: ${displayNeighbor(neighbors.previous)}` : 'No previous sorted note'}
+        previousTitle={neighbors.previous ? `Previous: ${displayNeighbor(neighbors.previous)}` : 'No previous note in book'}
         onPrevious={() => neighbors.previous && void openNeighborNote(neighbors.previous.id)}
         hasNext={!!neighbors.next}
-        nextTitle={neighbors.next ? `Next: ${displayNeighbor(neighbors.next)}` : 'No next sorted note'}
+        nextTitle={neighbors.next ? `Next: ${displayNeighbor(neighbors.next)}` : 'No next note in book'}
         onNext={() => neighbors.next && void openNeighborNote(neighbors.next.id)}
         mode={mode}
         modeDisabled={isImageObject}
         onModeChange={switchMode}
+        findOpen={findOpen}
         onFind={() => setFindOpen((open) => !open)}
+        commentaryOpen={commentaryOpen}
         onCommentary={() => {
           setCommentaryOpen((open) => !open);
           clearCommentaryFocus();
@@ -1434,6 +1349,9 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
         onFocus={toggleEditorFocusMode}
         dirty={dirty}
         saving={saving}
+        saveFailed={saveFailed}
+        saveFailureMessage={saveFailed ? error : null}
+        saveFailureDescriptionId={errorBannerId}
         onSave={saveExplicitly}
         mergeDisabled={note.pin_locked || isLocked}
         mergeTitle={note.pin_locked
@@ -1512,84 +1430,26 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
           />
         )}
 
-        {error && (
-          <div className="editor-error-banner" role="alert">
-            {error}
-            {pinRelockedWithUnsavedEdits && (
-              <button type="button" className="btn btn--sm editor-banner-action" onClick={() => void requestPinUnlock()}>
-                Unlock to save
-              </button>
-            )}
-          </div>
-        )}
-        {splitPlacementWarnings.length > 0 && (
-          <div className="editor-error-banner" role="status">
-            <span>The note was split. {splitPlacementWarnings.join(' ')}</span>
-            <button type="button" className="btn btn--sm editor-banner-action" onClick={() => setSplitPlacementWarnings([])}>
-              Dismiss
-            </button>
-          </div>
-        )}
-        {noteChangedElsewhereWhileDirty && (
-          <div className="editor-repair-banner" role="alert">
-            <span>
-              This note was changed outside the editor (for example, an AI result was applied) while you
-              had unsaved changes. Your text is kept here; saving is paused until you choose.
-            </span>
-            <button type="button" className="btn btn--sm" onClick={keepEditorVersionAfterOutsideChange}>Keep my version</button>
-            {!isTable && !isImageObject && (
-              <button type="button" className="btn btn--sm" onClick={() => void loadOutsideVersionKeepingMineAsProposal()}>
-                Load new version (mine saved as a proposal)
-              </button>
-            )}
-          </div>
-        )}
-        {isTable && staleTableConflict !== null && (
-          <div className="editor-error-banner" role="alert">
-            <span>
-              The table changed on disk since it was loaded, so your cell edits were not saved.
-            </span>
-            <button type="button" onClick={() => void reloadTableCellsFromDisk()}>
-              Reload table (discard my cell edits)
-            </button>
-            <button type="button" onClick={overwriteTableWithMyVersion}>Overwrite with my version</button>
-          </div>
-        )}
-        {isTable && tableLoadError !== null && (
-          <div className="editor-error-banner" role="alert">
-            The table data could not be loaded ({tableLoadError}). It is read-only so the file on disk
-            is not overwritten; reopen the note to try again.
-          </div>
-        )}
-        {pendingRecovery && (
-          <div className="editor-repair-banner" role="alert">
-            <span>
-              Your last changes to this note could not be saved ({pendingRecovery.failureMessage}).
-              {pendingRecovery.body === null && ' Only the title and summary could be kept.'}
-            </span>
-            {isPinLockedAndHidden ? (
-              // Restored text in a hidden note would be saved as an "unlocked: false" DTO, which
-              // core answers by keeping the stored ciphertext: the restore would vanish.
-              <button type="button" className="btn btn--sm" onClick={() => void requestPinUnlock()}>Unlock to restore</button>
-            ) : (
-              <button type="button" className="btn btn--sm" onClick={restoreUnsavedEditRecovery}>Restore unsaved changes</button>
-            )}
-            <button
-              type="button"
-              className="btn btn--sm"
-              onClick={async () => {
-                const confirmed = await requestConfirmation({
-                  message: 'Discard the unsaved changes? This cannot be undone.',
-                  confirmLabel: 'Discard',
-                  destructive: true,
-                });
-                if (confirmed) discardRecovery(noteId);
-              }}
-            >
-              Discard
-            </button>
-          </div>
-        )}
+        <EditorProblemBanners
+          error={error}
+          errorBannerId={errorBannerId}
+          pinRelockedWithUnsavedEdits={pinRelockedWithUnsavedEdits}
+          onRequestPinUnlock={() => void requestPinUnlock()}
+          splitPlacementWarnings={splitPlacementWarnings}
+          onDismissSplitPlacementWarnings={() => setSplitPlacementWarnings([])}
+          noteChangedElsewhereWhileDirty={noteChangedElsewhereWhileDirty}
+          canLoadOutsideVersionAsProposal={!isTable && !isImageObject}
+          onKeepEditorVersion={keepEditorVersionAfterOutsideChange}
+          onLoadOutsideVersionKeepingMine={() => void loadOutsideVersionKeepingMineAsProposal()}
+          staleTableConflictShown={isTable && staleTableConflict !== null}
+          onReloadTableCellsFromDisk={() => void reloadTableCellsFromDisk()}
+          onOverwriteTableWithMyVersion={overwriteTableWithMyVersion}
+          tableLoadError={isTable ? tableLoadError : null}
+          pendingRecovery={pendingRecovery}
+          noteHiddenByPinLock={isPinLockedAndHidden}
+          onRestoreUnsavedEditRecovery={restoreUnsavedEditRecovery}
+          onDiscardUnsavedEditRecovery={() => discardRecovery(noteId)}
+        />
         {/* ── Body / Data area ── */}
         {accidentalWholeNoteFence && !isTable && !isImageObject && (
           <div className="editor-repair-banner">
@@ -1713,7 +1573,10 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
           <div className="editor-body-wrap"><div className="editor-loading">Loading…</div></div>
         ) : (
           // Text note: Lexical rich text editor
-          <LexicalComposer key={`${noteId}-${reloadKey}`} initialConfig={editorConfig}>
+          <LexicalComposer
+            key={`${noteId}-${reloadKey}`}
+            initialConfig={buildNoteEditorLexicalConfig(noteId, (lexicalError) => setError(lexicalError.message))}
+          >
             <Toolbar compact={compact} compactHost={compactToolsHost} registerMenuDismissal={registerMenuDismissal} />
             <AutocompletePlugin categories={pickerCategories} notes={noteTitles} requestNotes={requestNoteTitles} />
             <div className="editor-body-wrap">
@@ -1732,7 +1595,7 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
             {/* Selection-only updates (a click, arrow keys) are not edits and must not trigger a save. */}
             <OnChangePlugin ignoreSelectionChange onChange={handleEditorChange} />
             <InitBodyPlugin body={body} transformers={transformers} />
-            <SaveShortcutPlugin onSave={saveExplicitly} />
+            <FocusNewlyCreatedNoteBodyPlugin noteId={noteId} editorContainerRef={editorContainerRef} />
             <LexicalFindPlugin
               activeMatch={activeFindMatch}
               enabled={findOpen && mode === 'edit' && findHasNavigated}
