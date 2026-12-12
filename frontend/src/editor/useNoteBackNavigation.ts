@@ -2,6 +2,7 @@ import { useCallback, useEffect, useEffectEvent, useRef } from 'react';
 import { onBackButtonPress } from '@tauri-apps/api/app';
 import { isTauri, type PluginListener } from '@tauri-apps/api/core';
 import { useStore } from '../lib/store';
+import { useReadingTrailPosition, type ReadingTrailPositionSource } from './useReadingTrailPosition';
 
 export type RegisterMenuDismissal = (dismiss: () => void) => () => void;
 
@@ -9,7 +10,10 @@ export function useNoteBackNavigation(
   persistBeforeLeaving: () => Promise<boolean>,
   closeEditor: () => void,
   dismissTransientPanel: () => boolean,
+  /** The open note's place, so Back from a note followed out of it can return here. */
+  readingTrailPosition: ReadingTrailPositionSource,
 ) {
+  useReadingTrailPosition(readingTrailPosition);
   const leaving = useRef(false);
   const menuDismissals = useRef(new Set<() => void>());
 

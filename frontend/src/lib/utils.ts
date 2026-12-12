@@ -18,7 +18,7 @@ const DERIVED_TITLE_MAX_CHARS = 80;
 /** List previews are clamped to two lines by CSS; this only bounds the text kept in the DOM. */
 const PREVIEW_TEXT_MAX_CHARS = 280;
 
-function truncateWithEllipsis(text: string, maxChars: number): string {
+export function truncateWithEllipsis(text: string, maxChars: number): string {
   return text.length > maxChars ? text.slice(0, maxChars) + '…' : text;
 }
 

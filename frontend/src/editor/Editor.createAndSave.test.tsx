@@ -4,7 +4,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { $getSelection, $isRangeSelection, type LexicalEditor } from 'lexical';
 import { Editor } from './Editor';
-import { useStore } from '../lib/store';
+import { useStore, type View } from '../lib/store';
+import { EMPTY_READING_TRAIL, type ReadingTrail } from '../lib/readingTrail';
 import { formatShortcutForTooltip, APP_SHORTCUTS } from '../lib/appShortcuts';
 import type { NoteDto } from '../types';
 import {
@@ -95,7 +96,7 @@ beforeEach(() => {
     sidebarOpen: false,
     pluginsLoaded: true,
     editorFocusBodyRequest: null,
-    editorReturnView: null,
+    readingTrail: EMPTY_READING_TRAIL,
     activeCategory: null,
   });
 });
@@ -316,12 +317,24 @@ describe('Editor keyboard shortcuts', () => {
 });
 
 describe('Editor Back button names its destination', () => {
+  const trailFrom = (view: View): ReadingTrail => ({ entries: [{ kind: 'view', view }], scrollToRestore: null });
+  const gardenCategory = { name: 'garden', long_name: 'Garden', heading_level: 1, hidden_in_lists: false };
   it.each([
-    [{ editorReturnView: null, activeCategory: null }, 'Back to Notebox'],
-    [{ editorReturnView: 'unsorted' as const, activeCategory: null }, 'Back to Notebox'],
-    [{ editorReturnView: 'book' as const, activeCategory: null }, 'Back to Book View'],
-    [{ editorReturnView: 'search' as const, activeCategory: null }, 'Back to Search'],
-    [{ editorReturnView: 'category' as const, activeCategory: 'Garden' }, 'Back to Garden'],
+    [{ readingTrail: EMPTY_READING_TRAIL, activeCategory: null }, 'Back to Notebox'],
+    [{ readingTrail: trailFrom('unsorted'), activeCategory: null }, 'Back to Notebox'],
+    [{ readingTrail: trailFrom('book'), activeCategory: null }, 'Back to Book View'],
+    [{ readingTrail: trailFrom('search'), activeCategory: null }, 'Back to Search'],
+    [{ readingTrail: trailFrom('category'), activeCategory: 'garden', categories: [gardenCategory] }, 'Back to Garden'],
+    [{
+      readingTrail: {
+        entries: [
+          { kind: 'view' as const, view: 'search' as const },
+          { kind: 'note' as const, noteId: 'journal', mode: 'read' as const, title: 'Field journal', scrollOffsets: {} },
+        ],
+        scrollToRestore: null,
+      },
+      activeCategory: null,
+    }, 'Back to “Field journal”'],
   ])('%o → %s', async (storeState, expectedLabel) => {
     useStore.setState(storeState);
     mocks.getNote.mockResolvedValue(unlockedNote());

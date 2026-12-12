@@ -16,6 +16,7 @@ import { browserStorage } from './browserStorage';
 import {
   DEFAULT_KANBAN_PREFS, DEFAULT_KANBAN_PRIORITIES, readKanbanPrefs, writeKanbanPrefs, type KanbanPrefs,
 } from './kanbanPreferences';
+import { EMPTY_READING_TRAIL, trailAfterGoingBack, trailAfterOpeningNote, type ReadingTrail } from './readingTrail';
 
 export type View =
   | 'book' | 'unsorted' | 'category' | 'editor' | 'search' | 'graph'
@@ -24,6 +25,8 @@ export type View =
 
 export interface OpenEditorOptions {
   focusBody?: boolean;
+  /** Previous/Next: replace the current note rather than add it to the reading trail. */
+  keepReadingTrail?: boolean;
 }
 
 export interface EditorFocusBodyRequest {
@@ -78,7 +81,7 @@ function perBookStateForNewlyOpenedBook(book: BookInfo | null) {
     editorFocusBodyRequest: null,
     commentaryFocusId: null,
     editingMode: 'read' as NoteScreenMode,
-    editorReturnView: null,
+    readingTrail: EMPTY_READING_TRAIL,
     activeCategory: null,
     activeWorld: null,
     categories: [] as CategoryListing[],
@@ -122,7 +125,8 @@ interface AppStore {
   // Note open in the editor
   editingNoteId: string | null;
   editingMode: NoteScreenMode;
-  editorReturnView: View | null;
+  /** Where Back goes: the list the editor was opened from, then notes followed from it (lib/readingTrail). */
+  readingTrail: ReadingTrail;
   /** `focusBody` asks the editor to put the caret in the note body once it has loaded (new notes). */
   openEditor: (id: string, mode?: NoteScreenMode, options?: OpenEditorOptions) => void;
   /** Pending body-focus request from `openEditor(..., { focusBody: true })`; the editor clears it
@@ -130,6 +134,7 @@ interface AppStore {
   editorFocusBodyRequest: EditorFocusBodyRequest | null;
   consumeEditorFocusBodyRequest: (token: number) => void;
   openCommentary: (noteId: string, commentaryId?: string | null) => void;
+  /** Back: the previous note on the reading trail, else the view the trail started from. */
   closeEditor: () => void;
   commentaryFocusId: string | null;
   clearCommentaryFocus: () => void;
@@ -314,7 +319,7 @@ export const useStore = create<AppStore>((set) => ({
 
   editingNoteId: null,
   editingMode: 'read',
-  editorReturnView: null,
+  readingTrail: EMPTY_READING_TRAIL,
   openEditor: (id, mode = 'edit', options) =>
     set((state) => ({
       editingNoteId: id,
@@ -323,7 +328,7 @@ export const useStore = create<AppStore>((set) => ({
         : null,
       commentaryFocusId: null,
       editingMode: mode,
-      editorReturnView: state.view === 'editor' ? state.editorReturnView : state.view,
+      readingTrail: trailAfterOpeningNote(state, id, options?.keepReadingTrail),
       view: 'editor',
     })),
   editorFocusBodyRequest: null,
@@ -336,18 +341,22 @@ export const useStore = create<AppStore>((set) => ({
       editorFocusBodyRequest: null,
       commentaryFocusId: commentaryId,
       editingMode: 'read',
-      editorReturnView: state.view === 'editor' ? state.editorReturnView : state.view,
+      readingTrail: trailAfterOpeningNote(state, noteId),
       view: 'editor',
     })),
   closeEditor: () =>
-    set((state) => ({
-      editingNoteId: null,
-      editorFocusBodyRequest: null,
-      commentaryFocusId: null,
-      editingMode: 'read',
-      editorReturnView: null,
-      view: state.editorReturnView ?? 'unsorted',
-    })),
+    set((state) => {
+      const { trail, destination } = trailAfterGoingBack(state.readingTrail, state.editingNoteId);
+      const reopened = destination.kind === 'note' ? destination : null;
+      return { // A reopened trail note keeps view 'editor'; the editor restores its scroll.
+        editingNoteId: reopened?.noteId ?? null,
+        editorFocusBodyRequest: null,
+        commentaryFocusId: null,
+        editingMode: reopened?.mode ?? 'read',
+        readingTrail: trail,
+        view: destination.kind === 'view' ? destination.view : 'editor',
+      };
+    }),
   commentaryFocusId: null,
   clearCommentaryFocus: () => set({ commentaryFocusId: null }),
   noteReloadSignal: 0,
