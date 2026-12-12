@@ -1,0 +1,5 @@
+task: rewrite
+title: Battery storage results
+body: |
+  So we did the test and basically the battery held 82% of its capacity after 500 cycles, which is not bad, though this was only at 20°C, and Dr. Okafor said in her report that colder temperatures probably would reduce it, maybe to around 70%, but that has not been tested yet. The manufacturer claims 90% but that's at 300 cycles.
+must_contain: ["82%", "500", "20°C", "Okafor", "70%", "90%", "300"]

@@ -1,0 +1,8 @@
+task: grammar
+title: Garden notes
+body: |
+  The tomatos need watering evry morning becuase the soil dry's out fast. #garden
+
+  Ask @neighbour-tom wether he wants the extra seedlings, there is to many for our beds.
+must_contain: ["#garden", "@neighbour-tom", "tomatoes", "every", "because"]
+must_not_contain: ["Here is", "Title:", "Garden notes", "```"]

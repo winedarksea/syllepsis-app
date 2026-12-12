@@ -49,10 +49,24 @@ pub fn unify_input_note(
         .map(|source_id| read_note_for_llm(book, source_id, pin_key))
         .collect::<CoreResult<Vec<_>>>()?;
 
+    let mut note = Note::new(
+        ObjectType::Note,
+        target.title.trim(),
+        book.config.markdown.dialect_version.clone(),
+    );
+    note.id = target.id.clone();
+    note.body = unify_input_body(&target, &sources);
+    refuse_oversized_unify_input(&note.body, book.config.llm.unify_max_input_chars)?;
+    Ok(note)
+}
+
+/// The labelled, comment-stripped text of the target and each source: the unify user turn. Pure
+/// so the prompt eval tool can render it without a book.
+pub fn unify_input_body(target: &Note, sources: &[Note]) -> String {
     let source_count = sources.len();
     let mut sections = vec![format!(
         "{UNIFY_TARGET_LABEL}\n{}",
-        participant_text(&target)
+        participant_text(target)
     )];
     for (index, source) in sources.iter().enumerate() {
         sections.push(format!(
@@ -61,16 +75,7 @@ pub fn unify_input_note(
             participant_text(source)
         ));
     }
-
-    let mut note = Note::new(
-        ObjectType::Note,
-        target.title.trim(),
-        book.config.markdown.dialect_version.clone(),
-    );
-    note.id = target.id.clone();
-    note.body = sections.join(UNIFY_SECTION_SEPARATOR);
-    refuse_oversized_unify_input(&note.body, book.config.llm.unify_max_input_chars)?;
-    Ok(note)
+    sections.join(UNIFY_SECTION_SEPARATOR)
 }
 
 /// Refused, never truncated: a draft from part of the text would drop the rest from the merge,

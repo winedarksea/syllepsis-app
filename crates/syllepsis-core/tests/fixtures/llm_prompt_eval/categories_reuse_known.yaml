@@ -1,0 +1,7 @@
+task: category_suggest
+title: Fixing the outlet
+body: |
+  Replaced the cracked kitchen outlet. Breaker 14 off first, tested with the voltage pen, then swapped the receptacle.
+known_categories: [electrical, home-repair, garden, recipes]
+expect_parsed_tags: [electrical]
+must_not_contain: ["electricity", "electric-work"]

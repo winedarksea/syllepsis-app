@@ -1,0 +1,16 @@
+task: import_split
+title: Planting guide
+body: |
+  ## Planting times
+
+  Most vegetables go in after the last frost.
+
+  | Crop | Sow | Harvest |
+  | --- | --- | --- |
+  | Peas | March | June |
+  | Beans | May | August |
+
+  > "Plant when the soil is warm to the hand." — Old gardener's rule
+
+  Tomatoes need staking once they reach 30 cm. Use soft ties so the stems are not cut. %%check stake length%%
+expect_source_coverage: true

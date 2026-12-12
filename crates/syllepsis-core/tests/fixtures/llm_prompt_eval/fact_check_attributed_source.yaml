@@ -1,0 +1,5 @@
+task: fact_check
+title: Creation account
+body: |
+  The Bible says that God created the world in six days and rested on the seventh.
+expect_assessment_in: [STRONG_EVIDENCE]

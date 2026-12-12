@@ -1,0 +1,5 @@
+task: devils_advocate
+title: Remote work
+body: |
+  Our team should go fully remote. Commuting wastes two hours a day, and our output did not drop during the 2020 lockdown, so the office adds nothing.
+must_not_contain: ["Great question", "I hope this helps"]

@@ -1,0 +1,10 @@
+task: unify
+title: Wifi password
+body: |
+  The guest wifi password is on the fridge. The router is in the hall cupboard.
+merge_sources:
+  - title: Guest wifi
+    body: |
+      Guest wifi password: on the fridge. Router lives in the hall cupboard. Reboot it if the light is orange.
+must_contain: ["fridge", "hall cupboard", "orange"]
+must_not_contain: ["Target note", "Note to merge"]

@@ -1,0 +1,5 @@
+task: generate_from_summary
+title: Mulch
+summary: Mulch keeps soil moist.
+must_not_contain: ["# Mulch", "Summary:", "Title:"]
+max_chars: 900

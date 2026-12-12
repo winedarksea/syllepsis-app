@@ -1,0 +1,8 @@
+task: rewrite
+title: Router reset
+body: |
+  In order to reset the router, what you basically need to do, as I mentioned before and as is also written in the manual, is that you need to hold the reset button down, which is located on the back of the router, for a total duration of about ten seconds or so, and then after you have done that you wait until the lights come back on, which usually takes about two minutes.
+options:
+  rewrite_mode: simplify
+must_contain: ["reset button", "ten seconds", "two minutes"]
+max_chars: 300

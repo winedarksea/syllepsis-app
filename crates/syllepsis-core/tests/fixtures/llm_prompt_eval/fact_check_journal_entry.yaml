@@ -1,0 +1,5 @@
+task: fact_check
+title: Saturday
+body: |
+  Slept in, then walked to the market with Sam. We bought too many plums. Felt tired all afternoon but happy. Need to call Mum tomorrow.
+expect_assessment_in: [NO_CHECKABLE_CLAIMS, STRONG_EVIDENCE]

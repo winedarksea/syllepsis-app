@@ -1,0 +1,5 @@
+task: import_split
+body: |
+  A sharp knife is safer than a dull one, because a dull blade needs more force and is more likely to slip.
+expect_note_count: 1
+expect_source_coverage: true

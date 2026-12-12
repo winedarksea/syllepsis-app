@@ -1,0 +1,10 @@
+task: grammar
+title: Paris trip packing
+summary: What to bring for the spring trip.
+body: |
+  The trip to ||c1::Paris|city|| starts on Monday. Pack the rain jacket, since April there is often wet.
+
+  Check the forecast with `weather --city paris` the night before. The museum list is on [the city site](https://example.org/paris/museums).
+
+  Meet at the station loc:48.8443,2.3744 at nine.
+expect_unchanged: true

@@ -1,0 +1,10 @@
+task: unify
+title: Boiler service
+body: |
+  The boiler was last serviced on 3 May 2024 by Hughes Heating.
+merge_sources:
+  - title: Boiler
+    body: |
+      Boiler service done 14 June 2024. Next one due in a year.
+must_contain: ["3 May 2024", "14 June 2024", "Hughes Heating"]
+must_not_contain: ["Target note", "Title:"]
