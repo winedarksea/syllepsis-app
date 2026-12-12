@@ -25,10 +25,10 @@ pub mod model_provisioning;
 #[cfg(any(not(target_os = "android"), target_arch = "aarch64"))]
 pub mod model_provisioning_runner;
 // Same targets as the runner: its only callers are model_bootstrap and the runner.
-#[cfg(any(not(target_os = "android"), target_arch = "aarch64"))]
-mod retired_model_caches;
 pub mod perf_config;
 pub mod pin_session;
+#[cfg(any(not(target_os = "android"), target_arch = "aarch64"))]
+mod retired_model_caches;
 pub mod search_api_config;
 pub mod secrets;
 mod secrets_redacted_debug;
