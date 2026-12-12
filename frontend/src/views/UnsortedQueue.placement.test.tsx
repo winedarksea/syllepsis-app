@@ -16,7 +16,7 @@ import type { BookInfo, NoteDto } from '../types';
 import type { PlacementSuggestions } from '../types/placement';
 import { UnsortedQueue } from './UnsortedQueue';
 
-vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
+vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(), isTauri: () => false }));
 
 const NOT_IN_BOOK_NOTE = noteFixture(PLACED_NOTE_ID, 'Boiler');
 const ANCHOR_AND_CATEGORY: PlacementSuggestions = {
@@ -78,7 +78,9 @@ describe('Notebox placement actions', () => {
     await waitFor(() => expect((primaryButton('Place in book') as HTMLButtonElement).disabled).toBe(false));
     fireEvent.click(primaryButton('Place in book'));
 
-    await waitFor(() => expect(screen.queryByText('Boiler', { selector: '.list-row__title' })).toBeNull());
+    // The placed row stays where it was (now "In book", without actions) until the list changes.
+    await waitFor(() => expect(within(boilerRow()).getByText('In book')).toBeTruthy());
+    expect(within(boilerRow()).queryByRole('group', { name: 'Place Boiler' })).toBeNull();
     expect(invokedArgs('place_note')).toEqual([{
       id: PLACED_NOTE_ID,
       target: { kind: 'after_note', after_id: 'n-beds', join: 'new_paragraph' },
@@ -121,6 +123,26 @@ describe('Notebox placement actions', () => {
     expect(within(boilerRow()).getByRole('button', { name: 'Place in book…' })).toBeTruthy();
   });
 
+  it('keeps a row given a category in the Uncategorized scope until the scope changes', async () => {
+    const tagged: NoteDto = { ...NOT_IN_BOOK_NOTE, categories: ['garden'] };
+    installNoteboxBackend(CATEGORY_ONLY, { add_note_category: () => tagged });
+    renderNotebox();
+    await screen.findByRole('button', { name: 'Add category' });
+    fireEvent.click(screen.getByRole('button', { name: /^Showing: Not in book/ }));
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'Uncategorized' }));
+
+    fireEvent.click(within(boilerRow()).getByRole('button', { name: 'Add category' }));
+    await waitFor(() => expect(within(boilerRow()).getByText('#garden')).toBeTruthy());
+    expect(within(boilerRow()).getByRole('button', { name: 'Place in book…' })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: /^Showing: Uncategorized/ }));
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'All notes' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Showing: All notes/ }));
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'Uncategorized' }));
+    expect(screen.queryByText('Boiler', { selector: '.list-row__title' })).toBeNull();
+    expect(screen.getByText('Every note has a category')).toBeTruthy();
+  });
+
   it('places by hand when there is no suggestion, and Cancel writes nothing', async () => {
     installNoteboxBackend(null);
     renderNotebox();
@@ -140,7 +162,7 @@ describe('Notebox placement actions', () => {
     await waitFor(() => expect((primaryButton('Place in book') as HTMLButtonElement).disabled).toBe(false));
     fireEvent.click(primaryButton('Place in book'));
 
-    await waitFor(() => expect(screen.queryByText('Boiler', { selector: '.list-row__title' })).toBeNull());
+    await waitFor(() => expect(within(boilerRow()).getByText('In book')).toBeTruthy());
     expect(invokedArgs('place_note')).toEqual([{
       id: PLACED_NOTE_ID,
       target: { kind: 'after_note', after_id: 'n-kitchen', join: 'new_paragraph' },

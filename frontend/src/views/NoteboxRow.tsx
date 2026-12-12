@@ -46,7 +46,7 @@ export function NoteboxRow({
   const offersPlacement = !note.sorted && !note.pin_locked;
 
   return (
-    <li className="list-row uq-row">
+    <li className="list-row">
       <button
         type="button"
         className="list-row__body selectable"

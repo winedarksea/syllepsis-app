@@ -7,11 +7,10 @@ import { useCallback } from 'react';
 import { DescribedErrorMessage } from '../components/DescribedErrorMessage';
 import { EmptyState } from '../components/EmptyState';
 import { noteStructureMayHaveChanged } from '../lib/bookOrderStore';
-import { createNoteAndOpenEditor } from '../lib/createNoteAndOpenEditor';
 import { refreshSidebarSummary } from '../lib/sidebarRefresh';
 import { useStore } from '../lib/store';
-import { showErrorToast } from '../lib/toastStore';
 import type { NoteDto } from '../types';
+import { createNoteFromNotebox } from './createNoteFromNotebox';
 import { NoteboxHeader } from './NoteboxHeader';
 import { NoteboxRow } from './NoteboxRow';
 import { useNoteboxBadges } from './useNoteboxBadges';
@@ -29,7 +28,7 @@ function NoteboxEmptyState({ reason, onResetFilters }: { reason: NoteboxEmptyRea
           action={{
             label: 'New note',
             icon: 'add',
-            onClick: () => { createNoteAndOpenEditor().catch((e) => showErrorToast(e, 'Could not create a note')); },
+            onClick: createNoteFromNotebox,
           }}
         />
       );
@@ -64,7 +63,8 @@ export function UnsortedQueue() {
     noteStructureMayHaveChanged();
   }, [replaceNote, forgetSuggestion]);
 
-  // The suggested category is used up; the row stays (the note is still not in the book).
+  // The suggested category is used up. The row stays on screen even where the scope no longer
+  // includes it (Uncategorized), so its "Place in book…" is still there (useNoteboxList).
   const handleCategoryAdded = useCallback((tagged: NoteDto) => {
     replaceNote(tagged);
     forgetSuggestion(tagged.id);
@@ -98,7 +98,8 @@ export function UnsortedQueue() {
                   key={note.id}
                   note={note}
                   sortOrder={list.sortOrder}
-                  showBookStatus={list.scope !== 'unsorted'}
+                  // A placed row kept on screen in the Not-in-book scope says it is now in the book.
+                  showBookStatus={list.scope !== 'unsorted' || note.sorted}
                   suggestion={suggestionsByNoteId.get(note.id)}
                   badges={badgeConfig?.enabled ? badgesByNoteId.get(note.id) : undefined}
                   badgeThresholds={badgeConfig}

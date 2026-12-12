@@ -8,9 +8,8 @@ import { OverflowMenu, type OverflowMenuRadioItem } from '../components/Overflow
 import { PageHeader } from '../components/PageHeader';
 import { registerAndroidBackDismissal } from '../lib/androidBackDismissal';
 import { APP_SHORTCUTS, labelWithShortcut } from '../lib/appShortcuts';
-import { createNoteAndOpenEditor } from '../lib/createNoteAndOpenEditor';
 import type { ListSortOrder } from '../lib/listSortOrder';
-import { showErrorToast } from '../lib/toastStore';
+import { createNoteFromNotebox } from './createNoteFromNotebox';
 import { NoteboxOptionsDialog } from './NoteboxOptionsDialog';
 import {
   NOTEBOX_SCOPES, activeNoteboxFilterCount, type NoteboxFilters, type NoteboxScope,
@@ -30,10 +29,6 @@ interface NoteboxHeaderProps {
   onFiltersChange: (filters: NoteboxFilters) => void;
 }
 
-/** Duplicate clicks share one creation (createNoteAndOpenEditor's in-flight guard). */
-function createNoteFromNotebox() {
-  createNoteAndOpenEditor().catch((error) => showErrorToast(error, 'Could not create a note'));
-}
 
 function NoteboxScopeMenu({ scope, onScopeChange, shownNoteCount }: Pick<NoteboxHeaderProps, 'scope' | 'onScopeChange' | 'shownNoteCount'>) {
   const scopeItems: OverflowMenuRadioItem[] = (Object.entries(NOTEBOX_SCOPES) as [NoteboxScope, string][])
