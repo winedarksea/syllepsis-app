@@ -2,6 +2,8 @@
   /* Inline indent per category nesting level; capped so deep trees keep room for the name. */
   --sidebar-category-indent-step: var(--sp-3);
   --sidebar-category-max-indent-depth: 4;
+  --sidebar-item-gap: 2px;
+  --sidebar-focus-ring-width: 2px;
 }
 
 .sidebar {
@@ -107,7 +109,7 @@
 .sidebar-categories {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--sidebar-item-gap);
   padding: var(--sp-2);
 }
 
@@ -152,22 +154,16 @@
 .sidebar-category-children {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--sidebar-item-gap);
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
 .sidebar-category-children {
-  margin-block-start: 2px;
+  margin-block-start: var(--sidebar-item-gap);
 }
 
-.sidebar-category-item {
-  padding-inline-start: calc(
-    var(--sp-3)
-    + var(--sidebar-category-indent-step) * min(var(--sidebar-category-depth, 0), var(--sidebar-category-max-indent-depth))
-  );
-}
 
 .sidebar-item-label {
   min-width: 0;
@@ -205,6 +201,14 @@
   transition: background var(--transition-fast), color var(--transition-fast);
 }
 
+/* Two classes so this outranks the `.sidebar-item` padding shorthand regardless of order. */
+.sidebar-item.sidebar-category-item {
+  padding-inline-start: calc(
+    var(--sp-3)
+    + var(--sidebar-category-indent-step) * min(var(--sidebar-category-depth, 0), var(--sidebar-category-max-indent-depth))
+  );
+}
+
 .sidebar-item:hover {
   background: var(--color-sidebar-active);
 }
@@ -218,8 +222,8 @@
 /* Inset ring: the nav scrolls, and an outset ring would be clipped at its edges. */
 .sidebar-item:focus-visible,
 .sidebar-section-toggle:focus-visible {
-  outline: 2px solid var(--color-border-focus);
-  outline-offset: -2px;
+  outline: var(--sidebar-focus-ring-width) solid var(--color-border-focus);
+  outline-offset: calc(-1 * var(--sidebar-focus-ring-width));
 }
 
 /* Active: subtle tonal fill + glacial-blue left hairline, not a heavy pill */

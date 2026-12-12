@@ -80,11 +80,12 @@ export function Sidebar({
   const [toolsCollapsed, setToolsCollapsed] = useState(readSidebarToolsCollapsed);
   const toolsNavId = useId();
   const toggleToolsCollapsed = useCallback(() => {
-    setToolsCollapsed((collapsed) => {
-      writeSidebarToolsCollapsed(!collapsed);
-      return !collapsed;
-    });
-  }, []);
+    const nextToolsCollapsed = !toolsCollapsed;
+    setToolsCollapsed(nextToolsCollapsed);
+    writeSidebarToolsCollapsed(nextToolsCollapsed);
+  }, [toolsCollapsed]);
+  // Collapsing must not hide that diagnostics found problems.
+  const showCollapsedToolsDiagnosticsBadge = toolsCollapsed && diagnosticsIssueCount > 0 && !hideSidebarBadges;
 
   type SyncMode = 'cloud' | 'git' | 'local';
   const [syncMode, setSyncMode] = useState<SyncMode>('local');
@@ -308,12 +309,12 @@ export function Sidebar({
           aria-expanded={!toolsCollapsed}
           aria-controls={toolsNavId}
           onClick={toggleToolsCollapsed}
+          aria-label={showCollapsedToolsDiagnosticsBadge ? `Tools, ${diagnosticsIssueCount} diagnostics issues` : undefined}
         >
           <Icon name={toolsCollapsed ? 'chevron_right' : 'expand_more'} size={16} />
           <span>Tools</span>
-          {/* Collapsing must not hide that diagnostics found problems. */}
-          {toolsCollapsed && diagnosticsIssueCount > 0 && !hideSidebarBadges && (
-            <span className="sidebar-badge sidebar-badge--diag" aria-label={`${diagnosticsIssueCount} diagnostics issues`}>
+          {showCollapsedToolsDiagnosticsBadge && (
+            <span className="sidebar-badge sidebar-badge--diag" aria-hidden="true">
               {diagnosticsIssueCount}
             </span>
           )}

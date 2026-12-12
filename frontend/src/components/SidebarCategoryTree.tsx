@@ -36,7 +36,8 @@ export function SidebarCategoryTree({
   const renderNode = (node: CategoryTreeNode<CategoryListing>) => {
     const { category } = node;
     const label = category.long_name || category.name;
-    const count = categoryNoteCounts[category.name];
+    // Own keys only: a category named `constructor` must not pick up Object.prototype members.
+    const count = Object.hasOwn(categoryNoteCounts, category.name) ? categoryNoteCounts[category.name] : undefined;
     const isActive = category.name === activeCategoryName;
     return (
       <li key={category.name} className="sidebar-category-node">

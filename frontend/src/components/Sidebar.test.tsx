@@ -148,6 +148,7 @@ describe('Sidebar desktop collapse controls', () => {
         listing('shade', 'Light and shade', 'house', 2),
         listing('attic', 'Attic', 'house', 3),
         listing('house', 'House', null),
+        listing('constructor', 'Constructor', null),
       ],
       categoryNoteCounts: { house: 14, shade: 12, attic: 1, zebra: 0 },
     });
@@ -157,11 +158,15 @@ describe('Sidebar desktop collapse controls', () => {
 
     const rows = Array.from(document.querySelectorAll<HTMLButtonElement>('.sidebar-category-item'));
     expect(rows.map((row) => [row.dataset.depth, row.getAttribute('aria-label')])).toEqual([
+      ['0', 'Constructor'],
       ['0', 'House, 14 notes'],
       ['1', 'Light and shade, 12 notes'],
       ['1', 'Attic, 1 note'],
       ['0', 'Zebra, 0 notes'],
     ]);
+    // A name shared with an Object.prototype member gets no count rather than a function.
+    expect(rows[0].querySelector('.sidebar-category-count')).toBeNull();
+    expect(rows.map((row) => row.style.getPropertyValue('--sidebar-category-depth'))).toEqual(['0', '0', '1', '1', '0']);
     const active = screen.getByRole('button', { name: 'Light and shade, 12 notes' });
     expect(active.getAttribute('aria-current')).toBe('page');
     expect(active.querySelector('.sidebar-category-count')?.textContent).toBe('12');
@@ -191,6 +196,7 @@ describe('Sidebar desktop collapse controls', () => {
     expect(screen.queryByRole('button', { name: /Trash/ })).toBeNull();
     // The collapsed header still carries the diagnostics badge.
     expect(remountedToggle.textContent).toContain('3');
+    expect(remountedToggle.getAttribute('aria-label')).toBe('Tools, 3 diagnostics issues');
 
     fireEvent.click(remountedToggle);
     expect(screen.getByRole('button', { name: /Trash/ })).toBeTruthy();

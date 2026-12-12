@@ -17,6 +17,25 @@ describe('refreshSidebarSummary', () => {
     expect(useStore.getState().unsortedCount).toBe(4);
     expect(api.sidebarSummary).toHaveBeenCalledTimes(1);
   });
+
+  it('drops a summary that arrives after the book was switched', async () => {
+    const bookA = { name: 'A', path: '/books/a' } as NonNullable<ReturnType<typeof useStore.getState>['book']>;
+    const bookB = { ...bookA, name: 'B', path: '/books/b' };
+    useStore.setState({ book: bookA, categories: [], categoryNoteCounts: {}, unsortedCount: 0 });
+    let resolveSummary!: (summary: Awaited<ReturnType<typeof api.sidebarSummary>>) => void;
+    vi.mocked(api.sidebarSummary).mockReturnValue(new Promise((resolve) => { resolveSummary = resolve; }));
+    refreshSidebarSummary();
+    useStore.setState({ book: bookB });
+    resolveSummary({
+      categories: [{ name: 'old', long_name: 'Old', heading_level: 1, hidden_in_lists: false }],
+      unsorted_note_count: 7,
+      category_note_counts: { old: 3 },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(useStore.getState().categories).toEqual([]);
+    expect(useStore.getState().categoryNoteCounts).toEqual({});
+    expect(useStore.getState().unsortedCount).toBe(0);
+  });
 });
 
 describe('shouldRefreshSidebarOnViewChange', () => {

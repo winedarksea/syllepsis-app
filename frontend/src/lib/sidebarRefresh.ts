@@ -15,8 +15,11 @@ const VIEWS_THAT_LEAVE_SIDEBAR_DATA_CURRENT: ReadonlySet<View> = new Set<View>([
 /** Refetch the sidebar's categories, their note counts and the Notebox count (one scan of
  *  every note file). */
 export function refreshSidebarSummary(): void {
+  // A summary that lands after a book switch describes the old book; drop it.
+  const bookPathAtRequest = useStore.getState().book?.path ?? null;
   api.sidebarSummary()
     .then((summary) => {
+      if ((useStore.getState().book?.path ?? null) !== bookPathAtRequest) return;
       const { setCategories, setCategoryNoteCounts, setUnsortedCount } = useStore.getState();
       setCategories(summary.categories);
       setCategoryNoteCounts(summary.category_note_counts);
