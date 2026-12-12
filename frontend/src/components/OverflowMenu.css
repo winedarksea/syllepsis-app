@@ -49,3 +49,18 @@
   margin: var(--sp-1) var(--sp-2);
   background: var(--color-border);
 }
+
+/* Fixed-width check slot (width set from the icon size in TS) so radio labels line up. */
+.overflow-menu-item-check {
+  display: inline-flex;
+  justify-content: center;
+  flex: none;
+}
+.overflow-menu-item.is-checked { color: var(--color-text); }
+
+.overflow-menu-group-label {
+  padding: var(--sp-2) var(--sp-3) var(--sp-1);
+  color: var(--color-text-tertiary);
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+}
