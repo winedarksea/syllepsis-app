@@ -19,6 +19,7 @@ export function searchHit(noteId: string, title: string, overrides: Partial<Sear
     status: null,
     archived: false,
     marked_for_deletion_at: null,
+    passages: [],
     ...overrides,
   };
 }

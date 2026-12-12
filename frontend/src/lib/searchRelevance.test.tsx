@@ -20,6 +20,7 @@ function hit(signals: SearchHit['ranking_signals']): SearchHit {
     status: null,
     archived: false,
     marked_for_deletion_at: null,
+    passages: [],
   };
 }
 

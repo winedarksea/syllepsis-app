@@ -207,6 +207,8 @@ export type { SearchApiStatus } from './generated/SearchApiStatus';
 export type { SearchConfig } from './generated/SearchConfig';
 export type { SearchFilter } from './generated/SearchFilter';
 export type { SearchHit } from './generated/SearchHit';
+export type { SearchHitPassage } from './generated/SearchHitPassage';
+export type { PassageMatchKind } from './generated/PassageMatchKind';
 export type { SearchRankingSignals } from './generated/SearchRankingSignals';
 export type { SearchResults } from './generated/SearchResults';
 export type { SpatialRegion } from './generated/SpatialRegion';
