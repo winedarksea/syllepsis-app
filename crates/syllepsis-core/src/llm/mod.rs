@@ -10,9 +10,12 @@
 pub mod cancellation;
 pub mod category_reply;
 pub mod chat;
+pub mod fact_check_reply;
+pub mod import_split_reply;
 pub mod prompts;
 pub mod proposal;
 pub mod provider;
+pub mod reply_fences;
 pub mod selection;
 pub mod service;
 pub mod task;
@@ -21,10 +24,12 @@ pub mod task;
 pub mod onnx;
 
 pub use cancellation::{LlmCancellationFlag, LLM_GENERATION_CANCELLED_MESSAGE};
+pub use category_reply::parse_category_list;
+pub use fact_check_reply::parse_fact_check_response;
 #[cfg(feature = "onnx")]
 pub use onnx::OnnxLlmProvider;
 pub use proposal::{Proposal, ProposalStatus};
 pub use provider::{LlmProvider, LlmRequest, LlmResponse};
 pub use selection::{select_llm_provider, select_llm_provider_for_device, LOCAL_PROVIDER};
-pub use service::{parse_category_list, parse_fact_check_response, LlmService};
+pub use service::LlmService;
 pub use task::LlmTask;

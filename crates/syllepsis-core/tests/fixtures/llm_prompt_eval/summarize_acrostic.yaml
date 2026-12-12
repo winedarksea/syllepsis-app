@@ -1,0 +1,7 @@
+task: summarize
+title: Safe ladder use
+body: |
+  Before climbing a ladder, set it on firm level ground, keep three points of contact while climbing, never stand on the top two rungs, and have someone hold the base when working above two metres.
+options:
+  summary_variant: acrostic
+must_not_contain: ["Summary:"]

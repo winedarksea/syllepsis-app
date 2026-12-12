@@ -2,6 +2,7 @@
 //! and built-in model downloads. LLM results are applied only as commentary proposals
 //! (`commands::commentary::apply_commentary`), never by a command here.
 
+mod proposal_fact_check_job;
 mod queued_jobs;
 #[cfg(test)]
 mod tests_job_book_and_cancel;

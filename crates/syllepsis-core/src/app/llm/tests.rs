@@ -113,7 +113,7 @@ fn prepare_cloud_prompt_uses_routed_provider_model_and_note_text() {
     assert_eq!(prompt.model, "claude-opus");
     assert_eq!(prompt.output_contract, "plain_text_fact_check");
     assert!(prompt.user.contains("Solar pays back"));
-    assert!(prompt.system.contains("fact-checker"));
+    assert!(prompt.system.contains("fact-checking"));
 }
 
 #[test]
@@ -184,4 +184,40 @@ fn prepare_cloud_prompt_records_the_body_hash_it_was_built_from() {
         prompt.base_body_sha256,
         Some(note_body_sha256_hex("Solar pays back in two years."))
     );
+}
+
+/// Fails the test if the model is ever asked for anything.
+struct NeverCalledProvider;
+
+impl crate::llm::LlmProvider for NeverCalledProvider {
+    fn name(&self) -> &str {
+        crate::llm::selection::LOCAL_PROVIDER
+    }
+
+    fn complete(&self, _request: &crate::llm::LlmRequest) -> CoreResult<crate::llm::LlmResponse> {
+        panic!("empty input reached the model");
+    }
+}
+
+#[test]
+fn empty_input_is_refused_before_any_prompt_or_model_is_reached() {
+    let (_d, mut book) = book();
+    book.config.llm.routing.summarize = ModelRef::new("anthropic", "claude-haiku");
+    let note = seed(&book, "  %%only a private aside%%  ");
+
+    let cloud_error = prepare_cloud_prompt(&book, &note.id, LlmTask::Summarize, None).unwrap_err();
+    assert!(cloud_error
+        .to_string()
+        .contains("nothing was sent to the model"));
+
+    let service = LlmService::new(
+        Box::new(NeverCalledProvider),
+        crate::config::LlmRouting::default(),
+    );
+    let local_error =
+        generate_proposal_with_service(&book, &service, &note.id, LlmTask::Grammar, None)
+            .unwrap_err();
+    assert!(local_error
+        .to_string()
+        .contains("nothing was sent to the model"));
 }

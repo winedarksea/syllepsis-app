@@ -125,6 +125,28 @@ pub fn comment_spans(text: &str) -> Vec<&str> {
         .collect()
 }
 
+/// The whole `||cloze||` spans (delimiters, group and hint included), in document order.
+pub fn cloze_spans(text: &str) -> Vec<&str> {
+    CLOZE_RE.find_iter(text).map(|span| span.as_str()).collect()
+}
+
+/// The source text of each fenced code block (fences included) and inline code span (backticks
+/// included), in document order: the regions [`mask_code_regions`] treats as code.
+pub fn code_region_texts(text: &str) -> Vec<&str> {
+    Parser::new_ext(text, Options::empty())
+        .into_offset_iter()
+        .filter(|(event, _)| {
+            matches!(
+                event,
+                Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(_))) | Event::Code(_)
+            )
+        })
+        // A block's range ends after its closing fence's newline; a reply ending at the fence is
+        // the same code.
+        .map(|(_, range)| text[range].trim_end())
+        .collect()
+}
+
 /// Byte ranges of the `%%comment%%` spans (delimiters included), in order and disjoint. Lets a
 /// caller drop comments while still mapping what remains back to positions in `text`.
 pub fn comment_byte_ranges(text: &str) -> Vec<std::ops::Range<usize>> {
@@ -174,6 +196,16 @@ fn unique_captures(re: &Regex, text: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cloze_spans_and_code_region_texts_are_returned_verbatim() {
+        let text = "See ||c1::Paris|city|| and `ls -a`.\n\n```sh\necho hi\n```\n";
+        assert_eq!(cloze_spans(text), vec!["||c1::Paris|city||"]);
+        assert_eq!(
+            code_region_texts(text),
+            vec!["`ls -a`", "```sh\necho hi\n```"]
+        );
+    }
 
     #[test]
     fn extracts_categories_not_headings_or_fragments() {

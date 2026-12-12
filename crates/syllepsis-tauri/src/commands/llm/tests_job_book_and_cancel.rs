@@ -170,3 +170,27 @@ fn a_cancel_that_races_the_store_stays_cancelled_and_points_at_the_stored_result
     assert_eq!(running.result.status, QueuedLlmJobStatus::Complete);
     assert!(running.result.error.is_none());
 }
+
+#[test]
+fn a_proposal_check_job_must_be_a_fact_check_and_never_reaches_a_route_otherwise() {
+    let directory = tempfile::tempdir().unwrap();
+    let state = AppState::new();
+    let mut book = Book::create(directory.path().join("book"), "Book").unwrap();
+    let note = syllepsis_core::app::commands::create_note(
+        &book,
+        syllepsis_core::model::ObjectType::Note,
+        "Claims",
+        None,
+    )
+    .unwrap();
+    let book_root = book.root.clone();
+    book.config.llm.routing.rewrite = ModelRef::new("anthropic", "cloud-model");
+    *lock_book(&state.book) = Some(book);
+    let mut request = rewrite_request(&note.id);
+    request.for_proposal_id = Some(note.id.clone());
+
+    let error = run_queued_llm_job_inner(&state, &request, &LlmTaskOptions::default(), &book_root)
+        .unwrap_err();
+
+    assert!(error.contains("only a fact-check"), "{error}");
+}

@@ -3,4 +3,4 @@
 /**
  * A reason an AI proposal must be reviewed rather than applied automatically.
  */
-export type CommentaryReviewWarning = "truncated" | "empty_reply" | "stale_base" | "hidden_comments_reattached";
+export type CommentaryReviewWarning = "truncated" | "empty_reply" | "stale_base" | "hidden_comments_reattached" | "protected_markup_changed";

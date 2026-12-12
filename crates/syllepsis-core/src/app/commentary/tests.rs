@@ -1,4 +1,5 @@
 use super::*;
+use crate::app::llm::note_body_sha256_hex;
 use crate::model::ObjectType;
 
 fn book() -> (tempfile::TempDir, Book) {
@@ -224,6 +225,20 @@ fn fact_check_gate_applies_only_with_linked_passing_fact_check() {
     );
     linked_meta.fact_check_passed = Some(true);
     linked_meta.approves_commentary_id = Some(NoteId::parse(&proposal.id).unwrap());
+    // A verdict on other text, or with no record of the text it judged, approves nothing.
+    for checked_text_sha256 in [None, Some(note_body_sha256_hex("the old note text"))] {
+        let mut mismatched_meta = linked_meta.clone();
+        mismatched_meta.fact_checked_text_sha256 = checked_text_sha256;
+        let mut mismatched = book
+            .new_commentary_note("fact check of other text", mismatched_meta)
+            .unwrap();
+        mismatched.body = "Passing, but for other text.".to_string();
+        book.save_commentary_note(&mismatched).unwrap();
+        let err = apply_commentary(&book, &proposal.id, ApplyCommentaryOptions::default())
+            .expect_err("a check of other text must not satisfy the gate");
+        assert!(err.to_string().contains("requires a passing fact-check"));
+    }
+    linked_meta.fact_checked_text_sha256 = Some(note_body_sha256_hex("checked replacement"));
     let mut linked = book
         .new_commentary_note("linked fact check", linked_meta)
         .unwrap();

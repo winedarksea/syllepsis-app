@@ -1,0 +1,6 @@
+task: category_suggest
+title: Untitled
+body: |
+  asdf
+known_categories: [electrical, garden]
+expect_parsed_tags: []

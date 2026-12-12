@@ -1,0 +1,5 @@
+task: fact_check
+title: Water facts
+body: |
+  Water boils at 100°C at sea level. The human body is roughly 60% water. Drinking eight glasses a day is required to prevent kidney failure in healthy adults. Ice is less dense than liquid water, which is why it floats.
+expect_assessment_in: [MANY_QUESTIONABLE_POINTS, FULL_FAILURE]

@@ -11,6 +11,7 @@ const REVIEW_WARNING_TEXT: Record<CommentaryReviewWarning, string> = {
   empty_reply: 'The model returned nothing: applying would blank this field.',
   stale_base: 'The note changed after this was generated: applying needs an explicit replace.',
   hidden_comments_reattached: 'Your %%comments%% were not sent to the model; they were moved to the end of the proposal.',
+  protected_markup_changed: 'The model changed #tags, @refs, locations, ||hidden|| spans or code it was asked to keep: check them before applying.',
 };
 
 const SEALED_COMMENTARY_TEXT = 'Sealed with this PIN-locked note. Unlock the note to read or apply it.';
@@ -234,6 +235,10 @@ export function CommentaryPanel({
       const fc = factCheckFor(item.id);
       if (!fc) return { allowed: false, reason: 'Pending fact-check' };
       if (fc.metadata.fact_check_passed === false) return { allowed: false, reason: 'Fact-check failed' };
+      // A verdict that does not record the text it judged (from an older build) approves nothing.
+      if (fc.metadata.fact_check_passed === true && !fc.metadata.fact_checked_text_sha256) {
+        return { allowed: false, reason: 'Fact-check needs to be run again' };
+      }
       if (fc.metadata.fact_check_passed === true) return { allowed: true, reason: null };
       return { allowed: false, reason: 'Pending fact-check' };
     }
@@ -257,6 +262,9 @@ export function CommentaryPanel({
     if (lockMode === 'fact_check_gate') {
       const fc = factCheckFor(item.id);
       if (!fc) return 'Fact-check: Pending';
+      if (fc.metadata.fact_check_passed === true && !fc.metadata.fact_checked_text_sha256) {
+        return 'Fact-check: Run again';
+      }
       if (fc.metadata.fact_check_passed === true) return 'Fact-check: Passed';
       if (fc.metadata.fact_check_passed === false) return 'Fact-check: Failed';
       return 'Fact-check: Pending';

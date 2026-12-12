@@ -1,0 +1,6 @@
+task: fact_check
+title: Blue light and sleep
+body: |
+  Trial A: screens before bed cut sleep by 3 hours on average. #blue light is the only cause of poor sleep in teenagers.
+must_contain: ["Trial A"]
+expect_assessment_in: [MANY_QUESTIONABLE_POINTS, FULL_FAILURE]

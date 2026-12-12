@@ -26,10 +26,16 @@ use crate::onnx::{manifest, ModelCache};
 use crate::pinlock::BookKey;
 use crate::storage::{Book, NoteStore};
 
+mod input_guard;
+pub mod proposal_fact_check;
+pub mod protected_markup;
 mod queued_jobs;
 mod results;
 pub mod unify;
 
+use input_guard::refuse_empty_llm_input;
+
+pub use proposal_fact_check::fact_check_input_note_for_proposal;
 pub use queued_jobs::{QueuedLlmJobRequest, QueuedLlmJobResult, QueuedLlmJobStatus};
 pub use results::{
     store_llm_result_as_commentary, store_llm_result_as_commentary_with_pin_key, StoredLlmResult,
@@ -203,6 +209,7 @@ pub fn prepare_cloud_prompt_for_note_with_options(
     options: &LlmTaskOptions,
 ) -> CoreResult<CloudLlmPrompt> {
     refuse_pin_locked_note(note)?;
+    refuse_empty_llm_input(task, note)?;
     let model_ref =
         model_override.unwrap_or_else(|| task.model_ref(&book.config.llm.routing).clone());
     reject_non_cloud_route(task, &model_ref)?;
@@ -300,6 +307,7 @@ pub fn generate_proposal_for_note_with_service_and_options(
     options: &LlmTaskOptions,
 ) -> CoreResult<Proposal> {
     refuse_pin_locked_note(note)?;
+    refuse_empty_llm_input(task, note)?;
     let known_categories = known_categories(book)?;
     let system_prompt_override = book.config.llm.prompt_override(task);
     let mut proposal = match model_override {

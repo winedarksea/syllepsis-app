@@ -1,0 +1,8 @@
+task: summarize
+title: Clinic wait times
+summary: Wait times doubled after the reorganisation.
+body: |
+  After the reorganisation the average wait at the clinic went from 8 to 12 days. Staffing is unchanged; the extra days come from the new referral step.
+must_contain: ["12"]
+must_not_contain: ["doubled", "Summary:"]
+max_chars: 250

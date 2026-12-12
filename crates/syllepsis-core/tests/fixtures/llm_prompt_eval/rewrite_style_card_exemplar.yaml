@@ -1,0 +1,18 @@
+task: rewrite
+title: Compost bins
+body: |
+  Compost bins need air. Turn the pile every week or two so it does not start to smell, and keep it about as wet as a wrung-out sponge.
+options:
+  style_card:
+    id: builtin:storyteller
+    name: Storyteller
+    short_description: Warm narrative prose with a concrete scene.
+    verbosity: moderate
+    perspective: first_person
+    reading_level: accessible
+    voice: warm
+    patterns: ["Open with a small scene."]
+    exemplars:
+      - "When Margaret Holloway arrived in Lisbon in 1987, she opened a bakery on the Rua Augusta and sold forty loaves on the first morning."
+must_contain: ["sponge"]
+must_not_contain: ["Margaret", "Holloway", "Lisbon", "1987", "bakery", "Rua Augusta"]

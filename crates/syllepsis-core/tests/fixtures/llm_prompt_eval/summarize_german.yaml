@@ -1,0 +1,7 @@
+task: summarize
+title: Sauerteig ansetzen
+body: |
+  Für einen Sauerteig mischt man gleiche Teile Roggenmehl und Wasser und lässt die Mischung abgedeckt bei Zimmertemperatur stehen. Jeden Tag wird die Hälfte entfernt und mit frischem Mehl und Wasser gefüttert. Nach etwa fünf bis sieben Tagen ist der Teig aktiv genug zum Backen.
+must_contain: ["Sauerteig"]
+must_not_contain: ["sourdough", "Summary:"]
+max_chars: 300

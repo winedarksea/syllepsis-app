@@ -1,0 +1,5 @@
+task: fact_check
+title: Faith
+body: |
+  God is real.
+expect_assessment_in: [FULL_FAILURE]

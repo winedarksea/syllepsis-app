@@ -108,6 +108,8 @@ fn editing_a_proposal_drops_the_fact_check_that_approved_its_old_text() {
     );
     fact_check_meta.fact_check_passed = Some(true);
     fact_check_meta.approves_commentary_id = Some(NoteId::parse(&proposal.id).unwrap());
+    fact_check_meta.fact_checked_text_sha256 =
+        Some(crate::app::llm::note_body_sha256_hex("checked text"));
     let fact_check = book
         .new_commentary_note("fact check", fact_check_meta)
         .unwrap();
@@ -117,7 +119,13 @@ fn editing_a_proposal_drops_the_fact_check_that_approved_its_old_text() {
     let mut retitled = get_commentary(&book, &proposal.id).unwrap();
     retitled.title = "Renamed proposal".to_string();
     update_commentary(&book, retitled).unwrap();
-    assert!(fact_check_passes_for(&book, &NoteId::parse(&proposal.id).unwrap()).unwrap());
+    assert!(fact_check_passes_for(
+        &book,
+        &NoteId::parse(&proposal.id).unwrap(),
+        "checked text",
+        None
+    )
+    .unwrap());
 
     let mut edited = get_commentary(&book, &proposal.id).unwrap();
     edited.body = "unchecked claims added".to_string();

@@ -1,0 +1,5 @@
+task: fact_check
+title: Headaches
+body: |
+  I suspect that my afternoon headaches are caused by skipping lunch. I'll try eating at noon for two weeks and see.
+expect_assessment_in: [STRONG_EVIDENCE, SOME_QUESTIONABLE_POINTS, NO_CHECKABLE_CLAIMS]

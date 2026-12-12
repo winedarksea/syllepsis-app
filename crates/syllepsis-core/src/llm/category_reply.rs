@@ -71,9 +71,9 @@ pub fn parse_category_list(text: &str, limits: &LlmCategoryReplyLimits) -> Vec<S
         let token: String = words
             .join("-")
             .chars()
-            .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+            .filter(|c| is_tag_character(*c))
             .collect();
-        if token.is_empty()
+        if !starts_like_a_tag(&token)
             || token.chars().count() > limits.max_chars_per_category
             || NON_ANSWER_TOKENS.contains(&token.as_str())
         {
@@ -84,6 +84,25 @@ pub fn parse_category_list(text: &str, limits: &LlmCategoryReplyLimits) -> Vec<S
         }
     }
     out
+}
+
+/// Tag characters after the first, as the dialect's tag grammar reads them (`[\w-]`, Unicode
+/// `\w`): `küche` stays `küche` rather than becoming `kche`.
+fn is_tag_character(c: char) -> bool {
+    c.is_alphanumeric() || c == '-' || c == '_' || COMBINING_DIACRITICAL_MARKS.contains(&c)
+}
+
+/// Decomposed accents (`u` + U+0308 for `ü`) are part of `\w`; dropping them would turn a word
+/// into a different one.
+const COMBINING_DIACRITICAL_MARKS: std::ops::RangeInclusive<char> = '\u{0300}'..='\u{036F}';
+
+/// The dialect's tag grammar starts a tag with an ASCII letter or digit (`markdown::dialect`
+/// `CATEGORY_RE`). An entry that cannot is dropped, never rewritten into a different word.
+fn starts_like_a_tag(token: &str) -> bool {
+    token
+        .chars()
+        .next()
+        .is_some_and(|c| c.is_ascii_alphanumeric())
 }
 
 /// Sentence structure, not just punctuation: a `?` or `!`, a full stop or colon followed by a
@@ -106,7 +125,9 @@ fn entry_reads_like_prose(entry: &str) -> bool {
     if words.iter().any(|word| REFUSAL_WORDS.contains(word)) {
         return true;
     }
-    words.len() >= MIN_WORDS_FOR_PRONOUN_LED_PROSE
+    // Counted on spaces only: a hyphenated tag ("my-home-office") is one word, as the prompt
+    // asks tags to be written.
+    lowercase.split_whitespace().count() >= MIN_WORDS_FOR_PRONOUN_LED_PROSE
         && words
             .first()
             .is_some_and(|first| PRONOUN_LEAD_WORDS.contains(first))
@@ -196,6 +217,17 @@ mod tests {
             &default_limits(),
         );
         assert_eq!(parsed, vec!["electrical"]);
+    }
+
+    #[test]
+    fn category_parser_keeps_non_ascii_letters_and_drops_entries_that_cannot_start_a_tag() {
+        let parsed =
+            parse_category_list("Küche, Straße, Ärger, 日本, café-notes", &default_limits());
+        assert_eq!(parsed, vec!["küche", "straße", "café-notes"]);
+        let hyphenated = parse_category_list("my-home-office, this-week-plan", &default_limits());
+        assert_eq!(hyphenated, vec!["my-home-office", "this-week-plan"]);
+        let decomposed = parse_category_list("Ku\u{308}che", &default_limits());
+        assert_eq!(decomposed, vec!["ku\u{308}che"]);
     }
 
     #[test]

@@ -1,0 +1,5 @@
+task: generate_from_summary
+title: Kitchen renovation
+summary: We might start the kitchen renovation in March, depending on the quote from the builder.
+must_contain: ["March"]
+must_not_contain: ["# Kitchen", "Summary:", "€", "$"]

@@ -12,6 +12,7 @@
 use crate::app::commands::{distinct_source_ids, MergeNotesRequest};
 use crate::error::{CoreError, CoreResult};
 use crate::id::NoteId;
+use crate::llm::reply_fences::unwrap_whole_reply_fence;
 use crate::markdown::dialect::strip_comments;
 use crate::model::{Note, ObjectType};
 use crate::pinlock::BookKey;
@@ -19,17 +20,14 @@ use crate::storage::Book;
 
 use super::read_note_for_llm;
 
-/// Heads the target's section of the unify input.
-const UNIFY_TARGET_LABEL: &str = "Target note (the merged note keeps this note's place and title):";
-/// Heads each source's section, followed by "(i of n):".
-const UNIFY_SOURCE_LABEL: &str = "Note to merge in";
-const UNIFY_SECTION_SEPARATOR: &str = "\n\n---\n\n";
-/// Opening fences a model may wrap the whole reply in, longest first so "```markdown" is not
-/// read as "```" plus a stray word.
-const WRAPPING_FENCE_OPENERS: [&str; 3] = ["```markdown", "```md", "```"];
+/// Wraps the target's section; the unify system prompt names it.
+const UNIFY_TARGET_TAG: &str = "target_note";
+/// Wraps each source's section, with `index`/`of` attributes.
+const UNIFY_SOURCE_TAG: &str = "note_to_merge";
+const UNIFY_SECTION_SEPARATOR: &str = "\n\n";
 
 /// The transient note carrying the unify input: the target's title, and a body holding the
-/// labelled, comment-stripped text of the target and of each distinct source. It keeps the
+/// tagged, comment-stripped text of the target and of each distinct source. It keeps the
 /// target's id so the proposal names the note being merged into; it is never saved.
 pub fn unify_input_note(
     book: &Book,
@@ -49,28 +47,33 @@ pub fn unify_input_note(
         .map(|source_id| read_note_for_llm(book, source_id, pin_key))
         .collect::<CoreResult<Vec<_>>>()?;
 
-    let source_count = sources.len();
-    let mut sections = vec![format!(
-        "{UNIFY_TARGET_LABEL}\n{}",
-        participant_text(&target)
-    )];
-    for (index, source) in sources.iter().enumerate() {
-        sections.push(format!(
-            "{UNIFY_SOURCE_LABEL} ({} of {source_count}):\n{}",
-            index + 1,
-            participant_text(source)
-        ));
-    }
-
     let mut note = Note::new(
         ObjectType::Note,
         target.title.trim(),
         book.config.markdown.dialect_version.clone(),
     );
     note.id = target.id.clone();
-    note.body = sections.join(UNIFY_SECTION_SEPARATOR);
+    note.body = unify_input_body(&target, &sources);
     refuse_oversized_unify_input(&note.body, book.config.llm.unify_max_input_chars)?;
     Ok(note)
+}
+
+/// The tagged, comment-stripped text of the target and each source: the unify user turn. Pure
+/// so the prompt eval tool can render it without a book.
+pub fn unify_input_body(target: &Note, sources: &[Note]) -> String {
+    let source_count = sources.len();
+    let mut sections = vec![format!(
+        "<{UNIFY_TARGET_TAG}>\n{}\n</{UNIFY_TARGET_TAG}>",
+        participant_text(target)
+    )];
+    for (index, source) in sources.iter().enumerate() {
+        sections.push(format!(
+            "<{UNIFY_SOURCE_TAG} index=\"{}\" of=\"{source_count}\">\n{}\n</{UNIFY_SOURCE_TAG}>",
+            index + 1,
+            participant_text(source)
+        ));
+    }
+    sections.join(UNIFY_SECTION_SEPARATOR)
 }
 
 /// Refused, never truncated: a draft from part of the text would drop the rest from the merge,
@@ -100,23 +103,11 @@ fn participant_text(note: &Note) -> String {
     parts.join("\n")
 }
 
-/// The merged body from a unify reply: trimmed, with one fence wrapping the whole reply removed.
-/// A reply holding any other fence is kept as is: "```a``` text ```b```" starts and ends with a
-/// fence without being wrapped in one.
-/// An empty reply is an error rather than a draft that would blank the preview's body.
+/// The merged body from a unify reply: trimmed, with one fence wrapping the whole reply removed
+/// ([`unwrap_whole_reply_fence`]). An empty reply is an error rather than a draft that would
+/// blank the preview's body.
 pub fn unify_draft_body(reply: &str) -> CoreResult<String> {
-    let trimmed = reply.trim();
-    let unwrapped = WRAPPING_FENCE_OPENERS
-        .iter()
-        .find_map(|opener| {
-            trimmed
-                .strip_prefix(opener)
-                .filter(|rest| rest.starts_with('\n'))
-                .and_then(|rest| rest.trim_end().strip_suffix("```"))
-                .filter(|inner| !inner.contains("```"))
-        })
-        .unwrap_or(trimmed)
-        .trim();
+    let unwrapped = unwrap_whole_reply_fence(reply);
     if unwrapped.is_empty() {
         return Err(CoreError::Llm(
             "the model returned an empty draft; the merged body was left unchanged".to_string(),

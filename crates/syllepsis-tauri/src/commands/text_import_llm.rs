@@ -14,8 +14,8 @@ use ulid::Ulid;
 
 use syllepsis_core::app::llm::QueuedLlmJobStatus;
 use syllepsis_core::config::{LlmCategoryReplyLimits, ModelRef};
+use syllepsis_core::llm::import_split_reply::{parse_import_split_response, ProposedImportNote};
 use syllepsis_core::llm::prompts::LlmTaskOptions;
-use syllepsis_core::llm::service::{parse_import_split_response, ProposedImportNote};
 use syllepsis_core::llm::{LlmCancellationFlag, LlmTask, Proposal};
 use syllepsis_core::model::{Note, ObjectType};
 
@@ -162,7 +162,7 @@ async fn run_import_llm_job(
                     Err(parse_error) => update_job(&state, &job_id, |job| {
                         job.status = QueuedLlmJobStatus::Complete;
                         job.raw_output = Some(proposal.content.clone());
-                        job.error = Some(parse_error);
+                        job.error = Some(import_reply_error(parse_error, proposal.truncated));
                     }),
                 }
             }
@@ -238,8 +238,8 @@ fn run_import_llm_job_inner(
     Ok((proposal, category_limits))
 }
 
-/// Wrap the chunk text in a note that exists only for prompt construction, alongside the book's
-/// category-reply limits.
+/// Wrap the chunk text in a note that exists only for prompt construction (title: the chunk's
+/// heading, if any; body: the chunk verbatim), alongside the book's category-reply limits.
 fn transient_chunk_note(
     state: &AppState,
     request: &ImportLlmChunkRequest,
@@ -248,11 +248,8 @@ fn transient_chunk_note(
     let book = guard
         .as_ref()
         .ok_or_else(|| "no book is open".to_string())?;
-    let title = request
-        .heading
-        .clone()
-        .filter(|heading| !heading.trim().is_empty())
-        .unwrap_or_else(|| format!("Import chunk {}", request.chunk_index + 1));
+    // The title is sent as the chunk's section heading, so only a real heading fills it.
+    let title = request.heading.clone().unwrap_or_default();
     let mut note = Note::new(
         ObjectType::Note,
         title.trim(),
@@ -260,6 +257,19 @@ fn transient_chunk_note(
     );
     note.body = request.text.clone();
     Ok((note, book.config.llm.category_reply_limits.clone()))
+}
+
+/// A reply cut off at the output limit cannot parse as JSON; say so, since the remedy (a smaller
+/// chunk) differs from that of a malformed reply.
+fn import_reply_error(parse_error: String, truncated: bool) -> String {
+    if truncated {
+        format!(
+            "the model's reply was cut off at its output limit, so it could not be read \
+             ({parse_error}). Use a smaller chunk size and try again."
+        )
+    } else {
+        parse_error
+    }
 }
 
 /// `Cancelled` is final: a late reply, parse result or "cancelled" error never replaces it.
@@ -300,6 +310,17 @@ mod tests {
         assert_eq!(finished.status, QueuedLlmJobStatus::Complete);
         assert!(!jobs["job"].cancellation.is_cancelled());
         assert!(cancel_import_job_record(&mut jobs, "missing").is_err());
+    }
+
+    #[test]
+    fn a_truncated_unparseable_reply_names_the_output_limit_and_the_remedy() {
+        let truncated = import_reply_error("could not parse".into(), true);
+        assert!(truncated.contains("output limit"), "{truncated}");
+        assert!(truncated.contains("smaller chunk size"), "{truncated}");
+        assert_eq!(
+            import_reply_error("could not parse".into(), false),
+            "could not parse"
+        );
     }
 
     #[test]

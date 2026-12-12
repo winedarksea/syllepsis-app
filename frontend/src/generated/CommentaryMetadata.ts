@@ -12,7 +12,13 @@ export type CommentaryMetadata = { parent_note_id: NoteId, kind: CommentaryKind,
  * For a summary proposal: SHA-256 of the parent's summary it was generated against. Apply
  * refuses (unless forced) when the live summary differs, so edits made since are not lost.
  */
-base_summary_sha256?: string | null, crdt_backend?: string | null, base_crdt_snapshot_b64?: string | null, fact_check_passed?: boolean | null, fact_check_assessment?: FactCheckAssessment | null, approves_commentary_id?: NoteId | null, 
+base_summary_sha256?: string | null, crdt_backend?: string | null, base_crdt_snapshot_b64?: string | null, fact_check_passed?: boolean | null, fact_check_assessment?: FactCheckAssessment | null, 
+/**
+ * SHA-256 of the body text a fact-check judged (for a gate check, the proposal's body). A
+ * passing verdict approves a proposal only while its body still has this hash. Sealed with
+ * the other merge-base fields when the parent is PIN-locked.
+ */
+fact_checked_text_sha256?: string | null, approves_commentary_id?: NoteId | null, 
 /**
  * Why an AI result needs a human look before it is applied. Any warning keeps the result a
  * proposal even when auto-accept is on.

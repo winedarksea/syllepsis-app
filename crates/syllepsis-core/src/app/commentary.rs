@@ -260,12 +260,19 @@ pub(crate) fn build_proposal_commentary(
     let commentary_body = if proposal.task == LlmTask::FactCheck {
         let (assessment, notes) = parse_fact_check_response(&proposal.content);
         metadata.fact_check_assessment = Some(assessment);
-        metadata.fact_check_passed = Some(matches!(
-            assessment,
-            FactCheckAssessment::StrongEvidence
-                | FactCheckAssessment::SomeQuestionablePoints
-                | FactCheckAssessment::NoCheckableClaims
-        ));
+        // A reply cut off at the output limit may have lost the problems that change the label.
+        metadata.fact_check_passed = Some(
+            !proposal.truncated
+                && matches!(
+                    assessment,
+                    FactCheckAssessment::StrongEvidence
+                        | FactCheckAssessment::SomeQuestionablePoints
+                        | FactCheckAssessment::NoCheckableClaims
+                ),
+        );
+        // The prompt's input body hash: for a gate check, the proposal's body (see
+        // `app::llm::proposal_fact_check`).
+        metadata.fact_checked_text_sha256 = proposal.base_body_sha256.clone();
         notes
     } else {
         proposal.content.clone()

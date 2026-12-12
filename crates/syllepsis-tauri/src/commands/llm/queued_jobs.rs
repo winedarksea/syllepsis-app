@@ -300,6 +300,16 @@ pub(super) fn run_queued_llm_job_inner(
     refuse_cancelled_job(options)?;
     // Routing reads the open book's config, so it must be the job's book.
     require_job_book(lock_book(&state.book).as_ref(), job_book_root)?;
+    // The fact-check gate's check judges the proposal's text, not the saved note.
+    if let Some(proposal_id) = request.for_proposal_id.as_deref() {
+        return super::proposal_fact_check_job::run_proposal_fact_check_job(
+            state,
+            request,
+            proposal_id,
+            options,
+            job_book_root,
+        );
+    }
     match effective_llm_execution(state, request.task, request.model_override.clone())? {
         // The cloud path checks the flag again after building the prompt, just before sending.
         EffectiveLlmExecution::Cloud { model_ref } => cloud_llm::generate_cloud_proposal_for_state(
