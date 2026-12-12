@@ -4,31 +4,31 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 
-  <title>Syllepsis — Your notes. Your files. Your cloud.</title>
-  <meta name="description" content="Syllepsis is a free, open-source, local-first notes app. Plain Markdown on your disk, synced through your own Google Drive — no vendor account, no subscription, no proprietary add-ons. On-device AI search, WASM plugins, and static-site publishing." />
+  <title>Syllepsis — local-first Markdown notes, synced through your own cloud</title>
+  <meta name="description" content="Syllepsis is a free, MIT-licensed, local-first notes app for long projects. Plain Markdown files on your disk, synced from your device straight to your own Google Drive or Dropbox. On-device hybrid search and language models, WASM plugins, static-site export." />
   <link rel="canonical" href="https://syllepsis.org/" />
 
-  <!-- Open Graph -->
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="Syllepsis" />
-  <meta property="og:title" content="Syllepsis — Your notes. Your files. Your cloud." />
-  <meta property="og:description" content="Free, open-source, local-first notes. Plain Markdown on disk, synced through your own cloud. On-device AI, no subscription, no lock-in." />
+  <meta property="og:title" content="Syllepsis — notes with nobody in the middle" />
+  <meta property="og:description" content="Local-first Markdown notes for long projects. Files on your disk, sync through your own cloud, search and language models on your hardware. MIT licensed." />
   <meta property="og:url" content="https://syllepsis.org/" />
   <meta property="og:image" content="https://syllepsis.org/assets/og-image.png" />
   <meta property="og:image:width" content="1200" />
   <meta property="og:image:height" content="630" />
 
-  <!-- Twitter -->
   <meta name="twitter:card" content="summary_large_image" />
-  <meta name="twitter:title" content="Syllepsis — Your notes. Your files. Your cloud." />
-  <meta name="twitter:description" content="Free, open-source, local-first notes. Plain Markdown on disk, synced through your own cloud. On-device AI, no subscription, no lock-in." />
+  <meta name="twitter:title" content="Syllepsis — notes with nobody in the middle" />
+  <meta name="twitter:description" content="Local-first Markdown notes for long projects. Files on your disk, sync through your own cloud, search and language models on your hardware. MIT licensed." />
   <meta name="twitter:image" content="https://syllepsis.org/assets/og-image.png" />
 
   <link rel="icon" href="/assets/icon-512.png" type="image/png" sizes="512x512" />
   <link rel="apple-touch-icon" href="/assets/icon-512.png" />
+  <link rel="preload" href="/assets/fonts/lora-latin-500-normal.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="preload" href="/assets/fonts/inter-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="stylesheet" href="/styles.css" />
+  <link rel="stylesheet" href="/landing.css" />
 
-  <!-- JSON-LD: SoftwareApplication -->
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
@@ -36,16 +36,11 @@
     "name": "Syllepsis",
     "applicationCategory": "ProductivityApplication",
     "operatingSystem": "macOS, Windows, Linux, Android",
-    "description": "Free, open-source, local-first notes app. Plain Markdown on disk, synced through your own cloud account, with on-device AI search.",
+    "description": "Free, MIT-licensed, local-first notes app. Plain Markdown on disk, synced through your own cloud account, with on-device hybrid search and language models.",
     "url": "https://syllepsis.org/",
     "downloadUrl": "https://github.com/winedarksea/syllepsis-app/releases",
-    "softwareVersion": "",
     "license": "https://opensource.org/licenses/MIT",
-    "offers": {
-      "@type": "Offer",
-      "price": "0",
-      "priceCurrency": "USD"
-    },
+    "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
     "sameAs": ["https://github.com/winedarksea/syllepsis-app"]
   }
   </script>
@@ -53,204 +48,447 @@
 <body>
   <header class="site-header">
     <a class="brand" href="/">
-      <img src="/assets/icon-512.png" alt="" width="28" height="28" />
+      <img src="/assets/icon-512.png" alt="" width="30" height="30" />
       <span>Syllepsis</span>
     </a>
     <nav class="site-nav" aria-label="Primary">
       <a href="#features">Features</a>
+      <a href="#data">Your data</a>
       <a href="#downloads">Download</a>
-      <a href="#open-source">Open source</a>
+      <a href="#faq">FAQ</a>
       <a href="https://github.com/winedarksea/syllepsis-app" rel="noopener">GitHub</a>
     </nav>
   </header>
 
   <main>
-    <!-- 1. Hero -->
+    <!-- 1. Hero. The one place the free / open / no-vendor pitch is made in full. -->
     <section class="hero">
-      <div class="hero-copy">
-        <h1>Your notes. Your files. Your cloud.</h1>
-        <p class="lede">
-          Syllepsis is a free, open-source, local-first notes app. Your notes live as
-          plain Markdown on your disk and sync through <em>your own</em> Google Drive —
-          no vendor account, no subscription, no proprietary add-ons.
-        </p>
-        <div class="cta-row">
-          <a class="btn btn-primary" id="download-cta" href="#downloads">Download for your OS</a>
-          <a class="btn btn-secondary" href="https://github.com/winedarksea/syllepsis-app" rel="noopener">View on GitHub</a>
+      <div class="wrap hero-grid">
+        <div class="hero-copy">
+          <p class="eyebrow">Local-first notes for long projects</p>
+          <h1>Notes with nobody in the middle.</h1>
+          <p class="lede">
+            Syllepsis is a free, MIT-licensed app for building <em>books</em>: large bodies of
+            notes that start as loose captures and get sorted into a manuscript. Every note is a
+            Markdown file in a folder you own. Sync goes from your device straight to your own
+            Google Drive or Dropbox, and search and language models run on your hardware. There
+            is no Syllepsis account and no Syllepsis server.
+          </p>
+          <div class="cta-row">
+            <a class="btn btn-primary" id="download-cta" href="#downloads">Download for your OS</a>
+            <a class="btn btn-secondary" href="https://github.com/winedarksea/syllepsis-app" rel="noopener">Source on GitHub</a>
+          </div>
+          <p class="cta-sub" id="download-cta-sub">macOS · Windows · Linux · Android</p>
         </div>
-        <p class="cta-sub" id="download-cta-sub">Free &amp; open source (MIT) · macOS · Windows · Linux · Android</p>
+
+        <figure class="artifact" aria-label="A Syllepsis book folder and one note file as stored on disk">
+          <div class="artifact-bar"><span>~/Books/house-design</span><span>plain files</span></div>
+          <div class="artifact-panes">
+<pre class="artifact-tree"><b>house-design/</b>
+├─ _book.md
+├─ _config.yaml
+├─ <b>_categories/</b>
+├─ <b>_crdt/</b>       <i>history</i>
+├─ <b>_embeddings/</b> <i>vectors</i>
+├─ <b>_worlds/</b>
+├─ <b>_derived/</b>    <i>cache</i>
+├─ <b>assets/</b>
+├─ <mark>note-vapor-barrier-….md</mark>
+├─ note-flashing-….md
+├─ table-windows-….md
+└─ table-windows-….csv</pre>
+<pre class="artifact-file"><i>---</i>
+id: note-vapor-barrier-01m9m470as365mefjh78nmhg02
+type: note
+markdown_version: syllepsis_001
+title: Vapor barrier
+summary: Warm side in a cold climate.
+categories:
+- envelope
+- framing
+prior:
+  target:
+    category: envelope
+  kind: new_paragraph
+metadata:
+  classification:
+    kind: rule_or_requirement
+    <i>⋯ 6 more fields</i>
+  dates:
+    created: 2026-11-02T18:04:11.482913Z
+    updated: 2026-12-09T07:41:55.030127Z
+<i>---</i>
+<b>Put the vapor retarder on the warm-in-winter side of the wall</b> <mark>#envelope</mark><b>. Class I and II retarders follow</b> <mark>@irc-r702-7</mark><b>.</b> <mark>%%recheck next code cycle%%</mark>
+
+<b>The north kitchen wall is the exception:</b> <mark>loc:house/0.42,0.31</mark>
+
+<b>Winter humidity target:</b> <mark>||30 to 40 percent||</mark></pre>
+          </div>
+          <figcaption>A book on disk: the folder, and one note in the format the app writes (abridged).</figcaption>
+        </figure>
       </div>
-      <div class="hero-shot">
-        <img src="/assets/screenshots/app.png" alt="Syllepsis editing a Markdown note next to a spatial world view"
-             width="1280" height="800" loading="eager" decoding="async" />
+    </section>
+
+    <!-- 2. Features: the parts list. -->
+    <section id="features" class="band">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="eyebrow">Features</p>
+          <h2>The parts list</h2>
+          <p class="section-intro">What the app does, and the names of the components that do it.</p>
+        </div>
+
+        <div class="feature-grid">
+          <article class="feature-group">
+            <p class="feature-index"><b>01</b> Storage</p>
+            <h3>A book is a folder of Markdown</h3>
+            <p>The files are the source of truth. The only database is a cache you can delete.</p>
+            <dl class="spec">
+              <div><dt>files</dt><dd>One note per file, named <code>{type}-{slug}-{ulid}.md</code>: YAML frontmatter, then a CommonMark body. Identity is the ULID in the frontmatter, so renaming or moving a file breaks nothing.</dd></div>
+              <div><dt>dialect</dt><dd>Five inline tokens on top of CommonMark and GFM tables: <code>#category</code>, <code>@reference</code>, <code>loc:</code> coordinates, <code>%%comments%%</code> and <code>||cloze||</code> spans. Parsed with pulldown-cmark.</dd></div>
+              <div><dt>objects</dt><dd>Notes, tables (a CSV beside its frontmatter file), pictures (PNG, JPEG, GIF, WebP) and SVG drawings edited in an embedded Excalidraw.</dd></div>
+              <div><dt>writes</dt><dd>Atomic: temp file, fsync, rename. A file watcher picks up edits made in other editors and re-indexes them.</dd></div>
+              <div><dt>cache</dt><dd>The search index is <code>_derived/search.sqlite</code>. It is never synced and is rebuilt from the files.</dd></div>
+            </dl>
+          </article>
+
+          <article class="feature-group">
+            <p class="feature-index"><b>02</b> Structure</p>
+            <h3>From loose captures to a manuscript</h3>
+            <p>Capture first, then sort in steps: categories, then a tree, then one readable document.</p>
+            <dl class="spec">
+              <div><dt>notebox</dt><dd>An inbox for unsorted notes, with badges for notes that are orphaned, long untouched or often reopened.</dd></div>
+              <div><dt>prior edges</dt><dd>Each note records which note or category it follows and how it joins: new paragraph, same paragraph, indented, bullet or numbered item. The edges form a tree, and book view flattens that tree into one continuous document.</dd></div>
+              <div><dt>classes</dt><dd>Sixteen note classifications, including factual claim, hypothesis, principle, procedure, quote and to-do, each usable as a search filter.</dd></div>
+              <div><dt>tasks</dt><dd>To-dos carry a status marker, a due date and a priority, and appear on a Kanban board alongside the notes they came from.</dd></div>
+              <div><dt>editor</dt><dd>Lexical rich text with Markdown shortcuts, a rendered read mode and a raw source mode.</dd></div>
+            </dl>
+          </article>
+
+          <article class="feature-group">
+            <p class="feature-index"><b>03</b> Sync</p>
+            <h3>Device to your storage, with no relay</h3>
+            <p>The app calls your storage provider's API itself and reconciles changes on the device.</p>
+            <dl class="spec">
+              <div><dt>providers</dt><dd>Google Drive and Dropbox through Apache OpenDAL. Or sync a book to any folder that another client already mirrors, such as iCloud Drive.</dd></div>
+              <div><dt>auth</dt><dd>OAuth 2 authorization code with PKCE (S256) and a loopback redirect on desktop; Google's native account authorization on Android. Drive access is limited to the <code>drive.file</code> scope.</dd></div>
+              <div><dt>merge</dt><dd>Each note body has a <strong>Loro</strong> text CRDT in a <code>_crdt/</code> sidecar. Folder sync carries the sidecars with the book, so edits made to different parts of one note on two offline devices merge. Drive and Dropbox hold only the readable files, so there a note edited on two devices before syncing keeps both versions.</dd></div>
+              <div><dt>conflicts</dt><dd>Nothing is overwritten silently. When two versions cannot be merged, one stays in place and the other is saved beside it as a <code>.conflict-…</code> copy. A sync pass that would delete many notes stops and asks first.</dd></div>
+              <div><dt>git</dt><dd>A book is also a valid git working tree. The app reports status, pulls, and maintains a managed <code>.gitignore</code> block that keeps private notes out of a public repository.</dd></div>
+            </dl>
+          </article>
+
+          <article class="feature-group">
+            <p class="feature-index"><b>04</b> Search</p>
+            <h3>Three retrievers, one ranking</h3>
+            <p>A query runs as an exact match, a keyword search and a meaning search, and the three result lists are merged.</p>
+            <dl class="spec">
+              <div><dt>lexical</dt><dd>SQLite FTS5 with BM25 ranking over title, summary and body, plus a case-insensitive exact-substring pass.</dd></div>
+              <div><dt>semantic</dt><dd>Cosine similarity over <strong>EmbeddingGemma 2</strong> vectors: int8 ONNX, 768 dimensions truncated to 256 (Matryoshka). Runs on desktop and on arm64 Android.</dd></div>
+              <div><dt>fusion</dt><dd>Reciprocal Rank Fusion with k = 60. Filter by category, object type, classification, date, length or star.</dd></div>
+              <div><dt>images</dt><dd>Pictures and drawings go through the same model's vision encoder into the same vector space, so a text query finds them.</dd></div>
+              <div><dt>discovery</dt><dd>A related-notes strip on every note, duplicate review at cosine ≥ 0.92, and a graph view that projects notes with UMAP and groups them by k-means, Louvain communities or HDBSCAN density.</dd></div>
+              <div><dt>sidecars</dt><dd>Vectors are stored as <code>_embeddings/{ulid}.svec</code> and synced with the book, so a phone can search with vectors a desktop computed.</dd></div>
+            </dl>
+          </article>
+
+          <article class="feature-group">
+            <p class="feature-index"><b>05</b> Language models</p>
+            <h3>Local weights, or your own key</h3>
+            <p>Every model feature is optional. Cloud models are used only if you configure one, and each task can be routed to a different model.</p>
+            <dl class="spec">
+              <div><dt>runtime</dt><dd>ONNX Runtime through the <code>ort</code> crate, with CoreML on macOS and CPU kernels on Windows, Linux and Android.</dd></div>
+              <div><dt>local</dt><dd><strong>Gemma 4 E2B</strong>, a quantization-aware-trained export with 2-bit decoder weights and fp16 activations. <span class="tag">desktop</span></dd></div>
+              <div><dt>cloud</dt><dd>The Anthropic Messages API, or any OpenAI-compatible <code>/chat/completions</code> endpoint, which includes Ollama, llama.cpp and LM Studio on your own machine. Keys are held in the OS keychain.</dd></div>
+              <div><dt>tasks</dt><dd>Summarize, expand from a summary, rewrite against a style card, fix grammar, fact-check, argue the opposite, suggest categories, split an import into notes, merge duplicates. Prompts are editable.</dd></div>
+              <div><dt>proposals</dt><dd>Each result is stored as a proposal that you accept or reject, so model output does not overwrite a note. Auto-accept exists and is off by default.</dd></div>
+              <div><dt>integrity</dt><dd>Model files are pinned to a Hugging Face revision, each with a sha256 and byte size. A mismatch is refused.</dd></div>
+            </dl>
+          </article>
+
+          <article class="feature-group">
+            <p class="feature-index"><b>06</b> Spatial worlds</p>
+            <h3>Notes with coordinates</h3>
+            <p>Pin notes and categories to a place on Earth or to a point on any image.</p>
+            <dl class="spec">
+              <div><dt>grammar</dt><dd><code>loc:64.14,-21.94</code> is latitude and longitude. <code>loc:firstfloor/0.42,0.31</code> is a normalized x,y on an image world. <code>loc:@kitchen</code> is a named place.</dd></div>
+              <div><dt>lookup</dt><dd>Named places resolve through a CSV table in the book when the map is drawn, so correcting one row moves every note that names the place.</dd></div>
+              <div><dt>earth</dt><dd>An offline map in the Equal Earth projection, drawn from bundled country outlines. There is no tile server, so opening the map makes no network request.</dd></div>
+              <div><dt>images</dt><dd>Any picture or drawing can back a world: a floor plan, a site survey, a fictional map, a memory palace. Notes appear on it as pins, and categories can mark out regions.</dd></div>
+            </dl>
+          </article>
+
+          <article class="feature-group">
+            <p class="feature-index"><b>07</b> Lock and lifecycle</p>
+            <h3>Encryption for the notes that need it</h3>
+            <p>A per-book PIN encrypts chosen notes on disk, so they are also ciphertext in your cloud.</p>
+            <dl class="spec">
+              <div><dt>kdf</dt><dd>Argon2id with 19 MiB of memory, 2 passes and a 16-byte salt, producing a 256-bit key.</dd></div>
+              <div><dt>cipher</dt><dd>XChaCha20-Poly1305 per field with a random 24-byte nonce. The note's ULID and the field name are bound in as associated data.</dd></div>
+              <div><dt>scope</dt><dd>Body and summary are encrypted. Title, categories and the rest of the frontmatter stay readable so the book still sorts and syncs. Strength depends on the PIN you choose.</dd></div>
+              <div><dt>secrets</dt><dd>OAuth tokens and API keys go to the macOS Keychain, Windows Credential Manager or the Linux Secret Service. On Android they go to an AES-256-GCM vault keyed from the Android Keystore.</dd></div>
+              <div><dt>lifecycle</dt><dd>Private, archived and locked states per note or category. Unlocking a locked note for rewriting waits 24 hours by default, and deletion is a 30-day mark before anything is erased.</dd></div>
+            </dl>
+          </article>
+
+          <article class="feature-group">
+            <p class="feature-index"><b>08</b> Extension points</p>
+            <h3>Open at the seams</h3>
+            <p>Ways to get data in, get data out, and change how the app behaves.</p>
+            <dl class="spec">
+              <div><dt>plugins</dt><dd>WebAssembly modules under Extism (wasmtime), built for <code>wasm32-wasip1</code>. Two hooks: <code>import_source</code> and <code>code_block_renderer</code>. Host functions are granted per declared capability, calls time out, and memory is capped at 256 MiB. PDF import and syntax highlighting ship as plugins. <span class="tag">desktop</span></dd></div>
+              <div><dt>local api</dt><dd>An optional HTTP server on <code>127.0.0.1</code> behind a bearer token: REST search and note routes, an OpenAPI document, and an MCP endpoint so a local agent can query a book. Off by default.</dd></div>
+              <div><dt>packs</dt><dd>A set of notes exports as one versioned <code>.synpack.json</code> file. When you import a newer version, each note you have edited locally can be overwritten, skipped or three-way-merged.</dd></div>
+              <div><dt>publish</dt><dd>Static HTML with no JavaScript: one page, one per chapter or one per note, plus an Atom feed and a sitemap once a site URL is set. Private and locked notes are left out.</dd></div>
+              <div><dt>themes</dt><dd>Two built-in theme families, each light and dark, and custom themes as JSON colour tokens.</dd></div>
+            </dl>
+          </article>
+        </div>
       </div>
     </section>
 
-    <section id="features" class="features">
-      <!-- 2. Why local-first -->
-      <article class="feature">
-        <h2>Local-first, by design</h2>
-        <p>
-          Every note is plain Markdown in a folder you control. Open them in any editor,
-          back them up any way you like, keep them forever. Cloud sync runs through
-          <strong>your own accounts</strong> with CRDT conflict handling, so edits from
-          multiple devices merge cleanly. Private by default — your notes are not uploaded
-          unless you connect a sync provider or turn on cloud AI.
+    <!-- 3. Data and privacy. Google's OAuth brand verification and Play's Data Safety review
+         both look for this on the homepage: what data is used, why, and where it goes. -->
+    <section id="data">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="eyebrow">Your data</p>
+          <h2>What leaves your device</h2>
+          <p class="section-intro">Your notes leave the device only if you turn on sync or cloud AI. These are all the connections the app makes.</p>
+        </div>
+
+        <table class="flow-table">
+          <thead><tr><th scope="col">When</th><th scope="col">What is sent</th><th scope="col">Where it goes</th></tr></thead>
+          <tbody>
+            <tr>
+              <td>You connect Google Drive or Dropbox</td>
+              <td data-label="Sent">The files of the book you chose to sync</td>
+              <td data-label="To">Your own Drive or Dropbox account, over HTTPS</td>
+            </tr>
+            <tr>
+              <td>You add a cloud AI key and run a task on a note</td>
+              <td data-label="Sent">The text the task works on (that note, or the notes being merged), the prompt, and for category suggestions your category names</td>
+              <td data-label="To">The provider you configured: Anthropic, or the server address you entered</td>
+            </tr>
+            <tr>
+              <td>You pull a book that you keep in git</td>
+              <td data-label="Sent">Whatever your git client sends for a pull</td>
+              <td data-label="To">The git remote you configured</td>
+            </tr>
+            <tr>
+              <td>The desktop app checks for an update</td>
+              <td data-label="Sent">A request for the release manifest</td>
+              <td data-label="To">GitHub Releases</td>
+            </tr>
+            <tr>
+              <td>An on-device model is downloaded. On Android the search model downloads by itself on Wi-Fi while charging, unless you switch that off</td>
+              <td data-label="Sent">A request for the model files</td>
+              <td data-label="To">Hugging Face</td>
+            </tr>
+          </tbody>
+        </table>
+        <p class="flow-note">
+          The developer receives none of it. Syllepsis has no accounts, no telemetry and no
+          analytics, and the developer runs no server that the app contacts. Update checks and
+          model downloads reveal your IP address to GitHub or Hugging Face, as any download does;
+          they never include your notes.
         </p>
-      </article>
 
-      <!-- 3. On-device AI -->
-      <article class="feature">
-        <h2>On-device AI that stays on your machine</h2>
-        <p>
-          Semantic search and an optional local language model run entirely on-device.
-          Ask questions of your notes and find things by meaning, not just keywords —
-          the local models send nothing anywhere. Cloud AI is off unless you add your own
-          API key and choose it.
-        </p>
-      </article>
+        <div class="data-columns">
+          <div id="google-drive">
+            <h3>How Syllepsis uses Google Drive</h3>
+            <p>
+              Google Drive sync is optional. If you connect Drive, Syllepsis copies your notes
+              into your own Drive so your devices can stay in sync. That is the only purpose
+              Google data is used for.
+            </p>
+            <ul class="plain-list">
+              <li>
+                <strong>Only files it created.</strong> Syllepsis asks for the
+                <code>drive.file</code> permission only. It cannot see or change any other file
+                in your Drive.
+              </li>
+              <li>
+                <strong>Straight from your device to your Drive.</strong> The developer runs no
+                servers and receives no copy of your notes or your Google data.
+              </li>
+              <li>
+                <strong>Not used for anything else.</strong> Your Google data is not used for
+                advertising, is not sold, is not used to train AI models, and is not read by
+                people. Use of data from Google APIs follows the
+                <a href="https://developers.google.com/terms/api-services-user-data-policy" rel="noopener">Google API Services User Data Policy</a>,
+                including the Limited Use requirements.
+              </li>
+              <li>
+                <strong>You can disconnect at any time.</strong> Disconnecting in Syllepsis
+                deletes the stored sign-in and revokes access. You can also remove access at
+                <a href="https://myaccount.google.com/permissions" rel="noopener">myaccount.google.com/permissions</a>.
+              </li>
+            </ul>
+          </div>
 
-      <!-- 4. Power features -->
-      <article class="feature">
-        <h2>Power features, no lock-in</h2>
-        <ul class="feature-list">
-          <li><strong>WASM plugins</strong> — extend the app with sandboxed WebAssembly modules.</li>
-          <li><strong>Publish as a static site</strong> — turn a set of notes into a shareable website.</li>
-          <li><strong>PDF import</strong> — bring documents in as editable notes.</li>
-          <li><strong>Syntax highlighting</strong> — code blocks rendered by a plugin, not a service.</li>
-        </ul>
-      </article>
-    </section>
-
-    <!-- 5. Downloads -->
-    <section id="downloads" class="downloads">
-      <h2>Download Syllepsis</h2>
-      <p class="downloads-meta" id="downloads-meta">Latest release · free &amp; open source</p>
-      <div class="download-grid" id="download-grid">
-        <!-- Populated/enhanced by download.js; these anchors are the no-JS fallback. -->
-        <div class="download-card">
-          <h3>macOS</h3>
-          <ul>
-            <li><a data-asset="macos_arm64" href="https://github.com/winedarksea/syllepsis-app/releases">Apple Silicon (.dmg)</a></li>
-            <li><a data-asset="macos_x64" href="https://github.com/winedarksea/syllepsis-app/releases">Intel (.dmg)</a></li>
-          </ul>
-        </div>
-        <div class="download-card">
-          <h3>Windows</h3>
-          <ul>
-            <li><a data-asset="windows_exe" href="https://github.com/winedarksea/syllepsis-app/releases">Installer (.exe)</a></li>
-            <li><a data-asset="windows_msi" href="https://github.com/winedarksea/syllepsis-app/releases">Package (.msi)</a></li>
-          </ul>
-        </div>
-        <div class="download-card">
-          <h3>Linux</h3>
-          <ul>
-            <li><a data-asset="linux_appimage" href="https://github.com/winedarksea/syllepsis-app/releases">AppImage</a></li>
-            <li><a data-asset="linux_deb" href="https://github.com/winedarksea/syllepsis-app/releases">Debian (.deb)</a></li>
-            <li><a data-asset="linux_rpm" href="https://github.com/winedarksea/syllepsis-app/releases">Fedora (.rpm)</a></li>
-          </ul>
-        </div>
-        <div class="download-card">
-          <h3>Android</h3>
-          <ul>
-            <li><a data-asset="android_apk" href="https://github.com/winedarksea/syllepsis-app/releases">APK</a></li>
-            <li><span class="muted">Play Store — coming soon</span></li>
-          </ul>
+          <div id="data-deletion">
+            <h3>Keeping and deleting your data</h3>
+            <ul class="plain-list">
+              <li>
+                <strong>On your device.</strong> On desktop a book is an ordinary folder and
+                stays until you delete it. On Android, uninstalling the app removes its data.
+              </li>
+              <li>
+                <strong>In your cloud.</strong> Synced files stay in your own Google Drive or
+                Dropbox until you delete them there. The developer holds no copy, so there is
+                nothing to request from us.
+              </li>
+              <li>
+                <strong>Credentials.</strong> Sign-in tokens and API keys are stored in the
+                operating system's keychain, or in an Android Keystore-backed vault. Disconnecting
+                a provider deletes them.
+              </li>
+              <li>
+                <strong>Android backups.</strong> Android's device backup and device-to-device
+                transfer are turned off for Syllepsis, so its data is not copied into Google's
+                backup.
+              </li>
+            </ul>
+            <p>
+              The <a href="/privacy">privacy policy</a> has the full details, and the
+              <a href="/terms">terms of use</a> are short. Questions go to
+              <a href="mailto:colin@syllepsis.org">colin@syllepsis.org</a>.
+            </p>
+          </div>
         </div>
       </div>
-      <p class="all-releases">
-        <a id="all-releases-link" href="https://github.com/winedarksea/syllepsis-app/releases" rel="noopener">All releases &amp; checksums →</a>
-      </p>
     </section>
 
-    <!-- 6. Open source -->
-    <section id="open-source" class="open-source">
-      <h2>Open source, no telemetry</h2>
-      <p>
-        Syllepsis is released under the <strong>MIT license</strong>. There are no trackers
-        and no analytics. The desktop app checks GitHub for updates and downloads AI model
-        files from Hugging Face; sync and cloud AI happen only when you turn them on. Read
-        the <a href="/privacy">privacy policy</a>, read the code, file an issue, or send a
-        patch on <a href="https://github.com/winedarksea/syllepsis-app" rel="noopener">GitHub</a>.
-      </p>
+    <!-- 4. Downloads -->
+    <section id="downloads" class="band">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="eyebrow">Download</p>
+          <h2>Get Syllepsis</h2>
+          <p class="downloads-meta" id="downloads-meta">Latest release</p>
+        </div>
+        <div class="download-grid" id="download-grid">
+          <!-- Enhanced by download.js; these anchors are the no-JS fallback. Keys match
+               scripts/website-downloads.mjs and the release.yml build matrix. -->
+          <div class="download-card">
+            <h3>macOS</h3>
+            <p class="download-req">Apple Silicon</p>
+            <ul>
+              <li><a data-asset="macos_arm64" href="https://github.com/winedarksea/syllepsis-app/releases">Disk image (.dmg)</a></li>
+            </ul>
+          </div>
+          <div class="download-card">
+            <h3>Windows</h3>
+            <p class="download-req">x64</p>
+            <ul>
+              <li><a data-asset="windows_exe" href="https://github.com/winedarksea/syllepsis-app/releases">Installer (.exe)</a></li>
+            </ul>
+          </div>
+          <div class="download-card">
+            <h3>Linux</h3>
+            <p class="download-req">x86_64 · glibc 2.38+</p>
+            <ul>
+              <li><a data-asset="linux_appimage" href="https://github.com/winedarksea/syllepsis-app/releases">AppImage</a></li>
+              <li><a data-asset="linux_deb" href="https://github.com/winedarksea/syllepsis-app/releases">Debian (.deb)</a></li>
+              <li><a data-asset="linux_rpm" href="https://github.com/winedarksea/syllepsis-app/releases">Fedora (.rpm)</a></li>
+            </ul>
+          </div>
+          <div class="download-card">
+            <h3>Android</h3>
+            <p class="download-req">Android 12+</p>
+            <ul>
+              <li><a data-asset="android_apk" href="https://github.com/winedarksea/syllepsis-app/releases">APK</a></li>
+              <li><span class="muted">Play Store: coming soon</span></li>
+            </ul>
+          </div>
+        </div>
+        <p><a id="all-releases-link" href="https://github.com/winedarksea/syllepsis-app/releases" rel="noopener">All releases and checksums</a></p>
+      </div>
     </section>
 
-    <!-- 7. Google data use: brand verification reviewers look for this on the homepage. -->
-    <section id="google-drive" class="data-use">
-      <h2>How Syllepsis uses Google Drive</h2>
-      <p>
-        Google Drive sync is optional. If you connect Drive, Syllepsis copies your notes into
-        your own Drive so your devices can stay in sync.
-      </p>
-      <ul class="data-use-list">
-        <li>
-          <strong>Only files it created.</strong> Syllepsis asks for the <code>drive.file</code>
-          permission only. It cannot see or change any other file in your Drive.
-        </li>
-        <li>
-          <strong>Straight from your device to your Drive.</strong> The developer runs no servers
-          and receives no copy of your notes or your Google data.
-        </li>
-        <li>
-          <strong>Not used for anything else.</strong> Your Google data is not used for
-          advertising, is not sold, is not used to train AI models, and is not read by people.
-          Use of data from Google APIs follows the
-          <a href="https://developers.google.com/terms/api-services-user-data-policy" rel="noopener">Google API Services User Data Policy</a>,
-          including the Limited Use requirements.
-        </li>
-        <li>
-          <strong>You can disconnect at any time.</strong> Disconnecting in Syllepsis deletes the
-          stored sign-in and revokes access. You can also remove access at
-          <a href="https://myaccount.google.com/permissions" rel="noopener">myaccount.google.com/permissions</a>.
-        </li>
-      </ul>
-      <p>Full details are in the <a href="/privacy">privacy policy</a>.</p>
+    <!-- 5. Source -->
+    <section id="open-source">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="eyebrow">Source</p>
+          <h2>Read it, build it, change it</h2>
+        </div>
+        <div class="source-grid">
+          <div>
+            <p>
+              The whole app is in one repository under the MIT license: the Rust core, the
+              desktop and Android shells, the bundled plugins and this website. Everything on
+              this page can be checked against the code.
+            </p>
+            <p>Bug reports and patches go through <a href="https://github.com/winedarksea/syllepsis-app" rel="noopener">GitHub</a>.</p>
+          </div>
+          <dl class="stack">
+            <div><dt>core</dt><dd>Rust. One platform-agnostic crate holds storage, sync, search and the model runtime.</dd></div>
+            <div><dt>shell</dt><dd>Tauri 2 on macOS, Windows, Linux and Android.</dd></div>
+            <div><dt>interface</dt><dd>React 19 and TypeScript, with the Lexical editor.</dd></div>
+            <div><dt>updates</dt><dd>Desktop builds update from GitHub Releases and verify a minisign signature.</dd></div>
+            <div><dt>this site</dt><dd>Static files. No cookies, no analytics, no third-party scripts.</dd></div>
+          </dl>
+        </div>
+      </div>
     </section>
 
-    <!-- 8. FAQ -->
-    <section id="faq" class="faq">
-      <h2>FAQ</h2>
-
-      <details>
-        <summary>Is it really free?</summary>
-        <p>Yes — free and open source under the MIT license, with no paid tiers or add-ons.</p>
-      </details>
-
-      <details>
-        <summary>Where are my notes stored?</summary>
-        <p>As plain Markdown files in a folder on your device. Optional sync copies them to
-          your own cloud account (e.g. Google Drive); Syllepsis never stores your notes on
-          our servers because we don't run any.</p>
-      </details>
-
-      <details>
-        <summary>macOS says the app is from an “unidentified developer.”</summary>
-        <p>Early releases are not yet code-signed. Right-click (or Control-click) the app and
-          choose <strong>Open</strong>, then confirm — macOS will remember your choice.
-          Signed builds are on the roadmap.</p>
-      </details>
-
-      <details>
-        <summary>Does the AI send my notes anywhere?</summary>
-        <p>The on-device AI does not: semantic search and the optional local model run entirely
-          on your device and send nothing. Cloud AI is opt-in. If you add your own API key
-          (Anthropic, or an OpenAI-compatible server you choose) and ask the AI to work on a
-          note, the text you asked about is sent to that provider. Nothing is sent to us. See the
-          <a href="/privacy">privacy policy</a> for the full list.</p>
-      </details>
-
-      <details>
-        <summary>Can I sync between devices?</summary>
-        <p>Yes. Connect the same cloud account on each device; edits merge automatically via
-          CRDTs, even offline.</p>
-      </details>
+    <!-- 6. FAQ -->
+    <section id="faq" class="band">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="eyebrow">FAQ</p>
+          <h2>Questions</h2>
+        </div>
+        <div class="faq-list">
+          <details>
+            <summary>Where are my notes stored?</summary>
+            <p>As Markdown files in a folder on your device. Optional sync copies them to your
+              own cloud account. Syllepsis never stores your notes on our servers, because we
+              don't run any.</p>
+          </details>
+          <details>
+            <summary>Can I read my notes without Syllepsis?</summary>
+            <p>Yes. Each note is a <code>.md</code> file with a YAML header, readable in any
+              text editor and by any tool that reads Markdown. If the app disappeared tomorrow,
+              the folder would still be your notes.</p>
+          </details>
+          <details>
+            <summary>Can I sync between devices?</summary>
+            <p>Yes. Connect the same cloud account on each device and notes sync both ways.
+              If the same note was changed on two devices before they synced, both versions are
+              kept: one stays in place and the other is saved beside it as a conflict copy.</p>
+          </details>
+          <details>
+            <summary>Does the AI send my notes anywhere?</summary>
+            <p>The on-device models do not: semantic search and the local language model run
+              on your device and send nothing. Cloud AI is opt-in. If you add your own API key
+              (Anthropic, or an OpenAI-compatible server you choose) and ask the AI to work on
+              a note, the text you asked about is sent to that provider. Nothing is sent to us.
+              See the <a href="/privacy">privacy policy</a> for the full list.</p>
+          </details>
+          <details>
+            <summary>What isn't there yet?</summary>
+            <p>There is no iOS build. The local language model and plugins are desktop-only;
+              phones run the embedding model for search and can use a cloud model you configure.
+              macOS builds are Apple Silicon only. The Play Store listing is not live yet, so
+              Android installs from the APK.</p>
+          </details>
+          <details>
+            <summary>macOS says the app is from an “unidentified developer.”</summary>
+            <p>Early releases are not yet code-signed. Right-click (or Control-click) the app
+              and choose <strong>Open</strong>, then confirm. macOS will remember your choice.
+              Signed builds are on the roadmap.</p>
+          </details>
+        </div>
+      </div>
     </section>
   </main>
 
-  <!-- 9. Footer -->
   <footer class="site-footer">
     <p>
-      <strong>Syllepsis</strong> — local-first notes.
+      <strong>Syllepsis</strong> ·
       <a href="https://github.com/winedarksea/syllepsis-app" rel="noopener">GitHub</a> ·
       MIT licensed ·
       <a href="/privacy">Privacy</a> ·

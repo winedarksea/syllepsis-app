@@ -20,13 +20,14 @@
 <body>
   <header class="site-header">
     <a class="brand" href="/">
-      <img src="/assets/icon-512.png" alt="" width="28" height="28" />
+      <img src="/assets/icon-512.png" alt="" width="30" height="30" />
       <span>Syllepsis</span>
     </a>
     <nav class="site-nav" aria-label="Primary">
       <a href="/#features">Features</a>
+      <a href="/#data">Your data</a>
       <a href="/#downloads">Download</a>
-      <a href="/#open-source">Open source</a>
+      <a href="/#faq">FAQ</a>
       <a href="https://github.com/winedarksea/syllepsis-app" rel="noopener">GitHub</a>
     </nav>
   </header>
@@ -34,7 +35,7 @@
   <main>
     <section class="legal">
       <h1>Privacy Policy</h1>
-      <p class="effective-date">Effective date: 2026-12-09</p>
+      <p class="effective-date">Effective date: 2026-12-11</p>
 
       <p>
         Syllepsis is a free, open-source, local-first notes app for macOS, Windows, Linux and
@@ -64,7 +65,8 @@
       </ul>
 
       <h2>What leaves your device, and only when you turn it on</h2>
-      <p>Nothing leaves your device unless you enable one of the following.</p>
+      <p>Your notes leave your device only if you turn on sync or cloud AI. These are all the
+        connections the app makes.</p>
       <ul>
         <li>
           <strong>Sync to your own cloud account.</strong> You can sync to Google Drive or Dropbox.
@@ -73,15 +75,22 @@
         </li>
         <li>
           <strong>Cloud AI, opt-in, with your own API key.</strong> If you add an Anthropic key or
-          the address of an OpenAI-compatible server, and then ask the AI to work on a note, the note
-          text you asked about is sent to that provider. Syllepsis does not send it to us. The
+          the address of an OpenAI-compatible server, and then ask the AI to work on a note, the text
+          the task works on is sent to that provider. That is the note you asked about, or the
+          notes being merged, and for category suggestions your category names. Syllepsis does not send it to us. The
           provider's own privacy policy and terms apply to what they receive.
         </li>
         <li>
-          <strong>Desktop only: update checks and model downloads.</strong> The desktop app checks
-          GitHub releases for new versions, and downloads AI model files from Hugging Face. These
-          requests reveal your IP address to GitHub or Hugging Face, as any download does. They do
-          not include your notes.
+          <strong>Update checks and model downloads.</strong> The desktop app checks GitHub
+          releases for new versions. On desktop and on Android, the app downloads the files for
+          its on-device AI models from Hugging Face. On Android the search model downloads
+          automatically while the phone is on Wi-Fi and charging, and a setting turns that off.
+          These requests reveal your IP address to GitHub or Hugging Face, as any download does.
+          They do not include your notes.
+        </li>
+        <li>
+          <strong>Git, if you use it.</strong> If you keep a book in a git repository and pull
+          from inside the app, your own git client contacts the remote you configured.
         </li>
       </ul>
       <p>
@@ -112,7 +121,8 @@
       <h2>Deleting your data</h2>
       <ul>
         <li>
-          <strong>Deleting the app or a book</strong> removes the local data on that device.
+          <strong>Local data.</strong> On desktop a book is an ordinary folder and stays until
+          you delete it. On Android, uninstalling the app removes its local data.
         </li>
         <li>
           <strong>Disconnecting a provider</strong> deletes the tokens stored on the device and
@@ -154,7 +164,7 @@
 
   <footer class="site-footer">
     <p>
-      <strong>Syllepsis</strong> — local-first notes.
+      <strong>Syllepsis</strong> ·
       <a href="https://github.com/winedarksea/syllepsis-app" rel="noopener">GitHub</a> ·
       MIT licensed ·
       <a href="/privacy">Privacy</a> ·

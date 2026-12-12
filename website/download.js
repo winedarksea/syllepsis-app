@@ -51,22 +51,23 @@
   // 1 + 2: wire concrete URLs and sizes into the per-platform table.
   document.querySelectorAll("a[data-asset]").forEach((a) => {
     const asset = assets[a.dataset.asset];
+    const note = document.createElement("span");
+    note.className = "size";
     if (asset && asset.url) {
       a.href = asset.url;
-      if (asset.size) {
-        const span = document.createElement("span");
-        span.className = "size";
-        span.textContent = formatSize(asset.size);
-        a.after(span);
-      }
+      note.textContent = formatSize(asset.size);
+    } else if (data.version) {
+      // The link still leads to the releases page; say why it is not a direct download.
+      note.textContent = `not in ${data.version}`;
     }
+    if (note.textContent) a.after(note);
   });
 
   // Version / date line.
   const meta = document.getElementById("downloads-meta");
   if (meta && data.version) {
     const date = data.published_at ? new Date(data.published_at).toLocaleDateString() : "";
-    meta.textContent = `Version ${data.version}${date ? " · " + date : ""} · free & open source`;
+    meta.textContent = `Version ${data.version}${date ? " · " + date : ""}`;
   }
 
   const allLink = document.getElementById("all-releases-link");
