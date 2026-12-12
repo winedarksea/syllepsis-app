@@ -121,7 +121,10 @@
 }
 
 .list-row__heading > :not(.list-row__title) {
-  flex: none;
+  /* Shrinks only when a badge alone is wider than the row (narrow phones). */
+  flex: 0 1 auto;
+  min-inline-size: 0;
+  max-inline-size: 100%;
 }
 
 /* One line of status · categories · … · date. Items ellipsize; the date never shrinks. */
@@ -162,7 +165,8 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--sp-1) var(--sp-3);
-  padding: var(--sp-1) var(--list-gutter);
+  padding-block: var(--sp-1);
+  padding-inline: var(--list-gutter);
   background: color-mix(
     in srgb,
     var(--color-accent-subtle) var(--list-row-action-strip-tint-strength),
