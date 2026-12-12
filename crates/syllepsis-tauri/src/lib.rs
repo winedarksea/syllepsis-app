@@ -277,7 +277,6 @@ pub fn run() {
             commit_merge,
             resolve_note_link,
             split_note,
-            insert_note_after,
             add_note_category,
             placement_suggestions,
             place_note,

@@ -18,7 +18,7 @@ export const PLACED_NOTE_ID = 'n-placed';
 
 /** Commands that change the book; none may run before the writer confirms. */
 export const BOOK_WRITE_COMMANDS = [
-  'place_note', 'remove_note_from_book', 'insert_note_after', 'add_note_category', 'update_note',
+  'place_note', 'remove_note_from_book', 'add_note_category', 'update_note',
 ];
 
 type CommandHandler = (args: Record<string, unknown>) => unknown;

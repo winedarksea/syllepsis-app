@@ -3,7 +3,6 @@
 // src/generated).
 
 export type { CategorySuggestion } from '../generated/CategorySuggestion';
-export type { InsertNoteAfterResult } from '../generated/InsertNoteAfterResult';
 export type { PlacementAnchor } from '../generated/PlacementAnchor';
 export type { PlacementSuggestions } from '../generated/PlacementSuggestions';
 export type { NoteRemoval } from '../generated/NoteRemoval';

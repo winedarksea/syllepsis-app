@@ -1,4 +1,4 @@
-// `note-updated` events this window caused itself. A placement (insert_note_after) emits one for
+// `note-updated` events this window caused itself. A placement (place_note) emits one for
 // the moved note so other editors reload, but the editor that placed it already applied the new
 // `prior`; treating its own event as an outside change would pause autosave or reload over the
 // user's cursor and undo history. The caller registers the expectation before the command runs,
