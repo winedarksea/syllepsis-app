@@ -83,6 +83,12 @@ pub fn update_note_deferring_category_cleanup(
     // `remove_note_from_book`, `set_prior`, …), which also re-point successors. An editor DTO
     // still carrying the `prior` it loaded would otherwise undo a placement made meanwhile.
     note.prior = stored.prior.clone();
+    // Reopening a Done/Cancelled task from the editor drops its completion date, exactly as the
+    // board's status command does, so the completion log never lists reopened work.
+    crate::app::tasks::clear_completed_date_when_reopened(
+        stored.metadata.status,
+        &mut note.metadata,
+    );
     if stored.is_pin_locked() {
         // A locked note's summary/body can only change via the pin-lock re-encrypt path
         // (`pinlock::encrypt_for_save`), which stamps `dto.encryption` with a key_id matching

@@ -56,7 +56,7 @@ const CODE_MASK_CHAR: char = '\u{0}';
 /// [`CODE_MASK_CHAR`], keeping whitespace (notably newlines) so the regex boundaries of the
 /// surrounding prose are unchanged. Indented code blocks are left alone: casual indentation in
 /// notes is common, and treating it as code would silently drop tags users meant.
-fn mask_code_regions(text: &str) -> String {
+pub(crate) fn mask_code_regions(text: &str) -> String {
     let mut code_ranges: Vec<std::ops::Range<usize>> = Vec::new();
     for (event, range) in Parser::new_ext(text, Options::empty()).into_offset_iter() {
         match event {

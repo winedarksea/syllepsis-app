@@ -1,6 +1,7 @@
 //! Note save (stale/baseline handling), workflow status, and pack-member modification flag.
 
 use super::*;
+use chrono::NaiveDate;
 
 #[test]
 fn workflow_status_update_preserves_note_content_and_stamps_missing_dates() {
@@ -35,7 +36,8 @@ fn workflow_status_update_preserves_note_content_and_stamps_missing_dates() {
     let cleared = set_note_workflow_status(&book, &note.id, None, "2026-07-02").unwrap();
     assert_eq!(cleared.metadata.status, None);
     assert!(cleared.metadata.dates.started.is_some());
-    assert!(cleared.metadata.dates.completed.is_some());
+    // Leaving Done reopens the task, so its completion date goes (the log lists only finished work).
+    assert!(cleared.metadata.dates.completed.is_none());
 }
 
 #[test]

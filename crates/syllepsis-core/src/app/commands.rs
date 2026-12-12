@@ -5,7 +5,7 @@
 //! is unit-testable without a running app and shared across delivery targets (platform-infra.md
 //! "share as much code as possible").
 
-use chrono::{DateTime, Duration, NaiveDate, Utc};
+use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::LazyLock;
@@ -17,7 +17,7 @@ use crate::error::{CoreError, CoreResult};
 use crate::id::NoteId;
 use crate::markdown::dialect;
 use crate::model::classification::Priority;
-use crate::model::metadata::{FlexDate, LockMode};
+use crate::model::metadata::LockMode;
 use crate::model::{
     Category, ClassificationKind, Note, NoteStatus, NoteVisibility, ObjectType, PriorEdge,
 };
@@ -74,6 +74,7 @@ pub use merge_privacy::{
 };
 pub use note_listings::{
     book_order, list_note_titles, NoteTitleEntry, LIST_BODY_PREVIEW_MAX_CHARS,
+    NOTE_TITLE_ENTRY_BODY_LINE_MAX_CHARS,
 };
 use note_save::merge_inline_categories;
 #[cfg(test)]
@@ -357,32 +358,19 @@ fn starter_template_for_classification(classification: ClassificationKind) -> &'
     }
 }
 
-/// Metadata-only workflow status update for Kanban interactions. This avoids sending a stale body
-/// copy back through `update_note` when the board only needs to change status/date metadata.
+/// Metadata-only workflow status update for the task board and list. This avoids sending a stale
+/// body copy back through `update_note` when only status/date metadata changes. Date rules live
+/// in [`crate::app::tasks::status_dates`].
 pub fn set_note_workflow_status(
     book: &Book,
     id: &str,
     status: Option<NoteStatus>,
     today_date: &str,
 ) -> CoreResult<NoteDto> {
-    let today = NaiveDate::parse_from_str(today_date, "%Y-%m-%d").map_err(|error| {
-        CoreError::InvalidBook(format!("invalid workflow date '{today_date}': {error}"))
-    })?;
+    let today = crate::app::tasks::parse_client_local_date(today_date)?;
     let note_id = NoteId::parse(id)?;
     let mut note = book.store.read_note(&note_id)?;
-    note.metadata.status = status;
-    if status == Some(NoteStatus::Active) && note.metadata.dates.started.is_none() {
-        note.metadata.dates.started = Some(FlexDate {
-            date: Some(today),
-            ..Default::default()
-        });
-    }
-    if status == Some(NoteStatus::Done) && note.metadata.dates.completed.is_none() {
-        note.metadata.dates.completed = Some(FlexDate {
-            date: Some(today),
-            ..Default::default()
-        });
-    }
+    crate::app::tasks::apply_workflow_status_change(&mut note.metadata, status, today);
     note.metadata.dates.updated = Utc::now();
     book.save_note(&note)?;
     Ok(NoteDto::from_note(&note))
