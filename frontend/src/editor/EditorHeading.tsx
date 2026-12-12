@@ -6,10 +6,10 @@ import { formatRelativeTime } from '../lib/formatDate';
 import { activityLabel, BodyStats, isImageObjectType } from './EditorChrome';
 import './EditorHeading.css';
 
-/** Tables, pictures and drawings fill the editor's width, so the heading follows them rather
- *  than the prose writing column. */
-function noteTypeUsesWideBody(type: string) {
-  return type === 'table' || isImageObjectType(type);
+/** Tables, pictures and drawings fill the editor's width, so the heading follows their edge
+ *  (each kind has its own inset) rather than the prose writing column. */
+function wideBodyKind(type: string): string | undefined {
+  return type === 'table' || isImageObjectType(type) ? type : undefined;
 }
 
 interface Props {
@@ -37,16 +37,31 @@ export function EditorHeading({
   onSummaryChange, onCategoryClick, children,
 }: Props) {
   const [summaryFocused, setSummaryFocused] = useState(false);
+  const [summaryRequested, setSummaryRequested] = useState(false);
   const summaryRef = useRef<HTMLTextAreaElement>(null);
-  // Keyed by note id so a request made on one note never reveals the field on the next.
-  const [summaryRequestedForNoteId, setSummaryRequestedForNoteId] = useState<string | null>(null);
-  const summaryRequested = summaryRequestedForNoteId === note.id;
+  const summaryEditable = !summaryHidden && !readOnly;
+  const headingHidden = compact && !detailsOpen;
+  // The field can vanish without a blur (PIN relock hides it, compact Back hides the heading,
+  // another note loads), so focus/request flags are reset whenever that context changes;
+  // otherwise an empty field would reappear later, untouched.
+  const summaryContext = `${note.id}|${summaryEditable}|${headingHidden}`;
+  const [previousSummaryContext, setPreviousSummaryContext] = useState(summaryContext);
+  if (summaryContext !== previousSummaryContext) {
+    setPreviousSummaryContext(summaryContext);
+    setSummaryFocused(false);
+    setSummaryRequested(false);
+  }
   // An empty summary is tucked into Details: the heading shows it only once it has text or the
   // writer has asked for it (Add summary) and is still in the field.
-  const summaryEditable = !summaryHidden && !readOnly;
   const showSummaryField = !summaryHidden
     && (summary !== '' || (summaryEditable && (summaryFocused || summaryRequested)));
   const showAddSummary = summaryEditable && detailsOpen && !showSummaryField;
+
+  // A field hidden mid-edit keeps the height it grew to on focus; drop it with the flags above.
+  useEffect(() => {
+    const field = summaryRef.current;
+    if (field && document.activeElement !== field) field.style.height = '';
+  }, [summaryContext]);
 
   useEffect(() => {
     if (summaryRequested) summaryRef.current?.focus();
@@ -62,8 +77,8 @@ export function EditorHeading({
   return (
     <div
       className="editor-meta"
-      hidden={compact && !detailsOpen}
-      data-wide-body={noteTypeUsesWideBody(note.type) || undefined}
+      hidden={headingHidden}
+      data-wide-body={wideBodyKind(note.type)}
     >
       {!compact && <div className="editor-title-row">
         {titleField}
@@ -107,7 +122,7 @@ export function EditorHeading({
             }}
             onBlur={(event) => {
               setSummaryFocused(false);
-              setSummaryRequestedForNoteId(null);
+              setSummaryRequested(false);
               event.currentTarget.style.height = '';
             }}
             placeholder="One-line summary (optional)…"
@@ -117,7 +132,7 @@ export function EditorHeading({
           <button
             className="btn btn--ghost btn--sm editor-add-summary"
             type="button"
-            onClick={() => setSummaryRequestedForNoteId(note.id)}
+            onClick={() => setSummaryRequested(true)}
           >
             <Icon name="add" size={16} />
             Add summary

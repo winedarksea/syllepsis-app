@@ -7,6 +7,12 @@
   /* The body surface's frame (Editor.css .editor-body-wrap border); the heading gutter adds it so
      the heading text lines up with the body text inside the frame. */
   --editor-writing-frame-border-width: 1px;
+  /* Source mode's face; the heading sizes its column in it so the two measures match. */
+  --editor-source-font-family: var(--font-mono);
+  --editor-source-font-size: var(--font-size-sm);
+  /* Insets of the full-width surfaces, shared with the heading so its text lines up with them. */
+  --editor-image-object-padding: var(--sp-5);
+  --editor-drawing-chrome-padding-inline: var(--sp-4);
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -77,13 +83,14 @@
 
 .editor-content .editor-body-wrap {
   flex-direction: column;
+  border-width: var(--editor-writing-frame-border-width);
   margin: var(--sp-1) var(--editor-gutter) var(--editor-bottom-gap);
 }
 
 .editor-content .editor-read-wrap {
   margin: var(--sp-1) var(--editor-gutter) var(--editor-bottom-gap);
   padding: var(--editor-writing-padding-block) var(--editor-writing-padding-inline);
-  border: 1px solid var(--color-border);
+  border: var(--editor-writing-frame-border-width) solid var(--color-border);
   border-radius: var(--radius-md);
 }
 
@@ -121,10 +128,6 @@
   overflow: auto;
 }
 
-.editor-container--compact .table-editor-area {
-  padding-inline: var(--editor-gutter);
-}
-
 .editor-compact-tools {
   flex-shrink: 0;
 }
@@ -152,7 +155,6 @@
 
 .editor-content :is(.editor-body-wrap, .editor-body-wrap:focus-within, .editor-read-wrap) {
   border-color: transparent;
-  border-width: var(--editor-writing-frame-border-width);
   margin-inline: 0;
 }
 

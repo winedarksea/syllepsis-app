@@ -1,8 +1,10 @@
 /* The heading sits on the body's writing column: a three-track grid whose middle track is the
    prose measure and whose gutters match the body surface's inline padding plus its frame border.
    Then the title, summary and chips start and end exactly where the body text does, at every
-   width (EditorLayout.css centres the body column the same way). `ch` resolves in this element's
-   font, which is the body font, so the measure is the same length as the body's. */
+   width (EditorLayout.css centres the body column the same way).
+   `ch` resolves in the font of the element that uses it, so the grid element takes the body
+   surface's font (prose in Edit/Read, mono in Source) purely to size the track, and its
+   children get the UI font back. */
 .editor-container .editor-meta {
   --editor-heading-gutter: calc(var(--editor-writing-padding-inline) + var(--editor-writing-frame-border-width));
   display: grid;
@@ -11,19 +13,42 @@
     minmax(0, var(--prose-measure))
     minmax(var(--editor-heading-gutter), 1fr);
   padding: var(--sp-3) 0 var(--sp-2);
+  font-family: var(--font-sans);
+  font-size: var(--font-size-base);
   background: var(--color-surface);
   border-bottom: 1px solid var(--color-border);
   flex-shrink: 0;
 }
 
+.editor-container:has(.editor-raw-textarea) .editor-meta {
+  font-family: var(--editor-source-font-family);
+  font-size: var(--editor-source-font-size);
+}
+
 .editor-container .editor-meta > * {
   grid-column: 2;
   min-width: 0;
+  font-family: var(--font-sans);
+  font-size: var(--font-size-base);
 }
 
-/* Tables, pictures and drawings use the full editor width, so the heading follows that edge. */
-.editor-container .editor-meta[data-wide-body] {
-  grid-template-columns: var(--editor-gutter) minmax(0, 1fr) var(--editor-gutter);
+/* Tables, pictures and drawings use the full editor width, so the heading follows the inset of
+   each surface (shared variables from EditorLayout.css, also used by Editor.css). A table in
+   Source is plain CSV text on the writing column, so it keeps the column grid. */
+.editor-container:not(:has(.editor-raw-textarea)) .editor-meta[data-wide-body] {
+  grid-template-columns: var(--editor-heading-wide-gutter) minmax(0, 1fr) var(--editor-heading-wide-gutter);
+}
+
+.editor-container .editor-meta[data-wide-body='table'] {
+  --editor-heading-wide-gutter: var(--editor-gutter);
+}
+
+.editor-container .editor-meta[data-wide-body='picture'] {
+  --editor-heading-wide-gutter: var(--editor-image-object-padding);
+}
+
+.editor-container .editor-meta[data-wide-body='drawing'] {
+  --editor-heading-wide-gutter: var(--editor-drawing-chrome-padding-inline);
 }
 
 .editor-container .editor-meta[hidden] {

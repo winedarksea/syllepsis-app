@@ -1,7 +1,7 @@
 // The note heading (title, summary, category chips) inside the full Editor: an empty summary is
 // tucked into Details behind "Add summary", and wide-bodied notes (tables) widen the heading.
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Editor } from './Editor';
 import { useStore } from '../lib/store';
 import type { NoteDto } from '../types';
@@ -114,13 +114,79 @@ describe('Editor heading summary tuck', () => {
   });
 });
 
+describe('Editor heading summary state', () => {
+  it('shows a non-empty summary read-only in Read mode', async () => {
+    mocks.getNote.mockResolvedValue(unlockedNote({ summary: 'Read this summary' }));
+    render(<Editor noteId={unlockedNote().id} initialMode="read" />);
+
+    const summaryField = await screen.findByLabelText<HTMLTextAreaElement>('Note summary');
+    expect(summaryField.value).toBe('Read this summary');
+    expect(summaryField.readOnly).toBe(true);
+  });
+
+  // fireEvent.click does not move focus in jsdom, so these hide the field with no blur event, as a
+  // PIN relock or a mode switch can.
+  it('does not bring back an empty field that was hidden mid-edit', async () => {
+    mocks.getNote.mockResolvedValue(unlockedNote({ summary: '' }));
+    render(<Editor noteId={unlockedNote().id} initialMode="source" />);
+    await screen.findByLabelText('Note title');
+    const summaryField = openTuckedSummaryField();
+    await waitFor(() => expect(document.activeElement).toBe(summaryField));
+
+    fireEvent.click(screen.getByRole('tab', { name: /^read$/i }));
+    await waitFor(() => expect(screen.queryByLabelText('Note summary')).toBeNull());
+    fireEvent.click(screen.getByRole('tab', { name: /^source$/i }));
+    await screen.findByRole('button', { name: /Add summary/ });
+
+    expect(screen.queryByLabelText('Note summary')).toBeNull();
+    expect(screen.getByRole('button', { name: /Add summary/ })).toBeTruthy();
+  });
+});
+
+describe('Editor heading summary tuck on a phone', () => {
+  beforeEach(() => vi.stubGlobal('innerWidth', 384));
+  afterEach(() => vi.unstubAllGlobals());
+
+  function openCompactDetails() {
+    fireEvent.click(screen.getByRole('button', { name: 'More editor actions' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Details' }));
+    return within(screen.getByRole('region', { name: 'Note details' }));
+  }
+
+  it('offers Add summary inside the Details region and forgets an untouched request', async () => {
+    mocks.getNote.mockResolvedValue(unlockedNote({ summary: '' }));
+    render(<Editor noteId={unlockedNote().id} initialMode="source" />);
+    await screen.findByRole('button', { name: 'More editor actions' });
+
+    let details = openCompactDetails();
+    expect(details.queryByLabelText('Note summary')).toBeNull();
+    fireEvent.click(details.getByRole('button', { name: /Add summary/ }));
+    await waitFor(() => expect(document.activeElement).toBe(details.getByLabelText('Note summary')));
+
+    fireEvent.click(screen.getByRole('button', { name: 'More editor actions' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Hide details' }));
+    details = openCompactDetails();
+
+    expect(details.queryByLabelText('Note summary')).toBeNull();
+    expect(details.getByRole('button', { name: /Add summary/ })).toBeTruthy();
+  });
+});
+
 describe('Editor heading width', () => {
   it('marks a table note heading as wide-bodied', async () => {
     mocks.getNote.mockResolvedValue(unlockedNote({ id: 'table-a', type: 'table', title: 'Table A', body: '' }));
     render(<Editor noteId="table-a" initialMode="edit" />);
 
     const heading = headingOf(await screen.findByLabelText('Note title'));
-    expect(heading.hasAttribute('data-wide-body')).toBe(true);
+    expect(heading.getAttribute('data-wide-body')).toBe('table');
+  });
+
+  it('marks a picture note heading with its own inset kind', async () => {
+    mocks.getNote.mockResolvedValue(unlockedNote({ id: 'picture-a', type: 'picture', title: 'Picture A', body: '' }));
+    render(<Editor noteId="picture-a" initialMode="edit" />);
+
+    const heading = headingOf(await screen.findByLabelText('Note title'));
+    expect(heading.getAttribute('data-wide-body')).toBe('picture');
   });
 
   it('keeps a prose note heading on the writing column', async () => {
