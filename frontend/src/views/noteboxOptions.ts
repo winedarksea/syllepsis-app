@@ -1,11 +1,11 @@
-import type { ClassificationKind, NoteDto, TimelineDateField } from '../types';
+import type { ClassificationKind } from '../types';
 
+/** 'unsorted' keeps the data name (`sorted` field); the UI calls it "Not in book". */
 export type NoteboxScope = 'unsorted' | 'all' | 'uncategorized';
 export type NoteboxClassification = ClassificationKind | 'all';
-export type NoteboxSortDirection = 'desc' | 'asc';
 
 export const NOTEBOX_SCOPES: Record<NoteboxScope, string> = {
-  unsorted: 'Unsorted',
+  unsorted: 'Not in book',
   all: 'All notes',
   uncategorized: 'Uncategorized',
 };
@@ -30,21 +30,21 @@ export const NOTEBOX_CLASSIFICATIONS: Record<NoteboxClassification, string> = {
   narrative: 'Narrative',
 };
 
-export const NOTEBOX_SORT_FIELDS: Record<TimelineDateField, string> = {
-  created: 'Created',
-  updated: 'Updated',
-  scheduled: 'Scheduled',
-  started: 'Started',
-  due: 'Due',
-  completed: 'Completed',
+/** Filters the options dialog sets; scope and sort live in the header. */
+export interface NoteboxFilters {
+  classification: NoteboxClassification;
+  includeArchived: boolean;
+  includePrivate: boolean;
+}
+
+export const DEFAULT_NOTEBOX_FILTERS: NoteboxFilters = {
+  classification: 'all',
+  includeArchived: false,
+  includePrivate: false,
 };
 
-export const NOTEBOX_SORT_DIRECTIONS: Record<NoteboxSortDirection, string> = {
-  desc: 'Latest first',
-  asc: 'Earliest first',
-};
-
-export function noteDateValue(note: NoteDto, field: TimelineDateField): string | undefined {
-  const dates = note.metadata.dates;
-  return field === 'created' || field === 'updated' ? dates[field] : dates[field]?.date;
+export function activeNoteboxFilterCount(filters: NoteboxFilters): number {
+  return Number(filters.classification !== DEFAULT_NOTEBOX_FILTERS.classification)
+    + Number(filters.includeArchived !== DEFAULT_NOTEBOX_FILTERS.includeArchived)
+    + Number(filters.includePrivate !== DEFAULT_NOTEBOX_FILTERS.includePrivate);
 }

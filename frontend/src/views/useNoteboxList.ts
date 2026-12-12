@@ -1,0 +1,230 @@
+// The Notebox list: fetches the notes (active, plus archived/private when the filters ask), applies
+// scope and filters, sorts by the persisted per-view sort preference, windows the rendered rows and
+// holds its state across an editor visit. The ordered note ids it exposes are the list the writer
+// sees, top to bottom (all of it, not just the rendered window), for walking the list from the
+// editor.
+
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { api, LIST_BODY_PREVIEW_MAX_CHARS } from '../lib/api';
+import { currentBookChangeMarks, runDeferredRevalidation } from '../lib/bookChangeMarks';
+import { describeError, type DescribedError } from '../lib/describeError';
+import { patchSavedNotesIntoList, peekHeldListView } from '../lib/heldListViewStore';
+import { compareNotesBy } from '../lib/listSortOrder';
+import { useListSortPreference } from '../lib/listSortPreferenceStore';
+import { useStore } from '../lib/store';
+import { useHeldListView } from '../lib/useHeldListView';
+import type { NoteDto } from '../types';
+import { DEFAULT_NOTEBOX_FILTERS, type NoteboxFilters, type NoteboxScope } from './noteboxOptions';
+
+/** Rows rendered per reveal step; the sentinel below the list reveals the next step. */
+export const NOTEBOX_WINDOW_SIZE = 30;
+/** Share of the sentinel that must be visible before the next rows render. */
+const NOTEBOX_SENTINEL_VISIBLE_THRESHOLD = 0.1;
+/** The Notebox has one instance, so one held-view key. */
+const NOTEBOX_HELD_KEY = 'notebox';
+
+/** Why the list is empty, each with its own next step (see UnsortedQueue). */
+export type NoteboxEmptyReason = 'no-notes' | 'all-in-book' | 'no-uncategorized-notes' | 'filters-exclude-all';
+
+/** What the Notebox keeps while the editor is open, so Back shows it as it was left. Sort order is
+ * not held: the persisted preference is its only source. */
+interface HeldNoteboxState {
+  notes: NoteDto[];
+  scope: NoteboxScope;
+  filters: NoteboxFilters;
+  visibleCount: number;
+}
+
+function mergeNotesById(...noteLists: NoteDto[][]): NoteDto[] {
+  const notesById = new Map<string, NoteDto>();
+  noteLists.flat().forEach((note) => notesById.set(note.id, note));
+  return [...notesById.values()];
+}
+
+interface ListSetupState {
+  /** The scope, filters and sort this state belongs to. */
+  setupKey: string;
+  visibleCount: number;
+  /** Rows the writer gave a category, shown even if they have since left the scope or filter. */
+  keptVisibleNoteIds: ReadonlySet<string>;
+}
+
+const NO_KEPT_NOTE_IDS: ReadonlySet<string> = new Set();
+
+function notesInScope(notes: NoteDto[], scope: NoteboxScope, keptVisibleNoteIds: ReadonlySet<string>): NoteDto[] {
+  if (scope === 'all') return notes;
+  const belongsToScope = scope === 'unsorted'
+    ? (note: NoteDto) => !note.sorted
+    : (note: NoteDto) => note.categories.length === 0;
+  return notes.filter((note) => belongsToScope(note) || keptVisibleNoteIds.has(note.id));
+}
+
+function emptyReasonFor(
+  allNotes: NoteDto[], scopedNotes: NoteDto[], scope: NoteboxScope,
+): NoteboxEmptyReason {
+  if (allNotes.length === 0) return 'no-notes';
+  if (scopedNotes.length > 0) return 'filters-exclude-all';
+  return scope === 'uncategorized' ? 'no-uncategorized-notes' : 'all-in-book';
+}
+
+export function useNoteboxList() {
+  const setUnsortedCount = useStore((state) => state.setUnsortedCount);
+  // Read once on mount; `useHeldListView` below holds the latest state again on unmount.
+  const [heldAtMount] = useState(() => peekHeldListView<HeldNoteboxState>(
+    'unsorted', NOTEBOX_HELD_KEY, useStore.getState().book?.path ?? null,
+  ));
+  const [notes, setNotes] = useState<NoteDto[]>(() => (
+    heldAtMount
+      ? patchSavedNotesIntoList(heldAtMount.state.notes, heldAtMount.savedNotes, LIST_BODY_PREVIEW_MAX_CHARS)
+      : []
+  ));
+  const [loading, setLoading] = useState(heldAtMount === null);
+  const [error, setError] = useState<DescribedError | null>(null);
+  const [scope, setScope] = useState<NoteboxScope>(heldAtMount?.state.scope ?? 'unsorted');
+  const [filters, setFilters] = useState<NoteboxFilters>(heldAtMount?.state.filters ?? DEFAULT_NOTEBOX_FILTERS);
+  const [sortOrder, setSortOrder] = useListSortPreference('notebox');
+  const { includeArchived, includePrivate, classification } = filters;
+
+  // State that belongs to one list setup (scope, filters, sort): the rendered window and the rows
+  // kept on screen after the writer gave them a category. Stored with the setup it belongs to and reset
+  // during render when the setup changes, so the first render after a change already uses it.
+  const listSetupKey = JSON.stringify([scope, filters, sortOrder]);
+  const [storedListSetupState, setListSetupState] = useState<ListSetupState>(() => ({
+    setupKey: listSetupKey,
+    visibleCount: heldAtMount?.state.visibleCount ?? NOTEBOX_WINDOW_SIZE,
+    keptVisibleNoteIds: NO_KEPT_NOTE_IDS,
+  }));
+  let listSetupState = storedListSetupState;
+  if (listSetupState.setupKey !== listSetupKey) {
+    listSetupState = { setupKey: listSetupKey, visibleCount: NOTEBOX_WINDOW_SIZE, keptVisibleNoteIds: NO_KEPT_NOTE_IDS };
+    setListSetupState(listSetupState);
+  }
+  const { visibleCount, keptVisibleNoteIds } = listSetupState;
+
+  const { attachScrollElement, recordShownStateFreshAsOf } = useHeldListView<HeldNoteboxState>({
+    view: 'unsorted',
+    key: NOTEBOX_HELD_KEY,
+    snapshot: { notes, scope, filters, visibleCount },
+    ready: !loading && error === null,
+  });
+
+  // Latest-request guard: StrictMode double-runs the mount effect, so two refreshes can be in
+  // flight at once. Only the most recent may write state, so a slow older response cannot
+  // overwrite the visibility set the user actually selected.
+  const latestRefreshIdRef = useRef(0);
+  // `keepShownItems`: a background revalidation leaves the list (and its scroll) on screen.
+  const refresh = useCallback((options?: { keepShownItems?: boolean }) => {
+    const refreshId = latestRefreshIdRef.current + 1;
+    latestRefreshIdRef.current = refreshId;
+    const isSuperseded = () => refreshId !== latestRefreshIdRef.current;
+    const marksAtStart = currentBookChangeMarks();
+    if (!options?.keepShownItems) setLoading(true);
+    setError(null);
+    // Rows show only a short slice of each body, so bodies arrive as previews.
+    Promise.all([
+      api.listNotePreviews('active'),
+      includeArchived ? api.listNotePreviews('archived') : Promise.resolve([]),
+      includePrivate ? api.listNotePreviews('hidden') : Promise.resolve([]),
+    ])
+      .then(([activeNotes, archivedNotes, privateNotes]) => {
+        if (isSuperseded()) return;
+        recordShownStateFreshAsOf(marksAtStart);
+        setNotes(mergeNotesById(activeNotes, archivedNotes, privateNotes));
+        // Fresh data: kept rows now show only if they still belong to the scope.
+        setListSetupState((state) => (
+          state.keptVisibleNoteIds.size === 0 ? state : { ...state, keptVisibleNoteIds: NO_KEPT_NOTE_IDS }
+        ));
+        // `unsorted_notes` is exactly the active list minus in-book notes; counting here saves a
+        // second scan of every note file.
+        setUnsortedCount(activeNotes.filter((note) => !note.sorted).length);
+      })
+      .catch((e) => {
+        if (!isSuperseded()) setError(describeError(e));
+      })
+      .finally(() => {
+        if (!isSuperseded()) setLoading(false);
+      });
+  }, [includeArchived, includePrivate, recordShownStateFreshAsOf, setUnsortedCount]);
+
+  // Back from the editor shows the held list at once. Nothing changed meanwhile: no refetch.
+  // Otherwise the saved notes are already patched in and the full list is revalidated once idle
+  // (cancelled if a note is opened first). Later filter changes refetch as usual.
+  const refreshAtMountRef = useRef(refresh);
+  useEffect(() => {
+    if (heldAtMount && refresh === refreshAtMountRef.current) {
+      return heldAtMount.changed ? runDeferredRevalidation(() => refresh({ keepShownItems: true })) : undefined;
+    }
+    refresh();
+  }, [heldAtMount, refresh]);
+
+  const scopedNotes = useMemo(
+    () => notesInScope(notes, scope, keptVisibleNoteIds), [notes, scope, keptVisibleNoteIds],
+  );
+  const orderedNotes = useMemo(() => {
+    const filtered = classification === 'all'
+      ? scopedNotes
+      : scopedNotes.filter((note) => (
+        note.metadata.classification.kind === classification || keptVisibleNoteIds.has(note.id)
+      ));
+    return [...filtered].sort(compareNotesBy(sortOrder));
+  }, [scopedNotes, classification, sortOrder, keptVisibleNoteIds]);
+  const orderedNoteIds = useMemo(() => orderedNotes.map((note) => note.id), [orderedNotes]);
+  const emptyReason = orderedNotes.length === 0 ? emptyReasonFor(notes, scopedNotes, scope) : null;
+
+  // Windowed reveal (same pattern as SearchView). A callback ref, so the observer follows the
+  // sentinel when the list re-mounts (after a reload or an empty state).
+  const [sentinelElement, setSentinelElement] = useState<HTMLDivElement | null>(null);
+  const hasMoreRows = visibleCount < orderedNotes.length;
+  useEffect(() => {
+    if (!hasMoreRows || !sentinelElement) return;
+    const observer = new IntersectionObserver((entries) => {
+      if (entries[0].isIntersecting) {
+        setListSetupState((state) => (state.setupKey !== listSetupKey ? state : {
+          ...state, visibleCount: Math.min(state.visibleCount + NOTEBOX_WINDOW_SIZE, orderedNotes.length),
+        }));
+      }
+    }, { threshold: NOTEBOX_SENTINEL_VISIBLE_THRESHOLD });
+    observer.observe(sentinelElement);
+    return () => observer.disconnect();
+  }, [hasMoreRows, listSetupKey, orderedNotes.length, sentinelElement, visibleCount]);
+  const shownNotes = useMemo(() => orderedNotes.slice(0, visibleCount), [orderedNotes, visibleCount]);
+
+  /** Adopt a note the Notebox itself wrote (placed, or given a category). `keepRowVisible` keeps
+   * its row on screen until the scope, filters or sort change or the list is read again, so a row
+   * never vanishes under the writer's hand mid-action (Add category in Uncategorized). A placed
+   * note is left to the scope: getting it into the book finishes it, so it leaves Not in book. */
+  const replaceNote = useCallback((updated: NoteDto, options?: { keepRowVisible?: boolean }) => {
+    setNotes((previous) => previous.map((note) => (note.id === updated.id ? updated : note)));
+    if (!options?.keepRowVisible) return;
+    setListSetupState((state) => (
+      state.keptVisibleNoteIds.has(updated.id)
+        ? state
+        : { ...state, keptVisibleNoteIds: new Set([...state.keptVisibleNoteIds, updated.id]) }
+    ));
+  }, []);
+  const resetFilters = useCallback(() => setFilters(DEFAULT_NOTEBOX_FILTERS), []);
+
+  return {
+    loading,
+    error,
+    scope,
+    setScope,
+    filters,
+    setFilters,
+    resetFilters,
+    sortOrder,
+    setSortOrder,
+    /** Every note that matches scope and filters, in display order. */
+    orderedNotes,
+    /** `orderedNotes` ids: the visible list top to bottom, for Previous/Next from the editor. */
+    orderedNoteIds,
+    /** The rendered window of `orderedNotes`. */
+    shownNotes,
+    hasMoreRows,
+    /** Callback ref for the element below the last rendered row. */
+    attachSentinel: setSentinelElement,
+    attachScrollElement,
+    emptyReason,
+    replaceNote,
+  };
+}
