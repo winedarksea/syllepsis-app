@@ -152,6 +152,23 @@ describe('StatsView Local AI action', () => {
   });
 });
 
+describe('StatsView Local AI block reason', () => {
+  it('shows the download progress, not the raw model error, while the model downloads', async () => {
+    const downloading = localAiStatus(false);
+    downloading.worker.note_block_reason = 'model error: test-embedding-model not downloaded';
+    downloading.model_provisioning = {
+      state: 'downloading', file_name: 'model.onnx', bytes_done: 50 * 1024 * 1024, bytes_total: 100 * 1024 * 1024,
+    };
+    apiMocks.localAiStatus.mockResolvedValue(downloading);
+    render(<StatsView />);
+    fireEvent.click(screen.getByRole('button', { name: 'Local AI' }));
+
+    const blockReasonRow = (await screen.findByText('Block reason')).closest('.stats-summary-row');
+    expect(blockReasonRow?.textContent).toContain('Downloading model.onnx: 50% (50 of 100 MB)');
+    expect(screen.queryByText(/model error/)).toBeNull();
+  });
+});
+
 describe('StatsView device policy toggles', () => {
   it('reverts the checkbox and shows the error when saving the policy fails', async () => {
     apiMocks.updateLocalAiDevicePolicy.mockRejectedValue(new Error('disk full'));

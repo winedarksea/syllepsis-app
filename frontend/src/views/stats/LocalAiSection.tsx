@@ -128,7 +128,12 @@ export function LocalAiSection({ localAi, policy, onTogglePolicy, onAction, onRe
           />
         )}
         {localAi.worker.note_block_reason && (
-          <SummaryRow label="Block reason" value={localAi.worker.note_block_reason} />
+          // Mid-download the worker's raw reason is "model error: … not downloaded", which reads as
+          // a fault; the download's own progress line is the real reason jobs are waiting.
+          <SummaryRow
+            label="Block reason"
+            value={downloadInProgress && provisioningLine ? provisioningLine : localAi.worker.note_block_reason}
+          />
         )}
         {localAi.worker.recent_failures[0] && (
           <SummaryRow label="Latest failure" value={localAi.worker.recent_failures[0].message} />
