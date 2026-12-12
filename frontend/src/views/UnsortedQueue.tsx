@@ -66,7 +66,7 @@ export function UnsortedQueue() {
   // The suggested category is used up. The row stays on screen even where the scope no longer
   // includes it (Uncategorized), so its "Place in book…" is still there (useNoteboxList).
   const handleCategoryAdded = useCallback((tagged: NoteDto) => {
-    replaceNote(tagged);
+    replaceNote(tagged, { keepRowVisible: true });
     forgetSuggestion(tagged.id);
     refreshSidebarSummary();
   }, [replaceNote, forgetSuggestion]);
@@ -98,8 +98,7 @@ export function UnsortedQueue() {
                   key={note.id}
                   note={note}
                   sortOrder={list.sortOrder}
-                  // A placed row kept on screen in the Not-in-book scope says it is now in the book.
-                  showBookStatus={list.scope !== 'unsorted' || note.sorted}
+                  showBookStatus={list.scope !== 'unsorted'}
                   suggestion={suggestionsByNoteId.get(note.id)}
                   badges={badgeConfig?.enabled ? badgesByNoteId.get(note.id) : undefined}
                   badgeThresholds={badgeConfig}

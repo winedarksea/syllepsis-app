@@ -78,9 +78,8 @@ describe('Notebox placement actions', () => {
     await waitFor(() => expect((primaryButton('Place in book') as HTMLButtonElement).disabled).toBe(false));
     fireEvent.click(primaryButton('Place in book'));
 
-    // The placed row stays where it was (now "In book", without actions) until the list changes.
-    await waitFor(() => expect(within(boilerRow()).getByText('In book')).toBeTruthy());
-    expect(within(boilerRow()).queryByRole('group', { name: 'Place Boiler' })).toBeNull();
+    // A placed note has its place, so it leaves the Not-in-book list at once.
+    await waitFor(() => expect(screen.queryByText('Boiler', { selector: '.list-row__title' })).toBeNull());
     expect(invokedArgs('place_note')).toEqual([{
       id: PLACED_NOTE_ID,
       target: { kind: 'after_note', after_id: 'n-beds', join: 'new_paragraph' },
@@ -162,7 +161,7 @@ describe('Notebox placement actions', () => {
     await waitFor(() => expect((primaryButton('Place in book') as HTMLButtonElement).disabled).toBe(false));
     fireEvent.click(primaryButton('Place in book'));
 
-    await waitFor(() => expect(within(boilerRow()).getByText('In book')).toBeTruthy());
+    await waitFor(() => expect(screen.queryByText('Boiler', { selector: '.list-row__title' })).toBeNull());
     expect(invokedArgs('place_note')).toEqual([{
       id: PLACED_NOTE_ID,
       target: { kind: 'after_note', after_id: 'n-kitchen', join: 'new_paragraph' },

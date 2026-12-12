@@ -45,7 +45,7 @@ interface ListSetupState {
   /** The scope, filters and sort this state belongs to. */
   setupKey: string;
   visibleCount: number;
-  /** Rows the writer acted on, shown even if they have since left the scope or filter. */
+  /** Rows the writer gave a category, shown even if they have since left the scope or filter. */
   keptVisibleNoteIds: ReadonlySet<string>;
 }
 
@@ -86,7 +86,7 @@ export function useNoteboxList() {
   const { includeArchived, includePrivate, classification } = filters;
 
   // State that belongs to one list setup (scope, filters, sort): the rendered window and the rows
-  // kept on screen after the writer acted on them. Stored with the setup it belongs to and reset
+  // kept on screen after the writer gave them a category. Stored with the setup it belongs to and reset
   // during render when the setup changes, so the first render after a change already uses it.
   const listSetupKey = JSON.stringify([scope, filters, sortOrder]);
   const [storedListSetupState, setListSetupState] = useState<ListSetupState>(() => ({
@@ -130,7 +130,7 @@ export function useNoteboxList() {
         if (isSuperseded()) return;
         recordShownStateFreshAsOf(marksAtStart);
         setNotes(mergeNotesById(activeNotes, archivedNotes, privateNotes));
-        // Fresh data: acted-on rows now show only if they still belong to the scope.
+        // Fresh data: kept rows now show only if they still belong to the scope.
         setListSetupState((state) => (
           state.keptVisibleNoteIds.size === 0 ? state : { ...state, keptVisibleNoteIds: NO_KEPT_NOTE_IDS }
         ));
@@ -189,11 +189,13 @@ export function useNoteboxList() {
   }, [hasMoreRows, listSetupKey, orderedNotes.length, sentinelElement, visibleCount]);
   const shownNotes = useMemo(() => orderedNotes.slice(0, visibleCount), [orderedNotes, visibleCount]);
 
-  /** Adopt a note the Notebox itself wrote (placed, or given a category). Its row stays where it is
-   * until the scope, filters or sort change or the list is read again, so a row never vanishes
-   * under the writer's hand mid-action. */
-  const replaceNote = useCallback((updated: NoteDto) => {
+  /** Adopt a note the Notebox itself wrote (placed, or given a category). `keepRowVisible` keeps
+   * its row on screen until the scope, filters or sort change or the list is read again, so a row
+   * never vanishes under the writer's hand mid-action (Add category in Uncategorized). A placed
+   * note is left to the scope: getting it into the book finishes it, so it leaves Not in book. */
+  const replaceNote = useCallback((updated: NoteDto, options?: { keepRowVisible?: boolean }) => {
     setNotes((previous) => previous.map((note) => (note.id === updated.id ? updated : note)));
+    if (!options?.keepRowVisible) return;
     setListSetupState((state) => (
       state.keptVisibleNoteIds.has(updated.id)
         ? state
