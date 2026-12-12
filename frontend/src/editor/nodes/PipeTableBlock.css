@@ -1,0 +1,67 @@
+/* Pipe table grid inside a note body. The note body is `.prose`, which gives the cells their
+   table borders and padding; these rules undo the full-page table-note layout of the grid. */
+
+.pipe-table-block {
+  --pipe-table-cell-min-width: 6rem;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+}
+
+.pipe-table-toolbar {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.table-editor-area--inline {
+  flex: none;
+  padding: 0;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+
+.table-editor-area--inline .table-editor-controls {
+  flex-wrap: wrap;
+}
+
+/* The grid scrolls sideways on its own; a wide table must not widen the note on a phone. */
+.table-editor-area--inline .table-editor-scroll {
+  flex: none;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  border: none;
+  border-radius: 0;
+}
+
+/* `.prose table` is display:block for read-mode scrolling; here the scroll box does that. */
+.prose .table-editor-area--inline .table-grid {
+  display: table;
+  margin: 0;
+}
+
+.table-editor-area--inline .table-grid-cell {
+  min-width: var(--pipe-table-cell-min-width);
+  padding: 0;
+}
+
+.table-editor-area--inline .table-header-row .table-grid-cell {
+  background: var(--color-surface);
+}
+
+.pipe-table-error {
+  color: var(--color-error);
+  font-size: var(--font-size-sm);
+  margin: 0;
+}
+
+@media (pointer: coarse) {
+  .table-editor-area--inline .table-ctrl-btn,
+  .pipe-table-view-toggle {
+    min-block-size: var(--touch-target-min);
+    min-inline-size: var(--touch-target-min);
+  }
+  .table-editor-area--inline .table-cell-input {
+    min-block-size: var(--touch-target-min);
+  }
+}

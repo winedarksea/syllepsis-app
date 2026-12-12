@@ -1,6 +1,7 @@
 // Option lists and date formatting for MetaPanel (kept apart from its components so the
 // component files only export components).
 
+import { formatDateTime } from '../lib/formatDate';
 import type { ClassificationKind, NoteStatus, PriorKind, Priority } from '../types';
 
 export const CLASSIFICATION_KINDS: ClassificationKind[] = [
@@ -18,9 +19,7 @@ export const PRIOR_KINDS: PriorKind[] = [
 
 export function formatTimestamp(iso: string): string {
   if (!iso) return '—';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+  return formatDateTime(iso);
 }
 
 export function localDateString(): string {
@@ -31,8 +30,5 @@ export function localDateString(): string {
 }
 
 export function formatDateShort(iso?: string): string {
-  if (!iso) return '';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  return formatDateTime(iso, 'monthDay');
 }

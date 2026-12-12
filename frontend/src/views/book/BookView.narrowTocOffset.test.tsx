@@ -92,5 +92,6 @@ describe('Book View cover', () => {
     render(<BookView />);
     const title = await screen.findByRole('heading', { name: /Field Book/ });
     await vi.waitFor(() => expect(title.querySelector('.bv-cover-icon')?.textContent).toBe('🌲'));
+    expect(apiMocks.getBookCover).toHaveBeenCalledWith('book-1');
   });
 });

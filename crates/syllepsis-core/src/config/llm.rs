@@ -67,40 +67,95 @@ impl Default for LlmConfig {
     }
 }
 
-/// Reads `prompt_overrides`, dropping keys that name no known task. `_config.yaml` syncs between
-/// devices, so a task added by a newer app version (or a hand-edit typo) must not make the whole
-/// config unreadable on this one. The dropped entries stay in the file: config writes put them
-/// back from disk (`unknown_keys::UnknownTaskPromptOverrides`).
+/// Reads `prompt_overrides`, keeping only entries that name a known task and hold a string (or
+/// null, meaning "no override"). `_config.yaml` syncs between devices and is hand-editable, so a
+/// task added by a newer app version, a typo, or a malformed value (a list, a nested map) must
+/// not make the whole config unreadable on this one. Skipped entries stay in the file: config
+/// writes put them back from disk (`unknown_keys::SkippedPromptOverrides`).
 fn deserialize_prompt_overrides_skipping_unknown_tasks<'de, D>(
     deserializer: D,
 ) -> Result<BTreeMap<LlmTask, String>, D::Error>
 where
     D: serde::Deserializer<'de>,
 {
-    // Option at both levels: serde_yaml hands `~`/`null` to a String as the literal text, which
-    // would then replace the whole system prompt. A null map or entry means "no override".
-    let raw_overrides =
-        Option::<BTreeMap<String, Option<String>>>::deserialize(deserializer)?.unwrap_or_default();
+    // Through `Value` rather than `Option<String>`: serde_yaml hands `~` to a String as the
+    // literal text (which would replace the whole system prompt), and a typed map would fail
+    // the whole config on one malformed entry.
+    let raw_overrides = serde_yaml::Value::deserialize(deserializer)?;
+    let raw_entries = match raw_overrides {
+        serde_yaml::Value::Null => return Ok(BTreeMap::new()),
+        serde_yaml::Value::Mapping(raw_entries) => raw_entries,
+        _ => {
+            tracing::warn!(
+                "ignoring llm.prompt_overrides: expected a mapping of task to prompt (kept on disk)"
+            );
+            return Ok(BTreeMap::new());
+        }
+    };
     let mut overrides = BTreeMap::new();
-    for (task_name, prompt) in raw_overrides {
-        match llm_task_named(&task_name) {
-            Some(task) => {
-                if let Some(prompt) = prompt {
-                    overrides.insert(task, prompt);
-                }
-            }
-            None => tracing::warn!(
-                task = %task_name,
+    for (raw_task_name, raw_prompt) in raw_entries {
+        let Some(task) = raw_task_name.as_str().and_then(llm_task_named) else {
+            tracing::warn!(
+                task = ?raw_task_name,
                 "ignoring llm.prompt_overrides entry for an unknown task (kept on disk)"
+            );
+            continue;
+        };
+        match raw_prompt {
+            serde_yaml::Value::Null => {}
+            serde_yaml::Value::String(prompt) => {
+                overrides.insert(task, prompt);
+            }
+            _ => tracing::warn!(
+                task = task.as_str(),
+                "ignoring llm.prompt_overrides entry whose prompt is not text (kept on disk)"
             ),
         }
     }
     Ok(overrides)
 }
 
+/// Whether a raw `prompt_overrides` entry is one the typed map keeps: a known task holding text
+/// or null. Entries failing this are skipped on read and preserved on write.
+pub(crate) fn is_usable_prompt_override_entry(
+    raw_task_name: &serde_yaml::Value,
+    raw_prompt: &serde_yaml::Value,
+) -> bool {
+    let names_known_task = raw_task_name
+        .as_str()
+        .is_some_and(|task_name| llm_task_named(task_name).is_some());
+    let holds_text_or_null = matches!(
+        raw_prompt,
+        serde_yaml::Value::Null | serde_yaml::Value::String(_)
+    );
+    names_known_task && holds_text_or_null
+}
+
 /// The task whose serde name is `task_name`, if this build knows one.
-pub(crate) fn llm_task_named(task_name: &str) -> Option<LlmTask> {
+fn llm_task_named(task_name: &str) -> Option<LlmTask> {
     serde_yaml::from_value::<LlmTask>(serde_yaml::Value::String(task_name.to_string())).ok()
+}
+
+impl LlmTask {
+    /// The configured provider/model this task routes to. Lives beside [`LlmRouting`] so the
+    /// `llm` module does not import `config` back (config already depends on `llm::task`).
+    pub fn model_ref(self, routing: &LlmRouting) -> &ModelRef {
+        match self {
+            LlmTask::Summarize => &routing.summarize,
+            LlmTask::FactCheck => &routing.fact_check,
+            LlmTask::DevilsAdvocate => &routing.devils_advocate,
+            LlmTask::Grammar => &routing.grammar,
+            LlmTask::CategorySuggest => &routing.category_suggest,
+            LlmTask::Rewrite => &routing.rewrite,
+            // Use the rewrite route until routing config grows a dedicated slot. This keeps the
+            // task available without changing existing book config schemas.
+            LlmTask::GenerateFromSummary => &routing.rewrite,
+            LlmTask::ImportSplit => &routing.import_split,
+            // Unifying is a rewrite of several notes into one, so it shares the rewrite model
+            // until the book sets its own slot.
+            LlmTask::Unify => routing.unify.as_ref().unwrap_or(&routing.rewrite),
+        }
+    }
 }
 
 impl LlmConfig {

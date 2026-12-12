@@ -24,6 +24,9 @@ pub mod model_provisioning;
 // Every build with the ONNX runtime: all but non-aarch64 Android (Cargo.toml target split).
 #[cfg(any(not(target_os = "android"), target_arch = "aarch64"))]
 pub mod model_provisioning_runner;
+// Same targets as the runner: its only callers are model_bootstrap and the runner.
+#[cfg(any(not(target_os = "android"), target_arch = "aarch64"))]
+mod retired_model_caches;
 pub mod perf_config;
 pub mod pin_session;
 pub mod search_api_config;
@@ -33,12 +36,12 @@ pub mod server;
 pub mod state;
 
 use commands::{
-    book::*, book_cover::*, categories::*, cloud_llm::*, commentary::*, config::*,
-    diagnostics::*, duplicate_review::*, embedding_memory_probe::*, export::*, image_import::*,
-    lifecycle::*, llm::*, local_ai::*, merge::*, merge_unify_llm::*, note_listings::*,
-    notebox_badges::*, notes::*, pack::*, pinlock::*, placement::*, platform_books_folder::*,
-    plugins::*, publish::*, search::*, serve::*, spatial::*, style_cards::*, sync::*,
-    table_data::*, text_import::*, text_import_llm::*,
+    book::*, book_cover::*, categories::*, cloud_llm::*, commentary::*, config::*, diagnostics::*,
+    duplicate_review::*, embedding_memory_probe::*, export::*, image_import::*, lifecycle::*,
+    llm::*, local_ai::*, merge::*, merge_unify_llm::*, note_listings::*, notebox_badges::*,
+    notes::*, pack::*, pinlock::*, placement::*, platform_books_folder::*, plugins::*, publish::*,
+    search::*, serve::*, spatial::*, style_cards::*, sync::*, table_data::*, text_import::*,
+    text_import_llm::*,
 };
 use state::AppState;
 use tauri::{Emitter, Manager};
@@ -131,7 +134,8 @@ pub fn run() {
         builder = builder
             .plugin(tauri_plugin_syllepsis_android::init_google_drive_auth())
             .plugin(tauri_plugin_syllepsis_android::init_secure_vault())
-            .plugin(tauri_plugin_syllepsis_android::init_device_conditions());
+            .plugin(tauri_plugin_syllepsis_android::init_device_conditions())
+            .plugin(tauri_plugin_syllepsis_android::init_picked_file());
     }
     builder
         .manage(AppState::default())

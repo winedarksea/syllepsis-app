@@ -1,6 +1,7 @@
 pub mod book;
 pub mod book_cover;
 mod book_open_maintenance;
+mod book_open_notice;
 pub mod categories;
 pub mod cloud_llm;
 pub mod commentary;
@@ -21,6 +22,7 @@ pub mod note_listings;
 pub mod notebox_badges;
 pub mod notes;
 pub mod pack;
+pub mod picked_file_display_name;
 pub mod picked_file_localizer;
 pub mod pinlock;
 pub mod placement;

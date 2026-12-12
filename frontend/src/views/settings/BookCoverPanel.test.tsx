@@ -6,7 +6,7 @@ import { useStore } from '../../lib/store';
 import type { BookInfo } from '../../types';
 
 const mocks = vi.hoisted(() => ({
-  getBookCover: vi.fn(async (): Promise<string | null> => null),
+  getBookCover: vi.fn(async (_bookId: string): Promise<string | null> => null),
   setBookCover: vi.fn(async (_bookId: string, cover: string | null) => cover?.trim() || null),
 }));
 
@@ -34,7 +34,7 @@ describe('BookCoverPanel', () => {
   it('previews a typed emoji and saves it for the open book', async () => {
     const { onNotice, onError } = renderPanel();
     const input = await screen.findByRole('textbox', { name: 'Cover emoji' });
-    await waitFor(() => expect(mocks.getBookCover).toHaveBeenCalled());
+    await waitFor(() => expect(mocks.getBookCover).toHaveBeenCalledWith('book-1'));
 
     fireEvent.change(input, { target: { value: ' 🌲 ' } });
     expect(screen.getByTestId('book-cover-preview').textContent).toBe('🌲');
@@ -64,7 +64,7 @@ describe('BookCoverPanel', () => {
   it('reports a rejected cover without changing the saved one', async () => {
     mocks.setBookCover.mockRejectedValueOnce('the book cover must be a single emoji');
     const { onError } = renderPanel();
-    await waitFor(() => expect(mocks.getBookCover).toHaveBeenCalled());
+    await waitFor(() => expect(mocks.getBookCover).toHaveBeenCalledWith('book-1'));
 
     fireEvent.change(screen.getByRole('textbox', { name: 'Cover emoji' }), { target: { value: 'cover.png' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));

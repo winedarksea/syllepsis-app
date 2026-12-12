@@ -10,7 +10,7 @@ use std::path::Path;
 
 use sha2::{Digest, Sha256};
 
-use crate::config::{Config, UnknownTaskPromptOverrides};
+use crate::config::{Config, SkippedPromptOverrides};
 use crate::error::{CoreError, CoreResult};
 use crate::storage::atomic::write_atomic;
 use crate::storage::book::Book;
@@ -82,7 +82,7 @@ pub(super) struct ConfigOnDisk {
     /// `migrate_legacy_values` changed the parsed config, so the file still holds legacy values.
     pub(super) migrated: bool,
     /// Entries the typed config dropped; pass them to [`write_config`] so a write keeps them.
-    pub(super) unknown_task_prompt_overrides: UnknownTaskPromptOverrides,
+    pub(super) skipped_prompt_overrides: SkippedPromptOverrides,
 }
 
 pub(super) fn read_config_on_disk(root: &Path) -> CoreResult<ConfigOnDisk> {
@@ -97,7 +97,7 @@ pub(super) fn read_config_on_disk(root: &Path) -> CoreResult<ConfigOnDisk> {
             config: None,
             revision,
             migrated: false,
-            unknown_task_prompt_overrides: UnknownTaskPromptOverrides::default(),
+            skipped_prompt_overrides: SkippedPromptOverrides::default(),
         });
     };
     let text = String::from_utf8(bytes)
@@ -108,18 +108,18 @@ pub(super) fn read_config_on_disk(root: &Path) -> CoreResult<ConfigOnDisk> {
         config: Some(config),
         revision,
         migrated,
-        unknown_task_prompt_overrides: UnknownTaskPromptOverrides::from_config_yaml(&text)?,
+        skipped_prompt_overrides: SkippedPromptOverrides::from_config_yaml(&text)?,
     })
 }
 
 /// Returns the bytes written, so a caller can record them as its own write.
-/// `unknown_task_prompt_overrides` come from the file being replaced ([`ConfigOnDisk`]).
+/// `skipped_prompt_overrides` come from the file being replaced ([`ConfigOnDisk`]).
 pub(super) fn write_config(
     root: &Path,
     config: &Config,
-    unknown_task_prompt_overrides: &UnknownTaskPromptOverrides,
+    skipped_prompt_overrides: &SkippedPromptOverrides,
 ) -> CoreResult<String> {
-    let serialized = unknown_task_prompt_overrides.serialize_config_with_them(config)?;
+    let serialized = skipped_prompt_overrides.serialize_config_with_them(config)?;
     write_atomic(&layout::config_path(root), serialized.as_bytes())?;
     Ok(serialized)
 }
@@ -158,7 +158,7 @@ impl Book {
             Err(error) => return Err(ConfigUpdateError::Storage(error)),
         };
         let disk_config = on_disk.config.unwrap_or_default();
-        let unknown_task_prompt_overrides = on_disk.unknown_task_prompt_overrides;
+        let skipped_prompt_overrides = on_disk.skipped_prompt_overrides;
         if on_disk.revision != expected_revision {
             self.config = disk_config.clone();
             self.config_revision = on_disk.revision.clone();
@@ -172,7 +172,7 @@ impl Book {
         mutate(&mut candidate);
         // Callers replace whole sub-configs; unknown keys inside them stay the stored ones.
         candidate.restore_nested_unknown_keys_from(&disk_config);
-        let serialized = write_config(&self.root, &candidate, &unknown_task_prompt_overrides)
+        let serialized = write_config(&self.root, &candidate, &skipped_prompt_overrides)
             .map_err(ConfigUpdateError::Storage)?;
         self.config = candidate;
         self.record_config_write(&serialized);

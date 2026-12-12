@@ -5,6 +5,7 @@
 //! on a phone), so the registry tracks the open book's id itself and has its own mutex. Lock
 //! order when both are needed: the book lock first, then this one.
 
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard};
 
@@ -25,6 +26,9 @@ struct RegistryState {
 struct LoadedHistory {
     book_id: String,
     history: NoteOpenHistory,
+    /// Whether records of deleted notes were dropped since this load. Recording
+    /// an open loads without the book, so pruning waits for the first read that has it.
+    pruned_to_live_notes: bool,
 }
 
 #[derive(Default)]
@@ -62,24 +66,52 @@ impl NoteOpenHistoryRegistry {
             .clone()
             .ok_or_else(|| NO_BOOK_OPEN_MESSAGE.to_string())?;
         let history_path = history_path(&state, &book_id)?;
-        let history = loaded_history(&mut state, &book_id, &history_path)?;
+        let history = &mut loaded_history(&mut state, &book_id, &history_path)?.history;
         history.record_open(note_id.ulid(), now);
         save_history(history, &history_path)
     }
 
-    /// Run `read` over `book_id`'s history after it adopts the book's Evergreen window (saved
-    /// when that changed it).
+    /// Run `read` over `book_id`'s history after it adopts the book's Evergreen window. On the
+    /// first read after a load, `deleted_note_ulids` gets every recorded (lowercase) ulid and
+    /// returns those whose notes are confirmed gone from the book, here or via a sync peer;
+    /// their records are dropped. `None` means it cannot tell right now, and pruning waits for a
+    /// later load. Saved when either step changed the history.
     pub fn read_for_book<T>(
         &self,
         book_id: &str,
         evergreen_window_days: u32,
         now: DateTime<Utc>,
+        deleted_note_ulids: impl FnOnce(Vec<String>) -> Option<HashSet<String>>,
         read: impl FnOnce(&NoteOpenHistory) -> T,
     ) -> Result<T, String> {
+        let recorded_note_ulids_to_check = {
+            let mut state = self.lock_state();
+            let history_path = history_path(&state, book_id)?;
+            let loaded = loaded_history(&mut state, book_id, &history_path)?;
+            (!loaded.pruned_to_live_notes).then(|| loaded.history.recorded_note_ulids())
+        };
+        // Outside the registry lock: the check may rescan the book folder, and recording an
+        // open must not wait for that. A note confirmed gone stays gone, so applying the
+        // answer after re-locking is safe even if the history was reloaded meanwhile.
+        let checked_for_deleted_notes = recorded_note_ulids_to_check.is_some();
+        let confirmed_deleted_note_ulids =
+            recorded_note_ulids_to_check.and_then(deleted_note_ulids);
+
         let mut state = self.lock_state();
         let history_path = history_path(&state, book_id)?;
-        let history = loaded_history(&mut state, book_id, &history_path)?;
-        if history.adopt_retention_window(evergreen_window_days, now) {
+        let loaded = loaded_history(&mut state, book_id, &history_path)?;
+        let mut changed = false;
+        if checked_for_deleted_notes {
+            loaded.pruned_to_live_notes = true;
+        }
+        if let Some(confirmed_deleted_note_ulids) = confirmed_deleted_note_ulids {
+            changed |= loaded
+                .history
+                .retain_live_notes(|note_ulid| !confirmed_deleted_note_ulids.contains(note_ulid));
+        }
+        let history = &mut loaded.history;
+        changed |= history.adopt_retention_window(evergreen_window_days, now);
+        if changed {
             save_history(history, &history_path)?;
         }
         Ok(read(history))
@@ -114,7 +146,7 @@ fn loaded_history<'a>(
     state: &'a mut RegistryState,
     book_id: &str,
     history_path: &Option<PathBuf>,
-) -> Result<&'a mut NoteOpenHistory, String> {
+) -> Result<&'a mut LoadedHistory, String> {
     let loaded_for_book = state
         .loaded
         .as_ref()
@@ -127,13 +159,10 @@ fn loaded_history<'a>(
         state.loaded = Some(LoadedHistory {
             book_id: book_id.to_string(),
             history,
+            pruned_to_live_notes: false,
         });
     }
-    Ok(&mut state
-        .loaded
-        .as_mut()
-        .expect("history was just loaded")
-        .history)
+    Ok(state.loaded.as_mut().expect("history was just loaded"))
 }
 
 fn save_history(history: &NoteOpenHistory, history_path: &Option<PathBuf>) -> Result<(), String> {
@@ -166,15 +195,23 @@ mod tests {
         reopened.configure_directory(directory.path().to_path_buf());
         let window = Duration::days(30);
         let opens = reopened
-            .read_for_book("book-1", 30, now, |history| {
-                history.opens_within(NOTE_ULID, now, window)
-            })
+            .read_for_book(
+                "book-1",
+                30,
+                now,
+                |_| None,
+                |history| history.opens_within(NOTE_ULID, now, window),
+            )
             .unwrap();
         assert_eq!(opens, 2);
         let other_book_opens = reopened
-            .read_for_book("book-2", 30, now, |history| {
-                history.opens_within(NOTE_ULID, now, window)
-            })
+            .read_for_book(
+                "book-2",
+                30,
+                now,
+                |_| None,
+                |history| history.opens_within(NOTE_ULID, now, window),
+            )
             .unwrap();
         assert_eq!(other_book_opens, 0);
     }
@@ -192,9 +229,51 @@ mod tests {
             .record_open_in_open_book(NOTE_ID, Utc::now())
             .is_err());
         assert!(registry
-            .read_for_book("book-1", 30, Utc::now(), |_| ())
+            .read_for_book("book-1", 30, Utc::now(), |_| None, |_| ())
             .is_err());
         assert!(directory.path().join("book-1.json").is_dir());
+    }
+
+    #[test]
+    fn the_first_read_after_a_load_drops_records_of_notes_no_longer_in_the_book() {
+        const DELETED_NOTE_ID: &str = "note-b-01jh5k3q2x9y8w7v6t5s4r3q2z";
+        const DELETED_NOTE_ULID: &str = "01jh5k3q2x9y8w7v6t5s4r3q2z";
+        let directory = tempfile::tempdir().unwrap();
+        let registry = NoteOpenHistoryRegistry::default();
+        registry.configure_directory(directory.path().to_path_buf());
+        registry.set_open_book("book-1");
+        let now = Utc::now();
+        registry.record_open_in_open_book(NOTE_ID, now).unwrap();
+        registry
+            .record_open_in_open_book(DELETED_NOTE_ID, now)
+            .unwrap();
+        let deleted_notes = |recorded: Vec<String>| {
+            assert_eq!(recorded.len(), 2);
+            Some(HashSet::from([DELETED_NOTE_ULID.to_string()]))
+        };
+        let last_opened = |registry: &NoteOpenHistoryRegistry, note_ulid: &str| {
+            registry
+                .read_for_book("book-1", 30, now, deleted_notes, |history| {
+                    history.last_opened(note_ulid)
+                })
+                .unwrap()
+        };
+        assert!(last_opened(&registry, DELETED_NOTE_ULID).is_none());
+        assert!(last_opened(&registry, NOTE_ULID).is_some());
+
+        // The prune was saved: a fresh load (next app start) never sees the deleted note.
+        let reopened = NoteOpenHistoryRegistry::default();
+        reopened.configure_directory(directory.path().to_path_buf());
+        let deleted_seen_after_reload = reopened
+            .read_for_book(
+                "book-1",
+                30,
+                now,
+                |_| None,
+                |history| history.last_opened(DELETED_NOTE_ULID),
+            )
+            .unwrap();
+        assert!(deleted_seen_after_reload.is_none());
     }
 
     #[test]

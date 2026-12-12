@@ -12,6 +12,7 @@ pub mod category_privacy;
 pub mod engine;
 pub mod exact;
 pub mod filter;
+pub(crate) mod hybrid_fusion;
 pub mod import_duplicates;
 pub mod lexical_index;
 pub mod overlap;
@@ -20,12 +21,15 @@ pub mod overlap_lsh;
 pub mod overlap_scan;
 #[cfg(test)]
 pub(crate) mod overlap_test_support;
+#[cfg(test)]
+pub(crate) mod ranking_test_support;
 pub mod results;
 pub mod rrf;
 pub mod semantic_corpus;
 pub mod shingles;
 pub mod snippet;
 pub mod sqlite_index;
+pub mod stopwords;
 
 pub use category_privacy::CategoryPrivacyFlags;
 pub use engine::SearchEngine;
@@ -47,3 +51,6 @@ pub use sqlite_index::SqliteSearchIndex;
 pub fn note_may_have_search_artifacts(note: &crate::model::Note) -> bool {
     !note.is_pin_locked() && !note.metadata.lifecycle.exclude_from_search
 }
+
+#[cfg(test)]
+mod hybrid_ranking_tests;

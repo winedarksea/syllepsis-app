@@ -47,10 +47,6 @@
   margin-inline: var(--editor-gutter);
 }
 
-.editor-content :is(.editor-error-banner, .editor-repair-banner, .editor-locked-banner, .editor-find-bar) button {
-  min-height: 44px;
-}
-
 .editor-locked-actions {
   flex-wrap: wrap;
   max-width: 100%;
@@ -58,11 +54,22 @@
 
 .editor-content .editor-find-bar input {
   min-width: 0;
-  min-height: 44px;
 }
 
-.editor-content .editor-find-bar button {
-  min-width: 44px;
+/* Finger-sized targets only where the pointer is a finger; with a mouse the banner and find-bar
+   controls keep their compact desktop size. */
+@media (pointer: coarse) {
+  .editor-content :is(.editor-error-banner, .editor-repair-banner, .editor-locked-banner, .editor-find-bar) button {
+    min-height: var(--touch-target-min);
+  }
+
+  .editor-content .editor-find-bar input {
+    min-height: var(--touch-target-min);
+  }
+
+  .editor-content .editor-find-bar button {
+    min-width: var(--touch-target-min);
+  }
 }
 
 .editor-content .editor-body-wrap {

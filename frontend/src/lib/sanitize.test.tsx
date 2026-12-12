@@ -25,6 +25,17 @@ describe('sanitizeNoteHtml link schemes', () => {
   });
 });
 
+describe('sanitizeNoteHtml task lists', () => {
+  it('keeps the disabled checkboxes the backend renders for task list items', () => {
+    const clean = sanitizeNoteHtml('<ul><li><input disabled="" type="checkbox" checked=""/>\ndone</li></ul>');
+    const item = document.createElement('div');
+    item.innerHTML = clean;
+    const checkbox = item.querySelector('input[type="checkbox"]') as HTMLInputElement | null;
+    expect(checkbox?.disabled).toBe(true);
+    expect(checkbox?.checked).toBe(true);
+  });
+});
+
 describe('sanitizePluginHtml link schemes', () => {
   it('strips syllepsis note links from untrusted plugin output', () => {
     expect(sanitizePluginHtml('<a href="syllepsis://note/abc-123">see</a>')).not.toContain('syllepsis:');

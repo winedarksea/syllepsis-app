@@ -34,6 +34,7 @@ export const SETTING_NUMBER_RANGES = {
   },
   search: {
     rrf_k: decimal(0, 1_000),
+    rrf_vector_weight: decimal(0.01, 100),
     category_upweight: decimal(0, 10),
     bm25_k1: decimal(0, 10),
     bm25_b: decimal(0, 1),

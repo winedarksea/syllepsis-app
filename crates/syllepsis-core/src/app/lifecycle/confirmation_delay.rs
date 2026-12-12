@@ -85,7 +85,7 @@ pub(super) fn is_trashed_lock_note_awaiting_confirmation_delay(
 /// Make `mode` the lock as of `now` and drop any pending downgrade. `lock_set_at` moves only when
 /// the mode actually changes, so re-selecting the current lock cannot restart (or shorten) the
 /// unlock delay of proposals already waiting on it.
-fn put_lock_in_force(lifecycle: &mut Lifecycle, mode: LockMode, now: DateTime<Utc>) {
+pub(crate) fn put_lock_in_force(lifecycle: &mut Lifecycle, mode: LockMode, now: DateTime<Utc>) {
     if lifecycle.lock != mode || (mode != LockMode::None && lifecycle.lock_set_at.is_none()) {
         lifecycle.lock_set_at = (mode != LockMode::None).then_some(now);
     }

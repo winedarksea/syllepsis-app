@@ -1,5 +1,6 @@
-// One date vocabulary for every list (Notebox, Search, Category, Kanban) and for the relative
-// "5m ago" labels (Stats, editor activity, LLM job tray).
+// One date vocabulary for every list (Notebox, Search, Category, Kanban), for the relative
+// "5m ago" labels (Stats, editor activity, LLM job tray) and for absolute date-times (lock
+// deadlines, last-run stamps, note created/updated).
 
 export type DateInput = string | number | Date;
 
@@ -25,6 +26,46 @@ export function formatListDate(value: DateInput | null | undefined): string | nu
     ? calendarListDateFormatter
     : localListDateFormatter;
   return formatter.format(timestamp);
+}
+
+/**
+ * How much of an absolute timestamp to show: `minute` is "Nov 21, 2026, 3:04 PM", `day` is
+ * "Nov 21, 2026", `monthDay` is "Nov 21" (compact task dates where the year is implied).
+ */
+export type DateTimePrecision = 'minute' | 'day' | 'monthDay';
+
+const DATE_TIME_FORMAT_OPTIONS: Record<DateTimePrecision, Intl.DateTimeFormatOptions> = {
+  minute: { dateStyle: 'medium', timeStyle: 'short' },
+  day: { dateStyle: 'medium' },
+  monthDay: { month: 'short', day: 'numeric' },
+};
+
+function buildDateTimeFormatters(timeZone?: string): Record<DateTimePrecision, Intl.DateTimeFormat> {
+  const formatterFor = (precision: DateTimePrecision) =>
+    new Intl.DateTimeFormat(undefined, { ...DATE_TIME_FORMAT_OPTIONS[precision], timeZone });
+  return { minute: formatterFor('minute'), day: formatterFor('day'), monthDay: formatterFor('monthDay') };
+}
+
+const localDateTimeFormatters = buildDateTimeFormatters();
+const calendarDateTimeFormatters = buildDateTimeFormatters('UTC');
+
+/**
+ * Absolute timestamp in the user's locale. A bare `YYYY-MM-DD` has no time of day, so it is shown
+ * to the day at most and in UTC (same off-by-one reason as `formatListDate`). An unparseable
+ * string is returned unchanged so a bad value stays visible; a missing value is ''.
+ */
+export function formatDateTime(
+  value: DateInput | null | undefined,
+  precision: DateTimePrecision = 'minute',
+): string {
+  if (value === null || value === undefined || value === '') return '';
+  const timestamp = timestampOf(value);
+  if (!Number.isFinite(timestamp)) return typeof value === 'string' ? value : '';
+  if (typeof value === 'string' && CALENDAR_DATE_PATTERN.test(value)) {
+    const calendarPrecision = precision === 'minute' ? 'day' : precision;
+    return calendarDateTimeFormatters[calendarPrecision].format(timestamp);
+  }
+  return localDateTimeFormatters[precision].format(timestamp);
 }
 
 const MILLISECONDS_PER_SECOND = 1000;

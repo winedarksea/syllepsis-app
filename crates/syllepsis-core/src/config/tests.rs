@@ -176,4 +176,62 @@ mod llm_prompt_override_tests {
         assert_eq!(config.prompt_overrides.len(), 1);
         assert!(config.extra.is_empty());
     }
+
+    #[test]
+    fn a_prompt_given_as_a_mapping_is_skipped_and_the_rest_still_load() {
+        let yaml = "prompt_overrides:\n  summarize: Be brief.\n  grammar:\n    text: nested\n";
+        let config: LlmConfig = serde_yaml::from_str(yaml).unwrap();
+        assert_eq!(
+            config.prompt_override(LlmTask::Summarize),
+            Some("Be brief.")
+        );
+        assert_eq!(config.prompt_override(LlmTask::Grammar), None);
+        assert_eq!(config.prompt_overrides.len(), 1);
+    }
+
+    #[test]
+    fn a_prompt_given_as_a_list_is_skipped_and_so_is_a_list_of_overrides() {
+        let yaml = "prompt_overrides:\n  summarize: [a, b]\n  grammar: Fix it.\n";
+        let config: LlmConfig = serde_yaml::from_str(yaml).unwrap();
+        assert_eq!(config.prompt_override(LlmTask::Summarize), None);
+        assert_eq!(config.prompt_override(LlmTask::Grammar), Some("Fix it."));
+
+        let config: LlmConfig =
+            serde_yaml::from_str("prompt_overrides:\n  - summarize\n  - grammar\n").unwrap();
+        assert!(config.prompt_overrides.is_empty());
+        assert!(config.extra.is_empty());
+    }
+}
+
+mod llm_task_routing_tests {
+    use super::super::*;
+    use crate::llm::LlmTask;
+
+    #[test]
+    fn routes_each_task_to_its_model() {
+        let routing = LlmRouting::default();
+        assert_eq!(
+            LlmTask::FactCheck.model_ref(&routing).model,
+            crate::onnx::manifest::BUNDLED_LLM_ID
+        );
+        assert_eq!(
+            LlmTask::Summarize.model_ref(&routing).provider,
+            crate::llm::selection::LOCAL_PROVIDER
+        );
+        assert_eq!(
+            LlmTask::Summarize.model_ref(&routing).model,
+            crate::onnx::manifest::BUNDLED_LLM_ID
+        );
+    }
+
+    #[test]
+    fn unify_shares_the_rewrite_route_until_its_own_slot_is_set() {
+        let mut routing = LlmRouting {
+            rewrite: ModelRef::new("anthropic", "rewrite-model"),
+            ..LlmRouting::default()
+        };
+        assert_eq!(LlmTask::Unify.model_ref(&routing).model, "rewrite-model");
+        routing.unify = Some(ModelRef::new("anthropic", "unify-model"));
+        assert_eq!(LlmTask::Unify.model_ref(&routing).model, "unify-model");
+    }
 }

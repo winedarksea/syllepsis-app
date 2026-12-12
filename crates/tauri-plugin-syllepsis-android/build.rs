@@ -7,6 +7,7 @@ const COMMANDS: &[&str] = &[
     "read_vault",
     "write_vault",
     "get_device_conditions",
+    "get_display_name",
 ];
 
 fn main() {

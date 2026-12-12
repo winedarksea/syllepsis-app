@@ -28,6 +28,8 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 roxmltree = "0.20"
 # Allowlist HTML sanitizer for plugin-rendered markup inserted into exported/published pages.
 ammonia = "4"
+# Grapheme clusters, so a book cover is "one emoji as the user sees it" (ZWJ families, flags).
+unicode-segmentation = "1"
 # Total physical RAM for the local-model RAM gate (onnx::device_memory). Always on, not behind
 # `onnx`, so builds without the ONNX runtime (Android) still report device fit. Only the
 # `system` feature: no disk/network/process probes.

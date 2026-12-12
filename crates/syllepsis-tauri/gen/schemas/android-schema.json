@@ -6159,6 +6159,12 @@
           "markdownDescription": "Enables the get_device_conditions command without any pre-configured scope."
         },
         {
+          "description": "Enables the get_display_name command without any pre-configured scope.",
+          "type": "string",
+          "const": "syllepsis-android:allow-get-display-name",
+          "markdownDescription": "Enables the get_display_name command without any pre-configured scope."
+        },
+        {
           "description": "Enables the read_vault command without any pre-configured scope.",
           "type": "string",
           "const": "syllepsis-android:allow-read-vault",
@@ -6187,6 +6193,12 @@
           "type": "string",
           "const": "syllepsis-android:deny-get-device-conditions",
           "markdownDescription": "Denies the get_device_conditions command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the get_display_name command without any pre-configured scope.",
+          "type": "string",
+          "const": "syllepsis-android:deny-get-display-name",
+          "markdownDescription": "Denies the get_display_name command without any pre-configured scope."
         },
         {
           "description": "Denies the read_vault command without any pre-configured scope.",

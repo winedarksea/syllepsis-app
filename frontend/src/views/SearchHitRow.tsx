@@ -1,15 +1,23 @@
 // Search result rows on the shared list-row primitive (styles/list-row.css). A current-book hit
 // selects on click (the related-notes carousel follows the selection) and opens on double-click,
-// Enter, or its trailing Open button.
+// Enter, or its trailing Open button (an icon button on phones, where the word costs the
+// title and snippet too much width).
 
 import { useId, type KeyboardEvent } from 'react';
 import { Icon } from '../components/Icon';
+import { PAGE_HEADER_OVERFLOW_BREAKPOINT_PX } from '../components/PageHeader';
 import { formatListDate } from '../lib/formatDate';
 import { formatSearchRelevancePercent } from '../lib/searchRelevance';
+import { useMediaQuery } from '../lib/useMediaQuery';
 import { displayTitle, humanize, markdownToPlainPreview } from '../lib/utils';
+import { NOTEBOX_CLASSIFICATIONS } from './noteboxOptions';
 import type { CrossBookNote, SearchResults } from '../types';
 
 type SearchHit = SearchResults['hits'][number];
+
+/** Phone width, the same breakpoint at which page headers collapse their actions. */
+const SEARCH_HIT_OPEN_ICON_QUERY = `(max-width: ${PAGE_HEADER_OVERFLOW_BREAKPOINT_PX}px)`;
+const SEARCH_HIT_OPEN_ICON_SIZE = 18;
 
 function scoreTooltip(hit: SearchHit): string {
   const s = hit.ranking_signals;
@@ -30,6 +38,7 @@ interface SearchHitRowProps {
 
 export function SearchHitRow({ hit, selected, onSelect, onOpen }: SearchHitRowProps) {
   const rowId = useId();
+  const openAsIcon = useMediaQuery(SEARCH_HIT_OPEN_ICON_QUERY);
   const title = displayTitle(hit.title, hit.summary);
   // The snippet shows why the note matched, so it leads; the summary is the fallback.
   const preview = [hit.snippet, hit.summary]
@@ -40,7 +49,7 @@ export function SearchHitRow({ hit, selected, onSelect, onOpen }: SearchHitRowPr
     hit.archived && 'Archived',
     hit.marked_for_deletion_at && 'Trash',
     hit.status && humanize(hit.status),
-    humanize(hit.classification),
+    NOTEBOX_CLASSIFICATIONS[hit.classification],
     hit.object_type !== 'note' && humanize(hit.object_type),
   ].filter(Boolean).join(' · ');
   const tags = hit.categories.map((category) => `#${category}`).join(' · ');
@@ -84,11 +93,12 @@ export function SearchHitRow({ hit, selected, onSelect, onOpen }: SearchHitRowPr
       </button>
       <button
         type="button"
-        className="btn btn--ghost btn--sm sv-hit-open"
+        className={`btn btn--ghost btn--sm${openAsIcon ? ' btn--icon' : ''} sv-hit-open`}
         aria-label={`Open ${title}`}
+        title={openAsIcon ? 'Open' : undefined}
         onClick={() => onOpen(hit.note_id)}
       >
-        Open
+        {openAsIcon ? <Icon name="open_in_new" size={SEARCH_HIT_OPEN_ICON_SIZE} /> : 'Open'}
       </button>
     </li>
   );

@@ -92,6 +92,32 @@ Denies the get_device_conditions command without any pre-configured scope.
 <tr>
 <td>
 
+`syllepsis-android:allow-get-display-name`
+
+</td>
+<td>
+
+Enables the get_display_name command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`syllepsis-android:deny-get-display-name`
+
+</td>
+<td>
+
+Denies the get_display_name command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `syllepsis-android:allow-read-vault`
 
 </td>

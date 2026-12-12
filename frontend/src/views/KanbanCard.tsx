@@ -6,6 +6,7 @@ import { formatListDate } from '../lib/formatDate';
 import { humanize } from '../lib/utils';
 import type { GraphAnalysisNode, NoteStatus } from '../types';
 import { NOTE_STATUS_LABELS, NOTE_STATUS_OPTIONS } from './kanbanModel';
+import { NOTEBOX_CLASSIFICATIONS } from './noteboxOptions';
 
 const STATUS_ICONS: Record<NoteStatus | 'none', string> = {
   none: 'radio_button_unchecked',
@@ -118,7 +119,7 @@ export function KanbanCard({
       <h4 className="kb-card-title">{node.title}</h4>
       {node.summary && <p className="kb-card-summary">{node.summary}</p>}
       <div className="kb-card-meta">
-        <span>{humanize(node.classification)}</span>
+        <span>{NOTEBOX_CLASSIFICATIONS[node.classification]}</span>
         {node.type !== 'note' && <span>{node.type}</span>}
         <span>{humanize(node.priority)}</span>
       </div>

@@ -30,6 +30,7 @@ pub use category_flags::{
     set_category_exclude_from_search, set_category_hidden, set_category_hide_tagged_notes,
     set_category_private,
 };
+pub(crate) use confirmation_delay::put_lock_in_force;
 pub use confirmation_delay::{
     cancel_unlock_request, confirmation_delay_elapses_at, finalize_due_unlock_requests,
     note_unlock_request_effective_at, set_note_lock, set_note_lock_at, unlock_request_effective_at,

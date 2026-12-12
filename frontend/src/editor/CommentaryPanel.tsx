@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../lib/api';
+import { formatDateTime } from '../lib/formatDate';
 import { MarkdownRenderer } from '../components/MarkdownRenderer';
 import { Dialog } from '../components/Dialog';
 import { Icon } from '../components/Icon';
@@ -223,7 +224,7 @@ export function CommentaryPanel({
       const unlockMs = unlockAtMs(item, unlockDelayHours);
       void tick; // depend on tick so this re-evaluates each minute
       if (Date.now() < unlockMs) {
-        const unlockDate = new Date(unlockMs).toLocaleString();
+        const unlockDate = formatDateTime(unlockMs);
         return { allowed: false, reason: `Unlocks ${unlockDate}` };
       }
       return { allowed: true, reason: null };
@@ -248,7 +249,7 @@ export function CommentaryPanel({
       const unlockMs = unlockAtMs(item, unlockDelayHours);
       void tick;
       if (Date.now() < unlockMs) {
-        return `Unlocks ${new Date(unlockMs).toLocaleDateString()}`;
+        return `Unlocks ${formatDateTime(unlockMs, 'day')}`;
       }
       return 'Ready to apply';
     }

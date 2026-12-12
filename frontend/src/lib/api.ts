@@ -94,8 +94,10 @@ export const api = {
   openBook: (path: string) => invoke<BookInfo>('open_book', { path }),
   listTrackedBooks: () => invoke<TrackedBookInfo[]>('list_tracked_books'),
   forgetTrackedBook: (path: string) => invoke<void>('forget_tracked_book', { path }),
-  // The cover emoji (`_book.md` `cover`); null when unset or not displayable.
-  getBookCover: () => invoke<string | null>('get_book_cover'),
+  // The cover emoji (`_book.md` `cover`); null when unset or not displayable. Rejects when
+  // `expectedBookId` is no longer the open book.
+  getBookCover: (expectedBookId: string) =>
+    invoke<string | null>('get_book_cover', { expectedBookId }),
   // Blank or null clears it. Resolves to the saved (trimmed) value.
   setBookCover: (expectedBookId: string, cover: string | null) =>
     invoke<string | null>('set_book_cover', { expectedBookId, cover }),

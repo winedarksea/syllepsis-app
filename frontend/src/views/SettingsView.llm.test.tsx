@@ -49,6 +49,7 @@ function config(): BookConfig {
     },
     search: {
       rrf_k: 60,
+      rrf_vector_weight: 2,
       category_upweight: 1,
       bm25_k1: 1.2,
       bm25_b: 0.75,

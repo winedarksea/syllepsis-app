@@ -1,6 +1,7 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PrivacyView } from './PrivacyView';
+import { formatDateTime } from '../lib/formatDate';
 import type { LockedNote, PolicyOverview } from '../types';
 
 const apiMocks = vi.hoisted(() => ({
@@ -38,7 +39,7 @@ function overviewWith(lockedNotes: LockedNote[]): PolicyOverview {
   };
 }
 
-const effectiveLabel = new Date(EFFECTIVE_AT).toLocaleString();
+const effectiveLabel = formatDateTime(EFFECTIVE_AT);
 
 beforeEach(() => {
   apiMocks.policyOverview.mockResolvedValue(overviewWith([

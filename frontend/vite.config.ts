@@ -1,3 +1,4 @@
+/// <reference types="vitest/config" />
 import { cpSync, createReadStream, existsSync, statSync } from 'node:fs'
 import { join, normalize, resolve, sep } from 'node:path'
 import { defineConfig, type Plugin } from 'vite'
@@ -63,5 +64,8 @@ export default defineConfig({
   base: './',
   build: {
     outDir: BUILD_OUTPUT_DIRECTORY,
+  },
+  test: {
+    setupFiles: ['./src/test/configureTestingLibrary.ts'],
   },
 })
