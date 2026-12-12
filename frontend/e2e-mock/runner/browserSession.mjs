@@ -7,7 +7,8 @@ import { VIEWPORT_PROFILES } from './runOptions.mjs';
 const TAURI_IPC_MOCK_SOURCE = readFileSync(new URL('../browser/tauriIpcMock.js', import.meta.url), 'utf8');
 // Must match THEME_PREF_KEY in src/lib/store.ts (the app reads it on boot).
 const THEME_PREFERENCE_STORAGE_KEY = 'syllepsis.themePref';
-const DEFAULT_ACTION_TIMEOUT_MILLISECONDS = 6000;
+// Generous: up to four contexts share one Vite server and CPU, so a busy render can lag.
+const DEFAULT_ACTION_TIMEOUT_MILLISECONDS = 15000;
 const LOGGED_MESSAGE_MAX_CHARS = 500;
 // Vite transforms the app on first request; a cold load of the whole module graph is slow.
 const APP_LOAD_TIMEOUT_MILLISECONDS = 60000;
