@@ -19,6 +19,7 @@ use chrono::Utc;
 use syllepsis_core::llm::LLM_GENERATION_CANCELLED_MESSAGE;
 
 use super::device_conditions::DeviceConditions;
+use super::query_warm_up::QueryJobPurpose;
 use super::runners::{EmbeddingLaneRunner, LlmLaneRunner, NoteEmbedOutcome};
 use super::status::{policy_note_block_reason, waiting_for_free_memory};
 use super::{
@@ -429,6 +430,10 @@ pub(super) fn embedding_lane_loop<Runner: EmbeddingLaneRunner>(
                 }
                 let error = result.as_ref().err().cloned();
                 let _ = job.response.send(result);
+                // Opening Search on a device with no embedder downloaded is normal, not a failure:
+                // only a search the user asked for reports the missing model.
+                let is_warm_up = matches!(job.purpose, QueryJobPurpose::WarmUpEmbedder);
+                let error = error.filter(|message| !(is_warm_up && model_unavailable(message)));
                 (label, error)
             }
             EmbeddingLaneJob::Note(job) => {

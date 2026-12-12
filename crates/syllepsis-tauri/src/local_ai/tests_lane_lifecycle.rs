@@ -220,6 +220,10 @@ impl EmbeddingLaneRunner for WarmUpRecordingRunner {
 
 #[test]
 fn a_warm_up_request_runs_on_the_embedding_lane_without_a_waiting_caller() {
+    // Without the ONNX runtime a warm-up is a no-op and queues nothing.
+    if !syllepsis_core::onnx::ONNX_RUNTIME_COMPILED {
+        return;
+    }
     let (warmed_up_tx, warmed_up_rx) = mpsc::channel();
     let worker = LocalAiWorker::with_runners(
         || NeverUsedLlmRunner,
@@ -237,4 +241,113 @@ fn a_warm_up_request_runs_on_the_embedding_lane_without_a_waiting_caller() {
     warmed_up_rx
         .recv_timeout(TEST_TIMEOUT)
         .expect("the embedding lane never ran the warm-up");
+}
+
+/// Holds the lane inside its first query job until the test lets go, so later jobs stay queued.
+struct GatedQueryRunner {
+    query_started: Sender<()>,
+    release_query: Receiver<()>,
+}
+
+impl EmbeddingLaneRunner for GatedQueryRunner {
+    fn embed_query(&mut self, _job: &QueryJob) -> Result<Embedding, String> {
+        let _ = self.query_started.send(());
+        let _ = self.release_query.recv_timeout(TEST_TIMEOUT);
+        Ok(Embedding(vec![1.0]))
+    }
+    fn embed_note(&mut self, _job: &NoteJob) -> Result<NoteEmbedOutcome, String> {
+        Ok(NoteEmbedOutcome::Embedded)
+    }
+    fn has_loaded_model(&self) -> bool {
+        false
+    }
+    fn unload_model(&mut self) {}
+}
+
+#[test]
+fn warm_ups_dedupe_per_book_and_a_cache_clear_drops_the_queued_ones() {
+    // Without the ONNX runtime a warm-up is a no-op and queues nothing.
+    if !syllepsis_core::onnx::ONNX_RUNTIME_COMPILED {
+        return;
+    }
+    let (query_started_tx, query_started_rx) = mpsc::channel();
+    let (release_query_tx, release_query_rx) = mpsc::channel();
+    let worker = LocalAiWorker::with_runners(
+        || NeverUsedLlmRunner,
+        move || GatedQueryRunner {
+            query_started: query_started_tx,
+            release_query: release_query_rx,
+        },
+        LocalAiWorkerTimings::default(),
+    );
+    let models_root = PathBuf::from("/nonexistent/models");
+    let first_book = PathBuf::from("/nonexistent/first-book");
+    let second_book = PathBuf::from("/nonexistent/second-book");
+    let warm_up = |book_root: &PathBuf| {
+        worker
+            .request_query_embedder_warm_up(book_root.clone(), models_root.clone())
+            .unwrap()
+    };
+
+    warm_up(&first_book);
+    query_started_rx
+        .recv_timeout(TEST_TIMEOUT)
+        .expect("the embedding lane never started the first warm-up");
+    warm_up(&first_book);
+    warm_up(&second_book);
+    warm_up(&first_book);
+    assert_eq!(worker.status().pending_query_jobs, 2);
+
+    worker.clear_query_embedding_cache();
+    assert_eq!(worker.status().pending_query_jobs, 0);
+    release_query_tx.send(()).unwrap();
+}
+
+/// Answers every query job as if no embedder were downloaded.
+struct ModelNotDownloadedRunner;
+
+impl EmbeddingLaneRunner for ModelNotDownloadedRunner {
+    fn embed_query(&mut self, _job: &QueryJob) -> Result<Embedding, String> {
+        Err("embedding model not downloaded".into())
+    }
+    fn embed_note(&mut self, _job: &NoteJob) -> Result<NoteEmbedOutcome, String> {
+        Ok(NoteEmbedOutcome::Embedded)
+    }
+    fn has_loaded_model(&self) -> bool {
+        false
+    }
+    fn unload_model(&mut self) {}
+}
+
+#[test]
+fn a_warm_up_without_a_downloaded_model_records_no_failure_but_a_search_does() {
+    if !syllepsis_core::onnx::ONNX_RUNTIME_COMPILED {
+        return;
+    }
+    let worker = LocalAiWorker::with_runners(
+        || NeverUsedLlmRunner,
+        || ModelNotDownloadedRunner,
+        LocalAiWorkerTimings::default(),
+    );
+    let book_root = PathBuf::from("/nonexistent/book");
+    let models_root = PathBuf::from("/nonexistent/models");
+    worker
+        .request_query_embedder_warm_up(book_root.clone(), models_root.clone())
+        .unwrap();
+    // The query queue is FIFO, so the search's answer means the warm-up already ran.
+    let search_error = worker
+        .submit_query_for_roots(book_root, models_root, "query".into())
+        .unwrap_err();
+    assert!(search_error.contains("not downloaded"));
+    // The lane records a failure after answering, so wait for the search's; the warm-up ran
+    // first, so any failure of its own would already be there too.
+    let deadline = Instant::now() + TEST_TIMEOUT;
+    let failures = loop {
+        let failures = worker.status().recent_failures;
+        if !failures.is_empty() || Instant::now() > deadline {
+            break failures;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    assert_eq!(failures.len(), 1, "{failures:?}");
 }

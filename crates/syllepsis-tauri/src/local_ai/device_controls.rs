@@ -8,6 +8,7 @@ use syllepsis_core::model::Note;
 use syllepsis_core::storage::Book;
 
 use super::lanes::lock_worker_state;
+use super::query_warm_up::QueryJobPurpose;
 use super::{DeviceConditions, DeviceConditionsSource, EmbeddingRuntimeProfile, LocalAiWorker};
 
 impl LocalAiWorker {
@@ -57,7 +58,14 @@ impl LocalAiWorker {
     /// Ask the embedding lane to forget cached query embeddings (search text is plaintext), for
     /// a lock, a book close or a cache trim. A running job finishes first.
     pub fn clear_query_embedding_cache(&self) {
-        lock_worker_state(&self.shared).query_embedding_cache_clear_requested = true;
+        let mut state = lock_worker_state(&self.shared);
+        state.query_embedding_cache_clear_requested = true;
+        // Nobody waits on a warm-up, so one queued before a lock or book switch would otherwise
+        // still open the book it named and keep its notes in the worker's book cache.
+        state
+            .query_jobs
+            .retain(|job| !matches!(job.purpose, QueryJobPurpose::WarmUpEmbedder));
+        drop(state);
         self.shared.wake.notify_all();
     }
 

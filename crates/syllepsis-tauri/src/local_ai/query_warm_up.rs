@@ -21,7 +21,7 @@ pub(super) enum QueryJobPurpose {
 
 impl LocalAiWorker {
     /// Queue a load of the embedder for this book's config without waiting for it. A warm-up
-    /// already queued covers the request.
+    /// already queued for the same book and models covers the request.
     pub fn request_query_embedder_warm_up(
         &self,
         book_root: PathBuf,
@@ -36,10 +36,11 @@ impl LocalAiWorker {
         if !state.embedding_lane_alive {
             return Err(Lane::Embedding.stopped_message());
         }
-        let already_queued = state
-            .query_jobs
-            .iter()
-            .any(|job| matches!(job.purpose, QueryJobPurpose::WarmUpEmbedder));
+        let already_queued = state.query_jobs.iter().any(|job| {
+            matches!(job.purpose, QueryJobPurpose::WarmUpEmbedder)
+                && job.book_root == book_root
+                && job.models_root == models_root
+        });
         if !already_queued {
             state.query_jobs.push_back(QueryJob {
                 book_root,
