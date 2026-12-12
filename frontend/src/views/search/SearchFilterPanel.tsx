@@ -6,7 +6,7 @@ import type { NoteVisibility, SearchResults } from '../../types';
 import {
   ALL_SEARCH_CLASSIFICATIONS, ALL_SEARCH_OBJECT_TYPES, FRESHNESS_PRESETS, LENGTH_PRESETS,
   SEARCH_VISIBILITY_LABELS, SEARCH_VISIBILITY_OPTIONS, searchClassificationLabel, searchObjectTypeLabel, toggledListItem,
-  type SearchFilterState,
+  OTHER_BOOKS_SCOPE_LABEL, OTHER_BOOKS_SCOPE_NOTE, type SearchFilterState,
 } from './searchFilters';
 
 /** Category facets shown before "+N more". */
@@ -22,13 +22,49 @@ interface SearchFilterPanelProps {
 }
 
 export function SearchFilterPanel({ id, filters, onChange, facets, activeFilterCount, onClearAll }: SearchFilterPanelProps) {
-  const [showAllFacets, setShowAllFacets] = useState(false);
   const labelIdPrefix = useId();
   const update = (changes: Partial<SearchFilterState>) => onChange({ ...filters, ...changes });
-  const displayedFacets = showAllFacets ? facets : facets.slice(0, COLLAPSED_FACET_COUNT);
 
   return (
     <div className="sv-filter-panel" id={id}>
+      <div className="sv-filter-row sv-filter-row--top">
+        <label className="sv-filter-check sv-filter-label">
+          <input
+            type="checkbox"
+            checked={filters.allBooks}
+            onChange={(event) => update({ allBooks: event.target.checked })}
+          />
+          {OTHER_BOOKS_SCOPE_LABEL}
+        </label>
+        {filters.allBooks && <p className="sv-filter-scope-note">{OTHER_BOOKS_SCOPE_NOTE}</p>}
+      </div>
+
+      {!filters.allBooks && (
+        <ThisBookFilterRows filters={filters} update={update} facets={facets} labelIdPrefix={labelIdPrefix} />
+      )}
+
+      {activeFilterCount > 0 && (
+        <div className="sv-filter-row sv-filter-actions">
+          <button type="button" className="btn btn--ghost btn--sm sv-filter-clear" onClick={onClearAll}>Clear all filters</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+interface ThisBookFilterRowsProps {
+  filters: SearchFilterState;
+  update: (changes: Partial<SearchFilterState>) => void;
+  facets: SearchResults['facets'];
+  labelIdPrefix: string;
+}
+
+/** The filters that apply only to the open book; hidden in the other-books scope. */
+function ThisBookFilterRows({ filters, update, facets, labelIdPrefix }: ThisBookFilterRowsProps) {
+  const [showAllFacets, setShowAllFacets] = useState(false);
+  const displayedFacets = showAllFacets ? facets : facets.slice(0, COLLAPSED_FACET_COUNT);
+  return (
+    <>
       <div className="sv-filter-row">
         <label className="sv-filter-label" htmlFor={`${labelIdPrefix}-visibility`}>Visibility</label>
         <select
@@ -36,7 +72,6 @@ export function SearchFilterPanel({ id, filters, onChange, facets, activeFilterC
           className="sv-filter-select"
           value={filters.visibility}
           onChange={(event) => update({ visibility: event.target.value as NoteVisibility })}
-          disabled={filters.allBooks}
         >
           {SEARCH_VISIBILITY_OPTIONS.map((visibility) => (
             <option key={visibility} value={visibility}>{SEARCH_VISIBILITY_LABELS[visibility]}</option>
@@ -115,18 +150,7 @@ export function SearchFilterPanel({ id, filters, onChange, facets, activeFilterC
         </label>
       </div>
 
-      <div className="sv-filter-row">
-        <label className="sv-filter-check sv-filter-label">
-          <input
-            type="checkbox"
-            checked={filters.allBooks}
-            onChange={(event) => update({ allBooks: event.target.checked })}
-          />
-          Search all books
-        </label>
-      </div>
-
-      {!filters.allBooks && facets.length > 0 && (
+      {facets.length > 0 && (
         <div className="sv-filter-row sv-filter-row--top" role="group" aria-labelledby={`${labelIdPrefix}-categories`}>
           <span className="sv-filter-label" id={`${labelIdPrefix}-categories`}>Categories</span>
           <div className="sv-facets-inline">
@@ -149,12 +173,6 @@ export function SearchFilterPanel({ id, filters, onChange, facets, activeFilterC
           </div>
         </div>
       )}
-
-      {activeFilterCount > 0 && (
-        <div className="sv-filter-row sv-filter-actions">
-          <button type="button" className="btn btn--ghost btn--sm sv-filter-clear" onClick={onClearAll}>Clear all filters</button>
-        </div>
-      )}
-    </div>
+    </>
   );
 }

@@ -6,11 +6,11 @@ import { useId, type KeyboardEvent } from 'react';
 import { Icon } from '../components/Icon';
 import { formatListDate } from '../lib/formatDate';
 import { formatSearchRelevancePercent } from '../lib/searchRelevance';
-import { displayTitle, humanize, markdownToPlainPreview } from '../lib/utils';
+import { humanize, markdownToPlainPreview } from '../lib/utils';
 import { NOTEBOX_CLASSIFICATIONS } from './noteboxOptions';
 import { SEARCH_RESULT_INDEX_ATTRIBUTE } from './search/useSearchResultKeyboard';
 import { searchHitTitle } from './search/searchHitTitle';
-import type { CrossBookNote, SearchHit } from '../types';
+import type { SearchHit } from '../types';
 
 const SEARCH_HIT_STAR_ICON_SIZE_PX = 16;
 
@@ -88,25 +88,6 @@ export function SearchHitRow({ hit, index, highlighted, tabbable, onOpen, onKeyD
           </span>
         )}
       </button>
-    </li>
-  );
-}
-
-export function CrossBookHitRow({ hit }: { hit: CrossBookNote }) {
-  const title = displayTitle(hit.title, hit.summary);
-  const preview = markdownToPlainPreview(hit.summary);
-  return (
-    <li className="list-row sv-hit-cross-book">
-      <div className="sv-cross-book-body">
-        <span className="list-row__heading">
-          <span className="list-row__title">{title}</span>
-          <span className="sv-cross-book-badge">{hit.book_name}</span>
-        </span>
-        {preview && preview !== title && <span className="list-row__preview">{preview}</span>}
-        <span className="sv-cross-book-link-hint">
-          Link syntax: <code>[{title}](book:{hit.book_name}/{hit.note_id})</code>
-        </span>
-      </div>
     </li>
   );
 }

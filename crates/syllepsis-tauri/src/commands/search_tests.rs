@@ -34,6 +34,25 @@ fn plain_note_matches_on_body() {
 }
 
 #[test]
+fn cross_book_hit_carries_an_excerpt_around_the_match() {
+    let filler = "Unrelated opening words about the garden shed. ".repeat(8);
+    let (_d, _book, note) = book_with_note(&format!("{filler}The Breaker panel sits by the door."));
+    let hits = cross_book_hits(
+        "Other",
+        "/books/other",
+        vec![note],
+        &no_category_flags(),
+        "breaker",
+    );
+    assert_eq!(hits.len(), 1);
+    let excerpt = &hits[0].excerpt;
+    // Windowed on the match (the long opening is cut), not the body's first 200 characters.
+    assert!(excerpt.contains("Breaker panel"), "{excerpt}");
+    assert!(excerpt.starts_with('…'), "{excerpt}");
+    assert_eq!(hits[0].book_path, "/books/other");
+}
+
+#[test]
 fn search_excluded_note_is_not_a_cross_book_hit() {
     let (_d, _book, mut note) = book_with_note("breaker panel");
     note.metadata.lifecycle.exclude_from_search = true;

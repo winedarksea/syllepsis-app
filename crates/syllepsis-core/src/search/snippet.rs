@@ -12,7 +12,8 @@ const SNIPPET_LEAD_CHARS: usize = 40;
 const SNIPPET_WORD_BOUNDARY_TOLERANCE_CHARS: usize = 16;
 
 /// A short body excerpt, windowed around the first query term when present (else the start).
-pub(crate) fn snippet(body: &str, query: &str) -> String {
+/// Public so cross-book search (tauri) excerpts hits the same way in-book search does.
+pub fn snippet(body: &str, query: &str) -> String {
     let clean = strip_comments(body);
     let trimmed = clean.trim();
     if trimmed.is_empty() {

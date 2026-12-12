@@ -162,7 +162,7 @@ export function SearchView() {
           onChange={(event) => setQuery(event.target.value)}
           onKeyDown={keyboard.onSearchInputKeyDown}
           onFocus={requests.prepareSearch}
-          placeholder={filters.allBooks ? 'Search across all tracked books…' : 'Search your book — exact, keyword, and meaning…'}
+          placeholder={filters.allBooks ? 'Search your other books…' : 'Search your book — exact, keyword, and meaning…'}
           aria-label="Search"
           autoFocus={!held?.openedHit}
         />
@@ -195,9 +195,9 @@ export function SearchView() {
         {requests.error && <DescribedErrorMessage className="sv-state search-error" error={requests.error} />}
         {!trimmedQuery && (
           <EmptyState
-            title={filters.allBooks ? 'Search all books' : 'Search your book'}
+            title={filters.allBooks ? 'Search other books' : 'Search your book'}
             description={filters.allBooks
-              ? 'Find notes in your tracked books and copy a cross-book link.'
+              ? 'Find notes in your other tracked books by words in their titles and text.'
               : 'Type to search across every note.'}
           />
         )}

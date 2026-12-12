@@ -222,15 +222,17 @@
   flex-shrink: 0;
 }
 
-.sv-cross-book-link-hint {
+/* A filter kept but not applied (Other books searches titles and text only). */
+.sv-chip--suspended {
+  background: transparent;
   color: var(--color-text-secondary);
-  font-size: var(--font-size-xs);
+  border: 1px dashed var(--color-border);
 }
 
-.sv-cross-book-link-hint code {
-  font-family: var(--font-mono);
-  background: var(--color-surface-raised);
-  padding: 0 3px;
-  border-radius: 2px;
-  user-select: all;
+.sv-chip--suspended:hover { background: var(--color-surface-raised); }
+
+.sv-filter-scope-note {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
 }
