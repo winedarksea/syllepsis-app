@@ -8,6 +8,8 @@ export type TableColumnChange =
   | { kind: 'insert'; columnIndex: number }
   | { kind: 'delete'; columnIndex: number };
 
+/** The grid's first row: a pipe table's header line, styled as a header in table notes too. */
+export const HEADER_ROW_INDEX = 0;
 const DEFAULT_COLUMN_COUNT_FOR_EMPTY_GRID = 3;
 const MINIMUM_ROW_COUNT = 1;
 const MINIMUM_COLUMN_COUNT = 1;
@@ -30,8 +32,15 @@ export function insertRowAt(rows: string[][], rowIndex: number): string[][] {
   return [...rows.slice(0, rowIndex), emptyRow, ...rows.slice(rowIndex)];
 }
 
-export function deleteRowAt(rows: string[][], rowIndex: number): string[][] {
-  if (!canDeleteRow(rows)) return rows;
+/** `headerRowIsProtected`: a pipe table's header can't be deleted, or the first data row would
+ *  be written out as the header line. */
+export function canDeleteRowAt(rows: string[][], rowIndex: number, headerRowIsProtected: boolean): boolean {
+  if (!canDeleteRow(rows) || rowIndex < 0 || rowIndex >= rows.length) return false;
+  return !(headerRowIsProtected && rowIndex === HEADER_ROW_INDEX);
+}
+
+export function deleteRowAt(rows: string[][], rowIndex: number, headerRowIsProtected = false): string[][] {
+  if (!canDeleteRowAt(rows, rowIndex, headerRowIsProtected)) return rows;
   return rows.filter((_, index) => index !== rowIndex);
 }
 

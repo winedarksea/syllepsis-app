@@ -51,6 +51,12 @@ describe('pipe table markdown codec', () => {
     expect(parsePipeTable(serializePipeTable(table!))).toEqual(table);
   });
 
+  it('ignores trailing blank lines instead of parsing them as an empty row', () => {
+    const table = parsePipeTable('| a | b |\n| --- | --- |\n| 1 | 2 |\n\n  \n');
+    expect(table?.rows).toEqual([['a', 'b'], ['1', '2']]);
+    expect(serializePipeTable(table!)).toBe('| a | b |\n| --- | --- |\n| 1 | 2 |');
+  });
+
   it('returns null for text that is not a table it can round-trip', () => {
     expect(parsePipeTable('| only a header |')).toBeNull();
     expect(parsePipeTable('| a | b |\n| not a separator |')).toBeNull();

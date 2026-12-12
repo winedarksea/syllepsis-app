@@ -4,6 +4,7 @@
 // typed into a cell, which would otherwise split the cell into two columns.
 
 import { PIPE_TABLE_SEPARATOR } from './pipeTableSyntax';
+import { HEADER_ROW_INDEX } from './tableGridOperations';
 
 export type PipeTableColumnAlignment = 'none' | 'left' | 'center' | 'right';
 
@@ -13,7 +14,6 @@ export interface PipeTable {
   alignments: PipeTableColumnAlignment[];
 }
 
-const HEADER_ROW_INDEX = 0;
 const SEPARATOR_LINE_INDEX = 1;
 const MINIMUM_TABLE_LINES = 2;
 const ESCAPE_CHARACTER = '\\';
@@ -104,7 +104,10 @@ function tablesAreEqual(first: PipeTable, second: PipeTable): boolean {
 }
 
 function parseWithoutRoundTripCheck(markdown: string): PipeTable | null {
+  // Trailing blank lines (a newline typed at the end of the Source view) are not rows; parsing
+  // them would add an empty row the next grid edit writes into the note.
   const lines = markdown.split('\n');
+  while (lines.length > 0 && lines[lines.length - 1].trim() === '') lines.pop();
   if (lines.length < MINIMUM_TABLE_LINES) return null;
   const separatorLine = lines[SEPARATOR_LINE_INDEX];
   if (!PIPE_TABLE_SEPARATOR.test(separatorLine)) return null;

@@ -10,9 +10,11 @@ import { parsePastedGrid, pasteGridIntoRows } from './tableCsv';
 import {
   canDeleteColumn,
   canDeleteRow,
+  canDeleteRowAt,
   deleteColumnAt,
   deleteRowAt,
   gridColumnCount,
+  HEADER_ROW_INDEX,
   insertColumnAt,
   insertRowAt,
 } from './tableGridOperations';
@@ -30,7 +32,8 @@ interface TableGridEditorProps {
   /** Applies an edit and marks the note dirty. `columnChange` is set for structural column edits. */
   updateRows: (transform: RowsTransform, columnChange?: TableColumnChange) => void;
   onPasteError: (message: string) => void;
-  /** `note`: a table note filling the editor. `inline`: a pipe table inside a note body. */
+  /** `note`: a table note filling the editor. `inline`: a pipe table inside a note body, whose
+   *  first row is its markdown header and so can't be deleted. */
   variant?: 'note' | 'inline';
 }
 
@@ -74,6 +77,7 @@ export function TableGridEditor({
   controlsHost, rows, readOnly, updateRows, onPasteError, variant = 'note',
 }: TableGridEditorProps) {
   const columnCount = gridColumnCount(rows);
+  const headerRowIsProtected = variant === 'inline';
   const gridContainerRef = useRef<HTMLDivElement | null>(null);
   // Kept after the cell blurs: clicking a row/column button moves focus off the cell.
   const [focusedCell, setFocusedCell] = useState<CellPosition | null>(null);
@@ -96,6 +100,8 @@ export function TableGridEditor({
 
   const updateCell = useCallback((rowIndex: number, columnIndex: number, value: string) => {
     updateRows((previous) => {
+      // The indices come from the render; an outside change (undo) may have shrunk the grid since.
+      if (rowIndex >= previous.length || columnIndex >= (previous[rowIndex]?.length ?? 0)) return previous;
       const next = previous.map((row) => [...row]);
       next[rowIndex][columnIndex] = value;
       return next;
@@ -155,7 +161,7 @@ export function TableGridEditor({
   };
   const deleteActiveRow = () => {
     if (!activeCell) return;
-    updateRows((previous) => deleteRowAt(previous, activeCell.row));
+    updateRows((previous) => deleteRowAt(previous, activeCell.row, headerRowIsProtected));
     setCellToFocusAfterRender(activeCell);
   };
   const insertColumnRightOfActiveCell = () => {
@@ -188,7 +194,7 @@ export function TableGridEditor({
       <button
         className="btn btn--sm table-ctrl-btn"
         disabled={readOnly || !canDeleteRow(rows)}
-        onClick={() => updateRows((previous) => deleteRowAt(previous, previous.length - 1))}
+        onClick={() => updateRows((previous) => deleteRowAt(previous, previous.length - 1, headerRowIsProtected))}
       >
         − Row
       </button>
@@ -228,7 +234,7 @@ export function TableGridEditor({
         className="btn btn--sm table-ctrl-btn"
         aria-label="Delete row"
         title="Delete the selected cell's row"
-        disabled={atCellDisabled || !canDeleteRow(rows)}
+        disabled={readOnly || !activeCell || !canDeleteRowAt(rows, activeCell.row, headerRowIsProtected)}
         onMouseDown={keepCellFocus}
         onClick={deleteActiveRow}
       >
@@ -264,7 +270,7 @@ export function TableGridEditor({
         <table className="table-grid">
           <tbody>
             {rows.map((row, rowIndex) => (
-              <tr key={rowIndex} className={rowIndex === 0 ? 'table-header-row' : ''}>
+              <tr key={rowIndex} className={rowIndex === HEADER_ROW_INDEX ? 'table-header-row' : ''}>
                 {row.map((cell, columnIndex) => (
                   <td key={columnIndex} className="table-grid-cell">
                     <input

@@ -2,16 +2,19 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { TableGridEditor } from './TableGridEditor';
+import { deleteRowAt } from './tableGridOperations';
 
-function GridHarness({ initialRows, readOnly = false, onRows }: {
+function GridHarness({ initialRows, readOnly = false, onRows, variant }: {
   initialRows: string[][];
   readOnly?: boolean;
   onRows: (rows: string[][]) => void;
+  variant?: 'note' | 'inline';
 }) {
   const [rows, setRows] = useState(initialRows);
   return (
     <TableGridEditor
       rows={rows}
+      variant={variant}
       readOnly={readOnly}
       updateRows={(transform) => setRows((previous) => {
         const next = transform(previous);
@@ -102,6 +105,39 @@ describe('TableGridEditor rows and columns at the focused cell', () => {
     const onRows = renderFocusedOn('d');
     fireEvent.click(screen.getByRole('button', { name: 'Delete column' }));
     expect(onRows).toHaveBeenLastCalledWith([['a'], ['c'], ['e']]);
+  });
+
+  it('deletes the first row of a table note', () => {
+    const onRows = renderFocusedOn('a');
+    fireEvent.click(screen.getByRole('button', { name: 'Delete row' }));
+    expect(onRows).toHaveBeenLastCalledWith([['c', 'd'], ['e', 'f']]);
+  });
+
+  it('never deletes the header row of a pipe table', () => {
+    const onRows = vi.fn();
+    render(<GridHarness initialRows={startingRows} onRows={onRows} variant="inline" />);
+    fireEvent.focus(screen.getByDisplayValue('a'));
+    expect((screen.getByRole('button', { name: 'Delete row' }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.focus(screen.getByDisplayValue('c'));
+    expect((screen.getByRole('button', { name: 'Delete row' }) as HTMLButtonElement).disabled).toBe(false);
+    // The operation guards the header itself, not only the button.
+    expect(deleteRowAt(startingRows, 0, true)).toBe(startingRows);
+  });
+
+  it('ignores a cell edit whose row is gone after an outside shrink', () => {
+    const transforms: Array<(rows: string[][]) => string[][]> = [];
+    render(
+      <TableGridEditor
+        rows={startingRows}
+        readOnly={false}
+        updateRows={(transform) => { transforms.push(transform); }}
+        onPasteError={vi.fn()}
+      />,
+    );
+    fireEvent.change(screen.getByDisplayValue('e'), { target: { value: 'edited' } });
+    // The edit is applied to rows an undo has since shrunk to one row.
+    const shrunkRows = [['a', 'b']];
+    expect(transforms.at(-1)!(shrunkRows)).toBe(shrunkRows);
   });
 
   it('never deletes the last column', () => {
