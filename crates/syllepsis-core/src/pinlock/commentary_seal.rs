@@ -22,11 +22,13 @@ const SEALED_BASE_BODY_FIELD: &str = "commentary_base_body";
 const SEALED_BASE_BODY_SHA256_FIELD: &str = "commentary_base_body_sha256";
 const SEALED_BASE_CRDT_SNAPSHOT_FIELD: &str = "commentary_base_crdt_snapshot";
 const SEALED_BASE_SUMMARY_SHA256_FIELD: &str = "commentary_base_summary_sha256";
+const SEALED_FACT_CHECKED_TEXT_SHA256_FIELD: &str = "commentary_fact_checked_text_sha256";
 
-/// The merge-base fields that carry plaintext derived from the parent, with their AAD labels.
+/// The merge-base fields (and the fact-checked text hash) that carry plaintext derived from the
+/// parent or its proposals, with their AAD labels.
 fn merge_base_fields(
     metadata: &mut CommentaryMetadata,
-) -> [(&'static str, &mut Option<String>); 4] {
+) -> [(&'static str, &mut Option<String>); 5] {
     [
         (SEALED_BASE_BODY_FIELD, &mut metadata.base_body),
         (
@@ -40,6 +42,10 @@ fn merge_base_fields(
         (
             SEALED_BASE_SUMMARY_SHA256_FIELD,
             &mut metadata.base_summary_sha256,
+        ),
+        (
+            SEALED_FACT_CHECKED_TEXT_SHA256_FIELD,
+            &mut metadata.fact_checked_text_sha256,
         ),
     ]
 }

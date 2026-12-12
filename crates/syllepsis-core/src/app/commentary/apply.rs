@@ -14,6 +14,7 @@ use super::{
     ApplyCommentaryOptions,
 };
 use crate::app::dto::NoteDto;
+use crate::app::llm::note_body_sha256_hex;
 use crate::error::{CoreError, CoreResult};
 use crate::id::NoteId;
 use crate::llm::parse_category_list;
@@ -121,8 +122,8 @@ fn apply_proposal_commentary(
     let meta = &meta;
 
     let target_field = meta.target_field.unwrap_or(CommentaryTargetField::Body);
-    let fact_check_passed =
-        options.fact_check_passed || fact_check_passes_for(book, &commentary.id)?;
+    let fact_check_passed = options.fact_check_passed
+        || fact_check_passes_for(book, &commentary.id, &commentary.body, pin_key)?;
     // Gate every target on the parent's live lock, not the commentary's creation-time status: the
     // delay belongs to the note, not to a field, and a proposal written before the lock was set
     // must wait like any other (`guard_locked_merge` also runs the delay from `lock_set_at`). The
@@ -226,9 +227,19 @@ fn refuse_stale_summary_proposal(
     ))
 }
 
-pub(super) fn fact_check_passes_for(book: &Book, commentary_id: &NoteId) -> CoreResult<bool> {
-    Ok(book.read_all_commentary_notes()?.into_iter().any(|note| {
-        note.commentary.as_ref().is_some_and(|meta| {
+/// A passing, undismissed fact-check linked to `commentary_id` that judged exactly
+/// `proposal_body`: a proposal edited during or after the check is not approved by it, and a
+/// verdict from before checks were bound to their text (no hash) approves nothing. A sealed
+/// check is read with `pin_key`; without it, it approves nothing.
+pub(super) fn fact_check_passes_for(
+    book: &Book,
+    commentary_id: &NoteId,
+    proposal_body: &str,
+    pin_key: Option<&BookKey>,
+) -> CoreResult<bool> {
+    let proposal_body_sha256 = note_body_sha256_hex(proposal_body);
+    for note in book.read_all_commentary_notes()? {
+        let links_a_passing_check = note.commentary.as_ref().is_some_and(|meta| {
             meta.kind == CommentaryKind::FactCheck
                 && meta.status != CommentaryStatus::Dismissed
                 && meta.fact_check_passed == Some(true)
@@ -236,6 +247,22 @@ pub(super) fn fact_check_passes_for(book: &Book, commentary_id: &NoteId) -> Core
                     .approves_commentary_id
                     .as_ref()
                     .is_some_and(|approved| approved.same_identity(commentary_id))
-        })
-    }))
+        });
+        if !links_a_passing_check {
+            continue;
+        }
+        let readable = match (note.is_pin_locked(), pin_key) {
+            (false, _) => note,
+            (true, Some(key)) => unseal_commentary_note(&note, key)?,
+            (true, None) => continue,
+        };
+        let checked_hash = readable
+            .commentary
+            .as_ref()
+            .and_then(|meta| meta.fact_checked_text_sha256.as_deref());
+        if checked_hash == Some(proposal_body_sha256.as_str()) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }

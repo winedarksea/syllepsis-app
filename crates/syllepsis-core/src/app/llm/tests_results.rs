@@ -294,6 +294,46 @@ fn hidden_comments_dropped_by_a_rewrite_are_reattached_and_flagged() {
     assert!(applied.body.contains("%%ask Sam about the 2019 fault%%"));
 }
 
+#[test]
+fn a_body_reply_wrapped_in_a_fence_is_unwrapped_unless_the_note_is_itself_one_code_block() {
+    let (_d, book) = book();
+    let prose = seed(&book, "Check the panel first.");
+    let wrapped = fresh_proposal(
+        &book,
+        &prose,
+        LlmTask::Grammar,
+        "```markdown\nCheck the panel first!\n```",
+    );
+    let result = store_llm_result_as_commentary(&book, &wrapped, None, None).unwrap();
+    assert_eq!(result.commentary.body, "Check the panel first!");
+    assert!(warnings_of(&result).is_empty());
+
+    let code_note = seed(&book, "```sh\nls\n```");
+    let code_reply = fresh_proposal(&book, &code_note, LlmTask::Rewrite, "```sh\nls\n```");
+    let result = store_llm_result_as_commentary(&book, &code_reply, None, None).unwrap();
+    assert_eq!(result.commentary.body, "```sh\nls\n```");
+}
+
+#[test]
+fn a_rewrite_that_drops_a_cloze_is_flagged_and_never_auto_applied() {
+    let (_d, mut book) = book();
+    book.config.llm.auto_accept = true;
+    let note = seed(&book, "The capital is ||c1::Paris|city||.");
+    let proposal = fresh_proposal(&book, &note, LlmTask::Rewrite, "The capital is Paris.");
+
+    let result = store_llm_result_as_commentary(&book, &proposal, None, None).unwrap();
+
+    assert_eq!(
+        warnings_of(&result),
+        vec![CommentaryReviewWarning::ProtectedMarkupChanged]
+    );
+    assert!(result.auto_applied_note.is_none());
+    assert_eq!(
+        stored_body(&book, &note.id),
+        "The capital is ||c1::Paris|city||."
+    );
+}
+
 // ── auto_accept ────────────────────────────────────────────────────────────────────────────
 
 #[test]

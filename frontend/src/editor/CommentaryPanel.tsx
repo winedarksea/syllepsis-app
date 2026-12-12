@@ -11,6 +11,7 @@ const REVIEW_WARNING_TEXT: Record<CommentaryReviewWarning, string> = {
   empty_reply: 'The model returned nothing: applying would blank this field.',
   stale_base: 'The note changed after this was generated: applying needs an explicit replace.',
   hidden_comments_reattached: 'Your %%comments%% were not sent to the model; they were moved to the end of the proposal.',
+  protected_markup_changed: 'The model changed #tags, @refs, locations, ||hidden|| spans or code it was asked to keep: check them before applying.',
 };
 
 const SEALED_COMMENTARY_TEXT = 'Sealed with this PIN-locked note. Unlock the note to read or apply it.';

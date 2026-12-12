@@ -63,6 +63,7 @@ impl Drop for PlaintextWipedOnDrop {
                 &mut metadata.base_body,
                 &mut metadata.base_body_sha256,
                 &mut metadata.base_crdt_snapshot_b64,
+                &mut metadata.fact_checked_text_sha256,
             ] {
                 if let Some(value) = field.as_mut() {
                     value.zeroize();

@@ -98,6 +98,7 @@ pub(crate) fn readable_for_listing(
         metadata.base_body_sha256 = None;
         metadata.base_summary_sha256 = None;
         metadata.base_crdt_snapshot_b64 = None;
+        metadata.fact_checked_text_sha256 = None;
     }
     Ok((blanked, true))
 }

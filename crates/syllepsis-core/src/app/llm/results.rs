@@ -3,7 +3,8 @@
 //! The result is never written into the note here directly. It becomes a commentary child, and
 //! applying goes through [`apply_commentary`] — the same path as a manual accept — so the
 //! stale-base check, lifecycle locks, and fact-check gate hold for automatic applies too.
-//! Anything that needs a human look (truncated, empty, stale, hidden comments moved) is recorded
+//! Anything that needs a human look (truncated, empty, stale, hidden comments moved, protected
+//! markup changed) is recorded
 //! as a [`CommentaryReviewWarning`] and keeps the result a proposal.
 //!
 //! A PIN-locked target (decision 6) needs the session key: the review checks run against the
@@ -14,13 +15,15 @@ use crate::app::commentary::{apply_commentary, build_proposal_commentary, ApplyC
 use crate::app::dto::NoteDto;
 use crate::error::{CoreError, CoreResult};
 use crate::id::NoteId;
+use crate::llm::reply_fences::unwrap_whole_reply_fence;
 use crate::llm::{LlmTask, Proposal};
-use crate::markdown::dialect::comment_spans;
+use crate::markdown::dialect::{comment_spans, strip_comments};
 use crate::model::{CommentaryReviewWarning, CommentaryStatus, LockMode, Note};
 use crate::pinlock::BookKey;
 use crate::storage::{Book, NoteStore};
 
 use super::note_body_sha256_hex;
+use super::protected_markup::protected_markup_changed;
 
 /// What happened to one finished LLM result.
 #[derive(Debug, Clone)]
@@ -111,14 +114,22 @@ fn proposal_ready_for_review(
 ) -> (Proposal, Vec<CommentaryReviewWarning>) {
     let mut stored = proposal.clone();
     let mut warnings = Vec::new();
+    if proposal.task.replaces_body() {
+        stored.content = reply_body_without_wrapping_fence(&stored.content, &parent.body);
+    }
     if proposal.truncated {
         warnings.push(CommentaryReviewWarning::Truncated);
     }
-    if proposal.content.trim().is_empty() {
+    if stored.content.trim().is_empty() {
         warnings.push(CommentaryReviewWarning::EmptyReply);
     }
     if is_applicable_proposal(proposal.task) && base_is_stale(proposal, parent) {
         warnings.push(CommentaryReviewWarning::StaleBase);
+    }
+    if matches!(proposal.task, LlmTask::Grammar | LlmTask::Rewrite)
+        && protected_markup_changed(strip_comments(&parent.body).trim(), &stored.content)
+    {
+        warnings.push(CommentaryReviewWarning::ProtectedMarkupChanged);
     }
     if proposal.task.replaces_body() {
         // Prompts never show `%%comments%%` to the model, so a body reply cannot contain them.
@@ -139,6 +150,19 @@ fn proposal_ready_for_review(
         }
     }
     (stored, warnings)
+}
+
+/// A body reply wrapped whole in a code fence has the fence removed, unless the note's own body
+/// is one whole fenced block: a code-only note keeps its fence.
+fn reply_body_without_wrapping_fence(reply: &str, parent_body: &str) -> String {
+    let visible_parent_body = strip_comments(parent_body);
+    let parent_is_one_fenced_block =
+        unwrap_whole_reply_fence(&visible_parent_body) != visible_parent_body.trim();
+    if parent_is_one_fenced_block {
+        reply.to_string()
+    } else {
+        unwrap_whole_reply_fence(reply).to_string()
+    }
 }
 
 /// Tasks whose result changes a field of the note when applied (fact-check / devil's-advocate

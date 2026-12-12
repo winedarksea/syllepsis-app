@@ -92,6 +92,11 @@ pub struct CommentaryMetadata {
     pub fact_check_passed: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fact_check_assessment: Option<FactCheckAssessment>,
+    /// SHA-256 of the body text a fact-check judged (for a gate check, the proposal's body). A
+    /// passing verdict approves a proposal only while its body still has this hash. Sealed with
+    /// the other merge-base fields when the parent is PIN-locked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fact_checked_text_sha256: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub approves_commentary_id: Option<NoteId>,
     /// Why an AI result needs a human look before it is applied. Any warning keeps the result a
@@ -114,6 +119,9 @@ pub enum CommentaryReviewWarning {
     /// `%%comments%%` hidden from the model were appended to the end of the proposed body so
     /// applying it does not delete them; their original positions were lost.
     HiddenCommentsReattached,
+    /// A Grammar or Rewrite reply changed `#tags`, `@refs`, `loc:` tokens, `||cloze||` spans or
+    /// code that the prompt asked it to copy exactly.
+    ProtectedMarkupChanged,
 }
 
 impl CommentaryMetadata {
@@ -139,6 +147,7 @@ impl CommentaryMetadata {
             base_crdt_snapshot_b64: None,
             fact_check_passed: None,
             fact_check_assessment: None,
+            fact_checked_text_sha256: None,
             approves_commentary_id: None,
             review_warnings: Vec::new(),
         }
