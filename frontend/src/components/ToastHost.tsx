@@ -57,6 +57,18 @@ function ToastCard({ toast }: { toast: Toast }) {
           </details>
         )}
       </div>
+      {toast.action && (
+        <button
+          type="button"
+          className="btn btn--ghost btn--sm toast-action"
+          onClick={() => {
+            dismiss();
+            toast.action?.onAction();
+          }}
+        >
+          {toast.action.label}
+        </button>
+      )}
       <button type="button" className="toast-dismiss" onClick={dismiss} aria-label="Dismiss notification" title="Dismiss">
         <Icon name="close" size={16} />
       </button>

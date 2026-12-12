@@ -37,3 +37,12 @@ export type PlaceInBookOutcome =
   | { kind: 'placed'; result: PlaceNoteResult; andNext: boolean }
   | { kind: 'removed'; result: NoteRemoval }
   | { kind: 'cancelled' };
+
+/** Supplied by an editor that was opened from a list (the triage loop), so its "Place in book…"
+ * can offer "Place and next" and learn what the dialog did. */
+export interface PlacementSequenceControl {
+  /** A next note exists in the list: show "Place and next". */
+  offerPlaceAndNext: boolean;
+  /** Called once the dialog settled (after the placement was applied and the save queue released). */
+  onPlacementSettled(outcome: PlaceInBookOutcome): void;
+}

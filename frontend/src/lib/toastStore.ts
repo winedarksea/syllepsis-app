@@ -15,6 +15,13 @@ export interface ToastRequest {
   kind: ToastKind;
   /** Stay until dismissed. Defaults to true for errors so a failure is never missed. */
   sticky?: boolean;
+  /** One button beside the message (e.g. Undo); pressing it also dismisses the toast. */
+  action?: ToastAction;
+}
+
+export interface ToastAction {
+  label: string;
+  onAction: () => void;
 }
 
 export interface Toast {
@@ -23,6 +30,7 @@ export interface Toast {
   detail?: string;
   kind: ToastKind;
   sticky: boolean;
+  action?: ToastAction;
 }
 
 export const TOAST_CONFIG = {
@@ -62,7 +70,8 @@ export const useToastStore = create<ToastState>((set, get) => {
     queuedToasts: [],
     showToast: (request) => {
       // A repeated failure (e.g. every sync pass erroring the same way) should not stack copies.
-      const duplicate = get().queuedToasts.find((toast) =>
+      // Toasts with an action are never merged: each action belongs to its own event.
+      const duplicate = !request.action && get().queuedToasts.find((toast) => !toast.action &&
         toast.kind === request.kind && toast.message === request.message && toast.detail === request.detail);
       if (duplicate) return duplicate.toastId;
       const toast: Toast = {
@@ -71,6 +80,7 @@ export const useToastStore = create<ToastState>((set, get) => {
         detail: request.detail,
         kind: request.kind,
         sticky: request.sticky ?? TOAST_CONFIG.stickyByDefaultByKind[request.kind],
+        action: request.action,
       };
       set((state) => ({ queuedToasts: [...state.queuedToasts, toast] }));
       startTimersForVisibleToasts();

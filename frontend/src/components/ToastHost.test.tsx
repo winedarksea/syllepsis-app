@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { showErrorToast, showToast, useToastStore } from '../lib/toastStore';
 import { ToastHost } from './ToastHost';
 
@@ -26,5 +26,21 @@ describe('ToastHost', () => {
     act(() => { showToast({ kind: 'error', message: 'Sync error: offline' }); });
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss notification' }));
     expect(screen.queryByText('Sync error: offline')).toBeNull();
+  });
+
+  it('runs a toast action once and dismisses the toast; action toasts are never merged', () => {
+    const firstUndo = vi.fn();
+    const secondUndo = vi.fn();
+    render(<ToastHost />);
+    act(() => {
+      showToast({ kind: 'info', message: 'Empty note discarded', action: { label: 'Undo', onAction: firstUndo } });
+      showToast({ kind: 'info', message: 'Empty note discarded', action: { label: 'Undo', onAction: secondUndo } });
+    });
+    const undoButtons = screen.getAllByRole('button', { name: 'Undo' });
+    expect(undoButtons).toHaveLength(2);
+    fireEvent.click(undoButtons[1]);
+    expect(secondUndo).toHaveBeenCalledTimes(1);
+    expect(firstUndo).not.toHaveBeenCalled();
+    expect(screen.getAllByRole('button', { name: 'Undo' })).toHaveLength(1);
   });
 });

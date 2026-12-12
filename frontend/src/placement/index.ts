@@ -2,5 +2,5 @@
 
 export { requestPlaceInBook } from './placeInBookDialogStore';
 export type {
-  PlaceInBookMode, PlaceInBookOutcome, PlaceInBookRequest, PlacementEditorSession,
+  PlaceInBookMode, PlaceInBookOutcome, PlaceInBookRequest, PlacementEditorSession, PlacementSequenceControl,
 } from './placeInBookTypes';
