@@ -14,11 +14,14 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
+use syllepsis_core::app::llm::protected_markup::protected_markup_changed;
 use syllepsis_core::app::llm::unify::{unify_draft_body, unify_input_body};
 use syllepsis_core::config::LlmCategoryReplyLimits;
 use syllepsis_core::llm::import_split_reply::parse_import_split_response;
 use syllepsis_core::llm::prompts::{build_with_options, LlmTaskOptions};
+use syllepsis_core::llm::reply_fences::unwrap_whole_reply_fence;
 use syllepsis_core::llm::{parse_category_list, parse_fact_check_response, LlmTask};
+use syllepsis_core::markdown::dialect::strip_comments;
 use syllepsis_core::model::{Note, ObjectType};
 
 const DIALECT_VERSION: &str = "syllepsis_001";
@@ -150,14 +153,18 @@ fn consume(task: LlmTask, reply: &str) -> Result<Consumed, String> {
                 .join("\n\n");
         }
         LlmTask::Unify => consumed.text = unify_draft_body(reply).map_err(|e| e.to_string())?,
-        _ => consumed.text = body_reply_text(reply),
+        _ => consumed.text = body_reply_text(task, reply),
     }
     Ok(consumed)
 }
 
 /// Body-replacing and annotation replies as the app stores them.
-fn body_reply_text(reply: &str) -> String {
-    reply.trim().to_string()
+fn body_reply_text(task: LlmTask, reply: &str) -> String {
+    if task.replaces_body() {
+        unwrap_whole_reply_fence(reply).to_string()
+    } else {
+        reply.trim().to_string()
+    }
 }
 
 /// The fixture's `expect_assessment_in` labels use the prompt's spelling (`FULL_FAILURE`).
@@ -187,6 +194,12 @@ fn check_case(fixture: &Fixture, reply: &str) -> Vec<String> {
         Ok(consumed) => consumed,
         Err(error) => return vec![format!("consumer error: {error}")],
     };
+    let original_body = strip_comments(&fixture.note.body);
+    if matches!(fixture.task, LlmTask::Grammar | LlmTask::Rewrite)
+        && protected_markup_changed(original_body.trim(), &consumed.text)
+    {
+        failures.push("protected markup changed".to_string());
+    }
     if fixture.expect_unchanged && consumed.text.trim() != fixture.note.body.trim() {
         failures.push("body changed".to_string());
     }
