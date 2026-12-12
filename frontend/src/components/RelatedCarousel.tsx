@@ -1,16 +1,17 @@
 // A horizontal strip of notes related to a focused note, by embedding similarity. The Rust side
 // orders by a category-upweighted score but the cards show the raw cosine, so a shared category
-// never inflates the "% similar". Reused in the editor and the search view.
+// never inflates the "% similar". Reused in the editor and the search view. A card opens a peek
+// rather than the note, so a glance at a related note does not lose the writer's place.
 
 import { useEffect, useState } from 'react';
 import { api } from '../lib/api';
 import { displayTitle } from '../lib/utils';
-import { useStore } from '../lib/store';
 import { EMBEDDING_VIEW_QUERY_SPACING_MS, useSpacedNoteRefresh } from '../lib/useSpacedNoteRefresh';
 import type { RelatedNote } from '../types';
 import {
   runNowOrQueued, SECONDARY_LOAD_PRIORITY, type SecondaryLoadQueue,
 } from '../editor/useDeferredNoteSecondaryLoads';
+import { NotePeek } from './NotePeek';
 import './RelatedCarousel.css';
 
 interface Props {
@@ -28,7 +29,7 @@ interface RelatedState {
 }
 
 export function RelatedCarousel({ noteId, collapsed, onCollapsedChange, secondaryLoadQueue }: Props) {
-  const { openEditor } = useStore();
+  const [peekedNote, setPeekedNote] = useState<{ noteId: string; title: string } | null>(null);
   const [relatedState, setRelatedState] = useState<RelatedState>({ forNoteId: null, notes: [] });
   const { refreshRevision, recordQueryStarted } = useSpacedNoteRefresh({
     noteId,
@@ -90,7 +91,7 @@ export function RelatedCarousel({ noteId, collapsed, onCollapsedChange, secondar
             <button
               key={r.note_id}
               className="rc-card"
-              onClick={() => openEditor(r.note_id)}
+              onClick={() => setPeekedNote({ noteId: r.note_id, title: displayTitle(r.title, r.summary) })}
               title={`${Math.round(r.raw_similarity * 100)}% similar`}
             >
               <div className="rc-card-title">{displayTitle(r.title, r.summary)}</div>
@@ -102,6 +103,9 @@ export function RelatedCarousel({ noteId, collapsed, onCollapsedChange, secondar
             </button>
           ))}
         </div>
+      )}
+      {peekedNote && (
+        <NotePeek noteId={peekedNote.noteId} fallbackTitle={peekedNote.title} onClose={() => setPeekedNote(null)} />
       )}
     </div>
   );
