@@ -5,6 +5,7 @@
 
 use crate::error::{CoreError, CoreResult};
 use crate::id::NoteId;
+use crate::markdown::dialect::strip_comments;
 use crate::model::{CommentaryKind, CommentaryStatus, CommentaryTargetField, Note};
 use crate::pinlock::{unseal_commentary_note, BookKey};
 use crate::storage::Book;
@@ -47,6 +48,14 @@ pub fn fact_check_input_note_for_proposal(
     if !is_open_body_proposal_of_target {
         return Err(CoreError::InvalidBook(
             "the fact-check gate can only check an open body proposal of this note".to_string(),
+        ));
+    }
+    // A model judging nothing answers NO_CHECKABLE_CLAIMS, which passes: that must never approve
+    // replacing the note with a blank body.
+    if strip_comments(&proposal.body).trim().is_empty() {
+        return Err(CoreError::Llm(
+            "this proposal has no text to fact-check, so it cannot pass the fact-check gate"
+                .to_string(),
         ));
     }
     let mut input = parent;

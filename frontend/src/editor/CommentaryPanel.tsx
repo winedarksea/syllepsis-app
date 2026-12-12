@@ -235,6 +235,10 @@ export function CommentaryPanel({
       const fc = factCheckFor(item.id);
       if (!fc) return { allowed: false, reason: 'Pending fact-check' };
       if (fc.metadata.fact_check_passed === false) return { allowed: false, reason: 'Fact-check failed' };
+      // A verdict that does not record the text it judged (from an older build) approves nothing.
+      if (fc.metadata.fact_check_passed === true && !fc.metadata.fact_checked_text_sha256) {
+        return { allowed: false, reason: 'Fact-check needs to be run again' };
+      }
       if (fc.metadata.fact_check_passed === true) return { allowed: true, reason: null };
       return { allowed: false, reason: 'Pending fact-check' };
     }
@@ -258,6 +262,9 @@ export function CommentaryPanel({
     if (lockMode === 'fact_check_gate') {
       const fc = factCheckFor(item.id);
       if (!fc) return 'Fact-check: Pending';
+      if (fc.metadata.fact_check_passed === true && !fc.metadata.fact_checked_text_sha256) {
+        return 'Fact-check: Run again';
+      }
       if (fc.metadata.fact_check_passed === true) return 'Fact-check: Passed';
       if (fc.metadata.fact_check_passed === false) return 'Fact-check: Failed';
       return 'Fact-check: Pending';

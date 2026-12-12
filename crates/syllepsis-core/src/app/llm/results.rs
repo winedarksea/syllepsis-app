@@ -4,8 +4,7 @@
 //! applying goes through [`apply_commentary`] — the same path as a manual accept — so the
 //! stale-base check, lifecycle locks, and fact-check gate hold for automatic applies too.
 //! Anything that needs a human look (truncated, empty, stale, hidden comments moved, protected
-//! markup changed) is recorded
-//! as a [`CommentaryReviewWarning`] and keeps the result a proposal.
+//! markup changed) is recorded as a [`CommentaryReviewWarning`] and keeps the result a proposal.
 //!
 //! A PIN-locked target (decision 6) needs the session key: the review checks run against the
 //! decrypted note, the commentary is sealed before its only write, and it is never auto-applied.

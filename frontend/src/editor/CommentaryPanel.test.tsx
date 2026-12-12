@@ -246,4 +246,41 @@ describe('CommentaryPanel', () => {
     await waitFor(() => expect(screen.queryAllByText(/Sealed with this PIN-locked note/)).toHaveLength(0));
     expect((screen.getByRole('button', { name: 'Apply' }) as HTMLButtonElement).disabled).toBe(false);
   });
+
+  it('treats a passing gate verdict that does not record the checked text as needing a new check', async () => {
+    const bodyProposal: CommentarySummary = {
+      ...summaryCommentary,
+      metadata: { ...summaryCommentary.metadata, target_field: 'body', task: 'rewrite' },
+    };
+    const factCheck = (checkedTextSha256: string | null): CommentarySummary => ({
+      ...summaryCommentary,
+      id: 'fact-check-1',
+      title: 'fact_check proposal for Parent',
+      body: 'Fine.',
+      metadata: {
+        ...summaryCommentary.metadata,
+        kind: 'fact_check',
+        target_field: null,
+        task: 'fact_check',
+        fact_check_passed: true,
+        fact_checked_text_sha256: checkedTextSha256,
+        approves_commentary_id: 'commentary-1',
+      },
+    });
+    const gated = note();
+    gated.metadata.lifecycle = { ...(gated.metadata.lifecycle ?? {}), lock: 'fact_check_gate' } as typeof gated.metadata.lifecycle;
+
+    for (const [checkedTextSha256, badge, applyEnabled] of [
+      [null, 'Fact-check: Run again', false],
+      ['abc123', 'Fact-check: Passed', true],
+    ] as const) {
+      cleanup();
+      mocks.listCommentary.mockResolvedValue([bodyProposal, factCheck(checkedTextSha256)]);
+      render(
+        <CommentaryPanel note={gated} currentBody="Parent body" focusId="commentary-1" onClose={() => {}} onApplied={() => {}} />,
+      );
+      await waitFor(() => expect(screen.getAllByText(badge).length).toBeGreaterThan(0));
+      expect((screen.getByRole('button', { name: 'Apply' }) as HTMLButtonElement).disabled).toBe(!applyEnabled);
+    }
+  });
 });

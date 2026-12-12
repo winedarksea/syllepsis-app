@@ -90,6 +90,15 @@ fn only_an_open_body_proposal_of_the_target_can_be_checked() {
 }
 
 #[test]
+fn a_blank_proposal_is_refused_before_any_check() {
+    let (_dir, book, note, _proposal) = gated_book_with_proposal();
+    let blank = create_commentary(&book, &note.id, CommentaryKind::Proposal, " %%aside%% ").unwrap();
+    let (note_id, blank_id) = ids(&note, &blank);
+    let error = fact_check_input_note_for_proposal(&book, &note_id, &blank_id, None).unwrap_err();
+    assert!(error.to_string().contains("no text to fact-check"), "{error}");
+}
+
+#[test]
 fn a_passing_check_of_the_proposed_text_lets_it_apply() {
     let (_dir, book, note, proposal) = gated_book_with_proposal();
     let (note_id, proposal_id) = ids(&note, &proposal);
