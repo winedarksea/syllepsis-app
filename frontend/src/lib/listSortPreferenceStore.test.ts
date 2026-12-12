@@ -57,4 +57,20 @@ describe('list sort preference', () => {
     expect(result.current[0]).toEqual({ field: 'completed', direction: 'desc' });
     expect(JSON.parse(storage.getItem(LIST_SORT_STORAGE_KEYS.notebox)!)).toEqual({ field: 'completed', direction: 'desc' });
   });
+
+  it('hook re-reads when the view changes and writes under the new view only', () => {
+    const storage = memoryStorage();
+    vi.stubGlobal('localStorage', storage);
+    storage.setItem(LIST_SORT_STORAGE_KEYS.notebox, JSON.stringify({ field: 'title', direction: 'asc' }));
+    storage.setItem(LIST_SORT_STORAGE_KEYS.category, JSON.stringify({ field: 'due', direction: 'desc' }));
+    const { result, rerender } = renderHook(({ view }) => useListSortPreference(view), {
+      initialProps: { view: 'notebox' as 'notebox' | 'category' },
+    });
+    expect(result.current[0]).toEqual({ field: 'title', direction: 'asc' });
+    rerender({ view: 'category' });
+    expect(result.current[0]).toEqual({ field: 'due', direction: 'desc' });
+    act(() => result.current[1]({ field: 'created', direction: 'asc' }));
+    expect(JSON.parse(storage.getItem(LIST_SORT_STORAGE_KEYS.category)!)).toEqual({ field: 'created', direction: 'asc' });
+    expect(JSON.parse(storage.getItem(LIST_SORT_STORAGE_KEYS.notebox)!)).toEqual({ field: 'title', direction: 'asc' });
+  });
 });

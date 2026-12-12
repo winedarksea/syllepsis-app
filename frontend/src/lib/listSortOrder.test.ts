@@ -91,6 +91,31 @@ describe('compareNotesBy', () => {
     expect(sortedIds(notes, { field: 'title', direction: 'asc' })).toEqual(['fresh', 'a-same', 'b-same']);
     expect(sortedIds(notes, { field: 'scheduled', direction: 'asc' })).toEqual(['fresh', 'a-same', 'b-same']);
   });
+  it('is antisymmetric and reflexive over missing, unparseable and relative-only dates', () => {
+    const notes = [
+      noteWith('a', 'Alpha', { due: { date: '2024-08-01' } }),
+      noteWith('b', '', { due: { date: 'not a date' } }),
+      noteWith('c', 'alpha', { due: { relative_to: 'a', relative_days: 1 } }),
+      noteWith('d', 'Beta', { updated: 'garbage' }),
+      noteWith('e', 'Beta', { due: { date: '2024-08-01' }, updated: '2024-03-01T00:00:00Z' }),
+      noteWith('f', 'Gamma'),
+    ];
+    const orders: ListSortOrder[] = (['title', 'updated', 'due'] as const).flatMap((field) => (
+      (['asc', 'desc'] as const).map((direction) => ({ field, direction }))
+    ));
+    for (const order of orders) {
+      const compare = compareNotesBy(order);
+      for (const left of notes) {
+        expect(compare(left, left)).toBe(0);
+        for (const right of notes) {
+          if (left === right) continue;
+          const forward = Math.sign(compare(left, right));
+          expect(forward).not.toBe(0);
+          expect(forward).toBe(-Math.sign(compare(right, left)));
+        }
+      }
+    }
+  });
 });
 
 describe('describeSortOrder', () => {
@@ -116,4 +141,5 @@ describe('withListSortField', () => {
     expect(withListSortField({ field: 'updated', direction: 'desc' }, 'title')).toEqual({ field: 'title', direction: 'asc' });
     expect(withListSortField({ field: 'title', direction: 'asc' }, 'due')).toEqual({ field: 'due', direction: 'desc' });
   });
+
 });

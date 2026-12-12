@@ -57,4 +57,29 @@ describe('ListSortMenu', () => {
     expect(screen.getAllByRole('menuitemradio')).toHaveLength(5);
     expect(screen.getAllByRole('separator')).toHaveLength(1);
   });
+
+  it('works from the keyboard: arrows move through the radios and activating one reports it', () => {
+    const onChange = vi.fn();
+    render(<ListSortMenu order={{ field: 'updated', direction: 'desc' }} onChange={onChange} />);
+    const trigger = screen.getByRole('button', { name: 'Sorted by updated, latest first' });
+    fireEvent.click(trigger);
+    const menu = screen.getByRole('menu', { name: 'Sort order' });
+    expect(document.activeElement).toBe(screen.getByRole('menuitemradio', { name: 'Updated' }));
+    fireEvent.keyDown(menu, { key: 'ArrowDown' });
+    const created = screen.getByRole('menuitemradio', { name: 'Created' });
+    expect(document.activeElement).toBe(created);
+    // Items are native buttons, so Enter/Space activation is the browser's click; jsdom does not
+    // synthesize it from a keydown, so the activation is dispatched as the click it becomes.
+    fireEvent.click(created);
+    expect(onChange).toHaveBeenCalledWith({ field: 'created', direction: 'desc' });
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it('still offers and checks the current field when it is not in availableFields', () => {
+    render(<ListSortMenu order={{ field: 'due', direction: 'desc' }} onChange={vi.fn()} availableFields={['updated', 'created', 'title']} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Sorted by due, latest first' }));
+    expect(screen.getByRole('menuitemradio', { name: 'Due' }).getAttribute('aria-checked')).toBe('true');
+    expect(screen.queryByRole('menuitemradio', { name: 'Scheduled' })).toBeNull();
+  });
 });

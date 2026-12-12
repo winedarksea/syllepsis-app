@@ -128,4 +128,61 @@ describe('OverflowMenu', () => {
     expect(screen.queryByRole('menu')).toBeNull();
     expect(document.activeElement).toBe(trigger);
   });
+
+  it('wraps Home, End and ArrowUp across groups and skips a disabled radio', () => {
+    const items: OverflowMenuAnyEntry[] = [
+      {
+        type: 'group',
+        key: 'first',
+        label: 'First',
+        items: [
+          { type: 'radio', key: 'one', label: 'One', checked: true, onSelect: vi.fn() },
+          { type: 'radio', key: 'two', label: 'Two', checked: false, onSelect: vi.fn(), disabled: true },
+        ],
+      },
+      { type: 'separator', key: 'divider' },
+      {
+        type: 'group',
+        key: 'second',
+        label: 'Second',
+        items: [
+          { type: 'radio', key: 'three', label: 'Three', checked: false, onSelect: vi.fn() },
+          { type: 'radio', key: 'four', label: 'Four', checked: true, onSelect: vi.fn() },
+        ],
+      },
+    ];
+    render(<OverflowMenu items={items} triggerAriaLabel="Choose" menuAriaLabel="Choices" />);
+    const menu = openMenu(screen.getByRole('button', { name: 'Choose' }), 'Choices');
+    const radio = (name: string) => screen.getByRole('menuitemradio', { name });
+
+    expect(document.activeElement).toBe(radio('One'));
+    fireEvent.keyDown(menu, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(radio('Three'));
+    fireEvent.keyDown(menu, { key: 'ArrowUp' });
+    expect(document.activeElement).toBe(radio('One'));
+    fireEvent.keyDown(menu, { key: 'ArrowUp' });
+    expect(document.activeElement).toBe(radio('Four'));
+    fireEvent.keyDown(menu, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(radio('One'));
+    fireEvent.keyDown(menu, { key: 'End' });
+    expect(document.activeElement).toBe(radio('Four'));
+    fireEvent.keyDown(menu, { key: 'Home' });
+    expect(document.activeElement).toBe(radio('One'));
+  });
+
+  it('keeps focus where the user moved it when the host re-renders with a new registerDismissal', () => {
+    const items: OverflowMenuEntry[] = [
+      { key: 'rename', label: 'Rename', onSelect: vi.fn() },
+      { key: 'export', label: 'Export', onSelect: vi.fn() },
+    ];
+    const renderWithInlineDismissal = () => (
+      <OverflowMenu items={items} triggerAriaLabel="More actions" menuAriaLabel="Note actions" registerDismissal={() => () => {}} />
+    );
+    const { rerender } = render(renderWithInlineDismissal());
+    const menu = openMenu(screen.getByRole('button', { name: 'More actions' }));
+    fireEvent.keyDown(menu, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: 'Export' }));
+    rerender(renderWithInlineDismissal());
+    expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: 'Export' }));
+  });
 });

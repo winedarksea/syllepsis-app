@@ -22,7 +22,8 @@ import './ListSortMenu.css';
 export interface ListSortMenuProps {
   order: ListSortOrder;
   onChange: (order: ListSortOrder) => void;
-  /** Fields to offer, e.g. without task dates where they mean nothing. Defaults to all. */
+  /** Fields to offer, e.g. without task dates where they mean nothing. Defaults to all. The
+   * current `order.field` is offered even if missing here, so one field radio is always checked. */
   availableFields?: readonly ListSortField[];
   /** Accessible name of the opened menu. */
   ariaLabel?: string;
@@ -60,8 +61,11 @@ export function ListSortMenu({
     };
   }
 
-  const primaryFieldItems = PRIMARY_LIST_SORT_FIELDS.filter((field) => availableFields.includes(field)).map(fieldItem);
-  const taskDateFieldItems = TASK_DATE_LIST_SORT_FIELDS.filter((field) => availableFields.includes(field)).map(fieldItem);
+  // The current field is always offered, even when the caller left it out of availableFields, so
+  // the trigger, the checked radio and the list's real order always agree.
+  const isOffered = (field: ListSortField) => field === order.field || availableFields.includes(field);
+  const primaryFieldItems = PRIMARY_LIST_SORT_FIELDS.filter(isOffered).map(fieldItem);
+  const taskDateFieldItems = TASK_DATE_LIST_SORT_FIELDS.filter(isOffered).map(fieldItem);
   const fieldSeparator: OverflowMenuGroupMember[] = primaryFieldItems.length > 0 && taskDateFieldItems.length > 0
     ? [{ type: 'separator', key: 'task-dates-separator' }]
     : [];

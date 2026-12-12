@@ -96,7 +96,11 @@ function noteDateString(note: NoteDto, field: TimelineDateField): string | undef
   return field === 'created' || field === 'updated' ? dates[field] : dates[field]?.date;
 }
 
-/** Milliseconds for the note's `field` date; null when absent or unparseable (a relative date with no pinned value). */
+/**
+ * Milliseconds for the note's `field` date; null when absent or unparseable. A relative-only task
+ * date (no pinned `date`) is also null and sorts last: resolving it needs the anchor note, which a
+ * list comparator does not have, and this matches the Notebox's previous behaviour.
+ */
 export function noteSortTimestamp(note: NoteDto, field: TimelineDateField): number | null {
   const raw = noteDateString(note, field);
   if (!raw) return null;

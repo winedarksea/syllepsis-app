@@ -102,10 +102,16 @@ export function OverflowMenu({
   const localTriggerRef = useRef<HTMLButtonElement>(null);
   const trigger = triggerRef ?? localTriggerRef;
 
+  // Focus moves only when the menu opens. Kept apart from the listener effect below, whose deps
+  // (an inline registerDismissal) can change on every render and must not pull focus back.
+  useEffect(() => {
+    if (!open) return;
+    rootRef.current?.querySelector<HTMLButtonElement>(FOCUSABLE_MENU_ITEM_SELECTOR)?.focus({ preventScroll: true });
+  }, [open]);
+
   useEffect(() => {
     if (!open) return;
     const root = rootRef.current;
-    root?.querySelector<HTMLButtonElement>(FOCUSABLE_MENU_ITEM_SELECTOR)?.focus({ preventScroll: true });
 
     function closeOnOutsidePointer(event: PointerEvent) {
       if (event.target instanceof Node && !root?.contains(event.target)) setOpen(false);
@@ -169,8 +175,8 @@ export function OverflowMenu({
           disabled={entry.disabled}
           title={entry.title}
         >
-          {/* The check is decorative (aria-checked carries the state); the slot keeps labels aligned. */}
-          <span className="overflow-menu-item-check" aria-hidden="true">
+          {/* The check is decorative (aria-checked carries the state); the icon-sized slot keeps labels aligned. */}
+          <span className="overflow-menu-item-check" aria-hidden="true" style={{ width: MENU_ITEM_ICON_SIZE }}>
             {entry.checked && <Icon name="check" size={MENU_ITEM_ICON_SIZE} />}
           </span>
           <span className="overflow-menu-item-label">{entry.label}</span>

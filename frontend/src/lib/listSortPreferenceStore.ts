@@ -65,12 +65,19 @@ export function writeListSortPreference(
   }
 }
 
-/** The view's sort order, read once on mount; setting it also persists it. */
+/** The view's sort order; setting it also persists it. Re-reads storage when `view` changes, so one
+ * view's order is never shown for, or written under, another view's key. */
 export function useListSortPreference(view: ListSortView): [ListSortOrder, (order: ListSortOrder) => void] {
-  const [order, setOrderState] = useState<ListSortOrder>(() => readListSortPreference(view));
+  const [orderForView, setOrderForView] = useState(() => ({ view, order: readListSortPreference(view) }));
+  let current = orderForView;
+  if (orderForView.view !== view) {
+    // Adjusting state during render (React's documented pattern) avoids one frame with the stale order.
+    current = { view, order: readListSortPreference(view) };
+    setOrderForView(current);
+  }
   const setOrder = useCallback((next: ListSortOrder) => {
-    setOrderState(next);
+    setOrderForView({ view, order: next });
     writeListSortPreference(view, next);
   }, [view]);
-  return [order, setOrder];
+  return [current.order, setOrder];
 }
