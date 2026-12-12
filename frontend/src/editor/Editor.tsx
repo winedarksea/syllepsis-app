@@ -7,6 +7,7 @@ import { useCallback, useEffect, useId, useImperativeHandle, useMemo, useRef, us
 import { categoriesForPickers } from '../lib/categoryVisibility';
 import { LexicalComposer, type InitialConfigType } from '@lexical/react/LexicalComposer';
 import { RichTextPlugin } from '@lexical/react/LexicalRichTextPlugin';
+import { LexicalErrorBoundary } from '@lexical/react/LexicalErrorBoundary';
 import { ContentEditable } from '@lexical/react/LexicalContentEditable';
 import { HistoryPlugin } from '@lexical/react/LexicalHistoryPlugin';
 import { OnChangePlugin } from '@lexical/react/LexicalOnChangePlugin';
@@ -1719,10 +1720,9 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
               <RichTextPlugin
                 contentEditable={<ContentEditable className="lexical-content-editable prose" aria-label="Note body" />}
                 placeholder={<div className="lexical-placeholder">Write the note body here…</div>}
-                ErrorBoundary={({ onError, children }) => {
-                  try { return <>{children}</>; }
-                  catch (e) { onError(e as Error); return null; }
-                }}
+                // A stable component: an inline one is a new type on every Editor render, which
+                // remounts every decorator (a pipe-table grid lost focus and keystrokes on phones).
+                ErrorBoundary={LexicalErrorBoundary}
               />
               <BodyStats count={charCount} visible={!compact} />
             </div>
