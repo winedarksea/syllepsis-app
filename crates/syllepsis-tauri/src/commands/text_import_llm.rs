@@ -238,8 +238,8 @@ fn run_import_llm_job_inner(
     Ok((proposal, category_limits))
 }
 
-/// Wrap the chunk text in a note that exists only for prompt construction, alongside the book's
-/// category-reply limits.
+/// Wrap the chunk text in a note that exists only for prompt construction (title: the chunk's
+/// heading, if any; body: the chunk verbatim), alongside the book's category-reply limits.
 fn transient_chunk_note(
     state: &AppState,
     request: &ImportLlmChunkRequest,
@@ -248,11 +248,8 @@ fn transient_chunk_note(
     let book = guard
         .as_ref()
         .ok_or_else(|| "no book is open".to_string())?;
-    let title = request
-        .heading
-        .clone()
-        .filter(|heading| !heading.trim().is_empty())
-        .unwrap_or_else(|| format!("Import chunk {}", request.chunk_index + 1));
+    // The title is sent as the chunk's section heading, so only a real heading fills it.
+    let title = request.heading.clone().unwrap_or_default();
     let mut note = Note::new(
         ObjectType::Note,
         title.trim(),

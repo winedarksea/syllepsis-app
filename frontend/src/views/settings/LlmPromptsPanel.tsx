@@ -74,10 +74,11 @@ export function LlmPromptsPanel({ llm, saveConfig, onSaved, onError }: {
   return (
     <div className="sv-subpanel llm-prompts">
       <p className="sv-hint llm-prompts-warning" role="note">
-        Some tools read the model’s reply in a fixed format: fact-check expects YAML with an
-        assessment, category suggestions a comma-separated list, and import splitting a JSON array.
-        Keep those output instructions when you edit a prompt, or the tool may fail. Restore default
-        undoes any edit.
+        Some tools read the model’s reply in a fixed format: fact-check expects an
+        “assessment:” line followed by “notes:”, category suggestions a comma-separated list, and
+        import splitting a JSON array. Keep those output instructions when you edit a prompt, or
+        the tool may fail. The note itself arrives in tags such as &lt;note_body&gt; and
+        &lt;text_to_revise&gt;. Restore default undoes any edit.
       </p>
       {(Object.keys(LLM_PROMPT_TASK_LABELS) as LlmTask[]).map((task) => {
         const defaultPrompt = defaultPrompts[task];

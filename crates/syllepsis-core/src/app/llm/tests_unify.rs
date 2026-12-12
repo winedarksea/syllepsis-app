@@ -78,11 +78,12 @@ fn unify_input_holds_the_target_then_each_distinct_source_without_comments() {
     let target_at = note.body.find("Switch off the breaker.").unwrap();
     let source_at = note.body.find("Test it is dead").unwrap();
     assert!(target_at < source_at, "target comes first: {}", note.body);
-    assert!(note.body.starts_with(UNIFY_TARGET_LABEL));
+    assert!(note.body.starts_with("<target_note>\nTitle: Breakers"));
     assert!(note.body.contains("Summary: Power off first"));
     assert!(note
         .body
-        .contains("Note to merge in (1 of 1):\nTitle: Breaker safety"));
+        .contains("<note_to_merge index=\"1\" of=\"1\">\nTitle: Breaker safety"));
+    assert!(note.body.ends_with("</note_to_merge>"));
     assert_eq!(note.body.matches("Test it is dead").count(), 1);
     assert!(
         !note.body.contains("private aside"),

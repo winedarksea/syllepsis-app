@@ -113,7 +113,7 @@ fn prepare_cloud_prompt_uses_routed_provider_model_and_note_text() {
     assert_eq!(prompt.model, "claude-opus");
     assert_eq!(prompt.output_contract, "plain_text_fact_check");
     assert!(prompt.user.contains("Solar pays back"));
-    assert!(prompt.system.contains("fact-checker"));
+    assert!(prompt.system.contains("fact-checking"));
 }
 
 #[test]
