@@ -189,9 +189,10 @@ export function StatsView() {
             ))}
           </div>
         }
-      >
-        <button className="btn stats-refresh-btn" onClick={refresh}>Refresh</button>
-      </PageHeader>
+        // An overflow action keeps the title row to one line on phones, where an inline Refresh
+        // used to wrap onto its own row above the tabs.
+        overflowActions={[{ key: 'refresh', label: 'Refresh', icon: 'refresh', onSelect: refresh }]}
+      />
 
       <div className="stats-body">
       {tab === 'overview' && (stats ? (

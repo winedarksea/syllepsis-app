@@ -765,6 +765,11 @@
   color: var(--color-text-secondary);
 }
 
+/* "Target: <title>" is a label and its value; grid would stack them on two lines. */
+.editor-dialog-target {
+  display: block;
+}
+
 .editor-dialog-search,
 .editor-dialog-field input {
   width: 100%;

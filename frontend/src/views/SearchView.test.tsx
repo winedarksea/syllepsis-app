@@ -1,7 +1,8 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../lib/api';
-import type { SearchHit, SearchResults } from '../types';
+import type { SearchResults } from '../types';
+import { searchHit } from '../test/searchHitFixture';
 import { SearchView } from './SearchView';
 
 vi.mock('../lib/api', () => ({
@@ -36,26 +37,6 @@ function pendingSearchFor(query: string): PendingSearch {
   const pending = pendingSearchesByQuery.get(query);
   if (!pending) throw new Error(`no pending search for query "${query}"`);
   return pending;
-}
-
-function searchHit(noteId: string, title: string): SearchHit {
-  return {
-    note_id: noteId,
-    title,
-    summary: '',
-    snippet: '',
-    categories: [],
-    score: 1,
-    ranking_signals: { exact: 1, bm25: 1, vector: 0, total: 1, vector_similarity: 0 },
-    object_type: 'note',
-    classification: 'note',
-    updated: new Date().toISOString(),
-    starred: false,
-    body_len: 10,
-    status: null,
-    archived: false,
-    marked_for_deletion_at: null,
-  };
 }
 
 // Lets resolved promise callbacks (then/catch/finally) run before asserting that nothing changed.
