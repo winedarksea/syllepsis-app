@@ -13,6 +13,7 @@ use syllepsis_core::storage::layout;
 use tauri::{AppHandle, Manager};
 
 use crate::book_lock::lock_book;
+use crate::model_bootstrap::remove_every_retired_model_cache;
 use crate::model_provisioning::{
     free_storage_mb, missing_model_mb, provisioning_step, EmbeddingModelProvisioner,
     ModelProvisioningStatus, ProvisioningInputs, ProvisioningStep,
@@ -38,7 +39,11 @@ pub fn start_embedding_model_provisioning(app: &AppHandle) {
     let thread_app = app.clone();
     let spawned = std::thread::Builder::new()
         .name("syllepsis-model-provisioner".into())
-        .spawn(move || provisioning_loop(&thread_app, &provisioner, &models_root));
+        .spawn(move || {
+            // Off the launch path: removing an old model's weights is a large delete.
+            remove_every_retired_model_cache(&models_root);
+            provisioning_loop(&thread_app, &provisioner, &models_root)
+        });
     if let Err(error) = spawned {
         tracing::error!(%error, "model provisioning thread failed to start");
     }

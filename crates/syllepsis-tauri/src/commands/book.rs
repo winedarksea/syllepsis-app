@@ -6,6 +6,7 @@ use tauri::{AppHandle, Manager, State};
 
 use syllepsis_core::storage::{layout, Book, BookMetadata};
 
+use super::book_open_notice::open_time_trash_purge_notice;
 use crate::book_lock::{lock_book, run_on_worker};
 use crate::state::{models_root_from_app_data, AppState, CacheScope};
 
@@ -18,8 +19,9 @@ pub struct BookInfo {
     /// `_book.md`'s `book_id`: sync events name the book they ran for by it.
     pub book_id: String,
     pub open_warning: Option<BookOpenWarningInfo>,
-    /// Something the open-time sync could not resolve and the user must act on (e.g. two
-    /// different book PINs), shown once after opening.
+    /// Something the open-time sync or maintenance could not resolve and the user must act on
+    /// (two different book PINs, a trash purge refused by an invalid deletion delay), shown once
+    /// after opening.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sync_notice: Option<String>,
 }
@@ -86,28 +88,14 @@ fn open_book_now(app: &AppHandle, state: &AppState, path: String) -> Result<Book
     let book = Book::open(&book_path)
         .map(|book| book.with_models_root(models_root.clone()))
         .map_err(|e| e.to_string())?;
-    let info = BookInfo {
-        name: book.metadata.name.clone(),
-        path: book_path.display().to_string(),
-        book_id: book.metadata.book_id.clone(),
-        open_warning: book
-            .open_warning
-            .as_ref()
-            .map(|warning| BookOpenWarningInfo {
-                missing_reserved_files: warning.missing_reserved_files.clone(),
-                should_offer_create_here: warning.should_offer_create_here(),
-            }),
-        sync_notice: None,
-    };
+    let mut info = book_info(&book_path, &book);
     track_book_path(app, &book_path)?;
     state.replace_open_book(Some(book));
     state.pin_session.lock().unwrap().lock();
     state.invalidate_llm_service();
     state.invalidate_derived_caches(CacheScope::All);
     if let Some(book) = lock_book(&state.book).as_ref() {
-        if let Err(error) = syllepsis_core::app::lifecycle::purge_expired_now(book) {
-            tracing::warn!(error = %error, "expired trash purge on open failed");
-        }
+        info.sync_notice = open_time_trash_purge_notice(book);
         // Clears index rows left from before lock/exclude purged them eagerly.
         if let Err(error) = syllepsis_core::app::search::prune_unsearchable_index_rows(book) {
             tracing::warn!(error = %error, "search index prune on open failed");
@@ -198,7 +186,7 @@ pub fn get_build_info() -> BuildInfo {
     }
 }
 
-fn book_info(book_path: &Path, book: &Book) -> BookInfo {
+pub(crate) fn book_info(book_path: &Path, book: &Book) -> BookInfo {
     BookInfo {
         name: book.metadata.name.clone(),
         path: book_path.display().to_string(),

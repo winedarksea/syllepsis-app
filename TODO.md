@@ -83,7 +83,7 @@ Review the key: data storage. Make sure that everything is well design, so users
 - **Padded batching:** the S4 spike found no padding leak, so passages of different token lengths could share one padded pass instead of exact-length groups (`onnx.rs::embed_passages`).
 - **Inline images:** images embedded in note bodies are not embedded; only Picture and Drawing notes are.
 - **Re-pointed asset ids:** a `.uuid`-only rewrite that moves an id to different bytes is not watched; the note re-embeds at the next stale sweep.
-- **Android cleanup:** startup model provisioning (and the retired 300M cache removal) runs on desktop only.
+- **Android cleanup:** startup model provisioning differs by platform: desktop installs from the bundle, Android aarch64 runs the provisioning thread. Both remove the retired 300M cache at startup.
 - **License:** the EmbeddingGemma 2 model card is tagged apache-2.0 but links the Gemma 4 license; confirm before shipping the bundle.
 - **Excalidraw text:** `@font-face` text in drawings rasterizes in a fallback font (the SVG sandbox loads no web fonts).
 - **Over 500 lines:** `storage/book.rs` (707) predates this work but grew.

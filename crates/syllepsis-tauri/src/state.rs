@@ -291,9 +291,13 @@ mod tests {
         let opens_in = |book_id: &str| {
             state
                 .note_open_history
-                .read_for_book(book_id, 30, now, |history| {
-                    history.opens_within(note_ulid, now, window)
-                })
+                .read_for_book(
+                    book_id,
+                    30,
+                    now,
+                    || None,
+                    |history| history.opens_within(note_ulid, now, window),
+                )
                 .unwrap()
         };
 

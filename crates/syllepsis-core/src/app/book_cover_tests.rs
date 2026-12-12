@@ -66,8 +66,16 @@ fn blank_input_clears_the_cover() {
 fn long_or_path_like_values_are_rejected_and_nothing_is_saved() {
     let (_dir, mut book) = book();
     set_book_cover(&mut book, Some("🌲".into())).unwrap();
-    let too_long = "🌲".repeat(BOOK_COVER_MAX_BYTES / "🌲".len() + 1);
-    for rejected in [too_long.as_str(), "cover.png", "assets/a", "a\u{7}"] {
+    // One grapheme past the byte cap: a base letter buried under combining marks.
+    let over_byte_cap = format!("a{}", "\u{301}".repeat(BOOK_COVER_MAX_BYTES));
+    for rejected in [
+        "🌲🌲",
+        "ab",
+        over_byte_cap.as_str(),
+        "cover.png",
+        "assets/a",
+        "a\u{7}",
+    ] {
         assert!(
             set_book_cover(&mut book, Some(rejected.into())).is_err(),
             "{rejected}"
@@ -77,6 +85,22 @@ fn long_or_path_like_values_are_rejected_and_nothing_is_saved() {
         Book::open(&book.root).unwrap().metadata.cover.as_deref(),
         Some("🌲")
     );
+}
+
+#[test]
+fn a_zwj_family_emoji_is_one_cover() {
+    let (_dir, mut book) = book();
+    // Man, woman, girl, boy joined by zero-width joiners: seven code points, one grapheme.
+    let family = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}\u{200D}\u{1F466}";
+    assert_eq!(family.chars().count(), 7);
+    let saved = set_book_cover(&mut book, Some(family.into())).unwrap();
+    assert_eq!(saved.as_deref(), Some(family));
+    let reopened = Book::open(&book.root).unwrap();
+    assert_eq!(displayable_book_cover(&reopened.metadata), Some(family));
+    // A flag (two regional indicators) and a skin-toned emoji are single graphemes too.
+    for single in ["\u{1F1EF}\u{1F1F5}", "\u{1F44D}\u{1F3FD}"] {
+        assert!(is_displayable_book_cover(single), "{single}");
+    }
 }
 
 #[test]

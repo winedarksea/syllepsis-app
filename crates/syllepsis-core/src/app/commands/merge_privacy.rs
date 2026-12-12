@@ -12,6 +12,7 @@ use std::collections::{BTreeSet, HashSet};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
+use crate::app::lifecycle::put_lock_in_force;
 use crate::app::search::unreadable_category_names_from_last_scan;
 use crate::error::CoreResult;
 use crate::model::metadata::LockMode;
@@ -69,8 +70,8 @@ impl MergedPrivacy {
         lifecycle.exclude_from_search |= self.flags.exclude_from_search;
         lifecycle.exclude_from_publish |= self.flags.exclude_from_publish;
         if self.lock.protection_rank() > lifecycle.lock.protection_rank() {
-            lifecycle.lock = self.lock;
-            lifecycle.lock_set_at = Some(now);
+            // Raising also clears any pending downgrade: it targets a mode below the new lock.
+            put_lock_in_force(lifecycle, self.lock, now);
         }
         // A pending downgrade below the inherited lock would later strip the protection the
         // source's text arrived with, so it is dropped (the user can request it again).

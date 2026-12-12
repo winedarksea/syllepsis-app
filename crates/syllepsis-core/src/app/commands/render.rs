@@ -18,6 +18,9 @@ pub fn render_note_markdown(
     let mut options = Options::empty();
     options.insert(Options::ENABLE_TABLES);
     options.insert(Options::ENABLE_STRIKETHROUGH);
+    // `- [ ]` / `- [x]` render as disabled checkboxes: Read and Book View show task state but
+    // never toggle it, since a click there must not rewrite the note.
+    options.insert(Options::ENABLE_TASKLISTS);
     let mut html = String::new();
     publish::push_html_with_plugins(&mut html, &with_clozes, options, render_code_block);
     Ok(html)

@@ -162,6 +162,23 @@ fn renders_note_markdown_with_comments_removed_and_clozes_hidden() {
 }
 
 #[test]
+fn renders_task_list_items_as_disabled_checkboxes() {
+    let (_dir, book) = book();
+    let html = render_note_markdown(
+        &book,
+        None,
+        Some("- [ ] open task\n- [x] done task\n- plain item\n"),
+        &|_, _| None,
+    )
+    .unwrap();
+
+    assert_eq!(html.matches("type=\"checkbox\"").count(), 2, "{html}");
+    assert_eq!(html.matches("disabled").count(), 2, "{html}");
+    assert_eq!(html.matches("checked").count(), 1, "{html}");
+    assert!(!html.contains("[ ]"), "{html}");
+}
+
+#[test]
 fn note_neighbors_follow_book_order() {
     let (_dir, book) = book();
     create_category(&book, Category::new("chapter")).unwrap();

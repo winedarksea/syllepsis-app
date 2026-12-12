@@ -189,8 +189,7 @@ impl Book {
 
         let config = Config::default();
         let serialized_metadata = write_book_meta(&root, &metadata)?;
-        let serialized_config =
-            write_config(&root, &config, &SkippedPromptOverrides::default())?;
+        let serialized_config = write_config(&root, &config, &SkippedPromptOverrides::default())?;
         // Git carries only the human-readable markdown ("public, partial rolling release",
         // platform-infra.md): ephemeral caches, device-local sync state, and the binary CRDT
         // sidecars are all kept out of commits. The cloud-drive SyncProvider still carries `_crdt`.
@@ -244,11 +243,8 @@ impl Book {
         let mut config_revision = config_on_disk.revision;
         let config = config_on_disk.config.unwrap_or_default();
         if config_on_disk.migrated {
-            let serialized = write_config(
-                &root,
-                &config,
-                &config_on_disk.skipped_prompt_overrides,
-            )?;
+            let serialized =
+                write_config(&root, &config, &config_on_disk.skipped_prompt_overrides)?;
             config_revision = config_revision_for_bytes(Some(serialized.as_bytes()));
             own_writes_during_open.push((layout::config_path(&root), serialized));
         }

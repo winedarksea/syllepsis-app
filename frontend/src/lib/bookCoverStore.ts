@@ -17,7 +17,7 @@ export const useBookCoverStore = create<BookCoverState>(() => ({ bookId: null, c
 
 /** Fetch the cover for `bookId` from the book; a result that lands after a book switch is dropped. */
 export async function loadBookCover(bookId: string): Promise<string | null> {
-  const cover = await api.getBookCover();
+  const cover = await api.getBookCover(bookId);
   if (useStore.getState().book?.book_id === bookId) useBookCoverStore.setState({ bookId, cover });
   return cover;
 }

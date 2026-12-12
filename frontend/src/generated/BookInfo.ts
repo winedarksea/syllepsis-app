@@ -10,7 +10,8 @@ export type BookInfo = { name: string, path: string,
  */
 book_id: string, open_warning: BookOpenWarningInfo | null, 
 /**
- * Something the open-time sync could not resolve and the user must act on (e.g. two
- * different book PINs), shown once after opening.
+ * Something the open-time sync or maintenance could not resolve and the user must act on
+ * (two different book PINs, a trash purge refused by an invalid deletion delay), shown once
+ * after opening.
  */
 sync_notice?: string | null, };

@@ -7148,6 +7148,7 @@ dependencies = [
  "ts-rs",
  "ulid",
  "umap-rs",
+ "unicode-segmentation",
  "zeroize",
 ]
 

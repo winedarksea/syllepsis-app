@@ -2,7 +2,7 @@
 //! Evergreen and Dusty. Both run on workers: the editor records an open on every note it shows,
 //! and the Notebox asks for badges as cards scroll into view.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use chrono::Utc;
 use syllepsis_core::app::notebox_badges::{badges_by_note_id, NoteboxBadge};
@@ -57,11 +57,28 @@ pub(crate) fn notebox_badges_in_book(
         .notebox_badge_facts(book, &note_ulids)
         .map_err(|error| error.to_string())?;
     let now = Utc::now();
+    // The badge facts above refreshed the store, so its index is the live note set.
     state.note_open_history.read_for_book(
         &book.metadata.book_id,
         cfg.evergreen_window_days,
         now,
+        || live_note_ulids_if_complete(book),
         |history| badges_by_note_id(&note_ids, &book_facts, history, &cfg, now),
+    )
+}
+
+/// Every note ulid the store indexes (lowercase), or `None` while some note file's id cannot
+/// be read: that note is still in the book, and pruning would drop its open history.
+fn live_note_ulids_if_complete(book: &Book) -> Option<HashSet<String>> {
+    if !book.store.unparseable_note_paths().is_empty() {
+        return None;
+    }
+    Some(
+        book.store
+            .indexed_note_ids_including_unparseable()
+            .iter()
+            .map(|note_id| note_id.ulid().to_ascii_lowercase())
+            .collect(),
     )
 }
 

@@ -24,7 +24,7 @@ pub fn provision_default_embedding_model(app: &AppHandle) -> Result<(), String> 
         .app_data_dir()
         .map_err(|error| format!("resolve app data dir: {error}"))?;
     let destination_root = models_root_from_app_data(&app_data_dir);
-    remove_retired_model_caches(&destination_root, RETIRED_MODEL_IDS);
+    remove_every_retired_model_cache(&destination_root);
     let manifest = embedding_manifest()?;
     if !model_fits_this_device(&manifest) {
         return Ok(());
@@ -53,6 +53,12 @@ pub fn provision_default_embedding_model(app: &AppHandle) -> Result<(), String> 
 /// Model caches no build loads any more (EmbeddingGemma 300M was replaced by EmbeddingGemma 2;
 /// its id is migrated on read). Deleting them frees the disk the old weights held.
 const RETIRED_MODEL_IDS: &[&str] = &[LEGACY_EMBEDDINGGEMMA_300M_ID];
+
+/// Delete every [`RETIRED_MODEL_IDS`] cache under `models_root`. Run at startup on every
+/// platform: desktop from the bundle install, phones from the provisioning thread.
+pub(crate) fn remove_every_retired_model_cache(models_root: &Path) {
+    remove_retired_model_caches(models_root, RETIRED_MODEL_IDS);
+}
 
 /// Delete `{models_root}/{id}` for each retired id. Touches nothing but a real directory directly
 /// under the models root named exactly like a retired id: never a symlink (its target could be

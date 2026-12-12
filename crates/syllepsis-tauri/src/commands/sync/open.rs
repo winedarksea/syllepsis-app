@@ -330,27 +330,18 @@ fn open_downloaded_cloud_book(
     let book = Book::open(&root)
         .map(|book| book.with_models_root(models_root))
         .map_err(|e| e.to_string())?;
-    let info = crate::commands::book::BookInfo {
-        name: book.metadata.name.clone(),
-        path: root.display().to_string(),
-        book_id: book.metadata.book_id.clone(),
-        open_warning: book.open_warning.as_ref().map(|warning| {
-            crate::commands::book::BookOpenWarningInfo {
-                missing_reserved_files: warning.missing_reserved_files.clone(),
-                should_offer_create_here: warning.should_offer_create_here(),
-            }
-        }),
-        sync_notice,
-    };
+    let mut info = crate::commands::book::book_info(&root, &book);
+    info.sync_notice = sync_notice;
     crate::commands::book::track_book_path(app, &root)?;
     save_active_cloud_provider_for_book_root(&root, Some(provider))?;
     state.replace_open_book(Some(book));
     state.invalidate_llm_service();
     state.invalidate_derived_caches(crate::state::CacheScope::All);
     if let Some(book) = lock_book(&state.book).as_ref() {
-        if let Err(error) = syllepsis_core::app::lifecycle::purge_expired_now(book) {
-            tracing::warn!(error = %error, "expired trash purge on open failed");
-        }
+        info.sync_notice = crate::commands::book_open_notice::combine_open_notices(
+            info.sync_notice.take(),
+            crate::commands::book_open_notice::open_time_trash_purge_notice(book),
+        );
         // Clears index rows left from before lock/exclude purged them eagerly.
         if let Err(error) = syllepsis_core::app::search::prune_unsearchable_index_rows(book) {
             tracing::warn!(error = %error, "search index prune on open failed");

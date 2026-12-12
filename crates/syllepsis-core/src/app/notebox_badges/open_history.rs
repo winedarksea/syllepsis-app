@@ -109,6 +109,16 @@ impl NoteOpenHistory {
         true
     }
 
+    /// Drop the records of notes for which `is_live_note_ulid` (given a lowercase ulid) is false:
+    /// notes deleted here or by a sync peer would otherwise keep their history forever. Returns
+    /// whether anything was dropped (the caller then saves).
+    pub fn retain_live_notes(&mut self, is_live_note_ulid: impl Fn(&str) -> bool) -> bool {
+        let records_before = self.notes.len();
+        self.notes
+            .retain(|note_ulid, _record| is_live_note_ulid(note_ulid));
+        self.notes.len() != records_before
+    }
+
     /// Opens of `note_ulid` no older than `window` before `now`.
     pub fn opens_within(&self, note_ulid: &str, now: DateTime<Utc>, window: Duration) -> usize {
         self.notes

@@ -6,13 +6,17 @@
 //! name, control characters) is kept on disk untouched and simply not shown: it is the user's
 //! data, and dropping it silently would be worse than ignoring it.
 
+use unicode_segmentation::UnicodeSegmentation;
+
 use crate::error::{CoreError, CoreResult};
 use crate::storage::book::read_book_meta;
 use crate::storage::{Book, BookMetadata};
 
-/// Room for one emoji grapheme cluster (a flag is 8 bytes, a skin-toned emoji 8, a keycap 7)
-/// while keeping a hand-edited value from turning into a long string in the header or favicon.
-pub const BOOK_COVER_MAX_BYTES: usize = 16;
+/// Upper bound on one cover grapheme. The one-grapheme rule is the real limit; this only stops a
+/// pathological cluster (endless combining marks or ZWJ joins) from reaching the header or
+/// favicon. Room for the longest real emoji: a family of four with skin tones is about 41 bytes,
+/// a subdivision flag (England) 28.
+pub const BOOK_COVER_MAX_BYTES: usize = 64;
 
 /// Characters that mark a value as a path or file reference rather than an icon.
 const PATH_OR_FILE_REFERENCE_CHARACTERS: [char; 3] = ['/', '\\', '.'];
@@ -20,7 +24,7 @@ const PATH_OR_FILE_REFERENCE_CHARACTERS: [char; 3] = ['/', '\\', '.'];
 /// Whether `cover` (already trimmed) is a short icon safe to show. Applied to user input before
 /// saving and again on every read, since `_book.md` can be hand-edited or synced in.
 pub fn is_displayable_book_cover(cover: &str) -> bool {
-    !cover.is_empty()
+    cover.graphemes(true).count() == 1
         && cover.len() <= BOOK_COVER_MAX_BYTES
         && !cover.chars().any(char::is_control)
         && !cover.contains(PATH_OR_FILE_REFERENCE_CHARACTERS)
@@ -47,8 +51,8 @@ pub fn normalize_book_cover(requested: Option<String>) -> CoreResult<Option<Stri
     }
     if !is_displayable_book_cover(trimmed) {
         return Err(CoreError::InvalidBook(format!(
-            "the book cover must be a single emoji (at most {BOOK_COVER_MAX_BYTES} bytes, \
-             no paths or file names)"
+            "the book cover must be a single emoji or character (at most \
+             {BOOK_COVER_MAX_BYTES} bytes, no paths or file names)"
         )));
     }
     Ok(Some(trimmed.to_string()))
