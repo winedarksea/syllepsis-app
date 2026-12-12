@@ -162,7 +162,7 @@ async fn run_import_llm_job(
                     Err(parse_error) => update_job(&state, &job_id, |job| {
                         job.status = QueuedLlmJobStatus::Complete;
                         job.raw_output = Some(proposal.content.clone());
-                        job.error = Some(parse_error);
+                        job.error = Some(import_reply_error(parse_error, proposal.truncated));
                     }),
                 }
             }
@@ -259,6 +259,19 @@ fn transient_chunk_note(
     Ok((note, book.config.llm.category_reply_limits.clone()))
 }
 
+/// A reply cut off at the output limit cannot parse as JSON; say so, since the remedy (a smaller
+/// chunk) differs from that of a malformed reply.
+fn import_reply_error(parse_error: String, truncated: bool) -> String {
+    if truncated {
+        format!(
+            "the model's reply was cut off at its output limit, so it could not be read \
+             ({parse_error}). Use a smaller chunk size and try again."
+        )
+    } else {
+        parse_error
+    }
+}
+
 /// `Cancelled` is final: a late reply, parse result or "cancelled" error never replaces it.
 fn update_job(state: &AppState, job_id: &str, apply: impl FnOnce(&mut ImportLlmJobResult)) {
     if let Some(job) = state.import_llm_jobs.lock().unwrap().get_mut(job_id) {
@@ -297,6 +310,17 @@ mod tests {
         assert_eq!(finished.status, QueuedLlmJobStatus::Complete);
         assert!(!jobs["job"].cancellation.is_cancelled());
         assert!(cancel_import_job_record(&mut jobs, "missing").is_err());
+    }
+
+    #[test]
+    fn a_truncated_unparseable_reply_names_the_output_limit_and_the_remedy() {
+        let truncated = import_reply_error("could not parse".into(), true);
+        assert!(truncated.contains("output limit"), "{truncated}");
+        assert!(truncated.contains("smaller chunk size"), "{truncated}");
+        assert_eq!(
+            import_reply_error("could not parse".into(), false),
+            "could not parse"
+        );
     }
 
     #[test]
