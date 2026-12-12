@@ -1,7 +1,7 @@
 // The tinted strip under a not-in-book Notebox row. Each button says what it does, and only
 // "Add category" writes from here; placing always goes through the "Place in book" dialog, which
 // writes nothing until its own button is pressed.
-//   suggested anchor:        After **Anchor**                 [Place…]   (dialog pre-filled)
+//   suggested anchor:        After **Anchor**         [Place in book…]   (dialog pre-filled)
 //   suggested category only: **Category**   [Add category]   [Place in book…]
 //   no suggestion:                                            [Place in book…]
 
@@ -55,7 +55,7 @@ export function NoteboxPlacementActions({ note, suggestion, onPlaced, onCategory
           <span className="uq-action-strip-label" title={anchorLabel(anchor)}>
             After <strong>{displayTitle(anchor.title, anchor.summary, anchor.body_first_line)}</strong>
           </span>
-          <button type="button" className="btn btn--sm btn--ghost" onClick={openPlaceInBook}>Place…</button>
+          <button type="button" className="btn btn--sm btn--ghost" onClick={openPlaceInBook}>Place in book…</button>
         </>
       ) : (
         <>

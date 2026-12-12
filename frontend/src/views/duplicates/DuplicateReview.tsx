@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../../lib/api';
 import { useStore } from '../../lib/store';
+import { viewLabel } from '../../lib/viewLabels';
 import { PageHeader } from '../../components/PageHeader';
 import type { DuplicateReviewPair, MergeNotesRequest, MergeNotesResult, NoteDto } from '../../types';
 import { DuplicatePairCard } from './DuplicatePairCard';
@@ -134,7 +135,7 @@ export function DuplicateReview() {
 
   return (
     <div className="dr-root">
-      <PageHeader title="Duplicate review">
+      <PageHeader title={viewLabel('duplicate_review')}>
         <button type="button" className="btn" onClick={load} disabled={busy}>Refresh</button>
       </PageHeader>
       {loadError && <div className="dr-state dr-error">{loadError}</div>}

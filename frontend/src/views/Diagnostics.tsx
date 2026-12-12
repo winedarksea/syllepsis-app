@@ -7,6 +7,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { api } from '../lib/api';
 import { formatDateTime } from '../lib/formatDate';
 import { useStore } from '../lib/store';
+import { viewLabel } from '../lib/viewLabels';
 import { PageHeader } from '../components/PageHeader';
 import type { AwaitingEmbeddingReason, DuplicatePair, EmbeddingDiagnostics } from '../types';
 import './Diagnostics.css';
@@ -30,7 +31,7 @@ function DuplicateReviewQueueLink() {
   const setView = useStore((state) => state.setView);
   return (
     <button type="button" className="dg-review-link" onClick={() => setView('duplicate_review')}>
-      Review side by side…
+      Open {viewLabel('duplicate_review')}
     </button>
   );
 }

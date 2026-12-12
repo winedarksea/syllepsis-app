@@ -1,4 +1,4 @@
-// Notebox row actions against the real "Place in book" dialog and a fake backend: Place… opens the
+// Notebox row actions against the real "Place in book" dialog and a fake backend: Place in book… opens the
 // dialog pre-filled and writes nothing until its button; Add category writes only the category;
 // every not-in-book row can be placed by hand.
 
@@ -60,7 +60,7 @@ afterEach(() => {
 });
 
 describe('Notebox placement actions', () => {
-  it('Place… opens the dialog pre-filled with the suggestion and places only on its button', async () => {
+  it('Place in book… opens the dialog pre-filled with the suggestion and places only on its button', async () => {
     installNoteboxBackend(ANCHOR_AND_CATEGORY);
     renderNotebox();
 
@@ -68,7 +68,7 @@ describe('Notebox placement actions', () => {
     expect(await within(strip).findByText('Raised beds')).toBeTruthy();
     expect(strip.textContent).toContain('After Raised beds');
     expect(within(strip).queryByRole('button', { name: 'Add category' })).toBeNull();
-    fireEvent.click(within(strip).getByRole('button', { name: 'Place…' }));
+    fireEvent.click(within(strip).getByRole('button', { name: 'Place in book…' }));
 
     await findLoadedDialog('Place in book');
     expect((screen.getByRole('checkbox', { name: /Also add category Garden/ }) as HTMLInputElement).checked).toBe(true);
@@ -93,7 +93,7 @@ describe('Notebox placement actions', () => {
   it('declining the suggested category places without it', async () => {
     installNoteboxBackend(ANCHOR_AND_CATEGORY);
     renderNotebox();
-    fireEvent.click(await screen.findByRole('button', { name: 'Place…' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Place in book…' }));
     await findLoadedDialog('Place in book');
 
     fireEvent.click(screen.getByRole('checkbox', { name: /Also add category Garden/ }));
