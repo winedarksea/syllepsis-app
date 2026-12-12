@@ -3,13 +3,18 @@
 // the page doesn't look empty. They stay reachable from the hidden-notes view.
 // Includes an inline category editor for icon, long name, heading level, and location.
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, LIST_BODY_PREVIEW_MAX_CHARS } from '../lib/api';
 import { currentBookChangeMarks, runDeferredRevalidation } from '../lib/bookChangeMarks';
 import { patchSavedNotesIntoList, peekHeldListView } from '../lib/heldListViewStore';
 import { useHeldListView } from '../lib/useHeldListView';
 import { requestConfirmation } from '../lib/confirmDialogStore';
 import { useStore } from '../lib/store';
+import { compareNotesBy } from '../lib/listSortOrder';
+import { useListSortPreference } from '../lib/listSortPreferenceStore';
+import { registerAndroidBackDismissal } from '../lib/androidBackDismissal';
+import { EmptyState } from '../components/EmptyState';
+import { ListSortMenu } from '../components/ListSortMenu';
 import { PageHeader } from '../components/PageHeader';
 import type { OverflowMenuEntry } from '../components/OverflowMenu';
 import { WorldLocationHelper } from '../components/WorldLocationHelper';
@@ -128,6 +133,10 @@ export function CategoryView() {
     heldAtMount?.state.embeddingStats ?? null,
   );
 
+  const [sortOrder, setSortOrder] = useListSortPreference('category');
+  // Sorted at render so a new sort order applies without a reload; the held snapshot stays unsorted.
+  const sortedNotes = useMemo(() => [...notes].sort(compareNotesBy(sortOrder)), [notes, sortOrder]);
+
   const cat = categories.find((c) => c.name === activeCategory) ?? null;
 
   const loading = !!activeCategory && loadedForCategory !== activeCategory;
@@ -146,10 +155,7 @@ export function CategoryView() {
       .then(([visible, hiddenCount]) => {
         recordShownStateFreshAsOf(marksAtStart);
         setHiddenNoteCount(hiddenCount);
-        const filtered = visible.filter((n) => n.categories.includes(activeCategory));
-        setNotes(filtered.sort((a, b) =>
-          b.metadata.dates.updated.localeCompare(a.metadata.dates.updated)
-        ));
+        setNotes(visible.filter((n) => n.categories.includes(activeCategory)));
         setError(null);
         setLoadedForCategory(activeCategory);
       })
@@ -273,7 +279,16 @@ export function CategoryView() {
           </>
         }
         overflowActions={categoryHeaderActions}
-      />
+      >
+        {!editing && notes.length > 1 && (
+          <ListSortMenu
+            order={sortOrder}
+            onChange={setSortOrder}
+            ariaLabel="Sort category notes"
+            registerDismissal={registerAndroidBackDismissal}
+          />
+        )}
+      </PageHeader>
 
       {editing && cat && (
         <CategoryEditor
@@ -292,12 +307,14 @@ export function CategoryView() {
       )}
 
       {!editing && notes.length === 0 && hiddenNoteCount === 0 ? (
-        <div className="cv-empty">No notes in this category yet.</div>
+        <EmptyState title="No notes in this category yet" />
       ) : !editing && notes.length > 0 ? (
         <div className="cv-list selectable" ref={attachScrollElement}>
-          <ul className="cv-rows">
-            {notes.map((note) => <CategoryNoteRow key={note.id} note={note} onOpen={openEditor} />)}
-          </ul>
+          <div className="list-row-column">
+            <ul className="cv-rows">
+              {sortedNotes.map((note) => <CategoryNoteRow key={note.id} note={note} onOpen={openEditor} />)}
+            </ul>
+          </div>
         </div>
       ) : null}
     </div>

@@ -1,4 +1,5 @@
-// One note in a category page, on the shared list-row primitive (styles/list-row.css).
+// One note in a category page, on the shared list-row anatomy (styles/list-row.css): title line,
+// preview, then one meta line with the book status first and the date last.
 
 import { useId } from 'react';
 import { Icon } from '../components/Icon';
@@ -9,6 +10,12 @@ import type { NoteDto } from '../types';
 interface CategoryNoteRowProps {
   note: NoteDto;
   onOpen: (noteId: string) => void;
+}
+
+const ROW_ICON_SIZE_PX = 14;
+
+function bookStatusLabel(note: Pick<NoteDto, 'sorted'>): string {
+  return note.sorted ? 'In book' : 'Not in book';
 }
 
 export function CategoryNoteRow({ note, onOpen }: CategoryNoteRowProps) {
@@ -28,19 +35,20 @@ export function CategoryNoteRow({ note, onOpen }: CategoryNoteRowProps) {
         aria-labelledby={`${rowId}-title`}
         aria-describedby={`${rowId}-meta${preview ? ` ${rowId}-preview` : ''}`}
       >
-        <span className="cv-row-heading">
+        <span className="list-row__heading">
           <span className="list-row__title" id={`${rowId}-title`}>{title}</span>
-          {note.pin_locked && <Icon name="lock" size={14} title="PIN-locked" />}
+          {note.pin_locked && <Icon name="lock" size={ROW_ICON_SIZE_PX} title="PIN-locked" />}
         </span>
         {preview && <span className="list-row__preview" id={`${rowId}-preview`}>{preview}</span>}
-        <span className="list-row__meta cv-row-meta" id={`${rowId}-meta`}>
-          <span className={note.sorted ? 'cv-status cv-status-done' : 'cv-status cv-status-pending'}>
-            <Icon name={note.sorted ? 'check_circle' : 'radio_button_unchecked'} size={14} />
-            {note.sorted ? 'Sorted' : 'Unsorted'}
+        <span className="list-row__meta-line" id={`${rowId}-meta`}>
+          <span className={note.sorted ? 'cv-status-in-book' : 'cv-status-not-in-book'}>
+            {bookStatusLabel(note)}
           </span>
           {note.type !== 'note' && <span>{humanize(note.type)}</span>}
           {updatedDate && (
-            <time className="cv-row-date" dateTime={note.metadata.dates.updated}>Updated {updatedDate}</time>
+            <time className="list-row__date" dateTime={note.metadata.dates.updated} title="Updated">
+              {updatedDate}
+            </time>
           )}
         </span>
       </button>

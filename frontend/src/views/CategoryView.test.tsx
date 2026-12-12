@@ -2,7 +2,9 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CategoryView } from './CategoryView';
 import { useStore } from '../lib/store';
-import type { CategoryListing } from '../types';
+import { installLocalStorageStub, unlockedNote } from '../editor/editorTestFixtures';
+import { LIST_SORT_STORAGE_KEYS } from '../lib/listSortPreferenceStore';
+import type { CategoryListing, NoteDto } from '../types';
 
 const apiMocks = vi.hoisted(() => ({
   listNotePreviews: vi.fn(),
@@ -24,6 +26,8 @@ vi.mock('../components/Icon', () => ({
 const workCategory: CategoryListing = { name: 'work', long_name: 'Work', heading_level: 2, hidden_in_lists: false };
 
 beforeEach(() => {
+  // vitest's jsdom localStorage is unusable; the sort preference reads and writes it.
+  installLocalStorageStub();
   useStore.setState({
     activeCategory: 'work',
     categories: [workCategory],
@@ -43,6 +47,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  vi.unstubAllGlobals();
 });
 
 async function openEditorAndSave() {
@@ -81,9 +86,78 @@ describe('CategoryView notes hidden by the category', () => {
     render(<CategoryView />);
 
     expect(await screen.findByText(/3 notes hidden by this category/)).toBeTruthy();
-    expect(screen.queryByText('No notes in this category yet.')).toBeNull();
+    expect(screen.queryByText('No notes in this category yet')).toBeNull();
     expect(apiMocks.listNotePreviews).toHaveBeenCalledWith();
     expect(apiMocks.listNotePreviews).not.toHaveBeenCalledWith('hidden');
     expect((screen.getByTitle('Only empty categories can be deleted') as HTMLButtonElement).disabled).toBe(true);
+  });
+});
+
+function workNote(id: string, title: string, updated: string, overrides: Partial<NoteDto> = {}): NoteDto {
+  const base = unlockedNote();
+  return {
+    ...base,
+    id,
+    title,
+    categories: ['work'],
+    metadata: { ...base.metadata, dates: { created: updated, updated } },
+    ...overrides,
+  };
+}
+
+function shownTitles(): string[] {
+  return Array.from(document.querySelectorAll('.list-row__title')).map((title) => title.textContent ?? '');
+}
+
+describe('CategoryView note list', () => {
+  const notes = [
+    workNote('n-banana', 'Banana', '2026-07-02T00:00:00Z', { sorted: true }),
+    workNote('n-cherry', 'Cherry', '2026-07-03T00:00:00Z'),
+    workNote('n-apple', 'Apple', '2026-07-01T00:00:00Z'),
+  ];
+
+  it('sorts by the chosen order and remembers it for the next visit', async () => {
+    apiMocks.listNotePreviews.mockResolvedValue(notes);
+
+    render(<CategoryView />);
+    await screen.findByText('Cherry');
+    expect(shownTitles()).toEqual(['Cherry', 'Banana', 'Apple']);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Sorted by updated, latest first' }));
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'Title' }));
+
+    expect(shownTitles()).toEqual(['Apple', 'Banana', 'Cherry']);
+    expect(JSON.parse(localStorage.getItem(LIST_SORT_STORAGE_KEYS.category) ?? 'null'))
+      .toEqual({ field: 'title', direction: 'asc' });
+
+    cleanup();
+    render(<CategoryView />);
+    await screen.findByText('Cherry');
+    expect(shownTitles()).toEqual(['Apple', 'Banana', 'Cherry']);
+    expect(screen.getByRole('button', { name: 'Sorted by title, A to Z' })).toBeTruthy();
+  });
+
+  it('says whether each note is in the book, with the date last on the meta line', async () => {
+    apiMocks.listNotePreviews.mockResolvedValue(notes);
+
+    render(<CategoryView />);
+    await screen.findByText('Cherry');
+
+    const metaLines = Array.from(document.querySelectorAll('.list-row__meta-line'));
+    expect(metaLines.map((line) => line.firstElementChild?.textContent)).toEqual(['Not in book', 'In book', 'Not in book']);
+    for (const line of metaLines) {
+      expect(line.lastElementChild?.classList.contains('list-row__date')).toBe(true);
+      for (const child of Array.from(line.children)) expect(child.textContent?.trim()).not.toBe('');
+    }
+    expect(screen.queryByText(/Unsorted|Sorted/)).toBeNull();
+    expect(document.querySelector('.list-row-column ul')).toBeTruthy();
+  });
+
+  it('shows the empty state and no sort control when the category has no notes', async () => {
+    render(<CategoryView />);
+
+    expect(await screen.findByText('No notes in this category yet')).toBeTruthy();
+    expect(document.querySelector('.empty-state')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Sorted by/ })).toBeNull();
   });
 });
