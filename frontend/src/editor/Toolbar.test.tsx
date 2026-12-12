@@ -100,10 +100,10 @@ describe('Toolbar Insert image', () => {
 });
 
 describe('Toolbar Insert table', () => {
-  it('adds an empty pipe table from the compact Insert menu', async () => {
+  async function renderToolbarWithCaretAfterText(compact: boolean): Promise<LexicalEditor> {
     render(
       <LexicalComposer initialConfig={{ namespace: 'toolbar-table-test', nodes: [PipeTableNode], onError: (error: Error) => { throw error; } }}>
-        <Toolbar compact />
+        <Toolbar compact={compact} />
         <EditorHandleCapture />
       </LexicalComposer>,
     );
@@ -115,14 +115,26 @@ describe('Toolbar Insert table', () => {
         paragraph.selectEnd();
       });
     });
+    return editor;
+  }
 
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Insert' })); });
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Insert table' })); });
-
-    const blocks = editor.getEditorState().read(() => $getRoot().getChildren().map((child) => (
+  function topLevelBlocks(editor: LexicalEditor): string[] {
+    return editor.getEditorState().read(() => $getRoot().getChildren().map((child) => (
       $isPipeTableNode(child) ? 'table' : child.getTextContent()
     )));
-    expect(blocks).toEqual(['before', 'table', '']);
+  }
+
+  it('adds an empty pipe table from the compact Insert menu', async () => {
+    const editor = await renderToolbarWithCaretAfterText(true);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Insert' })); });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Insert table' })); });
+    expect(topLevelBlocks(editor)).toEqual(['before', 'table', '']);
+  });
+
+  it('adds an empty pipe table from the desktop toolbar button', async () => {
+    const editor = await renderToolbarWithCaretAfterText(false);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Insert table' })); });
+    expect(topLevelBlocks(editor)).toEqual(['before', 'table', '']);
   });
 });
 
