@@ -10,6 +10,10 @@ import { showErrorToast } from '../../lib/toastStore';
 export function BookViewEmptyState() {
   const notesWaitingInNotebox = useStore((state) => state.unsortedCount);
   const setView = useStore((state) => state.setView);
+  const notesWaitingCountKnown = useStore((state) => state.sidebarSummaryLoaded);
+
+  // Until the first sidebar summary lands the count reads 0, which would flash the wrong state.
+  if (!notesWaitingCountKnown) return null;
 
   if (notesWaitingInNotebox > 0) {
     return (
@@ -27,7 +31,7 @@ export function BookViewEmptyState() {
       title="Write your first note"
       description="Notes you write wait in the Notebox until you place them in the book."
       action={{
-        label: 'New Note',
+        label: 'New note',
         icon: 'add',
         onClick: () => { createNoteAndOpenEditor().catch((e) => showErrorToast(e, 'Could not create a note')); },
       }}

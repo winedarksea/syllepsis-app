@@ -98,10 +98,11 @@
 
 /* Indent follows the heading's depth in the category tree (--toc-depth, set inline per item),
    not its markdown level, so a subcategory sits under its chapter whatever level it renders at. */
-.bv-toc-item {
-  --toc-depth: 0;
+:root {
+  /* Contents indent per level of heading depth. */
   --bv-toc-indent-step: var(--sp-3);
 }
+.bv-toc-item { --toc-depth: 0; }
 .bv-toc-item > a {
   padding-left: calc(var(--sp-2) + var(--toc-depth) * var(--bv-toc-indent-step));
 }

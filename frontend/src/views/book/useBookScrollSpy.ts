@@ -10,7 +10,15 @@ export const BOOK_SCROLL_SPY_CONFIG = {
   /** A heading scrolled to the very top (a Contents pick) can land a fraction of a pixel below
    *  it; looking this far below the top still counts it as the current chapter. */
   readingLineBelowScrollTopPx: 8,
+  /** Within this of the bottom the scroller cannot scroll further, so a short last chapter could
+   *  never reach the reading line; the last chapter is then the current one. */
+  scrolledToBottomTolerancePx: 2,
 } as const;
+
+function isScrolledToBottom(scroller: HTMLElement): boolean {
+  const distanceFromBottom = scroller.scrollHeight - (scroller.scrollTop + scroller.clientHeight);
+  return distanceFromBottom <= BOOK_SCROLL_SPY_CONFIG.scrolledToBottomTolerancePx;
+}
 
 /** The last entry whose heading block is at or before `blockIndex`; null before the first heading.
  *  `tocEntries` are in block order. */
@@ -42,6 +50,12 @@ export function useBookScrollSpy(
     const scroller = scrollerRef.current;
     if (!scroller || tocEntries.length === 0) return undefined;
     const recompute = () => {
+      // A scroller with no overflow is "at the bottom" too, but then the first chapter is current.
+      const scrollerOverflows = scroller.scrollHeight > scroller.clientHeight;
+      if (scrollerOverflows && isScrolledToBottom(scroller)) {
+        setCurrentHeadingId(tocEntries[tocEntries.length - 1].headingId);
+        return;
+      }
       const readingLineOffset = scroller.scrollTop + BOOK_SCROLL_SPY_CONFIG.readingLineBelowScrollTopPx;
       const blockAtReadingLine = virtualizer.getVirtualItemForOffset(readingLineOffset);
       const entry = blockAtReadingLine ? tocEntryForBlockIndex(tocEntries, blockAtReadingLine.index) : null;

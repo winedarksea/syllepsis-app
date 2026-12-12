@@ -1,6 +1,6 @@
 // Book View contents indent and its two empty states (nothing written yet / notes waiting in the
 // Notebox, none placed).
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BookView } from '../BookView';
 import { useStore } from '../../lib/store';
@@ -33,7 +33,7 @@ beforeEach(() => {
   createNoteMock.mockResolvedValue({ id: 'new' });
   apiMocks.renderNoteMarkdown.mockImplementation(({ markdown }: { markdown: string }) => Promise.resolve(`<p>${markdown}</p>`));
   apiMocks.platformBooksFolder.mockResolvedValue(null);
-  useStore.setState({ book: null, unsortedCount: 0, openEditor: vi.fn(), setActiveCategory: vi.fn(), setView: vi.fn() });
+  useStore.setState({ book: null, unsortedCount: 0, sidebarSummaryLoaded: true, openEditor: vi.fn(), setActiveCategory: vi.fn(), setView: vi.fn() });
 });
 
 describe('Book View contents', () => {
@@ -59,8 +59,20 @@ describe('Book View empty states', () => {
     await screen.findByText('Write your first note');
     expect(screen.queryByText(/No sorted notes/)).toBeNull();
 
-    fireEvent.click(screen.getByRole('button', { name: 'New Note' }));
+    fireEvent.click(screen.getByRole('button', { name: 'New note' }));
     expect(createNoteMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows neither empty state until the Notebox count is known', async () => {
+    apiMocks.bookView.mockResolvedValue([]);
+    useStore.setState({ sidebarSummaryLoaded: false });
+    render(<BookView />);
+    await waitFor(() => expect(screen.queryByText('Loading book…')).toBeNull());
+    expect(screen.queryByText('Write your first note')).toBeNull();
+    expect(screen.queryByText('Your book starts here')).toBeNull();
+
+    act(() => useStore.setState({ sidebarSummaryLoaded: true, unsortedCount: 2 }));
+    expect(screen.getByText('Your book starts here')).toBeTruthy();
   });
 
   it('points to the Notebox when notes exist but none are in the book', async () => {

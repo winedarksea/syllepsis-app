@@ -1,7 +1,7 @@
 // Scroll-spy asks the virtualizer which block is at the scroll offset. The virtualizer is faked
 // with fixed block heights, so offsets map to blocks without layout.
 import { act, renderHook } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { BOOK_SCROLL_SPY_CONFIG, tocEntryForBlockIndex, useBookScrollSpy } from './useBookScrollSpy';
 import type { BookTocEntry } from './bookBlocks';
 import type { BookVirtualizer } from './useBookWindowing';
@@ -43,6 +43,41 @@ describe('useBookScrollSpy', () => {
 
     await scrollTo(scroller, 4 * BLOCK_HEIGHT_PX);
     expect(result.current).toBe('one');
+  });
+
+  it('selects the last chapter when scrolled to the bottom, even if it never reaches the reading line', async () => {
+    // Twelve blocks in an 800px viewport: scrollTop clamps at 400, where block 4 (chapter "one") is
+    // at the reading line, but the short last chapter starting at block 9 is on screen.
+    const scroller = document.createElement('div');
+    Object.defineProperty(scroller, 'scrollHeight', { configurable: true, value: 12 * BLOCK_HEIGHT_PX });
+    Object.defineProperty(scroller, 'clientHeight', { configurable: true, value: 8 * BLOCK_HEIGHT_PX });
+    const { result } = renderHook(() => useBookScrollSpy(fakeVirtualizer(), { current: scroller }, tocEntries));
+
+    await scrollTo(scroller, 4 * BLOCK_HEIGHT_PX - BOOK_SCROLL_SPY_CONFIG.scrolledToBottomTolerancePx - 1);
+    expect(result.current).toBe('one');
+
+    await scrollTo(scroller, 4 * BLOCK_HEIGHT_PX);
+    expect(result.current).toBe('three');
+  });
+
+  it('returns null when the virtualizer has no blocks to report', () => {
+    const emptyVirtualizer = { getVirtualItemForOffset: () => undefined } as unknown as BookVirtualizer;
+    const { result } = renderHook(() => useBookScrollSpy(emptyVirtualizer, { current: document.createElement('div') }, tocEntries));
+    expect(result.current).toBeNull();
+  });
+
+  it('removes its scroll listener and cancels a pending frame on unmount', () => {
+    const scroller = document.createElement('div');
+    const removeListenerSpy = vi.spyOn(scroller, 'removeEventListener');
+    const cancelFrameSpy = vi.spyOn(globalThis, 'cancelAnimationFrame');
+    const { unmount } = renderHook(() => useBookScrollSpy(fakeVirtualizer(), { current: scroller }, tocEntries));
+
+    scroller.dispatchEvent(new Event('scroll'));
+    unmount();
+
+    expect(removeListenerSpy).toHaveBeenCalledWith('scroll', expect.any(Function));
+    expect(cancelFrameSpy).toHaveBeenCalledTimes(1);
+    cancelFrameSpy.mockRestore();
   });
 
   it('finds no chapter for notes above the first heading', () => {

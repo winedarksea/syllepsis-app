@@ -83,6 +83,7 @@ function perBookStateForNewlyOpenedBook(book: BookInfo | null) {
     activeWorld: null,
     categories: [] as CategoryListing[],
     unsortedCount: 0,
+    sidebarSummaryLoaded: false,
     diagnosticsIssueCount: 0,
     kanbanSelectedCategories: kanbanPrefs.selectedCategories,
     kanbanSelectedPriorities: kanbanPrefs.selectedPriorities,
@@ -152,6 +153,9 @@ interface AppStore {
   // Unsorted count badge
   unsortedCount: number;
   setUnsortedCount: (n: number) => void;
+  /** False until this book's first sidebar summary lands, so a 0 count is not taken as real. */
+  sidebarSummaryLoaded: boolean;
+  setSidebarSummaryLoaded: (loaded: boolean) => void;
   hideSidebarBadges: boolean;
   setHideSidebarBadges: (v: boolean) => void;
 
@@ -355,6 +359,8 @@ export const useStore = create<AppStore>((set) => ({
 
   unsortedCount: 0,
   setUnsortedCount: (unsortedCount) => set({ unsortedCount }),
+  sidebarSummaryLoaded: false,
+  setSidebarSummaryLoaded: (sidebarSummaryLoaded) => set({ sidebarSummaryLoaded }),
   hideSidebarBadges: browserStorage()?.getItem(SIDEBAR_BADGES_HIDDEN_STORAGE_KEY) === 'true',
   setHideSidebarBadges: (hideSidebarBadges) => {
     browserStorage()?.setItem(SIDEBAR_BADGES_HIDDEN_STORAGE_KEY, String(hideSidebarBadges));
