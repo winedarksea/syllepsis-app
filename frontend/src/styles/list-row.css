@@ -1,23 +1,41 @@
 /* Shared list-row primitive: flat rows on a surface, separated by hairlines, aligned to one
    gutter so headers and rows line up. Markup:
 
-   <ul>
-     <li class="list-row">
-       <button class="list-row__body">           (or <a>; the whole row is the hit target)
-         <span class="list-row__title">…</span>
-         <span class="list-row__meta">…</span>
-         <span class="list-row__preview">…</span>
-       </button>
-     </li>
-   </ul>
+   <div class="list-row-column">                  (bounded, centred column on desktop)
+     <ul>
+       <li class="list-row">
+         <button class="list-row__body">         (or <a>; the whole row is the hit target)
+           <span class="list-row__heading">
+             <span class="list-row__title">…</span>
+             <span class="badge">…</span>          (optional trailing badges/icons)
+           </span>
+           <span class="list-row__preview">…</span>
+           <span class="list-row__meta-line">
+             <span>Not in book</span><span>Light and shade</span>
+             <time class="list-row__date">…</time>
+           </span>
+         </button>
+         <div class="list-row__action-strip">    (optional, sibling after the body)
+           <span>After <strong>An even light</strong></span>
+           <button class="btn btn--sm btn--ghost">Place…</button>
+         </div>
+       </li>
+     </ul>
+   </div>
 
-   Views keep only their own layout (heading rows, badges, trailing actions) in their CSS. */
+   .list-row__meta is the older free-form meta slot; new rows use .list-row__meta-line.
+   Views keep only their own layout (trailing actions, view-specific badges) in their CSS. */
 
 :root {
   --list-gutter: var(--sp-4);
   --list-row-min-height: 48px;
   --list-row-separator-strength: 55%;
   --list-row-preview-lines: 2;
+  /* Below this the title wraps its trailing badges onto the next line instead of shrinking. */
+  --list-row-title-min-inline-size: 16ch;
+  /* Lighter than the :active press tint so a strip never reads as a pressed row. */
+  --list-row-action-strip-tint-strength: 60%;
+  --list-column-max-inline-size: 720px;
 }
 
 /* Phones: a tighter gutter returns width to the text at 360px. */
@@ -87,4 +105,82 @@
   color: var(--color-text-secondary);
   font-size: var(--font-size-sm);
   line-height: var(--line-height-tight);
+}
+
+/* First line: the title takes all free space; badges sit after it and wrap under on narrow rows. */
+.list-row__heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--sp-1) var(--sp-2);
+  min-inline-size: 0;
+}
+
+.list-row__heading > .list-row__title {
+  flex: 1 1 var(--list-row-title-min-inline-size);
+}
+
+.list-row__heading > :not(.list-row__title) {
+  flex: none;
+}
+
+/* One line of status · categories · … · date. Items ellipsize; the date never shrinks. */
+.list-row__meta-line {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-1);
+  min-inline-size: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+  white-space: nowrap;
+}
+
+.list-row__meta-line > * {
+  flex: 0 1 auto;
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Separators come from CSS so views do not hand-insert "·" text. */
+.list-row__meta-line > :not(:first-child):not(.list-row__date)::before {
+  content: "·";
+  margin-inline-end: var(--sp-1);
+}
+
+.list-row__date {
+  flex: none;
+  margin-inline-start: auto;
+  padding-inline-start: var(--sp-2);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Placement actions under a row's body. Buttons inside use `.btn btn--sm btn--ghost`
+   (`btn--primary` only for the single suggested action, if a view wants one emphasised). */
+.list-row__action-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1) var(--sp-3);
+  padding: var(--sp-1) var(--list-gutter);
+  background: color-mix(
+    in srgb,
+    var(--color-accent-subtle) var(--list-row-action-strip-tint-strength),
+    transparent
+  );
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  overflow-wrap: anywhere;
+}
+
+.list-row__action-strip strong {
+  color: var(--color-heading);
+  font-weight: 600;
+}
+
+/* Bounded reading column on desktop; on phones the max exceeds the viewport, so it is full width. */
+.list-row-column {
+  inline-size: 100%;
+  max-inline-size: var(--list-column-max-inline-size);
+  margin-inline: auto;
 }
