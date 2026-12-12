@@ -168,7 +168,7 @@ fn nearest_sorted_anchors(
 /// The note and everything that follows it through stored `prior` edges. Raw (unbridged) edges
 /// are a superset of the book view's bridged descendants (bridging only skips removed notes), and
 /// exactly the edges `insert_note_after`'s cycle check walks.
-fn note_and_descendant_ulids(
+pub(crate) fn note_and_descendant_ulids(
     note: &Note,
     successor_ulids_by_prior_ulid: &HashMap<String, Vec<String>>,
 ) -> HashSet<String> {

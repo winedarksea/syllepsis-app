@@ -88,3 +88,81 @@ fn a_suggested_anchor_that_became_hidden_is_refused() {
     book.save_note(&anchor).unwrap();
     assert!(refuse_gated_suggested_anchor(&book, anchor.id.as_str()).is_err());
 }
+
+#[test]
+fn place_note_reports_moved_successors_and_matches_its_preview_in_the_book_view() {
+    let dir = tempfile::tempdir().unwrap();
+    let book = Book::create(dir.path().join("book"), "Placement").unwrap();
+    book.store
+        .write_category(&syllepsis_core::model::Category::new("plumbing"))
+        .unwrap();
+    let mut anchor = book.new_note(ObjectType::Note, "Anchor").unwrap();
+    anchor.prior = Some(PriorEdge::starts_category("plumbing"));
+    book.save_note(&anchor).unwrap();
+    let mut successor = book.new_note(ObjectType::Note, "Successor").unwrap();
+    successor.prior = Some(PriorEdge::follows(
+        anchor.id.clone(),
+        PriorKind::NewParagraph,
+    ));
+    book.save_note(&successor).unwrap();
+    let capture = book.new_note(ObjectType::Note, "Capture").unwrap();
+    book.save_note(&capture).unwrap();
+    let target = app::PlacementTarget::AfterNote {
+        after_id: anchor.id.clone(),
+        join: PriorKind::NewParagraph,
+    };
+
+    let preview = app::preview_note_placement(&book, &capture.id, &target, None).unwrap();
+    let result = place_note_in_book(&book, capture.id.as_str(), &target, None).unwrap();
+    assert!(result.note.sorted);
+    assert_eq!(result.repositioned_note_ids, vec![successor.id.to_string()]);
+    assert!(result.warnings.is_empty());
+    let order: Vec<String> = app::book_order(&book)
+        .unwrap()
+        .into_iter()
+        .map(|entry| entry.title)
+        .collect();
+    assert_eq!(order, vec!["Anchor", "Capture", "Successor"]);
+    assert_eq!(preview.previous.unwrap().title, "Anchor");
+    assert_eq!(preview.next.unwrap().title, "Successor");
+
+    // Not in the book: refused as an anchor, with nothing written.
+    let loose = book.new_note(ObjectType::Note, "Loose").unwrap();
+    book.save_note(&loose).unwrap();
+    let after_loose = app::PlacementTarget::AfterNote {
+        after_id: loose.id.clone(),
+        join: PriorKind::NewParagraph,
+    };
+    let refused = app::preview_note_placement(&book, &capture.id, &after_loose, None).unwrap();
+    assert!(refused.refusal_reason.is_some());
+    assert!(place_note_in_book(&book, capture.id.as_str(), &after_loose, None).is_err());
+}
+
+#[test]
+fn placement_target_and_removal_scope_use_the_wire_shapes_the_frontend_sends() {
+    let after_id = NoteId::generate("note", "anchor");
+    let target: app::PlacementTarget = serde_json::from_value(serde_json::json!({
+        "kind": "after_note", "after_id": after_id.as_str(), "join": "bullet_point"
+    }))
+    .unwrap();
+    assert_eq!(
+        target,
+        app::PlacementTarget::AfterNote {
+            after_id,
+            join: PriorKind::BulletPoint
+        }
+    );
+    let under: app::PlacementTarget = serde_json::from_value(serde_json::json!({
+        "kind": "under_category", "category": "plumbing"
+    }))
+    .unwrap();
+    assert_eq!(
+        under,
+        app::PlacementTarget::UnderCategory {
+            category: "plumbing".into()
+        }
+    );
+    let scope: app::RemovalScope =
+        serde_json::from_value(serde_json::json!("this_note_and_following_in_chapter")).unwrap();
+    assert_eq!(scope, app::RemovalScope::ThisNoteAndFollowingInChapter);
+}
