@@ -96,10 +96,26 @@
   background: var(--color-surface-raised);
 }
 
-.bv-toc-h3 > a { padding-left: var(--sp-3); font-size: var(--font-size-xs); }
+/* Indent follows the heading's depth in the category tree (--toc-depth, set inline per item),
+   not its markdown level, so a subcategory sits under its chapter whatever level it renders at. */
+.bv-toc-item {
+  --toc-depth: 0;
+  --bv-toc-indent-step: var(--sp-3);
+}
+.bv-toc-item > a {
+  padding-left: calc(var(--sp-2) + var(--toc-depth) * var(--bv-toc-indent-step));
+}
+.bv-toc-h3 > a,
 .bv-toc-h4 > a,
 .bv-toc-h5 > a,
-.bv-toc-h6 > a { padding-left: var(--sp-5); font-size: var(--font-size-xs); color: var(--color-text-secondary); }
+.bv-toc-h6 > a { font-size: var(--font-size-xs); }
+
+/* The chapter at the reading position (scroll-spy). */
+.bv-toc-item > a[aria-current='location'] {
+  color: var(--color-accent);
+  background: var(--color-surface-raised);
+  font-weight: 600;
+}
 
 /* The Contents button only matters where the side column is hidden. */
 .bv-toc-toggle { display: none; }
@@ -141,7 +157,8 @@
 }
 
 .bv-error { color: var(--color-error); }
-.bv-empty { color: var(--color-text-tertiary); }
+/* The host is not a flex container, so the shared empty state fills it by height. */
+.bv-empty-state { height: 100%; }
 
 /* Publish notice + report, shown below the header after a publish. */
 .bv-publish-notice,

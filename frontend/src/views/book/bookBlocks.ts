@@ -14,6 +14,8 @@ export type BookBlock =
 export interface BookTocEntry {
   headingId: string;
   level: number;
+  /** Nesting under shown ancestor headings (0 for a top-level chapter); drives the indent. */
+  depth: number;
   text: string;
   /** Index into `blocks`: the TOC scrolls by index because an off-screen heading is not in the DOM. */
   blockIndex: number;
@@ -42,7 +44,7 @@ export function groupRenderItemsIntoBlocks(items: RenderItem[]): BookLayout {
       let headingId = base;
       for (let suffix = 2; usedHeadingIds.has(headingId); suffix++) headingId = `${base}-${suffix}`;
       usedHeadingIds.add(headingId);
-      tocEntries.push({ headingId, level: item.level, text: item.text, blockIndex: blocks.length });
+      tocEntries.push({ headingId, level: item.level, depth: item.depth, text: item.text, blockIndex: blocks.length });
       blocks.push({ kind: 'heading', key: headingId, headingId, heading: item });
       continue;
     }
