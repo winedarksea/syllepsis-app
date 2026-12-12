@@ -26,6 +26,7 @@ pub(crate) mod overlap_test_support;
 pub(crate) mod ranking_test_support;
 pub mod results;
 pub mod rrf;
+pub mod search_stage_timings;
 pub mod semantic_corpus;
 pub mod shingles;
 pub mod snippet;
@@ -41,6 +42,7 @@ pub use results::{
     AwaitingEmbeddingNote, BlindSpot, DuplicateKind, DuplicatePair, EmbeddingDiagnostics,
     FacetCount, RelatedNote, SearchHit, SearchRankingSignals, SearchResults,
 };
+pub use search_stage_timings::SearchStageTimings;
 pub use semantic_corpus::SemanticCorpus;
 pub use sqlite_index::SqliteSearchIndex;
 

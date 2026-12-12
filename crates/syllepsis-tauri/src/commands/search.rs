@@ -47,12 +47,18 @@ pub async fn search(
             Ok((book.root.clone(), book.models_root().map(PathBuf::from)))
         })?;
         let models_root = models_root.filter(|_| wants_query_embedding);
+        let embedding_wait_started = std::time::Instant::now();
         let query_embedding = models_root.and_then(|models_root| {
             state
                 .local_ai
                 .submit_query_for_roots(book_root.clone(), models_root, query.clone())
                 .ok()
         });
+        tracing::debug!(
+            embedded = query_embedding.is_some(),
+            wait_ms = embedding_wait_started.elapsed().as_secs_f64() * 1_000.0,
+            "search: query embedding wait"
+        );
         with_book!(state, book, {
             if book.root != book_root {
                 return Err("the open book changed while the search was running".to_string());

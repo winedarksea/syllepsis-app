@@ -1,0 +1,4131 @@
+[
+  {
+    "case": "two words",
+    "hits": [
+      {
+        "note_id": "note-sill-garden-01kdvdna0k000000000000000k",
+        "score": 0.06557377,
+        "ranking_signals": {
+          "exact": 0.016393442,
+          "bm25": 0.016393442,
+          "vector": 0.032786883,
+          "total": 0.06557377,
+          "vector_similarity": 0.6002451
+        }
+      },
+      {
+        "note_id": "note-outlet-01kdvdna150000000000000015",
+        "score": 0.048387095,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.016129032,
+          "vector": 0.032258064,
+          "total": 0.048387095,
+          "vector_similarity": 0.372678
+        }
+      },
+      {
+        "note_id": "note-leak-draft-01kdvdna1s000000000000001s",
+        "score": 0.047371034,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.015625,
+          "vector": 0.031746034,
+          "total": 0.047371034,
+          "vector_similarity": 0.28221634
+        }
+      },
+      {
+        "note_id": "note-leak-01kdvdna190000000000000019",
+        "score": 0.046401516,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.015151516,
+          "vector": 0.03125,
+          "total": 0.046401516,
+          "vector_similarity": 0.2821664
+        }
+      },
+      {
+        "note_id": "note-radiator-window-01kdvdna180000000000000018",
+        "score": 0.046176046,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.015873017,
+          "vector": 0.030303031,
+          "total": 0.046176046,
+          "vector_similarity": 0.2649065
+        }
+      },
+      {
+        "note_id": "note-glazing-01kdvdna020000000000000002",
+        "score": 0.045694605,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.014925373,
+          "vector": 0.03076923,
+          "total": 0.045694605,
+          "vector_similarity": 0.26940802
+        }
+      },
+      {
+        "note_id": "note-compost-drain-01kdvdna0a000000000000000a",
+        "score": 0.043956045,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.015384615,
+          "vector": 0.028571429,
+          "total": 0.043956045,
+          "vector_similarity": 0.22271776
+        }
+      },
+      {
+        "note_id": "note-wiring-oven-01kdvdna0m000000000000000m",
+        "score": 0.04327122,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.014285714,
+          "vector": 0.028985508,
+          "total": 0.04327122,
+          "vector_similarity": 0.22360681
+        }
+      },
+      {
+        "note_id": "note-inspection-pipe-01kdvdna0n000000000000000n",
+        "score": 0.042874895,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.014705882,
+          "vector": 0.028169014,
+          "total": 0.042874895,
+          "vector_similarity": 0.22011273
+        }
+      },
+      {
+        "note_id": "note-inspection-pipe-01kdvdna0p000000000000000p",
+        "score": 0.042270534,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.014492754,
+          "vector": 0.027777778,
+          "total": 0.042270534,
+          "vector_similarity": 0.22011273
+        }
+      },
+      {
+        "note_id": "note-counter-inspection-01kdvdna1a000000000000001a",
+        "score": 0.041615453,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.011764706,
+          "vector": 0.029850746,
+          "total": 0.041615453,
+          "vector_similarity": 0.26148823
+        }
+      },
+      {
+        "note_id": "note-valve-sill-01kdvdna1n000000000000001n",
+        "score": 0.040915918,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.013888889,
+          "vector": 0.027027028,
+          "total": 0.040915918,
+          "vector_similarity": 0.19446115
+        }
+      },
+      {
+        "note_id": "note-kitchen-seedlings-01kdvdna080000000000000008",
+        "score": 0.04064772,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.011235955,
+          "vector": 0.029411765,
+          "total": 0.04064772,
+          "vector_similarity": 0.23904574
+        }
+      },
+      {
+        "note_id": "note-outlet-01kdvdna0w000000000000000w",
+        "score": 0.040555157,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.013157895,
+          "vector": 0.02739726,
+          "total": 0.040555157,
+          "vector_similarity": 0.20628428
+        }
+      },
+      {
+        "note_id": "note-schedule-roses-01kdvdna1k000000000000001k",
+        "score": 0.040365297,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.01369863,
+          "vector": 0.026666667,
+          "total": 0.040365297,
+          "vector_similarity": 0.19289714
+        }
+      },
+      {
+        "note_id": "note-roses-pipe-01kdvdna1w000000000000001w",
+        "score": 0.039302804,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.012987013,
+          "vector": 0.02631579,
+          "total": 0.039302804,
+          "vector_similarity": 0.18463726
+        }
+      },
+      {
+        "note_id": "note-schedule-01kdvdna1e000000000000001e",
+        "score": 0.03915454,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.013513514,
+          "vector": 0.025641026,
+          "total": 0.03915454,
+          "vector_similarity": 0.18257421
+        }
+      },
+      {
+        "note_id": "note-circuit-01kdvdna1z000000000000001z",
+        "score": 0.037820514,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.012820513,
+          "vector": 0.025,
+          "total": 0.037820514,
+          "vector_similarity": 0.16222145
+        }
+      },
+      {
+        "note_id": "note-sill-outlet-01kdvdna130000000000000013",
+        "score": 0.037142858,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.013333334,
+          "vector": 0.023809524,
+          "total": 0.037142858,
+          "vector_similarity": 0.14990637
+        }
+      },
+      {
+        "note_id": "note-tile-radiator-01kdvdna0d000000000000000d",
+        "score": 0.03708514,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.011111111,
+          "vector": 0.025974026,
+          "total": 0.03708514,
+          "vector_similarity": 0.18411492
+        }
+      },
+      {
+        "note_id": "note-garden-01kdvdna1x000000000000001x",
+        "score": 0.03659612,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.011904762,
+          "vector": 0.024691358,
+          "total": 0.03659612,
+          "vector_similarity": 0.16222145
+        }
+      },
+      {
+        "note_id": "note-soil-hedge-01kdvdna1b000000000000001b",
+        "score": 0.03630547,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.010989011,
+          "vector": 0.025316456,
+          "total": 0.03630547,
+          "vector_similarity": 0.1727737
+        }
+      },
+      {
+        "note_id": "note-sink-kitchen-01kdvdna1v000000000000001v",
+        "score": 0.03618764,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.012658228,
+          "vector": 0.023529412,
+          "total": 0.03618764,
+          "vector_similarity": 0.14824988
+        }
+      },
+      {
+        "note_id": "note-draft-frame-01kdvdna010000000000000001",
+        "score": 0.035601493,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.012345679,
+          "vector": 0.023255814,
+          "total": 0.035601493,
+          "vector_similarity": 0.14142138
+        }
+      },
+      {
+        "note_id": "note-circuit-repair-01kdvdna260000000000000026",
+        "score": 0.035488505,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.0125,
+          "vector": 0.022988506,
+          "total": 0.035488505,
+          "vector_similarity": 0.13801314
+        }
+      },
+      {
+        "note_id": "note-pipe-kitchen-01kdvdna1m000000000000001m",
+        "score": 0.035142932,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.010752688,
+          "vector": 0.024390243,
+          "total": 0.035142932,
+          "vector_similarity": 0.16035676
+        }
+      },
+      {
+        "note_id": "note-circuit-01kdvdna1p000000000000001p",
+        "score": 0.03496595,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.010869565,
+          "vector": 0.024096385,
+          "total": 0.03496595,
+          "vector_similarity": 0.14990637
+        }
+      },
+      {
+        "note_id": "note-roses-cabinet-01kdvdna1c000000000000001c",
+        "score": 0.034775466,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.012048192,
+          "vector": 0.022727273,
+          "total": 0.034775466,
+          "vector_similarity": 0.13664627
+        }
+      },
+      {
+        "note_id": "note-boiler-soil-01kdvdna0q000000000000000q",
+        "score": 0.03466703,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.0121951215,
+          "vector": 0.02247191,
+          "total": 0.03466703,
+          "vector_similarity": 0.13423124
+        }
+      },
+      {
+        "note_id": "note-tile-01kdvdna0c000000000000000c",
+        "score": 0.033367038,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.011627907,
+          "vector": 0.02173913,
+          "total": 0.033367038,
+          "vector_similarity": 0.12403476
+        }
+      },
+      {
+        "note_id": "note-paint-compost-01kdvdna1r000000000000001r",
+        "score": 0.03334166,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.011363637,
+          "vector": 0.021978023,
+          "total": 0.03334166,
+          "vector_similarity": 0.125
+        }
+      },
+      {
+        "note_id": "note-contractor-leak-01kdvdna120000000000000012",
+        "score": 0.03286052,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.010638298,
+          "vector": 0.022222223,
+          "total": 0.03286052,
+          "vector_similarity": 0.12856488
+        }
+      },
+      {
+        "note_id": "note-estimate-drain-01kdvdna0h000000000000000h",
+        "score": 0.032031693,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.010526316,
+          "vector": 0.021505376,
+          "total": 0.032031693,
+          "vector_similarity": 0.11704117
+        }
+      },
+      {
+        "note_id": "note-repair-paint-01kdvdna160000000000000016",
+        "score": 0.0314693,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.010416667,
+          "vector": 0.021052632,
+          "total": 0.0314693,
+          "vector_similarity": 0.106600374
+        }
+      },
+      {
+        "note_id": "note-fuse-breaker-01kdvdna270000000000000027",
+        "score": 0.031177584,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.00990099,
+          "vector": 0.021276595,
+          "total": 0.031177584,
+          "vector_similarity": 0.10783278
+        }
+      },
+      {
+        "note_id": "note-repair-paint-01kdvdna170000000000000017",
+        "score": 0.031142611,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.010309278,
+          "vector": 0.020833334,
+          "total": 0.031142611,
+          "vector_similarity": 0.106600374
+        }
+      },
+      {
+        "note_id": "note-hedge-valve-01kdvdna1h000000000000001h",
+        "score": 0.030719567,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.01010101,
+          "vector": 0.020618556,
+          "total": 0.030719567,
+          "vector_similarity": 0.100000024
+        }
+      },
+      {
+        "note_id": "note-window-01kdvdna0y000000000000000y",
+        "score": 0.030408163,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.01,
+          "vector": 0.020408163,
+          "total": 0.030408163,
+          "vector_similarity": 0.09622506
+        }
+      },
+      {
+        "note_id": "note-soil-measure-01kdvdna0v000000000000000v",
+        "score": 0.030406103,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.010204081,
+          "vector": 0.02020202,
+          "total": 0.030406103,
+          "vector_similarity": 0.09534627
+        }
+      },
+      {
+        "note_id": "note-mulch-counter-01kdvdna1g000000000000001g",
+        "score": 0.029615384,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.009615385,
+          "vector": 0.02,
+          "total": 0.029615384,
+          "vector_similarity": 0.08980267
+        }
+      },
+      {
+        "note_id": "note-hedge-01kdvdna210000000000000021",
+        "score": 0.029411767,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.009803922,
+          "vector": 0.019607844,
+          "total": 0.029411767,
+          "vector_similarity": 0.081110716
+        }
+      },
+      {
+        "note_id": "note-budget-panel-01kdvdna000000000000000000",
+        "score": 0.02932579,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.00952381,
+          "vector": 0.01980198,
+          "total": 0.02932579,
+          "vector_similarity": 0.082760595
+        }
+      },
+      {
+        "note_id": "note-insulation-01kdvdna0x000000000000000x",
+        "score": 0.029126214,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.009708738,
+          "vector": 0.019417476,
+          "total": 0.029126214,
+          "vector_similarity": 0.07001402
+        }
+      },
+      {
+        "note_id": "note-drain-radiator-01kdvdna060000000000000006",
+        "score": 0.028664732,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.009433962,
+          "vector": 0.01923077,
+          "total": 0.028664732,
+          "vector_similarity": 0.06593805
+        }
+      },
+      {
+        "note_id": "note-radiator-fuse-01kdvdna0r000000000000000r",
+        "score": 0.028393414,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.009345794,
+          "vector": 0.01904762,
+          "total": 0.028393414,
+          "vector_similarity": 0.048112538
+        }
+      },
+      {
+        "note_id": "note-mulch-breaker-01kdvdna100000000000000010",
+        "score": 0.014084507,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.014084507,
+          "vector": 0.0,
+          "total": 0.014084507,
+          "vector_similarity": 0.0
+        }
+      },
+      {
+        "note_id": "note-paint-compost-01kdvdna1q000000000000001q",
+        "score": 0.011494253,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.011494253,
+          "vector": 0.0,
+          "total": 0.011494253,
+          "vector_similarity": 0.0
+        }
+      }
+    ],
+    "facets": [
+      {
+        "category": "garden",
+        "count": 10
+      },
+      {
+        "category": "kitchen",
+        "count": 9
+      },
+      {
+        "category": "plumbing",
+        "count": 9
+      },
+      {
+        "category": "electrical",
+        "count": 8
+      },
+      {
+        "category": "windows",
+        "count": 8
+      }
+    ]
+  },
+  {
+    "case": "phrase",
+    "hits": [
+      {
+        "note_id": "note-wiring-hedge-01kdvdna040000000000000004",
+        "score": 0.049180325,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.016393442,
+          "vector": 0.032786883,
+          "total": 0.049180325,
+          "vector_similarity": 0.40824834
+        }
+      },
+      {
+        "note_id": "note-wiring-hedge-01kdvdna050000000000000005",
+        "score": 0.048387095,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.016129032,
+          "vector": 0.032258064,
+          "total": 0.048387095,
+          "vector_similarity": 0.40824834
+        }
+      },
+      {
+        "note_id": "note-roses-cabinet-01kdvdna1c000000000000001c",
+        "score": 0.045261987,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.014492754,
+          "vector": 0.03076923,
+          "total": 0.045261987,
+          "vector_similarity": 0.33471364
+        }
+      },
+      {
+        "note_id": "note-tile-01kdvdna0c000000000000000c",
+        "score": 0.045259546,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.013513514,
+          "vector": 0.031746034,
+          "total": 0.045259546,
+          "vector_similarity": 0.40509585
+        }
+      },
+      {
+        "note_id": "note-leak-01kdvdna190000000000000019",
+        "score": 0.04494863,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.01369863,
+          "vector": 0.03125,
+          "total": 0.04494863,
+          "vector_similarity": 0.3686206
+        }
+      },
+      {
+        "note_id": "note-sill-garden-01kdvdna0k000000000000000k",
+        "score": 0.04479638,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.015384615,
+          "vector": 0.029411765,
+          "total": 0.04479638,
+          "vector_similarity": 0.28005606
+        }
+      },
+      {
+        "note_id": "note-estimate-drain-01kdvdna0h000000000000000h",
+        "score": 0.04413646,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.014285714,
+          "vector": 0.029850746,
+          "total": 0.04413646,
+          "vector_similarity": 0.28669113
+        }
+      },
+      {
+        "note_id": "note-fuse-breaker-01kdvdna270000000000000027",
+        "score": 0.04404203,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.015873017,
+          "vector": 0.028169014,
+          "total": 0.04404203,
+          "vector_similarity": 0.2641353
+        }
+      },
+      {
+        "note_id": "note-counter-inspection-01kdvdna1a000000000000001a",
+        "score": 0.043722942,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.015151516,
+          "vector": 0.028571429,
+          "total": 0.043722942,
+          "vector_similarity": 0.2668803
+        }
+      },
+      {
+        "note_id": "note-soil-measure-01kdvdna0v000000000000000v",
+        "score": 0.043290045,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.012987013,
+          "vector": 0.030303031,
+          "total": 0.043290045,
+          "vector_similarity": 0.3113996
+        }
+      },
+      {
+        "note_id": "note-compost-drain-01kdvdna0a000000000000000a",
+        "score": 0.04027778,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.0125,
+          "vector": 0.027777778,
+          "total": 0.04027778,
+          "vector_similarity": 0.25458762
+        }
+      },
+      {
+        "note_id": "note-hedge-valve-01kdvdna1h000000000000001h",
+        "score": 0.040055487,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.012658228,
+          "vector": 0.02739726,
+          "total": 0.040055487,
+          "vector_similarity": 0.24494903
+        }
+      },
+      {
+        "note_id": "note-budget-panel-01kdvdna000000000000000000",
+        "score": 0.039974518,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.010989011,
+          "vector": 0.028985508,
+          "total": 0.039974518,
+          "vector_similarity": 0.270295
+        }
+      },
+      {
+        "note_id": "note-schedule-01kdvdna1e000000000000001e",
+        "score": 0.03879454,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.012820513,
+          "vector": 0.025974026,
+          "total": 0.03879454,
+          "vector_similarity": 0.18633904
+        }
+      },
+      {
+        "note_id": "note-hedge-01kdvdna210000000000000021",
+        "score": 0.03822055,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.011904762,
+          "vector": 0.02631579,
+          "total": 0.03822055,
+          "vector_similarity": 0.19867986
+        }
+      },
+      {
+        "note_id": "note-inspection-pipe-01kdvdna0n000000000000000n",
+        "score": 0.037896592,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.010869565,
+          "vector": 0.027027028,
+          "total": 0.037896592,
+          "vector_similarity": 0.21566553
+        }
+      },
+      {
+        "note_id": "note-inspection-pipe-01kdvdna0p000000000000000p",
+        "score": 0.037419356,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.010752688,
+          "vector": 0.026666667,
+          "total": 0.037419356,
+          "vector_similarity": 0.21566553
+        }
+      },
+      {
+        "note_id": "note-circuit-01kdvdna1z000000000000001z",
+        "score": 0.0356262,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.011235955,
+          "vector": 0.024390243,
+          "total": 0.0356262,
+          "vector_similarity": 0.17660435
+        }
+      },
+      {
+        "note_id": "note-schedule-wiring-01kdvdna230000000000000023",
+        "score": 0.035625733,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.010309278,
+          "vector": 0.025316456,
+          "total": 0.035625733,
+          "vector_similarity": 0.1825742
+        }
+      },
+      {
+        "note_id": "note-schedule-roses-01kdvdna1k000000000000001k",
+        "score": 0.035601493,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.012345679,
+          "vector": 0.023255814,
+          "total": 0.035601493,
+          "vector_similarity": 0.15749985
+        }
+      },
+      {
+        "note_id": "note-breaker-ladder-01kdvdna220000000000000022",
+        "score": 0.03542698,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.015625,
+          "vector": 0.01980198,
+          "total": 0.03542698,
+          "vector_similarity": 0.09365858
+        }
+      },
+      {
+        "note_id": "note-wiring-oven-01kdvdna0m000000000000000m",
+        "score": 0.03510101,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.01010101,
+          "vector": 0.025,
+          "total": 0.03510101,
+          "vector_similarity": 0.1825742
+        }
+      },
+      {
+        "note_id": "note-radiator-window-01kdvdna180000000000000018",
+        "score": 0.035074987,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.009433962,
+          "vector": 0.025641026,
+          "total": 0.035074987,
+          "vector_similarity": 0.1825742
+        }
+      },
+      {
+        "note_id": "note-boiler-soil-01kdvdna0q000000000000000q",
+        "score": 0.035023667,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.011494253,
+          "vector": 0.023529412,
+          "total": 0.035023667,
+          "vector_similarity": 0.16439901
+        }
+      },
+      {
+        "note_id": "note-sink-kitchen-01kdvdna1v000000000000001v",
+        "score": 0.034691356,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.01,
+          "vector": 0.024691358,
+          "total": 0.034691356,
+          "vector_similarity": 0.18156828
+        }
+      },
+      {
+        "note_id": "note-glazing-01kdvdna020000000000000002",
+        "score": 0.03466703,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.0121951215,
+          "vector": 0.02247191,
+          "total": 0.03466703,
+          "vector_similarity": 0.14664714
+        }
+      },
+      {
+        "note_id": "note-outlet-01kdvdna0w000000000000000w",
+        "score": 0.03433584,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.010526316,
+          "vector": 0.023809524,
+          "total": 0.03433584,
+          "vector_similarity": 0.16843042
+        }
+      },
+      {
+        "note_id": "note-paint-compost-01kdvdna1r000000000000001r",
+        "score": 0.034297053,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.013888889,
+          "vector": 0.020408163,
+          "total": 0.034297053,
+          "vector_similarity": 0.10206208
+        }
+      },
+      {
+        "note_id": "note-radiator-fuse-01kdvdna0r000000000000000r",
+        "score": 0.033838384,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.011111111,
+          "vector": 0.022727273,
+          "total": 0.033838384,
+          "vector_similarity": 0.15713489
+        }
+      },
+      {
+        "note_id": "note-budget-sink-01kdvdna0g000000000000000g",
+        "score": 0.033620194,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.00952381,
+          "vector": 0.024096385,
+          "total": 0.033620194,
+          "vector_similarity": 0.17407767
+        }
+      },
+      {
+        "note_id": "note-circuit-01kdvdna1p000000000000001p",
+        "score": 0.033100825,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.012048192,
+          "vector": 0.021052632,
+          "total": 0.033100825,
+          "vector_similarity": 0.12239803
+        }
+      },
+      {
+        "note_id": "note-repair-paint-01kdvdna160000000000000016",
+        "score": 0.032941177,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.013333334,
+          "vector": 0.019607844,
+          "total": 0.032941177,
+          "vector_similarity": 0.087038845
+        }
+      },
+      {
+        "note_id": "note-contractor-leak-01kdvdna120000000000000012",
+        "score": 0.032889497,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.00990099,
+          "vector": 0.022988506,
+          "total": 0.032889497,
+          "vector_similarity": 0.15745917
+        }
+      },
+      {
+        "note_id": "note-soil-hedge-01kdvdna1b000000000000001b",
+        "score": 0.03286052,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.010638298,
+          "vector": 0.022222223,
+          "total": 0.03286052,
+          "vector_similarity": 0.14106913
+        }
+      },
+      {
+        "note_id": "note-insulation-01kdvdna0x000000000000000x",
+        "score": 0.03259804,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.011764706,
+          "vector": 0.020833334,
+          "total": 0.03259804,
+          "vector_similarity": 0.11433242
+        }
+      },
+      {
+        "note_id": "note-repair-paint-01kdvdna170000000000000017",
+        "score": 0.03257537,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.013157895,
+          "vector": 0.019417476,
+          "total": 0.03257537,
+          "vector_similarity": 0.087038845
+        }
+      },
+      {
+        "note_id": "note-drain-radiator-01kdvdna060000000000000006",
+        "score": 0.03198219,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.011363637,
+          "vector": 0.020618556,
+          "total": 0.03198219,
+          "vector_similarity": 0.10767639
+        }
+      },
+      {
+        "note_id": "note-pipe-kitchen-01kdvdna1m000000000000001m",
+        "score": 0.031922042,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.010416667,
+          "vector": 0.021505376,
+          "total": 0.031922042,
+          "vector_similarity": 0.13093075
+        }
+      },
+      {
+        "note_id": "note-contractor-estimate-01kdvdna1j000000000000001j",
+        "score": 0.03168676,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.009708738,
+          "vector": 0.021978023,
+          "total": 0.03168676,
+          "vector_similarity": 0.13245325
+        }
+      },
+      {
+        "note_id": "note-garden-01kdvdna1x000000000000001x",
+        "score": 0.031354517,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.009615385,
+          "vector": 0.02173913,
+          "total": 0.031354517,
+          "vector_similarity": 0.13245325
+        }
+      },
+      {
+        "note_id": "note-glazing-contractor-01kdvdna0j000000000000000j",
+        "score": 0.031080518,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.009803922,
+          "vector": 0.021276595,
+          "total": 0.031080518,
+          "vector_similarity": 0.12751536
+        }
+      },
+      {
+        "note_id": "note-roses-pipe-01kdvdna1w000000000000001w",
+        "score": 0.030406103,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.010204081,
+          "vector": 0.02020202,
+          "total": 0.030406103,
+          "vector_similarity": 0.100503795
+        }
+      },
+      {
+        "note_id": "note-draft-frame-01kdvdna010000000000000001",
+        "score": 0.030146426,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.011627907,
+          "vector": 0.018518519,
+          "total": 0.030146426,
+          "vector_similarity": 0.057735033
+        }
+      },
+      {
+        "note_id": "note-kitchen-seedlings-01kdvdna080000000000000008",
+        "score": 0.029259259,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.009259259,
+          "vector": 0.02,
+          "total": 0.029259259,
+          "vector_similarity": 0.09759002
+        }
+      },
+      {
+        "note_id": "note-estimate-01kdvdna0b000000000000000b",
+        "score": 0.028576564,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.009345794,
+          "vector": 0.01923077,
+          "total": 0.028576564,
+          "vector_similarity": 0.086066306
+        }
+      },
+      {
+        "note_id": "note-tile-radiator-01kdvdna0d000000000000000d",
+        "score": 0.028221931,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.0091743115,
+          "vector": 0.01904762,
+          "total": 0.028221931,
+          "vector_similarity": 0.0751646
+        }
+      },
+      {
+        "note_id": "note-mulch-counter-01kdvdna1g000000000000001g",
+        "score": 0.027876934,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.009009009,
+          "vector": 0.018867925,
+          "total": 0.027876934,
+          "vector_similarity": 0.07332357
+        }
+      },
+      {
+        "note_id": "note-outlet-01kdvdna150000000000000015",
+        "score": 0.027782496,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.009090909,
+          "vector": 0.018691588,
+          "total": 0.027782496,
+          "vector_similarity": 0.060858067
+        }
+      },
+      {
+        "note_id": "note-leak-draft-01kdvdna1s000000000000001s",
+        "score": 0.027277194,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.008928572,
+          "vector": 0.018348623,
+          "total": 0.027277194,
+          "vector_similarity": 0.038404774
+        }
+      },
+      {
+        "note_id": "note-oven-sink-01kdvdna090000000000000009",
+        "score": 0.014925373,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.014925373,
+          "vector": 0.0,
+          "total": 0.014925373,
+          "vector_similarity": 0.0
+        }
+      },
+      {
+        "note_id": "note-mulch-breaker-01kdvdna100000000000000010",
+        "score": 0.014705882,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.014705882,
+          "vector": 0.0,
+          "total": 0.014705882,
+          "vector_similarity": 0.0
+        }
+      },
+      {
+        "note_id": "note-paint-compost-01kdvdna1q000000000000001q",
+        "score": 0.014084507,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.014084507,
+          "vector": 0.0,
+          "total": 0.014084507,
+          "vector_similarity": 0.0
+        }
+      }
+    ],
+    "facets": [
+      {
+        "category": "electrical",
+        "count": 11
+      },
+      {
+        "category": "plumbing",
+        "count": 11
+      },
+      {
+        "category": "kitchen",
+        "count": 10
+      },
+      {
+        "category": "garden",
+        "count": 9
+      },
+      {
+        "category": "windows",
+        "count": 8
+      }
+    ]
+  },
+  {
+    "case": "single word",
+    "hits": [
+      {
+        "note_id": "note-sill-outlet-01kdvdna130000000000000013",
+        "score": 0.06557377,
+        "ranking_signals": {
+          "exact": 0.016393442,
+          "bm25": 0.016393442,
+          "vector": 0.032786883,
+          "total": 0.06557377,
+          "vector_similarity": 0.6359988
+        }
+      },
+      {
+        "note_id": "note-roses-pipe-01kdvdna1w000000000000001w",
+        "score": 0.06426011,
+        "ranking_signals": {
+          "exact": 0.016129032,
+          "bm25": 0.015873017,
+          "vector": 0.032258064,
+          "total": 0.06426011,
+          "vector_similarity": 0.43519416
+        }
+      },
+      {
+        "note_id": "note-window-01kdvdna0y000000000000000y",
+        "score": 0.06280044,
+        "ranking_signals": {
+          "exact": 0.014925373,
+          "bm25": 0.016129032,
+          "vector": 0.031746034,
+          "total": 0.06280044,
+          "vector_similarity": 0.40824825
+        }
+      },
+      {
+        "note_id": "note-inspection-pipe-01kdvdna0n000000000000000n",
+        "score": 0.060483523,
+        "ranking_signals": {
+          "exact": 0.015873017,
+          "bm25": 0.015625,
+          "vector": 0.028985508,
+          "total": 0.060483523,
+          "vector_similarity": 0.2490291
+        }
+      },
+      {
+        "note_id": "note-inspection-pipe-01kdvdna0p000000000000000p",
+        "score": 0.05958104,
+        "ranking_signals": {
+          "exact": 0.015625,
+          "bm25": 0.015384615,
+          "vector": 0.028571429,
+          "total": 0.05958104,
+          "vector_similarity": 0.2490291
+        }
+      },
+      {
+        "note_id": "note-glazing-01kdvdna020000000000000002",
+        "score": 0.05826191,
+        "ranking_signals": {
+          "exact": 0.01369863,
+          "bm25": 0.015151516,
+          "vector": 0.029411765,
+          "total": 0.05826191,
+          "vector_similarity": 0.25400028
+        }
+      },
+      {
+        "note_id": "note-radiator-fuse-01kdvdna0r000000000000000r",
+        "score": 0.05726976,
+        "ranking_signals": {
+          "exact": 0.013513514,
+          "bm25": 0.012987013,
+          "vector": 0.03076923,
+          "total": 0.05726976,
+          "vector_similarity": 0.3535534
+        }
+      },
+      {
+        "note_id": "note-soil-measure-01kdvdna0v000000000000000v",
+        "score": 0.05704153,
+        "ranking_signals": {
+          "exact": 0.015151516,
+          "bm25": 0.014492754,
+          "vector": 0.02739726,
+          "total": 0.05704153,
+          "vector_similarity": 0.20225996
+        }
+      },
+      {
+        "note_id": "note-kitchen-seedlings-01kdvdna080000000000000008",
+        "score": 0.05685631,
+        "ranking_signals": {
+          "exact": 0.011627907,
+          "bm25": 0.014925373,
+          "vector": 0.030303031,
+          "total": 0.05685631,
+          "vector_similarity": 0.31622776
+        }
+      },
+      {
+        "note_id": "note-leak-draft-01kdvdna1s000000000000001s",
+        "score": 0.056697357,
+        "ranking_signals": {
+          "exact": 0.015384615,
+          "bm25": 0.014285714,
+          "vector": 0.027027028,
+          "total": 0.056697357,
+          "vector_similarity": 0.19955707
+        }
+      },
+      {
+        "note_id": "note-budget-panel-01kdvdna000000000000000000",
+        "score": 0.056388408,
+        "ranking_signals": {
+          "exact": 0.014705882,
+          "bm25": 0.013513514,
+          "vector": 0.028169014,
+          "total": 0.056388408,
+          "vector_similarity": 0.2340823
+        }
+      },
+      {
+        "note_id": "note-outlet-01kdvdna0w000000000000000w",
+        "score": 0.05566774,
+        "ranking_signals": {
+          "exact": 0.011111111,
+          "bm25": 0.014705882,
+          "vector": 0.029850746,
+          "total": 0.05566774,
+          "vector_similarity": 0.31622776
+        }
+      },
+      {
+        "note_id": "note-circuit-repair-01kdvdna260000000000000026",
+        "score": 0.05485805,
+        "ranking_signals": {
+          "exact": 0.014492754,
+          "bm25": 0.01369863,
+          "vector": 0.026666667,
+          "total": 0.05485805,
+          "vector_similarity": 0.19518003
+        }
+      },
+      {
+        "note_id": "note-frame-paint-01kdvdna0z000000000000000z",
+        "score": 0.054057404,
+        "ranking_signals": {
+          "exact": 0.0121951215,
+          "bm25": 0.014084507,
+          "vector": 0.027777778,
+          "total": 0.054057404,
+          "vector_similarity": 0.22941573
+        }
+      },
+      {
+        "note_id": "note-pipe-kitchen-01kdvdna1m000000000000001m",
+        "score": 0.053793058,
+        "ranking_signals": {
+          "exact": 0.010638298,
+          "bm25": 0.011904762,
+          "vector": 0.03125,
+          "total": 0.053793058,
+          "vector_similarity": 0.3535534
+        }
+      },
+      {
+        "note_id": "note-contractor-leak-01kdvdna120000000000000012",
+        "score": 0.053391866,
+        "ranking_signals": {
+          "exact": 0.014084507,
+          "bm25": 0.013333334,
+          "vector": 0.025974026,
+          "total": 0.053391866,
+          "vector_similarity": 0.18181817
+        }
+      },
+      {
+        "note_id": "note-valve-sill-01kdvdna1n000000000000001n",
+        "score": 0.052460697,
+        "ranking_signals": {
+          "exact": 0.012987013,
+          "bm25": 0.013157895,
+          "vector": 0.02631579,
+          "total": 0.052460697,
+          "vector_similarity": 0.18333972
+        }
+      },
+      {
+        "note_id": "note-estimate-drain-01kdvdna0h000000000000000h",
+        "score": 0.051709402,
+        "ranking_signals": {
+          "exact": 0.013888889,
+          "bm25": 0.012820513,
+          "vector": 0.025,
+          "total": 0.051709402,
+          "vector_similarity": 0.1655212
+        }
+      },
+      {
+        "note_id": "note-tile-01kdvdna0c000000000000000c",
+        "score": 0.05082003,
+        "ranking_signals": {
+          "exact": 0.013157895,
+          "bm25": 0.012345679,
+          "vector": 0.025316456,
+          "total": 0.05082003,
+          "vector_similarity": 0.17541164
+        }
+      },
+      {
+        "note_id": "note-compost-drain-01kdvdna0a000000000000000a",
+        "score": 0.049579833,
+        "ranking_signals": {
+          "exact": 0.014285714,
+          "bm25": 0.011764706,
+          "vector": 0.023529412,
+          "total": 0.049579833,
+          "vector_similarity": 0.1259882
+        }
+      },
+      {
+        "note_id": "note-roses-cabinet-01kdvdna1c000000000000001c",
+        "score": 0.04892397,
+        "ranking_signals": {
+          "exact": 0.013333334,
+          "bm25": 0.011494253,
+          "vector": 0.024096385,
+          "total": 0.04892397,
+          "vector_similarity": 0.12883133
+        }
+      },
+      {
+        "note_id": "note-paint-compost-01kdvdna1r000000000000001r",
+        "score": 0.048893712,
+        "ranking_signals": {
+          "exact": 0.010752688,
+          "bm25": 0.0125,
+          "vector": 0.025641026,
+          "total": 0.048893712,
+          "vector_similarity": 0.17677669
+        }
+      },
+      {
+        "note_id": "note-repair-paint-01kdvdna160000000000000016",
+        "score": 0.047412798,
+        "ranking_signals": {
+          "exact": 0.010526316,
+          "bm25": 0.0121951215,
+          "vector": 0.024691358,
+          "total": 0.047412798,
+          "vector_similarity": 0.15075569
+        }
+      },
+      {
+        "note_id": "note-repair-paint-01kdvdna170000000000000017",
+        "score": 0.046855103,
+        "ranking_signals": {
+          "exact": 0.010416667,
+          "bm25": 0.012048192,
+          "vector": 0.024390243,
+          "total": 0.046855103,
+          "vector_similarity": 0.15075569
+        }
+      },
+      {
+        "note_id": "note-hedge-01kdvdna210000000000000021",
+        "score": 0.046256904,
+        "ranking_signals": {
+          "exact": 0.011904762,
+          "bm25": 0.011363637,
+          "vector": 0.022988506,
+          "total": 0.046256904,
+          "vector_similarity": 0.114707865
+        }
+      },
+      {
+        "note_id": "note-sink-kitchen-01kdvdna1v000000000000001v",
+        "score": 0.04621212,
+        "ranking_signals": {
+          "exact": 0.01010101,
+          "bm25": 0.013888889,
+          "vector": 0.022222223,
+          "total": 0.04621212,
+          "vector_similarity": 0.104828484
+        }
+      },
+      {
+        "note_id": "note-glazing-contractor-01kdvdna0j000000000000000j",
+        "score": 0.04601142,
+        "ranking_signals": {
+          "exact": 0.012048192,
+          "bm25": 0.011235955,
+          "vector": 0.022727273,
+          "total": 0.04601142,
+          "vector_similarity": 0.11043154
+        }
+      },
+      {
+        "note_id": "note-mulch-counter-01kdvdna1g000000000000001g",
+        "score": 0.045915045,
+        "ranking_signals": {
+          "exact": 0.011235955,
+          "bm25": 0.010869565,
+          "vector": 0.023809524,
+          "total": 0.045915045,
+          "vector_similarity": 0.12700014
+        }
+      },
+      {
+        "note_id": "note-draft-frame-01kdvdna010000000000000001",
+        "score": 0.04523071,
+        "ranking_signals": {
+          "exact": 0.0125,
+          "bm25": 0.010752688,
+          "vector": 0.021978023,
+          "total": 0.04523071,
+          "vector_similarity": 0.10000001
+        }
+      },
+      {
+        "note_id": "note-boiler-soil-01kdvdna0q000000000000000q",
+        "score": 0.044964187,
+        "ranking_signals": {
+          "exact": 0.012820513,
+          "bm25": 0.010638298,
+          "vector": 0.021505376,
+          "total": 0.044964187,
+          "vector_similarity": 0.094915815
+        }
+      },
+      {
+        "note_id": "note-soil-hedge-01kdvdna1b000000000000001b",
+        "score": 0.04488372,
+        "ranking_signals": {
+          "exact": 0.01,
+          "bm25": 0.011627907,
+          "vector": 0.023255814,
+          "total": 0.04488372,
+          "vector_similarity": 0.12216944
+        }
+      },
+      {
+        "note_id": "note-outlet-01kdvdna150000000000000015",
+        "score": 0.044572033,
+        "ranking_signals": {
+          "exact": 0.010989011,
+          "bm25": 0.011111111,
+          "vector": 0.02247191,
+          "total": 0.044572033,
+          "vector_similarity": 0.105409265
+        }
+      },
+      {
+        "note_id": "note-insulation-01kdvdna0x000000000000000x",
+        "score": 0.04449285,
+        "ranking_signals": {
+          "exact": 0.011764706,
+          "bm25": 0.010989011,
+          "vector": 0.02173913,
+          "total": 0.04449285,
+          "vector_similarity": 0.09901478
+        }
+      },
+      {
+        "note_id": "note-circuit-01kdvdna1z000000000000001z",
+        "score": 0.04402014,
+        "ranking_signals": {
+          "exact": 0.012658228,
+          "bm25": 0.010309278,
+          "vector": 0.021052632,
+          "total": 0.04402014,
+          "vector_similarity": 0.07647192
+        }
+      },
+      {
+        "note_id": "note-estimate-01kdvdna0b000000000000000b",
+        "score": 0.04370533,
+        "ranking_signals": {
+          "exact": 0.012345679,
+          "bm25": 0.010526316,
+          "vector": 0.020833334,
+          "total": 0.04370533,
+          "vector_similarity": 0.0745356
+        }
+      },
+      {
+        "note_id": "note-leak-01kdvdna190000000000000019",
+        "score": 0.043187514,
+        "ranking_signals": {
+          "exact": 0.011494253,
+          "bm25": 0.010416667,
+          "vector": 0.021276595,
+          "total": 0.043187514,
+          "vector_similarity": 0.0798087
+        }
+      },
+      {
+        "note_id": "note-schedule-roses-01kdvdna1k000000000000001k",
+        "score": 0.04082264,
+        "ranking_signals": {
+          "exact": 0.010204081,
+          "bm25": 0.01,
+          "vector": 0.020618556,
+          "total": 0.04082264,
+          "vector_similarity": 0.06819943
+        }
+      },
+      {
+        "note_id": "note-schedule-01kdvdna1e000000000000001e",
+        "score": 0.040818453,
+        "ranking_signals": {
+          "exact": 0.010309278,
+          "bm25": 0.01010101,
+          "vector": 0.020408163,
+          "total": 0.040818453,
+          "vector_similarity": 0.06454973
+        }
+      },
+      {
+        "note_id": "note-paint-compost-01kdvdna1q000000000000001q",
+        "score": 0.023527794,
+        "ranking_signals": {
+          "exact": 0.010869565,
+          "bm25": 0.012658228,
+          "vector": 0.0,
+          "total": 0.023527794,
+          "vector_similarity": 0.0
+        }
+      },
+      {
+        "note_id": "note-mulch-breaker-01kdvdna100000000000000010",
+        "score": 0.021567717,
+        "ranking_signals": {
+          "exact": 0.011363637,
+          "bm25": 0.010204081,
+          "vector": 0.0,
+          "total": 0.021567717,
+          "vector_similarity": 0.0
+        }
+      }
+    ],
+    "facets": [
+      {
+        "category": "garden",
+        "count": 8
+      },
+      {
+        "category": "kitchen",
+        "count": 8
+      },
+      {
+        "category": "windows",
+        "count": 8
+      },
+      {
+        "category": "electrical",
+        "count": 7
+      },
+      {
+        "category": "plumbing",
+        "count": 6
+      }
+    ]
+  },
+  {
+    "case": "lexical only",
+    "hits": [
+      {
+        "note_id": "note-sill-outlet-01kdvdna130000000000000013",
+        "score": 0.032786883,
+        "ranking_signals": {
+          "exact": 0.016393442,
+          "bm25": 0.016393442,
+          "vector": 0.0,
+          "total": 0.032786883,
+          "vector_similarity": 0.0
+        }
+      },
+      {
+        "note_id": "note-roses-pipe-01kdvdna1w000000000000001w",
+        "score": 0.032002047,
+        "ranking_signals": {
+          "exact": 0.016129032,
+          "bm25": 0.015873017,
+          "vector": 0.0,
+          "total": 0.032002047,
+          "vector_similarity": 0.0
+        }
+      },
+      {
+        "note_id": "note-inspection-pipe-01kdvdna0n000000000000000n",
+        "score": 0.031498015,
+        "ranking_signals": {
+          "exact": 0.015873017,
+          "bm25": 0.015625,
+          "vector": 0.0,
+          "total": 0.031498015,
+          "vector_similarity": 0.0
+        }
+      },
+      {
+        "note_id": "note-window-01kdvdna0y000000000000000y",
+        "score": 0.031054404,
+        "ranking_signals": {
+          "exact": 0.014925373,
+          "bm25": 0.016129032,
+          "vector": 0.0,
+          "total": 0.031054404,
+          "vector_similarity": 0.0
+        }
+      },
+      {
+        "note_id": "note-inspection-pipe-01kdvdna0p000000000000000p",
+        "score": 0.031009614,
+        "ranking_signals": {
+          "exact": 0.015625,
+          "bm25": 0.015384615,
+          "vector": 0.0,
+          "total": 0.031009614,
+          "vector_similarity": 0.0
+        }
+      },
+      {
+        "note_id": "note-leak-draft-01kdvdna1s000000000000001s",
+        "score": 0.02967033,
+        "ranking_signals": {
+          "exact": 0.015384615,
+          "bm25": 0.014285714,
+          "vector": 0.0,
+          "total": 0.02967033,
+          "vector_similarity": 0.0
+        }
+      },
+      {
+        "note_id": "note-soil-measure-01kdvdna0v000000000000000v",
+        "score": 0.02964427,
+        "ranking_signals": {
+          "exact": 0.015151516,
+          "bm25": 0.014492754,
+          "vector": 0.0,
+          "total": 0.02964427,
+          "vector_similarity": 0.0
+        }
+      },
+      {
+        "note_id": "note-glazing-01kdvdna020000000000000002",
+        "score": 0.028850146,
+        "ranking_signals": {
+          "exact": 0.01369863,
+          "bm25": 0.015151516,
+          "vector": 0.0,
+          "total": 0.028850146,
+          "vector_similarity": 0.0
+        }
+      },
+      {
+        "note_id": "note-budget-panel-01kdvdna000000000000000000",
+        "score": 0.028219396,
+        "ranking_signals": {
+          "exact": 0.014705882,
+          "bm25": 0.013513514,
+          "vector": 0.0,
+          "total": 0.028219396,
+          "vector_similarity": 0.0
+        }
+      },
+      {
+        "note_id": "note-circuit-repair-01kdvdna260000000000000026",
+        "score": 0.028191384,
+        "ranking_signals": {
+          "exact": 0.014492754,
+          "bm25": 0.01369863,
+          "vector": 0.0,
+          "total": 0.028191384,
+          "vector_similarity": 0.0
+        }
+      },
+      {
+        "note_id": "note-contractor-leak-01kdvdna120000000000000012",
+        "score": 0.02741784,
+        "ranking_signals": {
+          "exact": 0.014084507,
+          "bm25": 0.013333334,
+          "vector": 0.0,
+          "total": 0.02741784,
+          "vector_similarity": 0.0
+        }
+      },
+      {
+        "note_id": "note-estimate-drain-01kdvdna0h000000000000000h",
+        "score": 0.026709402,
+        "ranking_signals": {
+          "exact": 0.013888889,
+          "bm25": 0.012820513,
+          "vector": 0.0,
+          "total": 0.026709402,
+          "vector_similarity": 0.0
+        }
+      },
+      {
+        "note_id": "note-kitchen-seedlings-01kdvdna080000000000000008",
+        "score": 0.02655328,
+        "ranking_signals": {
+          "exact": 0.011627907,
+          "bm25": 0.014925373,
+          "vector": 0.0,
+          "total": 0.02655328,
+          "vector_similarity": 0.0
+        }
+      },
+      {
+        "note_id": "note-radiator-fuse-01kdvdna0r000000000000000r",
+        "score": 0.026500527,
+        "ranking_signals": {
+          "exact": 0.013513514,
+          "bm25": 0.012987013,
+          "vector": 0.0,
+          "total": 0.026500527,
+          "vector_similarity": 0.0
+        }
+      },
+      {
+        "note_id": "note-frame-paint-01kdvdna0z000000000000000z",
+        "score": 0.026279628,
+        "ranking_signals": {
+          "exact": 0.0121951215,
+          "bm25": 0.014084507,
+          "vector": 0.0,
+          "total": 0.026279628,
+          "vector_similarity": 0.0
+        }
+      },
+      {
+        "note_id": "note-valve-sill-01kdvdna1n000000000000001n",
+        "score": 0.026144907,
+        "ranking_signals": {
+          "exact": 0.012987013,
+          "bm25": 0.013157895,
+          "vector": 0.0,
+          "total": 0.026144907,
+          "vector_similarity": 0.0
+        }
+      },
+      {
+        "note_id": "note-compost-drain-01kdvdna0a000000000000000a",
+        "score": 0.02605042,
+        "ranking_signals": {
+          "exact": 0.014285714,
+          "bm25": 0.011764706,
+          "vector": 0.0,
+          "total": 0.02605042,
+          "vector_similarity": 0.0
+        }
+      },
+      {
+        "note_id": "note-outlet-01kdvdna0w000000000000000w",
+        "score": 0.025816994,
+        "ranking_signals": {
+          "exact": 0.011111111,
+          "bm25": 0.014705882,
+          "vector": 0.0,
+          "total": 0.025816994,
+          "vector_similarity": 0.0
+        }
+      },
+      {
+        "note_id": "note-tile-01kdvdna0c000000000000000c",
+        "score": 0.025503574,
+        "ranking_signals": {
+          "exact": 0.013157895,
+          "bm25": 0.012345679,
+          "vector": 0.0,
+          "total": 0.025503574,
+          "vector_similarity": 0.0
+        }
+      },
+      {
+        "note_id": "note-roses-cabinet-01kdvdna1c000000000000001c",
+        "score": 0.024827586,
+        "ranking_signals": {
+          "exact": 0.013333334,
+          "bm25": 0.011494253,
+          "vector": 0.0,
+          "total": 0.024827586,
+          "vector_similarity": 0.0
+        }
+      },
+      {
+        "note_id": "note-sink-kitchen-01kdvdna1v000000000000001v",
+        "score": 0.0239899,
+        "ranking_signals": {
+          "exact": 0.01010101,
+          "bm25": 0.013888889,
+          "vector": 0.0,
+          "total": 0.0239899,
+          "vector_similarity": 0.0
+        }
+      },
+      {
+        "note_id": "note-paint-compost-01kdvdna1q000000000000001q",
+        "score": 0.023527794,
+        "ranking_signals": {
+          "exact": 0.010869565,
+          "bm25": 0.012658228,
+          "vector": 0.0,
+          "total": 0.023527794,
+          "vector_similarity": 0.0
+        }
+      },
+      {
+        "note_id": "note-boiler-soil-01kdvdna0q000000000000000q",
+        "score": 0.02345881,
+        "ranking_signals": {
+          "exact": 0.012820513,
+          "bm25": 0.010638298,
+          "vector": 0.0,
+          "total": 0.02345881,
+          "vector_similarity": 0.0
+        }
+      },
+      {
+        "note_id": "note-glazing-contractor-01kdvdna0j000000000000000j",
+        "score": 0.023284148,
+        "ranking_signals": {
+          "exact": 0.012048192,
+          "bm25": 0.011235955,
+          "vector": 0.0,
+          "total": 0.023284148,
+          "vector_similarity": 0.0
+        }
+      },
+      {
+        "note_id": "note-hedge-01kdvdna210000000000000021",
+        "score": 0.023268398,
+        "ranking_signals": {
+          "exact": 0.011904762,
+          "bm25": 0.011363637,
+          "vector": 0.0,
+          "total": 0.023268398,
+          "vector_similarity": 0.0
+        }
+      },
+      {
+        "note_id": "note-draft-frame-01kdvdna010000000000000001",
+        "score": 0.023252688,
+        "ranking_signals": {
+          "exact": 0.0125,
+          "bm25": 0.010752688,
+          "vector": 0.0,
+          "total": 0.023252688,
+          "vector_similarity": 0.0
+        }
+      },
+      {
+        "note_id": "note-paint-compost-01kdvdna1r000000000000001r",
+        "score": 0.023252688,
+        "ranking_signals": {
+          "exact": 0.010752688,
+          "bm25": 0.0125,
+          "vector": 0.0,
+          "total": 0.023252688,
+          "vector_similarity": 0.0
+        }
+      },
+      {
+        "note_id": "note-circuit-01kdvdna1z000000000000001z",
+        "score": 0.022967506,
+        "ranking_signals": {
+          "exact": 0.012658228,
+          "bm25": 0.010309278,
+          "vector": 0.0,
+          "total": 0.022967506,
+          "vector_similarity": 0.0
+        }
+      },
+      {
+        "note_id": "note-estimate-01kdvdna0b000000000000000b",
+        "score": 0.022871995,
+        "ranking_signals": {
+          "exact": 0.012345679,
+          "bm25": 0.010526316,
+          "vector": 0.0,
+          "total": 0.022871995,
+          "vector_similarity": 0.0
+        }
+      },
+      {
+        "note_id": "note-insulation-01kdvdna0x000000000000000x",
+        "score": 0.022753717,
+        "ranking_signals": {
+          "exact": 0.011764706,
+          "bm25": 0.010989011,
+          "vector": 0.0,
+          "total": 0.022753717,
+          "vector_similarity": 0.0
+        }
+      },
+      {
+        "note_id": "note-repair-paint-01kdvdna160000000000000016",
+        "score": 0.022721438,
+        "ranking_signals": {
+          "exact": 0.010526316,
+          "bm25": 0.0121951215,
+          "vector": 0.0,
+          "total": 0.022721438,
+          "vector_similarity": 0.0
+        }
+      },
+      {
+        "note_id": "note-pipe-kitchen-01kdvdna1m000000000000001m",
+        "score": 0.02254306,
+        "ranking_signals": {
+          "exact": 0.010638298,
+          "bm25": 0.011904762,
+          "vector": 0.0,
+          "total": 0.02254306,
+          "vector_similarity": 0.0
+        }
+      },
+      {
+        "note_id": "note-repair-paint-01kdvdna170000000000000017",
+        "score": 0.02246486,
+        "ranking_signals": {
+          "exact": 0.010416667,
+          "bm25": 0.012048192,
+          "vector": 0.0,
+          "total": 0.02246486,
+          "vector_similarity": 0.0
+        }
+      },
+      {
+        "note_id": "note-mulch-counter-01kdvdna1g000000000000001g",
+        "score": 0.02210552,
+        "ranking_signals": {
+          "exact": 0.011235955,
+          "bm25": 0.010869565,
+          "vector": 0.0,
+          "total": 0.02210552,
+          "vector_similarity": 0.0
+        }
+      },
+      {
+        "note_id": "note-outlet-01kdvdna150000000000000015",
+        "score": 0.022100123,
+        "ranking_signals": {
+          "exact": 0.010989011,
+          "bm25": 0.011111111,
+          "vector": 0.0,
+          "total": 0.022100123,
+          "vector_similarity": 0.0
+        }
+      },
+      {
+        "note_id": "note-leak-01kdvdna190000000000000019",
+        "score": 0.02191092,
+        "ranking_signals": {
+          "exact": 0.011494253,
+          "bm25": 0.010416667,
+          "vector": 0.0,
+          "total": 0.02191092,
+          "vector_similarity": 0.0
+        }
+      },
+      {
+        "note_id": "note-soil-hedge-01kdvdna1b000000000000001b",
+        "score": 0.021627907,
+        "ranking_signals": {
+          "exact": 0.01,
+          "bm25": 0.011627907,
+          "vector": 0.0,
+          "total": 0.021627907,
+          "vector_similarity": 0.0
+        }
+      },
+      {
+        "note_id": "note-mulch-breaker-01kdvdna100000000000000010",
+        "score": 0.021567717,
+        "ranking_signals": {
+          "exact": 0.011363637,
+          "bm25": 0.010204081,
+          "vector": 0.0,
+          "total": 0.021567717,
+          "vector_similarity": 0.0
+        }
+      },
+      {
+        "note_id": "note-schedule-01kdvdna1e000000000000001e",
+        "score": 0.020410288,
+        "ranking_signals": {
+          "exact": 0.010309278,
+          "bm25": 0.01010101,
+          "vector": 0.0,
+          "total": 0.020410288,
+          "vector_similarity": 0.0
+        }
+      },
+      {
+        "note_id": "note-schedule-roses-01kdvdna1k000000000000001k",
+        "score": 0.020204082,
+        "ranking_signals": {
+          "exact": 0.010204081,
+          "bm25": 0.01,
+          "vector": 0.0,
+          "total": 0.020204082,
+          "vector_similarity": 0.0
+        }
+      }
+    ],
+    "facets": [
+      {
+        "category": "garden",
+        "count": 8
+      },
+      {
+        "category": "kitchen",
+        "count": 8
+      },
+      {
+        "category": "windows",
+        "count": 8
+      },
+      {
+        "category": "electrical",
+        "count": 7
+      },
+      {
+        "category": "plumbing",
+        "count": 6
+      }
+    ]
+  },
+  {
+    "case": "stopword only",
+    "hits": [
+      {
+        "note_id": "note-breaker-ladder-01kdvdna220000000000000022",
+        "score": 0.065053344,
+        "ranking_signals": {
+          "exact": 0.015873017,
+          "bm25": 0.016393442,
+          "vector": 0.032786883,
+          "total": 0.065053344,
+          "vector_similarity": 0.48666427
+        }
+      },
+      {
+        "note_id": "note-schedule-01kdvdna1e000000000000001e",
+        "score": 0.06478053,
+        "ranking_signals": {
+          "exact": 0.016393442,
+          "bm25": 0.016129032,
+          "vector": 0.032258064,
+          "total": 0.06478053,
+          "vector_similarity": 0.32274863
+        }
+      },
+      {
+        "note_id": "note-circuit-repair-01kdvdna260000000000000026",
+        "score": 0.062748015,
+        "ranking_signals": {
+          "exact": 0.015625,
+          "bm25": 0.015873017,
+          "vector": 0.03125,
+          "total": 0.062748015,
+          "vector_similarity": 0.29277003
+        }
+      },
+      {
+        "note_id": "note-compost-drain-01kdvdna0a000000000000000a",
+        "score": 0.06069231,
+        "ranking_signals": {
+          "exact": 0.016129032,
+          "bm25": 0.015151516,
+          "vector": 0.029411765,
+          "total": 0.06069231,
+          "vector_similarity": 0.2519764
+        }
+      },
+      {
+        "note_id": "note-valve-sill-01kdvdna1n000000000000001n",
+        "score": 0.0606466,
+        "ranking_signals": {
+          "exact": 0.014492754,
+          "bm25": 0.015384615,
+          "vector": 0.03076923,
+          "total": 0.0606466,
+          "vector_similarity": 0.27500957
+        }
+      },
+      {
+        "note_id": "note-tile-01kdvdna0c000000000000000c",
+        "score": 0.05909342,
+        "ranking_signals": {
+          "exact": 0.014705882,
+          "bm25": 0.014084507,
+          "vector": 0.030303031,
+          "total": 0.05909342,
+          "vector_similarity": 0.26311746
+        }
+      },
+      {
+        "note_id": "note-tile-radiator-01kdvdna0d000000000000000d",
+        "score": 0.05737714,
+        "ranking_signals": {
+          "exact": 0.012820513,
+          "bm25": 0.014705882,
+          "vector": 0.029850746,
+          "total": 0.05737714,
+          "vector_similarity": 0.2603778
+        }
+      },
+      {
+        "note_id": "note-schedule-wiring-01kdvdna230000000000000023",
+        "score": 0.057108354,
+        "ranking_signals": {
+          "exact": 0.010869565,
+          "bm25": 0.014492754,
+          "vector": 0.031746034,
+          "total": 0.057108354,
+          "vector_similarity": 0.31622776
+        }
+      },
+      {
+        "note_id": "note-leak-draft-01kdvdna1s000000000000001s",
+        "score": 0.057051282,
+        "ranking_signals": {
+          "exact": 0.015384615,
+          "bm25": 0.013888889,
+          "vector": 0.027777778,
+          "total": 0.057051282,
+          "vector_similarity": 0.19955707
+        }
+      },
+      {
+        "note_id": "note-budget-panel-01kdvdna000000000000000000",
+        "score": 0.056784734,
+        "ranking_signals": {
+          "exact": 0.014285714,
+          "bm25": 0.013513514,
+          "vector": 0.028985508,
+          "total": 0.056784734,
+          "vector_similarity": 0.2340823
+        }
+      },
+      {
+        "note_id": "note-schedule-roses-01kdvdna1k000000000000001k",
+        "score": 0.05642772,
+        "ranking_signals": {
+          "exact": 0.014925373,
+          "bm25": 0.013333334,
+          "vector": 0.028169014,
+          "total": 0.05642772,
+          "vector_similarity": 0.20459831
+        }
+      },
+      {
+        "note_id": "note-contractor-leak-01kdvdna120000000000000012",
+        "score": 0.05463966,
+        "ranking_signals": {
+          "exact": 0.014084507,
+          "bm25": 0.013157895,
+          "vector": 0.02739726,
+          "total": 0.05463966,
+          "vector_similarity": 0.18181817
+        }
+      },
+      {
+        "note_id": "note-garden-01kdvdna1x000000000000001x",
+        "score": 0.054174818,
+        "ranking_signals": {
+          "exact": 0.011904762,
+          "bm25": 0.01369863,
+          "vector": 0.028571429,
+          "total": 0.054174818,
+          "vector_similarity": 0.22941576
+        }
+      },
+      {
+        "note_id": "note-leak-01kdvdna190000000000000019",
+        "score": 0.05411502,
+        "ranking_signals": {
+          "exact": 0.013513514,
+          "bm25": 0.014285714,
+          "vector": 0.02631579,
+          "total": 0.05411502,
+          "vector_similarity": 0.1596174
+        }
+      },
+      {
+        "note_id": "note-roses-pipe-01kdvdna1w000000000000001w",
+        "score": 0.05248279,
+        "ranking_signals": {
+          "exact": 0.013157895,
+          "bm25": 0.012658228,
+          "vector": 0.026666667,
+          "total": 0.05248279,
+          "vector_similarity": 0.17407767
+        }
+      },
+      {
+        "note_id": "note-glazing-01kdvdna020000000000000002",
+        "score": 0.05138144,
+        "ranking_signals": {
+          "exact": 0.011764706,
+          "bm25": 0.014925373,
+          "vector": 0.024691358,
+          "total": 0.05138144,
+          "vector_similarity": 0.12700014
+        }
+      },
+      {
+        "note_id": "note-paint-compost-01kdvdna1r000000000000001r",
+        "score": 0.05121118,
+        "ranking_signals": {
+          "exact": 0.011363637,
+          "bm25": 0.012820513,
+          "vector": 0.027027028,
+          "total": 0.05121118,
+          "vector_similarity": 0.17677669
+        }
+      },
+      {
+        "note_id": "note-radiator-fuse-01kdvdna0r000000000000000r",
+        "score": 0.050277695,
+        "ranking_signals": {
+          "exact": 0.013333334,
+          "bm25": 0.011627907,
+          "vector": 0.025316456,
+          "total": 0.050277695,
+          "vector_similarity": 0.1360828
+        }
+      },
+      {
+        "note_id": "note-inspection-pipe-01kdvdna0n000000000000000n",
+        "score": 0.050183892,
+        "ranking_signals": {
+          "exact": 0.013888889,
+          "bm25": 0.011904762,
+          "vector": 0.024390243,
+          "total": 0.050183892,
+          "vector_similarity": 0.12451455
+        }
+      },
+      {
+        "note_id": "note-soil-measure-01kdvdna0v000000000000000v",
+        "score": 0.05003521,
+        "ranking_signals": {
+          "exact": 0.012987013,
+          "bm25": 0.012048192,
+          "vector": 0.025,
+          "total": 0.05003521,
+          "vector_similarity": 0.13483998
+        }
+      },
+      {
+        "note_id": "note-repair-paint-01kdvdna160000000000000016",
+        "score": 0.049585138,
+        "ranking_signals": {
+          "exact": 0.011111111,
+          "bm25": 0.0125,
+          "vector": 0.025974026,
+          "total": 0.049585138,
+          "vector_similarity": 0.15075569
+        }
+      },
+      {
+        "note_id": "note-inspection-pipe-01kdvdna0p000000000000000p",
+        "score": 0.04955972,
+        "ranking_signals": {
+          "exact": 0.01369863,
+          "bm25": 0.011764706,
+          "vector": 0.024096385,
+          "total": 0.04955972,
+          "vector_similarity": 0.12451455
+        }
+      },
+      {
+        "note_id": "note-repair-paint-01kdvdna170000000000000017",
+        "score": 0.048975714,
+        "ranking_signals": {
+          "exact": 0.010989011,
+          "bm25": 0.012345679,
+          "vector": 0.025641026,
+          "total": 0.048975714,
+          "vector_similarity": 0.15075569
+        }
+      },
+      {
+        "note_id": "note-circuit-01kdvdna1p000000000000001p",
+        "score": 0.046982758,
+        "ranking_signals": {
+          "exact": 0.0125,
+          "bm25": 0.011494253,
+          "vector": 0.022988506,
+          "total": 0.046982758,
+          "vector_similarity": 0.1059998
+        }
+      },
+      {
+        "note_id": "note-sill-garden-01kdvdna0k000000000000000k",
+        "score": 0.046757333,
+        "ranking_signals": {
+          "exact": 0.010752688,
+          "bm25": 0.0121951215,
+          "vector": 0.023809524,
+          "total": 0.046757333,
+          "vector_similarity": 0.12126782
+        }
+      },
+      {
+        "note_id": "note-hedge-01kdvdna210000000000000021",
+        "score": 0.046393275,
+        "ranking_signals": {
+          "exact": 0.011627907,
+          "bm25": 0.011235955,
+          "vector": 0.023529412,
+          "total": 0.046393275,
+          "vector_similarity": 0.114707865
+        }
+      },
+      {
+        "note_id": "note-boiler-soil-01kdvdna0q000000000000000q",
+        "score": 0.045869462,
+        "ranking_signals": {
+          "exact": 0.012658228,
+          "bm25": 0.010989011,
+          "vector": 0.022222223,
+          "total": 0.045869462,
+          "vector_similarity": 0.094915815
+        }
+      },
+      {
+        "note_id": "note-permit-frame-01kdvdna240000000000000024",
+        "score": 0.04560288,
+        "ranking_signals": {
+          "exact": 0.011235955,
+          "bm25": 0.011111111,
+          "vector": 0.023255814,
+          "total": 0.04560288,
+          "vector_similarity": 0.111803405
+        }
+      },
+      {
+        "note_id": "note-drain-radiator-01kdvdna060000000000000006",
+        "score": 0.04492583,
+        "ranking_signals": {
+          "exact": 0.0121951215,
+          "bm25": 0.010752688,
+          "vector": 0.021978023,
+          "total": 0.04492583,
+          "vector_similarity": 0.09325048
+        }
+      },
+      {
+        "note_id": "note-sill-outlet-01kdvdna130000000000000013",
+        "score": 0.044729207,
+        "ranking_signals": {
+          "exact": 0.010638298,
+          "bm25": 0.011363637,
+          "vector": 0.022727273,
+          "total": 0.044729207,
+          "vector_similarity": 0.1059998
+        }
+      },
+      {
+        "note_id": "note-estimate-drain-01kdvdna0h000000000000000h",
+        "score": 0.04442562,
+        "ranking_signals": {
+          "exact": 0.012048192,
+          "bm25": 0.010638298,
+          "vector": 0.02173913,
+          "total": 0.04442562,
+          "vector_similarity": 0.0827606
+        }
+      },
+      {
+        "note_id": "note-circuit-01kdvdna1z000000000000001z",
+        "score": 0.04437737,
+        "ranking_signals": {
+          "exact": 0.012345679,
+          "bm25": 0.010526316,
+          "vector": 0.021505376,
+          "total": 0.04437737,
+          "vector_similarity": 0.07647192
+        }
+      },
+      {
+        "note_id": "note-wiring-oven-01kdvdna0m000000000000000m",
+        "score": 0.04386779,
+        "ranking_signals": {
+          "exact": 0.010526316,
+          "bm25": 0.010869565,
+          "vector": 0.02247191,
+          "total": 0.04386779,
+          "vector_similarity": 0.1
+        }
+      },
+      {
+        "note_id": "note-mulch-breaker-01kdvdna100000000000000010",
+        "score": 0.030776516,
+        "ranking_signals": {
+          "exact": 0.015151516,
+          "bm25": 0.015625,
+          "vector": 0.0,
+          "total": 0.030776516,
+          "vector_similarity": 0.0
+        }
+      },
+      {
+        "note_id": "note-paint-compost-01kdvdna1q000000000000001q",
+        "score": 0.024481267,
+        "ranking_signals": {
+          "exact": 0.011494253,
+          "bm25": 0.012987013,
+          "vector": 0.0,
+          "total": 0.024481267,
+          "vector_similarity": 0.0
+        }
+      }
+    ],
+    "facets": [
+      {
+        "category": "garden",
+        "count": 8
+      },
+      {
+        "category": "electrical",
+        "count": 7
+      },
+      {
+        "category": "kitchen",
+        "count": 7
+      },
+      {
+        "category": "plumbing",
+        "count": 5
+      },
+      {
+        "category": "windows",
+        "count": 5
+      }
+    ]
+  },
+  {
+    "case": "no lexical match",
+    "hits": [],
+    "facets": []
+  },
+  {
+    "case": "repeated word",
+    "hits": [
+      {
+        "note_id": "note-window-01kdvdna0y000000000000000y",
+        "score": 0.06451613,
+        "ranking_signals": {
+          "exact": 0.016129032,
+          "bm25": 0.016129032,
+          "vector": 0.032258064,
+          "total": 0.06451613,
+          "vector_similarity": 0.40824825
+        }
+      },
+      {
+        "note_id": "note-leak-draft-01kdvdna1s000000000000001s",
+        "score": 0.06231419,
+        "ranking_signals": {
+          "exact": 0.016393442,
+          "bm25": 0.015151516,
+          "vector": 0.03076923,
+          "total": 0.06231419,
+          "vector_similarity": 0.26607606
+        }
+      },
+      {
+        "note_id": "note-soil-01kdvdna1y000000000000001y",
+        "score": 0.049180325,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.016393442,
+          "vector": 0.032786883,
+          "total": 0.049180325,
+          "vector_similarity": 0.7071068
+        }
+      },
+      {
+        "note_id": "note-radiator-fuse-01kdvdna0r000000000000000r",
+        "score": 0.047619052,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.015873017,
+          "vector": 0.031746034,
+          "total": 0.047619052,
+          "vector_similarity": 0.3535534
+        }
+      },
+      {
+        "note_id": "note-schedule-wiring-01kdvdna230000000000000023",
+        "score": 0.04617537,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.014925373,
+          "vector": 0.03125,
+          "total": 0.04617537,
+          "vector_similarity": 0.31622776
+        }
+      },
+      {
+        "note_id": "note-soil-hedge-01kdvdna1b000000000000001b",
+        "score": 0.04592803,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.015625,
+          "vector": 0.030303031,
+          "total": 0.04592803,
+          "vector_similarity": 0.24433888
+        }
+      },
+      {
+        "note_id": "note-boiler-soil-01kdvdna0q000000000000000q",
+        "score": 0.043956045,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.015384615,
+          "vector": 0.028571429,
+          "total": 0.043956045,
+          "vector_similarity": 0.18983163
+        }
+      },
+      {
+        "note_id": "note-circuit-01kdvdna1z000000000000001z",
+        "score": 0.04390452,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.014492754,
+          "vector": 0.029411765,
+          "total": 0.04390452,
+          "vector_similarity": 0.22941573
+        }
+      },
+      {
+        "note_id": "note-garden-01kdvdna1x000000000000001x",
+        "score": 0.043739635,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.013888889,
+          "vector": 0.029850746,
+          "total": 0.043739635,
+          "vector_similarity": 0.22941576
+        }
+      },
+      {
+        "note_id": "note-sink-kitchen-01kdvdna1v000000000000001v",
+        "score": 0.043070015,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.014084507,
+          "vector": 0.028985508,
+          "total": 0.043070015,
+          "vector_similarity": 0.20965697
+        }
+      },
+      {
+        "note_id": "note-valve-sill-01kdvdna1n000000000000001n",
+        "score": 0.041682526,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.013513514,
+          "vector": 0.028169014,
+          "total": 0.041682526,
+          "vector_similarity": 0.18333972
+        }
+      },
+      {
+        "note_id": "note-contractor-leak-01kdvdna120000000000000012",
+        "score": 0.041476406,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.01369863,
+          "vector": 0.027777778,
+          "total": 0.041476406,
+          "vector_similarity": 0.18181817
+        }
+      },
+      {
+        "note_id": "note-paint-compost-01kdvdna1r000000000000001r",
+        "score": 0.040555157,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.013157895,
+          "vector": 0.02739726,
+          "total": 0.040555157,
+          "vector_similarity": 0.17677669
+        }
+      },
+      {
+        "note_id": "note-tile-01kdvdna0c000000000000000c",
+        "score": 0.04001404,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.012987013,
+          "vector": 0.027027028,
+          "total": 0.04001404,
+          "vector_similarity": 0.17541164
+        }
+      },
+      {
+        "note_id": "note-soil-measure-01kdvdna0v000000000000000v",
+        "score": 0.039285716,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.014285714,
+          "vector": 0.025,
+          "total": 0.039285716,
+          "vector_similarity": 0.13483998
+        }
+      },
+      {
+        "note_id": "note-pipe-kitchen-01kdvdna1m000000000000001m",
+        "score": 0.038474027,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.0125,
+          "vector": 0.025974026,
+          "total": 0.038474027,
+          "vector_similarity": 0.1511858
+        }
+      },
+      {
+        "note_id": "note-repair-paint-01kdvdna160000000000000016",
+        "score": 0.03846154,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.012820513,
+          "vector": 0.025641026,
+          "total": 0.03846154,
+          "vector_similarity": 0.15075569
+        }
+      },
+      {
+        "note_id": "note-kitchen-seedlings-01kdvdna080000000000000008",
+        "score": 0.038431372,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.011764706,
+          "vector": 0.026666667,
+          "total": 0.038431372,
+          "vector_similarity": 0.16903086
+        }
+      },
+      {
+        "note_id": "note-fuse-breaker-01kdvdna270000000000000027",
+        "score": 0.03822055,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.011904762,
+          "vector": 0.02631579,
+          "total": 0.03822055,
+          "vector_similarity": 0.15249857
+        }
+      },
+      {
+        "note_id": "note-repair-paint-01kdvdna170000000000000017",
+        "score": 0.037974685,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.012658228,
+          "vector": 0.025316456,
+          "total": 0.037974685,
+          "vector_similarity": 0.15075569
+        }
+      },
+      {
+        "note_id": "note-compost-drain-01kdvdna0a000000000000000a",
+        "score": 0.037037037,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.012345679,
+          "vector": 0.024691358,
+          "total": 0.037037037,
+          "vector_similarity": 0.1259882
+        }
+      },
+      {
+        "note_id": "note-inspection-pipe-01kdvdna0n000000000000000n",
+        "score": 0.036585364,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.0121951215,
+          "vector": 0.024390243,
+          "total": 0.036585364,
+          "vector_similarity": 0.12451455
+        }
+      },
+      {
+        "note_id": "note-inspection-pipe-01kdvdna0p000000000000000p",
+        "score": 0.036144577,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.012048192,
+          "vector": 0.024096385,
+          "total": 0.036144577,
+          "vector_similarity": 0.12451455
+        }
+      },
+      {
+        "note_id": "note-hedge-01kdvdna210000000000000021",
+        "score": 0.03530378,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.011494253,
+          "vector": 0.023809524,
+          "total": 0.03530378,
+          "vector_similarity": 0.114707865
+        }
+      },
+      {
+        "note_id": "note-sill-outlet-01kdvdna130000000000000013",
+        "score": 0.03515732,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.011627907,
+          "vector": 0.023529412,
+          "total": 0.03515732,
+          "vector_similarity": 0.1059998
+        }
+      },
+      {
+        "note_id": "note-outlet-01kdvdna150000000000000015",
+        "score": 0.03461945,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.011363637,
+          "vector": 0.023255814,
+          "total": 0.03461945,
+          "vector_similarity": 0.105409265
+        }
+      },
+      {
+        "note_id": "note-draft-frame-01kdvdna010000000000000001",
+        "score": 0.034099616,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.011111111,
+          "vector": 0.022988506,
+          "total": 0.034099616,
+          "vector_similarity": 0.10000001
+        }
+      },
+      {
+        "note_id": "note-circuit-repair-01kdvdna260000000000000026",
+        "score": 0.03396323,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.011235955,
+          "vector": 0.022727273,
+          "total": 0.03396323,
+          "vector_similarity": 0.097590014
+        }
+      },
+      {
+        "note_id": "note-radiator-window-01kdvdna180000000000000018",
+        "score": 0.03311021,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.010638298,
+          "vector": 0.02247191,
+          "total": 0.03311021,
+          "vector_similarity": 0.09365858
+        }
+      },
+      {
+        "note_id": "note-drain-radiator-01kdvdna060000000000000006",
+        "score": 0.033091787,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.010869565,
+          "vector": 0.022222223,
+          "total": 0.033091787,
+          "vector_similarity": 0.09325048
+        }
+      },
+      {
+        "note_id": "note-counter-inspection-01kdvdna1a000000000000001a",
+        "score": 0.032967035,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.010989011,
+          "vector": 0.021978023,
+          "total": 0.032967035,
+          "vector_similarity": 0.09245004
+        }
+      },
+      {
+        "note_id": "note-estimate-drain-01kdvdna0h000000000000000h",
+        "score": 0.032258064,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.010752688,
+          "vector": 0.021505376,
+          "total": 0.032258064,
+          "vector_similarity": 0.0827606
+        }
+      },
+      {
+        "note_id": "note-roses-pipe-01kdvdna1w000000000000001w",
+        "score": 0.032155797,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.010416667,
+          "vector": 0.02173913,
+          "total": 0.032155797,
+          "vector_similarity": 0.08703884
+        }
+      },
+      {
+        "note_id": "note-estimate-01kdvdna0b000000000000000b",
+        "score": 0.03180291,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.010526316,
+          "vector": 0.021276595,
+          "total": 0.03180291,
+          "vector_similarity": 0.0745356
+        }
+      },
+      {
+        "note_id": "note-schedule-roses-01kdvdna1k000000000000001k",
+        "score": 0.031256713,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.010204081,
+          "vector": 0.021052632,
+          "total": 0.031256713,
+          "vector_similarity": 0.06819943
+        }
+      },
+      {
+        "note_id": "note-roses-cabinet-01kdvdna1c000000000000001c",
+        "score": 0.030934345,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.01010101,
+          "vector": 0.020833334,
+          "total": 0.030934345,
+          "vector_similarity": 0.06441566
+        }
+      },
+      {
+        "note_id": "note-oven-sink-01kdvdna090000000000000009",
+        "score": 0.014705882,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.014705882,
+          "vector": 0.0,
+          "total": 0.014705882,
+          "vector_similarity": 0.0
+        }
+      },
+      {
+        "note_id": "note-paint-compost-01kdvdna1q000000000000001q",
+        "score": 0.013333334,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.013333334,
+          "vector": 0.0,
+          "total": 0.013333334,
+          "vector_similarity": 0.0
+        }
+      },
+      {
+        "note_id": "note-mulch-breaker-01kdvdna100000000000000010",
+        "score": 0.010309278,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.010309278,
+          "vector": 0.0,
+          "total": 0.010309278,
+          "vector_similarity": 0.0
+        }
+      }
+    ],
+    "facets": [
+      {
+        "category": "kitchen",
+        "count": 10
+      },
+      {
+        "category": "garden",
+        "count": 8
+      },
+      {
+        "category": "electrical",
+        "count": 7
+      },
+      {
+        "category": "plumbing",
+        "count": 6
+      },
+      {
+        "category": "windows",
+        "count": 5
+      }
+    ]
+  },
+  {
+    "case": "category filter",
+    "hits": [
+      {
+        "note_id": "note-wiring-oven-01kdvdna0m000000000000000m",
+        "score": 0.045920745,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.015151516,
+          "vector": 0.03076923,
+          "total": 0.045920745,
+          "vector_similarity": 0.4041452
+        }
+      },
+      {
+        "note_id": "note-permit-frame-01kdvdna240000000000000024",
+        "score": 0.045535713,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.014285714,
+          "vector": 0.03125,
+          "total": 0.045535713,
+          "vector_similarity": 0.40824834
+        }
+      },
+      {
+        "note_id": "note-soil-hedge-01kdvdna1b000000000000001b",
+        "score": 0.04511454,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.016129032,
+          "vector": 0.028985508,
+          "total": 0.04511454,
+          "vector_similarity": 0.2821383
+        }
+      },
+      {
+        "note_id": "note-radiator-window-01kdvdna180000000000000018",
+        "score": 0.043775894,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.010989011,
+          "vector": 0.032786883,
+          "total": 0.043775894,
+          "vector_similarity": 0.54772264
+        }
+      },
+      {
+        "note_id": "note-valve-sill-01kdvdna1n000000000000001n",
+        "score": 0.042781875,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.015384615,
+          "vector": 0.02739726,
+          "total": 0.042781875,
+          "vector_similarity": 0.2646281
+        }
+      },
+      {
+        "note_id": "note-estimate-window-01kdvdna110000000000000011",
+        "score": 0.041847043,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.01010101,
+          "vector": 0.031746034,
+          "total": 0.041847043,
+          "vector_similarity": 0.40824834
+        }
+      },
+      {
+        "note_id": "note-outlet-01kdvdna0w000000000000000w",
+        "score": 0.04137255,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.014705882,
+          "vector": 0.026666667,
+          "total": 0.04137255,
+          "vector_similarity": 0.25264564
+        }
+      },
+      {
+        "note_id": "note-boiler-soil-01kdvdna0q000000000000000q",
+        "score": 0.040123455,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.012345679,
+          "vector": 0.027777778,
+          "total": 0.040123455,
+          "vector_similarity": 0.27399835
+        }
+      },
+      {
+        "note_id": "note-budget-panel-01kdvdna000000000000000000",
+        "score": 0.039721385,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.015625,
+          "vector": 0.024096385,
+          "total": 0.039721385,
+          "vector_similarity": 0.20412417
+        }
+      },
+      {
+        "note_id": "note-circuit-repair-01kdvdna260000000000000026",
+        "score": 0.037349585,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.012658228,
+          "vector": 0.024691358,
+          "total": 0.037349585,
+          "vector_similarity": 0.22537448
+        }
+      },
+      {
+        "note_id": "note-window-01kdvdna0y000000000000000y",
+        "score": 0.03651059,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.010869565,
+          "vector": 0.025641026,
+          "total": 0.03651059,
+          "vector_similarity": 0.23570229
+        }
+      },
+      {
+        "note_id": "note-contractor-estimate-01kdvdna1j000000000000001j",
+        "score": 0.03647078,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.014492754,
+          "vector": 0.021978023,
+          "total": 0.03647078,
+          "vector_similarity": 0.13245325
+        }
+      },
+      {
+        "note_id": "note-hedge-01kdvdna210000000000000021",
+        "score": 0.03409711,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.012820513,
+          "vector": 0.021276595,
+          "total": 0.03409711,
+          "vector_similarity": 0.13245325
+        }
+      },
+      {
+        "note_id": "note-mulch-counter-01kdvdna1g000000000000001g",
+        "score": 0.03405573,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.010526316,
+          "vector": 0.023529412,
+          "total": 0.03405573,
+          "vector_similarity": 0.1825742
+        }
+      },
+      {
+        "note_id": "note-kitchen-seedlings-01kdvdna080000000000000008",
+        "score": 0.032788992,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.012987013,
+          "vector": 0.01980198,
+          "total": 0.032788992,
+          "vector_similarity": 0.09759002
+        }
+      },
+      {
+        "note_id": "note-compost-drain-01kdvdna0a000000000000000a",
+        "score": 0.0317718,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.011363637,
+          "vector": 0.020408163,
+          "total": 0.0317718,
+          "vector_similarity": 0.109108984
+        }
+      },
+      {
+        "note_id": "note-circuit-01kdvdna1z000000000000001z",
+        "score": 0.030319495,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.011627907,
+          "vector": 0.018691588,
+          "total": 0.030319495,
+          "vector_similarity": 0.044151086
+        }
+      },
+      {
+        "note_id": "note-tile-radiator-01kdvdna0d000000000000000d",
+        "score": 0.028405081,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.0091743115,
+          "vector": 0.01923077,
+          "total": 0.028405081,
+          "vector_similarity": 0.0751646
+        }
+      },
+      {
+        "note_id": "note-roses-pipe-01kdvdna1w000000000000001w",
+        "score": 0.027958833,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.009090909,
+          "vector": 0.018867925,
+          "total": 0.027958833,
+          "vector_similarity": 0.050251897
+        }
+      },
+      {
+        "note_id": "note-paint-compost-01kdvdna1q000000000000001q",
+        "score": 0.009615385,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.009615385,
+          "vector": 0.0,
+          "total": 0.009615385,
+          "vector_similarity": 0.0
+        }
+      }
+    ],
+    "facets": [
+      {
+        "category": "electrical",
+        "count": 10
+      },
+      {
+        "category": "garden",
+        "count": 10
+      },
+      {
+        "category": "windows",
+        "count": 10
+      },
+      {
+        "category": "plumbing",
+        "count": 9
+      },
+      {
+        "category": "kitchen",
+        "count": 8
+      }
+    ]
+  },
+  {
+    "case": "starred only",
+    "hits": [
+      {
+        "note_id": "note-sill-outlet-01kdvdna130000000000000013",
+        "score": 0.03725428,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.013157895,
+          "vector": 0.024096385,
+          "total": 0.03725428,
+          "vector_similarity": 0.22485955
+        }
+      },
+      {
+        "note_id": "note-inspection-pipe-01kdvdna0n000000000000000n",
+        "score": 0.036796536,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.012987013,
+          "vector": 0.023809524,
+          "total": 0.036796536,
+          "vector_similarity": 0.22011273
+        }
+      },
+      {
+        "note_id": "note-budget-panel-01kdvdna000000000000000000",
+        "score": 0.03651987,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.010204081,
+          "vector": 0.02631579,
+          "total": 0.03651987,
+          "vector_similarity": 0.25000003
+        }
+      },
+      {
+        "note_id": "note-counter-inspection-01kdvdna1a000000000000001a",
+        "score": 0.035334185,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.012345679,
+          "vector": 0.022988506,
+          "total": 0.035334185,
+          "vector_similarity": 0.19611616
+        }
+      },
+      {
+        "note_id": "note-circuit-repair-01kdvdna260000000000000026",
+        "score": 0.032265447,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.010526316,
+          "vector": 0.02173913,
+          "total": 0.032265447,
+          "vector_similarity": 0.13801314
+        }
+      },
+      {
+        "note_id": "note-circuit-01kdvdna1z000000000000001z",
+        "score": 0.02875458,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.00952381,
+          "vector": 0.01923077,
+          "total": 0.02875458,
+          "vector_similarity": 0.054073814
+        }
+      }
+    ],
+    "facets": [
+      {
+        "category": "garden",
+        "count": 11
+      },
+      {
+        "category": "electrical",
+        "count": 9
+      },
+      {
+        "category": "windows",
+        "count": 9
+      },
+      {
+        "category": "kitchen",
+        "count": 8
+      },
+      {
+        "category": "plumbing",
+        "count": 7
+      }
+    ]
+  },
+  {
+    "case": "body length",
+    "hits": [
+      {
+        "note_id": "note-radiator-window-01kdvdna180000000000000018",
+        "score": 0.047642678,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.015384615,
+          "vector": 0.032258064,
+          "total": 0.047642678,
+          "vector_similarity": 0.37851667
+        }
+      },
+      {
+        "note_id": "note-pipe-kitchen-01kdvdna1m000000000000001m",
+        "score": 0.047123015,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.015873017,
+          "vector": 0.03125,
+          "total": 0.047123015,
+          "vector_similarity": 0.34914866
+        }
+      },
+      {
+        "note_id": "note-budget-panel-01kdvdna000000000000000000",
+        "score": 0.04689826,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.016129032,
+          "vector": 0.03076923,
+          "total": 0.04689826,
+          "vector_similarity": 0.3378687
+        }
+      },
+      {
+        "note_id": "note-outlet-01kdvdna0w000000000000000w",
+        "score": 0.046696473,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.016393442,
+          "vector": 0.030303031,
+          "total": 0.046696473,
+          "vector_similarity": 0.33686084
+        }
+      },
+      {
+        "note_id": "note-fuse-breaker-01kdvdna270000000000000027",
+        "score": 0.045079365,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.013333334,
+          "vector": 0.031746034,
+          "total": 0.045079365,
+          "vector_similarity": 0.3521804
+        }
+      },
+      {
+        "note_id": "note-contractor-leak-01kdvdna120000000000000012",
+        "score": 0.04336426,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.013513514,
+          "vector": 0.029850746,
+          "total": 0.04336426,
+          "vector_similarity": 0.31491834
+        }
+      },
+      {
+        "note_id": "note-circuit-01kdvdna1z000000000000001z",
+        "score": 0.04292929,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.015151516,
+          "vector": 0.027777778,
+          "total": 0.04292929,
+          "vector_similarity": 0.26490653
+        }
+      },
+      {
+        "note_id": "note-circuit-01kdvdna1p000000000000001p",
+        "score": 0.04256966,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.013157895,
+          "vector": 0.029411765,
+          "total": 0.04256966,
+          "vector_similarity": 0.30599508
+        }
+      },
+      {
+        "note_id": "note-leak-01kdvdna190000000000000019",
+        "score": 0.042270057,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.01369863,
+          "vector": 0.028571429,
+          "total": 0.042270057,
+          "vector_similarity": 0.27646548
+        }
+      },
+      {
+        "note_id": "note-boiler-soil-01kdvdna0q000000000000000q",
+        "score": 0.04225352,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.014084507,
+          "vector": 0.028169014,
+          "total": 0.04225352,
+          "vector_similarity": 0.27399835
+        }
+      },
+      {
+        "note_id": "note-glazing-contractor-01kdvdna0j000000000000000j",
+        "score": 0.041682974,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.014285714,
+          "vector": 0.02739726,
+          "total": 0.041682974,
+          "vector_similarity": 0.25503072
+        }
+      },
+      {
+        "note_id": "note-valve-sill-01kdvdna1n000000000000001n",
+        "score": 0.0405664,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.014925373,
+          "vector": 0.025641026,
+          "total": 0.0405664,
+          "vector_similarity": 0.21170248
+        }
+      },
+      {
+        "note_id": "note-drain-radiator-01kdvdna060000000000000006",
+        "score": 0.040466778,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.014492754,
+          "vector": 0.025974026,
+          "total": 0.040466778,
+          "vector_similarity": 0.21535277
+        }
+      },
+      {
+        "note_id": "note-glazing-01kdvdna020000000000000002",
+        "score": 0.038974017,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.012658228,
+          "vector": 0.02631579,
+          "total": 0.038974017,
+          "vector_similarity": 0.2199707
+        }
+      },
+      {
+        "note_id": "note-permit-frame-01kdvdna240000000000000024",
+        "score": 0.036627907,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.011627907,
+          "vector": 0.025,
+          "total": 0.036627907,
+          "vector_similarity": 0.20412417
+        }
+      },
+      {
+        "note_id": "note-sink-kitchen-01kdvdna1v000000000000001v",
+        "score": 0.035450935,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.0121951215,
+          "vector": 0.023255814,
+          "total": 0.035450935,
+          "vector_similarity": 0.18156828
+        }
+      },
+      {
+        "note_id": "note-wiring-oven-01kdvdna0m000000000000000m",
+        "score": 0.035023667,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.011494253,
+          "vector": 0.023529412,
+          "total": 0.035023667,
+          "vector_similarity": 0.1825742
+        }
+      },
+      {
+        "note_id": "note-roses-pipe-01kdvdna1w000000000000001w",
+        "score": 0.034013607,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.010204081,
+          "vector": 0.023809524,
+          "total": 0.034013607,
+          "vector_similarity": 0.1825742
+        }
+      },
+      {
+        "note_id": "note-tile-radiator-01kdvdna0d000000000000000d",
+        "score": 0.03334166,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.011363637,
+          "vector": 0.021978023,
+          "total": 0.03334166,
+          "vector_similarity": 0.1503292
+        }
+      },
+      {
+        "note_id": "note-hedge-valve-01kdvdna1h000000000000001h",
+        "score": 0.032888576,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.010416667,
+          "vector": 0.02247191,
+          "total": 0.032888576,
+          "vector_similarity": 0.16329935
+        }
+      },
+      {
+        "note_id": "note-mulch-counter-01kdvdna1g000000000000001g",
+        "score": 0.032491818,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.010752688,
+          "vector": 0.02173913,
+          "total": 0.032491818,
+          "vector_similarity": 0.14664714
+        }
+      },
+      {
+        "note_id": "note-draft-frame-01kdvdna010000000000000001",
+        "score": 0.031471632,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.010638298,
+          "vector": 0.020833334,
+          "total": 0.031471632,
+          "vector_similarity": 0.11547007
+        }
+      },
+      {
+        "note_id": "note-hedge-01kdvdna210000000000000021",
+        "score": 0.031377606,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.01010101,
+          "vector": 0.021276595,
+          "total": 0.031377606,
+          "vector_similarity": 0.13245325
+        }
+      },
+      {
+        "note_id": "note-outlet-01kdvdna150000000000000015",
+        "score": 0.031052632,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.01,
+          "vector": 0.021052632,
+          "total": 0.031052632,
+          "vector_similarity": 0.121716134
+        }
+      },
+      {
+        "note_id": "note-circuit-repair-01kdvdna260000000000000026",
+        "score": 0.030422479,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.009803922,
+          "vector": 0.020618556,
+          "total": 0.030422479,
+          "vector_similarity": 0.112687245
+        }
+      },
+      {
+        "note_id": "note-counter-inspection-01kdvdna1a000000000000001a",
+        "score": 0.030328296,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.010526316,
+          "vector": 0.01980198,
+          "total": 0.030328296,
+          "vector_similarity": 0.10675211
+        }
+      },
+      {
+        "note_id": "note-soil-hedge-01kdvdna1b000000000000001b",
+        "score": 0.028576564,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.009345794,
+          "vector": 0.01923077,
+          "total": 0.028576564,
+          "vector_similarity": 0.070534565
+        }
+      },
+      {
+        "note_id": "note-sill-outlet-01kdvdna130000000000000013",
+        "score": 0.02830688,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.009259259,
+          "vector": 0.01904762,
+          "total": 0.02830688,
+          "vector_similarity": 0.061199013
+        }
+      },
+      {
+        "note_id": "note-estimate-drain-01kdvdna0h000000000000000h",
+        "score": 0.028227257,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.009708738,
+          "vector": 0.018518519,
+          "total": 0.028227257,
+          "vector_similarity": 0.04778186
+        }
+      },
+      {
+        "note_id": "note-insulation-01kdvdna0x000000000000000x",
+        "score": 0.028042236,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.0091743115,
+          "vector": 0.018867925,
+          "total": 0.028042236,
+          "vector_similarity": 0.05716621
+        }
+      },
+      {
+        "note_id": "note-tile-01kdvdna0c000000000000000c",
+        "score": 0.027700597,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.009009009,
+          "vector": 0.018691588,
+          "total": 0.027700597,
+          "vector_similarity": 0.05063698
+        }
+      },
+      {
+        "note_id": "note-estimate-01kdvdna0b000000000000000b",
+        "score": 0.027439531,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.009090909,
+          "vector": 0.018348623,
+          "total": 0.027439531,
+          "vector_similarity": 0.043033153
+        }
+      },
+      {
+        "note_id": "note-mulch-breaker-01kdvdna100000000000000010",
+        "score": 0.011235955,
+        "ranking_signals": {
+          "exact": 0.0,
+          "bm25": 0.011235955,
+          "vector": 0.0,
+          "total": 0.011235955,
+          "vector_similarity": 0.0
+        }
+      }
+    ],
+    "facets": [
+      {
+        "category": "electrical",
+        "count": 11
+      },
+      {
+        "category": "garden",
+        "count": 10
+      },
+      {
+        "category": "windows",
+        "count": 10
+      },
+      {
+        "category": "kitchen",
+        "count": 9
+      },
+      {
+        "category": "plumbing",
+        "count": 8
+      }
+    ]
+  },
+  {
+    "case": "archive",
+    "hits": [
+      {
+        "note_id": "note-garden-01kdvdna1t000000000000001t",
+        "score": 0.06504495,
+        "ranking_signals": {
+          "exact": 0.016393442,
+          "bm25": 0.016393442,
+          "vector": 0.032258064,
+          "total": 0.06504495,
+          "vector_similarity": 0.32025632
+        }
+      },
+      {
+        "note_id": "note-oven-glazing-01kdvdna0s000000000000000s",
+        "score": 0.06504495,
+        "ranking_signals": {
+          "exact": 0.016129032,
+          "bm25": 0.016129032,
+          "vector": 0.032786883,
+          "total": 0.06504495,
+          "vector_similarity": 0.37139067
+        }
+      },
+      {
+        "note_id": "note-pipe-insulation-01kdvdna140000000000000014",
+        "score": 0.06349207,
+        "ranking_signals": {
+          "exact": 0.015873017,
+          "bm25": 0.015873017,
+          "vector": 0.031746034,
+          "total": 0.06349207,
+          "vector_similarity": 0.25819892
+        }
+      }
+    ],
+    "facets": [
+      {
+        "category": "electrical",
+        "count": 1
+      },
+      {
+        "category": "windows",
+        "count": 1
+      }
+    ]
+  },
+  {
+    "case": "trash",
+    "hits": [
+      {
+        "note_id": "note-counter-01kdvdna0t000000000000000t",
+        "score": 0.06557377,
+        "ranking_signals": {
+          "exact": 0.016393442,
+          "bm25": 0.016393442,
+          "vector": 0.032786883,
+          "total": 0.06557377,
+          "vector_similarity": 0.37796447
+        }
+      }
+    ],
+    "facets": [
+      {
+        "category": "electrical",
+        "count": 1
+      }
+    ]
+  },
+  {
+    "case": "active after archive",
+    "hits": [
+      {
+        "note_id": "note-sill-garden-01kdvdna0k000000000000000k",
+        "score": 0.0641057,
+        "ranking_signals": {
+          "exact": 0.014925373,
+          "bm25": 0.016393442,
+          "vector": 0.032786883,
+          "total": 0.0641057,
+          "vector_similarity": 0.36380345
+        }
+      },
+      {
+        "note_id": "note-outlet-01kdvdna150000000000000015",
+        "score": 0.06326768,
+        "ranking_signals": {
+          "exact": 0.015384615,
+          "bm25": 0.015625,
+          "vector": 0.032258064,
+          "total": 0.06326768,
+          "vector_similarity": 0.3162278
+        }
+      },
+      {
+        "note_id": "note-radiator-window-01kdvdna180000000000000018",
+        "score": 0.06277057,
+        "ranking_signals": {
+          "exact": 0.015151516,
+          "bm25": 0.015873017,
+          "vector": 0.031746034,
+          "total": 0.06277057,
+          "vector_similarity": 0.31622776
+        }
+      },
+      {
+        "note_id": "note-glazing-01kdvdna020000000000000002",
+        "score": 0.06089427,
+        "ranking_signals": {
+          "exact": 0.014492754,
+          "bm25": 0.015151516,
+          "vector": 0.03125,
+          "total": 0.06089427,
+          "vector_similarity": 0.25400028
+        }
+      },
+      {
+        "note_id": "note-leak-01kdvdna190000000000000019",
+        "score": 0.06088193,
+        "ranking_signals": {
+          "exact": 0.015873017,
+          "bm25": 0.014705882,
+          "vector": 0.030303031,
+          "total": 0.06088193,
+          "vector_similarity": 0.23942609
+        }
+      },
+      {
+        "note_id": "note-leak-draft-01kdvdna1s000000000000001s",
+        "score": 0.05952952,
+        "ranking_signals": {
+          "exact": 0.015625,
+          "bm25": 0.014492754,
+          "vector": 0.029411765,
+          "total": 0.05952952,
+          "vector_similarity": 0.19955707
+        }
+      },
+      {
+        "note_id": "note-compost-drain-01kdvdna0a000000000000000a",
+        "score": 0.059400253,
+        "ranking_signals": {
+          "exact": 0.016129032,
+          "bm25": 0.014285714,
+          "vector": 0.028985508,
+          "total": 0.059400253,
+          "vector_similarity": 0.18898228
+        }
+      },
+      {
+        "note_id": "note-soil-hedge-01kdvdna1b000000000000001b",
+        "score": 0.059208117,
+        "ranking_signals": {
+          "exact": 0.013513514,
+          "bm25": 0.014925373,
+          "vector": 0.03076923,
+          "total": 0.059208117,
+          "vector_similarity": 0.24433888
+        }
+      },
+      {
+        "note_id": "note-garden-01kdvdna1x000000000000001x",
+        "score": 0.0581749,
+        "ranking_signals": {
+          "exact": 0.0121951215,
+          "bm25": 0.016129032,
+          "vector": 0.029850746,
+          "total": 0.0581749,
+          "vector_similarity": 0.22941576
+        }
+      },
+      {
+        "note_id": "note-contractor-leak-01kdvdna120000000000000012",
+        "score": 0.05736182,
+        "ranking_signals": {
+          "exact": 0.014705882,
+          "bm25": 0.014084507,
+          "vector": 0.028571429,
+          "total": 0.05736182,
+          "vector_similarity": 0.18181817
+        }
+      },
+      {
+        "note_id": "note-inspection-pipe-01kdvdna0n000000000000000n",
+        "score": 0.054300133,
+        "ranking_signals": {
+          "exact": 0.014285714,
+          "bm25": 0.01369863,
+          "vector": 0.02631579,
+          "total": 0.054300133,
+          "vector_similarity": 0.12451455
+        }
+      },
+      {
+        "note_id": "note-schedule-roses-01kdvdna1k000000000000001k",
+        "score": 0.054253787,
+        "ranking_signals": {
+          "exact": 0.01369863,
+          "bm25": 0.013157895,
+          "vector": 0.02739726,
+          "total": 0.054253787,
+          "vector_similarity": 0.13639887
+        }
+      },
+      {
+        "note_id": "note-soil-measure-01kdvdna0v000000000000000v",
+        "score": 0.05424925,
+        "ranking_signals": {
+          "exact": 0.013333334,
+          "bm25": 0.013888889,
+          "vector": 0.027027028,
+          "total": 0.05424925,
+          "vector_similarity": 0.13483998
+        }
+      },
+      {
+        "note_id": "note-fuse-breaker-01kdvdna270000000000000027",
+        "score": 0.05384803,
+        "ranking_signals": {
+          "exact": 0.012345679,
+          "bm25": 0.013333334,
+          "vector": 0.028169014,
+          "total": 0.05384803,
+          "vector_similarity": 0.15249857
+        }
+      },
+      {
+        "note_id": "note-inspection-pipe-01kdvdna0p000000000000000p",
+        "score": 0.053572044,
+        "ranking_signals": {
+          "exact": 0.014084507,
+          "bm25": 0.013513514,
+          "vector": 0.025974026,
+          "total": 0.053572044,
+          "vector_similarity": 0.12451455
+        }
+      },
+      {
+        "note_id": "note-roses-cabinet-01kdvdna1c000000000000001c",
+        "score": 0.05337607,
+        "ranking_signals": {
+          "exact": 0.013888889,
+          "bm25": 0.012820513,
+          "vector": 0.026666667,
+          "total": 0.05337607,
+          "vector_similarity": 0.12883133
+        }
+      },
+      {
+        "note_id": "note-outlet-01kdvdna0w000000000000000w",
+        "score": 0.052042484,
+        "ranking_signals": {
+          "exact": 0.011764706,
+          "bm25": 0.0125,
+          "vector": 0.027777778,
+          "total": 0.052042484,
+          "vector_similarity": 0.14586501
+        }
+      },
+      {
+        "note_id": "note-hedge-01kdvdna210000000000000021",
+        "score": 0.050347447,
+        "ranking_signals": {
+          "exact": 0.012048192,
+          "bm25": 0.012658228,
+          "vector": 0.025641026,
+          "total": 0.050347447,
+          "vector_similarity": 0.114707865
+        }
+      },
+      {
+        "note_id": "note-sill-outlet-01kdvdna130000000000000013",
+        "score": 0.049667105,
+        "ranking_signals": {
+          "exact": 0.011363637,
+          "bm25": 0.012987013,
+          "vector": 0.025316456,
+          "total": 0.049667105,
+          "vector_similarity": 0.1059998
+        }
+      },
+      {
+        "note_id": "note-draft-frame-01kdvdna010000000000000001",
+        "score": 0.04925435,
+        "ranking_signals": {
+          "exact": 0.012658228,
+          "bm25": 0.011904762,
+          "vector": 0.024691358,
+          "total": 0.04925435,
+          "vector_similarity": 0.10000001
+        }
+      },
+      {
+        "note_id": "note-circuit-repair-01kdvdna260000000000000026",
+        "score": 0.048678227,
+        "ranking_signals": {
+          "exact": 0.012820513,
+          "bm25": 0.012048192,
+          "vector": 0.023809524,
+          "total": 0.048678227,
+          "vector_similarity": 0.097590014
+        }
+      },
+      {
+        "note_id": "note-boiler-soil-01kdvdna0q000000000000000q",
+        "score": 0.048452012,
+        "ranking_signals": {
+          "exact": 0.013157895,
+          "bm25": 0.011764706,
+          "vector": 0.023529412,
+          "total": 0.048452012,
+          "vector_similarity": 0.094915815
+        }
+      },
+      {
+        "note_id": "note-sink-kitchen-01kdvdna1v000000000000001v",
+        "score": 0.048431076,
+        "ranking_signals": {
+          "exact": 0.011235955,
+          "bm25": 0.0121951215,
+          "vector": 0.025,
+          "total": 0.048431076,
+          "vector_similarity": 0.104828484
+        }
+      },
+      {
+        "note_id": "note-insulation-01kdvdna0x000000000000000x",
+        "score": 0.048346825,
+        "ranking_signals": {
+          "exact": 0.011904762,
+          "bm25": 0.012345679,
+          "vector": 0.024096385,
+          "total": 0.048346825,
+          "vector_similarity": 0.09901478
+        }
+      },
+      {
+        "note_id": "note-drain-radiator-01kdvdna060000000000000006",
+        "score": 0.04711945,
+        "ranking_signals": {
+          "exact": 0.0125,
+          "bm25": 0.011363637,
+          "vector": 0.023255814,
+          "total": 0.04711945,
+          "vector_similarity": 0.09325048
+        }
+      },
+      {
+        "note_id": "note-wiring-oven-01kdvdna0m000000000000000m",
+        "score": 0.046754062,
+        "ranking_signals": {
+          "exact": 0.010869565,
+          "bm25": 0.011494253,
+          "vector": 0.024390243,
+          "total": 0.046754062,
+          "vector_similarity": 0.1
+        }
+      },
+      {
+        "note_id": "note-circuit-01kdvdna1z000000000000001z",
+        "score": 0.04619825,
+        "ranking_signals": {
+          "exact": 0.012987013,
+          "bm25": 0.010989011,
+          "vector": 0.022222223,
+          "total": 0.04619825,
+          "vector_similarity": 0.07647192
+        }
+      },
+      {
+        "note_id": "note-valve-sill-01kdvdna1n000000000000001n",
+        "score": 0.045605425,
+        "ranking_signals": {
+          "exact": 0.010989011,
+          "bm25": 0.011627907,
+          "vector": 0.022988506,
+          "total": 0.045605425,
+          "vector_similarity": 0.09166986
+        }
+      },
+      {
+        "note_id": "note-roses-pipe-01kdvdna1w000000000000001w",
+        "score": 0.04533577,
+        "ranking_signals": {
+          "exact": 0.011627907,
+          "bm25": 0.011235955,
+          "vector": 0.02247191,
+          "total": 0.04533577,
+          "vector_similarity": 0.08703884
+        }
+      },
+      {
+        "note_id": "note-tile-01kdvdna0c000000000000000c",
+        "score": 0.044949494,
+        "ranking_signals": {
+          "exact": 0.011111111,
+          "bm25": 0.011111111,
+          "vector": 0.022727273,
+          "total": 0.044949494,
+          "vector_similarity": 0.08770582
+        }
+      },
+      {
+        "note_id": "note-schedule-01kdvdna1e000000000000001e",
+        "score": 0.04434184,
+        "ranking_signals": {
+          "exact": 0.011494253,
+          "bm25": 0.010869565,
+          "vector": 0.021978023,
+          "total": 0.04434184,
+          "vector_similarity": 0.06454973
+        }
+      },
+      {
+        "note_id": "note-mulch-breaker-01kdvdna100000000000000010",
+        "score": 0.031778056,
+        "ranking_signals": {
+          "exact": 0.016393442,
+          "bm25": 0.015384615,
+          "vector": 0.0,
+          "total": 0.031778056,
+          "vector_similarity": 0.0
+        }
+      }
+    ],
+    "facets": [
+      {
+        "category": "electrical",
+        "count": 7
+      },
+      {
+        "category": "garden",
+        "count": 7
+      },
+      {
+        "category": "kitchen",
+        "count": 6
+      },
+      {
+        "category": "plumbing",
+        "count": 5
+      },
+      {
+        "category": "windows",
+        "count": 5
+      }
+    ]
+  }
+]

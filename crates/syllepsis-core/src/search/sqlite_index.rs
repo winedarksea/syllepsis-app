@@ -14,6 +14,7 @@ use crate::search::exact::match_exact_lowered;
 use crate::search::filter::SearchFilter;
 use crate::search::hybrid_fusion::fuse_hybrid_lanes;
 use crate::search::results::{FacetCount, SearchHit, SearchResults};
+use crate::search::search_stage_timings::{time_stage, SearchStageTimings};
 use crate::search::SearchEngine;
 
 pub(crate) const SQLITE_SEARCH_DB: &str = "search.sqlite";
@@ -139,12 +140,33 @@ impl SqliteSearchIndex {
         filter: &SearchFilter,
         query_embedding: Option<&Embedding>,
     ) -> CoreResult<SearchResults> {
-        let exact = ids_only(match_exact_lowered(engine.documents_lower(), query));
-        let fts = self.fts_ranked_indices(query)?;
-        let vector_scored = match query_embedding {
-            Some(emb) => self.vector_ranked_indices(emb)?,
-            None => Vec::new(),
-        };
+        self.search_timed(
+            engine,
+            query,
+            filter,
+            query_embedding,
+            &mut SearchStageTimings::default(),
+        )
+    }
+
+    /// [`search`](Self::search), adding each lane's time to `timings`.
+    pub fn search_timed(
+        &self,
+        engine: &SearchEngine,
+        query: &str,
+        filter: &SearchFilter,
+        query_embedding: Option<&Embedding>,
+        timings: &mut SearchStageTimings,
+    ) -> CoreResult<SearchResults> {
+        let documents_lower = time_stage(&mut timings.lexical_build, || engine.documents_lower());
+        let exact = time_stage(&mut timings.exact_lane, || {
+            ids_only(match_exact_lowered(documents_lower, query))
+        });
+        let fts = time_stage(&mut timings.fts_lane, || self.fts_ranked_indices(query))?;
+        let vector_scored = time_stage(&mut timings.vector_lane, || match query_embedding {
+            Some(emb) => self.vector_ranked_indices(emb),
+            None => Ok(Vec::new()),
+        })?;
         let (mut fused, lane_ranks) =
             fuse_hybrid_lanes(exact, fts, vector_scored, engine.search_config());
 
@@ -159,16 +181,20 @@ impl SqliteSearchIndex {
             })
         });
 
-        let facets = self.facet_counts(fused.iter().map(|(idx, _)| *idx))?;
-        let hits: Vec<SearchHit> = fused
-            .into_iter()
-            .filter(|(idx, _)| engine.passes_filter(*idx, filter))
-            .take(engine.search_config().result_limit)
-            .map(|(idx, score)| {
-                let signals = lane_ranks.signals_for(idx, score);
-                engine.search_hit_for_index(idx, score, query, signals)
-            })
-            .collect();
+        let facets = time_stage(&mut timings.facet_counts, || {
+            self.facet_counts(fused.iter().map(|(idx, _)| *idx))
+        })?;
+        let hits: Vec<SearchHit> = time_stage(&mut timings.hit_shaping, || {
+            fused
+                .into_iter()
+                .filter(|(idx, _)| engine.passes_filter(*idx, filter))
+                .take(engine.search_config().result_limit)
+                .map(|(idx, score)| {
+                    let signals = lane_ranks.signals_for(idx, score);
+                    engine.search_hit_for_index(idx, score, query, signals)
+                })
+                .collect()
+        });
         Ok(SearchResults { hits, facets })
     }
 
