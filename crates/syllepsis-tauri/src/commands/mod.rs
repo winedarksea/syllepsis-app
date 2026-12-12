@@ -22,6 +22,7 @@ pub mod note_listings;
 pub mod notebox_badges;
 pub mod notes;
 pub mod pack;
+pub mod picked_file_display_name;
 pub mod picked_file_localizer;
 pub mod pinlock;
 pub mod placement;
