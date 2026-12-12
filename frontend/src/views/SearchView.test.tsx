@@ -1,14 +1,17 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../lib/api';
-import type { SearchResults } from '../types';
+import { useStore } from '../lib/store';
+import { dropHeldListView } from '../lib/heldListViewStore';
+import type { SearchHit, SearchResults } from '../types';
 import { searchHit } from '../test/searchHitFixture';
-import { SearchView } from './SearchView';
+import { SEARCH_RESULTS_WINDOW_SIZE, SearchView } from './SearchView';
 
 vi.mock('../lib/api', () => ({
   api: {
     search: vi.fn(),
     searchAcrossBooks: vi.fn(),
+    relatedNotes: vi.fn(async () => []),
   },
 }));
 
@@ -49,6 +52,7 @@ function typeQuery(query: string) {
 }
 
 beforeEach(() => {
+  dropHeldListView();
   pendingSearchesByQuery.clear();
   vi.mocked(api.search).mockReset();
   vi.mocked(api.searchAcrossBooks).mockReset();
@@ -113,5 +117,116 @@ describe('SearchView', () => {
 
     expect(screen.queryByText(/stale backend failure/)).toBeNull();
     expect(screen.getByText('Beta Note')).toBeTruthy();
+  });
+});
+
+// jsdom has no IntersectionObserver; the reveal sentinel only needs one to exist.
+class InertIntersectionObserver {
+  observe() {}
+  disconnect() {}
+}
+
+function rowFor(title: string): HTMLElement {
+  return screen.getByRole('button', { name: title });
+}
+
+describe('SearchView results interaction', () => {
+  const openEditor = vi.fn();
+
+  function answerEverySearchWith(hits: SearchHit[]) {
+    vi.mocked(api.search).mockImplementation(async () => ({ hits, facets: [] }));
+  }
+
+  async function searchFor(query: string, firstTitle: string) {
+    render(<SearchView />);
+    typeQuery(query);
+    await screen.findByText(firstTitle);
+  }
+
+  beforeEach(() => {
+    openEditor.mockReset();
+    useStore.setState({ openEditor });
+    vi.stubGlobal('IntersectionObserver', InertIntersectionObserver);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('opens a hit in Read mode on a single click', async () => {
+    answerEverySearchWith([searchHit('n1', 'Gravity notes')]);
+    await searchFor('gravity', 'Gravity notes');
+    fireEvent.click(rowFor('Gravity notes'));
+    expect(openEditor).toHaveBeenCalledWith('n1', 'read');
+  });
+
+  it('moves the highlight with the arrow keys from the search box and opens it on Enter', async () => {
+    answerEverySearchWith([searchHit('n1', 'First hit'), searchHit('n2', 'Second hit')]);
+    await searchFor('hit', 'First hit');
+    const input = screen.getByPlaceholderText(SEARCH_PLACEHOLDER);
+
+    fireEvent.keyDown(input, { key: 'ArrowDown' });
+    await waitFor(() => expect(document.activeElement).toBe(rowFor('First hit')));
+    fireEvent.keyDown(rowFor('First hit'), { key: 'ArrowDown' });
+    await waitFor(() => expect(document.activeElement).toBe(rowFor('Second hit')));
+    expect(rowFor('Second hit').closest('li')?.className).toContain('sv-hit-row--highlighted');
+    expect(rowFor('Second hit').tabIndex).toBe(0);
+    expect(rowFor('First hit').tabIndex).toBe(-1);
+
+    fireEvent.keyDown(rowFor('Second hit'), { key: 'Enter' });
+    expect(openEditor).toHaveBeenCalledWith('n2', 'read');
+
+    fireEvent.keyDown(rowFor('Second hit'), { key: 'ArrowUp' });
+    await waitFor(() => expect(document.activeElement).toBe(rowFor('First hit')));
+    fireEvent.keyDown(rowFor('First hit'), { key: 'ArrowUp' });
+    expect(document.activeElement).toBe(input);
+  });
+
+  it('extends the shown window when the arrow keys move past it', async () => {
+    const hits = Array.from({ length: SEARCH_RESULTS_WINDOW_SIZE + 5 }, (_, index) => searchHit(`n${index}`, `Hit ${index}`));
+    answerEverySearchWith(hits);
+    await searchFor('hit', 'Hit 0');
+    const lastShownTitle = `Hit ${SEARCH_RESULTS_WINDOW_SIZE - 1}`;
+    const firstHiddenTitle = `Hit ${SEARCH_RESULTS_WINDOW_SIZE}`;
+    expect(screen.queryByText(firstHiddenTitle)).toBeNull();
+
+    act(() => rowFor(lastShownTitle).focus());
+    fireEvent.keyDown(rowFor(lastShownTitle), { key: 'ArrowDown' });
+    await waitFor(() => expect(document.activeElement).toBe(rowFor(firstHiddenTitle)));
+  });
+
+  it('removes the Archived filter from its chip', async () => {
+    answerEverySearchWith([searchHit('n1', 'Gravity notes')]);
+    await searchFor('gravity', 'Gravity notes');
+    fireEvent.click(screen.getByRole('button', { name: /^Filters/ }));
+    fireEvent.change(screen.getByLabelText('Visibility'), { target: { value: 'archived' } });
+    fireEvent.click(screen.getByRole('button', { name: /^Filters/ }));
+    await waitFor(() => expect(api.search).toHaveBeenLastCalledWith('gravity', expect.objectContaining({ visibility: 'archived' })));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove filter: Archived' }));
+    expect(screen.queryByRole('button', { name: 'Remove filter: Archived' })).toBeNull();
+    await waitFor(() => expect(api.search).toHaveBeenLastCalledWith('gravity', expect.objectContaining({ visibility: 'active' })));
+  });
+
+  it('shows a Trash chip in sentence case', async () => {
+    answerEverySearchWith([]);
+    render(<SearchView />);
+    fireEvent.click(screen.getByRole('button', { name: /^Filters/ }));
+    fireEvent.change(screen.getByLabelText('Visibility'), { target: { value: 'trash' } });
+    fireEvent.click(screen.getByRole('button', { name: /^Filters/ }));
+    expect(screen.getByRole('button', { name: 'Remove filter: Trash' })).toBeTruthy();
+  });
+
+  it('says no notes match the query, offering to clear active filters', async () => {
+    answerEverySearchWith([]);
+    render(<SearchView />);
+    fireEvent.click(screen.getByRole('button', { name: /^Filters/ }));
+    fireEvent.click(screen.getByLabelText('Starred only'));
+    typeQuery('nothing here');
+    expect(await screen.findByText('No notes match “nothing here”')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    await waitFor(() => expect(api.search).toHaveBeenLastCalledWith('nothing here', expect.objectContaining({ starred_only: false })));
+    expect(screen.queryByRole('button', { name: 'Clear filters' })).toBeNull();
   });
 });

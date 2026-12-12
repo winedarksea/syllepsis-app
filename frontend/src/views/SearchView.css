@@ -27,16 +27,6 @@
 }
 .search-input:focus { border-color: var(--color-border-focus); }
 
-.sv-facets {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--sp-2);
-  padding: var(--sp-3) var(--sp-6);
-  border-bottom: 1px solid var(--color-border);
-  background: var(--color-surface);
-  flex-shrink: 0;
-}
-
 .sv-facet {
   font-size: var(--font-size-xs);
   background: var(--color-tag-bg);
@@ -56,6 +46,8 @@
 
 .sv-body {
   flex: 1;
+  display: flex;
+  flex-direction: column;
   overflow-y: auto;
 }
 
@@ -75,24 +67,11 @@
   background: var(--color-surface);
 }
 
-/* The Open button sits beside the row body rather than inside it (no nested buttons). */
-.sv-hit-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-}
-
-/* Selection drives the related-notes carousel; an inset bar marks it without boxing the row. */
-.sv-hit-row.selected {
+/* The highlighted row (roving focus) drives the related-notes carousel; an inset bar marks it
+   without boxing the row. */
+.sv-hit-row--highlighted {
   background: var(--color-accent-subtle);
   box-shadow: inset var(--sp-1) 0 0 var(--color-accent);
-}
-
-.sv-hit-heading {
-  display: flex;
-  align-items: baseline;
-  gap: var(--sp-2);
-  min-inline-size: 0;
 }
 
 .sv-hit-star {
@@ -100,27 +79,18 @@
   color: var(--color-star);
 }
 
-.sv-hit-meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--sp-1) var(--sp-3);
-}
-
 .sv-hit-score {
   font-family: var(--font-mono);
 }
 
-.sv-hit-tags {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+/* Polite status line (e.g. the opened note no longer matches); takes no space while empty. */
+.sv-notice {
+  padding: var(--sp-2) var(--list-gutter);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  text-align: center;
 }
-
-.sv-hit-open {
-  margin-inline-end: calc(var(--list-gutter) - var(--sp-2));
-  color: var(--color-accent);
-}
+.sv-notice:empty { display: none; }
 
 /* ── Filter toggle button ── */
 .sv-filter-toggle {
@@ -199,6 +169,8 @@
 
 /* ── Active filter chips ── */
 .sv-active-chips {
+  list-style: none;
+  margin: 0;
   display: flex;
   flex-wrap: wrap;
   gap: var(--sp-1);
@@ -209,6 +181,9 @@
 }
 
 .sv-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
   font-size: var(--font-size-xs);
   background: color-mix(in srgb, var(--color-accent) 12%, transparent);
   color: var(--color-accent);
@@ -220,29 +195,9 @@
 }
 .sv-chip:hover { background: color-mix(in srgb, var(--color-accent) 22%, transparent); }
 
-/* ── Hit metadata badges ── */
 /* Windowing sentinel — invisible, just triggers IntersectionObserver */
 .sv-sentinel {
   height: 1px;
-}
-
-/* Cross-book search toggle */
-.sv-cross-book-toggle {
-  padding: var(--sp-1) var(--sp-3);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  font-size: var(--font-size-sm);
-  color: var(--color-text-secondary);
-  background: var(--color-surface);
-  white-space: nowrap;
-  transition: all var(--transition-fast);
-  flex-shrink: 0;
-}
-.sv-cross-book-toggle:hover { border-color: var(--color-accent); color: var(--color-accent); }
-.sv-cross-book-toggle.active {
-  background: var(--color-accent);
-  color: var(--color-text-inverse);
-  border-color: var(--color-accent);
 }
 
 /* Cross-book results: not clickable, so a plain body with the list-row spacing. */
@@ -265,6 +220,11 @@
   border-radius: var(--radius-sm);
   padding: 1px var(--sp-2);
   flex-shrink: 0;
+}
+
+.sv-cross-book-link-hint {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
 }
 
 .sv-cross-book-link-hint code {
