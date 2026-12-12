@@ -198,6 +198,7 @@ export function LlmToolsMenu({ noteId, open, onClose, returnFocus, onQueued }: P
     rewriteMode,
     styleCardId,
     summaryVariant,
+    supportsRewriteMode,
     supportsStyleOptions,
     supportsSummaryOptions,
     task,

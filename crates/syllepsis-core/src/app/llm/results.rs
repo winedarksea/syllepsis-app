@@ -14,7 +14,7 @@ use crate::app::commentary::{apply_commentary, build_proposal_commentary, ApplyC
 use crate::app::dto::NoteDto;
 use crate::error::{CoreError, CoreResult};
 use crate::id::NoteId;
-use crate::llm::reply_fences::unwrap_whole_reply_fence;
+use crate::llm::reply_fences::body_reply_without_wrapping_fence;
 use crate::llm::{LlmTask, Proposal};
 use crate::markdown::dialect::{comment_spans, strip_comments};
 use crate::model::{CommentaryReviewWarning, CommentaryStatus, LockMode, Note};
@@ -114,7 +114,7 @@ fn proposal_ready_for_review(
     let mut stored = proposal.clone();
     let mut warnings = Vec::new();
     if proposal.task.replaces_body() {
-        stored.content = reply_body_without_wrapping_fence(&stored.content, &parent.body);
+        stored.content = body_reply_without_wrapping_fence(&stored.content, &parent.body);
     }
     if proposal.truncated {
         warnings.push(CommentaryReviewWarning::Truncated);
@@ -149,19 +149,6 @@ fn proposal_ready_for_review(
         }
     }
     (stored, warnings)
-}
-
-/// A body reply wrapped whole in a code fence has the fence removed, unless the note's own body
-/// is one whole fenced block: a code-only note keeps its fence.
-fn reply_body_without_wrapping_fence(reply: &str, parent_body: &str) -> String {
-    let visible_parent_body = strip_comments(parent_body);
-    let parent_is_one_fenced_block =
-        unwrap_whole_reply_fence(&visible_parent_body) != visible_parent_body.trim();
-    if parent_is_one_fenced_block {
-        reply.to_string()
-    } else {
-        unwrap_whole_reply_fence(reply).to_string()
-    }
 }
 
 /// Tasks whose result changes a field of the note when applied (fact-check / devil's-advocate

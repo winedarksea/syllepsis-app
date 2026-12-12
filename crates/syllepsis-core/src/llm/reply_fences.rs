@@ -2,6 +2,8 @@
 //! consumer that stores or parses a reply removes that one wrapper here, so a body, a merge draft
 //! or a JSON array never carries the fence.
 
+use crate::markdown::dialect::strip_comments;
+
 const FENCE: &str = "```";
 /// Info strings of fences that wrap a reply rather than mark code: a reply that is one ```sh
 /// block is code, and removing its fence would silently turn it into prose.
@@ -25,6 +27,30 @@ pub fn unwrap_whole_reply_fence(reply: &str) -> &str {
         Some(inner) if !inner.contains(FENCE) => inner.trim(),
         _ => trimmed,
     }
+}
+
+/// A reply that replaces a note body, without a fence wrapping the whole of it, unless the note's
+/// own body (comments aside) is one whole fenced block, whatever its info string: a code-only note
+/// keeps its fence even when the model answers with a bare ``` wrapper.
+pub fn body_reply_without_wrapping_fence(reply: &str, parent_body: &str) -> String {
+    if is_one_whole_fenced_block(&strip_comments(parent_body)) {
+        reply.trim().to_string()
+    } else {
+        unwrap_whole_reply_fence(reply).to_string()
+    }
+}
+
+/// True when the text is a single fenced block: it opens with a fence line, closes with a fence
+/// and holds no other fence.
+fn is_one_whole_fenced_block(text: &str) -> bool {
+    let trimmed = text.trim();
+    let Some(after_opener) = trimmed.strip_prefix(FENCE) else {
+        return false;
+    };
+    let Some((_info_string, rest)) = after_opener.split_once('\n') else {
+        return false;
+    };
+    matches!(rest.trim_end().strip_suffix(FENCE), Some(inner) if !inner.contains(FENCE))
 }
 
 #[cfg(test)]
@@ -58,5 +84,24 @@ mod tests {
         assert_eq!(unwrap_whole_reply_fence(shell_block), shell_block);
         let prose_after = "```\ncode\n```\nThen run it.";
         assert_eq!(unwrap_whole_reply_fence(prose_after), prose_after);
+    }
+
+    #[test]
+    fn body_reply_keeps_its_fence_when_the_note_is_one_fenced_block_of_any_language() {
+        let shell_note = "```sh\npip install x\n```";
+        let bare_fenced_reply = "```\npip install y\n```";
+        assert_eq!(
+            body_reply_without_wrapping_fence(bare_fenced_reply, shell_note),
+            bare_fenced_reply
+        );
+        assert_eq!(
+            body_reply_without_wrapping_fence(bare_fenced_reply, "Prose note."),
+            "pip install y"
+        );
+        let commented_markdown_note = "%%keep%%\n```markdown\n# H\n```";
+        assert_eq!(
+            body_reply_without_wrapping_fence("```\n# H2\n```", commented_markdown_note),
+            "```\n# H2\n```"
+        );
     }
 }

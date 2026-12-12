@@ -19,7 +19,7 @@ use syllepsis_core::app::llm::unify::{unify_draft_body, unify_input_body};
 use syllepsis_core::config::LlmCategoryReplyLimits;
 use syllepsis_core::llm::import_split_reply::parse_import_split_response;
 use syllepsis_core::llm::prompts::{build_with_options, LlmTaskOptions};
-use syllepsis_core::llm::reply_fences::unwrap_whole_reply_fence;
+use syllepsis_core::llm::reply_fences::body_reply_without_wrapping_fence;
 use syllepsis_core::llm::{parse_category_list, parse_fact_check_response, LlmTask};
 use syllepsis_core::markdown::dialect::strip_comments;
 use syllepsis_core::model::{Note, ObjectType};
@@ -125,7 +125,7 @@ struct Consumed {
     note_bodies: Vec<String>,
 }
 
-fn consume(task: LlmTask, reply: &str) -> Result<Consumed, String> {
+fn consume(task: LlmTask, reply: &str, parent_body: &str) -> Result<Consumed, String> {
     let limits = LlmCategoryReplyLimits::default();
     let mut consumed = Consumed {
         text: String::new(),
@@ -153,15 +153,15 @@ fn consume(task: LlmTask, reply: &str) -> Result<Consumed, String> {
                 .join("\n\n");
         }
         LlmTask::Unify => consumed.text = unify_draft_body(reply).map_err(|e| e.to_string())?,
-        _ => consumed.text = body_reply_text(task, reply),
+        _ => consumed.text = body_reply_text(task, reply, parent_body),
     }
     Ok(consumed)
 }
 
 /// Body-replacing and annotation replies as the app stores them.
-fn body_reply_text(task: LlmTask, reply: &str) -> String {
+fn body_reply_text(task: LlmTask, reply: &str, parent_body: &str) -> String {
     if task.replaces_body() {
-        unwrap_whole_reply_fence(reply).to_string()
+        body_reply_without_wrapping_fence(reply, parent_body)
     } else {
         reply.trim().to_string()
     }
@@ -169,7 +169,7 @@ fn body_reply_text(task: LlmTask, reply: &str) -> String {
 
 /// The fixture's `expect_assessment_in` labels use the prompt's spelling (`FULL_FAILURE`).
 fn assessment_matches(debug_name: &str, label: &str) -> bool {
-    debug_name.to_ascii_lowercase() == label.replace('_', "").to_ascii_lowercase()
+    debug_name.eq_ignore_ascii_case(&label.replace('_', ""))
 }
 
 fn source_lines_in_order(source: &str, bodies: &[String]) -> Result<(), String> {
@@ -190,7 +190,7 @@ fn source_lines_in_order(source: &str, bodies: &[String]) -> Result<(), String> 
 
 fn check_case(fixture: &Fixture, reply: &str) -> Vec<String> {
     let mut failures = Vec::new();
-    let consumed = match consume(fixture.task, reply) {
+    let consumed = match consume(fixture.task, reply, &fixture.note.body) {
         Ok(consumed) => consumed,
         Err(error) => return vec![format!("consumer error: {error}")],
     };

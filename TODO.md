@@ -422,7 +422,8 @@ Checked in the mocked Playwright harness (27 checks × desktop/phone × light/da
 
 ## LLM prompts and replies (2026-12-12 prompt-contracts run)
 - Import coverage guard in the app is not built (decided): the prompt eval (`examples/llm_prompt_eval.rs`) checks that every source line lands in a note; the app does not.
-- Generate from summary replaces the body without the model seeing it. Consider a review warning when the note already has a body (the old body is archived on apply).
+- Generate from summary replaces the body without the model seeing it, and no review warning fires, so with auto-accept on, body-only clozes, tags, locations and code are dropped (the old body is archived on apply). Consider a review warning that blocks auto-accept when the note already has a body.
+- Fact-check gate with the Loro backend: when the parent moved on, apply writes the CRDT merge of the proposal and the newer parent text, while the verdict covers only the proposal text. The extra text is the user's own, so this is low severity; decide whether a merged apply needs a new check.
 - Anthropic effort/thinking settings and structured outputs for the import JSON are not used.
 - Cloud output cap is 16000 tokens for every Anthropic model. A legacy model with a lower output limit would reject every request (HTTP 400); there is no per-model cap table.
 - The OpenAI-compatible request sends no `max_tokens`, so a local server without its own default can run until the 300 s timeout (pre-existing).
