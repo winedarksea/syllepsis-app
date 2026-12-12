@@ -3,6 +3,7 @@ import { Icon } from '../../components/Icon';
 import type { ImportDuplicateMatch } from '../../types';
 import type { EditableImportItem } from './previewItemKeys';
 import { DuplicateHint } from './DuplicateHint';
+import { PRIOR_KIND_LABELS } from '../../placement/placementDialogConfig';
 
 const BLOCK_LABEL: Record<string, string> = {
   paragraph: 'Paragraph',
@@ -57,7 +58,11 @@ export function PreviewItemCard({ item, displayNumber, compact, duplicateMatches
             <span>split from parent</span>
           </span>
         )}
-        {item.intended_prior && <span className="ti-prior">{item.intended_prior.kind}</span>}
+        {item.intended_prior && (
+          <span className="ti-prior" title="How this note joins the one before it in the book">
+            {PRIOR_KIND_LABELS[item.intended_prior.kind]}
+          </span>
+        )}
         <span className="ti-item-header-spacer" />
         <button
           className={`btn btn--icon ti-icon-btn ti-accept-btn${item.accepted ? ' ti-accept-btn-on' : ''}`}
