@@ -4,12 +4,14 @@
 
 mod device_conditions;
 mod google_drive_auth;
+mod picked_file;
 mod secure_vault;
 
 pub use device_conditions::{AndroidDeviceConditions, DeviceConditionsExt, DeviceConditionsReader};
 pub use google_drive_auth::{
     DriveAuthorization, DriveAuthorizationError, GoogleDriveAuth, GoogleDriveAuthExt,
 };
+pub use picked_file::{PickedFileExt, PickedFileMetadataReader};
 pub use secure_vault::{SecureVault, SecureVaultError, SecureVaultExt};
 
 use tauri::{
@@ -26,6 +28,7 @@ const ANDROID_PLUGIN_PACKAGE: &str = "com.syllepsis.androidplugin";
 const GOOGLE_DRIVE_AUTH_PLUGIN_NAME: &str = "syllepsis-android";
 const SECURE_VAULT_PLUGIN_NAME: &str = "syllepsis-android-vault";
 const DEVICE_CONDITIONS_PLUGIN_NAME: &str = "syllepsis-device";
+const PICKED_FILE_PLUGIN_NAME: &str = "syllepsis-picked-file";
 
 /// Play Services Drive authorization. Register together with [`init_secure_vault`].
 pub fn init_google_drive_auth<R: Runtime>() -> TauriPlugin<R> {
@@ -58,6 +61,18 @@ pub fn init_device_conditions<R: Runtime>() -> TauriPlugin<R> {
             let conditions_handle =
                 api.register_android_plugin(ANDROID_PLUGIN_PACKAGE, "DeviceConditionsPlugin")?;
             app.manage(DeviceConditionsReader::new(conditions_handle));
+            Ok(())
+        })
+        .build()
+}
+
+/// Display names of picked `content://` URIs, for naming their localized copies.
+pub fn init_picked_file<R: Runtime>() -> TauriPlugin<R> {
+    Builder::new(PICKED_FILE_PLUGIN_NAME)
+        .setup(|app, api| {
+            let picked_file_handle =
+                api.register_android_plugin(ANDROID_PLUGIN_PACKAGE, "PickedFilePlugin")?;
+            app.manage(PickedFileMetadataReader::new(picked_file_handle));
             Ok(())
         })
         .build()

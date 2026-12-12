@@ -1,0 +1,62 @@
+//! Turn the display name a content provider reports for a picked file into a safe file stem for
+//! its localized copy. The stem becomes the default title and `original_filename` of an imported
+//! picture, so "wave-probe.png" should become a note titled "wave-probe".
+//!
+//! The name is provider-supplied text (any app can be a DocumentsProvider), so it is treated as
+//! untrusted: it must not be able to move the copy out of its folder or carry control characters
+//! into a note title.
+
+/// Used when the lookup fails or leaves nothing usable.
+pub(crate) const PICKED_IMAGE_FALLBACK_FILE_STEM: &str = "Picked image";
+/// Android filesystems cap a file name at 255 bytes; this leaves room for the extension and
+/// keeps the resulting note title readable.
+pub(crate) const MAXIMUM_PICKED_FILE_STEM_BYTES: usize = 120;
+
+const PATH_SEPARATORS: [char; 2] = ['/', '\\'];
+
+/// The sanitized stem of `display_name`, or `None` when nothing usable remains. The extension is
+/// dropped because the copy's extension comes from sniffing the bytes, not from the provider.
+pub(crate) fn sanitized_picked_file_stem(display_name: &str) -> Option<String> {
+    let without_unsafe_characters: String = display_name
+        .chars()
+        .filter(|character| !PATH_SEPARATORS.contains(character) && !character.is_control())
+        .collect();
+    let stem = match without_unsafe_characters.rsplit_once('.') {
+        Some((before_extension, _)) if !before_extension.trim().is_empty() => before_extension,
+        _ => without_unsafe_characters.as_str(),
+    };
+    // Dots are trimmed too: a stem of "." or ".." would read as a directory reference, and a
+    // leading dot would hide the copy.
+    let trimmed = trim_file_stem(stem);
+    let capped = trim_file_stem(truncate_at_char_boundary(
+        trimmed,
+        MAXIMUM_PICKED_FILE_STEM_BYTES,
+    ));
+    (!capped.is_empty()).then(|| capped.to_string())
+}
+
+/// The stem for a picked image's copy: the sanitized display name, else the neutral fallback.
+pub(crate) fn picked_image_copy_stem(display_name: Option<&str>) -> String {
+    display_name
+        .and_then(sanitized_picked_file_stem)
+        .unwrap_or_else(|| PICKED_IMAGE_FALLBACK_FILE_STEM.to_string())
+}
+
+fn trim_file_stem(stem: &str) -> &str {
+    stem.trim_matches(|character: char| character.is_whitespace() || character == '.')
+}
+
+fn truncate_at_char_boundary(text: &str, maximum_bytes: usize) -> &str {
+    if text.len() <= maximum_bytes {
+        return text;
+    }
+    let mut boundary = maximum_bytes;
+    while !text.is_char_boundary(boundary) {
+        boundary -= 1;
+    }
+    &text[..boundary]
+}
+
+#[cfg(test)]
+#[path = "picked_file_display_name_tests.rs"]
+mod tests;

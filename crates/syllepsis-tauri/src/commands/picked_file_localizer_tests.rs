@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use tempfile::tempdir;
 
 use super::*;
+use crate::commands::picked_file_display_name::PICKED_IMAGE_FALLBACK_FILE_STEM;
 
 const APP_IDENTIFIER: &str = "com.example.syllepsis";
 const PHOTO_PICKER_URI: &str =
@@ -27,6 +28,7 @@ fn localize_from_bytes(
         picked_files,
         consumer,
         |_| Ok(Cursor::new(bytes.to_vec())),
+        |_| None,
         || Ok(copies_root.to_path_buf()),
     )
 }
@@ -44,6 +46,7 @@ fn ordinary_path_passes_through_without_opening_or_recording() {
         &picked_files,
         PickedFileConsumer::Image,
         |_| -> io::Result<Cursor<Vec<u8>>> { panic!("a path must not be opened as a URI") },
+        |_| panic!("a path has a real name and needs no lookup"),
         || panic!("a path must not touch the copies folder"),
     )
     .unwrap();
@@ -105,7 +108,7 @@ fn copy_streams_content_longer_than_the_sniff_prefix() {
         .collect();
 
     let local =
-        copy_picked_stream_into_cache(&content[..], dir.path(), PickedFileConsumer::Document)
+        copy_picked_stream_into_cache(&content[..], dir.path(), PickedFileConsumer::Document, None)
             .unwrap();
 
     assert_eq!(std::fs::read(local.path()).unwrap(), content);
@@ -181,6 +184,7 @@ fn open_failure_is_reported_with_the_uri() {
         |_| -> io::Result<Cursor<Vec<u8>>> {
             Err(io::Error::new(io::ErrorKind::PermissionDenied, "no grant"))
         },
+        |_| panic!("a URI that cannot be opened needs no name"),
         || Ok(dir.path().to_path_buf()),
     )
     .unwrap_err();
@@ -218,15 +222,20 @@ fn sniffs_extensions_for_supported_image_formats() {
 #[test]
 fn copy_names_depend_on_the_consumer() {
     assert_eq!(
-        picked_copy_file_name(PickedFileConsumer::Image, PNG_BYTES),
+        picked_copy_file_name(PickedFileConsumer::Image, PNG_BYTES, None),
         "Picked image.png"
     );
     assert_eq!(
-        picked_copy_file_name(PickedFileConsumer::Image, b"not an image"),
-        PICKED_IMAGE_COPY_FILE_STEM
+        picked_copy_file_name(PickedFileConsumer::Image, b"not an image", None),
+        PICKED_IMAGE_FALLBACK_FILE_STEM
+    );
+    // The sniffed extension wins over the provider's claimed one.
+    assert_eq!(
+        picked_copy_file_name(PickedFileConsumer::Image, PNG_BYTES, Some("scan.jpeg")),
+        "scan.png"
     );
     assert_eq!(
-        picked_copy_file_name(PickedFileConsumer::Document, PNG_BYTES),
+        picked_copy_file_name(PickedFileConsumer::Document, PNG_BYTES, Some("pack.json")),
         PICKED_DOCUMENT_COPY_FILE_NAME
     );
 }

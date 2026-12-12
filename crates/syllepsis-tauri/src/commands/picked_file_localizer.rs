@@ -24,15 +24,15 @@ use std::path::{Path, PathBuf};
 
 use tauri::{AppHandle, Manager, Runtime};
 
+use crate::commands::picked_file_display_name::picked_image_copy_stem;
 use crate::commands::text_import::PickedFileAllowlist;
 
 const CONTENT_URI_SCHEME_PREFIX: &str = "content://";
 /// Subfolder of the app cache dir holding in-flight copies; owned entirely by this module.
 const PICKED_FILE_COPIES_DIRECTORY_NAME: &str = "picked-file-copies";
-/// Picker URIs carry no file name (getting `DISPLAY_NAME` needs JNI), so copies get neutral
-/// names. The image stem becomes the default title and `original_filename` of an imported
-/// picture, hence a human-readable one.
-const PICKED_IMAGE_COPY_FILE_STEM: &str = "Picked image";
+/// Picker URIs carry no file name. Image copies take the provider's display name (see
+/// `picked_file_display_name`), because their stem becomes the imported picture's title;
+/// document readers ignore names, so those copies get a neutral one.
 const PICKED_DOCUMENT_COPY_FILE_NAME: &str = "picked-file";
 /// Covers every raster signature below and a typical SVG prolog before `<svg`.
 const IMAGE_SNIFF_PREFIX_LENGTH: usize = 512;
@@ -108,18 +108,22 @@ pub fn localize_picked_file<R: Runtime>(
         picked_files,
         consumer,
         |content_uri| open_content_uri_for_reading(app, content_uri),
+        |content_uri| look_up_content_uri_display_name(app, content_uri),
         || picked_file_copies_root(app),
     )
 }
 
-/// [`localize_picked_file`] with the platform pieces (opening the URI, locating the cache)
-/// injected, so the whole flow is testable on desktop.
+/// [`localize_picked_file`] with the platform pieces (opening the URI, looking up its display
+/// name, locating the cache) injected, so the whole flow is testable on desktop. The name lookup
+/// runs only for image copies and returns `None` on any failure: a missing name costs only the
+/// title, so it must never fail the import.
 pub(crate) fn localize_picked_file_with<ContentSource: Read>(
     picked: &str,
     app_identifier: &str,
     picked_files: &PickedFileAllowlist,
     consumer: PickedFileConsumer,
     open_content_uri: impl FnOnce(&str) -> io::Result<ContentSource>,
+    look_up_display_name: impl FnOnce(&str) -> Option<String>,
     locate_copies_root: impl FnOnce() -> Result<PathBuf, String>,
 ) -> Result<LocalPickedFile, String> {
     if !is_content_uri(picked) {
@@ -128,9 +132,14 @@ pub(crate) fn localize_picked_file_with<ContentSource: Read>(
     refuse_own_app_content_uri(picked, app_identifier)?;
     let source =
         open_content_uri(picked).map_err(|error| format!("open picked file {picked}: {error}"))?;
+    let display_name = match consumer {
+        PickedFileConsumer::Image => look_up_display_name(picked),
+        PickedFileConsumer::Document => None,
+    };
     let copies_root = locate_copies_root()?;
-    let local_copy = copy_picked_stream_into_cache(source, &copies_root, consumer)
-        .map_err(|error| format!("copy picked file {picked}: {error}"))?;
+    let local_copy =
+        copy_picked_stream_into_cache(source, &copies_root, consumer, display_name.as_deref())
+            .map_err(|error| format!("copy picked file {picked}: {error}"))?;
     picked_files.record_picked_path(Path::new(local_copy.path()));
     Ok(local_copy)
 }
@@ -169,6 +178,31 @@ fn open_content_uri_for_reading<R: Runtime>(
     let mut read_only = OpenOptions::new();
     read_only.read(true);
     app.fs().open(file_path, read_only)
+}
+
+#[cfg(target_os = "android")]
+fn look_up_content_uri_display_name<R: Runtime>(
+    app: &AppHandle<R>,
+    content_uri: &str,
+) -> Option<String> {
+    use tauri_plugin_syllepsis_android::PickedFileExt;
+
+    match app.picked_file_metadata().display_name(content_uri) {
+        Ok(display_name) => display_name,
+        Err(error) => {
+            tracing::warn!("{error}; naming the copy neutrally");
+            None
+        }
+    }
+}
+
+/// Desktop never localizes a content URI (opening one fails first), so there is no name to read.
+#[cfg(not(target_os = "android"))]
+fn look_up_content_uri_display_name<R: Runtime>(
+    _app: &AppHandle<R>,
+    _content_uri: &str,
+) -> Option<String> {
+    None
 }
 
 /// Desktop dialogs never return content URIs, so one arriving here did not come from a pick.
@@ -235,11 +269,13 @@ pub(crate) fn refuse_own_app_content_uri(
 }
 
 /// Stream `source` into a fresh folder under `copies_root`. Only a short prefix is buffered (to
-/// name image copies), so large files are never held in memory.
+/// name image copies), so large files are never held in memory. `display_name` is the
+/// provider's unsanitized name, if any.
 pub(crate) fn copy_picked_stream_into_cache(
     mut source: impl Read,
     copies_root: &Path,
     consumer: PickedFileConsumer,
+    display_name: Option<&str>,
 ) -> io::Result<LocalPickedFile> {
     let mut prefix = Vec::with_capacity(IMAGE_SNIFF_PREFIX_LENGTH);
     source
@@ -249,7 +285,7 @@ pub(crate) fn copy_picked_stream_into_cache(
 
     let copy_directory = copies_root.join(ulid::Ulid::new().to_string().to_lowercase());
     fs::create_dir_all(&copy_directory)?;
-    let copy_path = copy_directory.join(picked_copy_file_name(consumer, &prefix));
+    let copy_path = copy_directory.join(picked_copy_file_name(consumer, &prefix, display_name));
     // Built before writing so a failed copy is removed by `Drop`.
     let local_copy = LocalPickedFile {
         local_path: copy_path
@@ -265,12 +301,21 @@ pub(crate) fn copy_picked_stream_into_cache(
     Ok(local_copy)
 }
 
-pub(crate) fn picked_copy_file_name(consumer: PickedFileConsumer, prefix: &[u8]) -> String {
+/// Image copies keep the sanitized display-name stem with the sniffed extension, so the bytes,
+/// not the provider's claimed extension, decide what the copy says it is.
+pub(crate) fn picked_copy_file_name(
+    consumer: PickedFileConsumer,
+    prefix: &[u8],
+    display_name: Option<&str>,
+) -> String {
     match consumer {
-        PickedFileConsumer::Image => match sniff_image_extension(prefix) {
-            Some(extension) => format!("{PICKED_IMAGE_COPY_FILE_STEM}.{extension}"),
-            None => PICKED_IMAGE_COPY_FILE_STEM.to_string(),
-        },
+        PickedFileConsumer::Image => {
+            let stem = picked_image_copy_stem(display_name);
+            match sniff_image_extension(prefix) {
+                Some(extension) => format!("{stem}.{extension}"),
+                None => stem,
+            }
+        }
         PickedFileConsumer::Document => PICKED_DOCUMENT_COPY_FILE_NAME.to_string(),
     }
 }
@@ -309,3 +354,7 @@ pub(crate) fn remove_picked_file_copies_directory(copies_root: &Path) -> io::Res
 #[cfg(test)]
 #[path = "picked_file_localizer_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "picked_file_localizer_naming_tests.rs"]
+mod naming_tests;
