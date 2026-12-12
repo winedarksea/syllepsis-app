@@ -1,0 +1,16 @@
+:root {
+  --table-deletion-preview-tint-strength: 14%;
+}
+
+/* Cells a hovered or focused delete button would remove. A tint plus a dashed outline and
+   strike-through (not color alone) so the preview reads without telling hues apart. The four-class
+   selectors outrank the header-row and inline-table cell backgrounds. */
+.table-editor-area .table-grid .table-grid-cell.table-grid-cell--deletion-preview {
+  background: color-mix(in srgb, var(--color-error) var(--table-deletion-preview-tint-strength), transparent);
+  outline: 2px dashed var(--color-error);
+  outline-offset: -2px;
+}
+
+.table-editor-area .table-grid .table-grid-cell--deletion-preview .table-cell-input {
+  text-decoration: line-through;
+}

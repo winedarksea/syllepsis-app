@@ -60,3 +60,39 @@ export function applyColumnChange<T>(values: T[], change: TableColumnChange, fil
   }
   return values.filter((_, index) => index !== change.columnIndex);
 }
+
+/** The cells of one column, top to bottom: what an undo needs to put a deleted column back. */
+export function columnCellsAt(rows: string[][], columnIndex: number): string[] {
+  return rows.map((row) => row[columnIndex] ?? '');
+}
+
+function padRowToWidth(row: string[], width: number): string[] {
+  return row.length >= width ? row : [...row, ...Array<string>(width - row.length).fill('')];
+}
+
+/** Puts a deleted row back at `rowIndex` (or at the end, if the grid has since shrunk). Never
+ *  drops a cell: when the grid has since lost columns, every row is widened to fit the restored
+ *  one, so the undo can only add data. */
+export function restoreRowAt(rows: string[][], rowIndex: number, cells: string[]): string[][] {
+  const width = Math.max(gridColumnCount(rows), cells.length);
+  const widenedRows = rows.map((row) => padRowToWidth(row, width));
+  const insertIndex = Math.min(Math.max(rowIndex, 0), widenedRows.length);
+  return [...widenedRows.slice(0, insertIndex), padRowToWidth(cells, width), ...widenedRows.slice(insertIndex)];
+}
+
+/** Where `restoreColumnAt` inserts: the original index, or the end if the grid has since narrowed. */
+export function restoredColumnIndex(rows: string[][], columnIndex: number): number {
+  return Math.min(Math.max(columnIndex, 0), gridColumnCount(rows));
+}
+
+/** Puts a deleted column back. Rows deleted since are re-added (empty apart from the restored
+ *  cell) rather than dropping the cells that belonged to them. */
+export function restoreColumnAt(rows: string[][], columnIndex: number, cells: string[]): string[][] {
+  const columnCount = gridColumnCount(rows);
+  const extraRows = Math.max(cells.length - rows.length, 0);
+  const tallEnoughRows = [...rows, ...Array.from({ length: extraRows }, () => Array<string>(columnCount).fill(''))];
+  const insertIndex = restoredColumnIndex(rows, columnIndex);
+  return tallEnoughRows.map((row, rowIndex) => [
+    ...row.slice(0, insertIndex), cells[rowIndex] ?? '', ...row.slice(insertIndex),
+  ]);
+}

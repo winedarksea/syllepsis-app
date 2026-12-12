@@ -15,6 +15,7 @@ import { UNDO_COMMAND } from 'lexical';
 import type { LexicalEditor } from 'lexical';
 import { PipeTableNode } from './PipeTableNode';
 import { PluginBlockNode } from './PluginBlockNode';
+import { useToastStore } from '../../lib/toastStore';
 import { $exportNoteMarkdown, $importNoteMarkdown, noteMarkdownTransformers } from '../noteMarkdown';
 
 const transformers = noteMarkdownTransformers([]);
@@ -108,7 +109,7 @@ describe('pipe table block in edit mode', () => {
     await settleEditorUpdates();
     expect(exportedBody()).toBe('| Name |  | Qty |\n| :--- | --- | ---: |\n| apples |  | 3 |');
     fireEvent.focus(within(block).getByDisplayValue('Name'));
-    fireEvent.click(within(block).getByRole('button', { name: 'Delete column' }));
+    fireEvent.click(within(block).getByRole('button', { name: 'Delete selected column' }));
     await settleEditorUpdates();
     expect(exportedBody()).toBe('|  | Qty |\n| --- | ---: |\n|  | 3 |');
   });
@@ -122,7 +123,7 @@ describe('pipe table block in edit mode', () => {
     await settleEditorUpdates();
     expect(exportedBody()).toBe('| Name | Qty |\n| :--- | ---: |\n|  |  |\n| apples | 3 |');
     fireEvent.focus(within(block).getByDisplayValue('apples'));
-    fireEvent.click(within(block).getByRole('button', { name: 'Delete row' }));
+    fireEvent.click(within(block).getByRole('button', { name: 'Delete selected row' }));
     await settleEditorUpdates();
     expect(exportedBody()).toBe('| Name | Qty |\n| :--- | ---: |\n|  |  |');
   });
@@ -135,10 +136,10 @@ describe('pipe table block in edit mode', () => {
     expect(document.activeElement).toBe(screen.getByDisplayValue('1'));
 
     // The at-cell controls act on the table whose cell was focused, not on the other one.
-    fireEvent.click(within(gridOf('x')).getByRole('button', { name: 'Delete row' }));
+    fireEvent.click(within(gridOf('x')).getByRole('button', { name: 'Delete selected row' }));
     await settleEditorUpdates();
     expect(exportedBody()).toBe(`Intro\n\n${FIRST_TABLE}\n\nBetween\n\n| x | y |\n| --- | --- |`);
-    expect(within(gridOf('apples')).getByRole('button', { name: 'Delete row' })).toHaveProperty('disabled', true);
+    expect(within(gridOf('apples')).getByRole('button', { name: 'Delete selected row' })).toHaveProperty('disabled', true);
   });
 
   it('keeps arrow keys in the grid from reaching the note editor', async () => {
@@ -149,6 +150,31 @@ describe('pipe table block in edit mode', () => {
     noteBody.addEventListener('keydown', () => { editorSawKey = true; });
     fireEvent.keyDown(cell, { key: 'ArrowDown' });
     expect(editorSawKey).toBe(false);
+  });
+
+  it('lets Tab leave the table from its last cell without the note editor seeing the key', async () => {
+    renderNoteBody(FIRST_TABLE);
+    const lastCell = await screen.findByDisplayValue('3');
+    const noteBody = screen.getByRole('textbox', { name: 'Note body' });
+    let editorSawKey = false;
+    noteBody.addEventListener('keydown', () => { editorSawKey = true; });
+    lastCell.focus();
+    expect(fireEvent.keyDown(lastCell, { key: 'Tab' })).toBe(true);
+    expect(editorSawKey).toBe(false);
+  });
+
+  it('restores a deleted row from the undo toast', async () => {
+    renderNoteBody(FIRST_TABLE);
+    await screen.findByDisplayValue('apples');
+    const block = gridOf('apples');
+    fireEvent.click(within(block).getByRole('button', { name: 'Delete last row' }));
+    await settleEditorUpdates();
+    expect(exportedBody()).toBe('| Name | Qty |\n| :--- | ---: |');
+    const undoToast = useToastStore.getState().queuedToasts.at(-1)!;
+    act(() => undoToast.action!.onAction());
+    await settleEditorUpdates();
+    expect(exportedBody()).toBe('| Name | Qty |\n| :--- | ---: |\n| apples | 3 |');
+    useToastStore.getState().dismissAllToasts();
   });
 
   it('re-parses the grid when undo changes the table', async () => {

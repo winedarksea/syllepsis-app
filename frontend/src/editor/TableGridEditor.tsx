@@ -1,5 +1,5 @@
 // Spreadsheet grid for table notes and for pipe tables inside a note: cell editing, row/column
-// controls, arrow/Tab navigation, and paste. A multi-cell paste fills in from the focused cell
+// controls with undo, arrow/Tab navigation (tableGridKeyboardNavigation), and paste. A multi-cell paste fills in from the focused cell
 // instead of replacing the table, so pasting a snippet into one cell can never wipe the rest of
 // the data. Every cell lookup is scoped to this grid's own container: a note can hold several
 // grids, and they all use the same `data-cell` coordinates.
@@ -11,6 +11,7 @@ import {
   canDeleteColumn,
   canDeleteRow,
   canDeleteRowAt,
+  columnCellsAt,
   deleteColumnAt,
   deleteRowAt,
   gridColumnCount,
@@ -19,10 +20,16 @@ import {
   insertRowAt,
 } from './tableGridOperations';
 import type { TableColumnChange } from './tableGridOperations';
+import { cellPositionOf, clampToGrid, navigationTarget } from './tableGridKeyboardNavigation';
+import type { CellPosition } from './tableGridKeyboardNavigation';
+import { useTableGridDeletionUndo } from './useTableGridDeletionUndo';
+import './TableGridEditor.css';
 
 type RowsTransform = (previousRows: string[][]) => string[][];
 
-interface CellPosition { row: number; column: number }
+/** The row or column a delete button would remove, highlighted while the button is hovered or
+ *  focused so the user sees which cells go before pressing it. */
+interface DeletionPreview { axis: 'row' | 'column'; index: number }
 
 interface TableGridEditorProps {
   controlsHost?: HTMLElement | null;
@@ -37,40 +44,9 @@ interface TableGridEditorProps {
   variant?: 'note' | 'inline';
 }
 
-function cellPositionOf(target: EventTarget | null): CellPosition | null {
-  if (!(target instanceof HTMLElement)) return null;
-  const position = target.dataset.cell;
-  if (!position) return null;
-  const [row, column] = position.split('-').map(Number);
-  return Number.isInteger(row) && Number.isInteger(column) ? { row, column } : null;
-}
-
-/** The cell keyboard navigation moves to, or null when the key isn't a navigation key. */
-function navigationTarget(
-  event: KeyboardEvent, from: CellPosition, rowCount: number, columnCount: number,
-): CellPosition | null {
-  const { row, column } = from;
-  switch (event.key) {
-    case 'ArrowRight': return { row, column: Math.min(column + 1, columnCount - 1) };
-    case 'ArrowLeft': return { row, column: Math.max(column - 1, 0) };
-    case 'ArrowDown': return { row: Math.min(row + 1, rowCount - 1), column };
-    case 'ArrowUp': return { row: Math.max(row - 1, 0), column };
-    case 'Tab':
-      if (event.shiftKey) {
-        if (column > 0) return { row, column: column - 1 };
-        return row > 0 ? { row: row - 1, column: columnCount - 1 } : from;
-      }
-      if (column < columnCount - 1) return { row, column: column + 1 };
-      return row < rowCount - 1 ? { row: row + 1, column: 0 } : from;
-    default: return null;
-  }
-}
-
-function clampToGrid(position: CellPosition, rowCount: number, columnCount: number): CellPosition {
-  return {
-    row: Math.min(position.row, rowCount - 1),
-    column: Math.min(position.column, columnCount - 1),
-  };
+function cellIsInDeletionPreview(preview: DeletionPreview | null, rowIndex: number, columnIndex: number) {
+  if (!preview) return false;
+  return preview.axis === 'row' ? preview.index === rowIndex : preview.index === columnIndex;
 }
 
 export function TableGridEditor({
@@ -154,6 +130,26 @@ export function TableGridEditor({
     };
   }, [focusCell]);
 
+  const { offerUndoForDeletedRow, offerUndoForDeletedColumn } = useTableGridDeletionUndo(rows, updateRows, readOnly);
+  const [deletionPreview, setDeletionPreview] = useState<DeletionPreview | null>(null);
+
+  // Deletes read the cells from the rendered rows (what the user saw highlighted), so the undo
+  // toast restores exactly those cells.
+  const deleteRow = (rowIndex: number) => {
+    if (!canDeleteRowAt(rows, rowIndex, headerRowIsProtected)) return;
+    const deletedCells = [...rows[rowIndex]];
+    updateRows((previous) => deleteRowAt(previous, rowIndex, headerRowIsProtected));
+    setDeletionPreview(null);
+    offerUndoForDeletedRow(rowIndex, deletedCells);
+  };
+  const deleteColumn = (columnIndex: number) => {
+    if (!canDeleteColumn(rows) || columnIndex < 0 || columnIndex >= columnCount) return;
+    const deletedCells = columnCellsAt(rows, columnIndex);
+    updateRows((previous) => deleteColumnAt(previous, columnIndex), { kind: 'delete', columnIndex });
+    setDeletionPreview(null);
+    offerUndoForDeletedColumn(columnIndex, deletedCells);
+  };
+
   const insertRowBelowActiveCell = () => {
     if (!activeCell) return;
     updateRows((previous) => insertRowAt(previous, activeCell.row + 1));
@@ -161,7 +157,7 @@ export function TableGridEditor({
   };
   const deleteActiveRow = () => {
     if (!activeCell) return;
-    updateRows((previous) => deleteRowAt(previous, activeCell.row, headerRowIsProtected));
+    deleteRow(activeCell.row);
     setCellToFocusAfterRender(activeCell);
   };
   const insertColumnRightOfActiveCell = () => {
@@ -172,15 +168,24 @@ export function TableGridEditor({
   };
   const deleteActiveColumn = () => {
     if (!activeCell) return;
-    updateRows(
-      (previous) => deleteColumnAt(previous, activeCell.column),
-      { kind: 'delete', columnIndex: activeCell.column },
-    );
+    deleteColumn(activeCell.column);
     setCellToFocusAfterRender(activeCell);
   };
   // Keeps focus (and a phone's keyboard) on the cell while an at-cell button is pressed.
   const keepCellFocus = (event: React.MouseEvent) => event.preventDefault();
   const atCellDisabled = readOnly || !activeCell;
+  const lastRowIndex = rows.length - 1;
+  const lastColumnIndex = columnCount - 1;
+  const canDeleteLastRow = !readOnly && canDeleteRow(rows);
+  const canDeleteLastColumn = !readOnly && canDeleteColumn(rows);
+  const canDeleteSelectedRow = !readOnly && !!activeCell && canDeleteRowAt(rows, activeCell.row, headerRowIsProtected);
+  const canDeleteSelectedColumn = !atCellDisabled && canDeleteColumn(rows);
+  /** Hover and focus handlers that highlight what a delete button removes, only while it can. */
+  const previewDeletionOf = (preview: DeletionPreview | null) => {
+    const show = () => setDeletionPreview(preview);
+    const hide = () => setDeletionPreview(null);
+    return { onMouseEnter: show, onMouseLeave: hide, onFocus: show, onBlur: hide };
+  };
 
   const controls = (
     <div className="table-editor-controls" role="group" aria-label="Table editing tools">
@@ -193,10 +198,12 @@ export function TableGridEditor({
       </button>
       <button
         className="btn btn--sm table-ctrl-btn"
-        disabled={readOnly || !canDeleteRow(rows)}
-        onClick={() => updateRows((previous) => deleteRowAt(previous, previous.length - 1, headerRowIsProtected))}
+        title="Delete the table's last row"
+        disabled={!canDeleteLastRow}
+        {...previewDeletionOf(canDeleteLastRow ? { axis: 'row', index: lastRowIndex } : null)}
+        onClick={() => deleteRow(lastRowIndex)}
       >
-        − Row
+        Delete last row
       </button>
       <div className="table-ctrl-divider" />
       <button
@@ -211,13 +218,13 @@ export function TableGridEditor({
       </button>
       <button
         className="btn btn--sm table-ctrl-btn"
-        disabled={readOnly || !canDeleteColumn(rows)}
-        onClick={() => updateRows(
-          (previous) => deleteColumnAt(previous, gridColumnCount(previous) - 1),
-          { kind: 'delete', columnIndex: columnCount - 1 },
-        )}
+        aria-label="Delete last column"
+        title="Delete the table's last column"
+        disabled={!canDeleteLastColumn}
+        {...previewDeletionOf(canDeleteLastColumn ? { axis: 'column', index: lastColumnIndex } : null)}
+        onClick={() => deleteColumn(lastColumnIndex)}
       >
-        − Col
+        Delete last col
       </button>
       <div className="table-ctrl-divider" />
       <button
@@ -232,13 +239,13 @@ export function TableGridEditor({
       </button>
       <button
         className="btn btn--sm table-ctrl-btn"
-        aria-label="Delete row"
         title="Delete the selected cell's row"
-        disabled={readOnly || !activeCell || !canDeleteRowAt(rows, activeCell.row, headerRowIsProtected)}
+        disabled={!canDeleteSelectedRow}
+        {...previewDeletionOf(canDeleteSelectedRow && activeCell ? { axis: 'row', index: activeCell.row } : null)}
         onMouseDown={keepCellFocus}
         onClick={deleteActiveRow}
       >
-        Delete row
+        Delete selected row
       </button>
       <button
         className="btn btn--sm table-ctrl-btn"
@@ -252,13 +259,14 @@ export function TableGridEditor({
       </button>
       <button
         className="btn btn--sm table-ctrl-btn"
-        aria-label="Delete column"
+        aria-label="Delete selected column"
         title="Delete the selected cell's column"
-        disabled={atCellDisabled || !canDeleteColumn(rows)}
+        disabled={!canDeleteSelectedColumn}
+        {...previewDeletionOf(canDeleteSelectedColumn && activeCell ? { axis: 'column', index: activeCell.column } : null)}
         onMouseDown={keepCellFocus}
         onClick={deleteActiveColumn}
       >
-        Delete col
+        Delete selected col
       </button>
     </div>
   );
@@ -272,7 +280,12 @@ export function TableGridEditor({
             {rows.map((row, rowIndex) => (
               <tr key={rowIndex} className={rowIndex === HEADER_ROW_INDEX ? 'table-header-row' : ''}>
                 {row.map((cell, columnIndex) => (
-                  <td key={columnIndex} className="table-grid-cell">
+                  <td
+                    key={columnIndex}
+                    className={cellIsInDeletionPreview(deletionPreview, rowIndex, columnIndex)
+                      ? 'table-grid-cell table-grid-cell--deletion-preview'
+                      : 'table-grid-cell'}
+                  >
                     <input
                       className="table-cell-input"
                       value={cell}
