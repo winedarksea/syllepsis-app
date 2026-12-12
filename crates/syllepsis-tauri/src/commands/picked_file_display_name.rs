@@ -60,6 +60,19 @@ pub(crate) fn picked_image_copy_stem(display_name: Option<&str>) -> String {
         .unwrap_or_else(|| PICKED_IMAGE_FALLBACK_FILE_STEM.to_string())
 }
 
+/// Whether `display_name` only repeats the content URI's last path segment. The Android photo
+/// picker reports its opaque media id there ("1000000011") instead of the file name, and a note
+/// titled with that id is worse than the neutral fallback.
+pub(crate) fn display_name_is_the_uri_id(display_name: &str, content_uri: &str) -> bool {
+    let uri_last_segment = content_uri
+        .split(['?', '#'])
+        .next()
+        .and_then(|path| path.rsplit('/').next())
+        .unwrap_or_default();
+    !uri_last_segment.is_empty()
+        && sanitized_picked_file_stem(display_name).as_deref() == Some(uri_last_segment)
+}
+
 fn trim_file_stem(stem: &str) -> &str {
     stem.trim_matches(|character: char| character.is_whitespace() || character == '.')
 }

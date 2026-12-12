@@ -93,3 +93,22 @@ fn unusable_or_missing_display_names_fall_back() {
         PICKED_IMAGE_FALLBACK_FILE_STEM
     );
 }
+
+#[test]
+fn a_display_name_that_only_repeats_the_uri_id_is_not_a_file_name() {
+    let photo_picker_uri =
+        "content://media/picker/0/com.android.providers.media.photopicker/media/1000000011";
+    assert!(display_name_is_the_uri_id("1000000011", photo_picker_uri));
+    assert!(display_name_is_the_uri_id(
+        "1000000011.png",
+        photo_picker_uri
+    ));
+    assert!(!display_name_is_the_uri_id(
+        "wave-probe.png",
+        photo_picker_uri
+    ));
+    assert!(!display_name_is_the_uri_id(
+        "wave-probe.png",
+        "content://com.android.externalstorage.documents/document/primary%3ADownload%2Fwave-probe.png"
+    ));
+}

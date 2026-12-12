@@ -24,7 +24,9 @@ use std::path::{Path, PathBuf};
 
 use tauri::{AppHandle, Manager, Runtime};
 
-use crate::commands::picked_file_display_name::picked_image_copy_stem;
+use crate::commands::picked_file_display_name::{
+    display_name_is_the_uri_id, picked_image_copy_stem,
+};
 use crate::commands::text_import::PickedFileAllowlist;
 
 const CONTENT_URI_SCHEME_PREFIX: &str = "content://";
@@ -133,7 +135,8 @@ pub(crate) fn localize_picked_file_with<ContentSource: Read>(
     let source =
         open_content_uri(picked).map_err(|error| format!("open picked file {picked}: {error}"))?;
     let display_name = match consumer {
-        PickedFileConsumer::Image => look_up_display_name(picked),
+        PickedFileConsumer::Image => look_up_display_name(picked)
+            .filter(|display_name| !display_name_is_the_uri_id(display_name, picked)),
         PickedFileConsumer::Document => None,
     };
     let copies_root = locate_copies_root()?;

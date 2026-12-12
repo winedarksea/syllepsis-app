@@ -103,6 +103,10 @@ fn failed_or_unusable_lookup_falls_back_to_the_neutral_name() {
     assert_eq!(copy_file_name(&failed), expected);
     let unusable = localize_image_named(Some(" /\u{0}/ "), dir.path(), &picked_files);
     assert_eq!(copy_file_name(&unusable), expected);
+    let photo_picker_media_id = PHOTO_PICKER_URI.rsplit('/').next().unwrap();
+    let only_the_uri_id =
+        localize_image_named(Some(photo_picker_media_id), dir.path(), &picked_files);
+    assert_eq!(copy_file_name(&only_the_uri_id), expected);
 }
 
 #[test]
