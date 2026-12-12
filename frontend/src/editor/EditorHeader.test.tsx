@@ -117,6 +117,42 @@ describe('EditorHeader compact mode picker', () => {
     expect(document.activeElement).toBe(back);
   });
 
+  it('leaves focus alone when the person clicked away while Save stayed visible', () => {
+    const { props, rerender } = renderCompactHeader({ dirty: true });
+    const save = screen.getByRole('button', { name: 'Save' });
+    save.focus();
+    fireEvent.click(save);
+    // Typing continued during the save, so Save stays; then a click on blank page space.
+    rerender(<EditorHeader {...props} dirty saving />);
+    fireEvent.pointerDown(document.body);
+    save.blur();
+    rerender(<EditorHeader {...props} dirty={false} />);
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it('leaves focus alone when a key was pressed after Save', () => {
+    const { props, rerender } = renderCompactHeader({ dirty: true });
+    const save = screen.getByRole('button', { name: 'Save' });
+    save.focus();
+    fireEvent.click(save);
+    fireEvent.keyDown(save, { key: 'Tab' });
+    save.blur();
+    rerender(<EditorHeader {...props} dirty={false} />);
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it('leaves focus alone once focus moved from Save to another control', () => {
+    const { props, rerender } = renderCompactHeader({ dirty: true });
+    const save = screen.getByRole('button', { name: 'Save' });
+    save.focus();
+    fireEvent.click(save);
+    const back = screen.getByRole('button', { name: 'Back to Notebox' });
+    back.focus();
+    back.blur();
+    rerender(<EditorHeader {...props} dirty={false} />);
+    expect(document.activeElement).toBe(document.body);
+  });
+
   it('shows the current mode and marks it selected in the dropdown', () => {
     renderCompactHeader();
 
