@@ -79,3 +79,40 @@ describe('formatRelativeTime', () => {
     expect(formatRelativeTime('garbage')).toBe('garbage');
   });
 });
+
+describe('formatDateTime', () => {
+  it('shows a timestamp to the minute in local time by default', async () => {
+    const { formatDateTime } = await loadFormatDateIn(NEGATIVE_OFFSET_TIME_ZONE);
+    const expected = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+      .format(new Date(2026, 10, 20, 19, 0));
+    // 03:00 UTC on the 21st is 19:00 on the 20th in Los Angeles.
+    expect(formatDateTime('2026-11-21T03:00:00Z')).toBe(expected);
+    expect(formatDateTime(Date.parse('2026-11-21T03:00:00Z'))).toBe(expected);
+  });
+
+  it('honours the day and month-day precisions', async () => {
+    const { formatDateTime } = await loadFormatDateIn(NEGATIVE_OFFSET_TIME_ZONE);
+    const localDay = new Date(2026, 10, 20, 19, 0);
+    expect(formatDateTime('2026-11-21T03:00:00Z', 'day'))
+      .toBe(new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(localDay));
+    expect(formatDateTime('2026-11-21T03:00:00Z', 'monthDay'))
+      .toBe(new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' }).format(localDay));
+  });
+
+  it('keeps a calendar date on its own day and never invents a time for it', async () => {
+    const { formatDateTime } = await loadFormatDateIn(NEGATIVE_OFFSET_TIME_ZONE);
+    const calendarDay = Date.UTC(2026, 10, 21);
+    expect(formatDateTime('2026-11-21'))
+      .toBe(new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeZone: 'UTC' }).format(calendarDay));
+    expect(formatDateTime('2026-11-21', 'monthDay'))
+      .toBe(new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(calendarDay));
+  });
+
+  it('returns unparseable strings unchanged and missing values as empty', async () => {
+    const { formatDateTime } = await import('./formatDate');
+    expect(formatDateTime('garbage')).toBe('garbage');
+    expect(formatDateTime('')).toBe('');
+    expect(formatDateTime(null)).toBe('');
+    expect(formatDateTime(undefined)).toBe('');
+  });
+});

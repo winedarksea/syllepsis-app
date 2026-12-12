@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { StatsView } from './StatsView';
+import { BLOCKED_BY_MODEL_DOWNLOAD_REASON } from './stats/LocalAiSection';
 import type { BookStats, LocalAiDevicePolicy, LocalAiStatus, LocalModelAvailability } from '../types';
 
 const apiMocks = vi.hoisted(() => ({
@@ -149,6 +150,25 @@ describe('StatsView Local AI action', () => {
 
     expect((button as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByText(/Not included in this build/)).toBeTruthy();
+  });
+});
+
+describe('StatsView Local AI block reason', () => {
+  it('points at the download, not the raw model error, while the model downloads', async () => {
+    const downloading = localAiStatus(false);
+    downloading.worker.note_block_reason = 'model error: test-embedding-model not downloaded';
+    downloading.model_provisioning = {
+      state: 'downloading', file_name: 'model.onnx', bytes_done: 50 * 1024 * 1024, bytes_total: 100 * 1024 * 1024,
+    };
+    apiMocks.localAiStatus.mockResolvedValue(downloading);
+    render(<StatsView />);
+    fireEvent.click(screen.getByRole('button', { name: 'Local AI' }));
+
+    const blockReasonRow = (await screen.findByText('Block reason')).closest('.stats-summary-row');
+    expect(blockReasonRow?.textContent).toContain(BLOCKED_BY_MODEL_DOWNLOAD_REASON);
+    const downloadRow = screen.getByText('Model download').closest('.stats-summary-row');
+    expect(downloadRow?.textContent).toContain('Downloading model.onnx: 50% (50 of 100 MB)');
+    expect(screen.queryByText(/model error/)).toBeNull();
   });
 });
 

@@ -6,6 +6,7 @@ import { open as openDialog } from '@tauri-apps/plugin-dialog';
 import { useStore } from './lib/store';
 import { api } from './lib/api';
 import { Icon } from './components/Icon';
+import { useDiscardGuardedClose } from './components/useDiscardGuardedClose';
 import { SettingsView } from './views/SettingsView';
 import { CreateBookWizard, ImportBookWizard, WizardShell } from './bookWizards';
 import { CloudBookWizard } from './CloudBookWizard';
@@ -13,6 +14,8 @@ import { usePlatformBooksFolder } from './lib/platformBooksFolder';
 import { showToast } from './lib/toastStore';
 import honeybeeLogo from './assets/honeybee-logo.svg';
 import type { BookInfo, TrackedBookInfo } from './types';
+
+export const DISCARD_UNSAVED_SETTINGS_MESSAGE = 'Discard your unsaved settings changes?';
 
 function missingBookFilesMessage(info: BookInfo): string {
   const missingFiles = info.open_warning?.missing_reserved_files.join(', ') ?? '';
@@ -29,6 +32,7 @@ export function BookPicker() {
   const [mode, setMode] = useState<'create' | 'import' | 'cloud' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showSettings, setShowSettings] = useState(false);
+  const [settingsDirty, setSettingsDirty] = useState(false);
   // Phones have no folder picker, so "Add Existing Book" could only fail there.
   const platformBooksFolder = usePlatformBooksFolder(setError);
 
@@ -47,6 +51,18 @@ export function BookPicker() {
   useEffect(() => {
     reloadTrackedBooks();
   }, [reloadTrackedBooks]);
+
+  // Escape and Done both leave Settings; an unsaved section edit (e.g. device embedding policy)
+  // would vanish with the sheet, so ask first.
+  const closeSettings = useDiscardGuardedClose({
+    hasUnsavedInput: settingsDirty,
+    onClose: () => {
+      setShowSettings(false);
+      // SettingsView unmounts without reporting clean again; reset for the next open.
+      setSettingsDirty(false);
+    },
+    discardMessage: DISCARD_UNSAVED_SETTINGS_MESSAGE,
+  });
 
   // The workspace mounts on setBook and fetches the sidebar (categories included) itself; a
   // fetch here too was a second scan of every note file on every book open.
@@ -210,10 +226,10 @@ export function BookPicker() {
         <WizardShell
           title="Settings"
           className="sv-launch"
-          onCancel={() => setShowSettings(false)}
-          actions={<button type="button" className="btn btn--primary" onClick={() => setShowSettings(false)}>Done</button>}
+          onCancel={closeSettings}
+          actions={<button type="button" className="btn btn--primary" onClick={closeSettings}>Done</button>}
         >
-          <SettingsView launchMode />
+          <SettingsView launchMode onDirtyChange={setSettingsDirty} />
         </WizardShell>
       )}
     </div>

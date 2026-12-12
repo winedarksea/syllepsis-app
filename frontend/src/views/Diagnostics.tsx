@@ -5,6 +5,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../lib/api';
+import { formatDateTime } from '../lib/formatDate';
 import { useStore } from '../lib/store';
 import { PageHeader } from '../components/PageHeader';
 import type { AwaitingEmbeddingReason, DuplicatePair, EmbeddingDiagnostics } from '../types';
@@ -95,7 +96,7 @@ export function Diagnostics() {
     <div className="dg-root">
       <PageHeader title="Diagnostics">
         <span className="dg-last-run">
-          {lastRun ? `Last run: ${new Date(lastRun).toLocaleString()}` : 'Not run yet'}
+          {lastRun ? `Last run: ${formatDateTime(lastRun)}` : 'Not run yet'}
         </span>
         <button className="btn btn--primary" onClick={run} disabled={running}>
           {running ? 'Running…' : 'Run checks'}

@@ -7,6 +7,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '../lib/api';
+import { formatDateTime } from '../lib/formatDate';
 import { useStore } from '../lib/store';
 import { PageHeader } from '../components/PageHeader';
 import type { LockedNote, LockMode, NoteRef, PolicyOverview } from '../types';
@@ -47,7 +48,7 @@ function lockModeLabel(mode: LockMode): string {
  * weakens it reads "becomes …" so the note is not shown as fully unlocked.
  */
 function pendingChangeLabel(note: LockedNote, effectiveAt: string): string {
-  const time = new Date(effectiveAt).toLocaleString();
+  const time = formatDateTime(effectiveAt);
   return note.unlock_target === 'none'
     ? `unlocks ${time}`
     : `becomes ${lockModeLabel(note.unlock_target)} ${time}`;
