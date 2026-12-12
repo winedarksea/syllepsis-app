@@ -1,5 +1,6 @@
 // Shared fixtures for the Editor test files. vi.mock calls stay in each test file because vitest
 // hoists them per module; only plain data builders and stubs live here.
+import { fireEvent, screen } from '@testing-library/react';
 import { vi } from 'vitest';
 import type { NoteDto } from '../types';
 
@@ -70,4 +71,11 @@ export function deferred<T>() {
     reject = onReject;
   });
   return { promise, resolve, reject };
+}
+
+/** An empty summary is tucked into Details: open Details (desktop toggle) and ask for the field. */
+export function openTuckedSummaryField(): HTMLTextAreaElement {
+  fireEvent.click(screen.getByRole('button', { name: /Details/ }));
+  fireEvent.click(screen.getByRole('button', { name: /Add summary/ }));
+  return screen.getByLabelText<HTMLTextAreaElement>('Note summary');
 }
