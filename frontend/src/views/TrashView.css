@@ -1,4 +1,6 @@
 .tv-root {
+  display: flex;
+  flex-direction: column;
   height: 100%;
   overflow-y: auto;
   padding-bottom: var(--sp-8);
@@ -18,7 +20,6 @@
   color: var(--color-text-secondary);
 }
 .tv-error { color: var(--color-error); }
-.tv-empty { color: var(--color-text-tertiary); }
 
 .tv-notice {
   margin: var(--sp-4) var(--list-gutter) 0;
@@ -41,7 +42,8 @@
   margin-bottom: var(--sp-3);
 }
 
-/* Rows build on styles/list-row.css; Restore sits beside the row body (no nested buttons). */
+/* Rows use the shared list-row anatomy; only the trailing Restore layout is Trash's own
+   (a sibling of the row body, since buttons cannot nest). */
 .tv-rows {
   list-style: none;
   background: var(--color-surface);

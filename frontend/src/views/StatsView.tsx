@@ -200,8 +200,8 @@ export function StatsView() {
           <h3 className="stats-section-title">Overview</h3>
           <div className="stats-grid">
             <StatCard label="Total notes" value={stats.total_notes} />
-            <StatCard label="Sorted" value={stats.sorted_notes} sub={`${sortedPercent}% of total`} />
-            <StatCard label="Unsorted" value={stats.unsorted_notes} sub="in inbox" />
+            <StatCard label="In book" value={stats.sorted_notes} sub={`${sortedPercent}% of total`} />
+            <StatCard label="Not in book" value={stats.unsorted_notes} sub="in Notebox" />
             <StatCard label="Categories" value={stats.total_categories} />
             <StatCard label="Starred" value={stats.starred_notes} />
             <StatCard label="Hidden" value={stats.hidden_notes} />

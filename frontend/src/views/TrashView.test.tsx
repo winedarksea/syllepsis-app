@@ -152,7 +152,18 @@ describe('TrashView', () => {
     apiMocks.policyOverview.mockResolvedValue(overview([]));
     render(<TrashView />);
 
-    expect(await screen.findByText('Trash is empty.')).toBeTruthy();
-    expect(screen.getByText(/14 days/)).toBeTruthy();
+    expect(await screen.findByText('Trash is empty')).toBeTruthy();
+    expect(screen.getByText(/wait here for 14 days before being removed, and can be restored/)).toBeTruthy();
+  });
+
+  it('renders rows in the shared list column with the purge countdown and deletion date', async () => {
+    const { container } = render(<TrashView />);
+    await screen.findByText('Doomed Note');
+
+    const row = container.querySelector('.list-row-column .list-row');
+    expect(row?.querySelector('.list-row__heading .list-row__title')?.textContent).toBe('Doomed Note');
+    const metaLine = row?.querySelector('.list-row__meta-line');
+    expect(metaLine?.textContent).toMatch(/Purge/);
+    expect(metaLine?.querySelector('time.list-row__date')?.getAttribute('dateTime')).toBe('2026-07-01T00:00:00Z');
   });
 });

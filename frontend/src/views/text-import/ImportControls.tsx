@@ -106,7 +106,7 @@ export function ImportControls(props: ImportControlsProps) {
         <label className="ti-field">
           <span>Placement</span>
           <select value={placementMode} onChange={(event) => onPlacementModeChange(event.target.value as PlacementMode)}>
-            <option value="unsorted">Unsorted or detected sections</option>
+            <option value="unsorted">Not in book, or detected sections</option>
             <option value="category">Start in category</option>
             <option value="after_note">After existing note</option>
           </select>
