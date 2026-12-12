@@ -35,8 +35,9 @@ pub struct SearchHit {
     pub summary: String,
     /// A short body excerpt around the match (or the start of the note).
     pub snippet: String,
-    /// The body's first line with visible text, as plain text (markdown and comments removed),
-    /// capped at `SEARCH_HIT_FIRST_LINE_MAX_CHARS`: the label for an untitled note.
+    /// The body's first line with visible text, as plain text (markdown, comments and image alt
+    /// text removed, clozes masked as "…"), capped at `SEARCH_HIT_FIRST_LINE_MAX_CHARS`: the
+    /// label for an untitled note.
     pub first_line: String,
     pub categories: Vec<String>,
     /// Fused RRF score; only comparable within one result set.

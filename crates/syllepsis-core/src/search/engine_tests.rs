@@ -133,6 +133,15 @@ fn hit_populates_new_fields() {
 }
 
 #[test]
+fn search_hit_first_line_is_the_plain_text_opening_line() {
+    let mut untitled = note("", "\n## Porch **repairs**\nsecond line", &["house"]);
+    untitled.title = String::new();
+    let e = engine(vec![untitled]);
+    let results = e.search("porch", &[]);
+    assert_eq!(results.hits[0].first_line, "Porch repairs");
+}
+
+#[test]
 fn passes_filter_applies_starred_and_type_predicates() {
     let e = engine(corpus());
     // No notes are starred by default — starred_only should exclude all

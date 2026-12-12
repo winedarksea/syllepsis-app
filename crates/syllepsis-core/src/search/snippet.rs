@@ -20,7 +20,8 @@ pub(crate) fn snippet(body: &str, query: &str) -> String {
     }
     let chars: Vec<char> = trimmed.chars().collect();
     let (lowered, original_char_index_by_lowered_byte) = lowercase_with_char_origins(&chars);
-    let center = tokenize(query)
+    let query_terms = tokenize(query);
+    let center = query_terms
         .iter()
         .filter_map(|term| lowered.find(term.as_str()))
         .min()
@@ -29,15 +30,23 @@ pub(crate) fn snippet(body: &str, query: &str) -> String {
 
     let hard_start = center.saturating_sub(SNIPPET_LEAD_CHARS);
     let hard_end = (hard_start + SNIPPET_CHARS).min(chars.len());
-    // Snap the start only to whitespace before the match and the end only to whitespace after
-    // the match start, so snapping never hides the match.
+    let matched_terms_end = end_of_last_matched_term_in_window(
+        &query_terms,
+        &lowered,
+        &original_char_index_by_lowered_byte,
+        center,
+        hard_end,
+    );
+    // Snap the start only to whitespace before the first match and the end only to whitespace
+    // after the last term matched inside the window, so snapping never cuts a match.
     let start = if cut_splits_word(&chars, hard_start) {
         nearest_whitespace_index(&chars, hard_start, 0..center).map_or(hard_start, |w| w + 1)
     } else {
         hard_start
     };
     let end = if cut_splits_word(&chars, hard_end) {
-        nearest_whitespace_index(&chars, hard_end, center + 1..chars.len()).unwrap_or(hard_end)
+        nearest_whitespace_index(&chars, hard_end, matched_terms_end..chars.len())
+            .unwrap_or(hard_end)
     } else {
         hard_end
     };
@@ -53,6 +62,29 @@ pub(crate) fn snippet(body: &str, query: &str) -> String {
         excerpt.push('…');
     }
     excerpt
+}
+
+/// The char index just past the last query-term occurrence that starts at or after `center` and
+/// ends within `hard_end`; `center + 1` when none does (no query, or only the first match).
+fn end_of_last_matched_term_in_window(
+    query_terms: &[String],
+    lowered: &str,
+    original_char_index_by_lowered_byte: &[usize],
+    center: usize,
+    hard_end: usize,
+) -> usize {
+    query_terms
+        .iter()
+        .flat_map(|term| lowered.match_indices(term.as_str()))
+        .map(|(byte, term)| {
+            let term_start = original_char_index_by_lowered_byte[byte];
+            let term_end = original_char_index_by_lowered_byte[byte + term.len() - 1] + 1;
+            (term_start, term_end)
+        })
+        .filter(|&(term_start, term_end)| term_start >= center && term_end <= hard_end)
+        .map(|(_, term_end)| term_end)
+        .max()
+        .unwrap_or(center + 1)
 }
 
 /// Whether a cut before char `position` falls between two non-whitespace chars.
@@ -140,5 +172,51 @@ mod tests {
         let excerpt = snippet(&body, "");
         assert_eq!(excerpt.chars().count(), SNIPPET_CHARS + 1);
         assert!(excerpt.ends_with('…'));
+    }
+
+    #[test]
+    fn snippet_snaps_a_mid_word_hard_cut_back_to_a_whole_word() {
+        let word = "abcdefghij";
+        let body = vec![word; 40].join(" ");
+        let chars: Vec<char> = body.chars().collect();
+        assert!(
+            cut_splits_word(&chars, SNIPPET_CHARS),
+            "fixture must cut mid-word"
+        );
+        let excerpt = snippet(&body, "");
+        let inner = excerpt.trim_end_matches('…');
+        assert!(inner.chars().count() < SNIPPET_CHARS);
+        assert!(inner.split_whitespace().all(|token| token == word));
+    }
+
+    #[test]
+    fn snippet_end_snap_keeps_a_later_query_term_near_the_edge() {
+        // "alpha" opens the window; "omega" ends just before the hard cut, inside a long token,
+        // and the nearest whitespace lies before it. Snapping there would drop the match.
+        let mut body = String::from("alpha");
+        while body.len() + " abcd".len() <= 192 {
+            body.push_str(" abcd");
+        }
+        while body.len() < 192 {
+            body.push('x');
+        }
+        body.push_str(" omega");
+        body.push_str(&"q".repeat(40));
+        let excerpt = snippet(&body, "alpha omega");
+        assert!(excerpt.contains("alpha"));
+        assert!(excerpt.contains("omega"), "{excerpt}");
+    }
+
+    #[test]
+    fn snippet_snaps_on_multibyte_text_without_splitting_words() {
+        let word = "日本語テキスト";
+        let mut words = vec![word; 60];
+        words[30] = "needle";
+        let excerpt = snippet(&words.join(" "), "needle");
+        assert!(excerpt.contains("needle"));
+        let inner = excerpt.trim_matches('…');
+        assert!(inner
+            .split_whitespace()
+            .all(|token| token == word || token == "needle"));
     }
 }
