@@ -102,6 +102,21 @@ describe('TrashView', () => {
     expect(await screen.findByText(/2 note files could not be read and were left alone/)).toBeTruthy();
   });
 
+  it('reports a rejected deletion delay from a purge', async () => {
+    apiMocks.purgeExpired.mockResolvedValue({
+      ...purgeOutcome([]),
+      deletion_delay_rejected: 'cleanup.deletion_delay_days must be at least 1',
+    });
+    render(<TrashView />);
+    await screen.findByText('Doomed Note');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Sweep now' }));
+
+    expect(await screen.findByText(
+      /Delay-based purge skipped: cleanup\.deletion_delay_days must be at least 1/,
+    )).toBeTruthy();
+  });
+
   it('sweeps expired notes via purgeExpired', async () => {
     render(<TrashView />);
     await screen.findByText('Doomed Note');

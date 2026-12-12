@@ -21,7 +21,11 @@ function plural(count: number, noun: string): string {
   return `${count} ${noun}${count !== 1 ? 's' : ''}`;
 }
 
-/** Lock-mode notes trashed within the confirmation delay are skipped, not errors; say so. */
+/**
+ * Lock-mode notes trashed within the confirmation delay are skipped, not errors; say so. A
+ * rejected deletion delay (hand-edited config) refused the delay-based purge, so name the reason
+ * rather than let "Purged 0 notes" pass for an empty sweep.
+ */
 function purgeNotice(verb: string, outcome: TrashPurgeOutcome): string {
   const skipped = outcome.skipped_awaiting_confirmation_delay.length;
   const keptBack = skipped > 0
@@ -31,7 +35,10 @@ function purgeNotice(verb: string, outcome: TrashPurgeOutcome): string {
   const unreadableNotice = unreadable > 0
     ? ` ${plural(unreadable, 'note file')} could not be read and ${unreadable !== 1 ? 'were' : 'was'} left alone.`
     : '';
-  return `${verb} ${plural(outcome.purged.length, 'note')}.${keptBack}${unreadableNotice}`;
+  const delayRejectedNotice = outcome.deletion_delay_rejected
+    ? ` Delay-based purge skipped: ${outcome.deletion_delay_rejected}`
+    : '';
+  return `${verb} ${plural(outcome.purged.length, 'note')}.${keptBack}${unreadableNotice}${delayRejectedNotice}`;
 }
 
 /** Purged notes are gone for good: drop any saved merge draft holding their text. */
