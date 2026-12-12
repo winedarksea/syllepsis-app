@@ -2,7 +2,7 @@
 // are paused rather than dropped, hits show the text around the match, and "Open in that book"
 // switches books through the launcher's open path and then opens the note.
 
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../../lib/api';
 import { useStore } from '../../lib/store';
@@ -11,6 +11,9 @@ import { dropHeldListView } from '../../lib/heldListViewStore';
 import type { BookInfo, CrossBookNote } from '../../types';
 import { SearchView } from '../SearchView';
 import { SUSPENDED_FILTER_CHIP_TITLE } from './SearchFilterChips';
+import { useOpenInOtherBook } from './useOpenInOtherBook';
+import { createSerializedSaver } from '../../editor/serializedSave';
+import { deferred } from '../../editor/editorTestFixtures';
 
 vi.mock('../../lib/api', () => ({
   api: {
@@ -145,6 +148,70 @@ describe('Other books search', () => {
     expect(await screen.findByRole('dialog', { name: 'Opening Garden…' })).toBeTruthy();
     expect((screen.getByRole('button', { name: 'Open “Compost” in Garden', hidden: true }) as HTMLButtonElement).disabled).toBe(true);
 
+    await act(async () => finishOpening(OTHER_BOOK));
+    expect(useStore.getState().editingNoteId).toBe('garden-note');
+  });
+
+  it('waits for a pending note save before switching the backend to the other book', async () => {
+    vi.mocked(api.searchAcrossBooks).mockResolvedValue([crossBookHit()]);
+    vi.mocked(api.openBook).mockResolvedValue(OTHER_BOOK);
+    // Stands in for an unmounted editor's flush still writing to this book.
+    const unmountFlush = deferred<boolean>();
+    const saver = createSerializedSaver({
+      persistLatestContent: () => unmountFlush.promise,
+      readEditRevision: () => 0,
+      markClean: vi.fn(),
+      reportUnexpectedError: vi.fn(),
+    });
+    void saver.save();
+    render(<SearchView />);
+    await searchOtherBooksFor('breaker');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open “Compost” in Garden' }));
+    expect(await screen.findByRole('dialog', { name: 'Opening Garden…' })).toBeTruthy();
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(api.openBook).not.toHaveBeenCalled();
+
+    await act(async () => unmountFlush.resolve(true));
+    await waitFor(() => expect(api.openBook).toHaveBeenCalledExactlyOnceWith(OTHER_BOOK.path));
+    expect(useStore.getState().editingNoteId).toBe('garden-note');
+  });
+
+  it('stays in this book when a pending note save fails', async () => {
+    vi.mocked(api.searchAcrossBooks).mockResolvedValue([crossBookHit()]);
+    const failingFlush = deferred<boolean>();
+    const saver = createSerializedSaver({
+      persistLatestContent: () => failingFlush.promise,
+      readEditRevision: () => 0,
+      markClean: vi.fn(),
+      reportUnexpectedError: vi.fn(),
+    });
+    void saver.save();
+    render(<SearchView />);
+    await searchOtherBooksFor('breaker');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open “Compost” in Garden' }));
+    await act(async () => failingFlush.resolve(false));
+
+    await waitFor(() => expect(useToastStore.getState().queuedToasts.map((toast) => toast.message))
+      .toEqual(['A note could not be saved, so Garden was not opened']));
+    expect(api.openBook).not.toHaveBeenCalled();
+    expect(useStore.getState().book?.path).toBe(CURRENT_BOOK.path);
+  });
+
+  it('keeps the first open\'s modal when a second open lands in the same tick', async () => {
+    let finishOpening!: (info: BookInfo) => void;
+    vi.mocked(api.openBook).mockReturnValue(new Promise<BookInfo>((resolve) => { finishOpening = resolve; }));
+    const { result } = renderHook(() => useOpenInOtherBook());
+
+    act(() => {
+      result.current.openInBook(crossBookHit());
+      result.current.openInBook(crossBookHit({ note_id: 'second-note' }));
+    });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+
+    expect(result.current.openingHit?.note_id).toBe('garden-note');
+    expect(api.openBook).toHaveBeenCalledTimes(1);
     await act(async () => finishOpening(OTHER_BOOK));
     expect(useStore.getState().editingNoteId).toBe('garden-note');
   });

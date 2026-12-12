@@ -1,11 +1,14 @@
 // "Open in that book" from an other-books search hit: switch to the hit's book, then open the note.
 // The switch is the launcher's own path (openBookAtPathWithNotices + setBook), which gives the new
-// book a clean per-book slate; the note opens in Read mode afterwards. Search has no unsaved draft
-// of its own, and the editor (the one place a draft lives) is not mounted while Search is shown.
+// book a clean per-book slate; the note opens in Read mode afterwards. The editor is not mounted
+// while Search is shown, but its unmount flush may still be saving (or queued behind a slow save):
+// that save must land before api.openBook swaps the backend, or it would fail against the new book.
+// This is the same save-before-switch guarantee Workspace.handleSwitchBook gives.
 
+import { awaitAllPendingNoteSaves } from '../editor/serializedSave';
 import { openBookAtPathWithNotices } from './openBookAtPath';
 import { useStore } from './store';
-import { showErrorToast } from './toastStore';
+import { showErrorToast, showToast } from './toastStore';
 
 export interface OtherBookNoteTarget {
   bookPath: string;
@@ -17,12 +20,17 @@ export interface OtherBookNoteTarget {
 let otherBookOpenInFlight = false;
 
 /** Resolves true once the book is open and the note is requested in the editor; false when another
- * open is already running or the book could not be opened (an error toast says why, and the
- * current book stays open). */
+ * open is already running, a pending note save failed, or the book could not be opened (an error
+ * toast says why, and the current book stays open). */
 export async function openNoteInOtherBook(target: OtherBookNoteTarget): Promise<boolean> {
   if (otherBookOpenInFlight) return false;
   otherBookOpenInFlight = true;
   try {
+    if (!(await awaitAllPendingNoteSaves())) {
+      // The failed save's editor already kept the typed text for recovery in this book.
+      showToast({ kind: 'error', message: `A note could not be saved, so ${target.bookName} was not opened` });
+      return false;
+    }
     const info = await openBookAtPathWithNotices(target.bookPath);
     const { setBook, openEditor } = useStore.getState();
     setBook(info);
