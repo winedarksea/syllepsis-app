@@ -12,12 +12,14 @@ const VIEWS_THAT_LEAVE_SIDEBAR_DATA_CURRENT: ReadonlySet<View> = new Set<View>([
   'book', 'search', 'graph', 'stats', 'style_cards', 'diagnostics', 'unsorted',
 ]);
 
-/** Refetch the sidebar's categories and Notebox count (one scan of every note file). */
+/** Refetch the sidebar's categories, their note counts and the Notebox count (one scan of
+ *  every note file). */
 export function refreshSidebarSummary(): void {
   api.sidebarSummary()
     .then((summary) => {
-      const { setCategories, setUnsortedCount } = useStore.getState();
+      const { setCategories, setCategoryNoteCounts, setUnsortedCount } = useStore.getState();
       setCategories(summary.categories);
+      setCategoryNoteCounts(summary.category_note_counts);
       setUnsortedCount(summary.unsorted_note_count);
     })
     .catch(console.error);

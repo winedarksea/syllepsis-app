@@ -2,6 +2,8 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Sidebar } from './Sidebar';
 import { useStore } from '../lib/store';
+import { installLocalStorageStub } from '../editor/editorTestFixtures';
+import { SIDEBAR_TOOLS_COLLAPSED_STORAGE_KEY } from '../lib/sidebarToolsPreference';
 
 vi.mock('@tauri-apps/api/event', () => ({
   listen: vi.fn(async () => vi.fn()),
@@ -29,12 +31,16 @@ describe('Sidebar desktop collapse controls', () => {
       diagnosticsIssueCount: 0,
       activeCategory: null,
       desktopSidebarCollapsed: false,
+      categoryNoteCounts: {},
     });
+    // vitest's jsdom localStorage is unusable; the Tools-collapsed preference reads and writes it.
+    installLocalStorageStub();
   });
 
   afterEach(() => {
     cleanup();
     vi.clearAllMocks();
+    vi.unstubAllGlobals();
   });
 
   it('fires the desktop collapse callback from the header control', () => {
@@ -128,5 +134,66 @@ describe('Sidebar desktop collapse controls', () => {
     fireEvent.click(screen.getByRole('button', { name: /New quote/ }));
     expect(onNewNote).toHaveBeenCalledWith('note', 'quote');
     vi.restoreAllMocks();
+  });
+
+  it('nests child categories under their parent in book order, with accessible note counts', () => {
+    const listing = (name: string, longName: string, parent: string | null, headingLevel = 1) => ({
+      name, long_name: longName, heading_level: headingLevel, parent, hidden_in_lists: false,
+    });
+    useStore.setState({
+      view: 'category',
+      activeCategory: 'shade',
+      categories: [
+        listing('zebra', 'Zebra', null),
+        listing('shade', 'Light and shade', 'house', 2),
+        listing('attic', 'Attic', 'house', 3),
+        listing('house', 'House', null),
+      ],
+      categoryNoteCounts: { house: 14, shade: 12, attic: 1, zebra: 0 },
+    });
+    render(
+      <Sidebar onNewNote={vi.fn()} onImportImage={vi.fn()} onNewDrawing={vi.fn()} onSwitchBook={vi.fn()} />,
+    );
+
+    const rows = Array.from(document.querySelectorAll<HTMLButtonElement>('.sidebar-category-item'));
+    expect(rows.map((row) => [row.dataset.depth, row.getAttribute('aria-label')])).toEqual([
+      ['0', 'House, 14 notes'],
+      ['1', 'Light and shade, 12 notes'],
+      ['1', 'Attic, 1 note'],
+      ['0', 'Zebra, 0 notes'],
+    ]);
+    const active = screen.getByRole('button', { name: 'Light and shade, 12 notes' });
+    expect(active.getAttribute('aria-current')).toBe('page');
+    expect(active.querySelector('.sidebar-category-count')?.textContent).toBe('12');
+    expect(screen.getByRole('button', { name: 'House, 14 notes' }).hasAttribute('aria-current')).toBe(false);
+  });
+
+  it('collapses the Tools group and remembers it across remounts', () => {
+    useStore.setState({ diagnosticsIssueCount: 3 });
+    const renderSidebar = () => render(
+      <Sidebar onNewNote={vi.fn()} onImportImage={vi.fn()} onNewDrawing={vi.fn()} onSwitchBook={vi.fn()} />,
+    );
+    const first = renderSidebar();
+    const toggle = screen.getByRole('button', { name: /Tools/ });
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    const toolsNav = document.getElementById(toggle.getAttribute('aria-controls')!);
+    expect(toolsNav?.hidden).toBe(false);
+
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByRole('button', { name: /Trash/ })).toBeNull();
+    expect(localStorage.getItem(SIDEBAR_TOOLS_COLLAPSED_STORAGE_KEY)).toBe('true');
+    first.unmount();
+
+    renderSidebar();
+    const remountedToggle = screen.getByRole('button', { name: /Tools/ });
+    expect(remountedToggle.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByRole('button', { name: /Trash/ })).toBeNull();
+    // The collapsed header still carries the diagnostics badge.
+    expect(remountedToggle.textContent).toContain('3');
+
+    fireEvent.click(remountedToggle);
+    expect(screen.getByRole('button', { name: /Trash/ })).toBeTruthy();
+    expect(localStorage.getItem(SIDEBAR_TOOLS_COLLAPSED_STORAGE_KEY)).toBe('false');
   });
 });

@@ -1,5 +1,23 @@
-import { describe, expect, it } from 'vitest';
-import { shouldRefreshSidebarOnViewChange } from './sidebarRefresh';
+import { describe, expect, it, vi } from 'vitest';
+import { refreshSidebarSummary, shouldRefreshSidebarOnViewChange } from './sidebarRefresh';
+import { api } from './api';
+import { useStore } from './store';
+
+vi.mock('./api', () => ({ api: { sidebarSummary: vi.fn() } }));
+
+describe('refreshSidebarSummary', () => {
+  it('stores categories, category note counts and the Notebox count from one summary call', async () => {
+    const garden = { name: 'garden', long_name: 'Garden', heading_level: 1, hidden_in_lists: false };
+    vi.mocked(api.sidebarSummary).mockResolvedValue({
+      categories: [garden], unsorted_note_count: 4, category_note_counts: { garden: 9 },
+    });
+    refreshSidebarSummary();
+    await vi.waitFor(() => expect(useStore.getState().categoryNoteCounts).toEqual({ garden: 9 }));
+    expect(useStore.getState().categories).toEqual([garden]);
+    expect(useStore.getState().unsortedCount).toBe(4);
+    expect(api.sidebarSummary).toHaveBeenCalledTimes(1);
+  });
+});
 
 describe('shouldRefreshSidebarOnViewChange', () => {
   it('fetches on the first render and when leaving the editor', () => {
