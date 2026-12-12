@@ -1,23 +1,33 @@
-// One note in a category page, on the shared list-row primitive (styles/list-row.css).
+// One note in a category page, on the shared list-row anatomy (styles/list-row.css): title line,
+// preview, then one meta line with the book status first and the date last.
 
 import { useId } from 'react';
 import { Icon } from '../components/Icon';
-import { formatListDate } from '../lib/formatDate';
-import { derivePreviewText, displayTitle, humanize } from '../lib/utils';
+import { listRowDateFor } from '../lib/listRowDate';
+import type { ListSortOrder } from '../lib/listSortOrder';
+import { derivePreviewText, humanize, noteListTitle } from '../lib/utils';
 import type { NoteDto } from '../types';
 
 interface CategoryNoteRowProps {
   note: NoteDto;
   onOpen: (noteId: string) => void;
+  /** The list's sort order; the row shows the date it sorts by. */
+  sortOrder: ListSortOrder;
 }
 
-export function CategoryNoteRow({ note, onOpen }: CategoryNoteRowProps) {
+const ROW_ICON_SIZE_PX = 14;
+
+function bookStatusLabel(note: Pick<NoteDto, 'sorted'>): string {
+  return note.sorted ? 'In book' : 'Not in book';
+}
+
+export function CategoryNoteRow({ note, onOpen, sortOrder }: CategoryNoteRowProps) {
   const rowId = useId();
-  const title = note.pin_locked ? displayTitle(note.title) : displayTitle(note.title, note.summary, note.body);
+  const title = noteListTitle(note);
   const preview = note.pin_locked
     ? 'Locked · enter PIN to view'
     : derivePreviewText(note.title, note.summary, note.body);
-  const updatedDate = formatListDate(note.metadata.dates.updated);
+  const rowDate = listRowDateFor(note, sortOrder);
 
   return (
     <li className="list-row cv-row">
@@ -28,20 +38,17 @@ export function CategoryNoteRow({ note, onOpen }: CategoryNoteRowProps) {
         aria-labelledby={`${rowId}-title`}
         aria-describedby={`${rowId}-meta${preview ? ` ${rowId}-preview` : ''}`}
       >
-        <span className="cv-row-heading">
+        <span className="list-row__heading">
           <span className="list-row__title" id={`${rowId}-title`}>{title}</span>
-          {note.pin_locked && <Icon name="lock" size={14} title="PIN-locked" />}
+          {note.pin_locked && <Icon name="lock" size={ROW_ICON_SIZE_PX} title="PIN-locked" />}
         </span>
         {preview && <span className="list-row__preview" id={`${rowId}-preview`}>{preview}</span>}
-        <span className="list-row__meta cv-row-meta" id={`${rowId}-meta`}>
-          <span className={note.sorted ? 'cv-status cv-status-done' : 'cv-status cv-status-pending'}>
-            <Icon name={note.sorted ? 'check_circle' : 'radio_button_unchecked'} size={14} />
-            {note.sorted ? 'Sorted' : 'Unsorted'}
+        <span className="list-row__meta-line" id={`${rowId}-meta`}>
+          <span className={note.sorted ? 'cv-status-in-book' : 'cv-status-not-in-book'}>
+            {bookStatusLabel(note)}
           </span>
           {note.type !== 'note' && <span>{humanize(note.type)}</span>}
-          {updatedDate && (
-            <time className="cv-row-date" dateTime={note.metadata.dates.updated}>Updated {updatedDate}</time>
-          )}
+          {rowDate && <time className="list-row__date" dateTime={rowDate.iso}>{rowDate.text}</time>}
         </span>
       </button>
     </li>

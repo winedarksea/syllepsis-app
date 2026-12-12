@@ -1,6 +1,7 @@
 // Shared sort order for note lists (Notebox, Category view): the field/direction model, the
 // comparator, and the labels the sort control shows. Persistence lives in listSortPreferenceStore.
 
+import { noteListTitle, UNTITLED_DISPLAY_TITLE } from './utils';
 import type { NoteDto, TimelineDateField } from '../types';
 
 export type ListSortField = TimelineDateField | 'title';
@@ -91,7 +92,8 @@ export function describeSortOrder(order: ListSortOrder): ListSortOrderDescriptio
   };
 }
 
-function noteDateString(note: NoteDto, field: TimelineDateField): string | undefined {
+/** The note's raw `field` date string (a task date's pinned `date`); undefined when absent. */
+export function noteDateString(note: NoteDto, field: TimelineDateField): string | undefined {
   const dates = note.metadata.dates;
   return field === 'created' || field === 'updated' ? dates[field] : dates[field]?.date;
 }
@@ -118,9 +120,10 @@ function compareWithMissingLast<T>(a: T | null, b: T | null, compare: (a: T, b: 
   return compare(a, b) * sign;
 }
 
-function trimmedTitleOrNull(note: NoteDto): string | null {
-  const title = note.title.trim();
-  return title === '' ? null : title;
+/** The title the row shows (see noteListTitle), so Title A–Z matches what the user reads; null when untitled. */
+function noteListTitleOrNull(note: NoteDto): string | null {
+  const shown = noteListTitle(note).trim();
+  return shown === '' || shown === UNTITLED_DISPLAY_TITLE ? null : shown;
 }
 
 /** Ties (equal keys or both missing) fall back to most recently updated, then id, so the order is stable across refreshes. */
@@ -134,7 +137,7 @@ export function compareNotesBy(order: ListSortOrder): (a: NoteDto, b: NoteDto) =
   const sign = order.direction === 'asc' ? 1 : -1;
   return (a, b) => {
     const primary = order.field === 'title'
-      ? compareWithMissingLast(trimmedTitleOrNull(a), trimmedTitleOrNull(b), titleCollator.compare, sign)
+      ? compareWithMissingLast(noteListTitleOrNull(a), noteListTitleOrNull(b), titleCollator.compare, sign)
       : compareWithMissingLast(noteSortTimestamp(a, order.field), noteSortTimestamp(b, order.field), (x, y) => x - y, sign);
     return primary !== 0 ? primary : compareByTieBreak(a, b);
   };

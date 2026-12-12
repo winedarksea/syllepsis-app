@@ -42,15 +42,6 @@
 }
 .cv-error { color: var(--color-error); }
 
-.cv-empty {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex: 1;
-  color: var(--color-text-tertiary);
-  padding: var(--sp-8);
-}
-
 /* Note rows build on styles/list-row.css; only category-specific layout lives here. */
 .cv-list {
   flex: 1;
@@ -63,36 +54,13 @@
   list-style: none;
 }
 
-.cv-row-heading {
-  display: flex;
-  align-items: baseline;
-  gap: var(--sp-1);
-  min-inline-size: 0;
-}
-
-.cv-row-heading .material-symbols-outlined {
-  flex-shrink: 0;
+/* The lock icon after a title takes the accent colour. */
+.cv-row .list-row__heading .material-symbols-outlined {
   color: var(--color-accent);
 }
 
-.cv-row-meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--sp-1) var(--sp-3);
-}
-
-.cv-row-date {
-  margin-inline-start: auto;
-}
-
-.cv-status {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-1);
-}
-.cv-status-done { color: var(--color-secondary); }      /* moss = healthy/sorted */
-.cv-status-pending { color: var(--color-tertiary); }    /* ember = needs attention */
+.cv-status-in-book { color: var(--color-secondary); }       /* moss = placed */
+.cv-status-not-in-book { color: var(--color-tertiary); }    /* ember = needs a place */
 
 /* Inline category editor */
 .cv-edit-panel {
