@@ -1,5 +1,5 @@
-/* Notebox rows build on styles/list-row.css (.list-row, __body, __title, __meta, __preview);
-   only Notebox-specific layout lives here. Horizontal padding follows --list-gutter. */
+/* Notebox rows build on styles/list-row.css (.list-row, __body, __heading, __meta-line,
+   __action-strip, .list-row-column); only Notebox-specific layout lives here. */
 
 .uq-root {
   display: flex;
@@ -9,8 +9,7 @@
   overflow: hidden;
 }
 
-.uq-state,
-.uq-empty {
+.uq-state {
   display: grid;
   place-content: center;
   flex: 1;
@@ -32,93 +31,22 @@
   list-style: none;
 }
 
-/* The suggestion line belongs to the row above it, so the row's own bottom padding moves there. */
-.uq-row:has(> .uq-card-suggestion) > .uq-card {
-  padding-block-end: 0;
-}
-
-.uq-row-heading {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--sp-1) var(--sp-3);
-}
-
-.uq-row-label {
-  display: flex;
-  flex: 1 1 12ch;
-  align-items: baseline;
-  gap: var(--sp-1);
-  min-inline-size: 0;
+.uq-row-star {
+  color: var(--color-star);
 }
 
 .uq-row-badges {
   display: inline-flex;
   flex-wrap: wrap;
-  flex-shrink: 0;
   gap: var(--sp-1);
   align-self: center;
 }
 
-.uq-row-date {
-  margin-inline-start: auto;
-}
-
-.uq-row-metadata {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.uq-row-status,
-.uq-row-locked {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-1) var(--sp-2);
-}
-
-.uq-row-status {
-  flex-wrap: wrap;
-}
-
-.uq-row-star {
-  color: var(--color-star);
-}
-
-.uq-row-status .material-symbols-outlined {
-  color: var(--color-accent);
-}
-
-.uq-row-status .hidden-by-category-badge {
-  color: var(--color-text-secondary);
-  white-space: normal;
-}
-
-.uq-card-suggestion {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 0 var(--sp-2);
-  padding: 0 var(--list-gutter) var(--sp-1);
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-sm);
-  overflow-wrap: anywhere;
-}
-
-.uq-card-suggestion > span:first-child {
-  flex: 1 1 12ch;
+/* The suggestion text takes the free space, so the strip's buttons line up at the row's end. */
+.uq-action-strip-label {
+  flex: 1 1 var(--list-row-title-min-inline-size);
   min-inline-size: 0;
 }
-
-.uq-card-suggestion-accept {
-  min-block-size: 48px;
-  min-inline-size: 48px;
-  color: var(--color-text);
-  font-size: inherit;
-  font-weight: 600;
-}
-.uq-card-suggestion-note { flex-basis: 100%; color: var(--color-text-secondary); }
-.uq-root > .uq-card-suggestion-note { flex: 0 0 auto; padding-inline: var(--list-gutter); }
 
 .uq-sentinel {
   height: 1px;
