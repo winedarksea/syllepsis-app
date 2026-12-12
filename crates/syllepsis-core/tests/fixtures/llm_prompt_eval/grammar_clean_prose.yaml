@@ -2,7 +2,7 @@ task: grammar
 title: Paris trip packing
 summary: What to bring for the spring trip.
 body: |
-  The trip to ||c1::Paris|city|| starts on Monday. Pack the rain jacket, since April there is often wet.
+  The trip to ||c1::Paris|city|| starts on Monday. Pack the rain jacket, since it is often wet in April.
 
   Check the forecast with `weather --city paris` the night before. The museum list is on [the city site](https://example.org/paris/museums).
 
