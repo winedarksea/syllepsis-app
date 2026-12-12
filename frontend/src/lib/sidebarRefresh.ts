@@ -16,9 +16,10 @@ const VIEWS_THAT_LEAVE_SIDEBAR_DATA_CURRENT: ReadonlySet<View> = new Set<View>([
 export function refreshSidebarSummary(): void {
   api.sidebarSummary()
     .then((summary) => {
-      const { setCategories, setUnsortedCount } = useStore.getState();
+      const { setCategories, setUnsortedCount, setSidebarSummaryLoaded } = useStore.getState();
       setCategories(summary.categories);
       setUnsortedCount(summary.unsorted_note_count);
+      setSidebarSummaryLoaded(true);
     })
     .catch(console.error);
 }

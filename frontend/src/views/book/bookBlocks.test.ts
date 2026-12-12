@@ -39,4 +39,11 @@ describe('groupRenderItemsIntoBlocks', () => {
     ]);
     expect(new Set(blocks.map((block) => block.key)).size).toBe(blocks.length);
   });
+
+  it('carries each heading\'s tree depth into its contents entry', () => {
+    const { tocEntries } = groupRenderItemsIntoBlocks([
+      heading('House', 'house', 2, 0), heading('Kitchen', 'house/kitchen', 3, 1), heading('Sink', 'house/kitchen/sink', 4, 2),
+    ]);
+    expect(tocEntries.map((entry) => entry.depth)).toEqual([0, 1, 2]);
+  });
 });
