@@ -1,0 +1,174 @@
+/* "Place in book" dialog. Rows reuse the app's list look loosely; the target list scrolls on its
+   own so the preview and buttons stay in view on a phone. */
+.place-in-book-dialog {
+  --placement-target-list-max-block-size: 16rem;
+  --placement-selected-row-marker-width: 3px;
+}
+
+.placement-form,
+.placement-removal,
+.placement-target-picker,
+.placement-field {
+  display: grid;
+  gap: var(--sp-2);
+}
+
+.placement-form {
+  gap: var(--sp-3);
+}
+
+.placement-field-label {
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  color: var(--color-text-secondary);
+}
+
+.placement-note-name {
+  margin: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.placement-hint {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  font-weight: 400;
+  color: var(--color-text-secondary);
+}
+
+.placement-error {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-error);
+}
+
+.placement-notice {
+  margin: 0;
+  padding: var(--sp-2) var(--sp-3);
+  font-size: var(--font-size-sm);
+  background: var(--color-accent-subtle);
+  border-radius: var(--radius-sm);
+}
+
+.placement-target-filter {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.placement-target-list {
+  max-block-size: var(--placement-target-list-max-block-size);
+  overflow-y: auto;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+.placement-target-group-heading {
+  position: sticky;
+  top: 0;
+  padding: var(--sp-1) var(--sp-3);
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  color: var(--color-text-secondary);
+  background: var(--color-surface-raised);
+}
+
+.placement-target-option {
+  display: grid;
+  gap: var(--sp-1);
+  padding: var(--sp-2) var(--sp-3);
+  cursor: pointer;
+}
+
+.placement-target-option:hover {
+  background: var(--color-hover);
+}
+
+.placement-target-option--selected,
+.placement-target-option--selected:hover {
+  background: var(--color-accent-subtle);
+  box-shadow: inset var(--placement-selected-row-marker-width) 0 0 var(--color-accent);
+}
+
+.placement-target-option__title {
+  overflow-wrap: anywhere;
+}
+
+.placement-target-option__path {
+  font-size: var(--font-size-xs);
+  color: var(--color-text-secondary);
+}
+
+.placement-checkbox {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.placement-preview {
+  padding: var(--sp-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+.placement-preview__status {
+  display: grid;
+  gap: var(--sp-2);
+}
+
+.placement-preview__chapter,
+.placement-preview__heading,
+.placement-preview__following {
+  margin: 0;
+  font-size: var(--font-size-sm);
+}
+
+.placement-preview__chapter,
+.placement-preview__heading {
+  color: var(--color-text-secondary);
+}
+
+.placement-preview__sequence,
+.placement-preview__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: var(--sp-1);
+}
+
+.placement-preview__list li,
+.placement-preview__neighbour {
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.placement-preview__this-note {
+  padding: var(--sp-1) var(--sp-2);
+  font-weight: 600;
+  border-radius: var(--radius-sm);
+  background: var(--color-accent-subtle);
+  overflow-wrap: anywhere;
+}
+
+.placement-removal__scopes {
+  display: grid;
+  gap: var(--sp-2);
+}
+
+.placement-removal__scope {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-2);
+}
+
+.placement-removal__scope > span {
+  display: grid;
+}
+
+.placement-removal__scope-label {
+  font-weight: 600;
+}
+
+.placement-mode-switch {
+  justify-self: start;
+}
