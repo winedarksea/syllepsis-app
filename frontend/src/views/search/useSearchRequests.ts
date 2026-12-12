@@ -36,9 +36,10 @@ export interface SearchRequests extends ShownSearchResults {
   error: DescribedError | null;
   /** Book-change marks taken before the request whose results are shown. */
   resultsFreshAsOf: BookChangeMarks;
-  /** Re-runs the current search without a loading state; resolves with the fresh results, or
-   * null when it failed or was superseded by a newer search. */
-  revalidateSilently: () => Promise<SearchResults | CrossBookNote[] | null>;
+  /** Re-runs the search for `expectedRequestKey` without a loading state; resolves with the
+   * fresh results, or null when the query/filters moved on, it failed, or a newer search
+   * superseded it. */
+  revalidateSilently: (expectedRequestKey: string) => Promise<SearchResults | CrossBookNote[] | null>;
 }
 
 const EMPTY_SHOWN_RESULTS: ShownSearchResults = { results: null, crossBookResults: null, resultsRequestKey: null };
@@ -60,10 +61,19 @@ export function useSearchRequests({ query, filters, restored, restoredFreshAsOf 
   // Cleared on the first change rather than on first use, so StrictMode's second effect run skips too.
   const restoredRequestKeyRef = useRef(restored?.resultsRequestKey ?? null);
 
+  // The pending text-only preview belongs to one request; a newer request cancels it.
+  const lexicalPreviewTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const cancelLexicalPreview = useCallback(() => {
+    if (lexicalPreviewTimerRef.current !== null) clearTimeout(lexicalPreviewTimerRef.current);
+    lexicalPreviewTimerRef.current = null;
+  }, []);
+  useEffect(() => cancelLexicalPreview, [cancelLexicalPreview]);
+
   const startRequest = useCallback(() => {
+    cancelLexicalPreview();
     const requestId = ++latestRequestIdRef.current;
     return { isLatestRequest: () => requestId === latestRequestIdRef.current, marksAtStart: currentBookChangeMarks() };
-  }, []);
+  }, [cancelLexicalPreview]);
 
   const runSearch = useCallback((searchQuery: string, searchFilters: SearchFilterState) => {
     // Starting a request also abandons any in-flight one, so its late response is ignored.
@@ -92,10 +102,12 @@ export function useSearchRequests({ query, filters, restored, restoredFreshAsOf 
     let fullResultsArrived = false;
     // A slow full search usually means the embedder is loading: show text matches meanwhile.
     const lexicalTimer = setTimeout(() => {
+      lexicalPreviewTimerRef.current = null;
       api.search(searchQuery, backendFilter, { lexicalOnly: true })
         .then((results) => { if (isLatestRequest() && !fullResultsArrived) showResults(results, null); })
         .catch(() => undefined); // The full search reports its own error.
     }, LEXICAL_PREVIEW_DELAY_MS);
+    lexicalPreviewTimerRef.current = lexicalTimer;
     api.search(searchQuery, backendFilter)
       .then((results) => {
         fullResultsArrived = true;
@@ -105,6 +117,7 @@ export function useSearchRequests({ query, filters, restored, restoredFreshAsOf 
       .finally(() => {
         fullResultsArrived = true;
         clearTimeout(lexicalTimer);
+        if (lexicalPreviewTimerRef.current === lexicalTimer) lexicalPreviewTimerRef.current = null;
         if (isLatestRequest()) setLoading(false);
       });
   }, [startRequest]);
@@ -117,11 +130,13 @@ export function useSearchRequests({ query, filters, restored, restoredFreshAsOf 
     return () => clearTimeout(debounceTimer);
   }, [requestKey, runSearch]);
 
-  const revalidateSilently = useCallback(async (): Promise<SearchResults | CrossBookNote[] | null> => {
+  const revalidateSilently = useCallback(async (expectedRequestKey: string): Promise<SearchResults | CrossBookNote[] | null> => {
     const { query: searchQuery, filters: searchFilters } = latestQueryAndFiltersRef.current;
-    if (!searchQuery.trim()) return null;
-    const { isLatestRequest, marksAtStart } = startRequest();
     const key = searchRequestKey(searchQuery, searchFilters);
+    // The user changed the search since this was scheduled: their own search answers it, and
+    // starting a request here would supersede it.
+    if (key !== expectedRequestKey || !searchQuery.trim()) return null;
+    const { isLatestRequest, marksAtStart } = startRequest();
     try {
       if (searchFilters.allBooks) {
         const crossBookResults = await api.searchAcrossBooks(searchQuery);
@@ -138,6 +153,9 @@ export function useSearchRequests({ query, filters, restored, restoredFreshAsOf 
     } catch (e) {
       if (isLatestRequest()) setError(describeError(e));
       return null;
+    } finally {
+      // Same key re-typed: this may have superseded a user search that set loading.
+      if (isLatestRequest()) setLoading(false);
     }
   }, [startRequest]);
 

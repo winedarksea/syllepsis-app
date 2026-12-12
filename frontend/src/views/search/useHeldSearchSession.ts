@@ -39,13 +39,15 @@ interface HeldSearchSessionOptions {
   readSnapshot: () => HeldSearchSession;
   ready: boolean;
   resultsFreshAsOf: BookChangeMarks;
-  revalidateSilently: () => Promise<SearchResults | CrossBookNote[] | null>;
+  /** The current searchRequestKey: a change cancels a revalidation that has not run yet. */
+  requestKey: string;
+  revalidateSilently: (expectedRequestKey: string) => Promise<SearchResults | CrossBookNote[] | null>;
   onRevalidated: (fresh: SearchResults | CrossBookNote[]) => void;
 }
 
 /** Returns the scroll element binding for the results container. */
 export function useHeldSearchSession({
-  heldAtMount, readSnapshot, ready, resultsFreshAsOf, revalidateSilently, onRevalidated,
+  heldAtMount, readSnapshot, ready, resultsFreshAsOf, requestKey, revalidateSilently, onRevalidated,
 }: HeldSearchSessionOptions): (element: HTMLElement | null) => void {
   const { attachScrollElement, recordShownStateFreshAsOf } = useHeldListView<HeldSearchSession>({
     view: 'search', key: SEARCH_HELD_KEY, snapshot: readSnapshot, ready,
@@ -62,24 +64,29 @@ export function useHeldSearchSession({
 
   // Results held mid-typing answer an older key; the request hook then runs a normal search, so
   // a revalidation would only duplicate it.
-  const heldResultsAnswerHeldQuery = heldAtMount !== null
-    && heldAtMount.state.shown.resultsRequestKey === searchRequestKey(heldAtMount.state.query, heldAtMount.state.filters);
-  const shouldRevalidateOnReturn = heldAtMount !== null && heldAtMount.changed && heldResultsAnswerHeldQuery;
+  const heldRequestKey = heldAtMount === null
+    ? null
+    : searchRequestKey(heldAtMount.state.query, heldAtMount.state.filters);
+  const heldResultsAnswerHeldQuery = heldRequestKey !== null && heldAtMount?.state.shown.resultsRequestKey === heldRequestKey;
+  // Once the user changes the query or filters, the held search is no longer worth revalidating.
+  const stillShowingHeldSearch = requestKey === heldRequestKey;
+  const shouldRevalidateOnReturn = heldAtMount !== null && heldAtMount.changed && heldResultsAnswerHeldQuery
+    && stillShowingHeldSearch;
 
   useEffect(() => {
-    if (!shouldRevalidateOnReturn) return undefined;
-    let unmounted = false;
+    if (!shouldRevalidateOnReturn || heldRequestKey === null) return undefined;
+    let cancelled = false;
     // Deferred like the Notebox: opening another hit quickly cancels it.
     const cancelRevalidation = runDeferredRevalidation(() => {
-      void revalidateSilentlyRef.current().then((fresh) => {
-        if (fresh && !unmounted) onRevalidatedRef.current(fresh);
+      void revalidateSilentlyRef.current(heldRequestKey).then((fresh) => {
+        if (fresh && !cancelled) onRevalidatedRef.current(fresh);
       });
     });
     return () => {
-      unmounted = true;
+      cancelled = true;
       cancelRevalidation();
     };
-  }, [shouldRevalidateOnReturn]);
+  }, [shouldRevalidateOnReturn, heldRequestKey]);
 
   return attachScrollElement;
 }

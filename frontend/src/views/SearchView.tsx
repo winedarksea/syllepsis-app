@@ -20,6 +20,7 @@ import { CrossBookHitList, SearchHitList } from './search/SearchResultsList';
 import { useSearchRequests } from './search/useSearchRequests';
 import { peekHeldSearchSession, useHeldSearchSession, type OpenedSearchHit } from './search/useHeldSearchSession';
 import { useSearchResultKeyboard } from './search/useSearchResultKeyboard';
+import { patchSavedNotesIntoSearchResults } from './search/patchSavedNotesIntoSearchHits';
 import './SearchView.css';
 
 /** Rows rendered at first, and added each time the end of the window is reached. */
@@ -48,8 +49,13 @@ export function SearchView() {
   const listRef = useRef<HTMLUListElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
 
+  // Notes saved in the editor show their new title at once; the snippet waits for revalidation.
+  const [restoredShown] = useState(() => (heldAtMount ? {
+    ...heldAtMount.state.shown,
+    results: patchSavedNotesIntoSearchResults(heldAtMount.state.shown.results, heldAtMount.savedNotes),
+  } : null));
   const requests = useSearchRequests({
-    query, filters, restored: held?.shown ?? null, restoredFreshAsOf: heldAtMount?.marks ?? null,
+    query, filters, restored: restoredShown, restoredFreshAsOf: heldAtMount?.marks ?? null,
   });
   const hits = useMemo(() => requests.results?.hits ?? [], [requests.results]);
   const crossBookNotes = requests.crossBookResults ?? [];
@@ -132,6 +138,7 @@ export function SearchView() {
     }),
     ready: requests.error === null,
     resultsFreshAsOf: requests.resultsFreshAsOf,
+    requestKey,
     revalidateSilently: requests.revalidateSilently,
     onRevalidated,
   });

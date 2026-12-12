@@ -6,6 +6,7 @@ import { dropHeldListView } from '../lib/heldListViewStore';
 import type { SearchHit, SearchResults } from '../types';
 import { searchHit } from '../test/searchHitFixture';
 import { SEARCH_RESULTS_WINDOW_SIZE, SearchView } from './SearchView';
+import { LEXICAL_PREVIEW_DELAY_MS, SEARCH_DEBOUNCE_MS } from './search/useSearchRequests';
 
 vi.mock('../lib/api', () => ({
   api: {
@@ -68,6 +69,24 @@ afterEach(() => {
 });
 
 describe('SearchView', () => {
+  it('drops a superseded search\'s pending text-only preview', () => {
+    vi.useFakeTimers();
+    try {
+      render(<SearchView />);
+      typeQuery('alpha');
+      act(() => { vi.advanceTimersByTime(SEARCH_DEBOUNCE_MS); });
+      expect(api.search).toHaveBeenCalledWith('alpha', expect.anything());
+      typeQuery('beta');
+      act(() => { vi.advanceTimersByTime(SEARCH_DEBOUNCE_MS); });
+      expect(api.search).toHaveBeenCalledWith('beta', expect.anything());
+      act(() => { vi.advanceTimersByTime(LEXICAL_PREVIEW_DELAY_MS * 2); });
+      expect(api.search).not.toHaveBeenCalledWith('alpha', expect.anything(), { lexicalOnly: true });
+      expect(api.search).toHaveBeenCalledWith('beta', expect.anything(), { lexicalOnly: true });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('keeps the newest results when an older search response arrives last', async () => {
     render(<SearchView />);
 

@@ -6,11 +6,12 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../lib/api';
 import { useStore } from '../lib/store';
-import { dropHeldListView } from '../lib/heldListViewStore';
+import { dropHeldListView, recordNoteSavedWhileListHeld } from '../lib/heldListViewStore';
+import { unlockedNote } from '../editor/editorTestFixtures';
 import { recordInvokedCommand } from '../lib/ipcWriteRevision';
 import { DEFERRED_REVALIDATION_DELAY_MS } from '../lib/bookChangeMarks';
 import { searchHit } from '../test/searchHitFixture';
-import type { BookInfo, SearchHit } from '../types';
+import type { BookInfo, SearchHit, SearchResults } from '../types';
 import { OPENED_HIT_NO_LONGER_MATCHES_MESSAGE, SearchView } from './SearchView';
 
 vi.mock('../lib/api', () => ({
@@ -130,5 +131,40 @@ describe('SearchView held across an editor visit', () => {
     render(<SearchView />);
     expect(screen.getByPlaceholderText<HTMLInputElement>(SEARCH_PLACEHOLDER).value).toBe('');
     expect(screen.queryByText('Beta insulation')).toBeNull();
+  });
+
+  it('shows a note saved in the editor with its new title at once', async () => {
+    await searchThenOpenHit('Beta insulation');
+    recordNoteSavedWhileListHeld(unlockedNote({ id: 'note-b', title: 'Beta renamed', body: 'body' }));
+
+    render(<SearchView />);
+    expect(rowFor('Beta renamed')).toBeTruthy();
+    expect(screen.queryByText('Beta insulation')).toBeNull();
+  });
+
+  it('cancels the pending revalidation when the user searches again, never leaving "Searching…" stuck', async () => {
+    await searchThenOpenHit('Beta insulation');
+    recordInvokedCommand('update_note');
+    const searchesBeforeReturn = vi.mocked(api.search).mock.calls.length;
+    let resolveUserSearch: (results: SearchResults) => void = () => {};
+    vi.mocked(api.search).mockImplementation((query, _filter, options) => {
+      if (query !== 'roof') return Promise.resolve({ hits: HITS, facets: [] });
+      // The text-only preview never answers, so only the full search can end the loading state.
+      if (options?.lexicalOnly) return new Promise(() => {});
+      return new Promise((resolve) => { resolveUserSearch = resolve; });
+    });
+
+    render(<SearchView />);
+    fireEvent.change(screen.getByPlaceholderText(SEARCH_PLACEHOLDER), { target: { value: 'roof' } });
+    // The user's search is still in flight when the revalidation would have run.
+    await waitPastDeferredRevalidation();
+    expect(screen.getByText('Searching…')).toBeTruthy();
+    // Only the user's search (and its text-only preview): no revalidation of "insulation".
+    expect(vi.mocked(api.search).mock.calls.slice(searchesBeforeReturn).map(([query]) => query).every((query) => query === 'roof'))
+      .toBe(true);
+
+    await act(async () => { resolveUserSearch({ hits: [searchHit('note-r', 'Roof notes')], facets: [] }); });
+    expect(await screen.findByText('Roof notes')).toBeTruthy();
+    expect(screen.queryByText('Searching…')).toBeNull();
   });
 });
