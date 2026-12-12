@@ -27,15 +27,15 @@ impl SearchStageTimings {
     pub fn log(&self, visibility: NoteVisibility) {
         tracing::debug!(
             ?visibility,
-            corpus_refresh_ms = millis(self.corpus_refresh),
-            category_privacy_scan_ms = millis(self.category_privacy_scan),
-            index_sync_ms = millis(self.index_sync),
-            lexical_build_ms = millis(self.lexical_build),
-            exact_lane_ms = millis(self.exact_lane),
-            fts_lane_ms = millis(self.fts_lane),
-            vector_lane_ms = millis(self.vector_lane),
-            facet_counts_ms = millis(self.facet_counts),
-            hit_shaping_ms = millis(self.hit_shaping),
+            corpus_refresh_ms = fractional_millis(self.corpus_refresh),
+            category_privacy_scan_ms = fractional_millis(self.category_privacy_scan),
+            index_sync_ms = fractional_millis(self.index_sync),
+            lexical_build_ms = fractional_millis(self.lexical_build),
+            exact_lane_ms = fractional_millis(self.exact_lane),
+            fts_lane_ms = fractional_millis(self.fts_lane),
+            vector_lane_ms = fractional_millis(self.vector_lane),
+            facet_counts_ms = fractional_millis(self.facet_counts),
+            hit_shaping_ms = fractional_millis(self.hit_shaping),
             "search: stage timings"
         );
     }
@@ -50,6 +50,6 @@ pub fn time_stage<T>(slot: &mut Duration, stage: impl FnOnce() -> T) -> T {
 }
 
 /// Fractional milliseconds: most warm stages take well under one.
-fn millis(duration: Duration) -> f64 {
+pub fn fractional_millis(duration: Duration) -> f64 {
     duration.as_secs_f64() * 1_000.0
 }

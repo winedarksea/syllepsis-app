@@ -240,7 +240,12 @@ impl SearchEngine {
     fn facet_counts(&self, indices: impl Iterator<Item = usize>) -> Vec<FacetCount> {
         let mut counts: BTreeMap<String, usize> = BTreeMap::new();
         for idx in indices {
-            for cat in &self.notes()[idx].categories {
+            let categories = &self.notes()[idx].categories;
+            for (position, cat) in categories.iter().enumerate() {
+                // A hand-edited or synced file can list a category twice: still one hit for it.
+                if categories[..position].contains(cat) {
+                    continue;
+                }
                 match counts.get_mut(cat.as_str()) {
                     Some(count) => *count += 1,
                     None => {

@@ -7,6 +7,7 @@ use tauri::State;
 use syllepsis_core::app::search as app;
 use syllepsis_core::graph_analysis::{GraphAnalysisRequest, GraphAnalysisResult};
 use syllepsis_core::model::Note;
+use syllepsis_core::search::search_stage_timings::fractional_millis;
 use syllepsis_core::search::{
     CategoryPrivacyFlags, EmbeddingDiagnostics, OverlapCandidate, RelatedNote, SearchFilter,
     SearchResults,
@@ -56,7 +57,7 @@ pub async fn search(
         });
         tracing::debug!(
             embedded = query_embedding.is_some(),
-            wait_ms = embedding_wait_started.elapsed().as_secs_f64() * 1_000.0,
+            wait_ms = fractional_millis(embedding_wait_started.elapsed()),
             "search: query embedding wait"
         );
         with_book!(state, book, {

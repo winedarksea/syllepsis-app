@@ -19,6 +19,9 @@ use crate::search::search_stage_timings::{time_stage, SearchStageTimings};
 use crate::search::SearchEngine;
 
 pub(crate) const SQLITE_SEARCH_DB: &str = "search.sqlite";
+/// How long a write waits for another connection's write (the search cache's held connection vs
+/// a purge's own) before failing: a purge that fails leaves note text on disk until next search.
+const SQLITE_BUSY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 pub struct SqliteSearchIndex {
     conn: Connection,
 }
@@ -27,6 +30,7 @@ impl SqliteSearchIndex {
     pub fn open(derived_dir: &Path) -> CoreResult<SqliteSearchIndex> {
         std::fs::create_dir_all(derived_dir)?;
         let conn = Connection::open(derived_dir.join(SQLITE_SEARCH_DB))?;
+        conn.busy_timeout(SQLITE_BUSY_TIMEOUT)?;
         let index = SqliteSearchIndex { conn };
         index.enable_secure_delete()?;
         index.ensure_schema()?;

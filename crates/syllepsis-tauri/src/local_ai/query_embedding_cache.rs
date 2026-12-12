@@ -12,7 +12,12 @@ pub(super) struct QueryEmbeddingCache {
     /// queries into another vector space, so its arrival empties the cache.
     embedder_cache_key: String,
     /// Most recently used first.
-    entries: VecDeque<(String, Embedding)>,
+    entries: VecDeque<CachedQueryEmbedding>,
+}
+
+struct CachedQueryEmbedding {
+    query: String,
+    embedding: Embedding,
 }
 
 impl QueryEmbeddingCache {
@@ -28,12 +33,9 @@ impl QueryEmbeddingCache {
         if self.embedder_cache_key != embedder_cache_key {
             return None;
         }
-        let position = self
-            .entries
-            .iter()
-            .position(|(cached_query, _)| cached_query == query)?;
+        let position = self.entries.iter().position(|entry| entry.query == query)?;
         let entry = self.entries.remove(position)?;
-        let embedding = entry.1.clone();
+        let embedding = entry.embedding.clone();
         self.entries.push_front(entry);
         Some(embedding)
     }
@@ -46,9 +48,9 @@ impl QueryEmbeddingCache {
             self.clear();
             self.embedder_cache_key = embedder_cache_key.to_string();
         }
+        self.entries.retain(|entry| entry.query != query);
         self.entries
-            .retain(|(cached_query, _)| *cached_query != query);
-        self.entries.push_front((query, embedding));
+            .push_front(CachedQueryEmbedding { query, embedding });
         self.entries.truncate(self.capacity);
     }
 

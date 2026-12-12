@@ -150,3 +150,26 @@ fn a_summary_centroid_keeps_a_body_edited_note_in_related() {
     let engine = SearchEngine::build_from_vectors(vec![target.clone(), edited], vectors, &config);
     assert_eq!(engine.related(target.id.as_str())[0].title, "Edited");
 }
+
+#[test]
+fn a_category_listed_twice_on_one_note_counts_that_note_once() {
+    let mut note = note_with_body("Compost", "compost soil");
+    note.categories = vec!["garden".into(), "garden".into(), "soil".into()];
+    let vectors = vec![fresh_vectors(&note, unit_vector(4, 0))];
+    let engine =
+        SearchEngine::build_from_vectors(vec![note], vectors, &crate::config::Config::default());
+    let facets = engine.facet_counts_for_indices([0].into_iter());
+    assert_eq!(
+        facets,
+        vec![
+            FacetCount {
+                category: "garden".into(),
+                count: 1
+            },
+            FacetCount {
+                category: "soil".into(),
+                count: 1
+            },
+        ]
+    );
+}

@@ -7,6 +7,7 @@ use super::search_test_fixture::{fixture_query_embedding, search_fixture_book};
 use super::search_with_query_embedding;
 use crate::app::search_cache::{CacheScope, SearchCorpusCache};
 use crate::model::NoteVisibility;
+use crate::search::search_stage_timings::fractional_millis;
 use crate::search::SearchFilter;
 use crate::storage::{Book, NoteStore};
 
@@ -25,7 +26,7 @@ fn timed_search(book: &Book, cache: &SearchCorpusCache, filter: &SearchFilter) -
 fn report(label: &str, elapsed: Duration) {
     println!(
         "search benchmark | {label:<32} | {:>9.2} ms",
-        elapsed.as_secs_f64() * 1_000.0
+        fractional_millis(elapsed)
     );
 }
 

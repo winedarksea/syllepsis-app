@@ -16,7 +16,7 @@ use crate::commands::book::{folder_name_for_book, track_book_path, BookInfo};
 use crate::commands::export::write_export;
 use crate::commands::picked_file_localizer::{localize_picked_file, PickedFileConsumer};
 use crate::commands::text_import::PickedFileAllowlist;
-use crate::state::{models_root_from_app_data, AppState};
+use crate::state::{models_root_from_app_data, AppState, CacheScope};
 
 /// The export command's result: the manifest for the confirmation toast, plus how many PIN-locked
 /// notes were skipped from the selection (`spec.locked_note_handling == Skip`, the default).
@@ -156,6 +156,8 @@ pub fn import_pack_as_book(
     track_book_path(&app, &book_path)?;
     state.replace_open_book(Some(book));
     state.pin_session.lock().unwrap().lock();
+    // As every other book open: nothing read from the previous book may linger in caches.
+    state.invalidate_derived_caches(CacheScope::All);
     state.invalidate_llm_service();
     if let Some(book) = lock_book(&state.book).as_ref() {
         let _ = state.local_ai.enqueue_all_stale(book, false);
