@@ -1,6 +1,7 @@
 // "After note" target picker: suggestions first, then a filter box over the book's placeable
 // notes grouped by chapter. ARIA combobox + listbox: focus stays in the filter, arrow keys move
 // the active row and choose it (selection follows focus; the preview request is debounced).
+// Home/End are left to the text field's caret.
 
 import { useEffect, useId, useMemo, useState, type KeyboardEvent, type RefObject } from 'react';
 import type { PlacementAnchor, PlacementTargetNote } from '../types/placement';
@@ -29,8 +30,6 @@ function nextOptionIndex(key: string, currentIndex: number, optionCount: number)
   switch (key) {
     case 'ArrowDown': return currentIndex < 0 ? 0 : Math.min(currentIndex + 1, optionCount - 1);
     case 'ArrowUp': return currentIndex < 0 ? optionCount - 1 : Math.max(currentIndex - 1, 0);
-    case 'Home': return 0;
-    case 'End': return optionCount - 1;
     default: return null;
   }
 }
@@ -72,7 +71,7 @@ export function PlacementTargetPicker({
 
   const handleFilterKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key === 'Enter') {
-      // Never submit or commit from the filter: Enter only confirms the highlighted row.
+      // The highlighted row is already chosen; Enter is swallowed so it never submits or commits.
       event.preventDefault();
       return;
     }

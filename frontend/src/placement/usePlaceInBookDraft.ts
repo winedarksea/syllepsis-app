@@ -24,14 +24,17 @@ export interface PlaceInBookDraftControls {
   setAddSuggestedCategory: (add: boolean) => void;
 }
 
-function initialDraft(suggestion: PlacementSuggestions | undefined, availableCategoryNames: readonly string[]): PlaceInBookDraft {
-  const suggestedCategory = suggestion?.category?.name ?? null;
+/** Stored draft: `chosenCategory` undefined = the writer has not picked a heading yet, so the
+ * suggested one applies as soon as the category list (which may load after the dialog) has it. */
+type StoredDraft = Omit<PlaceInBookDraft, 'category'> & { chosenCategory: string | null | undefined };
+
+function initialStoredDraft(suggestion: PlacementSuggestions | undefined): StoredDraft {
   return {
     kind: 'after_note',
     afterNoteId: suggestion?.anchors[0]?.note_id ?? null,
     join: DEFAULT_PLACEMENT_JOIN,
-    category: suggestedCategory && availableCategoryNames.includes(suggestedCategory) ? suggestedCategory : null,
-    addSuggestedCategory: suggestedCategory !== null,
+    chosenCategory: undefined,
+    addSuggestedCategory: Boolean(suggestion?.category),
   };
 }
 
@@ -39,15 +42,21 @@ export function usePlaceInBookDraft(
   suggestion: PlacementSuggestions | undefined,
   availableCategoryNames: readonly string[],
 ): PlaceInBookDraftControls {
-  const [draft, setDraft] = useState(() => initialDraft(suggestion, availableCategoryNames));
-  return useMemo(() => ({
-    draft,
-    setKind: (kind) => setDraft((current) => ({ ...current, kind })),
-    chooseAfterNote: (afterNoteId) => setDraft((current) => ({ ...current, afterNoteId })),
-    setJoin: (join) => setDraft((current) => ({ ...current, join })),
-    chooseCategory: (category) => setDraft((current) => ({ ...current, category })),
-    setAddSuggestedCategory: (addSuggestedCategory) => setDraft((current) => ({ ...current, addSuggestedCategory })),
-  }), [draft]);
+  const [storedDraft, setStoredDraft] = useState(() => initialStoredDraft(suggestion));
+  const suggestedCategory = suggestion?.category?.name ?? null;
+  const suggestedCategoryAvailable = suggestedCategory !== null && availableCategoryNames.includes(suggestedCategory);
+  return useMemo(() => {
+    const { chosenCategory, ...rest } = storedDraft;
+    const category = chosenCategory !== undefined ? chosenCategory : suggestedCategoryAvailable ? suggestedCategory : null;
+    return {
+      draft: { ...rest, category },
+      setKind: (kind) => setStoredDraft((current) => ({ ...current, kind })),
+      chooseAfterNote: (afterNoteId) => setStoredDraft((current) => ({ ...current, afterNoteId })),
+      setJoin: (join) => setStoredDraft((current) => ({ ...current, join })),
+      chooseCategory: (category) => setStoredDraft((current) => ({ ...current, chosenCategory: category })),
+      setAddSuggestedCategory: (addSuggestedCategory) => setStoredDraft((current) => ({ ...current, addSuggestedCategory })),
+    };
+  }, [storedDraft, suggestedCategory, suggestedCategoryAvailable]);
 }
 
 /** The target the draft describes, or null while it is incomplete (no note / heading chosen). */

@@ -2,6 +2,7 @@
    own so the preview and buttons stay in view on a phone. */
 .place-in-book-dialog {
   --placement-target-list-max-block-size: 16rem;
+  --placement-selected-row-marker-width: 3px;
 }
 
 .placement-form,
@@ -85,7 +86,7 @@
 .placement-target-option--selected,
 .placement-target-option--selected:hover {
   background: var(--color-accent-subtle);
-  box-shadow: inset 3px 0 0 var(--color-accent);
+  box-shadow: inset var(--placement-selected-row-marker-width) 0 0 var(--color-accent);
 }
 
 .placement-target-option__title {

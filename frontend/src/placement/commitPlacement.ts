@@ -3,10 +3,15 @@
 // an autosave that still carries the old `prior` from landing after the placement and undoing it.
 
 import { api } from '../lib/api';
+import { describeError } from '../lib/describeError';
+import { showToast } from '../lib/toastStore';
+import type { NoteDto } from '../types';
 import { expectOwnNoteUpdate } from '../lib/ownNoteUpdates';
 import { placementApi } from '../lib/placementApi';
 import type { NoteRemoval, PlaceNoteResult, PlacementTarget, RemovalScope } from '../types/placement';
 import type { PlacementEditorSession } from './placeInBookTypes';
+
+export const REMOVED_BUT_NOT_RELOADED_MESSAGE = 'Removed from book; reopen the note to see it.';
 
 export const DRAFT_NOT_SAVED_MESSAGE =
   'Your unsaved changes could not be saved, so nothing was changed in the book. Try again once the note saves.';
@@ -80,7 +85,18 @@ export async function commitNoteRemoval({ noteId, scope, editorSession }: Remova
     }
     // The removal reply carries ids only; read the saved note back (still inside the hold) so
     // the editor adopts its cleared `prior` before any autosave can run.
-    editorSession.applyPlacedNote(await api.getNote(noteId));
+    let savedNote: NoteDto;
+    try {
+      savedNote = await api.getNote(noteId);
+    } catch (error) {
+      // The removal is done and must not be offered again: report it as done, and let the
+      // `note-updated` event (no longer marked as our own) reload the editor.
+      withdrawExpectation();
+      const described = describeError(error);
+      showToast({ kind: 'info', message: REMOVED_BUT_NOT_RELOADED_MESSAGE, detail: described.detail ?? described.summary });
+      return removal;
+    }
+    editorSession.applyPlacedNote(savedNote);
     return removal;
   });
 }

@@ -1,7 +1,7 @@
 // "Remove from book…": the two scopes and a preview of which notes leave the book and where the
 // notes that stay re-attach. Presentational; the dialog owns the scope, preview and commit.
 
-import { useId } from 'react';
+import { useId, type RefObject } from 'react';
 import type { NoteRemovalPreview, RemovalScope } from '../types/placement';
 import {
   REMOVAL_REASSURANCE, REMOVAL_SCOPE_DESCRIPTIONS, REMOVAL_SCOPE_LABELS, chapterPathLabel,
@@ -15,10 +15,12 @@ interface RemoveFromBookPanelProps {
   scope: RemovalScope;
   onScopeChange: (scope: RemovalScope) => void;
   previewState: PreviewRequestState<NoteRemovalPreview>;
+  /** Attached to the checked scope radio, for focus on entering this mode. */
+  firstControlRef?: RefObject<HTMLInputElement | null>;
   disabled?: boolean;
 }
 
-export function RemoveFromBookPanel({ scope, onScopeChange, previewState, disabled }: RemoveFromBookPanelProps) {
+export function RemoveFromBookPanel({ scope, onScopeChange, previewState, firstControlRef, disabled }: RemoveFromBookPanelProps) {
   const legendId = useId();
   return (
     <div className="placement-removal">
@@ -28,6 +30,7 @@ export function RemoveFromBookPanel({ scope, onScopeChange, previewState, disabl
           <label key={candidate} className="placement-removal__scope">
             <input
               type="radio"
+              ref={scope === candidate ? firstControlRef : undefined}
               name={`${legendId}-scope`}
               value={candidate}
               checked={scope === candidate}

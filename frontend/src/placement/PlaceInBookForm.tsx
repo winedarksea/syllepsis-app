@@ -24,12 +24,13 @@ interface PlaceInBookFormProps {
   previewState: PreviewRequestState<PlacementPreview>;
   noteTitle: string;
   filterInputRef: RefObject<HTMLInputElement | null>;
+  kindSelectRef: RefObject<HTMLSelectElement | null>;
   disabled: boolean;
 }
 
 export function PlaceInBookForm({
   draftControls, anchors, targets, headingCategories, offeredCategoryHeading, previewState, noteTitle,
-  filterInputRef, disabled,
+  filterInputRef, kindSelectRef, disabled,
 }: PlaceInBookFormProps) {
   const fieldId = useId();
   const { draft } = draftControls;
@@ -39,6 +40,7 @@ export function PlaceInBookForm({
         <label className="placement-field-label" htmlFor={`${fieldId}-kind`}>Place</label>
         <select
           id={`${fieldId}-kind`}
+          ref={kindSelectRef}
           value={draft.kind}
           onChange={(event) => draftControls.setKind(event.target.value as PlacementKind)}
           disabled={disabled}

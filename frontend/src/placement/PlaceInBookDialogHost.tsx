@@ -13,7 +13,10 @@ export function PlaceInBookDialogHost() {
   const settle = useCallback((outcome: PlaceInBookOutcome) => {
     if (requestId !== undefined) usePlaceInBookDialogStore.getState().settleRequest(requestId, outcome);
   }, [requestId]);
+  const setCommitting = useCallback((committing: boolean) => {
+    if (requestId !== undefined) usePlaceInBookDialogStore.getState().setRequestCommitting(requestId, committing);
+  }, [requestId]);
   if (!activeRequest) return null;
   // Keyed per request: each request starts from its own suggestion and a fresh draft.
-  return <PlaceInBookDialog key={activeRequest.requestId} request={activeRequest} onSettle={settle} />;
+  return <PlaceInBookDialog key={activeRequest.requestId} request={activeRequest} onSettle={settle} onCommittingChange={setCommitting} />;
 }
