@@ -45,6 +45,11 @@ mod import_duplicates;
 
 use notebox_badges::NoteboxBadgeIndex;
 
+use search_index::CachedSearchIndex;
+
+#[path = "search_cache_index.rs"]
+mod search_index;
+
 #[path = "search_cache_notebox_badges.rs"]
 mod notebox_badges;
 
@@ -132,17 +137,32 @@ struct SearchCorpusCacheState {
 #[derive(Default)]
 pub struct SearchCorpusCache {
     state: Mutex<SearchCorpusCacheState>,
+    /// Its own lock, taken after (never inside) `state`, so SQLite work never blocks a related
+    /// notes call that only needs the engine.
+    search_index: Mutex<Option<CachedSearchIndex>>,
 }
 
 impl SearchCorpusCache {
     /// The `Active`-visibility engine for `book`, refreshed for whatever changed since last call.
     pub fn engine(&self, book: &Book) -> CoreResult<Arc<CachedSearchEngine>> {
+        Ok(self.engine_and_category_privacy(book)?.0)
+    }
+
+    /// [`engine`](Self::engine) plus the category privacy flags this call just read for it, so a
+    /// search can filter facets without scanning the category files a second time.
+    pub fn engine_and_category_privacy(
+        &self,
+        book: &Book,
+    ) -> CoreResult<(Arc<CachedSearchEngine>, CategoryPrivacyFlags)> {
         let state = self.refreshed_state(book)?;
         let cached = state
             .cached
             .as_ref()
             .expect("refreshed state holds a corpus");
-        Ok(Arc::clone(&cached.snapshot))
+        Ok((
+            Arc::clone(&cached.snapshot),
+            cached.category_privacy.clone(),
+        ))
     }
 
     /// The locked state with `cached` refreshed for whatever changed since the last call.
@@ -216,13 +236,16 @@ impl SearchCorpusCache {
         }
     }
 
-    /// Also drops the cached corpus now rather than at the next call, so a closed book's or a
-    /// relocked session's plaintext does not linger in memory.
+    /// Also drops the cached corpus and index connection now rather than at the next call, so a
+    /// closed book's or a relocked session's plaintext does not linger in memory.
     pub fn invalidate_all(&self) {
-        let mut state = self.lock_state();
-        state.cached = None;
-        state.pending_rebuild_all = true;
-        state.pending_note_ulids.clear();
+        {
+            let mut state = self.lock_state();
+            state.cached = None;
+            state.pending_rebuild_all = true;
+            state.pending_note_ulids.clear();
+        }
+        self.drop_search_index();
     }
 
     /// While external changes go unwatched (the shell's file watcher failed to start or stopped),

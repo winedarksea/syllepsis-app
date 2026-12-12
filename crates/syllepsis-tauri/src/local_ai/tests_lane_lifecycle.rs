@@ -159,3 +159,40 @@ fn idle_unload_does_not_hold_the_worker_state_lock() {
         "status() blocked while the generation lane was unloading its model"
     );
 }
+
+/// Reports each request to forget cached query embeddings.
+struct QueryCacheClearRecordingRunner {
+    cleared: Sender<()>,
+}
+
+impl EmbeddingLaneRunner for QueryCacheClearRecordingRunner {
+    fn embed_query(&mut self, _job: &QueryJob) -> Result<Embedding, String> {
+        Ok(Embedding(vec![1.0]))
+    }
+    fn embed_note(&mut self, _job: &NoteJob) -> Result<NoteEmbedOutcome, String> {
+        Ok(NoteEmbedOutcome::Embedded)
+    }
+    fn has_loaded_model(&self) -> bool {
+        false
+    }
+    fn unload_model(&mut self) {}
+    fn clear_query_embedding_cache(&mut self) {
+        let _ = self.cleared.send(());
+    }
+}
+
+#[test]
+fn clearing_query_embeddings_reaches_an_idle_embedding_lane() {
+    let (cleared_tx, cleared_rx) = mpsc::channel();
+    let worker = LocalAiWorker::with_runners(
+        || NeverUsedLlmRunner,
+        move || QueryCacheClearRecordingRunner {
+            cleared: cleared_tx,
+        },
+        LocalAiWorkerTimings::default(),
+    );
+    worker.clear_query_embedding_cache();
+    cleared_rx
+        .recv_timeout(TEST_TIMEOUT)
+        .expect("the embedding lane never cleared its query embeddings");
+}

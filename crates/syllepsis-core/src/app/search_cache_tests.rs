@@ -255,3 +255,31 @@ fn cached_corpus_carries_passage_vectors_until_the_body_changes() {
     let index = corpus.index_of(note.id.as_str()).unwrap();
     assert!(corpus.passages_of(index).is_none());
 }
+
+#[test]
+fn search_keeps_one_index_connection_until_invalidate_all() {
+    let (_dir, book) = book();
+    add(&book, "Compost", "compost soil", &[]);
+    let cache = SearchCorpusCache::default();
+    crate::app::search::search(&book, &cache, "compost", &SearchFilter::default()).unwrap();
+    assert!(cache.search_index.lock().unwrap().is_some());
+
+    cache.invalidate_all();
+    assert!(cache.search_index.lock().unwrap().is_none());
+}
+
+#[test]
+fn a_deleted_index_file_is_reopened_rather_than_written_through_the_old_connection() {
+    let (_dir, book) = book();
+    add(&book, "Compost", "compost soil", &[]);
+    let cache = SearchCorpusCache::default();
+    crate::app::search::search(&book, &cache, "compost", &SearchFilter::default()).unwrap();
+    std::fs::remove_dir_all(layout::derived_dir(&book.root)).unwrap();
+
+    let results =
+        crate::app::search::search(&book, &cache, "compost", &SearchFilter::default()).unwrap();
+    assert_eq!(results.hits.len(), 1);
+    assert!(layout::derived_dir(&book.root)
+        .join(crate::search::sqlite_index::SQLITE_SEARCH_DB)
+        .exists());
+}

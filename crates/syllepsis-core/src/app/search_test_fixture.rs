@@ -127,7 +127,7 @@ fn fixture_note(book: &Book, index: usize, previous: Option<&Note>) -> Note {
         ),
         _ => {
             let title = words.take(2).join(" ");
-            let summary = if index % 4 == 0 {
+            let summary = if index.is_multiple_of(4) {
                 words.take(6).join(" ")
             } else {
                 String::new()
@@ -161,7 +161,7 @@ fn fixture_note(book: &Book, index: usize, previous: Option<&Note>) -> Note {
     let written_at = fixture_time(index);
     note.metadata.dates.created = written_at;
     note.metadata.dates.updated = written_at;
-    note.metadata.classification.starred = index % 7 == 0;
+    note.metadata.classification.starred = index.is_multiple_of(7);
     note.metadata.lifecycle.archived = index % 11 == 3;
     if index % 19 == 7 {
         note.metadata.lifecycle.marked_for_deletion_at = Some(written_at);
@@ -175,7 +175,7 @@ fn fixture_categories(index: usize) -> Vec<String> {
     }
     let primary = FIXTURE_CATEGORIES[index % FIXTURE_CATEGORIES.len()];
     let mut categories = vec![primary.to_string()];
-    if index % 6 == 0 {
+    if index.is_multiple_of(6) {
         let secondary = FIXTURE_CATEGORIES[(index / 6) % FIXTURE_CATEGORIES.len()];
         if secondary != primary {
             categories.push(secondary.to_string());

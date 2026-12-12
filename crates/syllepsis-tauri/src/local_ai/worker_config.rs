@@ -18,6 +18,9 @@ pub struct LocalAiWorkerTimings {
     pub recent_failure_capacity: usize,
     /// How often a caller waiting on a still-queued generation re-checks its cancel flag.
     pub queued_llm_job_cancel_poll_interval: Duration,
+    /// Recent search queries whose embeddings the embedding lane keeps: enough for the filter
+    /// changes and revalidations of one search session, small enough to hold little plaintext.
+    pub query_embedding_cache_capacity: usize,
 }
 
 impl Default for LocalAiWorkerTimings {
@@ -28,6 +31,7 @@ impl Default for LocalAiWorkerTimings {
             low_memory_load_retry_delay: Duration::from_secs(120),
             recent_failure_capacity: 10,
             queued_llm_job_cancel_poll_interval: Duration::from_millis(250),
+            query_embedding_cache_capacity: 16,
         }
     }
 }

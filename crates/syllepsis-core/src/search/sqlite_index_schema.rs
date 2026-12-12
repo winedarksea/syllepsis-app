@@ -5,8 +5,9 @@ use rusqlite::params;
 use super::SqliteSearchIndex;
 use crate::error::CoreResult;
 
-// v3: FTS5 secure-delete + stale vectors withheld; bumping drops any v2 file's tables.
-const SCHEMA_VERSION: i64 = 3;
+// v4: vectors and categories no longer stored (ranked from memory); bumping drops a v3 file's
+// tables, so its plaintext-derived vector blobs leave the disk (secure_delete zeroes the pages).
+const SCHEMA_VERSION: i64 = 4;
 
 impl SqliteSearchIndex {
     /// The index holds note plaintext, so deleted rows must not survive in free pages: SQLite's
@@ -28,25 +29,26 @@ impl SqliteSearchIndex {
             )
             .ok()
             .and_then(|value| value.parse::<i64>().ok());
-        if existing_version != Some(SCHEMA_VERSION) {
-            self.conn.execute_batch(
-                "
-                DROP TABLE IF EXISTS note_vectors;
-                DROP TABLE IF EXISTS note_categories;
-                DROP TABLE IF EXISTS notes;
-                DROP TABLE IF EXISTS note_fts;
-                DROP TABLE IF EXISTS search_meta;
-                ",
-            )?;
+        // The version row is written last, in the same transaction as the tables and the FTS5
+        // secure-delete option (both persistent), so a matching version means all are in place:
+        // an open then costs one read instead of several write transactions.
+        if existing_version == Some(SCHEMA_VERSION) {
+            return Ok(());
         }
-        self.conn.execute_batch(
+        // Dropping the transaction on an error rolls everything back.
+        let tx = self.conn.unchecked_transaction()?;
+        tx.execute_batch(
             "
-            PRAGMA foreign_keys = ON;
-            CREATE TABLE IF NOT EXISTS search_meta(
+            DROP TABLE IF EXISTS note_vectors;
+            DROP TABLE IF EXISTS note_categories;
+            DROP TABLE IF EXISTS notes;
+            DROP TABLE IF EXISTS note_fts;
+            DROP TABLE IF EXISTS search_meta;
+            CREATE TABLE search_meta(
                 key TEXT PRIMARY KEY,
                 value TEXT NOT NULL
             );
-            CREATE TABLE IF NOT EXISTS notes(
+            CREATE TABLE notes(
                 note_index INTEGER PRIMARY KEY,
                 note_id TEXT NOT NULL UNIQUE,
                 title TEXT NOT NULL,
@@ -54,31 +56,16 @@ impl SqliteSearchIndex {
                 snippet_source TEXT NOT NULL,
                 document TEXT NOT NULL
             );
-            CREATE TABLE IF NOT EXISTS note_categories(
-                note_index INTEGER NOT NULL REFERENCES notes(note_index) ON DELETE CASCADE,
-                category TEXT NOT NULL,
-                PRIMARY KEY(note_index, category)
-            );
-            CREATE TABLE IF NOT EXISTS note_vectors(
-                note_index INTEGER NOT NULL REFERENCES notes(note_index) ON DELETE CASCADE,
-                part_index INTEGER NOT NULL,
-                dim INTEGER NOT NULL,
-                vector_blob BLOB NOT NULL,
-                PRIMARY KEY(note_index, part_index)
-            );
-            CREATE VIRTUAL TABLE IF NOT EXISTS note_fts
+            CREATE VIRTUAL TABLE note_fts
                 USING fts5(title, summary, document, tokenize = 'unicode61');
             INSERT INTO note_fts(note_fts, rank) VALUES('secure-delete', 1);
             ",
         )?;
-        self.conn.execute(
-            "INSERT OR REPLACE INTO search_meta(key, value) VALUES ('schema_version', ?1)",
+        tx.execute(
+            "INSERT INTO search_meta(key, value) VALUES ('schema_version', ?1)",
             params![SCHEMA_VERSION.to_string()],
         )?;
-        self.conn.execute(
-            "INSERT OR REPLACE INTO search_meta(key, value) VALUES ('vector_backend', 'sqlite-blob-f32')",
-            [],
-        )?;
+        tx.commit()?;
         Ok(())
     }
 }

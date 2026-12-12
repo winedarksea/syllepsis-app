@@ -53,14 +53,6 @@ fn delete_rows_for(tx: &Transaction<'_>, note_id: &str) -> CoreResult<bool> {
         return Ok(false);
     };
     tx.execute(
-        "DELETE FROM note_vectors WHERE note_index = ?1",
-        params![note_index],
-    )?;
-    tx.execute(
-        "DELETE FROM note_categories WHERE note_index = ?1",
-        params![note_index],
-    )?;
-    tx.execute(
         "DELETE FROM notes WHERE note_index = ?1",
         params![note_index],
     )?;

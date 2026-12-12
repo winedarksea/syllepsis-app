@@ -194,7 +194,13 @@ fn coverage_only_path_matches_engine_coverage() {
     crate::embeddings::repository::write_test_sidecars(&book, &embedded);
 
     let coverage_only = embedding_coverage(&book).unwrap();
-    let engine_coverage = engine_for(&book, NoteVisibility::Active).unwrap().1;
+    let engine_coverage = engine_for(
+        &book,
+        NoteVisibility::Active,
+        &category_privacy_flags(&book).unwrap(),
+    )
+    .unwrap()
+    .1;
     assert_eq!(coverage_only, engine_coverage);
     assert_eq!(coverage_only.total_notes, 3);
     assert_eq!(coverage_only.missing_notes, 1);

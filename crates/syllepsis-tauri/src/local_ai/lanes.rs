@@ -352,6 +352,9 @@ pub(super) fn embedding_lane_loop<Runner: EmbeddingLaneRunner>(
                     state.current_embedding_job = Some("embedding:search-query".into());
                     break EmbeddingLaneJob::Query(job);
                 }
+                if std::mem::take(&mut state.query_embedding_cache_clear_requested) {
+                    runner.clear_query_embedding_cache();
+                }
                 if std::mem::take(&mut state.embedding_unload_requested)
                     && runner.has_loaded_model()
                 {

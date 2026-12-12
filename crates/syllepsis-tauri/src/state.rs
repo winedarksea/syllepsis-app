@@ -176,6 +176,10 @@ impl AppState {
     /// search cache by the store's change log, so a missed call cannot leave a gated note cached.
     pub fn invalidate_derived_caches(&self, scope: CacheScope) {
         *self.graph_corpus.lock().unwrap() = None;
+        // `All` covers relock, book close and memory trim: cached search text goes with the rest.
+        if scope == CacheScope::All {
+            self.local_ai.clear_query_embedding_cache();
+        }
         self.search_cache.invalidate(scope);
     }
 

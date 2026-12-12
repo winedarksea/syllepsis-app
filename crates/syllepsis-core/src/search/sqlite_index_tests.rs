@@ -37,12 +37,11 @@ fn open_index(engine: &mut SearchEngine) -> (tempfile::TempDir, SqliteSearchInde
 }
 
 #[test]
-fn rebuild_persists_notes_vectors_and_fts_results() {
+fn rebuild_persists_notes_and_fts_results() {
     let mut eng = engine();
     let (dir, index) = open_index(&mut eng);
 
     assert_eq!(index.persisted_note_count().unwrap(), 2);
-    assert_eq!(index.vector_backend().unwrap(), "sqlite-blob-f32");
     let query_emb = eng.query_embedding("breaker panel");
     let results = index
         .search(
@@ -260,7 +259,7 @@ fn facets_remain_full_under_active_filter() {
 }
 
 #[test]
-fn schema_v1_is_rebuilt_for_blob_vectors() {
+fn a_v3_file_loses_its_stored_vectors_and_categories() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join(SQLITE_SEARCH_DB);
     let connection = Connection::open(&path).unwrap();
@@ -268,57 +267,25 @@ fn schema_v1_is_rebuilt_for_blob_vectors() {
         .execute_batch(
             "
             CREATE TABLE search_meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
-            INSERT INTO search_meta VALUES ('schema_version', '1');
-            CREATE TABLE note_vectors(
-                note_index INTEGER,
-                part_index INTEGER,
-                dim INTEGER,
-                vector_json TEXT
-            );
+            INSERT INTO search_meta VALUES ('schema_version', '3');
+            CREATE TABLE note_vectors(note_index INTEGER, part_index INTEGER, dim INTEGER,
+                vector_blob BLOB);
+            CREATE TABLE note_categories(note_index INTEGER, category TEXT);
             ",
         )
         .unwrap();
     drop(connection);
 
     let index = SqliteSearchIndex::open(dir.path()).unwrap();
-    assert_eq!(index.vector_backend().unwrap(), "sqlite-blob-f32");
-    let column: String = index
+    let leftover_tables: i64 = index
         .conn
         .query_row(
-            "SELECT name FROM pragma_table_info('note_vectors') WHERE name = 'vector_blob'",
+            "SELECT COUNT(*) FROM sqlite_master
+             WHERE name IN ('note_vectors', 'note_categories')",
             [],
             |row| row.get(0),
         )
         .unwrap();
-    assert_eq!(column, "vector_blob");
-}
-
-#[test]
-fn persisted_vector_ranking_keeps_each_notes_best_part_once() {
-    // Multi-chunk bodies store several vector rows per note; the merge must keep one entry per
-    // note with its best part, matching the in-memory ranking.
-    let mut eng = engine_from(vec![
-        note(
-            "Long kitchen note",
-            &"breaker panel outlets wiring circuit ".repeat(200),
-            &["electrical"],
-        ),
-        note(
-            "Garden",
-            &"compost roses soil watering ".repeat(200),
-            &["garden"],
-        ),
-    ]);
-    assert!(eng.vectors().iter().all(|vectors| vectors.parts.len() > 2));
-    let (_dir, index) = open_index(&mut eng);
-    let query = eng.query_embedding("breaker panel");
-    let persisted = index.vector_ranked_indices(&query).unwrap();
-    let in_memory = eng.vector_ranking_embedding(&query);
-    assert_eq!(persisted.len(), in_memory.len());
-    for ((persisted_index, persisted_score), (memory_index, memory_score)) in
-        persisted.iter().zip(&in_memory)
-    {
-        assert_eq!(persisted_index, memory_index);
-        assert!((persisted_score - memory_score).abs() < 1e-5);
-    }
+    assert_eq!(leftover_tables, 0);
+    assert_eq!(index.persisted_note_count().unwrap(), 0);
 }

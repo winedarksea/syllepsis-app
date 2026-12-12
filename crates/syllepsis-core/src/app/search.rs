@@ -33,8 +33,9 @@ use crate::storage::{Book, NoteStore};
 fn engine_for(
     book: &Book,
     visibility: NoteVisibility,
+    category_privacy: &CategoryPrivacyFlags,
 ) -> CoreResult<(SearchEngine, EmbeddingCoverage)> {
-    let notes = searchable_notes(book, visibility, &category_privacy_flags(book)?)?;
+    let notes = searchable_notes(book, visibility, category_privacy)?;
     let loaded = load_embedding_corpus(book, &notes)?;
     Ok((
         SearchEngine::build_from_vectors(notes, loaded.vectors, &book.config),
@@ -91,38 +92,47 @@ pub fn search_with_query_embedding(
 ) -> CoreResult<SearchResults> {
     let started = std::time::Instant::now();
     let mut timings = SearchStageTimings::default();
-    let mut index = SqliteSearchIndex::open(&layout::derived_dir(&book.root))?;
-    let mut results = if filter.visibility == NoteVisibility::Active {
-        let cached = time_stage(&mut timings.corpus_refresh, || cache.engine(book))?;
+    let (mut results, category_privacy) = if filter.visibility == NoteVisibility::Active {
+        // The cache reads the category flags on every call (fail-closed privacy) and hands them
+        // back, so the facet filter below reuses that read.
+        let (cached, category_privacy) = time_stage(&mut timings.corpus_refresh, || {
+            cache.engine_and_category_privacy(book)
+        })?;
         // Built before the sync so its time is not counted as index time.
         time_stage(&mut timings.lexical_build, || {
             cached.engine().documents_lower()
         });
-        // The index is rewritten only when the cached engine's content changed.
-        time_stage(&mut timings.index_sync, || {
-            index.rebuild_from_engine_for_generation(cached.engine(), cached.generation())
+        let results = cache.with_search_index(book, |index| {
+            // The index is rewritten only when the cached engine's content changed.
+            time_stage(&mut timings.index_sync, || {
+                index.rebuild_from_engine_for_generation(cached.engine(), cached.generation())
+            })?;
+            index.search_timed(
+                cached.engine(),
+                query,
+                filter,
+                query_embedding,
+                &mut timings,
+            )
         })?;
-        index.search_timed(
-            cached.engine(),
-            query,
-            filter,
-            query_embedding,
-            &mut timings,
-        )?
+        (results, category_privacy)
     } else {
+        let category_privacy = time_stage(&mut timings.category_privacy_scan, || {
+            category_privacy_flags(book)
+        })?;
         let (engine, _) = time_stage(&mut timings.corpus_refresh, || {
-            engine_for(book, filter.visibility)
+            engine_for(book, filter.visibility, &category_privacy)
         })?;
         time_stage(&mut timings.lexical_build, || engine.documents_lower());
-        time_stage(&mut timings.index_sync, || {
-            index.rebuild_from_engine(&engine)
+        let results = cache.with_search_index(book, |index| {
+            time_stage(&mut timings.index_sync, || {
+                index.rebuild_from_engine(&engine)
+            })?;
+            index.search_timed(&engine, query, filter, query_embedding, &mut timings)
         })?;
-        index.search_timed(&engine, query, filter, query_embedding, &mut timings)?
+        (results, category_privacy)
     };
     // A hidden category is left out of the facet list (decision 8); its notes still match.
-    let category_privacy = time_stage(&mut timings.category_privacy_scan, || {
-        category_privacy_flags(book)
-    })?;
     results
         .facets
         .retain(|facet| !category_privacy.hides_category(&facet.category));

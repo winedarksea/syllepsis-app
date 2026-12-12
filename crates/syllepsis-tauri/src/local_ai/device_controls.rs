@@ -54,6 +54,13 @@ impl LocalAiWorker {
         self.shared.wake.notify_all();
     }
 
+    /// Ask the embedding lane to forget cached query embeddings (search text is plaintext), for
+    /// a lock, a book close or a cache trim. A running job finishes first.
+    pub fn clear_query_embedding_cache(&self) {
+        lock_worker_state(&self.shared).query_embedding_cache_clear_requested = true;
+        self.shared.wake.notify_all();
+    }
+
     /// Foreground/background from the platform. Hiding the app on a profile that pauses then
     /// also unloads the embedder, so a backgrounded app holds no model memory.
     pub fn set_app_visible(&self, visible: bool) {

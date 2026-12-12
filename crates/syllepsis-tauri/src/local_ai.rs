@@ -6,6 +6,7 @@ mod device_policy;
 mod lanes;
 mod llm_submission;
 mod note_gate;
+mod query_embedding_cache;
 mod runners;
 mod runtime_profile;
 mod status;
@@ -95,6 +96,9 @@ struct WorkerState {
     /// app hidden). Flags, not a channel, because the lanes already sleep on the state condvar.
     generation_unload_requested: bool,
     embedding_unload_requested: bool,
+    /// The embedding lane forgets its cached query embeddings at its next chance (lock, book
+    /// close, memory trim): they are user plaintext.
+    query_embedding_cache_clear_requested: bool,
     /// Note jobs wait until then after a load was deferred for lack of free memory.
     memory_deferral_until: Option<Instant>,
 }
@@ -143,11 +147,19 @@ impl LocalAiWorker {
         let embedding_book_generation = Arc::clone(&worker_book_generation);
         let profile = EmbeddingRuntimeProfile::for_this_device();
         let capability = profile.capability();
+        let timings = LocalAiWorkerTimings::default();
+        let query_embedding_cache_capacity = timings.query_embedding_cache_capacity;
         Self::with_runners_sharing_book_generation(
             move || OnnxLlmRunner::new(llm_book_generation),
-            move || OnnxEmbeddingRunner::new(embedding_book_generation, capability),
+            move || {
+                OnnxEmbeddingRunner::new(
+                    embedding_book_generation,
+                    capability,
+                    query_embedding_cache_capacity,
+                )
+            },
             WorkerSetup {
-                timings: LocalAiWorkerTimings::default(),
+                timings,
                 worker_book_generation,
                 profile,
                 conditions_source: Arc::new(DesktopDeviceConditionsSource),
@@ -214,6 +226,7 @@ impl LocalAiWorker {
                 embedding_model_loaded: false,
                 generation_unload_requested: false,
                 embedding_unload_requested: false,
+                query_embedding_cache_clear_requested: false,
                 memory_deferral_until: None,
             }),
             wake: Condvar::new(),

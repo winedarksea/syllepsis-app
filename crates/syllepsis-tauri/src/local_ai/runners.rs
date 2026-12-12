@@ -16,6 +16,7 @@ use syllepsis_core::id::NoteId;
 use syllepsis_core::llm::{select_llm_provider, LlmService, Proposal};
 use syllepsis_core::storage::Book;
 
+use super::query_embedding_cache::QueryEmbeddingCache;
 use super::worker_book_cache::{read_job_note, CachedWorkerBook};
 use super::{LlmJob, LlmJobPayload, NoteJob, QueryJob};
 use crate::pin_session::PinKeySource;
@@ -43,7 +44,10 @@ pub(super) trait EmbeddingLaneRunner {
     fn embed_query(&mut self, job: &QueryJob) -> Result<Embedding, String>;
     fn embed_note(&mut self, job: &NoteJob) -> Result<NoteEmbedOutcome, String>;
     fn has_loaded_model(&self) -> bool;
+    /// Also forgets cached query embeddings: they are user plaintext tied to the model.
     fn unload_model(&mut self);
+    /// Forget cached query embeddings (lock, book close, memory trim) without unloading.
+    fn clear_query_embedding_cache(&mut self) {}
 }
 
 /// Keyed by book root + serialized config so a config change reloads the model.
@@ -157,6 +161,7 @@ impl LlmLaneRunner for OnnxLlmRunner {
 pub(super) struct OnnxEmbeddingRunner {
     worker_book: CachedWorkerBook,
     cached_embedder: Option<CachedModel<Box<dyn EmbeddingProvider>>>,
+    query_embeddings: QueryEmbeddingCache,
     /// This device's parts and session tuning (from its runtime profile).
     capability: EmbeddingDeviceCapability,
 }
@@ -165,13 +170,24 @@ impl OnnxEmbeddingRunner {
     pub(super) fn new(
         worker_book_generation: Arc<AtomicU64>,
         capability: EmbeddingDeviceCapability,
+        query_embedding_cache_capacity: usize,
     ) -> Self {
         OnnxEmbeddingRunner {
             worker_book: CachedWorkerBook::new(worker_book_generation),
             cached_embedder: None,
+            query_embeddings: QueryEmbeddingCache::new(query_embedding_cache_capacity),
             capability,
         }
     }
+}
+
+/// Names the embedder `book` needs: a change of book or embedding config reloads the model.
+fn embedder_cache_key(book: &Book) -> Result<String, String> {
+    Ok(format!(
+        "{}\n{}",
+        book.root.display(),
+        serde_json::to_string(&book.config.embedding).map_err(|error| error.to_string())?
+    ))
 }
 
 /// The embedder for `book`'s config, reloaded only when the book or its embedding config changed.
@@ -181,11 +197,7 @@ fn embedder_for<'cache>(
     book: &Book,
     capability: &EmbeddingDeviceCapability,
 ) -> Result<&'cache dyn EmbeddingProvider, String> {
-    let cache_key = format!(
-        "{}\n{}",
-        book.root.display(),
-        serde_json::to_string(&book.config.embedding).map_err(|error| error.to_string())?
-    );
+    let cache_key = embedder_cache_key(book)?;
     if cached_embedder
         .as_ref()
         .is_none_or(|cached| cached.cache_key != cache_key)
@@ -214,9 +226,16 @@ impl EmbeddingLaneRunner for OnnxEmbeddingRunner {
         let book = self
             .worker_book
             .book_for(&job.book_root, &job.models_root)?;
-        embedder_for(&mut self.cached_embedder, book, &self.capability)?
+        let cache_key = embedder_cache_key(book)?;
+        if let Some(embedding) = self.query_embeddings.get(&cache_key, &job.query) {
+            return Ok(embedding);
+        }
+        let embedding = embedder_for(&mut self.cached_embedder, book, &self.capability)?
             .try_embed_query(&job.query)
-            .map_err(|error| error.to_string())
+            .map_err(|error| error.to_string())?;
+        self.query_embeddings
+            .insert(&cache_key, job.query.clone(), embedding.clone());
+        Ok(embedding)
     }
 
     fn embed_note(&mut self, job: &NoteJob) -> Result<NoteEmbedOutcome, String> {
@@ -242,5 +261,10 @@ impl EmbeddingLaneRunner for OnnxEmbeddingRunner {
 
     fn unload_model(&mut self) {
         self.cached_embedder = None;
+        self.query_embeddings.clear();
+    }
+
+    fn clear_query_embedding_cache(&mut self) {
+        self.query_embeddings.clear();
     }
 }

@@ -1,19 +1,20 @@
-//! Persistent `_derived/search.sqlite` index: FTS5 rows plus stored note/chunk vectors.
+//! Persistent `_derived/search.sqlite` index: the FTS5 rows behind the keyword lane.
 //!
 //! The in-memory [`SearchEngine`](super::SearchEngine) remains the source of ranking semantics.
-//! This layer persists its snapshot into SQLite so Phase 2 has a real derived index on disk; queries
-//! read exact/FTS/vector candidates back from that index, then reuse the same RRF/result shaping.
+//! Only the keyword lane reads SQLite (FTS5's BM25); the exact lane, the vector lane and the
+//! facet counts run on the engine's own notes and vectors, which already hold the same data, so
+//! no vector or category ever needs to be written to (or read back from) disk.
 
 use rusqlite::{params, Connection};
 use sha2::{Digest, Sha256};
 use std::path::Path;
 
-use crate::embeddings::{Embedding, NoteVectors};
+use crate::embeddings::Embedding;
 use crate::error::{CoreError, CoreResult};
 use crate::search::exact::match_exact_lowered;
 use crate::search::filter::SearchFilter;
 use crate::search::hybrid_fusion::fuse_hybrid_lanes;
-use crate::search::results::{FacetCount, SearchHit, SearchResults};
+use crate::search::results::{SearchHit, SearchResults};
 use crate::search::search_stage_timings::{time_stage, SearchStageTimings};
 use crate::search::SearchEngine;
 
@@ -77,8 +78,6 @@ impl SqliteSearchIndex {
         let tx = self.conn.transaction()?;
         tx.execute_batch(
             "
-            DELETE FROM note_vectors;
-            DELETE FROM note_categories;
             DELETE FROM notes;
             DELETE FROM note_fts;
             ",
@@ -106,24 +105,6 @@ impl SqliteSearchIndex {
                     engine.documents()[idx],
                 ],
             )?;
-            for category in &note.categories {
-                tx.execute(
-                    "INSERT INTO note_categories(note_index, category) VALUES (?1, ?2)",
-                    params![idx as i64, category],
-                )?;
-            }
-            for (part_idx, vector) in rankable_parts(&engine.vectors()[idx]).iter().enumerate() {
-                tx.execute(
-                    "INSERT INTO note_vectors(note_index, part_index, dim, vector_blob)
-                     VALUES (?1, ?2, ?3, ?4)",
-                    params![
-                        idx as i64,
-                        part_idx as i64,
-                        vector.len() as i64,
-                        embedding_to_blob(vector),
-                    ],
-                )?;
-            }
         }
         tx.execute(
             "INSERT OR REPLACE INTO search_meta(key, value) VALUES ('snapshot_hash', ?1)",
@@ -163,10 +144,12 @@ impl SqliteSearchIndex {
             ids_only(match_exact_lowered(documents_lower, query))
         });
         let fts = time_stage(&mut timings.fts_lane, || self.fts_ranked_indices(query))?;
+        // The engine holds the same fresh vectors the index used to store, and ranks them the
+        // same way (best part per note, positive cosines only, stable in note order).
         let vector_scored = time_stage(&mut timings.vector_lane, || match query_embedding {
-            Some(emb) => self.vector_ranked_indices(emb),
-            None => Ok(Vec::new()),
-        })?;
+            Some(emb) => engine.vector_ranking_embedding(emb),
+            None => Vec::new(),
+        });
         let (mut fused, lane_ranks) =
             fuse_hybrid_lanes(exact, fts, vector_scored, engine.search_config());
 
@@ -182,8 +165,8 @@ impl SqliteSearchIndex {
         });
 
         let facets = time_stage(&mut timings.facet_counts, || {
-            self.facet_counts(fused.iter().map(|(idx, _)| *idx))
-        })?;
+            engine.facet_counts_for_indices(fused.iter().map(|(idx, _)| *idx))
+        });
         let hits: Vec<SearchHit> = time_stage(&mut timings.hit_shaping, || {
             fused
                 .into_iter()
@@ -205,16 +188,6 @@ impl SqliteSearchIndex {
         Ok(count as usize)
     }
 
-    pub fn vector_backend(&self) -> CoreResult<String> {
-        self.conn
-            .query_row(
-                "SELECT value FROM search_meta WHERE key = 'vector_backend'",
-                [],
-                |row| row.get(0),
-            )
-            .map_err(Into::into)
-    }
-
     fn fts_ranked_indices(&self, query: &str) -> CoreResult<Vec<usize>> {
         let fts_query = fts_query(query);
         if fts_query.is_empty() {
@@ -233,115 +206,16 @@ impl SqliteSearchIndex {
         }
         Ok(out)
     }
-
-    /// Returns `(note_index, best_cosine_similarity)` pairs, sorted descending by cosine.
-    /// The cosine scores are threaded through to `SearchRankingSignals::vector_similarity`.
-    fn vector_ranked_indices(&self, query: &Embedding) -> CoreResult<Vec<(usize, f32)>> {
-        if query.magnitude() <= f32::EPSILON {
-            return Ok(Vec::new());
-        }
-        let mut stmt = self
-            .conn
-            .prepare("SELECT note_index, vector_blob FROM note_vectors ORDER BY note_index")?;
-        let rows = stmt.query_map([], |row| {
-            Ok((row.get::<_, i64>(0)? as usize, row.get::<_, Vec<u8>>(1)?))
-        })?;
-        let mut best_by_note: Vec<(usize, f32)> = Vec::new();
-        for row in rows {
-            let (note_index, vector_blob) = row?;
-            let score = embedding_from_blob(&vector_blob)?.cosine_similarity(query);
-            if score <= 0.0 {
-                continue;
-            }
-            // Rows arrive ordered by note_index, so one note's parts are adjacent: comparing
-            // with the last entry keeps the merge linear.
-            match best_by_note.last_mut() {
-                Some((last_index, best)) if *last_index == note_index => {
-                    if score > *best {
-                        *best = score;
-                    }
-                }
-                _ => best_by_note.push((note_index, score)),
-            }
-        }
-        best_by_note.sort_by(|a, b| b.1.total_cmp(&a.1));
-        Ok(best_by_note)
-    }
-
-    fn facet_counts(&self, indices: impl Iterator<Item = usize>) -> CoreResult<Vec<FacetCount>> {
-        let mut counts = std::collections::BTreeMap::<String, usize>::new();
-        let mut stmt = self
-            .conn
-            .prepare("SELECT category FROM note_categories WHERE note_index = ?1")?;
-        for idx in indices {
-            let rows = stmt.query_map(params![idx as i64], |row| row.get::<_, String>(0))?;
-            for row in rows {
-                *counts.entry(row?).or_insert(0) += 1;
-            }
-        }
-        let mut facets: Vec<FacetCount> = counts
-            .into_iter()
-            .map(|(category, count)| FacetCount { category, count })
-            .collect();
-        facets.sort_by(|a, b| {
-            b.count
-                .cmp(&a.count)
-                .then_with(|| a.category.cmp(&b.category))
-        });
-        Ok(facets)
-    }
 }
 
+/// Hashes exactly what the index stores per note: its id and document text.
 fn engine_snapshot_hash(engine: &SearchEngine) -> String {
     let mut hasher = Sha256::new();
     for (index, note) in engine.notes().iter().enumerate() {
         hasher.update(note.id.as_str().as_bytes());
         hasher.update(engine.documents()[index].as_bytes());
-        for category in &note.categories {
-            hasher.update((category.len() as u64).to_le_bytes());
-            hasher.update(category.as_bytes());
-        }
-        for vector in rankable_parts(&engine.vectors()[index]) {
-            hasher.update((vector.len() as u64).to_le_bytes());
-            for value in &vector.0 {
-                hasher.update(value.to_le_bytes());
-            }
-        }
     }
     format!("{:x}", hasher.finalize())
-}
-
-/// Only a note with a fresh centroid ranks by vector; `parts` already holds only fresh vectors,
-/// so a note awaiting embedding is withheld from the persisted ranking until re-embedded.
-fn rankable_parts(vectors: &NoteVectors) -> &[Embedding] {
-    if vectors.has_semantic_signal() {
-        &vectors.parts
-    } else {
-        &[]
-    }
-}
-
-fn embedding_to_blob(embedding: &Embedding) -> Vec<u8> {
-    let mut bytes = Vec::with_capacity(embedding.len() * 4);
-    for value in &embedding.0 {
-        bytes.extend_from_slice(&value.to_le_bytes());
-    }
-    bytes
-}
-
-fn embedding_from_blob(bytes: &[u8]) -> CoreResult<Embedding> {
-    if !bytes.len().is_multiple_of(4) {
-        return Err(CoreError::parse(
-            "SQLite embedding",
-            "BLOB length is not divisible by four",
-        ));
-    }
-    Ok(Embedding::new(
-        bytes
-            .chunks_exact(4)
-            .map(|chunk| f32::from_le_bytes(chunk.try_into().expect("four-byte chunk")))
-            .collect(),
-    ))
 }
 
 fn ids_only(ranked: Vec<(usize, f32)>) -> Vec<usize> {
