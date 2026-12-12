@@ -127,6 +127,18 @@ fn non_finite_and_out_of_range_search_floats_are_refused() {
 }
 
 #[test]
+fn rrf_vector_weight_must_be_finite_and_positive() {
+    for refused_weight in [0.0, -1.0, f32::NAN, f32::INFINITY] {
+        let search = SearchConfig {
+            rrf_vector_weight: refused_weight,
+            ..SearchConfig::default()
+        };
+        assert_out_of_range(search.validate(), "search.rrf_vector_weight");
+    }
+    assert!(SearchConfig::default().validate().is_ok());
+}
+
+#[test]
 fn zero_result_limit_and_zero_max_new_tokens_are_refused() {
     let search = SearchConfig {
         result_limit: 0,

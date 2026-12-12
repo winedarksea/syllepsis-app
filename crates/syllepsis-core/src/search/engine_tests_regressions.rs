@@ -3,17 +3,12 @@
 use super::*;
 use crate::embeddings::{AwaitingEmbeddingReason, CentroidSource, Embedding, NoteEmbeddingStatus};
 use crate::model::ObjectType;
+use crate::search::ranking_test_support::{fresh_vectors, unit_vector, vector_at_cosine};
 
 fn note_with_body(title: &str, body: &str) -> Note {
     let mut note = Note::new(ObjectType::Note, title, "syllepsis_001");
     note.body = body.to_string();
     note
-}
-
-fn unit_vector(dimensions: usize, index: usize) -> Embedding {
-    let mut values = vec![0.0; dimensions];
-    values[index] = 1.0;
-    Embedding::new(values)
 }
 
 fn vectors_for(note: &Note, vector: Embedding, stale: bool) -> NoteVectors {
@@ -24,29 +19,7 @@ fn vectors_for(note: &Note, vector: Embedding, stale: bool) -> NoteVectors {
             NoteEmbeddingStatus::Awaiting(AwaitingEmbeddingReason::Stale),
         );
     }
-    NoteVectors {
-        note_id: note.id.clone(),
-        centroid: vector.clone(),
-        parts: vec![vector.clone()],
-        summary: None,
-        full_note: Some(vector),
-        image: None,
-        passages: Some(std::sync::Arc::new(
-            crate::embeddings::PassageVectors::with_capacity(0, 0),
-        )),
-        status: NoteEmbeddingStatus::Embedded {
-            centroid_source: CentroidSource::FullNote,
-            passages_fresh: true,
-        },
-    }
-}
-
-/// A unit vector at `cosine` to `unit_vector(dimensions, 0)`.
-fn vector_at_cosine(dimensions: usize, cosine: f32) -> Embedding {
-    let mut values = vec![0.0; dimensions];
-    values[0] = cosine;
-    values[1] = (1.0 - cosine * cosine).sqrt();
-    Embedding::new(values)
+    fresh_vectors(note, vector)
 }
 
 #[test]

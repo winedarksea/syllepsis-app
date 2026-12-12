@@ -9,6 +9,12 @@ export type SearchConfig = {
  */
 rrf_k: number, 
 /**
+ * Multiplier on the vector lane's RRF contributions, relative to the exact and keyword
+ * lanes' fixed 1.0. Above 1 so a semantically close note can outrank one whose only link
+ * to the query is a shared common word.
+ */
+rrf_vector_weight: number, 
+/**
  * How much category membership upweights vector similarity in the related carousel.
  */
 category_upweight: number, 

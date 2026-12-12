@@ -238,6 +238,10 @@ impl EmbeddingConfig {
 pub struct SearchConfig {
     /// Reciprocal Rank Fusion constant `k` (smoothing factor over result ranks).
     pub rrf_k: f32,
+    /// Multiplier on the vector lane's RRF contributions, relative to the exact and keyword
+    /// lanes' fixed 1.0. Above 1 so a semantically close note can outrank one whose only link
+    /// to the query is a shared common word.
+    pub rrf_vector_weight: f32,
     /// How much category membership upweights vector similarity in the related carousel.
     pub category_upweight: f32,
     /// BM25 term-frequency saturation parameter `k1`.
@@ -266,6 +270,7 @@ impl Default for SearchConfig {
     fn default() -> Self {
         SearchConfig {
             rrf_k: 60.0,
+            rrf_vector_weight: 2.0,
             category_upweight: 1.25,
             bm25_k1: 1.2,
             bm25_b: 0.75,

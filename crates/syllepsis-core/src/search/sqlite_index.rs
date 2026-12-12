@@ -6,15 +6,14 @@
 
 use rusqlite::{params, Connection};
 use sha2::{Digest, Sha256};
-use std::collections::HashMap;
 use std::path::Path;
 
 use crate::embeddings::{Embedding, NoteVectors};
 use crate::error::{CoreError, CoreResult};
 use crate::search::exact::match_exact_lowered;
 use crate::search::filter::SearchFilter;
-use crate::search::results::{FacetCount, SearchHit, SearchRankingSignals, SearchResults};
-use crate::search::rrf::reciprocal_rank_fusion;
+use crate::search::hybrid_fusion::fuse_hybrid_lanes;
+use crate::search::results::{FacetCount, SearchHit, SearchResults};
 use crate::search::SearchEngine;
 
 pub(crate) const SQLITE_SEARCH_DB: &str = "search.sqlite";
@@ -146,14 +145,8 @@ impl SqliteSearchIndex {
             Some(emb) => self.vector_ranked_indices(emb)?,
             None => Vec::new(),
         };
-        let vector: Vec<usize> = vector_scored.iter().map(|(i, _)| *i).collect();
-        let vector_cosines: HashMap<usize, f32> = vector_scored.into_iter().collect();
-
-        let exact_ranks = rank_map(&exact);
-        let fts_ranks = rank_map(&fts);
-        let vector_ranks = rank_map(&vector);
-
-        let mut fused = reciprocal_rank_fusion(&[exact, fts, vector], engine.search_config());
+        let (mut fused, lane_ranks) =
+            fuse_hybrid_lanes(exact, fts, vector_scored, engine.search_config());
 
         // Tiebreaker: among equal RRF scores, longer-body notes rank first (penalizes title-only
         // notes — body length 0 — without touching the zero-centroid path).
@@ -172,15 +165,7 @@ impl SqliteSearchIndex {
             .filter(|(idx, _)| engine.passes_filter(*idx, filter))
             .take(engine.search_config().result_limit)
             .map(|(idx, score)| {
-                let signals = ranking_signals(
-                    idx,
-                    score,
-                    &exact_ranks,
-                    &fts_ranks,
-                    &vector_ranks,
-                    engine.search_config().rrf_k,
-                    &vector_cosines,
-                );
+                let signals = lane_ranks.signals_for(idx, score);
                 engine.search_hit_for_index(idx, score, query, signals)
             })
             .collect();
@@ -337,47 +322,9 @@ fn ids_only(ranked: Vec<(usize, f32)>) -> Vec<usize> {
     ranked.into_iter().map(|(idx, _)| idx).collect()
 }
 
-fn rank_map(indices: &[usize]) -> HashMap<usize, usize> {
-    indices
-        .iter()
-        .enumerate()
-        .map(|(rank, idx)| (*idx, rank))
-        .collect()
-}
-
-fn ranking_signals(
-    note_index: usize,
-    total: f32,
-    exact_ranks: &HashMap<usize, usize>,
-    bm25_ranks: &HashMap<usize, usize>,
-    vector_ranks: &HashMap<usize, usize>,
-    rrf_k: f32,
-    vector_cosines: &HashMap<usize, f32>,
-) -> SearchRankingSignals {
-    let exact = exact_ranks
-        .get(&note_index)
-        .map(|rank| 1.0 / (rrf_k + *rank as f32 + 1.0))
-        .unwrap_or(0.0);
-    let bm25 = bm25_ranks
-        .get(&note_index)
-        .map(|rank| 1.0 / (rrf_k + *rank as f32 + 1.0))
-        .unwrap_or(0.0);
-    let vector = vector_ranks
-        .get(&note_index)
-        .map(|rank| 1.0 / (rrf_k + *rank as f32 + 1.0))
-        .unwrap_or(0.0);
-    let vector_similarity = vector_cosines.get(&note_index).copied().unwrap_or(0.0);
-    SearchRankingSignals {
-        exact,
-        bm25,
-        vector,
-        total,
-        vector_similarity,
-    }
-}
-
+/// Same stopword filtering as the in-memory BM25 lane, so both keyword paths agree.
 fn fts_query(query: &str) -> String {
-    crate::text::tokenize(query).join(" OR ")
+    super::stopwords::without_search_stopwords(crate::text::tokenize(query)).join(" OR ")
 }
 
 #[path = "sqlite_index_purge.rs"]

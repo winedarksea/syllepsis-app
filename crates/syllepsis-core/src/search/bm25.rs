@@ -10,6 +10,7 @@
 use std::collections::HashMap;
 
 use crate::config::SearchConfig;
+use crate::search::stopwords::without_search_stopwords;
 use crate::text::tokenize;
 
 /// An inverted index over a fixed set of documents, ready to score BM25 queries.
@@ -71,9 +72,9 @@ impl Bm25Index {
 
     /// Score every document against `query`, returning `(doc_index, score)` for documents that
     /// match at least one query term, sorted by descending score. Documents with no overlap are
-    /// omitted (score 0).
+    /// omitted (score 0). Query stopwords are dropped first (see [`crate::search::stopwords`]).
     pub fn score(&self, query: &str, cfg: &SearchConfig) -> Vec<(usize, f32)> {
-        let query_terms = tokenize(query);
+        let query_terms = without_search_stopwords(tokenize(query));
         if query_terms.is_empty() || self.doc_count == 0 {
             return Vec::new();
         }

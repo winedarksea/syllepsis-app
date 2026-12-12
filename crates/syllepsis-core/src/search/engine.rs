@@ -11,7 +11,7 @@
 //! [`super::rrf`]). The app caches one engine per open book (`app::search_cache`) and persists
 //! its snapshot into `_derived/search.sqlite` for FTS5 ranking.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
 use crate::config::{Config, SearchConfig};
@@ -20,11 +20,11 @@ use crate::embeddings::provider::EmbeddingProvider;
 use crate::model::Note;
 use crate::search::exact::match_exact_lowered;
 use crate::search::filter::SearchFilter;
+use crate::search::hybrid_fusion::fuse_hybrid_lanes;
 use crate::search::lexical_index::LexicalIndex;
 use crate::search::results::{
     FacetCount, RelatedNote, SearchHit, SearchRankingSignals, SearchResults,
 };
-use crate::search::rrf::reciprocal_rank_fusion;
 use crate::search::semantic_corpus::SemanticCorpus;
 use crate::search::snippet::snippet;
 
@@ -86,14 +86,8 @@ impl SearchEngine {
         let vector_scored: Vec<(usize, f32)> = query_embedding
             .map(|embedding| self.vector_ranking_embedding(embedding))
             .unwrap_or_default();
-        let vector: Vec<usize> = vector_scored.iter().map(|(i, _)| *i).collect();
-        let vector_cosines: HashMap<usize, f32> = vector_scored.into_iter().collect();
 
-        let exact_ranks = rank_map(&exact);
-        let bm25_ranks = rank_map(&bm25);
-        let vector_ranks = rank_map(&vector);
-
-        let fused = reciprocal_rank_fusion(&[exact, bm25, vector], &self.search_cfg);
+        let (fused, lane_ranks) = fuse_hybrid_lanes(exact, bm25, vector_scored, &self.search_cfg);
 
         let facets = self.facet_counts(fused.iter().map(|(idx, _)| *idx));
 
@@ -102,15 +96,7 @@ impl SearchEngine {
             .filter(|(idx, _)| self.passes_category_slice(*idx, category_filter))
             .take(self.search_cfg.result_limit)
             .map(|(idx, score)| {
-                let ranking_signals = ranking_signals(
-                    idx,
-                    score,
-                    &exact_ranks,
-                    &bm25_ranks,
-                    &vector_ranks,
-                    self.search_cfg.rrf_k,
-                    &vector_cosines,
-                );
+                let ranking_signals = lane_ranks.signals_for(idx, score);
                 self.hit(idx, score, query, ranking_signals)
             })
             .collect();
@@ -300,45 +286,6 @@ impl SearchEngine {
             archived: note.metadata.lifecycle.archived,
             marked_for_deletion_at: note.metadata.lifecycle.marked_for_deletion_at,
         }
-    }
-}
-
-fn rank_map(indices: &[usize]) -> HashMap<usize, usize> {
-    indices
-        .iter()
-        .enumerate()
-        .map(|(rank, idx)| (*idx, rank))
-        .collect()
-}
-
-fn ranking_signals(
-    note_index: usize,
-    total: f32,
-    exact_ranks: &HashMap<usize, usize>,
-    bm25_ranks: &HashMap<usize, usize>,
-    vector_ranks: &HashMap<usize, usize>,
-    rrf_k: f32,
-    vector_cosines: &HashMap<usize, f32>,
-) -> SearchRankingSignals {
-    let exact = exact_ranks
-        .get(&note_index)
-        .map(|rank| 1.0 / (rrf_k + *rank as f32 + 1.0))
-        .unwrap_or(0.0);
-    let bm25 = bm25_ranks
-        .get(&note_index)
-        .map(|rank| 1.0 / (rrf_k + *rank as f32 + 1.0))
-        .unwrap_or(0.0);
-    let vector = vector_ranks
-        .get(&note_index)
-        .map(|rank| 1.0 / (rrf_k + *rank as f32 + 1.0))
-        .unwrap_or(0.0);
-    let vector_similarity = vector_cosines.get(&note_index).copied().unwrap_or(0.0);
-    SearchRankingSignals {
-        exact,
-        bm25,
-        vector,
-        total,
-        vector_similarity,
     }
 }
 
