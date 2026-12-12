@@ -177,6 +177,20 @@ describe('pipe table block in edit mode', () => {
     useToastStore.getState().dismissAllToasts();
   });
 
+  it('restores a deleted column together with its alignment from the undo toast', async () => {
+    renderNoteBody(FIRST_TABLE);
+    await screen.findByDisplayValue('Qty');
+    const block = gridOf('Qty');
+    fireEvent.click(within(block).getByRole('button', { name: 'Delete last column' }));
+    await settleEditorUpdates();
+    expect(exportedBody()).toBe('| Name |\n| :--- |\n| apples |');
+    const undoToast = useToastStore.getState().queuedToasts.at(-1)!;
+    act(() => undoToast.action!.onAction());
+    await settleEditorUpdates();
+    expect(exportedBody()).toBe('| Name | Qty |\n| :--- | ---: |\n| apples | 3 |');
+    useToastStore.getState().dismissAllToasts();
+  });
+
   it('re-parses the grid when undo changes the table', async () => {
     renderNoteBody(FIRST_TABLE);
     fireEvent.change(await screen.findByDisplayValue('apples'), { target: { value: 'pears' } });

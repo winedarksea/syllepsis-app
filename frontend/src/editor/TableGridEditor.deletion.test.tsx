@@ -77,7 +77,7 @@ describe('table grid deletion undo', () => {
     expect(onRows).toHaveBeenLastCalledWith([['a', 'b'], ['c', 'd'], ['edited after delete', 'f']]);
   });
 
-  it('restores a deleted column at its index and reports the column insert', () => {
+  it('restores a deleted column at its index and reports it as a restored column', () => {
     const onRows = vi.fn();
     const onColumnChange = vi.fn();
     render(<GridHarness initialRows={STARTING_ROWS} onRows={onRows} onColumnChange={onColumnChange} />);
@@ -88,7 +88,40 @@ describe('table grid deletion undo', () => {
 
     pressLatestToastUndo();
     expect(onRows).toHaveBeenLastCalledWith(STARTING_ROWS);
-    expect(onColumnChange).toHaveBeenLastCalledWith({ kind: 'insert', columnIndex: 0 });
+    expect(onColumnChange).toHaveBeenLastCalledWith({ kind: 'restore_deleted', columnIndex: 0 });
+  });
+
+  it('keeps only the latest delete undoable, so an undo never lands at a stale index', () => {
+    const onRows = vi.fn();
+    render(<GridHarness initialRows={[['A'], ['B'], ['C'], ['D']]} onRows={onRows} />);
+    fireEvent.focus(screen.getByDisplayValue('B'));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete selected row' }));
+    const firstDeleteToast = useToastStore.getState().queuedToasts.at(-1)!;
+    fireEvent.focus(screen.getByDisplayValue('A'));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete selected row' }));
+    expect(useToastStore.getState().queuedToasts.map((toast) => toast.message)).toEqual(['Deleted row 1']);
+
+    // Even a reference kept from before it was withdrawn cannot put B back between C and D.
+    onRows.mockClear();
+    act(() => firstDeleteToast.action!.onAction());
+    expect(onRows).not.toHaveBeenCalled();
+    pressLatestToastUndo();
+    expect(onRows).toHaveBeenLastCalledWith([['A'], ['C'], ['D']]);
+  });
+
+  it('withdraws the undo toast when another structural change moves the rows', () => {
+    render(<GridHarness initialRows={STARTING_ROWS} onRows={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Delete last column' }));
+    expect(useToastStore.getState().queuedToasts).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: '+ Row' }));
+    expect(useToastStore.getState().queuedToasts).toHaveLength(0);
+  });
+
+  it('keeps the undo toast across cell edits, which move nothing', () => {
+    render(<GridHarness initialRows={STARTING_ROWS} onRows={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Delete last row' }));
+    fireEvent.change(screen.getByDisplayValue('a'), { target: { value: 'typed' } });
+    expect(useToastStore.getState().queuedToasts).toHaveLength(1);
   });
 
   it('withdraws its undo toast when the grid unmounts, so undo cannot reach another note', () => {

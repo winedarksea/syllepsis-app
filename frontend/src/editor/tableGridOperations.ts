@@ -6,7 +6,9 @@
  *  per-column data (a pipe table's alignments) can apply the same change. */
 export type TableColumnChange =
   | { kind: 'insert'; columnIndex: number }
-  | { kind: 'delete'; columnIndex: number };
+  | { kind: 'delete'; columnIndex: number }
+  /** An undo putting back the most recently deleted column; a caller restores its own data for it. */
+  | { kind: 'restore_deleted'; columnIndex: number };
 
 /** The grid's first row: a pipe table's header line, styled as a header in table notes too. */
 export const HEADER_ROW_INDEX = 0;
@@ -53,9 +55,9 @@ export function deleteColumnAt(rows: string[][], columnIndex: number): string[][
   return rows.map((row) => row.filter((_, index) => index !== columnIndex));
 }
 
-/** Applies a column change to per-column values, filling an inserted column with `fill`. */
+/** Applies a column change to per-column values, filling an inserted or restored column with `fill`. */
 export function applyColumnChange<T>(values: T[], change: TableColumnChange, fill: T): T[] {
-  if (change.kind === 'insert') {
+  if (change.kind !== 'delete') {
     return [...values.slice(0, change.columnIndex), fill, ...values.slice(change.columnIndex)];
   }
   return values.filter((_, index) => index !== change.columnIndex);
