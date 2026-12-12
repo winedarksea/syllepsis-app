@@ -24,6 +24,7 @@ impl Metadata {
         stripped.lifecycle.extra.clear();
         stripped.packs.extra.clear();
         stripped.kanban.extra.clear();
+        stripped.origin.clear_unknown_keys();
         stripped
     }
 
@@ -58,6 +59,7 @@ impl Metadata {
         self.lifecycle.extra = stored.lifecycle.extra.clone();
         self.packs.extra = stored.packs.extra.clone();
         self.kanban.extra = stored.kanban.extra.clone();
+        self.origin.restore_unknown_keys_from(&stored.origin);
     }
 }
 

@@ -101,6 +101,8 @@ pub(super) fn split_note_saving_with(
     second.metadata.lifecycle.clear_trash_state_for_copy();
     second.metadata.packs = PackMembership::default();
     second.metadata.kanban = first.metadata.kanban.clone();
+    // The tail is still text from the same import and source.
+    second.metadata.origin = first.metadata.origin.clone();
     if let Err(save_error) = save_note(book, &second) {
         return Err(remove_partial_split_note(book, &second.id, save_error));
     }
