@@ -7,8 +7,10 @@ import { useCallback } from 'react';
 import { DescribedErrorMessage } from '../components/DescribedErrorMessage';
 import { EmptyState } from '../components/EmptyState';
 import { noteStructureMayHaveChanged } from '../lib/bookOrderStore';
+import { startEditorNoteSequence } from '../lib/editorNoteSequenceStore';
 import { refreshSidebarSummary } from '../lib/sidebarRefresh';
 import { useStore } from '../lib/store';
+import { noteListTitle } from '../lib/utils';
 import type { NoteDto } from '../types';
 import { createNoteFromNotebox } from './createNoteFromNotebox';
 import { NoteboxHeader } from './NoteboxHeader';
@@ -49,7 +51,7 @@ function NoteboxEmptyState({ reason, onResetFilters }: { reason: NoteboxEmptyRea
 export function UnsortedQueue() {
   const openEditor = useStore((state) => state.openEditor);
   const list = useNoteboxList();
-  const { replaceNote, shownNotes } = list;
+  const { replaceNote, shownNotes, orderedNotes, scope } = list;
   const { suggestionsByNoteId, forgetSuggestion } = usePlacementSuggestions(shownNotes);
   const { badgesByNoteId, badgeConfig } = useNoteboxBadges(shownNotes);
 
@@ -70,6 +72,17 @@ export function UnsortedQueue() {
     forgetSuggestion(tagged.id);
     refreshSidebarSummary();
   }, [replaceNote, forgetSuggestion]);
+
+  // The editor's Previous/Next then walk this list in this order (the triage loop).
+  const openNoteFromList = useCallback((noteId: string) => {
+    startEditorNoteSequence({
+      origin: 'notebox',
+      entries: orderedNotes.map((note) => ({ noteId: note.id, title: noteListTitle(note) })),
+      openedNoteId: noteId,
+      placedNotesLeaveList: scope === 'unsorted',
+    });
+    openEditor(noteId);
+  }, [openEditor, orderedNotes, scope]);
 
   return (
     <div className="uq-root">
@@ -102,7 +115,7 @@ export function UnsortedQueue() {
                   suggestion={suggestionsByNoteId.get(note.id)}
                   badges={badgeConfig?.enabled ? badgesByNoteId.get(note.id) : undefined}
                   badgeThresholds={badgeConfig}
-                  onOpen={openEditor}
+                  onOpen={openNoteFromList}
                   onPlaced={handlePlaced}
                   onCategoryAdded={handleCategoryAdded}
                 />

@@ -26,12 +26,14 @@ import { EditorHeader } from './EditorHeader';
 import { EditorHeading } from './EditorHeading';
 import { useCompactEditorLayout } from './useCompactEditorLayout';
 import { useNoteBackNavigation } from './useNoteBackNavigation';
+import { useEditorNoteSequence } from './useEditorNoteSequence';
+import { useUntouchedNewNoteCleanup } from './useUntouchedNewNoteCleanup';
 import { MarkdownRenderer } from '../components/MarkdownRenderer';
 import { detectAccidentalWholeNoteCodeFence } from '../lib/wholeNoteFence';
 import { isPinRequiredError, usePinLockStore } from '../lib/pinLock';
 import { listen } from '@tauri-apps/api/event';
 import type {
-  MergeNotesResult, NoteDto, NoteNeighbors, NoteScreenMode, NoteSyncActivity, NoteUpdatedPayload,
+  MergeNotesResult, NoteDto, NoteScreenMode, NoteSyncActivity, NoteUpdatedPayload,
   TableData,
 } from '../types';
 import { RelatedCarousel } from '../components/RelatedCarousel';
@@ -58,7 +60,7 @@ import { useUnsavedEditRecoveryStore, type UnsavedEditRecovery } from './unsaved
 import { bodyAsStoredOnDisk } from './storedBody';
 import { AutocompletePlugin, InitBodyPlugin, LexicalFindPlugin } from './editorLexicalPlugins';
 import { FocusNewlyCreatedNoteBodyPlugin } from './FocusNewlyCreatedNoteBodyPlugin';
-import { BodyStats, FindBar, PinLockedPlaceholder, displayNeighbor, isImageObjectType } from './EditorChrome';
+import { BodyStats, FindBar, PinLockedPlaceholder, isImageObjectType } from './EditorChrome';
 import { buildNoteEditorLexicalConfig } from './noteEditorLexicalConfig';
 import { NoteTitleField } from './NoteTitleField';
 import { useFindInNote } from './useFindInNote';
@@ -78,13 +80,11 @@ import { useLazyNoteTitles } from './useLazyNoteTitles';
 import { recordNoteSavedWhileListHeld } from '../lib/heldListViewStore';
 import { useRecordNoteOpen } from '../lib/useRecordNoteOpen';
 import {
-  bookOrderIsFresh, neighborsInBookOrder, noteStructureMayHaveChanged, recordSavedNoteInBookOrder,
+  bookOrderIsFresh, noteStructureMayHaveChanged, recordSavedNoteInBookOrder,
   refreshBookOrder, useBookOrderStore,
 } from '../lib/bookOrderStore';
 import './Editor.css';
 import './EditorLayout.css';
-
-const NO_NEIGHBORS: NoteNeighbors = { previous: null, next: null };
 
 const UNSAVED_TEXT_BLOCKED_ACTION_MESSAGE =
   'Your unsaved changes could not be saved, so nothing was changed. Your text is still in the editor.';
@@ -362,10 +362,6 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
   // still right) while a fresh one is read off the switch path.
   const bookOrder = useBookOrderStore((state) => (state.bookPath === bookPath ? state.order : null));
   const bookOrderFresh = useBookOrderStore((state) => bookOrderIsFresh(state, bookPath));
-  const neighbors = useMemo<NoteNeighbors>(
-    () => (bookOrder ? neighborsInBookOrder(bookOrder, noteId) : NO_NEIGHBORS),
-    [bookOrder, noteId],
-  );
   // Hidden categories stay out of the pickers, but the note's own categories and its "under
   // category" target always show, so the current value is never blank.
   const noteCategories = note?.categories;
@@ -481,6 +477,9 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
   if (note) noteTypeRef.current = note.type;
   const dirtyRef = useRef(dirty);
   dirtyRef.current = dirty;
+  // Also true for a keystroke React has not rendered yet (the revision moved past the clean point).
+  const editorHasUnsavedEdits = useCallback(
+    () => dirtyRef.current || editRevisionRef.current !== editRevisionAtLastCleanRef.current, []);
   // Drawing: getSvg function exposed by DrawingEditor (null when not mounted).
   const drawingSvgRef = useRef<(() => Promise<string | null>) | null>(null);
 
@@ -722,9 +721,8 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
   // Save button and Cmd/Ctrl+S. With no content or metadata edits there is nothing to write, and
   // re-serializing the body could still change bytes on disk the user never touched.
   const saveExplicitly = useCallback(async (): Promise<boolean> => {
-    const hasUnsavedEdits = dirtyRef.current || editRevisionRef.current !== editRevisionAtLastCleanRef.current;
-    return hasUnsavedEdits ? save() : true;
-  }, [save]);
+    return editorHasUnsavedEdits() ? save() : true;
+  }, [editorHasUnsavedEdits, save]);
 
   const saveBeforeSwitch = useCallback(async () => {
     if (!(await saveExplicitly())) return false;
@@ -802,9 +800,9 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
   // Gate for actions that leave or rewrite the note: true when nothing is unsaved or the save
   // landed. Callers must abort on false so the user's unsaved text stays in the editor.
   const persistBeforeLeaving = useCallback(async (): Promise<boolean> => {
-    if (!dirtyRef.current) return true;
+    if (!editorHasUnsavedEdits()) return true;
     return saveRef.current();
-  }, []);
+  }, [editorHasUnsavedEdits]);
 
   // Lock/PIN toggles and commentary Apply rewrite the stored note on the server. Unsaved text
   // must reach disk first: Apply would replace it, and once a note is locked the editor's
@@ -838,12 +836,12 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
 
   const handleNoteChangedElsewhere = useCallback(() => {
     flushPendingBody();
-    if (dirtyRef.current || editRevisionRef.current !== editRevisionAtLastCleanRef.current) {
+    if (editorHasUnsavedEdits()) {
       setNoteChangedElsewhereWhileDirty(true);
       return;
     }
     void reloadFromDisk();
-  }, [flushPendingBody, reloadFromDisk, setNoteChangedElsewhereWhileDirty]);
+  }, [editorHasUnsavedEdits, flushPendingBody, reloadFromDisk, setNoteChangedElsewhereWhileDirty]);
 
   const reloadSignalSeenRef = useRef(noteReloadSignal);
   useEffect(() => {
@@ -1002,6 +1000,7 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
 
   // noteEditingFinished is left to the unmount cleanup, which runs it once the final save settles;
   // calling it here too made Back wait on a second backend round trip.
+  const persistThenDiscardIfUntouched = useUntouchedNewNoteCleanup({ noteId, dirty, editorHasUnsavedEdits });
   const persistBeforeBack = useCallback(async () => {
     // New keystrokes can arrive during an in-flight save while repeated Back presses are coalesced.
     do {
@@ -1010,7 +1009,7 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
     return true;
   }, [saveExplicitly]);
 
-  const { handleBack, registerMenuDismissal } = useNoteBackNavigation(persistBeforeBack, closeEditor, () => {
+  const { handleBack, registerMenuDismissal } = useNoteBackNavigation(() => persistThenDiscardIfUntouched(persistBeforeBack), closeEditor, () => {
     if (findOpen) {
       setFindOpen(false);
     } else if (detailsOpen && !editorFocusMode) {
@@ -1023,10 +1022,9 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
   });
 
   // Prev/Next switch notes; flush this note first so its edits land under its own id.
-  const openNeighborNote = useCallback(async (neighborNoteId: string) => {
-    if (!(await persistBeforeLeaving())) return;
-    openEditor(neighborNoteId, 'read');
-  }, [openEditor, persistBeforeLeaving]);
+  const noteNavigation = useEditorNoteSequence({
+    noteId, bookOrder, leaveCurrentNote: () => persistThenDiscardIfUntouched(persistBeforeLeaving),
+  });
 
   const handleDelete = useCallback(async () => {
     if (!note) return;
@@ -1333,12 +1331,12 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
         registerMenuDismissal={registerMenuDismissal}
         moreButtonRef={moreButtonRef}
         onBack={handleBack}
-        hasPrevious={!!neighbors.previous}
-        previousTitle={neighbors.previous ? `Previous: ${displayNeighbor(neighbors.previous)}` : 'No previous note in book'}
-        onPrevious={() => neighbors.previous && void openNeighborNote(neighbors.previous.id)}
-        hasNext={!!neighbors.next}
-        nextTitle={neighbors.next ? `Next: ${displayNeighbor(neighbors.next)}` : 'No next note in book'}
-        onNext={() => neighbors.next && void openNeighborNote(neighbors.next.id)}
+        hasPrevious={noteNavigation.hasPrevious}
+        previousTitle={noteNavigation.previousTitle}
+        onPrevious={noteNavigation.onPrevious}
+        hasNext={noteNavigation.hasNext}
+        nextTitle={noteNavigation.nextTitle}
+        onNext={noteNavigation.onNext}
         mode={mode}
         modeDisabled={isImageObject}
         onModeChange={switchMode}
@@ -1418,6 +1416,7 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
               onChange={handleMetaChange}
               onPersistedChange={handlePersistedMetaChange}
               placementEditorSession={placementEditorSession}
+              placementSequence={noteNavigation.placementSequence}
               liveTitle={title}
               saveBeforeLockChange={saveBeforeServerRewrite}
             />

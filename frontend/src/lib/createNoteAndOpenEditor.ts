@@ -12,6 +12,7 @@
 // behind it always settle (resolve or reject).
 
 import { api } from './api';
+import { recordNewNoteCreationSnapshot } from './newNoteCreationSnapshots';
 import { useStore } from './store';
 import type { ClassificationKind, NoteDto, ObjectType } from '../types';
 
@@ -53,8 +54,12 @@ export function createNoteAndOpenEditor(
   options: CreateNoteAndOpenEditorOptions = {},
 ): Promise<NoteDto> {
   const { classification } = options;
-  return runQueuedCreation(`note:${type}:${classification ?? ''}`, () =>
-    api.createNote(type, '', undefined, classification ? { classification } : undefined));
+  return runQueuedCreation(`note:${type}:${classification ?? ''}`, async () => {
+    const created = await api.createNote(type, '', undefined, classification ? { classification } : undefined);
+    // Leaving it untouched moves it to Trash (lib/discardUntouchedNewNote).
+    recordNewNoteCreationSnapshot(created);
+    return created;
+  });
 }
 
 export function createDrawingAndOpenEditor(): Promise<NoteDto> {

@@ -6,7 +6,9 @@
 import { useEffect, useState } from 'react';
 import { displayTitle } from '../lib/utils';
 import { placementApi } from '../lib/placementApi';
-import { requestPlaceInBook, type PlaceInBookMode, type PlacementEditorSession } from '../placement';
+import {
+  requestPlaceInBook, type PlaceInBookMode, type PlacementEditorSession, type PlacementSequenceControl,
+} from '../placement';
 import { SectionHead } from './MetaPanelParts';
 import { IN_BOOK_LABEL, NOT_IN_BOOK_LABEL, describeNotePosition } from './notePositionSummary';
 import type { Category, NoteDto, NoteTitleEntry } from '../types';
@@ -19,12 +21,14 @@ interface MetaPositionSectionProps {
   isOpen: boolean;
   onToggle: () => void;
   editorSession: PlacementEditorSession;
+  /** Triage loop: offers "Place and next" and hears the dialog's outcome. */
+  placementSequence?: PlacementSequenceControl;
   /** The title as typed in the editor (the saved `note.title` may lag behind it). */
   liveTitle: string;
 }
 
 export function MetaPositionSection({
-  note, categories, noteTitles, isOpen, onToggle, editorSession, liveTitle,
+  note, categories, noteTitles, isOpen, onToggle, editorSession, placementSequence, liveTitle,
 }: MetaPositionSectionProps) {
   const [suggestion, setSuggestion] = useState<PlacementSuggestions | null>(null);
   // One dialog request at a time from this section; the dialog itself is the only writer.
@@ -50,7 +54,10 @@ export function MetaPositionSection({
       initialMode,
       suggestion: suggestion ?? undefined,
       editorSession,
-    }).finally(() => setDialogOpen(false));
+      offerPlaceAndNext: placementSequence?.offerPlaceAndNext,
+    })
+      .then((outcome) => placementSequence?.onPlacementSettled(outcome))
+      .finally(() => setDialogOpen(false));
   };
 
   return (

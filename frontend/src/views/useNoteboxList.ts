@@ -1,8 +1,7 @@
 // The Notebox list: fetches the notes (active, plus archived/private when the filters ask), applies
 // scope and filters, sorts by the persisted per-view sort preference, windows the rendered rows and
-// holds its state across an editor visit. The ordered note ids it exposes are the list the writer
-// sees, top to bottom (all of it, not just the rendered window), for walking the list from the
-// editor.
+// holds its state across an editor visit. `orderedNotes` is the list the writer sees, top to bottom
+// (all of it, not just the rendered window), which the editor walks with Previous/Next.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, LIST_BODY_PREVIEW_MAX_CHARS } from '../lib/api';
@@ -168,7 +167,6 @@ export function useNoteboxList() {
       ));
     return [...filtered].sort(compareNotesBy(sortOrder));
   }, [scopedNotes, classification, sortOrder, keptVisibleNoteIds]);
-  const orderedNoteIds = useMemo(() => orderedNotes.map((note) => note.id), [orderedNotes]);
   const emptyReason = orderedNotes.length === 0 ? emptyReasonFor(notes, scopedNotes, scope) : null;
 
   // Windowed reveal (same pattern as SearchView). A callback ref, so the observer follows the
@@ -216,8 +214,6 @@ export function useNoteboxList() {
     setSortOrder,
     /** Every note that matches scope and filters, in display order. */
     orderedNotes,
-    /** `orderedNotes` ids: the visible list top to bottom, for Previous/Next from the editor. */
-    orderedNoteIds,
     /** The rendered window of `orderedNotes`. */
     shownNotes,
     hasMoreRows,

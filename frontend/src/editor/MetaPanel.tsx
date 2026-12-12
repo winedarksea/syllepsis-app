@@ -15,7 +15,7 @@ import { LockModeControl } from './LockModeControl';
 import { MetaPrivacySection } from './MetaPrivacySection';
 import { MetaPositionSection } from './MetaPositionSection';
 import { CategoryCombobox } from '../components/CategoryCombobox';
-import type { PlacementEditorSession } from '../placement';
+import type { PlacementEditorSession, PlacementSequenceControl } from '../placement';
 import { NOTEBOX_CLASSIFICATIONS } from '../views/noteboxOptions';
 import { AdvancedContent, DateField, SectionHead } from './MetaPanelParts';
 import {
@@ -38,6 +38,8 @@ interface Props {
   onPersistedChange: (persisted: NoteDto) => void;
   /** The editor's side of a placement: save first, hold autosave, adopt the placed note. */
   placementEditorSession: PlacementEditorSession;
+  /** Set while the note was opened from a list (triage loop): offers "Place and next". */
+  placementSequence?: PlacementSequenceControl;
   /** The title as typed in the editor, for the Place in book dialog heading. */
   liveTitle: string;
   /** Saves the editor's unsaved text; resolves false (and the change is not made) if that fails. */
@@ -46,7 +48,7 @@ interface Props {
 
 export function MetaPanel({
   note, categories, noteTitles, requestNoteTitles, onChange, onPersistedChange, placementEditorSession,
-  liveTitle, saveBeforeLockChange, embeddedOpen,
+  placementSequence, liveTitle, saveBeforeLockChange, embeddedOpen,
 }: Props) {
   const { setActiveCategory, setView } = useStore();
   const [open, setOpen] = useState(false);
@@ -317,6 +319,7 @@ export function MetaPanel({
             isOpen={openSections.has('position')}
             onToggle={() => toggleSection('position')}
             editorSession={placementEditorSession}
+            placementSequence={placementSequence}
             liveTitle={liveTitle}
           />
 
