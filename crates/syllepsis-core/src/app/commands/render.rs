@@ -1,6 +1,9 @@
-//! Rendering one note's markdown to HTML for the editor preview, including cloze buttons.
+//! Rendering one note's markdown to HTML for Read and Book View, including cloze buttons and
+//! titled note links (legacy `@<id>` mentions and bare note URLs resolved against the book).
 
 use super::*;
+use crate::app::note_link_targets::note_link_display_resolver;
+use crate::note_links::link_note_references_for_display;
 
 pub fn render_note_markdown(
     book: &Book,
@@ -21,8 +24,15 @@ pub fn render_note_markdown(
     // `- [ ]` / `- [x]` render as disabled checkboxes: Read and Book View show task state but
     // never toggle it, since a click there must not rewrite the note.
     options.insert(Options::ENABLE_TASKLISTS);
+    // After the clozes: a mention inside `||...||` is then part of the button's raw HTML and stays
+    // the hidden text, instead of turning into link markdown the reveal would show verbatim.
+    let with_note_links = link_note_references_for_display(
+        &with_clozes,
+        options,
+        &mut note_link_display_resolver(book),
+    );
     let mut html = String::new();
-    publish::push_html_with_plugins(&mut html, &with_clozes, options, render_code_block);
+    publish::push_html_with_plugins(&mut html, &with_note_links, options, render_code_block);
     Ok(html)
 }
 

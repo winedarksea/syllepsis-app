@@ -27,7 +27,7 @@ import type {
   ImportLlmChunkRequest, ImportLlmJobResult,
   PluginDescriptor, CommentaryKind, CommentarySummary, ApplyCommentaryOptions,
   SearchApiStatus,
-  NoteStatus, TableData,
+  NoteStatus, TableData, NoteBacklink,
 } from '../types';
 import { toConfigUpdateError } from './configUpdateErrors';
 import { toTableDataSaveError } from './tableDataSaveErrors';
@@ -166,6 +166,8 @@ export const api = {
   discardMergeUnifyJob: (jobId: string) => invoke<void>('discard_merge_unify_job', { jobId }),
   /** The id a link to `id` should open (following `merged_into`), or null when nothing exists. */
   resolveNoteLink: (id: string) => invoke<string | null>('resolve_note_link', { id }),
+  /** Notes linking to `id` (note links and legacy `@id` mentions, merges followed), title-sorted. */
+  noteBacklinks: (id: string) => invoke<NoteBacklink[]>('note_backlinks', { id }),
   splitNote: (request: SplitNoteRequest) => invoke<SplitNoteResult>('split_note', { request }),
   listCommentary: (parentNoteId: string, includeResolved = false) =>
     invoke<CommentarySummary[]>('list_commentary', { parentNoteId, includeResolved }),

@@ -18,6 +18,7 @@ pub mod llm;
 pub mod local_ai;
 pub mod merge;
 pub mod merge_unify_llm;
+pub mod note_links;
 pub mod note_listings;
 pub mod notebox_badges;
 pub mod notes;

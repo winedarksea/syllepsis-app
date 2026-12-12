@@ -11,6 +11,8 @@ pub mod image_assets;
 pub mod lifecycle;
 pub mod llm;
 pub mod merge_redirects;
+pub mod note_backlinks;
+pub mod note_link_targets;
 pub mod notebox_badges;
 pub mod pack;
 pub mod pack_manifest;
