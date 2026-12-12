@@ -53,7 +53,7 @@ fn category_cleanup_keeps_a_bare_category_while_a_note_cannot_be_parsed() {
 
     let mut other = create_note(&book, ObjectType::Note, "other", None).unwrap();
     other.body = "unrelated edit".into();
-    update_note(&book, other).unwrap();
+    update_note_with_prior(&book, other).unwrap();
     cleanup_unused_default_categories(&book).unwrap();
 
     assert!(declared_category_names(&book).contains(&"orphan".to_string()));
@@ -71,7 +71,7 @@ fn category_cleanup_still_removes_unused_bare_categories_and_keeps_used_ones() {
     let mut placed = create_note(&book, ObjectType::Note, "placed", None).unwrap();
     placed.prior = Some(PriorEdge::starts_category("chapter"));
     placed.body = "tagged #used".into();
-    update_note(&book, placed).unwrap();
+    update_note_with_prior(&book, placed).unwrap();
     // The save only added references, so it left cleanup to the open-time pass run here.
     cleanup_unused_default_categories(&book).unwrap();
 
@@ -92,13 +92,13 @@ fn metadata_edit_of_a_pin_locked_note_keeps_its_body_tag_categories() {
     let key = set_book_pin(&book, "1234", None).unwrap();
     let mut note = create_note(&book, ObjectType::Note, "locked", None).unwrap();
     note.body = "private thought #secret".into();
-    let note = update_note(&book, note).unwrap();
+    let note = update_note_with_prior(&book, note).unwrap();
     assert!(note.categories.contains(&"secret".to_string()));
     set_note_pin_locked(&book, &note.id, true, &key).unwrap();
 
     let mut blanked = get_note(&book, &note.id).unwrap();
     blanked.title = "renamed".into();
-    let saved = update_note(&book, blanked).unwrap();
+    let saved = update_note_with_prior(&book, blanked).unwrap();
 
     assert_eq!(saved.categories, vec!["secret".to_string()]);
 }

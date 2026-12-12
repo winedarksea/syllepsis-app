@@ -2,6 +2,7 @@
 
 use crate::app::search::category_privacy_flags;
 use crate::error::CoreResult;
+use crate::id::NoteId;
 use crate::markdown::dialect;
 use crate::model::{Category, Note, NoteVisibility};
 use crate::search::CategoryPrivacyFlags;
@@ -32,15 +33,25 @@ fn render_book_view(
 /// The notes and categories [`book_view`] renders, with priors bridged over left-out notes.
 fn book_view_inputs(book: &Book) -> CoreResult<(Vec<Note>, Vec<Category>, CategoryPrivacyFlags)> {
     let category_privacy = category_privacy_flags(book)?;
-    let (mut notes, removed): (Vec<Note>, Vec<Note>) = book
-        .store
-        .read_all_notes()?
-        .into_iter()
-        .partition(|n| category_privacy.note_matches_visibility(n, NoteVisibility::Active));
-    // Successors of a hidden/archived/trashed mid-chain note keep their place in the book.
-    sort::bridge_priors_over_removed_notes(&mut notes, &removed);
+    let notes = notes_shown_in_book_view(book.store.read_all_notes()?, &category_privacy, None);
     let categories = book.store.categories()?;
     Ok((notes, categories, category_privacy))
+}
+
+/// The notes the Book View shows (`Active`, category hiding applied), with priors bridged over
+/// the rest so successors of a hidden/archived/trashed mid-chain note keep their place.
+/// `also_show` keeps one note regardless (a placement preview locating a hidden note).
+pub(crate) fn notes_shown_in_book_view(
+    notes: Vec<Note>,
+    category_privacy: &CategoryPrivacyFlags,
+    also_show: Option<&NoteId>,
+) -> Vec<Note> {
+    let (mut shown, left_out): (Vec<Note>, Vec<Note>) = notes.into_iter().partition(|note| {
+        also_show.is_some_and(|id| note.id.same_identity(id))
+            || category_privacy.note_matches_visibility(note, NoteVisibility::Active)
+    });
+    sort::bridge_priors_over_removed_notes(&mut shown, &left_out);
+    shown
 }
 
 /// Export the book view as a single linear markdown manuscript.

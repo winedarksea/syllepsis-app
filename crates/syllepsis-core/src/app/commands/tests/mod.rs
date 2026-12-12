@@ -21,6 +21,7 @@ mod note_creation;
 mod note_listings;
 mod pin_locked_stale_save;
 mod placement_accept;
+mod placement_failures;
 mod placement_fixtures;
 mod placement_place_note;
 mod placement_removal;

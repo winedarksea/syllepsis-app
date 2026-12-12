@@ -148,7 +148,7 @@ pub fn refuse_unsuitable_placement_target(
 }
 
 /// The note id a stored `prior` follows, when it follows a note.
-pub(super) fn prior_note_target(note: &Note) -> Option<&NoteId> {
+pub(crate) fn prior_note_target(note: &Note) -> Option<&NoteId> {
     match &note.prior.as_ref()?.target {
         PriorRef::Note(id) => Some(id),
         PriorRef::Category(_) => None,

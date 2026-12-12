@@ -121,3 +121,51 @@ fn removal_preview_refuses_a_note_not_in_the_book() {
         assert!(remove_note_from_book(&book, &loose, scope).is_err());
     }
 }
+
+#[test]
+fn removal_preview_agrees_with_the_book_view_after_the_removal() {
+    let (_dir, book) = book();
+    chapter(&book, "aaa");
+    let a = note_at(&book, "A", opens("aaa"));
+    let b = note_at(&book, "B", follows(&a));
+    note_at(&book, "C", follows(&b));
+    let hidden = note_at(&book, "Hidden", follows(&b));
+    set_note_hidden(&book, hidden.as_str(), true).unwrap();
+
+    let preview = preview_note_removal(&book, &b, RemovalScope::OnlyThisNote).unwrap();
+    assert_eq!(preview.hidden_reattached_note_count, 1);
+    remove_note_from_book(&book, &b, RemovalScope::OnlyThisNote).unwrap();
+
+    assert_eq!(preview.reattached.len(), 1);
+    let reattachment = &preview.reattached[0];
+    let (before, _) = book_view_neighbours(&book, &reattachment.note.title);
+    assert_eq!(
+        reattachment.now_after.as_ref().map(|r| r.title.clone()),
+        before
+    );
+    assert_eq!(reattachment.chapter_path, vec!["aaa".to_string()]);
+    assert_eq!(
+        stored_note(&book, &hidden).prior.unwrap().target,
+        PriorRef::Note(a.clone()),
+        "the counted hidden follower was re-attached too"
+    );
+}
+
+#[test]
+fn removing_with_following_leaves_subsections_in_the_book() {
+    let (_dir, book) = book();
+    chapter(&book, "aaa");
+    let a = note_at(&book, "A", opens("aaa"));
+    note_at(&book, "B", follows(&a));
+    let mut subsection = Category::new("sub");
+    subsection.parent = Some("aaa".to_string());
+    create_category(&book, subsection).unwrap();
+    note_at(&book, "S", opens("sub"));
+    assert_eq!(book_view_titles(&book), vec!["A", "B", "S"]);
+
+    let preview =
+        preview_note_removal(&book, &a, RemovalScope::ThisNoteAndFollowingInChapter).unwrap();
+    assert_eq!(titles(&preview.leaving_book), vec!["A", "B"]);
+    remove_note_from_book(&book, &a, RemovalScope::ThisNoteAndFollowingInChapter).unwrap();
+    assert_eq!(book_view_titles(&book), vec!["S"]);
+}

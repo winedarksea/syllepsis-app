@@ -10,7 +10,8 @@ use std::collections::HashMap;
 use serde::{Deserialize, Serialize};
 
 use crate::model::{Category, Note};
-use crate::sort::tree::{bridge_priors_over_removed_notes, build, CategoryNode, NoteNode};
+use crate::sort::reading_order::{ReadingOrderStep, ReadingOrderWalk};
+use crate::sort::tree::{bridge_priors_over_removed_notes, build};
 
 /// A note's place in the book view.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -40,19 +41,27 @@ impl BookPositionIndex {
     ) -> BookPositionIndex {
         bridge_priors_over_removed_notes(&mut book_view_notes, removed_notes);
         let tree = build(book_view_notes, categories);
-        let mut walk = PositionWalk {
-            by_note_ulid: HashMap::new(),
-            next_ordinal: 0,
-            hides_category: &hides_category,
-        };
-        let mut chapter_path = Vec::new();
-        for root in &tree.roots {
-            walk.visit_category(root, &mut chapter_path);
-        }
-        walk.visit_notes(&tree.branches, &[]);
-        BookPositionIndex {
-            by_note_ulid: walk.by_note_ulid,
-        }
+        let mut by_note_ulid = HashMap::new();
+        let mut next_ordinal = 0;
+        // Positions do not depend on list nesting; any cap gives the same order.
+        let list_depth_cap = 1;
+        ReadingOrderWalk::new(&hides_category, list_depth_cap, |step| {
+            if let ReadingOrderStep::Note {
+                node, chapter_path, ..
+            } = step
+            {
+                by_note_ulid.insert(
+                    node.note.id.ulid().to_string(),
+                    BookPosition {
+                        chapter_path: chapter_path.to_vec(),
+                        ordinal: next_ordinal,
+                    },
+                );
+                next_ordinal += 1;
+            }
+        })
+        .whole_tree(&tree);
+        BookPositionIndex { by_note_ulid }
     }
 
     pub fn position_of(&self, note_ulid: &str) -> Option<&BookPosition> {
@@ -65,47 +74,6 @@ impl BookPositionIndex {
 
     pub fn is_empty(&self) -> bool {
         self.by_note_ulid.is_empty()
-    }
-}
-
-struct PositionWalk<'a> {
-    by_note_ulid: HashMap<String, BookPosition>,
-    next_ordinal: usize,
-    hides_category: &'a dyn Fn(&str) -> bool,
-}
-
-impl PositionWalk<'_> {
-    /// Same order as `book_render::flatten_category`: the section's own notes, then subsections.
-    /// Recursion is bounded by category nesting depth, which is shallow (heading levels).
-    fn visit_category(&mut self, node: &CategoryNode, chapter_path: &mut Vec<String>) {
-        let shown = !(self.hides_category)(&node.category.name);
-        if shown {
-            chapter_path.push(node.category.heading_text().to_string());
-        }
-        self.visit_notes(&node.notes, chapter_path);
-        for child in &node.children {
-            self.visit_category(child, chapter_path);
-        }
-        if shown {
-            chapter_path.pop();
-        }
-    }
-
-    /// Depth-first preorder like `book_render::flatten_notes`, iterative because a chain can be
-    /// thousands of notes long.
-    fn visit_notes(&mut self, nodes: &[NoteNode], chapter_path: &[String]) {
-        let mut pending: Vec<&NoteNode> = nodes.iter().rev().collect();
-        while let Some(node) = pending.pop() {
-            self.by_note_ulid.insert(
-                node.note.id.ulid().to_string(),
-                BookPosition {
-                    chapter_path: chapter_path.to_vec(),
-                    ordinal: self.next_ordinal,
-                },
-            );
-            self.next_ordinal += 1;
-            pending.extend(node.children.iter().rev());
-        }
     }
 }
 

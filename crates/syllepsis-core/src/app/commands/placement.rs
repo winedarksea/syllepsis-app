@@ -13,7 +13,7 @@ use crate::model::{Note, PriorKind, PriorRef};
 use crate::search::CategoryPrivacyFlags;
 use crate::storage::{Book, NoteStore};
 
-/// What [`place_note`] / [`insert_note_after`] saved, and what it could not move.
+/// What [`place_note`] / [`insert_note_after`] saved, and what it could not do.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct NotePlacement {
     /// Every note saved: the moved note, then each re-pointed successor. The shell tells open
@@ -24,10 +24,12 @@ pub struct NotePlacement {
     /// Note files that could not be read while looking for successors. Any of them that
     /// followed `after_id` was not moved.
     pub unreadable_note_count: usize,
+    /// Why `add_category` could not be added after the note was placed (the placement stands).
+    pub category_not_added: Option<String>,
 }
 
 impl NotePlacement {
-    /// User-facing warnings for everything that was not moved.
+    /// User-facing warnings for everything that was not done.
     pub fn warnings(&self) -> Vec<String> {
         let mut warnings = self.unmoved_successor_errors.clone();
         if self.unreadable_note_count > 0 {
@@ -36,6 +38,7 @@ impl NotePlacement {
                 self.unreadable_note_count
             ));
         }
+        warnings.extend(self.category_not_added.iter().cloned());
         warnings
     }
 }
@@ -68,62 +71,95 @@ pub fn insert_note_after(
         join: kind,
     };
     let plan = plan_note_placement(&notes, &categories, note_id, &target)?;
-    commit_placement_plan(book, &plan, &notes, unreadable_note_count)
+    commit_placement_plan(&plan, &notes, |note| book.save_note(note)).map(|outcome| NotePlacement {
+        unreadable_note_count,
+        ..outcome
+    })
 }
 
-/// Place `note_id` at `target`: the one write path behind the "Place in book" dialog. With
-/// `add_category`, the note is first tagged with it ([`add_note_category`]'s checks and
-/// protections apply); a refused category or an unsuitable target refuses the whole placement
-/// with nothing written. Then the note is saved with its new `prior`, then the re-pointed
-/// successors (failures listed in [`NotePlacement`], as [`insert_note_after`] does).
+/// Place `note_id` at `target`: the one write path behind the "Place in book" dialog.
+///
+/// Contract: an `Err` means nothing was written. Every check runs first (target, plan, and the
+/// `add_category` name, same order as `preview_note_placement`); then the note is saved with its
+/// new `prior`, then the re-pointed successors (failures listed, as [`insert_note_after`] does),
+/// then `add_category` is added through [`add_note_category`] (its protections apply). A category
+/// that cannot be added then is a warning: the placement stands.
 pub fn place_note(
     book: &Book,
     note_id: &NoteId,
     target: &PlacementTarget,
     add_category: Option<&str>,
 ) -> CoreResult<NotePlacement> {
+    place_note_saving_with(book, note_id, target, add_category, |note| {
+        book.save_note(note)
+    })
+}
+
+/// [`place_note`] with the `prior` saves routed through `save_note`, so tests can fail one.
+pub(super) fn place_note_saving_with(
+    book: &Book,
+    note_id: &NoteId,
+    target: &PlacementTarget,
+    add_category: Option<&str>,
+    save_note: impl FnMut(&Note) -> CoreResult<()>,
+) -> CoreResult<NotePlacement> {
     let snapshot = PlacementSnapshot::read(book)?;
-    // Same checks, same order, as `preview_note_placement`.
     refuse_unsuitable_placement_target(&snapshot.notes, &snapshot.category_privacy, target)?;
     let plan = plan_note_placement(&snapshot.notes, &snapshot.categories, note_id, target)?;
     if let Some(category_name) = add_category {
-        add_note_category(book, note_id, category_name)?;
+        refuse_unaddable_category(category_name, &snapshot.category_privacy)?;
     }
-    commit_placement_plan(book, &plan, &snapshot.notes, snapshot.unreadable_note_count)
+    let mut placement = commit_placement_plan(&plan, &snapshot.notes, save_note)?;
+    placement.unreadable_note_count = snapshot.unreadable_note_count;
+    if let Some(category_name) = add_category {
+        // `update_note` keeps the stored `prior`, so tagging after the placement keeps it.
+        if let Err(category_error) = add_note_category(book, note_id, category_name) {
+            placement.category_not_added = Some(format!(
+                "The note was placed, but #{category_name} could not be added: {category_error}"
+            ));
+        }
+    }
+    Ok(placement)
 }
 
-/// Write a plan: the placed note first (re-read, so a category just added is kept), then each
-/// successor from `notes`, the snapshot the plan was made from.
+/// Write a plan from `notes`, the snapshot it was made from: the placed note first, then each
+/// successor. Every note is resolved before the first write, so an `Err` means nothing was saved.
 fn commit_placement_plan(
-    book: &Book,
     plan: &PlacementPlan,
     notes: &[Note],
-    unreadable_note_count: usize,
+    mut save_note: impl FnMut(&Note) -> CoreResult<()>,
 ) -> CoreResult<NotePlacement> {
+    let from_snapshot = |id: &NoteId| {
+        notes
+            .iter()
+            .find(|candidate| candidate.id.same_identity(id))
+            .cloned()
+            .ok_or_else(|| {
+                CoreError::InvalidBook(format!(
+                    "note {id} is missing from the placement snapshot; nothing was moved"
+                ))
+            })
+    };
+    let mut note = from_snapshot(&plan.note_id)?;
+    let successors = plan
+        .successor_ids_to_repoint
+        .iter()
+        .map(from_snapshot)
+        .collect::<CoreResult<Vec<Note>>>()?;
     let now = Utc::now();
-    let mut note = book.store.read_note(&plan.note_id)?;
     note.prior = Some(plan.new_prior.clone());
     note.metadata.dates.updated = now;
-    book.save_note(&note)?;
+    save_note(&note)?;
     let mut placement = NotePlacement {
         saved_note_ids: vec![note.id.clone()],
-        unmoved_successor_errors: Vec::new(),
-        unreadable_note_count,
+        ..NotePlacement::default()
     };
-
-    for successor_id in &plan.successor_ids_to_repoint {
-        let Some(mut successor) = notes
-            .iter()
-            .find(|candidate| candidate.id.same_identity(successor_id))
-            .cloned()
-        else {
-            continue;
-        };
+    for mut successor in successors {
         if let Some(edge) = successor.prior.as_mut() {
             edge.target = PriorRef::Note(note.id.clone());
         }
         successor.metadata.dates.updated = now;
-        match book.save_note(&successor) {
+        match save_note(&successor) {
             Ok(()) => placement.saved_note_ids.push(successor.id),
             Err(save_error) => placement.unmoved_successor_errors.push(format!(
                 "'{}' could not be moved after '{}': {save_error}",

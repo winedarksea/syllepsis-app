@@ -113,7 +113,8 @@ fn place_note_reports_moved_successors_and_matches_its_preview_in_the_book_view(
     };
 
     let preview = app::preview_note_placement(&book, &capture.id, &target, None).unwrap();
-    let result = place_note_in_book(&book, capture.id.as_str(), &target, None).unwrap();
+    let placement = app::place_note(&book, &capture.id, &target, None).unwrap();
+    let result = place_note_result(&book, &capture.id, &placement).unwrap();
     assert!(result.note.sorted);
     assert_eq!(result.repositioned_note_ids, vec![successor.id.to_string()]);
     assert!(result.warnings.is_empty());
@@ -135,7 +136,7 @@ fn place_note_reports_moved_successors_and_matches_its_preview_in_the_book_view(
     };
     let refused = app::preview_note_placement(&book, &capture.id, &after_loose, None).unwrap();
     assert!(refused.refusal_reason.is_some());
-    assert!(place_note_in_book(&book, capture.id.as_str(), &after_loose, None).is_err());
+    assert!(app::place_note(&book, &capture.id, &after_loose, None).is_err());
 }
 
 #[test]

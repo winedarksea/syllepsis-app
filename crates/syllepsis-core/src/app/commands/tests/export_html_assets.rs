@@ -13,7 +13,7 @@ fn sorted_note_with_body(book: &Book, body: &str) {
     note.body = body.to_string();
     note.prior = Some(PriorEdge::starts_category("pictures"));
     note.sorted = true;
-    update_note(book, note).unwrap();
+    update_note_with_prior(book, note).unwrap();
 }
 
 #[test]

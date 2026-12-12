@@ -1,18 +1,19 @@
 //! The book's notes in Book View reading order, computed from an in-memory snapshot so the
 //! placement and removal previews can simulate a change and read the order it would produce.
 //!
-//! Same pipeline as `book_view::book_view_inputs` + `sort::render`: notes outside the `Active`
-//! view are left out and bridged over, then the sort tree is walked in render order. Keeping one
-//! pipeline is what makes a preview agree with the Book View after the commit.
+//! Same pipeline as the Book View: `notes_shown_in_book_view`, then the shared
+//! `sort::ReadingOrderWalk` the renderer uses. One pipeline is what makes a preview agree with the
+//! Book View after the commit.
 
 use serde::{Deserialize, Serialize};
 
+use super::book_view::notes_shown_in_book_view;
 use crate::app::search::category_privacy_flags;
 use crate::error::CoreResult;
 use crate::id::NoteId;
 use crate::model::{Category, Note, NoteVisibility};
 use crate::search::CategoryPrivacyFlags;
-use crate::sort::{bridge_priors_over_removed_notes, build, CategoryNode, NoteNode};
+use crate::sort::{build, ReadingOrderStep, ReadingOrderWalk};
 use crate::storage::{Book, NoteStore};
 
 /// A note named in a placement or removal preview: enough for the UI to label it. Titles are
@@ -87,62 +88,27 @@ pub(crate) fn book_reading_order(
     category_privacy: &CategoryPrivacyFlags,
     also_show: Option<&NoteId>,
 ) -> Vec<BookOrderEntry> {
-    let (mut shown, left_out): (Vec<Note>, Vec<Note>) = notes.iter().cloned().partition(|note| {
-        also_show.is_some_and(|id| note.id.same_identity(id))
-            || category_privacy.note_matches_visibility(note, NoteVisibility::Active)
-    });
-    bridge_priors_over_removed_notes(&mut shown, &left_out);
+    let shown = notes_shown_in_book_view(notes.to_vec(), category_privacy, also_show);
     let tree = build(shown, categories.to_vec());
-    let mut walk = ReadingOrderWalk {
-        entries: Vec::new(),
-        category_privacy,
-    };
-    let mut chapter_path = Vec::new();
-    for root in &tree.roots {
-        walk.visit_category(root, &mut chapter_path);
-    }
-    walk.visit_notes(&tree.branches, &[], None);
-    walk.entries
-}
-
-struct ReadingOrderWalk<'a> {
-    entries: Vec<BookOrderEntry>,
-    category_privacy: &'a CategoryPrivacyFlags,
-}
-
-impl ReadingOrderWalk<'_> {
-    /// Same order as `book_render::flatten_category`: the section's own notes, then subsections.
-    /// Recursion is bounded by category nesting depth, which is shallow.
-    fn visit_category(&mut self, node: &CategoryNode, chapter_path: &mut Vec<String>) {
-        let heading_shown = !self.category_privacy.hides_category(&node.category.name);
-        if heading_shown {
-            chapter_path.push(node.category.heading_text().to_string());
-        }
-        self.visit_notes(&node.notes, chapter_path, Some(&node.category.name));
-        for child in &node.children {
-            self.visit_category(child, chapter_path);
-        }
-        if heading_shown {
-            chapter_path.pop();
-        }
-    }
-
-    /// Depth-first preorder like `book_render::flatten_notes`; iterative because a chain can be
-    /// thousands of notes long.
-    fn visit_notes(
-        &mut self,
-        nodes: &[NoteNode],
-        chapter_path: &[String],
-        section_category: Option<&str>,
-    ) {
-        let mut pending: Vec<&NoteNode> = nodes.iter().rev().collect();
-        while let Some(node) = pending.pop() {
-            self.entries.push(BookOrderEntry {
+    let mut entries = Vec::new();
+    let hides_category = |name: &str| category_privacy.hides_category(name);
+    // The order does not depend on list nesting; any cap gives the same entries.
+    let list_depth_cap = 1;
+    ReadingOrderWalk::new(&hides_category, list_depth_cap, |step| {
+        if let ReadingOrderStep::Note {
+            node,
+            chapter_path,
+            section_category,
+            ..
+        } = step
+        {
+            entries.push(BookOrderEntry {
                 ulid: node.note.id.ulid().to_string(),
                 chapter_path: chapter_path.to_vec(),
                 section_category: section_category.map(str::to_string),
             });
-            pending.extend(node.children.iter().rev());
         }
-    }
+    })
+    .whole_tree(&tree);
+    entries
 }

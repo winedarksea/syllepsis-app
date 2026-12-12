@@ -2,7 +2,7 @@
 //! PIN-locked notes' images are never copied; copied files are cleaned up like pages.
 
 use super::*;
-use crate::app::commands::{create_note, update_note};
+use crate::app::commands::{create_note, update_note_with_prior};
 use crate::app::lifecycle::set_note_exclude_from_publish;
 use crate::model::{Category, ObjectType, PriorEdge};
 
@@ -30,7 +30,7 @@ fn note_in_kitchen(book: &Book, title: &str, body: &str) -> Note {
     note.categories = vec!["kitchen".to_string()];
     note.prior = Some(PriorEdge::starts_category("kitchen"));
     note.sorted = true;
-    let dto = update_note(book, note).unwrap();
+    let dto = update_note_with_prior(book, note).unwrap();
     book.store
         .read_note(&crate::id::NoteId::parse(&dto.id).unwrap())
         .unwrap()

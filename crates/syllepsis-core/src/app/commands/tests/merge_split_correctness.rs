@@ -11,7 +11,7 @@ use crate::sort::RenderItem;
 fn note_with_body(book: &Book, title: &str, body: &str) -> NoteDto {
     let mut note = create_note(book, ObjectType::Note, title, None).unwrap();
     note.body = body.into();
-    update_note(book, note).unwrap()
+    update_note_with_prior(book, note).unwrap()
 }
 
 fn stored(book: &Book, id: &str) -> Note {
@@ -141,7 +141,7 @@ fn merge_target_inherits_flags_from_a_sources_categories() {
     let target = note_with_body(&book, "target", "public");
     let mut source = note_with_body(&book, "source", "entry");
     source.categories = vec!["diary".into()];
-    let source = update_note(&book, source).unwrap();
+    let source = update_note_with_prior(&book, source).unwrap();
 
     let merged = merge(&book, &target, &[&source.id]).unwrap();
 
@@ -167,7 +167,7 @@ fn merge_target_does_not_inherit_a_category_only_hidden_flag() {
     let target = note_with_body(&book, "target", "public");
     let mut source = note_with_body(&book, "source", "entry");
     source.categories = vec!["drafts".into()];
-    let source = update_note(&book, source).unwrap();
+    let source = update_note_with_prior(&book, source).unwrap();
 
     let merged = merge(&book, &target, &[&source.id]).unwrap();
 
@@ -183,13 +183,13 @@ fn merge_target_inherits_publish_exclusion_from_the_section_a_source_sits_in() {
     let target = note_with_body(&book, "target", "public");
     let mut opener = note_with_body(&book, "opener", "first");
     opener.prior = Some(PriorEdge::starts_category("unpublished"));
-    let opener = update_note(&book, opener).unwrap();
+    let opener = update_note_with_prior(&book, opener).unwrap();
     let mut source = note_with_body(&book, "source", "second");
     source.prior = Some(PriorEdge::follows(
         NoteId::parse(&opener.id).unwrap(),
         PriorKind::NewParagraph,
     ));
-    let source = update_note(&book, source).unwrap();
+    let source = update_note_with_prior(&book, source).unwrap();
 
     let merged = merge(&book, &target, &[&source.id]).unwrap();
 
@@ -223,7 +223,7 @@ fn merge_of_a_source_tagged_with_an_unreadable_category_is_refused() {
     let target = note_with_body(&book, "target", "public");
     let mut source = note_with_body(&book, "source", "unknown privacy");
     source.categories = vec!["broken".into()];
-    let source = update_note(&book, source).unwrap();
+    let source = update_note_with_prior(&book, source).unwrap();
     corrupt_category_file(&book, "broken");
 
     assert!(merge(&book, &target, &[&source.id]).is_err());
@@ -237,7 +237,7 @@ fn merge_treats_a_section_with_an_unreadable_category_file_as_withheld_from_publ
     let target = note_with_body(&book, "target", "public");
     let mut source = note_with_body(&book, "source", "unknown privacy");
     source.prior = Some(PriorEdge::starts_category("broken"));
-    let source = update_note(&book, source).unwrap();
+    let source = update_note_with_prior(&book, source).unwrap();
     corrupt_category_file(&book, "broken");
 
     let merged = merge(&book, &target, &[&source.id]).unwrap();
@@ -322,7 +322,7 @@ fn split_of_a_list_item_joins_the_tail_as_the_same_list_kind() {
         NoteId::parse(&parent.id).unwrap(),
         PriorKind::NumberedList,
     ));
-    let item = update_note(&book, item).unwrap();
+    let item = update_note_with_prior(&book, item).unwrap();
 
     let outcome = split(&book, &item, "one.".len());
 
@@ -337,13 +337,13 @@ fn split_tail_lands_between_the_original_and_its_former_successor() {
     create_category(&book, Category::new("chapter")).unwrap();
     let mut original = note_with_body(&book, "original", "head. tail.");
     original.prior = Some(PriorEdge::starts_category("chapter"));
-    let original = update_note(&book, original).unwrap();
+    let original = update_note_with_prior(&book, original).unwrap();
     let mut successor = note_with_body(&book, "successor", "after");
     successor.prior = Some(PriorEdge::follows(
         NoteId::parse(&original.id).unwrap(),
         PriorKind::SameParagraph,
     ));
-    let successor = update_note(&book, successor).unwrap();
+    let successor = update_note_with_prior(&book, successor).unwrap();
 
     let outcome = split(&book, &original, "head.".len());
 
@@ -390,7 +390,7 @@ fn insert_note_after_refuses_to_place_a_note_after_its_own_successor() {
         first_id.clone(),
         PriorKind::NewParagraph,
     ));
-    let second = update_note(&book, second).unwrap();
+    let second = update_note_with_prior(&book, second).unwrap();
     let second_id = NoteId::parse(&second.id).unwrap();
 
     assert!(insert_note_after(&book, &first_id, &second_id, PriorKind::NewParagraph).is_err());
@@ -405,13 +405,13 @@ fn chapter_with_successor(book: &Book) -> (NoteDto, NoteDto) {
     create_category(book, Category::new("chapter")).unwrap();
     let mut original = note_with_body(book, "original", "head. tail.");
     original.prior = Some(PriorEdge::starts_category("chapter"));
-    let original = update_note(book, original).unwrap();
+    let original = update_note_with_prior(book, original).unwrap();
     let mut successor = note_with_body(book, "successor", "after");
     successor.prior = Some(PriorEdge::follows(
         NoteId::parse(&original.id).unwrap(),
         PriorKind::NewParagraph,
     ));
-    let successor = update_note(book, successor).unwrap();
+    let successor = update_note_with_prior(book, successor).unwrap();
     (original, successor)
 }
 

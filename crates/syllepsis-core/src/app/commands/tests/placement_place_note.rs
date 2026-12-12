@@ -198,3 +198,45 @@ fn moving_an_in_book_note_carries_its_successors_and_the_preview_says_where() {
     assert_eq!(preview.chapter_path, vec!["bbb".to_string()]);
     assert_preview_matches_book_view(&book, &preview, "B");
 }
+
+#[test]
+fn a_hidden_note_preview_says_where_it_would_sit_and_that_it_is_not_shown() {
+    let (_dir, book) = book();
+    chapter(&book, "aaa");
+    let a = note_at(&book, "A", opens("aaa"));
+    note_at(&book, "B", follows(&a));
+    let x = note_at(&book, "X", None);
+    set_note_hidden(&book, x.as_str(), true).unwrap();
+
+    let preview = preview_note_placement(&book, &x, &after(&a), None).unwrap();
+    assert!(!preview.shown_in_book_view);
+    assert_eq!(preview.previous.unwrap().title, "A");
+    assert_eq!(preview.next.unwrap().title, "B");
+
+    place_note(&book, &x, &after(&a), None).unwrap();
+    assert!(stored_note(&book, &x).is_sorted());
+    assert_eq!(
+        book_view_titles(&book),
+        vec!["A", "B"],
+        "hidden, so bridged over"
+    );
+}
+
+#[test]
+fn a_stale_editor_save_does_not_undo_a_placement() {
+    let (_dir, book) = book();
+    chapter(&book, "aaa");
+    let a = note_at(&book, "A", opens("aaa"));
+    let x = note_at(&book, "X", None);
+    let mut stale_editor_copy = get_note(&book, x.as_str()).unwrap();
+
+    place_note(&book, &x, &after(&a), None).unwrap();
+    stale_editor_copy.body = "typed while placing".into();
+    let saved = update_note(&book, stale_editor_copy).unwrap();
+
+    assert_eq!(saved.body, "typed while placing");
+    assert_eq!(
+        stored_note(&book, &x).prior.unwrap().target,
+        PriorRef::Note(a.clone())
+    );
+}

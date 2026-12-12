@@ -8,10 +8,11 @@ use serde::{Deserialize, Serialize};
 use super::note_listings::NOTE_TITLE_ENTRY_BODY_LINE_MAX_CHARS;
 use super::placement::refuse_unaddable_category;
 use super::placement_book_order::{book_reading_order, PlacementNoteRef, PlacementSnapshot};
+use super::placement_plan::prior_note_target;
 use super::placement_plan::{
     plan_note_placement, refuse_unsuitable_placement_target, PlacementPlan, PlacementTarget,
 };
-use super::placement_suggestions::{note_and_descendant_ulids, prior_note_ulid};
+use super::placement_suggestions::note_and_descendant_ulids;
 use crate::error::{CoreError, CoreResult};
 use crate::id::NoteId;
 use crate::model::Note;
@@ -160,7 +161,7 @@ pub fn placement_targets(book: &Book, note_id: &NoteId) -> CoreResult<Vec<Placem
         .ok_or_else(|| CoreError::NotFound(note_id.to_string()))?;
     let mut successor_ulids_by_prior_ulid: HashMap<String, Vec<String>> = HashMap::new();
     for candidate in &snapshot.notes {
-        if let Some(prior_ulid) = prior_note_ulid(candidate) {
+        if let Some(prior_ulid) = prior_note_target(candidate).map(NoteId::ulid) {
             successor_ulids_by_prior_ulid
                 .entry(prior_ulid.to_string())
                 .or_default()

@@ -2,7 +2,7 @@
 //! single-file export still show it, and a withheld object publishes nothing.
 
 use super::*;
-use crate::app::commands::{export_html, update_note};
+use crate::app::commands::{export_html, update_note_with_prior};
 use crate::app::image_assets::import_image_object;
 use crate::app::lifecycle::set_note_exclude_from_publish;
 use crate::model::{Category, PriorEdge};
@@ -24,7 +24,7 @@ fn picture_in_kitchen(dir: &tempfile::TempDir, book: &Book, title: &str) -> (Str
     picture.categories = vec!["kitchen".to_string()];
     picture.prior = Some(PriorEdge::starts_category("kitchen"));
     picture.sorted = true;
-    let picture = update_note(book, picture).unwrap();
+    let picture = update_note_with_prior(book, picture).unwrap();
     let uuid = &picture.asset.as_ref().expect("picture asset").uuid;
     let registry = crate::sync::AssetRegistry::scan(&book.root).unwrap();
     let asset_path = registry.resolve(uuid).unwrap().to_string();

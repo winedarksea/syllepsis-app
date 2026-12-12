@@ -14,8 +14,7 @@ use crate::app::search_cache::SearchCorpusCache;
 use crate::config::PlacementConfig;
 use crate::embeddings::{category_vector, Embedding, NoteVectors};
 use crate::error::CoreResult;
-use crate::id::NoteId;
-use crate::model::{Category, Note, PriorRef};
+use crate::model::{Category, Note};
 use crate::search::SemanticCorpus;
 use crate::sort::BookPositionIndex;
 use crate::storage::Book;
@@ -236,12 +235,4 @@ fn first_non_blank_line(text: &str) -> &str {
         .map(str::trim)
         .find(|line| !line.is_empty())
         .unwrap_or("")
-}
-
-/// The ulid of the note a stored `prior` follows, when it follows a note.
-pub(crate) fn prior_note_ulid(note: &Note) -> Option<&str> {
-    match &note.prior.as_ref()?.target {
-        PriorRef::Note(id) => Some(NoteId::ulid(id)),
-        PriorRef::Category(_) => None,
-    }
 }

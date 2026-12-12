@@ -12,7 +12,7 @@ pub(super) fn note_at(book: &Book, title: &str, prior: Option<PriorEdge>) -> Not
     note.body = format!("{title} body");
     note.sorted = prior.is_some();
     note.prior = prior;
-    NoteId::parse(&update_note(book, note).unwrap().id).unwrap()
+    NoteId::parse(&update_note_with_prior(book, note).unwrap().id).unwrap()
 }
 
 pub(super) fn follows(id: &NoteId) -> Option<PriorEdge> {

@@ -2,7 +2,6 @@
 
 use super::save_reconcile::{reconcile_crdt_on_save, refresh_pin_locked_sidecar};
 use super::*;
-use crate::model::PriorRef;
 
 /// Persist edits to a note. A save that matches the stored note is a no-op on disk (see
 /// [`is_unchanged_from_stored_note`]). Otherwise bumps the updated timestamp and folds any inline `#tags` in the
@@ -33,7 +32,7 @@ pub fn update_note(book: &Book, dto: NoteDto) -> CoreResult<NoteDto> {
 #[derive(Debug, Clone)]
 pub struct NoteSaveOutcome {
     pub note: NoteDto,
-    /// True when the save dropped a category reference (a category or a category `prior`), so a
+    /// True when the save dropped one of the note's categories, so a
     /// bare default category may now be unused. A save that only adds or keeps references cannot
     /// make any category newly unused, so it skips the cleanup's whole-book scan.
     pub category_cleanup_needed: bool,
@@ -80,6 +79,10 @@ pub fn update_note_deferring_category_cleanup(
     // The merge redirect is set by a merge and cleared by restore only, so a stale editor DTO
     // cannot detach a merged source from its target (or forge a redirect).
     note.metadata.lifecycle.merged_into = stored.metadata.lifecycle.merged_into.clone();
+    // The book position changes only through the placement commands (`place_note`,
+    // `remove_note_from_book`, `set_prior`, …), which also re-point successors. An editor DTO
+    // still carrying the `prior` it loaded would otherwise undo a placement made meanwhile.
+    note.prior = stored.prior.clone();
     if stored.is_pin_locked() {
         // A locked note's summary/body can only change via the pin-lock re-encrypt path
         // (`pinlock::encrypt_for_save`), which stamps `dto.encryption` with a key_id matching
@@ -203,20 +206,13 @@ pub fn update_note_deferring_category_cleanup(
     })
 }
 
-/// Whether `saved` no longer references a category `stored` referenced: one of its categories, or
-/// the category its `prior` started. Only a dropped reference can leave a category unused.
+/// Whether `saved` dropped one of `stored`'s categories. Only a dropped reference can leave a
+/// category unused; a save never changes `prior`, so a category `prior` cannot be dropped here.
 fn save_dropped_a_category_reference(stored: &Note, saved: &Note) -> bool {
-    let dropped_category = stored
+    stored
         .categories
         .iter()
-        .any(|category| !saved.categories.contains(category));
-    let prior_category = |note: &Note| match note.prior.as_ref().map(|prior| &prior.target) {
-        Some(PriorRef::Category(category)) => Some(category.clone()),
-        _ => None,
-    };
-    let stored_prior_category = prior_category(stored);
-    dropped_category
-        || (stored_prior_category.is_some() && stored_prior_category != prior_category(saved))
+        .any(|category| !saved.categories.contains(category))
 }
 
 /// Whether `candidate` (the note a save would write) equals the parsed stored note in every field
@@ -240,4 +236,17 @@ pub(super) fn merge_inline_categories(note: &mut Note) {
             note.categories.push(tag);
         }
     }
+}
+
+/// Test setup: [`update_note`], then the DTO's `prior` written as `set_prior` would. Fixtures
+/// that build a book in one step used to get this from `update_note` itself, which now keeps the
+/// stored `prior`.
+#[cfg(test)]
+pub(crate) fn update_note_with_prior(book: &Book, dto: NoteDto) -> CoreResult<NoteDto> {
+    let prior = dto.prior.clone();
+    let saved = update_note(book, dto)?;
+    if saved.prior == prior {
+        return Ok(saved);
+    }
+    set_prior(book, &saved.id, prior)
 }

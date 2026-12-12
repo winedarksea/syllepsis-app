@@ -53,7 +53,7 @@ fn import_into_another_book_creates_notes_and_categories() {
 
 #[test]
 fn export_keeps_in_pack_prior_drops_out_of_pack_prior() {
-    use crate::app::commands::update_note;
+    use crate::app::commands::update_note_with_prior;
     use crate::model::prior::{PriorEdge, PriorKind, PriorRef};
 
     let (_d, book) = book();
@@ -68,7 +68,7 @@ fn export_keeps_in_pack_prior_drops_out_of_pack_prior() {
         target: PriorRef::Note(a_id.clone()),
         kind: PriorKind::NewParagraph,
     });
-    update_note(&book, note_b).unwrap();
+    update_note_with_prior(&book, note_b).unwrap();
 
     // Set NoteA to follow Outside (out-of-pack).
     let outside_id = NoteId::parse(&outside_id_str).unwrap();
@@ -77,7 +77,7 @@ fn export_keeps_in_pack_prior_drops_out_of_pack_prior() {
         target: PriorRef::Note(outside_id.clone()),
         kind: PriorKind::NewParagraph,
     });
-    update_note(&book, note_a).unwrap();
+    update_note_with_prior(&book, note_a).unwrap();
 
     book.store.write_category(&Category::new("garden")).unwrap();
     let pack = build_pack(&book, &spec()).unwrap();

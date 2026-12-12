@@ -129,11 +129,14 @@ pub struct PlaceNoteResult {
     pub warnings: Vec<String>,
 }
 
-/// Place note `id` at `target` (after a note, or opening a category's section), optionally
-/// tagging it with `add_category` first. The one write path of the "Place in book" dialog; the
-/// caller saves any unsaved editor text first, since this writes the note from disk. Anchors
-/// that are not in the book or are privacy-gated are refused (`placement_targets` never offers
-/// them, so only a stale pick reaches that check).
+/// Place note `id` at `target` (after a note, or opening a category's section), then tag it with
+/// `add_category`. The one write path of the "Place in book" dialog; the caller saves any unsaved
+/// editor text first, since this writes the note from disk. Anchors that are not in the book or
+/// are privacy-gated are refused (`placement_targets` never offers them, so only a stale pick
+/// reaches that check).
+///
+/// An `Err` means nothing was written (`app::place_note`'s contract). Once anything is saved the
+/// command answers `Ok`, after announcing every saved note; later problems become `warnings`.
 #[tauri::command]
 pub fn place_note(
     app_handle: AppHandle,
@@ -143,34 +146,41 @@ pub fn place_note(
     add_category: Option<String>,
 ) -> Result<PlaceNoteResult, String> {
     with_book!(state, book, {
-        let result = place_note_in_book(book, &id, &target, add_category.as_deref())?;
-        let mut changed_note_ids = vec![result.note.id.clone()];
-        changed_note_ids.extend(result.repositioned_note_ids.iter().cloned());
-        announce_order_changes(&app_handle, &state, book, &changed_note_ids)?;
+        let note_id = NoteId::parse(&id).map_err(|e| e.to_string())?;
+        let placement = app::place_note(book, &note_id, &target, add_category.as_deref())
+            .map_err(|e| e.to_string())?;
+        let saved_note_ids = note_id_strings(&placement.saved_note_ids);
+        let announce_warning = announce_order_changes(&app_handle, &state, book, &saved_note_ids)
+            .err()
+            .map(publish_refresh_warning);
+        let mut result = place_note_result(book, &note_id, &placement)?;
+        result.warnings.extend(announce_warning);
         Ok(result)
     })
 }
 
-pub(crate) fn place_note_in_book(
+/// The command's answer for a placement already written.
+pub(crate) fn place_note_result(
     book: &Book,
-    id: &str,
-    target: &app::PlacementTarget,
-    add_category: Option<&str>,
+    note_id: &NoteId,
+    placement: &app::NotePlacement,
 ) -> Result<PlaceNoteResult, String> {
-    let note_id = NoteId::parse(id).map_err(|e| e.to_string())?;
-    let placement =
-        app::place_note(book, &note_id, target, add_category).map_err(|e| e.to_string())?;
-    let note = book.store.read_note(&note_id).map_err(|e| e.to_string())?;
+    let note = book.store.read_note(note_id).map_err(|e| e.to_string())?;
     Ok(PlaceNoteResult {
         note: NoteDto::from_note(&note),
-        repositioned_note_ids: placement
-            .saved_note_ids
-            .iter()
-            .skip(1)
-            .map(|saved| saved.as_str().to_string())
-            .collect(),
+        repositioned_note_ids: note_id_strings(&placement.saved_note_ids[1..]),
         warnings: placement.warnings(),
     })
+}
+
+fn note_id_strings(ids: &[NoteId]) -> Vec<String> {
+    ids.iter().map(|id| id.as_str().to_string()).collect()
+}
+
+fn publish_refresh_warning(error: String) -> String {
+    format!(
+        "The book order was saved, but the publish exclusion list could not be refreshed: {error}"
+    )
 }
 
 /// What `place_note` with the same arguments would do; writes nothing. Runs on a worker: it
@@ -215,9 +225,14 @@ pub fn remove_note_from_book(
 ) -> Result<app::NoteRemoval, String> {
     with_book!(state, book, {
         let note_id = NoteId::parse(&id).map_err(|e| e.to_string())?;
-        let removal =
+        // An `Err` means nothing was written (`app::remove_note_from_book`'s contract).
+        let mut removal =
             app::remove_note_from_book(book, &note_id, scope).map_err(|e| e.to_string())?;
-        announce_order_changes(&app_handle, &state, book, &removal.saved_note_ids)?;
+        if let Err(error) =
+            announce_order_changes(&app_handle, &state, book, &removal.saved_note_ids)
+        {
+            removal.warnings.push(publish_refresh_warning(error));
+        }
         Ok(removal)
     })
 }

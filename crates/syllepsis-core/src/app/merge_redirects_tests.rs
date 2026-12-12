@@ -2,7 +2,7 @@
 //! bridging, the API gate on a redirected id, and publish links to merged notes.
 
 use super::*;
-use crate::app::commands::{create_note, merge_notes, update_note, MergeNotesRequest};
+use crate::app::commands::{create_note, merge_notes, update_note_with_prior, MergeNotesRequest};
 use crate::app::lifecycle::{purge_all_trash, restore_note, set_note_hidden};
 use crate::app::publish::publish_site;
 use crate::app::query::served_note_by_id;
@@ -19,7 +19,7 @@ fn book() -> (tempfile::TempDir, Book) {
 fn note_with_body(book: &Book, title: &str, body: &str) -> String {
     let mut note = create_note(book, ObjectType::Note, title, None).unwrap();
     note.body = body.into();
-    update_note(book, note).unwrap().id
+    update_note_with_prior(book, note).unwrap().id
 }
 
 fn merge(book: &Book, target: &str, sources: &[&str]) {
@@ -245,7 +245,7 @@ fn publish_links_to_a_merged_source_reach_the_target_page_and_only_when_it_is_pu
         note.categories = vec!["kitchen".into()];
         note.prior = Some(PriorEdge::starts_category("kitchen"));
         note.sorted = true;
-        update_note(&book, note).unwrap().id
+        update_note_with_prior(&book, note).unwrap().id
     };
     let target = sorted("Stove", "the stove");
     let source = sorted("Range", "the range");
