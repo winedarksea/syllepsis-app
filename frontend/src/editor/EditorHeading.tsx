@@ -1,10 +1,16 @@
-import { useRef, useState, type ReactNode, type Ref } from 'react';
+import { useEffect, useRef, useState, type ReactNode, type Ref } from 'react';
 import { HiddenByCategoryBadge } from '../components/HiddenByCategoryBadge';
 import { Icon } from '../components/Icon';
 import type { NoteDto, NoteSyncActivity } from '../types';
 import { formatRelativeTime } from '../lib/formatDate';
-import { activityLabel, BodyStats } from './EditorChrome';
+import { activityLabel, BodyStats, isImageObjectType } from './EditorChrome';
 import './EditorHeading.css';
+
+/** Tables, pictures and drawings fill the editor's width, so the heading follows them rather
+ *  than the prose writing column. */
+function noteTypeUsesWideBody(type: string) {
+  return type === 'table' || isImageObjectType(type);
+}
 
 interface Props {
   compact: boolean;
@@ -32,6 +38,19 @@ export function EditorHeading({
 }: Props) {
   const [summaryFocused, setSummaryFocused] = useState(false);
   const summaryRef = useRef<HTMLTextAreaElement>(null);
+  // Keyed by note id so a request made on one note never reveals the field on the next.
+  const [summaryRequestedForNoteId, setSummaryRequestedForNoteId] = useState<string | null>(null);
+  const summaryRequested = summaryRequestedForNoteId === note.id;
+  // An empty summary is tucked into Details: the heading shows it only once it has text or the
+  // writer has asked for it (Add summary) and is still in the field.
+  const summaryEditable = !summaryHidden && !readOnly;
+  const showSummaryField = !summaryHidden
+    && (summary !== '' || (summaryEditable && (summaryFocused || summaryRequested)));
+  const showAddSummary = summaryEditable && detailsOpen && !showSummaryField;
+
+  useEffect(() => {
+    if (summaryRequested) summaryRef.current?.focus();
+  }, [summaryRequested]);
 
   function sizeSummary() {
     const field = summaryRef.current;
@@ -41,7 +60,11 @@ export function EditorHeading({
   }
 
   return (
-    <div className="editor-meta" hidden={compact && !detailsOpen}>
+    <div
+      className="editor-meta"
+      hidden={compact && !detailsOpen}
+      data-wide-body={noteTypeUsesWideBody(note.type) || undefined}
+    >
       {!compact && <div className="editor-title-row">
         {titleField}
         <button
@@ -65,7 +88,7 @@ export function EditorHeading({
         tabIndex={compact ? -1 : undefined}
       >
         {compact && <p className="editor-details-full-title">{title || 'Untitled'}</p>}
-        {(!summaryHidden && (!readOnly || summary)) && (
+        {showSummaryField && (
           <textarea
             ref={summaryRef}
             rows={compact ? 3 : 1}
@@ -84,10 +107,21 @@ export function EditorHeading({
             }}
             onBlur={(event) => {
               setSummaryFocused(false);
+              setSummaryRequestedForNoteId(null);
               event.currentTarget.style.height = '';
             }}
             placeholder="One-line summary (optional)…"
           />
+        )}
+        {showAddSummary && (
+          <button
+            className="btn btn--ghost btn--sm editor-add-summary"
+            type="button"
+            onClick={() => setSummaryRequestedForNoteId(note.id)}
+          >
+            <Icon name="add" size={16} />
+            Add summary
+          </button>
         )}
         <div className="editor-categories">
           {/* Plain notes are the default and need no label; only other types are called out. */}

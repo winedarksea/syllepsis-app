@@ -4,6 +4,9 @@
   --editor-writing-padding-inline: var(--sp-6);
   --editor-writing-padding-block: var(--sp-4);
   --editor-minimum-writing-height: 6rem;
+  /* The body surface's frame (Editor.css .editor-body-wrap border); the heading gutter adds it so
+     the heading text lines up with the body text inside the frame. */
+  --editor-writing-frame-border-width: 1px;
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -149,6 +152,7 @@
 
 .editor-content :is(.editor-body-wrap, .editor-body-wrap:focus-within, .editor-read-wrap) {
   border-color: transparent;
+  border-width: var(--editor-writing-frame-border-width);
   margin-inline: 0;
 }
 
@@ -174,6 +178,7 @@
 /* Focus strips the chrome around the column: title/meta and the formatting toolbar here; the
    app sidebar through the store (Editor collapses the desktop sidebar and closes the drawer).
    The header with the Focus toggle stays so Focus can always be left. */
-.editor-container--focus :is(.editor-meta, .editor-format-toolbar) {
+/* Doubled class: outranks the heading's own `.editor-container .editor-meta` grid display. */
+.editor-container.editor-container--focus :is(.editor-meta, .editor-format-toolbar) {
   display: none;
 }

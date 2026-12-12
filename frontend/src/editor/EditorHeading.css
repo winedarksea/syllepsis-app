@@ -1,8 +1,33 @@
-.editor-meta {
-  padding: var(--sp-3) var(--sp-6) var(--sp-2);
+/* The heading sits on the body's writing column: a three-track grid whose middle track is the
+   prose measure and whose gutters match the body surface's inline padding plus its frame border.
+   Then the title, summary and chips start and end exactly where the body text does, at every
+   width (EditorLayout.css centres the body column the same way). `ch` resolves in this element's
+   font, which is the body font, so the measure is the same length as the body's. */
+.editor-container .editor-meta {
+  --editor-heading-gutter: calc(var(--editor-writing-padding-inline) + var(--editor-writing-frame-border-width));
+  display: grid;
+  grid-template-columns:
+    minmax(var(--editor-heading-gutter), 1fr)
+    minmax(0, var(--prose-measure))
+    minmax(var(--editor-heading-gutter), 1fr);
+  padding: var(--sp-3) 0 var(--sp-2);
   background: var(--color-surface);
   border-bottom: 1px solid var(--color-border);
   flex-shrink: 0;
+}
+
+.editor-container .editor-meta > * {
+  grid-column: 2;
+  min-width: 0;
+}
+
+/* Tables, pictures and drawings use the full editor width, so the heading follows that edge. */
+.editor-container .editor-meta[data-wide-body] {
+  grid-template-columns: var(--editor-gutter) minmax(0, 1fr) var(--editor-gutter);
+}
+
+.editor-container .editor-meta[hidden] {
+  display: none;
 }
 
 .editor-title-row {
@@ -42,13 +67,11 @@
   color: var(--color-text);
 }
 
-.editor-details[data-expanded='true'] {
-  max-height: min(18rem, 38dvh);
-  overflow: auto;
-  overscroll-behavior: contain;
-  padding: var(--sp-1);
-  margin: calc(-1 * var(--sp-1));
-  margin-top: 0;
+/* Details grows with its content; the editor content area scrolls as one page instead of
+   nesting a second, capped scroller inside the heading. */
+
+.editor-add-summary {
+  margin-bottom: var(--sp-1);
 }
 
 .editor-summary {
@@ -122,7 +145,7 @@
 }
 
 .editor-container--compact .editor-meta {
-  padding: var(--sp-1) var(--editor-gutter);
+  padding-block: var(--sp-1);
 }
 
 .editor-details-full-title {
@@ -133,8 +156,6 @@
 }
 
 .editor-container--compact .editor-details[data-expanded='true'] {
-  max-height: none;
-  overflow: visible;
   padding-block: var(--sp-2);
 }
 

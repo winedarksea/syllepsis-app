@@ -9,7 +9,7 @@ import { useStore } from '../lib/store';
 import { usePinLockStore } from '../lib/pinLock';
 import { useUnsavedEditRecoveryStore } from './unsavedEditRecovery';
 import type { NoteDto, PinLockStatus, TableData } from '../types';
-import { deferred, installLocalStorageStub, unlockedNote } from './editorTestFixtures';
+import { deferred, installLocalStorageStub, openTuckedSummaryField, unlockedNote } from './editorTestFixtures';
 
 const mocks = vi.hoisted(() => ({
   getNote: vi.fn<(id: string) => Promise<NoteDto>>(),
@@ -250,7 +250,7 @@ describe('note changed outside the editor', () => {
   it('keeps edited title and summary too when loading the new version', async () => {
     const { textarea } = await renderSourceNote();
     await waitFor(() => expect(mocks.tauriEventHandlers.has('note-updated')).toBe(true));
-    fireEvent.change(screen.getByPlaceholderText(/One-line summary/), { target: { value: 'my typed summary' } });
+    fireEvent.change(openTuckedSummaryField(), { target: { value: 'my typed summary' } });
     fireEvent.change(screen.getByDisplayValue('Unlocked'), { target: { value: 'My typed title' } });
     fireEvent.change(textarea, { target: { value: 'typed words' } });
     emitNoteUpdated(TEXT_NOTE.id);
