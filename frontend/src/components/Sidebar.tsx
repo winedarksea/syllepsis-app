@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import { useStore, type View } from '../lib/store';
 import { VIEW_LABELS } from '../lib/viewLabels';
@@ -9,9 +9,11 @@ import {
   describeSyncPassFailure,
   routeSyncPassRejection,
 } from '../lib/massDeletionRefusalStore';
-import type { Category, ClassificationKind, CloudSyncFinished, ObjectType } from '../types';
+import type { CategoryListing, ClassificationKind, CloudSyncFinished, ObjectType } from '../types';
 import type { SignatureSlot } from '../theme/themes';
 import { Icon } from './Icon';
+import { SidebarCategoryTree } from './SidebarCategoryTree';
+import { readSidebarToolsCollapsed, writeSidebarToolsCollapsed } from '../lib/sidebarToolsPreference';
 import { describeError } from '../lib/describeError';
 import { showToast, type ToastKind } from '../lib/toastStore';
 import './Sidebar.css';
@@ -73,10 +75,17 @@ export function Sidebar({
   isDesktopCollapsed = false,
   onDesktopCollapse,
 }: Props) {
-  const { book, view, setView, categories, unsortedCount, hideSidebarBadges, diagnosticsIssueCount, activeCategory, setActiveCategory } = useStore();
+  const { book, view, setView, categories, categoryNoteCounts, unsortedCount, hideSidebarBadges, diagnosticsIssueCount, activeCategory, setActiveCategory } = useStore();
   const [newMenuOpen, setNewMenuOpen] = useState(false);
-  const [showHiddenCategories, setShowHiddenCategories] = useState(false);
-  const hiddenCategoryCount = categories.filter((cat) => cat.hidden_in_lists).length;
+  const [toolsCollapsed, setToolsCollapsed] = useState(readSidebarToolsCollapsed);
+  const toolsNavId = useId();
+  const toggleToolsCollapsed = useCallback(() => {
+    const nextToolsCollapsed = !toolsCollapsed;
+    setToolsCollapsed(nextToolsCollapsed);
+    writeSidebarToolsCollapsed(nextToolsCollapsed);
+  }, [toolsCollapsed]);
+  // Collapsing must not hide that diagnostics found problems.
+  const showCollapsedToolsDiagnosticsBadge = toolsCollapsed && diagnosticsIssueCount > 0 && !hideSidebarBadges;
 
   type SyncMode = 'cloud' | 'git' | 'local';
   const [syncMode, setSyncMode] = useState<SyncMode>('local');
@@ -181,7 +190,7 @@ export function Sidebar({
     closeMobileDrawer();
   }, [closeMobileDrawer, setView]);
 
-  const handleCategory = useCallback((cat: Category) => {
+  const handleCategory = useCallback((cat: CategoryListing) => {
     setActiveCategory(cat.name);
     setView('category');
     closeMobileDrawer();
@@ -213,7 +222,9 @@ export function Sidebar({
   const renderNavItem = (item: NavItem) => (
     <button
       key={item.view}
+      type="button"
       className={`sidebar-item ${view === item.view ? 'active' : ''}`}
+      aria-current={view === item.view ? 'page' : undefined}
       onClick={() => handleView(item.view)}
     >
       <Icon name={item.icon} slot={item.slot} className="sidebar-item-icon" size={19} />
@@ -292,40 +303,33 @@ export function Sidebar({
           {CORE_NAV.map(renderNavItem)}
         </nav>
 
-        <div className="sidebar-section-header">Tools</div>
-        <nav className="sidebar-nav">
+        <button
+          type="button"
+          className="sidebar-section-header sidebar-section-toggle"
+          aria-expanded={!toolsCollapsed}
+          aria-controls={toolsNavId}
+          onClick={toggleToolsCollapsed}
+          aria-label={showCollapsedToolsDiagnosticsBadge ? `Tools, ${diagnosticsIssueCount} diagnostics issues` : undefined}
+        >
+          <Icon name={toolsCollapsed ? 'chevron_right' : 'expand_more'} size={16} />
+          <span>Tools</span>
+          {showCollapsedToolsDiagnosticsBadge && (
+            <span className="sidebar-badge sidebar-badge--diag" aria-hidden="true">
+              {diagnosticsIssueCount}
+            </span>
+          )}
+        </button>
+        <nav className="sidebar-nav" id={toolsNavId} aria-label="Tools" hidden={toolsCollapsed}>
           {TOOLS_NAV.map(renderNavItem)}
         </nav>
 
         <div className="sidebar-section-header">Categories</div>
-        <nav className="sidebar-categories">
-          {/* A hidden category (itself or through an ancestor) stays out of the list unless it is
-              open or "Show hidden" is on; that toggle is how a hidden category is found to un-hide. */}
-          {categories.filter((cat) => showHiddenCategories || !cat.hidden_in_lists || (view === 'category' && activeCategory === cat.name)).map((cat) => (
-            <button
-              key={cat.name}
-              className={`sidebar-item ${view === 'category' && activeCategory === cat.name ? 'active' : ''}`}
-              onClick={() => handleCategory(cat)}
-            >
-              {cat.icon
-                ? <span className="sidebar-item-icon sidebar-item-emoji">{cat.icon}</span>
-                : <Icon name="tag" className="sidebar-item-icon" size={19} />}
-              <span>{cat.long_name || cat.name}</span>
-            </button>
-          ))}
-          {categories.length === 0 && (
-            <span className="sidebar-empty">No categories yet</span>
-          )}
-          {hiddenCategoryCount > 0 && (
-            <button
-              className="sidebar-show-hidden"
-              onClick={() => setShowHiddenCategories((shown) => !shown)}
-              aria-pressed={showHiddenCategories}
-            >
-              {showHiddenCategories ? 'Hide hidden categories' : `Show hidden (${hiddenCategoryCount})`}
-            </button>
-          )}
-        </nav>
+        <SidebarCategoryTree
+          categories={categories}
+          categoryNoteCounts={categoryNoteCounts}
+          activeCategoryName={view === 'category' ? activeCategory : null}
+          onSelectCategory={handleCategory}
+        />
       </div>
 
       <div className="sidebar-footer">

@@ -82,6 +82,7 @@ function perBookStateForNewlyOpenedBook(book: BookInfo | null) {
     activeCategory: null,
     activeWorld: null,
     categories: [] as CategoryListing[],
+    categoryNoteCounts: {} as Record<string, number>,
     unsortedCount: 0,
     sidebarSummaryLoaded: false,
     diagnosticsIssueCount: 0,
@@ -149,6 +150,9 @@ interface AppStore {
   /** Every declared category; pickers filter with `categoriesForPickers`. */
   categories: CategoryListing[];
   setCategories: (cats: CategoryListing[]) => void;
+  /** Category name → active notes in it or any subcategory (from the sidebar summary). */
+  categoryNoteCounts: Record<string, number>;
+  setCategoryNoteCounts: (counts: Record<string, number>) => void;
 
   // Unsorted count badge
   unsortedCount: number;
@@ -356,6 +360,8 @@ export const useStore = create<AppStore>((set) => ({
 
   categories: [],
   setCategories: (categories) => set({ categories }),
+  categoryNoteCounts: {},
+  setCategoryNoteCounts: (categoryNoteCounts) => set({ categoryNoteCounts }),
 
   unsortedCount: 0,
   setUnsortedCount: (unsortedCount) => set({ unsortedCount }),

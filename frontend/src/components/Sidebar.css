@@ -1,3 +1,11 @@
+:root {
+  /* Inline indent per category nesting level; capped so deep trees keep room for the name. */
+  --sidebar-category-indent-step: var(--sp-3);
+  --sidebar-category-max-indent-depth: 4;
+  --sidebar-item-gap: 2px;
+  --sidebar-focus-ring-width: 2px;
+}
+
 .sidebar {
   width: var(--sidebar-width);
   min-width: var(--sidebar-width);
@@ -101,7 +109,7 @@
 .sidebar-categories {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--sidebar-item-gap);
   padding: var(--sp-2);
 }
 
@@ -117,6 +125,60 @@
 .sidebar-categories {
   flex: 1;
   overflow-y: auto;
+}
+
+/* `display: flex` above would otherwise override the attribute. */
+.sidebar-nav[hidden] {
+  display: none;
+}
+
+.sidebar-section-toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+  width: 100%;
+  padding-inline-start: var(--sp-2);
+  text-align: start;
+  border-radius: var(--radius-sm);
+}
+
+.sidebar-section-toggle:hover {
+  color: var(--color-text);
+}
+
+.sidebar-section-toggle .sidebar-badge {
+  letter-spacing: normal;
+}
+
+.sidebar-category-tree,
+.sidebar-category-children {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sidebar-item-gap);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sidebar-category-children {
+  margin-block-start: var(--sidebar-item-gap);
+}
+
+
+.sidebar-item-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Muted trailing count: quieter than the Notebox/diagnostics badges, which ask for action. */
+.sidebar-category-count {
+  margin-left: auto;
+  padding-inline-start: var(--sp-2);
+  color: var(--color-text-tertiary);
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
 }
 
 /* Desktop keeps the original layout (only categories scroll); the phone drawer turns this
@@ -139,8 +201,29 @@
   transition: background var(--transition-fast), color var(--transition-fast);
 }
 
+/* Two classes so this outranks the `.sidebar-item` padding shorthand regardless of order. */
+.sidebar-item.sidebar-category-item {
+  padding-inline-start: calc(
+    var(--sp-3)
+    + var(--sidebar-category-indent-step) * min(var(--sidebar-category-depth, 0), var(--sidebar-category-max-indent-depth))
+  );
+}
+
 .sidebar-item:hover {
   background: var(--color-sidebar-active);
+}
+
+/* Press feedback, the same tint list rows use, so taps register on touch screens. */
+.sidebar-item:active,
+.sidebar-section-toggle:active {
+  background: var(--color-accent-subtle);
+}
+
+/* Inset ring: the nav scrolls, and an outset ring would be clipped at its edges. */
+.sidebar-item:focus-visible,
+.sidebar-section-toggle:focus-visible {
+  outline: var(--sidebar-focus-ring-width) solid var(--color-border-focus);
+  outline-offset: calc(-1 * var(--sidebar-focus-ring-width));
 }
 
 /* Active: subtle tonal fill + glacial-blue left hairline, not a heavy pill */
