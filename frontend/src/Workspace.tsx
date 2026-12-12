@@ -251,17 +251,24 @@ export function Workspace() {
     }
   }, []);
 
+  // A second click while the picker is up must not open another picker.
+  const imagePickerOpenRef = useRef(false);
   const handleImportImage = useCallback(async () => {
+    if (imagePickerOpenRef.current) return;
+    imagePickerOpenRef.current = true;
     try {
       const selected = await openDialog({
         multiple: false,
         title: 'Import Picture or Drawing',
         filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg'] }],
       });
+      imagePickerOpenRef.current = false;
       if (!selected || typeof selected !== 'string') return;
       await importImageAndOpenEditor(selected);
     } catch (error) {
       setWorkspaceActionError(`Could not import the image: ${String(error)}`);
+    } finally {
+      imagePickerOpenRef.current = false;
     }
   }, []);
 

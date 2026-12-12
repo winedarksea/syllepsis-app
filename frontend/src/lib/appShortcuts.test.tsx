@@ -112,4 +112,30 @@ describe('app shortcut registry', () => {
     expect(formatShortcutForTooltip('no-such-shortcut')).toBe('');
     expect(labelWithShortcut('Thing', 'no-such-shortcut')).toBe('Thing');
   });
+  it('useAppShortcut registers nothing while disabled', () => {
+    setPlatform('Win32');
+    const handler = vi.fn();
+    function Disabled() {
+      useAppShortcut({ ...APP_SHORTCUTS.newNote, handler }, false);
+      return null;
+    }
+    render(<Disabled />);
+    press('n', { ctrlKey: true });
+    expect(handler).not.toHaveBeenCalled();
+    expect(formatShortcutForTooltip(APP_SHORTCUTS.newNote.id)).toBe('Ctrl+N');
+  });
+
+  it('attaches one window listener and removes it when the last registration goes', () => {
+    const addListener = vi.spyOn(window, 'addEventListener');
+    const removeListener = vi.spyOn(window, 'removeEventListener');
+    const keydownCalls = (spy: typeof addListener) => spy.mock.calls.filter(([type]) => type === 'keydown').length;
+
+    const unregisterFirst = registerAppShortcut({ ...APP_SHORTCUTS.newNote, handler: vi.fn() });
+    const unregisterSecond = registerAppShortcut({ ...APP_SHORTCUTS.openSearch, handler: vi.fn() });
+    expect(keydownCalls(addListener)).toBe(1);
+    unregisterFirst();
+    expect(keydownCalls(removeListener)).toBe(0);
+    unregisterSecond();
+    expect(keydownCalls(removeListener)).toBe(1);
+  });
 });

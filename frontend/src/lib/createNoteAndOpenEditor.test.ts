@@ -29,15 +29,13 @@ describe('createNoteAndOpenEditor', () => {
     useStore.getState().setBook(book);
   });
 
-  it('creates once for rapid repeated calls and opens the note in Edit with body focus', async () => {
+  it('creates once for rapid identical calls and opens the note in Edit with body focus', async () => {
     const pending = deferredNote();
     vi.mocked(api.createNote).mockReturnValue(pending.promise);
 
     const first = createNoteAndOpenEditor('note', { classification: 'quote' });
     const second = createNoteAndOpenEditor('note', { classification: 'quote' });
-    const drawing = createDrawingAndOpenEditor();
     expect(second).toBe(first);
-    expect(drawing).toBe(first);
     expect(noteCreationIsInFlight()).toBe(true);
 
     pending.resolve({ id: 'new-note' } as NoteDto);
@@ -45,13 +43,45 @@ describe('createNoteAndOpenEditor', () => {
 
     expect(api.createNote).toHaveBeenCalledTimes(1);
     expect(api.createNote).toHaveBeenCalledWith('note', '', undefined, { classification: 'quote' });
-    expect(api.createDrawing).not.toHaveBeenCalled();
     const state = useStore.getState();
     expect(state.view).toBe('editor');
     expect(state.editingNoteId).toBe('new-note');
     expect(state.editingMode).toBe('edit');
     expect(state.editorFocusBodyRequest?.noteId).toBe('new-note');
     expect(noteCreationIsInFlight()).toBe(false);
+  });
+
+  it('runs a different request after the in-flight one settles instead of dropping it', async () => {
+    const pendingNote = deferredNote();
+    vi.mocked(api.createNote).mockReturnValue(pendingNote.promise);
+    vi.mocked(api.createDrawing).mockResolvedValue({ id: 'new-drawing' } as NoteDto);
+
+    const note = createNoteAndOpenEditor('note', { classification: 'note' });
+    const quote = createNoteAndOpenEditor('note', { classification: 'quote' });
+    const drawing = createDrawingAndOpenEditor();
+    expect(drawing).not.toBe(note);
+    expect(quote).not.toBe(note);
+    await Promise.resolve();
+    expect(api.createDrawing).not.toHaveBeenCalled();
+
+    pendingNote.resolve({ id: 'new-note' } as NoteDto);
+    await expect(note).resolves.toEqual({ id: 'new-note' });
+    await expect(drawing).resolves.toEqual({ id: 'new-drawing' });
+    await quote;
+    expect(api.createNote).toHaveBeenCalledTimes(2);
+    expect(api.createDrawing).toHaveBeenCalledTimes(1);
+    expect(useStore.getState().editingNoteId).toBe('new-drawing');
+    expect(noteCreationIsInFlight()).toBe(false);
+  });
+
+  it('a synchronous throw rejects that call and leaves the queue usable', async () => {
+    vi.mocked(api.createNote).mockImplementationOnce(() => { throw new Error('no backend'); });
+    await expect(createNoteAndOpenEditor()).rejects.toThrow('no backend');
+    expect(noteCreationIsInFlight()).toBe(false);
+
+    vi.mocked(api.createNote).mockResolvedValueOnce({ id: 'after-throw' } as NoteDto);
+    await expect(createNoteAndOpenEditor()).resolves.toEqual({ id: 'after-throw' });
+    expect(useStore.getState().editingNoteId).toBe('after-throw');
   });
 
   it('passes no options without a classification, and allows a new creation after one settles', async () => {

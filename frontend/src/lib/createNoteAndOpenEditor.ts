@@ -2,9 +2,14 @@
 // body, so typing goes into the new note. Shared by the sidebar, view headers, empty states and
 // the Cmd/Ctrl+N shortcut.
 //
-// Only one creation runs at a time: further calls while one is in flight return that same pending
-// promise instead of creating another note (a double click, or Enter repeating on a focused
-// button, once created several empty notes). Errors reach the caller, which shows them.
+// Creations run one at a time, in order. A request identical to one already queued or running
+// (same kind, type and classification) shares that request's promise instead of creating another
+// note: a double click, or Enter repeating on a focused button, once created several empty notes.
+// A different request (New drawing while a New note is being created) waits its turn. Errors reach
+// the caller, which shows them.
+//
+// A creation that never settles would hold the queue; there is no timeout because the IPC calls
+// behind it always settle (resolve or reject).
 
 import { api } from './api';
 import { useStore } from './store';
@@ -16,25 +21,30 @@ export interface CreateNoteAndOpenEditorOptions {
 
 const NEW_DRAWING_TITLE = 'Drawing';
 
-let creationInFlight: Promise<NoteDto> | null = null;
+/** Queued or running creations by request key; an entry is removed once its creation settles. */
+const pendingCreationsByRequestKey = new Map<string, Promise<NoteDto>>();
+let creationQueueTail: Promise<unknown> = Promise.resolve();
 
-function runGuardedCreation(createNote: () => Promise<NoteDto>): Promise<NoteDto> {
-  if (creationInFlight) return creationInFlight;
-  const bookPathAtStart = useStore.getState().book?.path ?? null;
-  const creation = (async () => {
-    try {
-      const note = await createNote();
-      // The book was closed or switched meanwhile: the note exists in the old book, but opening its
-      // id now would point the editor at the wrong book.
-      if ((useStore.getState().book?.path ?? null) === bookPathAtStart) {
+function runQueuedCreation(requestKey: string, createNote: () => Promise<NoteDto>): Promise<NoteDto> {
+  const pending = pendingCreationsByRequestKey.get(requestKey);
+  if (pending) return pending;
+  const bookPathAtRequest = useStore.getState().book?.path ?? null;
+  // Starting inside `.then` turns a synchronous throw from `createNote` into a rejection, so the
+  // cleanup below always runs and the key is never left holding a dead promise.
+  const creation = creationQueueTail
+    .catch(() => undefined)
+    .then(() => createNote())
+    .then((note) => {
+      // The book was closed or switched meanwhile: the note exists in the old book, but opening
+      // its id now would point the editor at the wrong book.
+      if ((useStore.getState().book?.path ?? null) === bookPathAtRequest) {
         useStore.getState().openEditor(note.id, 'edit', { focusBody: true });
       }
       return note;
-    } finally {
-      creationInFlight = null;
-    }
-  })();
-  creationInFlight = creation;
+    })
+    .finally(() => pendingCreationsByRequestKey.delete(requestKey));
+  pendingCreationsByRequestKey.set(requestKey, creation);
+  creationQueueTail = creation;
   return creation;
 }
 
@@ -43,20 +53,20 @@ export function createNoteAndOpenEditor(
   options: CreateNoteAndOpenEditorOptions = {},
 ): Promise<NoteDto> {
   const { classification } = options;
-  return runGuardedCreation(() =>
+  return runQueuedCreation(`note:${type}:${classification ?? ''}`, () =>
     api.createNote(type, '', undefined, classification ? { classification } : undefined));
 }
 
 export function createDrawingAndOpenEditor(): Promise<NoteDto> {
-  return runGuardedCreation(() => api.createDrawing(NEW_DRAWING_TITLE));
+  return runQueuedCreation('drawing', () => api.createDrawing(NEW_DRAWING_TITLE));
 }
 
 /** `sourcePath` is the picked file; picking it (a dialog) is the caller's job. */
 export function importImageAndOpenEditor(sourcePath: string): Promise<NoteDto> {
-  return runGuardedCreation(() => api.importImageObject(sourcePath));
+  return runQueuedCreation(`image:${sourcePath}`, () => api.importImageObject(sourcePath));
 }
 
-/** True while a creation started here has not settled (for disabling a button). */
+/** True while a creation requested here is queued or running (for disabling a button). */
 export function noteCreationIsInFlight(): boolean {
-  return creationInFlight !== null;
+  return pendingCreationsByRequestKey.size > 0;
 }
