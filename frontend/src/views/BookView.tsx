@@ -67,11 +67,13 @@ export function BookView() {
 
   const { blocks, tocEntries } = useMemo(() => groupRenderItemsIntoBlocks(items), [items]);
   const scrollerRef = useRef<HTMLDivElement>(null);
+  // Also kept as state so the scroll spy starts once the scroller mounts after loading.
+  const [scrollerElement, setScrollerElement] = useState<HTMLDivElement | null>(null);
   const documentRef = useRef<HTMLDivElement>(null);
   // Changes whenever an element above the document appears or goes, shifting where it starts.
   const layoutAboveDocumentKey = [loading, blocks.length > 0, !!error, !!publishNotice, !!publishReport].join('|');
   const { virtualizer, scrollToBlock } = useBookWindowing(blocks, scrollerRef, documentRef, layoutAboveDocumentKey);
-  const currentHeadingId = useBookScrollSpy(virtualizer, scrollerRef, tocEntries);
+  const currentHeadingId = useBookScrollSpy(virtualizer, scrollerElement, tocEntries);
   // Book View is for reading: a passage opens in Read, with Edit one click away in the editor.
   const openNoteForReading = useCallback(
     (id: string, mode: NoteScreenMode = 'read') => openEditor(id, mode),
@@ -120,6 +122,7 @@ export function BookView() {
 
   const attachScroller = useCallback((element: HTMLDivElement | null) => {
     scrollerRef.current = element;
+    setScrollerElement(element);
     attachScrollElement(element);
   }, [attachScrollElement]);
 

@@ -32,7 +32,7 @@ async function scrollTo(scroller: HTMLElement, scrollTopPx: number) {
 describe('useBookScrollSpy', () => {
   it('highlights the heading of the block at the scroll offset', async () => {
     const scroller = document.createElement('div');
-    const { result } = renderHook(() => useBookScrollSpy(fakeVirtualizer(), { current: scroller }, tocEntries));
+    const { result } = renderHook(() => useBookScrollSpy(fakeVirtualizer(), scroller, tocEntries));
     expect(result.current).toBe('one');
 
     await scrollTo(scroller, 7 * BLOCK_HEIGHT_PX);
@@ -51,7 +51,7 @@ describe('useBookScrollSpy', () => {
     const scroller = document.createElement('div');
     Object.defineProperty(scroller, 'scrollHeight', { configurable: true, value: 12 * BLOCK_HEIGHT_PX });
     Object.defineProperty(scroller, 'clientHeight', { configurable: true, value: 8 * BLOCK_HEIGHT_PX });
-    const { result } = renderHook(() => useBookScrollSpy(fakeVirtualizer(), { current: scroller }, tocEntries));
+    const { result } = renderHook(() => useBookScrollSpy(fakeVirtualizer(), scroller, tocEntries));
 
     await scrollTo(scroller, 4 * BLOCK_HEIGHT_PX - BOOK_SCROLL_SPY_CONFIG.scrolledToBottomTolerancePx - 1);
     expect(result.current).toBe('one');
@@ -60,9 +60,25 @@ describe('useBookScrollSpy', () => {
     expect(result.current).toBe('three');
   });
 
+  it('starts tracking when the scroller mounts after the Contents arrived', async () => {
+    // BookView: items land while loading is still true, so the first render has no scroller.
+    const virtualizer = fakeVirtualizer();
+    const { result, rerender } = renderHook(
+      ({ scroller }: { scroller: HTMLElement | null }) => useBookScrollSpy(virtualizer, scroller, tocEntries),
+      { initialProps: { scroller: null as HTMLElement | null } },
+    );
+    expect(result.current).toBeNull();
+
+    const scroller = document.createElement('div');
+    rerender({ scroller });
+    expect(result.current).toBe('one');
+    await scrollTo(scroller, 7 * BLOCK_HEIGHT_PX);
+    expect(result.current).toBe('two');
+  });
+
   it('returns null when the virtualizer has no blocks to report', () => {
     const emptyVirtualizer = { getVirtualItemForOffset: () => undefined } as unknown as BookVirtualizer;
-    const { result } = renderHook(() => useBookScrollSpy(emptyVirtualizer, { current: document.createElement('div') }, tocEntries));
+    const { result } = renderHook(() => useBookScrollSpy(emptyVirtualizer, document.createElement('div'), tocEntries));
     expect(result.current).toBeNull();
   });
 
@@ -70,7 +86,7 @@ describe('useBookScrollSpy', () => {
     const scroller = document.createElement('div');
     const removeListenerSpy = vi.spyOn(scroller, 'removeEventListener');
     const cancelFrameSpy = vi.spyOn(globalThis, 'cancelAnimationFrame');
-    const { unmount } = renderHook(() => useBookScrollSpy(fakeVirtualizer(), { current: scroller }, tocEntries));
+    const { unmount } = renderHook(() => useBookScrollSpy(fakeVirtualizer(), scroller, tocEntries));
 
     scroller.dispatchEvent(new Event('scroll'));
     unmount();

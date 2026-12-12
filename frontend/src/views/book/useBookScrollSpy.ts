@@ -2,7 +2,7 @@
 // block sits at the scroll offset instead of observing every heading: with windowing, most
 // headings have no DOM element to observe.
 
-import { useEffect, useState, type RefObject } from 'react';
+import { useEffect, useState } from 'react';
 import type { BookTocEntry } from './bookBlocks';
 import type { BookVirtualizer } from './useBookWindowing';
 
@@ -38,16 +38,17 @@ export function tocEntryForBlockIndex(tocEntries: BookTocEntry[], blockIndex: nu
   return found;
 }
 
-/** Heading id of the chapter at the scroller's reading line, recomputed at most once a frame. */
+/** Heading id of the chapter at the scroller's reading line, recomputed at most once a frame.
+ *  Takes the scroller element itself, not a ref: the Contents can arrive a render before the
+ *  scroller mounts (loading clears separately), and a ref change would never re-run the effect. */
 export function useBookScrollSpy(
   virtualizer: BookVirtualizer,
-  scrollerRef: RefObject<HTMLElement | null>,
+  scroller: HTMLElement | null,
   tocEntries: BookTocEntry[],
 ): string | null {
   const [currentHeadingId, setCurrentHeadingId] = useState<string | null>(null);
 
   useEffect(() => {
-    const scroller = scrollerRef.current;
     if (!scroller || tocEntries.length === 0) return undefined;
     const recompute = () => {
       // A scroller with no overflow is "at the bottom" too, but then the first chapter is current.
@@ -75,7 +76,7 @@ export function useBookScrollSpy(
       scroller.removeEventListener('scroll', scheduleRecompute);
       if (pendingFrame !== null) cancelAnimationFrame(pendingFrame);
     };
-  }, [virtualizer, scrollerRef, tocEntries]);
+  }, [virtualizer, scroller, tocEntries]);
 
   return currentHeadingId;
 }
