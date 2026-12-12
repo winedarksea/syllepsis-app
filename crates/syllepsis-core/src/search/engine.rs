@@ -20,6 +20,7 @@ use crate::embeddings::provider::EmbeddingProvider;
 use crate::model::Note;
 use crate::search::exact::match_exact_lowered;
 use crate::search::filter::SearchFilter;
+use crate::search::first_line::first_plain_text_line;
 use crate::search::hybrid_fusion::fuse_hybrid_lanes;
 use crate::search::lexical_index::LexicalIndex;
 use crate::search::results::{
@@ -274,6 +275,7 @@ impl SearchEngine {
             title: note.title.clone(),
             summary: note.summary.clone(),
             snippet: snippet(&note.body, query),
+            first_line: first_plain_text_line(&note.body),
             categories: note.categories.clone(),
             score,
             ranking_signals,

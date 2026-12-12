@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { groupRenderItemsIntoBlocks } from './bookBlocks';
 import type { PriorKind, RenderItem } from '../../types';
 
-function heading(text: string, category: string, level = 2): RenderItem {
-  return { kind: 'heading', level, text, category };
+function heading(text: string, category: string, level = 2, depth = 0): RenderItem {
+  return { kind: 'heading', level, depth, text, category };
 }
 
 function note(id: string, join: PriorKind = 'new_paragraph'): RenderItem {

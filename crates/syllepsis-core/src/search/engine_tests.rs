@@ -128,6 +128,8 @@ fn hit_populates_new_fields() {
     assert_eq!(hit.object_type, ObjectType::Note);
     // body_len reflects char count of the body
     assert!(hit.body_len > 0);
+    // first_line is the body's opening line, so untitled notes have a label
+    assert!(!hit.first_line.is_empty());
 }
 
 #[test]

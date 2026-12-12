@@ -378,3 +378,76 @@ fn list_nesting_beyond_the_cap_renders_at_the_cap_and_output_stays_linear() {
         " ".repeat(2 * (usize::from(cap) - 1))
     )));
 }
+
+/// (category, depth) of every heading, in render order.
+fn heading_depths(items: &[RenderItem]) -> Vec<(String, u16)> {
+    items
+        .iter()
+        .filter_map(|item| match item {
+            RenderItem::Heading {
+                category, depth, ..
+            } => Some((category.clone(), *depth)),
+            RenderItem::Note(_) => None,
+        })
+        .collect()
+}
+
+fn three_level_book() -> (Vec<Note>, Vec<Category>) {
+    let mut parent = Category::new("parent");
+    // heading_level is the markdown level, deliberately unrelated to tree depth here.
+    parent.heading_level = 2;
+    let mut child = Category::new("child");
+    child.parent = Some("parent".to_string());
+    child.heading_level = 2;
+    let mut grandchild = Category::new("grandchild");
+    grandchild.parent = Some("child".to_string());
+    let notes = [("a", "parent"), ("b", "child"), ("c", "grandchild")]
+        .into_iter()
+        .map(|(title, category)| {
+            let mut placed = note(title, "text");
+            placed.prior = Some(PriorEdge::starts_category(category));
+            placed
+        })
+        .collect();
+    (notes, vec![parent, child, grandchild])
+}
+
+#[test]
+fn heading_depth_is_tree_depth_with_top_level_zero() {
+    let (notes, categories) = three_level_book();
+    assert_eq!(
+        heading_depths(&render(notes, categories)),
+        vec![
+            ("parent".to_string(), 0),
+            ("child".to_string(), 1),
+            ("grandchild".to_string(), 2)
+        ]
+    );
+}
+
+#[test]
+fn heading_depth_skips_hidden_ancestor_headings() {
+    let (notes, categories) = three_level_book();
+    let items =
+        super::render_hiding_categories(notes, categories, &BookRenderConfig::default(), &|name| {
+            name == "child"
+        });
+    assert_eq!(
+        heading_depths(&items),
+        vec![("parent".to_string(), 0), ("grandchild".to_string(), 1)]
+    );
+}
+
+#[test]
+fn render_split_heading_depth_matches_flatten() {
+    let (notes, categories) = three_level_book();
+    let split = render_split(notes, categories);
+    assert_eq!(
+        heading_depths(&split.chapters[0].items),
+        vec![
+            ("parent".to_string(), 0),
+            ("child".to_string(), 1),
+            ("grandchild".to_string(), 2)
+        ]
+    );
+}

@@ -12,6 +12,7 @@ pub mod category_privacy;
 pub mod engine;
 pub mod exact;
 pub mod filter;
+pub mod first_line;
 pub(crate) mod hybrid_fusion;
 pub mod import_duplicates;
 pub mod lexical_index;

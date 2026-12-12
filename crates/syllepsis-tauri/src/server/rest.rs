@@ -39,6 +39,8 @@ pub struct ApiSearchHit {
     pub id: String,
     pub title: String,
     pub summary: String,
+    /// First body line as plain text, for labelling untitled notes.
+    pub first_line: String,
     pub relevance: f32,
     pub score: f32,
     pub object_type: String,
@@ -52,6 +54,7 @@ impl ApiSearchHit {
             id: hit.note_id.clone(),
             title: hit.title.clone(),
             summary: hit.summary.clone(),
+            first_line: hit.first_line.clone(),
             relevance: hit.relevance(),
             score: hit.score,
             object_type: serde_json::to_value(hit.object_type)

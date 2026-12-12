@@ -352,7 +352,7 @@ describe('UnsortedQueue placement suggestions', () => {
     expect(useStore.getState().unsortedCount).toBe(2);
 
     const plumbing: CategoryListing = { name: 'plumbing', long_name: 'Plumbing', heading_level: 2, hidden_in_lists: false };
-    vi.mocked(api.sidebarSummary).mockResolvedValue({ categories: [plumbing], unsorted_note_count: 1 });
+    vi.mocked(api.sidebarSummary).mockResolvedValue({ categories: [plumbing], unsorted_note_count: 1, category_note_counts: {} });
     const accept = screen.getByRole('button', { name: 'Accept' });
     expect(accept.closest('.uq-card')).toBeNull();
     fireEvent.click(accept);

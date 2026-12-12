@@ -23,7 +23,7 @@ const NOTES_PER_CHAPTER = 50;
 function stressBook(): RenderItem[] {
   const items: RenderItem[] = [];
   for (let chapter = 0; chapter < CHAPTER_COUNT; chapter++) {
-    items.push({ kind: 'heading', level: 2, text: `Chapter ${chapter}`, category: `chapter-${chapter}` });
+    items.push({ kind: 'heading', level: 2, depth: 0, text: `Chapter ${chapter}`, category: `chapter-${chapter}` });
     for (let n = 0; n < NOTES_PER_CHAPTER; n++) {
       items.push({
         kind: 'note', id: `c${chapter}n${n}`, title: '', summary: '', body: `Note ${chapter}.${n}`,

@@ -15,4 +15,11 @@ categories: Array<CategoryListing>,
 /**
  * Same count as `unsorted_notes(book)?.len()`.
  */
-unsorted_note_count: number, };
+unsorted_note_count: number, 
+/**
+ * Every declared category name → active notes tagged with it or with any category below it
+ * (via `parent`, as the sort tree nests them). A note counts once per category even when
+ * tagged in several of its descendants. Hidden, archived, trashed and category-hidden notes
+ * are left out (`NoteVisibility::Active`, category flags applied).
+ */
+category_note_counts: { [key in string]: number }, };

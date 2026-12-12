@@ -150,7 +150,7 @@ describe('swapping the open book', () => {
     usePinLockStore.setState({ status: null, modalOpen: false });
     apiMocks.allCategories.mockResolvedValue([]);
     apiMocks.unsortedNotes.mockResolvedValue([]);
-    apiMocks.sidebarSummary.mockResolvedValue({ categories: [], unsorted_note_count: 0 });
+    apiMocks.sidebarSummary.mockResolvedValue({ categories: [], unsorted_note_count: 0, category_note_counts: {} });
     apiMocks.listPlugins.mockResolvedValue([]);
     apiMocks.listTrackedBooks.mockResolvedValue([]);
     apiMocks.noteLoadIssues.mockImplementation(() =>

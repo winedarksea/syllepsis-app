@@ -8,6 +8,7 @@ function hit(signals: SearchHit['ranking_signals']): SearchHit {
     title: 'Note',
     summary: '',
     snippet: '',
+    first_line: '',
     categories: [],
     score: signals.total,
     ranking_signals: signals,

@@ -20,6 +20,8 @@ use crate::sort::tree::{self, CategoryNode, NoteNode, SortTree};
 
 /// Maximum markdown heading depth; deeper categories clamp to H6.
 const MAX_HEADING_LEVEL: u8 = 6;
+/// `RenderItem::Heading::depth` of a root category (a chapter).
+const TOP_LEVEL_HEADING_DEPTH: u16 = 0;
 
 /// Markdown list markers; nested and continuation lines indent past `marker + space`.
 const BULLET_MARKER: &str = "-";
@@ -33,6 +35,10 @@ pub enum RenderItem {
     /// A category rendered as a chapter/section heading.
     Heading {
         level: u8,
+        /// Tree depth among shown headings: 0 for a top-level chapter, +1 per shown ancestor
+        /// heading. A hidden ancestor adds nothing (same rule as `BookPosition::chapter_path`),
+        /// so this indents a table of contents; `level` is the configured markdown level.
+        depth: u16,
         text: String,
         category: String,
     },
@@ -99,7 +105,13 @@ fn flatten_hiding_categories(
     let max_list_depth = max_list_depth(limits);
     let mut items = Vec::new();
     for root in &tree.roots {
-        flatten_category(root, max_list_depth, hides_category, &mut items);
+        flatten_category(
+            root,
+            TOP_LEVEL_HEADING_DEPTH,
+            max_list_depth,
+            hides_category,
+            &mut items,
+        );
     }
     // Branches (sorted-but-unplaced clusters) render after the main narrative, no heading.
     flatten_notes(&tree.branches, max_list_depth, &mut items);
@@ -144,7 +156,13 @@ pub fn render_split(
         .filter(|root| category_has_notes(root))
         .map(|root| {
             let mut items = Vec::new();
-            flatten_category(root, max_list_depth, &|_| false, &mut items);
+            flatten_category(
+                root,
+                TOP_LEVEL_HEADING_DEPTH,
+                max_list_depth,
+                &|_| false,
+                &mut items,
+            );
             ChapterRender {
                 category: root.category.name.clone(),
                 heading_text: root.category.heading_text().to_string(),
@@ -170,23 +188,38 @@ fn max_list_depth(limits: &BookRenderConfig) -> u16 {
 }
 
 /// Same walk as `position_index::PositionWalk::visit_category`, which also skips hidden headings.
+/// `heading_depth` is the number of shown ancestor headings (see `RenderItem::Heading::depth`).
 fn flatten_category(
     node: &CategoryNode,
+    heading_depth: u16,
     max_list_depth: u16,
     hides_category: &dyn Fn(&str) -> bool,
     items: &mut Vec<RenderItem>,
 ) {
-    if !hides_category(&node.category.name) {
+    let shown = !hides_category(&node.category.name);
+    if shown {
         let level = node.category.heading_level.clamp(1, MAX_HEADING_LEVEL);
         items.push(RenderItem::Heading {
             level,
+            depth: heading_depth,
             text: node.category.heading_text().to_string(),
             category: node.category.name.clone(),
         });
     }
     flatten_notes(&node.notes, max_list_depth, items);
+    let child_heading_depth = if shown {
+        heading_depth + 1
+    } else {
+        heading_depth
+    };
     for child in &node.children {
-        flatten_category(child, max_list_depth, hides_category, items);
+        flatten_category(
+            child,
+            child_heading_depth,
+            max_list_depth,
+            hides_category,
+            items,
+        );
     }
 }
 
