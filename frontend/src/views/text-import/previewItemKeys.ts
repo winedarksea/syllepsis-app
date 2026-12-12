@@ -22,6 +22,21 @@ export function toEditableImportItems(
   }));
 }
 
+/**
+ * Re-keys items that become a new preview (a commit remainder, a restored draft) under
+ * `previewGeneration`, so no key can collide with one from an earlier preview.
+ */
+export function withFreshPreviewItemKeys(
+  items: EditableImportItem[],
+  previewGeneration: number,
+): EditableImportItem[] {
+  return items.map((item, position) => ({
+    ...item,
+    index: position,
+    preview_item_key: `${previewGeneration}:${position}`,
+  }));
+}
+
 /** Strips the UI-only fields before an item is sent to the backend. */
 export function toBackendImportItem(item: EditableImportItem): TextImportPreviewItem {
   const { accepted: _accepted, preview_item_key: _previewItemKey, ...backendItem } = item;

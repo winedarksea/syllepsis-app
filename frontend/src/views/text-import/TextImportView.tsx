@@ -1,6 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { pickedFileDisplayName } from '../../lib/pickedFileDisplayName';
-import { open as openDialog } from '@tauri-apps/plugin-dialog';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../../lib/api';
 import { requestConfirmation } from '../../lib/confirmDialogStore';
 import { useStore } from '../../lib/store';
@@ -14,60 +12,59 @@ import type {
   TextImportPlacement,
   TextImportPreview,
   TextImportPreviewItem,
-  TextImportReport,
 } from '../../types';
-import { ImportControls, TEXT_SOURCE, type PlacementMode } from './ImportControls';
+import { ImportControls, TEXT_SOURCE } from './ImportControls';
 import { PreviewItemCard } from './PreviewItemCard';
 import { CategorySuggestPanel } from './CategorySuggestPanel';
 import { LlmImportPanel } from './LlmImportPanel';
+import { ImportRecoveryPanel } from './ImportRecoveryPanel';
+import { ImportPreviewHeader, ImportPreviewSections } from './ImportPreviewHeader';
+import { useImportPreviewRunner } from './useImportPreviewRunner';
 import {
   assembleImportCommitItems,
-  savedCommitEntriesFor,
   type ImportCommitEntry,
+  type ImportCommitSelection,
 } from './assembleImportCommitItems';
-import * as commitOutcome from './commitOutcome';
-import { remainingItemsAfterPartialCommit } from './partialCommitRemainder';
 import { useImportLlmSplit } from './useImportLlmSplit';
 import { useImportDuplicateCheck } from './useImportDuplicateCheck';
+import { useImportCommit } from './useImportCommit';
+import { useImportDraftPersistence, type LatestImportViewState } from './useImportDraftPersistence';
+import { emptyImportDraft, type ImportDraft } from './importDraftStash';
+import { importPrimaryAction, previewBasisFor, previewInputsChanged } from './importPreviewBasis';
 import {
   toBackendImportItem,
   toEditableImportItems,
   type EditableImportItem,
 } from './previewItemKeys';
-import { DEFAULT_OPTIONS, TEXT_FILTER, frontmatterSummary } from './textImportDefaults';
 import './TextImportView.css';
 
 const DISCARD_PREVIEW_EDITS_PROMPT =
   'Replacing the preview discards your edits to it (titles, bodies, removed notes, categories, AI choices). Continue?';
-const COMMIT_SUCCEEDED_LOCK_REASON =
-  'These notes were imported. Re-run the preview to import again.';
 
 /** Previews beyond this many items render compact cards behind a "show all" gate. */
 const LARGE_PREVIEW_THRESHOLD = 800;
 const RENDER_CAP = 200;
 
 export function TextImportView() {
-  const { categories, setCategories, setUnsortedCount, openEditor } = useStore();
-  const [sourceText, setSourceText] = useState('');
-  const [options, setOptions] = useState<TextImportOptions>(DEFAULT_OPTIONS);
-  const [preview, setPreview] = useState<TextImportPreview | null>(null);
-  const [items, setItems] = useState<EditableImportItem[]>([]);
+  const { categories, openEditor } = useStore();
+  const bookPath = useStore((s) => s.book?.path ?? null);
+  const [draft, setDraft] = useState<ImportDraft>(emptyImportDraft);
+  const {
+    sourceText, options, source, placementMode, placementCategory, placementNoteId,
+    preview, items, previewGeneration, previewHasEdits, commitLockReason, recovery, previewBasis,
+  } = draft;
+  const updateDraft = useCallback(
+    (update: Partial<ImportDraft> | ((current: ImportDraft) => ImportDraft)) => setDraft((current) => (
+      typeof update === 'function' ? update(current) : { ...current, ...update }
+    )),
+    [],
+  );
   const [notes, setNotes] = useState<NoteDto[]>([]);
   const [importPlugins, setImportPlugins] = useState<PluginDescriptor[]>([]);
-  const [source, setSource] = useState<string>(TEXT_SOURCE);
-  const [placementMode, setPlacementMode] = useState<PlacementMode>('unsorted');
-  const [placementCategory, setPlacementCategory] = useState('');
-  const [placementNoteId, setPlacementNoteId] = useState('');
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [showAll, setShowAll] = useState(false);
-  /** Bumped per applied preview; keys items and remounts per-preview panels. */
-  const [previewGeneration, setPreviewGeneration] = useState(0);
-  const [previewHasEdits, setPreviewHasEdits] = useState(false);
-  /** Set after a fully successful commit, or a part-way one whose saved notes cannot be traced
-   * back to the preview: re-committing would then duplicate notes. */
-  const [commitLockReason, setCommitLockReason] = useState<string | null>(null);
 
   useEffect(() => {
     api.listNotes().then(setNotes).catch(console.error);
@@ -84,7 +81,7 @@ export function TextImportView() {
 
   const backendItems = useMemo<TextImportPreviewItem[]>(() => items.map(toBackendImportItem), [items]);
   const itemKeys = useMemo(() => items.map((item) => item.preview_item_key), [items]);
-  const markPreviewEdited = useCallback(() => setPreviewHasEdits(true), []);
+  const markPreviewEdited = useCallback(() => updateDraft({ previewHasEdits: true }), [updateDraft]);
   const llmSplit = useImportLlmSplit({
     items,
     previewGeneration,
@@ -94,16 +91,25 @@ export function TextImportView() {
   const resetLlmState = llmSplit.reset;
   const duplicateCheck = useImportDuplicateCheck(items, previewGeneration);
 
-  const applyPreview = useCallback((nextPreview: TextImportPreview) => {
-    const nextGeneration = previewGeneration + 1;
-    setPreviewGeneration(nextGeneration);
-    setPreview(nextPreview);
-    setItems(toEditableImportItems(nextPreview.items, nextGeneration));
+  /** `basisSourceText` / `basisOptions` are the inputs the preview was requested with, which
+   * the user may have changed while the request ran. */
+  const applyPreview = useCallback((nextPreview: TextImportPreview, basisSourceText: string, basisOptions: TextImportOptions) => {
+    updateDraft((current) => {
+      const nextGeneration = current.previewGeneration + 1;
+      return {
+        ...current,
+        preview: nextPreview,
+        items: toEditableImportItems(nextPreview.items, nextGeneration),
+        previewGeneration: nextGeneration,
+        previewHasEdits: false,
+        commitLockReason: null,
+        recovery: null,
+        previewBasis: previewBasisFor(current.source, basisSourceText, basisOptions),
+      };
+    });
     setShowAll(false);
-    setPreviewHasEdits(false);
-    setCommitLockReason(null);
     resetLlmState();
-  }, [previewGeneration, resetLlmState]);
+  }, [resetLlmState, updateDraft]);
 
   /** Resolves true when there is nothing to lose, or the user agreed to drop their preview edits. */
   const confirmDiscardPreviewEdits = useCallback(
@@ -115,115 +121,78 @@ export function TextImportView() {
     [previewHasEdits],
   );
 
-  const chooseFile = useCallback(async () => {
-    const picked = await openDialog({
-      multiple: false,
-      title: 'Choose text or Markdown file',
-      filters: TEXT_FILTER,
-    });
-    if (!picked || typeof picked !== 'string') return;
-    setBusy(true);
-    try {
-      const text = await api.readTextImportFile(picked);
-      setSourceText(text);
-      setNotice(`Loaded ${pickedFileDisplayName(picked)}.`);
-      setError(null);
-    } catch (e) {
-      setError(String(e));
-    } finally {
-      setBusy(false);
-    }
-  }, []);
-
-  const choosePluginFile = useCallback(async () => {
-    if (!activePlugin) return;
-    if (!(await confirmDiscardPreviewEdits())) return;
-    const exts = activePlugin.import_extensions.length > 0 ? activePlugin.import_extensions : ['*'];
-    const picked = await openDialog({
-      multiple: false,
-      title: `Choose a ${activePlugin.name} file`,
-      filters: [{ name: activePlugin.name, extensions: exts }, { name: 'All files', extensions: ['*'] }],
-    });
-    if (!picked || typeof picked !== 'string') return;
-    setBusy(true);
-    try {
-      const nextPreview = await api.previewPluginImport(activePlugin.id, picked, options);
-      applyPreview(nextPreview);
-      setError(null);
-      setNotice(
-        `${activePlugin.name}: previewed ${nextPreview.items.length} note${nextPreview.items.length === 1 ? '' : 's'} from ${pickedFileDisplayName(picked)}.`,
-      );
-    } catch (e) {
-      setError(String(e));
-    } finally {
-      setBusy(false);
-    }
-  }, [activePlugin, applyPreview, confirmDiscardPreviewEdits, options]);
-
-  const runPreview = useCallback(async () => {
-    if (!sourceText.trim()) {
-      setError('Paste or choose text before previewing.');
-      return;
-    }
-    if (!(await confirmDiscardPreviewEdits())) return;
-    setBusy(true);
-    try {
-      const nextPreview = await api.previewTextImport(sourceText, options);
-      applyPreview(nextPreview);
-      setError(null);
-      setNotice(`Previewed ${nextPreview.items.length} note${nextPreview.items.length === 1 ? '' : 's'}.`);
-    } catch (e) {
-      setError(String(e));
-    } finally {
-      setBusy(false);
-    }
-  }, [applyPreview, confirmDiscardPreviewEdits, options, sourceText]);
+  const { chooseFile, choosePluginFile, runPreview } = useImportPreviewRunner({
+    activePlugin, sourceText, options, confirmDiscardPreviewEdits, applyPreview,
+    onSourceTextLoaded: (text) => updateDraft({ sourceText: text }),
+    setBusy, setNotice, setError,
+  });
 
   const updateOption = useCallback(<K extends keyof TextImportOptions>(key: K, value: TextImportOptions[K]) => {
-    setOptions((current) => ({ ...current, [key]: value }));
-  }, []);
+    updateDraft((current) => ({ ...current, options: { ...current.options, [key]: value } }));
+  }, [updateDraft]);
 
   const updateItemAt = useCallback((position: number, patch: Partial<EditableImportItem>) => {
-    setItems((current) => current.map((item, index) => (index === position ? { ...item, ...patch } : item)));
-    setPreviewHasEdits(true);
-  }, []);
+    updateDraft((current) => ({
+      ...current,
+      items: current.items.map((item, index) => (index === position ? { ...item, ...patch } : item)),
+      previewHasEdits: true,
+    }));
+  }, [updateDraft]);
 
   const removeItemAt = useCallback((position: number) => {
-    setItems((current) => current.filter((_, index) => index !== position));
-    setPreviewHasEdits(true);
+    updateDraft((current) => ({
+      ...current,
+      items: current.items.filter((_, index) => index !== position),
+      previewHasEdits: true,
+    }));
     // Chunk item positions are now stale; the AI panel starts over.
     resetLlmState();
-  }, [resetLlmState]);
+  }, [resetLlmState, updateDraft]);
 
-  const applySuggestion = useCallback((name: string, itemKeys: string[]) => {
-    const targetKeys = new Set(itemKeys);
-    setItems((current) =>
-      current.map((item) => {
+  const applySuggestion = useCallback((name: string, suggestedItemKeys: string[]) => {
+    const targetKeys = new Set(suggestedItemKeys);
+    updateDraft((current) => ({
+      ...current,
+      items: current.items.map((item) => {
         if (!targetKeys.has(item.preview_item_key)) return item;
         if (item.categories.includes(name) || item.category_context === name) return item;
         return { ...item, categories: [...item.categories, name] };
       }),
-    );
-    setPreviewHasEdits(true);
-    setNotice(`Added #${name} to ${itemKeys.length} note${itemKeys.length === 1 ? '' : 's'}.`);
-  }, []);
+      previewHasEdits: true,
+    }));
+    setNotice(`Added #${name} to ${suggestedItemKeys.length} note${suggestedItemKeys.length === 1 ? '' : 's'}.`);
+  }, [updateDraft]);
 
+  const changeSource = useCallback(async (nextSource: string) => {
+    if (!(await confirmDiscardPreviewEdits())) return;
+    updateDraft({
+      source: nextSource,
+      preview: null,
+      items: [],
+      previewHasEdits: false,
+      commitLockReason: null,
+      recovery: null,
+      previewBasis: null,
+    });
+    resetLlmState();
+  }, [confirmDiscardPreviewEdits, resetLlmState, updateDraft]);
 
   // ── Commit assembly: per-chunk side selection decides which items land ──
 
+  const commitSelection = useMemo<ImportCommitSelection>(() => ({
+    items,
+    chunkByPosition: llmSplit.chunkByPosition,
+    chunkSides: llmSplit.chunkSides,
+    llmJobs: llmSplit.jobs,
+    proposalChecks: llmSplit.proposalChecks,
+  }), [items, llmSplit.chunkByPosition, llmSplit.chunkSides, llmSplit.jobs, llmSplit.proposalChecks]);
   const commitEntries = useMemo<ImportCommitEntry[]>(
-    () => assembleImportCommitItems({
-      items,
-      chunkByPosition: llmSplit.chunkByPosition,
-      chunkSides: llmSplit.chunkSides,
-      llmJobs: llmSplit.jobs,
-      proposalChecks: llmSplit.proposalChecks,
-    }),
-    [items, llmSplit.chunkByPosition, llmSplit.chunkSides, llmSplit.jobs, llmSplit.proposalChecks],
+    () => assembleImportCommitItems(commitSelection),
+    [commitSelection],
   );
-  const commitItems = useMemo<TextImportPreviewItem[]>(
-    () => commitEntries.map((entry) => entry.item),
-    [commitEntries],
+  const commitSnapshot = useMemo(
+    () => ({ selection: commitSelection, sentEntries: commitEntries }),
+    [commitEntries, commitSelection],
   );
 
   const placement = useMemo<TextImportPlacement>(() => {
@@ -236,93 +205,61 @@ export function TextImportView() {
     return { kind: 'unsorted' };
   }, [placementCategory, placementMode, placementNoteId]);
 
+  const currentPreviewBasis = useMemo(
+    () => previewBasisFor(source, sourceText, options),
+    [options, source, sourceText],
+  );
+  const previewIsStale = preview !== null && previewInputsChanged(previewBasis, currentPreviewBasis);
+
   const commitDisabled =
     busy
     || llmSplit.running
     || llmSplit.chunksAreStale
     || !preview
+    || previewIsStale
     || commitLockReason !== null
-    || commitItems.length === 0
+    || commitEntries.length === 0
     || (placementMode === 'category' && !placementCategory.trim())
     || (placementMode === 'after_note' && !placementNoteId);
 
-  /**
-   * After a part-way failure, keeps exactly the unsaved notes as a fresh, editable preview so a
-   * retry cannot save any note twice (see remainingItemsAfterPartialCommit).
-   */
-  const replacePreviewWithUnsavedRemainder = useCallback((savedEntries: ImportCommitEntry[]) => {
-    const nextGeneration = previewGeneration + 1;
-    const remainingItems = remainingItemsAfterPartialCommit(
-      {
-        items,
-        chunkByPosition: llmSplit.chunkByPosition,
-        chunkSides: llmSplit.chunkSides,
-        llmJobs: llmSplit.jobs,
-        proposalChecks: llmSplit.proposalChecks,
-      },
-      commitEntries,
-      savedEntries,
-      nextGeneration,
-    );
-    setPreviewGeneration(nextGeneration);
-    setItems(remainingItems);
-    // The remainder cannot be reproduced by re-running the preview, so it counts as edited.
-    setPreviewHasEdits(true);
-    resetLlmState();
-  }, [commitEntries, items, llmSplit.chunkByPosition, llmSplit.chunkSides, llmSplit.jobs, llmSplit.proposalChecks, previewGeneration, resetLlmState]);
+  const { commitImport, resumePendingCommit, pendingCommitOutcomeRef } = useImportCommit({
+    preview,
+    snapshot: commitSnapshot,
+    placement,
+    commitDisabled,
+    updateDraft,
+    setBusy,
+    setError,
+    resetLlmState,
+  });
 
-  const commitImport = useCallback(async () => {
-    if (!preview || commitDisabled) return;
-    setBusy(true);
-    let report: TextImportReport;
-    try {
-      report = await api.commitTextImport({
-        items: commitItems,
-        categories: preview.categories,
-        placement,
-        frontmatter: preview.frontmatter ?? null,
-      });
-    } catch (e) {
-      // An Err means nothing was written, so the preview stays editable and retrying is safe.
-      setError(String(e));
-      setBusy(false);
-      return;
-    }
-    const messages: string[] = [];
-    try {
-      if (report.failure && report.imported.length > 0) {
-        // Lock before resolving the report: if the saved positions cannot be traced back (the
-        // call below throws), the preview must not stay retryable with saved notes still in it.
-        setCommitLockReason(commitOutcome.unmatchedPartialCommitLockReason(report));
-        replacePreviewWithUnsavedRemainder(savedCommitEntriesFor(report.imported_item_positions, commitEntries));
-        setCommitLockReason(null);
-        messages.push(commitOutcome.partialImportMessage(report));
-      } else if (report.failure) {
-        messages.push(commitOutcome.partialImportMessage(report));
-      } else {
-        // Every item is on disk; another Import of this preview would duplicate all of them.
-        setCommitLockReason(COMMIT_SUCCEEDED_LOCK_REASON);
-        setPreviewHasEdits(false);
-        setNotice(`Imported ${report.imported.length} note${report.imported.length === 1 ? '' : 's'}.`);
-      }
-      if (report.first_note_id) openEditor(report.first_note_id);
-    } catch (e) {
-      messages.push(`Imported, but updating the preview failed: ${String(e)}`);
-    }
-    try {
-      const [freshCategories, freshUnsorted] = await Promise.all([
-        api.allCategories(),
-        api.unsortedNotes(),
-      ]);
-      setCategories(freshCategories);
-      setUnsortedCount(freshUnsorted.length);
-    } catch (e) {
-      messages.push(`Imported, but refreshing the sidebar failed: ${String(e)}`);
-    } finally {
-      setError(messages.length > 0 ? messages.join(' ') : null);
-      setBusy(false);
-    }
-  }, [commitDisabled, commitEntries, commitItems, openEditor, placement, preview, replacePreviewWithUnsavedRemainder, setCategories, setUnsortedCount]);
+  type RenderedImportState = Omit<LatestImportViewState, 'pendingCommitOutcome'>;
+  const latestRenderedStateRef = useRef<RenderedImportState>({ draft, selection: commitSelection, commitEntries });
+  useEffect(() => {
+    latestRenderedStateRef.current = { draft, selection: commitSelection, commitEntries };
+  });
+  const readLatestState = useCallback((): LatestImportViewState => ({
+    ...latestRenderedStateRef.current,
+    pendingCommitOutcome: pendingCommitOutcomeRef.current,
+  }), [pendingCommitOutcomeRef]);
+  const restoreDraft = useCallback((restored: ImportDraft) => {
+    latestRenderedStateRef.current = { ...latestRenderedStateRef.current, draft: restored };
+    setDraft(restored);
+  }, []);
+  useImportDraftPersistence({ bookPath, readLatestState, restoreDraft, resumePendingCommit });
+
+  const retryCount = commitEntries.length;
+  const recoveryOffersAction = recovery !== null && (
+    recovery.kind === 'imported'
+      ? recovery.firstNoteId !== null
+      : (recovery.kind === 'stopped' || recovery.kind === 'not_saved') && retryCount > 0 && !commitDisabled
+  );
+  const primaryAction = importPrimaryAction({
+    hasPreview: preview !== null,
+    previewIsStale,
+    commitLocked: commitLockReason !== null,
+    recoveryOffersAction,
+  });
 
   const existingCategoryNames = useMemo(() => categories.map((c) => c.name), [categories]);
   // Datalist suggestions: hidden categories are left out, but names the preview already uses stay.
@@ -347,6 +284,15 @@ export function TextImportView() {
 
       {notice && <div className="ti-notice" onClick={() => setNotice(null)}>{notice}</div>}
       {error && <div className="ti-error" onClick={() => setError(null)}>{error}</div>}
+      {recovery && (
+        <ImportRecoveryPanel
+          recovery={recovery}
+          retryCount={retryCount}
+          retryDisabled={commitDisabled}
+          onRetry={commitImport}
+          onReviewImportedNotes={(firstNoteId) => openEditor(firstNoteId)}
+        />
+      )}
 
       <div className="ti-body">
         <section className="ti-panel ti-controls-pane">
@@ -354,33 +300,26 @@ export function TextImportView() {
             source={source}
             importPlugins={importPlugins}
             activePlugin={activePlugin}
-            onSourceChange={async (nextSource) => {
-              if (!(await confirmDiscardPreviewEdits())) return;
-              setSource(nextSource);
-              setPreviewHasEdits(false);
-              setCommitLockReason(null);
-              setPreview(null);
-              setItems([]);
-              resetLlmState();
-            }}
+            onSourceChange={changeSource}
             sourceText={sourceText}
-            onSourceTextChange={setSourceText}
+            onSourceTextChange={(text) => updateDraft({ sourceText: text })}
             onChooseFile={chooseFile}
             onChoosePluginFile={choosePluginFile}
             options={options}
             onOptionChange={updateOption}
             placementMode={placementMode}
-            onPlacementModeChange={setPlacementMode}
+            onPlacementModeChange={(mode) => updateDraft({ placementMode: mode })}
             placementCategory={placementCategory}
-            onPlacementCategoryChange={setPlacementCategory}
+            onPlacementCategoryChange={(category) => updateDraft({ placementCategory: category })}
             placementNoteId={placementNoteId}
-            onPlacementNoteIdChange={setPlacementNoteId}
+            onPlacementNoteIdChange={(noteId) => updateDraft({ placementNoteId: noteId })}
             categories={categoriesForPickers(categories, placementCategory ? [placementCategory] : [])}
             notes={notes}
             busy={busy}
             onPreview={runPreview}
             commitDisabled={commitDisabled}
-            commitCount={commitItems.length}
+            primaryAction={primaryAction}
+            commitCount={commitEntries.length}
             onCommit={commitImport}
           />
         </section>
@@ -388,40 +327,18 @@ export function TextImportView() {
         <section className="ti-panel ti-preview-pane">
           {preview ? (
             <>
-              <div className="ti-preview-header">
-                <div>
-                  <h3>Preview</h3>
-                  <p>
-                    {commitItems.length} note{commitItems.length === 1 ? '' : 's'} ready.{' '}
-                    {preview.categories.length} detected section{preview.categories.length === 1 ? '' : 's'}.
-                  </p>
-                  {frontmatterSummary(preview.frontmatter) && (
-                    <>
-                      <p className="ti-frontmatter-summary">
-                        Frontmatter: {frontmatterSummary(preview.frontmatter)}
-                      </p>
-                      <p className="ti-frontmatter-summary">
-                        Tags and dates apply to every note. Status and aliases apply to the first
-                        note only.
-                      </p>
-                    </>
-                  )}
-                  {commitLockReason && <p className="ti-warning">{commitLockReason}</p>}
-                </div>
-              </div>
+              <ImportPreviewHeader
+                preview={preview}
+                readyCount={commitEntries.length}
+                commitLockReason={commitLockReason}
+                previewIsStale={previewIsStale}
+                busy={busy}
+                onRefreshStalePreview={source === TEXT_SOURCE ? runPreview : choosePluginFile}
+                onKeepStalePreview={() => updateDraft({ previewBasis: currentPreviewBasis })}
+              />
 
               <div className="ti-preview-scroll">
-                {preview.categories.length > 0 && (
-                  <div className="ti-category-row">
-                    {preview.categories.map((category) => (
-                      <span key={category.name} className="ti-chip">#{category.name}</span>
-                    ))}
-                  </div>
-                )}
-
-                {preview.warnings.map((warning) => (
-                  <div key={warning} className="ti-warning">{warning}</div>
-                ))}
+                <ImportPreviewSections preview={preview} />
                 {[duplicateCheck.checkError, duplicateCheck.coverageNotice].filter(Boolean).map((line) => (
                   <p key={line} className="ti-frontmatter-summary">{line}</p>
                 ))}
