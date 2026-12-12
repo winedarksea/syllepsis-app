@@ -1019,7 +1019,7 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
     }
     focusMoreButton();
     return true;
-  }, { noteId, mode, title });
+  }, { noteId, mode, title, summary, body, pinLocked: note?.pin_locked });
 
   // Prev/Next switch notes; flush this note first so its edits land under its own id.
   const noteNavigation = useEditorNoteSequence({

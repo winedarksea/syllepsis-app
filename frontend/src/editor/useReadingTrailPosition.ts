@@ -5,7 +5,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { registerOpenNotePositionReader } from '../lib/readingTrail';
 import { useStore } from '../lib/store';
-import { displayTitle } from '../lib/utils';
+import { noteListTitle } from '../lib/utils';
 import type { NoteScreenMode } from '../types';
 import { captureEditorScrollOffsets, EDITOR_ROOT_SELECTOR, restoreEditorScrollOffsets } from './readingTrailScroll';
 
@@ -13,18 +13,24 @@ export interface ReadingTrailPositionSource {
   noteId: string;
   mode: NoteScreenMode;
   title: string;
+  /** With `body`, names an untitled note in "Back to “…”" the way its list row does. */
+  summary?: string;
+  body?: string;
+  /** PIN-locked notes are named by their title alone, as in the list, so locked text never leaks. */
+  pinLocked?: boolean;
 }
 
-export function useReadingTrailPosition({ noteId, mode, title }: ReadingTrailPositionSource) {
-  const latest = useRef({ mode, title });
+export function useReadingTrailPosition({ noteId, mode, title, summary, body, pinLocked }: ReadingTrailPositionSource) {
+  const latest = useRef({ mode, title, summary, body, pinLocked });
   useEffect(() => {
-    latest.current = { mode, title };
+    latest.current = { mode, title, summary, body, pinLocked };
   });
 
   useEffect(() => registerOpenNotePositionReader(() => ({
     noteId,
     mode: latest.current.mode,
-    title: displayTitle(latest.current.title),
+    // Derived only when the writer leaves, so typing does not re-scan the body.
+    title: noteListTitle({ ...latest.current, pin_locked: latest.current.pinLocked }),
     scrollOffsets: captureEditorScrollOffsets(document.querySelector(EDITOR_ROOT_SELECTOR)),
   })), [noteId]);
 

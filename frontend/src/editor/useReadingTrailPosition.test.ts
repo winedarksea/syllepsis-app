@@ -2,6 +2,7 @@ import { renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { EMPTY_READING_TRAIL, readOpenNotePosition } from '../lib/readingTrail';
 import { useStore } from '../lib/store';
+import { UNTITLED_DISPLAY_TITLE } from '../lib/utils';
 import { useReadingTrailPosition, type ReadingTrailPositionSource } from './useReadingTrailPosition';
 
 describe('useReadingTrailPosition', () => {
@@ -20,6 +21,16 @@ describe('useReadingTrailPosition', () => {
     expect(readOpenNotePosition('other')).toBeNull();
     unmount();
     expect(readOpenNotePosition('journal')).toBeNull();
+  });
+
+  it('names an untitled note as its list row does, but a PIN-locked one by its title alone', () => {
+    const untitled = { noteId: 'pump', mode: 'read' as const, title: 'New Note', summary: '', body: 'Pump calibration notes\nStep 1' };
+    const { rerender } = renderHook((source: ReadingTrailPositionSource) => useReadingTrailPosition(source), {
+      initialProps: untitled,
+    });
+    expect(readOpenNotePosition('pump')?.title).toBe('Pump calibration notes');
+    rerender({ ...untitled, pinLocked: true });
+    expect(readOpenNotePosition('pump')?.title).toBe(UNTITLED_DISPLAY_TITLE);
   });
 
   it('takes the scroll Back recorded for this note once, and restores it', () => {
