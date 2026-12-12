@@ -6,14 +6,12 @@ import { useEffect, type RefObject } from 'react';
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext';
 import { useStore } from '../lib/store';
 
-const TEXT_ENTRY_FIELD_SELECTOR = 'input, textarea, [contenteditable="true"]';
-
-/** True when the user already put the caret in another editor field (e.g. clicked the title
- * while the body was loading): moving it would drop their next keystrokes in the wrong place. */
-function anotherEditorFieldHasFocus(editorContainer: HTMLElement | null, bodyRoot: HTMLElement): boolean {
+/** True when the user already moved focus somewhere in the editor (clicked the title while the
+ * body was loading, or a header button): moving it would put their next keystrokes or key
+ * presses somewhere they did not choose. */
+function userAlreadyFocusedSomethingInEditor(editorContainer: HTMLElement | null, bodyRoot: HTMLElement): boolean {
   const focused = document.activeElement;
-  if (!(focused instanceof HTMLElement) || focused === bodyRoot || !editorContainer?.contains(focused)) return false;
-  return focused.matches(TEXT_ENTRY_FIELD_SELECTOR) || focused.isContentEditable;
+  return focused instanceof HTMLElement && focused !== bodyRoot && !!editorContainer?.contains(focused);
 }
 
 export function FocusNewlyCreatedNoteBodyPlugin({
@@ -32,7 +30,7 @@ export function FocusNewlyCreatedNoteBodyPlugin({
     // Fires at once with the current root, or later when the content-editable mounts.
     return editor.registerRootListener((bodyRoot) => {
       if (!bodyRoot) return;
-      if (!anotherEditorFieldHasFocus(editorContainerRef.current, bodyRoot)) {
+      if (!userAlreadyFocusedSomethingInEditor(editorContainerRef.current, bodyRoot)) {
         bodyRoot.focus({ preventScroll: true });
         editor.focus(undefined, { defaultSelection: 'rootEnd' });
       }

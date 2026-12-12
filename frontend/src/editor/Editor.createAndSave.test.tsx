@@ -14,6 +14,7 @@ import {
 const mocks = vi.hoisted(() => ({
   getNote: vi.fn<() => Promise<NoteDto>>(),
   updateNote: vi.fn<(note: NoteDto) => Promise<NoteDto>>(),
+  saveTableData: vi.fn<() => Promise<string>>(),
   lexicalEditorHolder: { editor: null as LexicalEditor | null },
 }));
 
@@ -23,6 +24,8 @@ vi.mock('../lib/api', () => ({
   api: {
     getNote: mocks.getNote,
     updateNote: mocks.updateNote,
+    saveTableData: mocks.saveTableData,
+    readTableData: vi.fn(async () => ({ rows: [['a', 'b']], csv_revision: 'revision-loaded' })),
     listNotes: vi.fn(async () => []),
     listCommentary: vi.fn(async () => []),
     policyOverview: vi.fn(async () => ({ unlock_delay_hours: 24 })),
@@ -145,6 +148,22 @@ describe('Editor body focus for a newly created note', () => {
   });
 });
 
+describe('Editor body focus respects any focus the user already placed', () => {
+  it('does not steal focus from a header button clicked while the body was loading', async () => {
+    requestBodyFocusFor(NEW_NOTE.id);
+    useStore.setState({ pluginsLoaded: false });
+    render(<Editor noteId={NEW_NOTE.id} initialMode="edit" />);
+    const findButton = await screen.findByRole('button', { name: 'Find in note' });
+    findButton.focus();
+
+    act(() => useStore.setState({ pluginsLoaded: true }));
+    await waitForLexicalEditor();
+
+    await waitFor(() => expect(useStore.getState().editorFocusBodyRequest).toBeNull());
+    expect(document.activeElement).toBe(findButton);
+  });
+});
+
 describe('Editor save status', () => {
   it('moves through Saved, Unsaved changes, Saving…, Not saved, and back to Saved on a retry', async () => {
     mocks.getNote.mockResolvedValue(unlockedNote());
@@ -171,6 +190,27 @@ describe('Editor save status', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(saveStatus().textContent).toBe('Saved'));
     expect(mocks.updateNote.mock.calls.at(-1)?.[0].body).toBe('draft one');
+    expect(saveStatus().getAttribute('aria-describedby')).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('drops Not saved once the banner shows a different problem, never leaving the two out of step', async () => {
+    const tableNote = unlockedNote({ id: 'table-1', type: 'table', title: 'Table', body: '' });
+    mocks.getNote.mockResolvedValue(tableNote);
+    mocks.saveTableData.mockRejectedValueOnce(new Error('disk full'));
+    render(<Editor noteId={tableNote.id} initialMode="source" />);
+    const csvSource = await screen.findByRole('textbox', { name: 'Table CSV source' });
+    fireEvent.change(csvSource, { target: { value: 'a,b\nc,d' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(saveStatus().textContent).toBe('Not saved'));
+
+    // Malformed CSV keeps the user in source mode and replaces the banner with the parse error.
+    fireEvent.change(csvSource, { target: { value: '"unclosed' } });
+    fireEvent.click(screen.getByRole('tab', { name: 'Edit' }));
+
+    const banner = await screen.findByRole('alert');
+    expect(banner.textContent).not.toContain('disk full');
+    expect(saveStatus().textContent).toBe('Unsaved changes');
     expect(saveStatus().getAttribute('aria-describedby')).toBeNull();
   });
 
@@ -200,6 +240,41 @@ describe('Editor keyboard shortcuts', () => {
 
     await waitFor(() => expect(mocks.updateNote).toHaveBeenCalledTimes(1), BEFORE_AUTOSAVE_WAIT_OPTIONS);
     expect(mocks.updateNote.mock.calls[0][0]).toMatchObject({ title: 'Retitled' });
+  });
+
+  it('saves with Cmd/Ctrl+S pressed in the Source textarea', async () => {
+    mocks.getNote.mockResolvedValue(unlockedNote());
+    render(<Editor noteId={unlockedNote().id} initialMode="source" />);
+    const source = await screen.findByDisplayValue('baseline body');
+    fireEvent.change(source, { target: { value: 'typed in source' } });
+
+    pressModifierShortcut(source, 's');
+
+    await waitFor(() => expect(mocks.updateNote).toHaveBeenCalledTimes(1), BEFORE_AUTOSAVE_WAIT_OPTIONS);
+    expect(mocks.updateNote.mock.calls[0][0].body).toBe('typed in source');
+  });
+
+  it('saves with Cmd/Ctrl+S in Read mode when nothing has focus, and does nothing when clean', async () => {
+    mocks.getNote.mockResolvedValue(unlockedNote());
+    render(<Editor noteId={unlockedNote().id} initialMode="source" />);
+    await screen.findByDisplayValue('baseline body');
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Read' }));
+    (document.activeElement as HTMLElement | null)?.blur();
+    expect(document.activeElement).toBe(document.body);
+    pressModifierShortcut(document.body, 's');
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(mocks.updateNote).not.toHaveBeenCalled();
+    expect(screen.queryByRole('alert')).toBeNull();
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Source' }));
+    fireEvent.change(await screen.findByDisplayValue('baseline body'), { target: { value: 'edited, then read' } });
+    fireEvent.click(screen.getByRole('tab', { name: 'Read' }));
+    (document.activeElement as HTMLElement | null)?.blur();
+    pressModifierShortcut(document.body, 's');
+
+    await waitFor(() => expect(mocks.updateNote).toHaveBeenCalledTimes(1), BEFORE_AUTOSAVE_WAIT_OPTIONS);
+    expect(mocks.updateNote.mock.calls[0][0].body).toBe('edited, then read');
   });
 
   it('leaves Cmd/Ctrl+S alone outside the editor', async () => {

@@ -1,5 +1,6 @@
 // Quiet save status beside the Save button. Its text changes only on state transitions, so the
-// polite live region speaks when saving starts, lands or fails, not on every keystroke.
+// polite live region speaks once per transition (first edit after a save, save start, landed,
+// failed), never per keystroke.
 
 import { SAVE_STATUS_TEXT, type SaveStatusState } from './saveStatusState';
 import './SaveStatus.css';

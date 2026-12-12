@@ -182,9 +182,12 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
   const [dirty, setDirty] = useState(false);
   const [revision, setRevision] = useState(0);
   const [saving, setSaving] = useState(false);
-  // True from a failed save until one succeeds (or the note is reloaded clean): "Not saved".
-  const [saveFailed, setSaveFailed] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The message of the last failed save, until one succeeds or the note is clean again. "Not
+  // saved" is derived from it *and* the banner still showing it, so the status and the banner
+  // can never disagree, whichever of them is cleared first.
+  const [failedSaveMessage, setFailedSaveMessage] = useState<string | null>(null);
+  const saveFailed = failedSaveMessage !== null && error === failedSaveMessage;
   const errorBannerId = useId();
   // Ordering problems reported by a split that did happen (both halves saved).
   const [splitPlacementWarnings, setSplitPlacementWarnings] = useState<string[]>([]);
@@ -523,11 +526,14 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
   const recordSaveFailure = useCallback((message: string) => {
     lastSaveErrorRef.current = message;
     setError(message);
-    setSaveFailed(true);
+    setFailedSaveMessage(message);
   }, []);
-  const recordSaveSuccess = useCallback(() => {
+  // Drops the failure and its banner; another kind of error in the banner stays.
+  const clearSaveFailure = useCallback(() => {
+    const failureMessage = lastSaveErrorRef.current;
     lastSaveErrorRef.current = null;
-    setSaveFailed(false);
+    setFailedSaveMessage(null);
+    if (failureMessage !== null) setError((current) => (current === failureMessage ? null : current));
   }, []);
 
   // Every input is read through refs, not this render's closure: a queued trailing save starts in
@@ -657,7 +663,7 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
           noteRef.current = noteWithSentBodyAsBaseline;
           setNote(noteWithSentBodyAsBaseline);
           refreshCategoriesIfNoteNamesNewOne(updated);
-          recordSaveSuccess();
+          clearSaveFailure();
           bumpNoteSaved(noteId);
           return true;
         }
@@ -674,7 +680,7 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
         }
         refreshCategoriesIfNoteNamesNewOne(updated);
       }
-      recordSaveSuccess();
+      clearSaveFailure();
       bumpNoteSaved(noteId);
       return true;
     } catch (e) {
@@ -689,15 +695,15 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
       setSaving(false);
     }
   }, [noteId, applyCurrentBody, applyRawText, readLatestBodyMarkdown, bumpNoteSaved, recordSaveFailure,
-    recordSaveSuccess, snapshotCellsForSave, recordCellsSaved, setStaleTableConflict]);
+    clearSaveFailure, snapshotCellsForSave, recordCellsSaved, setStaleTableConflict]);
 
   // Every clean point (a landed save, a reload, merge, split or applied commentary) matches disk.
   const markNoteClean = useCallback(() => {
     setDirty(false);
-    setSaveFailed(false);
+    clearSaveFailure();
     dirtyRef.current = false;
     editRevisionAtLastCleanRef.current = editRevisionRef.current;
-  }, []);
+  }, [clearSaveFailure]);
   const readEditRevision = useCallback(() => editRevisionRef.current, []);
   const reportUnexpectedSaveError = useCallback((unexpectedError: unknown) => {
     recordSaveFailure(`Save failed: ${String(unexpectedError)}`);
@@ -735,7 +741,10 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
   useAppShortcut({
     ...APP_SHORTCUTS.saveNote,
     handler: () => { void saveExplicitly(); },
-    when: (event) => event.target instanceof Node && !!editorContainerRef.current?.contains(event.target),
+    // document.body: nothing focusable has focus (e.g. after clicking Read-mode text), and the
+    // editor is the screen, so the save is still the user's intent.
+    when: (event) => event.target === document.body
+      || (event.target instanceof Node && !!editorContainerRef.current?.contains(event.target)),
   });
   const attachEditorContainer = useCallback((element: HTMLDivElement) => {
     editorContainerRef.current = element;
@@ -1124,7 +1133,6 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
     const text = mode === 'source' ? rawText : currentBody;
     setCharCount(text.length);
   }, [mode, rawText, revision, currentBody]);
-
 
   // Split resolves to the error text SplitDialog shows, or null on success.
   const handleMergeCommitted = useCallback((result: MergeNotesResult) => {

@@ -87,8 +87,14 @@ export function pressModifierShortcut(target: Element, key: string) {
   fireEvent.keyDown(target, isApplePlatform() ? { key, metaKey: true } : { key, ctrlKey: true });
 }
 
+/** Fraction of the autosave pause an explicit-save assertion may wait: well short of it, with
+ * room for a loaded test run. */
+const EXPLICIT_SAVE_WAIT_FRACTION_OF_AUTOSAVE_DELAY = 1 / 3;
+
 /** waitFor options that give up well before autosave fires, so a save seen came from Save itself. */
-export const BEFORE_AUTOSAVE_WAIT_OPTIONS = { timeout: AUTOSAVE_DELAY_AFTER_LAST_EDIT_MS / 3 };
+export const BEFORE_AUTOSAVE_WAIT_OPTIONS = {
+  timeout: AUTOSAVE_DELAY_AFTER_LAST_EDIT_MS * EXPLICIT_SAVE_WAIT_FRACTION_OF_AUTOSAVE_DELAY,
+};
 
 /** The dirty marker on the Save button (the save status text also covers failed saves). */
 export function unsavedChangesIndicator(): Element | null {
