@@ -305,13 +305,12 @@ describe('Editor keyboard shortcuts', () => {
     expect(findButton.getAttribute('aria-pressed')).toBe('true');
   });
 
-  it('shows the shortcut keys in the Save and Find tooltips', async () => {
+  // Save shows its tooltip only while there is something to save: EditorHeader.test.tsx covers it.
+  it('shows the shortcut keys in the Find tooltip', async () => {
     mocks.getNote.mockResolvedValue(unlockedNote());
     render(<Editor noteId={unlockedNote().id} initialMode="read" />);
     const findButton = await screen.findByRole('button', { name: 'Find in note' });
     expect(findButton.title).toBe(`Find in note (${formatShortcutForTooltip(APP_SHORTCUTS.findInNote.id)})`);
-    expect(screen.getByRole('button', { name: 'Save' }).title)
-      .toBe(`Save (${formatShortcutForTooltip(APP_SHORTCUTS.saveNote.id)})`);
   });
 });
 

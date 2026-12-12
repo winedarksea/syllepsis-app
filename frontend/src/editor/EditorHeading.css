@@ -184,6 +184,12 @@
   padding-block: var(--sp-2);
 }
 
+/* Phone Details takes focus programmatically (tabindex=-1) so a screen reader lands in it; it is
+   not a control, so it draws no ring around the whole region. Its own fields keep theirs. */
+.editor-details[tabindex='-1']:focus {
+  outline: none;
+}
+
 .editor-container--compact .editor-details :is(button, input:not([type='checkbox']), select) {
   min-height: 44px;
 }
