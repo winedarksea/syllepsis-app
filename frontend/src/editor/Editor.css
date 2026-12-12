@@ -478,6 +478,14 @@
   color: var(--color-text);
   min-width: 100px;
 }
+/* The category combobox wraps its own input: keep the chip row's borderless look on it. */
+.meta-chip-input .category-combobox-input {
+  border: none;
+  background: transparent;
+  outline: none;
+  font: inherit;
+  color: inherit;
+}
 
 .editor-autocomplete-menu {
   display: flex;

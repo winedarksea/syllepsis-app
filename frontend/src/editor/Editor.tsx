@@ -69,7 +69,7 @@ import { EditorProblemBanners } from './EditorProblemBanners';
 import { APP_SHORTCUTS, useAppShortcut } from '../lib/appShortcuts';
 import { useNotesChangedExternally } from '../lib/useNotesChangedExternally';
 import { storedNoteDiffersFromBaselines } from './externalNoteChange';
-import { applyPersistedPlacement, type PersistedPlacement } from './persistedPlacement';
+import { usePlacementEditorSession } from './usePlacementEditorSession';
 import { consumeOwnNoteUpdate } from '../lib/ownNoteUpdates';
 import { requestConfirmation } from '../lib/confirmDialogStore';
 import { markNoteBodyVisible } from '../lib/ipcTiming';
@@ -148,7 +148,7 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
   const noteRef = useRef<NoteDto | null>(null);
   noteRef.current = note;
   // The note as last read from or written to disk. The book-order cache compares saves against
-  // this, not `noteRef`: a MetaPanel edit (categories, position) is already in `noteRef` before
+  // this, not `noteRef`: a MetaPanel edit (categories, dates, …) is already in `noteRef` before
   // the save that persists it.
   const lastPersistedNoteRef = useRef<NoteDto | null>(null);
   const [title, setTitle] = useState('');
@@ -710,12 +710,13 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
     setSaving(false);
   }, [recordSaveFailure]);
   // Stable for the component's lifetime; resolves true once the latest content is on disk.
-  const { save } = useSerializedSave({
+  const saver = useSerializedSave({
     persistLatestContent: persistLatestNoteContent,
     readEditRevision,
     markClean: markNoteClean,
     reportUnexpectedError: reportUnexpectedSaveError,
   });
+  const { save } = saver;
   const saveRef = useRef(save);
   saveRef.current = save;
   // Save button and Cmd/Ctrl+S. With no content or metadata edits there is nothing to write, and
@@ -1219,13 +1220,9 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
     lastPersistedNoteRef.current = updated;
     setNote(updated);
   }, []);
-  const handlePersistedPlacement = useCallback((placement: PersistedPlacement) => {
-    setNote((current) => (current ? applyPersistedPlacement(current, placement) : current));
-    if (lastPersistedNoteRef.current) {
-      lastPersistedNoteRef.current = applyPersistedPlacement(lastPersistedNoteRef.current, placement);
-    }
-    noteStructureMayHaveChanged();
-  }, []);
+  const placementEditorSession = usePlacementEditorSession({
+    saveDraftFirst: saveBeforeServerRewrite, saver, noteRef, lastPersistedNoteRef, setNote,
+  });
 
   const handleCommentaryApplied = useCallback((updated: NoteDto) => {
     // Applying commentary can add categories to the note, which can move it in the book.
@@ -1420,7 +1417,7 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
               requestNoteTitles={requestNoteTitles}
               onChange={handleMetaChange}
               onPersistedChange={handlePersistedMetaChange}
-              onPersistedPlacement={handlePersistedPlacement}
+              placementEditorSession={placementEditorSession}
               saveBeforeLockChange={saveBeforeServerRewrite}
             />
           )}

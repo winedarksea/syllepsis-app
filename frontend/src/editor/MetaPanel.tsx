@@ -2,7 +2,8 @@
 // chip-based workflow controls, 2×2 dates grid, and privacy toggle chips.
 // Field edits are applied to a NoteDto copy via `onChange`; the parent editor persists them
 // through the normal updateNote save path. Lock and PIN changes are persisted by the server
-// right away and come back through `onPersistedChange`.
+// right away and come back through `onPersistedChange`; the book position changes only through
+// the Place in book dialog, which applies its result through `placementEditorSession`.
 
 import { useEffect, useMemo, useState } from 'react';
 import { api } from '../lib/api';
@@ -13,7 +14,8 @@ import { WorldLocationHelper } from '../components/WorldLocationHelper';
 import { LockModeControl } from './LockModeControl';
 import { MetaPrivacySection } from './MetaPrivacySection';
 import { MetaPositionSection } from './MetaPositionSection';
-import type { PersistedPlacement } from './persistedPlacement';
+import { CategoryCombobox } from '../components/CategoryCombobox';
+import type { PlacementEditorSession } from '../placement';
 import { NOTEBOX_CLASSIFICATIONS } from '../views/noteboxOptions';
 import { AdvancedContent, DateField, SectionHead } from './MetaPanelParts';
 import {
@@ -34,20 +36,19 @@ interface Props {
   onChange: (next: NoteDto) => void;
   /** A note the server already saved (lock/PIN change): shown without marking the editor dirty. */
   onPersistedChange: (persisted: NoteDto) => void;
-  /** An "after note" placement the server already saved: applied to the editor's current note. */
-  onPersistedPlacement: (placement: PersistedPlacement) => void;
+  /** The editor's side of a placement: save first, hold autosave, adopt the placed note. */
+  placementEditorSession: PlacementEditorSession;
   /** Saves the editor's unsaved text; resolves false (and the change is not made) if that fails. */
   saveBeforeLockChange: () => Promise<boolean>;
 }
 
 export function MetaPanel({
-  note, categories, noteTitles, requestNoteTitles, onChange, onPersistedChange, onPersistedPlacement,
+  note, categories, noteTitles, requestNoteTitles, onChange, onPersistedChange, placementEditorSession,
   saveBeforeLockChange, embeddedOpen,
 }: Props) {
   const { setActiveCategory, setView } = useStore();
   const [open, setOpen] = useState(false);
   const [openSections, setOpenSections] = useState<Set<string>>(() => new Set());
-  const [newCategory, setNewCategory] = useState('');
   const [embeddingDetails, setEmbeddingDetails] = useState<NoteEmbeddingDetails | null>(null);
   const advancedSectionOpen = (embeddedOpen ?? open) && openSections.has('advanced');
 
@@ -62,11 +63,8 @@ export function MetaPanel({
     return () => { cancelled = true; };
   }, [advancedSectionOpen, note.id]);
 
-  const otherNotes = useMemo(
-    () => noteTitles.filter((n) => n.id !== note.id),
-    [noteTitles, note.id],
-  );
-  // The position picker is the panel's only user of the title list.
+  const categoryNames = useMemo(() => categories.map((category) => category.name), [categories]);
+  // The position summary ("after <title>") is the panel's only user of the title list.
   const positionSectionOpen = (embeddedOpen ?? open) && openSections.has('position');
   useEffect(() => {
     if (positionSectionOpen) requestNoteTitles();
@@ -91,12 +89,10 @@ export function MetaPanel({
     });
   };
 
-  const addCategory = () => {
-    const name = newCategory.trim().replace(/^#/, '');
-    if (name && !note.categories.includes(name)) {
-      patch({ categories: [...note.categories, name] });
-    }
-    setNewCategory('');
+  // The combobox has already normalised and de-duplicated the name; a new one is only ever an
+  // explicit "Create" choice. Saved with the note like any other field edit.
+  const addCategory = (name: string) => {
+    if (!note.categories.includes(name)) patch({ categories: [...note.categories, name] });
   };
   const removeCategory = (name: string) =>
     patch({ categories: note.categories.filter((c) => c !== name) });
@@ -231,13 +227,13 @@ export function MetaPanel({
                       <button className="meta-chip-x" onClick={() => removeCategory(c)} aria-label={`Remove ${c}`}>×</button>
                     </span>
                   ))}
-                  <input
+                  <CategoryCombobox
                     className="meta-chip-input"
-                    value={newCategory}
-                    onChange={(e) => setNewCategory(e.target.value)}
-                    onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addCategory(); } }}
-                    onBlur={addCategory}
-                    placeholder="add category…"
+                    categories={categoryNames}
+                    excluded={note.categories}
+                    onChoose={addCategory}
+                    placeholder="Add category…"
+                    ariaLabel="Add category"
                   />
                 </div>
               </div>
@@ -315,12 +311,10 @@ export function MetaPanel({
           <MetaPositionSection
             note={note}
             categories={categories}
-            otherNotes={otherNotes}
+            noteTitles={noteTitles}
             isOpen={openSections.has('position')}
             onToggle={() => toggleSection('position')}
-            patch={patch}
-            onPersistedPlacement={onPersistedPlacement}
-            saveBeforePlacement={saveBeforeLockChange}
+            editorSession={placementEditorSession}
           />
 
           {/* Classification */}

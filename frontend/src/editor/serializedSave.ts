@@ -7,6 +7,10 @@
 //   so callers (Back, Merge, Split, note switching) can safely await it and abort on false.
 // - The note is marked clean only when no edit landed between the content snapshot and the
 //   persist finishing; otherwise it stays dirty so autosave/Back/unmount still flush the newer text.
+// - `runExclusive(work)` waits for the running persist, then holds the queue while `work` runs:
+//   saves requested meanwhile coalesce into one trailing save that starts on release and so
+//   carries the draft as `work` left it (a placement's new `prior` cannot be overtaken by a save
+//   snapshotted before it). Exclusive runs are themselves serialized.
 
 import { useRef } from 'react';
 
@@ -25,11 +29,15 @@ export interface SerializedSaveDependencies {
 
 export interface SerializedSaver {
   save: () => Promise<boolean>;
+  runExclusive: <Result>(work: () => Promise<Result>) => Promise<Result>;
 }
 
 export function createSerializedSaver(dependencies: SerializedSaveDependencies): SerializedSaver {
   let runningSave: Promise<boolean> | null = null;
   let trailingSaveRequest: { promise: Promise<boolean>; resolve: (persisted: boolean) => void } | null = null;
+  // True while an exclusive run holds the queue: no persist may start until it releases.
+  let queueHeld = false;
+  let exclusiveRunsSettled: Promise<void> = Promise.resolve();
 
   const persistOnce = async (): Promise<boolean> => {
     // Snapshot before persist starts: persist captures content synchronously on entry, so any
@@ -46,31 +54,50 @@ export function createSerializedSaver(dependencies: SerializedSaveDependencies):
     return persisted;
   };
 
+  const startTrailingSaveIfRequested = (): boolean => {
+    const request = trailingSaveRequest;
+    if (!request) return false;
+    trailingSaveRequest = null;
+    void startSave().then(request.resolve);
+    return true;
+  };
+
   const startSave = (): Promise<boolean> => {
     const save = persistOnce();
     runningSave = save;
     void save.then(() => {
       // Hand off to the trailing save synchronously so no new caller can slip in a concurrent run.
-      const request = trailingSaveRequest;
-      if (request) {
-        trailingSaveRequest = null;
-        void startSave().then(request.resolve);
-      } else {
-        runningSave = null;
-      }
+      // While the queue is held the trailing save waits for the release instead.
+      if (queueHeld || !startTrailingSaveIfRequested()) runningSave = null;
     });
     return save;
   };
 
+  const runExclusiveNow = async <Result>(work: () => Promise<Result>): Promise<Result> => {
+    queueHeld = true;
+    try {
+      while (runningSave) await runningSave;
+      return await work();
+    } finally {
+      queueHeld = false;
+      if (!runningSave) startTrailingSaveIfRequested();
+    }
+  };
+
   return {
     save: () => {
-      if (!runningSave) return startSave();
+      if (!runningSave && !queueHeld) return startSave();
       if (!trailingSaveRequest) {
         let resolve!: (persisted: boolean) => void;
         const promise = new Promise<boolean>((onResolve) => { resolve = onResolve; });
         trailingSaveRequest = { promise, resolve };
       }
       return trailingSaveRequest.promise;
+    },
+    runExclusive: <Result>(work: () => Promise<Result>): Promise<Result> => {
+      const run = exclusiveRunsSettled.then(() => runExclusiveNow(work));
+      exclusiveRunsSettled = run.then(() => undefined, () => undefined);
+      return run;
     },
   };
 }
