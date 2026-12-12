@@ -11,6 +11,9 @@ import { modelUnavailableReason } from '../../lib/modelAvailability';
 import type { LocalAiDevicePolicy, LocalAiStatus } from '../../types';
 import { SummaryRow } from './StatsSummaryRow';
 
+/** Block reason while downloading; the "Model download" row above carries the progress. */
+export const BLOCKED_BY_MODEL_DOWNLOAD_REASON = 'Waiting for the model download';
+
 function formatJobLabel(raw: string | null): string {
   if (!raw) return 'Idle';
   if (raw.startsWith('embedding:note:')) return 'Embedding a note';
@@ -129,10 +132,10 @@ export function LocalAiSection({ localAi, policy, onTogglePolicy, onAction, onRe
         )}
         {localAi.worker.note_block_reason && (
           // Mid-download the worker's raw reason is "model error: … not downloaded", which reads as
-          // a fault; the download's own progress line is the real reason jobs are waiting.
+          // a fault; the download is the real reason jobs are waiting.
           <SummaryRow
             label="Block reason"
-            value={downloadInProgress && provisioningLine ? provisioningLine : localAi.worker.note_block_reason}
+            value={downloadInProgress ? BLOCKED_BY_MODEL_DOWNLOAD_REASON : localAi.worker.note_block_reason}
           />
         )}
         {localAi.worker.recent_failures[0] && (

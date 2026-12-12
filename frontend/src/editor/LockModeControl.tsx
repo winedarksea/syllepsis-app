@@ -10,10 +10,6 @@ import { api } from '../lib/api';
 import { formatDateTime } from '../lib/formatDate';
 import type { LockMode, NoteDto } from '../types';
 
-function formatEffectiveTime(iso: string): string {
-  return formatDateTime(iso);
-}
-
 interface LockModeControlProps {
   note: NoteDto;
   /** Receives the note as the server saved it. */
@@ -117,7 +113,7 @@ export function LockModeControl({ note, onPersistedChange, saveBeforeLockChange 
           ) : (
             <span>
               {typeof unlockEffectiveAt === 'string'
-                ? `${requestLabel} requested — takes effect at ${formatEffectiveTime(unlockEffectiveAt)}`
+                ? `${requestLabel} requested — takes effect at ${formatDateTime(unlockEffectiveAt)}`
                 : configuredDelays
                   ? `${requestLabel} requested — waiting for the ${configuredDelays.confirmationDelayHours} h confirmation delay`
                   : `${requestLabel} requested — waiting for the confirmation delay`}
