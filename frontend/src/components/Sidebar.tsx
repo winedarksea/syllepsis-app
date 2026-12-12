@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
-import { useStore } from '../lib/store';
+import { useStore, type View } from '../lib/store';
+import { VIEW_LABELS } from '../lib/viewLabels';
+import { APP_SHORTCUTS, labelWithShortcut } from '../lib/appShortcuts';
 import { api } from '../lib/api';
 import {
   cloudSyncFinishedIsForOpenBook,
@@ -27,36 +29,37 @@ interface Props {
 }
 
 // Object types a user can create directly from the New menu. (Commentary is produced by AI tools.)
-const NEW_TYPES: { type: ObjectType; classification?: ClassificationKind; label: string }[] = [
-  { type: 'note', classification: 'note', label: 'Note' },
-  { type: 'note', classification: 'quote', label: 'Quote' },
-  { type: 'note', classification: 'reference', label: 'Reference' },
-  { type: 'note', classification: 'todo', label: 'To-do' },
-  { type: 'note', classification: 'qa', label: 'Q & A' },
-  { type: 'table', label: 'Table' },
-  { type: 'note', classification: 'code', label: 'Code' },
+// Every entry reads "New <type>" in sentence case, with an icon.
+const NEW_TYPES: { type: ObjectType; classification?: ClassificationKind; label: string; icon: string }[] = [
+  { type: 'note', classification: 'note', label: 'New note', icon: 'edit_note' },
+  { type: 'note', classification: 'quote', label: 'New quote', icon: 'format_quote' },
+  { type: 'note', classification: 'reference', label: 'New reference', icon: 'bookmark' },
+  { type: 'note', classification: 'todo', label: 'New to-do', icon: 'checklist' },
+  { type: 'note', classification: 'qa', label: 'New Q & A', icon: 'help' },
+  { type: 'table', label: 'New table', icon: 'table' },
+  { type: 'note', classification: 'code', label: 'New code note', icon: 'code' },
 ];
 
-type NavItem = { view: string; icon: string; label: string; slot?: SignatureSlot };
+type NavItem = { view: View; icon: string; slot?: SignatureSlot };
 
-// Core surfaces for reading and organizing the book.
+// Core surfaces for reading and organizing the book. Labels come from VIEW_LABELS.
 const CORE_NAV: NavItem[] = [
-  { view: 'book', icon: 'menu_book', label: 'Book View', slot: 'book' },
-  { view: 'unsorted', icon: 'inbox', label: 'Notebox', slot: 'unsorted' },
-  { view: 'search', icon: 'search', label: 'Search', slot: 'search' },
-  { view: 'graph', icon: 'hub', label: 'Graph', slot: 'graph' },
-  { view: 'worlds', icon: 'map', label: 'Worlds', slot: 'worlds' },
+  { view: 'book', icon: 'menu_book', slot: 'book' },
+  { view: 'unsorted', icon: 'inbox', slot: 'unsorted' },
+  { view: 'search', icon: 'search', slot: 'search' },
+  { view: 'graph', icon: 'hub', slot: 'graph' },
+  { view: 'worlds', icon: 'map', slot: 'worlds' },
 ];
 
 // Utility views, grouped under a "Tools" header.
 const TOOLS_NAV: NavItem[] = [
-  { view: 'packs', icon: 'inventory_2', label: 'Packs', slot: 'packs' },
-  { view: 'text_import', icon: 'upload_file', label: 'Note Import' },
-  { view: 'style_cards', icon: 'style', label: 'Style Cards' },
-  { view: 'stats', icon: 'bar_chart', label: 'Statistics' },
-  { view: 'diagnostics', icon: 'monitor_heart', label: 'Diagnostics' },
-  { view: 'duplicate_review', icon: 'compare', label: 'Duplicate Review' },
-  { view: 'trash', icon: 'delete', label: 'Trash' },
+  { view: 'packs', icon: 'inventory_2', slot: 'packs' },
+  { view: 'text_import', icon: 'upload_file' },
+  { view: 'style_cards', icon: 'style' },
+  { view: 'stats', icon: 'bar_chart' },
+  { view: 'diagnostics', icon: 'monitor_heart' },
+  { view: 'duplicate_review', icon: 'compare' },
+  { view: 'trash', icon: 'delete' },
 ];
 
 export function Sidebar({
@@ -173,7 +176,7 @@ export function Sidebar({
     onClose?.();
   }, [onClose]);
 
-  const handleView = useCallback((nextView: Parameters<typeof setView>[0]) => {
+  const handleView = useCallback((nextView: View) => {
     setView(nextView);
     closeMobileDrawer();
   }, [closeMobileDrawer, setView]);
@@ -211,10 +214,10 @@ export function Sidebar({
     <button
       key={item.view}
       className={`sidebar-item ${view === item.view ? 'active' : ''}`}
-      onClick={() => handleView(item.view as Parameters<typeof setView>[0])}
+      onClick={() => handleView(item.view)}
     >
       <Icon name={item.icon} slot={item.slot} className="sidebar-item-icon" size={19} />
-      <span>{item.label}</span>
+      <span>{VIEW_LABELS[item.view]}</span>
       {item.view === 'unsorted' && unsortedCount > 0 && !hideSidebarBadges && (
         <span className="sidebar-badge">{unsortedCount}</span>
       )}
@@ -327,9 +330,13 @@ export function Sidebar({
 
       <div className="sidebar-footer">
         <div className="sidebar-new-group">
-          <button className="sidebar-new-note" onClick={handleNewNote}>
+          <button
+            className="sidebar-new-note"
+            onClick={handleNewNote}
+            title={labelWithShortcut('New note', APP_SHORTCUTS.newNote.id)}
+          >
             <Icon name="add" slot="new" size={18} />
-            <span>New Note</span>
+            <span>New note</span>
           </button>
           <button
             className="sidebar-new-caret"
@@ -343,20 +350,17 @@ export function Sidebar({
             <div className="sidebar-new-menu">
               {NEW_TYPES.map((t) => (
                 <button key={`${t.type}-${t.classification ?? 'storage'}`} className="sidebar-new-menu-item" onClick={() => createType(t.type, t.classification)}>
-                  {t.label}
+                  <Icon name={t.icon} size={18} />
+                  <span>{t.label}</span>
                 </button>
               ))}
-              <button
-                className="sidebar-new-menu-item"
-                onClick={handleNewDrawing}
-              >
-                New Drawing
+              <button className="sidebar-new-menu-item" onClick={handleNewDrawing}>
+                <Icon name="draw" size={18} />
+                <span>New drawing</span>
               </button>
-              <button
-                className="sidebar-new-menu-item"
-                onClick={handleImportImage}
-              >
-                Import Image…
+              <button className="sidebar-new-menu-item" onClick={handleImportImage}>
+                <Icon name="image" size={18} />
+                <span>Import image…</span>
               </button>
             </div>
           )}

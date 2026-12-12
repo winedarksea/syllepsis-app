@@ -1,0 +1,41 @@
+/* Shared empty state (components/EmptyState.tsx). Grows to fill a flex parent and centres a narrow
+   column, matching the tone of the per-view empty states it replaces: secondary-coloured title,
+   tertiary description, generous padding. Host views add layout-only modifiers via className. */
+
+:root {
+  /* Keeps description lines short enough to read as a sentence, not a banner. */
+  --empty-state-measure: 42ch;
+}
+
+.empty-state {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-3);
+  padding: var(--sp-8);
+  color: var(--color-text-secondary);
+  text-align: center;
+}
+
+.empty-state__title {
+  max-inline-size: var(--empty-state-measure);
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-family: var(--font-sans);
+  font-size: var(--font-size-base);
+  font-weight: 500;
+  line-height: var(--line-height-tight);
+}
+
+.empty-state__description {
+  max-inline-size: var(--empty-state-measure);
+  color: var(--color-text-tertiary);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-base);
+}
+
+.empty-state__action {
+  margin-block-start: var(--sp-1);
+}

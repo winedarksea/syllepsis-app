@@ -263,6 +263,9 @@
   overflow: hidden;
 }
 .sidebar-new-menu-item {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
   text-align: left;
   padding: var(--sp-2) var(--sp-3);
   font-size: var(--font-size-sm);

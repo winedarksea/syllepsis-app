@@ -1,10 +1,16 @@
-import { useRef, useState, type ReactNode, type Ref } from 'react';
+import { useEffect, useRef, useState, type ReactNode, type Ref } from 'react';
 import { HiddenByCategoryBadge } from '../components/HiddenByCategoryBadge';
 import { Icon } from '../components/Icon';
 import type { NoteDto, NoteSyncActivity } from '../types';
 import { formatRelativeTime } from '../lib/formatDate';
-import { activityLabel, BodyStats } from './EditorChrome';
+import { activityLabel, BodyStats, isImageObjectType } from './EditorChrome';
 import './EditorHeading.css';
+
+/** Tables, pictures and drawings fill the editor's width, so the heading follows their edge
+ *  (each kind has its own inset) rather than the prose writing column. */
+function wideBodyKind(type: string): string | undefined {
+  return type === 'table' || isImageObjectType(type) ? type : undefined;
+}
 
 interface Props {
   compact: boolean;
@@ -31,7 +37,35 @@ export function EditorHeading({
   onSummaryChange, onCategoryClick, children,
 }: Props) {
   const [summaryFocused, setSummaryFocused] = useState(false);
+  const [summaryRequested, setSummaryRequested] = useState(false);
   const summaryRef = useRef<HTMLTextAreaElement>(null);
+  const summaryEditable = !summaryHidden && !readOnly;
+  const headingHidden = compact && !detailsOpen;
+  // The field can vanish without a blur (PIN relock hides it, compact Back hides the heading,
+  // another note loads), so focus/request flags are reset whenever that context changes;
+  // otherwise an empty field would reappear later, untouched.
+  const summaryContext = `${note.id}|${summaryEditable}|${headingHidden}`;
+  const [previousSummaryContext, setPreviousSummaryContext] = useState(summaryContext);
+  if (summaryContext !== previousSummaryContext) {
+    setPreviousSummaryContext(summaryContext);
+    setSummaryFocused(false);
+    setSummaryRequested(false);
+  }
+  // An empty summary is tucked into Details: the heading shows it only once it has text or the
+  // writer has asked for it (Add summary) and is still in the field.
+  const showSummaryField = !summaryHidden
+    && (summary !== '' || (summaryEditable && (summaryFocused || summaryRequested)));
+  const showAddSummary = summaryEditable && detailsOpen && !showSummaryField;
+
+  // A field hidden mid-edit keeps the height it grew to on focus; drop it with the flags above.
+  useEffect(() => {
+    const field = summaryRef.current;
+    if (field && document.activeElement !== field) field.style.height = '';
+  }, [summaryContext]);
+
+  useEffect(() => {
+    if (summaryRequested) summaryRef.current?.focus();
+  }, [summaryRequested]);
 
   function sizeSummary() {
     const field = summaryRef.current;
@@ -41,7 +75,11 @@ export function EditorHeading({
   }
 
   return (
-    <div className="editor-meta" hidden={compact && !detailsOpen}>
+    <div
+      className="editor-meta"
+      hidden={headingHidden}
+      data-wide-body={wideBodyKind(note.type)}
+    >
       {!compact && <div className="editor-title-row">
         {titleField}
         <button
@@ -65,7 +103,7 @@ export function EditorHeading({
         tabIndex={compact ? -1 : undefined}
       >
         {compact && <p className="editor-details-full-title">{title || 'Untitled'}</p>}
-        {(!summaryHidden && (!readOnly || summary)) && (
+        {showSummaryField && (
           <textarea
             ref={summaryRef}
             rows={compact ? 3 : 1}
@@ -84,10 +122,21 @@ export function EditorHeading({
             }}
             onBlur={(event) => {
               setSummaryFocused(false);
+              setSummaryRequested(false);
               event.currentTarget.style.height = '';
             }}
             placeholder="One-line summary (optional)…"
           />
+        )}
+        {showAddSummary && (
+          <button
+            className="btn btn--ghost btn--sm editor-add-summary"
+            type="button"
+            onClick={() => setSummaryRequested(true)}
+          >
+            <Icon name="add" size={16} />
+            Add summary
+          </button>
         )}
         <div className="editor-categories">
           {/* Plain notes are the default and need no label; only other types are called out. */}

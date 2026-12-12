@@ -1,0 +1,28 @@
+/* The listbox and options reuse the OverflowMenu popover/item classes; only list resets, the
+   active (aria-activedescendant) highlight and truncation live here. */
+.category-combobox {
+  position: relative;
+  display: inline-flex;
+  min-width: 0;
+}
+
+.category-combobox-input {
+  min-width: 0;
+  width: 100%;
+}
+
+.category-combobox-listbox {
+  margin: 0;
+  list-style: none;
+}
+
+.category-combobox-listbox[hidden] { display: none; }
+
+.category-combobox-option {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.category-combobox-option.is-active { color: var(--color-text); background: var(--color-surface-raised); }
+.category-combobox-option.is-create { font-style: italic; }

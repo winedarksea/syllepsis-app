@@ -5,7 +5,7 @@ import { $createParagraphNode, $createTextNode, $getRoot, $getSelection, $isRang
 import { Editor } from './Editor';
 import { useStore } from '../lib/store';
 import type { NoteDto } from '../types';
-import { deferred, installLocalStorageStub, lockedNote, unlockedNote } from './editorTestFixtures';
+import { deferred, installLocalStorageStub, lockedNote, openTuckedSummaryField, unlockedNote } from './editorTestFixtures';
 
 const mocks = vi.hoisted(() => ({
   getNote: vi.fn<() => Promise<NoteDto>>(),
@@ -318,7 +318,7 @@ describe('Editor save flushes the pending body', () => {
   it('saves on an explicit save after a summary-only edit', async () => {
     const lexicalEditor = await renderEditModeAtBaseline();
 
-    fireEvent.change(screen.getByPlaceholderText('One-line summary (optional)…'), { target: { value: 'New summary' } });
+    fireEvent.change(openTuckedSummaryField(), { target: { value: 'New summary' } });
     await pressSaveShortcut(lexicalEditor);
 
     await waitFor(() => expect(mocks.updateNote).toHaveBeenCalledTimes(1));
