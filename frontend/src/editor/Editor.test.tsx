@@ -5,7 +5,8 @@ import { $createParagraphNode, $createTextNode, $getRoot, $getSelection, $isRang
 import { Editor } from './Editor';
 import { useStore } from '../lib/store';
 import type { NoteDto } from '../types';
-import { deferred, installLocalStorageStub, lockedNote, openTuckedSummaryField, unlockedNote } from './editorTestFixtures';
+import { BEFORE_AUTOSAVE_WAIT_OPTIONS, deferred, installLocalStorageStub, lockedNote, openTuckedSummaryField,
+  pressModifierShortcut, unlockedNote, unsavedChangesIndicator } from './editorTestFixtures';
 
 const mocks = vi.hoisted(() => ({
   getNote: vi.fn<() => Promise<NoteDto>>(),
@@ -216,11 +217,11 @@ describe('Editor save flushes the pending body', () => {
     return lexicalEditor;
   }
 
-  /** Cmd+S, then one macrotask: far short of the 1.5s autosave, so any save seen is explicit. */
+  /** Cmd/Ctrl+S in the body, then one macrotask: far short of autosave, so any save seen is explicit. */
   async function pressSaveShortcut(lexicalEditor: LexicalEditor) {
     const rootElement = lexicalEditor.getRootElement();
     expect(rootElement).toBeTruthy();
-    fireEvent.keyDown(rootElement!, { key: 's', metaKey: true });
+    pressModifierShortcut(rootElement!, 's');
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
   }
 
@@ -235,7 +236,7 @@ describe('Editor save flushes the pending body', () => {
     await pressSaveShortcut(lexicalEditor);
 
     expect(mocks.updateNote).not.toHaveBeenCalled();
-    expect(screen.queryByTitle('Unsaved changes')).toBeNull();
+    expect(unsavedChangesIndicator()).toBeNull();
   });
 
   // Positive control for the test above: the same harness does save once the body is edited.
@@ -249,7 +250,7 @@ describe('Editor save flushes the pending body', () => {
     });
     await pressSaveShortcut(lexicalEditor);
 
-    await waitFor(() => expect(mocks.updateNote).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(mocks.updateNote).toHaveBeenCalledTimes(1), BEFORE_AUTOSAVE_WAIT_OPTIONS);
     expect(mocks.updateNote.mock.calls[0][0].body).toBe('baseline body edited');
   });
 
@@ -311,7 +312,7 @@ describe('Editor save flushes the pending body', () => {
     fireEvent.change(screen.getByPlaceholderText('Note title…'), { target: { value: 'Retitled' } });
     await pressSaveShortcut(lexicalEditor);
 
-    await waitFor(() => expect(mocks.updateNote).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(mocks.updateNote).toHaveBeenCalledTimes(1), BEFORE_AUTOSAVE_WAIT_OPTIONS);
     expect(mocks.updateNote.mock.calls[0][0]).toMatchObject({ title: 'Retitled', body: 'baseline body' });
   });
 
@@ -321,7 +322,7 @@ describe('Editor save flushes the pending body', () => {
     fireEvent.change(openTuckedSummaryField(), { target: { value: 'New summary' } });
     await pressSaveShortcut(lexicalEditor);
 
-    await waitFor(() => expect(mocks.updateNote).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(mocks.updateNote).toHaveBeenCalledTimes(1), BEFORE_AUTOSAVE_WAIT_OPTIONS);
     expect(mocks.updateNote.mock.calls[0][0]).toMatchObject({ summary: 'New summary', body: 'baseline body' });
   });
 });
@@ -518,7 +519,7 @@ describe('Android system Back in a note', () => {
     const source = await screen.findByRole<HTMLTextAreaElement>('textbox', { name: 'Note source' });
     fireEvent.change(source, { target: { value: 'Unsaved Android draft' } });
     pressSystemBack();
-    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Back to / }));
     pressSystemBack();
     expect(mocks.updateNote).toHaveBeenCalledTimes(1);
     expect(closeEditor).not.toHaveBeenCalled();

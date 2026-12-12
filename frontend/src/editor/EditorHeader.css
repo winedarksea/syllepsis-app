@@ -36,6 +36,16 @@
 .editor-header-focus:hover { color: var(--color-text); background: var(--color-surface-raised); }
 .editor-header-icon:disabled,
 .editor-header-mode-trigger:disabled { opacity: .42; cursor: default; }
+/* Restated (as in buttons.css) so these classes' own radius/background rules can't drop the ring. */
+.editor-header :is(.editor-header-back, .editor-header-icon, .editor-header-mode-trigger, .editor-header-focus, .editor-save-btn, .editor-mode-switcher button):focus-visible {
+  outline: 2px solid var(--color-border-focus);
+  outline-offset: 1px;
+}
+/* Toggles (Find, Commentary, Focus) show when they are on. */
+.editor-header :is(.editor-header-icon, .editor-header-focus)[aria-pressed='true'] {
+  color: var(--color-accent);
+  background: var(--color-accent-subtle);
+}
 .editor-header-focus { padding-inline: var(--sp-2); font-size: var(--font-size-sm); }
 .editor-header-mode-trigger { padding: 0 var(--sp-2); border: 1px solid var(--color-border); }
 .editor-header .editor-mode-switcher {

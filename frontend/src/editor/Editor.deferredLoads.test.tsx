@@ -113,7 +113,7 @@ describe('Editor Back', () => {
     const view = render(<Editor noteId={unlockedNote().id} initialMode="read" />);
     expect(await screen.findByText('shown body')).toBeTruthy();
 
-    await act(async () => { screen.getByRole('button', { name: 'Back' }).click(); });
+    await act(async () => { screen.getByRole('button', { name: /^Back to / }).click(); });
     expect(calls).not.toContain('noteEditingFinished');
     view.unmount();
     expect(calls.filter((call) => call === 'noteEditingFinished')).toHaveLength(1);

@@ -1,0 +1,20 @@
+.save-status {
+  flex: 0 0 auto;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+  white-space: nowrap;
+}
+.save-status--failed {
+  color: var(--color-error);
+  font-weight: 600;
+}
+/* The compact header has no room for steady-state text; the Save icon already shows dirty and
+   saving. A failure stays visible because nothing else says the last save did not land. */
+.save-status--compact:not(.save-status--failed) {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

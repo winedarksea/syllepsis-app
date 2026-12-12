@@ -1,8 +1,12 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { Icon } from '../components/Icon';
 import { OverflowMenu, type OverflowMenuEntry } from '../components/OverflowMenu';
+import { APP_SHORTCUTS, labelWithShortcut } from '../lib/appShortcuts';
 import type { NoteScreenMode } from '../types';
 import type { RegisterMenuDismissal } from './useNoteBackNavigation';
+import { SaveStatus } from './SaveStatus';
+import { resolveSaveStatusState } from './saveStatusState';
+import { useBackDestinationLabel } from './useBackDestinationLabel';
 import './EditorHeader.css';
 
 export interface EditorHeaderProps {
@@ -21,13 +25,21 @@ export interface EditorHeaderProps {
   hasNext: boolean;
   previousTitle?: string;
   nextTitle?: string;
+  /** Shown as the pressed state of the Find toggle. */
+  findOpen?: boolean;
   onFind: () => void;
+  commentaryOpen?: boolean;
   onCommentary: () => void;
   commentaryCount: number;
   onFocus: () => void;
   focusMode: boolean;
   dirty: boolean;
   saving: boolean;
+  /** The last save failed and none has landed since. */
+  saveFailed?: boolean;
+  saveFailureMessage?: string | null;
+  /** Id of the banner explaining the failure, for the status's aria-describedby. */
+  saveFailureDescriptionId?: string;
   onSave: () => void;
   onMerge: () => void;
   mergeDisabled: boolean;
@@ -56,6 +68,9 @@ export function EditorHeader(props: EditorHeaderProps) {
   const localMoreTrigger = useRef<HTMLButtonElement>(null);
   const moreTrigger = props.moreButtonRef ?? localMoreTrigger;
   const exitFocusButton = useRef<HTMLButtonElement>(null);
+  const backLabel = useBackDestinationLabel();
+  const saveLabelWithKeys = labelWithShortcut('Save', APP_SHORTCUTS.saveNote.id);
+  const findLabelWithKeys = labelWithShortcut('Find in note', APP_SHORTCUTS.findInNote.id);
 
   const showingModeMenu = modeMenuOpen && props.compact && !props.modeDisabled;
 
@@ -109,7 +124,7 @@ export function EditorHeader(props: EditorHeaderProps) {
     }] : []),
     { key: 'previous', icon: 'chevron_left', label: 'Previous', disabled: !props.hasPrevious, title: props.previousTitle, onSelect: props.onPrevious },
     { key: 'next', icon: 'chevron_right', label: 'Next', disabled: !props.hasNext, title: props.nextTitle, onSelect: props.onNext },
-    { key: 'find', icon: 'search', label: 'Find', onSelect: props.onFind },
+    { key: 'find', icon: 'search', label: 'Find', title: findLabelWithKeys, onSelect: props.onFind },
     {
       key: 'commentary', icon: 'forum', label: 'Commentary', onSelect: props.onCommentary,
       trailing: props.commentaryCount ? <span className="editor-commentary-count">{props.commentaryCount}</span> : null,
@@ -135,7 +150,7 @@ export function EditorHeader(props: EditorHeaderProps) {
       disabled={props.saving || !props.dirty}
       aria-label={props.compact ? (props.saving ? 'Saving…' : 'Save') : undefined}
       aria-busy={props.saving || undefined}
-      title={props.saving && props.compact ? 'Saving…' : props.dirty ? 'Unsaved changes' : undefined}
+      title={props.saving && props.compact ? 'Saving…' : saveLabelWithKeys}
     >
       {props.compact
         ? <Icon name={props.saving ? 'progress_activity' : 'save'} size={20} fill={props.dirty && !props.saving} />
@@ -147,8 +162,8 @@ export function EditorHeader(props: EditorHeaderProps) {
     <header className={`editor-header${props.compact ? ' is-compact' : ''}`}>
       <div className="editor-header-main">
         <div className="editor-header-leading">
-          <button type="button" className="editor-header-back" onClick={props.onBack} title="Back" aria-label="Back">
-            <Icon name="arrow_back" size={18} />{!props.compact && <span>Back</span>}
+          <button type="button" className="editor-header-back" onClick={props.onBack} title={backLabel} aria-label={backLabel}>
+            <Icon name="arrow_back" size={18} />{!props.compact && <span>{backLabel}</span>}
           </button>
           {props.compact && props.compactTitle}
           {!props.compact && <div className="editor-header-neighbors">
@@ -227,10 +242,16 @@ export function EditorHeader(props: EditorHeaderProps) {
         </div>
         <div className="editor-header-actions">
           {!props.compact && <>
-            <button type="button" className="editor-header-icon" onClick={props.onFind} title="Find in note" aria-label="Find in note"><Icon name="search" size={18} /></button>
-            <CommentaryButton count={props.commentaryCount} onClick={props.onCommentary} />
+            <button type="button" className="editor-header-icon" onClick={props.onFind} aria-pressed={props.findOpen ?? false} title={findLabelWithKeys} aria-label="Find in note"><Icon name="search" size={18} /></button>
+            <CommentaryButton count={props.commentaryCount} open={props.commentaryOpen ?? false} onClick={props.onCommentary} />
             <button type="button" className="editor-header-focus" onClick={props.onFocus} aria-pressed={props.focusMode} aria-label={props.focusMode ? 'Exit focus mode' : 'Focus mode'} title={props.focusMode ? 'Exit focus mode' : 'Focus mode'}><Icon name={props.focusMode ? 'close_fullscreen' : 'center_focus_strong'} size={18} /><span>Focus</span></button>
           </>}
+          <SaveStatus
+            state={resolveSaveStatusState({ saving: props.saving, saveFailed: props.saveFailed ?? false, dirty: props.dirty })}
+            failureMessage={props.saveFailureMessage}
+            failureDescriptionId={props.saveFailureDescriptionId}
+            compact={props.compact}
+          />
           {saveButton}
           {props.compact && props.focusMode && <button type="button" className="editor-header-focus" ref={exitFocusButton} onClick={toggleCompactFocus} title="Exit focus mode" aria-label="Exit focus mode"><Icon name="close_fullscreen" size={18} /></button>}
           {(!props.compact || !props.focusMode) && <OverflowMenu
@@ -269,8 +290,8 @@ function moveOptionFocus(
   options[next].focus();
 }
 
-function CommentaryButton({ count, onClick }: { count: number; onClick: () => void }) {
-  return <button type="button" className="editor-header-icon editor-commentary-btn" onClick={onClick} title="Open commentary" aria-label={count ? `Open commentary, ${count} items` : 'Open commentary'}>
+function CommentaryButton({ count, open, onClick }: { count: number; open: boolean; onClick: () => void }) {
+  return <button type="button" className="editor-header-icon editor-commentary-btn" onClick={onClick} aria-pressed={open} title="Open commentary" aria-label={count ? `Open commentary, ${count} items` : 'Open commentary'}>
     <Icon name="forum" size={18} />{count > 0 && <span className="editor-commentary-count">{count}</span>}
   </button>;
 }
