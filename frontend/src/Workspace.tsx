@@ -43,12 +43,30 @@ import {
 import { dropHeldListView, useHeldListViewStore } from './lib/heldListViewStore';
 import { recordBackendNoteChange } from './lib/ipcWriteRevision';
 import { listen } from '@tauri-apps/api/event';
+import {
+  createDrawingAndOpenEditor, createNoteAndOpenEditor, importImageAndOpenEditor,
+} from './lib/createNoteAndOpenEditor';
+import { APP_SHORTCUTS, useAppShortcut } from './lib/appShortcuts';
 
 /** Mirrors syllepsis_tauri::commands::llm::queued_jobs::NOTE_UPDATED_EVENT (see Editor). */
 const NOTE_UPDATED_EVENT = 'note-updated';
 import type { ClassificationKind, ObjectType } from './types';
 
 const DESKTOP_SIDEBAR_QUERY = '(width > 900px)';
+
+const SEARCH_QUERY_INPUT_SELECTOR = '.search-input';
+
+/** Cmd/Ctrl+K: SearchView focuses its query on mount; when it is already showing, focus it here. */
+function openSearchViewAndFocusQuery() {
+  const { view, setView } = useStore.getState();
+  if (view !== 'search') {
+    setView('search');
+    return;
+  }
+  const queryInput = document.querySelector<HTMLInputElement>(SEARCH_QUERY_INPUT_SELECTOR);
+  queryInput?.focus();
+  queryInput?.select();
+}
 
 function readDesktopSidebarShell(): boolean {
   return typeof window !== 'undefined' && window.matchMedia
@@ -57,7 +75,7 @@ function readDesktopSidebarShell(): boolean {
 }
 
 export function Workspace() {
-  const { view, editingNoteId, editingMode, openEditor, setPluginRenderLanguages, setPluginsLoaded } = useStore();
+  const { view, editingNoteId, editingMode, setPluginRenderLanguages, setPluginsLoaded } = useStore();
   const mobileSidebarOpen = useStore((s) => s.sidebarOpen);
   const setMobileSidebarOpen = useStore((s) => s.setSidebarOpen);
   const desktopSidebarCollapsed = useStore((s) => s.desktopSidebarCollapsed);
@@ -227,12 +245,11 @@ export function Workspace() {
 
   const handleNewNote = useCallback(async (type: ObjectType = 'note', classification?: ClassificationKind) => {
     try {
-      const note = await api.createNote(type, '', undefined, classification ? { classification } : undefined);
-      openEditor(note.id, 'edit');
+      await createNoteAndOpenEditor(type, { classification });
     } catch (error) {
       setWorkspaceActionError(`Could not create the note: ${String(error)}`);
     }
-  }, [openEditor]);
+  }, []);
 
   const handleImportImage = useCallback(async () => {
     try {
@@ -242,21 +259,22 @@ export function Workspace() {
         filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg'] }],
       });
       if (!selected || typeof selected !== 'string') return;
-      const note = await api.importImageObject(selected);
-      openEditor(note.id, 'edit');
+      await importImageAndOpenEditor(selected);
     } catch (error) {
       setWorkspaceActionError(`Could not import the image: ${String(error)}`);
     }
-  }, [openEditor]);
+  }, []);
 
   const handleNewDrawing = useCallback(async () => {
     try {
-      const note = await api.createDrawing('Drawing');
-      openEditor(note.id, 'edit');
+      await createDrawingAndOpenEditor();
     } catch (error) {
       setWorkspaceActionError(`Could not create the drawing: ${String(error)}`);
     }
-  }, [openEditor]);
+  }, []);
+
+  useAppShortcut({ ...APP_SHORTCUTS.newNote, handler: () => { void handleNewNote('note', 'note'); } });
+  useAppShortcut({ ...APP_SHORTCUTS.openSearch, handler: openSearchViewAndFocusQuery });
 
   return (
     <div className={workspaceClassName}>

@@ -122,3 +122,42 @@ describe('opening a book resets per-book state', () => {
     expect(state.unsortedCount).toBe(0);
   });
 });
+
+describe('editor body-focus request', () => {
+  beforeEach(() => {
+    useStore.setState({ view: 'unsorted', editingNoteId: null, editorFocusBodyRequest: null });
+  });
+
+  it('openEditor without options raises no request and clears a stale one', () => {
+    useStore.getState().openEditor('note-1', 'edit', { focusBody: true });
+    useStore.getState().openEditor('note-2');
+    expect(useStore.getState().editorFocusBodyRequest).toBeNull();
+    expect(useStore.getState().editingMode).toBe('edit');
+  });
+
+  it('focusBody stores a request for that note with a fresh token each time', () => {
+    useStore.getState().openEditor('note-1', 'edit', { focusBody: true });
+    const first = useStore.getState().editorFocusBodyRequest;
+    expect(first?.noteId).toBe('note-1');
+    useStore.getState().setView('unsorted');
+    useStore.getState().openEditor('note-1', 'edit', { focusBody: true });
+    const second = useStore.getState().editorFocusBodyRequest;
+    expect(second?.noteId).toBe('note-1');
+    expect(second?.token).not.toBe(first?.token);
+  });
+
+  it('consuming clears only the request it names; closing the editor clears it', () => {
+    useStore.getState().openEditor('note-1', 'edit', { focusBody: true });
+    const first = useStore.getState().editorFocusBodyRequest!;
+    useStore.getState().openEditor('note-2', 'edit', { focusBody: true });
+    useStore.getState().consumeEditorFocusBodyRequest(first.token);
+    expect(useStore.getState().editorFocusBodyRequest?.noteId).toBe('note-2');
+
+    useStore.getState().consumeEditorFocusBodyRequest(useStore.getState().editorFocusBodyRequest!.token);
+    expect(useStore.getState().editorFocusBodyRequest).toBeNull();
+
+    useStore.getState().openEditor('note-3', 'edit', { focusBody: true });
+    useStore.getState().closeEditor();
+    expect(useStore.getState().editorFocusBodyRequest).toBeNull();
+  });
+});

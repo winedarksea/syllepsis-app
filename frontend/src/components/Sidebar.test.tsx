@@ -106,4 +106,27 @@ describe('Sidebar desktop collapse controls', () => {
     expect(screen.getByRole('button', { name: /dreams/ })).toBeTruthy();
     expect(screen.getByRole('button', { name: /journal/ })).toBeTruthy();
   });
+  it('labels every New-menu entry "New <type>" with an icon and shows the shortcut in the tooltip', () => {
+    vi.spyOn(navigator, 'platform', 'get').mockReturnValue('MacIntel');
+    const onNewNote = vi.fn();
+    const onNewDrawing = vi.fn();
+    render(
+      <Sidebar onNewNote={onNewNote} onImportImage={vi.fn()} onNewDrawing={onNewDrawing} onSwitchBook={vi.fn()} />,
+    );
+
+    const newNoteButton = screen.getByRole('button', { name: 'New note' });
+    expect(newNoteButton.getAttribute('title')).toBe('New note (⌘N)');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Create another type' }));
+    const menuItems = Array.from(document.querySelectorAll('.sidebar-new-menu-item'));
+    expect(menuItems.map((item) => item.querySelector('span:last-child')?.textContent)).toEqual([
+      'New note', 'New quote', 'New reference', 'New to-do', 'New Q & A', 'New table', 'New code note',
+      'New drawing', 'Import image…',
+    ]);
+    for (const item of menuItems) expect(item.querySelector('span[aria-hidden="true"]')).not.toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: /New quote/ }));
+    expect(onNewNote).toHaveBeenCalledWith('note', 'quote');
+    vi.restoreAllMocks();
+  });
 });
