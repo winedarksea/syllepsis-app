@@ -148,6 +148,19 @@ describe('KanbanBoard', () => {
     expect(onOpenNote).not.toHaveBeenCalled();
   });
 
+  it('labels the card classification in sentence case', () => {
+    const { container } = render(
+      <KanbanBoard
+        nodes={[{ ...graphNode('note-1', 'Task One', 'open'), classification: 'rule_or_requirement' }]}
+        loading={false}
+        onOpenNote={vi.fn()}
+        onWorkflowUpdated={vi.fn()}
+      />,
+    );
+
+    expect(within(container.querySelector('.kb-card-meta')!).getByText('Rule or requirement')).toBeTruthy();
+  });
+
   it('still opens the note when Enter is pressed on the card itself', () => {
     const onOpenNote = vi.fn();
     const { container } = renderBoard({ onOpenNote });

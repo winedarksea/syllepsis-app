@@ -14,6 +14,7 @@ import { LockModeControl } from './LockModeControl';
 import { MetaPrivacySection } from './MetaPrivacySection';
 import { MetaPositionSection } from './MetaPositionSection';
 import type { PersistedPlacement } from './persistedPlacement';
+import { NOTEBOX_CLASSIFICATIONS } from '../views/noteboxOptions';
 import { AdvancedContent, DateField, SectionHead } from './MetaPanelParts';
 import {
   CLASSIFICATION_KINDS, NOTE_STATUSES, PRIORITIES, formatDateShort, formatTimestamp,
@@ -328,7 +329,7 @@ export function MetaPanel({
               icon="label"
               label="Classification"
               isOpen={openSections.has('classification')}
-              summary={humanize(note.metadata.classification.kind)}
+              summary={NOTEBOX_CLASSIFICATIONS[note.metadata.classification.kind]}
               onToggle={() => toggleSection('classification')}
             />
             {openSections.has('classification') && (
@@ -340,7 +341,7 @@ export function MetaPanel({
                       classification: { ...note.metadata.classification, kind: e.target.value as ClassificationKind },
                     })}
                   >
-                    {CLASSIFICATION_KINDS.map((s) => <option key={s} value={s}>{humanize(s)}</option>)}
+                    {CLASSIFICATION_KINDS.map((s) => <option key={s} value={s}>{NOTEBOX_CLASSIFICATIONS[s]}</option>)}
                   </select>
                 </div>
               </div>
