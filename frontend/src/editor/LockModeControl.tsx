@@ -7,12 +7,11 @@
 
 import { useEffect, useState } from 'react';
 import { api } from '../lib/api';
+import { formatDateTime } from '../lib/formatDate';
 import type { LockMode, NoteDto } from '../types';
 
 function formatEffectiveTime(iso: string): string {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+  return formatDateTime(iso);
 }
 
 interface LockModeControlProps {

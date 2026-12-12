@@ -6,6 +6,7 @@ import { open as openDialog } from '@tauri-apps/plugin-dialog';
 import { listen } from '@tauri-apps/api/event';
 import { api } from './lib/api';
 import { startCloudProviderConnect } from './lib/cloudConnect';
+import { formatDateTime } from './lib/formatDate';
 import { BookParentFolderField } from './BookParentFolderField';
 import { WizardShell, type BookWizardProps } from './bookWizards';
 import type {
@@ -189,7 +190,7 @@ export function CloudBookWizard({ onCancel, onCreated, onError }: BookWizardProp
                 onClick={() => openCloudBook(book)}
               >
                 <span className="tracked-book-name">{book.name}</span>
-                <span className="tracked-book-path">{new Date(book.updated_at).toLocaleString()}</span>
+                <span className="tracked-book-path">{formatDateTime(book.updated_at)}</span>
               </button>
             ))
           )}
