@@ -1,10 +1,10 @@
 // "Insert table" from the toolbar: adds an empty markdown pipe table as its own block. It goes
 // after the block holding the caret (never splits it, so no typed text moves), or replaces that
-// block when it is an empty paragraph. A paragraph follows the table when nothing else does, so
-// the user can keep writing below it.
+// block when it is an empty paragraph. The caret ends in the block below the table, adding an
+// empty paragraph when nothing text-editable follows, so the user can keep writing below it.
 
 import { $createParagraphNode, $getRoot, $getSelection, $isElementNode, $isParagraphNode, $isRangeSelection } from 'lexical';
-import type { LexicalNode } from 'lexical';
+import type { ElementNode, LexicalNode } from 'lexical';
 import { $createPipeTableNode } from './nodes/PipeTableNode';
 import type { PipeTableNode } from './nodes/PipeTableNode';
 import { serializePipeTable } from './pipeTableMarkdown';
@@ -48,12 +48,16 @@ export function $insertEmptyPipeTable(): PipeTableNode {
   } else {
     blockAtCaret.insertAfter(table);
   }
-  let blockAfterTable = table.getNextSibling();
-  if (!blockAfterTable) {
-    blockAfterTable = $createParagraphNode();
-    table.insertAfter(blockAfterTable);
+  // The caret moves below the table, so the next keystroke can't land back in the block above it.
+  // A decorator (image, another table) can't hold a text caret, so an empty paragraph goes before it.
+  const nextBlock = table.getNextSibling();
+  let blockForCaret: ElementNode;
+  if ($isElementNode(nextBlock)) {
+    blockForCaret = nextBlock;
+  } else {
+    blockForCaret = $createParagraphNode();
+    table.insertAfter(blockForCaret);
   }
-  // Moves the caret off the block it was in, so the next keystroke can't land back above the table.
-  if ($isElementNode(blockAfterTable)) blockAfterTable.selectStart();
+  blockForCaret.selectStart();
   return table;
 }

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { $createParagraphNode, $createTextNode, $getRoot, $getSelection, $isRangeSelection, createEditor } from 'lexical';
-import { $isPipeTableNode, PipeTableNode } from './nodes/PipeTableNode';
+import type { ParagraphNode } from 'lexical';
+import { $createPipeTableNode, $isPipeTableNode, PipeTableNode } from './nodes/PipeTableNode';
 import { $insertEmptyPipeTable, newPipeTableMarkdown } from './insertPipeTable';
 import { parsePipeTable } from './pipeTableMarkdown';
 
@@ -16,6 +17,13 @@ function editorWithParagraphs(texts: string[], caretParagraphIndex: number) {
     paragraphs[caretParagraphIndex].selectEnd();
   }, { discrete: true });
   return editor;
+}
+
+function caretTopLevelBlockIndex(editor: ReturnType<typeof createEditor>): number | null | undefined {
+  return editor.getEditorState().read(() => {
+    const selection = $getSelection();
+    return $isRangeSelection(selection) ? selection.focus.getNode().getTopLevelElement()?.getIndexWithinParent() : null;
+  });
 }
 
 function blockSummary(editor: ReturnType<typeof createEditor>): string[] {
@@ -42,10 +50,15 @@ describe('$insertEmptyPipeTable', () => {
     const editor = editorWithParagraphs(['intro', ''], 1);
     editor.update(() => { $insertEmptyPipeTable(); }, { discrete: true });
     expect(blockSummary(editor)).toEqual(['intro', '[table]', '']);
-    const caretBlockIndex = editor.getEditorState().read(() => {
-      const selection = $getSelection();
-      return $isRangeSelection(selection) ? selection.focus.getNode().getTopLevelElement()?.getIndexWithinParent() : null;
-    });
-    expect(caretBlockIndex).toBe(2);
+    expect(caretTopLevelBlockIndex(editor)).toBe(2);
+  });
+
+  it('puts the caret in a new paragraph below the table when a decorator block follows', () => {
+    const editor = editorWithParagraphs(['intro'], 0);
+    editor.update(() => { $getRoot().append($createPipeTableNode(newPipeTableMarkdown())); }, { discrete: true });
+    editor.update(() => { $getRoot().getFirstChildOrThrow<ParagraphNode>().selectEnd(); }, { discrete: true });
+    editor.update(() => { $insertEmptyPipeTable(); }, { discrete: true });
+    expect(blockSummary(editor)).toEqual(['intro', '[table]', '', '[table]']);
+    expect(caretTopLevelBlockIndex(editor)).toBe(2);
   });
 });
