@@ -7,7 +7,7 @@ import { useMemo, useRef, type Dispatch, type MutableRefObject, type SetStateAct
 import { noteStructureMayHaveChanged } from '../lib/bookOrderStore';
 import type { PlacementEditorSession } from '../placement';
 import type { NoteDto } from '../types';
-import { applyPersistedPlacement, persistedPlacementOf } from './persistedPlacement';
+import { applyPersistedPlacement, persistedPlacementOf, placementKeepingDraftCategories } from './persistedPlacement';
 import type { SerializedSaver } from './serializedSave';
 
 export interface PlacementEditorSessionDependencies {
@@ -30,9 +30,14 @@ export function usePlacementEditorSession(dependencies: PlacementEditorSessionDe
     applyPlacedNote: (savedNote) => {
       const { noteRef, lastPersistedNoteRef, setNote } = dependenciesRef.current;
       const placement = persistedPlacementOf(savedNote);
+      // Read before lastPersistedNoteRef is advanced below: it tells draft-only categories apart.
+      const lastPersistedBeforePlacement = lastPersistedNoteRef.current;
+      const applyToDraft = (draft: NoteDto) => applyPersistedPlacement(
+        draft, placementKeepingDraftCategories(placement, draft, lastPersistedBeforePlacement),
+      );
       // The ref first: a save requested during the hold starts on release, before React renders.
-      if (noteRef.current) noteRef.current = applyPersistedPlacement(noteRef.current, placement);
-      setNote((current) => (current ? applyPersistedPlacement(current, placement) : current));
+      if (noteRef.current) noteRef.current = applyToDraft(noteRef.current);
+      setNote((current) => (current ? applyToDraft(current) : current));
       if (lastPersistedNoteRef.current) {
         lastPersistedNoteRef.current = applyPersistedPlacement(lastPersistedNoteRef.current, placement);
       }

@@ -137,7 +137,7 @@ describe('MetaPanel Place in book section', () => {
     vi.mocked(placementApi.placementSuggestions).mockResolvedValue([suggestion]);
     const placementEditorSession = editorSessionStub();
     const onChange = vi.fn();
-    renderMetaPanel({ note, allNotes: [note, anchor], placementEditorSession, onChange });
+    renderMetaPanel({ note, allNotes: [note, anchor], placementEditorSession, onChange, liveTitle: 'Typed, not yet saved' });
     openPositionSection();
     await waitFor(() => expect(placementApi.placementSuggestions).toHaveBeenCalledWith(['note-1']));
     await act(async () => {});
@@ -146,6 +146,8 @@ describe('MetaPanel Place in book section', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Move in book…' }));
     expect(requestPlaceInBook).toHaveBeenLastCalledWith(expect.objectContaining({
       noteId: 'note-1', initialMode: 'place', suggestion, editorSession: placementEditorSession,
+      // The editor's live title, not the saved one.
+      noteTitle: 'Typed, not yet saved',
     }));
     await act(async () => {});
 
@@ -238,6 +240,7 @@ function renderMetaPanel({
   allNotes = [],
   requestNoteTitles = vi.fn(),
   categories = [],
+  liveTitle = note.title,
 }: {
   note?: NoteDto;
   onChange?: (next: NoteDto) => void;
@@ -247,6 +250,7 @@ function renderMetaPanel({
   allNotes?: NoteDto[];
   requestNoteTitles?: () => void;
   categories?: Category[];
+  liveTitle?: string;
 } = {}) {
   return render(
     <MetaPanel
@@ -257,6 +261,7 @@ function renderMetaPanel({
       onChange={onChange}
       onPersistedChange={onPersistedChange}
       placementEditorSession={placementEditorSession}
+      liveTitle={liveTitle}
       saveBeforeLockChange={saveBeforeLockChange}
     />,
   );

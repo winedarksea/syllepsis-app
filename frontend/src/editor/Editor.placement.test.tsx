@@ -225,6 +225,36 @@ describe('Editor Place in book', () => {
   });
 });
 
+describe('Editor placement keeps draft-only categories', () => {
+  it('keeps a category added to the draft during the hold, in the note and the trailing save', async () => {
+    useStore.setState({ categories: [{ name: 'garden', long_name: 'Garden' }] as never });
+    await renderEditorWithDialogHost();
+    const placement = deferred<PlaceNoteResult>();
+    mocks.placeNote.mockReturnValue(placement.promise);
+    openPlaceInBookSection();
+    fireEvent.click(screen.getByRole('button', { name: /^Categories/ }));
+    const dialog = await openDialogWith('Place in book…', 'Place in book');
+    await chooseKitchenAndPlace(dialog);
+    await waitFor(() => expect(mocks.placeNote).toHaveBeenCalledTimes(1));
+
+    // The dialog is modal in the app; the editor must not rely on that to keep this edit.
+    const combobox = screen.getByRole('combobox', { name: 'Add category' });
+    fireEvent.change(combobox, { target: { value: 'pantry' } });
+    fireEvent.click(screen.getByRole('option', { name: 'Create "pantry"' }));
+    act(() => { window.dispatchEvent(new Event('blur')); });
+    await act(async () => {});
+    expect(mocks.updateNote).not.toHaveBeenCalled();
+
+    const placedNote: NoteDto = { ...storedNote, prior: KITCHEN_PRIOR, sorted: true, categories: ['house'] };
+    storedNote = placedNote;
+    placement.resolve({ note: placedNote, repositioned_note_ids: [], warnings: [] });
+
+    await waitFor(() => expect(mocks.updateNote).toHaveBeenCalledTimes(1));
+    expect(mocks.updateNote.mock.calls[0][0].categories).toEqual(['house', 'pantry']);
+    expect(mocks.updateNote.mock.calls[0][0].prior).toEqual(KITCHEN_PRIOR);
+  });
+});
+
 describe('Editor category combobox', () => {
   it('adds a category only on an explicit choice, then saves it with the note', async () => {
     useStore.setState({ categories: [{ name: 'garden', long_name: 'Garden' }] as never });

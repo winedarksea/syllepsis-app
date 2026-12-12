@@ -38,3 +38,20 @@ export function applyPersistedPlacement(current: NoteDto, placement: PersistedPl
     },
   };
 }
+
+/** The placement as applied to the editor's draft: categories the draft added since its last
+ * save (not in `lastPersisted`) are kept after the server's list, so a placement never drops
+ * an unsaved category edit. */
+export function placementKeepingDraftCategories(
+  placement: PersistedPlacement,
+  draft: NoteDto,
+  lastPersisted: NoteDto | null,
+): PersistedPlacement {
+  const persistedCategories = new Set(lastPersisted?.categories ?? []);
+  const placedCategories = new Set(placement.categories);
+  const draftOnlyCategories = draft.categories.filter(
+    (category) => !persistedCategories.has(category) && !placedCategories.has(category),
+  );
+  if (draftOnlyCategories.length === 0) return placement;
+  return { ...placement, categories: [...placement.categories, ...draftOnlyCategories] };
+}

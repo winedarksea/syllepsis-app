@@ -1418,6 +1418,7 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
               onChange={handleMetaChange}
               onPersistedChange={handlePersistedMetaChange}
               placementEditorSession={placementEditorSession}
+              liveTitle={title}
               saveBeforeLockChange={saveBeforeServerRewrite}
             />
           )}

@@ -19,10 +19,12 @@ interface MetaPositionSectionProps {
   isOpen: boolean;
   onToggle: () => void;
   editorSession: PlacementEditorSession;
+  /** The title as typed in the editor (the saved `note.title` may lag behind it). */
+  liveTitle: string;
 }
 
 export function MetaPositionSection({
-  note, categories, noteTitles, isOpen, onToggle, editorSession,
+  note, categories, noteTitles, isOpen, onToggle, editorSession, liveTitle,
 }: MetaPositionSectionProps) {
   const [suggestion, setSuggestion] = useState<PlacementSuggestions | null>(null);
   // One dialog request at a time from this section; the dialog itself is the only writer.
@@ -44,7 +46,7 @@ export function MetaPositionSection({
     setDialogOpen(true);
     void requestPlaceInBook({
       noteId: note.id,
-      noteTitle: displayTitle(note.title, note.summary, note.body),
+      noteTitle: displayTitle(liveTitle, note.summary, note.body),
       initialMode,
       suggestion: suggestion ?? undefined,
       editorSession,

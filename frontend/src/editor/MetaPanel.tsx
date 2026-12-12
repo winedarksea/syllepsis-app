@@ -38,13 +38,15 @@ interface Props {
   onPersistedChange: (persisted: NoteDto) => void;
   /** The editor's side of a placement: save first, hold autosave, adopt the placed note. */
   placementEditorSession: PlacementEditorSession;
+  /** The title as typed in the editor, for the Place in book dialog heading. */
+  liveTitle: string;
   /** Saves the editor's unsaved text; resolves false (and the change is not made) if that fails. */
   saveBeforeLockChange: () => Promise<boolean>;
 }
 
 export function MetaPanel({
   note, categories, noteTitles, requestNoteTitles, onChange, onPersistedChange, placementEditorSession,
-  saveBeforeLockChange, embeddedOpen,
+  liveTitle, saveBeforeLockChange, embeddedOpen,
 }: Props) {
   const { setActiveCategory, setView } = useStore();
   const [open, setOpen] = useState(false);
@@ -315,6 +317,7 @@ export function MetaPanel({
             isOpen={openSections.has('position')}
             onToggle={() => toggleSection('position')}
             editorSession={placementEditorSession}
+            liveTitle={liveTitle}
           />
 
           {/* Classification */}
