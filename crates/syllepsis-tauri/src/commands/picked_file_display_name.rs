@@ -13,17 +13,35 @@ pub(crate) const PICKED_IMAGE_FALLBACK_FILE_STEM: &str = "Picked image";
 pub(crate) const MAXIMUM_PICKED_FILE_STEM_BYTES: usize = 120;
 
 const PATH_SEPARATORS: [char; 2] = ['/', '\\'];
+/// Zero-width and bidi format characters (Unicode category Cf, which `char::is_control` misses).
+/// Bidi overrides can make "gnp.exe" render as "exe.png" in a title, and zero-width ones make
+/// names that look identical differ.
+const INVISIBLE_FORMAT_CHARACTER_RANGES: [(char, char); 4] = [
+    ('\u{200B}', '\u{200F}'),
+    ('\u{202A}', '\u{202E}'),
+    ('\u{2066}', '\u{2069}'),
+    ('\u{FEFF}', '\u{FEFF}'),
+];
+
+fn is_unsafe_file_stem_character(character: char) -> bool {
+    PATH_SEPARATORS.contains(&character)
+        || character.is_control()
+        || INVISIBLE_FORMAT_CHARACTER_RANGES
+            .iter()
+            .any(|&(first, last)| (first..=last).contains(&character))
+}
 
 /// The sanitized stem of `display_name`, or `None` when nothing usable remains. The extension is
 /// dropped because the copy's extension comes from sniffing the bytes, not from the provider.
 pub(crate) fn sanitized_picked_file_stem(display_name: &str) -> Option<String> {
     let without_unsafe_characters: String = display_name
         .chars()
-        .filter(|character| !PATH_SEPARATORS.contains(character) && !character.is_control())
+        .filter(|&character| !is_unsafe_file_stem_character(character))
         .collect();
+    // A name that is only an extension (".png") has no stem to use, so it falls back.
     let stem = match without_unsafe_characters.rsplit_once('.') {
-        Some((before_extension, _)) if !before_extension.trim().is_empty() => before_extension,
-        _ => without_unsafe_characters.as_str(),
+        Some((before_extension, _)) => before_extension,
+        None => without_unsafe_characters.as_str(),
     };
     // Dots are trimmed too: a stem of "." or ".." would read as a directory reference, and a
     // leading dot would hide the copy.

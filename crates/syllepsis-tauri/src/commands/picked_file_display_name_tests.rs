@@ -29,8 +29,23 @@ fn separators_control_characters_and_dots_are_stripped() {
         Some("dirsubname")
     );
     assert_eq!(
-        sanitized_picked_file_stem("  .hidden  ").as_deref(),
-        Some("hidden")
+        sanitized_picked_file_stem("  ..trip.png").as_deref(),
+        Some("trip")
+    );
+}
+
+#[test]
+fn bidi_and_zero_width_format_characters_are_stripped() {
+    assert_eq!(
+        sanitized_picked_file_stem(
+            "\u{FEFF}wave\u{200B}-\u{200F}probe\u{202E}gnp\u{2066}\u{2069}.png"
+        )
+        .as_deref(),
+        Some("wave-probegnp")
+    );
+    assert_eq!(
+        sanitized_picked_file_stem("\u{202A}\u{202C}\u{200D}.png"),
+        None
     );
 }
 
@@ -56,7 +71,17 @@ fn too_long_display_name_is_capped_at_a_char_boundary() {
 
 #[test]
 fn unusable_or_missing_display_names_fall_back() {
-    for unusable in ["", "   ", "///", "..", " . ", "\u{7}\u{1b}"] {
+    for unusable in [
+        "",
+        "   ",
+        "///",
+        "..",
+        " . ",
+        ".png",
+        " .png",
+        "  .hidden  ",
+        "\u{7}\u{1b}",
+    ] {
         assert_eq!(sanitized_picked_file_stem(unusable), None, "{unusable:?}");
         assert_eq!(
             picked_image_copy_stem(Some(unusable)),
