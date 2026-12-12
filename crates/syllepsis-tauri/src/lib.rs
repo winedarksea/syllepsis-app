@@ -40,8 +40,8 @@ use commands::{
     duplicate_review::*, embedding_memory_probe::*, export::*, image_import::*, lifecycle::*,
     llm::*, local_ai::*, merge::*, merge_unify_llm::*, note_listings::*, notebox_badges::*,
     notes::*, pack::*, pinlock::*, placement::*, platform_books_folder::*, plugins::*, publish::*,
-    search::*, serve::*, spatial::*, style_cards::*, sync::*, table_data::*, text_import::*,
-    text_import_llm::*,
+    search::*, serve::*, spatial::*, style_cards::*, sync::*, table_data::*, tasks::*,
+    text_import::*, text_import_llm::*,
 };
 use state::AppState;
 use tauri::{Emitter, Manager};
@@ -257,6 +257,8 @@ pub fn run() {
             list_notes,
             list_note_titles,
             book_order,
+            task_list,
+            completion_log,
             note_load_issues,
             create_note,
             update_note,

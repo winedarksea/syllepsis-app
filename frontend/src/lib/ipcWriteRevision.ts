@@ -9,7 +9,7 @@ const READ_ONLY_COMMANDS: ReadonlySet<string> = new Set([
   'all_categories', 'asset_data', 'book_order', 'book_stats', 'book_view', 'builtin_model_manifests',
   'category_embedding_stats', 'category_hidden_note_count', 'category_tagged_note_count',
   'check_text_import_duplicates', 'chunk_text_import_for_llm', 'cloud_llm_provider_descriptors',
-  'cloud_sync_provider_descriptors', 'cloud_sync_provider_statuses', 'duplicate_review_queue',
+  'cloud_sync_provider_descriptors', 'cloud_sync_provider_statuses', 'completion_log', 'duplicate_review_queue',
   'embedding_diagnostics', 'export_html', 'export_logs', 'export_markdown_to_file', 'export_pack',
   'get_book_config', 'get_book_cover', 'get_build_info', 'get_import_llm_job', 'get_local_ai_device_policy',
   'get_merge_unify_job', 'get_note', 'get_pin_lock_status', 'git_status', 'graph_analysis',
@@ -30,7 +30,7 @@ const READ_ONLY_COMMANDS: ReadonlySet<string> = new Set([
   // make every note open refetch the held list views.
   'record_note_open',
   'related_notes', 'render_note_markdown', 'resolve_note_link', 'run_render_plugin', 'search',
-  'search_across_books', 'search_api_status', 'sidebar_summary', 'suggest_text_import_categories',
+  'search_across_books', 'search_api_status', 'sidebar_summary', 'suggest_text_import_categories', 'task_list',
   'test_cloud_llm_provider_connection', 'unsorted_notes', 'world_backdrop', 'world_deletion_impact',
   'world_overlay',
 ]);
