@@ -1684,6 +1684,7 @@ function SearchPanel({ value, saveConfig, onSaved, onError }: {
     <div className="sv-subpanel">
       <h4 className="sv-subhead">Search ranking</h4>
       <Field label="RRF constant (k)"><SettingsNumberInput field="rrf_k" range={SETTING_NUMBER_RANGES.search.rrf_k} value={draft.rrf_k} step={1} onChange={(n) => set({ rrf_k: n })} onFieldValidity={reportFieldValidity} /></Field>
+      <Field label="Meaning-match weight"><SettingsNumberInput field="rrf_vector_weight" range={SETTING_NUMBER_RANGES.search.rrf_vector_weight} value={draft.rrf_vector_weight} step={0.1} onChange={(n) => set({ rrf_vector_weight: n })} onFieldValidity={reportFieldValidity} /></Field>
       <Field label="Category upweight"><SettingsNumberInput field="category_upweight" range={SETTING_NUMBER_RANGES.search.category_upweight} value={draft.category_upweight} step={0.05} onChange={(n) => set({ category_upweight: n })} onFieldValidity={reportFieldValidity} /></Field>
       <Field label="BM25 k1"><SettingsNumberInput field="bm25_k1" range={SETTING_NUMBER_RANGES.search.bm25_k1} value={draft.bm25_k1} step={0.1} onChange={(n) => set({ bm25_k1: n })} onFieldValidity={reportFieldValidity} /></Field>
       <Field label="BM25 b"><SettingsNumberInput field="bm25_b" range={SETTING_NUMBER_RANGES.search.bm25_b} value={draft.bm25_b} step={0.05} onChange={(n) => set({ bm25_b: n })} onFieldValidity={reportFieldValidity} /></Field>

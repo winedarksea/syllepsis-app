@@ -24,6 +24,8 @@ pub mod model_provisioning;
 // Every build with the ONNX runtime: all but non-aarch64 Android (Cargo.toml target split).
 #[cfg(any(not(target_os = "android"), target_arch = "aarch64"))]
 pub mod model_provisioning_runner;
+// Same targets as the runner: its only callers are model_bootstrap and the runner.
+#[cfg(any(not(target_os = "android"), target_arch = "aarch64"))]
 mod retired_model_caches;
 pub mod perf_config;
 pub mod pin_session;

@@ -84,18 +84,30 @@ impl NoteOpenHistoryRegistry {
         deleted_note_ulids: impl FnOnce(Vec<String>) -> Option<HashSet<String>>,
         read: impl FnOnce(&NoteOpenHistory) -> T,
     ) -> Result<T, String> {
+        let recorded_note_ulids_to_check = {
+            let mut state = self.lock_state();
+            let history_path = history_path(&state, book_id)?;
+            let loaded = loaded_history(&mut state, book_id, &history_path)?;
+            (!loaded.pruned_to_live_notes).then(|| loaded.history.recorded_note_ulids())
+        };
+        // Outside the registry lock: the check may rescan the book folder, and recording an
+        // open must not wait for that. A note confirmed gone stays gone, so applying the
+        // answer after re-locking is safe even if the history was reloaded meanwhile.
+        let checked_for_deleted_notes = recorded_note_ulids_to_check.is_some();
+        let confirmed_deleted_note_ulids =
+            recorded_note_ulids_to_check.and_then(deleted_note_ulids);
+
         let mut state = self.lock_state();
         let history_path = history_path(&state, book_id)?;
         let loaded = loaded_history(&mut state, book_id, &history_path)?;
         let mut changed = false;
-        if !loaded.pruned_to_live_notes {
+        if checked_for_deleted_notes {
             loaded.pruned_to_live_notes = true;
-            let recorded_note_ulids = loaded.history.recorded_note_ulids();
-            if let Some(deleted_note_ulids) = deleted_note_ulids(recorded_note_ulids) {
-                changed |= loaded
-                    .history
-                    .retain_live_notes(|note_ulid| !deleted_note_ulids.contains(note_ulid));
-            }
+        }
+        if let Some(confirmed_deleted_note_ulids) = confirmed_deleted_note_ulids {
+            changed |= loaded
+                .history
+                .retain_live_notes(|note_ulid| !confirmed_deleted_note_ulids.contains(note_ulid));
         }
         let history = &mut loaded.history;
         changed |= history.adopt_retention_window(evergreen_window_days, now);
