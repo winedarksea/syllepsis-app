@@ -1,5 +1,9 @@
 /* --overflow-menu-available-height lets a host with its own viewport (the editor under the soft
    keyboard) cap the menu to the space actually visible. */
+:root {
+  --overflow-menu-check-slot-width: 18px;
+}
+
 .overflow-menu {
   position: relative;
   display: inline-flex;
@@ -48,4 +52,20 @@
   height: 1px;
   margin: var(--sp-1) var(--sp-2);
   background: var(--color-border);
+}
+
+/* Fixed-width check slot so checked and unchecked radio labels line up. */
+.overflow-menu-item-check {
+  width: var(--overflow-menu-check-slot-width);
+  display: inline-flex;
+  justify-content: center;
+  flex: none;
+}
+.overflow-menu-item.is-checked { color: var(--color-text); }
+
+.overflow-menu-group-label {
+  padding: var(--sp-2) var(--sp-3) var(--sp-1);
+  color: var(--color-text-tertiary);
+  font-size: var(--font-size-xs);
+  font-weight: 600;
 }

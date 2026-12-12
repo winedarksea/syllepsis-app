@@ -1,0 +1,8 @@
+/* The trigger stays one line: it sits in a header row beside the scope and filter controls. */
+.list-sort-menu-trigger {
+  white-space: nowrap;
+}
+
+.list-sort-menu-trigger-label {
+  font-variant-numeric: tabular-nums;
+}
