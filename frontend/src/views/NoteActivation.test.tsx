@@ -268,6 +268,7 @@ function graphResult(overrides: {
       title: 'Note one',
       cluster_id: null,
       summary: '',
+      body_first_line: '',
       categories: [],
       classification: 'note',
       priority: 'standard',

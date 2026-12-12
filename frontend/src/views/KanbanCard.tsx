@@ -5,7 +5,7 @@ import { Icon } from '../components/Icon';
 import { formatListDate } from '../lib/formatDate';
 import { humanize } from '../lib/utils';
 import type { GraphAnalysisNode, NoteStatus } from '../types';
-import { NOTE_STATUS_LABELS, NOTE_STATUS_OPTIONS } from './kanbanModel';
+import { kanbanCardHeading, NOTE_STATUS_LABELS, NOTE_STATUS_OPTIONS } from './kanbanModel';
 import { NOTEBOX_CLASSIFICATIONS } from './noteboxOptions';
 
 const STATUS_ICONS: Record<NoteStatus | 'none', string> = {
@@ -44,6 +44,7 @@ export function KanbanCard({
   onPointerDragCancel: (event: PointerEvent<HTMLElement>) => void;
 }) {
   const statusKey = node.status ?? 'none';
+  const { title, titleIsSummary } = kanbanCardHeading(node);
   return (
     <article
       className={`kb-card ${colorClass}${node.status === 'cancelled' ? ' kb-card--cancelled' : ''}`}
@@ -62,7 +63,7 @@ export function KanbanCard({
           role="button"
           tabIndex={0}
           title="Drag note"
-          aria-label={`Drag ${node.title}`}
+          aria-label={`Drag ${title}`}
           onClick={(event) => event.stopPropagation()}
           onPointerDown={onPointerDragStart}
           onPointerMove={onPointerDragMove}
@@ -84,7 +85,7 @@ export function KanbanCard({
           type="button"
           className="btn btn--ghost btn--icon btn--sm kb-status-menu-button"
           aria-expanded={menuOpen}
-          aria-label={`Change status for ${node.title}`}
+          aria-label={`Change status for ${title}`}
           onClick={(event) => {
             event.stopPropagation();
             onToggleMenu();
@@ -116,8 +117,8 @@ export function KanbanCard({
           </div>
         )}
       </div>
-      <h4 className="kb-card-title">{node.title}</h4>
-      {node.summary && <p className="kb-card-summary">{node.summary}</p>}
+      <h4 className="kb-card-title">{title}</h4>
+      {node.summary && !titleIsSummary && <p className="kb-card-summary">{node.summary}</p>}
       <div className="kb-card-meta">
         <span>{NOTEBOX_CLASSIFICATIONS[node.classification]}</span>
         {node.type !== 'note' && <span>{node.type}</span>}

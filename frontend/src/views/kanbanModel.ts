@@ -1,3 +1,4 @@
+import { displayTitle, UNTITLED_DISPLAY_TITLE } from '../lib/utils';
 import type { GraphAnalysisNode, KanbanColorBy, NoteStatus, Priority } from '../types';
 
 export type KanbanSectionId = 'todo' | 'active' | 'done';
@@ -139,4 +140,17 @@ function classificationColorIndex(classification: string): number {
     hash = (hash + classification.charCodeAt(index) * (index + 1)) % 6;
   }
   return hash;
+}
+
+/** A card's title, and whether it was borrowed from the summary (the card then omits the summary
+ * line). Graph nodes name an empty title "(untitled)"; a quick to-do is usually written with no
+ * title, so the card borrows its summary or opening line like every other note list. */
+export function kanbanCardHeading(node: GraphAnalysisNode): { title: string; titleIsSummary: boolean } {
+  const storedTitle = node.title === UNTITLED_DISPLAY_TITLE ? '' : node.title;
+  const titleIsSummary = displayTitle(storedTitle, node.summary) !== displayTitle(storedTitle);
+  return { title: displayTitle(storedTitle, node.summary, node.body_first_line), titleIsSummary };
+}
+
+export function kanbanCardTitle(node: GraphAnalysisNode): string {
+  return kanbanCardHeading(node).title;
 }
