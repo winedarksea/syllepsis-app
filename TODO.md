@@ -122,7 +122,6 @@ What is left of the 2026-12-04 and 2026-12-05 review findings after the fix wave
 - **Assets purge (F3): notes locked before `locked_asset_refs` existed keep the orphan sweep disabled.** This is safe and is only logged.
 - **The plugin `note_write` capability has no caller** (`PluginHost::run_import_with_note_writes` is unused). Previews are read-only.
 - **Category body leftovers (WU1).** Pack export drops a category's body (a format change). A category body is not PIN-encrypted (same as its frontmatter). `Book.metadata` goes stale after an external `_book.md` edit until the next `save_metadata` (not reachable today).
-- Optional tidy-up: `merge_privacy.rs` still sets `lifecycle.lock` directly; it could call `put_lock_in_force` like the other paths.
 - Re-initialising `gen/android` drops the `allowBackup` setting; re-apply it after any re-init.
 
 ## Release and CI
@@ -131,7 +130,6 @@ What is left of the 2026-12-04 and 2026-12-05 review findings after the fix wave
 - **`ci.yml` is unverified until its first GitHub run** (the `bundled-models` needs and `frontend/dist`).
 
 ## UI follow-ups
-- tauri `commands/book.rs` and `sync/open.rs` discard `TrashPurgeOutcome.deletion_delay_rejected` and the orphan-sweep skip reasons; failures are only logged (`tracing::warn!`), never shown.
 - The managed sync report has no UI beyond the keycheck-conflict notice.
 - **Lexical limits (WU4).** Shift+Enter inside a list item or heading splits it on reload. A paragraph starting or ending with a line break, whitespace at bold edges, and link text containing brackets don't round-trip exactly. A `#` or `-` typed after Shift+Enter re-imports as a block once the note is edited. Old `snake\_case` escapes are rewritten on the next edit of that block.
 - The UnsortedQueue "Include private" test failed once under heavy machine load and passed on rerun, so it is timing-sensitive. `DraftWithAiButton.test.tsx` flakes about 1 run in 5.
@@ -168,11 +166,6 @@ What the 2026-12-06 plan run (WU1-WU26) left open. Paths use the same prefixes a
 - **The Diagnostics "awaiting" count is not live.** It refreshes on open, not on embed. It needs a cheap Rust-side count.
 - **Rescans rebuild the whole corpus cache**, the graph cache drops on every notes change, and `embedding_coverage` is uncached.
 - **`insert_note_after` reads every note** to find successors (`app/commands/placement.rs` ~66).
-- **Hybrid search ranks stopword matches above the best vector match.** The text side matches
-  words like "a", and rank fusion puts any note found by both sides above a note found only by
-  vectors. On the A03s, "fixing a bike" ranked "Bicycle maintenance" fourth although its vector
-  similarity was highest (0.76 against 0.52 to 0.56). A stale note (text match only) also ties
-  with the top vector-only hit. Not phone-specific.
 
 ## Merge, split and placement
 - **The split tail renders nested under the original as a list item** (render rule, `sort/book_render.rs`). Check that this is the intended reading.
@@ -180,7 +173,6 @@ What the 2026-12-06 plan run (WU1-WU26) left open. Paths use the same prefixes a
 - **The placement "All notes" picker** still offers notes whose chain runs through non-active (hidden, archived, trashed) notes, which the server then refuses. (Could not be reproduced on 2026-12-10; re-check before working on it.)
 
 ## Frontend, tests and code size
-- **No test for `stop()` aborting after its timeout** (search API server).
 - **Files over 500 lines** (measured 2026-12-06):
   - Frontend: `views/SettingsView.tsx` (1957), `editor/Editor.tsx` (1710; its save path is still inline and could move into a hook), `editor/DrawingEditor.tsx` (585), `views/SearchView.tsx` (531).
   - Core: `app/text_import.rs` (794; split out `headings.rs`), `app/text_import/outline.rs` (666), `llm/onnx.rs` (724), `storage/book.rs` (707+), `llm/service.rs` (537 after the 2026-12-10 wave).
@@ -216,17 +208,9 @@ Items the serene-wall work units (WU1-WU16) left open. Paths use the same prefix
 
 Branch `ux/review-pass-2026-12`. Done: one prose stylesheet for Book/Read/Edit, Focus layout default, phone shell (pinned drawer footer, header overflow menus), tokens/contrast, shared `.btn`/`.segmented`/`.list-row`, every modal on `Dialog` with discard-guarded close, toasts, `describeError`, `lib/formatDate`. Leftovers:
 
-- Edit mode shows pipe tables as the raw monospace PipeTableNode block; the prose table style only reaches Read and Book View.
-- Settings on the launch screen (BookPicker WizardShell) closes on Escape or Done without asking, so unsaved Settings draft edits can be dropped (the old "x" did the same).
-- Flaky under full-suite load (pass alone, 1s `waitFor`): `SettingsView.staleConfig.test.tsx` "shows the file error from a refused save…" and `DraftWithAiButton.test.tsx` "fills an unedited body…". Raise their timeouts or cut suite parallelism.
 - Not migrated (flagged do-not-migrate): EditorHeader icon buttons and mode switcher, Toolbar/find bar, Sidebar buttons, graph camera controls, switches, `stats-tab` underline tabs, link-style buttons (would need `.btn--link`), chips.
-- `EditorLayout.css` keeps a 44px min-height on all banner buttons on every pointer type; `.btn` already handles coarse pointers.
-- Dates still formatted ad hoc in Diagnostics, Privacy, CloudBookWizard and the editor's meta/lock controls; move them to `lib/formatDate`.
-- Search "Open" button takes ~60px of row width on phones; Category rows put the date in the meta line while Notebox puts it on the title row.
-- Stats Refresh button wraps to its own row on phones.
-- Merge dialog shows "Target:" and the note name on separate lines.
+- Category rows put the date in the meta line while Notebox puts it on the title row.
 - style_todo.md items 4, 5 and 8 are partly open (Notebox wide-window width and sorted-field date, summary-field affordance, desktop toolbar overflow, locale/label casing, the rest of the z-index ladder).
-- Book View renders a task item as a bullet plus a literal `[ ]` (Read mode shows a checkbox); the Book renderer lacks task-list support.
 - A03s final sweep (Stress Book): no overflow except the Stats tab strip, which scrolls; Android Back closes the page-header menu. PSS was 1.18 GB because the phone (USB = charging) was embedding 1,566 queued notes; JS heap 31 MB.
 
 # OPEN AFTER THE 2026-12-10 FEATURE WAVE
@@ -243,14 +227,9 @@ Branch `ux/review-pass-2026-12`. Done: one prose stylesheet for Book/Read/Edit, 
   - The Rust test stops at the open-time sync layer; the full open needs a mock `AppHandle`.
   - A refusal the user cancelled shows again on the next open of that book in the same session.
 - **Book cover:**
-  - Capped at 16 bytes, not one grapheme, so some multi-person emoji are refused.
-  - `get_book_cover` takes no expected book id, unlike `set_book_cover`.
   - A save adopts a `book_id` that a peer changed on disk.
-- **Note open history** (`<app data>/note-open-history/<book_id>.json`) never drops entries for deleted notes.
 - **LLM prompt overrides:**
-  - A non-scalar override value (a mapping or a list) still makes `_config.yaml` unparseable.
   - `LlmService::generate` and `generate_with_model_ref` ignore overrides. They have no production callers today.
-  - `config::llm` imports `llm::task`, while `llm::task` already imports `config`, so the two modules depend on each other.
 
 # OPEN AFTER THE 2026-12-09 TODO WAVE
 - **Manual desktop checks not run yet:** single-file HTML export with an image note opened offline; site publish with a Picture note; a hidden category gone from Book View headings and pickers but reachable through the sidebar's "Show hidden" toggle; purging a trashed table note leaves no `.csv`.
@@ -371,13 +350,36 @@ Still open:
 - [ ] **Phone embedding is slow on long notes:** about 4 minutes for an 8,000-token note on the
   A03s, while charging. A stress-size book (1,500 notes) would take hours on first embed unless
   Drive brings a laptop's vectors.
-- [ ] **Stats shows a raw block reason while the phone downloads the model** ("model error:
-  embedding model embeddinggemma-2 is not downloaded"). The download line is right; the reason
-  should say the model is downloading.
+- [x] **Stats shows a raw block reason while the phone downloads the model**: now "Waiting for
+  the model download" (2026-12-11b wave).
 - [ ] **Memory-trim hook** (commit 27988ae): verified on the A03s 2026-12-11 (BACKGROUND trim
   while hidden released caches and models; the next search rebuilt them in 150 ms). Still to check:
   Play vitals P90 memory and the DEX size in App bundle explorer once data exists.
 - [ ] **Policy note:** the Gemma 4 E2B memory floor (5,120 MB) also hides the local LLM on
   desktops with less than 5 GB of RAM.
-- [ ] Imported pictures are titled "Picked image" on Android: reading the real file name
-  needs a JNI call.
+- [ ] **Picked-image names (2026-12-11b wave, `syllepsis-picked-file` plugin):** the copy is named
+  from the provider's `DISPLAY_NAME`, but the Android photo picker (the one the image import
+  opens) reports its media id ("1000000011"), so those picks are still titled "Picked image".
+  Real names need DocumentsUI (`ACTION_OPEN_DOCUMENT`, image/*) instead of the photo picker, a UX
+  trade-off (the photo picker needs no storage permission and shows albums). Needs a decision.
+
+# OPEN AFTER THE 2026-12-11b TODO WAVE
+Search ranking (query stopwords, `rrf_vector_weight`), the Edit-mode pipe-table grid, core/tauri
+small fixes, frontend polish and Android picked-image names are on main. Verified on the A03s:
+"fixing a bike" ranks Bicycle maintenance first; table add/delete row and column round-trip to the
+correct source; task lists show disabled checkboxes; launch-screen Settings asks before
+discarding; Search Open is an icon at 384 px with no overflow. Leftovers:
+- **In-book Settings drops unsaved drafts silently** when the user switches views: `Workspace.tsx`
+  mounts `SettingsView` without `onDirtyChange`. The aggregate dirty flag also covers only
+  `useSectionDraft` panels (not LLM defaults/prompts or API-key inputs).
+- **Pipe-table grid:** a grid edit rewrites the table in normalized form (spacing, `:---`
+  separators, cell newlines as `<br>`, ragged extra cells become real columns). The column
+  alignment row (`---:`) is kept in the source but Read mode doesn't apply it (renderer or
+  sanitizer drops `align`/`style`). On phones the at-cell buttons sit under the sticky editor
+  toolbar after the keyboard opens, so they're easy to mis-tap. Table notes send 8 grid buttons
+  to the compact tools bar; check that it wraps. Before a fix in this wave, the Editor remounted every
+  decorator on every render (inline `ErrorBoundary`); other decorators (plugin blocks, cloze)
+  may have shown focus loss too and are worth a quick recheck.
+- **`retired_model_caches`** and other module gates were checked by code review only for
+  non-aarch64 Android; no build for that target was run.
+
