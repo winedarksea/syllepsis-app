@@ -86,8 +86,8 @@ describe('overlapBannerLine', () => {
 });
 
 describe('bookPositionLabel', () => {
-  it('labels unsorted and chapterless notes', () => {
-    expect(bookPositionLabel(null)).toBe('unsorted');
+  it('labels not-in-book and chapterless notes', () => {
+    expect(bookPositionLabel(null)).toBe('not in book');
     expect(bookPositionLabel({ chapter_path: [], ordinal: 0 })).toBe('no chapter');
   });
 });

@@ -202,3 +202,14 @@ describe('StatsView device policy toggles', () => {
     expect((screen.getByRole('checkbox', { name: 'Generate note embeddings on this device' }) as HTMLInputElement).checked).toBe(true);
   });
 });
+
+describe('StatsView overview wording', () => {
+  it('names book membership as In book / Not in book', async () => {
+    apiMocks.bookStats.mockResolvedValue({ total_notes: 4, sorted_notes: 3, unsorted_notes: 1 } as BookStats);
+    render(<StatsView />);
+
+    expect(await screen.findByText('In book')).toBeTruthy();
+    expect(screen.getByText('Not in book')).toBeTruthy();
+    expect(screen.queryByText(/^(Sorted|Unsorted)$/)).toBeNull();
+  });
+});

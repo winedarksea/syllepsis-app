@@ -6,13 +6,17 @@ import { useCallback, useEffect, useState } from 'react';
 import { api } from '../lib/api';
 import { useStore } from '../lib/store';
 import { PageHeader } from '../components/PageHeader';
+import { EmptyState } from '../components/EmptyState';
+import { formatListDate } from '../lib/formatDate';
 import { useMergePreviewDraftStore } from './duplicates/mergePreviewDraftStore';
 import type { PendingDeletion, TrashPurgeOutcome } from '../types';
 import './TrashView.css';
 
+const MILLISECONDS_PER_DAY = 86_400_000;
+
 function purgeLabel(iso: string): string {
   const ms = new Date(iso).getTime() - Date.now();
-  const days = Math.ceil(ms / 86_400_000);
+  const days = Math.ceil(ms / MILLISECONDS_PER_DAY);
   if (days <= 0) return 'Purge due now';
   return days === 1 ? 'Purges in 1 day' : `Purges in ${days} days`;
 }
@@ -45,6 +49,21 @@ function purgeNotice(verb: string, outcome: TrashPurgeOutcome): string {
 function noticeAfterPurge(verb: string, outcome: TrashPurgeOutcome): string {
   useMergePreviewDraftStore.getState().clearPendingMergePreviewsInvolvingNotes(outcome.purged);
   return purgeNotice(verb, outcome);
+}
+
+/** Purge countdown, then the date the note was deleted in the shared trailing date slot. */
+function TrashRowMetaLine({ pendingDeletion }: { pendingDeletion: PendingDeletion }) {
+  const deletedOn = formatListDate(pendingDeletion.marked_at);
+  return (
+    <span className="list-row__meta-line">
+      <span>{purgeLabel(pendingDeletion.purge_at)}</span>
+      {deletedOn && (
+        <time className="list-row__date" dateTime={pendingDeletion.marked_at} aria-label={`Deleted ${deletedOn}`}>
+          {deletedOn}
+        </time>
+      )}
+    </span>
+  );
 }
 
 export function TrashView() {
@@ -108,23 +127,21 @@ export function TrashView() {
       {error && <div className="tv-state tv-error">{error}</div>}
 
       {pending.length === 0 ? (
-        <div className="tv-state tv-empty">
-          <p>Trash is empty.</p>
-          <p>
-            Deleted notes wait here
-            {delayDays != null ? ` for ${delayDays} day${delayDays !== 1 ? 's' : ''}` : ''}
-            {' '}before being removed.
-          </p>
-        </div>
+        <EmptyState
+          title="Trash is empty"
+          description={`Deleted notes wait here${delayDays != null ? ` for ${plural(delayDays, 'day')}` : ''} before being removed, and can be restored until then.`}
+        />
       ) : (
-        <section className="tv-list">
+        <section className="tv-list list-row-column">
           <p className="tv-hint">Marked for deletion; permanently removed after the delay. Restore to cancel.</p>
           <ul className="tv-rows">
             {pending.map((p) => (
               <li key={p.id} className="list-row tv-row">
-                <button type="button" className="list-row__body tv-name" onClick={() => openEditor(p.id)}>
-                  <span className="list-row__title">{p.title || '(untitled)'}</span>
-                  <span className="list-row__meta">{purgeLabel(p.purge_at)}</span>
+                <button type="button" className="list-row__body" onClick={() => openEditor(p.id)}>
+                  <span className="list-row__heading">
+                    <span className="list-row__title">{p.title || '(untitled)'}</span>
+                  </span>
+                  <TrashRowMetaLine pendingDeletion={p} />
                 </button>
                 <button type="button" className="btn btn--sm tv-undo" disabled={busy} onClick={() => act(async () => {
                   const restored = await api.restoreNote(p.id);
