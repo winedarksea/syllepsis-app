@@ -137,12 +137,9 @@ export function useGraphCamera(svgRef: RefObject<SVGSVGElement | null>, options:
     ));
   };
 
-  const viewBox = `${camera.x} ${camera.y} ${width / camera.zoomX} ${height / camera.zoomY}`;
-
   return {
     camera,
     setCamera,
-    viewBox,
     suppressClick,
     zoomBy,
     handlers: { onWheel, onPointerDown, onPointerMove, onPointerUp: onPointerEnd, onPointerCancel: onPointerEnd },

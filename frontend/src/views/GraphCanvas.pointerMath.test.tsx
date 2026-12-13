@@ -8,6 +8,7 @@ import {
   applyMatrix, installMeetFitSvgLayout, meetFitScreenMatrix, parseViewBox, PHONE_GRAPH_CANVAS_RECT,
 } from './graph/svgMeetFitTestStubs';
 import type { GraphAnalysisResult, GraphTimelineNodeDate } from '../types';
+import { GRAPH_HEIGHT, GRAPH_WIDTH } from './graphGeometry';
 
 const PAN_DISTANCE_PX = 100;
 const PIXEL_TOLERANCE_DIGITS = 6;
@@ -134,5 +135,17 @@ describe.each([
     const after = nodeClientPoint(container);
     expect(after.x).toBeCloseTo(anchor.x, PIXEL_TOLERANCE_DIGITS);
     expect(after.y).toBeCloseTo(anchor.y, PIXEL_TOLERANCE_DIGITS);
+  });
+});
+
+describe('timeline camera keeps its SVG viewBox fixed', () => {
+  it('projects pans in the canvas, so the viewBox stays at the full graph size', () => {
+    const { svg } = renderTimeline();
+    const fixedViewBox = `0 0 ${GRAPH_WIDTH} ${GRAPH_HEIGHT}`;
+    expect(svg.getAttribute('viewBox')).toBe(fixedViewBox);
+
+    pan(svg, { x: 150, y: 200 }, { x: 250, y: 300 });
+
+    expect(svg.getAttribute('viewBox')).toBe(fixedViewBox);
   });
 });
