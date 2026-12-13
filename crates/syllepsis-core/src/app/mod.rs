@@ -8,6 +8,7 @@ pub mod dto;
 pub mod duplicate_review;
 pub mod git;
 pub mod image_assets;
+pub mod import_batches;
 pub mod lifecycle;
 pub mod llm;
 pub mod merge_redirects;

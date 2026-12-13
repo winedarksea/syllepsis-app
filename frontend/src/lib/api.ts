@@ -28,6 +28,7 @@ import type {
   PluginDescriptor, CommentaryKind, CommentarySummary, ApplyCommentaryOptions,
   SearchApiStatus,
   NoteStatus, TableData, NoteBacklink, TaskEntry, TaskListScope, CompletionLog,
+  ImportBatchSummary,
 } from '../types';
 import { toConfigUpdateError } from './configUpdateErrors';
 import { toTableDataSaveError } from './tableDataSaveErrors';
@@ -147,6 +148,8 @@ export const api = {
   /** Finished tasks: Done by completion day (newest first), undated Done, and Cancelled. */
   completionLog: (todayDate: string = localDateString()) =>
     invoke<CompletionLog>('completion_log', { todayDate }),
+  /** Every import batch with its review progress (derived from note state), newest first. */
+  importBatches: () => invoke<ImportBatchSummary[]>('import_batches'),
   forkNote: (id: string) => invoke<NoteDto>('fork_note', { id }),
   exportHtml: (path: string) => invoke<void>('export_html', { path }),
   exportMarkdownToFile: (path: string) => invoke<void>('export_markdown_to_file', { path }),

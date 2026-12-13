@@ -259,6 +259,7 @@ pub fn run() {
             book_order,
             task_list,
             completion_log,
+            commands::import_review::import_batches,
             note_load_issues,
             create_note,
             update_note,
