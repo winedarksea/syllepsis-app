@@ -78,6 +78,22 @@ pub fn set_note_archived(
     })
 }
 
+/// Toggle "Keep as reference": out of the Notebox's To place scope and badge, still searchable.
+#[tauri::command]
+pub fn set_note_reference_only(
+    state: State<AppState>,
+    id: String,
+    reference_only: bool,
+) -> Result<NoteDto, String> {
+    with_book!(state, book, {
+        let updated =
+            app::set_note_reference_only(book, &id, reference_only).map_err(|e| e.to_string())?;
+        // Derived views (placement suggestions, list caches) carry the note's lifecycle.
+        state.invalidate_derived_caches(CacheScope::for_note_ids([updated.id.as_str()]));
+        Ok(updated)
+    })
+}
+
 /// Set a note's lock mode (`none`, `unlock_delay`, or `fact_check_gate`). `none` on a locked note
 /// records a removal request that applies after `privacy.confirmation_delay_hours` (or at once
 /// when that is 0, or when the existing request is already due).

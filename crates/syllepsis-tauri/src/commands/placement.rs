@@ -232,6 +232,41 @@ pub fn add_note_category(
     })
 }
 
+/// Tag each of `ids` with `category` (the Notebox's multi-select "Add category"). Every note gets
+/// its own outcome in the report, so a partial failure is never silent; an unusable category is
+/// an `Err` with nothing written. Each written note is announced like a single `add_note_category`.
+#[tauri::command]
+pub fn bulk_add_note_category(
+    app_handle: AppHandle,
+    state: State<AppState>,
+    ids: Vec<String>,
+    category: String,
+) -> Result<app::BulkCategoryReport, String> {
+    with_book!(state, book, {
+        let mut report =
+            app::bulk_add_note_category(book, &ids, &category).map_err(|e| e.to_string())?;
+        let written_note_ids: Vec<String> = report.written_note_ids().map(str::to_string).collect();
+        if written_note_ids.is_empty() {
+            return Ok(report);
+        }
+        state.invalidate_derived_caches(CacheScope::for_note_ids(
+            written_note_ids.iter().map(String::as_str),
+        ));
+        for note_id in written_note_ids {
+            crate::commands::llm::emit_note_updated(&app_handle, note_id);
+        }
+        // The categories are saved; a failed exclusion refresh must not hide that report.
+        if let Err(error) = crate::commands::publish::refresh_git_exclusion_after_flag_change(book)
+        {
+            report.warnings.push(format!(
+                "The categories were added, but the publish exclusion list could not be \
+                 refreshed: {error}"
+            ));
+        }
+        Ok(report)
+    })
+}
+
 #[cfg(test)]
 #[path = "placement_tests.rs"]
 mod tests;

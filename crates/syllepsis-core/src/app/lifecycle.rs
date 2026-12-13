@@ -179,6 +179,14 @@ pub fn set_note_archived(book: &Book, id: &str, archived: bool) -> CoreResult<No
     edit_note(book, id, |note| note.metadata.lifecycle.archived = archived)
 }
 
+/// Toggle "Keep as reference" ([`crate::model::Lifecycle::reference_only`]): the note leaves the
+/// Notebox's To place scope and badge but stays searchable and in every other list.
+pub fn set_note_reference_only(book: &Book, id: &str, reference_only: bool) -> CoreResult<NoteDto> {
+    edit_note(book, id, |note| {
+        note.metadata.lifecycle.reference_only = reference_only
+    })
+}
+
 /// "Mark for deletion": start the deletion-delay window rather than removing the note now
 /// (privacy-security.md "Deletion Delay"). The note stays on disk but drops out of default views
 /// until [`purge_expired`] removes it once the configured delay elapses; [`restore_note`] cancels.

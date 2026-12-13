@@ -83,6 +83,10 @@ pub fn update_note_deferring_category_cleanup(
     // loaded before the note was trashed elsewhere must not silently pull it back out of Trash.
     note.metadata.lifecycle.marked_for_deletion_at =
         stored.metadata.lifecycle.marked_for_deletion_at;
+    // "Keep as reference" has no control in the editor: it changes only through
+    // `app::lifecycle::set_note_reference_only`, so an editor DTO loaded before the Notebox set it
+    // cannot silently put the note back into To place.
+    note.metadata.lifecycle.reference_only = stored.metadata.lifecycle.reference_only;
     // Provenance is written by the importer, not the editor, so an editor DTO that predates the
     // field (or was crafted) cannot erase or forge where a note came from.
     note.metadata.origin = stored.metadata.origin.clone();
