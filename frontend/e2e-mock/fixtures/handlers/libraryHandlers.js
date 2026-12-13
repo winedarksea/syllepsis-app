@@ -35,7 +35,6 @@ export function libraryHandlers(state) {
     cloud_llm_provider_descriptors: [],
     builtin_model_manifests: [],
     llm_route_statuses: [],
-    search_api_status: null,
     local_ai_status: null,
     list_style_cards: [],
     list_worlds: [],

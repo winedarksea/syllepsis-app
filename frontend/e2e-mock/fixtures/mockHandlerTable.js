@@ -6,11 +6,12 @@ import { libraryHandlers } from './handlers/libraryHandlers.js';
 import { noteHandlers } from './handlers/noteHandlers.js';
 import { noteStructureHandlers } from './handlers/noteStructureHandlers.js';
 import { placementHandlers } from './handlers/placementHandlers.js';
+import { searchApiHandlers } from './handlers/searchApiHandlers.js';
 import { searchHandlers } from './handlers/searchHandlers.js';
 import { taskHandlers } from './handlers/taskHandlers.js';
 
 const HANDLER_GROUPS = [
-  libraryHandlers, noteHandlers, noteStructureHandlers, searchHandlers, placementHandlers, graphHandlers, insightHandlers, taskHandlers,
+  libraryHandlers, noteHandlers, noteStructureHandlers, searchHandlers, searchApiHandlers, placementHandlers, graphHandlers, insightHandlers, taskHandlers,
 ];
 
 export function createMockHandlerTable(state) {

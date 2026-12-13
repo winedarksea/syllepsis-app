@@ -27,6 +27,8 @@ import type {
   ImportLlmChunkRequest, ImportLlmJobResult,
   PluginDescriptor, CommentaryKind, CommentarySummary, ApplyCommentaryOptions,
   SearchApiStatus,
+  SearchApiOverview,
+  ApiSearchHit,
   NoteStatus, TableData, NoteBacklink, TaskEntry, TaskListScope, CompletionLog,
 } from '../types';
 import { toConfigUpdateError } from './configUpdateErrors';
@@ -401,4 +403,7 @@ export const api = {
   setSearchApiEnabled: (enabled: boolean) =>
     invoke<SearchApiStatus>('set_search_api_enabled', { enabled }),
   regenerateSearchApiToken: () => invoke<SearchApiStatus>('regenerate_search_api_token'),
+  searchApiOverview: () => invoke<SearchApiOverview>('search_api_overview'),
+  searchApiSampleSearch: (query: string, maxHits: number) =>
+    invoke<ApiSearchHit[]>('search_api_sample_search', { query, maxHits }),
 };
