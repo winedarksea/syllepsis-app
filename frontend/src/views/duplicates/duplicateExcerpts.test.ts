@@ -61,4 +61,33 @@ describe('sideExcerpts', () => {
   it('has nothing to show for an empty body', () => {
     expect(sideExcerpts('  \n', []).excerpts).toEqual([]);
   });
+
+  describe('with no whitespace to snap to (CJK and emoji)', () => {
+    // Each emoji is two UTF-16 code units. The single CJK character before the match shifts the
+    // parity, so the raw context cut (120 units before the match) lands on an emoji's low surrogate.
+    const EMOJI_RUN_LENGTH = 100;
+    const emojiRun = '😀'.repeat(EMOJI_RUN_LENGTH);
+    const body = `${emojiRun}漢MATCH漢${emojiRun}`;
+    const LONE_SURROGATE_PATTERN = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+
+    it('keeps excerpt cuts on code point boundaries on both sides of the match', () => {
+      const { excerpts, showsMatches } = sideExcerpts(body, [passageOf(body, 'MATCH')]);
+      expect(showsMatches).toBe(true);
+      const [excerpt] = excerpts;
+      expect(excerpt.startsMidBody && excerpt.endsMidBody).toBe(true);
+      const text = excerptText(excerpt.segments);
+      expect(LONE_SURROGATE_PATTERN.test(text)).toBe(false);
+      expect(text).toContain('MATCH');
+      expect(body).toContain(text);
+    });
+
+    it('keeps the opening cut on a code point boundary when nothing matched', () => {
+      const openingBody = `漢${'😀'.repeat(EMOJI_RUN_LENGTH)}`;
+      const { excerpts, showsMatches } = sideExcerpts(openingBody, []);
+      expect(showsMatches).toBe(false);
+      const text = excerptText(excerpts[0].segments);
+      expect(LONE_SURROGATE_PATTERN.test(text)).toBe(false);
+      expect(openingBody.startsWith(text)).toBe(true);
+    });
+  });
 });

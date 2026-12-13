@@ -29,24 +29,35 @@ export interface SideExcerpts {
 }
 
 const WHITESPACE_PATTERN = /\s/;
+const HIGH_SURROGATE_PATTERN = /[\uD800-\uDBFF]/;
+const LOW_SURROGATE_PATTERN = /[\uDC00-\uDFFF]/;
+
+/** True when a cut at `index` would fall between the two UTF-16 halves of one code point (emoji,
+ * CJK extension characters). Such a cut leaves a lone surrogate that renders as a replacement glyph. */
+function splitsSurrogatePair(body: string, index: number): boolean {
+  if (index <= 0 || index >= body.length) return false;
+  return HIGH_SURROGATE_PATTERN.test(body[index - 1]) && LOW_SURROGATE_PATTERN.test(body[index]);
+}
 
 /** Moves a cut forward to just after the next whitespace, so it does not split a word, but never
- * past `limit` (the passage itself). */
+ * past `limit` (the passage itself). With no whitespace, a cut inside a surrogate pair steps
+ * forward one code unit: the window drops the whole character rather than keeping half of it. */
 function snapStartToWordBoundary(body: string, start: number, limit: number): number {
   if (start === 0) return 0;
   for (let index = start; index < limit; index += 1) {
     if (WHITESPACE_PATTERN.test(body[index])) return index + 1;
   }
-  return start;
+  return splitsSurrogatePair(body, start) ? start + 1 : start;
 }
 
-/** Moves a cut back to the last whitespace, never before `limit` (the passage's end). */
+/** Moves a cut back to the last whitespace, never before `limit` (the passage's end). With no
+ * whitespace, a cut inside a surrogate pair steps back one code unit, so the pair is dropped whole. */
 function snapEndToWordBoundary(body: string, end: number, limit: number): number {
   if (end === body.length) return end;
   for (let index = end; index > limit; index -= 1) {
     if (WHITESPACE_PATTERN.test(body[index - 1])) return index - 1;
   }
-  return end;
+  return splitsSurrogatePair(body, end) ? end - 1 : end;
 }
 
 /** Context windows around each span, merged where they touch. */

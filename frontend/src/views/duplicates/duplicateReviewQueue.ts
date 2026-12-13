@@ -51,9 +51,13 @@ export function clearSkippedPairsForTests(): void {
  * the rest keep the backend's order (best first). */
 export function orderSkippedPairsLast(queue: DuplicateReviewPair[]): DuplicateReviewPair[] {
   const skippedRank = new Map(skippedPairKeysThisSession.map((key, rank) => [key, rank]));
-  const unskipped = queue.filter((pair) => !skippedRank.has(pairKey(pair)));
-  const skipped = queue
-    .filter((pair) => skippedRank.has(pairKey(pair)))
-    .sort((left, right) => (skippedRank.get(pairKey(left)) ?? 0) - (skippedRank.get(pairKey(right)) ?? 0));
-  return [...unskipped, ...skipped];
+  const unskipped: DuplicateReviewPair[] = [];
+  const skippedWithRank: { pair: DuplicateReviewPair; rank: number }[] = [];
+  for (const pair of queue) {
+    const rank = skippedRank.get(pairKey(pair));
+    if (rank === undefined) unskipped.push(pair);
+    else skippedWithRank.push({ pair, rank });
+  }
+  skippedWithRank.sort((left, right) => left.rank - right.rank);
+  return [...unskipped, ...skippedWithRank.map((entry) => entry.pair)];
 }
