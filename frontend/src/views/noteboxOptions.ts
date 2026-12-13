@@ -1,14 +1,22 @@
 import type { ClassificationKind } from '../types';
 
-/** 'unsorted' keeps the data name (`sorted` field); the UI calls it "Not in book". */
-export type NoteboxScope = 'unsorted' | 'all' | 'uncategorized';
+/** Recent: every active note, wherever it stands. To place: notes waiting for a place in the book
+ * (not placed, not kept as reference; the sidebar badge counts these). Uncategorized: no category. */
+export type NoteboxScope = 'recent' | 'to_place' | 'uncategorized';
 export type NoteboxClassification = ClassificationKind | 'all';
 
 export const NOTEBOX_SCOPES: Record<NoteboxScope, string> = {
-  unsorted: 'Not in book',
-  all: 'All notes',
+  recent: 'Recent',
+  to_place: 'To place',
   uncategorized: 'Uncategorized',
 };
+
+/** Where a book with no remembered scope starts. */
+export const DEFAULT_NOTEBOX_SCOPE: NoteboxScope = 'recent';
+
+export function isNoteboxScope(value: unknown): value is NoteboxScope {
+  return typeof value === 'string' && Object.hasOwn(NOTEBOX_SCOPES, value);
+}
 
 export const NOTEBOX_CLASSIFICATIONS: Record<NoteboxClassification, string> = {
   all: 'All classifications',

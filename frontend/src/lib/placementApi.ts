@@ -3,6 +3,7 @@
 import { invoke } from './ipcTiming';
 import type { NoteDto } from '../types';
 import type {
+  BulkCategoryReport,
   NoteRemoval,
   NoteRemovalPreview,
   PlaceNoteResult,
@@ -20,6 +21,10 @@ export const placementApi = {
   /** Tags the stored note; nothing else about it changes. */
   addNoteCategory: (id: string, category: string) =>
     invoke<NoteDto>('add_note_category', { id, category }),
+  /** Tags each note; the report has one outcome per id. Rejects (nothing written) only when the
+   * category itself is unusable. */
+  bulkAddNoteCategory: (ids: string[], category: string) =>
+    invoke<BulkCategoryReport>('bulk_add_note_category', { ids, category }),
   /** The one write path of "Place in book". Writes the note from disk: save editor text first.
    * `addCategory` tags the note first; a refused category or target writes nothing. */
   placeNote: (id: string, target: PlacementTarget, addCategory: string | null) =>

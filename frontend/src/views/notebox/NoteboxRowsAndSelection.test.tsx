@@ -1,0 +1,206 @@
+// Notebox rows and multi-select: a task row shows its status as a sibling control and its due
+// date; the row menu keeps a note as reference (with Undo); bulk actions report every note, keep
+// the failed ones selected, and place notes under a heading in list order.
+
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { api } from '../../lib/api';
+import { requestConfirmation } from '../../lib/confirmDialogStore';
+import { dropHeldListView } from '../../lib/heldListViewStore';
+import { placementApi } from '../../lib/placementApi';
+import { useStore } from '../../lib/store';
+import { useToastStore } from '../../lib/toastStore';
+import type { BookConfig, BookInfo, CategoryListing, NoteDto } from '../../types';
+import { memoryLocalStorage, noteboxNoteFixture } from '../noteboxTestFixtures';
+import { UnsortedQueue } from '../UnsortedQueue';
+
+vi.mock('@tauri-apps/api/app', () => ({ onBackButtonPress: vi.fn() }));
+vi.mock('../../lib/api', () => ({
+  LIST_BODY_PREVIEW_MAX_CHARS: 240,
+  api: {
+    listNotePreviews: vi.fn(),
+    sidebarSummary: vi.fn(async () => ({ categories: [], unsorted_note_count: 0, category_note_counts: {} })),
+    getBookConfig: vi.fn(),
+    setNoteWorkflowStatus: vi.fn(),
+    setNoteReferenceOnly: vi.fn(),
+    requestDeletion: vi.fn(),
+    restoreNote: vi.fn(),
+  },
+}));
+vi.mock('../../lib/placementApi', () => ({
+  placementApi: { placementSuggestions: vi.fn(), bulkAddNoteCategory: vi.fn(), placeNote: vi.fn() },
+}));
+vi.mock('../../lib/confirmDialogStore', () => ({ requestConfirmation: vi.fn() }));
+
+const GARDEN: CategoryListing = { name: 'garden', long_name: 'Garden', heading_level: 2, hidden_in_lists: false };
+
+function taskNote(): NoteDto {
+  const task = noteboxNoteFixture({ id: 'task', title: 'Order compost', classification: 'todo' });
+  task.metadata.status = 'open';
+  task.metadata.dates.due = { date: '2026-12-18' };
+  return task;
+}
+
+let activeNotes: NoteDto[] = [];
+
+beforeEach(() => {
+  dropHeldListView();
+  vi.stubGlobal('localStorage', memoryLocalStorage());
+  vi.mocked(api.listNotePreviews).mockReset();
+  vi.mocked(api.listNotePreviews).mockImplementation(async (visibility) => (visibility === 'active' ? activeNotes : []));
+  vi.mocked(api.getBookConfig).mockResolvedValue({ placement: { suggestion_batch_note_limit: 100 } } as BookConfig);
+  vi.mocked(placementApi.placementSuggestions).mockResolvedValue([]);
+  useStore.setState({ view: 'unsorted', book: { path: '/books/open' } as BookInfo, editingNoteId: null, categories: [GARDEN] });
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  vi.clearAllMocks();
+  useToastStore.getState().dismissAllToasts();
+});
+
+const row = (title: string) => screen.getByText(title, { selector: '.list-row__title' }).closest('li')!;
+
+describe('Notebox task rows', () => {
+  it('shows status and due date, and changes the status from a sibling control', async () => {
+    const task = taskNote();
+    activeNotes = [task];
+    vi.mocked(api.setNoteWorkflowStatus).mockResolvedValue({ ...task, metadata: { ...task.metadata, status: 'done' } });
+    render(<UnsortedQueue />);
+
+    await screen.findByText('Order compost');
+    const taskRow = row('Order compost');
+    expect(within(taskRow).getByText(/^Due /)).toBeTruthy();
+    // The status control replaces the "Todo" kind label and sits beside, not inside, the open button.
+    expect(within(taskRow).queryByText('Todo')).toBeNull();
+    const statusTrigger = within(taskRow).getByRole('button', { name: 'Status of Order compost: Open' });
+    expect(statusTrigger.closest('.list-row__body')).toBeNull();
+
+    fireEvent.click(statusTrigger);
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'Done' }));
+    await waitFor(() => expect(within(row('Order compost')).getByRole('button', { name: 'Status of Order compost: Done' })).toBeTruthy());
+    expect(api.setNoteWorkflowStatus).toHaveBeenCalledWith('task', 'done', expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/));
+    // Finished work no longer shows its due date.
+    expect(within(row('Order compost')).queryByText(/^Due /)).toBeNull();
+  });
+
+  it('a plain note in Recent has no footer line, only the row menu', async () => {
+    activeNotes = [noteboxNoteFixture({ id: 'plain', title: 'Plain thought', sorted: true })];
+    render(<UnsortedQueue />);
+    await screen.findByText('Plain thought');
+    expect(row('Plain thought').querySelector('.notebox-row__footer')).toBeNull();
+    expect(within(row('Plain thought')).getByRole('button', { name: 'More actions for Plain thought' })).toBeTruthy();
+  });
+});
+
+describe('Notebox Keep as reference', () => {
+  it('moves a note out of To place with Undo, and the row then reads Reference', async () => {
+    const capture = noteboxNoteFixture({ id: 'capture', title: 'Datasheet' });
+    const kept = { ...capture, metadata: { ...capture.metadata, lifecycle: { reference_only: true } } };
+    activeNotes = [capture];
+    vi.mocked(api.setNoteReferenceOnly).mockImplementation(async (_id, referenceOnly) => (referenceOnly ? kept : capture));
+    render(<UnsortedQueue />);
+    await screen.findByText('Datasheet');
+
+    fireEvent.click(within(row('Datasheet')).getByRole('button', { name: 'More actions for Datasheet' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Keep as reference' }));
+    await waitFor(() => expect(within(row('Datasheet')).getByText('Reference')).toBeTruthy());
+    expect(api.setNoteReferenceOnly).toHaveBeenCalledWith('capture', true);
+    // The badge is read again from the backend after the write.
+    expect(api.sidebarSummary).toHaveBeenCalled();
+
+    const toast = useToastStore.getState().queuedToasts.at(-1)!;
+    expect(toast.message).toBe('Kept "Datasheet" as reference');
+    await act(async () => { toast.action!.onAction(); });
+    await waitFor(() => expect(api.setNoteReferenceOnly).toHaveBeenCalledWith('capture', false));
+  });
+});
+
+describe('Notebox multi-select', () => {
+  async function selectBoth(titles: [string, string]) {
+    render(<UnsortedQueue />);
+    await screen.findByText(titles[0]);
+    fireEvent.click(screen.getByRole('button', { name: 'Select' }));
+    titles.forEach((title) => fireEvent.click(within(row(title)).getByRole('button', { name: title })));
+    expect(screen.getByText('2 selected')).toBeTruthy();
+  }
+
+  it('Add category reports the note that failed and keeps only it selected', async () => {
+    const first = noteboxNoteFixture({ id: 'first', title: 'First capture' });
+    const second = noteboxNoteFixture({ id: 'second', title: 'Second capture' });
+    activeNotes = [first, second];
+    vi.mocked(placementApi.bulkAddNoteCategory).mockResolvedValue({
+      category: 'garden',
+      warnings: [],
+      notes: [
+        { note_id: 'first', outcome: { kind: 'added' }, note: { ...first, categories: ['garden'] } },
+        { note_id: 'second', outcome: { kind: 'failed', reason: 'note file is unreadable' } },
+      ],
+    });
+    await selectBoth(['First capture', 'Second capture']);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add category…' }));
+    const picker = screen.getByRole('dialog', { name: 'Add category · 2 notes' });
+    fireEvent.change(within(picker).getByLabelText('Category'), { target: { value: 'garden' } });
+    fireEvent.click(within(picker).getByRole('button', { name: 'Add category' }));
+
+    const report = await screen.findByRole('dialog', { name: 'Add category #garden: 1 of 2 done' });
+    expect(within(report).getByText('Second capture')).toBeTruthy();
+    expect(within(report).getByText('Failed: note file is unreadable')).toBeTruthy();
+    expect(placementApi.bulkAddNoteCategory).toHaveBeenCalledWith(['first', 'second'], 'garden');
+    expect(within(row('First capture')).getByText('#garden')).toBeTruthy();
+    fireEvent.click(within(report).getByRole('button', { name: 'OK' }));
+    expect(screen.getByText('1 selected')).toBeTruthy();
+    expect(within(row('Second capture')).getByRole('button', { name: 'Second capture' }).getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('refuses a category name with spaces before calling the backend', async () => {
+    activeNotes = [noteboxNoteFixture({ id: 'a', title: 'Alpha' }), noteboxNoteFixture({ id: 'b', title: 'Beta' })];
+    await selectBoth(['Alpha', 'Beta']);
+    fireEvent.click(screen.getByRole('button', { name: 'Add category…' }));
+    const picker = screen.getByRole('dialog');
+    fireEvent.change(within(picker).getByLabelText('Category'), { target: { value: 'two words' } });
+    fireEvent.click(within(picker).getByRole('button', { name: 'Add category' }));
+    expect(within(picker).getByRole('alert').textContent).toBe('Category names have no spaces');
+    expect(placementApi.bulkAddNoteCategory).not.toHaveBeenCalled();
+  });
+
+  it('Place under heading places in list order, chaining each note after the one before', async () => {
+    const first = noteboxNoteFixture({ id: 'first', title: 'First capture' });
+    const second = noteboxNoteFixture({ id: 'second', title: 'Second capture' });
+    activeNotes = [first, second];
+    vi.mocked(placementApi.placeNote).mockImplementation(async (id) => ({
+      note: { ...activeNotes.find((note) => note.id === id)!, sorted: true }, repositioned_note_ids: [], warnings: [],
+    }));
+    await selectBoth(['First capture', 'Second capture']);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Place under heading…' }));
+    const picker = screen.getByRole('dialog', { name: 'Place under heading · 2 notes' });
+    fireEvent.click(within(picker).getByRole('button', { name: 'Place in book' }));
+
+    await waitFor(() => expect(placementApi.placeNote).toHaveBeenCalledTimes(2));
+    const orderedIds = activeNotes.map((note) => note.id);
+    const [firstCall, secondCall] = vi.mocked(placementApi.placeNote).mock.calls;
+    expect(firstCall).toEqual([orderedIds[0], { kind: 'under_category', category: 'garden' }, null]);
+    expect(secondCall).toEqual([orderedIds[1], { kind: 'after_note', after_id: orderedIds[0], join: 'new_paragraph' }, null]);
+    await waitFor(() => expect(screen.queryByRole('toolbar')).toBeNull());
+    expect(useToastStore.getState().queuedToasts.at(-1)?.message).toBe('Placed 2 notes under Garden');
+  });
+
+  it('Trash asks first, removes the trashed rows and offers Undo', async () => {
+    activeNotes = [noteboxNoteFixture({ id: 'a', title: 'Alpha' }), noteboxNoteFixture({ id: 'b', title: 'Beta' })];
+    vi.mocked(requestConfirmation).mockResolvedValue(true);
+    vi.mocked(api.requestDeletion).mockImplementation(async (id) => activeNotes.find((note) => note.id === id)!);
+    await selectBoth(['Alpha', 'Beta']);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Trash' }));
+    await waitFor(() => expect(screen.queryByText('Alpha', { selector: '.list-row__title' })).toBeNull());
+    expect(requestConfirmation).toHaveBeenCalledWith(expect.objectContaining({ destructive: true }));
+    expect(api.requestDeletion).toHaveBeenCalledTimes(2);
+    const toast = useToastStore.getState().queuedToasts.at(-1)!;
+    expect(toast.message).toBe('Moved 2 notes to Trash');
+    await act(async () => { toast.action!.onAction(); });
+    await waitFor(() => expect(api.restoreNote).toHaveBeenCalledTimes(2));
+  });
+});

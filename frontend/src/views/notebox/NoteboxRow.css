@@ -1,0 +1,82 @@
+/* Notebox row layout on top of styles/list-row.css: the open button and its "More actions" menu
+   side by side, then an untinted footer for a task's status, the suggested destination and (in
+   To place) "Place in book…". Quiet by design: only the title and selection draw the eye. */
+
+.notebox-row__main {
+  display: flex;
+  align-items: flex-start;
+  min-inline-size: 0;
+}
+
+.notebox-row__main > .list-row__body {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+}
+
+/* The menu sits on the title line, inside the gutter the body already leaves. */
+.notebox-row__menu {
+  flex: none;
+  padding-block-start: var(--sp-2);
+  padding-inline-end: var(--sp-2);
+}
+
+.notebox-row__menu-trigger {
+  color: var(--color-text-secondary);
+}
+
+/* Pulled up into the body's bottom padding so a footer adds one short line, not a band. */
+.notebox-row__footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1) var(--sp-2);
+  margin-block-start: calc(-1 * var(--sp-2));
+  padding-block-end: var(--sp-2);
+  padding-inline: var(--list-gutter);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  overflow-wrap: anywhere;
+}
+
+.notebox-row__footer strong {
+  color: var(--color-heading);
+  font-weight: 600;
+}
+
+/* The suggestion takes the free space, so "Place in book…" lines up at the row's end. */
+.notebox-row__suggestion {
+  flex: 1 1 var(--list-row-title-min-inline-size);
+  min-inline-size: 0;
+}
+
+.notebox-row__place {
+  margin-inline-start: auto;
+}
+
+/* Status text on the trigger; the trigger itself is a ghost button so it reads as text. */
+.notebox-row__status-trigger {
+  gap: var(--sp-1);
+  padding-inline: var(--sp-1);
+  color: var(--color-text);
+  font-weight: 600;
+}
+
+.notebox-row__status-trigger [data-status='done'],
+.notebox-row__status-trigger [data-status='cancelled'] {
+  color: var(--color-text-secondary);
+  font-weight: 400;
+}
+
+.notebox-row__check {
+  flex: none;
+  align-self: center;
+  color: var(--color-text-secondary);
+}
+
+.notebox-row--selected {
+  background: var(--color-accent-subtle);
+}
+
+.notebox-row--selected .notebox-row__check {
+  color: var(--color-accent);
+}

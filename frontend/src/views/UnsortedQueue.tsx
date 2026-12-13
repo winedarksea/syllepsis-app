@@ -1,9 +1,10 @@
-// Notebox: review surface for notes, by default the ones not in the book yet. The list itself
-// (fetch, scope, filters, sort, held state) lives in useNoteboxList; this file lays it out and
-// handles the two writes a row can start (placing via the dialog, adding a suggested category).
-// The sidebar badge always reflects the not-in-book count regardless of the scope.
+// Notebox: the review surface for notes. Scopes are Recent (every active note), To place (waiting
+// for a place in the book; the sidebar badge counts these) and Uncategorized, remembered per book.
+// The list itself (fetch, scope, filters, sort, held state) lives in useNoteboxList; this file
+// lays it out and wires the rows' writes: placing (with "Place and next"), a task's status, the
+// suggested category, and the row menu / multi-select actions (useNoteboxBulkActions).
 
-import { useCallback } from 'react';
+import { useCallback, useMemo } from 'react';
 import { DescribedErrorMessage } from '../components/DescribedErrorMessage';
 import { EmptyState } from '../components/EmptyState';
 import { noteStructureMayHaveChanged } from '../lib/bookOrderStore';
@@ -13,6 +14,13 @@ import { useStore } from '../lib/store';
 import { noteListTitle } from '../lib/utils';
 import type { NoteDto } from '../types';
 import { createNoteFromNotebox } from './createNoteFromNotebox';
+import { NoteboxBulkReportDialog } from './notebox/NoteboxBulkReportDialog';
+import { NoteboxCategoryPickerDialog } from './notebox/NoteboxCategoryPickerDialog';
+import type { NoteboxRowActions } from './notebox/noteboxRowActions';
+import { NoteboxSelectionBar } from './notebox/NoteboxSelectionBar';
+import { useNoteboxBulkActions } from './notebox/useNoteboxBulkActions';
+import { useNoteboxPlacementFlow } from './notebox/useNoteboxPlacementFlow';
+import { useNoteboxSelection } from './notebox/useNoteboxSelection';
 import { NoteboxHeader } from './NoteboxHeader';
 import { NoteboxRow } from './NoteboxRow';
 import { useNoteboxBadges } from './useNoteboxBadges';
@@ -34,8 +42,8 @@ function NoteboxEmptyState({ reason, onResetFilters }: { reason: NoteboxEmptyRea
           }}
         />
       );
-    case 'all-in-book':
-      return <EmptyState title="All caught up — every note has a place in the book" />;
+    case 'nothing-to-place':
+      return <EmptyState title="All caught up — nothing is waiting for a place in the book" />;
     case 'no-uncategorized-notes':
       return <EmptyState title="Every note has a category" />;
     case 'filters-exclude-all':
@@ -50,12 +58,15 @@ function NoteboxEmptyState({ reason, onResetFilters }: { reason: NoteboxEmptyRea
 
 export function UnsortedQueue() {
   const openEditor = useStore((state) => state.openEditor);
+  const categories = useStore((state) => state.categories);
   const list = useNoteboxList();
   const { replaceNote, shownNotes, orderedNotes, scope } = list;
   const { suggestionsByNoteId, forgetSuggestion } = usePlacementSuggestions(shownNotes);
   const { badgesByNoteId, badgeConfig } = useNoteboxBadges(shownNotes);
+  const selection = useNoteboxSelection(orderedNotes);
+  const bulk = useNoteboxBulkActions(list, selection);
 
-  // The Notebox's writes change what the sidebar shows (not-in-book count, category counts), and
+  // The Notebox's writes change what the sidebar shows (To place count, category counts), and
   // the workspace relies on them refreshing it (sidebarRefresh.ts skips the refresh on leaving).
   const handlePlaced = useCallback((placed: NoteDto) => {
     replaceNote(placed);
@@ -64,12 +75,13 @@ export function UnsortedQueue() {
     // A placed note joins the book order.
     noteStructureMayHaveChanged();
   }, [replaceNote, forgetSuggestion]);
+  const placeNote = useNoteboxPlacementFlow({ orderedNotes, suggestionsByNoteId, onPlaced: handlePlaced });
 
-  // The suggested category is used up. The row stays on screen even where the scope no longer
-  // includes it (Uncategorized), so its "Place in book…" is still there (useNoteboxList).
-  const handleCategoryAdded = useCallback((tagged: NoteDto) => {
-    replaceNote(tagged, { keepRowVisible: true });
-    forgetSuggestion(tagged.id);
+  // A status change or an accepted suggested category: the row stays on screen even where the
+  // scope no longer includes it (Uncategorized), so the writer sees what changed.
+  const adoptRowWrite = useCallback((updated: NoteDto) => {
+    replaceNote(updated, { keepRowVisible: true });
+    forgetSuggestion(updated.id);
     refreshSidebarSummary();
   }, [replaceNote, forgetSuggestion]);
 
@@ -79,11 +91,25 @@ export function UnsortedQueue() {
       origin: 'notebox',
       entries: orderedNotes.map((note) => ({ noteId: note.id, title: noteListTitle(note) })),
       openedNoteId: noteId,
-      placedNotesLeaveList: scope === 'unsorted',
+      placedNotesLeaveList: scope === 'to_place',
     });
     openEditor(noteId);
   }, [openEditor, orderedNotes, scope]);
 
+  const { addCategory, setReferenceOnly, trashNotes } = bulk;
+  const { startSelecting, toggleSelected } = selection;
+  const rowActions = useMemo<NoteboxRowActions>(() => ({
+    openNote: openNoteFromList,
+    placeNote: (note) => { void placeNote(note); },
+    addCategory,
+    setReferenceOnly: (note, referenceOnly) => { void setReferenceOnly(note, referenceOnly); },
+    trashNotes: (notes) => { void trashNotes(notes); },
+    startSelecting,
+    toggleSelected,
+    adoptRowWrite,
+  }), [openNoteFromList, placeNote, addCategory, setReferenceOnly, trashNotes, startSelecting, toggleSelected, adoptRowWrite]);
+
+  const listReady = !list.loading && list.error === null && list.emptyReason === null;
   return (
     <div className="uq-root">
       <NoteboxHeader
@@ -94,7 +120,18 @@ export function UnsortedQueue() {
         onSortOrderChange={list.setSortOrder}
         filters={list.filters}
         onFiltersChange={list.setFilters}
+        onStartSelecting={listReady && !selection.selecting ? () => startSelecting() : undefined}
       />
+      {selection.selecting && (
+        <NoteboxSelectionBar
+          selectedCount={selection.selectedNotes.length}
+          allListedSelected={selection.allListedSelected}
+          running={bulk.running}
+          onSelectAll={selection.selectAllListed}
+          onAction={bulk.runSelectionAction}
+          onDone={selection.stopSelecting}
+        />
+      )}
 
       {list.loading ? (
         <div className="uq-state" role="status">Loading…</div>
@@ -111,13 +148,13 @@ export function UnsortedQueue() {
                   key={note.id}
                   note={note}
                   sortOrder={list.sortOrder}
-                  showBookStatus={list.scope !== 'unsorted'}
+                  scope={scope}
                   suggestion={suggestionsByNoteId.get(note.id)}
                   badges={badgeConfig?.enabled ? badgesByNoteId.get(note.id) : undefined}
                   badgeThresholds={badgeConfig}
-                  onOpen={openNoteFromList}
-                  onPlaced={handlePlaced}
-                  onCategoryAdded={handleCategoryAdded}
+                  selecting={selection.selecting}
+                  selected={selection.selectedNoteIds.has(note.id)}
+                  actions={rowActions}
                 />
               ))}
             </ul>
@@ -125,6 +162,17 @@ export function UnsortedQueue() {
           </div>
         </div>
       )}
+
+      {bulk.pendingCategoryChoice && (
+        <NoteboxCategoryPickerDialog
+          purpose={bulk.pendingCategoryChoice.purpose}
+          noteCount={bulk.pendingCategoryChoice.notes.length}
+          categories={categories}
+          onChoose={(category) => { void bulk.chooseCategory(category); }}
+          onDismiss={bulk.cancelCategoryChoice}
+        />
+      )}
+      {bulk.reportShown && <NoteboxBulkReportDialog report={bulk.reportShown} onDismiss={bulk.dismissReport} />}
     </div>
   );
 }

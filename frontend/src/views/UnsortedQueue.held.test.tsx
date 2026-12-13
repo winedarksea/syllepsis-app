@@ -64,8 +64,8 @@ describe('UnsortedQueue held across an editor visit', () => {
     vi.stubGlobal('localStorage', memoryLocalStorage());
     const view = render(<UnsortedQueue />);
     const note = await screen.findByText('First title');
-    fireEvent.click(screen.getByRole('button', { name: /^Showing: Not in book/ }));
-    fireEvent.click(screen.getByRole('menuitemradio', { name: 'All notes' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Showing: Recent/ }));
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'Uncategorized' }));
     fireEvent.click(screen.getByRole('button', { name: /^Sorted by/ }));
     fireEvent.click(screen.getByRole('menuitemradio', { name: 'Created' }));
     fireEvent.click(screen.getByRole('button', { name: 'Filters' }));
@@ -78,7 +78,7 @@ describe('UnsortedQueue held across an editor visit', () => {
     view.unmount();
 
     render(<UnsortedQueue />);
-    expect(screen.getByRole('button', { name: 'Showing: All notes, 1 note' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Showing: Uncategorized, 1 note' })).toBeTruthy();
     expect(screen.getByText('First title').closest('.uq-list')?.scrollTop).toBe(96);
     expect(screen.getByRole('button', { name: 'Sorted by created, latest first' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Filters (1)' }));

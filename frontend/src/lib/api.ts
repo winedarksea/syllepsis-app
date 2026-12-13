@@ -262,6 +262,9 @@ export const api = {
     invoke<NoteDto>('set_note_exclude_from_publish', { id, exclude }),
   setNoteArchived: (id: string, archived: boolean) =>
     invoke<NoteDto>('set_note_archived', { id, archived }),
+  /** "Keep as reference": out of the Notebox's To place and badge, still searchable. */
+  setNoteReferenceOnly: (id: string, referenceOnly: boolean) =>
+    invoke<NoteDto>('set_note_reference_only', { id, referenceOnly }),
   setNoteLock: (id: string, mode: LockMode) => invoke<NoteDto>('set_note_lock', { id, mode }),
   cancelNoteUnlockRequest: (id: string) => invoke<NoteDto>('cancel_note_unlock_request', { id }),
   noteUnlockEffectiveAt: (id: string) =>
