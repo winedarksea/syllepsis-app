@@ -21,7 +21,7 @@ const JOURNAL = rendered([
 ].join('\n'));
 
 function literal(heading: string | null, quote: string, excerpt = quote): SearchHitPassage {
-  return { heading, excerpt, quote, match_kind: 'literal' };
+  return { heading, heading_slug: null, excerpt, quote, match_kind: 'literal' };
 }
 
 describe('findPatternForPassage', () => {
@@ -34,7 +34,7 @@ describe('findPatternForPassage', () => {
   });
 
   it('uses the quote for a meaning passage', () => {
-    const meaning: SearchHitPassage = { heading: null, excerpt: 'x', quote: 'The bracket tilt.', match_kind: 'meaning' };
+    const meaning: SearchHitPassage = { heading: null, heading_slug: null, excerpt: 'x', quote: 'The bracket tilt.', match_kind: 'meaning' };
     expect(findPatternForPassage('mounting angle', meaning)).toBe('The bracket tilt.');
   });
 });

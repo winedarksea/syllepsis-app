@@ -45,9 +45,9 @@ export default {
       await statusTrigger.click();
       await settle(SETTLE_TIMINGS_MILLISECONDS.afterMenu);
       await shot('task-status-menu');
-      await page.getByRole('menuitemradio', { name: 'Active' }).click();
+      await page.getByRole('menuitemradio', { name: 'In progress' }).click();
       await settle(SETTLE_TIMINGS_MILLISECONDS.afterListReflow);
-      check('tasks: status changed from the row', await taskRow.getByRole('button', { name: /: Active$/ }).count() === 1);
+      check('tasks: status changed from the row', await taskRow.getByRole('button', { name: /: In progress$/ }).count() === 1);
     });
 
     await step('scope-to-place', async () => {

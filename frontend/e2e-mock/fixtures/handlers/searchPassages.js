@@ -5,6 +5,8 @@
 // has no vectors, so it never returns meaning passages. Rendering is approximated: each list item
 // is its own block, excerpts drop emphasis and code marks, and a sentence holding markup is not
 // quoted (core never quotes across markup), so the quote falls back to the matched word.
+// heading_slug uses the shared rule (uniqueHeadingSlugs) counted over the note's headings.
+import { uniqueHeadingSlugs } from '../../../src/lib/noteLinks.ts';
 
 // Core's search.max_passages_per_hit default.
 const MAX_PASSAGES_PER_HIT = 2;
@@ -29,19 +31,25 @@ function contentTerms(query) {
   return [...new Set(terms)].sort();
 }
 
-/** Paragraph blocks in reading order with the heading above each. */
+/** Paragraph blocks in reading order with the heading (and its slug) above each. */
 function paragraphBlocks(body) {
+  const paragraphs = body.split(/\n\s*\n/).map((paragraph) => paragraph.trim()).filter(Boolean);
+  const headingSlugs = uniqueHeadingSlugs(paragraphs.map((text) => HEADING_LINE.exec(text)?.[1]).filter((text) => text !== undefined));
   const blocks = [];
   let heading = null;
-  for (const paragraph of body.split(/\n\s*\n/)) {
-    const text = paragraph.trim();
-    if (!text) continue;
+  let headingSlug = null;
+  let headingIndex = -1;
+  for (const text of paragraphs) {
     const headingMatch = HEADING_LINE.exec(text);
-    if (headingMatch) heading = headingMatch[1];
+    if (headingMatch) {
+      headingIndex += 1;
+      heading = headingMatch[1];
+      headingSlug = headingSlugs[headingIndex];
+    }
     const lines = text.split('\n');
     const isList = lines.every((line) => LIST_ITEM_MARKER.test(line));
     const blockTexts = headingMatch ? [headingMatch[1]] : isList ? lines.map((line) => line.replace(LIST_ITEM_MARKER, '')) : [text];
-    for (const blockText of blockTexts) blocks.push({ text: blockText, heading });
+    for (const blockText of blockTexts) blocks.push({ text: blockText, heading, headingSlug });
   }
   return blocks;
 }
@@ -97,7 +105,7 @@ export function literalPassages(body, query) {
       const sentence = sentenceAround(block.text, first.start, first.end);
       const quote = /[*_`[\]]/.test(sentence) ? block.text.slice(first.start, first.end) : sentence;
       const excerpt = excerptAround(block.text, first.start).replace(INLINE_MARKUP, '');
-      return { heading: block.heading, excerpt, quote, match_kind: 'literal' };
+      return { heading: block.heading, heading_slug: block.headingSlug, excerpt, quote, match_kind: 'literal' };
     })
     .filter((passage) => body.includes(passage.quote))
     .slice(0, MAX_PASSAGES_PER_HIT);

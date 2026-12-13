@@ -25,8 +25,8 @@ vi.mock('../lib/api', () => ({
 const SEARCH_PLACEHOLDER = 'Search your book — exact, keyword, and meaning…';
 const QUERY = 'mounting angle';
 const PASSAGES: SearchHitPassage[] = [
-  { heading: 'Trial 14', excerpt: 'Its mounting angle slipped.', quote: 'Its mounting angle slipped.', match_kind: 'literal' },
-  { heading: 'Trial 17', excerpt: 'Checked the mounting angle again.', quote: 'Checked the mounting angle again.', match_kind: 'literal' },
+  { heading: 'Trial 14', heading_slug: 'trial-14', excerpt: 'Its mounting angle slipped.', quote: 'Its mounting angle slipped.', match_kind: 'literal' },
+  { heading: 'Trial 17', heading_slug: 'trial-17', excerpt: 'Checked the mounting angle again.', quote: 'Checked the mounting angle again.', match_kind: 'literal' },
 ];
 const HITS = [searchHit('pilot', 'Pilot notes'), searchHit('journal', 'Journal', { passages: PASSAGES })];
 /** Past the deferred revalidation and its idle wait (jsdom has no requestIdleCallback). */

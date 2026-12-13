@@ -25,7 +25,7 @@ function renderHitRow(hit: SearchHit = searchHit('n1', 'Gravity notes'), tabbabl
 }
 
 function literalPassage(heading: string | null, excerpt: string, quote = excerpt): SearchHitPassage {
-  return { heading, excerpt, quote, match_kind: 'literal' };
+  return { heading, heading_slug: null, excerpt, quote, match_kind: 'literal' };
 }
 
 const JOURNAL_PASSAGES = [
@@ -108,7 +108,7 @@ describe('SearchHitRow', () => {
 
   it('says "Related by meaning" for a meaning-only hit, without marking words', () => {
     const meaning: SearchHitPassage = {
-      heading: null, excerpt: 'The bracket tilt explains the mounting bias.', quote: 'The bracket tilt', match_kind: 'meaning',
+      heading: null, heading_slug: null, excerpt: 'The bracket tilt explains the mounting bias.', quote: 'The bracket tilt', match_kind: 'meaning',
     };
     renderHitRow(searchHit('n1', 'Bracket notes', { passages: [meaning] }));
     expect(screen.getByText('Related by meaning')).toBeTruthy();

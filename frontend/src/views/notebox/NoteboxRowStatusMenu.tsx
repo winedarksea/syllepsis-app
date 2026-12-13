@@ -10,12 +10,12 @@ import { registerAndroidBackDismissal } from '../../lib/androidBackDismissal';
 import { localDateString } from '../../lib/localDate';
 import { showErrorToast } from '../../lib/toastStore';
 import type { NoteDto, NoteStatus } from '../../types';
-import { NOTE_STATUS_LABELS, NOTE_STATUS_OPTIONS } from '../kanbanModel';
+import { TASK_STATUS_CHOICES, TASK_STATUS_LABELS } from '../tasks/taskModel';
 
 const STATUS_TRIGGER_ICON_SIZE_PX = 16;
 
 function noteStatusLabel(status: NoteStatus | null | undefined): string {
-  return NOTE_STATUS_LABELS[status ?? 'none'];
+  return TASK_STATUS_LABELS[status ?? 'none'];
 }
 
 interface NoteboxRowStatusMenuProps {
@@ -43,7 +43,7 @@ export function NoteboxRowStatusMenu({ note, noteTitle, statusTextId, onStatusCh
     }
   };
 
-  const statusItems: OverflowMenuRadioItem[] = NOTE_STATUS_OPTIONS.map((status) => ({
+  const statusItems: OverflowMenuRadioItem[] = TASK_STATUS_CHOICES.map((status) => ({
     type: 'radio',
     key: status ?? 'none',
     label: noteStatusLabel(status),
