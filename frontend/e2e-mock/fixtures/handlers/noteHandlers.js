@@ -90,8 +90,10 @@ export function noteHandlers(state) {
         ...note, prior: stored.prior, sorted: stored.sorted, baseline_body: note.body,
         metadata: { ...note.metadata, dates: { ...note.metadata.dates, updated: nowIso() } },
       };
+      // storeNote refuses a trashed note; only a save that landed is counted.
+      const persisted = state.storeNote(saved);
       state.saveCount += 1;
-      return state.storeNote(saved);
+      return persisted;
     },
     set_note_workflow_status: ({ id, status }) => {
       const note = state.noteById(id);

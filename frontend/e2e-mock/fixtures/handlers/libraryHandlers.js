@@ -12,14 +12,14 @@ export function libraryHandlers(state) {
     open_book: ({ path }) => state.openBookAt(path),
     get_book_config: () => buildMockBookConfig(state.book().info.book_id),
     get_book_cover: null,
-    get_build_info: { version: '0.0.0-e2e-mock', git_sha: 'e2e-mock' },
+    get_build_info: { version: '0.0.0-e2e-mock', build_date: '2026-12-12' },
     git_status: () => ({
       available: true, version: '2.47', is_repository: state.book().tracked.git.is_repository,
       branch: state.book().tracked.git.branch, changed_files: [], error: null,
     }),
     get_pin_lock_status: {
       configured: false, hint: null, unlocked: true, idle_relock_minutes: PIN_IDLE_RELOCK_MINUTES,
-      remembered_key_available: false,
+      remembered_key_available: false, notes_recovered_from_stale_base: [],
     },
     get_local_ai_device_policy: {
       generate_note_embeddings: true, pause_note_embeddings_on_battery: false,

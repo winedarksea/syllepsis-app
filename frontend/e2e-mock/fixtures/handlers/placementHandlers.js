@@ -1,6 +1,7 @@
 // Placing notes into the book: suggestions, the Place-in-book dialog's targets and preview, and
 // the commit. place_note mutates the prior edge so Notebox and Book View reflect it.
-import { chapterPathOf, sortedNotesInReadingOrder } from '../bookOrder.js';
+import { chapterPathOf, noteAndDescendantIds, sortedNotesInReadingOrder } from '../bookOrder.js';
+import { applyNoteRemoval, planNoteRemoval, previewNoteRemoval } from '../bookRemoval.js';
 
 const SUGGESTED_NOTE_LIMIT = 3;
 const SUGGESTION_ANCHOR_OFFSET = 4;
@@ -33,10 +34,16 @@ export function placementHandlers(state) {
         };
       });
     },
-    placement_targets: () => sortedNotesInReadingOrder(book()).map((note) => ({
-      id: note.id, title: note.title, chapter_path: chapterPathOf(book(), note.id),
-      excerpt: note.body.split('\n')[0].slice(0, TARGET_EXCERPT_CHARS),
-    })),
+    // Like core, the note's own chain (itself and everything placed after it) is never offered:
+    // anchoring a note after itself or a follower would cut it out of the reading order.
+    placement_targets: ({ id }) => {
+      state.noteById(id); // an unknown id is NotFound, as in core
+      const ownChainIds = noteAndDescendantIds(book(), id);
+      return sortedNotesInReadingOrder(book()).filter((note) => !ownChainIds.has(note.id)).map((note) => ({
+        id: note.id, title: note.title, chapter_path: chapterPathOf(book(), note.id),
+        excerpt: note.body.split('\n')[0].slice(0, TARGET_EXCERPT_CHARS),
+      }));
+    },
     preview_note_placement: ({ target }) => {
       const ordered = sortedNotesInReadingOrder(book());
       if (target.kind === 'after_note') {
@@ -64,14 +71,12 @@ export function placementHandlers(state) {
       note.metadata.dates.updated = new Date().toISOString();
       return { note, repositioned_note_ids: [], warnings: [] };
     },
-    preview_note_removal: ({ id }) => ({
-      leaving_book: [noteRef(state.noteById(id))], reattached: [], hidden_reattached_note_count: 0, refusal_reason: null,
-    }),
-    remove_note_from_book: ({ id }) => {
-      const note = state.noteById(id);
-      note.sorted = false;
-      note.prior = null;
-      return { saved_note_ids: [id], removed_note_ids: [id], warnings: [] };
+    preview_note_removal: ({ id, scope }) => previewNoteRemoval(book(), id, scope),
+    remove_note_from_book: ({ id, scope }) => {
+      const plan = planNoteRemoval(book(), id, scope);
+      applyNoteRemoval(book().notes, plan);
+      const reattachedIds = plan.reattachments.map(({ noteId }) => noteId);
+      return { saved_note_ids: [...reattachedIds, ...plan.leavingIds], removed_note_ids: plan.leavingIds, warnings: [] };
     },
     add_note_category: ({ id, category }) => {
       const note = state.noteById(id);

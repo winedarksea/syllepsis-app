@@ -16,7 +16,7 @@ function priorCategory(note) {
   return note.prior?.target?.category ?? null;
 }
 
-function priorNoteId(note) {
+export function priorNoteId(note) {
   return note.prior?.target?.note ?? null;
 }
 
@@ -65,4 +65,21 @@ export function buildBookView(book) {
     }
   }
   return items;
+}
+
+/** The note and every note placed (transitively) after it: core's "own chain", which can never
+ *  be a placement anchor for the note without making it follow itself. */
+export function noteAndDescendantIds(book, noteId) {
+  const chainIds = new Set([noteId]);
+  const pending = [noteId];
+  while (pending.length) {
+    const priorId = pending.pop();
+    for (const follower of book.notes) {
+      if (priorNoteId(follower) === priorId && !chainIds.has(follower.id)) {
+        chainIds.add(follower.id);
+        pending.push(follower.id);
+      }
+    }
+  }
+  return chainIds;
 }

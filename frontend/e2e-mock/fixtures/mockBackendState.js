@@ -56,8 +56,17 @@ export function createMockBackendState() {
       return note;
     },
 
-    /** Inserts or replaces a note in the open book, keeping its list position. */
+    isTrashed(id) {
+      return state.trashedNoteIds.includes(id);
+    },
+
+    /**
+     * Inserts or replaces a note in the open book, keeping its list position. A trashed note is
+     * refused rather than re-inserted: a late autosave must not silently resurrect it into the
+     * live lists while trashedNoteIds still names it (restore_note is the only way back).
+     */
     storeNote(note) {
+      if (state.isTrashed(note.id)) throw new Error(`Note is in the Trash; restore it before saving: ${note.id}`);
       const book = state.book();
       book.notesById.set(note.id, note);
       const index = book.notes.findIndex((existing) => existing.id === note.id);

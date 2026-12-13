@@ -26,6 +26,8 @@ const OBSERVATIONS = [
 ];
 const MEAN_ERROR_BASE_DEGREES = 6;
 const MEAN_ERROR_SPREAD_DEGREES = 7;
+// Coprime with the spread, so consecutive trials cycle through every error value.
+const MEAN_ERROR_STEP_PER_TRIAL_DEGREES = 3;
 
 const MOUNTING_ANGLE_PARAGRAPHS = {
   14: `The left speaker bracket had slipped overnight. Its ${MOUNTING_ANGLE_PHRASE} was about 4° below horizontal, which would explain the downward bias in elevation answers. Re-levelled it before the second block.`,
@@ -38,7 +40,7 @@ function trialSection(trialNumber) {
   const elevation = ELEVATIONS_DEGREES[trialNumber % ELEVATIONS_DEGREES.length];
   const room = ROOMS[trialNumber % ROOMS.length];
   const observation = OBSERVATIONS[trialNumber % OBSERVATIONS.length];
-  const meanError = MEAN_ERROR_BASE_DEGREES + ((trialNumber * 3) % MEAN_ERROR_SPREAD_DEGREES);
+  const meanError = MEAN_ERROR_BASE_DEGREES + ((trialNumber * MEAN_ERROR_STEP_PER_TRIAL_DEGREES) % MEAN_ERROR_SPREAD_DEGREES);
   const paragraphs = [
     `## Trial ${trialNumber}`,
     `2026-11-${String(FIRST_TRIAL_DAY_OF_NOVEMBER + trialNumber).padStart(2, '0')} · ${participant} in ${room}. Target azimuth ${azimuth}°, elevation ${elevation}°, 40 stimuli per block.`,

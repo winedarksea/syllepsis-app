@@ -41,6 +41,15 @@ function timelineTicks({ startMs, endMs }) {
   });
 }
 
+/** Like core's graph_analysis::edges::prior_edges: one edge per note placed after another note
+ *  in the corpus (source = the follower, target = its prior); category priors draw no edge. */
+export function buildPriorEdges(notes) {
+  const presentNoteIds = new Set(notes.map((note) => note.id));
+  return notes
+    .filter((note) => presentNoteIds.has(note.prior?.target?.note))
+    .map((note) => ({ source: note.id, target: note.prior.target.note }));
+}
+
 export function buildGraphAnalysis(book, mode) {
   const { categories, notes } = book;
   const clusterCount = categories.length + 1;
@@ -84,11 +93,7 @@ export function buildGraphAnalysis(book, mode) {
       if (similarity > SEMANTIC_EDGE_THRESHOLD) semanticEdges.push({ source: nodes[left].id, target: nodes[right].id, similarity });
     }
   }
-  const sortedNotes = notes.filter((note) => note.sorted);
-  const priorEdges = [];
-  for (let index = 1; index < sortedNotes.length; index++)
-    if (sortedNotes[index].categories[0] === sortedNotes[index - 1].categories[0])
-      priorEdges.push({ source: sortedNotes[index - 1].id, target: sortedNotes[index].id });
+  const priorEdges = buildPriorEdges(notes);
 
   return {
     mode, nodes, clusters, semantic_edges: semanticEdges, prior_edges: priorEdges,

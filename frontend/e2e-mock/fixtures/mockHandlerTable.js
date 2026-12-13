@@ -21,13 +21,16 @@ export function createMockHandlerTable(state) {
   return table;
 }
 
+const jsonRoundTrip = (value) => JSON.parse(JSON.stringify(value));
+
 /**
- * Runs one command. The JSON round trip mirrors Tauri's serialization: callers get a copy
- * (no aliasing into the mock state) and undefined fields disappear.
+ * Runs one command. JSON round trips in both directions mirror Tauri's serialization: the mock
+ * state never aliases the frontend's objects (an in-place edit of an unsaved draft must not look
+ * persisted), callers get a copy of every reply, and undefined fields disappear.
  */
 export async function dispatchMockCommand(table, command, args) {
   if (!Object.hasOwn(table, command)) throw new Error(`not mocked: ${command}`);
   const handler = table[command];
-  const result = typeof handler === 'function' ? await handler(args ?? {}) : handler;
-  return result === undefined ? null : JSON.parse(JSON.stringify(result));
+  const result = typeof handler === 'function' ? await handler(args == null ? {} : jsonRoundTrip(args)) : handler;
+  return result === undefined ? null : jsonRoundTrip(result);
 }

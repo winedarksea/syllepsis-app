@@ -7,6 +7,13 @@ const FIXTURE_NOTE_HOUR_UTC = 9;
 const FIXTURE_NOTE_MINUTE_UTC = 30;
 const NOTE_ID_SLUG_MAX_CHARS = 24;
 const NOTE_ID_SEQUENCE_DIGITS = 4;
+// DateMetadata fields typed as FlexDate ({ date?, relative_to?, ... }), not bare strings.
+const FLEX_DATE_FIELDS = Object.freeze(['scheduled', 'started', 'due', 'completed']);
+
+/** `'2026-12-16'` → `{ date: '2026-12-16' }`, the absolute FlexDate form the app reads. */
+export function absoluteFlexDate(isoDate) {
+  return isoDate ? { date: isoDate } : undefined;
+}
 
 /** `[name, long_name, heading_level, parent]` tuples → CategoryListing objects. */
 export function buildCategoryListings(categoryTuples) {
@@ -26,7 +33,7 @@ export function fixtureTimestamp(firstFixtureDayUtcMilliseconds, dayOffset) {
  * Returns `makeNote(title, categories, body, options)`. Each book gets its own factory so note
  * ids carry the book's prefix and stay unique when a scenario switches books.
  *
- * options: summary, kind, status, due, kanban, priority, starred, type, sorted (default true),
+ * options: summary, kind, status, scheduled/started/due/completed (ISO date strings), kanban, priority, starred, type, sorted (default true),
  * join (PriorKind), placedAfterNoteId (prior edge to a note instead of the first category).
  */
 export function createNoteFactory({ noteIdPrefix, firstFixtureDayUtcMilliseconds }) {
@@ -60,7 +67,7 @@ export function createNoteFactory({ noteIdPrefix, firstFixtureDayUtcMilliseconds
         dates: {
           created: fixtureTimestamp(firstFixtureDayUtcMilliseconds, sequenceNumber),
           updated: fixtureTimestamp(firstFixtureDayUtcMilliseconds, sequenceNumber + UPDATED_DAYS_AFTER_CREATED),
-          due: options.due,
+          ...Object.fromEntries(FLEX_DATE_FIELDS.map((field) => [field, absoluteFlexDate(options[field])])),
         },
         kanban: options.kanban,
       },

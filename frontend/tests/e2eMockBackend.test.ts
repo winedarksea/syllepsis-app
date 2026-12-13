@@ -5,18 +5,10 @@ import {
   TRIALS_MENTIONING_MOUNTING_ANGLE, buildSoundLocalizationJournalBody,
 } from '../e2e-mock/fixtures/books/soundLocalizationBook.js';
 import { HOUSE_NOTES_BOOK_PATH } from '../e2e-mock/fixtures/books/houseNotesBook.js';
-import { createMockBackendState } from '../e2e-mock/fixtures/mockBackendState.js';
-import { createMockHandlerTable, dispatchMockCommand } from '../e2e-mock/fixtures/mockHandlerTable.js';
+import { openMockBook } from './e2eMockTestBook.ts';
 
 // The mocked backend behind `npm run e2e:mock`. These pin the fixture facts scenarios assert on
 // and the write paths (save, place, trash) whose state later reads must reflect.
-
-function openMockBook(path: string) {
-  const state = createMockBackendState();
-  const table = createMockHandlerTable(state);
-  const call = (command: string, args: Record<string, unknown> = {}) => dispatchMockCommand(table, command, args);
-  return { state, table, call, ready: call('open_book', { path }) };
-}
 
 test('sound journal has 20 trial sections and "mounting angle" only in Trials 14 and 17', () => {
   const sections = buildSoundLocalizationJournalBody().split(/^## /m).slice(1);
@@ -94,4 +86,45 @@ test('commands the wave plan requires are mocked, and an unknown command is refu
   const kanban = await call('graph_analysis', { request: { mode: 'kanban' } });
   assert.equal(kanban.nodes.length, (await call('list_notes')).length);
   await assert.rejects(call('definitely_not_a_command'), /not mocked: definitely_not_a_command/);
+});
+
+test('fixture task dates are FlexDate objects, as DateMetadata types them', async () => {
+  const { call, ready } = openMockBook(SOUND_LOCALIZATION_BOOK_PATH);
+  await ready;
+  const foamWedges = (await call('list_notes')).find((note: { title: string }) => note.title === 'Order replacement foam wedges');
+  assert.deepEqual(foamWedges.metadata.dates.due, { date: '2026-12-16' });
+  const withoutDue = (await call('list_notes')).find((note: { title: string }) => note.title === 'Response method');
+  assert.equal('due' in withoutDue.metadata.dates, false);
+});
+
+test('app-shell replies carry every field their generated types require', async () => {
+  const { call, ready } = openMockBook(HOUSE_NOTES_BOOK_PATH);
+  await ready;
+  const buildInfo = await call('get_build_info');
+  assert.deepEqual(Object.keys(buildInfo).sort(), ['build_date', 'version']);
+  assert.deepEqual((await call('get_pin_lock_status')).notes_recovered_from_stale_base, []);
+});
+
+test('a save to a trashed note is refused and does not bring it back into the lists', async () => {
+  const { state, call, ready } = openMockBook(HOUSE_NOTES_BOOK_PATH);
+  await ready;
+  const created = await call('create_note', { objectType: 'note', title: '', inheritFrom: null, options: null });
+  await call('request_deletion', { id: created.id });
+  await assert.rejects(call('update_note', { note: { ...created, body: 'late autosave' } }), /in the Trash/);
+  assert.ok(!(await call('list_notes')).some((note: { id: string }) => note.id === created.id));
+  assert.deepEqual(state.trashedNoteIds, [created.id]);
+  assert.equal(state.saveCount, 0);
+});
+
+test('the mock never aliases the caller\'s args: an unsaved in-place edit is not persisted', async () => {
+  const { state, call, ready } = openMockBook(HOUSE_NOTES_BOOK_PATH);
+  await ready;
+  const stored = state.liveNotes().find((note: { title: string }) => note.title === 'Exterior shading');
+  const draft = await call('get_note', { id: stored.id });
+  await call('update_note', { note: draft });
+  draft.metadata.classification.starred = true;
+  draft.categories.push('budget');
+  const reread = await call('get_note', { id: stored.id });
+  assert.equal(reread.metadata.classification.starred, false);
+  assert.deepEqual(reread.categories, ['windows']);
 });
