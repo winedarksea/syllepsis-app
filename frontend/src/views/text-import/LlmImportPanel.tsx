@@ -100,7 +100,7 @@ export function LlmImportPanel(props: LlmImportPanelProps) {
                 <span>{progress ? `Cancel (${progress})` : 'Cancel'}</span>
               </button>
             ) : (
-              <button className="btn btn--primary" disabled={!routeAvailable || chunksAreStale || !chunks || chunks.length === 0} onClick={onRunAll}>
+              <button className="btn" disabled={!routeAvailable || chunksAreStale || !chunks || chunks.length === 0} onClick={onRunAll}>
                 <Icon name="auto_awesome" size={18} />
                 <span>Run AI split{chunks ? ` (${chunks.length} chunk${chunks.length === 1 ? '' : 's'})` : ''}</span>
               </button>

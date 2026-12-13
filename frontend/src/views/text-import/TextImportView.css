@@ -552,3 +552,13 @@
 .ti-duplicate-untick {
   margin-left: auto;
 }
+
+/* Wraps the preview list only to disable it while a request runs; no visual box of its own. */
+.ti-preview-fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}

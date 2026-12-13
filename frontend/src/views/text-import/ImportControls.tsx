@@ -1,5 +1,6 @@
 import type { Category, NoteDto, PluginDescriptor, TextImportOptions, TextImportSplitMode } from '../../types';
 import { Icon } from '../../components/Icon';
+import type { ImportPrimaryAction } from './importPreviewBasis';
 
 export const TEXT_SOURCE = 'text';
 
@@ -35,6 +36,8 @@ interface ImportControlsProps {
   busy: boolean;
   onPreview: () => void;
   commitDisabled: boolean;
+  /** Which of Preview / Import is styled primary; never both. */
+  primaryAction: ImportPrimaryAction;
   commitCount: number;
   onCommit: () => void;
 }
@@ -47,8 +50,9 @@ export function ImportControls(props: ImportControlsProps) {
     placementMode, onPlacementModeChange,
     placementCategory, onPlacementCategoryChange,
     placementNoteId, onPlacementNoteIdChange,
-    categories, notes, busy, onPreview, commitDisabled, commitCount, onCommit,
+    categories, notes, busy, onPreview, commitDisabled, primaryAction, commitCount, onCommit,
   } = props;
+  const previewButtonClass = primaryAction === 'preview' ? 'btn btn--primary' : 'btn';
 
   return (
     <>
@@ -69,7 +73,7 @@ export function ImportControls(props: ImportControlsProps) {
               <span>Choose file</span>
             </button>
           ) : (
-            <button className="btn btn--primary" disabled={busy} onClick={onChoosePluginFile}>
+            <button className={previewButtonClass} disabled={busy} onClick={onChoosePluginFile}>
               <Icon name="folder_open" size={18} />
               <span>Choose {activePlugin?.name ?? 'file'}</span>
             </button>
@@ -190,7 +194,7 @@ export function ImportControls(props: ImportControlsProps) {
 
       <div className="ti-actions">
         {source === TEXT_SOURCE ? (
-          <button className="btn btn--primary" disabled={busy || !sourceText.trim()} onClick={onPreview}>
+          <button className={previewButtonClass} disabled={busy || !sourceText.trim()} onClick={onPreview}>
             <Icon name="visibility" size={18} />
             <span>Preview import</span>
           </button>
@@ -200,7 +204,7 @@ export function ImportControls(props: ImportControlsProps) {
             <span>Re-run preview</span>
           </button>
         )}
-        <button className="btn btn--primary" disabled={commitDisabled} onClick={onCommit}>
+        <button className={primaryAction === 'commit' ? 'btn btn--primary' : 'btn'} disabled={commitDisabled} onClick={onCommit}>
           <Icon name="upload_file" size={18} />
           <span>Import {commitCount || ''} note{commitCount === 1 ? '' : 's'}</span>
         </button>

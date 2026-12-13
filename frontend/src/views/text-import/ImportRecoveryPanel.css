@@ -1,0 +1,63 @@
+.ti-recovery {
+  flex-shrink: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2) var(--sp-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: var(--sp-3);
+  background: var(--color-surface);
+}
+
+.ti-root > .ti-recovery {
+  margin: var(--sp-3) var(--sp-6) 0;
+}
+
+.ti-recovery--done {
+  background: var(--color-tag-bg);
+}
+
+.ti-recovery--failed {
+  background: var(--color-tertiary-subtle);
+}
+
+.ti-recovery--stale {
+  margin-bottom: var(--sp-3);
+}
+
+.ti-recovery-message {
+  flex: 1 1 280px;
+  margin: 0;
+  font-size: 0.9rem;
+  color: var(--color-text);
+}
+
+.ti-recovery-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1) var(--sp-4);
+  margin: 0;
+  flex-basis: 100%;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-secondary);
+}
+
+.ti-recovery-counts div {
+  display: flex;
+  gap: var(--sp-1);
+}
+
+.ti-recovery-counts dd {
+  margin: 0;
+  font-weight: 600;
+  color: var(--color-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.ti-recovery-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  margin-left: auto;
+}
