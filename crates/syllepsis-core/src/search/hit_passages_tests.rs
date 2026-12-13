@@ -1,5 +1,6 @@
 use super::*;
 use crate::embeddings::quantized::QuantizedEmbedding;
+use crate::search::passage_quotes::QUOTE_MAX_CHARS;
 
 const JOURNAL_BODY: &str = "Setup notes before any trial.\n\n\
 ## Trial 14\n\n\
@@ -173,4 +174,95 @@ fn a_passage_range_off_a_char_boundary_yields_nothing() {
     vectors.push(1, body.len() as u32, unit(vec![1.0, 0.0, 0.0]).view());
     let query = Embedding::new(vec![1.0, 0.0, 0.0]);
     assert!(hit_passages(body, "placement", Some(&vectors), Some(&query), 2).is_empty());
+}
+
+#[test]
+fn a_quote_never_spans_a_removed_comment_so_find_can_locate_it() {
+    let body = "The pump %%check later%% failed at noon.";
+    let before_comment = passages(body, "pump", 1);
+    assert_eq!(before_comment[0].quote, "The pump");
+    let after_comment = passages(body, "failed", 1);
+    assert_eq!(after_comment[0].quote, "failed at noon.");
+    assert!(body.contains(before_comment[0].quote.as_str()));
+}
+
+#[test]
+fn a_word_cut_in_two_by_a_comment_has_no_locatable_quote_and_no_passage() {
+    assert!(passages("The pu%%x%%mp station runs.", "pump", 2).is_empty());
+}
+
+#[test]
+fn quotes_around_escapes_and_entities_are_verbatim_markdown() {
+    for body in [
+        r"Cost is 5\* per unit of torque here.",
+        "Fish &amp; chips need torque too.",
+        "A **torque** wrench & a [torque](x) gauge.",
+    ] {
+        let found = passages(body, "torque", 2);
+        assert!(!found.is_empty(), "{body}");
+        for passage in found {
+            assert!(
+                body.contains(passage.quote.as_str()),
+                "{:?} is not in {body:?}",
+                passage.quote
+            );
+        }
+    }
+}
+
+#[test]
+fn image_alt_text_never_yields_a_literal_passage() {
+    let body = "![wiring diagram](w.png)\n\nUnrelated line.";
+    assert!(passages(body, "wiring", 2).is_empty());
+}
+
+#[test]
+fn greek_final_sigma_matches_whatever_its_case() {
+    let upper = passages("ΟΔΟΣ ΚΛΕΙΣΤΗ.", "ΟΔΟΣ", 1);
+    assert_eq!(upper.len(), 1);
+    assert_eq!(upper[0].quote, "ΟΔΟΣ ΚΛΕΙΣΤΗ.");
+    let lower = passages("η οδος κλειστη.", "ΟΔΟΣ", 1);
+    assert_eq!(lower.len(), 1);
+    assert_eq!(lower[0].quote, "η οδος κλειστη.");
+}
+
+/// One passage vector over `body[passage_start..]`, and a query pointing the same way.
+fn whole_tail_passage(body: &str, passage_start: usize) -> (PassageVectors, Embedding) {
+    let mut vectors = PassageVectors::with_capacity(3, 1);
+    vectors.push(
+        passage_start as u32,
+        body.len() as u32,
+        unit(vec![1.0, 0.0, 0.0]).view(),
+    );
+    (vectors, Embedding::new(vec![1.0, 0.0, 0.0]))
+}
+
+fn meaning_passages(body: &str, passage_start: usize) -> Vec<SearchHitPassage> {
+    let (vectors, query) = whole_tail_passage(body, passage_start);
+    hit_passages(body, "placement", Some(&vectors), Some(&query), 2)
+}
+
+#[test]
+fn a_meaning_quote_skips_a_short_label_for_a_real_sentence() {
+    let body = "## Repairs\n\n*Note:* the valve was replaced after the leak.";
+    let found = meaning_passages(body, body.find("*Note").unwrap());
+    assert_eq!(found[0].quote, "the valve was replaced after the leak.");
+}
+
+#[test]
+fn a_meaning_quote_prefers_a_sentence_that_occurs_once_in_the_note() {
+    let body = "Check the seals every day.\n\n## Repairs\n\n\
+                Check the seals every day. The valve was replaced in May.";
+    let found = meaning_passages(body, body.find("## Repairs").unwrap());
+    assert_eq!(found[0].quote, "The valve was replaced in May.");
+    assert_eq!(found[0].heading.as_deref(), Some("Repairs"));
+}
+
+#[test]
+fn a_meaning_heading_ignores_headings_inside_comments() {
+    let body = "## Real section\n\nIntro text here.\n\n%%\n# Old plan\n%%\n\n\
+                Body text about the pump and its valves.";
+    let found = meaning_passages(body, body.find("Body text").unwrap());
+    assert_eq!(found[0].heading.as_deref(), Some("Real section"));
+    assert_eq!(found[0].quote, "Body text about the pump and its valves.");
 }

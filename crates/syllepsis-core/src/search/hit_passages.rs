@@ -1,8 +1,8 @@
 //! The passages attached to a search hit: where inside the note the query matched.
 //!
 //! A hit names a note; a long note still leaves the reader to find the place. Each passage gives
-//! the nearest heading, a display excerpt and a verbatim `quote` that Find can locate in the
-//! rendered note. Two kinds, never mixed for one hit:
+//! the nearest heading, a display excerpt and a `quote` that occurs verbatim in the note's
+//! markdown, which Read-mode Find searches (see [`passage_quotes`](super::passage_quotes)). Kinds, never mixed for one hit:
 //! - **literal**: paragraphs whose visible text contains query words, ranked by how many distinct
 //!   words they hold, then how many occurrences, then reading order;
 //! - **meaning**: when no paragraph holds a query word, the single stored passage vector closest
@@ -16,18 +16,17 @@ use std::ops::Range;
 
 use crate::embeddings::passage_vectors::PassageVectors;
 use crate::embeddings::Embedding;
-use crate::markdown::dialect::strip_comments;
+use crate::markdown::dialect::comment_byte_ranges;
 use crate::markdown::{heading_spans, HeadingSpan};
-use crate::search::rendered_text_blocks::{rendered_text_blocks, RenderedTextBlock};
+use crate::search::passage_quotes::{literal_quote, meaning_quote};
+use crate::search::rendered_text_blocks::{
+    rendered_text_blocks, RenderedTextBlock, VisibleMarkdown,
+};
 use crate::search::results::{PassageMatchKind, SearchHitPassage};
 use crate::search::snippet::excerpt_around_char;
 use crate::search::stopwords::without_search_stopwords;
 use crate::text::tokenize;
 
-/// Longest quote, in characters. Long enough to be unique in a note, short enough for Find.
-const QUOTE_MAX_CHARS: usize = 160;
-/// How much of the sentence before the match a capped quote keeps.
-const QUOTE_LEAD_CHARS: usize = 60;
 /// A meaning match is one stored passage: the closest, not a ranked list of weak neighbours.
 const MEANING_PASSAGES_PER_HIT: usize = 1;
 
@@ -74,21 +73,27 @@ fn literal_passages(
     if content_terms.is_empty() {
         return Vec::new();
     }
-    let visible_body = strip_comments(body);
+    // The gate, the terms and the block text all fold case by the same rule, so a word that
+    // passes the gate is always found again in its block.
+    let folded_terms: Vec<String> = content_terms
+        .iter()
+        .map(|term| fold_case_for_matching(term))
+        .collect();
+    let visible = VisibleMarkdown::of(body);
     // Most hits of a long result list match by meaning or title only: skip the markdown parse
     // when no query word occurs anywhere in the body.
-    let lowered_body = visible_body.to_lowercase();
-    if !content_terms
+    let folded_body = fold_case_for_matching(&visible.text);
+    if !folded_terms
         .iter()
-        .any(|term| lowered_body.contains(term.as_str()))
+        .any(|term| folded_body.contains(term.as_str()))
     {
         return Vec::new();
     }
     let mut matching_blocks: Vec<((usize, usize), RenderedTextBlock, Vec<TermOccurrence>)> =
-        rendered_text_blocks(&visible_body)
+        rendered_text_blocks(&visible)
             .into_iter()
             .filter_map(|block| {
-                let occurrences = term_occurrences(&block.text, content_terms);
+                let occurrences = term_occurrences(&block.text, &folded_terms);
                 if occurrences.is_empty() {
                     return None;
                 }
@@ -105,45 +110,38 @@ fn literal_passages(
             .collect();
     // Stable: equal scores keep reading order.
     matching_blocks.sort_by(|(left_score, ..), (right_score, ..)| right_score.cmp(left_score));
-    let headings = heading_spans(&visible_body);
+    let headings = heading_spans(&visible.text);
     matching_blocks
         .into_iter()
-        .take(max_passages)
-        .map(|(_, block, occurrences)| {
-            literal_passage(&block, &occurrences, content_terms, &headings)
+        .filter_map(|(_, block, occurrences)| {
+            literal_passage(body, &block, &occurrences, content_terms, &headings)
         })
+        .take(max_passages)
         .collect()
 }
 
+/// `None` when nothing in the block can be quoted so that Find locates it.
 fn literal_passage(
+    body: &str,
     block: &RenderedTextBlock,
     occurrences: &[TermOccurrence],
     content_terms: &[String],
     headings: &[HeadingSpan],
-) -> SearchHitPassage {
-    // Prefer a match that lies inside one plain-text run: its quote is shown verbatim. A word
-    // split by inline markup ("**mount**ing") still reads contiguously, so it is the fallback.
-    let within_run = occurrences.iter().find_map(|found| {
-        block
-            .text_runs
-            .iter()
-            .find(|run| run.start <= found.range.start && found.range.end <= run.end)
-            .map(|run| (found, run))
-    });
-    let (chosen, quote) = match within_run {
-        Some((found, run)) => (found, quote_in_run(&block.text, run, &found.range)),
-        None => (
-            &occurrences[0],
-            block.text[occurrences[0].range.clone()].to_string(),
-        ),
-    };
-    let center_char = block.text[..chosen.range.start].chars().count();
-    SearchHitPassage {
+) -> Option<SearchHitPassage> {
+    let occurrence_ranges: Vec<Range<usize>> = occurrences
+        .iter()
+        .map(|found| found.range.clone())
+        .collect();
+    let (chosen_index, quote) = literal_quote(block, &occurrence_ranges, body)?;
+    let center_char = block.text[..occurrence_ranges[chosen_index].start]
+        .chars()
+        .count();
+    Some(SearchHitPassage {
         heading: nearest_heading(headings, block.byte_start),
         excerpt: excerpt_around_char(&block.text, center_char, content_terms),
         quote,
         match_kind: PassageMatchKind::Literal,
-    }
+    })
 }
 
 fn meaning_passage(
@@ -163,29 +161,37 @@ fn meaning_passage(
     // Fresh passages were cut from this body, but a range that is not a char boundary here must
     // yield nothing rather than a panic or a quote of the wrong text.
     let passage_markdown = body.get(byte_start..best.byte_end as usize)?;
-    let mut blocks = rendered_text_blocks(&strip_comments(passage_markdown));
+    let mut blocks = rendered_text_blocks(&VisibleMarkdown::of(passage_markdown));
     // A passage usually opens with its section heading, which `heading` already names: quote
     // and excerpt the text under it, unless the passage is nothing but headings.
     if blocks.iter().any(|block| !block.is_heading) {
         blocks.retain(|block| !block.is_heading);
     }
-    let first_block = blocks.first()?;
-    let first_run = first_block.text_runs.first()?;
+    let quote = meaning_quote(&blocks, body)?;
     let joined_text = blocks
         .iter()
         .map(|block| block.text.as_str())
         .collect::<Vec<_>>()
         .join(" ");
     Some(SearchHitPassage {
-        heading: nearest_heading(&heading_spans(body), byte_start),
+        heading: nearest_heading(&visible_heading_spans(body), byte_start),
         excerpt: excerpt_around_char(&joined_text, 0, &[]),
-        quote: quote_in_run(
-            &first_block.text,
-            first_run,
-            &(first_run.start..first_run.start),
-        ),
+        quote,
         match_kind: PassageMatchKind::Meaning,
     })
+}
+
+/// Headings of the raw `body` (offsets index the raw body, as stored passage ranges do), minus
+/// any inside a `%%comment%%`, which the reader never sees.
+fn visible_heading_spans(body: &str) -> Vec<HeadingSpan> {
+    let comments = comment_byte_ranges(body);
+    let mut headings = heading_spans(body);
+    headings.retain(|heading| {
+        !comments
+            .iter()
+            .any(|comment| comment.start < heading.byte_end && heading.byte_start < comment.end)
+    });
+    headings
 }
 
 /// The text of the last heading starting at or before `byte_offset`.
@@ -196,20 +202,20 @@ fn nearest_heading(headings: &[HeadingSpan], byte_offset: usize) -> Option<Strin
         .map(|index| headings[index].anchor.text.clone())
 }
 
-/// Every occurrence of every term in `text`, case-insensitively, in text order.
-fn term_occurrences(text: &str, content_terms: &[String]) -> Vec<TermOccurrence> {
-    let (lowered, original_byte_by_lowered_byte) = lowercase_with_byte_origins(text);
-    let mut occurrences: Vec<TermOccurrence> = content_terms
+/// Every occurrence of every (already folded) term in `text`, case-insensitively, in text order.
+fn term_occurrences(text: &str, folded_terms: &[String]) -> Vec<TermOccurrence> {
+    let (folded, original_byte_by_folded_byte) = fold_case_with_byte_origins(text);
+    let mut occurrences: Vec<TermOccurrence> = folded_terms
         .iter()
         .enumerate()
         .flat_map(|(term_index, term)| {
-            let lowered = &lowered;
-            let origins = &original_byte_by_lowered_byte;
-            lowered
+            let folded = &folded;
+            let origins = &original_byte_by_folded_byte;
+            folded
                 .match_indices(term.as_str())
-                .map(move |(lowered_start, matched)| {
-                    let start = origins[lowered_start];
-                    let last_char_start = origins[lowered_start + matched.len() - 1];
+                .map(move |(folded_start, matched)| {
+                    let start = origins[folded_start];
+                    let last_char_start = origins[folded_start + matched.len() - 1];
                     let last_char_len = text[last_char_start..]
                         .chars()
                         .next()
@@ -225,94 +231,34 @@ fn term_occurrences(text: &str, content_terms: &[String]) -> Vec<TermOccurrence>
     occurrences
 }
 
-/// Lowercase `text`, recording for every byte of the result the byte offset of the original char
-/// that produced it: lowercasing can change byte lengths ("İ" becomes two chars).
-fn lowercase_with_byte_origins(text: &str) -> (String, Vec<usize>) {
-    let mut lowered = String::with_capacity(text.len());
-    let mut original_byte_by_lowered_byte = Vec::with_capacity(text.len());
+/// The one case rule for literal matching: lowercase char by char (no context-dependent final
+/// sigma), with final sigma folded to medial sigma. `str::to_lowercase` would turn a word-final
+/// "Σ" into "ς" in one string and per-char lowercasing into "σ" in another, so they never meet.
+fn fold_char_case(character: char) -> impl Iterator<Item = char> {
+    character.to_lowercase().map(|lowered| match lowered {
+        'ς' => 'σ',
+        other => other,
+    })
+}
+
+fn fold_case_for_matching(text: &str) -> String {
+    text.chars().flat_map(fold_char_case).collect()
+}
+
+/// Case-fold `text` like [`fold_case_for_matching`], recording for every byte of the result the
+/// byte offset of the original char that produced it: folding can change byte lengths ("İ"
+/// becomes two chars).
+fn fold_case_with_byte_origins(text: &str) -> (String, Vec<usize>) {
+    let mut folded = String::with_capacity(text.len());
+    let mut original_byte_by_folded_byte = Vec::with_capacity(text.len());
     for (original_byte, character) in text.char_indices() {
-        for lowered_char in character.to_lowercase() {
-            lowered.push(lowered_char);
-            original_byte_by_lowered_byte
-                .extend(std::iter::repeat_n(original_byte, lowered_char.len_utf8()));
+        for folded_char in fold_char_case(character) {
+            folded.push(folded_char);
+            original_byte_by_folded_byte
+                .extend(std::iter::repeat_n(original_byte, folded_char.len_utf8()));
         }
     }
-    (lowered, original_byte_by_lowered_byte)
-}
-
-/// The sentence of `text[run]` holding `matched` (a range of `text`), capped to
-/// [`QUOTE_MAX_CHARS`] around the match at word boundaries. Always a verbatim slice of the run.
-fn quote_in_run(text: &str, run: &Range<usize>, matched: &Range<usize>) -> String {
-    let run_text = &text[run.clone()];
-    let local_match = matched.start - run.start..matched.end - run.start;
-    let sentence = sentence_bounds(run_text, &local_match);
-    let sentence_text = &run_text[sentence.clone()];
-    let in_sentence = local_match.start - sentence.start..local_match.end - sentence.start;
-    sentence_text[cap_around_match(sentence_text, &in_sentence)]
-        .trim()
-        .to_string()
-}
-
-fn is_sentence_terminator(character: char) -> bool {
-    matches!(character, '.' | '!' | '?')
-}
-
-/// Byte range of the sentence in `run_text` containing `local_match`. A sentence ends at a
-/// terminator followed by whitespace (or the run end), or at a newline (inside code blocks).
-fn sentence_bounds(run_text: &str, local_match: &Range<usize>) -> Range<usize> {
-    let mut start = 0;
-    let mut previous_was_terminator = false;
-    for (index, character) in run_text[..local_match.start].char_indices() {
-        if character == '\n' || (previous_was_terminator && character.is_whitespace()) {
-            start = index + character.len_utf8();
-        }
-        previous_was_terminator = is_sentence_terminator(character);
-    }
-    let after_match = &run_text[local_match.end..];
-    let mut end = run_text.len();
-    let mut characters = after_match.char_indices().peekable();
-    while let Some((index, character)) = characters.next() {
-        if character == '\n' {
-            end = local_match.end + index;
-            break;
-        }
-        let next_is_boundary = characters
-            .peek()
-            .is_none_or(|(_, next)| next.is_whitespace());
-        if is_sentence_terminator(character) && next_is_boundary {
-            end = local_match.end + index + character.len_utf8();
-            break;
-        }
-    }
-    start..end
-}
-
-/// The part of `sentence` to quote: all of it when short, else a window opening up to
-/// [`QUOTE_LEAD_CHARS`] before the match, snapped inward to whole words but never cutting it.
-fn cap_around_match(sentence: &str, in_sentence: &Range<usize>) -> Range<usize> {
-    let chars: Vec<char> = sentence.chars().collect();
-    if chars.len() <= QUOTE_MAX_CHARS {
-        return 0..sentence.len();
-    }
-    let char_byte_starts: Vec<usize> = sentence.char_indices().map(|(byte, _)| byte).collect();
-    let char_index_of = |byte: usize| char_byte_starts.partition_point(|&start| start < byte);
-    let byte_of = |char_index: usize| {
-        char_byte_starts
-            .get(char_index)
-            .copied()
-            .unwrap_or(sentence.len())
-    };
-    let match_start = char_index_of(in_sentence.start);
-    let match_end = char_index_of(in_sentence.end);
-    let mut start = match_start.saturating_sub(QUOTE_LEAD_CHARS);
-    let mut end = (start + QUOTE_MAX_CHARS).min(chars.len()).max(match_end);
-    while start > 0 && start < match_start && !chars[start - 1].is_whitespace() {
-        start += 1;
-    }
-    while end < chars.len() && end > match_end && !chars[end].is_whitespace() {
-        end -= 1;
-    }
-    byte_of(start)..byte_of(end)
+    (folded, original_byte_by_folded_byte)
 }
 
 #[cfg(test)]

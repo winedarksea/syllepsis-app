@@ -25,6 +25,7 @@ pub mod overlap_lsh;
 pub mod overlap_scan;
 #[cfg(test)]
 pub(crate) mod overlap_test_support;
+pub(crate) mod passage_quotes;
 #[cfg(test)]
 pub(crate) mod ranking_test_support;
 pub(crate) mod rendered_text_blocks;
