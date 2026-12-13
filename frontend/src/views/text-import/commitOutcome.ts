@@ -9,6 +9,7 @@ import {
   type ImportCommitSelection,
 } from './assembleImportCommitItems';
 import { remainingItemsAfterPartialCommit } from './partialCommitRemainder';
+import type { CommittedImportIds } from './importSourceChoice';
 import type { EditableImportItem } from './previewItemKeys';
 
 export const COMMIT_SUCCEEDED_LOCK_REASON =
@@ -53,8 +54,9 @@ export interface ImportCommitOutcome {
   /** The unsaved remainder that replaces the preview; null keeps the preview as it is. */
   remainingItems: EditableImportItem[] | null;
   commitLockReason: string | null;
-  /** The source the saved notes point at (Import as source), so a retry reuses it. */
-  committedSourceId?: string | null;
+  /** The batch and source the report filed notes under, so a retry of the remainder reuses them.
+   * Absent when the command was rejected before writing anything. */
+  committedIds?: CommittedImportIds;
 }
 
 /** The commit-time view of the preview; outcomes resolve against this, never later edits. */

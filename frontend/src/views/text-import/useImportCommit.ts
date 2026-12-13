@@ -81,7 +81,10 @@ export function useImportCommit({
         ...(origin ? { origin } : {}),
       })
       .then(
-        (report) => ({ ...outcomeForCommitReport(report, commitSnapshot), committedSourceId: report.source_id }),
+        (report) => ({
+          ...outcomeForCommitReport(report, commitSnapshot),
+          committedIds: { importBatchId: report.import_batch_id, sourceId: report.source_id },
+        }),
         // An Err means nothing was written, so the preview stays editable and retrying is safe.
         (error) => outcomeForRejectedCommit(error),
       );

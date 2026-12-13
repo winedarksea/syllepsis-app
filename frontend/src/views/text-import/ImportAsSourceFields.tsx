@@ -4,7 +4,7 @@
 
 import { useId } from 'react';
 import { SOURCE_KIND_LABELS, sourceKindLabel } from '../../lib/noteSource';
-import { MISSING_SOURCE_TITLE_REASON, type ImportSourceChoice } from './importSourceChoice';
+import { MISSING_SOURCE_TITLE_REASON, SOURCE_CHOICE_LOCKED_FOR_RETRY_REASON, type ImportSourceChoice } from './importSourceChoice';
 import './ImportAsSourceFields.css';
 
 interface ImportAsSourceFieldsProps {
@@ -18,8 +18,9 @@ export function ImportAsSourceFields({ choice, onChange, disabled }: ImportAsSou
   const fieldIdPrefix = useId();
   const kindIsListed = Object.hasOwn(SOURCE_KIND_LABELS, choice.kind);
   const titleMissing = choice.importAsSource && !choice.title.trim();
+  const lockedForRetry = choice.pendingRetry !== null;
   return (
-    <fieldset className="ti-source-choice" disabled={disabled}>
+    <fieldset className="ti-source-choice" disabled={disabled || lockedForRetry}>
       <label className="ti-toggle">
         <input
           type="checkbox"
@@ -32,6 +33,7 @@ export function ImportAsSourceFields({ choice, onChange, disabled }: ImportAsSou
         For someone else&apos;s writing, such as a paper or a PDF. Each note keeps the source and its pages,
         and stays apart from your own notes.
       </p>
+      {lockedForRetry && <p className="ti-source-choice-hint">{SOURCE_CHOICE_LOCKED_FOR_RETRY_REASON}</p>}
       {choice.importAsSource && (
         <div className="ti-controls ti-source-choice-fields">
           <label className="ti-field" htmlFor={`${fieldIdPrefix}-title`}>

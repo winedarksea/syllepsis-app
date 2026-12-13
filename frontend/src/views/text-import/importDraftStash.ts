@@ -67,7 +67,7 @@ export function draftWithCommitOutcome(draft: ImportDraft, outcome: ImportCommit
     recovery: outcome.recovery,
     commitLockReason: outcome.commitLockReason,
     fileLevelFrontmatterAlreadySaved: draft.fileLevelFrontmatterAlreadySaved || outcomeSavedAnyNote(outcome),
-    sourceChoice: sourceChoiceAfterCommit(draft.sourceChoice, outcome.committedSourceId ?? null),
+    sourceChoice: sourceChoiceAfterCommit(draft.sourceChoice, outcome.committedIds ?? null, outcome.remainingItems !== null),
   };
   if (outcome.remainingItems) {
     const nextGeneration = draft.previewGeneration + 1;

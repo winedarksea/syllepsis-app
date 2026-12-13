@@ -207,6 +207,9 @@ describe('TextImportView part-way failure with an AI split', () => {
     fireEvent.click(retryButton);
     await waitFor(() => expect(apiMocks.commitTextImport).toHaveBeenCalledTimes(2));
     expect(committedTitles(apiMocks.commitTextImport, 1)).toEqual(['Proposal two', 'Beta', 'Gamma']);
+    // The retry joins the first attempt's batch instead of starting a second import.
+    expect(apiMocks.commitTextImport.mock.calls[0][0].origin).toBeUndefined();
+    expect(apiMocks.commitTextImport.mock.calls[1][0].origin).toEqual({ import_batch_id: commitReport({}).import_batch_id });
   });
 
   it('drops chunk originals whose AI side was chosen even when every proposal was saved', async () => {

@@ -5,6 +5,9 @@ import {
 } from './importSourceChoice';
 
 const MINTED_SOURCE_ID = '01jf3k6w0000000000000000cd';
+const MINTED_BATCH_ID = '01jf3k6w0000000000000000ab';
+const COMMITTED_IDS = { importBatchId: MINTED_BATCH_ID, sourceId: MINTED_SOURCE_ID };
+const REMAINDER_WAITS = true;
 
 describe('Import as source choice', () => {
   it('prefills title, kind and file name from a picked PDF', () => {
@@ -19,20 +22,39 @@ describe('Import as source choice', () => {
     expect(sourceChoiceForPickedFile(typed, '/papers/other.pdf').title).toBe('Chen et al.');
   });
 
-  it('sends nothing for own notes, and the source with its minted id on a retry', () => {
+  it('sends nothing for own notes, and the source with its minted ids on a retry', () => {
     expect(importOriginRequestFor(EMPTY_IMPORT_SOURCE_CHOICE)).toBeUndefined();
     const choice = { ...sourceChoiceForPickedFile(EMPTY_IMPORT_SOURCE_CHOICE, '/p/chen.pdf'), importAsSource: true };
     expect(importOriginRequestFor(choice)).toEqual({
       import_as_source: true,
       source: { title: 'chen', kind: 'pdf', original_filename: 'chen.pdf' },
     });
-    const afterCommit = sourceChoiceAfterCommit(choice, MINTED_SOURCE_ID);
-    expect(importOriginRequestFor(afterCommit)?.source?.source_id).toBe(MINTED_SOURCE_ID);
-    expect(sourceChoiceForNewPreview(afterCommit).sourceId).toBeNull();
+    const afterCommit = sourceChoiceAfterCommit(choice, COMMITTED_IDS, REMAINDER_WAITS);
+    expect(importOriginRequestFor(afterCommit)).toMatchObject({
+      import_batch_id: MINTED_BATCH_ID,
+      source: { source_id: MINTED_SOURCE_ID },
+    });
+    expect(sourceChoiceForNewPreview(afterCommit).pendingRetry).toBeNull();
   });
 
-  it('keeps no source id when the commit was of own notes', () => {
-    expect(sourceChoiceAfterCommit(EMPTY_IMPORT_SOURCE_CHOICE, MINTED_SOURCE_ID).sourceId).toBeNull();
+  it('retries own notes in the same batch, with no source', () => {
+    const afterCommit = sourceChoiceAfterCommit(EMPTY_IMPORT_SOURCE_CHOICE, COMMITTED_IDS, REMAINDER_WAITS);
+    expect(afterCommit.pendingRetry).toEqual({ importBatchId: MINTED_BATCH_ID, sourceId: null });
+    expect(importOriginRequestFor(afterCommit)).toEqual({ import_batch_id: MINTED_BATCH_ID });
+  });
+
+  it('ends the continuation once nothing is left, and keeps it when a retry wrote nothing', () => {
+    const choice = { ...EMPTY_IMPORT_SOURCE_CHOICE, importAsSource: true, title: 'Chen' };
+    const waiting = sourceChoiceAfterCommit(choice, COMMITTED_IDS, REMAINDER_WAITS);
+    expect(sourceChoiceAfterCommit(waiting, null, REMAINDER_WAITS)).toBe(waiting);
+    expect(sourceChoiceAfterCommit(waiting, COMMITTED_IDS, !REMAINDER_WAITS).pendingRetry).toBeNull();
+  });
+
+  it('keeps the source when the same file is picked again while a remainder waits', () => {
+    const picked = { ...sourceChoiceForPickedFile(EMPTY_IMPORT_SOURCE_CHOICE, '/p/chen.pdf'), importAsSource: true };
+    const waiting = sourceChoiceAfterCommit(picked, COMMITTED_IDS, REMAINDER_WAITS);
+    expect(sourceChoiceForPickedFile(waiting, '/p/chen.pdf')).toBe(waiting);
+    expect(sourceChoiceForPickedFile(waiting, '/p/other.pdf').pendingRetry).toBeNull();
   });
 
   it('blocks Import while a source has no title', () => {

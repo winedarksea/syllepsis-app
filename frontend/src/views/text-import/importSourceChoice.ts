@@ -16,8 +16,23 @@ export interface ImportSourceChoice {
   /** The title last filled in from a picked file. A new pick replaces the title only while it
    * still equals this, so a title the writer typed is never overwritten. */
   prefilledTitle: string;
-  /** The source id the first commit minted. A retry of the unsaved remainder sends it back, so
-   * the whole document stays one source; a new preview starts a new source. */
+  /** Set while a part-way commit's unsaved remainder waits for a retry; a new preview clears it. */
+  pendingRetry: ImportRetryContinuation | null;
+}
+
+/**
+ * The ids a part-way commit filed its saved notes under. The retry sends them back so the whole
+ * document stays one import batch and one source, and the source fields stay locked meanwhile:
+ * a changed title or kind would give one source id two titles across its notes.
+ */
+export interface ImportRetryContinuation {
+  importBatchId: string;
+  sourceId: string | null;
+}
+
+/** The ids a commit report filed its notes under. */
+export interface CommittedImportIds {
+  importBatchId: string;
   sourceId: string | null;
 }
 
@@ -27,10 +42,13 @@ export const EMPTY_IMPORT_SOURCE_CHOICE: ImportSourceChoice = {
   kind: SOURCE_KIND_TEXT,
   originalFilename: null,
   prefilledTitle: '',
-  sourceId: null,
+  pendingRetry: null,
 };
 
 export const MISSING_SOURCE_TITLE_REASON = 'Give the source a title to import it as a source.';
+
+export const SOURCE_CHOICE_LOCKED_FOR_RETRY_REASON =
+  'Kept as it was for the notes already saved, so the rest join the same import. Preview again to change it.';
 
 const FILE_EXTENSION = /\.[^.]+$/;
 
@@ -39,9 +57,14 @@ function sourceKindForFileName(fileName: string): string {
   return fileName.toLowerCase().endsWith(`.${SOURCE_KIND_PDF}`) ? SOURCE_KIND_PDF : SOURCE_KIND_TEXT;
 }
 
-/** Fills title, kind and file name from a picked file (`picked` is a path or content:// URI). */
+/**
+ * Fills title, kind and file name from a picked file (`picked` is a path or content:// URI).
+ * Re-picking the same file while a remainder waits keeps everything, so the retry still joins the
+ * notes already saved; any other file is a new document and starts a new source.
+ */
 export function sourceChoiceForPickedFile(choice: ImportSourceChoice, picked: string): ImportSourceChoice {
   const fileName = pickedFileDisplayName(picked);
+  if (choice.pendingRetry && fileName === choice.originalFilename) return choice;
   const titleFromFile = fileName.replace(FILE_EXTENSION, '').trim() || fileName;
   const titleIsStillPrefilled = choice.title.trim() === '' || choice.title === choice.prefilledTitle;
   return {
@@ -50,7 +73,7 @@ export function sourceChoiceForPickedFile(choice: ImportSourceChoice, picked: st
     prefilledTitle: titleFromFile,
     kind: sourceKindForFileName(fileName),
     originalFilename: fileName,
-    sourceId: null,
+    pendingRetry: null,
   };
 }
 
@@ -59,13 +82,16 @@ export function sourceChoiceCommitBlockReason(choice: ImportSourceChoice): strin
   return choice.importAsSource && !choice.title.trim() ? MISSING_SOURCE_TITLE_REASON : null;
 }
 
-/** The commit request's provenance; undefined keeps core's default (the writer's own notes). */
+/** The commit request's provenance; undefined keeps core's default (a new batch of own notes). */
 export function importOriginRequestFor(choice: ImportSourceChoice): TextImportOriginRequest | undefined {
-  if (!choice.importAsSource) return undefined;
+  const retryBatch = choice.pendingRetry ? { import_batch_id: choice.pendingRetry.importBatchId } : {};
+  if (!choice.importAsSource) return choice.pendingRetry ? retryBatch : undefined;
+  const retrySourceId = choice.pendingRetry?.sourceId;
   return {
+    ...retryBatch,
     import_as_source: true,
     source: {
-      ...(choice.sourceId ? { source_id: choice.sourceId } : {}),
+      ...(retrySourceId ? { source_id: retrySourceId } : {}),
       title: choice.title.trim(),
       kind: choice.kind,
       ...(choice.originalFilename ? { original_filename: choice.originalFilename } : {}),
@@ -73,13 +99,23 @@ export function importOriginRequestFor(choice: ImportSourceChoice): TextImportOr
   };
 }
 
-/** Keeps the id a commit minted, so a retry files the remainder under the same source. */
-export function sourceChoiceAfterCommit(choice: ImportSourceChoice, committedSourceId: string | null): ImportSourceChoice {
-  if (!choice.importAsSource || !committedSourceId || choice.sourceId === committedSourceId) return choice;
-  return { ...choice, sourceId: committedSourceId };
+/**
+ * Keeps the ids a part-way commit used while its remainder waits. A commit that wrote nothing
+ * (`committedIds` null) leaves any earlier continuation as it was; a complete one ends it.
+ */
+export function sourceChoiceAfterCommit(
+  choice: ImportSourceChoice,
+  committedIds: CommittedImportIds | null,
+  remainderWaitsForRetry: boolean,
+): ImportSourceChoice {
+  if (!committedIds) return choice;
+  const pendingRetry = remainderWaitsForRetry
+    ? { importBatchId: committedIds.importBatchId, sourceId: choice.importAsSource ? committedIds.sourceId : null }
+    : null;
+  return { ...choice, pendingRetry };
 }
 
-/** A fresh preview is a fresh import, so its notes form a new source. */
+/** A fresh preview is a fresh import, so its notes form a new batch and a new source. */
 export function sourceChoiceForNewPreview(choice: ImportSourceChoice): ImportSourceChoice {
-  return choice.sourceId === null ? choice : { ...choice, sourceId: null };
+  return choice.pendingRetry === null ? choice : { ...choice, pendingRetry: null };
 }
