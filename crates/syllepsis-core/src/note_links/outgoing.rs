@@ -6,89 +6,68 @@
 //! parser never reports it as a link or as prose text.
 
 use std::collections::BTreeSet;
-use std::sync::LazyLock;
 
 use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd, TextMergeStream};
-use regex::Regex;
 
-use super::url::{parse_note_link_url, ulid_tail};
-use crate::id::{is_valid_ulid, NoteId};
-
-/// `@` then a note-id-shaped token, at the start of a text run or after whitespace (so an email
-/// address `me@host` is not a mention). The same token shape as the dialect's `@reference`.
-static LEGACY_MENTION_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?:^|\s)@([A-Za-z0-9][\w-]*)").unwrap());
-
-/// Type prefix given to a mention written as a bare ulid (`@01jh...`), which has none. Lookups
-/// key on the ulid, so the prefix only has to make the id parse.
-const BARE_ULID_MENTION_TYPE_PREFIX: &str = "note";
+use super::reference::note_reference_ulid;
+use super::url::parse_note_link_url;
+use crate::markdown::dialect::REFERENCE_RE;
 
 /// A legacy mention found in prose: its byte span (the `@` through the token's end) within the
-/// text it was found in, and the id it names.
+/// text it was found in, and the reference as written (resolve it with
+/// [`super::reference::note_reference_lookup_id`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LegacyMention {
     pub span: std::ops::Range<usize>,
-    pub note_id: NoteId,
+    pub note_ref: String,
 }
 
-/// The legacy `@<id>` mentions in one run of prose text, in order. Only tokens that are a valid
-/// note id (`type-slug-ulid`) or a bare ulid count; `@alice` is a person, not a note.
+/// The legacy `@<id>` mentions in one run of prose text, in order. The token shape is the
+/// dialect's `@reference` ([`REFERENCE_RE`]: after whitespace or at the start, so `me@host` is not
+/// one); only tokens that name a note ([`note_reference_ulid`]) count, so `@alice` is a person.
 pub fn legacy_mentions_in_text(prose_text: &str) -> Vec<LegacyMention> {
-    LEGACY_MENTION_RE
+    REFERENCE_RE
         .captures_iter(prose_text)
         .filter_map(|captures| {
             let token = captures.get(1)?;
-            let note_id = note_id_for_reference_token(token.as_str())?;
+            note_reference_ulid(token.as_str())?;
             // The `@` sits right before the token; the optional leading whitespace is not part of
             // the mention.
             Some(LegacyMention {
                 span: token.start() - 1..token.end(),
-                note_id,
+                note_ref: token.as_str().to_string(),
             })
         })
         .collect()
 }
 
-/// The note id a written reference names: a full id, or a bare ulid (given a placeholder type
-/// prefix). `None` when the token names no note.
-pub(crate) fn note_id_for_reference_token(token: &str) -> Option<NoteId> {
-    if let Ok(note_id) = NoteId::parse(token) {
-        return Some(note_id);
-    }
-    let lowercase_token = token.to_ascii_lowercase();
-    is_valid_ulid(&lowercase_token)
-        .then(|| NoteId::with_ulid(BARE_ULID_MENTION_TYPE_PREFIX, "", &lowercase_token))
-}
-
-/// What one body references, in document order: note-link destinations and legacy mentions.
-enum BodyNoteReference {
-    Link(String),
-    LegacyMention(NoteId),
-}
-
-/// Every note reference in `body`. Code block contents arrive as `Text` events too, so they are
-/// skipped explicitly; inline code arrives as `Code` and never matches.
-fn body_note_references(body: &str) -> Vec<BodyNoteReference> {
+/// Every note reference in `body` (link destinations and legacy mentions), as written.
+///
+/// Mentions count only where the Read view would turn them into links: never in code or metadata
+/// blocks, and never inside any link's text or an image's alt text (a link cannot hold a link).
+/// Inline code arrives as `Code`, never `Text`, so it never matches.
+fn body_note_references(body: &str) -> Vec<String> {
     let mut references = Vec::new();
-    let mut code_or_metadata_block_depth = 0usize;
+    let mut non_prose_depth = 0usize;
     for event in TextMergeStream::new(Parser::new_ext(body, Options::all())) {
         match event {
-            Event::Start(Tag::CodeBlock(_) | Tag::MetadataBlock(_)) => {
-                code_or_metadata_block_depth += 1
-            }
-            Event::End(TagEnd::CodeBlock | TagEnd::MetadataBlock(_)) => {
-                code_or_metadata_block_depth = code_or_metadata_block_depth.saturating_sub(1)
-            }
             Event::Start(Tag::Link { dest_url, .. }) => {
+                non_prose_depth += 1;
                 if let Some(parsed) = parse_note_link_url(&dest_url) {
-                    references.push(BodyNoteReference::Link(parsed.note_ref.to_string()));
+                    references.push(parsed.note_ref.to_string());
                 }
             }
-            Event::Text(text) if code_or_metadata_block_depth == 0 => {
+            Event::Start(Tag::Image { .. } | Tag::CodeBlock(_) | Tag::MetadataBlock(_)) => {
+                non_prose_depth += 1
+            }
+            Event::End(
+                TagEnd::Link | TagEnd::Image | TagEnd::CodeBlock | TagEnd::MetadataBlock(_),
+            ) => non_prose_depth = non_prose_depth.saturating_sub(1),
+            Event::Text(text) if non_prose_depth == 0 => {
                 references.extend(
                     legacy_mentions_in_text(&text)
                         .into_iter()
-                        .map(|mention| BodyNoteReference::LegacyMention(mention.note_id)),
+                        .map(|mention| mention.note_ref),
                 );
             }
             _ => {}
@@ -97,29 +76,11 @@ fn body_note_references(body: &str) -> Vec<BodyNoteReference> {
     references
 }
 
-/// The ids of every legacy `@<id>` mention in `body`'s prose (not in code), each once, in first
-/// seen order.
-pub fn legacy_mention_note_ids(body: &str) -> Vec<NoteId> {
-    let mut seen_ulids = BTreeSet::new();
-    body_note_references(body)
-        .into_iter()
-        .filter_map(|reference| match reference {
-            BodyNoteReference::LegacyMention(note_id) => Some(note_id),
-            BodyNoteReference::Link(_) => None,
-        })
-        .filter(|note_id| seen_ulids.insert(note_id.ulid().to_string()))
-        .collect()
-}
-
 /// Lowercase ulids of the notes `body` links to (links and legacy mentions), each once.
 pub fn linked_note_ulids(body: &str) -> BTreeSet<String> {
     body_note_references(body)
-        .into_iter()
-        .map(|reference| match reference {
-            BodyNoteReference::Link(note_ref) => ulid_tail(&note_ref).to_ascii_lowercase(),
-            BodyNoteReference::LegacyMention(note_id) => note_id.ulid().to_ascii_lowercase(),
-        })
-        .filter(|linked_ulid| !linked_ulid.is_empty())
+        .iter()
+        .filter_map(|note_ref| note_reference_ulid(note_ref))
         .collect()
 }
 
@@ -159,17 +120,32 @@ mod tests {
                 "01jh5k3q2x9y8w7v6t5s4r3q2t".to_string()
             ]
         );
-        let mentioned: Vec<String> = legacy_mention_note_ids(body)
-            .into_iter()
-            .map(|note_id| note_id.as_str().to_string())
-            .collect();
+    }
+
+    #[test]
+    fn uppercase_and_bare_ulid_links_count_under_the_lowercase_ulid() {
+        let body = "[a](syllepsis://note/note-x-01JH5K3Q2X9Y8W7V6T5S4R3Q2P) \
+                    [b](syllepsis://note/01jh5k3q2x9y8w7v6t5s4r3q2q) \
+                    [c](syllepsis://note/not-a-note) @01JH5K3Q2X9Y8W7V6T5S4R3Q2R";
+        let linked: Vec<String> = linked_note_ulids(body).into_iter().collect();
         assert_eq!(
-            mentioned,
+            linked,
             vec![
-                "note-trial-14-01jh5k3q2x9y8w7v6t5s4r3q2s".to_string(),
-                "note-01jh5k3q2x9y8w7v6t5s4r3q2t".to_string()
+                "01jh5k3q2x9y8w7v6t5s4r3q2p".to_string(),
+                "01jh5k3q2x9y8w7v6t5s4r3q2q".to_string(),
+                "01jh5k3q2x9y8w7v6t5s4r3q2r".to_string()
             ]
         );
+    }
+
+    #[test]
+    fn mentions_inside_any_link_text_or_image_alt_do_not_count() {
+        // The Read view leaves these as text (a link cannot hold a link), so they are not links.
+        let body = "[see @note-a-01jh5k3q2x9y8w7v6t5s4r3q2s](https://example.com) \
+                    ![@note-b-01jh5k3q2x9y8w7v6t5s4r3q2t](pic.png) \
+                    [other @note-c-01jh5k3q2x9y8w7v6t5s4r3q2v](syllepsis://note/note-d-01jh5k3q2x9y8w7v6t5s4r3q2w)";
+        let linked: Vec<String> = linked_note_ulids(body).into_iter().collect();
+        assert_eq!(linked, vec!["01jh5k3q2x9y8w7v6t5s4r3q2w".to_string()]);
     }
 
     #[test]

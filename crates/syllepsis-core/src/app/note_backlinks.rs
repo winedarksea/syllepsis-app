@@ -18,9 +18,10 @@ use crate::app::note_link_targets::note_link_label;
 use crate::app::search::category_privacy_flags;
 use crate::error::CoreResult;
 use crate::id::NoteId;
+use crate::markdown::dialect::{mask_clozes, strip_comments};
 use crate::model::NoteVisibility;
 use crate::note_links::outgoing::legacy_mentions_in_text;
-use crate::note_links::{linked_note_ulids, parse_note_link_url, ulid_tail};
+use crate::note_links::{linked_note_ulids, note_reference_ulid, parse_note_link_url};
 use crate::storage::{Book, NoteStore};
 
 /// Characters of excerpt kept before the linking reference, so the reader sees what leads up to
@@ -29,6 +30,8 @@ const BACKLINK_EXCERPT_CHARS_BEFORE_REFERENCE: usize = 60;
 /// Total characters an excerpt may hold (ellipses not counted).
 const BACKLINK_EXCERPT_MAX_CHARS: usize = 160;
 const EXCERPT_ELLIPSIS: &str = "…";
+/// What a `||cloze||` span shows as in an excerpt: the answer stays hidden, as it does in Read.
+const EXCERPT_MASKED_CLOZE_TEXT: &str = "…";
 
 /// One note that links to the asked-for note.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -37,8 +40,8 @@ pub struct NoteBacklink {
     pub note_id: String,
     /// The linking note's title, or its untitled label ([`note_link_label`]).
     pub title: String,
-    /// Plain text of the block holding the first link, cut around it; links show their text and
-    /// mentions of the target show its title.
+    /// Plain text of the block holding the first link, cut around it; links show their text,
+    /// mentions of the target show its title, clozes are masked and `%%comments%%` dropped.
     pub excerpt: String,
 }
 
@@ -98,31 +101,41 @@ struct BlockText {
 }
 
 /// The excerpt for the first block of `body` that references the target. Empty when no prose
-/// block does (e.g. the only reference is in a table cell the parser reports differently).
+/// block does (e.g. the only reference is in a table cell the parser reports differently, or
+/// inside a cloze, which the excerpt masks).
 fn backlink_excerpt(
     body: &str,
     ulids_leading_to_target: &HashSet<String>,
     target_label: Option<&str>,
 ) -> String {
     let leads_to_target = |note_ref: &str| {
-        ulids_leading_to_target.contains(&ulid_tail(note_ref).to_ascii_lowercase())
+        note_reference_ulid(note_ref)
+            .is_some_and(|linked_ulid| ulids_leading_to_target.contains(&linked_ulid))
     };
+    // Read hides comments and cloze answers; an excerpt shown in another note must too.
+    let visible_body = mask_clozes(&strip_comments(body), EXCERPT_MASKED_CLOZE_TEXT);
     let mut block = BlockText::default();
     let mut block_depth = 0usize;
     let mut code_block_depth = 0usize;
-    for event in Parser::new_ext(body, Options::all()) {
+    // Mentions inside a link's text are not references (see `linked_note_ulids`): kept as text.
+    let mut link_depth = 0usize;
+    for event in Parser::new_ext(&visible_body, Options::all()) {
         match &event {
             Event::Start(Tag::CodeBlock(_)) => code_block_depth += 1,
             Event::End(TagEnd::CodeBlock) => code_block_depth = code_block_depth.saturating_sub(1),
-            Event::Start(Tag::Link { dest_url, .. })
+            Event::Start(Tag::Link { dest_url, .. }) => {
+                link_depth += 1;
                 if parse_note_link_url(dest_url)
-                    .is_some_and(|parsed| leads_to_target(parsed.note_ref)) =>
-            {
-                mark_reference(&mut block);
+                    .is_some_and(|parsed| leads_to_target(parsed.note_ref))
+                {
+                    mark_reference(&mut block);
+                }
             }
-            Event::Text(text) if code_block_depth == 0 => {
+            Event::End(TagEnd::Link) => link_depth = link_depth.saturating_sub(1),
+            Event::Text(text) if code_block_depth == 0 && link_depth == 0 => {
                 push_text_with_mentions(&mut block, text, &leads_to_target, target_label)
             }
+            Event::Text(text) if code_block_depth == 0 => block.plain_text.push_str(text),
             Event::Code(text) => block.plain_text.push_str(text),
             Event::SoftBreak | Event::HardBreak => block.plain_text.push(' '),
             _ => {}
@@ -159,7 +172,7 @@ fn push_text_with_mentions(
 ) {
     let mut copied_up_to = 0;
     for mention in legacy_mentions_in_text(text) {
-        if !leads_to_target(mention.note_id.as_str()) {
+        if !leads_to_target(&mention.note_ref) {
             continue;
         }
         block

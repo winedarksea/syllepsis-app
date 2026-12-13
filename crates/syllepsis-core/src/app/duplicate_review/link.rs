@@ -8,7 +8,7 @@ use crate::app::dto::NoteDto;
 use crate::app::publish::publish_withheld_set;
 use crate::error::CoreResult;
 use crate::model::Note;
-use crate::note_links::{note_link_markdown, NOTE_LINK_URL_PREFIX};
+use crate::note_links::{linked_note_ulids, note_link_markdown};
 use crate::storage::Book;
 
 const SEE_ALSO_PREFIX: &str = "See also: ";
@@ -55,26 +55,36 @@ fn body_with_see_also_link(body: &str, to: &Note) -> String {
     }
 }
 
-/// Whether either note's body links to the other (keyed on the ulid, so a link with a stale slug
-/// counts).
+/// Whether either note's body links to the other, by the same rule backlinks and badges use
+/// ([`linked_note_ulids`]): a legacy `@<id>` mention counts, text inside code does not.
 pub(super) fn notes_link_each_other(a_note: &Note, b_note: &Note) -> bool {
     body_links_to(&a_note.body, b_note) || body_links_to(&b_note.body, a_note)
 }
 
 fn body_links_to(body: &str, target: &Note) -> bool {
-    let target_ulid = target.id.ulid();
-    let mut rest = body;
-    while let Some(start) = rest.find(NOTE_LINK_URL_PREFIX) {
-        let after_scheme = &rest[start + NOTE_LINK_URL_PREFIX.len()..];
-        let id_length = after_scheme
-            .find(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '_'))
-            .unwrap_or(after_scheme.len());
-        let linked_id = &after_scheme[..id_length];
-        let linked_ulid = linked_id.rsplit('-').next().unwrap_or(linked_id);
-        if linked_ulid.eq_ignore_ascii_case(target_ulid) {
-            return true;
-        }
-        rest = &after_scheme[id_length..];
+    linked_note_ulids(body).contains(&target.id.ulid().to_ascii_lowercase())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::ObjectType;
+
+    fn note_with_body(title: &str, body: &str) -> Note {
+        let mut note = Note::new(ObjectType::Note, title, "syllepsis_001");
+        note.body = body.to_string();
+        note
     }
-    false
+
+    #[test]
+    fn a_legacy_mention_counts_as_linked_but_a_link_in_code_does_not() {
+        let target = note_with_body("Target", "");
+        let mentioning = note_with_body("Mentions", &format!("see @{}", target.id.as_str()));
+        let code_only = note_with_body(
+            "Code",
+            &format!("`[x](syllepsis://note/{})`", target.id.as_str()),
+        );
+        assert!(notes_link_each_other(&mentioning, &target));
+        assert!(!notes_link_each_other(&code_only, &target));
+    }
 }

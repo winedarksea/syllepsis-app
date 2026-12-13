@@ -141,7 +141,7 @@ fn flush_prose_run(
         return;
     }
     for mention in legacy_mentions_in_text(&run.text) {
-        if let Some(target) = resolve(mention.note_id.as_str()) {
+        if let Some(target) = resolve(&mention.note_ref) {
             edits.push(SourceEdit {
                 range: run.range.start + mention.span.start..run.range.start + mention.span.end,
                 replacement: display_link_markdown(&target, None),

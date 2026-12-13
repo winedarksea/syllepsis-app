@@ -180,3 +180,35 @@ fn read_rendering_titles_resolvable_mentions_and_leaves_unresolvable_ones_as_tex
         "{html}"
     );
 }
+
+#[test]
+fn excerpt_masks_clozes_and_drops_comments() {
+    let (_dir, book) = book();
+    let target = saved_note(&book, "Target", "");
+    saved_note(
+        &book,
+        "Quiz",
+        &format!(
+            "Capital: ||Paris|capital|| %%private aside%% see @{}",
+            target.id.as_str()
+        ),
+    );
+
+    let excerpt = &note_backlinks(&book, target.id.as_str()).unwrap()[0].excerpt;
+    assert_eq!(excerpt, "Capital: … see Target");
+}
+
+#[test]
+fn a_mention_inside_another_links_text_is_not_a_backlink() {
+    let (_dir, book) = book();
+    let target = saved_note(&book, "Target", "");
+    saved_note(
+        &book,
+        "Web",
+        &format!("[see @{}](https://example.com)", target.id.as_str()),
+    );
+
+    assert!(note_backlinks(&book, target.id.as_str())
+        .unwrap()
+        .is_empty());
+}

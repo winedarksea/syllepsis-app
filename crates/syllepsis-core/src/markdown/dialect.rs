@@ -15,7 +15,9 @@ use regex::Regex;
 // inside words, URLs, or fragments like `a#b`.
 static CATEGORY_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?:^|\s)#([A-Za-z0-9][\w-]*)").unwrap());
-static REFERENCE_RE: LazyLock<Regex> =
+/// `@reference` tokens; note links reuse it for legacy `@<id>` mentions
+/// ([`crate::note_links::outgoing`]).
+pub(crate) static REFERENCE_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?:^|\s)@([A-Za-z0-9][\w-]*)").unwrap());
 static LOCATION_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"loc:(\S+)").unwrap());
 static COMMENT_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?s)%%.*?%%").unwrap());
