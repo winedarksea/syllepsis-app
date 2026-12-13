@@ -1,0 +1,32 @@
+/* Shared text-input and select style. Every text-like input, select and textarea gets the themed
+   outline, fill and font here, so views only add their own size and spacing. Without it an
+   unstyled field falls back to the browser's white box, which is unreadable in dark themes.
+
+   :where() keeps the specificity at zero: any view or component rule (a borderless title field,
+   a dashed chip input, the PIN pad) wins without !important. Excalidraw ships its own form
+   styles and is left alone. Checkboxes, radios, ranges, file and colour pickers keep the
+   platform look. */
+
+:where(
+  input:not([type]),
+  input[type='text'],
+  input[type='search'],
+  input[type='number'],
+  input[type='date'],
+  input[type='time'],
+  input[type='datetime-local'],
+  input[type='url'],
+  input[type='email'],
+  input[type='password'],
+  input[type='tel'],
+  select,
+  textarea
+):where(:not(.excalidraw *)) {
+  border: var(--stroke-hairline) solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg);
+  color: var(--color-text);
+  font-family: inherit;
+  /* Native date pickers and select popups follow the app theme, not the OS. */
+  color-scheme: var(--color-scheme);
+}

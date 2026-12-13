@@ -149,7 +149,7 @@
   flex-direction: column;
   min-block-size: 0;
   min-inline-size: 0;
-  border: var(--stroke-hairline) solid var(--color-border);
+  border: var(--stroke-hairline) solid var(--color-divider);
   border-radius: var(--radius-md);
   background: var(--color-surface);
 }
@@ -247,7 +247,7 @@
   align-items: flex-start;
   gap: var(--sp-1);
   padding: var(--sp-1);
-  border: var(--stroke-hairline) solid var(--color-border);
+  border: var(--stroke-hairline) solid var(--color-divider);
   border-inline-start-width: var(--task-card-accent-inline-size);
   border-radius: var(--radius-sm);
   background: var(--color-bg);

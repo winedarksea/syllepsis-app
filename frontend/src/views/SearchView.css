@@ -125,7 +125,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--color-text);
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-meta);
   font-weight: 600;
 }
 
@@ -150,7 +150,7 @@
   grid-area: open;
   justify-self: end;
   color: var(--color-accent);
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-meta);
   white-space: nowrap;
 }
 
@@ -246,7 +246,7 @@
   flex-wrap: wrap;
   gap: var(--sp-1);
   padding: var(--sp-2) var(--sp-6);
-  border-bottom: 1px solid var(--color-border);
+  border-bottom: 1px solid var(--color-divider);
   background: var(--color-surface);
   flex-shrink: 0;
 }

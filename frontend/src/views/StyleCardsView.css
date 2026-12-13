@@ -16,7 +16,7 @@
 .sc-sidebar {
   width: 280px;
   min-width: 220px;
-  border-right: 1px solid var(--color-border);
+  border-right: 1px solid var(--color-divider);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -29,7 +29,7 @@
   justify-content: space-between;
   gap: var(--sp-3);
   padding: var(--sp-4) var(--sp-5);
-  border-bottom: 1px solid var(--color-border);
+  border-bottom: 1px solid var(--color-divider);
   flex-shrink: 0;
 }
 
@@ -62,7 +62,7 @@
   width: 100%;
   text-align: left;
   padding: var(--sp-3) var(--sp-5);
-  border-bottom: 1px solid var(--color-border);
+  border-bottom: 1px solid var(--color-divider);
   transition: background var(--transition-fast);
 }
 .sc-list-item:hover { background: var(--color-surface-raised); }
@@ -78,7 +78,7 @@
 }
 
 .sc-list-item-attrs {
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-meta);
   color: var(--color-text-secondary);
 }
 
@@ -164,12 +164,7 @@
 .sc-field input,
 .sc-field select {
   padding: var(--sp-1) var(--sp-2);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-  background: var(--color-bg);
-  color: var(--color-text);
   font-size: var(--font-size-sm);
-  font-family: inherit;
 }
 .sc-field textarea:focus,
 .sc-field input:focus,
@@ -209,12 +204,7 @@
 .sc-exemplar-fields textarea,
 .sc-exemplar-fields input {
   padding: var(--sp-1) var(--sp-2);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-  background: var(--color-bg);
-  color: var(--color-text);
   font-size: var(--font-size-sm);
-  font-family: inherit;
 }
 .sc-exemplar-fields textarea { resize: vertical; }
 
@@ -260,7 +250,7 @@
 
 .sc-detail-attrs {
   background: var(--color-surface);
-  border: 1px solid var(--color-border);
+  border: 1px solid var(--color-divider);
   border-radius: var(--radius-lg);
   padding: var(--sp-4) var(--sp-5);
 }
@@ -359,12 +349,7 @@
 .sc-pattern-input {
   flex: 1;
   padding: var(--sp-1) var(--sp-2);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-  background: var(--color-bg);
-  color: var(--color-text);
   font-size: var(--font-size-sm);
-  font-family: inherit;
   resize: vertical;
 }
 .sc-pattern-input:focus { border-color: var(--color-accent); outline: none; }

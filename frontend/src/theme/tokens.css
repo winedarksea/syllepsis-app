@@ -10,11 +10,16 @@
   --sp-6: 24px;
   --sp-8: 32px;
 
-  /* Typography — three voices: structural sans, saga serif, survey mono */
+  /* Typography — three voices: structural sans, saga serif, and mono for code and ids only.
+     Numeric readouts (counts, scores, dates, coordinates) stay in sans with tabular-nums so
+     columns of figures line up without switching voice. */
   --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
   --font-serif: 'Lora', Cormorant Garamond, Georgia, 'Times New Roman', serif;
   --font-mono: 'JetBrains Mono', 'Fira Code', 'Cascadia Code', Menlo, Monaco, monospace;
+  /* xs is for compact shapes only: badges, chips, pills, counts and uppercase eyebrow labels.
+     Secondary text that people read (dates, hints, row meta, scores) uses meta. */
   --font-size-xs: 11px;
+  --font-size-meta: 12px;
   --font-size-sm: 13px;
   --font-size-base: 15px;
   --font-size-lg: 17px;
@@ -56,26 +61,48 @@
   /* Sidebar width */
   --sidebar-width: 220px;
 
-  /* Stacking for floating chrome that must stay *under* modal dialogs. Ladder: content popovers
-     20–30, LLM job tray and history 88–90, the mobile drawer 160–170, every modal (components/Dialog) 400,
-     confirm 500, toasts 600, PIN/mass-deletion modals 1000. Modals share one layer, so one opened
-     from another stacks by DOM order (portaled later = on top). The phone menu toggle and the LLM
-     job tray used to sit above every dialog, so they floated over the modal a user was reading. */
+  /* Stacking ladder: every z-index in the app CSS uses one of these names (tests/
+     z-index-ladder.test.ts enforces it), lowest first. Modals share one layer, so one opened from
+     another stacks by DOM order (portaled later = on top). Floating chrome stays under the modal
+     layer so it never covers a dialog the user is reading. */
+  /* In-flow chrome: the editor header lifts its own popovers above the note body. */
+  --z-editor-header: 8;
+  /* Content popovers anchored to a control inside a view. */
+  --z-editor-inline-error: 20;
+  --z-world-pin-popover: 20;
+  --z-overflow-menu: 25;
+  --z-editor-header-popover: 25;
   --z-mobile-sidebar-toggle: 25;
   --z-book-narrow-toc: 26;
+  --z-commentary-panel: 28;
+  --z-editor-toolbar-menu: 30;
+  --z-sidebar-tooltip: 30;
+  /* LLM job tray and its history panel float over every view. */
   --z-llm-job-history-panel: 88;
   --z-llm-job-tray: 90;
-  /* In-app confirm/prompt (components/ConfirmDialog): raised from inside editor dialogs and the
-     mobile drawer, so it sits above them; the PIN modal (1000) still covers it when the book locks. */
-  --z-confirm-dialog: 500;
-  /* Shared modal shell (components/Dialog): under the confirm dialog, which may be raised from it. */
+  /* Shell chrome: the collapsed-sidebar tab, the unsaved-edit notice, then the phone drawer and
+     its backdrop, which cover the views and the notice while open. */
+  --z-desktop-sidebar-tab: 130;
+  --z-unsaved-edit-notice: 150;
+  --z-mobile-sidebar-backdrop: 160;
+  --z-mobile-sidebar: 170;
+  /* Shared modal shell (components/Dialog). */
   --z-dialog: 400;
-  /* Header overflow menus (components/OverflowMenu): a content popover. */
-  --z-overflow-menu: 25;
-  /* Toasts (components/ToastHost) stay readable over dialogs but under the PIN lock (1000). */
+  /* In-app confirm/prompt (components/ConfirmDialog): raised from inside dialogs and the drawer. */
+  --z-confirm-dialog: 500;
+  /* Toasts (components/ToastHost) stay readable over dialogs but under the PIN lock. */
   --z-toast: 600;
   /* The PIN prompt covers everything once the book locks; a sync pass refused as a mass deletion
      is raised by a background sync and must not hide under whatever dialog is open. */
   --z-pin-unlock-dialog: 1000;
   --z-mass-deletion-dialog: 1000;
+}
+
+/* Meta text grows to 12px on desktop only: phone rows were laid out around 11px and a bigger meta
+   line makes every list row taller and truncates sooner on a 390px screen. 640px matches the
+   app's phone layout breakpoint (App.css). */
+@media (max-width: 640px) {
+  :root {
+    --font-size-meta: 11px;
+  }
 }

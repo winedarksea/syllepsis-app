@@ -4,7 +4,10 @@
   --color-bg: #e8e5de;            /* Ash White — main writing canvas */
   --color-surface: #f3f0e8;       /* Bone — app bars, sheets, panels */
   --color-surface-raised: #dde4e6;/* Glacial Dust — group regions, elevated */
-  --color-border: #9a9992;        /* Stone Hairline — 1px rules, dividers */
+  --color-border: #9a9992;        /* Stone Hairline — control outlines (inputs, buttons, selects) */
+  /* Quieter rule between rows, around cards and under section headers: half the border's
+     weight over the surface, so structure reads without boxing every list. */
+  --color-divider: #c6c4bd;
   --color-border-focus: #2f7fa3;  /* Geothermal Blue focus ring */
 
   --color-text: #1f2528;          /* Basalt Ink — primary text */

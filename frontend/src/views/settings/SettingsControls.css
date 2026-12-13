@@ -48,9 +48,6 @@
 .sv-input {
   font-family: var(--font-sans);
   font-size: var(--font-size-sm);
-  color: var(--color-text);
-  background: var(--color-bg);
-  border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
   padding: var(--sp-2) var(--sp-3);
   width: 14rem;
@@ -58,7 +55,7 @@
   max-width: 100%;
 }
 .sv-input:focus { outline: none; border-color: var(--color-border-focus); }
-.sv-input-num { width: 6rem; text-align: right; font-family: var(--font-mono); }
+.sv-input-num { width: 6rem; text-align: right; font-variant-numeric: tabular-nums; }
 select.sv-input { cursor: pointer; text-overflow: ellipsis; }
 
 .sv-number-field {
@@ -74,7 +71,7 @@ select.sv-input { cursor: pointer; text-overflow: ellipsis; }
 .sv-savebar { display: flex; flex-wrap: wrap; gap: var(--sp-2); justify-content: flex-end; }
 .sv-section-save {
   align-items: center;
-  border-top: 1px solid var(--color-border);
+  border-top: 1px solid var(--color-divider);
   padding-top: var(--sp-2);
 }
 .sv-save-status {
@@ -151,7 +148,7 @@ select.sv-input { cursor: pointer; text-overflow: ellipsis; }
 .sv-providers { display: flex; flex-direction: column; gap: var(--sp-3); }
 
 .sv-provider {
-  border: 1px solid var(--color-border);
+  border: 1px solid var(--color-divider);
   border-radius: var(--radius-md);
   background: var(--color-surface);
   padding: var(--sp-3);
@@ -199,7 +196,7 @@ select.sv-input { cursor: pointer; text-overflow: ellipsis; }
   align-items: center;
   gap: var(--sp-1);
   min-width: 0;
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-meta);
   line-height: var(--line-height-base);
 }
 .sv-connection-feedback:empty { display: none; }
@@ -216,7 +213,7 @@ select.sv-input { cursor: pointer; text-overflow: ellipsis; }
   border: 1px solid var(--color-accent);
   border-radius: var(--radius-sm);
   color: var(--color-accent);
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-meta);
 }
 .sv-connection-feedback span {
   overflow-wrap: anywhere;

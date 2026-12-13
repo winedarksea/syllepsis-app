@@ -50,17 +50,14 @@
   box-sizing: border-box;
   min-block-size: var(--touch-target-dense);
   padding: var(--sp-1) var(--sp-2);
-  border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
-  background: var(--color-bg);
-  color: var(--color-text);
   font: inherit;
   resize: vertical;
 }
 
 .finish-task-dialog__preview {
   padding: var(--sp-3);
-  border: 1px solid var(--color-border);
+  border: 1px solid var(--color-divider);
   border-radius: var(--radius-md);
   background: var(--color-surface-raised);
 }

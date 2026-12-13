@@ -9,7 +9,7 @@
 
 .gv-toolbar {
   flex-shrink: 0;
-  border-bottom: 1px solid var(--color-border);
+  border-bottom: 1px solid var(--color-divider);
   background: var(--color-surface);
 }
 
@@ -46,7 +46,7 @@
 .gv-mode-description {
   display: block;
   color: var(--color-text-secondary);
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-meta);
   line-height: var(--line-height-tight);
 }
 
@@ -114,8 +114,8 @@
 
 .gv-threshold-control output {
   color: var(--color-heading);
-  font-family: var(--font-mono);
-  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--font-size-meta);
   text-align: right;
 }
 
@@ -129,7 +129,7 @@
   align-items: center;
   gap: var(--sp-4);
   padding: var(--sp-3) var(--sp-6);
-  border-top: 1px solid color-mix(in srgb, var(--color-border) 55%, transparent);
+  border-top: 1px solid var(--color-divider);
   background: var(--color-surface-raised);
 }
 
@@ -139,7 +139,7 @@
   align-items: center;
   gap: var(--sp-3);
   padding: var(--sp-2) var(--sp-6);
-  border-top: 1px solid color-mix(in srgb, var(--color-border) 55%, transparent);
+  border-top: 1px solid var(--color-divider);
 }
 
 .gv-preset-label {
@@ -154,7 +154,6 @@
 }
 
 .gv-preset-algorithm {
-  font-family: var(--font-mono);
   font-size: var(--font-size-xs);
   opacity: 0.7;
 }
@@ -166,7 +165,7 @@
   align-items: center;
   gap: var(--sp-4);
   padding: var(--sp-3) var(--sp-6);
-  border-top: 1px solid color-mix(in srgb, var(--color-border) 55%, transparent);
+  border-top: 1px solid var(--color-divider);
   background: var(--color-surface-raised);
 }
 
@@ -180,8 +179,9 @@
 
 .gv-timeline-control select {
   padding: 3px var(--sp-2);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
+  /* Match the label size; the shared field font is wider than the platform default, and the
+     UA select size (13.33px) would wrap the last control onto a second row at 1280px. */
+  font-size: inherit;
   background: var(--color-surface);
   color: var(--color-heading);
 }
@@ -220,10 +220,7 @@
 .gv-number-control input {
   width: 76px;
   padding: 4px 6px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
   background: var(--color-surface);
-  color: var(--color-text);
 }
 
 .gv-provider-note {
@@ -233,11 +230,10 @@
   gap: var(--sp-3);
   flex-shrink: 0;
   padding: 3px var(--sp-4);
-  border-bottom: 1px solid color-mix(in srgb, var(--color-border) 70%, transparent);
+  border-bottom: 1px solid var(--color-divider);
   background: var(--color-surface);
   color: var(--color-text-secondary);
-  font-family: var(--font-mono);
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-meta);
   text-align: right;
 }
 
@@ -328,11 +324,11 @@
   gap: var(--sp-2) var(--sp-4);
   max-width: calc(100% - 80px);
   padding: 5px var(--sp-2);
-  border: 1px solid color-mix(in srgb, var(--color-border) 70%, transparent);
+  border: 1px solid var(--color-divider);
   border-radius: var(--radius-sm);
   background: color-mix(in srgb, var(--color-surface) 90%, transparent);
   color: var(--color-text-secondary);
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-meta);
   pointer-events: none;
 }
 
@@ -422,10 +418,7 @@
 
   .gv-mode-select select {
     padding: 5px var(--sp-2);
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-sm);
     background: var(--color-surface);
-    color: var(--color-text);
   }
 
 }

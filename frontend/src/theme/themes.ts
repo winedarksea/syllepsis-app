@@ -64,7 +64,7 @@ export interface Theme {
 // Every color/shadow token a complete theme defines. Imported themes are merged over the Nordic
 // base, so a partial theme still renders (unspecified tokens fall back to Nordic).
 export const TOKEN_KEYS: readonly string[] = [
-  '--color-bg', '--color-surface', '--color-surface-raised', '--color-border', '--color-border-focus',
+  '--color-bg', '--color-surface', '--color-surface-raised', '--color-border', '--color-divider', '--color-border-focus',
   '--color-text', '--color-text-secondary', '--color-text-tertiary', '--color-text-inverse',
   '--color-accent', '--color-accent-hover', '--color-accent-subtle',
   '--color-secondary', '--color-secondary-subtle', '--color-tertiary', '--color-tertiary-subtle',
@@ -88,7 +88,7 @@ const NORDIC: Theme = {
   style: { graphEdge: 'weave', graphNode: 'hex', divider: 'knot', grid: 'survey', iconSet: 'nordic', flavorLang: 'icelandic' },
   light: {
     '--color-bg': '#e8e5de', '--color-surface': '#f3f0e8', '--color-surface-raised': '#dde4e6',
-    '--color-border': '#9a9992', '--color-border-focus': '#2f7fa3',
+    '--color-border': '#9a9992', '--color-divider': '#c6c4bd', '--color-border-focus': '#2f7fa3',
     '--color-text': '#1f2528', '--color-text-secondary': '#555e61', '--color-text-tertiary': '#8a8e89',
     '--color-text-inverse': '#f3f0e8',
     '--color-accent': '#2f7fa3', '--color-accent-hover': '#266a8a', '--color-accent-subtle': '#d7e3e8',
@@ -109,7 +109,7 @@ const NORDIC: Theme = {
   },
   dark: {
     '--color-bg': '#111416', '--color-surface': '#20262a', '--color-surface-raised': '#2c3438',
-    '--color-border': '#3a4145', '--color-border-focus': '#6fa8c7',
+    '--color-border': '#3a4145', '--color-divider': '#31383b', '--color-border-focus': '#6fa8c7',
     '--color-text': '#ece8de', '--color-text-secondary': '#b8c0be', '--color-text-tertiary': '#7e8785',
     '--color-text-inverse': '#111416',
     '--color-accent': '#6fa8c7', '--color-accent-hover': '#84b8d4', '--color-accent-subtle': '#233038',
@@ -139,7 +139,7 @@ const NAVIGATORS_ARCHIVE: Theme = {
   // Light "The Logbook": warm parchment surfaces, brass/gold accents, ink/indigo secondary.
   light: {
     '--color-bg': '#f1e7d0', '--color-surface': '#f7efdd', '--color-surface-raised': '#e9dcc0',
-    '--color-border': '#b8a888', '--color-border-focus': '#a87f3c',
+    '--color-border': '#b8a888', '--color-divider': '#d8ccb2', '--color-border-focus': '#a87f3c',
     '--color-text': '#2b2418', '--color-text-secondary': '#5c5240', '--color-text-tertiary': '#8a7d63',
     '--color-text-inverse': '#f7efdd',
     '--color-accent': '#a87f3c', '--color-accent-hover': '#8c6a30', '--color-accent-subtle': '#ece0c6',
@@ -161,7 +161,7 @@ const NAVIGATORS_ARCHIVE: Theme = {
   // Dark "The Constellation": deep-space indigo/slate ground, glowing gold/brass accents.
   dark: {
     '--color-bg': '#0f1320', '--color-surface': '#181d2e', '--color-surface-raised': '#222840',
-    '--color-border': '#2f3650', '--color-border-focus': '#c9a44a',
+    '--color-border': '#2f3650', '--color-divider': '#272d44', '--color-border-focus': '#c9a44a',
     '--color-text': '#e6e3d6', '--color-text-secondary': '#b3b0c2', '--color-text-tertiary': '#7c7a90',
     '--color-text-inverse': '#0f1320',
     '--color-accent': '#c9a44a', '--color-accent-hover': '#ddba63', '--color-accent-subtle': '#2a2740',
@@ -197,7 +197,8 @@ export function themeById(id: string, custom: Theme[]): Theme | undefined {
 /** The token map to apply for `id` in `mode`, falling back to the Nordic default. */
 export function resolveThemeVars(id: string, mode: 'light' | 'dark', custom: Theme[]): ThemeVars {
   const theme = themeById(id, custom) ?? NORDIC;
-  return theme[mode];
+  // Custom themes saved before --color-divider existed have no divider in their stored map.
+  return withDividerFromBorder(theme[mode]);
 }
 
 /** A few representative swatches for a theme card preview, in the given mode. */
@@ -244,6 +245,13 @@ export function themeToJson(theme: Theme): string {
 
 function slugify(value: string): string {
   return value.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'custom-theme';
+}
+
+// A theme written or saved before --color-divider existed sets only --color-border. Its rules
+// then keep that colour rather than Nordic's divider, which would clash with its own palette.
+function withDividerFromBorder(tokens: ThemeVars): ThemeVars {
+  if (tokens['--color-divider'] || !tokens['--color-border']) return tokens;
+  return { ...tokens, '--color-divider': tokens['--color-border'] };
 }
 
 function pickTokens(raw: unknown): ThemeVars {
@@ -313,8 +321,8 @@ export function normalizeImportedTheme(text: string): { theme?: Theme; error?: s
   const name = typeof obj.name === 'string' ? obj.name.trim() : '';
   if (!name) return { error: 'Theme is missing a "name".' };
 
-  const light = pickTokens(obj.light);
-  const dark = pickTokens(obj.dark);
+  const light = withDividerFromBorder(pickTokens(obj.light));
+  const dark = withDividerFromBorder(pickTokens(obj.dark));
   if (Object.keys(light).length === 0 && Object.keys(dark).length === 0) {
     return { error: 'Theme defines no recognized color tokens under "light"/"dark".' };
   }

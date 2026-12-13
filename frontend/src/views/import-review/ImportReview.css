@@ -57,7 +57,7 @@
   /* Same insets as Import's recovery panel, which takes this place after a commit. */
   margin: var(--sp-3) var(--sp-6) 0;
   padding: var(--sp-2) var(--sp-3);
-  border: var(--stroke-hairline) solid var(--color-border);
+  border: var(--stroke-hairline) solid var(--color-divider);
   border-radius: var(--radius-md);
   background: var(--color-surface);
   font-size: var(--font-size-sm);

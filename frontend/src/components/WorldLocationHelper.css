@@ -27,17 +27,13 @@
 }
 
 .wlh-label {
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-meta);
   color: var(--color-text-secondary);
 }
 
 .wlh-row select,
 .wlh-row input {
   padding: var(--sp-1) var(--sp-2);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-  background: var(--color-bg);
-  color: var(--color-text);
   font-size: var(--font-size-sm);
 }
 
@@ -46,7 +42,7 @@
 }
 
 .wlh-hint {
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-meta);
   color: var(--color-text-secondary);
   margin: 0;
 }

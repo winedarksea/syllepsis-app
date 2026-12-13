@@ -4,7 +4,7 @@
   --page-header-gutter: var(--sp-6);
   flex-shrink: 0;
   background: var(--color-surface);
-  border-bottom: 1px solid var(--color-border);
+  border-bottom: 1px solid var(--color-divider);
 }
 
 .page-header-bar {
