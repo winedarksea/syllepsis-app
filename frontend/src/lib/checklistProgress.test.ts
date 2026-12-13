@@ -44,4 +44,34 @@ describe('checklistProgress (frontend edges)', () => {
   it('counts an item with no text and a CRLF line ending', () => {
     expect(checklistProgress('- [x]\r\n- [ ] next\r\n')).toEqual({ done: 1, total: 2 });
   });
+
+  it('keeps a mid-paragraph item that cannot interrupt the paragraph inside a multi-line code span', () => {
+    // An ordered item not starting at 1 and an over-indented item are paragraph continuation text,
+    // so the span runs across them (pulldown-cmark masks the whole span).
+    const body = 'Use `foo\n2. [ ] item one\n    - [ ] indented\nbar` please\n- [x] real\n';
+    expect(checklistProgress(body)).toEqual({ done: 1, total: 1 });
+  });
+});
+
+describe('checklistProgress (CommonMark block rules)', () => {
+  it('reads a backtick line whose info string holds a backtick as inline code, not a fence', () => {
+    expect(checklistProgress('```foo``` and more\n- [ ] task\n- [x] done\n')).toEqual({ done: 1, total: 2 });
+  });
+
+  it('keeps a tilde fence whose info string holds a backtick', () => {
+    expect(checklistProgress('~~~ `md`\n- [ ] in code\n~~~\n- [x] after\n')).toEqual({ done: 1, total: 1 });
+  });
+
+  it('ends a code span at a list item that interrupts the paragraph', () => {
+    const body = 'Use `foo\n- [ ] item one\n- [x] item two` please\n';
+    expect(checklistProgress(body)).toEqual({ done: 1, total: 2 });
+  });
+
+  it('does not run a code span past a blank line', () => {
+    expect(checklistProgress('Use `foo\n\n2. [ ] item\nbar`\n')).toEqual({ done: 0, total: 1 });
+  });
+
+  it('lets a code span cross lines inside a list item paragraph', () => {
+    expect(checklistProgress('- [ ] a `x\n  more` text\n- [x] b\n')).toEqual({ done: 1, total: 2 });
+  });
 });
