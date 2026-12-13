@@ -1,6 +1,8 @@
 // Search and similarity. A literal, case-insensitive matcher stands in for core's hybrid search
 // so scenarios can assert which notes a query finds. Filters are ignored; ranking is
-// "whole phrase before single terms, title before body, more occurrences first".
+// "whole phrase before single terms, title before body, more occurrences first". Passages come
+// from searchPassages.js (literal only, like core without vectors).
+import { literalPassages } from './searchPassages.js';
 
 // Same window as core's search/snippet.rs.
 const SNIPPET_CHARS = 200;
@@ -74,7 +76,7 @@ function toSearchHit(note, query, rank) {
     object_type: note.type, classification: note.metadata.classification.kind,
     updated: note.metadata.dates.updated, starred: note.metadata.classification.starred,
     body_len: [...note.body].length, status: note.metadata.status || null, archived: false,
-    marked_for_deletion_at: null,
+    marked_for_deletion_at: null, passages: literalPassages(note.body, query),
   };
 }
 
