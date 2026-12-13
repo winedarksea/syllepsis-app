@@ -12,7 +12,9 @@ describe('task api wrappers', () => {
 
   it('send the given local date, or today by default', async () => {
     await api.taskList('2026-07-04');
-    expect(invoke).toHaveBeenLastCalledWith('task_list', { todayDate: '2026-07-04' });
+    expect(invoke).toHaveBeenLastCalledWith('task_list', { todayDate: '2026-07-04', scope: 'tasks' });
+    await api.taskList('2026-07-04', 'all_notes');
+    expect(invoke).toHaveBeenLastCalledWith('task_list', { todayDate: '2026-07-04', scope: 'all_notes' });
     await api.completionLog();
     expect(invoke).toHaveBeenLastCalledWith('completion_log', { todayDate: localDateString() });
   });

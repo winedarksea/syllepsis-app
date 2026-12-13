@@ -48,6 +48,7 @@ type NavItem = { view: View; icon: string; slot?: SignatureSlot };
 const CORE_NAV: NavItem[] = [
   { view: 'book', icon: 'menu_book', slot: 'book' },
   { view: 'unsorted', icon: 'inbox', slot: 'unsorted' },
+  { view: 'tasks', icon: 'task_alt' },
   { view: 'search', icon: 'search', slot: 'search' },
   { view: 'graph', icon: 'hub', slot: 'graph' },
   { view: 'worlds', icon: 'map', slot: 'worlds' },

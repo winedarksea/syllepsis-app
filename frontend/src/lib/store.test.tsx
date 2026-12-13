@@ -75,15 +75,13 @@ describe('editor return navigation', () => {
     expect(useStore.getState().graphMode).toBe('timeline');
   });
 
-  it('returns to kanban mode after opening a note from graph', () => {
-    useStore.getState().setGraphMode('kanban');
-    useStore.getState().setView('graph');
+  it('returns to the Tasks view after opening a task from it', () => {
+    useStore.getState().setView('tasks');
     useStore.getState().openEditor('note-1');
 
     useStore.getState().closeEditor();
 
-    expect(useStore.getState().view).toBe('graph');
-    expect(useStore.getState().graphMode).toBe('kanban');
+    expect(useStore.getState().view).toBe('tasks');
   });
 
   it('keeps timeline ranges off by default', () => {

@@ -145,15 +145,26 @@ export default {
       check('search: literal hits listed', await page.locator('.list-row').count() > 0);
     });
 
+    await step('tasks', async () => {
+      await navigate('Tasks');
+      await expectViewRendered('Tasks', pageHeaderTitled('Tasks'));
+      check('tasks: board shows the active to-do', await context.taskBoardColumn('In-Progress').getByText('Compare window quotes').count() > 0);
+      await shot('45-tasks-board');
+      await context.selectTaskBoardColumn('In-Progress');
+      if (isPhone) await shot('45b-tasks-in-progress');
+      await page.getByRole('button', { name: 'List', exact: true }).click();
+      await settle(SETTLE_TIMINGS_MILLISECONDS.afterListReflow);
+      check('tasks: list groups by status', await page.locator('.task-list__group-heading', { hasText: 'In progress' }).count() > 0);
+      await shot('46-tasks-list');
+      await page.getByRole('button', { name: 'Board', exact: true }).click();
+      await settle(SETTLE_TIMINGS_MILLISECONDS.afterListReflow);
+    });
+
     await step('graph', async () => {
       await navigate('Graph');
       await expectViewRendered('Graph', page.locator('.gv-canvas svg'));
       await shot('50-graph');
-      await context.selectGraphMode('kanban', 'Kanban');
-      check('graph: Kanban board shown', await page.locator('.kb-board').count() > 0);
-      await shot('51-kanban');
-      await context.selectKanbanSection('In-Progress');
-      if (isPhone) await shot('51b-kanban-in-progress');
+      check('graph: no Kanban mode left', await page.locator('.gv-mode-segments button, .gv-mode-select option', { hasText: 'Kanban' }).count() === 0);
       await context.selectGraphMode('timeline', 'Timeline');
       await expectViewRendered('Timeline', page.locator('.tl-canvas svg'));
       await shot('52-timeline');

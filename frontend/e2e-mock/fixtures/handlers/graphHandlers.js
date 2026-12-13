@@ -1,4 +1,4 @@
-// graph_analysis for the Graph / Kanban / Timeline modes. Notes are laid out on a ring by first
+// graph_analysis for the Graph and Timeline modes. Notes are laid out on a ring by first
 // category (one cluster per category, plus "Uncategorized"), with a deterministic jitter so
 // screenshots are stable run to run.
 

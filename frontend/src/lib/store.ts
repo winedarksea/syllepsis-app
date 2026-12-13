@@ -2,8 +2,7 @@
 
 import { create } from 'zustand';
 import type {
-  BookInfo, CategoryListing, GraphMode, KanbanColorBy, NoteScreenMode, Priority, TimelineColorBy,
-  TimelineDateField, TimelineGranularity,
+  BookInfo, CategoryListing, GraphMode, NoteScreenMode, TimelineColorBy, TimelineDateField, TimelineGranularity,
 } from '../types';
 
 export type ClustersPreset = 'pillars' | 'communities' | 'density';
@@ -14,13 +13,13 @@ import {
 } from './sidebarBadgePreferenceStorage';
 import { browserStorage } from './browserStorage';
 import {
-  DEFAULT_KANBAN_PREFS, DEFAULT_KANBAN_PRIORITIES, readKanbanPrefs, writeKanbanPrefs, type KanbanPrefs,
-} from './kanbanPreferences';
+  createTasksStoreSlice, tasksStateForNewlyOpenedBook, type TasksStoreSlice,
+} from '../views/tasks/tasksStoreSlice';
 import { EMPTY_READING_TRAIL, trailAfterGoingBack, trailAfterOpeningNote, type ReadingTrail } from './readingTrail';
 import type { SearchPassageLanding } from './searchPassageLanding';
 
 export type View =
-  | 'book' | 'unsorted' | 'category' | 'editor' | 'search' | 'graph'
+  | 'book' | 'unsorted' | 'category' | 'editor' | 'search' | 'graph' | 'tasks'
   | 'diagnostics' | 'duplicate_review' | 'worlds' | 'privacy' | 'packs' | 'text_import' | 'stats' | 'style_cards'
   | 'trash' | 'settings';
 
@@ -74,10 +73,9 @@ function readThemeId(custom: Theme[]): string {
   return stored && themeById(stored, custom) ? stored : DEFAULT_THEME_ID;
 }
 
-/** Every store field that belongs to one open book, at its "freshly opened" value. Kanban prefs
+/** Every store field that belongs to one open book, at its "freshly opened" value. Task prefs
  * are persisted per book, so they are read back for `book` (defaults when `book` is null). */
 function perBookStateForNewlyOpenedBook(book: BookInfo | null) {
-  const kanbanPrefs = readKanbanPrefs(book);
   return {
     view: 'unsorted' as View,
     editingNoteId: null,
@@ -92,14 +90,11 @@ function perBookStateForNewlyOpenedBook(book: BookInfo | null) {
     unsortedCount: 0,
     sidebarSummaryLoaded: false,
     diagnosticsIssueCount: 0,
-    kanbanSelectedCategories: kanbanPrefs.selectedCategories,
-    kanbanSelectedPriorities: kanbanPrefs.selectedPriorities,
-    kanbanShowNoStatus: kanbanPrefs.showNoStatus,
-    kanbanColorBy: kanbanPrefs.colorBy,
+    ...tasksStateForNewlyOpenedBook(book),
   };
 }
 
-interface AppStore {
+interface AppStore extends TasksStoreSlice {
   // Book
   book: BookInfo | null;
   setBook: (b: BookInfo | null) => void;
@@ -222,14 +217,6 @@ interface AppStore {
   setShowTimelinePriorRelationships: (show: boolean) => void;
   showGraphPriorRelationships: boolean;
   setShowGraphPriorRelationships: (show: boolean) => void;
-  kanbanSelectedCategories: string[];
-  setKanbanSelectedCategories: (categories: string[]) => void;
-  kanbanSelectedPriorities: Priority[];
-  setKanbanSelectedPriorities: (priorities: Priority[]) => void;
-  kanbanShowNoStatus: boolean;
-  setKanbanShowNoStatus: (show: boolean) => void;
-  kanbanColorBy: KanbanColorBy;
-  setKanbanColorBy: (colorBy: KanbanColorBy) => void;
 
   // Fenced-code languages claimed by code-block-renderer plugins (lower-cased). Loaded once at
   // startup; the editor maps these languages to a rendered PluginBlockNode instead of plain code.
@@ -256,29 +243,6 @@ interface AppStore {
   setThemeId: (id: string) => void;
   addCustomTheme: (theme: Theme) => void;
   removeCustomTheme: (id: string) => void;
-}
-
-type KanbanPreferenceFields = Pick<
-  AppStore, 'book' | 'kanbanSelectedCategories' | 'kanbanSelectedPriorities' | 'kanbanShowNoStatus' | 'kanbanColorBy'
->;
-
-/** Applies `changes` over the current Kanban prefs, persists the whole set for the open book and
- * returns the store patch. */
-function persistKanbanPrefs(state: KanbanPreferenceFields, changes: Partial<KanbanPrefs>) {
-  const prefs: KanbanPrefs = {
-    selectedCategories: state.kanbanSelectedCategories,
-    selectedPriorities: state.kanbanSelectedPriorities,
-    showNoStatus: state.kanbanShowNoStatus,
-    colorBy: state.kanbanColorBy,
-    ...changes,
-  };
-  writeKanbanPrefs(state.book, prefs);
-  return {
-    kanbanSelectedCategories: prefs.selectedCategories,
-    kanbanSelectedPriorities: prefs.selectedPriorities,
-    kanbanShowNoStatus: prefs.showNoStatus,
-    kanbanColorBy: prefs.colorBy,
-  };
 }
 
 // Runs before the first read so a user who hid the badges under the old key keeps that choice.
@@ -440,18 +404,7 @@ export const useStore = create<AppStore>((set) => ({
   showGraphPriorRelationships: true,
   setShowGraphPriorRelationships: (showGraphPriorRelationships) =>
     set({ showGraphPriorRelationships }),
-  kanbanSelectedCategories: DEFAULT_KANBAN_PREFS.selectedCategories,
-  setKanbanSelectedCategories: (selectedCategories) =>
-    set((state) => persistKanbanPrefs(state, { selectedCategories })),
-  kanbanSelectedPriorities: DEFAULT_KANBAN_PREFS.selectedPriorities,
-  setKanbanSelectedPriorities: (selectedPriorities) =>
-    set((state) => persistKanbanPrefs(state, {
-      selectedPriorities: selectedPriorities.length ? selectedPriorities : DEFAULT_KANBAN_PRIORITIES,
-    })),
-  kanbanShowNoStatus: DEFAULT_KANBAN_PREFS.showNoStatus,
-  setKanbanShowNoStatus: (showNoStatus) => set((state) => persistKanbanPrefs(state, { showNoStatus })),
-  kanbanColorBy: DEFAULT_KANBAN_PREFS.colorBy,
-  setKanbanColorBy: (colorBy) => set((state) => persistKanbanPrefs(state, { colorBy })),
+  ...createTasksStoreSlice(set),
 
   pluginRenderLanguages: [],
   setPluginRenderLanguages: (pluginRenderLanguages) => set({ pluginRenderLanguages }),

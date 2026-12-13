@@ -1,4 +1,4 @@
-//! The embedding-driven modes (Pillars, Communities, Density) and the Kanban list.
+//! The embedding-driven modes (Pillars, Communities, Density).
 
 use std::collections::HashSet;
 
@@ -121,9 +121,7 @@ impl SemanticGraphCorpus {
             GraphMode::Pillars => semantic_layout.pillars_default_umap_neighbors,
             GraphMode::Communities => semantic_layout.communities_default_umap_neighbors,
             GraphMode::Density => semantic_layout.density_default_umap_neighbors,
-            GraphMode::Categories | GraphMode::Timeline | GraphMode::Kanban => {
-                request.umap_neighbors
-            }
+            GraphMode::Categories | GraphMode::Timeline => request.umap_neighbors,
         };
         let requested_neighbors = if request.automatic_cluster_defaults {
             automatic_neighbor_count(
@@ -250,50 +248,9 @@ impl SemanticGraphCorpus {
                     outliers,
                 ))
             }
-            GraphMode::Categories | GraphMode::Timeline | GraphMode::Kanban => {
+            GraphMode::Categories | GraphMode::Timeline => {
                 unreachable!("non-embedding modes are dispatched before the embedding pipeline")
             }
-        }
-    }
-
-    pub(super) fn kanban_analysis(&self) -> GraphAnalysisResult {
-        let nodes = self
-            .notes
-            .iter()
-            .enumerate()
-            .map(|(index, note)| {
-                graph_analysis_node(GraphAnalysisNodeInputs {
-                    note,
-                    x: 0.0,
-                    y: index as f32,
-                    cluster_id: None,
-                    outlier: false,
-                    no_semantic_signal: self.note_has_no_semantic_signal(index),
-                    timeline_date: None,
-                    timeline_range: None,
-                })
-            })
-            .collect();
-
-        GraphAnalysisResult {
-            mode: GraphMode::Kanban,
-            nodes,
-            clusters: Vec::new(),
-            semantic_edges: Vec::new(),
-            prior_edges: Vec::new(),
-            provider: GraphProviderMetadata {
-                id: self.provider_id.clone(),
-                semantic: self.provider_is_semantic(),
-            },
-            summary: GraphAnalysisSummary {
-                note_count: self.notes.len(),
-                embedded_note_count: self.embedded_note_indices.len(),
-                cluster_count: 0,
-                outlier_count: 0,
-                no_signal_count: self.notes.len() - self.embedded_note_indices.len(),
-                semantic_edge_candidate_count: 0,
-            },
-            timeline: None,
         }
     }
 }

@@ -1,19 +1,22 @@
 // The external reviewer's sample book: find "mounting angle" in a 20-trial journal, open it in
 // Read, come back to Search; open the second passage and land on it ("2 of 2"), Back to Search
-// with focus on that passage; then the task board. Later waves extend this scenario with peek
-// and the Tasks view.
+// with focus on that passage; then the Tasks view: a fresh to-do shows with "Tasks" on, and Back
+// from a card returns to its column. Later waves extend this with peek.
 import {
   JOURNAL_NOTE_TITLE, JOURNAL_TRIAL_COUNT, MOUNTING_ANGLE_PHRASE, TRIALS_MENTIONING_MOUNTING_ANGLE,
 } from '../fixtures/books/soundLocalizationBook.js';
+import { SETTLE_TIMINGS_MILLISECONDS } from '../runner/settleTimings.mjs';
+
+const FRESH_TODO_TEXT = 'Buy spare XLR cables';
 
 const SECOND_PASSAGE_HEADING = `Trial ${TRIALS_MENTIONING_MOUNTING_ANGLE[1]}`;
 const SECOND_PASSAGE_FIND_COUNT = `${TRIALS_MENTIONING_MOUNTING_ANGLE.length} of ${TRIALS_MENTIONING_MOUNTING_ANGLE.length}`;
 
 export default {
   name: 'sound-journal',
-  description: 'Reviewer sample book: passage search in a 20-trial journal, Back to Search, task board',
+  description: 'Reviewer sample book: passage search in a 20-trial journal, Back to Search, Tasks view',
   async run(context) {
-    const { page, shot, step, check, navigate, settle, isPhone } = context;
+    const { page, shot, step, check, navigate, settle, isPhone, expectViewRendered, pageHeaderTitled } = context;
     await context.openBookFromPicker('Sound localization');
 
     await step('notebox', async () => {
@@ -60,14 +63,44 @@ export default {
       check('search: focus back on the opened passage', focusedName === `Open here: ${SECOND_PASSAGE_HEADING}`, focusedName);
     });
 
-    await step('task-board', async () => {
-      await navigate('Graph');
-      await context.selectGraphMode('kanban', 'Kanban');
-      await shot('kanban');
-      await context.selectKanbanSection('In-Progress');
-      const inProgressColumn = page.locator('.kb-column').filter({ has: page.locator('h3', { hasText: 'In-Progress' }) });
-      check('board: active to-do is In-Progress', await inProgressColumn.getByText('Calibrate SPL meter').count() > 0);
-      if (isPhone) await shot('kanban-in-progress');
+    await step('tasks-board', async () => {
+      await navigate('Tasks');
+      await shot('tasks');
+      const inProgress = context.taskBoardColumn('In-Progress');
+      check('tasks: active to-do is In-Progress', await inProgress.getByText('Calibrate SPL meter').count() > 0);
+      check('tasks: a card shows its checklist progress', await page.locator('.task-card', { hasText: 'Write up the elevation bias' }).getByText('1/3').count() > 0);
+      check('tasks: statusless plain notes stay out with "Tasks" on', await page.locator('.task-card', { hasText: JOURNAL_NOTE_TITLE }).count() === 0);
+    });
+
+    // Plan E2E scenario 4, first half.
+    await step('tasks-fresh-todo', async () => {
+      await page.locator('.task-board__new-task').first().click();
+      await settle();
+      await page.keyboard.type(FRESH_TODO_TEXT);
+      await settle(SETTLE_TIMINGS_MILLISECONDS.afterAutosave);
+      await context.goBack();
+      await expectViewRendered('Tasks after Back', pageHeaderTitled('Tasks'));
+      const toDo = context.taskBoardColumn('To-Do');
+      check('tasks: a fresh to-do appears in To-Do with "Tasks" on', await toDo.getByText(FRESH_TODO_TEXT).count() > 0);
+      await shot('tasks-fresh-todo');
+    });
+
+    await step('tasks-return-to-column', async () => {
+      await context.selectTaskBoardColumn('In-Progress');
+      const inProgress = context.taskBoardColumn('In-Progress');
+      await inProgress.locator('.task-card__open', { hasText: 'Calibrate SPL meter' }).click();
+      await settle();
+      await expectViewRendered('task note', page.locator('.editor-header'));
+      await context.goBack();
+      await expectViewRendered('Tasks after opening a card', pageHeaderTitled('Tasks'));
+      check('tasks: Back returns to the In-Progress column', await inProgress.isVisible());
+      if (isPhone) {
+        const selectedTab = page.locator('.task-board__phone-tabs button[aria-pressed="true"]');
+        check('tasks: In-Progress tab still selected', (await selectedTab.innerText()).includes('In-Progress'));
+      }
+      const focusedCardText = await page.evaluate(() => document.activeElement?.closest('[data-task-id]')?.textContent ?? '');
+      check('tasks: focus returns to the opened card', focusedCardText.includes('Calibrate SPL meter'), focusedCardText);
+      await shot('tasks-back-in-progress');
     });
   },
 };

@@ -27,7 +27,7 @@ pub(super) fn automatic_neighbor_count(
     let (neighbors_per_sqrt_note, minimum_neighbors, maximum_neighbors) = match mode {
         GraphMode::Pillars => automatic_layout.pillars_neighbor_rule(),
         GraphMode::Communities => automatic_layout.communities_neighbor_rule(),
-        GraphMode::Density | GraphMode::Categories | GraphMode::Timeline | GraphMode::Kanban => {
+        GraphMode::Density | GraphMode::Categories | GraphMode::Timeline => {
             automatic_layout.density_neighbor_rule()
         }
     };

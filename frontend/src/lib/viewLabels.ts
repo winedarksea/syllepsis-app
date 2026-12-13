@@ -6,6 +6,7 @@ import type { View } from './store';
 export const VIEW_LABELS: Record<View, string> = {
   book: 'Book View',
   unsorted: 'Notebox',
+  tasks: 'Tasks',
   category: 'Category',
   editor: 'Note',
   search: 'Search',
