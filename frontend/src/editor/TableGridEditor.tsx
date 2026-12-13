@@ -2,7 +2,9 @@
 // controls with undo, arrow/Tab navigation (tableGridKeyboardNavigation), and paste. A multi-cell paste fills in from the focused cell
 // instead of replacing the table, so pasting a snippet into one cell can never wipe the rest of
 // the data. Every cell lookup is scoped to this grid's own container: a note can hold several
-// grids, and they all use the same `data-cell` coordinates.
+// grids, and they all use the same `data-cell` coordinates. The header row is sticky and the first
+// column can be pinned, so a panned cell keeps its labels; on compact layouts (`controlsHost`) the
+// tools give way to a context line naming the focused cell's row and column.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -23,6 +25,10 @@ import type { TableColumnChange } from './tableGridOperations';
 import { cellPositionOf, clampToGrid, navigationTarget } from './tableGridKeyboardNavigation';
 import type { CellPosition } from './tableGridKeyboardNavigation';
 import { useTableGridDeletionUndo } from './useTableGridDeletionUndo';
+import { TableCellContextBar } from './TableCellContextBar';
+import { rememberedFirstColumnPin, rememberFirstColumnPin } from './tableFirstColumnPinMemory';
+import { scrollCellClearOfStickyEdges } from './tableCellScroll';
+import { ROW_LABEL_COLUMN_INDEX } from './tableCellContext';
 import './TableGridEditor.css';
 
 type RowsTransform = (previousRows: string[][]) => string[][];
@@ -32,7 +38,10 @@ type RowsTransform = (previousRows: string[][]) => string[][];
 interface DeletionPreview { axis: 'row' | 'column'; index: number }
 
 interface TableGridEditorProps {
+  /** Compact layouts portal the tools here, and swap them for the cell context line on focus. */
   controlsHost?: HTMLElement | null;
+  /** Remembers "Pin first column" for this key (a table note's id) for the session. */
+  columnPinMemoryKey?: string;
   rows: string[][];
   /** True when the table could not be loaded: editing would overwrite data never shown. */
   readOnly: boolean;
@@ -50,7 +59,7 @@ function cellIsInDeletionPreview(preview: DeletionPreview | null, rowIndex: numb
 }
 
 export function TableGridEditor({
-  controlsHost, rows, readOnly, updateRows, onPasteError, variant = 'note',
+  controlsHost, columnPinMemoryKey, rows, readOnly, updateRows, onPasteError, variant = 'note',
 }: TableGridEditorProps) {
   const columnCount = gridColumnCount(rows);
   const headerRowIsProtected = variant === 'inline';
@@ -61,6 +70,34 @@ export function TableGridEditor({
   const activeCell = focusedCell && rows.length > 0 && columnCount > 0
     ? clampToGrid(focusedCell, rows.length, columnCount)
     : null;
+  // Unlike focusedCell, false once focus leaves the grid; drives the compact context line.
+  const [cellHasFocus, setCellHasFocus] = useState(false);
+  const [tableToolsRequested, setTableToolsRequested] = useState(false);
+  const [firstColumnPinned, setFirstColumnPinned] = useState(() => rememberedFirstColumnPin(columnPinMemoryKey));
+  const toggleFirstColumnPin = () => {
+    rememberFirstColumnPin(columnPinMemoryKey, !firstColumnPinned);
+    setFirstColumnPinned(!firstColumnPinned);
+  };
+
+  const handleCellFocus = (cellInput: HTMLInputElement, position: CellPosition) => {
+    if (focusedCell?.row !== position.row || focusedCell?.column !== position.column) setTableToolsRequested(false);
+    setFocusedCell(position);
+    setCellHasFocus(true);
+    const scrollBox = gridContainerRef.current;
+    if (!scrollBox) return;
+    scrollCellClearOfStickyEdges(scrollBox, cellInput, {
+      // Only a table note's header row is sticky; an inline grid scrolls with the note.
+      headerRow: variant === 'note' ? scrollBox.querySelector<HTMLElement>('.table-header-row') : null,
+      pinnedColumnCell: firstColumnPinned
+        ? scrollBox.querySelector(`[data-cell="${position.row}-${ROW_LABEL_COLUMN_INDEX}"]`)?.closest('td') ?? null
+        : null,
+    });
+  };
+  const handleCellBlur = (event: React.FocusEvent) => {
+    if (cellPositionOf(event.relatedTarget)) return;
+    setCellHasFocus(false);
+    setTableToolsRequested(false);
+  };
 
   const focusCell = useCallback((position: CellPosition) => {
     gridContainerRef.current
@@ -268,12 +305,26 @@ export function TableGridEditor({
       >
         Delete selected col
       </button>
+      <div className="table-ctrl-divider" />
+      <button
+        className="btn btn--sm table-ctrl-btn"
+        aria-pressed={firstColumnPinned}
+        title="Keep the first column in view while scrolling sideways"
+        onMouseDown={keepCellFocus}
+        onClick={toggleFirstColumnPin}
+      >
+        Pin first column
+      </button>
     </div>
   );
+  const showCellContext = !!controlsHost && cellHasFocus && !tableToolsRequested && !!activeCell;
+  const toolbar = showCellContext && activeCell
+    ? <TableCellContextBar rows={rows} cell={activeCell} onShowTableTools={() => setTableToolsRequested(true)} />
+    : controls;
 
   return (
-    <div className={`table-editor-area table-editor-area--${variant}`}>
-      {controlsHost ? createPortal(controls, controlsHost) : controls}
+    <div className={`table-editor-area table-editor-area--${variant}${firstColumnPinned ? ' table-editor-area--first-column-pinned' : ''}`}>
+      {controlsHost ? createPortal(toolbar, controlsHost) : toolbar}
       <div className="table-editor-scroll" ref={gridContainerRef}>
         <table className="table-grid">
           <tbody>
@@ -292,7 +343,8 @@ export function TableGridEditor({
                       readOnly={readOnly}
                       data-cell={`${rowIndex}-${columnIndex}`}
                       aria-label={`Row ${rowIndex + 1}, column ${columnIndex + 1}`}
-                      onFocus={() => setFocusedCell({ row: rowIndex, column: columnIndex })}
+                      onFocus={(event) => handleCellFocus(event.currentTarget, { row: rowIndex, column: columnIndex })}
+                      onBlur={handleCellBlur}
                       onChange={(event) => updateCell(rowIndex, columnIndex, event.target.value)}
                     />
                   </td>
