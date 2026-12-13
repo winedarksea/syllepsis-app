@@ -9,6 +9,7 @@ import { formatDateTime } from '../lib/formatDate';
 import { useStore } from '../lib/store';
 import { viewLabel } from '../lib/viewLabels';
 import { PageHeader } from '../components/PageHeader';
+import { EmptyState } from '../components/EmptyState';
 import type { AwaitingEmbeddingReason, DuplicatePair, EmbeddingDiagnostics } from '../types';
 import './Diagnostics.css';
 
@@ -40,6 +41,32 @@ function DuplicateReviewQueueLink() {
  * notes are excluded. */
 function countDiagnosticIssues(diagnostics: EmbeddingDiagnostics): number {
   return diagnostics.duplicates.length + diagnostics.blind_spots.length + diagnostics.empty_notes.length;
+}
+
+/** Nothing to fix: says so, or (while notes still await embedding) why the all-clear is held back,
+ * with a re-run as the next step since the checks only see notes once they are embedded. */
+function DiagnosticsAllClear({ awaitingCount, running, onRunAgain }: {
+  awaitingCount: number;
+  running: boolean;
+  onRunAgain: () => void;
+}) {
+  const runAgainAction = { label: 'Run checks again', onClick: onRunAgain, busy: running, primary: false };
+  if (awaitingCount > 0) {
+    return (
+      <EmptyState
+        title={`${awaitingCount} awaiting embedding`}
+        description="No issues so far. The checks leave these notes out until they are embedded; run them again once they are."
+        action={runAgainAction}
+      />
+    );
+  }
+  return (
+    <EmptyState
+      title="No duplicates or blind spots detected"
+      description="Healthy book. Run the checks again after adding or editing notes."
+      action={runAgainAction}
+    />
+  );
 }
 
 export function Diagnostics() {
@@ -107,11 +134,8 @@ export function Diagnostics() {
       {error && <div className="dg-state dg-error">{error}</div>}
       {!diag && !error && <div className="dg-state">Analysing embeddings…</div>}
 
-      {diag && issueCount === 0 && awaitingCount > 0 && (
-        <div className="dg-state">{awaitingCount} awaiting embedding</div>
-      )}
-      {diag && issueCount === 0 && awaitingCount === 0 && (
-        <div className="dg-state">No duplicates or blind spots detected. Healthy book.</div>
+      {diag && issueCount === 0 && (
+        <DiagnosticsAllClear awaitingCount={awaitingCount} running={running} onRunAgain={run} />
       )}
 
       {nearDuplicates.length > 0 && (

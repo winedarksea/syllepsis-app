@@ -169,17 +169,7 @@
   flex-shrink: 0;
 }
 
-/* ── Collapsible filter panel ── */
-.sv-filter-panel {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-2);
-  padding: var(--sp-3) var(--sp-6);
-  border-bottom: 1px solid var(--color-border);
-  background: var(--color-surface);
-  flex-shrink: 0;
-}
-
+/* ── Filter rows (inside the Filters dialog, search/SearchFiltersDialog.tsx) ── */
 .sv-filter-row {
   display: flex;
   align-items: center;

@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useStore } from '../../lib/store';
 import { useToastStore } from '../../lib/toastStore';
 import {
-  CommentaryEmptyState, FACT_CHECK_BLOCKED_BY_UNSAVED_TEXT_MESSAGE, FACT_CHECK_QUEUED_MESSAGE,
+  COMMENTARY_EMPTY_TITLE, CommentaryEmptyState, FACT_CHECK_BLOCKED_BY_UNSAVED_TEXT_MESSAGE, FACT_CHECK_QUEUED_MESSAGE,
 } from './CommentaryEmptyState';
 
 const mocks = vi.hoisted(() => ({
@@ -55,5 +55,13 @@ describe('CommentaryEmptyState', () => {
     const button = screen.getByRole('button', { name: 'Run fact-check' }) as HTMLButtonElement;
     expect(button.disabled).toBe(true);
     expect(button.title).toBe('Unlock first');
+  });
+
+  it('uses the shared empty-state pattern: a title, a description and one action', () => {
+    const { container } = render(<CommentaryEmptyState noteId="note-1" saveEditorTextFirst={async () => true} />);
+    const emptyState = container.querySelector('.empty-state.commentary-empty');
+    expect(emptyState?.querySelector('.empty-state__title')?.textContent).toBe(COMMENTARY_EMPTY_TITLE);
+    expect(emptyState?.querySelector('.empty-state__description')).toBeTruthy();
+    expect(emptyState?.querySelectorAll('button')).toHaveLength(1);
   });
 });

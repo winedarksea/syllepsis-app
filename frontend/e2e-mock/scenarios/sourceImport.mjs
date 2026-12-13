@@ -116,7 +116,9 @@ export default {
       await shot('search-source-badge');
       await page.locator('.sv-filter-toggle').first().click();
       await settle(SETTLE_TIMINGS_MILLISECONDS.afterMenu);
-      await page.locator('.sv-filter-panel').getByLabel('Show').selectOption({ label: 'My notes' });
+      const filtersDialog = page.getByRole('dialog', { name: 'Search filters' });
+      await filtersDialog.getByLabel('Show').selectOption({ label: 'My notes' });
+      await filtersDialog.getByRole('button', { name: 'Done' }).click();
       await settle();
       check('search: My notes leaves the source hit out', await hitRow(SINGLE_PAGE_ROW_TITLE).count() === 0);
       check('search: My notes keeps the journal', await page.locator('.sv-hit-row').count() > 0);

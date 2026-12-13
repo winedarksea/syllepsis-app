@@ -1,15 +1,18 @@
 // Commentary's empty state: says there is nothing yet and offers "Run fact-check", which queues
 // the job straight away (no Run tool dialog) on the route the book configured for fact-checks.
 // The editor's unsaved text is saved first, so the check reads what the writer sees; if that save
-// fails nothing is queued and the text stays in the editor.
+// fails nothing is queued and the text stays in the editor. Uses the shared EmptyState, so it reads
+// like every other view's "nothing here yet" with one next step.
 
 import { useState } from 'react';
+import { EmptyState } from '../../components/EmptyState';
 import { api } from '../../lib/api';
 import { describeError } from '../../lib/describeError';
 import { useStore } from '../../lib/store';
 import { showToast } from '../../lib/toastStore';
 
 export const FACT_CHECK_QUEUED_MESSAGE = 'Fact-check queued. Its result will appear here as commentary.';
+export const COMMENTARY_EMPTY_TITLE = 'No commentary yet';
 export const FACT_CHECK_BLOCKED_BY_UNSAVED_TEXT_MESSAGE =
   'Your unsaved changes could not be saved, so the fact-check was not queued. Your text is still in the editor.';
 
@@ -48,17 +51,18 @@ export function CommentaryEmptyState({ noteId, saveEditorTextFirst, factCheckDis
   };
 
   return (
-    <div className="commentary-empty">
-      <p>No commentary yet. Results from AI tools, and proposals on locked notes, appear here.</p>
-      <button
-        type="button"
-        className="btn btn--sm"
-        onClick={() => void queueFactCheck()}
-        disabled={queueing || factCheckDisabledReason !== undefined}
-        title={factCheckDisabledReason}
-      >
-        {queueing ? 'Queueing…' : 'Run fact-check'}
-      </button>
-    </div>
+    <EmptyState
+      className="commentary-empty"
+      title={COMMENTARY_EMPTY_TITLE}
+      description="Results from AI tools, and proposals on locked notes, appear here."
+      action={{
+        label: queueing ? 'Queueing…' : 'Run fact-check',
+        onClick: () => void queueFactCheck(),
+        busy: queueing,
+        disabledReason: factCheckDisabledReason,
+        // The rail is a side panel beside the writing: a quiet button, not the page's main action.
+        primary: false,
+      }}
+    />
   );
 }

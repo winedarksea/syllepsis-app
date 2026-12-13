@@ -47,18 +47,11 @@
   text-align: left;
 }
 
-.commentary-empty {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--sp-3);
+/* Commentary's empty state is the shared .empty-state (components/EmptyState.css), sized for a
+   side panel: content height rather than filling the panel, and a panel-sized gutter. */
+.empty-state.commentary-empty {
+  flex: none;
   padding: var(--sp-5);
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-sm);
-}
-
-.commentary-empty p {
-  margin: 0;
 }
 
 .commentary-group {

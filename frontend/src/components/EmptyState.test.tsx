@@ -36,4 +36,19 @@ describe('EmptyState', () => {
     rerender(<EmptyState title="Your book starts here" headingLevel={2} />);
     expect(screen.getByRole('heading', { level: 2, name: 'Your book starts here' })).toBeTruthy();
   });
+
+  it('disables the action with its reason as the tooltip, or while it runs', () => {
+    const onClick = vi.fn();
+    const { rerender } = render(
+      <EmptyState title="No commentary yet" action={{ label: 'Run fact-check', onClick, disabledReason: 'Unlock first' }} />,
+    );
+    const button = screen.getByRole('button', { name: 'Run fact-check' }) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    expect(button.title).toBe('Unlock first');
+    fireEvent.click(button);
+    expect(onClick).not.toHaveBeenCalled();
+
+    rerender(<EmptyState title="No commentary yet" action={{ label: 'Queueing…', onClick, busy: true }} />);
+    expect((screen.getByRole('button', { name: 'Queueing…' }) as HTMLButtonElement).disabled).toBe(true);
+  });
 });

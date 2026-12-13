@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DuplicateReview } from './DuplicateReview';
+import { DUPLICATE_REVIEW_EMPTY_TITLE, DuplicateReview } from './DuplicateReview';
+import { useStore } from '../../lib/store';
 import { unlockedNote } from '../../editor/editorTestFixtures';
 import type { DuplicateReviewPair, MergeNotesRequest, NoteDto, OverlapCandidate } from '../../types';
 
@@ -156,5 +157,14 @@ describe('DuplicateReview', () => {
     await screen.findByText('Kitchen › Wiring');
     fireEvent.click(screen.getByRole('button', { name: 'Merge…' }));
     expect(screen.getByText('target long sources short')).toBeTruthy();
+  });
+
+  it('says the queue is empty and offers Diagnostics as the next step', async () => {
+    mocks.duplicateReviewQueue.mockResolvedValue([]);
+    useStore.getState().setView('duplicate_review');
+    render(<DuplicateReview />);
+    expect(await screen.findByText(DUPLICATE_REVIEW_EMPTY_TITLE)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Open Diagnostics' }));
+    expect(useStore.getState().view).toBe('diagnostics');
   });
 });

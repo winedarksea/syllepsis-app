@@ -1,7 +1,10 @@
-// The Search view's collapsible filter panel. Edits the whole SearchFilterState through one
-// `onChange`, so the view holds a single filters object.
+// The Search view's Filters dialog, opened from the header's "Filters (n)" button like the Notebox
+// Filters sheet. Changes apply as they are made (the results behind update live); Done closes.
+// Edits the whole SearchFilterState through one `onChange`, so the view holds one filters object.
 
-import { useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
+import { Dialog } from '../../components/Dialog';
+import { registerAndroidBackDismissal } from '../../lib/androidBackDismissal';
 import { NOTE_PROVENANCE_CHOICES, NOTE_PROVENANCE_LABELS } from '../../lib/noteSource';
 import type { NoteProvenanceFilter, NoteVisibility, SearchResults } from '../../types';
 import {
@@ -9,28 +12,57 @@ import {
   SEARCH_VISIBILITY_LABELS, SEARCH_VISIBILITY_OPTIONS, searchClassificationLabel, searchObjectTypeLabel, toggledListItem,
   OTHER_BOOKS_SCOPE_LABEL, OTHER_BOOKS_SCOPE_NOTE, type SearchFilterState,
 } from './searchFilters';
+import './SearchFiltersDialog.css';
 
 /** Category facets shown before "+N more". */
 const COLLAPSED_FACET_COUNT = 8;
 
-interface SearchFilterPanelProps {
+export const SEARCH_FILTERS_DIALOG_TITLE = 'Search filters';
+
+interface SearchFiltersDialogProps {
+  /** Panel id, for the trigger's aria-controls. */
   id: string;
   filters: SearchFilterState;
   onChange: (filters: SearchFilterState) => void;
   facets: SearchResults['facets'];
   activeFilterCount: number;
   onClearAll: () => void;
+  onDismiss: () => void;
 }
 
-export function SearchFilterPanel({ id, filters, onChange, facets, activeFilterCount, onClearAll }: SearchFilterPanelProps) {
+export function SearchFiltersDialog({
+  id, filters, onChange, facets, activeFilterCount, onClearAll, onDismiss,
+}: SearchFiltersDialogProps) {
   const labelIdPrefix = useId();
+  const scopeCheckbox = useRef<HTMLInputElement>(null);
   const update = (changes: Partial<SearchFilterState>) => onChange({ ...filters, ...changes });
 
+  // Tauri owns system Back; listen only while the dialog is open so normal Back resumes on close.
+  useEffect(() => registerAndroidBackDismissal(onDismiss), [onDismiss]);
+
   return (
-    <div className="sv-filter-panel" id={id}>
+    <Dialog
+      open
+      onClose={onDismiss}
+      id={id}
+      title={SEARCH_FILTERS_DIALOG_TITLE}
+      size="md"
+      className="search-filters-dialog"
+      backdropClassName="search-filters-backdrop"
+      initialFocusRef={scopeCheckbox}
+      actions={(
+        <>
+          {activeFilterCount > 0 && (
+            <button type="button" className="btn btn--ghost sv-filter-clear" onClick={onClearAll}>Clear all filters</button>
+          )}
+          <button type="button" className="btn btn--primary" onClick={onDismiss}>Done</button>
+        </>
+      )}
+    >
       <div className="sv-filter-row sv-filter-row--top">
         <label className="sv-filter-check sv-filter-label">
           <input
+            ref={scopeCheckbox}
             type="checkbox"
             checked={filters.allBooks}
             onChange={(event) => update({ allBooks: event.target.checked })}
@@ -43,13 +75,7 @@ export function SearchFilterPanel({ id, filters, onChange, facets, activeFilterC
       {!filters.allBooks && (
         <ThisBookFilterRows filters={filters} update={update} facets={facets} labelIdPrefix={labelIdPrefix} />
       )}
-
-      {activeFilterCount > 0 && (
-        <div className="sv-filter-row sv-filter-actions">
-          <button type="button" className="btn btn--ghost btn--sm sv-filter-clear" onClick={onClearAll}>Clear all filters</button>
-        </div>
-      )}
-    </div>
+    </Dialog>
   );
 }
 
