@@ -24,14 +24,21 @@ const BULK_ACTION_BUTTONS: { action: NoteboxBulkActionKind; label: string; icon:
   { action: 'trash', label: 'Trash', icon: 'delete', danger: true },
 ];
 
+/** The count as spoken and shown: "1 selected", "2 selected", "0 selected". */
+function selectionCountLabel(selectedCount: number): string {
+  return selectedCount === 1 ? '1 selected' : `${selectedCount} selected`;
+}
+
 export function NoteboxSelectionBar({
   selectedCount, allListedSelected, running, onSelectAll, onAction, onDone,
 }: NoteboxSelectionBarProps) {
   const nothingSelected = selectedCount === 0;
   return (
     <div className="notebox-selection-bar" role="toolbar" aria-label="Selected notes">
-      <span className="notebox-selection-count" role="status">
-        {selectedCount === 1 ? '1 selected' : `${selectedCount} selected`}
+      {/* The one polite live region for the count: the bar mounts when selection starts, so the
+          region exists before the first change and every later "n selected" is announced. */}
+      <span className="notebox-selection-count" role="status" aria-live="polite" aria-atomic="true">
+        {selectionCountLabel(selectedCount)}
       </span>
       {!allListedSelected && (
         <button type="button" className="btn btn--ghost btn--sm" onClick={onSelectAll} disabled={running}>

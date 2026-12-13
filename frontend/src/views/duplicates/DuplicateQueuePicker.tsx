@@ -4,7 +4,7 @@
 import { useState } from 'react';
 import { Dialog } from '../../components/Dialog';
 import type { DuplicateReviewPair } from '../../types';
-import { pairKey, pairTitle, queuePositionLabel } from './duplicateReviewQueue';
+import { pairKey, pairTitle, queuePositionLabel, queueStepAccessibleName } from './duplicateReviewQueue';
 
 export const QUEUE_SHEET_TITLE = 'Pairs to review';
 
@@ -43,6 +43,7 @@ export function DuplicateQueuePicker({ queue, selectedIndex, onSelectIndex }: {
       <button
         type="button"
         className="btn"
+        aria-label={queueStepAccessibleName('Previous', selectedIndex - 1, queue)}
         disabled={selectedIndex === 0}
         onClick={() => onSelectIndex(selectedIndex - 1)}
       >
@@ -60,6 +61,7 @@ export function DuplicateQueuePicker({ queue, selectedIndex, onSelectIndex }: {
       <button
         type="button"
         className="btn"
+        aria-label={queueStepAccessibleName('Next', selectedIndex + 1, queue)}
         disabled={selectedIndex >= queue.length - 1}
         onClick={() => onSelectIndex(selectedIndex + 1)}
       >

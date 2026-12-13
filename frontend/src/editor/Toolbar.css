@@ -11,8 +11,8 @@
   align-items: center;
   justify-content: center;
   gap: var(--sp-1);
-  min-width: 44px;
-  min-height: 44px;
+  min-width: var(--touch-target-min);
+  min-height: var(--touch-target-min);
   padding: var(--sp-1);
   border-radius: var(--radius-sm);
   color: var(--color-text-secondary);
@@ -64,8 +64,8 @@
   align-items: center;
   justify-content: center;
   gap: var(--sp-2);
-  min-width: 44px;
-  min-height: 44px;
+  min-width: var(--touch-target-min);
+  min-height: var(--touch-target-min);
   padding: var(--sp-1) var(--sp-2);
   border-radius: var(--radius-sm);
   color: var(--color-text-secondary);
@@ -79,7 +79,7 @@
 .editor-toolbar-menu-panel .editor-syntax-item {
   justify-content: flex-start;
   width: 100%;
-  min-height: 44px;
+  min-height: var(--touch-target-min);
   text-align: left;
 }
 .editor-toolbar-menu-panel .editor-format-divider {

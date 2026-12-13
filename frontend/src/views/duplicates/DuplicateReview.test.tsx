@@ -216,7 +216,7 @@ describe('DuplicateReview at narrow widths', () => {
     render(<DuplicateReview />);
     await screen.findByRole('region', { name: 'Matched passages' });
     expect(screen.queryByRole('list', { name: 'Pairs to review' })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Next pair, 2 of 3: Other note · Short note' }));
     expect(screen.getByRole('button', { name: 'Pair 2 of 3, show all pairs' })).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: 'Pair 2 of 3, show all pairs' }));
