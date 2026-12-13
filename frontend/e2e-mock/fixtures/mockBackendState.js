@@ -2,6 +2,7 @@
 // Handlers mutate it (save, place, trash) so later reads reflect earlier writes, the way the real
 // backend would. Scenarios read the counters through window.__E2E_MOCK_STATE.
 import { buildHouseNotesBook } from './books/houseNotesBook.js';
+import { buildDuplicateReviewQueue } from './duplicateReviewQueue.js';
 import { buildSoundLocalizationBook } from './books/soundLocalizationBook.js';
 import { installNoteLinkResolution } from './noteLinkResolution.js';
 
@@ -43,6 +44,14 @@ export function createMockBackendState() {
      * hits reversed, so the text-only preview shows first and the full results re-rank it. */
     scriptNextFullSearch(script) {
       state.nextFullSearchScript = script;
+    },
+
+    /** The Duplicate Review queue; empty unless a scenario scripts one. */
+    duplicateReviewQueue: [],
+
+    /** Scenarios: fill the Duplicate Review queue with `pairCount` pairs of the open book's notes. */
+    scriptDuplicateReviewQueue(pairCount) {
+      state.duplicateReviewQueue = buildDuplicateReviewQueue(state.liveNotes(), pairCount);
     },
 
     trackedBooks() {

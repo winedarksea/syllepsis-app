@@ -1,6 +1,9 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DUPLICATE_REVIEW_EMPTY_TITLE, DuplicateReview } from './DuplicateReview';
+import { DUPLICATE_REVIEW_EMPTY_TITLE, DUPLICATE_REVIEW_NARROW_MAX_WIDTH_PX, DuplicateReview } from './DuplicateReview';
+import { QUEUE_SHEET_TITLE } from './DuplicateQueuePicker';
+import { clearSkippedPairsForTests } from './duplicateReviewQueue';
+import { fakeViewportWidth } from '../../test/fakeViewportWidth';
 import { useStore } from '../../lib/store';
 import { unlockedNote } from '../../editor/editorTestFixtures';
 import type { DuplicateReviewPair, MergeNotesRequest, NoteDto, OverlapCandidate } from '../../types';
@@ -11,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   linkDuplicatePair: vi.fn<(fromId: string, toId: string) => Promise<NoteDto>>(),
   getNote: vi.fn<(id: string) => Promise<NoteDto>>(),
   overlapCandidates: vi.fn<(id: string) => Promise<OverlapCandidate[]>>(),
+  renderNoteMarkdown: vi.fn(async ({ markdown }: { markdown?: string | null }) => `<p>${markdown ?? ''}</p>`),
 }));
 
 vi.mock('../../lib/api', () => ({ api: mocks }));
@@ -78,9 +82,13 @@ beforeEach(() => {
   mocks.linkDuplicatePair.mockImplementation(async (fromId) => notes[fromId]);
 });
 
+const originalMatchMedia = window.matchMedia;
+
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  clearSkippedPairsForTests();
+  window.matchMedia = originalMatchMedia;
 });
 
 describe('DuplicateReview', () => {
@@ -131,7 +139,7 @@ describe('DuplicateReview', () => {
     mocks.duplicateReviewQueue.mockResolvedValue([reviewPair()]);
     mocks.dismissDuplicatePair.mockRejectedValue('note long is not in the review queue');
     render(<DuplicateReview />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Dismiss' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Keep both' }));
     expect(await screen.findByRole('alert')).toBeTruthy();
     expect(screen.getByText('Long note · Short note')).toBeTruthy();
   });
@@ -166,5 +174,68 @@ describe('DuplicateReview', () => {
     expect(await screen.findByText(DUPLICATE_REVIEW_EMPTY_TITLE)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Open Diagnostics' }));
     expect(useStore.getState().view).toBe('diagnostics');
+  });
+
+  it('shows the queue position beside the wide list', async () => {
+    mocks.duplicateReviewQueue.mockResolvedValue([reviewPair(), THIRD_PAIR]);
+    render(<DuplicateReview />);
+    await screen.findByText('Kitchen › Wiring');
+    expect(screen.getByText('1 of 2')).toBeTruthy();
+    expect(screen.getByRole('list', { name: 'Pairs to review' })).toBeTruthy();
+  });
+
+  it('offers Retry when the queue fails to load', async () => {
+    mocks.duplicateReviewQueue.mockRejectedValueOnce('scan failed').mockResolvedValueOnce([reviewPair()]);
+    render(<DuplicateReview />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('Kitchen › Wiring')).toBeTruthy();
+    expect(mocks.duplicateReviewQueue).toHaveBeenCalledTimes(2);
+  });
+
+  it('skips a pair to the end of the queue for the session, writing nothing', async () => {
+    mocks.duplicateReviewQueue.mockResolvedValue([reviewPair(), SECOND_PAIR, THIRD_PAIR]);
+    render(<DuplicateReview />);
+    await screen.findByText('Kitchen › Wiring');
+    fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
+    expect(await screen.findByRole('button', { name: 'Other note' })).toBeTruthy();
+    const listedTitles = () => screen.getAllByRole('listitem').map((item) => item.textContent);
+    expect(listedTitles()[2]).toContain('Long note · Short note');
+    // A reload keeps the skip for this session.
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await screen.findByRole('button', { name: 'Other note' });
+    expect(listedTitles()[2]).toContain('Long note · Short note');
+    expect(mocks.dismissDuplicatePair).not.toHaveBeenCalled();
+  });
+});
+
+describe('DuplicateReview at narrow widths', () => {
+  beforeEach(() => { fakeViewportWidth(DUPLICATE_REVIEW_NARROW_MAX_WIDTH_PX); });
+
+  it('leads with the selected pair and picks others from the queue sheet', async () => {
+    mocks.duplicateReviewQueue.mockResolvedValue([reviewPair(), SECOND_PAIR, THIRD_PAIR]);
+    render(<DuplicateReview />);
+    await screen.findByRole('region', { name: 'Matched passages' });
+    expect(screen.queryByRole('list', { name: 'Pairs to review' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect(screen.getByRole('button', { name: 'Pair 2 of 3, show all pairs' })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Pair 2 of 3, show all pairs' }));
+    const sheet = screen.getByRole('dialog', { name: QUEUE_SHEET_TITLE });
+    fireEvent.click(within(sheet).getByText('Third note · Fourth note'));
+    expect(screen.queryByRole('dialog', { name: QUEUE_SHEET_TITLE })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Pair 3 of 3, show all pairs' })).toBeTruthy();
+    expect(await screen.findByRole('region', { name: 'Third note' })).toBeTruthy();
+  });
+
+  it('shows both matched excerpts with Show context opening a read-only peek', async () => {
+    mocks.duplicateReviewQueue.mockResolvedValue([reviewPair()]);
+    const { container } = render(<DuplicateReview />);
+    await screen.findByRole('region', { name: 'Matched passages' });
+    await waitFor(() => expect(container.querySelectorAll('.dr-excerpts mark.dr-match')).toHaveLength(2));
+    fireEvent.click(screen.getByRole('button', { name: 'Show context: Long note' }));
+    const peek = await screen.findByRole('dialog', { name: 'Long note' });
+    // A review shortcut typed inside the peek must not act on the pair behind it.
+    act(() => { fireEvent.keyDown(peek, { key: 'd' }); });
+    expect(mocks.dismissDuplicatePair).not.toHaveBeenCalled();
   });
 });
