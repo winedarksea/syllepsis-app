@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { ALLOWED_CONSOLE_PROBLEMS } from '../e2e-mock/runner/consoleProblemAllowlist.mjs';
 import { formatRunReport, runFailed } from '../e2e-mock/runner/runReport.mjs';
-import { expandRunMatrix, parseRunOptions, PHONE_PROFILE_NAMES } from '../e2e-mock/runner/runOptions.mjs';
+import { expandRunMatrix, parseRunOptions, PHONE_PROFILE_NAMES, VIEWPORT_PROFILES } from '../e2e-mock/runner/runOptions.mjs';
+import { createScenarioContext } from '../e2e-mock/runner/scenarioContext.mjs';
 
 const SCENARIO_NAMES = ['view-tour', 'sound-journal'];
 
@@ -75,4 +76,13 @@ test('e2e:mock console allowlist entries each carry a pattern and a reason', () 
     assert.ok(entry.pattern instanceof RegExp);
     assert.ok(typeof entry.reason === 'string' && entry.reason.length > 0);
   }
+});
+
+test('scenario context treats every mobile profile as a phone, so the drawer opens', () => {
+  for (const profileName of Object.keys(VIEWPORT_PROFILES)) {
+    const context = createScenarioContext({ page: {}, shot: async () => {}, profileName, colorScheme: 'light' });
+    assert.equal(context.isPhone, VIEWPORT_PROFILES[profileName].isMobile === true, profileName);
+  }
+  assert.equal(createScenarioContext({ page: {}, shot: async () => {}, profileName: 'phoneA03s', colorScheme: 'light' }).isPhone, true);
+  assert.equal(createScenarioContext({ page: {}, shot: async () => {}, profileName: 'desktop', colorScheme: 'light' }).isPhone, false);
 });
