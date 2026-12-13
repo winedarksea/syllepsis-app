@@ -2,6 +2,18 @@
   --table-deletion-preview-tint-strength: 14%;
 }
 
+/* The surface each grid variant sits on, so pinned cells (opaque, or scrolled cells would show
+   through) blend with it. A table note's grid fills the editor content area on the workspace
+   canvas; an inline pipe table sits in the note body, which is transparent over that same canvas.
+   Kept per variant so a change to either surface has one place to follow it. */
+.table-editor-area--note {
+  --table-grid-underlying-surface: var(--color-bg);
+}
+
+.table-editor-area--inline {
+  --table-grid-underlying-surface: var(--color-bg);
+}
+
 /* The sticky cells' z-index stays inside the grid (tokens.css --z-table-sticky-*). */
 .table-editor-scroll {
   isolation: isolate;
@@ -22,7 +34,7 @@
   position: sticky;
   left: 0;
   z-index: var(--z-table-sticky-pinned-column);
-  background: var(--color-bg);
+  background: var(--table-grid-underlying-surface);
   box-shadow: inset -1px 0 0 var(--color-border);
 }
 

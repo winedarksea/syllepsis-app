@@ -17,6 +17,9 @@ const FOCUSED_TRIAL_ROW_INDEX = 10;
 const FOCUSED_TRIAL_COLUMN_INDEX = 4;
 const EXPECTED_CONTEXT_LINE = `Trial ${FOCUSED_TRIAL_ROW_INDEX} · ${TRIAL_COLUMN_HEADERS[FOCUSED_TRIAL_COLUMN_INDEX]}`;
 const STICKY_TOLERANCE_PIXELS = 2;
+// The first data row's label (cell labels count the header as row 1): its top is within every
+// profile's vertical scroll range, so the grid can be scrolled to tuck it under the header.
+const ROW_LABEL_FOCUS_ROW_NUMBER = 2;
 const SCROLL_BOX_SELECTOR = '.table-editor-area--note .table-editor-scroll';
 const CONTEXT_LINE_SELECTOR = '[data-testid="table-cell-context-line"]';
 
@@ -52,6 +55,38 @@ function scrollGridAndMeasure(page, { left, top }) {
       firstColumnLeftOffset: firstColumnRect.left - boxRect.left,
     };
   }, { left, top });
+}
+
+/** The pinned row-label cell's background and that of the surface the grid sits on (the nearest
+ *  opaque ancestor of the scroll box): they must match, and be opaque, so the pinned column blends
+ *  in while scrolled cells do not show through it. */
+function pinnedCellAndUnderlyingSurfaceBackgrounds(page) {
+  return page.locator(SCROLL_BOX_SELECTOR).evaluate((scrollBox) => {
+    const isTransparent = (color) => color === 'transparent' || /rgba\(.*,\s*0\)$/.test(color);
+    let surface = scrollBox.parentElement;
+    while (surface && isTransparent(getComputedStyle(surface).backgroundColor)) surface = surface.parentElement;
+    return {
+      pinnedCell: getComputedStyle(scrollBox.querySelector('[data-cell="10-0"]').closest('td')).backgroundColor,
+      underlyingSurface: surface ? getComputedStyle(surface).backgroundColor : 'none',
+    };
+  });
+}
+
+/** How far below the sticky header row the cell's top edge sits (negative: under the header). */
+function distanceBelowStickyHeader(cellLocator) {
+  return cellLocator.evaluate((input) => {
+    // The header's cells are what stick; its <tr> box keeps its unscrolled place.
+    const stickyHeaderCell = input.closest('table').querySelector('.table-header-row .table-grid-cell');
+    return input.getBoundingClientRect().top - stickyHeaderCell.getBoundingClientRect().bottom;
+  });
+}
+
+/** Scrolls the grid so the cell's top edge meets the scroll box's top, behind the sticky header. */
+function tuckCellUnderStickyHeader(cellLocator) {
+  return cellLocator.evaluate((input) => {
+    const scrollBox = input.closest('.table-editor-scroll');
+    scrollBox.scrollTop += input.closest('td').getBoundingClientRect().top - scrollBox.getBoundingClientRect().top;
+  });
 }
 
 const cellLabel = (row, column) => `Row ${row}, column ${column}`;
@@ -137,10 +172,7 @@ export default {
       const focusedCell = cell(FOCUSED_TRIAL_ROW_INDEX + 1, FOCUSED_TRIAL_COLUMN_INDEX + 1);
       await focusedCell.focus();
       await settle();
-      const focusedCellClearOfHeader = await focusedCell.evaluate((input) => {
-        const headerRow = input.closest('table').querySelector('.table-header-row');
-        return input.getBoundingClientRect().top - headerRow.getBoundingClientRect().bottom;
-      });
+      const focusedCellClearOfHeader = await distanceBelowStickyHeader(focusedCell);
       check('focused cell: scrolled clear of the sticky header',
         focusedCellClearOfHeader >= -STICKY_TOLERANCE_PIXELS, `${focusedCellClearOfHeader.toFixed(1)} px below the header`);
       const contextLine = page.locator(CONTEXT_LINE_SELECTOR);
@@ -165,7 +197,24 @@ export default {
       const pinned = await scrollGridAndMeasure(page, { left: 'end' });
       check('pin first column: row labels stay at the left edge',
         Math.abs(pinned.firstColumnLeftOffset) <= STICKY_TOLERANCE_PIXELS, `${pinned.firstColumnLeftOffset.toFixed(1)} px`);
+      const backgrounds = await pinnedCellAndUnderlyingSurfaceBackgrounds(page);
+      check('pin first column: row labels sit on the grid\'s own surface, opaque',
+        backgrounds.pinnedCell === backgrounds.underlyingSurface, JSON.stringify(backgrounds));
       await shot('50-first-column-pinned');
+
+      // A pinned row label is sticky only sideways: focused while tucked under the sticky header
+      // row, it must be brought out below it. Another row label is focused first, as when walking
+      // down the column, so the scroll padding left by that focus is a row label's own.
+      await cell(TRIAL_ROW_COUNT + 1, 1).focus();
+      await settle();
+      const rowLabelCell = cell(ROW_LABEL_FOCUS_ROW_NUMBER, 1);
+      await tuckCellUnderStickyHeader(rowLabelCell);
+      await rowLabelCell.focus();
+      await settle();
+      const rowLabelClearOfHeader = await distanceBelowStickyHeader(rowLabelCell);
+      check('pinned row label: focused, scrolled clear of the sticky header',
+        rowLabelClearOfHeader >= -STICKY_TOLERANCE_PIXELS, `${rowLabelClearOfHeader.toFixed(1)} px below the header`);
+      await shot('60-pinned-row-label-focused');
     });
   },
 };

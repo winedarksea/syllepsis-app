@@ -8,9 +8,14 @@ interface StickyEdges { headerRow: HTMLElement | null; pinnedColumnCell: HTMLEle
 export function scrollCellClearOfStickyEdges(
   scrollBox: HTMLElement, cell: HTMLElement, { headerRow, pinnedColumnCell }: StickyEdges,
 ) {
-  const cellIsSticky = !!headerRow?.contains(cell) || !!pinnedColumnCell?.contains(cell);
-  scrollBox.style.scrollPaddingTop = headerRow && !cellIsSticky ? `${headerRow.offsetHeight}px` : '';
-  scrollBox.style.scrollPaddingLeft = pinnedColumnCell && !cellIsSticky ? `${pinnedColumnCell.offsetWidth}px` : '';
+  // Per axis: a cell sticky on one axis still scrolls on the other, so it must stay clear of the
+  // other axis's sticky cells (a pinned row label below the header, a header cell right of the
+  // pinned corner). Only on its own sticky axis is the padding dropped: it can never sit under it.
+  const cellIsStickyVertically = !!headerRow?.contains(cell);
+  const cellIsStickyHorizontally = !!pinnedColumnCell?.contains(cell);
+  scrollBox.style.scrollPaddingTop = headerRow && !cellIsStickyVertically ? `${headerRow.offsetHeight}px` : '';
+  scrollBox.style.scrollPaddingLeft = pinnedColumnCell && !cellIsStickyHorizontally
+    ? `${pinnedColumnCell.offsetWidth}px` : '';
   // jsdom has no scrollIntoView; browsers and the Android WebView do.
   cell.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
 }
