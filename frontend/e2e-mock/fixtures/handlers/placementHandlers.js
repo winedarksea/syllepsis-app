@@ -83,5 +83,21 @@ export function placementHandlers(state) {
       if (!note.categories.includes(category)) note.categories = [...note.categories, category];
       return note;
     },
+    // Like core: an unusable name refuses the whole call; after that each note has its own outcome.
+    bulk_add_note_category: ({ ids, category }) => {
+      if (!category || /\s/.test(category)) throw new Error(`'${category}' is not a category name (names are non-empty, without spaces)`);
+      const notes = (ids || []).map((noteId) => {
+        let note;
+        try {
+          note = state.noteById(noteId);
+        } catch (error) {
+          return { note_id: noteId, outcome: { kind: 'failed', reason: String(error.message || error) } };
+        }
+        if (note.categories.includes(category)) return { note_id: noteId, outcome: { kind: 'already_tagged' }, note };
+        note.categories = [...note.categories, category];
+        return { note_id: noteId, outcome: { kind: 'added' }, note };
+      });
+      return { category, notes, warnings: [] };
+    },
   };
 }

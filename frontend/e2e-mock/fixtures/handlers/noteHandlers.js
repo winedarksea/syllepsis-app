@@ -8,6 +8,11 @@ const CLOZE_PATTERN = /\|\|(?:c\d+::)?([^|]+)\|\|/g;
 
 const nowIso = () => new Date().toISOString();
 
+/** Core's `Note::awaits_placement`: not in the book and not kept as reference. */
+export function noteAwaitsPlacement(note) {
+  return !note.sorted && !note.metadata.lifecycle?.reference_only;
+}
+
 function noteSummary(note) {
   return { id: note.id, title: note.title, summary: note.summary };
 }
@@ -49,11 +54,11 @@ export function newBlankNote(id, objectType, title, classificationKind) {
 export function noteHandlers(state) {
   return {
     list_notes: ({ bodyPreview: wantsPreview }) => (wantsPreview ? state.liveNotes().map(bodyPreview) : state.liveNotes()),
-    unsorted_notes: () => state.liveNotes().filter((note) => !note.sorted),
+    unsorted_notes: () => state.liveNotes().filter(noteAwaitsPlacement),
     get_note: ({ id }) => state.noteById(id),
     sidebar_summary: () => ({
       categories: state.book().categories,
-      unsorted_note_count: state.liveNotes().filter((note) => !note.sorted).length,
+      unsorted_note_count: state.liveNotes().filter(noteAwaitsPlacement).length,
       category_note_counts: categoryNoteCounts(state.book()),
     }),
     all_categories: () => state.book().categories,
@@ -83,12 +88,14 @@ export function noteHandlers(state) {
       const note = newBlankNote(state.nextCreatedNoteId(), objectType, title, options?.classification);
       return state.storeNote(note);
     },
-    // Core keeps the stored prior on a plain save: the editor never moves a note.
+    // Core keeps the stored prior on a plain save (the editor never moves a note) and the stored
+    // "Keep as reference" flag (the editor has no control for it).
     update_note: ({ note }) => {
       const stored = state.noteById(note.id);
+      const lifecycle = { ...(note.metadata.lifecycle || {}), reference_only: stored.metadata.lifecycle?.reference_only || undefined };
       const saved = {
         ...note, prior: stored.prior, sorted: stored.sorted, baseline_body: note.body,
-        metadata: { ...note.metadata, dates: { ...note.metadata.dates, updated: nowIso() } },
+        metadata: { ...note.metadata, lifecycle, dates: { ...note.metadata.dates, updated: nowIso() } },
       };
       // storeNote refuses a trashed note; only a save that landed is counted.
       const persisted = state.storeNote(saved);
@@ -98,6 +105,15 @@ export function noteHandlers(state) {
     set_note_workflow_status: ({ id, status }) => {
       const note = state.noteById(id);
       note.metadata = { ...note.metadata, status: status || undefined };
+      return note;
+    },
+    set_note_reference_only: ({ id, referenceOnly }) => {
+      const note = state.noteById(id);
+      note.metadata = {
+        ...note.metadata,
+        lifecycle: { ...(note.metadata.lifecycle || {}), reference_only: referenceOnly || undefined },
+        dates: { ...note.metadata.dates, updated: nowIso() },
+      };
       return note;
     },
     request_deletion: ({ id }) => {
