@@ -96,10 +96,6 @@
 
 .gv-name-cluster-field input {
   padding: var(--sp-2);
-  border: var(--stroke-hairline) solid var(--color-border);
-  border-radius: var(--radius-sm);
-  background: var(--color-bg);
-  color: var(--color-text);
   font: inherit;
 }
 

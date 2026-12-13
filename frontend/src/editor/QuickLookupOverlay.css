@@ -7,10 +7,6 @@
   inline-size: 100%;
   box-sizing: border-box;
   padding: var(--sp-2) var(--sp-3);
-  border: var(--stroke-hairline) solid var(--color-border);
-  border-radius: var(--radius-sm);
-  background: var(--color-bg);
-  color: var(--color-text);
   font: inherit;
 }
 

@@ -48,9 +48,6 @@
 .sv-input {
   font-family: var(--font-sans);
   font-size: var(--font-size-sm);
-  color: var(--color-text);
-  background: var(--color-bg);
-  border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
   padding: var(--sp-2) var(--sp-3);
   width: 14rem;

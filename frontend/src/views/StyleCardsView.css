@@ -164,12 +164,7 @@
 .sc-field input,
 .sc-field select {
   padding: var(--sp-1) var(--sp-2);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-  background: var(--color-bg);
-  color: var(--color-text);
   font-size: var(--font-size-sm);
-  font-family: inherit;
 }
 .sc-field textarea:focus,
 .sc-field input:focus,
@@ -209,12 +204,7 @@
 .sc-exemplar-fields textarea,
 .sc-exemplar-fields input {
   padding: var(--sp-1) var(--sp-2);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-  background: var(--color-bg);
-  color: var(--color-text);
   font-size: var(--font-size-sm);
-  font-family: inherit;
 }
 .sc-exemplar-fields textarea { resize: vertical; }
 
@@ -359,12 +349,7 @@
 .sc-pattern-input {
   flex: 1;
   padding: var(--sp-1) var(--sp-2);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-  background: var(--color-bg);
-  color: var(--color-text);
   font-size: var(--font-size-sm);
-  font-family: inherit;
   resize: vertical;
 }
 .sc-pattern-input:focus { border-color: var(--color-accent); outline: none; }

@@ -179,8 +179,9 @@
 
 .gv-timeline-control select {
   padding: 3px var(--sp-2);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
+  /* Match the label size; the shared field font is wider than the platform default, and the
+     UA select size (13.33px) would wrap the last control onto a second row at 1280px. */
+  font-size: inherit;
   background: var(--color-surface);
   color: var(--color-heading);
 }
@@ -219,10 +220,7 @@
 .gv-number-control input {
   width: 76px;
   padding: 4px 6px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
   background: var(--color-surface);
-  color: var(--color-text);
 }
 
 .gv-provider-note {
@@ -420,10 +418,7 @@
 
   .gv-mode-select select {
     padding: 5px var(--sp-2);
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-sm);
     background: var(--color-surface);
-    color: var(--color-text);
   }
 
 }

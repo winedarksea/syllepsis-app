@@ -225,10 +225,7 @@
   max-width: 320px;
   flex: 1;
   padding: var(--sp-1) var(--sp-2);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
   background: var(--color-surface);
-  color: var(--color-text);
 }
 .editor-find-count,
 .editor-find-error {
@@ -284,10 +281,6 @@
 .llm-tool-field textarea {
   width: 100%;
   padding: var(--sp-2);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-  background: var(--color-bg);
-  color: var(--color-text);
   font: inherit;
 }
 
@@ -399,10 +392,6 @@
 .meta-row select,
 .meta-input {
   padding: var(--sp-1) var(--sp-2);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-  background: var(--color-bg);
-  color: var(--color-text);
   font-size: var(--font-size-sm);
 }
 .meta-input { width: 100%; }
@@ -426,11 +415,6 @@
 }
 
 .meta-date input[type='date'] {
-  color-scheme: var(--color-scheme, light);
-  background: var(--color-bg);
-  color: var(--color-text);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
   padding: var(--sp-1) var(--sp-2);
   font-size: var(--font-size-sm);
 }
@@ -791,10 +775,6 @@
 .editor-dialog-field input {
   width: 100%;
   padding: var(--sp-2);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-  background: var(--color-bg);
-  color: var(--color-text);
 }
 
 .editor-merge-list {
@@ -1101,9 +1081,6 @@ pre.plugin-block,
 /* Lock mode select */
 .dp-lock-select {
   padding: 2px var(--sp-2);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-  background: var(--color-bg);
   color: var(--color-text-secondary);
   font-size: var(--font-size-xs);
 }

@@ -31,9 +31,6 @@
 .pk-maprow select {
   font: inherit;
   font-size: var(--font-size-sm);
-  color: var(--color-text);
-  background: var(--color-bg);
-  border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
   padding: var(--sp-2);
 }
