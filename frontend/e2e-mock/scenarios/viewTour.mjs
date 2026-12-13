@@ -43,15 +43,39 @@ export default {
       await context.openDrawer();
       await expectViewRendered('sidebar', page.locator('.sidebar').getByText('Book View', { exact: true }));
       await shot('04-sidebar');
+      check('sidebar: the book name is the switcher',
+        await page.getByRole('button', { name: `Switch book (open: ${BOOK_NAME})` }).count() === 1);
       await context.closeDrawer();
       if (!isPhone) {
-        await page.locator('button[aria-label="Create another type"]').click();
-        await expectViewRendered('new menu', page.locator('.sidebar-new-menu'));
+        await page.locator('.sidebar button[aria-label="Create another type"]').click();
+        await expectViewRendered('new menu', page.locator('.sidebar .new-note-menu__popover'));
         await settle(SETTLE_TIMINGS_MILLISECONDS.afterMenu);
         await shot('05-new-menu');
         await page.keyboard.press('Escape');
       }
     });
+
+    await step('notebox-new-menu', async () => {
+      // The Notebox header carries the same New note menu as the sidebar.
+      await page.locator('.notebox-header button[aria-label="Create another type"]').click();
+      await expectViewRendered('Notebox new menu', page.locator('.notebox-header .new-note-menu__popover'));
+      check('notebox: new menu offers the sidebar types',
+        await page.locator('.notebox-header [role="menuitem"]').filter({ hasText: 'New to-do' }).count() === 1);
+      await settle(SETTLE_TIMINGS_MILLISECONDS.afterMenu);
+      await shot('03-notebox-new-menu');
+      await page.keyboard.press('Escape');
+      await settle(SETTLE_TIMINGS_MILLISECONDS.afterMenu);
+    });
+
+    if (isPhone) {
+      await step('phone-search-without-drawer', async () => {
+        await page.getByRole('button', { name: 'Open search' }).click();
+        await settle();
+        await expectViewRendered('Search from the header', context.searchInput());
+        check('phone search: drawer stayed closed', await page.locator('.sidebar.mobile-open').count() === 0);
+        await navigate('Notebox');
+      });
+    }
 
     await step('book-view', async () => {
       await navigate('Book View');
