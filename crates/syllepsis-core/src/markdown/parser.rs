@@ -3,12 +3,14 @@
 //!
 //! Two jobs in Phase 1:
 //! - [`section_anchors`] enumerates a body's headings so links of the form
-//!   `note-id#section-heading` (ui-views.md) can resolve to a position inside a note.
+//!   `syllepsis://note/<id>#<heading-slug>` can resolve to a position inside a note. Slugs follow
+//!   the one note-link rule ([`HeadingSlugAllocator`]), so a slug made here matches the one the
+//!   frontend and the publisher compute for the same heading.
 //! - [`to_html`] renders a body to HTML (comments stripped first) for previews and the
 //!   future read-only server view.
 
-use crate::id::slugify;
 use crate::markdown::dialect;
+use crate::note_links::HeadingSlugAllocator;
 use pulldown_cmark::{html, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 
 /// A markdown heading within a note body — a link target for intra-note section links.
@@ -18,7 +20,7 @@ pub struct SectionAnchor {
     pub level: u8,
     /// The heading's text content.
     pub text: String,
-    /// A kebab-case anchor slug derived from the text (the `#section-heading` fragment).
+    /// The heading's `#<heading-slug>` fragment: unique within the body, by the note-link rule.
     pub slug: String,
 }
 
@@ -41,9 +43,12 @@ pub fn section_anchors(body: &str) -> Vec<SectionAnchor> {
         .collect()
 }
 
-/// The headings of `body` with their byte ranges in `body`, in document order.
+/// The headings of `body` with their byte ranges in `body`, in document order. Slugs are
+/// allocated over every heading of `body`: callers that drop some headings (hidden in comments)
+/// must allocate again over what they keep.
 pub fn heading_spans(body: &str) -> Vec<HeadingSpan> {
     let mut spans = Vec::new();
+    let mut slug_allocator = HeadingSlugAllocator::new();
     let mut current: Option<(u8, String, usize)> = None;
 
     for (event, range) in Parser::new_ext(body, Options::empty()).into_offset_iter() {
@@ -58,7 +63,7 @@ pub fn heading_spans(body: &str) -> Vec<HeadingSpan> {
             }
             Event::End(TagEnd::Heading(_)) => {
                 if let Some((level, text, byte_start)) = current.take() {
-                    let slug = slugify(&text);
+                    let slug = slug_allocator.assign(&text);
                     spans.push(HeadingSpan {
                         anchor: SectionAnchor { level, text, slug },
                         byte_start,
@@ -110,6 +115,19 @@ mod tests {
         assert_eq!(anchors[0].slug, "overview");
         assert_eq!(anchors[1].level, 2);
         assert_eq!(anchors[1].slug, "energy-loads");
+    }
+
+    #[test]
+    fn section_anchor_slugs_follow_the_note_link_rule_with_repeat_suffixes() {
+        let body = "# Trial\n\n## Trial\n\n## Notes on the Trial\n\n## ???\n\n## Trial";
+        let slugs: Vec<String> = section_anchors(body)
+            .into_iter()
+            .map(|anchor| anchor.slug)
+            .collect();
+        assert_eq!(
+            slugs,
+            ["trial", "trial-2", "notes-trial", "section", "trial-3"]
+        );
     }
 
     #[test]

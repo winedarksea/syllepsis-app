@@ -266,3 +266,25 @@ fn a_meaning_heading_ignores_headings_inside_comments() {
     assert_eq!(found[0].heading.as_deref(), Some("Real section"));
     assert_eq!(found[0].quote, "Body text about the pump and its valves.");
 }
+
+#[test]
+fn passage_heading_slugs_count_only_headings_the_reader_sees() {
+    // A repeated heading hidden in a comment must not turn the visible "Trial" into `trial-2`:
+    // Read mode never renders the hidden one, so a link to `#trial-2` would miss.
+    let body = "%%\n## Trial\n%%\n\n## Trial\n\nThe mounting angle drifted.\n\n\
+                ## Trial\n\nThe mounting angle held.";
+    let literal = passages(body, "drifted", 1);
+    assert_eq!(literal[0].heading_slug.as_deref(), Some("trial"));
+    let repeat = passages(body, "held", 1);
+    assert_eq!(repeat[0].heading.as_deref(), Some("Trial"));
+    assert_eq!(repeat[0].heading_slug.as_deref(), Some("trial-2"));
+    let meaning = meaning_passages(body, body.find("The mounting angle held").unwrap());
+    assert_eq!(meaning[0].heading_slug.as_deref(), Some("trial-2"));
+}
+
+#[test]
+fn a_passage_above_the_first_heading_has_no_heading_slug() {
+    let found = passages(JOURNAL_BODY, "setup", 1);
+    assert_eq!(found[0].heading, None);
+    assert_eq!(found[0].heading_slug, None);
+}

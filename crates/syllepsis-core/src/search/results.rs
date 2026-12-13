@@ -82,6 +82,9 @@ pub enum PassageMatchKind {
 pub struct SearchHitPassage {
     /// Text of the nearest heading at or before the passage; `None` above the first heading.
     pub heading: Option<String>,
+    /// That heading's `#<heading-slug>` (the note-link rule, counted over the headings the reader
+    /// sees), for a link that lands on the passage's section; `None` with `heading`.
+    pub heading_slug: Option<String>,
     /// Display excerpt of the paragraph, windowed around the match, with "…" where cut.
     pub excerpt: String,
     /// A short run of the paragraph's rendered text, copied verbatim (never cut mid-word nor
