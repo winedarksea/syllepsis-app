@@ -20,7 +20,7 @@ function renderRow(source: SourceOrigin | null, tabbable = true) {
   render(
     <ul>
       <SearchHitRow
-        hit={searchHit('n1', 'Mounting angle', { source })} index={0} highlighted={false} tabbable={tabbable} query="angle"
+        hit={searchHit('n1', 'Mounting angle', { source })} index={0} highlighted={false} tabbable={tabbable} query="angle" passageCap={null}
         onOpen={vi.fn()} onOpenPassage={vi.fn()} onKeyDown={vi.fn()} onFocus={vi.fn()}
       />
     </ul>,

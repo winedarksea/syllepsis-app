@@ -11,6 +11,7 @@ import linksWhileWriting from './linksWhileWriting.mjs';
 import noteboxPlacement from './noteboxPlacement.mjs';
 import resumableImport from './resumableImport.mjs';
 import searchApiSettings from './searchApiSettings.mjs';
+import searchStableResults from './searchStableResults.mjs';
 import soundJournal from './soundJournal.mjs';
 import sourceImport from './sourceImport.mjs';
 import splitExtract from './splitExtract.mjs';
@@ -21,5 +22,5 @@ import viewportDialogsMenus from './viewportDialogsMenus.mjs';
 
 export const SCENARIOS = [
   viewTour, noteboxPlacement, soundJournal, linksWhileWriting, bookShell, splitExtract, finishWithFollowUp, bookArrange, graphClusters, tableKeyboard, editorRail, searchApiSettings, resumableImport, importReviewProgress, sourceImport, statsAndFilters, androidBack,
-  viewportDialogsMenus,
+  viewportDialogsMenus, searchStableResults,
 ];
