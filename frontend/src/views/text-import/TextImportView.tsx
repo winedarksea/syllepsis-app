@@ -52,6 +52,7 @@ export function TextImportView() {
   const {
     sourceText, options, source, placementMode, placementCategory, placementNoteId,
     preview, items, previewGeneration, previewHasEdits, commitLockReason, recovery, previewBasis,
+    fileLevelFrontmatterAlreadySaved,
   } = draft;
   const updateDraft = useCallback(
     (update: Partial<ImportDraft> | ((current: ImportDraft) => ImportDraft)) => setDraft((current) => (
@@ -105,6 +106,7 @@ export function TextImportView() {
         commitLockReason: null,
         recovery: null,
         previewBasis: previewBasisFor(current.source, basisSourceText, basisOptions),
+        fileLevelFrontmatterAlreadySaved: false,
       };
     });
     setShowAll(false);
@@ -173,6 +175,7 @@ export function TextImportView() {
       commitLockReason: null,
       recovery: null,
       previewBasis: null,
+      fileLevelFrontmatterAlreadySaved: false,
     });
     resetLlmState();
   }, [confirmDiscardPreviewEdits, resetLlmState, updateDraft]);
@@ -226,6 +229,7 @@ export function TextImportView() {
     preview,
     snapshot: commitSnapshot,
     placement,
+    fileLevelFrontmatterAlreadySaved,
     commitDisabled,
     updateDraft,
     setBusy,
@@ -234,9 +238,12 @@ export function TextImportView() {
   });
 
   type RenderedImportState = Omit<LatestImportViewState, 'pendingCommitOutcome'>;
-  const latestRenderedStateRef = useRef<RenderedImportState>({ draft, selection: commitSelection, commitEntries });
+  const llmChunksAreStale = llmSplit.chunksAreStale;
+  const latestRenderedStateRef = useRef<RenderedImportState>({
+    draft, selection: commitSelection, commitEntries, llmChunksAreStale,
+  });
   useEffect(() => {
-    latestRenderedStateRef.current = { draft, selection: commitSelection, commitEntries };
+    latestRenderedStateRef.current = { draft, selection: commitSelection, commitEntries, llmChunksAreStale };
   });
   const readLatestState = useCallback((): LatestImportViewState => ({
     ...latestRenderedStateRef.current,
@@ -289,6 +296,7 @@ export function TextImportView() {
           recovery={recovery}
           retryCount={retryCount}
           retryDisabled={commitDisabled}
+          ownsPrimaryAction={primaryAction === 'recovery'}
           onRetry={commitImport}
           onReviewImportedNotes={(firstNoteId) => openEditor(firstNoteId)}
         />
@@ -332,77 +340,82 @@ export function TextImportView() {
                 readyCount={commitEntries.length}
                 commitLockReason={commitLockReason}
                 previewIsStale={previewIsStale}
+                staleNoticeOwnsPrimaryAction={primaryAction === 'stale_notice'}
                 busy={busy}
                 onRefreshStalePreview={source === TEXT_SOURCE ? runPreview : choosePluginFile}
                 onKeepStalePreview={() => updateDraft({ previewBasis: currentPreviewBasis })}
               />
 
               <div className="ti-preview-scroll">
-                <ImportPreviewSections preview={preview} />
-                {[duplicateCheck.checkError, duplicateCheck.coverageNotice].filter(Boolean).map((line) => (
-                  <p key={line} className="ti-frontmatter-summary">{line}</p>
-                ))}
-
-                <CategorySuggestPanel
-                  key={previewGeneration}
-                  items={backendItems}
-                  itemKeys={itemKeys}
-                  existingCategories={existingCategoryNames}
-                  onApply={applySuggestion}
-                  onError={setError}
-                />
-
-                <LlmImportPanel
-                  enabled={llmSplit.enabled}
-                  onEnabledChange={llmSplit.setEnabled}
-                  routeStatus={llmSplit.routeStatus}
-                  promptOverride={llmSplit.promptOverride}
-                  onPromptOverrideChange={llmSplit.setPromptOverride}
-                  chunkMaxChars={llmSplit.chunkMaxChars}
-                  onChunkMaxCharsChange={llmSplit.setChunkMaxChars}
-                  chunks={llmSplit.chunks}
-                  jobs={llmSplit.jobs}
-                  chunkSides={llmSplit.chunkSides}
-                  proposalChecks={llmSplit.proposalChecks}
-                  running={llmSplit.running}
-                  chunksAreStale={llmSplit.chunksAreStale}
-                  chunkingError={llmSplit.chunkingError}
-                  onRetryChunking={llmSplit.retryChunking}
-                  progress={llmSplit.progress}
-                  items={items}
-                  onRunAll={llmSplit.runAll}
-                  onRunChunk={llmSplit.runChunk}
-                  onCancel={llmSplit.cancel}
-                  onSideChange={llmSplit.setSide}
-                  onProposalCheckChange={llmSplit.setProposalCheck}
-                />
-
-                <datalist id="ti-known-categories">
-                  {knownCategoryNames.map((category) => (
-                    <option key={category} value={category} />
+                {/* Read-only while a preview or commit request runs: its outcome replaces the
+                    items wholesale, so an edit made meanwhile would be silently dropped. */}
+                <fieldset className="ti-preview-fieldset" disabled={busy}>
+                  <ImportPreviewSections preview={preview} />
+                  {[duplicateCheck.checkError, duplicateCheck.coverageNotice].filter(Boolean).map((line) => (
+                    <p key={line} className="ti-frontmatter-summary">{line}</p>
                   ))}
-                </datalist>
 
-                <div className="ti-preview-list">
-                  {visibleItems.map((item, position) => (
-                    <PreviewItemCard
-                      key={`${item.index}-${position}`}
-                      item={item}
-                      displayNumber={position + 1}
-                      compact={largePreview}
-                      duplicateMatches={duplicateCheck.matchesFor(item)}
-                      confirmLeavePreview={confirmDiscardPreviewEdits}
-                      onChange={(patch) => updateItemAt(position, patch)}
-                      onRemove={() => removeItemAt(position)}
-                    />
-                  ))}
-                </div>
+                  <CategorySuggestPanel
+                    key={previewGeneration}
+                    items={backendItems}
+                    itemKeys={itemKeys}
+                    existingCategories={existingCategoryNames}
+                    onApply={applySuggestion}
+                    onError={setError}
+                  />
 
-                {largePreview && !showAll && (
-                  <button className="btn ti-show-all" onClick={() => setShowAll(true)}>
-                    Show all {items.length} items
-                  </button>
-                )}
+                  <LlmImportPanel
+                    enabled={llmSplit.enabled}
+                    onEnabledChange={llmSplit.setEnabled}
+                    routeStatus={llmSplit.routeStatus}
+                    promptOverride={llmSplit.promptOverride}
+                    onPromptOverrideChange={llmSplit.setPromptOverride}
+                    chunkMaxChars={llmSplit.chunkMaxChars}
+                    onChunkMaxCharsChange={llmSplit.setChunkMaxChars}
+                    chunks={llmSplit.chunks}
+                    jobs={llmSplit.jobs}
+                    chunkSides={llmSplit.chunkSides}
+                    proposalChecks={llmSplit.proposalChecks}
+                    running={llmSplit.running}
+                    chunksAreStale={llmSplit.chunksAreStale}
+                    chunkingError={llmSplit.chunkingError}
+                    onRetryChunking={llmSplit.retryChunking}
+                    progress={llmSplit.progress}
+                    items={items}
+                    onRunAll={llmSplit.runAll}
+                    onRunChunk={llmSplit.runChunk}
+                    onCancel={llmSplit.cancel}
+                    onSideChange={llmSplit.setSide}
+                    onProposalCheckChange={llmSplit.setProposalCheck}
+                  />
+
+                  <datalist id="ti-known-categories">
+                    {knownCategoryNames.map((category) => (
+                      <option key={category} value={category} />
+                    ))}
+                  </datalist>
+
+                  <div className="ti-preview-list">
+                    {visibleItems.map((item, position) => (
+                      <PreviewItemCard
+                        key={`${item.index}-${position}`}
+                        item={item}
+                        displayNumber={position + 1}
+                        compact={largePreview}
+                        duplicateMatches={duplicateCheck.matchesFor(item)}
+                        confirmLeavePreview={confirmDiscardPreviewEdits}
+                        onChange={(patch) => updateItemAt(position, patch)}
+                        onRemove={() => removeItemAt(position)}
+                      />
+                    ))}
+                  </div>
+
+                  {largePreview && !showAll && (
+                    <button className="btn ti-show-all" onClick={() => setShowAll(true)}>
+                      Show all {items.length} items
+                    </button>
+                  )}
+                </fieldset>
               </div>
             </>
           ) : (

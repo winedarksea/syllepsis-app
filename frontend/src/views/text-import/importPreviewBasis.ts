@@ -27,9 +27,10 @@ export function previewInputsChanged(basis: ImportPreviewBasis | null, current: 
     || basis.optionsSignature !== current.optionsSignature;
 }
 
-/** The one action styled as primary, so the next step is never ambiguous. `none` means the
- * recovery panel's own button (Retry, Review imported notes) is the primary one. */
-export type ImportPrimaryAction = 'preview' | 'commit' | 'none';
+/** Which place owns the one button styled as primary, so the next step is never ambiguous:
+ * the controls' Preview or Import, the recovery panel's Retry / Review, or the stale-preview
+ * notice's Refresh. Every other button renders plain, even when it is disabled. */
+export type ImportPrimaryAction = 'preview' | 'commit' | 'recovery' | 'stale_notice';
 
 export function importPrimaryAction({ hasPreview, previewIsStale, commitLocked, recoveryOffersAction }: {
   hasPreview: boolean;
@@ -37,7 +38,9 @@ export function importPrimaryAction({ hasPreview, previewIsStale, commitLocked, 
   commitLocked: boolean;
   recoveryOffersAction: boolean;
 }): ImportPrimaryAction {
-  if (recoveryOffersAction) return 'none';
-  if (hasPreview && !previewIsStale && !commitLocked) return 'commit';
+  // The stale notice is the only way forward while it shows: Import and Retry are paused.
+  if (hasPreview && previewIsStale) return 'stale_notice';
+  if (recoveryOffersAction) return 'recovery';
+  if (hasPreview && !commitLocked) return 'commit';
   return 'preview';
 }

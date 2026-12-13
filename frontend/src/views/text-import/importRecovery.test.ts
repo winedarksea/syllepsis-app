@@ -2,7 +2,12 @@
 
 import { describe, expect, it } from 'vitest';
 import { assembleImportCommitItems, type ImportCommitSelection } from './assembleImportCommitItems';
-import { COMMIT_SUCCEEDED_LOCK_REASON, outcomeForCommitReport, outcomeForRejectedCommit } from './commitOutcome';
+import {
+  COMMIT_SUCCEEDED_LOCK_REASON,
+  frontmatterForCommitAttempt,
+  outcomeForCommitReport,
+  outcomeForRejectedCommit,
+} from './commitOutcome';
 import {
   draftForStash,
   draftWithCommitOutcome,
@@ -91,13 +96,49 @@ describe('draftWithCommitOutcome', () => {
     expect(next.previewGeneration).toBe(5);
     expect(next.previewHasEdits).toBe(true);
     expect(next.recovery?.kind).toBe('stopped');
+    expect(next.fileLevelFrontmatterAlreadySaved).toBe(true);
+  });
+
+  it('marks the file frontmatter as saved only when a note reached disk', () => {
+    const draft = emptyImportDraft();
+    expect(draftWithCommitOutcome(draft, outcomeForRejectedCommit('disk full')).fileLevelFrontmatterAlreadySaved).toBe(false);
+    const stoppedBeforeAnySave = outcomeForCommitReport(
+      commitReport({ imported: [], imported_item_positions: [], failure: { item_position: 0, message: 'x' } }),
+      snapshotOf(plainSelection(['Alpha'])),
+    );
+    expect(draftWithCommitOutcome(draft, stoppedBeforeAnySave).fileLevelFrontmatterAlreadySaved).toBe(false);
+  });
+});
+
+describe('frontmatterForCommitAttempt', () => {
+  const frontmatter = {
+    created: '2024-01-02T00:00:00Z', updated: null, tags: ['travel'], aliases: ['Chen'], status: 'done' as const,
+  };
+
+  it('sends the file frontmatter whole on the attempt that saves the first note', () => {
+    expect(frontmatterForCommitAttempt(frontmatter, false)).toBe(frontmatter);
+    expect(frontmatterForCommitAttempt(null, true)).toBeNull();
+  });
+
+  it('drops status and aliases on a retry, keeping tags and dates for every note', () => {
+    expect(frontmatterForCommitAttempt(frontmatter, true)).toEqual({ ...frontmatter, status: null, aliases: [] });
   });
 });
 
 describe('draftForStash', () => {
   it('keeps nothing for an untouched page', () => {
     const selection = plainSelection([]);
-    expect(draftForStash(emptyImportDraft(), selection, [])).toBeNull();
+    expect(draftForStash(emptyImportDraft(), selection, [], false)).toBeNull();
+  });
+
+  it('keeps a draft whose only changes are options, placement or source kind', () => {
+    const selection = plainSelection([]);
+    const changedDrafts = [
+      { ...emptyImportDraft(), options: { ...DEFAULT_OPTIONS, split_mode: 'outline' as const } },
+      { ...emptyImportDraft(), placementMode: 'category' as const, placementCategory: 'journal' },
+      { ...emptyImportDraft(), source: 'pdf-import' },
+    ];
+    changedDrafts.forEach((draft) => expect(draftForStash(draft, selection, [], false)).toBe(draft));
   });
 
   it('folds a chosen AI side into plain items, exactly as Import would send them', () => {
@@ -109,10 +150,26 @@ describe('draftForStash', () => {
       proposalChecks: { 0: [true, false] },
     };
     const draft = { ...emptyImportDraft(), preview: preview(['Alpha', 'Beta']), items: selection.items, previewGeneration: 1 };
-    const kept = draftForStash(draft, selection, assembleImportCommitItems(selection));
+    const kept = draftForStash(draft, selection, assembleImportCommitItems(selection), false);
     expect(kept?.items.map((item) => item.title)).toEqual(['Proposal one', 'Beta']);
     expect(kept?.previewGeneration).toBe(2);
     expect(kept?.previewHasEdits).toBe(true);
+  });
+
+  it('keeps edited items as they are when the AI chunks are stale, instead of folding old proposals', () => {
+    const editedItems = toEditableImportItems([previewItem(0, 'Alpha edited'), previewItem(1, 'Beta')], 1);
+    const selection: ImportCommitSelection = {
+      ...plainSelection(['Alpha', 'Beta']),
+      items: editedItems,
+      chunkByPosition: new Map([[0, { index: 0, heading: null, text: 'Alpha', item_indices: [0], warnings: [] }]]),
+      chunkSides: { 0: 'ai' },
+      llmJobs: { 0: job('complete', ['Proposal from old Alpha']) },
+      proposalChecks: { 0: [true] },
+    };
+    const draft = { ...emptyImportDraft(), preview: preview(['Alpha', 'Beta']), items: editedItems, previewGeneration: 1 };
+    const kept = draftForStash(draft, selection, assembleImportCommitItems(selection), true);
+    expect(kept?.items.map((item) => item.title)).toEqual(['Alpha edited', 'Beta']);
+    expect(kept?.previewGeneration).toBe(1);
   });
 });
 
@@ -145,8 +202,9 @@ describe('importPrimaryAction', () => {
     const base = { hasPreview: true, previewIsStale: false, commitLocked: false, recoveryOffersAction: false };
     expect(importPrimaryAction(base)).toBe('commit');
     expect(importPrimaryAction({ ...base, hasPreview: false })).toBe('preview');
-    expect(importPrimaryAction({ ...base, previewIsStale: true })).toBe('preview');
+    expect(importPrimaryAction({ ...base, previewIsStale: true })).toBe('stale_notice');
+    expect(importPrimaryAction({ ...base, previewIsStale: true, recoveryOffersAction: true })).toBe('stale_notice');
     expect(importPrimaryAction({ ...base, commitLocked: true })).toBe('preview');
-    expect(importPrimaryAction({ ...base, recoveryOffersAction: true })).toBe('none');
+    expect(importPrimaryAction({ ...base, recoveryOffersAction: true })).toBe('recovery');
   });
 });

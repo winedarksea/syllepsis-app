@@ -2,7 +2,7 @@
 // the commit ran applies it to its stashed draft on return (see importDraftStash).
 
 import { describeError } from '../../lib/describeError';
-import type { TextImportReport } from '../../types';
+import type { TextImportFrontmatter, TextImportReport } from '../../types';
 import {
   savedCommitEntriesFor,
   type ImportCommitEntry,
@@ -59,6 +59,28 @@ export interface ImportCommitOutcome {
 export interface ImportCommitSnapshot {
   selection: ImportCommitSelection;
   sentEntries: ImportCommitEntry[];
+}
+
+/** True when the commit put at least one note on disk, whatever else happened. */
+export function outcomeSavedAnyNote(outcome: ImportCommitOutcome): boolean {
+  const { recovery } = outcome;
+  if (recovery.kind === 'imported') return recovery.importedCount > 0;
+  if (recovery.kind === 'stopped') return recovery.savedCount > 0;
+  return recovery.kind === 'unmatched';
+}
+
+/**
+ * The frontmatter to send with one Import attempt. The backend gives the file's status and
+ * aliases to the first note it saves in a request, so once an earlier attempt saved a note, a
+ * retry drops them: otherwise the retry's first note would also be labelled with the file's
+ * aliases and status. Tags and dates still go to every note, so the rest is always sent.
+ */
+export function frontmatterForCommitAttempt(
+  frontmatter: TextImportFrontmatter | null,
+  fileLevelFrontmatterAlreadySaved: boolean,
+): TextImportFrontmatter | null {
+  if (!frontmatter || !fileLevelFrontmatterAlreadySaved) return frontmatter;
+  return { ...frontmatter, status: null, aliases: [] };
 }
 
 export function outcomeForRejectedCommit(error: unknown): ImportCommitOutcome {

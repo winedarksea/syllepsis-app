@@ -82,6 +82,24 @@ function goTo(view: 'search' | 'text_import') {
   act(() => useStore.getState().setView(view));
 }
 
+/** The plan's rule: the page never shows two primary buttons, enabled or not. */
+function expectExactlyOnePrimaryButton() {
+  expect(document.querySelectorAll('.btn--primary')).toHaveLength(1);
+}
+
+function previewCardInputsDisabled(): boolean[] {
+  return screen.getAllByRole('textbox')
+    .filter((element) => element.classList.contains('ti-title-input'))
+    .map((element) => element.matches(':disabled'));
+}
+
+/** A commit that stays in flight until the test settles it. */
+function holdNextCommit() {
+  let resolveCommit: (report: TextImportReport) => void = () => undefined;
+  apiMocks.commitTextImport.mockReturnValueOnce(new Promise((resolve) => { resolveCommit = resolve; }));
+  return (report: TextImportReport) => resolveCommit(report);
+}
+
 function expectUnsavedRemainderOnScreen() {
   expect(screen.queryByDisplayValue('Alpha')).toBeNull();
   expect(screen.getByDisplayValue('Beta edited')).toBeTruthy();
@@ -126,6 +144,7 @@ describe('TextImportView in the Workspace', () => {
 
     await screen.findByText('Imported 3 notes.');
     expect(useStore.getState().view).toBe('text_import');
+    expectExactlyOnePrimaryButton();
     fireEvent.click(screen.getByRole('button', { name: 'Review imported notes' }));
     await screen.findByText('Editor stub for n-alpha');
 
@@ -136,8 +155,7 @@ describe('TextImportView in the Workspace', () => {
   });
 
   it('applies a commit that finished while the view was closed, so a retry sends only unsaved notes', async () => {
-    let resolveCommit: (report: TextImportReport) => void = () => undefined;
-    apiMocks.commitTextImport.mockReturnValueOnce(new Promise((resolve) => { resolveCommit = resolve; }));
+    const resolveCommit = holdNextCommit();
     render(<Workspace />);
     await previewThreeAndEditBeta();
     fireEvent.click(screen.getByRole('button', { name: /Import 3 notes/ }));
@@ -174,5 +192,64 @@ describe('TextImportView in the Workspace', () => {
     expect(screen.queryByText(/changed since this preview/)).toBeNull();
     expect(screen.getByRole('button', { name: /Import 3 notes/ }).hasAttribute('disabled')).toBe(false);
     expect(screen.getByDisplayValue('Beta edited')).toBeTruthy();
+  });
+  it('styles exactly one button as primary in every state of the page', async () => {
+    apiMocks.commitTextImport.mockResolvedValueOnce(commitReport(PARTIAL_REPORT_WITH_FIRST_NOTE));
+    render(<Workspace />);
+    expectExactlyOnePrimaryButton();
+    await previewThreeAndEditBeta();
+    expectExactlyOnePrimaryButton();
+
+    fireEvent.change(screen.getByPlaceholderText(/Paste plain text/), { target: { value: 'replaced source' } });
+    await screen.findByText(/changed since this preview/);
+    expectExactlyOnePrimaryButton();
+    expect(screen.getByRole('button', { name: 'Refresh preview' }).classList.contains('btn--primary')).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Keep edited preview' }));
+
+    fireEvent.click(screen.getByRole('button', { name: /Import 3 notes/ }));
+    await screen.findByRole('button', { name: 'Retry 2 notes' });
+    expectExactlyOnePrimaryButton();
+    expect(screen.getByRole('button', { name: 'Retry 2 notes' }).classList.contains('btn--primary')).toBe(true);
+
+    // Category placement with no category chosen disables Retry; it must not stay primary.
+    fireEvent.change(screen.getByDisplayValue('Not in book, or detected sections'), { target: { value: 'category' } });
+    expect(screen.getByRole('button', { name: 'Retry 2 notes' }).hasAttribute('disabled')).toBe(true);
+    expectExactlyOnePrimaryButton();
+  });
+
+  it('keeps preview cards read-only while a commit runs, also after returning to a stashed draft', async () => {
+    const resolveCommit = holdNextCommit();
+    render(<Workspace />);
+    await previewThreeAndEditBeta();
+    expect(previewCardInputsDisabled()).toEqual([false, false, false]);
+    fireEvent.click(screen.getByRole('button', { name: /Import 3 notes/ }));
+    await waitFor(() => expect(previewCardInputsDisabled()).toEqual([true, true, true]));
+    expect(screen.getAllByTitle('Remove from import')[0].matches(':disabled')).toBe(true);
+
+    goTo('search');
+    await screen.findByText('Search stub');
+    goTo('text_import');
+    await screen.findByDisplayValue('Beta edited');
+    expect(previewCardInputsDisabled()).toEqual([true, true, true]);
+
+    await act(async () => { resolveCommit(commitReport(PARTIAL_REPORT_WITH_FIRST_NOTE)); });
+    await waitFor(() => expect(previewCardInputsDisabled()).toEqual([false, false]));
+    expectUnsavedRemainderOnScreen();
+  });
+
+  it('sends the file status and aliases only with the attempt that saved the first note', async () => {
+    const frontmatter = { created: null, updated: null, tags: ['travel'], aliases: ['Chen'], status: 'done' as const };
+    apiMocks.previewTextImport.mockResolvedValueOnce({ ...preview(['Alpha', 'Beta', 'Gamma']), frontmatter });
+    apiMocks.commitTextImport.mockResolvedValueOnce(commitReport(PARTIAL_REPORT_WITH_FIRST_NOTE));
+    render(<Workspace />);
+    fireEvent.change(screen.getByPlaceholderText(/Paste plain text/), { target: { value: 'source' } });
+    fireEvent.click(screen.getByRole('button', { name: /Preview import/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /Import 3 notes/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Retry 2 notes' }));
+    await waitFor(() => expect(apiMocks.commitTextImport).toHaveBeenCalledTimes(2));
+
+    const sentFrontmatter = apiMocks.commitTextImport.mock.calls.map(([request]) => request.frontmatter);
+    expect(sentFrontmatter[0]).toEqual(frontmatter);
+    expect(sentFrontmatter[1]).toEqual({ ...frontmatter, aliases: [], status: null });
   });
 });

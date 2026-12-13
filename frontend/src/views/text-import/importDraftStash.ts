@@ -6,7 +6,7 @@
 
 import type { TextImportOptions, TextImportPreview } from '../../types';
 import { chunkTakesAiProposals, type ImportCommitEntry, type ImportCommitSelection } from './assembleImportCommitItems';
-import type { ImportCommitOutcome, ImportRecoveryState } from './commitOutcome';
+import { outcomeSavedAnyNote, type ImportCommitOutcome, type ImportRecoveryState } from './commitOutcome';
 import { TEXT_SOURCE, type PlacementMode } from './ImportControls';
 import type { ImportPreviewBasis } from './importPreviewBasis';
 import { remainingItemsAfterPartialCommit } from './partialCommitRemainder';
@@ -33,6 +33,9 @@ export interface ImportDraft {
   recovery: ImportRecoveryState | null;
   /** Inputs that produced the preview, or that the user chose to keep it for. */
   previewBasis: ImportPreviewBasis | null;
+  /** True once an Import of this preview saved a note: that note took the file's status and
+   * aliases, so a retry must not hand them to another note (see frontmatterForCommitAttempt). */
+  fileLevelFrontmatterAlreadySaved: boolean;
 }
 
 export function emptyImportDraft(): ImportDraft {
@@ -50,11 +53,17 @@ export function emptyImportDraft(): ImportDraft {
     commitLockReason: null,
     recovery: null,
     previewBasis: null,
+    fileLevelFrontmatterAlreadySaved: false,
   };
 }
 
 export function draftWithCommitOutcome(draft: ImportDraft, outcome: ImportCommitOutcome): ImportDraft {
-  const next: ImportDraft = { ...draft, recovery: outcome.recovery, commitLockReason: outcome.commitLockReason };
+  const next: ImportDraft = {
+    ...draft,
+    recovery: outcome.recovery,
+    commitLockReason: outcome.commitLockReason,
+    fileLevelFrontmatterAlreadySaved: draft.fileLevelFrontmatterAlreadySaved || outcomeSavedAnyNote(outcome),
+  };
   if (outcome.remainingItems) {
     const nextGeneration = draft.previewGeneration + 1;
     next.items = withFreshPreviewItemKeys(outcome.remainingItems, nextGeneration);
@@ -67,18 +76,36 @@ export function draftWithCommitOutcome(draft: ImportDraft, outcome: ImportCommit
   return next;
 }
 
+/** True when the user changed anything from a fresh page, including only options or placement. */
+function draftDiffersFromEmpty(draft: ImportDraft): boolean {
+  const empty = emptyImportDraft();
+  return draft.sourceText.trim() !== ''
+    || draft.preview !== null
+    || draft.recovery !== null
+    || draft.source !== empty.source
+    || draft.placementMode !== empty.placementMode
+    || draft.placementCategory !== empty.placementCategory
+    || draft.placementNoteId !== empty.placementNoteId
+    || JSON.stringify(draft.options) !== JSON.stringify(empty.options);
+}
+
 /**
  * The draft as it should be kept, or null when there is nothing worth restoring. AI split state
  * (chunks, jobs) lives in the view and is not kept, so a chunk whose AI side was chosen is folded
  * into plain items now: its checked proposals replace its originals, exactly as Import would send.
+ *
+ * When the chunks are stale (items were edited after the AI ran) nothing is folded: the proposals
+ * describe the old text, and folding them would silently replace the user's later edits. The live
+ * view blocks Import in that state for the same reason; here the edited items are kept as they are.
  */
 export function draftForStash(
   draft: ImportDraft,
   selection: ImportCommitSelection,
   commitEntries: ImportCommitEntry[],
+  llmChunksAreStale: boolean,
 ): ImportDraft | null {
-  const worthKeeping = draft.sourceText.trim() !== '' || draft.preview !== null || draft.recovery !== null;
-  if (!worthKeeping) return null;
+  if (!draftDiffersFromEmpty(draft)) return null;
+  if (llmChunksAreStale) return draft;
   const anyChunkTakesAiProposals = [...selection.chunkByPosition.values()]
     .some((chunk) => chunkTakesAiProposals(chunk, selection.chunkSides, selection.llmJobs));
   if (!anyChunkTakesAiProposals) return draft;

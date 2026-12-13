@@ -8,6 +8,8 @@ export interface LatestImportViewState {
   draft: ImportDraft;
   selection: ImportCommitSelection;
   commitEntries: ImportCommitEntry[];
+  /** Items changed after the AI split ran, so its proposals no longer match them. */
+  llmChunksAreStale: boolean;
   /** A commit still running, whose outcome the restored view must apply. */
   pendingCommitOutcome: Promise<ImportCommitOutcome> | null;
 }
@@ -33,8 +35,8 @@ export function useImportDraftPersistence({
       if (stashed.pendingCommitOutcome) resumePendingCommit(stashed.pendingCommitOutcome);
     }
     return () => {
-      const { draft, selection, commitEntries, pendingCommitOutcome } = readLatestState();
-      const keptDraft = draftForStash(draft, selection, commitEntries);
+      const { draft, selection, commitEntries, llmChunksAreStale, pendingCommitOutcome } = readLatestState();
+      const keptDraft = draftForStash(draft, selection, commitEntries, llmChunksAreStale);
       if (keptDraft || pendingCommitOutcome) {
         stashImportDraft(bookPath, { draft: keptDraft ?? draft, pendingCommitOutcome });
       }

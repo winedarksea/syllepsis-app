@@ -10,6 +10,8 @@ interface ImportRecoveryPanelProps {
   /** Notes a retry would send: exactly the unsaved remainder now in the preview. */
   retryCount: number;
   retryDisabled: boolean;
+  /** True when the panel owns the page's one primary button (see importPrimaryAction). */
+  ownsPrimaryAction: boolean;
   onRetry: () => void;
   onReviewImportedNotes: (firstNoteId: string) => void;
 }
@@ -19,19 +21,20 @@ interface ImportRecoveryPanelProps {
  * user sees which notes are saved, which still need a retry, and how to look at what landed.
  */
 export function ImportRecoveryPanel({
-  recovery, retryCount, retryDisabled, onRetry, onReviewImportedNotes,
+  recovery, retryCount, retryDisabled, ownsPrimaryAction, onRetry, onReviewImportedNotes,
 }: ImportRecoveryPanelProps) {
+  const actionClass = (primary: boolean) => (primary && ownsPrimaryAction ? 'btn btn--primary' : 'btn');
   const reviewButton = (firstNoteId: string | null, primary: boolean) => firstNoteId && (
     <button
       type="button"
-      className={primary ? 'btn btn--primary' : 'btn'}
+      className={actionClass(primary)}
       onClick={() => onReviewImportedNotes(firstNoteId)}
     >
       Review imported notes
     </button>
   );
   const retryButton = retryCount > 0 && (
-    <button type="button" className="btn btn--primary" disabled={retryDisabled} onClick={onRetry}>
+    <button type="button" className={actionClass(true)} disabled={retryDisabled} onClick={onRetry}>
       Retry {noteCountText(retryCount)}
     </button>
   );
@@ -80,8 +83,9 @@ export function ImportRecoveryPanel({
 }
 
 /** Shown while the source text or split options differ from what produced the preview. */
-export function StalePreviewNotice({ busy, onRefresh, onKeep }: {
+export function StalePreviewNotice({ busy, ownsPrimaryAction, onRefresh, onKeep }: {
   busy: boolean;
+  ownsPrimaryAction: boolean;
   onRefresh: () => void;
   onKeep: () => void;
 }) {
@@ -91,7 +95,7 @@ export function StalePreviewNotice({ busy, onRefresh, onKeep }: {
         The source or split settings changed since this preview. Import is paused until you choose.
       </p>
       <div className="ti-recovery-actions">
-        <button type="button" className="btn btn--primary" disabled={busy} onClick={onRefresh}>Refresh preview</button>
+        <button type="button" className={ownsPrimaryAction ? 'btn btn--primary' : 'btn'} disabled={busy} onClick={onRefresh}>Refresh preview</button>
         <button type="button" className="btn" disabled={busy} onClick={onKeep}>Keep edited preview</button>
       </div>
     </div>

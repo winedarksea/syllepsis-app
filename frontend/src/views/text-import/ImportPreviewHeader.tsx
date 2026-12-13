@@ -8,6 +8,7 @@ interface ImportPreviewHeaderProps {
   readyCount: number;
   commitLockReason: string | null;
   previewIsStale: boolean;
+  staleNoticeOwnsPrimaryAction: boolean;
   busy: boolean;
   onRefreshStalePreview: () => void;
   onKeepStalePreview: () => void;
@@ -15,7 +16,8 @@ interface ImportPreviewHeaderProps {
 
 /** Counts, file-level frontmatter, and the lock and staleness notices above the scrolling list. */
 export function ImportPreviewHeader({
-  preview, readyCount, commitLockReason, previewIsStale, busy, onRefreshStalePreview, onKeepStalePreview,
+  preview, readyCount, commitLockReason, previewIsStale, staleNoticeOwnsPrimaryAction, busy,
+  onRefreshStalePreview, onKeepStalePreview,
 }: ImportPreviewHeaderProps) {
   const frontmatter = frontmatterSummary(preview.frontmatter);
   return (
@@ -41,7 +43,12 @@ export function ImportPreviewHeader({
       </div>
 
       {previewIsStale && (
-        <StalePreviewNotice busy={busy} onRefresh={onRefreshStalePreview} onKeep={onKeepStalePreview} />
+        <StalePreviewNotice
+          busy={busy}
+          ownsPrimaryAction={staleNoticeOwnsPrimaryAction}
+          onRefresh={onRefreshStalePreview}
+          onKeep={onKeepStalePreview}
+        />
       )}
     </>
   );
