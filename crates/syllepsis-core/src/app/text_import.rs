@@ -153,10 +153,10 @@ pub struct TextImportPreviewItem {
     /// First and last source page (1-based, inclusive) this item's text came from. Only a paged
     /// source (a PDF plugin import) sets them; see [`page_ranges::assign_page_ranges`].
     #[serde(default)]
-    #[cfg_attr(feature = "ts-bindings", ts(optional))]
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     pub page_start: Option<u32>,
     #[serde(default)]
-    #[cfg_attr(feature = "ts-bindings", ts(optional))]
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     pub page_end: Option<u32>,
 }
 
