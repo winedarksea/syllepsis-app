@@ -14,7 +14,6 @@ vi.mock('../lib/api', () => ({ api: apiMocks }));
 // The canvases draw with browser APIs jsdom lacks; this test is about the header only.
 vi.mock('./GraphCanvas', () => ({ GraphCanvas: () => null }));
 vi.mock('./TimelineCanvas', () => ({ TimelineCanvas: () => null }));
-vi.mock('./KanbanBoard', () => ({ KanbanBoard: () => null }));
 vi.mock('./GraphControls', () => ({ GraphControls: () => null }));
 
 const EMBEDDING_MODEL_ID = 'test-embedding-model';

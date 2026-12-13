@@ -8,7 +8,7 @@ use super::{
 use crate::model::Note;
 use crate::search::first_line::first_plain_text_line;
 
-/// The per-mode layout results for one note. Every graph mode (semantic, kanban, timeline)
+/// The per-mode layout results for one note. Every graph mode (semantic, category, timeline)
 /// produces the same node shape but derives placement differently, so the varying parts travel
 /// together as named fields instead of a positional argument wall.
 pub(super) struct GraphAnalysisNodeInputs<'a> {
@@ -110,7 +110,7 @@ pub(super) fn cluster_descriptions(
                 })
                 .collect();
             let fallback = match mode {
-                GraphMode::Categories | GraphMode::Timeline | GraphMode::Kanban => "Category",
+                GraphMode::Categories | GraphMode::Timeline => "Category",
                 GraphMode::Pillars => "Pillar",
                 GraphMode::Communities => "Community",
                 GraphMode::Density => "Dense region",

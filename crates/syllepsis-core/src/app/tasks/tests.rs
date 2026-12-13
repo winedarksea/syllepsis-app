@@ -187,3 +187,22 @@ fn task_list_rejects_a_malformed_local_date() {
     let (_dir, book) = book();
     assert!(task_list(&book, "yesterday").is_err());
 }
+
+#[test]
+fn task_list_all_notes_scope_adds_plain_notes_but_still_drops_hidden_ones() {
+    let (_dir, book) = book();
+    saved_note(&book, "plain", "", ClassificationKind::Note, &[]);
+    saved_note(&book, "buy rope", "", ClassificationKind::Todo, &[]);
+    let hidden = saved_note(&book, "secret plain", "", ClassificationKind::Note, &[]);
+    set_note_hidden(&book, &hidden.id, true).unwrap();
+
+    let mut all_notes =
+        titles(&task_list_in_scope(&book, "2026-07-02", TaskListScope::AllNotes).unwrap())
+            .into_iter()
+            .map(str::to_string)
+            .collect::<Vec<_>>();
+    all_notes.sort();
+    assert_eq!(all_notes, vec!["buy rope", "plain"]);
+    let tasks_only = task_list_in_scope(&book, "2026-07-02", TaskListScope::default()).unwrap();
+    assert_eq!(titles(&tasks_only), vec!["buy rope"]);
+}

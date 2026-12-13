@@ -12,6 +12,7 @@ import { UnsortedQueue } from './views/UnsortedQueue';
 import { CategoryView } from './views/CategoryView';
 import { SearchView } from './views/SearchView';
 import { GraphView } from './views/GraphView';
+import { TasksView } from './views/tasks/TasksView';
 import { WorldView } from './views/WorldView';
 import { PrivacyView } from './views/PrivacyView';
 import { TrashView } from './views/TrashView';
@@ -346,6 +347,8 @@ export function Workspace() {
           <SearchView />
         ) : view === 'graph' ? (
           <GraphView key={externalChangeRevision} />
+        ) : view === 'tasks' ? (
+          <TasksView key={externalChangeRevision} />
         ) : view === 'worlds' ? (
           <WorldView />
         ) : view === 'privacy' ? (

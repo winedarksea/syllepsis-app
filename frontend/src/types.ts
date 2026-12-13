@@ -230,6 +230,7 @@ export type { StylePattern } from './generated/StylePattern';
 export type { Perspective as StylePerspective } from './generated/Perspective';
 export type { ReadingLevel as StyleReadingLevel } from './generated/ReadingLevel';
 export type { TaskEntry } from './generated/TaskEntry';
+export type { TaskListScope } from './generated/TaskListScope';
 export type { Verbosity as StyleVerbosity } from './generated/Verbosity';
 export type { Voice as StyleVoice } from './generated/Voice';
 export type { SuccessorRepoint } from './generated/SuccessorRepoint';
@@ -288,4 +289,3 @@ export function emptyFilter(): SearchFilter {
   };
 }
 
-export type KanbanColorBy = 'classification' | 'category' | 'importance';

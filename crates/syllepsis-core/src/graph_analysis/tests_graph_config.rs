@@ -80,7 +80,6 @@ fn a_hand_edited_hostile_graph_config_neither_panics_nor_stalls_any_mode() {
         GraphMode::Communities,
         GraphMode::Density,
         GraphMode::Timeline,
-        GraphMode::Kanban,
     ] {
         for automatic_cluster_defaults in [true, false] {
             let result = corpus

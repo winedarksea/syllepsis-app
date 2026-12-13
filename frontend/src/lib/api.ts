@@ -27,7 +27,7 @@ import type {
   ImportLlmChunkRequest, ImportLlmJobResult,
   PluginDescriptor, CommentaryKind, CommentarySummary, ApplyCommentaryOptions,
   SearchApiStatus,
-  NoteStatus, TableData, NoteBacklink, TaskEntry, CompletionLog,
+  NoteStatus, TableData, NoteBacklink, TaskEntry, TaskListScope, CompletionLog,
 } from '../types';
 import { toConfigUpdateError } from './configUpdateErrors';
 import { toTableDataSaveError } from './tableDataSaveErrors';
@@ -140,9 +140,10 @@ export const api = {
   updateNote: (note: NoteDto) => invoke<NoteDto>('update_note', { note }),
   setNoteWorkflowStatus: (id: string, status: NoteStatus | null, todayDate: string) =>
     invoke<NoteDto>('set_note_workflow_status', { id, status, todayDate }),
-  /** Every visible task (to-do kind or any status), newest update first; `aged_out` is measured
-   * against `todayDate` (the user's local day). A whole-book read. */
-  taskList: (todayDate: string = localDateString()) => invoke<TaskEntry[]>('task_list', { todayDate }),
+  /** Every visible task (to-do kind or any status; `all_notes` adds the rest), newest update
+   * first; `aged_out` is measured against `todayDate` (the user's local day). A whole-book read. */
+  taskList: (todayDate: string = localDateString(), scope: TaskListScope = 'tasks') =>
+    invoke<TaskEntry[]>('task_list', { todayDate, scope }),
   /** Finished tasks: Done by completion day (newest first), undated Done, and Cancelled. */
   completionLog: (todayDate: string = localDateString()) =>
     invoke<CompletionLog>('completion_log', { todayDate }),

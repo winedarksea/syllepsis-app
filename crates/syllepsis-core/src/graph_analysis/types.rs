@@ -12,7 +12,6 @@ pub enum GraphMode {
     Communities,
     Density,
     Timeline,
-    Kanban,
 }
 
 /// Which metadata date drives a note's position on the timeline.

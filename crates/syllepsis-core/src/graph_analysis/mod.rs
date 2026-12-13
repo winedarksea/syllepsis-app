@@ -1,6 +1,6 @@
 //! Graph view analysis: one corpus per book state (`corpus`), laid out per request by mode.
 //!
-//! - `modes`: embedding-driven Pillars / Communities / Density, plus Kanban.
+//! - `modes`: embedding-driven Pillars / Communities / Density.
 //! - `fallback`: the category layout used when too few notes are embedded.
 //! - `timeline`, `timeline_buckets`, `lanes`: the date-axis layout.
 //! - `nodes`, `edges`: the result parts every mode shares.
@@ -88,7 +88,6 @@ impl SemanticGraphCorpus {
         }
         match request.mode {
             GraphMode::Timeline => Ok(self.timeline_analysis(request)),
-            GraphMode::Kanban => Ok(self.kanban_analysis()),
             GraphMode::Categories => Ok(self.embedding_coverage_fallback(GraphMode::Categories)),
             GraphMode::Pillars | GraphMode::Communities | GraphMode::Density => {
                 self.semantic_analysis(request)
