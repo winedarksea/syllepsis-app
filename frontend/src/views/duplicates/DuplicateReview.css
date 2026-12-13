@@ -1,8 +1,16 @@
 .dr-root {
   height: 100%;
-  overflow-y: auto;
-  padding-bottom: var(--sp-8);
+  display: flex;
+  flex-direction: column;
 }
+/* The header (and the narrow queue picker in it) stays put; only the review scrolls. */
+.dr-content {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+.dr-content > .dr-state:last-child,
+.dr-layout:not(.dr-layout--narrow) { margin-bottom: var(--sp-8); }
 
 .dr-state {
   padding: var(--sp-8);
@@ -10,16 +18,46 @@
   color: var(--color-text-secondary);
 }
 .dr-error { color: var(--color-error); }
+.dr-state .btn { margin-top: var(--sp-3); }
 
 .dr-layout {
   display: grid;
-  grid-template-columns: minmax(180px, 260px) 1fr;
+  /* minmax(0, …): a long unbroken title must not widen the track past the viewport. */
+  grid-template-columns: minmax(180px, 260px) minmax(0, 1fr);
   gap: var(--sp-4);
   padding: var(--sp-4) var(--sp-6);
 }
-@media (max-width: 760px) {
-  .dr-layout { grid-template-columns: 1fr; }
+/* Narrow (DUPLICATE_REVIEW_NARROW_MAX_WIDTH_PX): the pair fills the pane so its comparison
+   scrolls inside the card and the action row sits at the bottom of the screen. */
+.dr-layout--narrow {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  height: 100%;
+  padding: var(--sp-3);
 }
+
+.dr-list-column { min-width: 0; }
+.dr-queue-count {
+  font-size: var(--font-size-meta);
+  color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
+  margin-bottom: var(--sp-2);
+}
+
+.dr-queue-picker {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  width: 100%;
+}
+.dr-queue-picker .btn { min-height: var(--touch-target-min); }
+.dr-queue-position {
+  flex: 1;
+  justify-content: center;
+  font-variant-numeric: tabular-nums;
+}
+.dr-queue-sheet-list { padding: var(--sp-1) 0; }
 
 .dr-list {
   list-style: none;
@@ -32,6 +70,7 @@
 
 .dr-list-item {
   width: 100%;
+  min-height: var(--touch-target-min);
   display: flex;
   align-items: center;
   gap: var(--sp-2);
@@ -49,9 +88,7 @@
 .dr-list-title {
   flex: 1;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 .dr-list-score {
   font-variant-numeric: tabular-nums;
@@ -66,8 +103,16 @@
   padding: var(--sp-4);
   min-width: 0;
 }
+.dr-card--compact {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: var(--sp-3);
+}
 
 .dr-relation {
+  overflow-wrap: anywhere;
   font-size: var(--font-size-sm);
   color: var(--color-text-secondary);
   margin-bottom: var(--sp-3);
@@ -95,6 +140,7 @@
   margin-bottom: var(--sp-2);
 }
 .dr-note-link {
+  overflow-wrap: anywhere;
   color: var(--color-accent);
   font-weight: 600;
   text-align: left;
@@ -127,6 +173,61 @@
 
 .dr-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--sp-2);
-  margin-top: var(--sp-4);
 }
+.dr-actions .btn { min-height: var(--touch-target-min); }
+.dr-actions-bar { margin-top: var(--sp-4); }
+.dr-actions-rule {
+  margin-top: var(--sp-2);
+  font-size: var(--font-size-meta);
+  color: var(--color-text-secondary);
+}
+/* Compact: the row stays on screen even when the pane is too short for the card. */
+.dr-card--compact .dr-actions-bar {
+  position: sticky;
+  bottom: 0;
+  margin-top: var(--sp-3);
+  padding-top: var(--sp-2);
+  background: var(--color-surface);
+}
+
+/* Compact comparison: both sides' excerpts in one scroll area. */
+.dr-excerpts {
+  flex: 1 1 auto;
+  min-height: 10rem;
+  overflow-y: auto;
+  border-radius: var(--radius-sm);
+  background: var(--color-bg);
+  padding: var(--sp-2) var(--sp-3);
+}
+.dr-excerpt-side + .dr-excerpt-side {
+  border-top: 1px solid var(--color-divider);
+  margin-top: var(--sp-3);
+  padding-top: var(--sp-3);
+}
+.dr-excerpt-header {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: var(--sp-2);
+}
+.dr-excerpt-title {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.dr-excerpt {
+  margin: 0 0 var(--sp-2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: var(--font-size-sm);
+  line-height: 1.55;
+}
+.dr-excerpt-note {
+  margin: 0 0 var(--sp-2);
+  font-size: var(--font-size-meta);
+  color: var(--color-text-secondary);
+}
+.dr-show-context { min-height: var(--touch-target-min); }
