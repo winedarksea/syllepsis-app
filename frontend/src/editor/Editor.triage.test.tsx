@@ -254,8 +254,6 @@ describe('Place and next', () => {
     openFromNotebox('note-a');
     await waitForEditorOn('note-a');
 
-    fireEvent.click(screen.getByRole('button', { name: /Details/ }));
-    fireEvent.click(screen.getByRole('button', { name: /^Place in book ?(Not in book|In book)$/ }));
     fireEvent.click(await screen.findByRole('button', { name: 'Place in book…' }));
     const dialog = await screen.findByRole('dialog', { name: 'Place in book' });
     fireEvent.click((await within(dialog).findAllByRole('option', { name: /Kitchen/ }))[0]);

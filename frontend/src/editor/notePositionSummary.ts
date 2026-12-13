@@ -1,21 +1,19 @@
-// One-line description of where a note sits in the book, for the editor's "Place in book" pill.
+// One-line description of where a note sits in the book, for the property strip's position menu.
 
-import { displayTitle } from '../lib/utils';
-import type { Category, NoteDto, NoteTitleEntry } from '../types';
+import type { Category, NoteDto } from '../types';
 
-export const IN_BOOK_LABEL = 'In book';
-export const NOT_IN_BOOK_LABEL = 'Not in book';
+const IN_BOOK_LABEL = 'In book';
+const NOT_IN_BOOK_LABEL = 'Not in book';
 
-/** "In book · after Kitchen" / "In book · opens Garden" / "Not in book". Titles load lazily, so
- * an anchor not yet known shows just "In book". */
-export function describeNotePosition(note: NoteDto, categories: Category[], noteTitles: NoteTitleEntry[]): string {
+/** "In book · after Kitchen" / "In book · opens Garden" / "Not in book". The prior note's title
+ * loads after the strip paints, so until then (or when unreadable) it shows just "In book". */
+export function describeNotePosition(note: NoteDto, categories: Category[], priorNoteTitle: string | null): string {
   if (!note.prior) return NOT_IN_BOOK_LABEL;
   const target = note.prior.target;
   if ('category' in target) {
     const category = categories.find((candidate) => candidate.name === target.category);
     return `${IN_BOOK_LABEL} · opens ${category?.long_name || target.category}`;
   }
-  const anchor = noteTitles.find((entry) => entry.id === target.note);
-  if (!anchor) return IN_BOOK_LABEL;
-  return `${IN_BOOK_LABEL} · after ${displayTitle(anchor.title, anchor.summary, anchor.body_first_line)}`;
+  if (!priorNoteTitle) return IN_BOOK_LABEL;
+  return `${IN_BOOK_LABEL} · after ${priorNoteTitle}`;
 }

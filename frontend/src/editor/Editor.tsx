@@ -38,6 +38,7 @@ import type {
 import { RelatedCarousel } from '../components/RelatedCarousel';
 import { OverlapBanner } from './OverlapBanner';
 import { MetaPanel } from './MetaPanel';
+import { NotePropertyStrip } from './NotePropertyStrip';
 import { LlmToolsMenu } from './LlmToolsMenu';
 import { CommentaryPanel } from './CommentaryPanel';
 import { DrawingEditor } from './DrawingEditor';
@@ -133,7 +134,7 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
   const focusMoreButton = useCallback(() => moreButtonRef.current?.focus({ preventScroll: true }), []);
   const [aiToolsOpen, setAiToolsOpen] = useState(false);
   const {
-    closeEditor, openEditor, setCategories, setActiveCategory, setView, categories,
+    closeEditor, openEditor, setCategories, categories,
     pluginRenderLanguages, pluginsLoaded, noteReloadSignal, commentaryFocusId, clearCommentaryFocus,
     notifyLlmJobSubmitted, bumpNoteSaved,
   } = useStore();
@@ -1376,33 +1377,24 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
           note={note}
           title={title}
           titleField={titleField}
+          propertyStrip={(
+            <NotePropertyStrip
+              note={note} categories={pickerCategories}
+              onChange={handleMetaChange} placementEditorSession={placementEditorSession} liveTitle={title}
+              placementSequence={noteNavigation.placementSequence} bodyMarkdown={isPinLockedAndHidden ? null : bodyForRead}
+            />
+          )}
           summary={summary}
           readOnly={mode === 'read'}
           summaryHidden={isPinLockedAndHidden}
           activity={noteActivity}
           charCount={!isTable || mode === 'source' ? charCount : null}
-          onSummaryChange={(value) => {
-            setSummary(value);
-            markDirty();
-          }}
-          onCategoryClick={(category) => {
-            setActiveCategory(category);
-            setView('category');
-          }}
+          onSummaryChange={(value) => { setSummary(value); markDirty(); }}
         >
           {(detailsOpen) => (
             <MetaPanel
-              embeddedOpen={detailsOpen}
-              note={note}
-              categories={pickerCategories}
-              noteTitles={noteTitles}
-              requestNoteTitles={requestNoteTitles}
-              onChange={handleMetaChange}
-              onPersistedChange={handlePersistedMetaChange}
-              placementEditorSession={placementEditorSession}
-              placementSequence={noteNavigation.placementSequence}
-              liveTitle={title}
-              saveBeforeLockChange={saveBeforeServerRewrite}
+              embeddedOpen={detailsOpen} note={note} categories={pickerCategories} onChange={handleMetaChange}
+              onPersistedChange={handlePersistedMetaChange} saveBeforeLockChange={saveBeforeServerRewrite}
             />
           )}
         </EditorHeading>

@@ -12,6 +12,9 @@ const FRESH_TODO_TEXT = 'Buy spare XLR cables';
 const SECOND_PASSAGE_HEADING = `Trial ${TRIALS_MENTIONING_MOUNTING_ANGLE[1]}`;
 const SECOND_PASSAGE_FIND_COUNT = `${TRIALS_MENTIONING_MOUNTING_ANGLE.length} of ${TRIALS_MENTIONING_MOUNTING_ANGLE.length}`;
 
+// The fixture to-do with a three-item checklist, one item ticked.
+const CHECKLIST_TASK_TITLE = 'Write up the elevation bias';
+
 export default {
   name: 'sound-journal',
   description: 'Reviewer sample book: passage search in a 20-trial journal, Back to Search, Tasks view',
@@ -22,6 +25,26 @@ export default {
     await step('notebox', async () => {
       await shot('notebox');
       check('notebox: lists the sample book', await page.locator('.list-row').filter({ hasText: 'Calibrate SPL meter' }).count() > 0);
+    });
+
+    await step('task-property-strip', async () => {
+      await context.openListRow(CHECKLIST_TASK_TITLE);
+      const strip = page.locator('.note-property-strip:visible');
+      await context.expectViewRendered('property strip', strip);
+      check('strip: checklist progress from the body', (await strip.getByRole('img', { name: '1 of 3 checklist items done' }).count()) === 1);
+      check('strip: a to-do offers a due date', (await strip.getByLabel('Due').count()) === 1);
+      check('strip: a note outside the book offers Place…', (await strip.getByRole('button', { name: 'Place in book…' }).count()) === 1);
+      await shot('task-property-strip');
+
+      const savesBefore = (await context.mockState()).saveCount;
+      await strip.getByRole('button', { name: 'Status: No status' }).click();
+      await settle(SETTLE_TIMINGS_MILLISECONDS.afterMenu);
+      await shot('task-property-strip-status-menu');
+      await page.getByRole('menuitemradio', { name: 'Active' }).click();
+      check('strip: status shows the choice', (await strip.getByRole('button', { name: 'Status: Active' }).count()) === 1);
+      await settle(SETTLE_TIMINGS_MILLISECONDS.afterAutosave);
+      check('strip: the status change autosaves with the note', (await context.mockState()).saveCount > savesBefore);
+      await context.goBack();
     });
 
     await step('search-mounting-angle', async () => {
@@ -43,6 +66,8 @@ export default {
       await shot('journal-read');
       const trialHeadings = await page.locator('main h2').filter({ hasText: /^Trial \d+$/ }).count();
       check('journal: every trial renders as a heading', trialHeadings === JOURNAL_TRIAL_COUNT, `${trialHeadings} headings`);
+      const positionText = await page.locator('.note-property-strip:visible [data-testid="note-property-strip-position"]').innerText();
+      check('journal: strip names its place in the book', positionText.startsWith('In book · opens'), positionText);
       await context.goBack();
       check('search: query restored after Back', await context.searchInput().inputValue() === MOUNTING_ANGLE_PHRASE);
     });
@@ -104,3 +129,4 @@ export default {
     });
   },
 };
+
