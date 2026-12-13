@@ -23,6 +23,7 @@ function hit(noteId: string, title: string): SearchHit {
     object_type: 'note', classification: 'note', updated: '2026-12-01T00:00:00Z', starred: false,
     body_len: 10, status: null, archived: false, marked_for_deletion_at: null,
     passages: [{ heading: 'Setup', heading_slug: 'setup', excerpt: 'Wand pointing', quote: 'Wand pointing', match_kind: 'literal' }],
+    source: null,
   } as SearchHit;
 }
 
@@ -60,7 +61,7 @@ describe('note lookup while writing', () => {
     } as SearchResults);
     mocks.getNote.mockResolvedValue({
       id: 'note-response-02', title: 'Response method', summary: '', body: 'Wand pointing.', type: 'note',
-      pin_locked: false, unlocked: false,
+      pin_locked: false, unlocked: false, metadata: {},
     } as NoteDto);
   });
   afterEach(() => { cleanup(); vi.clearAllMocks(); });
@@ -100,10 +101,24 @@ describe('note lookup while writing', () => {
     expect(target.insertNoteLink).toHaveBeenCalledWith({ linkText: 'Response method', noteId: 'note-response-02' });
   });
 
+  it('the peek on a source note inserts a citation naming the source and its pages', async () => {
+    mocks.getNote.mockResolvedValue({
+      id: 'note-response-02', title: 'Response method', summary: '', body: 'Wand pointing.', type: 'note',
+      pin_locked: false, unlocked: false,
+      metadata: { origin: { source: { source_id: '01jf3k6w0000000000000000cd', title: 'Chen et al.', kind: 'pdf', page_start: 12 } } },
+    } as NoteDto);
+    const target = fakeTarget();
+    await openAndSearch(target, 'response');
+    fireEvent.keyDown(screen.getByRole('combobox'), { key: 'Enter' });
+    fireEvent.click(await screen.findByRole('button', { name: 'Insert citation' }));
+    await flushFrames();
+    expect(target.insertNoteLink).toHaveBeenCalledWith({ linkText: 'Chen et al., p. 12', noteId: 'note-response-02' });
+  });
+
   it('a peeked PIN-locked note is linked with a neutral label, never its title', async () => {
     mocks.getNote.mockResolvedValue({
       id: 'note-response-02', title: 'Response method', summary: '', body: '', type: 'note',
-      pin_locked: true, unlocked: false,
+      pin_locked: true, unlocked: false, metadata: {},
     } as NoteDto);
     const target = fakeTarget();
     await openAndSearch(target, 'response');
