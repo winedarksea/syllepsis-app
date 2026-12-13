@@ -82,6 +82,7 @@ export default {
       check('failed create: original body untouched', record.body === bodyBefore);
       check('failed create: no follow-up', record.followUpIds.length === 0);
       check('failed create: dialog stays for a retry', await finishButton.isEnabled());
+      check('failed create: choices frozen so a retry sends what the preview shows', await dialog.getByLabel('New work (one item per line)').isDisabled());
       await shot('finish-failed-create');
     });
 

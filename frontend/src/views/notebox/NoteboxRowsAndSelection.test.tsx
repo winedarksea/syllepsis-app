@@ -112,6 +112,20 @@ describe('Notebox task rows', () => {
     expect(within(row('Order compost')).getByRole('button', { name: 'Status of Order compost: Done' })).toBeTruthy();
   });
 
+  it('Done on an unlocked PIN-locked task stays a plain change: core refuses its follow-up', async () => {
+    const task = { ...taskNote(), body: '- [ ] book the van\n', pin_locked: true, unlocked: true };
+    activeNotes = [task];
+    vi.mocked(api.setNoteWorkflowStatus).mockResolvedValue({ ...task, metadata: { ...task.metadata, status: 'done' } });
+    render(<UnsortedQueue />);
+    await screen.findByText('Order compost');
+
+    fireEvent.click(within(row('Order compost')).getByRole('button', { name: 'Status of Order compost: Open' }));
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'Done' }));
+
+    await waitFor(() => expect(api.setNoteWorkflowStatus).toHaveBeenCalledWith('task', 'done', expect.any(String)));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
   it('a plain note in Recent has no footer line, only the row menu', async () => {
     activeNotes = [noteboxNoteFixture({ id: 'plain', title: 'Plain thought', sorted: true })];
     render(<UnsortedQueue />);

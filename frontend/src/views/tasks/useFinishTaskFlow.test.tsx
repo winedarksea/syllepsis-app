@@ -5,6 +5,7 @@ import { useEffect } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../../lib/api';
+import { useStore } from '../../lib/store';
 import { useToastStore } from '../../lib/toastStore';
 import type { FinishTaskWithFollowUpOutcome, NoteDto, NoteStatus } from '../../types';
 import { useFinishTaskFlow, type FinishTaskSubject } from './useFinishTaskFlow';
@@ -48,6 +49,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  useStore.setState({ categories: [] });
   vi.clearAllMocks();
   useToastStore.getState().dismissAllToasts();
 });
@@ -114,6 +116,52 @@ describe('useFinishTaskFlow', () => {
     });
     expect(onFinishedWithFollowUp).toHaveBeenCalledWith(outcome());
     expect(useToastStore.getState().queuedToasts.at(-1)?.action?.label).toBe('Open follow-up');
+  });
+
+  it('freezes the choices after a failure, so a retry cannot drop edits a saved follow-up lacks', async () => {
+    vi.mocked(api.finishTaskWithFollowUp).mockRejectedValueOnce(new Error('the follow-up was saved, but…'));
+    const dialog = await openDialogFor({ ...SUBJECT, bodyMarkdown: TASK_BODY });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Finish and create follow-up' }));
+    await within(dialog).findByRole('alert');
+
+    // Disabled through its fieldset, which only `:disabled` reflects.
+    expect(within(dialog).getByRole('checkbox', { name: 'buy rope' }).matches(':disabled')).toBe(true);
+    expect((within(dialog).getByLabelText('Follow-up title') as HTMLInputElement).disabled).toBe(true);
+    expect((within(dialog).getByLabelText('New work (one item per line)') as HTMLTextAreaElement).disabled).toBe(true);
+    expect((within(dialog).getByRole('button', { name: 'Finish and create follow-up' }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('Enter in the follow-up title does not finish the task', async () => {
+    const dialog = await openDialogFor({ ...SUBJECT, bodyMarkdown: TASK_BODY });
+    const titleInput = within(dialog).getByLabelText('Follow-up title');
+    const enter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+    act(() => { titleInput.dispatchEvent(enter); });
+    expect(enter.defaultPrevented).toBe(true);
+    expect(api.finishTaskWithFollowUp).not.toHaveBeenCalled();
+  });
+
+  it('previews only categories lists may show, but the follow-up inherits them all', async () => {
+    useStore.setState({ categories: [
+      { name: 'garden', long_name: 'Garden', heading_level: 1, hidden_in_lists: false },
+      { name: 'secret', long_name: 'Secret', heading_level: 1, hidden_in_lists: true },
+    ] });
+    vi.mocked(api.finishTaskWithFollowUp).mockResolvedValueOnce(outcome());
+    const dialog = await openDialogFor({ ...SUBJECT, categories: ['garden', 'secret'], bodyMarkdown: TASK_BODY });
+    const preview = within(dialog).getByRole('region', { name: 'Follow-up preview' }).textContent ?? '';
+    expect(preview).toContain('#garden');
+    expect(preview).not.toContain('secret');
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Finish and create follow-up' }));
+    await waitFor(() => expect(api.finishTaskWithFollowUp).toHaveBeenCalled());
+    expect(vi.mocked(api.finishTaskWithFollowUp).mock.calls[0][0].categories).toEqual(['garden', 'secret']);
+  });
+
+  it('treats a PIN-locked task as a plain Done even when it is unlocked', async () => {
+    vi.mocked(api.getNote).mockResolvedValueOnce({ id: 'task-1', body: TASK_BODY, pin_locked: true, unlocked: true } as NoteDto);
+    render(<Harness />);
+    await act(async () => { await requestStatusChange(SUBJECT, 'done'); });
+    expect(applyStatus).toHaveBeenCalledWith('task-1', 'done');
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it('cannot finish with a follow-up that would be empty', async () => {

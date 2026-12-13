@@ -4,14 +4,18 @@
 // edited; its unchecked items stay where they are.
 //
 // The follow-up's id is minted once per dialog (by the caller) and resent on every attempt, so
-// pressing the button again after a failure never creates a second follow-up.
+// pressing the button again after a failure never creates a second follow-up. A failed attempt may
+// already have saved the follow-up (core then reuses it as saved), so the choices freeze after a
+// failure: a retry can only send what the preview shows, never silently drop later edits.
 
 import { useEffect, useId, useRef, useState } from 'react';
 import { Dialog } from '../../components/Dialog';
 import { DescribedErrorMessage } from '../../components/DescribedErrorMessage';
+import { categoryNamesVisibleInLists } from '../../lib/categoryVisibility';
 import { describeError, type DescribedError } from '../../lib/describeError';
 import { FOLLOW_UP_LINK_BACK_PREFIX, newWorkItems, suggestedFollowUpTitle } from '../../lib/followUpBody';
 import { localDateString } from '../../lib/localDate';
+import { useStore } from '../../lib/store';
 import type { FinishTaskWithFollowUpRequest } from '../../types';
 import './FinishTaskDialog.css';
 
@@ -45,6 +49,10 @@ export function FinishTaskDialog({
   const [typedNewWork, setTypedNewWork] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<DescribedError | null>(null);
+  const choicesFrozen = submitting || submitError !== null;
+  const declaredCategories = useStore((state) => state.categories);
+  // The follow-up inherits every category; the preview names only those lists may show.
+  const previewCategories = categoryNamesVisibleInLists(subject.categories, declaredCategories);
   const submitErrorRef = useRef<HTMLDivElement>(null);
   // The error sits below the preview; on a phone the dialog body is scrolled to the form, so bring
   // it into view or a failed attempt looks like nothing happened.
@@ -119,7 +127,7 @@ export function FinishTaskDialog({
         They stay in this task as they are; the ones you choose are copied to a new follow-up task.
       </p>
 
-      <fieldset className="finish-task-dialog__items" disabled={submitting}>
+      <fieldset className="finish-task-dialog__items" disabled={choicesFrozen}>
         <legend className="finish-task-dialog__label">Carry to the follow-up</legend>
         {openItems.map((item, index) => (
           <label key={index} className="finish-task-dialog__item">
@@ -136,7 +144,9 @@ export function FinishTaskDialog({
           className="finish-task-dialog__input"
           value={followUpTitle}
           onChange={(event) => setFollowUpTitle(event.target.value)}
-          disabled={submitting}
+          // Enter would submit the form and close the task; finishing takes the explicit button.
+          onKeyDown={(event) => { if (event.key === 'Enter') event.preventDefault(); }}
+          disabled={choicesFrozen}
         />
       </div>
 
@@ -148,7 +158,7 @@ export function FinishTaskDialog({
           rows={NEW_WORK_ROWS}
           value={typedNewWork}
           onChange={(event) => setTypedNewWork(event.target.value)}
-          disabled={submitting}
+          disabled={choicesFrozen}
         />
       </div>
 
@@ -163,8 +173,8 @@ export function FinishTaskDialog({
           <p className="finish-task-dialog__hint">Choose an item or type new work to create a follow-up.</p>
         )}
         <p className="finish-task-dialog__hint">
-          {subject.categories.length > 0
-            ? `Categories: ${subject.categories.map((category) => `#${category}`).join(' ')}`
+          {previewCategories.length > 0
+            ? `Categories: ${previewCategories.map((category) => `#${category}`).join(' ')}`
             : 'No categories'}
         </p>
         <p className="finish-task-dialog__hint">{FOLLOW_UP_LINK_BACK_PREFIX}“{subject.title}” (link)</p>
@@ -177,6 +187,9 @@ export function FinishTaskDialog({
             prefix="The task is still open: "
             error={submitError}
           />
+          <p className="finish-task-dialog__hint">
+            Part of it may already be saved, so trying again finishes it exactly as previewed.
+          </p>
         </div>
       )}
     </Dialog>

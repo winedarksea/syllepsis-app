@@ -54,13 +54,13 @@ export function NoteboxRowStatusMenu({
 
   const chooseStatus = async (status: NoteStatus | null) => {
     if (status === currentStatus || saving) return;
-    const bodyIsReadable = !note.pin_locked || note.unlocked;
     await requestStatusChange({
       noteId: note.id,
       title: noteTitle,
       categories: note.categories,
-      // A list preview holds only the start of the body: the flow then reads the stored note.
-      bodyMarkdown: note.body_is_preview ? undefined : (bodyIsReadable ? note.body : null),
+      // A PIN-locked task (even unlocked) cannot get a follow-up, so Done stays a plain change. A
+      // list preview holds only the start of the body: the flow then reads the stored note.
+      bodyMarkdown: note.pin_locked ? null : (note.body_is_preview ? undefined : note.body),
     }, status);
   };
 

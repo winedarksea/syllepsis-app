@@ -56,10 +56,12 @@ export interface FinishTaskFlow {
 const hasNothingOpen = (progress: ChecklistProgress | null | undefined) =>
   progress !== undefined && (progress === null || progress.done >= progress.total);
 
-/** The task's body as the backend stores it, or null when it is PIN-locked (unreadable here). */
+/** The task's body as the backend stores it, or null when it is PIN-locked. Unlocked or not, core
+ * refuses a follow-up from a PIN-locked task (its items are ciphertext on disk), so Done on one
+ * stays a plain change, as in every other entry point. */
 async function storedBodyOf(noteId: string): Promise<string | null> {
   const note = await api.getNote(noteId);
-  return note.pin_locked && !note.unlocked ? null : note.body;
+  return note.pin_locked ? null : note.body;
 }
 
 export function useFinishTaskFlow({ applyStatus, runFollowUpWrite, onFinishedWithFollowUp }: FinishTaskFlowOptions): FinishTaskFlow {
