@@ -44,6 +44,9 @@ export interface DialogProps {
   onSubmit?: (event: FormEvent<HTMLFormElement>) => void;
   /** Focused on open instead of the panel itself. */
   initialFocusRef?: RefObject<HTMLElement | null>;
+  /** Focus the heading on open (a decision to read first, no field to type in); ignored with
+   * `initialFocusRef`. */
+  focusTitleOnOpen?: boolean;
   /** On phone widths, dock to the bottom edge as a full-width sheet (thumb reach, gesture bar). */
   sheet?: boolean;
 }
@@ -71,9 +74,11 @@ function OpenDialog({
   backdropClassName,
   onSubmit,
   initialFocusRef,
+  focusTitleOnOpen = false,
   sheet = false,
 }: DialogProps) {
   const panelRef = useRef<HTMLElement>(null);
+  const titleRef = useRef<HTMLHeadingElement>(null);
   const titleId = useId();
   // Read through a ref so a caller's inline onClose does not re-run useModalDialog's key listener.
   const onCloseRef = useRef(onClose);
@@ -93,8 +98,8 @@ function OpenDialog({
 
   // After useModalDialog's effect has recorded the element to refocus on close.
   useEffect(() => {
-    initialFocusRef?.current?.focus();
-  }, [initialFocusRef]);
+    (initialFocusRef ?? (focusTitleOnOpen ? titleRef : null))?.current?.focus();
+  }, [initialFocusRef, focusTitleOnOpen]);
 
   const backdropCloses = closeOnBackdropClick ?? dismissible;
   const closeOnBackdrop = (event: MouseEvent<HTMLDivElement>) => {
@@ -111,7 +116,7 @@ function OpenDialog({
   ].filter(Boolean).join(' ');
   const labelledBy = ariaLabelledBy ?? (title ? titleId : undefined);
   const content = <>
-    {title && <h2 id={titleId} className="dialog-title">{title}</h2>}
+    {title && <h2 id={titleId} ref={titleRef} className="dialog-title" tabIndex={focusTitleOnOpen ? -1 : undefined}>{title}</h2>}
     <div className="dialog-body">{children}</div>
     {actions && <div className="dialog-actions">{actions}</div>}
   </>;

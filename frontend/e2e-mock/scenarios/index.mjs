@@ -10,6 +10,7 @@ import graphClusters from './graphClusters.mjs';
 import importReviewProgress from './importReviewProgress.mjs';
 import linksWhileWriting from './linksWhileWriting.mjs';
 import noteboxPlacement from './noteboxPlacement.mjs';
+import placementDecisionFirst from './placementDecisionFirst.mjs';
 import resumableImport from './resumableImport.mjs';
 import searchApiSettings from './searchApiSettings.mjs';
 import searchStableResults from './searchStableResults.mjs';
@@ -24,4 +25,5 @@ import viewportDialogsMenus from './viewportDialogsMenus.mjs';
 export const SCENARIOS = [
   viewTour, noteboxPlacement, soundJournal, linksWhileWriting, bookShell, splitExtract, finishWithFollowUp, bookArrange, graphClusters, tableKeyboard, editorRail, searchApiSettings, resumableImport, importReviewProgress, sourceImport, statsAndFilters, androidBack,
   viewportDialogsMenus, searchStableResults, graphCanvasPan,
+  placementDecisionFirst,
 ];

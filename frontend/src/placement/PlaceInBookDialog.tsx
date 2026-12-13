@@ -1,6 +1,8 @@
 // "Place in book" / "Move in book" / "Remove from book" for one note. Every control only edits an
 // unconfirmed draft and asks for read-only previews; the book changes once, when the writer
-// presses the primary button. Errors stay inline and keep the dialog open.
+// presses the primary button. Errors stay inline and keep the dialog open. On phones it is a
+// bottom sheet sized to the visible viewport, and it leads with the preview when it has a target
+// (usePlacementLocationDisclosure).
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Dialog } from '../components/Dialog';
@@ -20,6 +22,8 @@ import {
   addCategoryOfDraft, offeredSuggestedCategory, placementTargetOfDraft, usePlaceInBookDraft,
 } from './usePlaceInBookDraft';
 import { useDebouncedLatestPreview } from './usePlacementPreview';
+import { usePlacementLocationDisclosure } from './usePlacementLocationDisclosure';
+import { recentPlacementTargetIds, rememberPlacementTarget } from './recentPlacementTargets';
 import './PlaceInBookDialog.css';
 
 const DEFAULT_REMOVAL_SCOPE: RemovalScope = 'only_this_note';
@@ -68,8 +72,10 @@ export function PlaceInBookDialog({ request, onSettle, onCommittingChange }: Pla
   const [removalScope, setRemovalScope] = useState<RemovalScope>(DEFAULT_REMOVAL_SCOPE);
   const [busy, setBusy] = useState(false);
   const [commitError, setCommitError] = useState<string | null>(null);
-  const filterInputRef = useRef<HTMLInputElement>(null);
-  const kindSelectRef = useRef<HTMLSelectElement>(null);
+  const [opensWithTarget] = useState(() => placementTargetOfDraft(draft) !== null);
+  const locationDisclosure = usePlacementLocationDisclosure(opensWithTarget);
+  const { changeLocationButtonRef, kindSelectRef } = locationDisclosure;
+  const [recentNoteIds] = useState(recentPlacementTargetIds);
   const removalScopeRef = useRef<HTMLInputElement>(null);
   const focusAfterModeSwitchRef = useRef(false);
   const commitInFlightRef = useRef(false);
@@ -141,6 +147,7 @@ export function PlaceInBookDialog({ request, onSettle, onCommittingChange }: Pla
         return { kind: 'placed', result, andNext } as const;
       },
       ({ result }) => {
+        if (placementTarget.kind === 'after_note') rememberPlacementTarget(placementTarget.after_id);
         reportPlacementWarnings(result);
         request.onPlaced?.(result);
       },
@@ -165,9 +172,10 @@ export function PlaceInBookDialog({ request, onSettle, onCommittingChange }: Pla
   useEffect(() => {
     if (!focusAfterModeSwitchRef.current) return;
     focusAfterModeSwitchRef.current = false;
-    const firstControl = mode === 'remove' ? removalScopeRef.current : (filterInputRef.current ?? kindSelectRef.current);
+    // Never the filter: on a phone that would raise the keyboard over the preview.
+    const firstControl = mode === 'remove' ? removalScopeRef.current : (changeLocationButtonRef.current ?? kindSelectRef.current);
     firstControl?.focus();
-  }, [mode]);
+  }, [mode, changeLocationButtonRef, kindSelectRef]);
 
   const actions = mode === 'remove' ? <>
     <button type="button" className="btn" onClick={cancel} disabled={busy}>Cancel</button>
@@ -193,8 +201,9 @@ export function PlaceInBookDialog({ request, onSettle, onCommittingChange }: Pla
       dismissible={!busy}
       title={title}
       size="lg"
+      sheet
       className="place-in-book-dialog"
-      initialFocusRef={filterInputRef}
+      {...locationDisclosure.initialFocus}
       actions={actions}
     >
       <p className="placement-note-name">{noteTitle}{note && <span className="placement-hint"> · {inBook ? 'In book' : 'Not in book'}</span>}</p>
@@ -220,7 +229,12 @@ export function PlaceInBookDialog({ request, onSettle, onCommittingChange }: Pla
           offeredCategoryHeading={offeredCategoryHeading}
           previewState={placementPreview}
           noteTitle={noteTitle}
-          filterInputRef={filterInputRef}
+          recentNoteIds={recentNoteIds}
+          locationPickerShown={locationDisclosure.locationPickerOpen}
+          onOpenLocationPicker={locationDisclosure.openLocationPicker}
+          onLocationConfirmed={locationDisclosure.confirmLocation}
+          changeLocationButtonRef={changeLocationButtonRef}
+          filterInputRef={locationDisclosure.filterInputRef}
           kindSelectRef={kindSelectRef}
           disabled={busy}
         />

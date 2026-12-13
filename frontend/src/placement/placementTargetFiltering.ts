@@ -5,7 +5,7 @@ import { displayTitle } from '../lib/utils';
 import type { PlacementAnchor, PlacementTargetNote } from '../types/placement';
 import { chapterPathLabel } from './placementDialogConfig';
 
-export type PlacementTargetOptionSource = 'suggestion' | 'book';
+export type PlacementTargetOptionSource = 'suggestion' | 'recent' | 'book';
 
 export interface PlacementTargetOption {
   /** Unique within the picker: a note can be listed both as a suggestion and in its chapter. */
@@ -31,6 +31,7 @@ export interface FilteredPlacementTargets {
 
 export const LOOSE_NOTES_GROUP_HEADING = 'Not under a heading';
 export const SUGGESTIONS_GROUP_HEADING = 'Suggested';
+export const RECENT_TARGETS_GROUP_HEADING = 'Recently used';
 
 export function suggestionTargetOptions(anchors: readonly PlacementAnchor[]): PlacementTargetOption[] {
   return anchors.map((anchor) => ({
@@ -42,14 +43,28 @@ export function suggestionTargetOptions(anchors: readonly PlacementAnchor[]): Pl
   }));
 }
 
-function bookTargetOption(target: PlacementTargetNote): PlacementTargetOption {
+function bookTargetOption(target: PlacementTargetNote, source: PlacementTargetOptionSource = 'book'): PlacementTargetOption {
   return {
-    optionKey: `book:${target.id}`,
+    optionKey: `${source}:${target.id}`,
     noteId: target.id,
     label: displayTitle(target.title, '', target.excerpt),
     chapterPathText: chapterPathLabel(target.chapter_path),
-    source: 'book',
+    source,
   };
+}
+
+/** Recently used targets that are still placeable in this book, newest first, minus the ones the
+ * suggestions already list. */
+export function recentTargetOptions(
+  recentNoteIds: readonly string[],
+  targets: readonly PlacementTargetNote[],
+  alreadyListedNoteIds: ReadonlySet<string>,
+): PlacementTargetOption[] {
+  const targetsById = new Map(targets.map((target) => [target.id, target]));
+  return recentNoteIds.flatMap((noteId) => {
+    const target = targetsById.get(noteId);
+    return target && !alreadyListedNoteIds.has(noteId) ? [bookTargetOption(target, 'recent')] : [];
+  });
 }
 
 function queryTerms(query: string): string[] {
