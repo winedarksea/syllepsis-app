@@ -7,6 +7,7 @@ export type ExtractNoteRangeResult = {
  */
 source: NoteDto, extracted: NoteDto, 
 /**
- * Ordering problems after an extract that did happen (see `app::ExtractNoteRangeOutcome`).
+ * Problems after an extract that did happen: ordering (see `app::ExtractNoteRangeOutcome`) or
+ * a failed git-exclusion refresh.
  */
 placement_warnings: Array<string>, };
