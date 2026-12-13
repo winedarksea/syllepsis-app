@@ -15,6 +15,11 @@ export function absoluteFlexDate(isoDate) {
   return isoDate ? { date: isoDate } : undefined;
 }
 
+/** The title part of a fixture note id (core re-slugs it on rename; the ulid tail stays). */
+export function noteIdTitleSlug(title) {
+  return (title || 'untitled').toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, NOTE_ID_SLUG_MAX_CHARS);
+}
+
 /** `[name, long_name, heading_level, parent]` tuples → CategoryListing objects. */
 export function buildCategoryListings(categoryTuples) {
   return categoryTuples.map(([name, long_name, heading_level, parent]) => ({
@@ -40,7 +45,7 @@ export function createNoteFactory({ noteIdPrefix, firstFixtureDayUtcMilliseconds
   let nextSequenceNumber = 0;
   return function makeNote(title, categories, body, options = {}) {
     const sequenceNumber = nextSequenceNumber++;
-    const titleSlug = (title || 'untitled').toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, NOTE_ID_SLUG_MAX_CHARS);
+    const titleSlug = noteIdTitleSlug(title);
     const id = `${noteIdPrefix}-${titleSlug}-01JF${String(sequenceNumber).padStart(NOTE_ID_SEQUENCE_DIGITS, '0')}`;
     const isSorted = options.sorted !== false;
     const priorTarget = options.placedAfterNoteId

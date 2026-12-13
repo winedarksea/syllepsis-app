@@ -76,6 +76,7 @@ export function noteHandlers(state) {
       const markdown = request.markdown ?? state.noteById(request.noteId).body;
       return marked.parse(markdown.replace(CLOZE_PATTERN, '<span class="syl-cloze">$1</span>'));
     },
+    resolve_note_link: ({ id }) => state.resolveNoteLink(id),
     list_commentary: [],
     note_sync_activity: null,
 

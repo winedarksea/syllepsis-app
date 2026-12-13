@@ -3,6 +3,7 @@
 // backend would. Scenarios read the counters through window.__E2E_MOCK_STATE.
 import { buildHouseNotesBook } from './books/houseNotesBook.js';
 import { buildSoundLocalizationBook } from './books/soundLocalizationBook.js';
+import { installNoteLinkResolution } from './noteLinkResolution.js';
 
 const FIXTURE_BOOK_BUILDERS = [buildHouseNotesBook, buildSoundLocalizationBook];
 
@@ -96,5 +97,6 @@ export function createMockBackendState() {
       return id;
     },
   };
+  installNoteLinkResolution(state);
   return state;
 }
