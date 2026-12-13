@@ -8,6 +8,7 @@ use syllepsis_core::app::search as app;
 use syllepsis_core::graph_analysis::{GraphAnalysisRequest, GraphAnalysisResult};
 use syllepsis_core::model::Note;
 use syllepsis_core::search::search_stage_timings::fractional_millis;
+use syllepsis_core::search::snippet::snippet;
 use syllepsis_core::search::{
     CategoryPrivacyFlags, EmbeddingDiagnostics, OverlapCandidate, RelatedNote, SearchFilter,
     SearchResults,
@@ -17,7 +18,7 @@ use syllepsis_core::storage::{Book, NoteStore};
 use crate::book_lock::{lock_book, with_book, with_book_on_worker, OffLockQueryError};
 use crate::state::{models_root_from_app_data, AppState};
 
-/// A note stub from another book — title + id, enough to build a cross-book link.
+/// A note stub from another book: enough to show why it matched and to open it in that book.
 #[derive(Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct CrossBookNote {
@@ -26,7 +27,13 @@ pub struct CrossBookNote {
     pub note_id: String,
     pub title: String,
     pub summary: String,
+    /// Body text windowed around the first query term (markdown, comments stripped), the same
+    /// excerpt an in-book hit's `snippet` carries. Empty when the body is empty.
+    pub excerpt: String,
 }
+
+/// Longest summary a cross-book hit carries; the row shows one preview line.
+const CROSS_BOOK_SUMMARY_MAX_CHARS: usize = 200;
 
 /// Run a full search; `filter` narrows the hits (empty filter = return all matches).
 /// `lexical_only` skips the query embedding: the search view shows those hits while a cold
@@ -248,7 +255,6 @@ pub fn search_across_books(
 
     let models_root = models_root_from_app_data(&app_data_dir);
     let mut results = Vec::new();
-    let q = query.to_lowercase();
 
     for path_str in &tracked.paths {
         if open_path.as_deref() == Some(path_str.as_str()) {
@@ -269,19 +275,42 @@ pub fn search_across_books(
             Ok(flags) => flags,
             Err(_) => continue,
         };
-        for note in notes {
-            if cross_book_note_matches(&note, &category_privacy, &q) {
-                results.push(CrossBookNote {
-                    book_name: book.metadata.name.clone(),
-                    book_path: path_str.clone(),
-                    note_id: note.id.to_string(),
-                    title: note.title.clone(),
-                    summary: note.summary.chars().take(200).collect(),
-                });
-            }
-        }
+        results.extend(cross_book_hits(
+            &book.metadata.name,
+            path_str,
+            notes,
+            &category_privacy,
+            &query,
+        ));
     }
     Ok(results)
+}
+
+/// The hits among one other book's `notes` for `query` (matched case-insensitively).
+fn cross_book_hits(
+    book_name: &str,
+    book_path: &str,
+    notes: Vec<Note>,
+    category_privacy: &CategoryPrivacyFlags,
+    query: &str,
+) -> Vec<CrossBookNote> {
+    let lowercased_query = query.to_lowercase();
+    notes
+        .into_iter()
+        .filter(|note| cross_book_note_matches(note, category_privacy, &lowercased_query))
+        .map(|note| CrossBookNote {
+            book_name: book_name.to_string(),
+            book_path: book_path.to_string(),
+            note_id: note.id.to_string(),
+            excerpt: snippet(&note.body, query),
+            summary: note
+                .summary
+                .chars()
+                .take(CROSS_BOOK_SUMMARY_MAX_CHARS)
+                .collect(),
+            title: note.title,
+        })
+        .collect()
 }
 
 /// Whether `note` from another book is a hit for `lowercased_query`. Applies the same corpus rule

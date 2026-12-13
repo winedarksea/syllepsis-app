@@ -40,7 +40,15 @@ export const SEARCH_VISIBILITY_LABELS: Record<NoteVisibility, string> = {
 /** The visibilities the panel offers (private notes are not searched from here). */
 export const SEARCH_VISIBILITY_OPTIONS: NoteVisibility[] = ['active', 'archived', 'trash'];
 
+/** The other-books scope searches every tracked book except the open one, matching words in titles
+ * and text only; none of this book's filters apply there. */
+export const OTHER_BOOKS_SCOPE_LABEL = 'Search other books';
+export const OTHER_BOOKS_SCOPE_CHIP_LABEL = 'Other books';
+export const OTHER_BOOKS_SCOPE_NOTE =
+  'Matches words in titles and text of your other books. The filters for this book are paused.';
+
 export interface SearchFilterState {
+  /** The other-books scope (see OTHER_BOOKS_SCOPE_LABEL); the name predates it skipping this book. */
   allBooks: boolean;
   categories: string[];
   /** Index into FRESHNESS_PRESETS; 0 is "Any time". */
@@ -64,7 +72,10 @@ export const DEFAULT_SEARCH_FILTERS: SearchFilterState = {
   visibility: 'active',
 };
 
+/** Filters that narrow the results shown. In the other-books scope only the scope itself does:
+ * the rest are kept for the return to this book but are not applied. */
 export function activeSearchFilterCount(filters: SearchFilterState): number {
+  if (filters.allBooks) return 1;
   return [
     filters.categories.length > 0,
     filters.freshnessIndex > 0,

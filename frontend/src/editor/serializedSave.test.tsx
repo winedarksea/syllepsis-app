@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { createSerializedSaver } from './serializedSave';
 import { deferred } from './editorTestFixtures';
 
-function saverHarness() {
+function saverHarness(createSaver: typeof createSerializedSaver = createSerializedSaver) {
   const pendingPersists: Array<ReturnType<typeof deferred<boolean>>> = [];
   let editRevision = 0;
   const markClean = vi.fn();
@@ -12,7 +12,7 @@ function saverHarness() {
     pendingPersists.push(pending);
     return pending.promise;
   });
-  const saver = createSerializedSaver({
+  const saver = createSaver({
     persistLatestContent,
     readEditRevision: () => editRevision,
     markClean,
@@ -167,5 +167,47 @@ describe('createSerializedSaver runExclusive', () => {
     await first;
     await second;
     expect(secondWork).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('awaitAllPendingNoteSaves', () => {
+  // The pending-save set is module-wide; a fresh module keeps other tests' unresolved saves out.
+  async function freshSaveModule() {
+    vi.resetModules();
+    return import('./serializedSave');
+  }
+
+  it('waits for running and trailing saves, including ones queued while waiting', async () => {
+    const { awaitAllPendingNoteSaves, createSerializedSaver: createFreshSaver } = await freshSaveModule();
+    const harness = saverHarness(createFreshSaver);
+    void harness.saver.save();
+    void harness.saver.save();
+    let settled = false;
+    const waiting = awaitAllPendingNoteSaves().then((persisted) => { settled = true; return persisted; });
+
+    harness.pendingPersists[0].resolve(true);
+    await flushMicrotasks();
+    expect(settled).toBe(false);
+    void harness.saver.save();
+    harness.pendingPersists[1].resolve(true);
+    await flushMicrotasks();
+    expect(settled).toBe(false);
+    harness.pendingPersists[2].resolve(true);
+
+    await expect(waiting).resolves.toBe(true);
+  });
+
+  it('reports false when a pending save did not persist', async () => {
+    const { awaitAllPendingNoteSaves, createSerializedSaver: createFreshSaver } = await freshSaveModule();
+    const harness = saverHarness(createFreshSaver);
+    void harness.saver.save();
+    const waiting = awaitAllPendingNoteSaves();
+    harness.pendingPersists[0].resolve(false);
+    await expect(waiting).resolves.toBe(false);
+  });
+
+  it('resolves true at once when nothing is saving', async () => {
+    const { awaitAllPendingNoteSaves } = await freshSaveModule();
+    await expect(awaitAllPendingNoteSaves()).resolves.toBe(true);
   });
 });

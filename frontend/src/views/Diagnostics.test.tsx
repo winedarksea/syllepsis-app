@@ -96,7 +96,7 @@ describe('Diagnostics', () => {
       awaiting_embedding: [],
     });
     render(<Diagnostics />);
-    fireEvent.click(await screen.findByRole('button', { name: /Review side by side/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Open Duplicate Review' }));
     expect(useStore.getState().view).toBe('duplicate_review');
   });
 });

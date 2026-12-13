@@ -4,12 +4,10 @@
 use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
 use unicode_segmentation::UnicodeSegmentation;
 
-use crate::markdown::dialect::{mask_clozes, strip_comments};
+use crate::markdown::dialect::{mask_clozes, strip_comments, MASKED_CLOZE_PREVIEW_TEXT};
 
 /// Longest `SearchHit::first_line` sent; a result row shows one line, so more is wasted payload.
 pub const SEARCH_HIT_FIRST_LINE_MAX_CHARS: usize = 120;
-/// What a `||cloze||` span shows as in a first line: the answer stays hidden.
-const MASKED_CLOZE_TEXT: &str = "…";
 /// A code fence opens with at least this many backticks or tildes (CommonMark).
 const MIN_CODE_FENCE_RUN: usize = 3;
 
@@ -19,7 +17,7 @@ const MIN_CODE_FENCE_RUN: usize = 3;
 /// markdown). Lines with no visible text (`---`, a bare image) are skipped. Capped at
 /// [`SEARCH_HIT_FIRST_LINE_MAX_CHARS`] on a grapheme boundary. Empty when nothing is visible.
 pub(crate) fn first_plain_text_line(body: &str) -> String {
-    let visible_body = mask_clozes(&strip_comments(body), MASKED_CLOZE_TEXT);
+    let visible_body = mask_clozes(&strip_comments(body), MASKED_CLOZE_PREVIEW_TEXT);
     let mut open_fence: Option<CodeFence> = None;
     for line in visible_body.lines() {
         let trimmed = line.trim();

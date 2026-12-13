@@ -92,6 +92,11 @@ pub struct GraphAnalysisNode {
     pub object_type: ObjectType,
     pub title: String,
     pub summary: String,
+    /// The body's first visible line as plain text (clozes masked), so a card or label can name
+    /// an untitled note by its opening words. Graph corpora exclude PIN-locked notes, so this
+    /// never carries ciphertext.
+    #[serde(default)]
+    pub body_first_line: String,
     pub categories: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts-bindings", ts(optional))]

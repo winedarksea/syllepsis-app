@@ -6,6 +6,7 @@ use super::{
     GraphAnalysisNode, GraphCluster, GraphMode, GraphTimelineNodeDate, GraphTimelineNodeRange,
 };
 use crate::model::Note;
+use crate::search::first_line::first_plain_text_line;
 
 /// The per-mode layout results for one note. Every graph mode (semantic, kanban, timeline)
 /// produces the same node shape but derives placement differently, so the varying parts travel
@@ -43,6 +44,7 @@ pub(super) fn graph_analysis_node(inputs: GraphAnalysisNodeInputs<'_>) -> GraphA
             note.title.clone()
         },
         summary: note.summary.clone(),
+        body_first_line: first_plain_text_line(&note.body),
         categories: note.categories.clone(),
         status: note.metadata.status,
         classification: note.metadata.classification.kind,

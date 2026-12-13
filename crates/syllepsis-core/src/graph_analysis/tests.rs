@@ -66,6 +66,34 @@ fn kanban_mode_returns_visible_notes_with_workflow_metadata_without_edges() {
 }
 
 #[test]
+fn untitled_kanban_node_carries_its_first_plain_body_line() {
+    let (_directory, book) = test_book();
+    let mut note = book.new_note(ObjectType::Note, "").unwrap();
+    note.body = "\n- [ ] Call the **plumber** ||secret||\nsecond line".into();
+    note.metadata.classification.kind = ClassificationKind::Todo;
+    book.save_note(&note).unwrap();
+
+    let corpus = SemanticGraphCorpus::build(&book).unwrap();
+    let result = corpus
+        .analyze(&GraphAnalysisRequest {
+            mode: GraphMode::Kanban,
+            ..Default::default()
+        })
+        .unwrap();
+
+    let node = &result.nodes[0];
+    assert_eq!(node.title, "(untitled)");
+    // Markdown is stripped and the cloze answer stays hidden.
+    assert!(
+        node.body_first_line.contains("Call the plumber"),
+        "{}",
+        node.body_first_line
+    );
+    assert!(!node.body_first_line.contains("secret"));
+    assert!(!node.body_first_line.contains("second line"));
+}
+
+#[test]
 fn corpus_fingerprint_changes_when_note_content_changes() {
     let (_directory, book) = test_book();
     let id = add_note(&book, "Draft", "first body", "writing");

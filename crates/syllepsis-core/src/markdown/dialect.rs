@@ -104,6 +104,9 @@ pub fn parse_clozes(text: &str) -> Vec<Cloze> {
         .collect()
 }
 
+/// What a `||cloze||` span shows as in plain-text previews (first lines, result snippets).
+pub const MASKED_CLOZE_PREVIEW_TEXT: &str = "…";
+
 /// Replace every `||cloze||` span (delimiters included) with `replacement`, so a preview never
 /// reveals the hidden answer.
 pub fn mask_clozes(text: &str, replacement: &str) -> String {

@@ -9,6 +9,7 @@ import {
   filterKanbanNodes,
   groupKanbanNodes,
   kanbanCardColorClass,
+  kanbanCardTitle,
   kanbanDropStatusForSection,
   KANBAN_SECTIONS,
   PRIORITY_OPTIONS,
@@ -130,7 +131,7 @@ export function KanbanBoard({ nodes, loading, onOpenNote, onWorkflowUpdated }: K
     event.currentTarget.setPointerCapture?.(event.pointerId);
     const nextDragState: PointerDragState = {
       nodeId: node.id,
-      title: node.title,
+      title: kanbanCardTitle(node),
       pointerId: event.pointerId,
       startX: event.clientX,
       startY: event.clientY,

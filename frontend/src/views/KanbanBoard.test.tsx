@@ -193,6 +193,7 @@ function graphNode(id: string, title: string, status: NoteStatus | undefined): G
     title,
     cluster_id: null,
     summary: 'Summary',
+    body_first_line: '',
     categories: ['work'],
     status,
     classification: 'todo',

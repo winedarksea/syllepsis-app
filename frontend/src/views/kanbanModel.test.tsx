@@ -4,6 +4,7 @@ import {
   filterKanbanNodes,
   groupKanbanNodes,
   kanbanCardColorClass,
+  kanbanCardHeading,
   kanbanDropStatusForSection,
   kanbanSectionForStatus,
 } from './kanbanModel';
@@ -84,6 +85,23 @@ describe('kanban model', () => {
   });
 });
 
+describe('kanbanCardHeading', () => {
+  it('names an untitled card by its opening line instead of "(untitled)"', () => {
+    const untitled = { ...node('(untitled)', 'open', [], 'standard'), body_first_line: 'Call the plumber about the boiler' };
+    expect(kanbanCardHeading(untitled)).toEqual({ title: 'Call the plumber about the boiler', titleIsSummary: false });
+  });
+
+  it('prefers the summary, and says so, so the card does not repeat it', () => {
+    const summarized = { ...node('', 'open', [], 'standard'), summary: 'Boiler service', body_first_line: 'Call the plumber' };
+    expect(kanbanCardHeading(summarized)).toEqual({ title: 'Boiler service', titleIsSummary: true });
+  });
+
+  it('keeps a real title', () => {
+    const titled = { ...node('Boiler', 'open', [], 'standard'), summary: 'Annual service', body_first_line: 'Call' };
+    expect(kanbanCardHeading(titled)).toEqual({ title: 'Boiler', titleIsSummary: false });
+  });
+});
+
 function node(
   title: string,
   status: NoteStatus | undefined,
@@ -97,6 +115,7 @@ function node(
     title,
     cluster_id: null,
     summary: '',
+    body_first_line: '',
     categories,
     status,
     classification: 'todo',
