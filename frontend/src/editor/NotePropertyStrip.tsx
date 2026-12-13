@@ -2,15 +2,20 @@
 // classification, place in the book and checklist progress. Details keeps the rare fields.
 // Field edits go through `onChange` into the editor's draft and save with it, exactly like
 // Details (so a status picked here and one picked there follow the same date rules); the book
-// position changes only through the Place in book dialog.
+// position changes only through the Place in book dialog. Done with unchecked items goes through
+// the shared finish flow: "Finish and create follow-up" writes on the backend (after saving the
+// draft), then the draft adopts Done by the same date rules so the next save agrees with it.
 
 import { Icon } from '../components/Icon';
 import { OverflowMenu, type OverflowMenuAnyEntry } from '../components/OverflowMenu';
 import { noteWithWorkflowStatus } from '../lib/taskStatusDates';
 import { humanize } from '../lib/utils';
 import type { PlacementEditorSession, PlacementSequenceControl } from '../placement';
+import { taskDisplayTitle } from '../views/tasks/taskModel';
+import { useFinishTaskFlow } from '../views/tasks/useFinishTaskFlow';
 import { NOTEBOX_CLASSIFICATIONS } from '../views/noteboxOptions';
 import { CLASSIFICATION_KINDS, NOTE_STATUSES, localDateString } from './metaPanelOptions';
+import { followUpWriteInEditorSession } from './followUpWriteInEditorSession';
 import { NotePositionControl } from './NotePositionControl';
 import { NO_STATUS_LABEL, describeChecklistProgress, notePropertyStripFields } from './notePropertyStripModel';
 import type { Category, ClassificationKind, NoteDto, NoteStatus } from '../types';
@@ -37,8 +42,20 @@ export function NotePropertyStrip({
   const fields = notePropertyStripFields(note, bodyMarkdown);
 
   const currentStatus = note.metadata.status ?? undefined;
+  const { requestStatusChange, finishTaskDialog } = useFinishTaskFlow({
+    applyStatus: (_noteId, status) => onChange(noteWithWorkflowStatus(note, status ?? undefined, localDateString())),
+    runFollowUpWrite: (write) => followUpWriteInEditorSession(placementEditorSession, note.id, write),
+    onFinishedWithFollowUp: () => onChange(noteWithWorkflowStatus(note, 'done', localDateString())),
+  });
   const chooseStatus = (status: NoteStatus | undefined) => {
-    if (status !== currentStatus) onChange(noteWithWorkflowStatus(note, status, localDateString()));
+    if (status === currentStatus) return;
+    void requestStatusChange({
+      noteId: note.id,
+      title: taskDisplayTitle({ title: liveTitle }),
+      categories: note.categories,
+      // A locked note's items cannot be copied in plaintext, so Done stays a plain change.
+      bodyMarkdown: note.pin_locked ? null : bodyMarkdown,
+    }, status ?? null);
   };
   const statusItems: OverflowMenuAnyEntry[] = [
     { type: 'radio', key: 'none', label: NO_STATUS_LABEL, checked: !currentStatus, onSelect: () => chooseStatus(undefined) },
@@ -116,6 +133,7 @@ export function NotePropertyStrip({
           {fields.progress.done}/{fields.progress.total}
         </span>
       )}
+      {finishTaskDialog}
     </div>
   );
 }

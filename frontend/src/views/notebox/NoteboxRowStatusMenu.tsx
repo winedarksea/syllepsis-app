@@ -1,6 +1,7 @@
 // A task row's status control: a sibling of the row's open button (never nested in it), so
 // keyboard and touch users reach it directly. Writes only the status (and the dates core derives
-// from it) through `set_note_workflow_status`, never the body.
+// from it) through `set_note_workflow_status`, never the body. Done on a task with unchecked items
+// goes through the shared finish flow, which may offer a follow-up.
 
 import { useState } from 'react';
 import { Icon } from '../../components/Icon';
@@ -11,6 +12,7 @@ import { localDateString } from '../../lib/localDate';
 import { showErrorToast } from '../../lib/toastStore';
 import type { NoteDto, NoteStatus } from '../../types';
 import { TASK_STATUS_CHOICES, TASK_STATUS_LABELS } from '../tasks/taskModel';
+import { useFinishTaskFlow } from '../tasks/useFinishTaskFlow';
 
 const STATUS_TRIGGER_ICON_SIZE_PX = 16;
 
@@ -24,23 +26,42 @@ interface NoteboxRowStatusMenuProps {
   /** Id of the visible status text, so the row's open button can be described by it. */
   statusTextId: string;
   onStatusChanged: (updated: NoteDto) => void;
+  /** Called with the closed original after "Finish and create follow-up". */
+  onFinishedWithFollowUp: (original: NoteDto) => void;
 }
 
-export function NoteboxRowStatusMenu({ note, noteTitle, statusTextId, onStatusChanged }: NoteboxRowStatusMenuProps) {
+export function NoteboxRowStatusMenu({
+  note, noteTitle, statusTextId, onStatusChanged, onFinishedWithFollowUp,
+}: NoteboxRowStatusMenuProps) {
   const [saving, setSaving] = useState(false);
   const currentStatus = note.metadata.status ?? null;
   const currentLabel = noteStatusLabel(currentStatus);
 
-  const chooseStatus = async (status: NoteStatus | null) => {
-    if (status === currentStatus || saving) return;
+  const writeStatus = async (noteId: string, status: NoteStatus | null) => {
     setSaving(true);
     try {
-      onStatusChanged(await api.setNoteWorkflowStatus(note.id, status, localDateString()));
+      onStatusChanged(await api.setNoteWorkflowStatus(noteId, status, localDateString()));
     } catch (error) {
       showErrorToast(error, `Could not set the status of ${noteTitle}`);
     } finally {
       setSaving(false);
     }
+  };
+  const { requestStatusChange, finishTaskDialog } = useFinishTaskFlow({
+    applyStatus: writeStatus,
+    onFinishedWithFollowUp: (outcome) => onFinishedWithFollowUp(outcome.original),
+  });
+
+  const chooseStatus = async (status: NoteStatus | null) => {
+    if (status === currentStatus || saving) return;
+    const bodyIsReadable = !note.pin_locked || note.unlocked;
+    await requestStatusChange({
+      noteId: note.id,
+      title: noteTitle,
+      categories: note.categories,
+      // A list preview holds only the start of the body: the flow then reads the stored note.
+      bodyMarkdown: note.body_is_preview ? undefined : (bodyIsReadable ? note.body : null),
+    }, status);
   };
 
   const statusItems: OverflowMenuRadioItem[] = TASK_STATUS_CHOICES.map((status) => ({
@@ -53,20 +74,23 @@ export function NoteboxRowStatusMenu({ note, noteTitle, statusTextId, onStatusCh
   }));
 
   return (
-    <OverflowMenu
-      items={statusItems}
-      className="notebox-row__status"
-      triggerClassName="btn btn--ghost btn--sm notebox-row__status-trigger"
-      triggerAriaLabel={`Status of ${noteTitle}: ${currentLabel}`}
-      triggerContent={(
-        <>
-          <span id={statusTextId} data-status={currentStatus ?? 'none'}>{currentLabel}</span>
-          <Icon name="expand_more" size={STATUS_TRIGGER_ICON_SIZE_PX} />
-        </>
-      )}
-      menuAriaLabel={`Status of ${noteTitle}`}
-      align="start"
-      registerDismissal={registerAndroidBackDismissal}
-    />
+    <>
+      <OverflowMenu
+        items={statusItems}
+        className="notebox-row__status"
+        triggerClassName="btn btn--ghost btn--sm notebox-row__status-trigger"
+        triggerAriaLabel={`Status of ${noteTitle}: ${currentLabel}`}
+        triggerContent={(
+          <>
+            <span id={statusTextId} data-status={currentStatus ?? 'none'}>{currentLabel}</span>
+            <Icon name="expand_more" size={STATUS_TRIGGER_ICON_SIZE_PX} />
+          </>
+        )}
+        menuAriaLabel={`Status of ${noteTitle}`}
+        align="start"
+        registerDismissal={registerAndroidBackDismissal}
+      />
+      {finishTaskDialog}
+    </>
   );
 }

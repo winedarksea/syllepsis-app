@@ -22,6 +22,8 @@ vi.mock('../../lib/api', () => ({
     sidebarSummary: vi.fn(async () => ({ categories: [], unsorted_note_count: 0, category_note_counts: {} })),
     getBookConfig: vi.fn(),
     setNoteWorkflowStatus: vi.fn(),
+    getNote: vi.fn(),
+    finishTaskWithFollowUp: vi.fn(),
     setNoteReferenceOnly: vi.fn(),
     requestDeletion: vi.fn(),
     restoreNote: vi.fn(),
@@ -83,6 +85,31 @@ describe('Notebox task rows', () => {
     expect(api.setNoteWorkflowStatus).toHaveBeenCalledWith('task', 'done', expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/));
     // Finished work no longer shows its due date.
     expect(within(row('Order compost')).queryByText(/^Due /)).toBeNull();
+  });
+
+  it('Done on a task with unchecked items offers a follow-up and shows the new note', async () => {
+    const task = { ...taskNote(), body: '- [x] buy bags\n- [ ] book the van\n', categories: ['garden'] };
+    const follow_up = noteboxNoteFixture({ id: 'follow-up', title: 'Follow-up: Order compost', classification: 'todo' });
+    activeNotes = [task];
+    vi.mocked(api.finishTaskWithFollowUp).mockImplementation(async () => {
+      activeNotes = [{ ...task, metadata: { ...task.metadata, status: 'done' } }, follow_up];
+      return { original: activeNotes[0], follow_up, reused_existing_follow_up: false };
+    });
+    render(<UnsortedQueue />);
+    await screen.findByText('Order compost');
+
+    fireEvent.click(within(row('Order compost')).getByRole('button', { name: 'Status of Order compost: Open' }));
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'Done' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Finish “Order compost”?' });
+    expect(within(dialog).getByRole('checkbox', { name: 'book the van' })).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Finish and create follow-up' }));
+
+    await screen.findByText('Follow-up: Order compost');
+    expect(api.finishTaskWithFollowUp).toHaveBeenCalledWith(expect.objectContaining({
+      original_id: 'task', carried_items: ['book the van'], categories: ['garden'],
+    }));
+    expect(api.setNoteWorkflowStatus).not.toHaveBeenCalled();
+    expect(within(row('Order compost')).getByRole('button', { name: 'Status of Order compost: Done' })).toBeTruthy();
   });
 
   it('a plain note in Recent has no footer line, only the row menu', async () => {

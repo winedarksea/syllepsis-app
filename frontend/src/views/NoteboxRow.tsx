@@ -150,6 +150,7 @@ export function NoteboxRow({
               noteTitle={title}
               statusTextId={statusTextId}
               onStatusChanged={actions.adoptRowWrite}
+              onFinishedWithFollowUp={actions.adoptFinishedWithFollowUp}
             />
           )}
           {showsSuggestion && (

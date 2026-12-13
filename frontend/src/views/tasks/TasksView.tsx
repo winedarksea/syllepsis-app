@@ -11,11 +11,13 @@ import { describeError } from '../../lib/describeError';
 import { localDateString } from '../../lib/localDate';
 import { useStore } from '../../lib/store';
 import { showErrorToast } from '../../lib/toastStore';
+import type { NoteStatus } from '../../types';
 import { TaskBoard } from './TaskBoard';
 import { TaskFilterBar } from './TaskFilterBar';
 import { TaskList } from './TaskList';
 import { filterTasks, groupTasksForBoard, groupTasksForList, taskFilterCategories, type TaskBoardColumnId } from './taskModel';
 import type { TasksLayout } from './taskPreferences';
+import { finishTaskSubjectFromTaskEntry, useFinishTaskFlow } from './useFinishTaskFlow';
 import { useTaskList } from './useTaskList';
 import { useTasksViewPositionMemory } from './useTasksViewPositionMemory';
 import './TasksView.css';
@@ -32,7 +34,11 @@ export function TasksView() {
   const setTasksViewPosition = useStore((state) => state.setTasksViewPosition);
   const openEditor = useStore((state) => state.openEditor);
   const declaredCategories = useStore((state) => state.categories);
-  const { tasks, loadError, busyTaskId, changeTaskStatus } = useTaskList(preferences.scope);
+  const { tasks, loadError, busyTaskId, changeTaskStatus, reload } = useTaskList(preferences.scope);
+  const { requestStatusChange, finishTaskDialog } = useFinishTaskFlow({
+    applyStatus: changeTaskStatus,
+    onFinishedWithFollowUp: reload,
+  });
   const { rootRef, attachPane } = useTasksViewPositionMemory(tasks !== null, `${preferences.layout}:${phoneColumn}`);
   const today = localDateString();
 
@@ -68,6 +74,10 @@ export function TasksView() {
   const createTask = () => {
     createNoteAndOpenEditor('note', { classification: 'todo' })
       .catch((error) => showErrorToast(error, 'Could not create a task'));
+  };
+  const requestTaskStatusChange = (taskId: string, status: NoteStatus | null) => {
+    const task = tasks?.find((candidate) => candidate.id === taskId);
+    if (task) void requestStatusChange(finishTaskSubjectFromTaskEntry(task), status);
   };
   const showPhoneColumn = (column: TaskBoardColumnId) => setTasksViewPosition({ boardColumn: column });
 
@@ -108,7 +118,7 @@ export function TasksView() {
           hiddenCategoryNames={hiddenCategoryNames}
           busyTaskId={busyTaskId}
           onOpenTask={openTask}
-          onStatusChange={changeTaskStatus}
+          onStatusChange={requestTaskStatusChange}
           onNewTask={createTask}
           attachPane={attachPane}
         />
@@ -124,7 +134,7 @@ export function TasksView() {
         phoneColumn={phoneColumn}
         onPhoneColumnChange={showPhoneColumn}
         onOpenTask={openTask}
-        onStatusChange={changeTaskStatus}
+        onStatusChange={requestTaskStatusChange}
         onNewTask={createTask}
         attachPane={attachPane}
       />
@@ -150,6 +160,7 @@ export function TasksView() {
         <DescribedErrorMessage className="tasks-view__error" prefix="Could not load tasks: " error={describeError(loadError)} />
       )}
       {renderBody()}
+      {finishTaskDialog}
     </div>
   );
 }

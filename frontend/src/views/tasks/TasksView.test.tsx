@@ -13,6 +13,8 @@ vi.mock('../../lib/api', () => ({
   api: {
     taskList: vi.fn(),
     setNoteWorkflowStatus: vi.fn(),
+    getNote: vi.fn(),
+    finishTaskWithFollowUp: vi.fn(),
   },
 }));
 
@@ -95,6 +97,28 @@ describe('TasksView', () => {
     expect(api.setNoteWorkflowStatus).not.toHaveBeenCalled();
     dropTask('fresh', 'Done');
     await waitFor(() => expect(api.setNoteWorkflowStatus).toHaveBeenCalledWith('fresh', 'done', expect.any(String)));
+  });
+
+  it('dropping a task with unchecked items on Done asks first, and finishing it rereads the list', async () => {
+    vi.mocked(api.getNote).mockResolvedValue({ id: 'meter', body: '- [x] zero\n- [ ] warm up\n- [ ] log offset\n' } as NoteDto);
+    vi.mocked(api.finishTaskWithFollowUp).mockResolvedValue({
+      original: savedNote('meter', 'done'), follow_up: { id: 'follow', title: 'Follow-up: Calibrate meter' } as NoteDto,
+      reused_existing_follow_up: false,
+    });
+    render(<TasksView />);
+    await screen.findByText('Calibrate meter');
+    const dataTransfer = { effectAllowed: '', setData: vi.fn(), getData: vi.fn(() => 'meter') };
+    fireEvent.drop(column('Done'), { dataTransfer });
+
+    const dialog = await screen.findByRole('dialog', { name: 'Finish “Calibrate meter”?' });
+    expect(within(dialog).getAllByRole('checkbox')).toHaveLength(2);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Finish and create follow-up' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(api.setNoteWorkflowStatus).not.toHaveBeenCalled();
+    expect(api.finishTaskWithFollowUp).toHaveBeenCalledWith(expect.objectContaining({
+      original_id: 'meter', carried_items: ['warm up', 'log offset'],
+    }));
+    await waitFor(() => expect(api.taskList).toHaveBeenCalledTimes(2));
   });
 
   it('a status change that lands after a scope switch leaves the new scope\'s list alone', async () => {
