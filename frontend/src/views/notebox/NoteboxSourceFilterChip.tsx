@@ -4,6 +4,7 @@
 import { Icon } from '../../components/Icon';
 import type { NoteboxFilters } from '../noteboxOptions';
 import './NoteboxSourceFilterChip.css';
+import { filtersWithoutSourceListing } from './noteboxSourceFilterRequest';
 
 const CHIP_ICON_SIZE_PX = 14;
 
@@ -22,7 +23,7 @@ export function NoteboxSourceFilterChip({ filters, onFiltersChange }: NoteboxSou
           type="button"
           className="notebox-source-filter__chip"
           aria-label={`Remove filter: notes from ${title}`}
-          onClick={() => onFiltersChange({ ...filters, fromSource: null })}
+          onClick={() => onFiltersChange(filtersWithoutSourceListing(filters))}
         >
           <Icon name="format_quote" size={CHIP_ICON_SIZE_PX} />
           <span className="notebox-source-filter__label">From {title}</span>

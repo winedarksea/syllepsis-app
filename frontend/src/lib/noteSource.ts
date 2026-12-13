@@ -28,6 +28,16 @@ export function noteSourceOf(note: Pick<NoteDto, 'metadata'>): SourceOrigin | nu
   return note.metadata.origin?.source ?? null;
 }
 
+/**
+ * The source to show on screen for a note: null while the note is PIN-locked and not unlocked.
+ * Metadata reaches the UI even for locked notes, but the lock hides what a note contains, and
+ * where its text came from is part of that (as Insert citation already treats it).
+ */
+export function shownNoteSourceOf(note: Pick<NoteDto, 'metadata' | 'pin_locked' | 'unlocked'>): SourceOrigin | null {
+  if (note.pin_locked && !note.unlocked) return null;
+  return noteSourceOf(note);
+}
+
 export function sourceKindLabel(kind: string | null | undefined): string | null {
   const trimmed = kind?.trim();
   if (!trimmed) return null;
@@ -73,6 +83,6 @@ export const NOTE_PROVENANCE_CHOICES: NoteProvenanceFilter[] = ['any', 'sources'
 export const SOURCE_COMMENTARY_PANEL_TITLE = 'My notes on this source';
 const COMMENTARY_PANEL_TITLE = 'Commentary';
 
-export function commentaryPanelTitle(note: Pick<NoteDto, 'metadata'>): string {
-  return noteSourceOf(note) ? SOURCE_COMMENTARY_PANEL_TITLE : COMMENTARY_PANEL_TITLE;
+export function commentaryPanelTitle(note: Pick<NoteDto, 'metadata' | 'pin_locked' | 'unlocked'>): string {
+  return shownNoteSourceOf(note) ? SOURCE_COMMENTARY_PANEL_TITLE : COMMENTARY_PANEL_TITLE;
 }

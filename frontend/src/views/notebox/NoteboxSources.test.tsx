@@ -13,6 +13,7 @@ import { memoryLocalStorage, noteboxNoteFixture } from '../noteboxTestFixtures';
 import { UnsortedQueue } from '../UnsortedQueue';
 import { activeNoteboxFilterCount, DEFAULT_NOTEBOX_FILTERS } from '../noteboxOptions';
 import { noteMatchesNoteboxProvenance } from './noteboxProvenanceFilter';
+import { shownNoteSourceOf } from '../../lib/noteSource';
 import { resetNoteboxSourceFilterRequestForTests, showNotesFromSource } from './noteboxSourceFilterRequest';
 
 vi.mock('@tauri-apps/api/app', () => ({ onBackButtonPress: vi.fn() }));
@@ -37,13 +38,18 @@ const activeNotes: NoteDto[] = [
   noteboxNoteFixture({ id: 'okafor-1', title: 'Okafor on echoes', source: OKAFOR }),
 ];
 
+const archivedChenNote = noteboxNoteFixture({ id: 'chen-archived', title: 'Chen on corners', source: CHEN, archived: true });
+
 const shownTitles = () => screen.queryAllByText(/./, { selector: '.list-row__title' }).map((title) => title.textContent);
 
 beforeEach(() => {
   dropHeldListView();
   resetNoteboxSourceFilterRequestForTests();
   vi.stubGlobal('localStorage', memoryLocalStorage());
-  vi.mocked(api.listNotePreviews).mockImplementation(async (visibility) => (visibility === 'active' ? activeNotes : []));
+  vi.mocked(api.listNotePreviews).mockImplementation(async (visibility) => {
+    if (visibility === 'active') return activeNotes;
+    return visibility === 'archived' ? [archivedChenNote] : [];
+  });
   vi.mocked(api.getBookConfig).mockResolvedValue({ placement: { suggestion_batch_note_limit: 100 } } as BookConfig);
   vi.mocked(placementApi.placementSuggestions).mockResolvedValue([]);
   useStore.setState({ view: 'unsorted', book: { path: '/books/open' } as BookInfo, editingNoteId: null, categories: [] });
@@ -65,18 +71,30 @@ describe('Notebox sources', () => {
     expect(badge.closest('.list-row__body')).toBeNull();
 
     fireEvent.click(badge);
-    await waitFor(() => expect(shownTitles()).toEqual(['Chen on angles']));
+    // Everything from the source, archived notes included.
+    await waitFor(() => expect(shownTitles().sort()).toEqual(['Chen on angles', 'Chen on corners']));
     const chip = screen.getByRole('button', { name: 'Remove filter: notes from Chen et al.' });
 
+    // Leaving the listing puts the archived setting back, so the archived note goes again.
     fireEvent.click(chip);
     await waitFor(() => expect(shownTitles()).toHaveLength(3));
+    expect(shownTitles()).not.toContain('Chen on corners');
   });
 
   it('applies a request made from another view when the Notebox mounts', async () => {
     showNotesFromSource(OKAFOR);
     render(<UnsortedQueue />);
     await waitFor(() => expect(shownTitles()).toEqual(['Okafor on echoes']));
-    expect(screen.getByRole('button', { name: /^Filters \(1\)/ })).toBeTruthy();
+    // The source and the archived notes it turned on.
+    expect(screen.getByRole('button', { name: /^Filters \(2\)/ })).toBeTruthy();
+  });
+
+  it('shows no source badge on a PIN-locked source note', async () => {
+    const lockedChen = { ...noteboxNoteFixture({ id: 'chen-locked', title: 'Sealed excerpt', source: CHEN }), pin_locked: true };
+    vi.mocked(api.listNotePreviews).mockImplementation(async (visibility) => (visibility === 'active' ? [lockedChen] : []));
+    render(<UnsortedQueue />);
+    await screen.findByText('Sealed excerpt');
+    expect(screen.queryByRole('button', { name: /^Source:/ })).toBeNull();
   });
 
   it('separates sources from my notes in the Filters sheet', async () => {
@@ -98,9 +116,18 @@ describe('noteMatchesNoteboxProvenance', () => {
     const sourcesOnly = { ...DEFAULT_NOTEBOX_FILTERS, provenance: 'sources' as const };
     expect(noteMatchesNoteboxProvenance(mine, sourcesOnly)).toBe(false);
     expect(noteMatchesNoteboxProvenance(chen, sourcesOnly)).toBe(true);
-    const fromOkafor = { ...DEFAULT_NOTEBOX_FILTERS, fromSource: { sourceId: OKAFOR.source_id, title: 'Okafor' } };
+    const fromOkafor = { ...DEFAULT_NOTEBOX_FILTERS, fromSource: { sourceId: OKAFOR.source_id, title: 'Okafor', includeArchivedBeforeListing: false } };
     expect(noteMatchesNoteboxProvenance(chen, fromOkafor)).toBe(false);
     expect(activeNoteboxFilterCount(sourcesOnly)).toBe(1);
     expect(activeNoteboxFilterCount({ ...fromOkafor, provenance: 'own_notes' })).toBe(2);
+  });
+
+  it('keeps a locked note\'s source hidden: no badge, and in neither provenance list', () => {
+    const lockedChen = { ...activeNotes[1], pin_locked: true };
+    expect(noteMatchesNoteboxProvenance(lockedChen, { ...DEFAULT_NOTEBOX_FILTERS, provenance: 'sources' })).toBe(false);
+    expect(noteMatchesNoteboxProvenance(lockedChen, { ...DEFAULT_NOTEBOX_FILTERS, provenance: 'own_notes' })).toBe(false);
+    expect(noteMatchesNoteboxProvenance(lockedChen, DEFAULT_NOTEBOX_FILTERS)).toBe(true);
+    expect(shownNoteSourceOf(lockedChen)).toBeNull();
+    expect(shownNoteSourceOf({ ...lockedChen, unlocked: true })).toEqual(CHEN);
   });
 });

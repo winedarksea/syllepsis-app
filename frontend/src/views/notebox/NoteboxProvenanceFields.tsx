@@ -5,6 +5,7 @@ import { NOTE_PROVENANCE_CHOICES, NOTE_PROVENANCE_LABELS } from '../../lib/noteS
 import type { NoteProvenanceFilter } from '../../types';
 import type { NoteboxFilters } from '../noteboxOptions';
 import './NoteboxProvenanceFields.css';
+import { filtersWithoutSourceListing } from './noteboxSourceFilterRequest';
 
 interface NoteboxProvenanceFieldsProps {
   filters: NoteboxFilters;
@@ -33,7 +34,7 @@ export function NoteboxProvenanceFields({ filters, onFiltersChange }: NoteboxPro
           <button
             type="button"
             className="btn btn--ghost btn--sm"
-            onClick={() => onFiltersChange({ ...filters, fromSource: null })}
+            onClick={() => onFiltersChange(filtersWithoutSourceListing(filters))}
           >
             Show every source
           </button>

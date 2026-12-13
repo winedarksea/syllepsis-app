@@ -11,7 +11,7 @@ import { Icon } from '../components/Icon';
 import { NoteBadge } from '../components/NoteBadge';
 import { OverflowMenu } from '../components/OverflowMenu';
 import { SourceBadge } from '../components/SourceBadge';
-import { noteSourceOf } from '../lib/noteSource';
+import { shownNoteSourceOf } from '../lib/noteSource';
 import { registerAndroidBackDismissal } from '../lib/androidBackDismissal';
 import { formatDateTime } from '../lib/formatDate';
 import { listRowDateFor } from '../lib/listRowDate';
@@ -81,7 +81,7 @@ export function NoteboxRow({
   const placeable = notePlaceableFromNotebox(note) && noteAwaitsPlacement(note);
   const showsSuggestion = placeable && suggestedDestination(note, suggestion) !== null;
   const showsPlaceButton = placeable && scope === 'to_place';
-  const source = noteSourceOf(note);
+  const source = shownNoteSourceOf(note);
   const showsFooter = !selecting && (isTask || source !== null || showsSuggestion || showsPlaceButton);
   const statusTextId = `${rowId}-status`;
   const describedBy = [

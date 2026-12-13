@@ -43,6 +43,8 @@ export interface NoteboxSourceFilter {
   sourceId: string;
   /** For the chip; the id alone decides which notes pass. */
   title: string;
+  /** The writer's archived setting before the badge turned it on, restored when the filter goes. */
+  includeArchivedBeforeListing: boolean;
 }
 
 /** Filters the options dialog sets; scope and sort live in the header. */
