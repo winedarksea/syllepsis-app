@@ -28,6 +28,10 @@ function cachedTasksFor(bookPath: string | null, scope: TaskListScope): TaskEntr
   return lastShownTaskList.tasks;
 }
 
+function shownListKey(bookPath: string | null, scope: TaskListScope): string {
+  return JSON.stringify([bookPath, scope]);
+}
+
 /** `task` after a status change saved as `note`: the fields the command can move. `aged_out` is
  * left false until the refetch, since a task finished just now is not old. */
 function taskAfterStatusChange(task: TaskEntry, note: NoteDto): TaskEntry {
@@ -59,6 +63,9 @@ export function useTaskList(scope: TaskListScope): TaskListState {
   const [loadError, setLoadError] = useState<unknown>(null);
   const [busyTaskId, setBusyTaskId] = useState<string | null>(null);
   const requestSequence = useRef(0);
+  // Which book and scope the view shows now. A status change compares it after its round trip,
+  // since its closure still holds the book and scope it started under.
+  const shownListKeyRef = useRef(shownListKey(bookPath, scope));
 
   const showTasks = useCallback((nextTasks: TaskEntry[]) => {
     setTasks(nextTasks);
@@ -79,6 +86,7 @@ export function useTaskList(scope: TaskListScope): TaskListState {
   }, [scope, showTasks]);
 
   useEffect(() => {
+    shownListKeyRef.current = shownListKey(bookPath, scope);
     // A scope switch must not show the other scope's list under the new filter.
     setTasks(cachedTasksFor(bookPath, scope));
     reload();
@@ -86,15 +94,23 @@ export function useTaskList(scope: TaskListScope): TaskListState {
   }, [bookPath, scope, reload]);
 
   const changeTaskStatus = useCallback(async (taskId: string, status: NoteStatus | null) => {
+    const listKeyAtStart = shownListKey(bookPath, scope);
     setBusyTaskId(taskId);
     try {
       const saved = await api.setNoteWorkflowStatus(taskId, status, localDateString());
+      // The scope or book changed meanwhile: the list on screen is another one, already being
+      // read fresh by the effect, so patching or rereading under the old scope would replace it.
+      if (shownListKeyRef.current !== listKeyAtStart) return;
       setTasks((current) => {
         if (!current) return current;
-        const next = current.map((task) => (task.id === taskId ? taskAfterStatusChange(task, saved) : task));
-        if (bookPath !== null) lastShownTaskList = { bookPath, scope, tasks: next };
-        return next;
+        return current.map((task) => (task.id === taskId ? taskAfterStatusChange(task, saved) : task));
       });
+      if (bookPath !== null && lastShownTaskList?.bookPath === bookPath && lastShownTaskList.scope === scope) {
+        lastShownTaskList = {
+          ...lastShownTaskList,
+          tasks: lastShownTaskList.tasks.map((task) => (task.id === taskId ? taskAfterStatusChange(task, saved) : task)),
+        };
+      }
       // Progress and aging come from the backend's rules; read them back rather than guess.
       reload();
     } catch (error) {

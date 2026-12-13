@@ -97,6 +97,25 @@ describe('TasksView', () => {
     await waitFor(() => expect(api.setNoteWorkflowStatus).toHaveBeenCalledWith('fresh', 'done', expect.any(String)));
   });
 
+  it('a status change that lands after a scope switch leaves the new scope\'s list alone', async () => {
+    render(<TasksView />);
+    await screen.findByText('Buy rope');
+    let finishStatusChange: (note: NoteDto) => void = () => {};
+    vi.mocked(api.setNoteWorkflowStatus).mockReturnValueOnce(new Promise((resolve) => { finishStatusChange = resolve; }));
+    fireEvent.click(screen.getByRole('button', { name: /Status: No status\. Change status of Buy rope/ }));
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'In progress' }));
+
+    const allNotes = [...tasks, taskEntry('plain', { title: 'Plain musing', kind: 'note' })];
+    vi.mocked(api.taskList).mockResolvedValue(allNotes);
+    fireEvent.click(screen.getByRole('button', { name: 'All notes' }));
+    await screen.findByText('Plain musing');
+    await act(async () => finishStatusChange(savedNote('fresh', 'active')));
+
+    // No reread under the old "Tasks" scope, and the All-notes list stays on screen.
+    expect(vi.mocked(api.taskList).mock.calls.map((call) => call[1])).toEqual(['tasks', 'all_notes']);
+    expect(screen.getByText('Plain musing')).toBeTruthy();
+  });
+
   it('"All notes" asks for every note and the choice persists in the store', async () => {
     render(<TasksView />);
     await screen.findByText('Buy rope');
