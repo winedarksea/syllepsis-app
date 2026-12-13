@@ -111,6 +111,12 @@ export function searchRequestKey(query: string, filters: SearchFilterState): str
   return JSON.stringify([query, filters]);
 }
 
+/** The query a `searchRequestKey` was made from. */
+export function searchRequestKeyQuery(requestKey: string): string {
+  const [query] = JSON.parse(requestKey) as [string, SearchFilterState];
+  return query;
+}
+
 export function toggledListItem<Item>(items: Item[], item: Item): Item[] {
   return items.includes(item) ? items.filter((existing) => existing !== item) : [...items, item];
 }

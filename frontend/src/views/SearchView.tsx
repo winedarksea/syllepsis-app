@@ -13,13 +13,15 @@ import { RelatedCarousel } from '../components/RelatedCarousel';
 import { DescribedErrorMessage } from '../components/DescribedErrorMessage';
 import type { CrossBookNote, SearchResults } from '../types';
 import {
-  activeSearchFilterCount, DEFAULT_SEARCH_FILTERS, searchRequestKey, type SearchFilterState,
+  activeSearchFilterCount, DEFAULT_SEARCH_FILTERS, searchRequestKey, searchRequestKeyQuery, type SearchFilterState,
 } from './search/searchFilters';
 import { SearchFilterPanel } from './search/SearchFilterPanel';
 import { SearchFilterChips } from './search/SearchFilterChips';
 import { CrossBookHitList, SearchHitList } from './search/SearchResultsList';
 import { useSearchRequests } from './search/useSearchRequests';
-import { peekHeldSearchSession, useHeldSearchSession, type OpenedSearchHit } from './search/useHeldSearchSession';
+import {
+  openedPassageIndex, peekHeldSearchSession, useHeldSearchSession, type OpenedSearchHit,
+} from './search/useHeldSearchSession';
 import { useSearchResultKeyboard } from './search/useSearchResultKeyboard';
 import { patchSavedNotesIntoSearchResults } from './search/patchSavedNotesIntoSearchHits';
 import { searchPassageLanding } from '../lib/searchPassageLanding';
@@ -60,6 +62,8 @@ export function SearchView() {
     query, filters, restored: restoredShown, restoredFreshAsOf: heldAtMount?.marks ?? null,
   });
   const hits = useMemo(() => requests.results?.hits ?? [], [requests.results]);
+  // The query the shown results answer, which lags the box while a new search is debounced.
+  const resultsQuery = requests.resultsRequestKey === null ? query : searchRequestKeyQuery(requests.resultsRequestKey);
   const crossBookNotes = requests.crossBookResults ?? [];
   const activeFilterCount = activeSearchFilterCount(filters);
 
@@ -71,7 +75,7 @@ export function SearchView() {
   const openHitAt = useCallback((index: number) => {
     const hit = hits[index];
     if (!hit) return;
-    openedHitRef.current = { noteId: hit.note_id, index, passageIndex: null };
+    openedHitRef.current = { noteId: hit.note_id, index, passage: null };
     openEditor(hit.note_id, 'read');
   }, [hits, openEditor]);
 
@@ -81,9 +85,9 @@ export function SearchView() {
     const hit = hits[index];
     const passage = hit?.passages[passageIndex];
     if (!hit || !passage) return;
-    openedHitRef.current = { noteId: hit.note_id, index, passageIndex };
-    openEditor(hit.note_id, 'read', { passageLanding: searchPassageLanding(query, passage) });
-  }, [hits, openEditor, query]);
+    openedHitRef.current = { noteId: hit.note_id, index, passage: { quote: passage.quote, heading: passage.heading } };
+    openEditor(hit.note_id, 'read', { passageLanding: searchPassageLanding(resultsQuery, passage) });
+  }, [hits, openEditor, resultsQuery]);
 
   const keyboard = useSearchResultKeyboard({
     resultCount: hits.length,
@@ -100,7 +104,9 @@ export function SearchView() {
   // separately, so focusing must not scroll).
   useEffect(() => {
     const opened = held?.openedHit;
-    if (opened) highlightResult(opened.index, { focus: true, preventScroll: true, passageIndex: opened.passageIndex });
+    if (!opened) return;
+    const passageIndex = openedPassageIndex(hits[opened.index], opened.passage);
+    highlightResult(opened.index, { focus: true, preventScroll: true, passageIndex });
     // Mount only: later highlights come from the user.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -131,7 +137,8 @@ export function SearchView() {
     const focus = focusIsInListOrNowhere(listRef.current);
     if (freshIndex >= 0) {
       openedHitRef.current = { ...opened, index: freshIndex };
-      highlightResult(freshIndex, { focus, preventScroll: true, passageIndex: opened.passageIndex });
+      const passageIndex = openedPassageIndex(revalidatedResults.hits[freshIndex], opened.passage);
+      highlightResult(freshIndex, { focus, preventScroll: true, passageIndex });
       return;
     }
     openedHitRef.current = null;
@@ -225,7 +232,7 @@ export function SearchView() {
             onRevealMore={revealMoreResults}
             highlightedIndex={keyboard.highlightedIndex}
             listRef={listRef}
-            query={trimmedQuery}
+            query={resultsQuery.trim()}
             onOpen={openHitAt}
             onOpenPassage={openPassageAt}
             onKeyDown={keyboard.onResultKeyDown}

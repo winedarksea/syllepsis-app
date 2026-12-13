@@ -7,7 +7,7 @@ import { runDeferredRevalidation, type BookChangeMarks } from '../../lib/bookCha
 import { peekHeldListView, type HeldListViewOnReturn } from '../../lib/heldListViewStore';
 import { useHeldListView } from '../../lib/useHeldListView';
 import { useStore } from '../../lib/store';
-import type { CrossBookNote, SearchResults } from '../../types';
+import type { CrossBookNote, SearchHit, SearchResults } from '../../types';
 import { searchRequestKey, type SearchFilterState } from './searchFilters';
 import type { ShownSearchResults } from './useSearchRequests';
 
@@ -18,8 +18,22 @@ export interface OpenedSearchHit {
   noteId: string;
   /** Its row index when opened: where focus lands if the note no longer matches. */
   index: number;
-  /** The passage opened with "Open here", or null for the title; Back focuses it again. */
-  passageIndex: number | null;
+  /** The passage opened with "Open here", or null for the title; Back focuses it again. Held by
+   * identity, not position: a revalidation after an edit re-ranks or drops passages. */
+  passage: OpenedSearchPassage | null;
+}
+
+export interface OpenedSearchPassage {
+  quote: string;
+  heading: string | null;
+}
+
+/** The opened passage's index among `hit`'s passages now; null (focus the row's title) when it
+ * was the title that was opened, or the passage is gone. */
+export function openedPassageIndex(hit: SearchHit | undefined, opened: OpenedSearchPassage | null): number | null {
+  if (!hit || !opened) return null;
+  const index = hit.passages.findIndex((passage) => passage.quote === opened.quote && passage.heading === opened.heading);
+  return index >= 0 ? index : null;
 }
 
 export interface HeldSearchSession {
