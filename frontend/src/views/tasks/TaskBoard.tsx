@@ -1,13 +1,15 @@
-// The board layout: To-Do, In-Progress and Done columns side by side on wide screens, one column
-// at a time behind tabs on phones. Done keeps cancelled work apart and folds tasks finished
-// longer ago than the archive setting under "Archived (n)" (display only).
+// The board layout: To-Do, In progress and Done columns side by side on wide screens, one column
+// at a time behind tabs on phones, where cards move through a status sheet instead of drag. Done
+// keeps cancelled work apart and folds tasks finished longer ago than the archive setting under
+// "Archived (n)" (display only).
 
 import { useState } from 'react';
 import { Icon } from '../../components/Icon';
+import { useMediaQuery } from '../../lib/useMediaQuery';
 import type { NoteStatus, TaskEntry } from '../../types';
 import { TaskCard } from './TaskCard';
 import {
-  boardColumnTaskCount, taskDisplayTitle, taskDropStatusForColumn, TASK_BOARD_COLUMNS,
+  boardColumnTaskCount, taskDisplayTitle, taskDropStatusForColumn, TASK_BOARD_COLUMNS, TASK_BOARD_SINGLE_COLUMN_QUERY,
   type TaskBoardColumnId, type TaskBoardGroups,
 } from './taskModel';
 import { useTaskBoardDrag } from './useTaskBoardDrag';
@@ -38,6 +40,7 @@ export function TaskBoard({
   onOpenTask, onStatusChange, onNewTask, attachPane,
 }: TaskBoardProps) {
   const [archivedOpen, setArchivedOpen] = useState(false);
+  const singleColumn = useMediaQuery(TASK_BOARD_SINGLE_COLUMN_QUERY);
   const { dragOverColumn, pointerDragPreview, handlersForCard, columnDropHandlers } = useTaskBoardDrag(
     (taskId, column) => {
       const task = tasks.find((entry) => entry.id === taskId);
@@ -56,6 +59,7 @@ export function TaskBoard({
           today={today}
           hiddenCategoryNames={hiddenCategoryNames}
           busy={busyTaskId === task.id}
+          singleColumn={singleColumn}
           dragHandlers={handlersForCard(task.id, taskDisplayTitle(task))}
           onOpen={() => onOpenTask(task.id)}
           onStatusChange={(status) => onStatusChange(task.id, status)}

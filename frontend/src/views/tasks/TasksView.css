@@ -80,6 +80,12 @@
   color: var(--color-accent);
 }
 
+.task-filter-menu__sheet-choices {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+}
+
 .task-filter-menu__check input {
   accent-color: var(--color-accent);
 }
@@ -315,6 +321,76 @@
   }
 }
 
+/* ── Phone card actions and sheets ── */
+
+.task-card__phone-actions {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--sp-1);
+}
+
+.task-card__phone-actions .btn {
+  min-block-size: var(--touch-target-min);
+}
+
+.task-card__checklist-button {
+  gap: var(--sp-1);
+  color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.task-move-sheet__choices {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+}
+
+.task-move-sheet__choice {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  inline-size: 100%;
+  min-block-size: var(--touch-target-min);
+  padding-inline: var(--sp-2);
+  border-radius: var(--radius-sm);
+  color: var(--color-text);
+  text-align: start;
+}
+
+.task-move-sheet__choice.is-current {
+  background: var(--color-accent-subtle);
+  color: var(--color-accent);
+  font-weight: 600;
+}
+
+.task-move-sheet__choice-label {
+  flex: 1;
+}
+
+.task-move-sheet__current,
+.task-checklist-sheet__hint,
+.task-checklist-sheet__summary {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+}
+
+.task-checklist-sheet__label {
+  margin-block: var(--sp-3) var(--sp-1);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+}
+
+.task-checklist-sheet__items {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  padding-inline-start: var(--sp-5);
+  list-style: square;
+}
+
 /* ── List ── */
 
 .task-list {
@@ -360,7 +436,8 @@
   min-inline-size: 0;
 }
 
-/* Phones (same width the old board switched at): one column at a time behind segmented tabs. */
+/* Phones (TASK_BOARD_SINGLE_COLUMN_MAX_WIDTH_PX in taskModel.ts): one column at a time behind
+   segmented tabs, which already name the column and its count. */
 @media (max-width: 760px) {
   .task-board__phone-tabs {
     display: flex;
@@ -383,5 +460,13 @@
 
   .task-board__column.is-phone-active {
     display: flex;
+  }
+
+  .task-board__column-head {
+    display: none;
+  }
+
+  .task-board__column-scroll {
+    padding-block-start: var(--sp-2);
   }
 }

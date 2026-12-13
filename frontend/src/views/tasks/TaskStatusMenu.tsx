@@ -4,19 +4,9 @@
 import { Icon } from '../../components/Icon';
 import { OverflowMenu } from '../../components/OverflowMenu';
 import type { NoteStatus, TaskEntry } from '../../types';
-import { TASK_STATUS_CHOICES, TASK_STATUS_LABELS, taskDisplayTitle, taskStatusKey } from './taskModel';
+import { TASK_STATUS_CHOICES, TASK_STATUS_ICONS, TASK_STATUS_LABELS, taskDisplayTitle, taskStatusKey } from './taskModel';
 
 const STATUS_ICON_SIZE = 16;
-
-const TASK_STATUS_ICONS: Record<NoteStatus | 'none', string> = {
-  none: 'radio_button_unchecked',
-  open: 'radio_button_unchecked',
-  active: 'play_circle',
-  needs_clarification: 'help',
-  deferred: 'schedule',
-  cancelled: 'block',
-  done: 'task_alt',
-};
 
 interface TaskStatusMenuProps {
   task: TaskEntry;

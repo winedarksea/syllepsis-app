@@ -1,5 +1,5 @@
 // The Tasks view: every to-do and every note with a workflow status, as a Board (To-Do,
-// In-Progress, Done) or a List grouped by status. Data comes from `task_list` (no note bodies);
+// In progress, Done) or a List grouped by status. Data comes from `task_list` (no note bodies);
 // status changes use the metadata-only status command, so a quick change never rewrites a body.
 
 import { useMemo } from 'react';

@@ -14,10 +14,12 @@ interface TaskMetaLineProps {
   /** The user's local day, `YYYY-MM-DD`, for "overdue". */
   today: string;
   hiddenCategoryNames: ReadonlySet<string>;
+  /** False where the card shows the checklist count as its own button (phone board). */
+  showProgress?: boolean;
 }
 
-export function TaskMetaLine({ task, today, hiddenCategoryNames }: TaskMetaLineProps) {
-  const progress = taskProgressLabel(task);
+export function TaskMetaLine({ task, today, hiddenCategoryNames, showProgress = true }: TaskMetaLineProps) {
+  const progress = showProgress ? taskProgressLabel(task) : null;
   const priority = taskPriorityLabel(task.priority);
   const categories = visibleTaskCategories(task, hiddenCategoryNames);
   const overdue = taskIsOverdue(task, today);
