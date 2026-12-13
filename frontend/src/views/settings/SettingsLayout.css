@@ -22,7 +22,7 @@
 .sv-menu {
   padding: var(--sp-4) var(--sp-3);
   background: var(--color-surface);
-  border-inline-end: 1px solid var(--color-border);
+  border-inline-end: 1px solid var(--color-divider);
 }
 
 .sv-menu-group + .sv-menu-group { margin-top: var(--sp-5); }
