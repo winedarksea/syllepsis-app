@@ -98,7 +98,7 @@
 }
 
 .commentary-card-meta {
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-meta);
   color: var(--color-text-secondary);
 }
 
@@ -128,7 +128,7 @@
   -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
   overflow: hidden;
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-meta);
   color: var(--color-text-secondary);
   line-height: 1.35;
 }
@@ -139,7 +139,7 @@
 }
 
 .commentary-detail-meta {
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-meta);
   color: var(--color-text-secondary);
 }
 
@@ -234,7 +234,7 @@
 .editor-find-error {
   min-width: 56px;
   white-space: nowrap;
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-meta);
   color: var(--color-text-secondary);
 }
 .editor-find-error { color: var(--color-error); }
@@ -331,7 +331,7 @@
 }
 
 .llm-route-summary {
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-meta);
   color: var(--color-text-secondary);
 }
 
@@ -624,7 +624,7 @@
 
 .editor-advanced-meta {
   margin-top: var(--sp-3);
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-meta);
   color: var(--color-text-secondary);
 }
 .editor-advanced-meta summary { cursor: pointer; }
@@ -760,7 +760,7 @@
 
 
 .meta-hint {
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-meta);
   color: var(--color-text-secondary);
   line-height: var(--line-height-loose);
   margin: 0;
@@ -827,7 +827,7 @@
 }
 
 .editor-merge-reason {
-  font-size: var(--font-size-xs, var(--font-size-sm));
+  font-size: var(--font-size-meta);
   color: var(--color-text-secondary);
   white-space: nowrap;
 }
@@ -915,7 +915,7 @@ pre.plugin-block,
 .editor-image-missing,
 .editor-image-facts {
   color: var(--color-text-secondary);
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-meta);
 }
 
 .editor-image-description {
@@ -1015,7 +1015,7 @@ pre.plugin-block,
 }
 
 .drawing-editor-viewonly-reason {
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-meta);
   color: var(--color-error);
   background: var(--color-surface-raised);
   border: 1px solid var(--color-border);
@@ -1025,7 +1025,7 @@ pre.plugin-block,
 }
 
 .drawing-editor-viewonly-detail {
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-meta);
   line-height: 1.5;
 }
 
@@ -1137,7 +1137,7 @@ pre.plugin-block,
 
 /* Native date inputs stay mounted so a touch can open the picker with one tap. */
 .dp-date-label {
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-meta);
   color: var(--color-text-secondary);
 }
 

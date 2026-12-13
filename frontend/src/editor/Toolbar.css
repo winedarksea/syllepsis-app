@@ -101,7 +101,7 @@
 }
 .editor-syntax-item-desc {
   color: var(--color-text-secondary);
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-meta);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

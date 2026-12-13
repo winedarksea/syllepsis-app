@@ -22,7 +22,7 @@
   margin-bottom: var(--sp-3);
 }
 .pk-field > span {
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-meta);
   font-weight: 600;
   color: var(--color-text-secondary);
 }
@@ -67,7 +67,7 @@
 }
 .pk-note-title { flex: 1; }
 .pk-status {
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-meta);
   color: var(--color-text-secondary);
 }
 .pk-status-locally_modified .pk-status { color: var(--color-tertiary); }

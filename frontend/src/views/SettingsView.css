@@ -312,8 +312,8 @@
 }
 .sv-about-name { font-size: var(--font-size-lg); font-weight: 700; color: var(--color-heading); }
 .sv-about-meta {
-  font-family: var(--font-mono);
-  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--font-size-meta);
   color: var(--color-text-secondary);
   margin-top: 2px;
 }
@@ -335,7 +335,7 @@
 }
 .sv-plugin-body { flex: 1; min-width: 0; }
 .sv-plugin-head { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
-.sv-plugin-version { font-size: var(--font-size-xs); color: var(--color-text-secondary); }
+.sv-plugin-version { font-size: var(--font-size-meta); color: var(--color-text-secondary); }
 .sv-plugin-badge {
   font-size: var(--font-size-xs);
   padding: 1px var(--sp-2);

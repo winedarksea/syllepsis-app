@@ -54,8 +54,8 @@
   white-space: nowrap;
 }
 .dr-list-score {
-  font-family: var(--font-mono);
-  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--font-size-meta);
   color: var(--color-text-secondary);
 }
 
@@ -73,7 +73,7 @@
   margin-bottom: var(--sp-3);
 }
 .dr-passages-error {
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-meta);
   color: var(--color-error);
   margin-bottom: var(--sp-2);
 }
@@ -101,7 +101,7 @@
 }
 .dr-note-link:hover { text-decoration: underline; }
 .dr-chapter {
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-meta);
   color: var(--color-text-secondary);
 }
 

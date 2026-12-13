@@ -128,7 +128,7 @@
 }
 
 .stats-card-sub {
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-meta);
   color: var(--color-text-secondary);
 }
 
@@ -161,7 +161,7 @@
 }
 
 .stats-job-sub {
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-meta);
   color: var(--color-text-secondary);
   white-space: nowrap;
   flex-shrink: 0;
@@ -213,7 +213,7 @@
   display: flex;
   align-items: center;
   gap: var(--sp-1);
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-meta);
   color: var(--color-text-secondary);
 }
 
@@ -294,14 +294,14 @@
 }
 
 .stats-bar-count {
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-meta);
   color: var(--color-text-secondary);
   font-variant-numeric: tabular-nums;
   text-align: right;
 }
 
 .stats-hint {
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-meta);
   color: var(--color-text-secondary);
   padding-top: var(--sp-1);
 }
@@ -345,6 +345,6 @@
   }
 
   .stats-summary-row span {
-    font-size: var(--font-size-xs);
+    font-size: var(--font-size-meta);
   }
 }

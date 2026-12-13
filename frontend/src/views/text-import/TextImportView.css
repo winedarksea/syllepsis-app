@@ -342,7 +342,7 @@
 
 .ti-suggestion-meta {
   color: var(--color-text-secondary);
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-meta);
   flex: 1;
   min-width: 0;
 }
@@ -500,7 +500,7 @@
 .ti-proposal-body {
   display: block;
   color: var(--color-text-secondary);
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-meta);
   white-space: pre-wrap;
   max-height: 120px;
   overflow-y: auto;

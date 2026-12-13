@@ -5,7 +5,7 @@
 }
 
 .dg-last-run {
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-meta);
   color: var(--color-text-secondary);
 }
 
@@ -53,8 +53,8 @@
 .dg-link:hover { text-decoration: underline; }
 
 .dg-sim {
-  font-family: var(--font-mono);
-  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--font-size-meta);
   font-weight: 600;
   color: var(--color-text-secondary);
   background: var(--color-surface-raised);
@@ -64,7 +64,7 @@
 .dg-sim-weak { margin-left: auto; }
 
 .dg-relation {
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-meta);
   color: var(--color-text-secondary);
 }
 

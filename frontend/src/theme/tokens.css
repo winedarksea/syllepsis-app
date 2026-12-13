@@ -16,7 +16,10 @@
   --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
   --font-serif: 'Lora', Cormorant Garamond, Georgia, 'Times New Roman', serif;
   --font-mono: 'JetBrains Mono', 'Fira Code', 'Cascadia Code', Menlo, Monaco, monospace;
+  /* xs is for compact shapes only: badges, chips, pills, counts and uppercase eyebrow labels.
+     Secondary text that people read (dates, hints, row meta, scores) uses meta. */
   --font-size-xs: 11px;
+  --font-size-meta: 12px;
   --font-size-sm: 13px;
   --font-size-base: 15px;
   --font-size-lg: 17px;

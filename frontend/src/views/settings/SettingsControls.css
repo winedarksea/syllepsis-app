@@ -199,7 +199,7 @@ select.sv-input { cursor: pointer; text-overflow: ellipsis; }
   align-items: center;
   gap: var(--sp-1);
   min-width: 0;
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-meta);
   line-height: var(--line-height-base);
 }
 .sv-connection-feedback:empty { display: none; }
@@ -216,7 +216,7 @@ select.sv-input { cursor: pointer; text-overflow: ellipsis; }
   border: 1px solid var(--color-accent);
   border-radius: var(--radius-sm);
   color: var(--color-accent);
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-meta);
 }
 .sv-connection-feedback span {
   overflow-wrap: anywhere;

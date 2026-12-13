@@ -78,7 +78,7 @@
 }
 
 .sc-list-item-attrs {
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-meta);
   color: var(--color-text-secondary);
 }
 

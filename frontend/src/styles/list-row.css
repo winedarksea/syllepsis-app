@@ -96,7 +96,7 @@
 .list-row__meta {
   min-inline-size: 0;
   color: var(--color-text-secondary);
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-meta);
 }
 
 .list-row__preview {
@@ -132,7 +132,7 @@
   gap: var(--sp-1);
   min-inline-size: 0;
   color: var(--color-text-secondary);
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-meta);
   white-space: nowrap;
 }
 

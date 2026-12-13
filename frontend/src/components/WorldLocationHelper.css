@@ -27,7 +27,7 @@
 }
 
 .wlh-label {
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-meta);
   color: var(--color-text-secondary);
 }
 
@@ -46,7 +46,7 @@
 }
 
 .wlh-hint {
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-meta);
   color: var(--color-text-secondary);
   margin: 0;
 }
