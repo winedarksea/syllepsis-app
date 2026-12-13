@@ -147,7 +147,7 @@ export function DuplicateReview() {
       {queue && queue.length === 0 && (
         <EmptyState
           title={DUPLICATE_REVIEW_EMPTY_TITLE}
-          description="Pairs come from the duplicate and repeated-passage checks. A pair you dismiss or link stays out until either note changes."
+          description="Pairs come from the duplicate and repeated-passage checks. A pair you dismiss stays out until either note changes; a pair you link stays out while the link remains."
           action={{ label: `Open ${viewLabel('diagnostics')}`, onClick: () => setView('diagnostics') }}
         />
       )}
