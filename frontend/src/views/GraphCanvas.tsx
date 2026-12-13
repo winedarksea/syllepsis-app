@@ -12,6 +12,9 @@ import {
 import {
   findNearestActivatablePoint, SvgActivationTracker, svgUserPointToClient,
 } from './graphInteraction';
+import {
+  clientDeltaToSvgUser, clientPointToSvgUser, midpointOf, WHEEL_ZOOM_SENSITIVITY, type SvgViewBox,
+} from './graphPointerMath';
 import { graphNodeTitle, groupNodesByCluster } from './graph/graphSelection';
 import { INITIAL_GRAPH_CAMERA } from './graph/graphViewMemory';
 import { useGraphMarkScale } from './graph/useGraphMarkScale';
@@ -80,19 +83,21 @@ export function GraphCanvas({
   );
   const nodesByCluster = useMemo(() => groupNodesByCluster(result.nodes), [result.nodes]);
 
-  const clientToGraph = (clientX: number, clientY: number): GraphPoint => {
-    const rect = svgRef.current?.getBoundingClientRect();
-    if (!rect) return { x: camera.x, y: camera.y };
-    return {
-      x: camera.x + (clientX - rect.left) / rect.width * (GRAPH_WIDTH / camera.zoom),
-      y: camera.y + (clientY - rect.top) / rect.height * (GRAPH_HEIGHT / camera.zoom),
-    };
+  // The viewBox is the camera, so SVG user units are graph units for the rendered camera.
+  const renderedViewBox: SvgViewBox = {
+    x: camera.x, y: camera.y, width: GRAPH_WIDTH / camera.zoom, height: GRAPH_HEIGHT / camera.zoom,
+  };
+
+  const clientToGraph = (client: GraphPoint): GraphPoint => {
+    const svg = svgRef.current;
+    if (!svg) return { x: camera.x, y: camera.y };
+    return clientPointToSvgUser(svg, client, renderedViewBox);
   };
 
   const handleWheel = (event: ReactWheelEvent<SVGSVGElement>) => {
     event.preventDefault();
-    const factor = Math.exp(-event.deltaY * 0.0015);
-    const point = clientToGraph(event.clientX, event.clientY);
+    const factor = Math.exp(-event.deltaY * WHEEL_ZOOM_SENSITIVITY);
+    const point = clientToGraph({ x: event.clientX, y: event.clientY });
     setCamera((current) => zoomCameraAtPoint(current, point, current.zoom * factor));
   };
 
@@ -115,23 +120,25 @@ export function GraphCanvas({
     if (activePointers.current.size === 2) {
       const points = [...activePointers.current.values()];
       const distance = pointerDistance(points);
-      const midpoint = { x: (points[0].x + points[1].x) / 2, y: (points[0].y + points[1].y) / 2 };
       const previousDistance = pinchState.current?.distance ?? distance;
-      const graphMidpoint = clientToGraph(midpoint.x, midpoint.y);
+      const graphMidpoint = clientToGraph(midpointOf(points[0], points[1]));
       setCamera((current) =>
         zoomCameraAtPoint(current, graphMidpoint, current.zoom * distance / previousDistance));
       pinchState.current = { distance };
       return;
     }
     const drag = dragState.current;
-    const rect = svgRef.current?.getBoundingClientRect();
-    if (!drag || drag.pointerId !== event.pointerId || !rect) return;
-    const dx = event.clientX - drag.x;
-    const dy = event.clientY - drag.y;
+    const svg = svgRef.current;
+    if (!drag || drag.pointerId !== event.pointerId || !svg) return;
+    const delta = clientDeltaToSvgUser(
+      svg, drag, { x: event.clientX, y: event.clientY }, renderedViewBox,
+    );
+    // The delta is in units of the rendered zoom; a zoom still queued in state rescales it.
+    const renderedZoom = camera.zoom;
     setCamera((current) => ({
       ...current,
-      x: current.x - dx / rect.width * (GRAPH_WIDTH / current.zoom),
-      y: current.y - dy / rect.height * (GRAPH_HEIGHT / current.zoom),
+      x: current.x - delta.x * renderedZoom / current.zoom,
+      y: current.y - delta.y * renderedZoom / current.zoom,
     }));
     dragState.current = { pointerId: event.pointerId, x: event.clientX, y: event.clientY };
   };

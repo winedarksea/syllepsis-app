@@ -1,9 +1,15 @@
 import { useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent, WheelEvent as ReactWheelEvent, RefObject } from 'react';
 import type { GraphPoint } from './graphGeometry';
+import { GRAPH_DRAG_THRESHOLD_PX } from './graphInteraction';
+import {
+  clientDeltaToSvgUser, clientPointToSvgUser, midpointOf, WHEEL_ZOOM_SENSITIVITY, type SvgViewBox,
+} from './graphPointerMath';
 
 // A camera with independent horizontal/vertical zoom. GraphCanvas keeps its own uniform camera;
 // this hook powers TimelineCanvas, where the time axis (x) zooms separately from the stack axis (y).
+// The SVG's viewBox stays fixed at 0 0 width height and the canvas projects world points itself:
+// user = (world - camera) * zoom. Pointer math goes client → user through the CTM, then to world.
 export interface Camera2D {
   x: number;
   y: number;
@@ -44,19 +50,19 @@ export function useGraphCamera(svgRef: RefObject<SVGSVGElement | null>, options:
   const pinchState = useRef<{ distance: number } | null>(null);
   const suppressClick = useRef(false);
 
-  const clientToWorld = (clientX: number, clientY: number): GraphPoint => {
-    const rect = svgRef.current?.getBoundingClientRect();
-    if (!rect) return { x: camera.x, y: camera.y };
-    return {
-      x: camera.x + (clientX - rect.left) / rect.width * (width / camera.zoomX),
-      y: camera.y + (clientY - rect.top) / rect.height * (height / camera.zoomY),
-    };
+  const fixedViewBox: SvgViewBox = { x: 0, y: 0, width, height };
+
+  const clientToWorld = (client: GraphPoint): GraphPoint => {
+    const svg = svgRef.current;
+    if (!svg) return { x: camera.x, y: camera.y };
+    const userPoint = clientPointToSvgUser(svg, client, fixedViewBox);
+    return { x: camera.x + userPoint.x / camera.zoomX, y: camera.y + userPoint.y / camera.zoomY };
   };
 
   const onWheel = (event: ReactWheelEvent<SVGSVGElement>) => {
     event.preventDefault();
-    const factor = Math.exp(-event.deltaY * 0.0015);
-    const point = clientToWorld(event.clientX, event.clientY);
+    const factor = Math.exp(-event.deltaY * WHEEL_ZOOM_SENSITIVITY);
+    const point = clientToWorld({ x: event.clientX, y: event.clientY });
     setCamera((current) => (event.shiftKey
       ? zoomAt(current, point, current.zoomX, clampZoom(current.zoomY * factor, minZoom, maxZoom))
       : zoomAt(current, point, clampZoom(current.zoomX * factor, minZoom, maxZoom), current.zoomY)));
@@ -80,9 +86,8 @@ export function useGraphCamera(svgRef: RefObject<SVGSVGElement | null>, options:
     if (activePointers.current.size === 2) {
       const points = [...activePointers.current.values()];
       const distance = pointerDistance(points);
-      const midpoint = { x: (points[0].x + points[1].x) / 2, y: (points[0].y + points[1].y) / 2 };
       const previousDistance = pinchState.current?.distance ?? distance;
-      const worldMidpoint = clientToWorld(midpoint.x, midpoint.y);
+      const worldMidpoint = clientToWorld(midpointOf(points[0], points[1]));
       const ratio = distance / previousDistance;
       setCamera((current) => zoomAt(
         current,
@@ -95,15 +100,15 @@ export function useGraphCamera(svgRef: RefObject<SVGSVGElement | null>, options:
       return;
     }
     const drag = dragState.current;
-    const rect = svgRef.current?.getBoundingClientRect();
-    if (!drag || drag.pointerId !== event.pointerId || !rect) return;
-    const dx = event.clientX - drag.x;
-    const dy = event.clientY - drag.y;
-    if (Math.hypot(dx, dy) > 3) suppressClick.current = true;
+    const svg = svgRef.current;
+    if (!drag || drag.pointerId !== event.pointerId || !svg) return;
+    const client = { x: event.clientX, y: event.clientY };
+    if (Math.hypot(client.x - drag.x, client.y - drag.y) > GRAPH_DRAG_THRESHOLD_PX) suppressClick.current = true;
+    const userDelta = clientDeltaToSvgUser(svg, drag, client, fixedViewBox);
     setCamera((current) => ({
       ...current,
-      x: current.x - dx / rect.width * (width / current.zoomX),
-      y: current.y - dy / rect.height * (height / current.zoomY),
+      x: current.x - userDelta.x / current.zoomX,
+      y: current.y - userDelta.y / current.zoomY,
     }));
     dragState.current = { pointerId: event.pointerId, x: event.clientX, y: event.clientY };
   };
