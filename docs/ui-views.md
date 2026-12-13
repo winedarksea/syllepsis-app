@@ -43,7 +43,7 @@ See [search.md](search.md) for full search details. Once a search is entered, th
 - Start a chat with an LLM using selected context
 - Click into notes to read or edit
 
-Each hit lists its matching **passages**: heading, excerpt and match kind. Opening a passage lands on it in Read mode and shows "2 of 2" to step between matches. A hit's menu can copy or insert a link to the note or passage. Filters, including Sources / My notes, live in a Filters dialog like the Notebox's. The search request sent to core is unchanged.
+Each hit lists its matching **passages**: heading, excerpt and match kind. Opening a passage lands on it in Read mode and shows "2 of 2" to step between matches. A hit's menu can copy or insert a link to the note or passage. Filters, including Sources / My notes, live in a Filters dialog like the Notebox's. The header button reads "Filters (n)" when n filters are on. Active filters always show as removable chips, and the dialog has "Clear all filters". Changes apply as they are made, and Done closes the dialog. On a phone the dialog opens as a bottom sheet. The search request sent to core is unchanged.
 
 ### Note Peek and the reading trail
 Related notes, links and duplicate hints open a **peek**: a read-only preview that keeps the current view and draft in place, with Open as an explicit step. Back follows a reading trail. It skips stops whose note was merged away, trashed or deleted, and returns to Search with focus restored.
@@ -84,7 +84,14 @@ outside the intended precision. See [spatial-worlds.md](spatial-worlds.md#earth-
 A future view that lays notes out along their date metadata. It is a UI view, not a data type — it renders the dates already stored on notes (see [object-types.md](object-types.md#date-metadata)).
 
 ### Stats Dashboard
-Analytics view showing:
+Today the Overview tab opens with a progress row:
+- **In book**: the share of notes placed in the book.
+- **Categorized**: the share of notes that have a category.
+- **Open tasks**, with its overdue count.
+
+Percentages are whole numbers rounded down, so 99.6% shows as 99%, never 100%. The open and overdue counts both come from the Tasks list, which is read only while Overview is showing. Tile definitions live in `views/stats/statTiles.ts`.
+
+Planned analytics:
 - Vector alignment between views
 - Note update times
 - How often a note has been opened by the user
@@ -92,7 +99,11 @@ Analytics view showing:
 - Other analytics used to rank note usefulness
 
 ### Diagnostics & Repair View
-Diagnostics and Duplicate Review show an empty state with a next action when there is nothing to fix.
+When there is nothing to fix, these views show an empty state with a next action:
+- **Duplicate Review** offers "Open Diagnostics". It explains that a pair you dismiss stays out until either note changes, and a pair you link stays out while the link remains.
+- **Diagnostics** offers "Run checks again", which shows as busy while the checks run.
+
+Their error states do not offer a retry yet.
 
 A dedicated tab grouping maintenance tools:
 - **Broken links**: find and fix links that no longer resolve

@@ -521,10 +521,21 @@ Checked in the mocked Playwright harness (desktop 1280×820 and phone 390×844, 
   - The split tail's page range.
   - A merge keeps the target's origin.
   - Packs drop `origin`.
+- **Tokens / V1:**
+  - `SearchView.css` `.search-input` and `.sv-filter-select` still repeat the shared field declarations from `styles/form-controls.css`.
+  - Raw SVG label sizes remain in `TimelineCanvas.css` and RelatedCarousel.
+- **Stats, empty states, filters / V2:**
+  - The bottom-sheet rules are duplicated in `NoteboxHeader.css` and `SearchFiltersDialog.css`; a shared Dialog modifier could replace both.
+  - The Search Filters controls are small (xs) next to the Notebox's 48px controls.
+  - The `'tuneFilters (1)'` assertion in `SearchFiltersDialog.test.tsx` depends on the icon's text and breaks easily.
+  - The Duplicate Review and Diagnostics error states have no retry action.
+  - The Commentary empty-state action dropped `btn--sm`, and its look was not checked.
+  - `StatTileGrid` has no direct unit test.
 - **File sizes over 500 lines:** `app/text_import.rs` (810), `config.rs` (552).
 - **Flaky under full-suite load** (they pass alone):
   - `BookView.windowing`
   - `TextImportView.partialCommit`
   - `TextImportView.workspace`
   - `SettingsView.staleConfig`
+  - `useFindInNote.passageLanding` "counts in the rendered text…"
   - sound-journal `tasks-return-to-column` once while cargo was running
