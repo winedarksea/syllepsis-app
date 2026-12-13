@@ -4,7 +4,6 @@
 
 import { Icon } from '../../components/Icon';
 import { OverflowMenu, type OverflowMenuRadioItem } from '../../components/OverflowMenu';
-import { registerAndroidBackDismissal } from '../../lib/androidBackDismissal';
 import type { ImportBatchSummary } from '../../types';
 import type { NoteboxScope } from '../noteboxOptions';
 import {
@@ -52,7 +51,6 @@ function ImportBatchSwitcher({ batches, shownBatch, onChooseBatch }: {
       </>}
       menuAriaLabel="Which import to review"
       align="start"
-      registerDismissal={registerAndroidBackDismissal}
     />
   );
 }

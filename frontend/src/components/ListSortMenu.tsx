@@ -30,7 +30,6 @@ export interface ListSortMenuProps {
   align?: 'start' | 'end';
   className?: string;
   triggerRef?: RefObject<HTMLButtonElement | null>;
-  registerDismissal?: (dismiss: () => void) => () => void;
 }
 
 const DEFAULT_MENU_ARIA_LABEL = 'Sort order';
@@ -44,7 +43,6 @@ export function ListSortMenu({
   align = 'end',
   className,
   triggerRef,
-  registerDismissal,
 }: ListSortMenuProps) {
   const description = describeSortOrder(order);
 
@@ -107,7 +105,6 @@ export function ListSortMenu({
       triggerRef={triggerRef}
       menuAriaLabel={ariaLabel}
       align={align}
-      registerDismissal={registerDismissal}
     />
   );
 }

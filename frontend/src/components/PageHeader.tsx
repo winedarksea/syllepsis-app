@@ -11,7 +11,6 @@ import { OverflowMenu, type OverflowMenuEntry } from './OverflowMenu';
 import { PageHeaderSearchButton } from './PageHeaderSearchButton';
 import { useStore } from '../lib/store';
 import { useMediaQuery } from '../lib/useMediaQuery';
-import { registerAndroidBackDismissal } from '../lib/androidBackDismissal';
 import './PageHeader.css';
 
 /** In-flow sidebar toggle. Hidden on desktop (persistent sidebar); shown on narrow shells.
@@ -65,7 +64,6 @@ function PageHeaderOverflowActions({ actions }: { actions: OverflowMenuEntry[] }
         triggerTitle="More actions"
         triggerClassName="btn btn--ghost btn--icon page-header-overflow-trigger"
         menuAriaLabel="Page actions"
-        registerDismissal={registerAndroidBackDismissal}
       />
     );
   }

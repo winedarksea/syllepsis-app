@@ -16,7 +16,7 @@ import { api } from '../lib/api';
 import { useStore } from '../lib/store';
 import { useWorkspaceNoticeStore } from '../workspaceNoticeStore';
 import { Icon } from '../components/Icon';
-import type { RegisterMenuDismissal } from './useNoteBackNavigation';
+import { useBackLayer } from '../lib/backLayers';
 import { $insertEmptyPipeTable } from './insertPipeTable';
 import { OPEN_NOTE_LOOKUP_COMMAND } from './noteLinkInsertion';
 import { APP_SHORTCUTS, formatShortcutKeys } from '../lib/appShortcuts';
@@ -53,9 +53,8 @@ function setSelectionIfValid(selection: RangeSelection): boolean {
   return true;
 }
 
-function MenuButton({ label, icon, children, onOpen, registerMenuDismissal }: {
+function MenuButton({ label, icon, children, onOpen }: {
   label: string; icon: string; children: ReactNode; onOpen: () => void;
-  registerMenuDismissal?: RegisterMenuDismissal;
 }) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -84,9 +83,9 @@ function MenuButton({ label, icon, children, onOpen, registerMenuDismissal }: {
     close(false);
     focusableElements[triggerIndex + 1]?.focus();
   }, [close]);
+  useBackLayer(open, () => close(true));
   useEffect(() => {
     if (!open) return;
-    const unregisterMenuDismissal = registerMenuDismissal?.(() => close(true));
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && !event.defaultPrevented) { event.preventDefault(); close(true); }
       if (event.key === 'Tab' && panelRef.current?.contains(document.activeElement)) {
@@ -108,11 +107,10 @@ function MenuButton({ label, icon, children, onOpen, registerMenuDismissal }: {
     document.addEventListener('keydown', onKeyDown);
     document.addEventListener('pointerdown', onPointerDown);
     return () => {
-      unregisterMenuDismissal?.();
       document.removeEventListener('keydown', onKeyDown);
       document.removeEventListener('pointerdown', onPointerDown);
     };
-  }, [open, close, moveFocusAfterTrigger, registerMenuDismissal]);
+  }, [open, close, moveFocusAfterTrigger]);
   useLayoutEffect(() => {
     if (!open) return;
     const positionPanel = () => {
@@ -167,10 +165,9 @@ function MenuButton({ label, icon, children, onOpen, registerMenuDismissal }: {
   );
 }
 
-export function Toolbar({ compact = false, compactHost, registerMenuDismissal }: {
+export function Toolbar({ compact = false, compactHost }: {
   compact?: boolean;
   compactHost?: HTMLElement | null;
-  registerMenuDismissal?: RegisterMenuDismissal;
 }) {
   const [editor] = useLexicalComposerContext();
   const latestWritingSelection = useRef<RangeSelection | null>(null);
@@ -311,8 +308,8 @@ export function Toolbar({ compact = false, compactHost, registerMenuDismissal }:
         {action('Bold (⌘B)', 'format_bold', () => formatText('bold'))}
         {action('Italic (⌘I)', 'format_italic', () => formatText('italic'))}
         {action('Bullet list', 'format_list_bulleted', () => formatSelectedLinesAsList(false))}
-        <MenuButton label="Format" icon="format_size" onOpen={rememberSelection} registerMenuDismissal={registerMenuDismissal}>{formatOptions}</MenuButton>
-        <MenuButton label="Insert" icon="add_circle_outline" onOpen={rememberSelection} registerMenuDismissal={registerMenuDismissal}>{insertOptions}</MenuButton>
+        <MenuButton label="Format" icon="format_size" onOpen={rememberSelection}>{formatOptions}</MenuButton>
+        <MenuButton label="Insert" icon="add_circle_outline" onOpen={rememberSelection}>{insertOptions}</MenuButton>
       </> : <>
         {action('Bold (⌘B)', 'format_bold', () => formatText('bold'))}
         {action('Italic (⌘I)', 'format_italic', () => formatText('italic'))}
@@ -329,7 +326,7 @@ export function Toolbar({ compact = false, compactHost, registerMenuDismissal }:
         {action('Insert image', 'image', insertImage, undefined, true)}
         {action('Insert table', 'table', $insertEmptyPipeTable)}
         {action(NOTE_LINK_ACTION_LABEL, 'link', openNoteLookup)}
-        <MenuButton label="Insert syntax token" icon="add_circle_outline" onOpen={rememberSelection} registerMenuDismissal={registerMenuDismissal}>
+        <MenuButton label="Insert syntax token" icon="add_circle_outline" onOpen={rememberSelection}>
           {SYNTAX_SNIPPETS.map((snippet) => (
             <button key={snippet.label} type="button" className="editor-syntax-item" title={snippet.description} onMouseDown={keepSelection} onClick={() => restoreToolbarAction(() => insertSnippet(snippet.text))}>
               <code className="editor-syntax-item-code">{snippet.label}</code>

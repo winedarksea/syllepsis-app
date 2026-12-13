@@ -12,7 +12,6 @@ import { requestConfirmation } from '../lib/confirmDialogStore';
 import { useStore } from '../lib/store';
 import { compareNotesBy } from '../lib/listSortOrder';
 import { useListSortPreference } from '../lib/listSortPreferenceStore';
-import { registerAndroidBackDismissal } from '../lib/androidBackDismissal';
 import { EmptyState } from '../components/EmptyState';
 import { ListSortMenu } from '../components/ListSortMenu';
 import { PageHeader } from '../components/PageHeader';
@@ -289,7 +288,6 @@ export function CategoryView() {
             order={sortOrder}
             onChange={setSortOrder}
             ariaLabel="Sort category notes"
-            registerDismissal={registerAndroidBackDismissal}
           />
         )}
       </PageHeader>

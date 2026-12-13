@@ -1,8 +1,7 @@
 // The Notebox "Filters" sheet. Sorting lives in the header's sort menu, scope in its scope menu.
 
-import { useEffect, useRef } from 'react';
+import { useRef } from 'react';
 import { Dialog } from '../components/Dialog';
-import { registerAndroidBackDismissal } from '../lib/androidBackDismissal';
 import { NOTEBOX_CLASSIFICATIONS, type NoteboxClassification, type NoteboxFilters } from './noteboxOptions';
 import { NoteboxProvenanceFields } from './notebox/NoteboxProvenanceFields';
 
@@ -15,9 +14,6 @@ interface NoteboxOptionsDialogProps {
 
 export function NoteboxOptionsDialog({ id, filters, onFiltersChange, onDismiss }: NoteboxOptionsDialogProps) {
   const classificationSelect = useRef<HTMLSelectElement>(null);
-
-  // Tauri owns system Back; listen only while the sheet is open so normal Back resumes on close.
-  useEffect(() => registerAndroidBackDismissal(onDismiss), [onDismiss]);
 
   return (
     <Dialog

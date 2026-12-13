@@ -10,7 +10,7 @@ import {
 } from './placeInBookTestHarness';
 import type { PlacementEditorSession } from './placeInBookTypes';
 
-vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
+vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(), isTauri: () => false }));
 
 const GARDEN_SUGGESTION: PlacementSuggestions = {
   note_id: PLACED_NOTE_ID,
