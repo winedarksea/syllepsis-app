@@ -53,8 +53,10 @@
   --transition-fast: 120ms ease;
   --transition-base: 200ms ease;
 
-  /* Touch targets under (pointer: coarse). 44px is the platform guidance; dense toolbars use a
-     slightly smaller floor so a phone row still fits several buttons. */
+  /* Minimum tap size (platform guidance) for buttons, icon buttons and inputs. Most rules apply
+     it unconditionally, so a mouse gets it too; a few (styles/buttons.css, App.css, EditorLayout.css)
+     apply it only under (pointer: coarse) so desktop keeps its compact size. Dense toolbars and
+     rows use --touch-target-dense, a smaller floor that still fits several controls on one line. */
   --touch-target-min: 44px;
   --touch-target-dense: 40px;
 

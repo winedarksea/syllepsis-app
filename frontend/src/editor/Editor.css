@@ -1123,7 +1123,7 @@ pre.plugin-block,
   flex: 1;
   min-width: 0;
   width: 100%;
-  min-height: 44px;
+  min-height: var(--touch-target-min);
 }
 
 .dp-date-clear {

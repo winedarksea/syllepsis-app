@@ -33,6 +33,20 @@ export function queuePositionLabel(selectedIndex: number, queueLength: number): 
   return `${selectedIndex + 1} of ${queueLength}`;
 }
 
+/**
+ * Accessible name for Previous or Next. It names the pair the button moves to, so a screen reader
+ * user hears where they are going before pressing. Out of range (disabled) it is just the step.
+ */
+export function queueStepAccessibleName(
+  step: 'Previous' | 'Next',
+  targetIndex: number,
+  queue: DuplicateReviewPair[],
+): string {
+  const targetPair = queue[targetIndex];
+  if (targetPair === undefined) return `${step} pair`;
+  return `${step} pair, ${queuePositionLabel(targetIndex, queue.length)}: ${pairTitle(targetPair)}`;
+}
+
 /** Keys of the pairs skipped this session, oldest first. Module state so it outlives the view
  * (switching away and back keeps the order) but not the app. */
 let skippedPairKeysThisSession: string[] = [];
