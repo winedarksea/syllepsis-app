@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { ALLOWED_CONSOLE_PROBLEMS } from '../e2e-mock/runner/consoleProblemAllowlist.mjs';
 import { formatRunReport, runFailed } from '../e2e-mock/runner/runReport.mjs';
-import { expandRunMatrix, parseRunOptions } from '../e2e-mock/runner/runOptions.mjs';
+import { expandRunMatrix, parseRunOptions, PHONE_PROFILE_NAMES } from '../e2e-mock/runner/runOptions.mjs';
 
 const SCENARIO_NAMES = ['view-tour', 'sound-journal'];
 
@@ -12,6 +12,14 @@ test('e2e:mock options default to every scenario, profile and scheme', () => {
   assert.deepEqual(options.profileNames, ['desktop', 'phone', 'phoneA03s', 'phoneSmall']);
   assert.deepEqual(options.colorSchemes, ['light', 'dark']);
   assert.equal(expandRunMatrix(options).length, SCENARIO_NAMES.length * 4 * 2);
+});
+
+test('e2e:mock runs a phone-only scenario on the phone profiles alone', () => {
+  const options = parseRunOptions(['--scheme', 'light'], SCENARIO_NAMES);
+  const matrix = expandRunMatrix(options, { 'sound-journal': PHONE_PROFILE_NAMES });
+  assert.deepEqual(PHONE_PROFILE_NAMES, ['phone', 'phoneA03s', 'phoneSmall']);
+  assert.deepEqual(matrix.filter((run) => run.scenarioName === 'sound-journal').map((run) => run.profileName), PHONE_PROFILE_NAMES);
+  assert.equal(matrix.filter((run) => run.scenarioName === 'view-tour').length, 4);
 });
 
 test('e2e:mock options narrow the matrix and reject unknown values', () => {

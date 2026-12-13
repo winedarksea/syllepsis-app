@@ -74,5 +74,13 @@ error, not a pass.
    Writes should change `state`, so later reads show them. Data for a new book goes in
    `fixtures/books/` and is registered in `mockBackendState.js`.
 
+A scenario may also export `profiles` (the only profiles it runs on, e.g. `PHONE_PROFILE_NAMES`
+from `runner/runOptions.mjs`) and `androidWebView: true`, which gives the page an Android WebView
+user agent and `window.isTauri`, so the app routes system Back through Tauri's AppPlugin. The IPC
+mock answers `plugin:app|register_listener` / `remove_listener`; `context.triggerAndroidBack()`
+sends a press to every registered `back-button` channel the way native does, or, with none
+registered, records `"app exited"` (the AppPlugin's default leaves the app). It returns which
+happened; `context.androidEvents()` lists every outcome. See `scenarios/androidBack.mjs`.
+
 Scenarios read the backend's counters through `window.__E2E_MOCK_STATE`, using
 `context.mockState()`. The counters are `saveCount`, `trashedNoteIds` and `createdNoteIds`.

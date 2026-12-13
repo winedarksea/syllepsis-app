@@ -13,9 +13,19 @@ const LOGGED_MESSAGE_MAX_CHARS = 500;
 // Vite transforms the app on first request; a cold load of the whole module graph is slow.
 const APP_LOAD_TIMEOUT_MILLISECONDS = 60000;
 
-export async function openRunSession(browser, { baseUrl, profileName, colorScheme, scenarioOutputDirectory }) {
-  const context = await browser.newContext({ ...VIEWPORT_PROFILES[profileName], colorScheme });
+// A Galaxy A03s System WebView user agent: the app routes Android Back through Tauri only when
+// it runs inside Tauri (`window.isTauri`) and the user agent says Android.
+const ANDROID_WEBVIEW_USER_AGENT = 'Mozilla/5.0 (Linux; Android 13; SM-A037U Build/TP1A.220624.014; wv) '
+  + 'AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/131.0.0.0 Mobile Safari/537.36';
+
+/** `androidWebView` (a scenario's opt-in) makes the page look like the app's Android WebView, so
+ * system Back goes through the mocked AppPlugin channel (browser/tauriIpcMock.js). */
+export async function openRunSession(browser, { baseUrl, profileName, colorScheme, scenarioOutputDirectory, androidWebView = false }) {
+  const context = await browser.newContext({
+    ...VIEWPORT_PROFILES[profileName], colorScheme, ...(androidWebView ? { userAgent: ANDROID_WEBVIEW_USER_AGENT } : {}),
+  });
   await context.addInitScript({ content: TAURI_IPC_MOCK_SOURCE });
+  if (androidWebView) await context.addInitScript({ content: 'window.isTauri = true;' });
   await context.addInitScript({
     content: `try { localStorage.setItem(${JSON.stringify(THEME_PREFERENCE_STORAGE_KEY)}, ${JSON.stringify(colorScheme)}); } catch {}`,
   });

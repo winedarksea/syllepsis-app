@@ -4,6 +4,7 @@
 // is fixed once for every scenario.
 
 import { SETTLE_TIMINGS_MILLISECONDS } from './settleTimings.mjs';
+import { VIEWPORT_PROFILES } from './runOptions.mjs';
 
 const SETTLE_AFTER_NAVIGATION_MILLISECONDS = SETTLE_TIMINGS_MILLISECONDS.afterNavigation;
 const SETTLE_AFTER_MENU_MILLISECONDS = SETTLE_TIMINGS_MILLISECONDS.afterMenu;
@@ -12,7 +13,8 @@ const ERROR_SUMMARY_MAX_CHARS = 220;
 const APP_ROOT_SELECTOR = '#root';
 
 export function createScenarioContext({ page, shot, profileName, colorScheme }) {
-  const isPhone = profileName === 'phone';
+  // Every mobile profile (phone, A03s, small phone) gets the drawer and the phone layouts.
+  const isPhone = VIEWPORT_PROFILES[profileName]?.isMobile === true;
   const checkResults = [];
   const settle = (milliseconds = SETTLE_AFTER_NAVIGATION_MILLISECONDS) => page.waitForTimeout(milliseconds);
 
@@ -184,6 +186,19 @@ export function createScenarioContext({ page, shot, profileName, colorScheme }) 
    * unless it is the selected one). */
   const taskBoardColumn = (columnLabel) => page.locator(`.task-board__column[aria-label="${columnLabel}"]`);
 
+  /**
+   * Presses Android system Back the way Tauri's AppPlugin does (scenarios with `androidWebView`).
+   * Returns 'back dispatched' when the app had a back-button listener, else 'app exited'.
+   */
+  const triggerAndroidBack = async () => {
+    const outcome = await page.evaluate(() => window.__E2E_MOCK_ANDROID.pressBack());
+    await settle(SETTLE_AFTER_MENU_MILLISECONDS);
+    return outcome;
+  };
+
+  /** Every Android outcome so far, oldest first ('back dispatched' / 'app exited'). */
+  const androidEvents = () => page.evaluate(() => [...window.__E2E_MOCK_ANDROID.events]);
+
   const mockState = () => page.evaluate(() => {
     const state = window.__E2E_MOCK_STATE;
     return { saveCount: state.saveCount, trashedNoteIds: state.trashedNoteIds, createdNoteIds: state.createdNoteIds };
@@ -194,5 +209,6 @@ export function createScenarioContext({ page, shot, profileName, colorScheme }) 
     openDrawer, closeDrawer, navigate, openBookFromPicker, goBack, openListRow, searchInput, runSearch,
     searchPassageButton, editorFindCountText, activeFindMatchPlacement, focusedElementName,
     openMoreEditorActions, runEditorAction, switchNoteMode, selectGraphMode, selectTaskBoardColumn, taskBoardColumn, mockState,
+    triggerAndroidBack, androidEvents,
   };
 }
