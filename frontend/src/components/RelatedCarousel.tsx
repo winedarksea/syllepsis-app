@@ -16,9 +16,11 @@ interface Props {
   onCollapsedChange?: (collapsed: boolean) => void;
   /** The editor's deferred-load queue: `null` waits for it, omitted fetches at once. */
   secondaryLoadQueue?: SecondaryLoadQueue | null;
+  /** Tucked away without unmounting, so the list is not refetched and an open peek survives. */
+  hidden?: boolean;
 }
 
-export function RelatedCarousel({ noteId, collapsed, onCollapsedChange, secondaryLoadQueue }: Props) {
+export function RelatedCarousel({ noteId, collapsed, onCollapsedChange, secondaryLoadQueue, hidden = false }: Props) {
   const [peekedNote, setPeekedNote] = useState<{ noteId: string; title: string } | null>(null);
   const { loading, related } = useRelatedNotes(noteId, secondaryLoadQueue);
   // Starts as the one-line bar at every width: related notes are a detour, not part of the note.
@@ -30,11 +32,11 @@ export function RelatedCarousel({ noteId, collapsed, onCollapsedChange, secondar
     else setInternalCollapsed(nextCollapsed);
   };
 
-  if (loading) return <div className="rc-state">Finding related notes…</div>;
+  if (loading) return <div className="rc-state" hidden={hidden}>Finding related notes…</div>;
   if (related.length === 0) return null;
 
-  return (
-    <div className="rc-root">
+  return (<>
+    <div className="rc-root" hidden={hidden}>
       <button
         className="rc-label btn btn--ghost btn--sm rc-toggle"
         onClick={() => setCollapsedState(!isCollapsed)}
@@ -62,9 +64,9 @@ export function RelatedCarousel({ noteId, collapsed, onCollapsedChange, secondar
           ))}
         </div>
       )}
-      {peekedNote && (
-        <NotePeek noteId={peekedNote.noteId} fallbackTitle={peekedNote.title} onClose={() => setPeekedNote(null)} />
-      )}
     </div>
-  );
+    {peekedNote && (
+      <NotePeek noteId={peekedNote.noteId} fallbackTitle={peekedNote.title} onClose={() => setPeekedNote(null)} />
+    )}
+  </>);
 }

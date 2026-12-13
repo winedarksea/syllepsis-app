@@ -3,6 +3,7 @@
 import androidBack from './androidBack.mjs';
 import bookArrange from './bookArrange.mjs';
 import bookShell from './bookShell.mjs';
+import compactEditorTyping from './compactEditorTyping.mjs';
 import editorRail from './editorRail.mjs';
 import finishWithFollowUp from './finishWithFollowUp.mjs';
 import graphCanvasPan from './graphCanvasPan.mjs';
@@ -24,4 +25,5 @@ import viewportDialogsMenus from './viewportDialogsMenus.mjs';
 export const SCENARIOS = [
   viewTour, noteboxPlacement, soundJournal, linksWhileWriting, bookShell, splitExtract, finishWithFollowUp, bookArrange, graphClusters, tableKeyboard, editorRail, searchApiSettings, resumableImport, importReviewProgress, sourceImport, statsAndFilters, androidBack,
   viewportDialogsMenus, searchStableResults, graphCanvasPan,
+  compactEditorTyping,
 ];

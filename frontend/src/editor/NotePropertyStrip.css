@@ -101,3 +101,21 @@
   min-width: 0;
   max-inline-size: 100%;
 }
+
+/* Keyboard up on a phone: status and place in book on one line; a long position shortens. */
+.note-property-strip--collapsed {
+  flex-wrap: nowrap;
+}
+
+.note-property-strip--collapsed > * {
+  flex-shrink: 0;
+}
+
+.note-property-strip--collapsed > :is(.note-property-strip__position, .note-property-strip__position-menu) {
+  flex-shrink: 1;
+  min-width: 0;
+}
+
+.note-property-strip--collapsed .note-property-strip__position {
+  max-inline-size: 100%;
+}
