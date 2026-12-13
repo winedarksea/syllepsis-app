@@ -74,7 +74,10 @@ import { storedNoteDiffersFromBaselines } from './externalNoteChange';
 import { usePlacementEditorSession } from './usePlacementEditorSession';
 import { consumeOwnNoteUpdate } from '../lib/ownNoteUpdates';
 import { requestConfirmation } from '../lib/confirmDialogStore';
-import { markNoteBodyVisible } from '../lib/ipcTiming';
+import { useNoteBodyVisibility } from './useNoteBodyVisibility';
+import { useNoteHeadingJump } from './useNoteHeadingJump';
+import { NoteLinkWritingPlugin } from './NoteLinkWritingPlugin';
+import { SourceModeNoteLinkLookup } from './SourceModeNoteLinkLookup';
 import { SECONDARY_LOAD_PRIORITY, useDeferredNoteSecondaryLoads } from './useDeferredNoteSecondaryLoads';
 import { useLazyNoteTitles } from './useLazyNoteTitles';
 import { recordNoteSavedWhileListHeld } from '../lib/heldListViewStore';
@@ -329,20 +332,7 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
 
   const { noteTitles, requestNoteTitles } = useLazyNoteTitles();
 
-  // True once the note's body (or its placeholder) is on screen; secondary loads wait for it.
-  const [bodyVisible, setBodyVisible] = useState(false);
-  const reportBodyRendered = useCallback(() => setBodyVisible(true), []);
-  useEffect(() => {
-    if (!note) return;
-    // Read mode shows text notes through MarkdownRenderer, which reports its own first paint.
-    const readModeRendersMarkdown = mode === 'read'
-      && !(note.pin_locked && !note.unlocked)
-      && note.type !== 'picture' && note.type !== 'drawing';
-    if (!readModeRendersMarkdown) setBodyVisible(true);
-  }, [mode, note]);
-  useEffect(() => {
-    if (bodyVisible) markNoteBodyVisible(noteId);
-  }, [bodyVisible, noteId]);
+  const { bodyVisible, reportBodyRendered } = useNoteBodyVisibility(noteId, mode, note);
   const secondaryLoadQueue = useDeferredNoteSecondaryLoads(noteId, bodyVisible);
 
   useEffect(() => {
@@ -745,6 +735,7 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
     when: (event) => event.target === document.body
       || (event.target instanceof Node && !!editorContainerRef.current?.contains(event.target)),
   });
+  useNoteHeadingJump(noteId, bodyVisible, editorContainerRef);
   const attachEditorContainer = useCallback((element: HTMLDivElement) => {
     editorContainerRef.current = element;
     const stopObservingWidth = observeEditorWidth(element);
@@ -1571,6 +1562,7 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
               }}
               spellCheck={false}
             />
+            {!isTable && <SourceModeNoteLinkLookup noteId={noteId} textareaRef={rawTextareaRef} />}
             <BodyStats count={charCount} visible={!compact} />
           </div>
         ) : !pluginsLoaded ? (
@@ -1584,6 +1576,7 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
           >
             <Toolbar compact={compact} compactHost={compactToolsHost} registerMenuDismissal={registerMenuDismissal} />
             <AutocompletePlugin categories={pickerCategories} notes={noteTitles} requestNotes={requestNoteTitles} />
+            <NoteLinkWritingPlugin noteId={noteId} />
             <div className="editor-body-wrap">
               <RichTextPlugin
                 contentEditable={<ContentEditable className="lexical-content-editable prose" aria-label="Note body" />}

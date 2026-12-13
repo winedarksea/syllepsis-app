@@ -1,14 +1,18 @@
 // Lexical plugins used by the note editor: body initialisation from markdown, find-in-note
-// selection, and the #category / @note / date-token autocomplete menu. (Cmd/Ctrl+S is an app
-// shortcut registered by Editor, so it also works from the title and Details fields.)
+// selection, and the #category / @note / date-token autocomplete menu. `@note` writes a titled
+// note link (noteLinkInsertion); `waiting:` / `blocked-by:` keep bare ids, which task tracking
+// reads. (Cmd/Ctrl+S is an app shortcut registered by Editor, so it also works from the title and
+// Details fields.)
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext';
 import type { Transformer } from '@lexical/markdown';
 import { $createRangeSelection, $getRoot, $getSelection, $isRangeSelection, $setSelection } from 'lexical';
 import { api } from '../lib/api';
+import { displayTitle } from '../lib/utils';
 import type { Category, LookupEntry, NoteTitleEntry } from '../types';
 import { $importNoteMarkdown } from './noteMarkdown';
+import { $insertNoteLinkAtSelection, type NoteLinkToInsert } from './noteLinkInsertion';
 import type { EditorFindMatch } from './find';
 
 export function InitBodyPlugin({ body, transformers }: { body: string; transformers: Transformer[] }) {
@@ -81,6 +85,13 @@ export function LexicalFindPlugin({
 interface CompletionItem {
   label: string;
   insert: string;
+  /** Replace the typed token with this link instead of completing it as text. */
+  noteLink?: NoteLinkToInsert;
+}
+
+/** A note's link text: its title, else what list rows show for an untitled note. */
+function noteTitleEntryLinkText(note: NoteTitleEntry): string {
+  return displayTitle(note.title, note.summary, note.body_first_line);
 }
 
 // Hoisted so the editor's per-keystroke update listener doesn't reconstruct this regex literal
@@ -146,7 +157,10 @@ export function AutocompletePlugin({
       return notes
         .filter((note) => note.id.toLowerCase().includes(prefix) || note.title.toLowerCase().includes(prefix))
         .slice(0, 6)
-        .map((note) => ({ label: `${note.title || note.id}`, insert: `@${note.id}` }));
+        .map((note) => {
+          const linkText = noteTitleEntryLinkText(note);
+          return { label: linkText, insert: `@${note.id}`, noteLink: { linkText, noteId: note.id } };
+        });
     }
     const [kind, value = ''] = token.split(':');
     const prefix = value.toLowerCase();
@@ -179,7 +193,16 @@ export function AutocompletePlugin({
     editor.update(() => {
       const selection = $getSelection();
       if (!$isRangeSelection(selection)) return;
-      selection.insertText(completion.insert.slice(token.length));
+      if (!completion.noteLink) {
+        selection.insertText(completion.insert.slice(token.length));
+        return;
+      }
+      // The token was read from the caret's own text node, so it ends at the caret there.
+      const caret = selection.anchor;
+      if (caret.type !== 'text' || caret.offset < token.length) return;
+      selection.anchor.set(caret.key, caret.offset - token.length, 'text');
+      selection.removeText();
+      $insertNoteLinkAtSelection(selection, completion.noteLink);
     });
     setToken('');
   }, [editor, token]);
