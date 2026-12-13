@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   getNote: vi.fn<() => Promise<NoteDto>>(),
   updateNote: vi.fn<(note: NoteDto) => Promise<NoteDto>>(),
   saveTableData: vi.fn<() => Promise<string>>(),
+  resolveNoteLink: vi.fn<(noteId: string) => Promise<string | null>>(async (noteId) => noteId),
   lexicalEditorHolder: { editor: null as LexicalEditor | null },
 }));
 
@@ -26,6 +27,7 @@ vi.mock('../lib/api', () => ({
     getNote: mocks.getNote,
     updateNote: mocks.updateNote,
     saveTableData: mocks.saveTableData,
+    resolveNoteLink: mocks.resolveNoteLink,
     readTableData: vi.fn(async () => ({ rows: [['a', 'b']], csv_revision: 'revision-loaded' })),
     listNotes: vi.fn(async () => []),
     listCommentary: vi.fn(async () => []),
@@ -344,6 +346,29 @@ describe('Editor Back button names its destination', () => {
     expect(back.title).toBe(expectedLabel);
     // Wide layout: the destination is visible text, not only the accessible name.
     expect(back.textContent).toContain(expectedLabel);
+  });
+
+  it('skips a trail stop merged into the open note and goes back to the list', async () => {
+    const openNote = unlockedNote();
+    useStore.setState({
+      view: 'editor',
+      editingNoteId: openNote.id,
+      readingTrail: {
+        entries: [
+          { kind: 'view', view: 'search' },
+          { kind: 'note', noteId: 'merged-away-source', mode: 'read', title: 'Merged source', scrollOffsets: {} },
+        ],
+        scrollToRestore: null,
+      },
+    });
+    mocks.resolveNoteLink.mockImplementation(async (noteId) => (noteId === 'merged-away-source' ? openNote.id : noteId));
+    mocks.getNote.mockResolvedValue(openNote);
+    render(<Editor noteId={openNote.id} initialMode="read" />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Back to “Merged source”' }));
+
+    await waitFor(() => expect(useStore.getState().view).toBe('search'));
+    expect(useStore.getState().editingNoteId).toBeNull();
   });
 
 });
