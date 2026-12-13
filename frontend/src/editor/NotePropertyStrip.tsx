@@ -13,7 +13,7 @@ import { NOTEBOX_CLASSIFICATIONS } from '../views/noteboxOptions';
 import { CLASSIFICATION_KINDS, NOTE_STATUSES, localDateString } from './metaPanelOptions';
 import { NotePositionControl } from './NotePositionControl';
 import { NO_STATUS_LABEL, describeChecklistProgress, notePropertyStripFields } from './notePropertyStripModel';
-import type { Category, ClassificationKind, NoteDto, NoteStatus, NoteTitleEntry } from '../types';
+import type { Category, ClassificationKind, NoteDto, NoteStatus } from '../types';
 import './NotePropertyStrip.css';
 
 const STRIP_ICON_SIZE = 16;
@@ -21,9 +21,6 @@ const STRIP_ICON_SIZE = 16;
 export interface NotePropertyStripProps {
   note: NoteDto;
   categories: Category[];
-  /** Every note's title, empty until `requestNoteTitles` has loaded it ("after <title>"). */
-  noteTitles: NoteTitleEntry[];
-  requestNoteTitles: () => void;
   onChange: (next: NoteDto) => void;
   placementEditorSession: PlacementEditorSession;
   placementSequence?: PlacementSequenceControl;
@@ -34,7 +31,7 @@ export interface NotePropertyStripProps {
 }
 
 export function NotePropertyStrip({
-  note, categories, noteTitles, requestNoteTitles, onChange, placementEditorSession,
+  note, categories, onChange, placementEditorSession,
   placementSequence, liveTitle, bodyMarkdown,
 }: NotePropertyStripProps) {
   const fields = notePropertyStripFields(note, bodyMarkdown);
@@ -103,8 +100,6 @@ export function NotePropertyStrip({
       <NotePositionControl
         note={note}
         categories={categories}
-        noteTitles={noteTitles}
-        requestNoteTitles={requestNoteTitles}
         editorSession={placementEditorSession}
         placementSequence={placementSequence}
         liveTitle={liveTitle}

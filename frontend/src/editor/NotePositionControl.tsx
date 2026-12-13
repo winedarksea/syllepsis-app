@@ -2,7 +2,6 @@
 // titled by where it sits ("In book · after Kitchen") with Move and Remove. Nothing here writes:
 // every change goes through the Place in book dialog's explicit commit (see usePlaceInBookDialog).
 
-import { useEffect } from 'react';
 import { Icon } from '../components/Icon';
 import { OverflowMenu } from '../components/OverflowMenu';
 import type { PlacementEditorSession, PlacementSequenceControl } from '../placement';
@@ -11,33 +10,27 @@ import {
   MOVE_IN_BOOK_LABEL, PLACE_IN_BOOK_LABEL, PLACE_IN_BOOK_SHORT_LABEL, REMOVE_FROM_BOOK_LABEL,
 } from './notePropertyStripModel';
 import { usePlaceInBookDialog } from './usePlaceInBookDialog';
-import type { Category, NoteDto, NoteTitleEntry } from '../types';
+import { usePriorNoteTitle } from './usePriorNoteTitle';
+import type { Category, NoteDto } from '../types';
 
 const POSITION_ICON_SIZE = 16;
 
 export interface NotePositionControlProps {
   note: NoteDto;
   categories: Category[];
-  noteTitles: NoteTitleEntry[];
-  requestNoteTitles: () => void;
   editorSession: PlacementEditorSession;
   placementSequence?: PlacementSequenceControl;
   liveTitle: string;
 }
 
 export function NotePositionControl({
-  note, categories, noteTitles, requestNoteTitles, editorSession, placementSequence, liveTitle,
+  note, categories, editorSession, placementSequence, liveTitle,
 }: NotePositionControlProps) {
   const inBook = Boolean(note.prior);
   const { dialogOpen, openPlaceInBookDialog } = usePlaceInBookDialog({
     note, liveTitle, editorSession, placementSequence,
   });
-
-  // "after <title>" needs the title list. It is read once per editor and only for a placed note,
-  // after the note has painted, so opening a note outside the book does not pay for the read.
-  useEffect(() => {
-    if (inBook) requestNoteTitles();
-  }, [inBook, requestNoteTitles]);
+  const priorNoteTitle = usePriorNoteTitle(note);
 
   if (!inBook) {
     return (
@@ -57,7 +50,7 @@ export function NotePositionControl({
     );
   }
 
-  const positionDescription = describeNotePosition(note, categories, noteTitles);
+  const positionDescription = describeNotePosition(note, categories, priorNoteTitle);
   return (
     <OverflowMenu
       align="start"

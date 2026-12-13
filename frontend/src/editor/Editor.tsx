@@ -1395,7 +1395,7 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
           titleField={titleField}
           propertyStrip={(
             <NotePropertyStrip
-              note={note} categories={pickerCategories} noteTitles={noteTitles} requestNoteTitles={requestNoteTitles}
+              note={note} categories={pickerCategories}
               onChange={handleMetaChange} placementEditorSession={placementEditorSession} liveTitle={title}
               placementSequence={noteNavigation.placementSequence} bodyMarkdown={isPinLockedAndHidden ? null : bodyForRead}
             />

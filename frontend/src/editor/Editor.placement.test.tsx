@@ -88,7 +88,11 @@ beforeEach(() => {
   installLocalStorageStub();
   vi.clearAllMocks();
   storedNote = unlockedNote({ id: NOTE_ID, title: 'Placed', body: 'baseline body', categories: [] });
-  mocks.getNote.mockImplementation(async () => storedNote);
+  // The strip reads the prior note by id for "after <title>"; any other id is the open note.
+  mocks.getNote.mockImplementation(async (id: string) => {
+    const target = TARGETS.find((candidate) => candidate.id === id);
+    return target ? unlockedNote({ id: target.id, title: target.title }) : storedNote;
+  });
   // Like core's update_note: the book position is kept from disk, never taken from the DTO.
   mocks.updateNote.mockImplementation(async (note) => {
     storedNote = { ...note, prior: storedNote.prior, sorted: storedNote.sorted };
@@ -203,6 +207,8 @@ describe('Editor Place in book', () => {
     expect(textarea.value).toBe('typed while placing');
     await waitFor(() => expect(positionSummary()).toBe('In book · after Kitchen'));
     expect(screen.getByRole('button', { name: 'Place in book: In book · after Kitchen' })).toBeTruthy();
+    // Opening a placed note reads only its prior note, never the whole-book title list.
+    expect(mocks.listNoteTitles).not.toHaveBeenCalled();
   });
 
   it('removes the note from the book from the property strip', async () => {
