@@ -16,8 +16,7 @@ use std::ops::Range;
 
 use crate::embeddings::passage_vectors::PassageVectors;
 use crate::embeddings::Embedding;
-use crate::markdown::dialect::comment_byte_ranges;
-use crate::markdown::{heading_spans, HeadingSpan};
+use crate::markdown::{heading_spans, visible_heading_spans, HeadingSpan, SectionAnchor};
 use crate::search::passage_quotes::{literal_quote, meaning_quote};
 use crate::search::rendered_text_blocks::{
     rendered_text_blocks, RenderedTextBlock, VisibleMarkdown,
@@ -136,8 +135,10 @@ fn literal_passage(
     let center_char = block.text[..occurrence_ranges[chosen_index].start]
         .chars()
         .count();
+    let heading = nearest_heading(headings, block.byte_start);
     Some(SearchHitPassage {
-        heading: nearest_heading(headings, block.byte_start),
+        heading: heading.map(|anchor| anchor.text.clone()),
+        heading_slug: heading.map(|anchor| anchor.slug.clone()),
         excerpt: excerpt_around_char(&block.text, center_char, content_terms),
         quote,
         match_kind: PassageMatchKind::Literal,
@@ -173,33 +174,23 @@ fn meaning_passage(
         .map(|block| block.text.as_str())
         .collect::<Vec<_>>()
         .join(" ");
+    let visible_headings = visible_heading_spans(body);
+    let heading = nearest_heading(&visible_headings, byte_start);
     Some(SearchHitPassage {
-        heading: nearest_heading(&visible_heading_spans(body), byte_start),
+        heading: heading.map(|anchor| anchor.text.clone()),
+        heading_slug: heading.map(|anchor| anchor.slug.clone()),
         excerpt: excerpt_around_char(&joined_text, 0, &[]),
         quote,
         match_kind: PassageMatchKind::Meaning,
     })
 }
 
-/// Headings of the raw `body` (offsets index the raw body, as stored passage ranges do), minus
-/// any inside a `%%comment%%`, which the reader never sees.
-fn visible_heading_spans(body: &str) -> Vec<HeadingSpan> {
-    let comments = comment_byte_ranges(body);
-    let mut headings = heading_spans(body);
-    headings.retain(|heading| {
-        !comments
-            .iter()
-            .any(|comment| comment.start < heading.byte_end && heading.byte_start < comment.end)
-    });
-    headings
-}
-
-/// The text of the last heading starting at or before `byte_offset`.
-fn nearest_heading(headings: &[HeadingSpan], byte_offset: usize) -> Option<String> {
+/// The last heading starting at or before `byte_offset`.
+fn nearest_heading(headings: &[HeadingSpan], byte_offset: usize) -> Option<&SectionAnchor> {
     let preceding = headings.partition_point(|heading| heading.byte_start <= byte_offset);
     preceding
         .checked_sub(1)
-        .map(|index| headings[index].anchor.text.clone())
+        .map(|index| &headings[index].anchor)
 }
 
 /// Every occurrence of every (already folded) term in `text`, case-insensitively, in text order.

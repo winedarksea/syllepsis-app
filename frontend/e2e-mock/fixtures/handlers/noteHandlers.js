@@ -70,12 +70,13 @@ export function noteHandlers(state) {
     },
     list_note_titles: () => state.liveNotes().map((note) => ({
       id: note.id, title: note.title, summary: note.summary, body_first_line: note.body.split('\n')[0],
-      prior: note.prior, classification_kind: note.metadata.classification.kind,
+      prior: note.prior, classification_kind: note.metadata.classification.kind, pin_locked: false,
     })),
     render_note_markdown: ({ request }) => {
       const markdown = request.markdown ?? state.noteById(request.noteId).body;
       return marked.parse(markdown.replace(CLOZE_PATTERN, '<span class="syl-cloze">$1</span>'));
     },
+    resolve_note_link: ({ id }) => state.resolveNoteLink(id),
     list_commentary: [],
     note_sync_activity: null,
 

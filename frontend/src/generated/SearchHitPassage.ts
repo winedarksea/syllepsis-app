@@ -11,6 +11,11 @@ export type SearchHitPassage = {
  */
 heading: string | null, 
 /**
+ * That heading's `#<heading-slug>` (the note-link rule, counted over the headings the reader
+ * sees), for a link that lands on the passage's section; `None` with `heading`.
+ */
+heading_slug: string | null, 
+/**
  * Display excerpt of the paragraph, windowed around the match, with "…" where cut.
  */
 excerpt: string, 

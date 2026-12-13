@@ -11,4 +11,9 @@ export type NoteTitleEntry = { id: string, title: string, summary: string,
 /**
  * The body's first non-blank line, for the UI's untitled-note fallback label.
  */
-body_first_line: string, prior?: PriorEdge | null, classification_kind: ClassificationKind, };
+body_first_line: string, prior?: PriorEdge | null, classification_kind: ClassificationKind, 
+/**
+ * True for a PIN-locked note. Its title is plaintext, but a link written into another note
+ * (indexed, exported, published) must not carry it, so `@note` labels it neutrally.
+ */
+pin_locked?: boolean, };

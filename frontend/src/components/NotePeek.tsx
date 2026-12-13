@@ -2,7 +2,7 @@
 // phones. "Open" and "Edit" go to the note through the editor, which adds the current note to the
 // reading trail, so Back returns to it. Nothing here writes: the peek only reads the note.
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { api } from '../lib/api';
 import { describeError, type DescribedError } from '../lib/describeError';
 import { useStore } from '../lib/store';
@@ -18,6 +18,9 @@ export interface NotePeekProps {
   /** Shown while the note loads (the card's title), so the heading does not jump. */
   fallbackTitle: string;
   onClose: () => void;
+  /** Buttons for the host's own use of the peeked note (e.g. "Insert link"), before Close. Given
+   * the loaded note (null while loading or failed), so an action can depend on it. */
+  extraActions?: (loadedNote: NoteDto | null) => ReactNode;
 }
 
 type PeekLoad =
@@ -47,7 +50,7 @@ function peekBody(note: NoteDto) {
   return <MarkdownRenderer markdown={note.body} className="note-peek-body prose" />;
 }
 
-export function NotePeek({ noteId, fallbackTitle, onClose }: NotePeekProps) {
+export function NotePeek({ noteId, fallbackTitle, onClose, extraActions }: NotePeekProps) {
   const [load, setLoad] = useState<PeekLoad>({ status: 'loading' });
 
   useEffect(() => {
@@ -75,6 +78,7 @@ export function NotePeek({ noteId, fallbackTitle, onClose }: NotePeekProps) {
       className="note-peek"
       backdropClassName="note-peek-backdrop"
       actions={<>
+        {extraActions?.(load.status === 'loaded' ? load.note : null)}
         <button type="button" className="btn btn--ghost" onClick={onClose}>Close</button>
         <button type="button" className="btn" onClick={() => openIn('edit')}>Edit</button>
         <button type="button" className="btn btn--primary" onClick={() => openIn('read')}>Open</button>

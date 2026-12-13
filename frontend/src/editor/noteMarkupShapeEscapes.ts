@@ -13,19 +13,19 @@
 // A table row needs more than its own line to import as a table: the `|---|` separator on the next
 // line, or a table it is tight against, which it would join.
 //
-// In link-shaped text (where Lexical's link import pattern matches the text exported under the same
-// tags) the `(` after `]` is escaped (`[a]\(b)`): escaping the `[` does not help, as Lexical's link
-// matcher ignores backslashes and would import `\[a](b)` as a backslash and a link.
+// In link-shaped text (where the note link import pattern matches the text exported under the same
+// tags) the `(` after `]` is escaped (`[a]\(b)`): the pattern may start at any `[`, so escaping
+// the `[` alone does not stop a match beginning just after it.
 
 import { $isLineBreakNode, $isParagraphNode, $isRootNode, $isTextNode } from 'lexical';
 import type { LexicalNode, TextNode } from 'lexical';
-import { LINK } from '@lexical/markdown';
 import type { ElementTransformer, MultilineElementTransformer, Transformer } from '@lexical/markdown';
 import { $isQuoteNode } from '@lexical/rich-text';
 import { $isPipeTableNode } from './nodes/PipeTableNode';
 import { blockSeparatorPrefix, isEmptyParagraphBlock } from './noteParagraphSpacing';
 import { markdownFormatMaskFor } from './noteRoundTripOracle';
 import { PIPE_TABLE_ROW, PIPE_TABLE_SEPARATOR } from './pipeTableSyntax';
+import { NOTE_LINK_TRANSFORMER } from './noteLinkMarkdownTransformer';
 
 const BACKSLASH_ESCAPABLE_ASCII_PUNCTUATION = /[!-/:-@[-`{-~]/;
 const LEADING_WHITESPACE_OR_DIGIT = /[\s\d]/;
@@ -43,7 +43,7 @@ export interface MarkupShapeEscapes {
 export interface MarkupShapeContext {
   /** Start patterns of the block transformers: a line matching one imports as that block. */
   blockStartPatterns: readonly RegExp[];
-  /** Lexical's link import pattern (global), or null when links are not imported. */
+  /** The note link import pattern (global), or null when links are not imported. */
   linkImportPattern: RegExp | null;
   markdownFormatMask: number;
 }
@@ -57,7 +57,9 @@ function blockStartPatterns(transformers: Transformer[]): RegExp[] {
 }
 
 export function markupShapeContextFor(transformers: Transformer[]): MarkupShapeContext {
-  const linkImportRegExp = transformers.includes(LINK) ? LINK.importRegExp ?? LINK.regExp : null;
+  const linkImportRegExp = transformers.includes(NOTE_LINK_TRANSFORMER)
+    ? NOTE_LINK_TRANSFORMER.importRegExp ?? NOTE_LINK_TRANSFORMER.regExp
+    : null;
   return {
     blockStartPatterns: blockStartPatterns(transformers),
     linkImportPattern: linkImportRegExp === null ? null : new RegExp(linkImportRegExp.source, 'g'),

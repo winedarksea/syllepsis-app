@@ -1,0 +1,22 @@
+/* The row's link menu sits in its top end corner, beside (not inside) the row's open button: a
+   button cannot hold another. The row keeps room for it so long titles do not run underneath. */
+.sv-hit-row {
+  --sv-hit-link-menu-inset: var(--sp-2);
+  position: relative;
+}
+
+.sv-hit-row > .list-row__body {
+  padding-inline-end: calc(var(--btn-height) + 2 * var(--sv-hit-link-menu-inset));
+}
+
+.sv-hit-link-menu {
+  position: absolute;
+  inset-block-start: var(--sv-hit-link-menu-inset);
+  inset-inline-end: var(--sv-hit-link-menu-inset);
+}
+
+@media (pointer: coarse) {
+  .sv-hit-row > .list-row__body {
+    padding-inline-end: calc(var(--touch-target-min) + 2 * var(--sv-hit-link-menu-inset));
+  }
+}

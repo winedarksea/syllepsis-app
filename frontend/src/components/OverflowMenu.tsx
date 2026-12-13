@@ -67,6 +67,8 @@ export interface OverflowMenuProps {
   /** Trigger contents; defaults to a "more" icon. */
   triggerContent?: ReactNode;
   triggerClassName?: string;
+  /** -1 keeps the trigger out of the Tab order, for rows of a roving-focus list. */
+  triggerTabIndex?: number;
   /** For callers that move focus to the trigger themselves. */
   triggerRef?: RefObject<HTMLButtonElement | null>;
   menuAriaLabel?: string;
@@ -89,6 +91,7 @@ export function OverflowMenu({
   triggerTitle,
   triggerContent,
   triggerClassName,
+  triggerTabIndex,
   triggerRef,
   menuAriaLabel,
   menuClassName,
@@ -209,6 +212,7 @@ export function OverflowMenu({
         type="button"
         ref={trigger}
         className={triggerClassName}
+        tabIndex={triggerTabIndex}
         onClick={() => setOpen((current) => !current)}
         aria-haspopup="menu"
         aria-expanded={open}

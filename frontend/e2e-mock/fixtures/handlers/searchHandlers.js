@@ -4,6 +4,8 @@
 // from searchPassages.js (literal only, like core without vectors).
 import { literalPassages } from './searchPassages.js';
 
+import { literalPassages } from './searchHitPassages.js';
+
 // Same window as core's search/snippet.rs.
 const SNIPPET_CHARS = 200;
 const SNIPPET_LEAD_CHARS = 40;
