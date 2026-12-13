@@ -25,14 +25,21 @@ export function excerptWithQueryWordsMarked(excerpt: string, query: string): Rea
 
 export const RELATED_BY_MEANING_LABEL = 'Related by meaning';
 
-/** "2 passages" for literal matches; "Related by meaning" when the note matched only by meaning
- * (a meaning passage, or no passage and no exact or keyword signal). */
-export function hitMatchLabel(hit: SearchHit): string | null {
+function passageCountLabel(count: number): string {
+  return count === 1 ? '1 passage' : `${count} passages`;
+}
+
+/** "2 passages" for literal matches, or "Showing 2 passages" when the row is at the book's
+ * passage cap (`passageCap`, null when unknown) and the backend may have trimmed more; "Related by
+ * meaning" when the note matched only by meaning (a meaning passage, or no passage and no exact or
+ * keyword signal). */
+export function hitMatchLabel(hit: SearchHit, passageCap: number | null): string | null {
   const { passages, ranking_signals: signals } = hit;
   if (passages.length === 0) {
     const matchedOnlyByMeaning = signals.exact === 0 && signals.bm25 === 0 && signals.vector > 0;
     return matchedOnlyByMeaning ? RELATED_BY_MEANING_LABEL : null;
   }
   if (passages.every((passage) => passage.match_kind === 'meaning')) return RELATED_BY_MEANING_LABEL;
-  return passages.length === 1 ? '1 passage' : `${passages.length} passages`;
+  const atPassageCap = passageCap !== null && passages.length >= passageCap;
+  return atPassageCap ? `Showing ${passageCountLabel(passages.length)}` : passageCountLabel(passages.length);
 }

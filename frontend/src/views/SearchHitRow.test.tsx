@@ -8,7 +8,7 @@ afterEach(() => {
   cleanup();
 });
 
-function renderHitRow(hit: SearchHit = searchHit('n1', 'Gravity notes'), tabbable = true) {
+function renderHitRow(hit: SearchHit = searchHit('n1', 'Gravity notes'), tabbable = true, passageCap: number | null = null) {
   const onOpen = vi.fn();
   const onOpenPassage = vi.fn();
   const onKeyDown = vi.fn();
@@ -16,7 +16,7 @@ function renderHitRow(hit: SearchHit = searchHit('n1', 'Gravity notes'), tabbabl
   render(
     <ul>
       <SearchHitRow
-        hit={hit} index={3} highlighted={false} tabbable={tabbable} query="mounting angle"
+        hit={hit} index={3} highlighted={false} tabbable={tabbable} query="mounting angle" passageCap={passageCap}
         onOpen={onOpen} onOpenPassage={onOpenPassage} onKeyDown={onKeyDown} onFocus={onFocus}
       />
     </ul>,
@@ -83,6 +83,16 @@ describe('SearchHitRow', () => {
     expect(onOpenPassage).toHaveBeenCalledWith(3, 1);
     fireEvent.click(screen.getByRole('button', { name: 'Journal' }));
     expect(onOpen).toHaveBeenCalledWith(3);
+  });
+
+  it('says "Showing" when the row is at the passage cap, since more matches may be trimmed', () => {
+    renderHitRow(searchHit('n1', 'Journal', { passages: JOURNAL_PASSAGES }), true, JOURNAL_PASSAGES.length);
+    expect(screen.getByText(`Showing ${JOURNAL_PASSAGES.length} passages`)).toBeTruthy();
+  });
+
+  it('gives the plain count below the passage cap', () => {
+    renderHitRow(searchHit('n1', 'Journal', { passages: JOURNAL_PASSAGES }), true, JOURNAL_PASSAGES.length + 1);
+    expect(screen.getByText(`${JOURNAL_PASSAGES.length} passages`)).toBeTruthy();
   });
 
   it('marks only the query words in a passage excerpt and drops the snippet preview', () => {

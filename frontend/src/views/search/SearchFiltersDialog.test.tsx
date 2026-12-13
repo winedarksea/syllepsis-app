@@ -11,12 +11,13 @@ vi.mock('../../lib/api', () => ({
   api: {
     search: vi.fn(),
     prepareSearch: vi.fn(async () => undefined),
+    getBookConfig: vi.fn(async () => ({ search: { max_passages_per_hit: 2 } })),
     searchAcrossBooks: vi.fn(),
     relatedNotes: vi.fn(async () => []),
   },
 }));
 
-const SEARCH_PLACEHOLDER = 'Search your book — exact, keyword, and meaning…';
+const SEARCH_PLACEHOLDER = 'Search this book';
 
 function filtersButton() {
   return screen.getByRole('button', { name: /^Filters/ });

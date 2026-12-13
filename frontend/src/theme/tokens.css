@@ -70,6 +70,7 @@
   /* Content popovers anchored to a control inside a view. */
   --z-editor-inline-error: 20;
   --z-world-pin-popover: 20;
+  --z-search-updated-results-pill: 20;
   --z-overflow-menu: 25;
   --z-editor-header-popover: 25;
   --z-mobile-sidebar-toggle: 25;

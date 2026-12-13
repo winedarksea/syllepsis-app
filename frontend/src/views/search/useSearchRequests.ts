@@ -1,6 +1,8 @@
 // The Search view's backend requests: a debounced search per query/filter change (with a quick
 // text-only preview while a slow full search runs), cross-book search, and the one silent
 // revalidation a restored session makes when the book changed while it was held.
+// Full results that land after the preview re-rank rows the user may be acting on: the view can
+// hold them behind an "Updated results" pill (shouldHoldUpdatedResults) instead of applying them.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../../lib/api';
@@ -22,6 +24,15 @@ export interface ShownSearchResults {
   resultsRequestKey: string | null;
 }
 
+/** What the status slot says about the search in flight. */
+export type SearchProgress =
+  /** Nothing in flight (or only a silent revalidation). */
+  | 'idle'
+  /** A search is running and nothing for its query is shown yet. */
+  | 'searching'
+  /** Text-only matches are shown while the full (meaning) search finishes. */
+  | 'text-matches-shown';
+
 interface SearchRequestsOptions {
   query: string;
   filters: SearchFilterState;
@@ -29,10 +40,21 @@ interface SearchRequestsOptions {
   restored: ShownSearchResults | null;
   /** The marks the restored results are current as of. */
   restoredFreshAsOf: BookChangeMarks | null;
+  /** Asked when full results land over a shown text-only preview: true holds them back until
+   * applyHeldResults (the user is acting on the rows). */
+  shouldHoldUpdatedResults: () => boolean;
+  /** Called just before results for the shown query replace the rows on screen, so the view can
+   * note its scroll anchor. */
+  onBeforeShownResultsReordered: () => void;
 }
 
 export interface SearchRequests extends ShownSearchResults {
   loading: boolean;
+  progress: SearchProgress;
+  /** Full results are held back (shouldHoldUpdatedResults said so). */
+  hasHeldUpdatedResults: boolean;
+  /** Shows the held full results. */
+  applyHeldResults: () => void;
   error: DescribedError | null;
   /** Book-change marks taken before the request whose results are shown. */
   resultsFreshAsOf: BookChangeMarks;
@@ -46,13 +68,27 @@ export interface SearchRequests extends ShownSearchResults {
 
 const EMPTY_SHOWN_RESULTS: ShownSearchResults = { results: null, crossBookResults: null, resultsRequestKey: null };
 
-export function useSearchRequests({ query, filters, restored, restoredFreshAsOf }: SearchRequestsOptions): SearchRequests {
+interface HeldUpdatedResults {
+  results: SearchResults;
+  marksAtStart: BookChangeMarks;
+}
+
+export function useSearchRequests({
+  query, filters, restored, restoredFreshAsOf, shouldHoldUpdatedResults, onBeforeShownResultsReordered,
+}: SearchRequestsOptions): SearchRequests {
   const [shown, setShown] = useState<ShownSearchResults>(restored ?? EMPTY_SHOWN_RESULTS);
   const [resultsFreshAsOf, setResultsFreshAsOf] = useState<BookChangeMarks>(
     () => restoredFreshAsOf ?? currentBookChangeMarks(),
   );
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<DescribedError | null>(null);
+  const [textMatchesShown, setTextMatchesShown] = useState(false);
+  const [heldUpdatedResults, setHeldUpdatedResults] = useState<HeldUpdatedResults | null>(null);
+  // Read when a response lands, so they are the view's current callbacks, not the request's.
+  const shouldHoldUpdatedResultsRef = useRef(shouldHoldUpdatedResults);
+  shouldHoldUpdatedResultsRef.current = shouldHoldUpdatedResults;
+  const onBeforeShownResultsReorderedRef = useRef(onBeforeShownResultsReordered);
+  onBeforeShownResultsReorderedRef.current = onBeforeShownResultsReordered;
   // Responses can arrive out of order; only the most recently issued request may update state.
   const latestRequestIdRef = useRef(0);
   const latestQueryAndFiltersRef = useRef({ query, filters });
@@ -80,6 +116,9 @@ export function useSearchRequests({ query, filters, restored, restoredFreshAsOf 
 
   const startRequest = useCallback(() => {
     cancelLexicalPreview();
+    // A newer request answers a newer question: held results and the preview flag are stale.
+    setHeldUpdatedResults(null);
+    setTextMatchesShown(false);
     const requestId = ++latestRequestIdRef.current;
     return { isLatestRequest: () => requestId === latestRequestIdRef.current, marksAtStart: currentBookChangeMarks() };
   }, [cancelLexicalPreview]);
@@ -109,18 +148,34 @@ export function useSearchRequests({ query, filters, restored, restoredFreshAsOf 
     }
     const backendFilter = buildBackendSearchFilter(searchFilters);
     let fullResultsArrived = false;
+    let textPreviewShown = false;
     // A slow full search usually means the embedder is loading: show text matches meanwhile.
     const lexicalTimer = setTimeout(() => {
       lexicalPreviewTimerRef.current = null;
       api.search(searchQuery, backendFilter, { lexicalOnly: true })
-        .then((results) => { if (isLatestRequest() && !fullResultsArrived) showResults(results, null); })
+        .then((results) => {
+          if (!isLatestRequest() || fullResultsArrived) return;
+          textPreviewShown = true;
+          setTextMatchesShown(true);
+          showResults(results, null);
+        })
         .catch(() => undefined); // The full search reports its own error.
     }, LEXICAL_PREVIEW_DELAY_MS);
     lexicalPreviewTimerRef.current = lexicalTimer;
     api.search(searchQuery, backendFilter)
       .then((results) => {
         fullResultsArrived = true;
-        if (isLatestRequest()) { showResults(results, null); setError(null); }
+        if (!isLatestRequest()) return;
+        setError(null);
+        setTextMatchesShown(false);
+        if (!textPreviewShown) {
+          showResults(results, null);
+        } else if (shouldHoldUpdatedResultsRef.current()) {
+          setHeldUpdatedResults({ results, marksAtStart });
+        } else {
+          onBeforeShownResultsReorderedRef.current();
+          showResults(results, null);
+        }
       })
       .catch((e) => { if (isLatestRequest()) setError(describeError(e)); })
       .finally(() => {
@@ -168,5 +223,19 @@ export function useSearchRequests({ query, filters, restored, restoredFreshAsOf 
     }
   }, [startRequest]);
 
-  return { ...shown, loading, error, resultsFreshAsOf, revalidateSilently, prepareSearch };
+  const applyHeldResults = useCallback(() => {
+    if (!heldUpdatedResults) return;
+    onBeforeShownResultsReorderedRef.current();
+    setShown((current) => ({ ...current, results: heldUpdatedResults.results, crossBookResults: null }));
+    setResultsFreshAsOf(heldUpdatedResults.marksAtStart);
+    setHeldUpdatedResults(null);
+  }, [heldUpdatedResults]);
+
+  let progress: SearchProgress = 'idle';
+  if (loading) progress = textMatchesShown ? 'text-matches-shown' : 'searching';
+
+  return {
+    ...shown, loading, progress, hasHeldUpdatedResults: heldUpdatedResults !== null, applyHeldResults,
+    error, resultsFreshAsOf, revalidateSilently, prepareSearch,
+  };
 }

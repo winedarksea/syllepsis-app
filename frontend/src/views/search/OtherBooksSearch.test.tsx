@@ -19,6 +19,7 @@ vi.mock('../../lib/api', () => ({
   api: {
     search: vi.fn(async () => ({ hits: [], facets: [] })),
     prepareSearch: vi.fn(async () => undefined),
+    getBookConfig: vi.fn(async () => ({ search: { max_passages_per_hit: 2 } })),
     searchAcrossBooks: vi.fn(),
     relatedNotes: vi.fn(async () => []),
     openBook: vi.fn(),

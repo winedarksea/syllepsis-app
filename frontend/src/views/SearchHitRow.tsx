@@ -9,6 +9,7 @@ import { formatListDate } from '../lib/formatDate';
 import { humanize, markdownToPlainPreview } from '../lib/utils';
 import { NOTEBOX_CLASSIFICATIONS } from './noteboxOptions';
 import { SEARCH_RESULT_INDEX_ATTRIBUTE } from './search/useSearchResultKeyboard';
+import { SEARCH_RESULT_NOTE_ID_ATTRIBUTE } from './search/useSearchResultsStability';
 import { searchHitTitle } from './search/searchHitTitle';
 import { SearchHitPassages } from './search/SearchHitPassages';
 import { hitMatchLabel } from './search/searchHitPassageText';
@@ -36,6 +37,8 @@ interface SearchHitRowProps {
   tabbable: boolean;
   /** The query the results answer: its words are marked in passage excerpts. */
   query: string;
+  /** The book's passages-per-hit cap (null until read): at the cap the count says "Showing". */
+  passageCap: number | null;
   onOpen: (index: number) => void;
   onOpenPassage: (index: number, passageIndex: number) => void;
   onKeyDown: (event: KeyboardEvent<HTMLElement>, index: number) => void;
@@ -43,7 +46,7 @@ interface SearchHitRowProps {
 }
 
 export function SearchHitRow({
-  hit, index, highlighted, tabbable, query, onOpen, onOpenPassage, onKeyDown, onFocus,
+  hit, index, highlighted, tabbable, query, passageCap, onOpen, onOpenPassage, onKeyDown, onFocus,
 }: SearchHitRowProps) {
   const rowId = useId();
   const title = searchHitTitle(hit);
@@ -55,10 +58,13 @@ export function SearchHitRow({
     .find((text) => text && text !== title);
   const updatedDate = formatListDate(hit.updated);
   const stateLabels = hitStateLabels(hit);
-  const matchLabel = hitMatchLabel(hit);
+  const matchLabel = hitMatchLabel(hit, passageCap);
 
   return (
-    <li className={`list-row sv-hit-row${highlighted ? ' sv-hit-row--highlighted' : ''}`}>
+    <li
+      className={`list-row sv-hit-row${highlighted ? ' sv-hit-row--highlighted' : ''}`}
+      {...{ [SEARCH_RESULT_NOTE_ID_ATTRIBUTE]: hit.note_id }}
+    >
       <button
         type="button"
         className="list-row__body sv-hit"
