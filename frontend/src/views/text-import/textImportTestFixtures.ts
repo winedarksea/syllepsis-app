@@ -44,6 +44,8 @@ export function commitReport(overrides: Partial<TextImportReport>): TextImportRe
     created_categories: [],
     first_note_id: null,
     failure: null,
+    import_batch_id: '01jf3k6w0000000000000000ab',
+    source_id: null,
     ...overrides,
   };
 }

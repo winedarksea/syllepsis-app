@@ -296,6 +296,10 @@ pub struct Metadata {
     #[serde(skip_serializing_if = "is_default")]
     #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     pub kanban: Kanban,
+    /// Import batch and external-source provenance; omitted for hand-written notes.
+    #[serde(skip_serializing_if = "NoteOrigin::is_empty")]
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
+    pub origin: NoteOrigin,
     /// Inline asset paths (`assets/...`) the plaintext body referenced when it was last encrypted.
     /// A PIN-locked body is ciphertext, so the orphan-asset sweep reads this instead. `None` on a
     /// locked note means "unknown" and makes the sweep skip the whole book rather than guess.
@@ -346,6 +350,10 @@ mod backend_owned;
 #[path = "metadata_dates.rs"]
 mod dates;
 pub use dates::{DateMetadata, FlexDate};
+
+#[path = "metadata_origin.rs"]
+mod origin;
+pub use origin::{ImportBatchOrigin, NoteOrigin, SourceOrigin, SOURCE_KIND_PDF, SOURCE_KIND_TEXT};
 
 #[cfg(test)]
 mod tests {

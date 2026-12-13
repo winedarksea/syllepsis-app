@@ -429,6 +429,8 @@ fn preview_item(
         categories: Vec::new(),
         parent_index,
         depth,
+        page_start: None,
+        page_end: None,
     }
 }
 

@@ -24,6 +24,7 @@ use std::time::Duration;
 use extism::{convert::Json, CurrentPlugin, Function, Manifest, Plugin, UserData, Val, Wasm, PTR};
 use serde::{Deserialize, Serialize};
 
+use crate::app::text_import::SourcePageSpan;
 use crate::config::PluginSandboxConfig;
 use crate::error::{CoreError, CoreResult};
 use crate::storage::Book;
@@ -32,10 +33,14 @@ use super::manifest::{PluginKind, PluginManifest, NOTE_WRITE_CAPABILITY};
 use super::note_write::{self, CreateNoteInput};
 use super::registry::PluginRegistry;
 
-/// Plugin output for an import call: the extracted plain text the importer will chunk.
+/// Plugin output for an import call: the extracted plain text the importer will chunk, plus
+/// where each page sits in it when the format has pages.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ImportOutput {
     pub text: String,
+    /// Byte spans of `text` per page. Defaulted so plugins built before page support still load.
+    #[serde(default)]
+    pub pages: Vec<SourcePageSpan>,
 }
 
 /// Plugin input for a render call.
@@ -227,7 +232,7 @@ impl PluginHost {
     /// Run an import-source plugin over raw file bytes, returning the extracted text. Read-only:
     /// note writes are refused even for a plugin holding [`NOTE_WRITE_CAPABILITY`], because this
     /// serves the preview, which runs before the user confirms (and again on every re-pick).
-    pub fn run_import(&self, plugin_id: &str, bytes: &[u8]) -> CoreResult<String> {
+    pub fn run_import(&self, plugin_id: &str, bytes: &[u8]) -> CoreResult<ImportOutput> {
         self.call_import(plugin_id, bytes, false)
     }
 
@@ -239,7 +244,11 @@ impl PluginHost {
     /// change log the app's `SearchCorpusCache` never reads. A caller must invalidate the app's
     /// derived caches with `CacheScope::All` afterwards (the shell's file watcher also reports
     /// the files, but only while it runs).
-    pub fn run_import_with_note_writes(&self, plugin_id: &str, bytes: &[u8]) -> CoreResult<String> {
+    pub fn run_import_with_note_writes(
+        &self,
+        plugin_id: &str,
+        bytes: &[u8],
+    ) -> CoreResult<ImportOutput> {
         self.call_import(plugin_id, bytes, true)
     }
 
@@ -248,7 +257,7 @@ impl PluginHost {
         plugin_id: &str,
         bytes: &[u8],
         permit_note_writes: bool,
-    ) -> CoreResult<String> {
+    ) -> CoreResult<ImportOutput> {
         let loaded = self.loaded_plugin(plugin_id)?;
         let mut plugin = lock_plugin(loaded);
         let _permission = if permit_note_writes {
@@ -261,7 +270,7 @@ impl PluginHost {
         let Json(out): Json<ImportOutput> = plugin
             .call("import", bytes)
             .map_err(|e| CoreError::Plugin(format!("plugin '{plugin_id}' import failed: {e:#}")))?;
-        Ok(out.text)
+        Ok(out)
     }
 
     /// Run a code-block-renderer plugin over a fenced block, returning (unsanitized) HTML. Writes

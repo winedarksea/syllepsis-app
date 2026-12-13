@@ -39,6 +39,28 @@ export function chunkTakesAiProposals(
 }
 
 /**
+ * Page range covered by a chunk's deterministic items (earliest start, latest end). AI proposals
+ * rewrite the chunk's text so their own pages cannot be located; the chunk's range is the closest
+ * honest citation. Null when no item in the chunk carries pages (a non-paged source).
+ */
+export function chunkPageRange(
+  chunk: TextImportLlmChunk,
+  items: TextImportPreviewItem[],
+): { page_start: number | null; page_end: number | null } {
+  const starts: number[] = [];
+  const ends: number[] = [];
+  for (const itemIndex of chunk.item_indices) {
+    const item = items[itemIndex];
+    if (item?.page_start != null) starts.push(item.page_start);
+    if (item?.page_end != null) ends.push(item.page_end);
+  }
+  return {
+    page_start: starts.length > 0 ? Math.min(...starts) : null,
+    page_end: ends.length > 0 ? Math.max(...ends) : null,
+  };
+}
+
+/**
  * Builds the commit payload: per chunk, either the accepted deterministic items or the checked AI
  * proposals (only when the AI side is selected and its job completed with proposals). Entry N is
  * the payload item at `request.items[N]`.
@@ -61,6 +83,7 @@ export function assembleImportCommitItems({
       const checks = proposalChecks[chunk.index] ?? job.proposed.map(() => true);
       const firstDeterministic = items[chunk.item_indices[0]];
       const startsCategory = firstDeterministic?.intended_prior?.target === 'category';
+      const chunkPages = chunkPageRange(chunk, items);
       job.proposed.forEach((proposal, proposalIndex) => {
         if (!checks[proposalIndex]) return;
         const heading = chunk.heading ?? null;
@@ -78,6 +101,7 @@ export function assembleImportCommitItems({
           categories: proposal.categories.filter((category) => category !== heading),
           parent_index: null,
           depth: 0,
+          ...chunkPages,
         };
         out.push({
           item: proposalItem,

@@ -5,6 +5,7 @@ import type { DateMetadata } from "./DateMetadata";
 import type { ForkInfo } from "./ForkInfo";
 import type { Kanban } from "./Kanban";
 import type { Lifecycle } from "./Lifecycle";
+import type { NoteOrigin } from "./NoteOrigin";
 import type { NoteStatus } from "./NoteStatus";
 import type { PackMembership } from "./PackMembership";
 
@@ -13,6 +14,10 @@ import type { PackMembership } from "./PackMembership";
  * on serialize so a plain note's frontmatter stays minimal.
  */
 export type Metadata = { status?: NoteStatus, classification: Classification, dates: DateMetadata, authorship?: Authorship, fork?: ForkInfo, lifecycle?: Lifecycle, packs?: PackMembership, kanban?: Kanban, 
+/**
+ * Import batch and external-source provenance; omitted for hand-written notes.
+ */
+origin?: NoteOrigin, 
 /**
  * Inline asset paths (`assets/...`) the plaintext body referenced when it was last encrypted.
  * A PIN-locked body is ciphertext, so the orphan-asset sweep reads this instead. `None` on a

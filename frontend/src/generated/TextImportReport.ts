@@ -22,4 +22,13 @@ imported_item_positions: Array<number>, created_categories: Array<string>, first
 /**
  * Set when an I/O error interrupted the write phase after validation passed.
  */
-failure: TextImportCommitFailure | null, };
+failure: TextImportCommitFailure | null, 
+/**
+ * The batch every saved note was filed under; pass it back to retry the unsaved remainder
+ * as part of the same import.
+ */
+import_batch_id: string, 
+/**
+ * The source every saved note points at, when imported as a source.
+ */
+source_id: string | null, };

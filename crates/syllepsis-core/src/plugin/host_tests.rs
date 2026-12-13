@@ -145,7 +145,8 @@ fn confirmed_import_with_note_write_capability_can_create_note_and_permission_is
         fixture
             .host
             .run_import_with_note_writes("declared-writer", b"")
-            .unwrap(),
+            .unwrap()
+            .text,
         "ok"
     );
     assert_eq!(note_count(&fixture.book_root), 1);
@@ -301,5 +302,56 @@ fn memory_growth_beyond_configured_cap_fails_but_succeeds_within_it() {
         &memory_growing_plugin_wat(),
         &PluginSandboxConfig::default(),
     );
-    assert_eq!(roomy.host.run_import("grower", b"").unwrap(), "grew");
+    let output = roomy.host.run_import("grower", b"").unwrap();
+    assert_eq!(output.text, "grew");
+    // A plugin built before page support outputs no `pages`; it still loads, with none.
+    assert!(output.pages.is_empty());
+}
+
+/// `import` outputs `output_json` verbatim (no backslashes: WAT data strings would unescape them).
+fn constant_import_plugin_wat(output_json: &str) -> String {
+    let output_len = output_json.len();
+    let escaped_output = output_json.replace('"', "\\\"");
+    format!(
+        r#"(module
+  {WAT_ENV_IMPORTS}
+  (memory 1)
+  (data (i32.const 0) "{escaped_output}")
+  {WAT_COPY_HELPER}
+  (func (export "import") (result i32)
+    (call $output_set (call $copy_to_extism (i32.const 0) (i32.const {output_len}))
+      (i64.const {output_len}))
+    (i32.const 0))
+)"#
+    )
+}
+
+#[test]
+fn import_output_page_spans_reach_the_host() {
+    let fixture = host_with_open_book(
+        "paged",
+        "import_source",
+        &[],
+        &constant_import_plugin_wat(
+            r#"{"text":"one two","pages":[{"page_number":1,"start":0,"end":3},{"page_number":2,"start":4,"end":7}]}"#,
+        ),
+        &PluginSandboxConfig::default(),
+    );
+    let output = fixture.host.run_import("paged", b"").unwrap();
+    assert_eq!(output.text, "one two");
+    assert_eq!(
+        output.pages,
+        vec![
+            SourcePageSpan {
+                page_number: 1,
+                start: 0,
+                end: 3
+            },
+            SourcePageSpan {
+                page_number: 2,
+                start: 4,
+                end: 7
+            },
+        ]
+    );
 }
