@@ -204,8 +204,11 @@ export function useNoteboxList() {
     refresh();
   }, [heldAtMount, refresh]);
 
-  // Review progress is read again after every change to the list, so the counts follow each write.
-  const importBatchSummaries = useImportBatchSummaries(notes, !loading);
+  // In This import the progress is read again after every change to the list, so the counts follow
+  // each write. Other scopes only need to know whether any import exists (the scope chip), so they
+  // skip the whole-book read per placement; switching to This import reads it fresh.
+  const importBatchRevision = scope === 'this_import' ? notes : scope;
+  const importBatchSummaries = useImportBatchSummaries(importBatchRevision, !loading);
   const shownImportBatch = importBatchShown(importBatchSummaries.batches, chosenImportBatchId);
   const shownImportBatchId = shownImportBatch?.id ?? null;
   const possibleRepeatNoteIds = useMemo<ReadonlySet<string>>(
@@ -230,7 +233,12 @@ export function useNoteboxList() {
   }, [scopedNotes, classification, sortOrder, keptVisibleNoteIds, scope, possibleRepeatNoteIds, categoryLabel]);
   // This import waits for the batch list before it can say there are no imports.
   const importScopeWaiting = scope === 'this_import' && !importBatchSummaries.loaded;
-  const emptyReason = orderedNotes.length === 0 && !importScopeWaiting
+  // A failed batch read with no batch to show is an error, not "No imports to review": saying the
+  // imports are gone would send the writer to import their notes again.
+  const importScopeError = scope === 'this_import' && shownImportBatch === null
+    ? importBatchSummaries.error
+    : null;
+  const emptyReason = orderedNotes.length === 0 && !importScopeWaiting && importScopeError === null
     ? emptyReasonFor(notes, scopedNotes, scope, shownImportBatchId)
     : null;
 
@@ -275,7 +283,7 @@ export function useNoteboxList() {
 
   return {
     loading: loading || importScopeWaiting,
-    error,
+    error: error ?? importScopeError,
     scope,
     setScope,
     filters,

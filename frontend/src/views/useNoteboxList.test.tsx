@@ -109,4 +109,36 @@ describe('useNoteboxList', () => {
     expect(result.current.loading).toBe(false);
     expect(result.current.orderedNotes.map((note) => note.id).sort()).toEqual(['archived', 'fresh']);
   });
+
+  it('reports a failed import batch read in This import instead of saying there are no imports', async () => {
+    vi.mocked(api.listNotePreviews).mockImplementation(async (visibility) => (
+      visibility === 'active' ? notesUpdatedOneDayApart(1) : []
+    ));
+    vi.mocked(api.importBatches).mockRejectedValueOnce(new Error('worker went away'));
+    const { result } = renderHook(() => useNoteboxList());
+    act(() => result.current.setScope('this_import'));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    expect(result.current.error).not.toBeNull();
+    expect(result.current.emptyReason).toBeNull();
+  });
+
+  it('reads import progress again after a write only in This import', async () => {
+    const [note] = notesUpdatedOneDayApart(1);
+    vi.mocked(api.listNotePreviews).mockImplementation(async (visibility) => (visibility === 'active' ? [note] : []));
+    vi.mocked(api.importBatches).mockClear();
+    const { result } = renderHook(() => useNoteboxList());
+    act(() => result.current.setScope('recent'));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    await waitFor(() => expect(api.importBatches).toHaveBeenCalled());
+    const readsBeforeWrite = vi.mocked(api.importBatches).mock.calls.length;
+
+    act(() => result.current.replaceNote({ ...note, title: 'Renamed' }));
+    expect(api.importBatches).toHaveBeenCalledTimes(readsBeforeWrite);
+
+    act(() => result.current.setScope('this_import'));
+    await waitFor(() => expect(api.importBatches).toHaveBeenCalledTimes(readsBeforeWrite + 1));
+    act(() => result.current.replaceNote({ ...note, title: 'Renamed again' }));
+    await waitFor(() => expect(api.importBatches).toHaveBeenCalledTimes(readsBeforeWrite + 2));
+  });
 });

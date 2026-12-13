@@ -14,8 +14,8 @@ const NOT_LOADED: ImportBatchSummariesState = { batches: [], loaded: false, erro
 
 /**
  * The book's import batches with review progress, read again whenever `revision` changes (the
- * Notebox passes its note list, so a placement, trash or category change refreshes the counts).
- * Progress is informational: a failed read shows no progress rather than blocking the list.
+ * Notebox passes its note list in This import, so a placement, trash or category change refreshes
+ * the counts). A failed read keeps the last batches; the Notebox reports it when it has none to show.
  */
 export function useImportBatchSummaries(revision: unknown, enabled = true): ImportBatchSummariesState {
   const [summaries, setSummaries] = useState<ImportBatchSummariesState>(NOT_LOADED);
