@@ -29,7 +29,11 @@ import { useImportLlmSplit } from './useImportLlmSplit';
 import { useImportDuplicateCheck } from './useImportDuplicateCheck';
 import { useImportCommit } from './useImportCommit';
 import { useImportDraftPersistence, type LatestImportViewState } from './useImportDraftPersistence';
-import { emptyImportDraft, type ImportDraft } from './importDraftStash';
+import { emptyImportDraft, NEW_IMPORT_DRAFT_FIELDS, type ImportDraft } from './importDraftStash';
+import { importBatchOriginFor } from './importBatchOrigin';
+import { importPreviewSections, previewCardAt, type ImportPreviewSection } from './importSectionIndex';
+import { ImportReviewResumeCard } from '../import-review/ImportReviewResumeCard';
+import { openImportReview } from '../import-review/openImportReview';
 import { importPrimaryAction, previewBasisFor, previewInputsChanged } from './importPreviewBasis';
 import {
   toBackendImportItem,
@@ -46,13 +50,13 @@ const LARGE_PREVIEW_THRESHOLD = 800;
 const RENDER_CAP = 200;
 
 export function TextImportView() {
-  const { categories, openEditor } = useStore();
+  const { categories } = useStore();
   const bookPath = useStore((s) => s.book?.path ?? null);
   const [draft, setDraft] = useState<ImportDraft>(emptyImportDraft);
   const {
     sourceText, options, source, placementMode, placementCategory, placementNoteId,
     preview, items, previewGeneration, previewHasEdits, commitLockReason, recovery, previewBasis,
-    fileLevelFrontmatterAlreadySaved,
+    fileLevelFrontmatterAlreadySaved, importBatchId, sourceFileName, savedNoteIds,
   } = draft;
   const updateDraft = useCallback(
     (update: Partial<ImportDraft> | ((current: ImportDraft) => ImportDraft)) => setDraft((current) => (
@@ -94,7 +98,9 @@ export function TextImportView() {
 
   /** `basisSourceText` / `basisOptions` are the inputs the preview was requested with, which
    * the user may have changed while the request ran. */
-  const applyPreview = useCallback((nextPreview: TextImportPreview, basisSourceText: string, basisOptions: TextImportOptions) => {
+  const applyPreview = useCallback((
+    nextPreview: TextImportPreview, basisSourceText: string, basisOptions: TextImportOptions, pickedFileName?: string,
+  ) => {
     updateDraft((current) => {
       const nextGeneration = current.previewGeneration + 1;
       return {
@@ -107,6 +113,9 @@ export function TextImportView() {
         recovery: null,
         previewBasis: previewBasisFor(current.source, basisSourceText, basisOptions),
         fileLevelFrontmatterAlreadySaved: false,
+        // A new preview is a new import.
+        ...NEW_IMPORT_DRAFT_FIELDS,
+        sourceFileName: pickedFileName ?? current.sourceFileName,
       };
     });
     setShowAll(false);
@@ -125,7 +134,7 @@ export function TextImportView() {
 
   const { chooseFile, choosePluginFile, runPreview } = useImportPreviewRunner({
     activePlugin, sourceText, options, confirmDiscardPreviewEdits, applyPreview,
-    onSourceTextLoaded: (text) => updateDraft({ sourceText: text }),
+    onSourceTextLoaded: (text, pickedFileName) => updateDraft({ sourceText: text, sourceFileName: pickedFileName }),
     setBusy, setNotice, setError,
   });
 
@@ -176,6 +185,8 @@ export function TextImportView() {
       recovery: null,
       previewBasis: null,
       fileLevelFrontmatterAlreadySaved: false,
+      ...NEW_IMPORT_DRAFT_FIELDS,
+      sourceFileName: null,
     });
     resetLlmState();
   }, [confirmDiscardPreviewEdits, resetLlmState, updateDraft]);
@@ -225,10 +236,14 @@ export function TextImportView() {
     || (placementMode === 'category' && !placementCategory.trim())
     || (placementMode === 'after_note' && !placementNoteId);
 
+  const importOrigin = useMemo(
+    () => importBatchOriginFor({ importBatchId, sourceFileName }), [importBatchId, sourceFileName],
+  );
   const { commitImport, resumePendingCommit, pendingCommitOutcomeRef } = useImportCommit({
     preview,
     snapshot: commitSnapshot,
     placement,
+    origin: importOrigin,
     fileLevelFrontmatterAlreadySaved,
     commitDisabled,
     updateDraft,
@@ -258,7 +273,7 @@ export function TextImportView() {
   const retryCount = commitEntries.length;
   const recoveryOffersAction = recovery !== null && (
     recovery.kind === 'imported'
-      ? recovery.firstNoteId !== null
+      ? recovery.importBatchId !== null
       : (recovery.kind === 'stopped' || recovery.kind === 'not_saved') && retryCount > 0 && !commitDisabled
   );
   const primaryAction = importPrimaryAction({
@@ -279,6 +294,23 @@ export function TextImportView() {
 
   const largePreview = items.length > LARGE_PREVIEW_THRESHOLD;
   const visibleItems = largePreview && !showAll ? items.slice(0, RENDER_CAP) : items;
+  const savedNoteIdSet = useMemo(() => new Set(savedNoteIds), [savedNoteIds]);
+  const sections = useMemo(() => importPreviewSections(items), [items]);
+  const previewListRef = useRef<HTMLDivElement>(null);
+  const [pendingSectionJump, setPendingSectionJump] = useState<number | null>(null);
+  const jumpToSection = useCallback((section: ImportPreviewSection) => {
+    // A section past the large-preview cap is not rendered yet: show all, then jump once it is.
+    if (section.firstPosition >= visibleItems.length) setShowAll(true);
+    setPendingSectionJump(section.firstPosition);
+  }, [visibleItems.length]);
+  useEffect(() => {
+    if (pendingSectionJump === null || !previewListRef.current) return;
+    const card = previewCardAt(previewListRef.current, pendingSectionJump);
+    if (!card) return;
+    card.scrollIntoView?.({ block: 'start' });
+    card.focus({ preventScroll: true });
+    setPendingSectionJump(null);
+  }, [pendingSectionJump, visibleItems]);
 
   return (
     <div className="ti-root">
@@ -298,9 +330,11 @@ export function TextImportView() {
           retryDisabled={commitDisabled}
           ownsPrimaryAction={primaryAction === 'recovery'}
           onRetry={commitImport}
-          onReviewImportedNotes={(firstNoteId) => openEditor(firstNoteId)}
+          onReviewImportedNotes={openImportReview}
         />
       )}
+      {/* After an Import the recovery panel offers its own review; this is for earlier imports. */}
+      {!recovery && <ImportReviewResumeCard />}
 
       <div className="ti-body">
         <section className="ti-panel ti-controls-pane">
@@ -310,7 +344,7 @@ export function TextImportView() {
             activePlugin={activePlugin}
             onSourceChange={changeSource}
             sourceText={sourceText}
-            onSourceTextChange={(text) => updateDraft({ sourceText: text })}
+            onSourceTextChange={(text) => updateDraft({ sourceText: text, sourceFileName: null })}
             onChooseFile={chooseFile}
             onChoosePluginFile={choosePluginFile}
             options={options}
@@ -350,7 +384,7 @@ export function TextImportView() {
                 {/* Read-only while a preview or commit request runs: its outcome replaces the
                     items wholesale, so an edit made meanwhile would be silently dropped. */}
                 <fieldset className="ti-preview-fieldset" disabled={busy}>
-                  <ImportPreviewSections preview={preview} />
+                  <ImportPreviewSections preview={preview} sections={sections} onJumpToSection={jumpToSection} />
                   {[duplicateCheck.checkError, duplicateCheck.coverageNotice].filter(Boolean).map((line) => (
                     <p key={line} className="ti-frontmatter-summary">{line}</p>
                   ))}
@@ -395,7 +429,7 @@ export function TextImportView() {
                     ))}
                   </datalist>
 
-                  <div className="ti-preview-list">
+                  <div className="ti-preview-list" ref={previewListRef}>
                     {visibleItems.map((item, position) => (
                       <PreviewItemCard
                         key={`${item.index}-${position}`}
@@ -403,7 +437,7 @@ export function TextImportView() {
                         displayNumber={position + 1}
                         compact={largePreview}
                         duplicateMatches={duplicateCheck.matchesFor(item)}
-                        confirmLeavePreview={confirmDiscardPreviewEdits}
+                        savedNoteIdsThisImport={savedNoteIdSet}
                         onChange={(patch) => updateItemAt(position, patch)}
                         onRemove={() => removeItemAt(position)}
                       />

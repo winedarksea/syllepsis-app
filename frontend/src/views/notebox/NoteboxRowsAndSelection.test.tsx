@@ -19,6 +19,7 @@ vi.mock('../../lib/api', () => ({
   LIST_BODY_PREVIEW_MAX_CHARS: 240,
   api: {
     listNotePreviews: vi.fn(),
+    importBatches: vi.fn(async () => []),
     sidebarSummary: vi.fn(async () => ({ categories: [], unsorted_note_count: 0, category_note_counts: {} })),
     getBookConfig: vi.fn(),
     setNoteWorkflowStatus: vi.fn(),

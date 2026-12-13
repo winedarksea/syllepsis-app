@@ -15,7 +15,7 @@ vi.mock('@tauri-apps/api/app', () => ({ onBackButtonPress: vi.fn() }));
 
 vi.mock('../lib/api', () => ({
   LIST_BODY_PREVIEW_MAX_CHARS: 240,
-  api: { listNotePreviews: vi.fn(), sidebarSummary: vi.fn(), getBookConfig: vi.fn() },
+  api: { listNotePreviews: vi.fn(), sidebarSummary: vi.fn(), getBookConfig: vi.fn(), importBatches: vi.fn(async () => []) },
 }));
 
 vi.mock('../lib/placementApi', () => ({

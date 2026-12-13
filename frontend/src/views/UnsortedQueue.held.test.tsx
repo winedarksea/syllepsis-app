@@ -18,6 +18,7 @@ vi.mock('../lib/api', () => ({
   LIST_BODY_PREVIEW_MAX_CHARS: 240,
   api: {
     listNotePreviews: vi.fn(),
+    importBatches: vi.fn(async () => []),
     sidebarSummary: vi.fn(),
     getBookConfig: vi.fn(async () => ({ search: { placement_suggestion_batch_limit: 100 } })),
   },

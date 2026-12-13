@@ -21,6 +21,8 @@ export interface NotePeekProps {
   /** Buttons for the host's own use of the peeked note (e.g. "Insert link"), before Close. Given
    * the loaded note (null while loading or failed), so an action can depend on it. */
   extraActions?: (loadedNote: NoteDto | null) => ReactNode;
+  /** Why this note is shown, above its body (e.g. "Already in the book"). */
+  contextLabel?: string;
 }
 
 type PeekLoad =
@@ -50,7 +52,7 @@ function peekBody(note: NoteDto) {
   return <MarkdownRenderer markdown={note.body} className="note-peek-body prose" />;
 }
 
-export function NotePeek({ noteId, fallbackTitle, onClose, extraActions }: NotePeekProps) {
+export function NotePeek({ noteId, fallbackTitle, onClose, extraActions, contextLabel }: NotePeekProps) {
   const [load, setLoad] = useState<PeekLoad>({ status: 'loading' });
 
   useEffect(() => {
@@ -84,6 +86,7 @@ export function NotePeek({ noteId, fallbackTitle, onClose, extraActions }: NoteP
         <button type="button" className="btn btn--primary" onClick={() => openIn('read')}>Open</button>
       </>}
     >
+      {contextLabel && <p className="note-peek-context">{contextLabel}</p>}
       {load.status === 'loading' && <p className="note-peek-notice" role="status">Loading…</p>}
       {load.status === 'failed' && <DescribedErrorMessage error={load.error} prefix="Could not load this note: " />}
       {load.status === 'loaded' && peekBody(load.note)}

@@ -260,6 +260,7 @@ pub fn run() {
             task_list,
             completion_log,
             finish_task_with_follow_up,
+            commands::import_review::import_batches,
             note_load_issues,
             create_note,
             update_note,

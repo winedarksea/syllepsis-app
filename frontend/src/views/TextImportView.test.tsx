@@ -6,7 +6,9 @@ import { chunksWithPreviewPositions } from './text-import/llmChunkSource';
 import { pollImportLlmJobUntilDone, VANISHED_JOB_ERROR } from './text-import/importLlmJobPolling';
 import { keySuggestionsByItem, toEditableImportItems } from './text-import/previewItemKeys';
 import { assembleImportCommitItems, savedCommitEntriesFor } from './text-import/assembleImportCommitItems';
+import { open as openDialog } from '@tauri-apps/plugin-dialog';
 import { useStore } from '../lib/store';
+import { PASTED_TEXT_IMPORT_LABEL } from './text-import/importBatchOrigin';
 import type { TextImportPreviewItem } from '../types';
 import {
   commitReport,
@@ -34,6 +36,8 @@ const apiMocks = vi.hoisted(() => ({
   unsortedNotes: vi.fn(),
   checkTextImportDuplicates: vi.fn(),
   cancelTextImportDuplicateChecks: vi.fn(),
+  importBatches: vi.fn(),
+  readTextImportFile: vi.fn(),
 }));
 
 vi.mock('../lib/api', () => ({ api: apiMocks }));
@@ -235,6 +239,19 @@ describe('TextImportView', () => {
       ['Beta', []],
       ['Gamma', ['greek']],
     ]);
+  });
+
+  it('labels the batch Pasted text once the picked file\'s text is replaced in the box', async () => {
+    vi.mocked(openDialog).mockResolvedValueOnce('/notes/journal.md');
+    apiMocks.readTextImportFile.mockResolvedValueOnce('journal text');
+    render(<TextImportView />);
+    fireEvent.click(screen.getByRole('button', { name: 'Choose file' }));
+    await screen.findByText('Loaded journal.md.');
+
+    await previewText(['Alpha']);
+    fireEvent.click(screen.getByRole('button', { name: /Import 1 note/ }));
+    await waitFor(() => expect(apiMocks.commitTextImport).toHaveBeenCalledTimes(1));
+    expect(apiMocks.commitTextImport.mock.calls[0][0].origin).toEqual({ import_batch_label: PASTED_TEXT_IMPORT_LABEL });
   });
 
   it('asks before a re-run preview discards edits, and only when there are edits', async () => {

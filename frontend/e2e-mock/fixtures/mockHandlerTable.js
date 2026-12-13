@@ -2,6 +2,7 @@
 // invokes against it. A handler is either a fixed value or a function of the invoke args.
 import { followUpHandlers } from './handlers/followUpHandlers.js';
 import { graphHandlers } from './handlers/graphHandlers.js';
+import { importHandlers } from './handlers/importHandlers.js';
 import { insightHandlers } from './handlers/insightHandlers.js';
 import { libraryHandlers } from './handlers/libraryHandlers.js';
 import { linkAndJobHandlers } from './handlers/linkAndJobHandlers.js';
@@ -19,6 +20,7 @@ const HANDLER_GROUPS = [
   tableHandlers,
   linkAndJobHandlers,
   libraryHandlers, noteHandlers, noteStructureHandlers, searchHandlers, searchApiHandlers, placementHandlers, graphHandlers, insightHandlers, taskHandlers,
+  importHandlers,
 ];
 
 export function createMockHandlerTable(state) {

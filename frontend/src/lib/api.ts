@@ -31,6 +31,7 @@ import type {
   ApiSearchHit,
   NoteStatus, TableData, NoteBacklink, TaskEntry, TaskListScope, CompletionLog,
   FinishTaskWithFollowUpRequest, FinishTaskWithFollowUpOutcome,
+  ImportBatchSummary,
 } from '../types';
 import { toConfigUpdateError } from './configUpdateErrors';
 import { toTableDataSaveError } from './tableDataSaveErrors';
@@ -154,6 +155,8 @@ export const api = {
    * `follow_up_ulid`) to retry: it reuses the follow-up an earlier attempt wrote. */
   finishTaskWithFollowUp: (request: FinishTaskWithFollowUpRequest) =>
     invoke<FinishTaskWithFollowUpOutcome>('finish_task_with_follow_up', { request }),
+  /** Every import batch with its review progress (derived from note state), newest first. */
+  importBatches: () => invoke<ImportBatchSummary[]>('import_batches'),
   forkNote: (id: string) => invoke<NoteDto>('fork_note', { id }),
   exportHtml: (path: string) => invoke<void>('export_html', { path }),
   exportMarkdownToFile: (path: string) => invoke<void>('export_markdown_to_file', { path }),

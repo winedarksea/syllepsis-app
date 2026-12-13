@@ -36,6 +36,14 @@ export interface ImportDraft {
   /** True once an Import of this preview saved a note: that note took the file's status and
    * aliases, so a retry must not hand them to another note (see frontmatterForCommitAttempt). */
   fileLevelFrontmatterAlreadySaved: boolean;
+  /** The picked file the source came from (text file or plugin), named on the import batch.
+   * Cleared by any edit in the text box: the text is no longer the file's, so it is Pasted text. */
+  sourceFileName: string | null;
+  /** The import batch an earlier attempt of this preview saved notes under: a retry files the
+   * remainder under it too, so the whole import is reviewed as one. Null until a note is saved. */
+  importBatchId: string | null;
+  /** Notes this preview's attempts saved, so a duplicate hint can say "In this import". */
+  savedNoteIds: string[];
 }
 
 export function emptyImportDraft(): ImportDraft {
@@ -54,8 +62,17 @@ export function emptyImportDraft(): ImportDraft {
     recovery: null,
     previewBasis: null,
     fileLevelFrontmatterAlreadySaved: false,
+    sourceFileName: null,
+    importBatchId: null,
+    savedNoteIds: [],
   };
 }
+
+/** Draft fields that belong to one preview's imports; a new preview starts a new import. */
+export const NEW_IMPORT_DRAFT_FIELDS: Pick<ImportDraft, 'importBatchId' | 'savedNoteIds'> = {
+  importBatchId: null,
+  savedNoteIds: [],
+};
 
 export function draftWithCommitOutcome(draft: ImportDraft, outcome: ImportCommitOutcome): ImportDraft {
   const next: ImportDraft = {
@@ -63,6 +80,8 @@ export function draftWithCommitOutcome(draft: ImportDraft, outcome: ImportCommit
     recovery: outcome.recovery,
     commitLockReason: outcome.commitLockReason,
     fileLevelFrontmatterAlreadySaved: draft.fileLevelFrontmatterAlreadySaved || outcomeSavedAnyNote(outcome),
+    importBatchId: ('importBatchId' in outcome.recovery ? outcome.recovery.importBatchId : null) ?? draft.importBatchId,
+    savedNoteIds: [...draft.savedNoteIds, ...outcome.savedNoteIds],
   };
   if (outcome.remainingItems) {
     const nextGeneration = draft.previewGeneration + 1;

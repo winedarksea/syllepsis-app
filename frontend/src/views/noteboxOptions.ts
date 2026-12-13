@@ -1,15 +1,23 @@
 import type { ClassificationKind } from '../types';
 
 /** Recent: every active note, wherever it stands. To place: notes waiting for a place in the book
- * (not placed, not kept as reference; the sidebar badge counts these). Uncategorized: no category. */
-export type NoteboxScope = 'recent' | 'to_place' | 'uncategorized';
+ * (not placed, not kept as reference; the sidebar badge counts these). Uncategorized: no category.
+ * This import: one import batch's notes still to review (To place, narrowed to the batch). */
+export type NoteboxScope = 'recent' | 'to_place' | 'uncategorized' | 'this_import';
 export type NoteboxClassification = ClassificationKind | 'all';
 
 export const NOTEBOX_SCOPES: Record<NoteboxScope, string> = {
   recent: 'Recent',
   to_place: 'To place',
   uncategorized: 'Uncategorized',
+  this_import: 'This import',
 };
+
+/** Scopes that list only notes waiting for a place, so a placed note leaves the list and every
+ * eligible row offers direct placement. */
+export function noteboxScopeListsNotesAwaitingPlacement(scope: NoteboxScope): boolean {
+  return scope === 'to_place' || scope === 'this_import';
+}
 
 /** Where a book with no remembered scope starts. */
 export const DEFAULT_NOTEBOX_SCOPE: NoteboxScope = 'recent';

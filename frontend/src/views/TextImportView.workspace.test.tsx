@@ -5,7 +5,10 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Workspace } from '../Workspace';
 import { useStore } from '../lib/store';
-import type { BookInfo, TextImportReport } from '../types';
+import type { BookInfo, TextImportCommitRequest, TextImportReport } from '../types';
+import { readNoteboxImportBatchPreference } from './import-review/noteboxImportBatchPreference';
+import { readNoteboxScopePreference } from './noteboxScopePreference';
+import { PASTED_TEXT_IMPORT_LABEL } from './text-import/importBatchOrigin';
 import {
   commitReport,
   committedTitles,
@@ -27,6 +30,7 @@ const apiMocks = vi.hoisted(() => ({
   unsortedNotes: vi.fn(),
   checkTextImportDuplicates: vi.fn(),
   cancelTextImportDuplicateChecks: vi.fn(),
+  importBatches: vi.fn(),
 }));
 
 // Workspace-level calls this test does not care about (PIN status, sidebar data) never settle,
@@ -132,9 +136,13 @@ describe('TextImportView in the Workspace', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Retry 2 notes' }));
     await waitFor(() => expect(apiMocks.commitTextImport).toHaveBeenCalledTimes(2));
     expect(committedTitles(apiMocks.commitTextImport, 1)).toEqual(['Beta edited', 'Gamma']);
+    // The retry files the remainder under the batch the first attempt started: one import to review.
+    const originOfCall = (callIndex: number) => (apiMocks.commitTextImport.mock.calls[callIndex][0] as TextImportCommitRequest).origin;
+    expect(originOfCall(0)).toEqual({ import_batch_label: PASTED_TEXT_IMPORT_LABEL });
+    expect(originOfCall(1)).toEqual({ import_batch_id: commitReport({}).import_batch_id, import_batch_label: PASTED_TEXT_IMPORT_LABEL });
   });
 
-  it('offers "Review imported notes" after full success instead of opening the editor', async () => {
+  it('offers "Review imported notes" after full success, which lands on Notebox ▸ This import', async () => {
     apiMocks.commitTextImport.mockResolvedValueOnce(
       commitReport({ imported: ['n-alpha', 'n-beta', 'n-gamma'], imported_item_positions: [0, 1, 2], first_note_id: 'n-alpha' }),
     );
@@ -146,9 +154,11 @@ describe('TextImportView in the Workspace', () => {
     expect(useStore.getState().view).toBe('text_import');
     expectExactlyOnePrimaryButton();
     fireEvent.click(screen.getByRole('button', { name: 'Review imported notes' }));
-    await screen.findByText('Editor stub for n-alpha');
+    expect(useStore.getState().view).toBe('unsorted');
+    expect(readNoteboxScopePreference(BOOK)).toBe('this_import');
+    expect(readNoteboxImportBatchPreference(BOOK)).toBe(commitReport({}).import_batch_id);
 
-    act(() => useStore.getState().closeEditor());
+    goTo('text_import');
     await screen.findByText('Imported 3 notes.');
     // Still locked: the restored preview was saved in full, so importing it again would duplicate it.
     expect(screen.getByRole('button', { name: /Import 3 notes/ }).hasAttribute('disabled')).toBe(true);

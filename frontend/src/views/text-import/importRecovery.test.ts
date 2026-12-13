@@ -58,9 +58,10 @@ describe('outcomeForCommitReport', () => {
       snapshotOf(plainSelection(['Alpha', 'Beta'])),
     );
     expect(outcome).toEqual({
-      recovery: { kind: 'imported', importedCount: 2, firstNoteId: 'a' },
+      recovery: { kind: 'imported', importedCount: 2, firstNoteId: 'a', importBatchId: commitReport({}).import_batch_id },
       remainingItems: null,
       commitLockReason: COMMIT_SUCCEEDED_LOCK_REASON,
+      savedNoteIds: ['a', 'b'],
     });
   });
 
@@ -79,6 +80,7 @@ describe('outcomeForCommitReport', () => {
       recovery: { kind: 'not_saved', message: 'disk full' },
       remainingItems: null,
       commitLockReason: null,
+      savedNoteIds: [],
     });
   });
 });
@@ -107,6 +109,23 @@ describe('draftWithCommitOutcome', () => {
       snapshotOf(plainSelection(['Alpha'])),
     );
     expect(draftWithCommitOutcome(draft, stoppedBeforeAnySave).fileLevelFrontmatterAlreadySaved).toBe(false);
+  });
+
+  it('keeps the import batch and saved notes across attempts, so a retry joins the same import', () => {
+    const selection = plainSelection(['Alpha', 'Beta']);
+    const stopped = draftWithCommitOutcome(
+      { ...emptyImportDraft(), items: selection.items },
+      outcomeForCommitReport(
+        commitReport({ imported: ['n-alpha'], imported_item_positions: [0], failure: { item_position: 1, message: 'x' } }),
+        snapshotOf(selection),
+      ),
+    );
+    expect(stopped.importBatchId).toBe(commitReport({}).import_batch_id);
+    expect(stopped.savedNoteIds).toEqual(['n-alpha']);
+
+    const failedRetry = draftWithCommitOutcome(stopped, outcomeForRejectedCommit('disk full'));
+    expect(failedRetry.importBatchId).toBe(stopped.importBatchId);
+    expect(failedRetry.savedNoteIds).toEqual(['n-alpha']);
   });
 });
 

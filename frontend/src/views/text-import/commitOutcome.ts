@@ -38,21 +38,28 @@ export function unmatchedPartialCommitLockReason(report: TextImportReport): stri
   return `${noteCountText(savedCount)} ${savedCount === 1 ? 'was' : 'were'} saved, but the import report could not be matched to this preview. Check which notes now exist before re-running the preview and importing again.`;
 }
 
+/** `importBatchId` names the import the saved notes were filed under, for "Review imported notes"
+ * (Notebox ▸ This import); null when nothing was saved. */
 export type ImportRecoveryState =
-  | { kind: 'imported'; importedCount: number; firstNoteId: string | null }
+  | { kind: 'imported'; importedCount: number; firstNoteId: string | null; importBatchId: string | null }
   /** Stopped part-way. Counts are payload items: saved (now out of the preview), the failed one
    * plus skipped blanks before it (needs retry), and those never attempted (waiting). */
-  | { kind: 'stopped'; savedCount: number; needsRetryCount: number; waitingCount: number; message: string; firstNoteId: string | null }
+  | {
+    kind: 'stopped'; savedCount: number; needsRetryCount: number; waitingCount: number; message: string;
+    firstNoteId: string | null; importBatchId: string | null;
+  }
   /** The command failed before writing anything; the preview is unchanged. */
   | { kind: 'not_saved'; message: string }
   /** Notes were saved but the report could not be traced back to the preview, so Import locks. */
-  | { kind: 'unmatched'; message: string; firstNoteId: string | null };
+  | { kind: 'unmatched'; message: string; firstNoteId: string | null; importBatchId: string | null };
 
 export interface ImportCommitOutcome {
   recovery: ImportRecoveryState;
   /** The unsaved remainder that replaces the preview; null keeps the preview as it is. */
   remainingItems: EditableImportItem[] | null;
   commitLockReason: string | null;
+  /** Ids of the notes this commit saved (empty when it saved none). */
+  savedNoteIds: string[];
 }
 
 /** The commit-time view of the preview; outcomes resolve against this, never later edits. */
@@ -88,17 +95,29 @@ export function outcomeForRejectedCommit(error: unknown): ImportCommitOutcome {
     recovery: { kind: 'not_saved', message: describeError(error).summary },
     remainingItems: null,
     commitLockReason: null,
+    savedNoteIds: [],
   };
+}
+
+/** The batch to review, once the report says something was saved under it. */
+function reviewableBatchId(report: TextImportReport): string | null {
+  return report.imported.length > 0 ? report.import_batch_id : null;
 }
 
 export function outcomeForCommitReport(report: TextImportReport, snapshot: ImportCommitSnapshot): ImportCommitOutcome {
   const { failure } = report;
   if (!failure) {
     return {
-      recovery: { kind: 'imported', importedCount: report.imported.length, firstNoteId: report.first_note_id },
+      recovery: {
+        kind: 'imported',
+        importedCount: report.imported.length,
+        firstNoteId: report.first_note_id,
+        importBatchId: reviewableBatchId(report),
+      },
       remainingItems: null,
       // Every item is on disk; another Import of this preview would duplicate all of them.
       commitLockReason: COMMIT_SUCCEEDED_LOCK_REASON,
+      savedNoteIds: report.imported,
     };
   }
   const savedPositions = new Set(report.imported_item_positions);
@@ -113,9 +132,10 @@ export function outcomeForCommitReport(report: TextImportReport, snapshot: Impor
     waitingCount: Math.max(0, snapshot.sentEntries.length - failure.item_position - 1),
     message: partialImportMessage(report),
     firstNoteId: report.first_note_id,
+    importBatchId: reviewableBatchId(report),
   };
   if (report.imported.length === 0) {
-    return { recovery: stopped, remainingItems: null, commitLockReason: null };
+    return { recovery: stopped, remainingItems: null, commitLockReason: null, savedNoteIds: [] };
   }
   try {
     const savedEntries = savedCommitEntriesFor(report.imported_item_positions, snapshot.sentEntries);
@@ -125,6 +145,7 @@ export function outcomeForCommitReport(report: TextImportReport, snapshot: Impor
         snapshot.selection, snapshot.sentEntries, savedEntries, REMAINDER_KEY_GENERATION_PLACEHOLDER,
       ),
       commitLockReason: null,
+      savedNoteIds: report.imported,
     };
   } catch (error) {
     return {
@@ -132,9 +153,11 @@ export function outcomeForCommitReport(report: TextImportReport, snapshot: Impor
         kind: 'unmatched',
         message: `Imported, but updating the preview failed: ${describeError(error).summary}`,
         firstNoteId: report.first_note_id,
+        importBatchId: reviewableBatchId(report),
       },
       remainingItems: null,
       commitLockReason: unmatchedPartialCommitLockReason(report),
+      savedNoteIds: report.imported,
     };
   }
 }

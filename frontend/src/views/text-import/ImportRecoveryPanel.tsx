@@ -13,7 +13,8 @@ interface ImportRecoveryPanelProps {
   /** True when the panel owns the page's one primary button (see importPrimaryAction). */
   ownsPrimaryAction: boolean;
   onRetry: () => void;
-  onReviewImportedNotes: (firstNoteId: string) => void;
+  /** Opens Notebox ▸ This import on the import the notes were saved under. */
+  onReviewImportedNotes: (importBatchId: string) => void;
 }
 
 /**
@@ -24,11 +25,11 @@ export function ImportRecoveryPanel({
   recovery, retryCount, retryDisabled, ownsPrimaryAction, onRetry, onReviewImportedNotes,
 }: ImportRecoveryPanelProps) {
   const actionClass = (primary: boolean) => (primary && ownsPrimaryAction ? 'btn btn--primary' : 'btn');
-  const reviewButton = (firstNoteId: string | null, primary: boolean) => firstNoteId && (
+  const reviewButton = (importBatchId: string | null, primary: boolean) => importBatchId && (
     <button
       type="button"
       className={actionClass(primary)}
-      onClick={() => onReviewImportedNotes(firstNoteId)}
+      onClick={() => onReviewImportedNotes(importBatchId)}
     >
       Review imported notes
     </button>
@@ -43,7 +44,7 @@ export function ImportRecoveryPanel({
     return (
       <section className="ti-recovery ti-recovery--done" role="status" aria-label="Import result">
         <p className="ti-recovery-message">Imported {noteCountText(recovery.importedCount)}.</p>
-        <div className="ti-recovery-actions">{reviewButton(recovery.firstNoteId, true)}</div>
+        <div className="ti-recovery-actions">{reviewButton(recovery.importBatchId, true)}</div>
       </section>
     );
   }
@@ -61,7 +62,7 @@ export function ImportRecoveryPanel({
     return (
       <section className="ti-recovery ti-recovery--failed" role="alert" aria-label="Import result">
         <p className="ti-recovery-message">{recovery.message}</p>
-        <div className="ti-recovery-actions">{reviewButton(recovery.firstNoteId, false)}</div>
+        <div className="ti-recovery-actions">{reviewButton(recovery.importBatchId, false)}</div>
       </section>
     );
   }
@@ -75,7 +76,7 @@ export function ImportRecoveryPanel({
         <div><dt>Waiting</dt><dd>{recovery.waitingCount}</dd></div>
       </dl>
       <div className="ti-recovery-actions">
-        {reviewButton(recovery.firstNoteId, false)}
+        {reviewButton(recovery.importBatchId, false)}
         {retryButton}
       </div>
     </section>

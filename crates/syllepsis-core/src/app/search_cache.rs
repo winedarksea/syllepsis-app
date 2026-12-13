@@ -43,6 +43,9 @@ pub use import_duplicates::{ImportDuplicateCheckJob, ImportDuplicateQueryEmbeddi
 #[path = "search_cache_import_duplicates.rs"]
 mod import_duplicates;
 
+#[path = "search_cache_import_repeats.rs"]
+mod import_repeats;
+
 use notebox_badges::NoteboxBadgeIndex;
 
 use search_index::CachedSearchIndex;

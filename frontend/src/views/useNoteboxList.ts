@@ -13,6 +13,13 @@ import { useListSortPreference } from '../lib/listSortPreferenceStore';
 import { useStore } from '../lib/store';
 import { useHeldListView } from '../lib/useHeldListView';
 import type { NoteDto } from '../types';
+import { importBatchShown } from './import-review/importReviewProgress';
+import {
+  readNoteboxImportBatchPreference, writeNoteboxImportBatchPreference,
+} from './import-review/noteboxImportBatchPreference';
+import { orderNotesByImportReviewGroup } from './import-review/noteboxImportGroups';
+import { useCategoryLabel } from './import-review/useCategoryLabel';
+import { useImportBatchSummaries } from './import-review/useImportBatchSummaries';
 import { noteAwaitsPlacement } from './noteboxNoteState';
 import { DEFAULT_NOTEBOX_FILTERS, type NoteboxFilters, type NoteboxScope } from './noteboxOptions';
 import { readNoteboxScopePreference, writeNoteboxScopePreference } from './noteboxScopePreference';
@@ -29,7 +36,8 @@ const NOTEBOX_SENTINEL_VISIBLE_THRESHOLD = 0.1;
 const NOTEBOX_HELD_KEY = 'notebox';
 
 /** Why the list is empty, each with its own next step (see UnsortedQueue). */
-export type NoteboxEmptyReason = 'no-notes' | 'nothing-to-place' | 'no-uncategorized-notes' | 'filters-exclude-all';
+export type NoteboxEmptyReason =
+  | 'no-notes' | 'nothing-to-place' | 'no-uncategorized-notes' | 'no-imports' | 'import-reviewed' | 'filters-exclude-all';
 
 /** What the Notebox keeps while the editor is open, so Back shows it as it was left. Sort order is
  * not held: the persisted preference is its only source. */
@@ -38,6 +46,8 @@ interface HeldNoteboxState {
   scope: NoteboxScope;
   filters: NoteboxFilters;
   visibleCount: number;
+  /** The import This import was showing (null: the one to resume). */
+  importBatchId: string | null;
 }
 
 function mergeNotesById(...noteLists: NoteDto[][]): NoteDto[] {
@@ -56,21 +66,43 @@ interface ListSetupState {
 
 const NO_KEPT_NOTE_IDS: ReadonlySet<string> = new Set();
 
-function notesInScope(notes: NoteDto[], scope: NoteboxScope, keptVisibleNoteIds: ReadonlySet<string>): NoteDto[] {
+function noteIsInImportBatch(note: NoteDto, importBatchId: string | null): boolean {
+  return importBatchId !== null && note.metadata.origin?.import_batch?.id === importBatchId;
+}
+
+function scopeMembership(scope: NoteboxScope, importBatchId: string | null): (note: NoteDto) => boolean {
+  switch (scope) {
+    case 'recent': return () => true;
+    case 'to_place': return noteAwaitsPlacement;
+    case 'uncategorized': return (note) => note.categories.length === 0;
+    case 'this_import': return (note) => noteAwaitsPlacement(note) && noteIsInImportBatch(note, importBatchId);
+  }
+}
+
+function notesInScope(
+  notes: NoteDto[], scope: NoteboxScope, importBatchId: string | null, keptVisibleNoteIds: ReadonlySet<string>,
+): NoteDto[] {
   if (scope === 'recent') return notes;
-  const belongsToScope = scope === 'to_place'
-    ? noteAwaitsPlacement
-    : (note: NoteDto) => note.categories.length === 0;
+  const belongsToScope = scopeMembership(scope, importBatchId);
   return notes.filter((note) => belongsToScope(note) || keptVisibleNoteIds.has(note.id));
 }
 
+const EMPTY_SCOPE_REASONS: Record<Exclude<NoteboxScope, 'recent'>, NoteboxEmptyReason> = {
+  to_place: 'nothing-to-place',
+  uncategorized: 'no-uncategorized-notes',
+  this_import: 'import-reviewed',
+};
+
 function emptyReasonFor(
-  allNotes: NoteDto[], scopedNotes: NoteDto[], scope: NoteboxScope,
+  allNotes: NoteDto[], scopedNotes: NoteDto[], scope: NoteboxScope, importBatchId: string | null,
 ): NoteboxEmptyReason {
+  if (scope === 'this_import' && importBatchId === null) return 'no-imports';
   if (allNotes.length === 0) return 'no-notes';
-  if (scopedNotes.length > 0) return 'filters-exclude-all';
-  return scope === 'uncategorized' ? 'no-uncategorized-notes' : 'nothing-to-place';
+  if (scopedNotes.length > 0 || scope === 'recent') return 'filters-exclude-all';
+  return EMPTY_SCOPE_REASONS[scope];
 }
+
+const NO_POSSIBLE_REPEATS: ReadonlySet<string> = new Set();
 
 export function useNoteboxList() {
   const setUnsortedCount = useStore((state) => state.setUnsortedCount);
@@ -96,6 +128,13 @@ export function useNoteboxList() {
     setScopeState(nextScope);
     writeNoteboxScopePreference(useStore.getState().book, nextScope);
   }, []);
+  const [chosenImportBatchId, setChosenImportBatchId] = useState<string | null>(
+    () => heldAtMount?.state.importBatchId ?? readNoteboxImportBatchPreference(useStore.getState().book),
+  );
+  const chooseImportBatch = useCallback((batchId: string) => {
+    setChosenImportBatchId(batchId);
+    writeNoteboxImportBatchPreference(useStore.getState().book, batchId);
+  }, []);
   const [filters, setFilters] = useState<NoteboxFilters>(heldAtMount?.state.filters ?? DEFAULT_NOTEBOX_FILTERS);
   const [sortOrder, setSortOrder] = useListSortPreference('notebox');
   const { includeArchived, includePrivate, classification } = filters;
@@ -103,7 +142,7 @@ export function useNoteboxList() {
   // State that belongs to one list setup (scope, filters, sort): the rendered window and the rows
   // kept on screen after the writer gave them a category. Stored with the setup it belongs to and reset
   // during render when the setup changes, so the first render after a change already uses it.
-  const listSetupKey = JSON.stringify([scope, filters, sortOrder, focusedCategory]);
+  const listSetupKey = JSON.stringify([scope, filters, sortOrder, focusedCategory, chosenImportBatchId]);
   const [storedListSetupState, setListSetupState] = useState<ListSetupState>(() => ({
     setupKey: listSetupKey,
     visibleCount: heldAtMount?.state.visibleCount ?? NOTEBOX_WINDOW_SIZE,
@@ -119,7 +158,7 @@ export function useNoteboxList() {
   const { attachScrollElement, recordShownStateFreshAsOf } = useHeldListView<HeldNoteboxState>({
     view: 'unsorted',
     key: NOTEBOX_HELD_KEY,
-    snapshot: { notes, scope, filters, visibleCount },
+    snapshot: { notes, scope, filters, visibleCount, importBatchId: chosenImportBatchId },
     ready: !loading && error === null,
   });
 
@@ -172,17 +211,42 @@ export function useNoteboxList() {
     refresh();
   }, [heldAtMount, refresh]);
 
+  // In This import the progress is read again after every change to the list, so the counts follow
+  // each write. Other scopes only need to know whether any import exists (the scope chip), so they
+  // skip the whole-book read per placement; switching to This import reads it fresh.
+  const importBatchRevision = scope === 'this_import' ? notes : scope;
+  const importBatchSummaries = useImportBatchSummaries(importBatchRevision, !loading);
+  const shownImportBatch = importBatchShown(importBatchSummaries.batches, chosenImportBatchId);
+  const shownImportBatchId = shownImportBatch?.id ?? null;
+  const possibleRepeatNoteIds = useMemo<ReadonlySet<string>>(
+    () => (shownImportBatch ? new Set(shownImportBatch.possible_repeat_note_ids) : NO_POSSIBLE_REPEATS),
+    [shownImportBatch],
+  );
+  const categoryLabel = useCategoryLabel();
   const scopedNotes = useMemo(
-    () => notesInScope(notes, scope, keptVisibleNoteIds), [notes, scope, keptVisibleNoteIds],
+    () => notesInScope(notes, scope, shownImportBatchId, keptVisibleNoteIds),
+    [notes, scope, shownImportBatchId, keptVisibleNoteIds],
   );
   const orderedNotes = useMemo(() => {
     const filtered = scopedNotes.filter((note) => keptVisibleNoteIds.has(note.id) || (
       (classification === 'all' || note.metadata.classification.kind === classification)
       && noteMatchesCategoryFocus(note, focusedCategory)
     ));
-    return [...filtered].sort(compareNotesBy(sortOrder));
-  }, [scopedNotes, classification, focusedCategory, sortOrder, keptVisibleNoteIds]);
-  const emptyReason = orderedNotes.length === 0 ? emptyReasonFor(notes, scopedNotes, scope) : null;
+    const sorted = [...filtered].sort(compareNotesBy(sortOrder));
+    return scope === 'this_import'
+      ? orderNotesByImportReviewGroup(sorted, possibleRepeatNoteIds, categoryLabel)
+      : sorted;
+  }, [scopedNotes, classification, focusedCategory, sortOrder, keptVisibleNoteIds, scope, possibleRepeatNoteIds, categoryLabel]);
+  // This import waits for the batch list before it can say there are no imports.
+  const importScopeWaiting = scope === 'this_import' && !importBatchSummaries.loaded;
+  // A failed batch read with no batch to show is an error, not "No imports to review": saying the
+  // imports are gone would send the writer to import their notes again.
+  const importScopeError = scope === 'this_import' && shownImportBatch === null
+    ? importBatchSummaries.error
+    : null;
+  const emptyReason = orderedNotes.length === 0 && !importScopeWaiting && importScopeError === null
+    ? emptyReasonFor(notes, scopedNotes, scope, shownImportBatchId)
+    : null;
 
   // Windowed reveal (same pattern as SearchView). A callback ref, so the observer follows the
   // sentinel when the list re-mounts (after a reload or an empty state).
@@ -227,8 +291,8 @@ export function useNoteboxList() {
   const reloadKeepingRows = useCallback(() => refresh({ keepShownItems: true }), [refresh]);
 
   return {
-    loading,
-    error,
+    loading: loading || importScopeWaiting,
+    error: error ?? importScopeError,
     scope,
     setScope,
     filters,
@@ -250,5 +314,12 @@ export function useNoteboxList() {
     replaceNote,
     removeNotes,
     reloadKeepingRows,
+    importReview: {
+      batches: importBatchSummaries.batches,
+      shownBatch: shownImportBatch,
+      possibleRepeatNoteIds,
+      categoryLabel,
+      chooseBatch: chooseImportBatch,
+    },
   };
 }

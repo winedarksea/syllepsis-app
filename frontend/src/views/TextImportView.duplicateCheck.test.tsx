@@ -9,7 +9,7 @@ import type { ImportDuplicateCheckItem, ImportDuplicateCheckReport } from '../ty
 import { DUPLICATE_CHECK_PAGE_SIZE, useImportDuplicateCheck } from './text-import/useImportDuplicateCheck';
 import { toEditableImportItems } from './text-import/previewItemKeys';
 import { preview, stubInMemoryLocalStorage, stubTextImportApiDefaults } from './text-import/textImportTestFixtures';
-import { answerConfirmDialog, queryConfirmDialog, renderConfirmDialogHost } from '../components/confirmDialogTestHelpers';
+import { queryConfirmDialog, renderConfirmDialogHost } from '../components/confirmDialogTestHelpers';
 
 const apiMocks = vi.hoisted(() => ({
   listNotes: vi.fn(),
@@ -27,6 +27,9 @@ const apiMocks = vi.hoisted(() => ({
   unsortedNotes: vi.fn(),
   checkTextImportDuplicates: vi.fn(),
   cancelTextImportDuplicateChecks: vi.fn(),
+  importBatches: vi.fn(),
+  getNote: vi.fn(),
+  renderNoteMarkdown: vi.fn(),
 }));
 
 vi.mock('../lib/api', () => ({ api: apiMocks }));
@@ -84,9 +87,9 @@ describe('TextImportView duplicate check', () => {
     render(<TextImportView />);
     await previewText(['Alpha', 'Beta']);
 
-    await screen.findByText('Possibly already in the book:', { exact: false });
+    await screen.findByText('Already in the book:', { exact: false });
     expect(sentItems(0).map((item) => item.title)).toEqual(['Alpha', 'Beta']);
-    expect(screen.getAllByText('Possibly already in the book:', { exact: false })).toHaveLength(1);
+    expect(screen.getAllByText('Already in the book:', { exact: false })).toHaveLength(1);
     // Informational only: both notes are still going in.
     expect(screen.getByText('2 notes ready.', { exact: false })).toBeTruthy();
 
@@ -94,34 +97,33 @@ describe('TextImportView duplicate check', () => {
     expect(screen.getByText('1 note ready.', { exact: false })).toBeTruthy();
   });
 
-  it('opens the matching note at once, and asks first only when the preview has edits', async () => {
+  it('peeks the matching note in place: no navigation, no discard prompt, and the edited preview stays', async () => {
     apiMocks.checkTextImportDuplicates.mockImplementation(reportMatching('Alpha body'));
+    apiMocks.getNote.mockResolvedValue({ id: 'note-long-01', type: 'note', title: 'Long note', summary: '', body: 'Alpha body, and more.' } as never);
+    apiMocks.renderNoteMarkdown.mockResolvedValue('<p>Alpha body, and more.</p>' as never);
     renderConfirmDialogHost();
     render(<TextImportView />);
     await previewText(['Alpha', 'Beta']);
-    const link = await screen.findByRole('button', { name: 'Long note' });
-
-    fireEvent.click(link);
-    await waitFor(() => expect(openEditor).toHaveBeenCalledWith('note-long-01'));
-    expect(queryConfirmDialog()).toBeNull();
-
-    openEditor.mockClear();
     fireEvent.click(screen.getAllByTitle('Remove from import')[1]);
-    fireEvent.click(screen.getByRole('button', { name: 'Long note' }));
-    await answerConfirmDialog(false);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Long note' }));
+    const peek = await screen.findByRole('dialog');
+    expect(peek.textContent).toContain('Already in the book');
     expect(openEditor).not.toHaveBeenCalled();
+    expect(queryConfirmDialog()).toBeNull();
+    expect(screen.getByText('1 note ready.', { exact: false })).toBeTruthy();
   });
 
   it('re-checks only the edited item after typing pauses, and hides matches for the old text', async () => {
     apiMocks.checkTextImportDuplicates.mockImplementation(reportMatching('Alpha body'));
     render(<TextImportView />);
     await previewText(['Alpha', 'Beta']);
-    await screen.findByText('Possibly already in the book:', { exact: false });
+    await screen.findByText('Already in the book:', { exact: false });
 
     const alphaBody = screen.getByDisplayValue('Alpha body');
     fireEvent.change(alphaBody, { target: { value: 'Entirely new words' } });
     // The match was for the old text, so it disappears at once.
-    expect(screen.queryByText('Possibly already in the book:', { exact: false })).toBeNull();
+    expect(screen.queryByText('Already in the book:', { exact: false })).toBeNull();
 
     await waitFor(() => expect(apiMocks.checkTextImportDuplicates).toHaveBeenCalledTimes(2));
     expect(sentItems(1).map((item) => item.body)).toEqual(['Entirely new words']);
@@ -188,7 +190,7 @@ describe('TextImportView duplicate check', () => {
       notes_compared_by_wording_only: 0,
     });
     await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(screen.queryByText('Possibly already in the book:', { exact: false })).toBeNull();
+    expect(screen.queryByText('Already in the book:', { exact: false })).toBeNull();
     expect(screen.queryByText(/superseded/)).toBeNull();
   });
 

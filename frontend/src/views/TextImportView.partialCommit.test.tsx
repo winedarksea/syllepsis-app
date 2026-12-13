@@ -34,6 +34,7 @@ const apiMocks = vi.hoisted(() => ({
   unsortedNotes: vi.fn(),
   checkTextImportDuplicates: vi.fn(),
   cancelTextImportDuplicateChecks: vi.fn(),
+  importBatches: vi.fn(),
 }));
 
 vi.mock('../lib/api', () => ({ api: apiMocks }));
