@@ -97,12 +97,9 @@ export default {
       await settle(SETTLE_TIMINGS_MILLISECONDS.afterAutosave);
       check('new note: typing saved', (await context.mockState()).saveCount > 0);
       await shot('new-note');
-      await context.runEditorAction(/^Details/);
-      await page.getByText('Place in book', { exact: true }).first().click();
-      await settle(SETTLE_TIMINGS_MILLISECONDS.afterListReflow);
-      await shot('editor-place-section');
-      check('editor: Details offers "Place in book…"', await page.getByRole('button', { name: /Place in book…/ }).count() > 0);
-      if (isPhone) await page.keyboard.press('Escape');
+      // Book position moved out of Details into the property strip under the title.
+      const placeFromStrip = page.locator('.note-property-strip:visible').getByRole('button', { name: 'Place in book…' });
+      check('editor: the property strip offers "Place in book…"', await placeFromStrip.count() === 1);
       await context.goBack();
       check('new note with text is kept (not trashed)', (await context.mockState()).trashedNoteIds.length === 1);
     });
