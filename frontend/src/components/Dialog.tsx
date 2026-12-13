@@ -9,6 +9,7 @@ import {
 import { createPortal } from 'react-dom';
 import { useModalDialog } from './useModalDialog';
 import { useBackLayer } from '../lib/backLayers';
+import { useDialogViewportFit } from './useDialogViewportFit';
 import './Dialog.css';
 
 export type DialogSize = 'sm' | 'md' | 'lg';
@@ -43,6 +44,8 @@ export interface DialogProps {
   onSubmit?: (event: FormEvent<HTMLFormElement>) => void;
   /** Focused on open instead of the panel itself. */
   initialFocusRef?: RefObject<HTMLElement | null>;
+  /** On phone widths, dock to the bottom edge as a full-width sheet (thumb reach, gesture bar). */
+  sheet?: boolean;
 }
 
 export function Dialog(props: DialogProps) {
@@ -68,6 +71,7 @@ function OpenDialog({
   backdropClassName,
   onSubmit,
   initialFocusRef,
+  sheet = false,
 }: DialogProps) {
   const panelRef = useRef<HTMLElement>(null);
   const titleId = useId();
@@ -85,6 +89,7 @@ function OpenDialog({
   useModalDialog(panelRef, closeIfDismissible);
   // Android Back takes the same Cancel path as Escape.
   useBackLayer(true, closeIfDismissible);
+  const { keyboardOpen } = useDialogViewportFit(panelRef);
 
   // After useModalDialog's effect has recorded the element to refocus on close.
   useEffect(() => {
@@ -99,7 +104,11 @@ function OpenDialog({
   // Keys typed in a modal must not reach editor and app shortcuts listening on window.
   const stopKeyPropagation = (event: ReactKeyboardEvent<HTMLDivElement>) => event.stopPropagation();
 
-  const panelClassName = ['dialog-panel', `dialog-panel--${size}`, className].filter(Boolean).join(' ');
+  const panelClassName = ['dialog-panel', `dialog-panel--${size}`, sheet && 'dialog-panel--sheet', className]
+    .filter(Boolean).join(' ');
+  const backdropClassNames = [
+    'dialog-backdrop', sheet && 'dialog-backdrop--sheet', keyboardOpen && 'dialog-backdrop--keyboard-open', backdropClassName,
+  ].filter(Boolean).join(' ');
   const labelledBy = ariaLabelledBy ?? (title ? titleId : undefined);
   const content = <>
     {title && <h2 id={titleId} className="dialog-title">{title}</h2>}
@@ -119,7 +128,7 @@ function OpenDialog({
 
   return createPortal(
     <div
-      className={['dialog-backdrop', backdropClassName].filter(Boolean).join(' ')}
+      className={backdropClassNames}
       role="presentation"
       onClick={closeOnBackdrop}
       onKeyDown={stopKeyPropagation}

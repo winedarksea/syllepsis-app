@@ -17,7 +17,9 @@ import splitExtract from './splitExtract.mjs';
 import statsAndFilters from './statsAndFilters.mjs';
 import tableKeyboard from './tableKeyboard.mjs';
 import viewTour from './viewTour.mjs';
+import viewportDialogsMenus from './viewportDialogsMenus.mjs';
 
 export const SCENARIOS = [
   viewTour, noteboxPlacement, soundJournal, linksWhileWriting, bookShell, splitExtract, finishWithFollowUp, bookArrange, graphClusters, tableKeyboard, editorRail, searchApiSettings, resumableImport, importReviewProgress, sourceImport, statsAndFilters, androidBack,
+  viewportDialogsMenus,
 ];

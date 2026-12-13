@@ -44,7 +44,7 @@ export function SearchFiltersDialog({
       title={SEARCH_FILTERS_DIALOG_TITLE}
       size="md"
       className="search-filters-dialog"
-      backdropClassName="search-filters-backdrop"
+      sheet
       initialFocusRef={scopeCheckbox}
       actions={(
         <>

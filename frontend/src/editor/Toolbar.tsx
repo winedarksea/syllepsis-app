@@ -1,5 +1,5 @@
 // Formatting toolbar for the Lexical body editor.
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type MouseEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode, type MouseEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { open as openDialog } from '@tauri-apps/plugin-dialog';
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext';
@@ -14,6 +14,7 @@ import {
 } from '@lexical/list';
 import { api } from '../lib/api';
 import { useStore } from '../lib/store';
+import { useAnchoredPopoverPosition } from '../lib/useAnchoredPopoverPosition';
 import { useWorkspaceNoticeStore } from '../workspaceNoticeStore';
 import { Icon } from '../components/Icon';
 import { useBackLayer } from '../lib/backLayers';
@@ -61,7 +62,6 @@ function MenuButton({ label, icon, children, onOpen }: {
   const triggerRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const pointerActivation = useRef(false);
-  const [panelPosition, setPanelPosition] = useState<CSSProperties>({ visibility: 'hidden' });
   const menuId = `toolbar-menu-${label.toLowerCase()}`;
   const close = useCallback((restoreFocus: boolean) => {
     setOpen(false);
@@ -111,38 +111,7 @@ function MenuButton({ label, icon, children, onOpen }: {
       document.removeEventListener('pointerdown', onPointerDown);
     };
   }, [open, close, moveFocusAfterTrigger]);
-  useLayoutEffect(() => {
-    if (!open) return;
-    const positionPanel = () => {
-      const anchor = triggerRef.current?.getBoundingClientRect();
-      const panel = panelRef.current;
-      if (!anchor || !panel) return;
-      const viewportWidth = document.documentElement.clientWidth;
-      const viewportHeight = window.visualViewport?.height ?? window.innerHeight;
-      const viewportOffsetTop = window.visualViewport?.offsetTop ?? 0;
-      const gap = 8;
-      const panelWidth = panel.offsetWidth;
-      const panelHeight = panel.scrollHeight;
-      const left = Math.max(gap, Math.min(anchor.right - panelWidth, viewportWidth - panelWidth - gap));
-      const below = viewportOffsetTop + viewportHeight - anchor.bottom - gap;
-      const above = anchor.top - viewportOffsetTop - gap;
-      const placeAbove = below < Math.min(panelHeight, 220) && above > below;
-      const maxHeight = Math.max(80, placeAbove ? above : below);
-      const top = placeAbove ? Math.max(viewportOffsetTop + gap, anchor.top - Math.min(panelHeight, maxHeight) - gap) : anchor.bottom + gap;
-      setPanelPosition({ left, top, maxHeight, visibility: 'visible' });
-    };
-    positionPanel();
-    window.addEventListener('resize', positionPanel);
-    window.addEventListener('scroll', positionPanel, true);
-    window.visualViewport?.addEventListener('resize', positionPanel);
-    window.visualViewport?.addEventListener('scroll', positionPanel);
-    return () => {
-      window.removeEventListener('resize', positionPanel);
-      window.removeEventListener('scroll', positionPanel, true);
-      window.visualViewport?.removeEventListener('resize', positionPanel);
-      window.visualViewport?.removeEventListener('scroll', positionPanel);
-    };
-  }, [open]);
+  const panelPosition = useAnchoredPopoverPosition(open, triggerRef, panelRef, { align: 'end' });
   return (
     <div className="editor-toolbar-menu" ref={rootRef}>
       <button

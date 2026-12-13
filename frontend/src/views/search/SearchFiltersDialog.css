@@ -1,6 +1,5 @@
 /* Search Filters dialog: panel, title and actions come from Dialog.css, rows from SearchView.css
-   (.sv-filter-*). Only the phone layout lives here: a bottom sheet like the Notebox Filters, within
-   thumb reach and clear of the gesture bar. */
+   (.sv-filter-*). On phones it is a Dialog sheet, like the Notebox Filters. */
 
 .search-filters-dialog .dialog-body {
   overscroll-behavior: contain;
@@ -11,19 +10,4 @@
   flex-direction: column;
   align-items: flex-start;
   gap: var(--sp-1);
-}
-
-@media (max-width: 640px) {
-  .dialog-backdrop.search-filters-backdrop {
-    align-items: flex-end;
-    padding-block-end: 0;
-    padding-inline: env(safe-area-inset-left, 0px) env(safe-area-inset-right, 0px);
-  }
-
-  .dialog-panel.search-filters-dialog {
-    inline-size: 100%;
-    padding-block-end: max(var(--sp-5), env(safe-area-inset-bottom, 0px));
-    border-end-start-radius: 0;
-    border-end-end-radius: 0;
-  }
 }

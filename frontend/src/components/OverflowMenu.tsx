@@ -7,6 +7,7 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { Icon } from './Icon';
 import { useBackLayer } from '../lib/backLayers';
+import { useAnchoredPopoverPosition } from '../lib/useAnchoredPopoverPosition';
 import './OverflowMenu.css';
 
 export interface OverflowMenuItem {
@@ -82,6 +83,8 @@ export interface OverflowMenuProps {
 const MENU_ITEM_ICON_SIZE = 18;
 const FOCUSABLE_MENU_ITEM_SELECTOR = '[role="menuitem"]:not(:disabled), [role="menuitemradio"]:not(:disabled)';
 const DEFAULT_TRIGGER_ICON_SIZE = 20;
+/** Long menus scroll past this height (32rem at the default root size) even with room to spare. */
+const OVERFLOW_MENU_MAXIMUM_HEIGHT_PIXELS = 512;
 
 export function OverflowMenu({
   items,
@@ -101,6 +104,12 @@ export function OverflowMenu({
   const rootRef = useRef<HTMLDivElement>(null);
   const localTriggerRef = useRef<HTMLButtonElement>(null);
   const trigger = triggerRef ?? localTriggerRef;
+  const popoverRef = useRef<HTMLDivElement>(null);
+  // position: fixed at measured coordinates: flips above the trigger near the bottom and cannot be
+  // clipped by a scrolling row list or card.
+  const popoverPosition = useAnchoredPopoverPosition(open, trigger, popoverRef, {
+    align, maximumHeightPixels: OVERFLOW_MENU_MAXIMUM_HEIGHT_PIXELS,
+  });
 
   // Focus moves only when the menu opens, not whenever the listener effect below re-runs.
   useEffect(() => {
@@ -224,8 +233,10 @@ export function OverflowMenu({
       </button>
       {open && (
         <div
+          ref={popoverRef}
+          style={popoverPosition}
           id={menuId}
-          className={['overflow-menu-popover', `overflow-menu-popover--${align}`, menuClassName].filter(Boolean).join(' ')}
+          className={['overflow-menu-popover', 'overflow-menu-popover--anchored', menuClassName].filter(Boolean).join(' ')}
           role="menu"
           aria-label={menuAriaLabel}
           onKeyDown={moveFocusWithKeys}

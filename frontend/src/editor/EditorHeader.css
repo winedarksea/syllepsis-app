@@ -107,8 +107,6 @@
 .editor-header-mode-menu button[aria-checked="true"] { background: var(--color-surface-raised); font-weight: 600; }
 .editor-header-mode-menu button:hover { background: var(--color-surface-raised); color: var(--color-text); }
 .editor-header-mode-menu button[aria-checked="true"] { color: var(--color-accent); }
-/* The More menu is a components/OverflowMenu; cap it to the editor's visible height (soft keyboard). */
-.editor-header .overflow-menu { --overflow-menu-available-height: var(--editor-visual-height, 100dvh); }
 
 .editor-header.is-compact .editor-header-main {
   gap: var(--sp-1);
