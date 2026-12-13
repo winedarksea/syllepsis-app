@@ -5,6 +5,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Editor } from './Editor';
 import { useStore } from '../lib/store';
+import { EMPTY_READING_TRAIL } from '../lib/readingTrail';
 import { endEditorNoteSequence, startEditorNoteSequence, useEditorNoteSequenceStore } from '../lib/editorNoteSequenceStore';
 import { useToastStore } from '../lib/toastStore';
 import { forgetAllCreationSnapshots, recordNewNoteCreationSnapshot } from '../lib/newNoteCreationSnapshots';
@@ -152,7 +153,7 @@ beforeEach(() => {
     categories: [],
     view: 'unsorted',
     editingNoteId: null,
-    editorReturnView: null,
+    readingTrail: EMPTY_READING_TRAIL,
     editorFocusBodyRequest: null,
   });
 });

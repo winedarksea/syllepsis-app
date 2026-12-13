@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RelatedCarousel } from './RelatedCarousel';
 import { createSecondaryLoadQueue } from '../editor/useDeferredNoteSecondaryLoads';
@@ -6,10 +6,11 @@ import type { NoteEmbedded, RelatedNote } from '../types';
 
 const mocks = vi.hoisted(() => ({
   relatedNotes: vi.fn<(id: string) => Promise<RelatedNote[]>>(),
+  getNote: vi.fn(() => new Promise<never>(() => {})),
 }));
 const listeners = vi.hoisted(() => new Map<string, (event: unknown) => void>());
 
-vi.mock('../lib/api', () => ({ api: { relatedNotes: mocks.relatedNotes } }));
+vi.mock('../lib/api', () => ({ api: { relatedNotes: mocks.relatedNotes, getNote: mocks.getNote } }));
 vi.mock('@tauri-apps/api/event', () => ({
   listen: vi.fn(async (name: string, handler: (event: unknown) => void) => {
     listeners.set(name, handler);
@@ -65,6 +66,16 @@ describe('RelatedCarousel', () => {
     expect(await screen.findByText('80%')).toBeTruthy();
     expect(screen.queryByText('100%')).toBeNull();
     expect(screen.getByTitle('80% similar')).toBeTruthy();
+  });
+
+  it('a card opens a peek of the note instead of switching the editor to it', async () => {
+    useStore.setState({ view: 'editor', editingNoteId: 'n1' });
+    render(<RelatedCarousel noteId="n1" collapsed={false} />);
+    fireEvent.click(await screen.findByTitle('80% similar'));
+
+    expect(await screen.findByRole('dialog', { name: 'Compost guide' })).toBeTruthy();
+    expect(mocks.getNote).toHaveBeenCalledWith('n2');
+    expect(useStore.getState().editingNoteId).toBe('n1');
   });
 
   it('refreshes for its own embedding within the spacing window, not sooner', async () => {
