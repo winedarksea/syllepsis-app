@@ -1,0 +1,156 @@
+/* The Graph's canvas and its selection panel: side by side on desktop, stacked on phones so the
+   map keeps the full width and the member list stays reachable under it. */
+:root {
+  --gv-panel-inline-size: 320px;
+  /* Phones: the panel takes at most this share of the height, so the map stays usable. */
+  --gv-panel-phone-max-block-size: 42%;
+}
+
+.gv-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.gv-body > .gv-canvas {
+  min-width: 0;
+}
+
+.gv-cluster-panel {
+  display: flex;
+  flex-direction: column;
+  flex: 0 0 var(--gv-panel-inline-size);
+  min-height: 0;
+  overflow-y: auto;
+  border-left: var(--stroke-hairline) solid var(--color-border);
+  background: var(--color-surface);
+}
+
+.gv-panel-header {
+  display: grid;
+  gap: var(--sp-1);
+  justify-items: start;
+  padding: var(--sp-3) var(--list-gutter);
+  border-bottom: var(--stroke-hairline) solid var(--color-border);
+}
+
+.gv-panel-title {
+  margin: 0;
+  color: var(--color-heading);
+  font-family: var(--font-serif);
+  font-size: var(--font-size-lg);
+  line-height: var(--line-height-tight);
+  overflow-wrap: anywhere;
+}
+
+.gv-panel-header-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  inline-size: 100%;
+}
+
+.gv-panel-hint {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+}
+
+.gv-panel-header > .gv-panel-hint:last-child {
+  padding-block-end: var(--sp-1);
+}
+
+.gv-panel-back {
+  margin-inline-start: calc(-1 * var(--sp-2));
+}
+
+.gv-panel-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.gv-member-row.is-selected > .list-row__body {
+  background: var(--color-accent-subtle);
+  box-shadow: inset 3px 0 0 var(--color-accent);
+}
+
+.gv-panel-actions {
+  justify-content: flex-start;
+}
+
+/* Name this cluster dialog. */
+.gv-name-cluster-intro {
+  margin: 0 0 var(--sp-3);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+}
+
+.gv-name-cluster-field {
+  display: grid;
+  gap: var(--sp-1);
+  font-size: var(--font-size-sm);
+}
+
+.gv-name-cluster-field input {
+  padding: var(--sp-2);
+  border: var(--stroke-hairline) solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg);
+  color: var(--color-text);
+  font: inherit;
+}
+
+.gv-name-cluster-problem {
+  margin: var(--sp-2) 0 0;
+  color: var(--color-error);
+  font-size: var(--font-size-sm);
+}
+
+.gv-name-cluster-notes,
+.gv-name-cluster-warnings {
+  display: grid;
+  gap: var(--sp-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.gv-name-cluster-notes li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--sp-1) var(--sp-3);
+  padding-block: var(--sp-1);
+  border-bottom: var(--stroke-hairline) solid color-mix(in srgb, var(--color-border) 55%, transparent);
+  font-size: var(--font-size-sm);
+}
+
+.gv-name-cluster-notes li > span {
+  color: var(--color-text-secondary);
+}
+
+.gv-name-cluster-notes li.is-failed > span {
+  color: var(--color-error);
+}
+
+.gv-name-cluster-warnings {
+  margin-top: var(--sp-3);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+}
+
+@media (max-width: 840px) {
+  .gv-body {
+    flex-direction: column;
+  }
+
+  .gv-cluster-panel {
+    flex: 0 1 auto;
+    max-block-size: var(--gv-panel-phone-max-block-size);
+    border-left: none;
+    border-top: var(--stroke-hairline) solid var(--color-border);
+  }
+}

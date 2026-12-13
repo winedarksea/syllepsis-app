@@ -5,9 +5,10 @@ import { api } from './api';
 import { useStore, type View } from './store';
 
 /** Views that leave the sidebar current when you leave them: they never change categories or
- *  which notes are sorted, or (Notebox) they refresh the sidebar themselves after their only
- *  write, accepting a placement. Leave a view out unless that is certain: a view missing here
- *  only costs a redundant refresh. (Worlds is out: importing an image there creates a note.) */
+ *  which notes are sorted, or they refresh the sidebar themselves after their only write
+ *  (Notebox: accepting a placement; Graph: Name this cluster). Leave a view out unless that is
+ *  certain: a view missing here only costs a redundant refresh. (Worlds is out: importing an
+ *  image there creates a note.) */
 const VIEWS_THAT_LEAVE_SIDEBAR_DATA_CURRENT: ReadonlySet<View> = new Set<View>([
   'book', 'search', 'graph', 'stats', 'style_cards', 'diagnostics', 'unsorted',
 ]);

@@ -33,7 +33,7 @@ error, not a pass.
 |---|---|
 | `browser/tauriIpcMock.js` | Init script that replaces `window.__TAURI_INTERNALS__`. It loads the handlers below through Vite. |
 | `fixtures/books/*.js` | Fixture books: **House Notes** and **Sound localization** (the external reviewer's sample: a 20-trial journal with "mounting angle" in Trials 14 and 17, a reference, and to-dos in each status). |
-| `fixtures/handlers/*.js` | Command handlers, one file per domain (library, notes, search, placement, graph, insights). |
+| `fixtures/handlers/*.js` | Command handlers, one file per domain (library, notes, search, placement, graph, insights, tasks, tables). |
 | `fixtures/mockBackendState.js` | The open book and its notes. Writes change it, so later reads show them. |
 | `runner/*.mjs` | Command-line options, the Vite server, browser sessions, scenario helpers and the report. |
 | `scenarios/*.mjs` | The scenarios, registered in `scenarios/index.mjs`. |

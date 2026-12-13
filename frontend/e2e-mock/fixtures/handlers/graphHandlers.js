@@ -22,6 +22,17 @@ const CROSS_SIMILARITY_VARIATION_PERIOD = 7;
 const SEMANTIC_EDGE_THRESHOLD = 0.42;
 const TIMELINE_TICK_COUNT = 4;
 
+/** Like core's GraphAnalysisNode.body_first_line: the body's first non-empty line, as plain text. */
+// Mirrors graph_analysis/nodes.rs: core sends "(untitled)" in place of an empty title.
+function graphNodeTitleLikeCore(title) {
+  return title.trim() ? title : '(untitled)';
+}
+
+function bodyFirstLine(body) {
+  const firstLine = (body || '').split('\n').find((line) => line.trim()) || '';
+  return firstLine.replace(/^[#>\-*\s]+/, '').trim();
+}
+
 const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
 const jitter = (index, prime, modulus) => ((index * prime) % modulus) / modulus - 0.5;
 
@@ -64,7 +75,8 @@ export function buildGraphAnalysis(book, mode) {
     const created = note.metadata.dates.created;
     const timelineFraction = (Date.parse(created) - window.startMs) / (window.endMs - window.startMs);
     return {
-      id: note.id, type: note.type, title: note.title, summary: note.summary, categories: note.categories,
+      id: note.id, type: note.type, title: graphNodeTitleLikeCore(note.title), summary: note.summary, body_first_line: bodyFirstLine(note.body),
+      categories: note.categories,
       status: note.metadata.status, classification: note.metadata.classification.kind,
       priority: note.metadata.classification.priority, starred: note.metadata.classification.starred,
       created, updated: note.metadata.dates.updated,
