@@ -27,10 +27,11 @@ import type {
   ImportLlmChunkRequest, ImportLlmJobResult,
   PluginDescriptor, CommentaryKind, CommentarySummary, ApplyCommentaryOptions,
   SearchApiStatus,
-  NoteStatus, TableData, NoteBacklink,
+  NoteStatus, TableData, NoteBacklink, TaskEntry, CompletionLog,
 } from '../types';
 import { toConfigUpdateError } from './configUpdateErrors';
 import { toTableDataSaveError } from './tableDataSaveErrors';
+import { localDateString } from './localDate';
 
 /** Sent with every config update: the book and `_config.yaml` revision the form was loaded from
  * (`BookConfig.book_id` / `config_revision`). */
@@ -139,6 +140,12 @@ export const api = {
   updateNote: (note: NoteDto) => invoke<NoteDto>('update_note', { note }),
   setNoteWorkflowStatus: (id: string, status: NoteStatus | null, todayDate: string) =>
     invoke<NoteDto>('set_note_workflow_status', { id, status, todayDate }),
+  /** Every visible task (to-do kind or any status), newest update first; `aged_out` is measured
+   * against `todayDate` (the user's local day). A whole-book read. */
+  taskList: (todayDate: string = localDateString()) => invoke<TaskEntry[]>('task_list', { todayDate }),
+  /** Finished tasks: Done by completion day (newest first), undated Done, and Cancelled. */
+  completionLog: (todayDate: string = localDateString()) =>
+    invoke<CompletionLog>('completion_log', { todayDate }),
   forkNote: (id: string) => invoke<NoteDto>('fork_note', { id }),
   exportHtml: (path: string) => invoke<void>('export_html', { path }),
   exportMarkdownToFile: (path: string) => invoke<void>('export_markdown_to_file', { path }),

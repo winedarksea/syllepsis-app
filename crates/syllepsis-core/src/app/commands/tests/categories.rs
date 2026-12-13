@@ -1,6 +1,8 @@
 //! Book creation/rendering, category declaration and cleanup, stats, and listing.
 
 use super::*;
+use crate::model::FlexDate;
+use chrono::NaiveDate;
 
 #[test]
 fn create_edit_and_render_a_book() {

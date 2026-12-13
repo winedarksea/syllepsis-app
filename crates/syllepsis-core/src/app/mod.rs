@@ -27,6 +27,7 @@ pub mod search;
 pub mod search_cache;
 pub mod spatial;
 pub mod sync;
+pub mod tasks;
 pub mod text_import;
 
 pub use dto::NoteDto;

@@ -1,10 +1,12 @@
 //! Markdown handling: frontmatter (de)serialization, the Syllepsis inline dialect, and a
 //! pulldown-cmark parser wrapper.
 
+pub mod checklist;
 pub mod dialect;
 pub mod frontmatter;
 pub mod parser;
 
+pub use checklist::{checklist_items, checklist_progress, ChecklistItem, ChecklistProgress};
 pub use dialect::Cloze;
 pub use frontmatter::{
     parse_note, serialize_frontmatter_document, serialize_note, split_frontmatter,

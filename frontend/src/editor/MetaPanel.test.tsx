@@ -97,6 +97,50 @@ describe('MetaPanel workflow status dates', () => {
     expect(updatedWithExistingDate.metadata.status).toBe('done');
     expect(updatedWithExistingDate.metadata.dates.completed).toEqual({ date: '2026-05-01' });
   });
+
+  // Mirrors the board's status command, so an editor-cancelled task is dated and can age out.
+  it('stamps the completed date when status is marked cancelled', () => {
+    const onChange = vi.fn();
+    renderMetaPanel({ onChange });
+
+    openWorkflowSection();
+    fireEvent.click(screen.getByRole('button', { name: /^cancelled$/i }));
+
+    const updated = onChange.mock.calls[0][0] as NoteDto;
+    expect(updated.metadata.status).toBe('cancelled');
+    expect(updated.metadata.dates.completed).toEqual({ date: '2026-06-30' });
+  });
+
+  it('keeps the first completed date when moving from done to cancelled', () => {
+    const onChange = vi.fn();
+    renderMetaPanel({
+      note: noteDto({ status: 'done', completed: { date: '2026-05-01' } }),
+      onChange,
+    });
+
+    openWorkflowSection();
+    fireEvent.click(screen.getByRole('button', { name: /^cancelled$/i }));
+
+    const updated = onChange.mock.calls[0][0] as NoteDto;
+    expect(updated.metadata.status).toBe('cancelled');
+    expect(updated.metadata.dates.completed).toEqual({ date: '2026-05-01' });
+  });
+
+  // update_note clears it on disk; the editor's copy must drop it too or the next save restores it.
+  it('clears the completed date when a finished task is reopened', () => {
+    const onChange = vi.fn();
+    renderMetaPanel({
+      note: noteDto({ status: 'cancelled', completed: { date: '2026-05-01' } }),
+      onChange,
+    });
+
+    openWorkflowSection();
+    fireEvent.click(screen.getByRole('button', { name: /^open$/i }));
+
+    const updated = onChange.mock.calls[0][0] as NoteDto;
+    expect(updated.metadata.status).toBe('open');
+    expect(updated.metadata.dates.completed).toBeUndefined();
+  });
 });
 
 describe('MetaPanel Place in book section', () => {
