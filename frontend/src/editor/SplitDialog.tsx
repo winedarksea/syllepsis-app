@@ -1,51 +1,91 @@
-// Split-at-offset dialog with a two-pane preview. Like MergeDialog, it stays open until the split
-// succeeds and shows the error text when core refuses (locked note, failed save).
+// Split the note before one of its headings, or (in Source mode) at the cursor, with a two-pane
+// preview. Like MergeDialog, it stays open until the split succeeds and shows the error text when
+// core refuses (locked note, failed save).
 
-import { useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Dialog } from '../components/Dialog';
 import { useDiscardGuardedClose } from '../components/useDiscardGuardedClose';
-import { snapToCodePointBoundary, utf16IndexToUtf8ByteOffset } from './splitOffset';
+import { describeError } from '../lib/describeError';
+import type { HeadingSplitPoint } from '../types';
+import { splitPreview } from './noteStructurePreview';
+import { snapToCodePointBoundary, utf16IndexToUtf8ByteOffset, utf8ByteOffsetToUtf16Index } from './splitOffset';
+import './NoteStructureDialogs.css';
 
-const DISCARD_SPLIT_SETTINGS_MESSAGE = 'Discard the split offset and title you entered?';
+const DISCARD_SPLIT_TITLE_MESSAGE = 'Discard the second note title you typed?';
+const CURSOR_CHOICE = 'cursor';
+const HEADING_CHOICE_PREFIX = 'heading:';
+/** Heading levels below this are indented in the list, one step per level. */
+const HEADING_INDENT_BASE_LEVEL = 1;
 
 /** Resolves to an error message, or null once the split succeeded. `splitAtUtf8Byte` is the
- *  UTF-8 byte offset core expects, converted from the UTF-16 index the preview slices at. */
+ *  UTF-8 byte offset core expects. */
 export type SplitRunner = (splitAtUtf8Byte: number, secondTitle?: string) => Promise<string | null>;
 
 export function SplitDialog({
   body,
-  defaultOffset,
+  sourceCursorIndex,
+  loadHeadingSplitPoints,
   onClose,
   onSplit,
 }: {
   body: string;
-  defaultOffset: number;
+  /** The Source textarea's cursor (UTF-16), offered as "At the cursor"; null outside Source. */
+  sourceCursorIndex: number | null;
+  loadHeadingSplitPoints: (body: string) => Promise<HeadingSplitPoint[]>;
   onClose: () => void;
   onSplit: SplitRunner;
 }) {
-  const offsetInputRef = useRef<HTMLInputElement>(null);
-  const [offset, setOffset] = useState(String(defaultOffset));
+  const [headings, setHeadings] = useState<HeadingSplitPoint[] | null>(null);
+  const [headingLoadError, setHeadingLoadError] = useState<string | null>(null);
+  const cursorIndex = sourceCursorIndex === null ? null : snapToCodePointBoundary(body, sourceCursorIndex);
+  const cursorPreview = cursorIndex === null ? null : splitPreview(body, cursorIndex);
+  // A cursor at the very start or end would leave one note empty, so it is not offered.
+  const cursorSplitsText = !!cursorPreview?.first && !!cursorPreview.second;
+  const [choice, setChoice] = useState<string | null>(cursorSplitsText ? CURSOR_CHOICE : null);
   const [secondTitle, setSecondTitle] = useState('');
   const [splitting, setSplitting] = useState(false);
   const [splitError, setSplitError] = useState<string | null>(null);
-  const splitAt = snapToCodePointBoundary(body, Number.parseInt(offset, 10) || 0);
-  const first = body.slice(0, splitAt).trimEnd();
-  const second = body.slice(splitAt).trimStart();
+
+  useEffect(() => {
+    let cancelled = false;
+    loadHeadingSplitPoints(body)
+      .then((points) => {
+        if (cancelled) return;
+        setHeadings(points);
+        setChoice((current) => current ?? (points.length > 0 ? HEADING_CHOICE_PREFIX + points[0].byte_start : null));
+      })
+      .catch((error) => { if (!cancelled) setHeadingLoadError(describeError(error).summary); });
+    return () => { cancelled = true; };
+  }, [body, loadHeadingSplitPoints]);
+
+  const chosenHeading = useMemo(
+    () => headings?.find((heading) => HEADING_CHOICE_PREFIX + heading.byte_start === choice) ?? null,
+    [choice, headings],
+  );
+  const splitAt = choice === CURSOR_CHOICE
+    ? cursorIndex
+    : chosenHeading ? utf8ByteOffsetToUtf16Index(body, chosenHeading.byte_start) : null;
+  const preview = splitAt === null ? null : splitPreview(body, splitAt);
 
   const closeUnlessEdited = useDiscardGuardedClose({
-    hasUnsavedInput: offset !== String(defaultOffset) || secondTitle.trim() !== '',
+    hasUnsavedInput: secondTitle.trim() !== '',
     onClose,
-    discardMessage: DISCARD_SPLIT_SETTINGS_MESSAGE,
+    discardMessage: DISCARD_SPLIT_TITLE_MESSAGE,
   });
 
   const runSplit = async () => {
+    if (splitAt === null) return;
     setSplitting(true);
     setSplitError(null);
-    const error = await onSplit(utf16IndexToUtf8ByteOffset(body, splitAt), secondTitle.trim() || undefined);
+    // A heading split names the second note after its heading unless the user typed a title.
+    const title = secondTitle.trim() || chosenHeading?.text.trim() || undefined;
+    const error = await onSplit(utf16IndexToUtf8ByteOffset(body, splitAt), title);
     setSplitting(false);
     if (error) setSplitError(error);
     else onClose();
   };
+
+  const noSplitPoint = headings !== null && headings.length === 0 && !cursorSplitsText;
 
   return (
     <Dialog
@@ -56,36 +96,73 @@ export function SplitDialog({
       title="Split note"
       size="lg"
       className="editor-split-dialog"
-      initialFocusRef={offsetInputRef}
       actions={<>
         <button className="btn" onClick={closeUnlessEdited} disabled={splitting}>Cancel</button>
         <button
           className="btn btn--primary"
-          disabled={!second.trim() || splitting}
+          disabled={!preview?.second || !preview.first || splitting}
           onClick={() => void runSplit()}
         >
           {splitting ? 'Splitting…' : 'Split note'}
         </button>
       </>}
     >
-      <label className="editor-dialog-field">
-        <span>Character offset</span>
-        <input ref={offsetInputRef} value={offset} onChange={(event) => setOffset(event.target.value)} inputMode="numeric" />
-      </label>
+      <fieldset className="note-structure-choices">
+        <legend>Where the second note starts</legend>
+        {cursorSplitsText && (
+          <label className="note-structure-choice">
+            <input type="radio" name="split-point" checked={choice === CURSOR_CHOICE} onChange={() => setChoice(CURSOR_CHOICE)} />
+            <span>At the cursor</span>
+          </label>
+        )}
+        {headings === null && !headingLoadError && <p className="note-structure-hint">Finding headings…</p>}
+        {headingLoadError && <p className="note-structure-hint" role="alert">Could not list the headings: {headingLoadError}</p>}
+        {headings && headings.length > 0 && (
+          <div className="note-structure-heading-list" role="group" aria-label="Split before this heading">
+            {headings.map((heading) => (
+              <label
+                key={heading.byte_start}
+                className="note-structure-choice"
+                style={{ paddingInlineStart: `calc(var(--sp-3) * ${heading.level - HEADING_INDENT_BASE_LEVEL})` }}
+              >
+                <input
+                  type="radio"
+                  name="split-point"
+                  checked={choice === HEADING_CHOICE_PREFIX + heading.byte_start}
+                  onChange={() => setChoice(HEADING_CHOICE_PREFIX + heading.byte_start)}
+                />
+                <span>Before “{heading.text || '(empty heading)'}”</span>
+              </label>
+            ))}
+          </div>
+        )}
+        {noSplitPoint && (
+          <p className="note-structure-hint">
+            This note has no headings to split before. Add a heading where the second note should
+            start, or switch to Source and put the cursor there.
+          </p>
+        )}
+      </fieldset>
       <label className="editor-dialog-field">
         <span>Second note title</span>
-        <input value={secondTitle} onChange={(event) => setSecondTitle(event.target.value)} placeholder="Optional" />
+        <input
+          value={secondTitle}
+          onChange={(event) => setSecondTitle(event.target.value)}
+          placeholder={chosenHeading?.text || 'Optional'}
+        />
       </label>
-      <div className="editor-split-preview">
-        <div>
-          <strong>First note</strong>
-          <pre>{first || '(empty)'}</pre>
+      {preview && (
+        <div className="editor-split-preview">
+          <div>
+            <strong>First note</strong>
+            <pre>{preview.first || '(empty)'}</pre>
+          </div>
+          <div>
+            <strong>Second note</strong>
+            <pre>{preview.second || '(empty)'}</pre>
+          </div>
         </div>
-        <div>
-          <strong>Second note</strong>
-          <pre>{second || '(empty)'}</pre>
-        </div>
-      </div>
+      )}
       {splitError && <div className="editor-dialog-error" role="alert">{splitError}</div>}
     </Dialog>
   );

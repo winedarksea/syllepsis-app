@@ -20,3 +20,15 @@ export function snapToCodePointBoundary(text: string, index: number): number {
 export function utf16IndexToUtf8ByteOffset(text: string, index: number): number {
   return utf8Encoder.encode(text.slice(0, snapToCodePointBoundary(text, index))).length;
 }
+
+/** The UTF-16 index of UTF-8 byte offset `byteOffset` in `text` (core's heading and range offsets). */
+export function utf8ByteOffsetToUtf16Index(text: string, byteOffset: number): number {
+  let bytesSoFar = 0;
+  let index = 0;
+  while (index < text.length && bytesSoFar < byteOffset) {
+    const codePoint = text.codePointAt(index) ?? 0;
+    bytesSoFar += utf8Encoder.encode(String.fromCodePoint(codePoint)).length;
+    index += codePoint > 0xffff ? 2 : 1;
+  }
+  return index;
+}

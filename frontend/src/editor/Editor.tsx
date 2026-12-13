@@ -54,7 +54,7 @@ import {
 } from './tableSourceText';
 import { StaleTableDataError } from '../lib/tableDataSaveErrors';
 import { useMergeFlow } from './useMergeFlow';
-import { SplitDialog } from './SplitDialog';
+import { useNoteStructureActions } from './useNoteStructureActions';
 import { hasLifecycleLock, readLockedDraft, removeLockedDraft, writeLockedDraft } from './lockedDraft';
 import { useUnsavedEditRecoveryStore, type UnsavedEditRecovery } from './unsavedEditRecovery';
 import { bodyAsStoredOnDisk } from './storedBody';
@@ -189,13 +189,10 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
   const [failedSaveMessage, setFailedSaveMessage] = useState<string | null>(null);
   const saveFailed = failedSaveMessage !== null && error === failedSaveMessage;
   const errorBannerId = useId();
-  // Ordering problems reported by a split that did happen (both halves saved).
-  const [splitPlacementWarnings, setSplitPlacementWarnings] = useState<string[]>([]);
   const [noteActivity, setNoteActivity] = useState<NoteSyncActivity | null>(null);
   const [imageData, setImageData] = useState<string | null>(null);
   const [charCount, setCharCount] = useState<number | null>(null);
   const [editModeSearchText, setEditModeSearchText] = useState('');
-  const [splitDialogOpen, setSplitDialogOpen] = useState(false);
   const [forking, setForking] = useState(false);
   const [commentaryOpen, setCommentaryOpen] = useState(false);
   const [commentaryCount, setCommentaryCount] = useState(0);
@@ -1133,9 +1130,8 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
     setCharCount(text.length);
   }, [mode, rawText, revision, currentBody]);
 
-  // Split resolves to the error text SplitDialog shows, or null on success.
-  const handleMergeCommitted = useCallback((result: MergeNotesResult) => {
-    const updated = result.note;
+  // A merge, split or extract rewrote this note on disk: show it as saved, in Read mode.
+  const applyRestructuredNote = useCallback((updated: NoteDto) => {
     lastPersistedNoteRef.current = updated;
     setNote(updated);
     setTitle(updated.title);
@@ -1145,10 +1141,14 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
     setReloadKey((key) => key + 1);
     markNoteClean();
     setMode('read');
+  }, [applyCurrentBody, markNoteClean]);
+
+  const handleMergeCommitted = useCallback((result: MergeNotesResult) => {
+    applyRestructuredNote(result.note);
     // Merged sources leave the book order.
     noteStructureMayHaveChanged();
     api.allCategories().then(setCategories).catch(() => {});
-  }, [applyCurrentBody, markNoteClean, setCategories]);
+  }, [applyRestructuredNote, setCategories]);
 
   const { openMergePicker, mergeDialogs } = useMergeFlow({
     note,
@@ -1157,35 +1157,13 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
     onMerged: handleMergeCommitted,
   });
 
-  // `splitAtUtf8Byte` arrives already converted from the editor's UTF-16 index (SplitDialog).
-  const handleSplit = useCallback(async (splitAtUtf8Byte: number, secondTitle?: string): Promise<string | null> => {
-    if (!note || note.type === 'table' || note.type === 'picture' || note.type === 'drawing') return null;
-    flushPendingBody();
-    if (!Number.isFinite(splitAtUtf8Byte) || splitAtUtf8Byte < 0) return 'Split offset must be a non-negative number.';
-    // The split offset was computed from the editor text; splitting an older on-disk body would
-    // cut at the wrong place.
-    if (!(await persistBeforeLeaving())) return UNSAVED_TEXT_BLOCKED_ACTION_MESSAGE;
-    try {
-      const result = await api.splitNote({ note_id: note.id, split_at: splitAtUtf8Byte, second_title: secondTitle || null });
-      setNote(result.first);
-      setTitle(result.first.title);
-      setSummary(result.first.summary);
-      setBody(result.first.body);
-      applyCurrentBody(result.first.body);
-      setReloadKey((key) => key + 1);
-      markNoteClean();
-      setMode('read');
-      setSplitPlacementWarnings(result.placement_warnings ?? []);
-      // The second half is placed after the first, so the cached order (and Next) is stale.
-      noteStructureMayHaveChanged();
-      return null;
-    } catch (splitError) {
-      // Core may have changed the note before failing; show what is on disk now so neither a
-      // retry nor an autosave works from the pre-split text.
-      await reloadFromDisk();
-      return String(splitError);
-    }
-  }, [applyCurrentBody, flushPendingBody, markNoteClean, note, persistBeforeLeaving, reloadFromDisk]);
+  const openNoteForEditing = useCallback((id: string) => openEditor(id, 'edit'), [openEditor]);
+  const { structureMenuItems, structureDialogs, placementWarnings, dismissPlacementWarnings } = useNoteStructureActions({
+    note, mode, currentBodyRef, rawTextareaRef, flushPendingBody, persistBeforeLeaving, reloadFromDisk,
+    unsavedTextBlockedMessage: UNSAVED_TEXT_BLOCKED_ACTION_MESSAGE,
+    onNoteRestructured: applyRestructuredNote,
+    openNote: openNoteForEditing,
+  });
 
   const handleFork = useCallback(async () => {
     if (!note || forking) return;
@@ -1365,14 +1343,7 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
         forkTitle={note.pin_locked ? 'PIN-locked notes cannot be forked' : 'Duplicate this note'}
         forking={forking}
         onFork={handleFork}
-        splitDisabled={isTable || isImageObject || note.pin_locked || isLocked}
-        splitTitle={note.pin_locked
-          ? 'PIN-locked notes cannot be split'
-          : isLocked ? 'Locked notes cannot be split' : 'Split this note at an offset'}
-        onSplit={() => {
-          flushPendingBody();
-          setSplitDialogOpen(true);
-        }}
+        structureMenuItems={structureMenuItems}
         aiToolsDisabledReason={isPinLockedAndHidden || pinRelockedWithUnsavedEdits
           ? 'Unlock this PIN-locked note to run AI tools on it'
           : undefined}
@@ -1440,8 +1411,8 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
           errorBannerId={errorBannerId}
           pinRelockedWithUnsavedEdits={pinRelockedWithUnsavedEdits}
           onRequestPinUnlock={() => void requestPinUnlock()}
-          splitPlacementWarnings={splitPlacementWarnings}
-          onDismissSplitPlacementWarnings={() => setSplitPlacementWarnings([])}
+          splitPlacementWarnings={placementWarnings}
+          onDismissSplitPlacementWarnings={dismissPlacementWarnings}
           noteChangedElsewhereWhileDirty={noteChangedElsewhereWhileDirty}
           canLoadOutsideVersionAsProposal={!isTable && !isImageObject}
           onKeepEditorVersion={keepEditorVersionAfterOutsideChange}
@@ -1641,14 +1612,7 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
         returnFocus={focusMoreButton}
       />
       {mergeDialogs}
-      {splitDialogOpen && (
-        <SplitDialog
-          body={currentBody}
-          defaultOffset={mode === 'source' ? rawTextareaRef.current?.selectionStart ?? rawText.length : currentBody.length}
-          onClose={() => setSplitDialogOpen(false)}
-          onSplit={handleSplit}
-        />
-      )}
+      {structureDialogs}
     </div>
   );
 }

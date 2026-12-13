@@ -1,0 +1,57 @@
+/* Split and Extract dialogs: the split-point / occurrence choices and the link marker in the
+   preview. The dialog frame comes from components/Dialog; the two-pane preview reuses
+   .editor-split-preview from Editor.css. */
+
+.note-structure-choices {
+  display: grid;
+  gap: var(--sp-1);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+  font-size: var(--font-size-sm);
+}
+
+.note-structure-choices legend {
+  padding: 0;
+  margin-bottom: var(--sp-1);
+  color: var(--color-text-secondary);
+}
+
+.note-structure-heading-list {
+  display: grid;
+  gap: var(--sp-1);
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.note-structure-choice {
+  display: flex;
+  gap: var(--sp-2);
+  align-items: baseline;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.note-structure-hint {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-secondary);
+}
+
+.note-structure-link-preview {
+  padding: 0 2px;
+  border-radius: 2px;
+  background: var(--color-accent-subtle);
+  color: var(--color-accent);
+  font-weight: 600;
+}
+
+/* Two side-by-side previews are unreadable on a phone: stack them (the editor's compact breakpoint). */
+@media (max-width: 720px) {
+  .editor-split-dialog .editor-split-preview,
+  .editor-extract-dialog .editor-split-preview {
+    grid-template-columns: 1fr;
+  }
+}
