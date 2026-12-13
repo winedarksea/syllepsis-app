@@ -30,7 +30,7 @@ export function twoClusterGraphResult(overrides: Partial<GraphAnalysisResult> = 
   const nodes = [
     graphTestNode('trial-1', { title: 'Trial 1', categories: ['trials'], cluster_id: 0, x: 0.2, y: 0.2 }),
     graphTestNode('trial-2', { title: 'Trial 2', categories: ['trials', 'angles'], cluster_id: 0, x: 0.25, y: 0.25 }),
-    graphTestNode('trial-3', { title: '', body_first_line: 'Mounting angle retest', categories: ['trials'], cluster_id: 0, x: 0.3, y: 0.2 }),
+    graphTestNode('trial-3', { title: '(untitled)', body_first_line: 'Mounting angle retest', categories: ['trials'], cluster_id: 0, x: 0.3, y: 0.2 }),
     graphTestNode('method-a', { title: 'Method A', categories: ['methods'], cluster_id: 1, x: 0.7, y: 0.7 }),
     graphTestNode('method-b', { title: 'Method B', categories: [], cluster_id: 1, x: 0.75, y: 0.72 }),
     graphTestNode('stray', { title: 'Stray thought', cluster_id: null, outlier: true, x: 0.5, y: 0.9 }),

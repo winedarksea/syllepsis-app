@@ -3,7 +3,7 @@
 // analysis is recomputed whenever the view mounts (a trip to the editor and Back) and a note may
 // have been trashed or a clustering may have shifted in between. Pure functions only.
 
-import { displayTitle } from '../../lib/utils';
+import { displayTitle, UNTITLED_DISPLAY_TITLE } from '../../lib/utils';
 import type { GraphAnalysisNode, GraphAnalysisResult, GraphCluster, GraphMode } from '../../types';
 
 /** The selection as the writer made it, for one analysis mode. */
@@ -38,9 +38,12 @@ export function nodeBelongsToCluster(node: GraphAnalysisNode): node is GraphAnal
   return node.cluster_id != null && !node.outlier && !node.no_semantic_signal;
 }
 
-/** The title a graph label or member row shows: untitled notes borrow their opening words. */
+/** The title a graph label or member row shows: untitled notes borrow their opening words. Core
+ * sends "(untitled)" for an empty title (graph_analysis/nodes.rs), which is a placeholder too:
+ * without this, every untitled member of a cluster would read the same. */
 export function graphNodeTitle(node: GraphAnalysisNode): string {
-  return displayTitle(node.title, node.summary, node.body_first_line);
+  const title = node.title === UNTITLED_DISPLAY_TITLE ? '' : node.title;
+  return displayTitle(title, node.summary, node.body_first_line);
 }
 
 /** Members of each drawn cluster, in result order. */

@@ -25,10 +25,17 @@ export interface GraphMemberRelations {
   reasons: string[];
 }
 
-function categoryCountsAmong(members: readonly GraphAnalysisNode[]): Map<string, number> {
+/** Category names a reason may show: a category marked hidden keeps its name out of lists (the
+ * graph payload carries every category, hidden ones included), so it never explains a grouping. */
+function categoryCountsAmong(
+  members: readonly GraphAnalysisNode[], hiddenCategoryNames: ReadonlySet<string>,
+): Map<string, number> {
   const counts = new Map<string, number>();
   for (const member of members) {
-    for (const category of new Set(member.categories)) counts.set(category, (counts.get(category) ?? 0) + 1);
+    for (const category of new Set(member.categories)) {
+      if (hiddenCategoryNames.has(category)) continue;
+      counts.set(category, (counts.get(category) ?? 0) + 1);
+    }
   }
   return counts;
 }
@@ -61,7 +68,9 @@ interface GroupRelationIndex {
 
 /** Uses every semantic edge the analysis returned, not only the ones drawn: the similarity
  * slider is a display filter and should not change the explanation. */
-function indexGroupRelations(group: readonly GraphAnalysisNode[], result: GraphAnalysisResult): GroupRelationIndex {
+function indexGroupRelations(
+  group: readonly GraphAnalysisNode[], result: GraphAnalysisResult, hiddenCategoryNames: ReadonlySet<string>,
+): GroupRelationIndex {
   const membersById = new Map(group.map((member) => [member.id, member]));
   const closestNeighbourById = new Map<string, { neighbourId: string; similarity: number }>();
   const offerNeighbour = (memberId: string, neighbourId: string, similarity: number) => {
@@ -81,7 +90,7 @@ function indexGroupRelations(group: readonly GraphAnalysisNode[], result: GraphA
     if (!priorById.has(edge.source)) priorById.set(edge.source, edge.target);
     if (!followerById.has(edge.target)) followerById.set(edge.target, edge.source);
   }
-  return { membersById, categoryCounts: categoryCountsAmong(group), closestNeighbourById, priorById, followerById };
+  return { membersById, categoryCounts: categoryCountsAmong(group, hiddenCategoryNames), closestNeighbourById, priorById, followerById };
 }
 
 function memberTitle(index: GroupRelationIndex, nodeId: string): string {
@@ -113,14 +122,15 @@ function relationsFromIndex(node: GraphAnalysisNode, index: GroupRelationIndex, 
  * cluster. */
 export function describeGraphMemberRelations(
   node: GraphAnalysisNode, group: readonly GraphAnalysisNode[], result: GraphAnalysisResult,
+  hiddenCategoryNames: ReadonlySet<string>,
 ): GraphMemberRelations {
-  return relationsFromIndex(node, indexGroupRelations(group, result), result.mode);
+  return relationsFromIndex(node, indexGroupRelations(group, result, hiddenCategoryNames), result.mode);
 }
 
 /** Relations for every member of one group, from one index of the group. */
 export function describeGroupRelations(
-  group: readonly GraphAnalysisNode[], result: GraphAnalysisResult,
+  group: readonly GraphAnalysisNode[], result: GraphAnalysisResult, hiddenCategoryNames: ReadonlySet<string>,
 ): Map<string, GraphMemberRelations> {
-  const index = indexGroupRelations(group, result);
+  const index = indexGroupRelations(group, result, hiddenCategoryNames);
   return new Map(group.map((member) => [member.id, relationsFromIndex(member, index, result.mode)]));
 }

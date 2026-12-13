@@ -5,6 +5,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { NotePeek } from '../components/NotePeek';
+import { useStore } from '../lib/store';
 import type { GraphAnalysisNode, GraphAnalysisResult, GraphCluster } from '../types';
 import { describeGraphMemberRelations, describeGroupRelations } from './graph/graphMemberReasons';
 import {
@@ -68,11 +69,20 @@ export function GraphClusterPanel({
   const focusAfterRender = useRef<{ kind: 'first-member' } | { kind: 'cluster-row'; clusterId: number } | null>(null);
   const { node, cluster, clusterMembers } = selection;
 
+  const declaredCategories = useStore((state) => state.categories);
+  const hiddenCategoryNames = useMemo(
+    () => new Set(declaredCategories.filter((category) => category.hidden_in_lists).map((category) => category.name)),
+    [declaredCategories],
+  );
+
   const clusters = useMemo(() => clustersWithMembers(result), [result]);
-  const memberRelations = useMemo(() => describeGroupRelations(clusterMembers, result), [clusterMembers, result]);
+  const memberRelations = useMemo(
+    () => describeGroupRelations(clusterMembers, result, hiddenCategoryNames),
+    [clusterMembers, result, hiddenCategoryNames],
+  );
   const unclusteredRelations = useMemo(
-    () => (node && !cluster ? describeGraphMemberRelations(node, result.nodes, result) : null),
-    [node, cluster, result],
+    () => (node && !cluster ? describeGraphMemberRelations(node, result.nodes, result, hiddenCategoryNames) : null),
+    [node, cluster, result, hiddenCategoryNames],
   );
 
   // A canvas click can select a member far down the list: bring its row into view.

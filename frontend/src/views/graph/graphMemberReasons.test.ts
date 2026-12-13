@@ -6,7 +6,8 @@ import { twoClusterGraphResult } from './graphTestFixtures';
 describe('why a note belongs to its cluster', () => {
   const result = twoClusterGraphResult();
   const trials = groupNodesByCluster(result.nodes).get(0)!;
-  const relations = describeGroupRelations(trials, result);
+  const noHiddenCategories = new Set<string>();
+  const relations = describeGroupRelations(trials, result, noHiddenCategories);
 
   it('names shared categories, the closest member in meaning and book-order neighbours', () => {
     expect(relations.get('trial-2')?.reasons).toEqual([
@@ -26,9 +27,15 @@ describe('why a note belongs to its cluster', () => {
     expect(relations.get('trial-1')?.reasons).toContain('Closest in meaning: “Mounting angle retest”');
   });
 
+  it('never names a category marked hidden, so its name stays out of the member list', () => {
+    const withTrialsHidden = describeGroupRelations(trials, result, new Set(['trials']));
+    expect(withTrialsHidden.get('trial-2')?.reasons.join(' ')).not.toContain('#trials');
+    expect(withTrialsHidden.get('trial-2')?.reasons).toContain('Closest in meaning: “Trial 1”');
+  });
+
   it('falls back to what the layout did when nothing more specific explains it', () => {
     const methods = groupNodesByCluster(result.nodes).get(1)!;
-    const lonely = describeGraphMemberRelations(methods[1], methods, { ...result, semantic_edges: [] });
+    const lonely = describeGraphMemberRelations(methods[1], methods, { ...result, semantic_edges: [] }, noHiddenCategories);
     expect(lonely.reasons).toEqual(['Placed near these notes by meaning']);
   });
 });

@@ -1,13 +1,18 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GraphClusterPanel } from './GraphClusterPanel';
+import { useStore } from '../lib/store';
+import type { CategoryListing } from '../types';
 import { resolveGraphSelection, selectionForCluster, selectionForNode, EMPTY_GRAPH_SELECTION } from './graph/graphSelection';
 import { twoClusterGraphResult } from './graph/graphTestFixtures';
 import type { ResolvedGraphSelection } from './graph/graphSelection';
 
 vi.mock('../lib/api', () => ({ api: { getNote: vi.fn(() => new Promise(() => {})) } }));
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  useStore.setState({ categories: [] });
+});
 
 function renderPanel(selection: ResolvedGraphSelection, focusRestoredSelection = false) {
   const handlers = {
@@ -48,6 +53,15 @@ describe('GraphClusterPanel', () => {
     expect(handlers.onOpenNote).not.toHaveBeenCalled();
     // Open and Peek only appear for the selected note.
     expect(screen.queryByRole('button', { name: /^Open/ })).toBeNull();
+  });
+
+  it('keeps a hidden category’s name out of the member reasons', () => {
+    const hiddenTrials = { name: 'trials', long_name: 'trials', hidden_in_lists: true, heading_level: 2 } as CategoryListing;
+    useStore.setState({ categories: [hiddenTrials] });
+    const result = twoClusterGraphResult();
+    renderPanel(resolveGraphSelection(result, selectionForCluster(result, result.clusters[0])));
+    const members = screen.getByRole('list', { name: 'Notes in Trials' });
+    expect(members.textContent).not.toContain('#trials');
   });
 
   it('opens the selected note only through its explicit Open button', () => {

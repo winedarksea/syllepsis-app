@@ -73,4 +73,9 @@ describe('graph selection', () => {
   it('names an untitled note by its opening words', () => {
     expect(graphNodeTitle(graphTestNode('n', { title: '', body_first_line: 'Opening words' }))).toBe('Opening words');
   });
+
+  it('treats core’s "(untitled)" placeholder as no title', () => {
+    // Core's graph_analysis_node substitutes "(untitled)" for an empty title.
+    expect(graphNodeTitle(graphTestNode('n', { title: '(untitled)', body_first_line: 'Calibrate SPL' }))).toBe('Calibrate SPL');
+  });
 });
