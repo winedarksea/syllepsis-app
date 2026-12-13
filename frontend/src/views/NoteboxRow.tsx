@@ -21,7 +21,7 @@ import { noteboxRowMenuItems, type NoteboxRowActions } from './notebox/noteboxRo
 import { NoteboxSuggestionLine } from './notebox/NoteboxSuggestionLine';
 import { suggestedDestination } from './notebox/suggestedDestination';
 import { noteAwaitsPlacement, noteIsTask, notePlaceableFromNotebox, taskIsFinished } from './noteboxNoteState';
-import { NOTEBOX_CLASSIFICATIONS, type NoteboxScope } from './noteboxOptions';
+import { NOTEBOX_CLASSIFICATIONS, noteboxScopeListsNotesAwaitingPlacement, type NoteboxScope } from './noteboxOptions';
 import './notebox/NoteboxRow.css';
 
 const ROW_ICON_SIZE_PX = 16;
@@ -48,7 +48,7 @@ function bookStandingText(note: NoteDto, scope: NoteboxScope): string | null {
   // Being in the book outranks a reference flag a placed note may still carry from an older build.
   if (note.sorted) return 'In book';
   if (note.metadata.lifecycle?.reference_only) return 'Reference';
-  if (scope === 'to_place') return null;
+  if (noteboxScopeListsNotesAwaitingPlacement(scope)) return null;
   return 'Not in book';
 }
 
@@ -77,7 +77,7 @@ export function NoteboxRow({
     : NOTEBOX_CLASSIFICATIONS[classification.kind];
   const placeable = notePlaceableFromNotebox(note) && noteAwaitsPlacement(note);
   const showsSuggestion = placeable && suggestedDestination(note, suggestion) !== null;
-  const showsPlaceButton = placeable && scope === 'to_place';
+  const showsPlaceButton = placeable && noteboxScopeListsNotesAwaitingPlacement(scope);
   const showsFooter = !selecting && (isTask || showsSuggestion || showsPlaceButton);
   const statusTextId = `${rowId}-status`;
   const describedBy = [

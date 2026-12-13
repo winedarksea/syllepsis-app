@@ -1,0 +1,71 @@
+/* Import review: the progress line under the Notebox header, the group headings of This import,
+   and the "Resume review" card on Import. Buttons come from .btn. */
+
+.import-review-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1) var(--sp-2);
+  padding: var(--sp-2) var(--list-gutter);
+  border-block-end: var(--stroke-hairline) solid var(--color-border);
+  font-size: var(--font-size-sm);
+}
+
+.import-review-bar__name {
+  min-inline-size: 0;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.import-review-bar__switcher-trigger {
+  max-inline-size: 100%;
+}
+
+.import-review-bar__progress {
+  color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.import-review-bar__action {
+  margin-inline-start: auto;
+}
+
+.import-review-group-heading {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-2);
+  margin: 0;
+  padding: var(--sp-3) var(--list-gutter) var(--sp-1);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+}
+
+.import-review-group-heading__count {
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.import-review-resume {
+  flex-shrink: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1) var(--sp-3);
+  /* Same insets as Import's recovery panel, which takes this place after a commit. */
+  margin: var(--sp-3) var(--sp-6) 0;
+  padding: var(--sp-2) var(--sp-3);
+  border: var(--stroke-hairline) solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  font-size: var(--font-size-sm);
+}
+
+.import-review-resume__text {
+  display: grid;
+  flex: 1 1 auto;
+  gap: var(--sp-1);
+  min-inline-size: 0;
+}

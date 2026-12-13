@@ -20,6 +20,8 @@ const HEADER_BUTTON_ICON_SIZE = 18;
 
 interface NoteboxHeaderProps {
   scope: NoteboxScope;
+  /** Scopes the menu offers, in menu order (This import only once the book has an import). */
+  availableScopes: readonly NoteboxScope[];
   onScopeChange: (scope: NoteboxScope) => void;
   /** Notes shown for the current scope and filters; null while the first load runs. */
   shownNoteCount: number | null;
@@ -32,12 +34,14 @@ interface NoteboxHeaderProps {
 }
 
 
-function NoteboxScopeMenu({ scope, onScopeChange, shownNoteCount }: Pick<NoteboxHeaderProps, 'scope' | 'onScopeChange' | 'shownNoteCount'>) {
-  const scopeItems: OverflowMenuRadioItem[] = (Object.entries(NOTEBOX_SCOPES) as [NoteboxScope, string][])
-    .map(([value, label]) => ({
+function NoteboxScopeMenu({
+  scope, availableScopes, onScopeChange, shownNoteCount,
+}: Pick<NoteboxHeaderProps, 'scope' | 'availableScopes' | 'onScopeChange' | 'shownNoteCount'>) {
+  const scopeItems: OverflowMenuRadioItem[] = availableScopes
+    .map((value) => ({
       type: 'radio',
       key: value,
-      label,
+      label: NOTEBOX_SCOPES[value],
       checked: value === scope,
       onSelect: () => { if (value !== scope) onScopeChange(value); },
     }));
@@ -67,7 +71,7 @@ function NoteboxScopeMenu({ scope, onScopeChange, shownNoteCount }: Pick<Notebox
 }
 
 export function NoteboxHeader({
-  scope, onScopeChange, shownNoteCount, sortOrder, onSortOrderChange, filters, onFiltersChange, onStartSelecting,
+  scope, availableScopes, onScopeChange, shownNoteCount, sortOrder, onSortOrderChange, filters, onFiltersChange, onStartSelecting,
 }: NoteboxHeaderProps) {
   const [filtersOpen, setFiltersOpen] = useState(false);
   const filtersDialogId = useId();
@@ -82,7 +86,12 @@ export function NoteboxHeader({
         title="Notebox"
         secondary={(
           <>
-            <NoteboxScopeMenu scope={scope} onScopeChange={onScopeChange} shownNoteCount={shownNoteCount} />
+            <NoteboxScopeMenu
+              scope={scope}
+              availableScopes={availableScopes}
+              onScopeChange={onScopeChange}
+              shownNoteCount={shownNoteCount}
+            />
             <ListSortMenu
               order={sortOrder}
               onChange={onSortOrderChange}

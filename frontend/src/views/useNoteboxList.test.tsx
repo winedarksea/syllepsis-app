@@ -13,7 +13,7 @@ import { NOTEBOX_WINDOW_SIZE, useNoteboxList } from './useNoteboxList';
 
 vi.mock('../lib/api', () => ({
   LIST_BODY_PREVIEW_MAX_CHARS: 240,
-  api: { listNotePreviews: vi.fn(), sidebarSummary: vi.fn() },
+  api: { listNotePreviews: vi.fn(), sidebarSummary: vi.fn(), importBatches: vi.fn(async () => []) },
 }));
 
 const EXTRA_NOTES_BEYOND_WINDOW = 5;
