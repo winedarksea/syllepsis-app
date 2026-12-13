@@ -14,6 +14,8 @@ import { useGraphCamera, type Camera2D } from './useGraphCamera';
 import {
   findNearestActivatablePoint, SvgActivationTracker, svgClientPoint, svgUserPointToClient,
 } from './graphInteraction';
+import './GraphCanvas.css';
+import './TimelineCanvas.css';
 
 const MIN_ZOOM = 0.25;
 const MAX_ZOOM = 40;

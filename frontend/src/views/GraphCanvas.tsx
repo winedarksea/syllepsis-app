@@ -15,6 +15,7 @@ import {
 import { graphNodeTitle, groupNodesByCluster } from './graph/graphSelection';
 import { INITIAL_GRAPH_CAMERA } from './graph/graphViewMemory';
 import { useGraphMarkScale } from './graph/useGraphMarkScale';
+import './GraphCanvas.css';
 
 const WEAVE_LIMIT = 140;
 
