@@ -28,6 +28,7 @@ export function NoteboxOptionsDialog({ id, filters, onFiltersChange, onDismiss }
       size="sm"
       className="notebox-options"
       backdropClassName="notebox-options-backdrop"
+      sheet
       initialFocusRef={classificationSelect}
       actions={
         <button type="button" className="btn btn--primary notebox-options-done" onClick={onDismiss}>Done</button>

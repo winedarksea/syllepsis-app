@@ -1,10 +1,15 @@
 /* One modal look for the app. --shadow-lg is flat in the current themes, so the panel is separated
    from the page by its hairline border and the dimmed backdrop rather than a shadow. Margins keep
-   it clear of the phone's notch and gesture bar; the body scrolls, title and actions stay put. */
+   it clear of the phone's notch and gesture bar; the body scrolls, title and actions stay put.
+   The backdrop covers only the visible viewport (useDialogViewportFit keeps the variables live),
+   so with the soft keyboard up the panel shrinks above it instead of sliding under it. */
 .dialog-backdrop {
   --dialog-margin: var(--sp-4);
   position: fixed;
   inset: 0;
+  top: var(--visual-viewport-offset-top, 0px);
+  bottom: auto;
+  height: var(--visual-viewport-height, 100%);
   z-index: var(--z-dialog);
   display: flex;
   align-items: center;
@@ -71,4 +76,25 @@
 @media (max-width: 480px) {
   .dialog-backdrop { --dialog-margin: var(--sp-3); }
   .dialog-panel { padding: var(--sp-4); }
+}
+
+/* Sheet modifier: a bottom sheet on phones, within thumb reach and clear of the gesture bar. */
+@media (max-width: 640px) {
+  .dialog-backdrop.dialog-backdrop--sheet {
+    align-items: flex-end;
+    padding-block-end: 0;
+    padding-inline: env(safe-area-inset-left, 0px) env(safe-area-inset-right, 0px);
+  }
+
+  .dialog-panel.dialog-panel--sheet {
+    inline-size: 100%;
+    padding-block-end: max(var(--sp-5), env(safe-area-inset-bottom, 0px));
+    border-end-start-radius: 0;
+    border-end-end-radius: 0;
+  }
+
+  /* The keyboard covers the gesture bar, so its inset would only waste visible rows. */
+  .dialog-backdrop--keyboard-open .dialog-panel.dialog-panel--sheet {
+    padding-block-end: var(--sp-4);
+  }
 }

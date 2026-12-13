@@ -70,22 +70,6 @@
   min-block-size: var(--notebox-control-size);
 }
 
-@media (max-width: 640px) {
-  /* A bottom sheet on phones: within thumb reach and clear of the gesture bar. */
-  .dialog-backdrop.notebox-options-backdrop {
-    align-items: flex-end;
-    padding-block-end: 0;
-    padding-inline: env(safe-area-inset-left, 0px) env(safe-area-inset-right, 0px);
-  }
-
-  .dialog-panel.notebox-options {
-    inline-size: 100%;
-    padding-block-end: max(var(--sp-5), env(safe-area-inset-bottom, 0px));
-    border-end-start-radius: 0;
-    border-end-end-radius: 0;
-  }
-}
-
 /* Phones: the header row has no room for a fourth labelled control, so "Select" is icon-only. */
 @media (max-width: 640px) {
   .notebox-select-label {
