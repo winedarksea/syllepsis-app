@@ -276,6 +276,8 @@ pub fn run() {
             prepare_merge,
             commit_merge,
             resolve_note_link,
+            // Full path, so the glob `use` list above is not reflowed (keeps parallel merges clean).
+            commands::note_links::note_backlinks,
             split_note,
             add_note_category,
             placement_suggestions,

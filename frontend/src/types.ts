@@ -140,6 +140,7 @@ export type { ModelFileCacheStatus } from './generated/ModelFileCacheStatus';
 export type { ModelManifest } from './generated/ModelManifest';
 export type { ModelFile as ModelManifestFile } from './generated/ModelFile';
 export type { ModelRef } from './generated/ModelRef';
+export type { NoteBacklink } from './generated/NoteBacklink';
 export type { NoteDto } from './generated/NoteDto';
 export type { NoteboxBadge } from './generated/NoteboxBadge';
 export type { NoteboxBadgesConfig } from './generated/NoteboxBadgesConfig';

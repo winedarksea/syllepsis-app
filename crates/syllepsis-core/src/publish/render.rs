@@ -4,7 +4,7 @@
 
 use pulldown_cmark::{html, CodeBlockKind, CowStr, Event, Options, Parser, Tag, TagEnd};
 
-use super::links::{self, HeadingIdAllocator, LinkMap};
+use super::links::{self, LinkMap};
 use super::render_safety::{
     is_allowed_image_source, is_allowed_link_destination, neutralize_raw_html,
     sanitize_plugin_html, scrub_unpublished_bare_note_urls, strip_heading_attributes,
@@ -12,6 +12,7 @@ use super::render_safety::{
 };
 use super::UNPUBLISHED_NOTE_LINK_PLACEHOLDER;
 use crate::config::PageMode;
+use crate::note_links::{parse_note_link_url, HeadingSlugAllocator};
 
 /// Maps an image source (e.g. `assets/x.png`) to a self-contained replacement such as a `data:`
 /// URI, or `None` to keep the source as written.
@@ -147,7 +148,7 @@ impl LinkRewriteContext<'_> {
 /// - other link destinations are limited to http(s), mailto, relative, and fragments;
 /// - `assets/...` link and image targets are re-based for the page's depth (the publish copies
 ///   them to the site root);
-/// - every heading without an id gets a unique one ([`HeadingIdAllocator`]).
+/// - every heading without an id gets a unique one ([`HeadingSlugAllocator`], the note-link heading slug rule).
 ///
 /// `link_ctx: None` behaves exactly like [`push_html_with_plugins`].
 pub fn push_html_for_publish<'a>(
@@ -218,7 +219,7 @@ pub(super) fn push_html_with_policy<'a>(
     let mut events: Vec<Event<'a>> = Vec::new();
     let mut heading_start_idx: Option<usize> = None;
     let mut heading_text = String::new();
-    let mut heading_ids = HeadingIdAllocator::new();
+    let mut heading_ids = HeadingSlugAllocator::new();
     let mut open_links: Vec<OpenTagTreatment> = Vec::new();
     let mut open_images: Vec<OpenTagTreatment> = Vec::new();
 
@@ -311,8 +312,8 @@ pub(super) fn push_html_with_policy<'a>(
                 id,
             }) => {
                 let note_link = link_ctx.and_then(|ctx| {
-                    links::parse_note_link(&dest_url)
-                        .map(|(note_ref, fragment)| (ctx, note_ref, fragment))
+                    parse_note_link_url(&dest_url)
+                        .map(|parsed| (ctx, parsed.note_ref, parsed.heading_slug))
                 });
                 let treatment = match note_link {
                     Some((ctx, note_ref, fragment)) => match ctx.resolve(note_ref, fragment) {

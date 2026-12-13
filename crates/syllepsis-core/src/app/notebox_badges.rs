@@ -13,7 +13,6 @@ use serde::{Deserialize, Serialize};
 use crate::config::NoteboxBadgesConfig;
 use crate::id::NoteId;
 
-pub(crate) mod note_links;
 pub mod open_history;
 
 pub use open_history::NoteOpenHistory;

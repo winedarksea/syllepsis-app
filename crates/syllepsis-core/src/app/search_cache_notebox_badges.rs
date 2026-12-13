@@ -4,7 +4,8 @@
 //! it are rebuilt lazily after any change.
 //!
 //! What counts as an inbound link to a note:
-//! - a `syllepsis://note/<id>` link in another note's body, counted once per linking note;
+//! - a `syllepsis://note/<id>` link or legacy `@<id>` mention in another note's body
+//!   ([`crate::note_links::linked_note_ulids`]), counted once per linking note;
 //! - a link to a merged note counts for the note it was merged into (`app::merge_redirects`);
 //! - a note's link to itself does not count: it connects the note to nothing else;
 //! - a PIN-locked note's body is ciphertext, so it contributes no links (even while unlocked
@@ -18,11 +19,11 @@ use chrono::{DateTime, Utc};
 
 use super::{NoteReread, SearchCorpusCache};
 use crate::app::merge_redirects::merge_redirect_aliases_for_pointers;
-use crate::app::notebox_badges::note_links::linked_note_ulids;
 use crate::app::notebox_badges::NoteBadgeFacts;
 use crate::error::CoreResult;
 use crate::id::NoteId;
 use crate::model::Note;
+use crate::note_links::linked_note_ulids;
 use crate::storage::Book;
 
 /// A note reduced to what the badges need.

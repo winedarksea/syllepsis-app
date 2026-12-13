@@ -8,9 +8,9 @@ use crate::app::dto::NoteDto;
 use crate::app::publish::publish_withheld_set;
 use crate::error::CoreResult;
 use crate::model::Note;
+use crate::note_links::{linked_note_ulids, note_link_markdown};
 use crate::storage::Book;
 
-const NOTE_LINK_SCHEME: &str = "syllepsis://note/";
 const SEE_ALSO_PREFIX: &str = "See also: ";
 const UNTITLED_LINK_TEXT: &str = "(untitled)";
 
@@ -38,10 +38,14 @@ pub fn link_duplicate_pair(book: &Book, from_id: &str, to_id: &str) -> CoreResul
 }
 
 fn body_with_see_also_link(body: &str, to: &Note) -> String {
+    let link_text = if to.title.trim().is_empty() {
+        UNTITLED_LINK_TEXT
+    } else {
+        to.title.as_str()
+    };
     let link_line = format!(
-        "{SEE_ALSO_PREFIX}[{}]({NOTE_LINK_SCHEME}{})",
-        escaped_link_text(&to.title),
-        to.id.as_str()
+        "{SEE_ALSO_PREFIX}{}",
+        note_link_markdown(link_text, to.id.as_str(), None)
     );
     let kept_body = body.trim_end();
     if kept_body.is_empty() {
@@ -51,43 +55,36 @@ fn body_with_see_also_link(body: &str, to: &Note) -> String {
     }
 }
 
-/// The title as markdown link text: brackets and backslashes escaped so a title cannot end the
-/// link early, line breaks flattened so it stays one line.
-fn escaped_link_text(title: &str) -> String {
-    let flattened = title.split_whitespace().collect::<Vec<_>>().join(" ");
-    if flattened.is_empty() {
-        return UNTITLED_LINK_TEXT.to_string();
-    }
-    let mut escaped = String::with_capacity(flattened.len());
-    for character in flattened.chars() {
-        if matches!(character, '[' | ']' | '\\') {
-            escaped.push('\\');
-        }
-        escaped.push(character);
-    }
-    escaped
-}
-
-/// Whether either note's body links to the other (keyed on the ulid, so a link with a stale slug
-/// counts).
+/// Whether either note's body links to the other, by the same rule backlinks and badges use
+/// ([`linked_note_ulids`]): a legacy `@<id>` mention counts, text inside code does not.
 pub(super) fn notes_link_each_other(a_note: &Note, b_note: &Note) -> bool {
     body_links_to(&a_note.body, b_note) || body_links_to(&b_note.body, a_note)
 }
 
 fn body_links_to(body: &str, target: &Note) -> bool {
-    let target_ulid = target.id.ulid();
-    let mut rest = body;
-    while let Some(start) = rest.find(NOTE_LINK_SCHEME) {
-        let after_scheme = &rest[start + NOTE_LINK_SCHEME.len()..];
-        let id_length = after_scheme
-            .find(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '_'))
-            .unwrap_or(after_scheme.len());
-        let linked_id = &after_scheme[..id_length];
-        let linked_ulid = linked_id.rsplit('-').next().unwrap_or(linked_id);
-        if linked_ulid.eq_ignore_ascii_case(target_ulid) {
-            return true;
-        }
-        rest = &after_scheme[id_length..];
+    linked_note_ulids(body).contains(&target.id.ulid().to_ascii_lowercase())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::ObjectType;
+
+    fn note_with_body(title: &str, body: &str) -> Note {
+        let mut note = Note::new(ObjectType::Note, title, "syllepsis_001");
+        note.body = body.to_string();
+        note
     }
-    false
+
+    #[test]
+    fn a_legacy_mention_counts_as_linked_but_a_link_in_code_does_not() {
+        let target = note_with_body("Target", "");
+        let mentioning = note_with_body("Mentions", &format!("see @{}", target.id.as_str()));
+        let code_only = note_with_body(
+            "Code",
+            &format!("`[x](syllepsis://note/{})`", target.id.as_str()),
+        );
+        assert!(notes_link_each_other(&mentioning, &target));
+        assert!(!notes_link_each_other(&code_only, &target));
+    }
 }

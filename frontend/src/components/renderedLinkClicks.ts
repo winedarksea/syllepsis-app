@@ -4,8 +4,8 @@
 
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { api } from '../lib/api';
+import { NOTE_LINK_URL_PREFIX, parseNoteLinkUrl } from '../lib/noteLinks';
 
-export const NOTE_LINK_PREFIX = 'syllepsis://note/';
 const XLINK_NAMESPACE = 'http://www.w3.org/1999/xlink';
 const EXTERNAL_LINK_PATTERN = /^(https?:|mailto:)/i;
 
@@ -57,11 +57,12 @@ export function routeRenderedLinkClick(
   const href = hrefOfClickedLink(event.target);
   if (!href) return false;
   event.preventDefault();
-  if (href.startsWith(NOTE_LINK_PREFIX)) {
-    const noteId = href.slice(NOTE_LINK_PREFIX.length);
-    if (noteId && handlers.openNote) {
+  if (href.startsWith(NOTE_LINK_URL_PREFIX)) {
+    // The `#heading-slug` is not part of the id: opening `id#slug` would find no note.
+    const noteLink = parseNoteLinkUrl(href);
+    if (noteLink && handlers.openNote) {
       event.stopPropagation();
-      void openLinkedNoteFollowingMerges(noteId, handlers.openNote);
+      void openLinkedNoteFollowingMerges(noteLink.noteRef, handlers.openNote);
     }
     return true;
   }

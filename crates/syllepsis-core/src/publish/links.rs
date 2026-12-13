@@ -9,7 +9,7 @@
 //!
 //! Fragment handling differs by [`PageMode`] because a note's content lives at a different
 //! granularity in each: in `per_note` mode each note is its own page, so `#fragment` is a
-//! page-unique heading slug and is kept as-is; in `single`/`per_chapter` mode many notes share a
+//! page-unique heading slug ([`crate::note_links::heading_slug`]) and is kept as-is; in `single`/`per_chapter` mode many notes share a
 //! page, so a bare fragment could collide across notes — the fragment is dropped and the link
 //! instead resolves to the note's own anchor (written by
 //! [`crate::sort::to_markdown_anchored`]).
@@ -17,6 +17,7 @@
 use std::collections::HashMap;
 
 use crate::config::PageMode;
+pub(crate) use crate::note_links::ulid_tail;
 
 /// Where a published note's content lives on the site, keyed by the note's ulid tail.
 #[derive(Debug, Clone, Default)]
@@ -84,23 +85,6 @@ impl LinkMap {
     }
 }
 
-/// Strip the `syllepsis://note/` scheme from a link destination and split off any `#fragment`.
-/// `None` for URLs that aren't an internal note link.
-pub fn parse_note_link(dest_url: &str) -> Option<(&str, Option<&str>)> {
-    let rest = dest_url.strip_prefix("syllepsis://note/")?;
-    Some(match rest.split_once('#') {
-        Some((id, fragment)) => (id, Some(fragment)),
-        None => (rest, None),
-    })
-}
-
-/// The ulid tail of a note-id-shaped string — resolution always keys on this, never the cosmetic
-/// slug, so a stale-slug link (from before a rename) still resolves. `pub(crate)` so
-/// [`crate::app::publish`] can key [`LinkMap`] entries the same way lookups do.
-pub(crate) fn ulid_tail(id_str: &str) -> &str {
-    id_str.rsplit('-').next().unwrap_or(id_str)
-}
-
 /// Resolve a `syllepsis://note/<id>[#fragment]` reference against the map, producing an href
 /// relative to `current_page`. `None` means the target note isn't published (excluded, deleted,
 /// or never existed) — the caller drops the link and keeps only its inner text.
@@ -156,53 +140,9 @@ fn relative_href(current_page: &str, target_page: &str) -> String {
     format!("{}{}", "../".repeat(depth), target_page)
 }
 
-/// Assigns unique, kebab-case ids to headings on one page, using the same slug function as
-/// intra-note section links ([`crate::id::slugify`]) so anchors are consistent site-wide.
-/// Collisions (headings on the same page that slugify the same, whether from one note or several)
-/// get a `-2`, `-3`, ... suffix.
-#[derive(Debug, Default)]
-pub struct HeadingIdAllocator {
-    seen: HashMap<String, u32>,
-}
-
-impl HeadingIdAllocator {
-    pub fn new() -> HeadingIdAllocator {
-        HeadingIdAllocator::default()
-    }
-
-    pub fn assign(&mut self, heading_text: &str) -> String {
-        let base = crate::id::slugify(heading_text);
-        let base = if base.is_empty() {
-            "section".to_string()
-        } else {
-            base
-        };
-        let count = self.seen.entry(base.clone()).or_insert(0);
-        *count += 1;
-        if *count == 1 {
-            base
-        } else {
-            format!("{base}-{count}")
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn parses_note_link_with_and_without_fragment() {
-        assert_eq!(
-            parse_note_link("syllepsis://note/note-hello-01jh5k3q2x9y8w7v6t5s4r3q2p"),
-            Some(("note-hello-01jh5k3q2x9y8w7v6t5s4r3q2p", None))
-        );
-        assert_eq!(
-            parse_note_link("syllepsis://note/note-hello-01jh5k3q2x9y8w7v6t5s4r3q2p#section"),
-            Some(("note-hello-01jh5k3q2x9y8w7v6t5s4r3q2p", Some("section")))
-        );
-        assert_eq!(parse_note_link("https://example.com"), None);
-    }
 
     #[test]
     fn resolves_on_ulid_tail_despite_stale_slug() {
@@ -287,15 +227,5 @@ mod tests {
             PageMode::PerNote,
         );
         assert_eq!(href.as_deref(), Some("#intro"));
-    }
-
-    #[test]
-    fn heading_id_allocator_dedupes_with_numeric_suffix() {
-        let mut alloc = HeadingIdAllocator::new();
-        assert_eq!(alloc.assign("Overview"), "overview");
-        assert_eq!(alloc.assign("Overview"), "overview-2");
-        assert_eq!(alloc.assign("Overview"), "overview-3");
-        assert_eq!(alloc.assign("!!!"), "section");
-        assert_eq!(alloc.assign("!!!"), "section-2");
     }
 }

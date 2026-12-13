@@ -3,7 +3,7 @@
 use tauri::{AppHandle, State};
 
 use syllepsis_core::app::commands as app;
-use syllepsis_core::app::merge_redirects::resolve_note_redirect;
+use syllepsis_core::app::note_link_targets::resolve_note_link_target;
 use syllepsis_core::storage::Book;
 
 use crate::book_lock::with_book;
@@ -37,12 +37,13 @@ pub fn commit_merge(
     })
 }
 
-/// The note a link to `id` should open: `id` itself, or the note a merged `id` now lives in.
-/// `None` when nothing exists under `id`.
+/// The note a link to `id` should open: `id` itself, or the note a merged `id` now lives in, under
+/// its stored id. `id` is read as every note link is (full id or bare ulid, any ulid case). `None`
+/// when nothing exists under `id`.
 #[tauri::command]
 pub fn resolve_note_link(state: State<AppState>, id: String) -> Result<Option<String>, String> {
     with_book!(state, book, {
-        resolve_note_redirect(book, &id)
+        resolve_note_link_target(book, &id)
             .map(|resolved| resolved.map(|note_id| note_id.as_str().to_string()))
             .map_err(|e| e.to_string())
     })
