@@ -1,7 +1,7 @@
 // The Search view's filter model: one plain object (so a session can be held and compared as a
 // whole), the presets behind its selects, and its translation into the backend SearchFilter.
 
-import type { ClassificationKind, NoteVisibility, ObjectType, SearchFilter } from '../../types';
+import type { ClassificationKind, NoteProvenanceFilter, NoteVisibility, ObjectType, SearchFilter } from '../../types';
 import { humanize } from '../../lib/utils';
 import { NOTEBOX_CLASSIFICATIONS } from '../noteboxOptions';
 
@@ -59,6 +59,8 @@ export interface SearchFilterState {
   classifications: ClassificationKind[];
   starredOnly: boolean;
   visibility: NoteVisibility;
+  /** Sources versus the writer's own notes (core's SearchFilter.provenance). */
+  provenance: NoteProvenanceFilter;
 }
 
 export const DEFAULT_SEARCH_FILTERS: SearchFilterState = {
@@ -70,6 +72,7 @@ export const DEFAULT_SEARCH_FILTERS: SearchFilterState = {
   classifications: [],
   starredOnly: false,
   visibility: 'active',
+  provenance: 'any',
 };
 
 /** Filters that narrow the results shown. In the other-books scope only the scope itself does:
@@ -85,6 +88,7 @@ export function activeSearchFilterCount(filters: SearchFilterState): number {
     filters.starredOnly,
     filters.allBooks,
     filters.visibility !== 'active',
+    filters.provenance !== 'any',
   ].filter(Boolean).length;
 }
 
@@ -102,6 +106,9 @@ export function buildBackendSearchFilter(filters: SearchFilterState): SearchFilt
     object_types: filters.objectTypes,
     classifications: filters.classifications,
     starred_only: filters.starredOnly,
+    provenance: filters.provenance,
+    // "Everything from one source" is listed in the Notebox, so Search never narrows to one id.
+    source_id: null,
   };
 }
 

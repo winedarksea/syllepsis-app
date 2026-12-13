@@ -40,7 +40,7 @@ pub mod stopwords;
 
 pub use category_privacy::CategoryPrivacyFlags;
 pub use engine::SearchEngine;
-pub use filter::SearchFilter;
+pub use filter::{NoteProvenanceFilter, SearchFilter};
 pub use overlap::{OverlapCandidate, OverlapDirection, PassageMatch, PassageRange};
 pub use overlap_scan::PairDirection;
 pub use results::{

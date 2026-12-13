@@ -212,6 +212,7 @@ export type { RewriteMode } from './generated/RewriteMode';
 export type { SearchApiStatus } from './generated/SearchApiStatus';
 export type { SearchConfig } from './generated/SearchConfig';
 export type { SearchFilter } from './generated/SearchFilter';
+export type { NoteProvenanceFilter } from './generated/NoteProvenanceFilter';
 export type { SearchHit } from './generated/SearchHit';
 export type { SearchHitPassage } from './generated/SearchHitPassage';
 export type { PassageMatchKind } from './generated/PassageMatchKind';
@@ -289,6 +290,8 @@ export function emptyFilter(): SearchFilter {
     object_types: [],
     classifications: [],
     starred_only: false,
+    provenance: 'any',
+    source_id: null,
   };
 }
 
