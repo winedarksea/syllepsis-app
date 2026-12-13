@@ -79,8 +79,79 @@
   color: var(--color-star);
 }
 
-.sv-hit-score {
-  font-family: var(--font-mono);
+/* Passages under a hit: each is an "Open here" target, indented under the title so the row
+   still reads as one note. */
+:root {
+  --sv-passage-indent: var(--sp-4);
+  --sv-passage-excerpt-lines: 3;
+}
+
+.sv-passages {
+  list-style: none;
+  display: grid;
+  gap: var(--sp-1);
+  padding: 0 var(--list-gutter) var(--sp-3) calc(var(--list-gutter) + var(--sv-passage-indent));
+}
+
+.sv-passage {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    "heading open"
+    "excerpt excerpt";
+  gap: var(--sp-1) var(--sp-2);
+  inline-size: 100%;
+  padding: var(--sp-2) var(--sp-3);
+  border-inline-start: 2px solid var(--color-border);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.sv-passage:focus-visible { outline-offset: -2px; }
+.sv-passage:active { background: var(--color-accent-subtle); }
+@media (hover: hover) {
+  .sv-passage:hover {
+    background: var(--color-surface-raised);
+    border-inline-start-color: var(--color-accent);
+  }
+}
+
+.sv-passage__heading {
+  grid-area: heading;
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--color-text);
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+}
+
+.sv-passage__excerpt {
+  grid-area: excerpt;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--sv-passage-excerpt-lines);
+  overflow: hidden;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-tight);
+}
+
+.sv-passage__match {
+  background: transparent;
+  color: var(--color-text);
+  font-weight: 600;
+}
+
+.sv-passage__open {
+  grid-area: open;
+  justify-self: end;
+  color: var(--color-accent);
+  font-size: var(--font-size-xs);
+  white-space: nowrap;
 }
 
 /* Polite status line (e.g. the opened note no longer matches); takes no space while empty. */

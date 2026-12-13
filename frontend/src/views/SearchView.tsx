@@ -1,6 +1,7 @@
 // The search-centred web of results: a query box, collapsible filter panel, and ranked hits
-// fused from exact + BM25 + vector retrieval (RRF). A click or Enter opens a hit in Read mode;
-// the related-notes carousel follows the highlighted hit. Also supports cross-book search.
+// fused from exact + BM25 + vector retrieval (RRF). A click or Enter opens a hit in Read mode, at
+// the top from its title or at a passage from "Open here"; the related-notes carousel follows the
+// highlighted hit. Also supports cross-book search.
 // The session (query, filters, results, window, scroll, opened hit) is held across an editor
 // visit, so Back returns to it as it was left (search/useHeldSearchSession.ts).
 
@@ -21,6 +22,7 @@ import { useSearchRequests } from './search/useSearchRequests';
 import { peekHeldSearchSession, useHeldSearchSession, type OpenedSearchHit } from './search/useHeldSearchSession';
 import { useSearchResultKeyboard } from './search/useSearchResultKeyboard';
 import { patchSavedNotesIntoSearchResults } from './search/patchSavedNotesIntoSearchHits';
+import { searchPassageLanding } from '../lib/searchPassageLanding';
 import './SearchView.css';
 
 /** Rows rendered at first, and added each time the end of the window is reached. */
@@ -69,9 +71,19 @@ export function SearchView() {
   const openHitAt = useCallback((index: number) => {
     const hit = hits[index];
     if (!hit) return;
-    openedHitRef.current = { noteId: hit.note_id, index };
+    openedHitRef.current = { noteId: hit.note_id, index, passageIndex: null };
     openEditor(hit.note_id, 'read');
   }, [hits, openEditor]);
+
+  // "Open here": Read mode with Find on the passage. Back (the reading trail's Search stop)
+  // restores this session and focuses the same passage.
+  const openPassageAt = useCallback((index: number, passageIndex: number) => {
+    const hit = hits[index];
+    const passage = hit?.passages[passageIndex];
+    if (!hit || !passage) return;
+    openedHitRef.current = { noteId: hit.note_id, index, passageIndex };
+    openEditor(hit.note_id, 'read', { passageLanding: searchPassageLanding(query, passage) });
+  }, [hits, openEditor, query]);
 
   const keyboard = useSearchResultKeyboard({
     resultCount: hits.length,
@@ -88,7 +100,7 @@ export function SearchView() {
   // separately, so focusing must not scroll).
   useEffect(() => {
     const opened = held?.openedHit;
-    if (opened) highlightResult(opened.index, { focus: true, preventScroll: true });
+    if (opened) highlightResult(opened.index, { focus: true, preventScroll: true, passageIndex: opened.passageIndex });
     // Mount only: later highlights come from the user.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -118,8 +130,8 @@ export function SearchView() {
     const freshIndex = revalidatedResults.hits.findIndex((hit) => hit.note_id === opened.noteId);
     const focus = focusIsInListOrNowhere(listRef.current);
     if (freshIndex >= 0) {
-      openedHitRef.current = { noteId: opened.noteId, index: freshIndex };
-      highlightResult(freshIndex, { focus, preventScroll: true });
+      openedHitRef.current = { ...opened, index: freshIndex };
+      highlightResult(freshIndex, { focus, preventScroll: true, passageIndex: opened.passageIndex });
       return;
     }
     openedHitRef.current = null;
@@ -213,7 +225,9 @@ export function SearchView() {
             onRevealMore={revealMoreResults}
             highlightedIndex={keyboard.highlightedIndex}
             listRef={listRef}
+            query={trimmedQuery}
             onOpen={openHitAt}
+            onOpenPassage={openPassageAt}
             onKeyDown={keyboard.onResultKeyDown}
             onFocus={keyboard.onResultFocus}
           />

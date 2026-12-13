@@ -1,28 +1,20 @@
-// Search result rows on the shared list-row anatomy (styles/list-row.css). A current-book hit
-// opens on a single click or Enter; the Search view owns the roving focus that arrow keys move
-// (see search/useSearchResultKeyboard.ts), so the row only reports its key presses and focus.
+// Search result rows on the shared list-row anatomy (styles/list-row.css). The title opens the
+// note at the top; each passage below it opens there (search/SearchHitPassages.tsx). The Search
+// view owns the roving focus that arrow keys move (see search/useSearchResultKeyboard.ts), so the
+// row only reports its key presses and focus.
 
 import { useId, type KeyboardEvent } from 'react';
 import { Icon } from '../components/Icon';
 import { formatListDate } from '../lib/formatDate';
-import { formatSearchRelevancePercent } from '../lib/searchRelevance';
 import { humanize, markdownToPlainPreview } from '../lib/utils';
 import { NOTEBOX_CLASSIFICATIONS } from './noteboxOptions';
 import { SEARCH_RESULT_INDEX_ATTRIBUTE } from './search/useSearchResultKeyboard';
 import { searchHitTitle } from './search/searchHitTitle';
+import { SearchHitPassages } from './search/SearchHitPassages';
+import { hitMatchLabel } from './search/searchHitPassageText';
 import type { SearchHit } from '../types';
 
 const SEARCH_HIT_STAR_ICON_SIZE_PX = 16;
-
-function scoreTooltip(hit: SearchHit): string {
-  const s = hit.ranking_signals;
-  return (
-    `Relevance ${formatSearchRelevancePercent(hit)} | ` +
-    `RRF total ${s.total.toFixed(3)} = ` +
-    `exact ${s.exact.toFixed(3)} + bm25 ${s.bm25.toFixed(3)} + vector ${s.vector.toFixed(3)}` +
-    (s.vector_similarity > 0 ? ` | cos ${s.vector_similarity.toFixed(3)}` : '')
-  );
-}
 
 function hitStateLabels(hit: SearchHit): string[] {
   return [
@@ -40,20 +32,28 @@ interface SearchHitRowProps {
   highlighted: boolean;
   /** The one row Tab reaches (roving focus). */
   tabbable: boolean;
+  /** The query the results answer: its words are marked in passage excerpts. */
+  query: string;
   onOpen: (index: number) => void;
+  onOpenPassage: (index: number, passageIndex: number) => void;
   onKeyDown: (event: KeyboardEvent<HTMLElement>, index: number) => void;
   onFocus: (index: number) => void;
 }
 
-export function SearchHitRow({ hit, index, highlighted, tabbable, onOpen, onKeyDown, onFocus }: SearchHitRowProps) {
+export function SearchHitRow({
+  hit, index, highlighted, tabbable, query, onOpen, onOpenPassage, onKeyDown, onFocus,
+}: SearchHitRowProps) {
   const rowId = useId();
   const title = searchHitTitle(hit);
-  // The snippet shows why the note matched, so it leads; the summary is the fallback.
-  const preview = [hit.snippet, hit.summary]
+  const hasPassages = hit.passages.length > 0;
+  // The snippet shows why the note matched, so it leads; the summary is the fallback. Passages
+  // show the same thing more precisely, so a row with passages has no snippet.
+  const preview = hasPassages ? undefined : [hit.snippet, hit.summary]
     .map(markdownToPlainPreview)
     .find((text) => text && text !== title);
   const updatedDate = formatListDate(hit.updated);
   const stateLabels = hitStateLabels(hit);
+  const matchLabel = hitMatchLabel(hit);
 
   return (
     <li className={`list-row sv-hit-row${highlighted ? ' sv-hit-row--highlighted' : ''}`}>
@@ -79,7 +79,7 @@ export function SearchHitRow({ hit, index, highlighted, tabbable, onOpen, onKeyD
         {preview && <span className="list-row__preview" id={`${rowId}-preview`}>{preview}</span>}
         <span className="list-row__meta-line" id={`${rowId}-meta`}>
           {stateLabels.map((label) => <span key={label}>{label}</span>)}
-          <span className="sv-hit-score" title={scoreTooltip(hit)}>{formatSearchRelevancePercent(hit)}</span>
+          {matchLabel && <span className="sv-hit-match-label">{matchLabel}</span>}
           {updatedDate && <time className="list-row__date" dateTime={hit.updated}>{updatedDate}</time>}
         </span>
         {hit.categories.length > 0 && (
@@ -88,6 +88,17 @@ export function SearchHitRow({ hit, index, highlighted, tabbable, onOpen, onKeyD
           </span>
         )}
       </button>
+      {hasPassages && (
+        <SearchHitPassages
+          passages={hit.passages}
+          query={query}
+          resultIndex={index}
+          tabbable={tabbable}
+          onOpenPassage={onOpenPassage}
+          onRowKeyDown={onKeyDown}
+          onFocus={onFocus}
+        />
+      )}
     </li>
   );
 }

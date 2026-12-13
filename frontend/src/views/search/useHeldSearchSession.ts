@@ -18,6 +18,8 @@ export interface OpenedSearchHit {
   noteId: string;
   /** Its row index when opened: where focus lands if the note no longer matches. */
   index: number;
+  /** The passage opened with "Open here", or null for the title; Back focuses it again. */
+  passageIndex: number | null;
 }
 
 export interface HeldSearchSession {
