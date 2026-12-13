@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BUILTIN_THEMES, TOKEN_KEYS, normalizeImportedTheme, resolveThemeVars } from './themes';
+import { BUILTIN_THEMES, TOKEN_KEYS, normalizeImportedTheme, resolveThemeVars, type Theme } from './themes';
 
 describe('theme tokens', () => {
   it('every built-in theme defines every token in both modes, including the divider', () => {
@@ -29,6 +29,17 @@ describe('theme tokens', () => {
     expect(theme?.light['--color-divider']).toBe('#123456');
     // A mode that sets no border keeps the Nordic pair, which already match each other.
     expect(theme?.dark['--color-divider']).toBe(resolveThemeVars('nordic', 'dark', [])['--color-divider']);
+  });
+
+  it('a custom theme saved before the divider existed resolves its divider to its border', () => {
+    const savedBeforeDivider: Theme = {
+      id: 'saved-earlier',
+      name: 'Saved earlier',
+      light: { '--color-border': '#654321' },
+      dark: { '--color-border': '#111111' },
+    };
+    expect(resolveThemeVars('saved-earlier', 'light', [savedBeforeDivider])['--color-divider']).toBe('#654321');
+    expect(resolveThemeVars('saved-earlier', 'dark', [savedBeforeDivider])['--color-divider']).toBe('#111111');
   });
 
   it('an imported theme that sets its own divider keeps it', () => {

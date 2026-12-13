@@ -197,7 +197,8 @@ export function themeById(id: string, custom: Theme[]): Theme | undefined {
 /** The token map to apply for `id` in `mode`, falling back to the Nordic default. */
 export function resolveThemeVars(id: string, mode: 'light' | 'dark', custom: Theme[]): ThemeVars {
   const theme = themeById(id, custom) ?? NORDIC;
-  return theme[mode];
+  // Custom themes saved before --color-divider existed have no divider in their stored map.
+  return withDividerFromBorder(theme[mode]);
 }
 
 /** A few representative swatches for a theme card preview, in the given mode. */
@@ -246,8 +247,8 @@ function slugify(value: string): string {
   return value.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'custom-theme';
 }
 
-// A theme written before --color-divider existed sets only --color-border. Its rules then keep
-// that colour rather than Nordic's divider, which would clash with the theme's own palette.
+// A theme written or saved before --color-divider existed sets only --color-border. Its rules
+// then keep that colour rather than Nordic's divider, which would clash with its own palette.
 function withDividerFromBorder(tokens: ThemeVars): ThemeVars {
   if (tokens['--color-divider'] || !tokens['--color-border']) return tokens;
   return { ...tokens, '--color-divider': tokens['--color-border'] };
