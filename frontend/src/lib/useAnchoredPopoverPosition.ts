@@ -21,11 +21,13 @@ function establishesFixedContainingBlock(style: CSSStyleDeclaration) {
     || (!!style.containerType && style.containerType !== 'normal');
 }
 
-function fixedContainingBlockOrigin(popover: HTMLElement) {
+/** Viewport position of the box that position: fixed is measured from. The containing block is
+ * the ancestor's padding box, so a border on that ancestor offsets it by clientLeft/clientTop. */
+export function fixedContainingBlockOrigin(popover: HTMLElement) {
   for (let ancestor = popover.parentElement; ancestor && ancestor !== document.documentElement; ancestor = ancestor.parentElement) {
     if (establishesFixedContainingBlock(getComputedStyle(ancestor))) {
-      const bounds = ancestor.getBoundingClientRect();
-      return { left: bounds.left, top: bounds.top };
+      const borderBox = ancestor.getBoundingClientRect();
+      return { left: borderBox.left + ancestor.clientLeft, top: borderBox.top + ancestor.clientTop };
     }
   }
   return { left: 0, top: 0 };
