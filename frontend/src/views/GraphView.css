@@ -290,6 +290,8 @@
 }
 
 .gv-svg {
+  /* Set inline by GraphCanvas (useGraphMarkScale): keeps labels at their designed screen size. */
+  --gv-mark-scale: 1;
   display: block;
   width: 100%;
   height: 100%;
@@ -328,12 +330,21 @@
 .gv-cluster-region text {
   fill: var(--cluster-stroke);
   font-family: var(--font-serif);
-  font-size: 12px;
+  font-size: calc(12px * var(--gv-mark-scale));
   font-weight: 600;
   text-anchor: middle;
   paint-order: stroke;
   stroke: var(--color-bg);
-  stroke-width: 4px;
+  stroke-width: calc(4px * var(--gv-mark-scale));
+}
+
+.gv-cluster-region--selected path,
+.gv-cluster-region--selected circle {
+  stroke-width: calc(2.6px * var(--gv-mark-scale));
+}
+
+.gv-cluster-region--selected text {
+  text-decoration: underline;
 }
 
 .gv-cluster-0 { --cluster-stroke: var(--color-accent); --cluster-fill: color-mix(in srgb, var(--color-accent) 10%, transparent); }
@@ -386,6 +397,19 @@
 .gv-node-active .gv-node-dot {
   fill: var(--color-accent-subtle);
   stroke-width: 2.5;
+}
+
+.gv-node-in-selection .gv-node-dot {
+  fill: var(--color-accent-subtle);
+}
+
+.gv-node-selected .gv-node-dot {
+  fill: var(--color-accent);
+  stroke: var(--color-heading);
+}
+
+.gv-node-selected .gv-node-label {
+  font-weight: 600;
 }
 
 .gv-node-status-ring {

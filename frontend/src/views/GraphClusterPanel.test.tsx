@@ -1,0 +1,82 @@
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { GraphClusterPanel } from './GraphClusterPanel';
+import { resolveGraphSelection, selectionForCluster, selectionForNode, EMPTY_GRAPH_SELECTION } from './graph/graphSelection';
+import { twoClusterGraphResult } from './graph/graphTestFixtures';
+import type { ResolvedGraphSelection } from './graph/graphSelection';
+
+vi.mock('../lib/api', () => ({ api: { getNote: vi.fn(() => new Promise(() => {})) } }));
+
+afterEach(cleanup);
+
+function renderPanel(selection: ResolvedGraphSelection, focusRestoredSelection = false) {
+  const handlers = {
+    onSelectCluster: vi.fn(),
+    onSelectNode: vi.fn(),
+    onClearSelection: vi.fn(),
+    onOpenNote: vi.fn(),
+    onNameCluster: vi.fn(),
+  };
+  render(
+    <GraphClusterPanel
+      result={twoClusterGraphResult()}
+      selection={selection}
+      focusRestoredSelection={focusRestoredSelection}
+      {...handlers}
+    />,
+  );
+  return handlers;
+}
+
+describe('GraphClusterPanel', () => {
+  it('lists clusters as buttons when nothing is selected', () => {
+    const handlers = renderPanel(EMPTY_GRAPH_SELECTION);
+    const clusters = screen.getByRole('list', { name: 'Clusters' });
+    fireEvent.click(within(clusters).getByRole('button', { name: /Trials/ }));
+    expect(handlers.onSelectCluster).toHaveBeenCalledWith(expect.objectContaining({ label: 'Trials' }));
+  });
+
+  it('lists a selected cluster’s members with why each relates, and selecting does not open', () => {
+    const result = twoClusterGraphResult();
+    const handlers = renderPanel(resolveGraphSelection(result, selectionForCluster(result, result.clusters[0])));
+    const members = screen.getByRole('list', { name: 'Notes in Trials' });
+    const trialTwo = within(members).getByRole('button', { name: /^Trial 2/ });
+    expect(trialTwo.textContent).toContain('Follows “Trial 1” in the book');
+    expect(trialTwo.getAttribute('aria-pressed')).toBe('false');
+    fireEvent.click(trialTwo);
+    expect(handlers.onSelectNode).toHaveBeenCalledWith('trial-2');
+    expect(handlers.onOpenNote).not.toHaveBeenCalled();
+    // Open and Peek only appear for the selected note.
+    expect(screen.queryByRole('button', { name: /^Open/ })).toBeNull();
+  });
+
+  it('opens the selected note only through its explicit Open button', () => {
+    const result = twoClusterGraphResult();
+    const handlers = renderPanel(resolveGraphSelection(result, selectionForNode(result, 'trial-2')));
+    expect(screen.getByRole('button', { name: /^Trial 2/, pressed: true })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Open “Trial 2”' }));
+    expect(handlers.onOpenNote).toHaveBeenCalledWith('trial-2');
+  });
+
+  it('hands the cluster and its members to the host for naming', () => {
+    const result = twoClusterGraphResult();
+    const handlers = renderPanel(resolveGraphSelection(result, selectionForCluster(result, result.clusters[1])));
+    fireEvent.click(screen.getByRole('button', { name: 'Name this cluster…' }));
+    const [cluster, members] = handlers.onNameCluster.mock.calls[0];
+    expect(cluster.label).toBe('Methods');
+    expect(members.map((member: { id: string }) => member.id)).toEqual(['method-a', 'method-b']);
+  });
+
+  it('says why an outlier is in no cluster and still offers Open', () => {
+    const result = twoClusterGraphResult();
+    renderPanel(resolveGraphSelection(result, selectionForNode(result, 'stray')));
+    expect(screen.getByText('An outlier: not close enough to any cluster')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Open “Stray thought”' })).toBeTruthy();
+  });
+
+  it('focuses the restored selection when coming back from the editor', () => {
+    const result = twoClusterGraphResult();
+    renderPanel(resolveGraphSelection(result, selectionForNode(result, 'trial-1')), true);
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: /^Trial 1/, pressed: true }));
+  });
+});

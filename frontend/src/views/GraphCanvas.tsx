@@ -1,9 +1,9 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import type { PointerEvent as ReactPointerEvent, WheelEvent as ReactWheelEvent } from 'react';
 import { Icon } from '../components/Icon';
 import { useThemeStyle } from '../components/useThemeIcons';
 import type {
-  GraphAnalysisNode, GraphAnalysisResult, GraphSemanticEdge,
+  GraphAnalysisResult, GraphSemanticEdge,
 } from '../types';
 import {
   GRAPH_HEIGHT, GRAPH_WIDTH, graphNodePoint, paddedHullPath, zoomCameraAtPoint,
@@ -12,9 +12,22 @@ import {
 import {
   findNearestActivatablePoint, SvgActivationTracker, svgUserPointToClient,
 } from './graphInteraction';
+import { graphNodeTitle, groupNodesByCluster } from './graph/graphSelection';
+import { INITIAL_GRAPH_CAMERA } from './graph/graphViewMemory';
+import { useGraphMarkScale } from './graph/useGraphMarkScale';
 
 const WEAVE_LIMIT = 140;
-const INITIAL_CAMERA: GraphCamera = { x: 0, y: 0, zoom: 1 };
+
+export interface GraphCanvasSelection {
+  nodeId: string | null;
+  clusterId: number | null;
+  /** Ids of the selected cluster's members, highlighted. Only the selected note is labelled:
+   * cluster members sit close together, so their labels would pile on each other, and the
+   * panel's member list is the readable view of them. */
+  clusterMemberIds: ReadonlySet<string>;
+}
+
+const NO_CANVAS_SELECTION: GraphCanvasSelection = { nodeId: null, clusterId: null, clusterMemberIds: new Set() };
 
 interface GraphCanvasProps {
   result: GraphAnalysisResult;
@@ -22,7 +35,13 @@ interface GraphCanvasProps {
   showAllTitles: boolean;
   showPriorRelationships?: boolean;
   loading: boolean;
-  onOpenNote: (id: string) => void;
+  /** A click or tap selects; opening is an explicit button in the cluster panel, so exploring the
+   * map never throws the writer into the editor. Null clears the selection (a tap on empty map). */
+  onSelectNode: (id: string | null) => void;
+  selection?: GraphCanvasSelection;
+  /** Where the camera starts (the view remembered for this book). */
+  initialCamera?: GraphCamera;
+  onCameraChange?: (camera: GraphCamera) => void;
 }
 
 export function GraphCanvas({
@@ -31,7 +50,10 @@ export function GraphCanvas({
   showAllTitles,
   showPriorRelationships = true,
   loading,
-  onOpenNote,
+  onSelectNode,
+  selection = NO_CANVAS_SELECTION,
+  initialCamera = INITIAL_GRAPH_CAMERA,
+  onCameraChange,
 }: GraphCanvasProps) {
   const themeStyle = useThemeStyle();
   const svgRef = useRef<SVGSVGElement>(null);
@@ -39,23 +61,23 @@ export function GraphCanvas({
   const dragState = useRef<{ pointerId: number; x: number; y: number } | null>(null);
   const pinchState = useRef<{ distance: number } | null>(null);
   const activationTracker = useRef(new SvgActivationTracker());
-  const [camera, setCamera] = useState(INITIAL_CAMERA);
+  const [camera, setCamera] = useState(initialCamera);
   const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null);
+  const markScale = useGraphMarkScale(svgRef, camera.zoom);
+  // Read through a ref so a parent's inline callback does not re-fire on every render.
+  const onCameraChangeRef = useRef(onCameraChange);
+  useEffect(() => {
+    onCameraChangeRef.current = onCameraChange;
+  });
+  useEffect(() => {
+    onCameraChangeRef.current?.(camera);
+  }, [camera]);
 
   const pointsById = useMemo(
     () => new Map(result.nodes.map((node) => [node.id, graphNodePoint(node)])),
     [result.nodes],
   );
-  const nodesByCluster = useMemo(() => {
-    const groups = new Map<number, GraphAnalysisNode[]>();
-    for (const node of result.nodes) {
-      if (node.cluster_id == null || node.outlier || node.no_semantic_signal) continue;
-      const members = groups.get(node.cluster_id) ?? [];
-      members.push(node);
-      groups.set(node.cluster_id, members);
-    }
-    return groups;
-  }, [result.nodes]);
+  const nodesByCluster = useMemo(() => groupNodesByCluster(result.nodes), [result.nodes]);
 
   const clientToGraph = (clientX: number, clientY: number): GraphPoint => {
     const rect = svgRef.current?.getBoundingClientRect();
@@ -116,8 +138,7 @@ export function GraphCanvas({
   const handlePointerEnd = (event: ReactPointerEvent<SVGSVGElement>) => {
     const activationPoint = activationTracker.current.pointerUp(event);
     if (activationPoint) {
-      const activatedNodeId = findNearestGraphNode(event.clientX, event.clientY);
-      if (activatedNodeId) onOpenNote(activatedNodeId);
+      onSelectNode(findNearestGraphNode(event.clientX, event.clientY));
     }
     activePointers.current.delete(event.pointerId);
     if (activePointers.current.size < 2) pinchState.current = null;
@@ -168,6 +189,7 @@ export function GraphCanvas({
         ref={svgRef}
         viewBox={`${camera.x} ${camera.y} ${GRAPH_WIDTH / camera.zoom} ${GRAPH_HEIGHT / camera.zoom}`}
         className="gv-svg"
+        style={{ '--gv-mark-scale': markScale } as CSSProperties}
         onWheel={handleWheel}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
@@ -180,7 +202,8 @@ export function GraphCanvas({
             const points = members.map(graphNodePoint);
             if (points.length === 0) return null;
             const labelPoint = regionLabelPoint(points);
-            const className = `gv-cluster-region gv-cluster-${cluster.id % 5} gv-pattern-${cluster.id % 3}`;
+            const selectedClass = selection.clusterId === cluster.id ? ' gv-cluster-region--selected' : '';
+            const className = `gv-cluster-region gv-cluster-${cluster.id % 5} gv-pattern-${cluster.id % 3}${selectedClass}`;
             return (
               <g key={cluster.id} className={className}>
                 {points.length === 1 ? (
@@ -235,20 +258,24 @@ export function GraphCanvas({
         <g className="gv-nodes">
           {result.nodes.map((node) => {
             const point = pointsById.get(node.id)!;
-            const active = hoveredNodeId === node.id;
+            const selected = selection.nodeId === node.id;
+            const active = hoveredNodeId === node.id || selected;
+            const inSelectedCluster = selection.clusterMemberIds.has(node.id);
+            const labelled = showAllTitles || active;
             const clusterClass = node.cluster_id == null ? '' : ` gv-node--${node.cluster_id % 5}`;
+            const stateClasses = `${active ? ' gv-node-active' : ''}${selected ? ' gv-node-selected' : ''}${inSelectedCluster ? ' gv-node-in-selection' : ''}`;
             return (
               <g
                 key={node.id}
-                transform={`translate(${point.x} ${point.y})`}
-                className={`gv-node${clusterClass}${active ? ' gv-node-active' : ''}${node.outlier ? ' gv-node-outlier' : ''}${node.no_semantic_signal ? ' gv-node-no-signal' : ''}`}
+                transform={`translate(${point.x} ${point.y}) scale(${markScale})`}
+                className={`gv-node${clusterClass}${stateClasses}${node.outlier ? ' gv-node-outlier' : ''}${node.no_semantic_signal ? ' gv-node-no-signal' : ''}`}
                 onMouseEnter={() => setHoveredNodeId(node.id)}
                 onMouseLeave={() => setHoveredNodeId((current) => current === node.id ? null : current)}
               >
                 <NodeShape graphNode={themeStyle.graphNode} active={active} />
                 {node.outlier && <circle r={12} className="gv-node-status-ring" />}
                 {node.no_semantic_signal && <circle r={11} className="gv-node-status-ring" />}
-                {(showAllTitles || active) && <text x={13} y={4} className="gv-node-label">{node.title}</text>}
+                {labelled && <text x={13} y={4} className="gv-node-label">{graphNodeTitle(node)}</text>}
               </g>
             );
           })}
@@ -258,7 +285,7 @@ export function GraphCanvas({
       <div className="gv-camera-controls" aria-label="Graph zoom controls">
         <button type="button" title="Zoom in" aria-label="Zoom in" onClick={() => zoomBy(1.3)}><Icon name="add" size={18} /></button>
         <button type="button" title="Zoom out" aria-label="Zoom out" onClick={() => zoomBy(1 / 1.3)}><Icon name="remove" size={18} /></button>
-        <button type="button" title="Fit graph" aria-label="Fit graph" onClick={() => setCamera(INITIAL_CAMERA)}><Icon name="fit_screen" size={18} /></button>
+        <button type="button" title="Fit graph" aria-label="Fit graph" onClick={() => setCamera(INITIAL_GRAPH_CAMERA)}><Icon name="fit_screen" size={18} /></button>
       </div>
 
       <div className="gv-legend">

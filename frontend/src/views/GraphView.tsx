@@ -1,12 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../lib/api';
 import { useStore } from '../lib/store';
-import type { GraphAnalysisRequest, GraphAnalysisResult, LocalModelAvailability } from '../types';
+import { refreshSidebarSummary } from '../lib/sidebarRefresh';
+import type { GraphAnalysisNode, GraphAnalysisRequest, GraphAnalysisResult, LocalModelAvailability } from '../types';
 import { GraphCanvas } from './GraphCanvas';
+import { GraphClusterPanel } from './GraphClusterPanel';
 import { GraphControls } from './GraphControls';
 import { TimelineCanvas } from './TimelineCanvas';
 import { filterSemanticEdges } from './graphGeometry';
 import { modelUnavailableReason } from '../lib/modelAvailability';
+import { GraphNameClusterDialog } from './graph/GraphNameClusterDialog';
+import { recallGraphCamera, rememberGraphCamera } from './graph/graphViewMemory';
+import { useGraphSelection } from './graph/useGraphSelection';
 import './GraphView.css';
 
 const EMBEDDING_COVERAGE_REFRESH_MS = 3_000;
@@ -22,7 +27,13 @@ export function GraphView() {
   // Null until the book config is read, so "Prepare embeddings" cannot download a guessed model.
   const [embeddingModelId, setEmbeddingModelId] = useState<string | null>(null);
   const [localModelAvailability, setLocalModelAvailability] = useState<LocalModelAvailability | null>(null);
+  // Bumped after "Name this cluster" saved: the members' categories, and so the labels, changed.
+  const [categoryWriteRevision, setCategoryWriteRevision] = useState(0);
+  // A snapshot, so the dialog and its report outlive the re-analysis that the write triggers.
+  const [clusterBeingNamed, setClusterBeingNamed] = useState<{ label: string; members: readonly GraphAnalysisNode[] } | null>(null);
   const requestSequence = useRef(0);
+  const bookPath = store.book?.path ?? null;
+  const graphSelection = useGraphSelection(result, bookPath);
 
   useEffect(() => {
     api.getBookConfig()
@@ -89,7 +100,7 @@ export function GraphView() {
           setCompletedRequestKey(requestKey);
         }
       });
-  }, [request, requestKey, embeddingModelRevision]);
+  }, [request, requestKey, embeddingModelRevision, categoryWriteRevision]);
 
   useEffect(() => {
     const clusterMode = result?.mode === 'pillars'
@@ -170,13 +181,40 @@ export function GraphView() {
           onOpenNote={store.openEditor}
         />
       ) : (
-        <GraphCanvas
-          result={result}
-          semanticEdges={visibleSemanticEdges}
-          showAllTitles={store.showAllGraphTitles}
-          showPriorRelationships={store.showGraphPriorRelationships}
-          loading={loading}
-          onOpenNote={store.openEditor}
+        <div className="gv-body">
+          <GraphCanvas
+            result={result}
+            semanticEdges={visibleSemanticEdges}
+            showAllTitles={store.showAllGraphTitles}
+            showPriorRelationships={store.showGraphPriorRelationships}
+            loading={loading}
+            onSelectNode={graphSelection.selectNode}
+            selection={graphSelection.canvasSelection}
+            initialCamera={recallGraphCamera(bookPath)}
+            onCameraChange={(camera) => rememberGraphCamera(bookPath, camera)}
+          />
+          <GraphClusterPanel
+            result={result}
+            selection={graphSelection.selection}
+            onSelectCluster={graphSelection.selectCluster}
+            onSelectNode={graphSelection.selectNode}
+            onClearSelection={graphSelection.clearSelection}
+            onOpenNote={(noteId) => store.openEditor(noteId, 'read')}
+            onNameCluster={(cluster, members) => setClusterBeingNamed({ label: cluster.label, members })}
+            focusRestoredSelection={graphSelection.selectionWasRestored}
+          />
+        </div>
+      )}
+      {clusterBeingNamed && (
+        <GraphNameClusterDialog
+          clusterLabel={clusterBeingNamed.label}
+          members={clusterBeingNamed.members}
+          categories={store.categories}
+          onClose={() => setClusterBeingNamed(null)}
+          onCategoryAdded={() => {
+            refreshSidebarSummary();
+            setCategoryWriteRevision((revision) => revision + 1);
+          }}
         />
       )}
     </div>
