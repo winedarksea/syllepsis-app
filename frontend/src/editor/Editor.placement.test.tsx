@@ -156,6 +156,7 @@ describe('Editor Place in book', () => {
     expect(positionSummary()).toBe(NOT_IN_BOOK_POSITION_TEXT);
     const dialog = await openDialogWith('Place in book…', 'Place in book');
     fireEvent.click((await within(dialog).findAllByRole('option', { name: /Hallway/ }))[0]);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Change location' }));
     fireEvent.change(within(dialog).getByLabelText('Place'), { target: { value: 'under_category' } });
     fireEvent.change(within(dialog).getByLabelText('Place'), { target: { value: 'after_note' } });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));

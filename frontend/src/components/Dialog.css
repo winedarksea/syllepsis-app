@@ -45,7 +45,8 @@
 .dialog-panel--md { --dialog-width: 480px; }
 .dialog-panel--lg { --dialog-width: 640px; }
 
-.dialog-panel:focus {
+.dialog-panel:focus,
+.dialog-title:focus {
   outline: none;
 }
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { PlacementTargetNote } from '../types/placement';
-import { LOOSE_NOTES_GROUP_HEADING, filterPlacementTargets } from './placementTargetFiltering';
+import { LOOSE_NOTES_GROUP_HEADING, filterPlacementTargets, recentTargetOptions } from './placementTargetFiltering';
 
 function target(id: string, title: string, chapterPath: string[], excerpt = ''): PlacementTargetNote {
   return { id, title, chapter_path: chapterPath, excerpt };
@@ -34,5 +34,14 @@ describe('filterPlacementTargets', () => {
     const result = filterPlacementTargets(TARGETS, '', 2);
     expect(result).toMatchObject({ matchedCount: 5, shownCount: 2 });
     expect(result.groups.flatMap((group) => group.options)).toHaveLength(2);
+  });
+});
+
+describe('recentTargetOptions', () => {
+  const targets = [target('n-hall', 'Hallway', ['House']), target('n-beds', 'Raised beds', ['Garden'])];
+
+  it('keeps recent order, drops ids no longer placeable and ones already suggested', () => {
+    const options = recentTargetOptions(['n-gone', 'n-beds', 'n-hall'], targets, new Set(['n-hall']));
+    expect(options.map((option) => [option.noteId, option.source, option.chapterPathText])).toEqual([['n-beds', 'recent', 'Garden']]);
   });
 });

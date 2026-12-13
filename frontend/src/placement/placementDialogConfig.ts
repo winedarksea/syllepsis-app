@@ -11,7 +11,12 @@ export const PLACEMENT_DIALOG_CONFIG = {
   targetListMaxVisibleRows: 40,
   /** Names listed in "X, Y will now follow this note" before collapsing into "and N more". */
   newlyFollowingMaxNamedNotes: 3,
+  /** Notes placed after this session that the picker offers under "Recently used". */
+  recentTargetsMaxCount: 5,
 } as const;
+
+/** A mouse or trackpad: focusing the filter on open cannot raise a soft keyboard over the dialog. */
+export const FINE_POINTER_MEDIA_QUERY = '(pointer: fine)';
 
 /** Join choices in the order the select offers them, with words a writer would use. */
 export const PRIOR_KIND_LABELS: Record<PriorKind, string> = {

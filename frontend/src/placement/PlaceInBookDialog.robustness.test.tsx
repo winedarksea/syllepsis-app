@@ -115,9 +115,10 @@ describe('PlaceInBookDialog robustness', () => {
     const onlyThisNote = await screen.findByRole('radio', { name: /Only this note/ });
     await waitFor(() => expect(document.activeElement).toBe(onlyThisNote));
 
+    // The first control, never the filter: on a phone that would raise the keyboard.
     fireEvent.click(screen.getByRole('button', { name: 'Back to Move in book' }));
-    const filter = await screen.findByRole('combobox', { name: 'After which note' });
-    await waitFor(() => expect(document.activeElement).toBe(filter));
+    const kindSelect = await screen.findByLabelText('Place');
+    await waitFor(() => expect(document.activeElement).toBe(kindSelect));
   });
 
   it('leaves Home and End to the filter text caret', async () => {

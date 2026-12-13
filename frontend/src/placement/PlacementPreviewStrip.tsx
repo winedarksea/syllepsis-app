@@ -1,6 +1,8 @@
 // Where the note would land: note before / this note / note after, its chapter, who will follow it
 // and whether Book View will show it. A polite live region announces each fresh preview.
 
+import { useEffect, useRef } from 'react';
+import { useVisualViewport } from '../lib/useVisualViewport';
 import type { PlacementPreview } from '../types/placement';
 import { chapterPathLabel } from './placementDialogConfig';
 import { HIDDEN_FROM_BOOK_VIEW_NOTICE, newlyFollowingSentence, placementNoteRefLabel } from './placementPreviewText';
@@ -11,9 +13,18 @@ interface PlacementPreviewStripProps {
   noteTitle: string;
 }
 
-export function PlacementPreviewStrip({ previewState, noteTitle }: PlacementPreviewStripProps) {
+/** `keepInViewWhenKeyboardOpens`: the strip is the decision being asked for, so when the keyboard
+ * shrinks the dialog body it scrolls the strip back into the body's visible part. */
+export function PlacementPreviewStrip({ previewState, noteTitle, keepInViewWhenKeyboardOpens = false }: PlacementPreviewStripProps & {
+  keepInViewWhenKeyboardOpens?: boolean;
+}) {
+  const stripRef = useRef<HTMLElement>(null);
+  const { keyboardOpen } = useVisualViewport();
+  useEffect(() => {
+    if (keepInViewWhenKeyboardOpens && keyboardOpen) stripRef.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [keepInViewWhenKeyboardOpens, keyboardOpen]);
   return (
-    <section className="placement-preview" aria-label="Preview">
+    <section ref={stripRef} className="placement-preview" aria-label="Preview">
       <div role="status" aria-live="polite" className="placement-preview__status">
         <PlacementPreviewBody previewState={previewState} noteTitle={noteTitle} />
       </div>

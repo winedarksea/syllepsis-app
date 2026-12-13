@@ -13,6 +13,8 @@ import type {
 import { PlaceInBookDialogHost } from './PlaceInBookDialogHost';
 import { requestPlaceInBook, usePlaceInBookDialogStore } from './placeInBookDialogStore';
 import type { PlaceInBookOutcome, PlaceInBookRequest } from './placeInBookTypes';
+import { FINE_POINTER_MEDIA_QUERY } from './placementDialogConfig';
+import { forgetRecentPlacementTargets } from './recentPlacementTargets';
 
 export const PLACED_NOTE_ID = 'n-placed';
 
@@ -125,16 +127,34 @@ export function openPlaceInBook(request: Partial<PlaceInBookRequest> = {}): Prom
   return outcome;
 }
 
+/** Cancels pending requests and forgets this session's recently used targets. */
 export function resetPlaceInBookStore() {
   usePlaceInBookDialogStore.getState().cancelAllPendingRequests();
+  forgetRecentPlacementTargets();
 }
 
-/** The dialog once the note and targets have loaded. */
+/** The dialog once the note and targets have loaded. The picker's listbox is only there when the
+ * dialog did not open on a target (see usePlacementLocationDisclosure). */
 export async function findLoadedDialog(name: string | RegExp = /in book/) {
   const dialog = await screen.findByRole('dialog', { name });
-  await screen.findByRole('listbox', { name: 'Notes to place after' });
   await screen.findByText(/· (In book|Not in book)/);
   return dialog;
+}
+
+/** Stub matchMedia so `(pointer: fine)` answers `finePointer`; returns the restore. */
+export function stubPointerMediaQuery(finePointer: boolean): () => void {
+  const original = window.matchMedia;
+  window.matchMedia = ((query: string) => ({
+    matches: query === FINE_POINTER_MEDIA_QUERY ? finePointer : false,
+    media: query,
+    onchange: null,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    addListener: () => {},
+    removeListener: () => {},
+    dispatchEvent: () => false,
+  })) as typeof window.matchMedia;
+  return () => { window.matchMedia = original; };
 }
 
 export function primaryButton(name: string | RegExp) {
