@@ -1,4 +1,5 @@
-// Statistics & analytics dashboard: note counts, category usage, and other book health metrics.
+// Statistics & analytics dashboard: leads with book progress (in book, categorized, open tasks),
+// then note counts, category usage and other book health metrics. Tiles are data (stats/statTiles.ts).
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../lib/api';
@@ -8,6 +9,11 @@ import type { BookStats, LocalAiStatus, LocalAiDevicePolicy, OperationalActivity
 import { deviceManagesModelDownload } from '../lib/localAiDeviceStatus';
 import { LocalAiSection } from './stats/LocalAiSection';
 import { SummaryRow } from './stats/StatsSummaryRow';
+import { StatTileGrid } from './stats/StatTileGrid';
+import {
+  BOOK_OVERVIEW_TILES, BOOK_PROGRESS_TILES, OPERATIONAL_ACTIVITY_TILES, REPOSITORY_HEALTH_TILES,
+} from './stats/statTiles';
+import { useOpenTaskCount } from './stats/useOpenTaskCount';
 import './StatsView.css';
 
 // A phone's model download reports progress through the status; poll while it runs.
@@ -21,16 +27,6 @@ const TAB_LABELS: Record<StatsTab, string> = {
   'activity': 'Activity & Sync',
   'distribution': 'Distribution',
 };
-
-function StatCard({ label, value, sub }: { label: string; value: string | number; sub?: string }) {
-  return (
-    <div className="stats-card">
-      <div className="stats-card-value">{value}</div>
-      <div className="stats-card-label">{label}</div>
-      {sub && <div className="stats-card-sub">{sub}</div>}
-    </div>
-  );
-}
 
 // Inline per-tab loading/error state, shown while a tab's data is still absent.
 function TabPlaceholder({ loading, error }: { loading: boolean; error: string | null }) {
@@ -55,6 +51,7 @@ export function StatsView() {
   const [localAiError, setLocalAiError] = useState<string | null>(null);
   const [operationalLoading, setOperationalLoading] = useState(false);
   const [operationalError, setOperationalError] = useState<string | null>(null);
+  const { openTasks, reloadOpenTasks } = useOpenTaskCount();
 
   const loadStats = useCallback(async () => {
     setStatsLoading(true);
@@ -116,9 +113,10 @@ export function StatsView() {
   // Refresh only what the current tab shows (plus book stats, which back Overview/Distribution).
   const refresh = useCallback(() => {
     loadStats();
+    reloadOpenTasks();
     if (tab === 'local-ai') loadLocalAi();
     else if (tab === 'activity') loadOperational();
-  }, [tab, loadStats, loadLocalAi, loadOperational]);
+  }, [tab, loadStats, reloadOpenTasks, loadLocalAi, loadOperational]);
 
   const modelDownloading = localAi?.model_provisioning.state === 'downloading';
   useEffect(() => {
@@ -167,11 +165,6 @@ export function StatsView() {
     [stats],
   );
 
-  const sortedPercent = stats && stats.total_notes > 0
-    ? Math.round((stats.sorted_notes / stats.total_notes) * 100)
-    : 0;
-
-
   return (
     <div className="stats-root">
       <PageHeader
@@ -196,28 +189,16 @@ export function StatsView() {
 
       <div className="stats-body">
       {tab === 'overview' && (stats ? (
-        <section className="stats-section">
-          <h3 className="stats-section-title">Overview</h3>
-          <div className="stats-grid">
-            <StatCard label="Total notes" value={stats.total_notes} />
-            <StatCard label="In book" value={stats.sorted_notes} sub={`${sortedPercent}% of total`} />
-            <StatCard label="Not in book" value={stats.unsorted_notes} sub="in Notebox" />
-            <StatCard label="Categories" value={stats.total_categories} />
-            <StatCard label="Starred" value={stats.starred_notes} />
-            <StatCard label="Hidden" value={stats.hidden_notes} />
-            <StatCard label="Archived" value={stats.archived_notes} />
-            <StatCard label="With location" value={stats.notes_with_location} />
-            <StatCard label="Avg word count" value={stats.avg_word_count} sub="per note" />
-            <StatCard label="With attachments" value={stats.notes_with_attachments} />
-            <StatCard label="AI-generated" value={stats.ai_generated_notes} />
-            <StatCard label="Uncategorized" value={stats.uncategorized_notes} sub="no tags" />
-            <StatCard label="Created this week" value={stats.created_this_week} sub="last 7 days" />
-            <StatCard label="Updated this week" value={stats.updated_this_week} sub="last 7 days" />
-            <StatCard label="Overdue tasks" value={stats.overdue_tasks} sub="past due, not done" />
-            <StatCard label="Core priority" value={stats.core_priority_notes} />
-            <StatCard label="Scheduled for deletion" value={stats.scheduled_for_deletion} sub="in trash, pending purge" />
-          </div>
-        </section>
+        <>
+          <section className="stats-section">
+            <h3 className="stats-section-title">Progress</h3>
+            <StatTileGrid tiles={BOOK_PROGRESS_TILES} source={{ stats, openTasks }} ariaLabel="Book progress" />
+          </section>
+          <section className="stats-section">
+            <h3 className="stats-section-title">Overview</h3>
+            <StatTileGrid tiles={BOOK_OVERVIEW_TILES} source={stats} />
+          </section>
+        </>
       ) : <TabPlaceholder loading={statsLoading} error={statsError} />)}
 
       {tab === 'local-ai' && (localAi ? (
@@ -250,28 +231,7 @@ export function StatsView() {
         <>
           <section className="stats-section">
             <h3 className="stats-section-title">Operational activity</h3>
-            <div className="stats-grid">
-              <StatCard
-                label="External updates"
-                value={operational.activity.external_updates_24h}
-                sub={`${operational.activity.external_updates_7d} unique files in 7 days`}
-              />
-              <StatCard
-                label="Updated notes"
-                value={operational.activity.external_note_updates_24h}
-                sub="external updates in 24 hours"
-              />
-              <StatCard
-                label="Remote Loro merges"
-                value={operational.activity.remote_loro_merges_7d}
-                sub="last 7 days"
-              />
-              <StatCard
-                label="Conflict copies"
-                value={operational.activity.conflict_copies_7d}
-                sub="last 7 days"
-              />
-            </div>
+            <StatTileGrid tiles={OPERATIONAL_ACTIVITY_TILES} source={operational} />
             <div className="stats-summary-panel">
               <SummaryRow
                 label="Latest external update"
@@ -290,36 +250,7 @@ export function StatsView() {
 
           <section className="stats-section">
             <h3 className="stats-section-title">Repository and sync health</h3>
-            <div className="stats-grid">
-              <StatCard
-                label="Git changes"
-                value={operational.git.changed_file_count}
-                sub={
-                  operational.git.is_repository
-                    ? `${operational.git.commit_safe_note_change_count} note files commit-ready`
-                    : 'not a git repository'
-                }
-              />
-              <StatCard
-                label="Git branch"
-                value={operational.git.branch ?? '—'}
-                sub={operational.git.available ? 'repository status' : 'git unavailable'}
-              />
-              <StatCard
-                label="Cloud providers"
-                value={`${operational.cloud.connected_provider_count}`}
-                sub={
-                  operational.cloud.connected_provider_names.length > 0
-                    ? operational.cloud.connected_provider_names.join(', ')
-                    : 'none connected'
-                }
-              />
-              <StatCard
-                label="CRDT sidecars"
-                value={`${operational.crdt.loro_sidecar_coverage_percent}%`}
-                sub={`${operational.crdt.sidecar_count}/${operational.crdt.note_count} notes, ${operational.crdt.backend}`}
-              />
-            </div>
+            <StatTileGrid tiles={REPOSITORY_HEALTH_TILES} source={operational} />
             {(operational.git.error || operational.cloud.error) && (
               <div className="stats-summary-panel">
                 {operational.git.error && <SummaryRow label="Git note" value={operational.git.error} />}

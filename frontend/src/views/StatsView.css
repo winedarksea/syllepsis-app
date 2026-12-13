@@ -132,6 +132,11 @@
   color: var(--color-text-secondary);
 }
 
+/* A progress tile's bar (Progress row): the shared bar track, spaced off the label above it. */
+.stats-card-progress {
+  margin-block: var(--sp-1);
+}
+
 /* Current-job banner */
 .stats-job-banner {
   display: flex;

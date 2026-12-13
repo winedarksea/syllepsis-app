@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { StatsView } from './StatsView';
 import { BLOCKED_BY_MODEL_DOWNLOAD_REASON } from './stats/LocalAiSection';
 import type { BookStats, LocalAiDevicePolicy, LocalAiStatus, LocalModelAvailability } from '../types';
+import { taskEntry } from './tasks/taskTestFixtures';
 
 const apiMocks = vi.hoisted(() => ({
   bookStats: vi.fn(),
@@ -12,6 +13,7 @@ const apiMocks = vi.hoisted(() => ({
   downloadBuiltinModel: vi.fn(),
   enqueueAllStaleEmbeddings: vi.fn(),
   updateLocalAiDevicePolicy: vi.fn(),
+  taskList: vi.fn(),
 }));
 
 vi.mock('../lib/api', () => ({
@@ -100,6 +102,7 @@ beforeEach(() => {
   // Only the Local AI tab is exercised here, so the Overview payload can stay empty.
   apiMocks.bookStats.mockResolvedValue({} as BookStats);
   apiMocks.getLocalAiDevicePolicy.mockResolvedValue(devicePolicy);
+  apiMocks.taskList.mockResolvedValue([]);
 });
 
 afterEach(() => {
@@ -211,5 +214,39 @@ describe('StatsView overview wording', () => {
     expect(await screen.findByText('In book')).toBeTruthy();
     expect(screen.getByText('Not in book')).toBeTruthy();
     expect(screen.queryByText(/^(Sorted|Unsorted)$/)).toBeNull();
+  });
+});
+
+describe('StatsView progress figures', () => {
+  const progressTile = (key: string) => document.querySelector(`[data-stat-tile="${key}"]`)?.textContent ?? '';
+
+  it('leads with in book %, categorized % and open tasks from the Tasks list', async () => {
+    apiMocks.bookStats.mockResolvedValue({
+      total_notes: 10, sorted_notes: 4, unsorted_notes: 6, uncategorized_notes: 1, overdue_tasks: 1,
+    } as BookStats);
+    apiMocks.taskList.mockResolvedValue([
+      taskEntry('open', { status: 'open' }),
+      taskEntry('active', { status: 'active' }),
+      taskEntry('done', { status: 'done' }),
+      taskEntry('cancelled', { status: 'cancelled' }),
+    ]);
+    render(<StatsView />);
+
+    const progress = await screen.findByRole('group', { name: 'Book progress' });
+    await waitFor(() => expect(progressTile('open-tasks')).toContain('2Open tasks'));
+    expect(progress.querySelectorAll('[data-stat-tile]')).toHaveLength(3);
+    expect(progressTile('in-book')).toContain('40%');
+    expect(progressTile('categorized')).toContain('90%');
+    expect(progressTile('open-tasks')).toContain('1 overdue');
+    expect(apiMocks.taskList).toHaveBeenCalledWith(expect.any(String), 'tasks');
+  });
+
+  it('keeps the other figures when the task list cannot be read', async () => {
+    apiMocks.bookStats.mockResolvedValue({ total_notes: 2, sorted_notes: 2, unsorted_notes: 0, uncategorized_notes: 0 } as BookStats);
+    apiMocks.taskList.mockRejectedValue(new Error('locked'));
+    render(<StatsView />);
+
+    await waitFor(() => expect(progressTile('open-tasks')).toContain('Could not read the task list'));
+    expect(progressTile('in-book')).toContain('100%');
   });
 });
