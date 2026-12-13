@@ -137,7 +137,7 @@ export function createScenarioContext({ page, shot, profileName, colorScheme }) 
     await settle();
   };
 
-  /** Graph / Kanban / Timeline: segmented buttons on desktop, a select on phones. */
+  /** Graph / Timeline: segmented buttons on desktop, a select on phones. */
   const selectGraphMode = async (modeId, modeLabel) => {
     const phoneSelect = page.locator('.gv-mode-select select:visible');
     if (await phoneSelect.count()) await phoneSelect.first().selectOption(modeId);
@@ -145,12 +145,16 @@ export function createScenarioContext({ page, shot, profileName, colorScheme }) 
     await settle();
   };
 
-  /** Phones show one Kanban column at a time behind section tabs; desktop shows all columns. */
-  const selectKanbanSection = async (sectionLabel) => {
+  /** Phones show one Tasks board column at a time behind tabs; desktop shows all columns. */
+  const selectTaskBoardColumn = async (columnLabel) => {
     if (!isPhone) return;
-    await page.locator('.kb-section-tabs button:visible', { hasText: sectionLabel }).first().click();
+    await page.locator('.task-board__phone-tabs button:visible', { hasText: columnLabel }).first().click();
     await settle(SETTLE_AFTER_MENU_MILLISECONDS);
   };
+
+  /** The Tasks board column headed `columnLabel` (rendered on both layouts; hidden on phones
+   * unless it is the selected one). */
+  const taskBoardColumn = (columnLabel) => page.locator(`.task-board__column[aria-label="${columnLabel}"]`);
 
   const mockState = () => page.evaluate(() => {
     const state = window.__E2E_MOCK_STATE;
@@ -160,6 +164,6 @@ export function createScenarioContext({ page, shot, profileName, colorScheme }) 
   return {
     page, shot, profileName, colorScheme, isPhone, checkResults, settle, check, step, expectViewRendered, pageHeaderTitled,
     openDrawer, closeDrawer, navigate, openBookFromPicker, goBack, openListRow, searchInput, runSearch,
-    openMoreEditorActions, runEditorAction, switchNoteMode, selectGraphMode, selectKanbanSection, mockState,
+    openMoreEditorActions, runEditorAction, switchNoteMode, selectGraphMode, selectTaskBoardColumn, taskBoardColumn, mockState,
   };
 }

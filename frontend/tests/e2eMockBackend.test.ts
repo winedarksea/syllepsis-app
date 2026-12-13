@@ -81,10 +81,10 @@ test('place_note after a note puts it right after that note in book_view', async
 test('commands the wave plan requires are mocked, and an unknown command is refused', async () => {
   const { table, call, ready } = openMockBook(HOUSE_NOTES_BOOK_PATH);
   await ready;
-  for (const command of ['prepare_search', 'graph_analysis', 'update_note', 'create_note', 'placement_suggestions'])
+  for (const command of ['prepare_search', 'graph_analysis', 'update_note', 'create_note', 'placement_suggestions', 'task_list', 'completion_log'])
     assert.ok(Object.hasOwn(table, command), command);
-  const kanban = await call('graph_analysis', { request: { mode: 'kanban' } });
-  assert.equal(kanban.nodes.length, (await call('list_notes')).length);
+  const timeline = await call('graph_analysis', { request: { mode: 'timeline' } });
+  assert.equal(timeline.nodes.length, (await call('list_notes')).length);
   await assert.rejects(call('definitely_not_a_command'), /not mocked: definitely_not_a_command/);
 });
 
@@ -127,4 +127,30 @@ test('the mock never aliases the caller\'s args: an unsaved in-place edit is not
   const reread = await call('get_note', { id: stored.id });
   assert.equal(reread.metadata.classification.starred, false);
   assert.deepEqual(reread.categories, ['windows']);
+});
+
+test('mock task_list mirrors core: to-dos and status notes, progress, scope "all_notes" adds the rest', async () => {
+  const { call, ready } = openMockBook(SOUND_LOCALIZATION_BOOK_PATH);
+  await ready;
+  const tasks = await call('task_list', { todayDate: '2026-12-20', scope: 'tasks' });
+  const elevation = tasks.find((task: { title: string }) => task.title === 'Write up the elevation bias');
+  assert.deepEqual(elevation.progress, { done: 1, total: 3 });
+  assert.ok(tasks.every((task: { kind: string; status: string | null }) => task.kind === 'todo' || task.status));
+  const allNotes = await call('task_list', { todayDate: '2026-12-20', scope: 'all_notes' });
+  assert.equal(allNotes.length, (await call('list_notes')).length);
+  assert.ok(allNotes.length > tasks.length);
+});
+
+test('mock status change stamps and clears dates like core, and the completion log follows', async () => {
+  const { call, ready } = openMockBook(SOUND_LOCALIZATION_BOOK_PATH);
+  await ready;
+  const meter = (await call('task_list', { todayDate: '2026-12-20' }))
+    .find((task: { title: string }) => task.title === 'Calibrate SPL meter');
+  const finished = await call('set_note_workflow_status', { id: meter.id, status: 'done', todayDate: '2026-12-20' });
+  assert.deepEqual(finished.metadata.dates.completed, { date: '2026-12-20' });
+  const log = await call('completion_log', { todayDate: '2026-12-20' });
+  assert.deepEqual(log.days.map((day: { date: string }) => day.date), ['2026-12-20']);
+  const reopened = await call('set_note_workflow_status', { id: meter.id, status: 'open', todayDate: '2026-12-21' });
+  assert.equal('completed' in reopened.metadata.dates, false);
+  assert.equal((await call('completion_log', { todayDate: '2026-12-21' })).days.length, 0);
 });

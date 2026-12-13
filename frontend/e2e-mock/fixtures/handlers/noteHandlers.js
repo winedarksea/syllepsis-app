@@ -1,4 +1,5 @@
-// Note reads and writes: lists, the editor's load/save cycle, rendering, workflow status, trash.
+// Note reads and writes: lists, the editor's load/save cycle, rendering, trash. Workflow status
+// changes live with the task commands (taskHandlers.js).
 import { marked } from 'marked';
 import { buildBookView, sortedNotesInReadingOrder } from '../bookOrder.js';
 
@@ -94,11 +95,6 @@ export function noteHandlers(state) {
       const persisted = state.storeNote(saved);
       state.saveCount += 1;
       return persisted;
-    },
-    set_note_workflow_status: ({ id, status }) => {
-      const note = state.noteById(id);
-      note.metadata = { ...note.metadata, status: status || undefined };
-      return note;
     },
     request_deletion: ({ id }) => {
       const note = state.noteById(id);
