@@ -39,7 +39,6 @@ export function openedPassageIndex(hit: SearchHit | undefined, opened: OpenedSea
 export interface HeldSearchSession {
   query: string;
   filters: SearchFilterState;
-  filterPanelOpen: boolean;
   shown: ShownSearchResults;
   visibleCount: number;
   openedHit: OpenedSearchHit | null;

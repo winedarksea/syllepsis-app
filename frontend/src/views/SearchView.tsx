@@ -1,4 +1,4 @@
-// The search-centred web of results: a query box, collapsible filter panel, and ranked hits
+// The search-centred web of results: a query box, a Filters dialog, and ranked hits
 // fused from exact + BM25 + vector retrieval (RRF). A click or Enter opens a hit in Read mode, at
 // the top from its title or at a passage from "Open here"; the related-notes carousel follows the
 // highlighted hit. Also supports cross-book search.
@@ -10,12 +10,13 @@ import { useStore } from '../lib/store';
 import { PageHeader } from '../components/PageHeader';
 import { EmptyState } from '../components/EmptyState';
 import { RelatedCarousel } from '../components/RelatedCarousel';
+import { Icon } from '../components/Icon';
 import { DescribedErrorMessage } from '../components/DescribedErrorMessage';
 import type { CrossBookNote, SearchResults } from '../types';
 import {
   activeSearchFilterCount, DEFAULT_SEARCH_FILTERS, searchRequestKey, searchRequestKeyQuery, type SearchFilterState,
 } from './search/searchFilters';
-import { SearchFilterPanel } from './search/SearchFilterPanel';
+import { SearchFiltersDialog } from './search/SearchFiltersDialog';
 import { SearchFilterChips } from './search/SearchFilterChips';
 import { CrossBookHitList, SearchHitList } from './search/SearchResultsList';
 import { useSearchRequests } from './search/useSearchRequests';
@@ -29,6 +30,8 @@ import './SearchView.css';
 
 /** Rows rendered at first, and added each time the end of the window is reached. */
 export const SEARCH_RESULTS_WINDOW_SIZE = 15;
+
+const FILTERS_BUTTON_ICON_SIZE_PX = 16;
 
 export const OPENED_HIT_NO_LONGER_MATCHES_MESSAGE = 'That note no longer matches this search';
 
@@ -45,11 +48,13 @@ export function SearchView() {
 
   const [query, setQuery] = useState(held?.query ?? '');
   const [filters, setFilters] = useState<SearchFilterState>(held?.filters ?? DEFAULT_SEARCH_FILTERS);
-  const [filterPanelOpen, setFilterPanelOpen] = useState(held?.filterPanelOpen ?? false);
+  // Not held across an editor visit: Back returns to the results, not to an open dialog.
+  const [filtersDialogOpen, setFiltersDialogOpen] = useState(false);
+  const closeFiltersDialog = useCallback(() => setFiltersDialogOpen(false), []);
   const [visibleCount, setVisibleCount] = useState(held?.visibleCount ?? SEARCH_RESULTS_WINDOW_SIZE);
   const [notice, setNotice] = useState<string | null>(null);
   const openedHitRef = useRef<OpenedSearchHit | null>(held?.openedHit ?? null);
-  const filterPanelId = useId();
+  const filtersDialogId = useId();
   const listRef = useRef<HTMLUListElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -149,7 +154,7 @@ export function SearchView() {
   const attachScrollElement = useHeldSearchSession({
     heldAtMount,
     readSnapshot: () => ({
-      query, filters, filterPanelOpen, visibleCount, openedHit: openedHitRef.current,
+      query, filters, visibleCount, openedHit: openedHitRef.current,
       shown: {
         results: requests.results, crossBookResults: requests.crossBookResults,
         resultsRequestKey: requests.resultsRequestKey,
@@ -187,27 +192,29 @@ export function SearchView() {
         />
         <button
           type="button"
-          className={`btn btn--sm sv-filter-toggle ${filterPanelOpen ? 'btn--primary' : ''}`}
-          onClick={() => setFilterPanelOpen((open) => !open)}
-          aria-expanded={filterPanelOpen}
-          aria-controls={filterPanelId}
-          title="Toggle search filters"
+          className="btn btn--sm sv-filter-toggle"
+          aria-haspopup="dialog"
+          aria-expanded={filtersDialogOpen}
+          aria-controls={filtersDialogOpen ? filtersDialogId : undefined}
+          onClick={() => setFiltersDialogOpen(true)}
         >
-          Filters{activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}
+          <Icon name="tune" size={FILTERS_BUTTON_ICON_SIZE_PX} />
+          {activeFilterCount > 0 ? `Filters (${activeFilterCount})` : 'Filters'}
         </button>
       </PageHeader>
 
-      {filterPanelOpen && (
-        <SearchFilterPanel
-          id={filterPanelId}
+      {filtersDialogOpen && (
+        <SearchFiltersDialog
+          id={filtersDialogId}
           filters={filters}
           onChange={setFilters}
           facets={requests.results?.facets ?? []}
           activeFilterCount={activeFilterCount}
           onClearAll={clearFilters}
+          onDismiss={closeFiltersDialog}
         />
       )}
-      {!filterPanelOpen && <SearchFilterChips filters={filters} onChange={setFilters} />}
+      <SearchFilterChips filters={filters} onChange={setFilters} />
 
       <div className="sv-body" ref={attachScrollElement}>
         <div className="sv-notice" role="status">{notice}</div>

@@ -12,9 +12,10 @@ import searchApiSettings from './searchApiSettings.mjs';
 import soundJournal from './soundJournal.mjs';
 import sourceImport from './sourceImport.mjs';
 import splitExtract from './splitExtract.mjs';
+import statsAndFilters from './statsAndFilters.mjs';
 import tableKeyboard from './tableKeyboard.mjs';
 import viewTour from './viewTour.mjs';
 
 export const SCENARIOS = [
-  viewTour, noteboxPlacement, soundJournal, linksWhileWriting, bookShell, splitExtract, finishWithFollowUp, bookArrange, graphClusters, tableKeyboard, editorRail, searchApiSettings, resumableImport, importReviewProgress, sourceImport,
+  viewTour, noteboxPlacement, soundJournal, linksWhileWriting, bookShell, splitExtract, finishWithFollowUp, bookArrange, graphClusters, tableKeyboard, editorRail, searchApiSettings, resumableImport, importReviewProgress, sourceImport, statsAndFilters,
 ];

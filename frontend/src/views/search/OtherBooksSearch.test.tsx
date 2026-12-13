@@ -44,9 +44,14 @@ function openFilters() {
   fireEvent.click(screen.getByRole('button', { name: /^Filters/ }));
 }
 
+function closeFilters() {
+  fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+}
+
 async function searchOtherBooksFor(query: string) {
   openFilters();
   fireEvent.click(screen.getByLabelText('Search other books'));
+  closeFilters();
   fireEvent.change(screen.getByPlaceholderText('Search your other books…'), { target: { value: query } });
   await screen.findByRole('list', { name: 'Results in other books' });
 }
@@ -84,7 +89,7 @@ describe('Other books search', () => {
     openFilters();
     fireEvent.click(screen.getByLabelText('Starred only'));
     fireEvent.click(screen.getByLabelText('Search other books'));
-    openFilters();
+    closeFilters();
 
     const paused = screen.getByRole('button', { name: 'Remove paused filter: Starred only' });
     expect(paused.getAttribute('title')).toBe(SUSPENDED_FILTER_CHIP_TITLE);
@@ -99,7 +104,7 @@ describe('Other books search', () => {
     render(<SearchView />);
     await searchOtherBooksFor('breaker');
 
-    const row = screen.getByRole('listitem');
+    const row = within(screen.getByRole('list', { name: 'Results in other books' })).getByRole('listitem');
     expect(within(row).getByText('Compost')).toBeTruthy();
     expect(within(row).getByText(/turn the breaker of the heap weekly/)).toBeTruthy();
     expect(row.textContent).not.toContain('book:');
