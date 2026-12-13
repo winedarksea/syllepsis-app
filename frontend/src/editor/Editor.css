@@ -225,6 +225,7 @@
 .editor-find-count,
 .editor-find-error {
   min-width: 56px;
+  white-space: nowrap;
   font-size: var(--font-size-xs);
   color: var(--color-text-secondary);
 }

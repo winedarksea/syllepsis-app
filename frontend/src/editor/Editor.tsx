@@ -992,10 +992,11 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
   );
 
   const {
-    findOpen, setFindOpen, findPattern, setFindPattern, findIndex, findMatchCount, activeFindMatch,
-    findHasNavigated, findNavigationRequest, moveFind,
+    findOpen, setFindOpen, findPattern, findIndex, activeFindMatch, findHasNavigated, findNavigationRequest,
+    findBarProps, toggleFind,
   } = useFindInNote({
     noteId, mode, rawText, editModeSearchText, readModeText: bodyForRead, rawTextareaRef, rawTextRef,
+    bodyLoaded: note !== null && !(note.pin_locked && !note.unlocked),
   });
 
   // noteEditingFinished is left to the unmount cleanup, which runs it once the final save settles;
@@ -1341,7 +1342,7 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
         modeDisabled={isImageObject}
         onModeChange={switchMode}
         findOpen={findOpen}
-        onFind={() => setFindOpen((open) => !open)}
+        onFind={toggleFind}
         commentaryOpen={commentaryOpen}
         onCommentary={() => {
           setCommentaryOpen((open) => !open);
@@ -1423,17 +1424,7 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
           )}
         </EditorHeading>
 
-        {findOpen && (
-          <FindBar
-            pattern={findPattern}
-            matchCount={findMatchCount}
-            matchIndex={findIndex}
-            onPatternChange={setFindPattern}
-            onNext={() => moveFind(1)}
-            onPrevious={() => moveFind(-1)}
-            onClose={() => setFindOpen(false)}
-          />
-        )}
+        {findOpen && <FindBar {...findBarProps} />}
 
         <EditorProblemBanners
           error={error}
