@@ -3,6 +3,7 @@ import { Icon } from '../../components/Icon';
 import type { ImportDuplicateMatch } from '../../types';
 import type { EditableImportItem } from './previewItemKeys';
 import { DuplicateHint } from './DuplicateHint';
+import { PREVIEW_POSITION_ATTRIBUTE } from './importSectionIndex';
 import { PRIOR_KIND_LABELS } from '../../placement/placementDialogConfig';
 
 const BLOCK_LABEL: Record<string, string> = {
@@ -20,8 +21,8 @@ interface PreviewItemCardProps {
   compact: boolean;
   /** Existing notes this item may repeat (informational; nothing is unticked automatically). */
   duplicateMatches: ImportDuplicateMatch[];
-  /** The view's discard-edits guard, asked before a duplicate's open link leaves the view. */
-  confirmLeavePreview: () => Promise<boolean>;
+  /** Notes this import already saved, so a duplicate among them reads "In this import". */
+  savedNoteIdsThisImport: ReadonlySet<string>;
   onChange: (patch: Partial<EditableImportItem>) => void;
   onRemove: () => void;
 }
@@ -30,7 +31,9 @@ interface PreviewItemCardProps {
  * One preview note card. The category add-input references the shared
  * `#ti-known-categories` datalist rendered once by the view.
  */
-export function PreviewItemCard({ item, displayNumber, compact, duplicateMatches, confirmLeavePreview, onChange, onRemove }: PreviewItemCardProps) {
+export function PreviewItemCard({
+  item, displayNumber, compact, duplicateMatches, savedNoteIdsThisImport, onChange, onRemove,
+}: PreviewItemCardProps) {
   const [expanded, setExpanded] = useState(false);
   const [newCategory, setNewCategory] = useState('');
   const editable = !compact || expanded;
@@ -46,6 +49,9 @@ export function PreviewItemCard({ item, displayNumber, compact, duplicateMatches
 
   return (
     <article
+      // The section index scrolls to and focuses cards by position (displayNumber is 1-based).
+      {...{ [PREVIEW_POSITION_ATTRIBUTE]: displayNumber - 1 }}
+      tabIndex={-1}
       className={`ti-preview-item${item.accepted ? '' : ' ti-item-rejected'}`}
       style={item.depth > 0 ? { marginLeft: `${Math.min(item.depth, 4) * 20}px` } : undefined}
     >
@@ -140,9 +146,9 @@ export function PreviewItemCard({ item, displayNumber, compact, duplicateMatches
 
       <DuplicateHint
         matches={duplicateMatches}
+        savedNoteIdsThisImport={savedNoteIdsThisImport}
         accepted={item.accepted}
         onUntick={() => onChange({ accepted: false })}
-        confirmLeavePreview={confirmLeavePreview}
       />
 
       {item.warnings.map((warning) => (

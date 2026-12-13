@@ -1,5 +1,7 @@
 import type { TextImportPreview } from '../../types';
 import { StalePreviewNotice } from './ImportRecoveryPanel';
+import type { ImportPreviewSection } from './importSectionIndex';
+import './ImportPreviewHeader.css';
 import { frontmatterSummary } from './textImportDefaults';
 
 interface ImportPreviewHeaderProps {
@@ -54,16 +56,29 @@ export function ImportPreviewHeader({
   );
 }
 
-/** Detected sections and preview-wide warnings, at the top of the scrolling list. */
-export function ImportPreviewSections({ preview }: { preview: TextImportPreview }) {
+/** The section index and preview-wide warnings, at the top of the scrolling list. */
+export function ImportPreviewSections({ preview, sections, onJumpToSection }: {
+  preview: TextImportPreview;
+  sections: ImportPreviewSection[];
+  onJumpToSection: (section: ImportPreviewSection) => void;
+}) {
   return (
     <>
-      {preview.categories.length > 0 && (
-        <div className="ti-category-row">
-          {preview.categories.map((category) => (
-            <span key={category.name} className="ti-chip">#{category.name}</span>
+      {sections.length > 0 && (
+        <nav className="ti-category-row ti-section-index" aria-label="Sections in this preview">
+          {sections.map((section) => (
+            <button
+              key={section.label}
+              type="button"
+              className="ti-chip ti-section-index-entry"
+              title={`Go to ${section.label}`}
+              onClick={() => onJumpToSection(section)}
+            >
+              {section.label}
+              <span className="ti-section-index-count">{section.noteCount}</span>
+            </button>
           ))}
-        </div>
+        </nav>
       )}
 
       {preview.warnings.map((warning) => (

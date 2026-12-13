@@ -11,9 +11,13 @@ interface UseImportPreviewRunnerOptions {
   sourceText: string;
   options: TextImportOptions;
   confirmDiscardPreviewEdits: () => Promise<boolean>;
-  /** Receives the inputs the preview was requested with, so staleness compares against them. */
-  applyPreview: (preview: TextImportPreview, basisSourceText: string, basisOptions: TextImportOptions) => void;
-  onSourceTextLoaded: (text: string) => void;
+  /** Receives the inputs the preview was requested with, so staleness compares against them, and
+   * the picked file's name when the preview came straight from one (a plugin import). */
+  applyPreview: (
+    preview: TextImportPreview, basisSourceText: string, basisOptions: TextImportOptions, pickedFileName?: string,
+  ) => void;
+  /** Text read from a picked file, with the file's display name (it labels the import). */
+  onSourceTextLoaded: (text: string, pickedFileName: string) => void;
   setBusy: (busy: boolean) => void;
   setNotice: (notice: string | null) => void;
   setError: (error: string | null) => void;
@@ -34,8 +38,9 @@ export function useImportPreviewRunner({
     setBusy(true);
     try {
       const text = await api.readTextImportFile(picked);
-      onSourceTextLoaded(text);
-      setNotice(`Loaded ${pickedFileDisplayName(picked)}.`);
+      const pickedFileName = pickedFileDisplayName(picked);
+      onSourceTextLoaded(text, pickedFileName);
+      setNotice(`Loaded ${pickedFileName}.`);
       setError(null);
     } catch (e) {
       setError(describeError(e).summary);
@@ -57,7 +62,7 @@ export function useImportPreviewRunner({
     setBusy(true);
     try {
       const nextPreview = await api.previewPluginImport(activePlugin.id, picked, options);
-      applyPreview(nextPreview, '', options);
+      applyPreview(nextPreview, '', options, pickedFileDisplayName(picked));
       setError(null);
       setNotice(
         `${activePlugin.name}: previewed ${nextPreview.items.length} note${nextPreview.items.length === 1 ? '' : 's'} from ${pickedFileDisplayName(picked)}.`,

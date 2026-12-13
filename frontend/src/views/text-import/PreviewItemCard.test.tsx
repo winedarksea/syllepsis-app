@@ -23,7 +23,7 @@ describe('PreviewItemCard', () => {
         displayNumber={1}
         compact={false}
         duplicateMatches={[]}
-        confirmLeavePreview={async () => true}
+        savedNoteIdsThisImport={new Set()}
         onChange={vi.fn()}
         onRemove={vi.fn()}
       />,

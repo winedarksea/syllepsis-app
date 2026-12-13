@@ -12,6 +12,13 @@
   color: var(--color-text-secondary);
 }
 
+.note-peek-context {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+}
+
 @media (max-width: 640px) {
   /* A bottom sheet on phones: within thumb reach and clear of the gesture bar. */
   .dialog-backdrop.note-peek-backdrop {
