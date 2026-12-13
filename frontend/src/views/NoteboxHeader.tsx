@@ -1,5 +1,5 @@
-// Notebox header on the shared PageHeader: title and a labelled "New note" button on the first row;
-// scope ("To place · 7"), sort, "Filters (n)" and "Select" on the second.
+// Notebox header on the shared PageHeader: title and the shared New note menu (same choices as the
+// sidebar's) on the first row; scope ("To place · 7"), sort, "Filters (n)" and "Select" on the second.
 
 import { useCallback, useId, useState } from 'react';
 import { Icon } from '../components/Icon';
@@ -7,9 +7,9 @@ import { ListSortMenu } from '../components/ListSortMenu';
 import { OverflowMenu, type OverflowMenuRadioItem } from '../components/OverflowMenu';
 import { PageHeader } from '../components/PageHeader';
 import { registerAndroidBackDismissal } from '../lib/androidBackDismissal';
-import { APP_SHORTCUTS, labelWithShortcut } from '../lib/appShortcuts';
+import { NewNoteMenu } from '../components/NewNoteMenu';
+import { createNewDrawing, createNewNoteOfType, importImageAsNewNote } from '../lib/newNoteActions';
 import type { ListSortOrder } from '../lib/listSortOrder';
-import { createNoteFromNotebox } from './createNoteFromNotebox';
 import { NoteboxOptionsDialog } from './NoteboxOptionsDialog';
 import {
   NOTEBOX_SCOPES, activeNoteboxFilterCount, type NoteboxFilters, type NoteboxScope,
@@ -78,6 +78,7 @@ export function NoteboxHeader({
   return (
     <div className="notebox-header">
       <PageHeader
+        alignToListColumn
         title="Notebox"
         secondary={(
           <>
@@ -117,15 +118,12 @@ export function NoteboxHeader({
           </>
         )}
       >
-        <button
-          type="button"
-          className="btn btn--primary notebox-new-note"
-          title={labelWithShortcut('New note', APP_SHORTCUTS.newNote.id)}
-          onClick={createNoteFromNotebox}
-        >
-          <Icon name="add" size={HEADER_BUTTON_ICON_SIZE} />
-          New note
-        </button>
+        <NewNoteMenu
+          placement="header"
+          onCreateNote={createNewNoteOfType}
+          onNewDrawing={createNewDrawing}
+          onImportImage={importImageAsNewNote}
+        />
       </PageHeader>
       {filtersOpen && (
         <NoteboxOptionsDialog

@@ -3,6 +3,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PageHeader, PAGE_HEADER_OVERFLOW_BREAKPOINT_PX } from './PageHeader';
 import type { OverflowMenuEntry } from './OverflowMenu';
 import { fakeViewportWidth } from '../test/fakeViewportWidth';
+import { useStore } from '../lib/store';
+import { PAGE_HEADER_SEARCH_BUTTON_LABEL } from './PageHeaderSearchButton';
 
 const originalMatchMedia = window.matchMedia;
 
@@ -68,5 +70,29 @@ describe('PageHeader overflowActions', () => {
     window.matchMedia = undefined as unknown as typeof window.matchMedia;
     renderHeaderWithActions();
     expect(screen.getByRole('button', { name: 'Export' })).toBeTruthy();
+  });
+});
+
+describe('PageHeader shell', () => {
+  afterEach(() => useStore.setState({ view: 'unsorted' }));
+
+  it('offers Search in the header, so a phone reaches it without the drawer', () => {
+    useStore.setState({ view: 'unsorted' });
+    render(<PageHeader title="Notebox" />);
+    fireEvent.click(screen.getByRole('button', { name: PAGE_HEADER_SEARCH_BUTTON_LABEL }));
+    expect(useStore.getState().view).toBe('search');
+  });
+
+  it('leaves the Search shortcut out on Search itself', () => {
+    useStore.setState({ view: 'search' });
+    render(<PageHeader title="Search" />);
+    expect(screen.queryByRole('button', { name: PAGE_HEADER_SEARCH_BUTTON_LABEL })).toBeNull();
+  });
+
+  it('lines list-view headers up with the list column on request', () => {
+    const { container, rerender } = render(<PageHeader title="Notebox" alignToListColumn />);
+    expect(container.querySelector('header')?.classList.contains('page-header--list-column')).toBe(true);
+    rerender(<PageHeader title="Book" />);
+    expect(container.querySelector('header')?.classList.contains('page-header--list-column')).toBe(false);
   });
 });

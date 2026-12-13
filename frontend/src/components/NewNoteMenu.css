@@ -1,0 +1,45 @@
+/* Split button: "New note" joined to its type menu. Colours, height and focus come from .btn. */
+.new-note-menu {
+  display: inline-flex;
+  align-items: stretch;
+  gap: var(--stroke-hairline);
+}
+
+.new-note-menu__primary {
+  white-space: nowrap;
+  border-start-end-radius: 0;
+  border-end-end-radius: 0;
+}
+
+.new-note-menu__more {
+  display: flex;
+}
+
+.new-note-menu__caret {
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
+}
+
+/* Sidebar footer: fills the row beside the sync button, so the primary label has room to stay
+   on one line, and the menu opens upward from the bottom of the drawer. */
+.new-note-menu--sidebar {
+  position: relative;
+  flex: 1;
+  min-inline-size: 0;
+}
+
+/* The menu spans the whole split button rather than hanging off the caret: the drawer clips
+   anything that overflows its left edge. */
+.new-note-menu--sidebar .new-note-menu__more {
+  position: static;
+}
+
+.new-note-menu--sidebar .new-note-menu__primary {
+  flex: 1;
+}
+
+.new-note-menu--sidebar .new-note-menu__popover {
+  inset-inline: 0;
+  top: auto;
+  bottom: calc(100% + var(--sp-1));
+}

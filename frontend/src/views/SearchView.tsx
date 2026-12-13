@@ -172,7 +172,7 @@ export function SearchView() {
 
   return (
     <div className="search-root">
-      <PageHeader>
+      <PageHeader alignToListColumn>
         {/* `.search-input` is the Cmd/Ctrl+K focus target (Workspace). */}
         <input
           ref={searchInputRef}

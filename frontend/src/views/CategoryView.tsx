@@ -20,6 +20,7 @@ import type { OverflowMenuEntry } from '../components/OverflowMenu';
 import { WorldLocationHelper } from '../components/WorldLocationHelper';
 import { CategoryPrivacyToggles } from './CategoryPrivacyToggles';
 import { CategoryNoteRow } from './CategoryNoteRow';
+import { useCategoryPinAction } from './useCategoryPinAction';
 import type { NoteDto, Category, CategoryEmbeddingStats } from '../types';
 import './CategoryView.css';
 
@@ -138,6 +139,7 @@ export function CategoryView() {
   const sortedNotes = useMemo(() => [...notes].sort(compareNotesBy(sortOrder)), [notes, sortOrder]);
 
   const cat = categories.find((c) => c.name === activeCategory) ?? null;
+  const categoryPinAction = useCategoryPinAction(activeCategory);
 
   const loading = !!activeCategory && loadedForCategory !== activeCategory;
   const { attachScrollElement, recordShownStateFreshAsOf } = useHeldListView<HeldCategoryViewState>({
@@ -239,6 +241,7 @@ export function CategoryView() {
 
   const categoryHasNotes = notes.length > 0 || hiddenNoteCount > 0;
   const categoryHeaderActions: OverflowMenuEntry[] = [
+    ...(categoryPinAction ? [categoryPinAction] : []),
     {
       key: 'edit',
       label: editing ? 'Close category editor' : 'Edit category',
@@ -260,6 +263,7 @@ export function CategoryView() {
   return (
     <div className="cv-root">
       <PageHeader
+        alignToListColumn
         icon={cat?.icon ? <span className="cv-icon">{cat.icon}</span> : undefined}
         title={
           <>

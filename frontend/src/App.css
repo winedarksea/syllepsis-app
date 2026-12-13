@@ -692,8 +692,7 @@
 
   /* Icon-only controls measured at 26–29px on a phone: give them a full finger-sized target. */
   .sidebar-theme-btn,
-  .sidebar-sync-btn,
-  .sidebar-new-caret {
+  .sidebar-sync-btn {
     min-width: var(--touch-target-min);
     min-height: var(--touch-target-min);
   }

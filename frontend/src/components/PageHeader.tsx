@@ -8,6 +8,7 @@
 import type { ReactNode } from 'react';
 import { Icon } from './Icon';
 import { OverflowMenu, type OverflowMenuEntry } from './OverflowMenu';
+import { PageHeaderSearchButton } from './PageHeaderSearchButton';
 import { useStore } from '../lib/store';
 import { useMediaQuery } from '../lib/useMediaQuery';
 import { registerAndroidBackDismissal } from '../lib/androidBackDismissal';
@@ -43,6 +44,9 @@ interface PageHeaderProps {
   /** Secondary actions: inline buttons above the phone breakpoint, a "More" menu at or below it.
    *  Separators only show in the menu. */
   overflowActions?: OverflowMenuEntry[];
+  /** List views: line the title and tools up with the bounded list column (.list-row-column)
+   *  below, instead of the page edge. */
+  alignToListColumn?: boolean;
 }
 
 /** At or below this width overflowActions collapse into a menu. Matches the phone breakpoint
@@ -87,12 +91,18 @@ function PageHeaderOverflowActions({ actions }: { actions: OverflowMenuEntry[] }
   );
 }
 
-export function PageHeader({ title, icon, children, secondary, overflowActions }: PageHeaderProps) {
+export function PageHeader({ title, icon, children, secondary, overflowActions, alignToListColumn = false }: PageHeaderProps) {
   const hasTitle = icon != null || title != null;
   const hasOverflowActions = overflowActions != null && overflowActions.length > 0;
   const hasTools = children != null || hasOverflowActions;
   return (
-    <header className={`page-header${hasOverflowActions ? ' page-header--tools-beside-title' : ''}`}>
+    <header
+      className={[
+        'page-header',
+        hasOverflowActions ? 'page-header--tools-beside-title' : '',
+        alignToListColumn ? 'page-header--list-column' : '',
+      ].filter(Boolean).join(' ')}
+    >
       <div className="page-header-bar">
         <SidebarMenuButton />
         {hasTitle && (
@@ -101,6 +111,7 @@ export function PageHeader({ title, icon, children, secondary, overflowActions }
             <span className="page-header-title-text">{title}</span>
           </h2>
         )}
+        <PageHeaderSearchButton />
         {hasTools && (
           <div className="page-header-tools">
             {children}
