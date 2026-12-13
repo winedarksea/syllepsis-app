@@ -1,15 +1,21 @@
 //! Tasks: notes classified as to-dos or carrying a workflow status, listed without bodies for the
 //! Tasks view (List and Board), plus the completion log and the status-to-dates rules.
 //!
-//! Everything here is read-only except [`status_dates`], which the write paths call. In
+//! Everything here is read-only except [`status_dates`], which the write paths call, and
+//! [`follow_up`], which finishes a task into a new linked to-do. In
 //! particular `aged_out` never moves, archives or rewrites a note.
 
 pub mod completion_log;
 pub mod entry;
+pub mod follow_up;
 pub mod status_dates;
 
 pub use completion_log::{build_completion_log, CompletionLog, CompletionLogDay};
 pub use entry::{finished_task_is_aged_out, note_is_task, TaskEntry};
+pub use follow_up::{
+    finish_task_with_follow_up, follow_up_body, FinishTaskWithFollowUpOutcome,
+    FinishTaskWithFollowUpRequest,
+};
 pub use status_dates::{
     apply_workflow_status_change, clear_completed_date_when_reopened, is_finished_task_status,
     parse_client_local_date,

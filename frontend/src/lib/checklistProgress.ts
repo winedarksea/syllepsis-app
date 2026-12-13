@@ -30,3 +30,23 @@ export function checklistProgress(body: string): ChecklistProgress {
   }
   return progress;
 }
+
+/**
+ * Texts of the open (unfinished, not cancelled) checklist items in `body`, in document order: what
+ * "Finish and create follow-up" offers to carry over. Each is the line after its checkbox, trimmed,
+ * exactly as core `checklist_items` reads it, so the backend can confirm every carried item is
+ * still open. Items with no text are left out (there is nothing to carry).
+ */
+export function openChecklistItemTexts(body: string): string[] {
+  const originalLines = body.split('\n');
+  const openItemTexts: string[] = [];
+  maskCodeRegionLines(body).forEach((maskedLine, lineIndex) => {
+    const match = CHECKLIST_ITEM_PATTERN.exec(maskedLine);
+    if (!match || !OPEN_MARKERS.has(match[1])) return;
+    // Masking never touches the item prefix (it holds no code), so its length is the same in
+    // the original line. Core reads lines without their `\r`, so trimming matches it.
+    const itemText = originalLines[lineIndex].slice(match[0].length).trim();
+    if (itemText) openItemTexts.push(itemText);
+  });
+  return openItemTexts;
+}

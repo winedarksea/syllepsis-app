@@ -1,0 +1,80 @@
+/* Finish task dialog: the unchecked items to carry, the follow-up's title and new work, and a
+   preview of the follow-up. Uses the shared dialog shell; only the form layout lives here. */
+.finish-task-dialog__lead,
+.finish-task-dialog__hint,
+.finish-task-dialog__preview-title {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.finish-task-dialog__hint {
+  font-size: var(--font-size-sm);
+  color: var(--color-text-secondary);
+}
+
+.finish-task-dialog__label {
+  margin: 0;
+  padding: 0;
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  color: var(--color-text-secondary);
+}
+
+.finish-task-dialog__items,
+.finish-task-dialog__field,
+.finish-task-dialog__preview {
+  display: grid;
+  gap: var(--sp-2);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+
+.finish-task-dialog__item {
+  display: flex;
+  /* Centered in the touch-height row, so a one-line item does not leave a gap below it. */
+  align-items: center;
+  gap: var(--sp-2);
+  min-block-size: var(--touch-target-dense);
+  overflow-wrap: anywhere;
+}
+
+.finish-task-dialog__item input {
+  flex: none;
+  margin: 0;
+}
+
+.finish-task-dialog__input {
+  inline-size: 100%;
+  box-sizing: border-box;
+  min-block-size: var(--touch-target-dense);
+  padding: var(--sp-1) var(--sp-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg);
+  color: var(--color-text);
+  font: inherit;
+  resize: vertical;
+}
+
+.finish-task-dialog__preview {
+  padding: var(--sp-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-raised);
+}
+
+.finish-task-dialog__preview-title {
+  font-weight: 600;
+}
+
+.finish-task-dialog__preview-items {
+  margin: 0;
+  padding-inline-start: var(--sp-5);
+  overflow-wrap: anywhere;
+}
+
+.finish-task-dialog__preview-items li::marker {
+  content: '☐  ';
+}

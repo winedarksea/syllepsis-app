@@ -14,7 +14,7 @@ const DONE_MARKERS = new Set(['x', 'X']);
 const COUNTED_OPEN_MARKERS = new Set([' ', '/', '?', '>']);
 
 const nowIso = () => new Date().toISOString();
-const isFinishedStatus = (status) => status === 'done' || status === 'cancelled';
+export const isFinishedStatus = (status) => status === 'done' || status === 'cancelled';
 
 function noteIsTask(note) {
   return note.metadata.classification.kind === 'todo' || !!note.metadata.status;
@@ -91,7 +91,7 @@ function completionLog(tasks) {
 }
 
 /** core tasks::status_dates::apply_workflow_status_change. */
-function applyWorkflowStatusChange(metadata, nextStatus, todayDate) {
+export function applyWorkflowStatusChange(metadata, nextStatus, todayDate) {
   const dates = { ...metadata.dates, updated: nowIso() };
   if (nextStatus === 'active' && !dates.started) dates.started = { date: todayDate };
   if (isFinishedStatus(nextStatus)) {

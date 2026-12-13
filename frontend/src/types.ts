@@ -233,6 +233,8 @@ export type { StylePattern } from './generated/StylePattern';
 export type { Perspective as StylePerspective } from './generated/Perspective';
 export type { ReadingLevel as StyleReadingLevel } from './generated/ReadingLevel';
 export type { TaskEntry } from './generated/TaskEntry';
+export type { FinishTaskWithFollowUpOutcome } from './generated/FinishTaskWithFollowUpOutcome';
+export type { FinishTaskWithFollowUpRequest } from './generated/FinishTaskWithFollowUpRequest';
 export type { TaskListScope } from './generated/TaskListScope';
 export type { Verbosity as StyleVerbosity } from './generated/Verbosity';
 export type { Voice as StyleVoice } from './generated/Voice';

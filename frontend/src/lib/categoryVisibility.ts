@@ -9,3 +9,12 @@ export function categoriesForPickers<T extends CategoryListing>(
 ): T[] {
   return categories.filter((category) => !category.hidden_in_lists || namesToKeep.includes(category.name));
 }
+
+/** The `names` a list may show: those declared hidden from lists are left out (as on task cards). */
+export function categoryNamesVisibleInLists(
+  names: readonly string[],
+  declaredCategories: readonly CategoryListing[],
+): string[] {
+  const hiddenNames = new Set(declaredCategories.filter((category) => category.hidden_in_lists).map((category) => category.name));
+  return names.filter((name) => !hiddenNames.has(name));
+}

@@ -18,6 +18,9 @@ export interface NoteboxRowActions {
   toggleSelected: (noteId: string) => void;
   /** The row wrote the note itself (status, suggested category); keep its row on screen. */
   adoptRowWrite: (updated: NoteDto) => void;
+  /** The row finished its task with a follow-up: adopt the closed original and read the list
+   * again so the new follow-up shows. */
+  adoptFinishedWithFollowUp: (original: NoteDto) => void;
 }
 
 export function noteboxRowMenuItems(note: NoteDto, actions: NoteboxRowActions): OverflowMenuEntry[] {

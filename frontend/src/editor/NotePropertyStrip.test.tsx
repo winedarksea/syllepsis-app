@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Category, NoteDto } from '../types';
 import { api } from '../lib/api';
@@ -7,7 +7,7 @@ import { requestPlaceInBook, type PlacementEditorSession } from '../placement';
 import { NotePropertyStrip } from './NotePropertyStrip';
 import { unlockedNote } from './editorTestFixtures';
 
-vi.mock('../lib/api', () => ({ api: { getNote: vi.fn(), listNoteTitles: vi.fn() } }));
+vi.mock('../lib/api', () => ({ api: { getNote: vi.fn(), listNoteTitles: vi.fn(), finishTaskWithFollowUp: vi.fn() } }));
 vi.mock('../lib/placementApi', () => ({ placementApi: { placementSuggestions: vi.fn() } }));
 vi.mock('../placement', () => ({ requestPlaceInBook: vi.fn() }));
 vi.mock('../components/Icon', () => ({
@@ -238,5 +238,37 @@ describe('NotePropertyStrip', () => {
     resolveSuggestions([]);
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(requestPlaceInBook).not.toHaveBeenCalled();
+  });
+
+  it('Done with unchecked items saves the draft, finishes with a follow-up, then adopts Done', async () => {
+    const note = todoNote();
+    const onChange = vi.fn();
+    const steps: string[] = [];
+    const session: PlacementEditorSession = {
+      saveDraftFirst: vi.fn(async () => { steps.push('save draft'); return true; }),
+      runExclusive: vi.fn(async (work) => { steps.push('hold saves'); return work(); }),
+      applyPlacedNote: vi.fn(),
+    };
+    vi.mocked(api.finishTaskWithFollowUp).mockImplementation(async () => {
+      steps.push('finish');
+      return { original: note, follow_up: { ...note, id: 'follow-up', title: 'Follow-up' }, reused_existing_follow_up: false };
+    });
+    render(
+      <NotePropertyStrip
+        note={note} categories={[]} onChange={onChange} placementEditorSession={session}
+        liveTitle="Hang the swing" bodyMarkdown={'- [ ] buy rope\n'}
+      />,
+    );
+
+    chooseStatus('No status', 'Done');
+    const dialog = await screen.findByRole('dialog', { name: 'Finish “Hang the swing”?' });
+    expect(onChange).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Finish and create follow-up' }));
+
+    await waitFor(() => expect(onChange).toHaveBeenCalledTimes(1));
+    expect(steps).toEqual(['save draft', 'hold saves', 'finish']);
+    const adopted = onChange.mock.calls[0][0] as NoteDto;
+    expect(adopted.metadata.status).toBe('done');
+    expect(adopted.metadata.dates.completed).toEqual({ date: TODAY });
   });
 });

@@ -84,6 +84,11 @@ export function UnsortedQueue() {
     forgetSuggestion(updated.id);
     refreshSidebarSummary();
   }, [replaceNote, forgetSuggestion]);
+  const { reloadKeepingRows } = list;
+  const adoptFinishedWithFollowUp = useCallback((original: NoteDto) => {
+    adoptRowWrite(original);
+    reloadKeepingRows();
+  }, [adoptRowWrite, reloadKeepingRows]);
 
   // The editor's Previous/Next then walk this list in this order (the triage loop).
   const openNoteFromList = useCallback((noteId: string) => {
@@ -107,7 +112,11 @@ export function UnsortedQueue() {
     startSelecting,
     toggleSelected,
     adoptRowWrite,
-  }), [openNoteFromList, placeNote, addCategory, setReferenceOnly, trashNotes, startSelecting, toggleSelected, adoptRowWrite]);
+    adoptFinishedWithFollowUp,
+  }), [
+    openNoteFromList, placeNote, addCategory, setReferenceOnly, trashNotes, startSelecting, toggleSelected, adoptRowWrite,
+    adoptFinishedWithFollowUp,
+  ]);
 
   const listReady = !list.loading && list.error === null && list.emptyReason === null;
   return (

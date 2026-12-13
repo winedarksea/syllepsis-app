@@ -89,6 +89,22 @@ export function createMockBackendState() {
       return note;
     },
 
+    /** Fault names armed by scenarios (failNextWrite); each fails one mocked write, once. */
+    injectedFaults: [],
+
+    /** Scenarios: make the next mocked write that checks `faultName` throw, as a disk error would. */
+    failNextWrite(faultName) {
+      state.injectedFaults.push(faultName);
+    },
+
+    /** Handlers: true (and the fault is used up) when a scenario armed `faultName`. */
+    consumeInjectedFault(faultName) {
+      const index = state.injectedFaults.indexOf(faultName);
+      if (index < 0) return false;
+      state.injectedFaults.splice(index, 1);
+      return true;
+    },
+
     nextCreatedNoteId() {
       const book = state.book();
       book.createdNoteCount += 1;
