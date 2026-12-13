@@ -72,9 +72,23 @@ describe('Tasks filters and meta', () => {
       taskEntry('loose'),
       taskEntry('core', { priority: 'core', categories: ['garden'] }),
     ];
-    expect(ids(filterTasks(tasks, { selectedCategories: ['garden'], selectedPriorities: TASK_PRIORITIES })))
+    const noneHidden = new Set<string>();
+    expect(ids(filterTasks(tasks, { selectedCategories: ['garden'], selectedPriorities: TASK_PRIORITIES, hiddenCategoryNames: noneHidden })))
       .toEqual(['garden', 'loose', 'core']);
-    expect(ids(filterTasks(tasks, { selectedCategories: [], selectedPriorities: ['core'] }))).toEqual(['core']);
+    expect(ids(filterTasks(tasks, { selectedCategories: [], selectedPriorities: ['core'], hiddenCategoryNames: noneHidden })))
+      .toEqual(['core']);
+  });
+
+  it('treats a task tagged only with hidden categories as uncategorized, as its card shows it', () => {
+    const tasks = [
+      taskEntry('private', { categories: ['diary'] }),
+      taskEntry('mixed', { categories: ['diary', 'house'] }),
+      taskEntry('garden', { categories: ['garden'] }),
+    ];
+    const filters = { selectedCategories: ['garden'], selectedPriorities: TASK_PRIORITIES, hiddenCategoryNames: new Set(['diary']) };
+    expect(ids(filterTasks(tasks, filters))).toEqual(['private', 'garden']);
+    // A hidden category cannot be selected through a stale preference either.
+    expect(ids(filterTasks(tasks, { ...filters, selectedCategories: ['diary'] }))).toEqual(['private']);
   });
 
   it('offers category chips from the tasks without hidden categories', () => {

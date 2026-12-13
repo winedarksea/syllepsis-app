@@ -54,8 +54,9 @@ export function TasksView() {
     () => filterTasks(tasks ?? [], {
       selectedCategories: effectiveSelectedCategories,
       selectedPriorities: preferences.selectedPriorities,
+      hiddenCategoryNames,
     }),
-    [tasks, effectiveSelectedCategories, preferences.selectedPriorities],
+    [tasks, effectiveSelectedCategories, preferences.selectedPriorities, hiddenCategoryNames],
   );
   const boardGroups = useMemo(() => groupTasksForBoard(visibleTasks), [visibleTasks]);
   const listGroups = useMemo(() => groupTasksForList(visibleTasks), [visibleTasks]);

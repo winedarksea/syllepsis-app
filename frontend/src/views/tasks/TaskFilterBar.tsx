@@ -25,6 +25,8 @@ interface TaskFilterBarProps {
 
 export function TaskFilterBar({ preferences, categories, effectiveSelectedCategories, onChange }: TaskFilterBarProps) {
   const allCategoriesSelected = effectiveSelectedCategories.length === 0;
+  const checkedCategoryCount = allCategoriesSelected ? categories.length : effectiveSelectedCategories.length;
+  const isCategoryChecked = (category: string) => allCategoriesSelected || effectiveSelectedCategories.includes(category);
 
   const setCategoryEnabled = (category: string, enabled: boolean) => {
     const current = new Set(allCategoriesSelected ? categories : effectiveSelectedCategories);
@@ -71,7 +73,10 @@ export function TaskFilterBar({ preferences, categories, effectiveSelectedCatego
             <label key={category} className="task-filter-menu__check">
               <input
                 type="checkbox"
-                checked={allCategoriesSelected || effectiveSelectedCategories.includes(category)}
+                checked={isCategoryChecked(category)}
+                // The last one stays on: an empty selection means "all", so clearing it would
+                // check every box again instead of narrowing the list.
+                disabled={checkedCategoryCount === 1 && isCategoryChecked(category)}
                 onChange={(event) => setCategoryEnabled(category, event.target.checked)}
               />
               <span>{category}</span>

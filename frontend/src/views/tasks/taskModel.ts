@@ -73,6 +73,9 @@ export interface TaskFilters {
   /** Empty means every category. */
   selectedCategories: string[];
   selectedPriorities: Priority[];
+  /** Categories hidden in lists. Cards and chips leave them out, so the filter must too: a task
+   * tagged only with hidden ones looks uncategorized and is kept like one. */
+  hiddenCategoryNames: ReadonlySet<string>;
 }
 
 /** Filters by category and importance. Uncategorized tasks have no category to match and no
@@ -82,8 +85,10 @@ export function filterTasks(tasks: TaskEntry[], filters: TaskFilters): TaskEntry
   const prioritySet = new Set(filters.selectedPriorities);
   return tasks.filter((task) => {
     if (!prioritySet.has(task.priority)) return false;
-    if (categorySet.size === 0 || task.categories.length === 0) return true;
-    return task.categories.some((category) => categorySet.has(category));
+    if (categorySet.size === 0) return true;
+    const shownCategories = task.categories.filter((category) => !filters.hiddenCategoryNames.has(category));
+    if (shownCategories.length === 0) return true;
+    return shownCategories.some((category) => categorySet.has(category));
   });
 }
 
