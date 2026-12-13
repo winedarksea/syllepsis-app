@@ -45,3 +45,17 @@
 .uq-sentinel {
   height: 1px;
 }
+
+/* "Only notes tagged #x" (from Book View ▸ Arrange), with its clear button. */
+.notebox-category-focus {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  padding: var(--sp-1) var(--list-gutter);
+  color: var(--color-text-secondary);
+}
+
+.notebox-category-focus strong {
+  color: var(--color-heading);
+}

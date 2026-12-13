@@ -16,6 +16,10 @@ import type { NoteDto } from '../types';
 import { noteAwaitsPlacement } from './noteboxNoteState';
 import { DEFAULT_NOTEBOX_FILTERS, type NoteboxFilters, type NoteboxScope } from './noteboxOptions';
 import { readNoteboxScopePreference, writeNoteboxScopePreference } from './noteboxScopePreference';
+import {
+  clearNoteboxCategoryFocus, clearRequestedNoteboxScope, noteMatchesCategoryFocus, peekRequestedNoteboxScope,
+  useFocusedNoteboxCategory,
+} from './notebox/noteboxCategoryFocus';
 
 /** Rows rendered per reveal step; the sentinel below the list reveals the next step. */
 export const NOTEBOX_WINDOW_SIZE = 30;
@@ -82,9 +86,12 @@ export function useNoteboxList() {
   const [loading, setLoading] = useState(heldAtMount === null);
   const [error, setError] = useState<DescribedError | null>(null);
   // Back from the editor keeps the held scope; otherwise the scope this book was last left on.
+  // A request from Book View ▸ Arrange ("n unplaced notes tagged #x") wins over both.
   const [scope, setScopeState] = useState<NoteboxScope>(
-    () => heldAtMount?.state.scope ?? readNoteboxScopePreference(useStore.getState().book),
+    () => peekRequestedNoteboxScope() ?? heldAtMount?.state.scope ?? readNoteboxScopePreference(useStore.getState().book),
   );
+  useEffect(() => clearRequestedNoteboxScope(), []);
+  const focusedCategory = useFocusedNoteboxCategory();
   const setScope = useCallback((nextScope: NoteboxScope) => {
     setScopeState(nextScope);
     writeNoteboxScopePreference(useStore.getState().book, nextScope);
@@ -96,7 +103,7 @@ export function useNoteboxList() {
   // State that belongs to one list setup (scope, filters, sort): the rendered window and the rows
   // kept on screen after the writer gave them a category. Stored with the setup it belongs to and reset
   // during render when the setup changes, so the first render after a change already uses it.
-  const listSetupKey = JSON.stringify([scope, filters, sortOrder]);
+  const listSetupKey = JSON.stringify([scope, filters, sortOrder, focusedCategory]);
   const [storedListSetupState, setListSetupState] = useState<ListSetupState>(() => ({
     setupKey: listSetupKey,
     visibleCount: heldAtMount?.state.visibleCount ?? NOTEBOX_WINDOW_SIZE,
@@ -169,13 +176,12 @@ export function useNoteboxList() {
     () => notesInScope(notes, scope, keptVisibleNoteIds), [notes, scope, keptVisibleNoteIds],
   );
   const orderedNotes = useMemo(() => {
-    const filtered = classification === 'all'
-      ? scopedNotes
-      : scopedNotes.filter((note) => (
-        note.metadata.classification.kind === classification || keptVisibleNoteIds.has(note.id)
-      ));
+    const filtered = scopedNotes.filter((note) => keptVisibleNoteIds.has(note.id) || (
+      (classification === 'all' || note.metadata.classification.kind === classification)
+      && noteMatchesCategoryFocus(note, focusedCategory)
+    ));
     return [...filtered].sort(compareNotesBy(sortOrder));
-  }, [scopedNotes, classification, sortOrder, keptVisibleNoteIds]);
+  }, [scopedNotes, classification, focusedCategory, sortOrder, keptVisibleNoteIds]);
   const emptyReason = orderedNotes.length === 0 ? emptyReasonFor(notes, scopedNotes, scope) : null;
 
   // Windowed reveal (same pattern as SearchView). A callback ref, so the observer follows the
@@ -213,7 +219,10 @@ export function useNoteboxList() {
   const removeNotes = useCallback((removedNoteIds: ReadonlySet<string>) => {
     setNotes((previous) => previous.filter((note) => !removedNoteIds.has(note.id)));
   }, []);
-  const resetFilters = useCallback(() => setFilters(DEFAULT_NOTEBOX_FILTERS), []);
+  const resetFilters = useCallback(() => {
+    setFilters(DEFAULT_NOTEBOX_FILTERS);
+    clearNoteboxCategoryFocus();
+  }, []);
   /** Read the list again, keeping the shown rows until it arrives (after an Undo). */
   const reloadKeepingRows = useCallback(() => refresh({ keepShownItems: true }), [refresh]);
 
@@ -225,6 +234,8 @@ export function useNoteboxList() {
     filters,
     setFilters,
     resetFilters,
+    /** Only notes tagged with this category are listed (set from Book View ▸ Arrange). */
+    focusedCategory,
     sortOrder,
     setSortOrder,
     /** Every note that matches scope and filters, in display order. */
