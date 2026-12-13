@@ -14,7 +14,7 @@ export const PICKED_PDF_PATH = '/Users/reviewer/Papers/chen-2024-localization.pd
 const PDF_IMPORT_PLUGIN = {
   id: PDF_IMPORT_PLUGIN_ID, name: 'PDF import', version: '0.1.0',
   description: 'Extracts the text of a PDF, page by page, for preview and import.',
-  kind: 'import_source', languages: [], import_extensions: ['pdf'], source: 'builtin', enabled: true,
+  kind: 'import_source', languages: [], import_extensions: ['pdf'], source: 'builtin', enabled: true, can_import_here: true,
 };
 
 /** What the plugin "extracts" from the picked PDF: [title, body, first page, last page]. */

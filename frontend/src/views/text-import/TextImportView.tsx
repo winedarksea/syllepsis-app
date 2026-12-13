@@ -14,6 +14,7 @@ import type {
   TextImportPreviewItem,
 } from '../../types';
 import { ImportControls, TEXT_SOURCE } from './ImportControls';
+import { importablePluginsFrom } from './importablePlugins';
 import { PreviewItemCard } from './PreviewItemCard';
 import { CategorySuggestPanel } from './CategorySuggestPanel';
 import { LlmImportPanel } from './LlmImportPanel';
@@ -52,6 +53,11 @@ const DISCARD_PREVIEW_EDITS_PROMPT =
 const LARGE_PREVIEW_THRESHOLD = 800;
 const RENDER_CAP = 200;
 
+// The intro names plug-ins only when one can run here, so a device without any does not advertise them.
+const INTRO_WITH_IMPORT_PLUGINS =
+  'Bring in text from a paste, a file, or an import plugin, preview the split, then import as notes.';
+const INTRO_TEXT_ONLY = 'Bring in text from a paste or a .txt or .md file, preview the split, then import as notes.';
+
 export function TextImportView() {
   const { categories } = useStore();
   const bookPath = useStore((s) => s.book?.path ?? null);
@@ -78,7 +84,7 @@ export function TextImportView() {
     api.listNotes().then(setNotes).catch(console.error);
     api
       .listPlugins()
-      .then((plugins) => setImportPlugins(plugins.filter((p) => p.kind === 'import_source')))
+      .then((plugins) => setImportPlugins(importablePluginsFrom(plugins)))
       .catch(console.error);
   }, []);
 
@@ -333,7 +339,7 @@ export function TextImportView() {
       <PageHeader
         title="Note Import"
         secondary={
-          <p className="ti-subtitle">Bring in text from a paste, a file, or an import plugin, preview the split, then import as notes.</p>
+          <p className="ti-subtitle">{importPlugins.length > 0 ? INTRO_WITH_IMPORT_PLUGINS : INTRO_TEXT_ONLY}</p>
         }
       />
 
