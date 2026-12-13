@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useState, useSyncExternalStore } from 'react';
 import { EDITOR_RAIL_CONFIG } from './rail/editorRailConfig';
 import { getVisualViewportSnapshot, subscribeToVisualViewport, type VisualViewportMetrics } from '../lib/useVisualViewport';
 
@@ -63,6 +63,12 @@ function observeVisibleEditorHeight(editor: HTMLDivElement) {
   };
 }
 
+// A boolean snapshot, so the editor re-renders only when the keyboard opens or closes, not on
+// every visible-height change while it animates.
+function readKeyboardOpen() {
+  return getVisualViewportSnapshot().keyboardOpen;
+}
+
 export function useCompactEditorLayout() {
   const [compact, setCompact] = useState(false);
   // Wide enough to dock the rail (Outline, Related, Links, Commentary) beside the note.
@@ -85,5 +91,10 @@ export function useCompactEditorLayout() {
     };
   }, []);
 
-  return { compact, railFits, observeEditorWidth };
+  const keyboardOpen = useSyncExternalStore(subscribeToVisualViewport, readKeyboardOpen);
+  // While typing on a phone the keyboard takes about half the screen, so secondary chrome (the
+  // Related strip, most of the property strip) steps aside until it closes.
+  const compactWhileTyping = compact && keyboardOpen;
+
+  return { compact, railFits, observeEditorWidth, compactWhileTyping };
 }

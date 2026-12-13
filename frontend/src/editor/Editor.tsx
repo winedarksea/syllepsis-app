@@ -125,7 +125,7 @@ const STALE_COPY_RECOVERY_NOTICE =
   "This note's body was recovered from an older copy because the newest copy could not be read. Check it before editing.";
 
 function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
-  const { compact, railFits, observeEditorWidth } = useCompactEditorLayout();
+  const { compact, railFits, observeEditorWidth, compactWhileTyping } = useCompactEditorLayout();
   const [compactToolsHost, setCompactToolsHost] = useState<HTMLDivElement | null>(null);
   const detailsId = useId();
   const detailsRef = useRef<HTMLDivElement>(null);
@@ -1340,7 +1340,7 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
           <div className="editor-compact-tools" ref={setCompactToolsHost} />
         )}
         <EditorHeading
-          compact={compact}
+          compact={compact} propertyStripCollapsed={compactWhileTyping}
           detailsId={detailsId}
           detailsOpen={detailsOpen}
           detailsRef={detailsRef}
@@ -1353,7 +1353,7 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
               note={note} categories={pickerCategories}
               onChange={handleMetaChange} placementEditorSession={placementEditorSession} liveTitle={title}
               placementSequence={noteNavigation.placementSequence} bodyMarkdown={isPinLockedAndHidden ? null : bodyForRead}
-            />
+              collapsedWhileTyping={compactWhileTyping} />
           )}
           summary={summary}
           readOnly={mode === 'read'}
@@ -1545,7 +1545,7 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
 
         {!commentaryOpen && !railDocked && (
           <RelatedCarousel
-            noteId={noteId}
+            noteId={noteId} hidden={compactWhileTyping}
             secondaryLoadQueue={secondaryLoadQueue}
             collapsed={relatedNotesCollapsed}
             onCollapsedChange={setRelatedNotesCollapsed}

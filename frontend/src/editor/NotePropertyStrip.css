@@ -74,8 +74,11 @@
   max-inline-size: 100%;
 }
 
-/* "In book · after <long title>" shortens rather than pushing the strip wider. */
+/* "In book · after <long title>" shortens rather than pushing the strip wider. The label is a flex
+   item of the chip button (inline-flex .btn), so min-width: 0 lets it shrink below the full title;
+   the chip and its menu wrapper already carry min-width: 0 and max-inline-size: 100%. */
 .note-property-strip__position-text {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -99,5 +102,23 @@
 
 .note-property-strip__position-menu {
   min-width: 0;
+  max-inline-size: 100%;
+}
+
+/* Keyboard up on a phone: status and place in book on one line; a long position shortens. */
+.note-property-strip--collapsed {
+  flex-wrap: nowrap;
+}
+
+.note-property-strip--collapsed > * {
+  flex-shrink: 0;
+}
+
+.note-property-strip--collapsed > :is(.note-property-strip__position, .note-property-strip__position-menu) {
+  flex-shrink: 1;
+  min-width: 0;
+}
+
+.note-property-strip--collapsed .note-property-strip__position {
   max-inline-size: 100%;
 }

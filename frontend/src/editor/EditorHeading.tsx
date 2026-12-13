@@ -26,6 +26,8 @@ interface Props {
   /** The note's everyday fields (NotePropertyStrip), shown under the title; on phone it stays
    * visible while the rest of the heading is folded into Details. */
   propertyStrip: ReactNode;
+  /** Phone with the keyboard up: the strip is one line and the source line steps aside. */
+  propertyStripCollapsed?: boolean;
   summary: string;
   readOnly: boolean;
   summaryHidden: boolean;
@@ -37,7 +39,7 @@ interface Props {
 
 export function EditorHeading({
   compact, detailsId, detailsOpen, detailsRef, onToggleDetails,
-  note, title, titleField, propertyStrip, summary, readOnly, summaryHidden, activity, charCount,
+  note, title, titleField, propertyStrip, propertyStripCollapsed = false, summary, readOnly, summaryHidden, activity, charCount,
   onSummaryChange, children,
 }: Props) {
   const { setActiveCategory, setView } = useStore();
@@ -81,9 +83,13 @@ export function EditorHeading({
 
   return (<>
     {compact && (
-      <div className="editor-meta editor-meta--property-strip" data-wide-body={wideBodyKind(note.type)}>
+      <div
+        className="editor-meta editor-meta--property-strip"
+        data-wide-body={wideBodyKind(note.type)}
+        data-collapsed={propertyStripCollapsed || undefined}
+      >
         {propertyStrip}
-        <NoteSourceLine note={note} />
+        {!propertyStripCollapsed && <NoteSourceLine note={note} />}
       </div>
     )}
     <div

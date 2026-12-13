@@ -3,6 +3,7 @@
 import androidBack from './androidBack.mjs';
 import bookArrange from './bookArrange.mjs';
 import bookShell from './bookShell.mjs';
+import compactEditorTyping from './compactEditorTyping.mjs';
 import editorRail from './editorRail.mjs';
 import finishWithFollowUp from './finishWithFollowUp.mjs';
 import graphCanvasPan from './graphCanvasPan.mjs';
@@ -30,4 +31,5 @@ export const SCENARIOS = [
   placementDecisionFirst,
   taskBoardPhone,
   duplicateReviewPairFirst,
+  compactEditorTyping,
 ];
