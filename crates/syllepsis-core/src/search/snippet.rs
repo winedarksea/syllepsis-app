@@ -1,6 +1,6 @@
 //! Result snippets: a short body excerpt windowed around the first query term.
 
-use crate::markdown::dialect::strip_comments;
+use crate::markdown::dialect::{mask_clozes, strip_comments, MASKED_CLOZE_PREVIEW_TEXT};
 use crate::text::tokenize;
 
 /// Characters of body shown in a result snippet.
@@ -12,9 +12,11 @@ const SNIPPET_LEAD_CHARS: usize = 40;
 const SNIPPET_WORD_BOUNDARY_TOLERANCE_CHARS: usize = 16;
 
 /// A short body excerpt, windowed around the first query term when present (else the start).
-/// Public so cross-book search (tauri) excerpts hits the same way in-book search does.
+/// `%%comments%%` are removed and every `||cloze||` is masked, so a result row never reveals a
+/// quiz answer the note itself hides. Public so cross-book search (tauri) excerpts hits the same
+/// way in-book search does.
 pub fn snippet(body: &str, query: &str) -> String {
-    let clean = strip_comments(body);
+    let clean = mask_clozes(&strip_comments(body), MASKED_CLOZE_PREVIEW_TEXT);
     let trimmed = clean.trim();
     if trimmed.is_empty() {
         return String::new();
@@ -130,6 +132,15 @@ fn lowercase_with_char_origins(chars: &[char]) -> (String, Vec<usize>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn snippet_masks_cloze_answers() {
+        let excerpt = snippet(
+            "Capital of France ||Paris|| and of Spain ||Madrid::hint||",
+            "capital",
+        );
+        assert_eq!(excerpt, "Capital of France … and of Spain …");
+    }
 
     #[test]
     fn snippet_windows_around_the_match() {

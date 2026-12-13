@@ -53,6 +53,22 @@ fn cross_book_hit_carries_an_excerpt_around_the_match() {
 }
 
 #[test]
+fn cross_book_excerpt_never_reveals_a_cloze_answer() {
+    let (_d, _book, note) = book_with_note("Capital of France ||Paris|| for the quiz.");
+    let hits = cross_book_hits(
+        "Other",
+        "/books/other",
+        vec![note],
+        &no_category_flags(),
+        "capital",
+    );
+    assert_eq!(hits.len(), 1);
+    let excerpt = &hits[0].excerpt;
+    assert!(!excerpt.contains("Paris"), "{excerpt}");
+    assert!(excerpt.contains("Capital of France"), "{excerpt}");
+}
+
+#[test]
 fn search_excluded_note_is_not_a_cross_book_hit() {
     let (_d, _book, mut note) = book_with_note("breaker panel");
     note.metadata.lifecycle.exclude_from_search = true;
