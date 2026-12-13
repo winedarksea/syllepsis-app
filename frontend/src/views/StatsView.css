@@ -37,7 +37,7 @@
   overflow-x: auto;
   overscroll-behavior-x: contain;
   scrollbar-width: thin;
-  border-bottom: 2px solid var(--color-border);
+  border-bottom: 2px solid var(--color-divider);
 }
 
 /* The tab strip's underline is the header's bottom edge; no gap and second rule below it. */
@@ -106,7 +106,7 @@
 
 .stats-card {
   background: var(--color-surface);
-  border: 1px solid var(--color-border);
+  border: 1px solid var(--color-divider);
   border-radius: var(--radius-lg);
   padding: var(--sp-4) var(--sp-5);
   display: flex;
@@ -230,7 +230,7 @@
   flex-direction: column;
   gap: var(--sp-2);
   padding: var(--sp-3) var(--sp-4);
-  border: 1px solid var(--color-border);
+  border: 1px solid var(--color-divider);
   border-radius: var(--radius-lg);
   background: var(--color-surface);
 }
@@ -308,7 +308,7 @@
 
 .stats-summary-panel {
   max-width: 760px;
-  border: 1px solid var(--color-border);
+  border: 1px solid var(--color-divider);
   border-radius: var(--radius-lg);
   background: var(--color-surface);
   overflow: hidden;
@@ -319,7 +319,7 @@
   grid-template-columns: minmax(140px, 220px) minmax(0, 1fr);
   gap: var(--sp-3);
   padding: var(--sp-3) var(--sp-4);
-  border-bottom: 1px solid var(--color-border);
+  border-bottom: 1px solid var(--color-divider);
   font-size: var(--font-size-sm);
 }
 

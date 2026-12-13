@@ -1,5 +1,5 @@
 .rc-root {
-  border-top: 1px solid var(--color-border);
+  border-top: 1px solid var(--color-divider);
   padding: var(--sp-3) var(--sp-6);
   background: var(--color-surface);
   flex-shrink: 0;
@@ -40,7 +40,7 @@
   flex: 0 0 200px;
   text-align: left;
   background: var(--color-bg);
-  border: 1px solid var(--color-border);
+  border: 1px solid var(--color-divider);
   border-radius: var(--radius-md);
   padding: var(--sp-3);
   cursor: pointer;

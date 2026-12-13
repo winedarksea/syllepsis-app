@@ -4,7 +4,10 @@
   --color-bg: #111416;            /* Obsidian — main canvas */
   --color-surface: #20262a;       /* Basalt — app bars, panels, notes */
   --color-surface-raised: #2c3438;/* Lava Stone — elevated surfaces */
-  --color-border: #3a4145;        /* hairline; brighter #6e7779 reserved for graph scaffolding */
+  --color-border: #3a4145;        /* control outlines; brighter #6e7779 reserved for graph scaffolding */
+  /* Quieter rule between rows, around cards and under section headers; still visible on
+     surface-raised. */
+  --color-divider: #31383b;
   --color-border-focus: #6fa8c7;  /* Glacial Blue focus ring */
 
   --color-text: #ece8de;          /* Ash Text — primary text */

@@ -29,7 +29,6 @@
 :root {
   --list-gutter: var(--sp-4);
   --list-row-min-height: 48px;
-  --list-row-separator-strength: 55%;
   --list-row-preview-lines: 2;
   /* Below this the title wraps its trailing badges onto the next line instead of shrinking. */
   --list-row-title-min-inline-size: 16ch;
@@ -46,8 +45,7 @@
 }
 
 .list-row + .list-row {
-  border-top: var(--stroke-hairline) solid
-    color-mix(in srgb, var(--color-border) var(--list-row-separator-strength), transparent);
+  border-top: var(--stroke-hairline) solid var(--color-divider);
 }
 
 .list-row__body {

@@ -29,7 +29,7 @@
   align-items: center;
   justify-content: space-between;
   padding: var(--sp-3) var(--sp-4);
-  border-bottom: 1px solid var(--color-border);
+  border-bottom: 1px solid var(--color-divider);
   font-weight: 600;
 }
 
@@ -80,7 +80,7 @@
   gap: 3px;
   width: 100%;
   padding: var(--sp-3);
-  border: 1px solid var(--color-border);
+  border: 1px solid var(--color-divider);
   border-radius: var(--radius-sm);
   background: var(--color-bg);
   text-align: left;
@@ -154,14 +154,14 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
-  border: 1px solid var(--color-border);
+  border: 1px solid var(--color-divider);
   border-radius: var(--radius-sm);
   background: var(--color-bg);
 }
 
 .commentary-diff-label {
   padding: var(--sp-2) var(--sp-3);
-  border-bottom: 1px solid var(--color-border);
+  border-bottom: 1px solid var(--color-divider);
   font-size: var(--font-size-xs);
   color: var(--color-text-secondary);
   text-transform: uppercase;
@@ -194,7 +194,7 @@
     height: min(72dvh, 620px);
     padding-top: 0;
     border-left: 0;
-    border-top: 1px solid var(--color-border);
+    border-top: 1px solid var(--color-divider);
     border-radius: var(--radius-md) var(--radius-md) 0 0;
   }
 
@@ -216,7 +216,7 @@
   align-items: center;
   gap: var(--sp-2);
   padding: var(--sp-2) var(--sp-4);
-  border-bottom: 1px solid var(--color-border);
+  border-bottom: 1px solid var(--color-divider);
   background: var(--color-surface-raised);
   flex-shrink: 0;
 }
@@ -300,7 +300,7 @@
   display: grid;
   gap: var(--sp-2);
   padding: var(--sp-3);
-  border: 1px solid var(--color-border);
+  border: 1px solid var(--color-divider);
   border-radius: var(--radius-sm);
   background: var(--color-bg);
 }
@@ -359,7 +359,7 @@
 /* Metadata panel */
 .meta-panel {
   margin-top: var(--sp-3);
-  border-top: 1px solid var(--color-border);
+  border-top: 1px solid var(--color-divider);
   padding-top: var(--sp-2);
 }
 
@@ -501,7 +501,7 @@
   flex-wrap: wrap;
   gap: var(--sp-1);
   padding: var(--sp-2) var(--sp-6);
-  border-bottom: 1px solid var(--color-border);
+  border-bottom: 1px solid var(--color-divider);
   background: var(--color-surface);
 }
 .editor-autocomplete-menu button {
@@ -699,7 +699,7 @@
 .table-ctrl-divider {
   width: 1px;
   height: 18px;
-  background: var(--color-border);
+  background: var(--color-divider);
   margin: 0 var(--sp-1);
 }
 
@@ -810,7 +810,7 @@
   gap: var(--sp-2);
   align-items: start;
   padding: var(--sp-2);
-  border: 1px solid var(--color-border);
+  border: 1px solid var(--color-divider);
   border-radius: var(--radius-sm);
 }
 
@@ -961,7 +961,7 @@ pre.plugin-block,
   align-items: center;
   gap: var(--sp-2);
   padding: var(--sp-2) var(--editor-drawing-chrome-padding-inline);
-  border-bottom: 1px solid var(--color-border);
+  border-bottom: 1px solid var(--color-divider);
   background: var(--color-surface);
 }
 
@@ -1173,7 +1173,7 @@ pre.plugin-block,
   gap: var(--sp-4);
   margin-top: var(--sp-3);
   padding-top: var(--sp-2);
-  border-top: 1px solid color-mix(in srgb, var(--color-border) 55%, transparent);
+  border-top: 1px solid var(--color-divider);
 }
 
 @media (max-width: 480px) {
