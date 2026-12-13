@@ -29,6 +29,10 @@ export function createMockBackendState() {
     saveCount: 0,
     trashedNoteIds: [],
     createdNoteIds: [],
+    /** Every commit_text_import request, oldest first (importHandlers.js). */
+    importCommitRequests: [],
+    /** Set by a scenario to make the next commit stop part-way: `{ afterSavedCount }`. */
+    importCommitFailure: null,
 
     trackedBooks() {
       return [...[...booksByPath.values()].map((book) => book.tracked), UNAVAILABLE_TRACKED_BOOK];

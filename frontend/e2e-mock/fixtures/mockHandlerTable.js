@@ -1,6 +1,7 @@
 // Assembles the command → handler table from the per-domain handler modules and dispatches
 // invokes against it. A handler is either a fixed value or a function of the invoke args.
 import { graphHandlers } from './handlers/graphHandlers.js';
+import { importHandlers } from './handlers/importHandlers.js';
 import { insightHandlers } from './handlers/insightHandlers.js';
 import { libraryHandlers } from './handlers/libraryHandlers.js';
 import { noteHandlers } from './handlers/noteHandlers.js';
@@ -11,6 +12,7 @@ import { taskHandlers } from './handlers/taskHandlers.js';
 
 const HANDLER_GROUPS = [
   libraryHandlers, noteHandlers, noteStructureHandlers, searchHandlers, placementHandlers, graphHandlers, insightHandlers, taskHandlers,
+  importHandlers,
 ];
 
 export function createMockHandlerTable(state) {
