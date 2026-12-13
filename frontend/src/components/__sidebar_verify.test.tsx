@@ -56,7 +56,7 @@ describe('verify header cleanup', () => {
       <Sidebar onNewNote={vi.fn()} onImportImage={vi.fn()} onNewDrawing={vi.fn()} onSwitchBook={onSwitchBook} switchingBook />,
     );
 
-    const switcher = screen.getByRole<HTMLButtonElement>('button', { name: 'Saving before switching from Field Notes' });
+    const switcher = screen.getByRole<HTMLButtonElement>('button', { name: 'Switch book (open: Field Notes)' });
     expect(switcher.disabled).toBe(true);
     expect(switcher.textContent).toContain('Saving…');
   });

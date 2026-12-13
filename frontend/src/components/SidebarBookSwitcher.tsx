@@ -13,12 +13,13 @@ interface SidebarBookSwitcherProps {
   switchingBook: boolean;
 }
 
-function sidebarBookSwitcherLabel(bookName: string, switchingBook: boolean): string {
-  return switchingBook ? `Saving before switching from ${bookName}` : `Switch book (open: ${bookName})`;
+// The name stays put while saving: the visible "Saving…" and the disabled state carry the wait.
+function sidebarBookSwitcherLabel(bookName: string): string {
+  return `Switch book (open: ${bookName})`;
 }
 
 export function SidebarBookSwitcher({ bookName, onSwitchBook, switchingBook }: SidebarBookSwitcherProps) {
-  const label = sidebarBookSwitcherLabel(bookName, switchingBook);
+  const label = sidebarBookSwitcherLabel(bookName);
   return (
     <div className="sidebar-book">
       <button
