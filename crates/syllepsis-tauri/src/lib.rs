@@ -259,6 +259,7 @@ pub fn run() {
             book_order,
             task_list,
             completion_log,
+            finish_task_with_follow_up,
             note_load_issues,
             create_note,
             update_note,

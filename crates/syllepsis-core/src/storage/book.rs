@@ -375,6 +375,15 @@ impl Book {
         Ok(())
     }
 
+    /// Whether any object (note or commentary) in this book already has `id`'s ulid. A caller
+    /// adopting a client-minted id checks this so it never reuses another object's identity.
+    pub fn identity_is_registered(&self, id: &NoteId) -> bool {
+        self.registry
+            .lock()
+            .expect("registry poisoned")
+            .contains(id)
+    }
+
     /// Persist an edited note (registering its id if new, e.g. after an import).
     pub fn save_note(&self, note: &Note) -> CoreResult<()> {
         self.registry

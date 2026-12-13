@@ -62,14 +62,12 @@ pub use bulk_category::{
     bulk_add_note_category, BulkCategoryNoteOutcome, BulkCategoryNoteReport, BulkCategoryReport,
 };
 pub use category_listing::{category_listings, CategoryListing};
+pub(crate) use category_maintenance::ensure_categories_declared;
 pub use category_maintenance::{
     cleanup_unused_default_categories, create_category, delete_category,
     unused_default_category_names,
 };
-use category_maintenance::{
-    ensure_categories_declared, hydrate_categories_from_note_metadata,
-    hydrate_categories_from_notes,
-};
+use category_maintenance::{hydrate_categories_from_note_metadata, hydrate_categories_from_notes};
 pub use embedding_details::{note_embedding_details, NoteEmbeddingDetails};
 pub use extract::{extract_note_range, ExtractNoteRangeOutcome, ExtractNoteRangeRequest};
 pub use merge_commit::{commit_merge, merge_notes, MergeCommitRequest, MergeNotesResult};

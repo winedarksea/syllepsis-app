@@ -126,7 +126,7 @@ fn category_has_user_meaningful_fields(category: &Category) -> bool {
 /// Without this, a `#tag` added to a note only lives in the note's frontmatter and never appears
 /// in the sidebar (which lists declared categories). Existing category files are left untouched so
 /// user customizations (icon, long name, privacy) survive.
-pub(super) fn ensure_categories_declared(book: &Book, categories: &[String]) -> CoreResult<()> {
+pub(crate) fn ensure_categories_declared(book: &Book, categories: &[String]) -> CoreResult<()> {
     for name in categories {
         if name.trim().is_empty() {
             continue;
