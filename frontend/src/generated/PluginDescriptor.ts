@@ -6,4 +6,9 @@ import type { PluginSource } from "./PluginSource";
  * A plugin as presented to the UI (Settings list, editor language map). Flattens the manifest
  * plus where it came from; deliberately omits the on-disk wasm path.
  */
-export type PluginDescriptor = { id: string, name: string, version: string, description: string, kind: PluginKind, languages: Array<string>, import_extensions: Array<string>, source: PluginSource, enabled: boolean, };
+export type PluginDescriptor = { id: string, name: string, version: string, description: string, kind: PluginKind, languages: Array<string>, import_extensions: Array<string>, source: PluginSource, enabled: boolean, 
+/**
+ * True when the importer may offer this plugin on this device: an enabled import source, on a
+ * platform whose host runs WASM plugins (see `list_plugins`). The importer lists only these.
+ */
+can_import_here: boolean, };
