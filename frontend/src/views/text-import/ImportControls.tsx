@@ -5,6 +5,9 @@ import { ImportAsSourceFields } from './ImportAsSourceFields';
 import type { ImportSourceChoice } from './importSourceChoice';
 
 export const TEXT_SOURCE = 'text';
+/** Shown in place of the Source picker when text is the only runnable source. */
+export const TEXT_ONLY_SOURCE_LABEL = 'Paste text or open a .txt or .md file';
+const SOURCE_CAPTION_ID = 'ti-source-caption';
 
 const SPLIT_MODES: { value: TextImportSplitMode; label: string }[] = [
   { value: 'smart', label: 'Smart blocks' },
@@ -60,17 +63,22 @@ export function ImportControls(props: ImportControlsProps) {
 
   return (
     <>
-      <label className="ti-field">
-        <span>Source</span>
+      {/* A div, not a label: a label would become the accessible name of the file button inside it. */}
+      <div className="ti-field">
+        <span id={SOURCE_CAPTION_ID}>Source</span>
         <div className="ti-field-row">
-          <select value={source} onChange={(event) => onSourceChange(event.target.value)}>
-            <option value={TEXT_SOURCE}>Paste or text file</option>
-            {importPlugins.map((plugin) => (
-              <option key={plugin.id} value={plugin.id}>
-                {plugin.name}{plugin.import_extensions.length > 0 ? ` (.${plugin.import_extensions.join(', .')})` : ''}
-              </option>
-            ))}
-          </select>
+          {importPlugins.length === 0 ? (
+            <span className="ti-source-label">{TEXT_ONLY_SOURCE_LABEL}</span>
+          ) : (
+            <select aria-labelledby={SOURCE_CAPTION_ID} value={source} onChange={(event) => onSourceChange(event.target.value)}>
+              <option value={TEXT_SOURCE}>Paste or text file</option>
+              {importPlugins.map((plugin) => (
+                <option key={plugin.id} value={plugin.id}>
+                  {plugin.name}{plugin.import_extensions.length > 0 ? ` (.${plugin.import_extensions.join(', .')})` : ''}
+                </option>
+              ))}
+            </select>
+          )}
           {source === TEXT_SOURCE ? (
             <button className="btn" disabled={busy} onClick={onChooseFile}>
               <Icon name="folder_open" size={18} />
@@ -83,7 +91,7 @@ export function ImportControls(props: ImportControlsProps) {
             </button>
           )}
         </div>
-      </label>
+      </div>
 
       {source === TEXT_SOURCE ? (
         <label className="ti-field">
