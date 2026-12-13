@@ -15,7 +15,10 @@ const USAGE = `usage: npm run e2e:mock -- [--scenario a,b] [--profile desktop,ph
 
 function splitList(value, flag) {
   if (!value) throw new Error(`${flag} needs a value\n${USAGE}`);
-  return value.split(',').map((item) => item.trim()).filter(Boolean);
+  const items = value.split(',').map((item) => item.trim()).filter(Boolean);
+  // A value of only separators would select nothing and let a scripted gate "pass" with 0 runs.
+  if (!items.length) throw new Error(`${flag} needs at least one name, got "${value}"\n${USAGE}`);
+  return items;
 }
 
 function requireKnown(values, known, flag) {

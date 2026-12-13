@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { ALLOWED_CONSOLE_PROBLEMS } from '../e2e-mock/runner/consoleProblemAllowlist.mjs';
 import { formatRunReport, runFailed } from '../e2e-mock/runner/runReport.mjs';
 import { expandRunMatrix, parseRunOptions } from '../e2e-mock/runner/runOptions.mjs';
 
@@ -32,6 +33,38 @@ test('e2e:mock report lists failed checks and collects unmocked commands', () =>
   assert.match(report, /FAIL sound-journal · phone · dark \(1\/2 checks, 3 screenshots\)/);
   assert.match(report, /✗ board: active — 0 cards/);
   assert.match(report, /! pageerror: boom/);
-  assert.match(report, /unmocked commands: note_backlinks/);
+  assert.match(report, /unmocked commands \(fail the run\): note_backlinks/);
   assert.equal(runFailed(results), true);
+});
+
+test('e2e:mock refuses a list flag that names nothing', () => {
+  for (const emptyValue of [',', ' ', ' , '])
+    assert.throws(() => parseRunOptions(['--scenario', emptyValue], SCENARIO_NAMES), /--scenario needs at least one name/);
+  assert.throws(() => parseRunOptions(['--profile', ','], SCENARIO_NAMES), /--profile needs at least one name/);
+});
+
+function passingRun(consoleProblems: string[]) {
+  return {
+    scenarioName: 'view-tour', profileName: 'desktop', colorScheme: 'light', screenshotCount: 1,
+    checks: [{ name: 'view: Notebox rendered', passed: true, detail: '' }], consoleProblems,
+  };
+}
+
+test('e2e:mock fails a run on unmocked commands, page errors and console errors', () => {
+  assert.equal(runFailed([passingRun([])]), false);
+  for (const problem of ['warning: MOCK_MISSING note_backlinks {}', 'pageerror: TypeError: x is undefined', 'error: Failed to load'])
+    assert.equal(runFailed([passingRun([problem])]), true, problem);
+  assert.match(formatRunReport([passingRun(['error: Failed to load'])]), /^FAIL view-tour/);
+});
+
+test('e2e:mock fails a run of nothing', () => {
+  assert.equal(runFailed([]), true);
+  assert.match(formatRunReport([]), /no runs/);
+});
+
+test('e2e:mock console allowlist entries each carry a pattern and a reason', () => {
+  for (const entry of ALLOWED_CONSOLE_PROBLEMS) {
+    assert.ok(entry.pattern instanceof RegExp);
+    assert.ok(typeof entry.reason === 'string' && entry.reason.length > 0);
+  }
 });

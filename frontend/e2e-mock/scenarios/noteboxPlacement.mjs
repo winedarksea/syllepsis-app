@@ -2,7 +2,8 @@
 // book dialog, Previous/Next through the Notebox, discarding an untouched new note, Book View
 // contents, search restoration on Back, sidebar counts and the Cmd/Ctrl+K shortcut.
 
-const AUTOSAVE_WAIT_MILLISECONDS = 2200;
+import { SETTLE_TIMINGS_MILLISECONDS } from '../runner/settleTimings.mjs';
+
 const SEARCH_SHORTCUT = process.platform === 'darwin' ? 'Meta+k' : 'Control+k';
 
 export default {
@@ -25,12 +26,12 @@ export default {
 
     await step('sort-menu', async () => {
       await page.locator('.list-sort-menu-trigger').first().click();
-      await settle(300);
+      await settle(SETTLE_TIMINGS_MILLISECONDS.afterMenu);
       await shot('notebox-sort-menu');
       const titleItem = page.getByRole('menuitemradio', { name: /^Title/ });
       check('sort: Title offered', await titleItem.count() > 0);
       await titleItem.first().click();
-      await settle(400);
+      await settle(SETTLE_TIMINGS_MILLISECONDS.afterListReflow);
       const stored = await page.evaluate(() => localStorage.getItem('syllepsis.listSort.notebox'));
       check('sort: preference persisted', !!stored, String(stored));
     });
@@ -38,13 +39,13 @@ export default {
     await step('place-dialog', async () => {
       const rowsBefore = await page.locator('.list-row').count();
       await page.locator('.list-row__action-strip').getByRole('button', { name: /^Place…$|Place in book…/ }).first().click();
-      await settle(800);
+      await settle(SETTLE_TIMINGS_MILLISECONDS.afterDialogLoad);
       const dialog = page.getByRole('dialog');
       check('place: dialog opens', await dialog.isVisible());
       await shot('place-dialog');
       check('place: commit disabled until a target is chosen', await dialog.getByRole('button', { name: /^Place in book$/ }).isDisabled());
       await dialog.getByText('Get it right the first time', { exact: true }).click();
-      await settle(600);
+      await settle(SETTLE_TIMINGS_MILLISECONDS.afterPreviewRefresh);
       await shot('place-dialog-preview');
       const dialogText = await dialog.innerText();
       check('place: preview strip names neighbours', /Get it right the first time/.test(dialogText) && /Private spaces can be small/.test(dialogText));
@@ -93,12 +94,12 @@ export default {
       await settle();
       check('new note: focus lands in the body', await page.evaluate(() => !!document.activeElement?.closest('[contenteditable="true"]')));
       await page.keyboard.type('Typed into a brand-new note.');
-      await settle(AUTOSAVE_WAIT_MILLISECONDS);
+      await settle(SETTLE_TIMINGS_MILLISECONDS.afterAutosave);
       check('new note: typing saved', (await context.mockState()).saveCount > 0);
       await shot('new-note');
       await context.runEditorAction(/^Details/);
       await page.getByText('Place in book', { exact: true }).first().click();
-      await settle(400);
+      await settle(SETTLE_TIMINGS_MILLISECONDS.afterListReflow);
       await shot('editor-place-section');
       check('editor: Details offers "Place in book…"', await page.getByRole('button', { name: /Place in book…/ }).count() > 0);
       if (isPhone) await page.keyboard.press('Escape');

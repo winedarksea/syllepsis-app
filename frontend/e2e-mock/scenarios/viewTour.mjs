@@ -1,37 +1,53 @@
 // Screenshot tour of every view in "House Notes": the visual baseline for a design review.
-// Checks only that each view opens; the per-feature scenarios assert behaviour.
+// Each step asserts that its view rendered (a known header or element, app still mounted); the
+// per-feature scenarios assert behaviour.
+import { SETTLE_TIMINGS_MILLISECONDS } from '../runner/settleTimings.mjs';
 
+// Each tool view's render marker: its PageHeader title, or (Style Cards, whose two-pane layout
+// has its own toolbar instead of a PageHeader) its root element.
 const SIDEBAR_TOOL_VIEWS = [
-  ['Worlds', '60-worlds'], ['Note Import', '61-import'], ['Duplicate Review', '62-duplicates'],
-  ['Statistics', '63-stats'], ['Diagnostics', '64-diagnostics'], ['Packs', '65-packs'],
-  ['Style Cards', '66-style-cards'], ['Trash', '67-trash'],
+  { label: 'Worlds', screenshotName: '60-worlds', headerTitle: 'Worlds' },
+  { label: 'Note Import', screenshotName: '61-import', headerTitle: 'Note Import' },
+  { label: 'Duplicate Review', screenshotName: '62-duplicates', headerTitle: 'Duplicate review' },
+  { label: 'Statistics', screenshotName: '63-stats', headerTitle: 'Book Statistics' },
+  { label: 'Diagnostics', screenshotName: '64-diagnostics', headerTitle: 'Diagnostics' },
+  { label: 'Packs', screenshotName: '65-packs', headerTitle: 'Knowledge Packs' },
+  { label: 'Style Cards', screenshotName: '66-style-cards', markerSelector: '.sc-root' },
+  { label: 'Trash', screenshotName: '67-trash', headerTitle: 'Trash' },
 ];
 const READ_SCROLL_PIXELS = 900;
+const BOOK_NAME = 'House Notes';
 
 export default {
   name: 'view-tour',
   description: 'Screenshots of every view and editor panel in the House Notes book',
   async run(context) {
-    const { page, shot, step, check, isPhone, navigate, settle } = context;
+    const { page, shot, step, check, isPhone, navigate, settle, expectViewRendered, pageHeaderTitled } = context;
 
-    await shot('00-book-picker');
-    await context.openBookFromPicker('House Notes');
+    await step('book-picker', async () => {
+      await expectViewRendered('book picker', page.getByText(BOOK_NAME, { exact: true }));
+      await shot('00-book-picker');
+    });
+    await context.openBookFromPicker(BOOK_NAME);
 
     await step('notebox', async () => {
+      await expectViewRendered('Notebox', pageHeaderTitled('Notebox'));
       await shot('01-notebox');
       await page.getByRole('button', { name: /Filters/ }).first().click();
-      await settle(300);
+      await settle(SETTLE_TIMINGS_MILLISECONDS.afterMenu);
       await shot('02-notebox-filters');
       await page.keyboard.press('Escape');
     });
 
     await step('sidebar', async () => {
       await context.openDrawer();
+      await expectViewRendered('sidebar', page.locator('.sidebar').getByText('Book View', { exact: true }));
       await shot('04-sidebar');
       await context.closeDrawer();
       if (!isPhone) {
         await page.locator('button[aria-label="Create another type"]').click();
-        await settle(300);
+        await expectViewRendered('new menu', page.locator('.sidebar-new-menu'));
+        await settle(SETTLE_TIMINGS_MILLISECONDS.afterMenu);
         await shot('05-new-menu');
         await page.keyboard.press('Escape');
       }
@@ -39,14 +55,16 @@ export default {
 
     await step('book-view', async () => {
       await navigate('Book View');
+      await expectViewRendered('Book View', pageHeaderTitled(BOOK_NAME));
       await shot('10-book');
       await page.mouse.wheel(0, READ_SCROLL_PIXELS);
-      await settle(400);
+      await settle(SETTLE_TIMINGS_MILLISECONDS.afterListReflow);
       await shot('11-book-scrolled');
     });
 
     await step('category', async () => {
       await navigate('Building Envelope');
+      await expectViewRendered('category', pageHeaderTitled('Building Envelope'));
       await shot('30-category');
       await context.openListRow('Passive house fundamentals');
       check('category: note opens in the editor', await page.locator('.editor-header').count() > 0);
@@ -54,15 +72,18 @@ export default {
 
     await step('note-read', async () => {
       await context.switchNoteMode('Read');
+      await expectViewRendered('note in Read', page.locator('.editor-read-wrap'));
+      check('note-read: no editable body in Read', await page.locator('[contenteditable="true"]').count() === 0);
       await shot('20-note-read');
       await page.mouse.wheel(0, READ_SCROLL_PIXELS);
-      await settle(400);
+      await settle(SETTLE_TIMINGS_MILLISECONDS.afterListReflow);
       await shot('20b-note-read-scrolled');
       await page.mouse.wheel(0, -READ_SCROLL_PIXELS);
     });
 
     await step('note-edit', async () => {
       await context.switchNoteMode('Edit');
+      await expectViewRendered('note in Edit', page.locator('[contenteditable="true"]'));
       await shot('21-note-edit');
     });
 
@@ -71,12 +92,13 @@ export default {
       check('editor: More menu opens', await page.getByRole('menu', { name: 'Editor actions' }).isVisible());
       await shot('23-editor-more-menu');
       await page.keyboard.press('Escape');
-      await settle(300);
+      await settle(SETTLE_TIMINGS_MILLISECONDS.afterMenu);
     });
 
     await step('note-details', async () => {
       await context.runEditorAction(/^Details/);
-      await settle(400);
+      await settle(SETTLE_TIMINGS_MILLISECONDS.afterListReflow);
+      await expectViewRendered('note details', page.locator('.meta-panel'));
       await shot('24-note-details');
       await shot('24b-note-details-full', { fullPage: true });
       await context.runEditorAction(/^(Hide details|Details)/);
@@ -85,14 +107,16 @@ export default {
     await step('related-notes', async () => {
       const relatedToggle = page.getByText(/related notes/i).first();
       await relatedToggle.click();
-      await settle(500);
+      await settle(SETTLE_TIMINGS_MILLISECONDS.afterPanelToggle);
+      await expectViewRendered('related notes', page.locator('.rc-card'));
       await shot('26-related-notes');
       await relatedToggle.click();
     });
 
     await step('commentary', async () => {
       await context.runEditorAction(/^(Open commentary|Commentary)/);
-      await settle(500);
+      await settle(SETTLE_TIMINGS_MILLISECONDS.afterPanelToggle);
+      await expectViewRendered('commentary', page.locator('.commentary-panel'));
       await shot('27-commentary');
       // The phone sheet ignores Escape; its close button works on both layouts.
       await page.getByRole('button', { name: 'Close commentary' }).click();
@@ -103,13 +127,16 @@ export default {
 
     await step('todo-note', async () => {
       await navigate('Notebox');
+      await expectViewRendered('Notebox after leaving the editor', pageHeaderTitled('Notebox'));
       await context.openListRow('Compare window quotes');
+      await expectViewRendered('to-do note', page.locator('.editor-header'));
       await shot('28-todo-note');
       await context.goBack();
     });
 
     await step('search', async () => {
       await navigate('Search');
+      await expectViewRendered('Search', context.searchInput());
       await shot('40-search-empty');
       await context.searchInput().fill('insulation');
       await context.searchInput().press('Enter');
@@ -120,6 +147,7 @@ export default {
 
     await step('graph', async () => {
       await navigate('Graph');
+      await expectViewRendered('Graph', page.locator('.gv-canvas svg'));
       await shot('50-graph');
       await context.selectGraphMode('kanban', 'Kanban');
       check('graph: Kanban board shown', await page.locator('.kb-board').count() > 0);
@@ -127,12 +155,14 @@ export default {
       await context.selectKanbanSection('In-Progress');
       if (isPhone) await shot('51b-kanban-in-progress');
       await context.selectGraphMode('timeline', 'Timeline');
+      await expectViewRendered('Timeline', page.locator('.tl-canvas svg'));
       await shot('52-timeline');
     });
 
-    for (const [label, screenshotName] of SIDEBAR_TOOL_VIEWS) {
+    for (const { label, screenshotName, headerTitle, markerSelector } of SIDEBAR_TOOL_VIEWS) {
       await step(screenshotName, async () => {
         await navigate(label);
+        await expectViewRendered(label, headerTitle ? pageHeaderTitled(headerTitle) : page.locator(markerSelector));
         await shot(screenshotName);
       });
     }
@@ -141,6 +171,7 @@ export default {
       await context.openDrawer();
       await page.locator('.sidebar button[title="Settings"]').first().click();
       await settle();
+      await expectViewRendered('Settings', pageHeaderTitled('Settings'));
       await shot('70-settings');
     });
   },

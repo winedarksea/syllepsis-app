@@ -1,6 +1,7 @@
 // `npm run e2e:mock`: runs the mocked-IPC scenarios against the real frontend in headless
 // Chromium and writes screenshots plus report.txt into e2e-mock/output/. Exits non-zero when a
-// check fails, so it can gate a merge by hand; it is deliberately not part of CI.
+// check fails, a command is unmocked, or the page logs an error or throws (see
+// runner/consoleProblemAllowlist.mjs), so it can gate a merge by hand; it is not part of CI.
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -46,8 +47,7 @@ async function runMatrix(browser, baseUrl, matrix, parallelRuns) {
       const index = nextIndex++;
       results[index] = await runOne(browser, baseUrl, matrix[index]);
       const { scenarioName, profileName, colorScheme } = matrix[index];
-      const failed = results[index].checks.filter((check) => !check.passed).length;
-      console.log(`${failed ? 'FAIL' : 'ok  '} ${scenarioName} ${profileName} ${colorScheme}`);
+      console.log(`${runFailed([results[index]]) ? 'FAIL' : 'ok  '} ${scenarioName} ${profileName} ${colorScheme}`);
     }
   };
   await Promise.all(Array.from({ length: Math.min(parallelRuns, matrix.length) }, worker));

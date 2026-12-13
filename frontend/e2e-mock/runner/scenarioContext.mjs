@@ -3,9 +3,13 @@
 // mode menu vs tabs, Graph mode select vs segmented buttons). Selectors live here so a UI change
 // is fixed once for every scenario.
 
-const SETTLE_AFTER_NAVIGATION_MILLISECONDS = 900;
-const SETTLE_AFTER_MENU_MILLISECONDS = 300;
+import { SETTLE_TIMINGS_MILLISECONDS } from './settleTimings.mjs';
+
+const SETTLE_AFTER_NAVIGATION_MILLISECONDS = SETTLE_TIMINGS_MILLISECONDS.afterNavigation;
+const SETTLE_AFTER_MENU_MILLISECONDS = SETTLE_TIMINGS_MILLISECONDS.afterMenu;
 const ERROR_SUMMARY_MAX_CHARS = 220;
+// The app has no top-level error boundary, so a render crash unmounts everything under #root.
+const APP_ROOT_SELECTOR = '#root';
 
 export function createScenarioContext({ page, shot, profileName, colorScheme }) {
   const isPhone = profileName === 'phone';
@@ -26,6 +30,26 @@ export function createScenarioContext({ page, shot, profileName, colorScheme }) 
       await shot(`fail-${name}`).catch(() => {});
     }
   };
+
+  /**
+   * Asserts a view actually rendered: its marker (a page header title, or a known element) is
+   * visible and the app is still mounted. A screenshot alone would pass for a blank or crashed view.
+   */
+  const expectViewRendered = async (viewName, marker) => {
+    let markerVisible = true;
+    let detail = '';
+    try {
+      await marker.first().waitFor({ state: 'visible' });
+    } catch (error) {
+      markerVisible = false;
+      detail = String(error).split('\n')[0].slice(0, ERROR_SUMMARY_MAX_CHARS);
+    }
+    const appStillMounted = await page.locator(APP_ROOT_SELECTOR).evaluate((root) => root.childElementCount > 0);
+    check(`view: ${viewName} rendered`, markerVisible && appStillMounted, appStillMounted ? detail : 'app unmounted (render crash)');
+  };
+
+  /** The visible page header title of the current view (PageHeader's h2). */
+  const pageHeaderTitled = (title) => page.locator('.page-header-title-text:visible', { hasText: title });
 
   const openDrawer = async () => {
     if (!isPhone) return;
@@ -134,7 +158,7 @@ export function createScenarioContext({ page, shot, profileName, colorScheme }) 
   });
 
   return {
-    page, shot, profileName, colorScheme, isPhone, checkResults, settle, check, step,
+    page, shot, profileName, colorScheme, isPhone, checkResults, settle, check, step, expectViewRendered, pageHeaderTitled,
     openDrawer, closeDrawer, navigate, openBookFromPicker, goBack, openListRow, searchInput, runSearch,
     openMoreEditorActions, runEditorAction, switchNoteMode, selectGraphMode, selectKanbanSection, mockState,
   };

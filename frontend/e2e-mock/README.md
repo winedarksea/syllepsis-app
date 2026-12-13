@@ -22,7 +22,10 @@ contexts at once (`--parallel`), and writes to `e2e-mock/output/` (gitignored):
 - `report.txt`: failed checks, page errors, and **unmocked commands**. An unmocked command is
   the usual cause of a blank view.
 
-The exit code is non-zero if any check fails.
+The exit code is non-zero if any check fails, any command is unmocked, the page throws, or it
+logs a console error. Known-harmless console noise can be listed, with a reason, in
+`runner/consoleProblemAllowlist.mjs`; it is empty today. A run that selects no scenarios is an
+error, not a pass.
 
 ## Layout
 
@@ -35,8 +38,8 @@ The exit code is non-zero if any check fails.
 | `runner/*.mjs` | Command-line options, the Vite server, browser sessions, scenario helpers and the report. |
 | `scenarios/*.mjs` | The scenarios, registered in `scenarios/index.mjs`. |
 
-`tests/e2eMockBackend.test.ts` and `tests/e2eMockRunner.test.ts` unit-test the fixtures and
-runner as part of `npm test`.
+`tests/e2eMockBackend.test.ts`, `tests/e2eMockPlacement.test.ts` and
+`tests/e2eMockRunner.test.ts` unit-test the fixtures and runner as part of `npm test`.
 
 ## Add a scenario
 
@@ -46,10 +49,11 @@ runner as part of `npm test`.
    export default {
      name: 'my-flow',
      description: 'One line for --list',
-     async run({ page, shot, step, check, openBookFromPicker, runSearch }) {
+     async run({ page, shot, step, check, expectViewRendered, openBookFromPicker, runSearch }) {
        await openBookFromPicker('House Notes');
        await step('search', async () => {
          await runSearch('insulation');
+         await expectViewRendered('Search', page.locator('input.search-input'));
          check('search: hits listed', await page.locator('.list-row').count() > 0);
          await shot('search');
        });
@@ -57,7 +61,10 @@ runner as part of `npm test`.
    };
    ```
 
-   `step` turns a throw into a failed check and takes a `fail-<name>` screenshot. The
+   `step` turns a throw into a failed check and takes a `fail-<name>` screenshot. Every step
+   that shows a view should call `expectViewRendered` with a marker (`pageHeaderTitled(title)`
+   or a known element), so a blank or crashed view fails instead of only being screenshotted.
+   Waits use the named values in `runner/settleTimings.mjs`. The
    context in `runner/scenarioContext.mjs` handles desktop and phone differences, such as
    the drawer, the editor's More menu, the note mode menu and the Graph mode select. Put new
    selectors there, not in each scenario.
