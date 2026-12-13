@@ -85,14 +85,18 @@ function alignmentsForColumnCount(alignments: PipeTableColumnAlignment[], column
   return [...alignments, ...Array<PipeTableColumnAlignment>(columnCount - alignments.length).fill(NEW_COLUMN_ALIGNMENT)];
 }
 
+/** `lastDeletedColumnAlignment` fills a column put back by the grid's undo toast; the grid only
+ *  keeps the latest delete's undo live, so it is always that column's alignment. */
 function nextTableAfterGridEdit(
   previous: PipeTable,
   rows: string[][],
   columnChange: TableColumnChange | undefined,
+  lastDeletedColumnAlignment: PipeTableColumnAlignment,
 ): PipeTable {
   const columnCountChanged = gridColumnCount(rows) !== gridColumnCount(previous.rows);
+  const fill = columnChange?.kind === 'restore_deleted' ? lastDeletedColumnAlignment : NEW_COLUMN_ALIGNMENT;
   const alignments = columnChange && columnCountChanged
-    ? applyColumnChange(previous.alignments, columnChange, NEW_COLUMN_ALIGNMENT)
+    ? applyColumnChange(previous.alignments, columnChange, fill)
     : previous.alignments;
   return { rows, alignments: alignmentsForColumnCount(alignments, gridColumnCount(rows)) };
 }
@@ -148,13 +152,17 @@ export function PipeTableBlock({ nodeKey, markdown, writeMarkdownToNode }: {
     latestTableRef.current = table;
   }, [table]);
 
+  const lastDeletedColumnAlignmentRef = useRef<PipeTableColumnAlignment>(NEW_COLUMN_ALIGNMENT);
   const updateRows = useCallback((
     transform: (previousRows: string[][]) => string[][],
     columnChange?: TableColumnChange,
   ) => {
     const previous = latestTableRef.current;
     if (!previous) return;
-    const next = nextTableAfterGridEdit(previous, transform(previous.rows), columnChange);
+    const next = nextTableAfterGridEdit(previous, transform(previous.rows), columnChange, lastDeletedColumnAlignmentRef.current);
+    if (columnChange?.kind === 'delete' && next.alignments.length < previous.alignments.length) {
+      lastDeletedColumnAlignmentRef.current = previous.alignments[columnChange.columnIndex] ?? NEW_COLUMN_ALIGNMENT;
+    }
     const nextMarkdown = serializePipeTable(next);
     latestTableRef.current = next;
     setPasteError(null);

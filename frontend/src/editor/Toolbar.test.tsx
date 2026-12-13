@@ -8,6 +8,7 @@ import { LexicalErrorBoundary } from '@lexical/react/LexicalErrorBoundary';
 import { RichTextPlugin } from '@lexical/react/LexicalRichTextPlugin';
 import { $createParagraphNode, $createTextNode, $getRoot, type LexicalEditor } from 'lexical';
 import { Toolbar } from './Toolbar';
+import { $isPipeTableNode, PipeTableNode } from './nodes/PipeTableNode';
 
 vi.mock('../lib/api', () => ({
   api: { importAsset: vi.fn(async () => 'assets/unused.png') },
@@ -98,6 +99,44 @@ describe('Toolbar Insert image', () => {
   });
 });
 
+describe('Toolbar Insert table', () => {
+  async function renderToolbarWithCaretAfterText(compact: boolean): Promise<LexicalEditor> {
+    render(
+      <LexicalComposer initialConfig={{ namespace: 'toolbar-table-test', nodes: [PipeTableNode], onError: (error: Error) => { throw error; } }}>
+        <Toolbar compact={compact} />
+        <EditorHandleCapture />
+      </LexicalComposer>,
+    );
+    const editor = editorHolder.editor!;
+    await act(async () => {
+      editor.update(() => {
+        const paragraph = $createParagraphNode().append($createTextNode('before'));
+        $getRoot().clear().append(paragraph);
+        paragraph.selectEnd();
+      });
+    });
+    return editor;
+  }
+
+  function topLevelBlocks(editor: LexicalEditor): string[] {
+    return editor.getEditorState().read(() => $getRoot().getChildren().map((child) => (
+      $isPipeTableNode(child) ? 'table' : child.getTextContent()
+    )));
+  }
+
+  it('adds an empty pipe table from the compact Insert menu', async () => {
+    const editor = await renderToolbarWithCaretAfterText(true);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Insert' })); });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Insert table' })); });
+    expect(topLevelBlocks(editor)).toEqual(['before', 'table', '']);
+  });
+
+  it('adds an empty pipe table from the desktop toolbar button', async () => {
+    const editor = await renderToolbarWithCaretAfterText(false);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Insert table' })); });
+    expect(topLevelBlocks(editor)).toEqual(['before', 'table', '']);
+  });
+});
 
 describe('Toolbar compact formatting', () => {
   it('applies Format to the browser selection after keyboard focus leaves the body', async () => {

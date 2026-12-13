@@ -35,4 +35,17 @@ describe('useTableCellsSaveState', () => {
     expect(nextSave.gridRows).toEqual([['second', 'a2']]);
     expect(nextSave.expectedCsvRevision).toBe('revision-after-first-save');
   });
+
+  // The table-note grid is keyed by this generation, so its undo toasts are withdrawn when the
+  // rows they were taken from are replaced (Reload from disk) and survive the user's own edits.
+  it('counts rows replaced from outside the grid, but not grid edits', () => {
+    const { result } = renderLoadedTable();
+    const generationAfterLoad = result.current.cellsReplacedGeneration;
+    act(() => result.current.editRows(() => [['edited', 'a2']]));
+    expect(result.current.cellsReplacedGeneration).toBe(generationAfterLoad);
+    act(() => result.current.recordCellsLoaded([['from disk', 'a2']], 'revision-reloaded'));
+    expect(result.current.cellsReplacedGeneration).toBe(generationAfterLoad + 1);
+    act(() => result.current.showRows([['typed as csv', 'a2']]));
+    expect(result.current.cellsReplacedGeneration).toBe(generationAfterLoad + 2);
+  });
 });
