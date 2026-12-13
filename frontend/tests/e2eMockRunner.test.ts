@@ -9,9 +9,9 @@ const SCENARIO_NAMES = ['view-tour', 'sound-journal'];
 test('e2e:mock options default to every scenario, profile and scheme', () => {
   const options = parseRunOptions([], SCENARIO_NAMES);
   assert.deepEqual(options.scenarioNames, SCENARIO_NAMES);
-  assert.deepEqual(options.profileNames, ['desktop', 'phone']);
+  assert.deepEqual(options.profileNames, ['desktop', 'phone', 'phoneA03s', 'phoneSmall']);
   assert.deepEqual(options.colorSchemes, ['light', 'dark']);
-  assert.equal(expandRunMatrix(options).length, SCENARIO_NAMES.length * 2 * 2);
+  assert.equal(expandRunMatrix(options).length, SCENARIO_NAMES.length * 4 * 2);
 });
 
 test('e2e:mock options narrow the matrix and reject unknown values', () => {

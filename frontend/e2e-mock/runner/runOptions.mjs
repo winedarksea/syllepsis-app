@@ -5,6 +5,9 @@
 export const VIEWPORT_PROFILES = Object.freeze({
   desktop: { viewport: { width: 1280, height: 820 }, deviceScaleFactor: 1 },
   phone: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true },
+  // Galaxy A03s WebView as measured by the 2026-12-12 Android review (font scale 1.15 not emulated).
+  phoneA03s: { viewport: { width: 384, height: 601 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true },
+  phoneSmall: { viewport: { width: 360, height: 640 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true },
 });
 export const COLOR_SCHEMES = Object.freeze(['light', 'dark']);
 export const DEFAULT_PREFERRED_VITE_PORT = 5199;

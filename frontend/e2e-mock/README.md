@@ -1,7 +1,7 @@
 # Mocked-IPC end-to-end scenarios
 
 Runs the real frontend in headless Chromium against a fake Tauri backend. No Rust build is
-needed. Use it to check layouts and flows at desktop (1280×820) and phone (390×844) sizes, in
+needed. Use it to check layouts and flows at desktop (1280×820), phone (390×844), A03s (384×601) and small-phone (360×640) sizes, in
 light and dark. It does not check native file writes, search quality or the Android WebView.
 It is not part of CI.
 
