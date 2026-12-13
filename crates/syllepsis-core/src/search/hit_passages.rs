@@ -16,9 +16,7 @@ use std::ops::Range;
 
 use crate::embeddings::passage_vectors::PassageVectors;
 use crate::embeddings::Embedding;
-use crate::markdown::dialect::comment_byte_ranges;
-use crate::markdown::{heading_spans, HeadingSpan, SectionAnchor};
-use crate::note_links::HeadingSlugAllocator;
+use crate::markdown::{heading_spans, visible_heading_spans, HeadingSpan, SectionAnchor};
 use crate::search::passage_quotes::{literal_quote, meaning_quote};
 use crate::search::rendered_text_blocks::{
     rendered_text_blocks, RenderedTextBlock, VisibleMarkdown,
@@ -185,24 +183,6 @@ fn meaning_passage(
         quote,
         match_kind: PassageMatchKind::Meaning,
     })
-}
-
-/// Headings of the raw `body` (offsets index the raw body, as stored passage ranges do), minus
-/// any inside a `%%comment%%`, which the reader never sees. Slugs are allocated again over the
-/// kept headings: a hidden repeat must not shift the `-n` suffix of a visible one.
-fn visible_heading_spans(body: &str) -> Vec<HeadingSpan> {
-    let comments = comment_byte_ranges(body);
-    let mut headings = heading_spans(body);
-    headings.retain(|heading| {
-        !comments
-            .iter()
-            .any(|comment| comment.start < heading.byte_end && heading.byte_start < comment.end)
-    });
-    let mut slug_allocator = HeadingSlugAllocator::new();
-    for heading in &mut headings {
-        heading.anchor.slug = slug_allocator.assign(&heading.anchor.text);
-    }
-    headings
 }
 
 /// The last heading starting at or before `byte_offset`.

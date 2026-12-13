@@ -11,4 +11,6 @@ pub use dialect::Cloze;
 pub use frontmatter::{
     parse_note, serialize_frontmatter_document, serialize_note, split_frontmatter,
 };
-pub use parser::{heading_spans, section_anchors, to_html, HeadingSpan, SectionAnchor};
+pub use parser::{
+    heading_spans, section_anchors, to_html, visible_heading_spans, HeadingSpan, SectionAnchor,
+};
