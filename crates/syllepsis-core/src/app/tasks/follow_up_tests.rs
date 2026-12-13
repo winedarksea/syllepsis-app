@@ -121,6 +121,46 @@ fn follow_up_retry_with_the_same_ulid_reuses_the_first_follow_up_instead_of_crea
 }
 
 #[test]
+fn follow_up_retry_with_an_edited_title_finds_the_first_follow_up_by_its_ulid() {
+    let (_dir, book) = book();
+    let task = saved_task(&book);
+    let first = finish_task_with_follow_up(&book, request(&task.id)).unwrap();
+
+    let mut retitled = request(&task.id);
+    retitled.follow_up_title = "A different title".to_string();
+    let retry = finish_task_with_follow_up(&book, retitled).unwrap();
+
+    assert!(retry.reused_existing_follow_up);
+    assert_eq!(
+        retry.follow_up.id, first.follow_up.id,
+        "kept as first saved"
+    );
+    assert_eq!(notes_linking_back_to(&book, &task.id), 1);
+}
+
+#[test]
+fn finishing_a_cancelled_task_with_a_follow_up_moves_it_to_done() {
+    let (_dir, book) = book();
+    let task = saved_task(&book);
+    let mut cancelled = book
+        .store
+        .read_note(&NoteId::parse(&task.id).unwrap())
+        .unwrap();
+    cancelled.metadata.status = Some(NoteStatus::Cancelled);
+    book.save_note(&cancelled).unwrap();
+
+    let outcome = finish_task_with_follow_up(&book, request(&task.id)).unwrap();
+
+    assert_eq!(outcome.original.metadata.status, Some(NoteStatus::Done));
+    let stored_original = book
+        .store
+        .read_note(&NoteId::parse(&task.id).unwrap())
+        .unwrap();
+    assert_eq!(stored_original.metadata.status, Some(NoteStatus::Done));
+    assert_eq!(stored_original.body, TASK_BODY);
+}
+
+#[test]
 fn failed_follow_up_write_leaves_the_original_open_and_untouched() {
     let (_dir, book) = book();
     let task = saved_task(&book);

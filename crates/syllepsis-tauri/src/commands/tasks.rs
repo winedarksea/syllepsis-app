@@ -8,7 +8,7 @@ use tauri::{AppHandle, State};
 use syllepsis_core::app::tasks;
 
 use crate::book_lock::{with_book, with_book_on_worker};
-use crate::commands::publish::refresh_git_exclusion_after_flag_change;
+use crate::commands::publish::refresh_git_exclusion_or_notify;
 use crate::state::{AppState, CacheScope};
 
 /// Every visible task (to-do kind or any status), most recently updated first; `scope`
@@ -44,6 +44,7 @@ pub async fn completion_log(
 /// response reuses the follow-up the first attempt wrote.
 #[tauri::command]
 pub fn finish_task_with_follow_up(
+    app_handle: AppHandle,
     state: State<AppState>,
     request: tasks::FinishTaskWithFollowUpRequest,
 ) -> Result<tasks::FinishTaskWithFollowUpOutcome, String> {
@@ -59,8 +60,14 @@ pub fn finish_task_with_follow_up(
             outcome.original.id.as_str(),
             outcome.follow_up.id.as_str(),
         ]));
-        // The follow-up inherits the original's publish exclusion and categories.
-        refresh_git_exclusion_after_flag_change(book)?;
+        // The follow-up inherits the original's publish exclusion and categories. Both notes are
+        // already saved, so a failed refresh is a notice, not an error that would read as "the
+        // task is still open" and invite a retry.
+        refresh_git_exclusion_or_notify(
+            &app_handle,
+            book,
+            "the task was finished and its follow-up saved",
+        );
         Ok(outcome)
     })
 }

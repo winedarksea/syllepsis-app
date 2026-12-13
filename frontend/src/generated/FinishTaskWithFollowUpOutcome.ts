@@ -3,7 +3,7 @@ import type { NoteDto } from "./NoteDto";
 
 export type FinishTaskWithFollowUpOutcome = { 
 /**
- * The original, now Done (or already finished, when a retry found it closed).
+ * The original, now Done.
  */
 original: NoteDto, follow_up: NoteDto, 
 /**

@@ -58,3 +58,15 @@ test('mock follow-up: refuses carried items that are not unchecked in the task',
   await assert.rejects(call('finish_task_with_follow_up', { request: { ...request, carried_items: ['Collect trial errors'] } }));
   assert.equal(followUps().length, 0);
 });
+
+test('mock follow-up: a Cancelled task moves to Done, and a retitled retry still reuses by ulid', async () => {
+  const { state, call, task, request, followUps, storedTask } = await openTask();
+  state.storeNote({ ...task, metadata: { ...task.metadata, status: 'cancelled' } });
+
+  await call('finish_task_with_follow_up', { request });
+  assert.equal(storedTask().metadata.status, 'done');
+
+  const retry = await call('finish_task_with_follow_up', { request: { ...request, follow_up_title: 'Another title' } });
+  assert.equal(retry.reused_existing_follow_up, true);
+  assert.equal(followUps().length, 1);
+});

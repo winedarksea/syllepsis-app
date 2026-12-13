@@ -7,13 +7,15 @@
 //!
 //! The client mints the follow-up's ulid once per dialog and sends it with every attempt, so a
 //! retry (after a lost response, or a failure closing the original) finds the note the first
-//! attempt wrote and reuses it instead of creating a second. Callers serialize writes per book
-//! (the Tauri book lock), so two attempts never race between the existence check and the write.
+//! attempt wrote and reuses it instead of creating a second. The lookup resolves on the ulid alone,
+//! so a retry finds it even if the title (the id's slug) changed. A reused follow-up is kept as
+//! saved: the retry's items and title are not applied, so the dialog freezes them after a failure.
+//! Callers serialize writes per book (the Tauri book lock), so two attempts never race between the
+//! existence check and the write.
 
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
 
-use super::is_finished_task_status;
 use super::status_dates::{apply_workflow_status_change, parse_client_local_date};
 use crate::app::commands::ensure_categories_declared;
 use crate::app::dto::NoteDto;
@@ -50,7 +52,7 @@ pub struct FinishTaskWithFollowUpRequest {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
 pub struct FinishTaskWithFollowUpOutcome {
-    /// The original, now Done (or already finished, when a retry found it closed).
+    /// The original, now Done.
     pub original: NoteDto,
     pub follow_up: NoteDto,
     /// A retry found the follow-up an earlier attempt wrote and reused it.
@@ -105,7 +107,9 @@ pub(super) fn finish_task_with_follow_up_saving_with(
             }
         };
 
-    if !is_finished_task_status(original.metadata.status) {
+    // Only Done is skipped (a retry after the original was closed): finishing a Cancelled task
+    // still moves it to Done, which is what the user chose.
+    if original.metadata.status != Some(NoteStatus::Done) {
         apply_workflow_status_change(&mut original.metadata, Some(NoteStatus::Done), today);
         original.metadata.dates.updated = Utc::now();
         save_note(book, &original).map_err(|error| {

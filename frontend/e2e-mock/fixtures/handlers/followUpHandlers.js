@@ -7,7 +7,7 @@ import { buildNoteLinkUrl, noteLinkMarkdown } from '../../../src/lib/noteLinks.t
 import { FOLLOW_UP_FAULTS } from '../followUpFaults.js';
 import { noteIdTitleSlug } from '../noteFactory.js';
 import { newBlankNote } from './noteHandlers.js';
-import { applyWorkflowStatusChange, isFinishedStatus } from './taskHandlers.js';
+import { applyWorkflowStatusChange } from './taskHandlers.js';
 
 // core CHECKLIST_ITEM_RE; no code masking (the fixture bodies have no checklist inside code).
 const CHECKLIST_ITEM = /^[\s>]*(?:[-*+]|\d+[.)])\s+\[(.)\](?:\s|$)/;
@@ -85,7 +85,8 @@ function finishTaskWithFollowUp(state, request) {
     state.createdNoteIds.push(followUp.id);
   }
 
-  if (!isFinishedStatus(original.metadata.status)) {
+  // core: only an already Done original is skipped; a Cancelled one still moves to Done.
+  if (original.metadata.status !== 'done') {
     if (state.consumeInjectedFault(FOLLOW_UP_FAULTS.closeOriginal)) {
       throw new Error('the follow-up was saved, but the task could not be marked done (mock fault); try again to finish it');
     }
