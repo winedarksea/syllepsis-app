@@ -3,6 +3,7 @@
 import { graphHandlers } from './handlers/graphHandlers.js';
 import { insightHandlers } from './handlers/insightHandlers.js';
 import { libraryHandlers } from './handlers/libraryHandlers.js';
+import { linkAndJobHandlers } from './handlers/linkAndJobHandlers.js';
 import { noteHandlers } from './handlers/noteHandlers.js';
 import { noteStructureHandlers } from './handlers/noteStructureHandlers.js';
 import { placementHandlers } from './handlers/placementHandlers.js';
@@ -11,6 +12,7 @@ import { taskHandlers } from './handlers/taskHandlers.js';
 
 const HANDLER_GROUPS = [
   libraryHandlers, noteHandlers, noteStructureHandlers, searchHandlers, placementHandlers, graphHandlers, insightHandlers, taskHandlers,
+  linkAndJobHandlers,
 ];
 
 export function createMockHandlerTable(state) {
