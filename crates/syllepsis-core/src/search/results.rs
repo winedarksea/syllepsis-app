@@ -92,7 +92,7 @@ pub struct SearchHitPassage {
 }
 
 impl SearchHit {
-    /// Relevance score in [0, 1] — mirrors the `searchRelevance` formula in `searchRelevance.ts`.
+    /// Relevance score in [0, 1] from the ranking signals, for the REST and MCP search results.
     pub fn relevance(&self) -> f32 {
         const STRONG_RRF_CHANNEL_CONTRIBUTION: f32 = 1.0 / 61.0;
         const STRONG_LEXICAL_SIGNAL: f32 = STRONG_RRF_CHANNEL_CONTRIBUTION * 2.0;
