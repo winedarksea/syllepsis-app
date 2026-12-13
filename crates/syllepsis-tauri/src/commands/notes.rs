@@ -1,6 +1,6 @@
 //! Commands for note CRUD, the unsorted queue, and the continuous book view.
 
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use tauri::{AppHandle, Manager, State};
 
 use syllepsis_core::app::{commands as app, dto::NoteDto};
@@ -405,51 +405,6 @@ pub async fn note_embedding_details(
         app::note_embedding_details(book, &note_id).map_err(|e| e.to_string())
     })
     .await
-}
-
-#[derive(Debug, Clone, Serialize)]
-#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
-pub struct SplitNoteResult {
-    pub first: NoteDto,
-    pub second: NoteDto,
-    /// Ordering problems after a split that did happen (see `app::SplitNoteOutcome`).
-    pub placement_warnings: Vec<String>,
-}
-
-#[tauri::command]
-pub fn split_note(
-    app_handle: AppHandle,
-    state: State<AppState>,
-    request: app::SplitNoteRequest,
-) -> Result<SplitNoteResult, String> {
-    with_book!(state, book, {
-        let outcome = app::split_note(book, request).map_err(|e| e.to_string())?;
-        let _ = state
-            .local_ai
-            .enqueue_note(book, outcome.first.id.clone(), false);
-        let _ = state
-            .local_ai
-            .enqueue_note(book, outcome.second.id.clone(), false);
-        state.invalidate_derived_caches(CacheScope::All);
-        // Both halves changed, and the original's former successors now follow the tail; an
-        // editor open on any of them holds stale text or `prior` and must reload before it saves.
-        let mut updated_note_ids = vec![outcome.first.id.clone(), outcome.second.id.clone()];
-        for note_id in outcome.repositioned_note_ids {
-            if !updated_note_ids.contains(&note_id) {
-                updated_note_ids.push(note_id);
-            }
-        }
-        for note_id in updated_note_ids {
-            crate::commands::llm::emit_note_updated(&app_handle, note_id);
-        }
-        // The new second half is a new file that inherits the original's withholding.
-        refresh_git_exclusion_after_flag_change(book)?;
-        Ok(SplitNoteResult {
-            first: outcome.first,
-            second: outcome.second,
-            placement_warnings: outcome.placement_warnings,
-        })
-    })
 }
 
 /// Aggregate statistics about the open book.

@@ -3,19 +3,6 @@
 use super::*;
 use crate::model::PriorRef;
 
-fn note_with_body(book: &Book, title: &str, body: &str) -> NoteDto {
-    let mut note = create_note(book, ObjectType::Note, title, None).unwrap();
-    note.body = body.into();
-    update_note_with_prior(book, note).unwrap()
-}
-
-fn stored_body(book: &Book, id: &str) -> String {
-    book.store
-        .read_note(&NoteId::parse(id).unwrap())
-        .unwrap()
-        .body
-}
-
 #[test]
 fn merge_into_an_unlock_delay_note_is_refused_and_leaves_its_body_alone() {
     let (_dir, book) = book();

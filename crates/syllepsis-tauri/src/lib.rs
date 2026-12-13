@@ -280,7 +280,9 @@ pub fn run() {
             resolve_note_link,
             // Full path, so the glob `use` list above is not reflowed (keeps parallel merges clean).
             commands::note_links::note_backlinks,
-            split_note,
+            commands::note_structure::split_note,
+            commands::note_structure::extract_note_range,
+            commands::note_structure::note_heading_split_points,
             add_note_category,
             placement_suggestions,
             place_note,

@@ -1,5 +1,5 @@
-//! Body-protection checks shared by merge and split. Both rewrite a note's body outside
-//! `update_note`, so each applies the same policies itself: PIN-locked notes are refused (their
+//! Body-protection checks shared by merge, split and extract. Each rewrites a note's body outside
+//! `update_note`, so it applies the same policies itself: PIN-locked notes are refused (their
 //! stored body is ciphertext), and a lifecycle lock (`UnlockDelay` / `FactCheckGate`) is enforced
 //! through [`evaluate_merge_gate`].
 

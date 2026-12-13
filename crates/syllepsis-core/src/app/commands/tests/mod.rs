@@ -6,6 +6,21 @@ fn book() -> (tempfile::TempDir, Book) {
     (dir, book)
 }
 
+/// A saved plain note holding `body` (shared by the merge, split and extract tests).
+fn note_with_body(book: &Book, title: &str, body: &str) -> NoteDto {
+    let mut note = create_note(book, ObjectType::Note, title, None).unwrap();
+    note.body = body.into();
+    update_note_with_prior(book, note).unwrap()
+}
+
+/// The body as stored on disk.
+fn stored_body(book: &Book, id: &str) -> String {
+    book.store
+        .read_note(&NoteId::parse(id).unwrap())
+        .unwrap()
+        .body
+}
+
 mod book_view_gaps;
 mod categories;
 mod category_cleanup_safety;
@@ -18,6 +33,7 @@ mod merge_fork_split;
 mod merge_split_correctness;
 mod merge_split_safety;
 mod note_creation;
+mod note_extract_range;
 mod note_listings;
 mod pin_locked_stale_save;
 mod placement_accept;

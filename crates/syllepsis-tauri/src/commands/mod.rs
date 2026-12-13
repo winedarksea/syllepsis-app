@@ -20,6 +20,7 @@ pub mod merge;
 pub mod merge_unify_llm;
 pub mod note_links;
 pub mod note_listings;
+pub mod note_structure;
 pub mod notebox_badges;
 pub mod notes;
 pub mod pack;

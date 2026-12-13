@@ -8,12 +8,6 @@ use crate::app::lifecycle::{
 use crate::model::{PriorKind, PriorRef};
 use crate::sort::RenderItem;
 
-fn note_with_body(book: &Book, title: &str, body: &str) -> NoteDto {
-    let mut note = create_note(book, ObjectType::Note, title, None).unwrap();
-    note.body = body.into();
-    update_note_with_prior(book, note).unwrap()
-}
-
 fn stored(book: &Book, id: &str) -> Note {
     book.store.read_note(&NoteId::parse(id).unwrap()).unwrap()
 }
