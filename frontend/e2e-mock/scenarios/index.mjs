@@ -3,6 +3,7 @@ import bookArrange from './bookArrange.mjs';
 import bookShell from './bookShell.mjs';
 import editorRail from './editorRail.mjs';
 import finishWithFollowUp from './finishWithFollowUp.mjs';
+import graphCanvasPan from './graphCanvasPan.mjs';
 import graphClusters from './graphClusters.mjs';
 import importReviewProgress from './importReviewProgress.mjs';
 import linksWhileWriting from './linksWhileWriting.mjs';
@@ -17,5 +18,5 @@ import tableKeyboard from './tableKeyboard.mjs';
 import viewTour from './viewTour.mjs';
 
 export const SCENARIOS = [
-  viewTour, noteboxPlacement, soundJournal, linksWhileWriting, bookShell, splitExtract, finishWithFollowUp, bookArrange, graphClusters, tableKeyboard, editorRail, searchApiSettings, resumableImport, importReviewProgress, sourceImport, statsAndFilters,
+  viewTour, noteboxPlacement, soundJournal, linksWhileWriting, bookShell, splitExtract, finishWithFollowUp, bookArrange, graphClusters, graphCanvasPan, tableKeyboard, editorRail, searchApiSettings, resumableImport, importReviewProgress, sourceImport, statsAndFilters,
 ];

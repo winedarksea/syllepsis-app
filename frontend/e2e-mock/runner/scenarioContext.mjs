@@ -4,6 +4,7 @@
 // is fixed once for every scenario.
 
 import { SETTLE_TIMINGS_MILLISECONDS } from './settleTimings.mjs';
+import { VIEWPORT_PROFILES } from './runOptions.mjs';
 
 const SETTLE_AFTER_NAVIGATION_MILLISECONDS = SETTLE_TIMINGS_MILLISECONDS.afterNavigation;
 const SETTLE_AFTER_MENU_MILLISECONDS = SETTLE_TIMINGS_MILLISECONDS.afterMenu;
@@ -12,7 +13,8 @@ const ERROR_SUMMARY_MAX_CHARS = 220;
 const APP_ROOT_SELECTOR = '#root';
 
 export function createScenarioContext({ page, shot, profileName, colorScheme }) {
-  const isPhone = profileName === 'phone';
+  // Every mobile profile (phone, A03s, small phone) shows the drawer and the phone controls.
+  const isPhone = VIEWPORT_PROFILES[profileName]?.isMobile === true;
   const checkResults = [];
   const settle = (milliseconds = SETTLE_AFTER_NAVIGATION_MILLISECONDS) => page.waitForTimeout(milliseconds);
 
