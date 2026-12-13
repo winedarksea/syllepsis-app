@@ -64,6 +64,8 @@ export interface NoteboxFilters {
   provenance: NoteProvenanceFilter;
   /** Only notes from this one source; set by a source badge. */
   fromSource: NoteboxSourceFilter | null;
+  /** Only notes with no incoming link and no category (the Orphan rule, counted by core). */
+  orphansOnly: boolean;
 }
 
 export const DEFAULT_NOTEBOX_FILTERS: NoteboxFilters = {
@@ -72,6 +74,7 @@ export const DEFAULT_NOTEBOX_FILTERS: NoteboxFilters = {
   includePrivate: false,
   provenance: 'any',
   fromSource: null,
+  orphansOnly: false,
 };
 
 export function activeNoteboxFilterCount(filters: NoteboxFilters): number {
@@ -79,5 +82,6 @@ export function activeNoteboxFilterCount(filters: NoteboxFilters): number {
     + Number(filters.includeArchived !== DEFAULT_NOTEBOX_FILTERS.includeArchived)
     + Number(filters.includePrivate !== DEFAULT_NOTEBOX_FILTERS.includePrivate)
     + Number(filters.provenance !== DEFAULT_NOTEBOX_FILTERS.provenance)
-    + Number(filters.fromSource !== null);
+    + Number(filters.fromSource !== null)
+    + Number(filters.orphansOnly !== DEFAULT_NOTEBOX_FILTERS.orphansOnly);
 }

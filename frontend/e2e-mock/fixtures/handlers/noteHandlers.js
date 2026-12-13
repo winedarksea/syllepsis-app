@@ -14,6 +14,15 @@ export function noteAwaitsPlacement(note) {
   return !note.sorted && !note.metadata.lifecycle?.reference_only;
 }
 
+/** Core's Orphan rule over the mock book: no category, and no link from another note. */
+function orphanNoteIds(notes) {
+  return notes
+    .filter((note) => note.categories.length === 0)
+    .filter((note) => !notes.some((other) => other !== note && other.body.includes(`syllepsis://note/${note.id}`)))
+    .map((note) => note.id)
+    .sort();
+}
+
 function noteSummary(note) {
   return { id: note.id, title: note.title, summary: note.summary };
 }
@@ -56,6 +65,12 @@ export function noteHandlers(state) {
   return {
     list_notes: ({ bodyPreview: wantsPreview }) => (wantsPreview ? state.liveNotes().map(bodyPreview) : state.liveNotes()),
     unsorted_notes: () => state.liveNotes().filter(noteAwaitsPlacement),
+    // The mock list shows every live note, so the count covers them all (the include flags only
+    // matter to core's archived and private lists).
+    notebox_orphans: () => {
+      const note_ids = orphanNoteIds(state.liveNotes());
+      return { count: note_ids.length, note_ids };
+    },
     get_note: ({ id }) => state.noteById(id),
     sidebar_summary: () => ({
       categories: state.book().categories,

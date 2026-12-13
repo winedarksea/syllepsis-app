@@ -30,6 +30,8 @@ interface NoteboxHeaderProps {
   onFiltersChange: (filters: NoteboxFilters) => void;
   /** Shows "Select" (multi-select) when given. */
   onStartSelecting?: () => void;
+  /** Orphans in the list's notes (the Filters option's count); null until read. */
+  orphanCount: number | null;
 }
 
 
@@ -70,6 +72,7 @@ function NoteboxScopeMenu({
 
 export function NoteboxHeader({
   scope, availableScopes, onScopeChange, shownNoteCount, sortOrder, onSortOrderChange, filters, onFiltersChange, onStartSelecting,
+  orphanCount,
 }: NoteboxHeaderProps) {
   const [filtersOpen, setFiltersOpen] = useState(false);
   const filtersDialogId = useId();
@@ -137,6 +140,7 @@ export function NoteboxHeader({
           filters={filters}
           onFiltersChange={onFiltersChange}
           onDismiss={closeFilters}
+          orphanCount={orphanCount}
         />
       )}
     </div>

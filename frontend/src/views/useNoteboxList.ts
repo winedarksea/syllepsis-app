@@ -29,6 +29,7 @@ import {
 } from './notebox/noteboxCategoryFocus';
 import { noteMatchesNoteboxProvenance } from './notebox/noteboxProvenanceFilter';
 import { useNoteboxSourceFilterRequest } from './notebox/noteboxSourceFilterRequest';
+import { useNoteboxOrphanSummary } from './useNoteboxOrphanSummary';
 
 /** Rows rendered per reveal step; the sentinel below the list reveals the next step. */
 export const NOTEBOX_WINDOW_SIZE = 30;
@@ -140,7 +141,7 @@ export function useNoteboxList() {
   const [filters, setFilters] = useState<NoteboxFilters>(heldAtMount?.state.filters ?? DEFAULT_NOTEBOX_FILTERS);
   const [sortOrder, setSortOrder] = useListSortPreference('notebox');
   useNoteboxSourceFilterRequest(setFilters, setScopeState);
-  const { includeArchived, includePrivate, classification, provenance, fromSource } = filters;
+  const { includeArchived, includePrivate, classification, provenance, fromSource, orphansOnly } = filters;
 
   // State that belongs to one list setup (scope, filters, sort): the rendered window and the rows
   // kept on screen after the writer gave them a category. Stored with the setup it belongs to and reset
@@ -226,6 +227,11 @@ export function useNoteboxList() {
     [shownImportBatch],
   );
   const categoryLabel = useCategoryLabel();
+  const orphanState = useNoteboxOrphanSummary(includeArchived, includePrivate, notes);
+  const orphanNoteIds = useMemo<ReadonlySet<string>>(
+    () => new Set(orphanState.summary?.note_ids ?? []),
+    [orphanState.summary],
+  );
   const scopedNotes = useMemo(
     () => notesInScope(notes, scope, shownImportBatchId, keptVisibleNoteIds),
     [notes, scope, shownImportBatchId, keptVisibleNoteIds],
@@ -235,15 +241,19 @@ export function useNoteboxList() {
       (classification === 'all' || note.metadata.classification.kind === classification)
       && noteMatchesCategoryFocus(note, focusedCategory)
       && noteMatchesNoteboxProvenance(note, { provenance, fromSource })
+      && (!orphansOnly || orphanNoteIds.has(note.id))
     ));
     const sorted = [...filtered].sort(compareNotesBy(sortOrder));
     return scope === 'this_import'
       ? orderNotesByImportReviewGroup(sorted, possibleRepeatNoteIds, categoryLabel)
       : sorted;
   }, [
-    scopedNotes, classification, focusedCategory, provenance, fromSource, sortOrder, keptVisibleNoteIds, scope,
-    possibleRepeatNoteIds, categoryLabel,
+    scopedNotes, classification, focusedCategory, provenance, fromSource, orphansOnly, orphanNoteIds, sortOrder,
+    keptVisibleNoteIds, scope, possibleRepeatNoteIds, categoryLabel,
   ]);
+  // The orphan filter waits for its count: without it no note can match, which would read as "none".
+  const orphanCountWaiting = orphansOnly && orphanState.summary === null && orphanState.error === null;
+  const orphanFilterError = orphansOnly ? orphanState.error : null;
   // This import waits for the batch list before it can say there are no imports.
   const importScopeWaiting = scope === 'this_import' && !importBatchSummaries.loaded;
   // A failed batch read with no batch to show is an error, not "No imports to review": saying the
@@ -298,8 +308,8 @@ export function useNoteboxList() {
   const reloadKeepingRows = useCallback(() => refresh({ keepShownItems: true }), [refresh]);
 
   return {
-    loading: loading || importScopeWaiting,
-    error: error ?? importScopeError,
+    loading: loading || importScopeWaiting || orphanCountWaiting,
+    error: error ?? importScopeError ?? orphanFilterError,
     scope,
     setScope,
     filters,
@@ -309,6 +319,8 @@ export function useNoteboxList() {
     focusedCategory,
     sortOrder,
     setSortOrder,
+    /** Core's orphan count for the notes this list shows (null until read). */
+    orphanSummary: orphanState.summary,
     /** Every note that matches scope and filters, in display order. */
     orderedNotes,
     /** The rendered window of `orderedNotes`. */

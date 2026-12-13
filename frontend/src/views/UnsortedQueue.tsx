@@ -162,6 +162,7 @@ export function UnsortedQueue() {
         filters={list.filters}
         onFiltersChange={list.setFilters}
         onStartSelecting={listReady && !selection.selecting ? () => startSelecting() : undefined}
+        orphanCount={list.orphanSummary?.count ?? null}
       />
       {list.focusedCategory !== null && <NoteboxCategoryFocusChip category={list.focusedCategory} />}
       <NoteboxImportReviewBar

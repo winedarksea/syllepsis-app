@@ -21,7 +21,7 @@ const READ_ONLY_COMMANDS: ReadonlySet<string> = new Set([
   // external-change event.
   'note_editing_finished',
   'note_embedding_details', 'note_load_issues', 'note_neighbors', 'note_sync_activity',
-  'note_unlock_effective_at', 'notebox_badges', 'operational_activity_summary', 'overlap_candidates',
+  'note_unlock_effective_at', 'notebox_badges', 'notebox_orphans', 'operational_activity_summary', 'overlap_candidates',
   'pending_mass_deletion_refusals', 'placement_suggestions', 'placement_targets',
   'platform_books_folder', 'policy_overview', 'prepare_merge', 'preview_note_placement',
   'preview_note_removal', 'preview_pack', 'preview_plugin_import', 'preview_text_import',

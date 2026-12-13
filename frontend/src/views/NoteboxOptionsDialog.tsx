@@ -10,9 +10,11 @@ interface NoteboxOptionsDialogProps {
   filters: NoteboxFilters;
   onFiltersChange: (filters: NoteboxFilters) => void;
   onDismiss: () => void;
+  /** Orphans in the list's notes, counted by core; null until read. */
+  orphanCount: number | null;
 }
 
-export function NoteboxOptionsDialog({ id, filters, onFiltersChange, onDismiss }: NoteboxOptionsDialogProps) {
+export function NoteboxOptionsDialog({ id, filters, onFiltersChange, onDismiss, orphanCount }: NoteboxOptionsDialogProps) {
   const classificationSelect = useRef<HTMLSelectElement>(null);
 
   return (
@@ -52,6 +54,14 @@ export function NoteboxOptionsDialog({ id, filters, onFiltersChange, onDismiss }
           onChange={(event) => onFiltersChange({ ...filters, includeArchived: event.target.checked })}
         />
         Include archived
+      </label>
+      <label className="notebox-options-choice">
+        <input
+          type="checkbox"
+          checked={filters.orphansOnly}
+          onChange={(event) => onFiltersChange({ ...filters, orphansOnly: event.target.checked })}
+        />
+        No incoming links or category{orphanCount === null ? '' : ` (${orphanCount})`}
       </label>
       <label className="notebox-options-choice">
         <input

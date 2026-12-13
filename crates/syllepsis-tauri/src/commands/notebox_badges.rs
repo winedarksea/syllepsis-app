@@ -5,8 +5,10 @@
 use std::collections::{HashMap, HashSet};
 
 use chrono::Utc;
+use serde::{Deserialize, Serialize};
 use syllepsis_core::app::notebox_badges::{badges_by_note_id, NoteboxBadge};
 use syllepsis_core::id::NoteId;
+use syllepsis_core::model::NoteVisibility;
 use syllepsis_core::storage::Book;
 use tauri::AppHandle;
 
@@ -36,6 +38,51 @@ pub async fn notebox_badges(
         notebox_badges_in_book(state, book, &ids)
     })
     .await
+}
+
+/// The Notebox's "No incoming links or category" count, and the ids it counts. Covers the notes
+/// the Notebox lists: active, plus archived and private when its filters include them. Not gated
+/// on `notebox_badges.enabled`: the filter is not a badge.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
+pub struct NoteboxOrphanSummary {
+    pub count: usize,
+    pub note_ids: Vec<String>,
+}
+
+#[tauri::command]
+pub async fn notebox_orphans(
+    app_handle: AppHandle,
+    include_archived: bool,
+    include_private: bool,
+) -> Result<NoteboxOrphanSummary, String> {
+    with_book_on_worker(app_handle, move |_app, state, book| {
+        notebox_orphans_in_book(state, book, include_archived, include_private)
+    })
+    .await
+}
+
+pub(crate) fn notebox_orphans_in_book(
+    state: &AppState,
+    book: &Book,
+    include_archived: bool,
+    include_private: bool,
+) -> Result<NoteboxOrphanSummary, String> {
+    let mut listed_visibilities = vec![NoteVisibility::Active];
+    if include_archived {
+        listed_visibilities.push(NoteVisibility::Archived);
+    }
+    if include_private {
+        listed_visibilities.push(NoteVisibility::Hidden);
+    }
+    let note_ids = state
+        .search_cache
+        .notebox_orphan_note_ids(book, &listed_visibilities)
+        .map_err(|error| error.to_string())?;
+    Ok(NoteboxOrphanSummary {
+        count: note_ids.len(),
+        note_ids,
+    })
 }
 
 pub(crate) fn notebox_badges_in_book(
@@ -152,6 +199,24 @@ mod tests {
         assert!(notebox_badges_in_book(&state, &book, &[orphan])
             .unwrap()
             .is_empty());
+    }
+
+    #[test]
+    fn orphan_summary_counts_the_notes_the_list_shows_for_its_flags() {
+        let state = AppState::new();
+        let (_dir, book) = open_book(&state);
+        let orphan = note_with_body(&book, "Orphan", "nobody links here");
+        let mut archived = book.new_note(ObjectType::Note, "Archived").unwrap();
+        archived.metadata.lifecycle.archived = true;
+        book.save_note(&archived).unwrap();
+        let archived_id = archived.id.to_string();
+
+        let active = notebox_orphans_in_book(&state, &book, false, false).unwrap();
+        assert_eq!(active.count, 1);
+        assert_eq!(active.note_ids, vec![orphan.clone()]);
+        let with_archived = notebox_orphans_in_book(&state, &book, true, false).unwrap();
+        assert_eq!(with_archived.count, 2);
+        assert!(with_archived.note_ids.contains(&archived_id));
     }
 
     #[test]
