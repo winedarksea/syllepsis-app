@@ -109,6 +109,8 @@ export function noteHandlers(state) {
     },
     set_note_reference_only: ({ id, referenceOnly }) => {
       const note = state.noteById(id);
+      // Like core: already at that value writes nothing (no `updated` bump).
+      if (Boolean(note.metadata.lifecycle?.reference_only) === Boolean(referenceOnly)) return note;
       note.metadata = {
         ...note.metadata,
         lifecycle: { ...(note.metadata.lifecycle || {}), reference_only: referenceOnly || undefined },

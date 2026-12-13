@@ -66,6 +66,8 @@ export function placementHandlers(state) {
       note.prior = target.kind === 'after_note'
         ? { target: { note: target.after_id }, kind: target.join }
         : { target: { category: target.category }, kind: 'new_paragraph' };
+      // Like core: a placed note is no longer kept as reference.
+      if (note.metadata.lifecycle?.reference_only) note.metadata.lifecycle = { ...note.metadata.lifecycle, reference_only: undefined };
       if (addCategory && !note.categories.includes(addCategory)) note.categories = [...note.categories, addCategory];
       if (target.kind === 'under_category' && !note.categories.length) note.categories = [target.category];
       note.metadata.dates.updated = new Date().toISOString();
