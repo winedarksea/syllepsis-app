@@ -7,7 +7,7 @@ import { useCallback, useEffect, useState, type ReactElement } from 'react';
 import { NotePeek } from '../components/NotePeek';
 import { showToast } from '../lib/toastStore';
 import type { SearchHit } from '../types';
-import { searchHitTitle } from '../views/search/searchHitTitle';
+import { noteLinkText, noteTitleOrFirstLineLabel, type NoteLabelParts } from '../lib/noteLinkText';
 import type { NoteLinkInsertionTarget } from './noteLinkInsertion';
 import { QuickLookupOverlay } from './QuickLookupOverlay';
 import { useQuickLookupResults } from './useQuickLookupResults';
@@ -21,7 +21,12 @@ interface OpenLookup {
 
 interface PeekedHit {
   noteId: string;
-  title: string;
+  /** Label parts from the hit, for the link text (noteLinkText). */
+  labelParts: NoteLabelParts;
+}
+
+function searchHitLabelParts(hit: SearchHit): NoteLabelParts {
+  return { title: hit.title, firstLine: hit.first_line, summary: hit.summary };
 }
 
 export interface QuickLookupLauncher {
@@ -80,10 +85,20 @@ export function useQuickLookupLauncher(currentNoteId: string): QuickLookupLaunch
     quickLookupElement = (
       <NotePeek
         noteId={peekedHit.noteId}
-        fallbackTitle={peekedHit.title}
+        fallbackTitle={noteTitleOrFirstLineLabel(peekedHit.labelParts)}
         onClose={() => setPeekedHit(null)}
-        extraActions={canInsertLink && (
-          <button type="button" className="btn" onClick={() => insertLink(peekedHit.noteId, peekedHit.title)}>
+        extraActions={(loadedNote) => canInsertLink && (
+          // Waits for the note: the loaded note says whether it is PIN-locked, which the link's
+          // text must not reveal.
+          <button
+            type="button"
+            className="btn"
+            disabled={!loadedNote}
+            onClick={() => loadedNote && insertLink(
+              peekedHit.noteId,
+              noteLinkText({ ...peekedHit.labelParts, pinLocked: loadedNote.pin_locked }),
+            )}
+          >
             Insert link
           </button>
         )}
@@ -97,8 +112,9 @@ export function useQuickLookupLauncher(currentNoteId: string): QuickLookupLaunch
         results={results}
         highlightedIndex={highlightedIndex}
         onHighlightedIndexChange={setHighlightedIndex}
-        onPeek={(hit: SearchHit) => setPeekedHit({ noteId: hit.note_id, title: searchHitTitle(hit) })}
-        onInsertLink={(hit: SearchHit) => insertLink(hit.note_id, searchHitTitle(hit))}
+        onPeek={(hit: SearchHit) => setPeekedHit({ noteId: hit.note_id, labelParts: searchHitLabelParts(hit) })}
+        // The search index never holds a PIN-locked note, so a hit is never one to label neutrally.
+        onInsertLink={(hit: SearchHit) => insertLink(hit.note_id, noteLinkText(searchHitLabelParts(hit)))}
         canInsertLink={canInsertLink}
         onClose={closeAndReturnToCaret}
       />

@@ -70,7 +70,7 @@ export function noteHandlers(state) {
     },
     list_note_titles: () => state.liveNotes().map((note) => ({
       id: note.id, title: note.title, summary: note.summary, body_first_line: note.body.split('\n')[0],
-      prior: note.prior, classification_kind: note.metadata.classification.kind,
+      prior: note.prior, classification_kind: note.metadata.classification.kind, pin_locked: false,
     })),
     render_note_markdown: ({ request }) => {
       const markdown = request.markdown ?? state.noteById(request.noteId).body;

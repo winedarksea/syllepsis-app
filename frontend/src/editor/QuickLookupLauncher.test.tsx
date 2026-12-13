@@ -100,6 +100,32 @@ describe('note lookup while writing', () => {
     expect(target.insertNoteLink).toHaveBeenCalledWith({ linkText: 'Response method', noteId: 'note-response-02' });
   });
 
+  it('a peeked PIN-locked note is linked with a neutral label, never its title', async () => {
+    mocks.getNote.mockResolvedValue({
+      id: 'note-response-02', title: 'Response method', summary: '', body: '', type: 'note',
+      pin_locked: true, unlocked: false,
+    } as NoteDto);
+    const target = fakeTarget();
+    await openAndSearch(target, 'response');
+    fireEvent.keyDown(screen.getByRole('combobox'), { key: 'Enter' });
+    await screen.findByText(/PIN-locked/);
+    fireEvent.click(screen.getByRole('button', { name: 'Insert link' }));
+    await flushFrames();
+    expect(target.insertNoteLink).toHaveBeenCalledWith({ linkText: 'Locked note', noteId: 'note-response-02' });
+  });
+
+  it('labels an untitled hit by its first line, the same rule as @ and Copy link', async () => {
+    mocks.search.mockResolvedValue({
+      hits: [{ ...hit('note-untitled-03', ''), first_line: 'pump check', summary: 'Pump calibration notes' }, hit('note-response-02', 'Response method')],
+      facets: [],
+    } as SearchResults);
+    const target = fakeTarget();
+    await openAndSearch(target, 'pump');
+    fireEvent.keyDown(screen.getByRole('combobox'), { key: 'Enter', ctrlKey: true });
+    await flushFrames();
+    expect(target.insertNoteLink).toHaveBeenCalledWith({ linkText: 'pump check', noteId: 'note-untitled-03' });
+  });
+
   it('Escape goes back to the caret without inserting', async () => {
     const target = fakeTarget();
     await openAndSearch(target, 'response');

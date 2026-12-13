@@ -18,8 +18,9 @@ export interface NotePeekProps {
   /** Shown while the note loads (the card's title), so the heading does not jump. */
   fallbackTitle: string;
   onClose: () => void;
-  /** Buttons for the host's own use of the peeked note (e.g. "Insert link"), before Close. */
-  extraActions?: ReactNode;
+  /** Buttons for the host's own use of the peeked note (e.g. "Insert link"), before Close. Given
+   * the loaded note (null while loading or failed), so an action can depend on it. */
+  extraActions?: (loadedNote: NoteDto | null) => ReactNode;
 }
 
 type PeekLoad =
@@ -77,7 +78,7 @@ export function NotePeek({ noteId, fallbackTitle, onClose, extraActions }: NoteP
       className="note-peek"
       backdropClassName="note-peek-backdrop"
       actions={<>
-        {extraActions}
+        {extraActions?.(load.status === 'loaded' ? load.note : null)}
         <button type="button" className="btn btn--ghost" onClick={onClose}>Close</button>
         <button type="button" className="btn" onClick={() => openIn('edit')}>Edit</button>
         <button type="button" className="btn btn--primary" onClick={() => openIn('read')}>Open</button>

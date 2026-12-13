@@ -28,6 +28,25 @@ fn list_note_titles_matches_list_notes_order_and_carries_the_first_body_line() {
 }
 
 #[test]
+fn list_note_titles_marks_pin_locked_notes_and_blanks_their_body_line() {
+    use crate::app::pinlock::{set_book_pin, set_note_pin_locked};
+    let (_dir, book) = book();
+    let mut locked = create_note(&book, ObjectType::Note, "Q3 plan", None).unwrap();
+    locked.body = "secret first line".into();
+    let locked = update_note_with_prior(&book, locked).unwrap();
+    let open = create_note(&book, ObjectType::Note, "Open", None).unwrap();
+    let key = set_book_pin(&book, "1234", None).unwrap();
+    set_note_pin_locked(&book, &locked.id, true, &key).unwrap();
+
+    let titles = list_note_titles(&book).unwrap();
+    let locked_entry = titles.iter().find(|entry| entry.id == locked.id).unwrap();
+    assert!(locked_entry.pin_locked);
+    assert_eq!(locked_entry.body_first_line, "");
+    let open_entry = titles.iter().find(|entry| entry.id == open.id).unwrap();
+    assert!(!open_entry.pin_locked);
+}
+
+#[test]
 fn book_order_matches_book_view_order_and_neighbors() {
     let (_dir, book) = book();
     create_category(&book, Category::new("chapter")).unwrap();

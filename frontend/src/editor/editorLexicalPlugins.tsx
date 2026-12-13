@@ -9,7 +9,7 @@ import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext
 import type { Transformer } from '@lexical/markdown';
 import { $createRangeSelection, $getRoot, $getSelection, $isRangeSelection, $setSelection } from 'lexical';
 import { api } from '../lib/api';
-import { displayTitle } from '../lib/utils';
+import { noteLinkText, noteTitleOrFirstLineLabel } from '../lib/noteLinkText';
 import type { Category, LookupEntry, NoteTitleEntry } from '../types';
 import { $importNoteMarkdown } from './noteMarkdown';
 import { $insertNoteLinkAtSelection, type NoteLinkToInsert } from './noteLinkInsertion';
@@ -89,9 +89,8 @@ interface CompletionItem {
   noteLink?: NoteLinkToInsert;
 }
 
-/** A note's link text: its title, else what list rows show for an untitled note. */
-function noteTitleEntryLinkText(note: NoteTitleEntry): string {
-  return displayTitle(note.title, note.summary, note.body_first_line);
+function noteTitleEntryLabelParts(note: NoteTitleEntry) {
+  return { title: note.title, firstLine: note.body_first_line, summary: note.summary };
 }
 
 // Hoisted so the editor's per-keystroke update listener doesn't reconstruct this regex literal
@@ -158,8 +157,10 @@ export function AutocompletePlugin({
         .filter((note) => note.id.toLowerCase().includes(prefix) || note.title.toLowerCase().includes(prefix))
         .slice(0, 6)
         .map((note) => {
-          const linkText = noteTitleEntryLinkText(note);
-          return { label: linkText, insert: `@${note.id}`, noteLink: { linkText, noteId: note.id } };
+          const parts = noteTitleEntryLabelParts(note);
+          // The menu may name a locked note (list rows do); the link written into the body may not.
+          const linkText = noteLinkText({ ...parts, pinLocked: note.pin_locked });
+          return { label: noteTitleOrFirstLineLabel(parts), insert: `@${note.id}`, noteLink: { linkText, noteId: note.id } };
         });
     }
     const [kind, value = ''] = token.split(':');

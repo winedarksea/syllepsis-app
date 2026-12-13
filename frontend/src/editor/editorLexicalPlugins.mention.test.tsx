@@ -22,6 +22,8 @@ function EditorHandleCapture() {
 const NOTES: NoteTitleEntry[] = [
   { id: 'sound-response-method-01jf0002', title: 'Response method', summary: '', body_first_line: '', classification_kind: 'procedure' },
   { id: 'sound-untitled-01jf0006', title: '', summary: '', body_first_line: 'Maybe repeat the low-pass condition?', classification_kind: 'idea' },
+  { id: 'sound-untitled-summary-01jf0007', title: '', summary: 'Pump calibration notes', body_first_line: '- pump check', classification_kind: 'idea' },
+  { id: 'sound-locked-01jf0008', title: 'Q3 layoff plan', summary: '', body_first_line: '', classification_kind: 'idea', pin_locked: true },
 ];
 
 function renderWithText(textBeforeCaret: string) {
@@ -61,5 +63,17 @@ describe('@note completion', () => {
     await renderWithText('@untitled');
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Maybe repeat the low-pass condition?' })); });
     expect(exportedMarkdown()).toBe('[Maybe repeat the low-pass condition?](syllepsis://note/sound-untitled-01jf0006)');
+  });
+
+  it('labels an untitled note by its first line before its summary, as ⌘K and Copy link do', async () => {
+    await renderWithText('@summary');
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'pump check' })); });
+    expect(exportedMarkdown()).toBe('[pump check](syllepsis://note/sound-untitled-summary-01jf0007)');
+  });
+
+  it('never writes a PIN-locked note\'s title into the body', async () => {
+    await renderWithText('@locked');
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Q3 layoff plan' })); });
+    expect(exportedMarkdown()).toBe('[Locked note](syllepsis://note/sound-locked-01jf0008)');
   });
 });

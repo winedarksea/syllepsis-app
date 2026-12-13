@@ -32,6 +32,11 @@ pub struct NoteTitleEntry {
     #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     pub prior: Option<PriorEdge>,
     pub classification_kind: ClassificationKind,
+    /// True for a PIN-locked note. Its title is plaintext, but a link written into another note
+    /// (indexed, exported, published) must not carry it, so `@note` labels it neutrally.
+    #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
+    pub pin_locked: bool,
 }
 
 impl NoteTitleEntry {
@@ -60,6 +65,7 @@ impl NoteTitleEntry {
             body_first_line,
             prior: note.prior.clone(),
             classification_kind: note.metadata.classification.kind,
+            pin_locked,
         }
     }
 }
