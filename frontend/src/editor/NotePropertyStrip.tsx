@@ -1,0 +1,126 @@
+// The everyday fields of a note, one line under its title: workflow status (menu), due date,
+// classification, place in the book and checklist progress. Details keeps the rare fields.
+// Field edits go through `onChange` into the editor's draft and save with it, exactly like
+// Details (so a status picked here and one picked there follow the same date rules); the book
+// position changes only through the Place in book dialog.
+
+import { Icon } from '../components/Icon';
+import { OverflowMenu, type OverflowMenuAnyEntry } from '../components/OverflowMenu';
+import { noteWithWorkflowStatus } from '../lib/taskStatusDates';
+import { humanize } from '../lib/utils';
+import type { PlacementEditorSession, PlacementSequenceControl } from '../placement';
+import { NOTEBOX_CLASSIFICATIONS } from '../views/noteboxOptions';
+import { CLASSIFICATION_KINDS, NOTE_STATUSES, localDateString } from './metaPanelOptions';
+import { NotePositionControl } from './NotePositionControl';
+import { NO_STATUS_LABEL, describeChecklistProgress, notePropertyStripFields } from './notePropertyStripModel';
+import type { Category, ClassificationKind, NoteDto, NoteStatus, NoteTitleEntry } from '../types';
+import './NotePropertyStrip.css';
+
+const STRIP_ICON_SIZE = 16;
+
+export interface NotePropertyStripProps {
+  note: NoteDto;
+  categories: Category[];
+  /** Every note's title, empty until `requestNoteTitles` has loaded it ("after <title>"). */
+  noteTitles: NoteTitleEntry[];
+  requestNoteTitles: () => void;
+  onChange: (next: NoteDto) => void;
+  placementEditorSession: PlacementEditorSession;
+  placementSequence?: PlacementSequenceControl;
+  /** The title as typed in the editor, for the Place in book dialog heading. */
+  liveTitle: string;
+  /** The live body for checklist progress; null when it cannot be read (PIN-locked). */
+  bodyMarkdown: string | null;
+}
+
+export function NotePropertyStrip({
+  note, categories, noteTitles, requestNoteTitles, onChange, placementEditorSession,
+  placementSequence, liveTitle, bodyMarkdown,
+}: NotePropertyStripProps) {
+  const fields = notePropertyStripFields(note, bodyMarkdown);
+
+  const currentStatus = note.metadata.status ?? undefined;
+  const chooseStatus = (status: NoteStatus | undefined) => {
+    if (status !== currentStatus) onChange(noteWithWorkflowStatus(note, status, localDateString()));
+  };
+  const statusItems: OverflowMenuAnyEntry[] = [
+    { type: 'radio', key: 'none', label: NO_STATUS_LABEL, checked: !currentStatus, onSelect: () => chooseStatus(undefined) },
+    ...NOTE_STATUSES.map((status): OverflowMenuAnyEntry => ({
+      type: 'radio', key: status, label: humanize(status), checked: currentStatus === status,
+      onSelect: () => chooseStatus(status),
+    })),
+  ];
+
+  const setDueDate = (value: string) => onChange({
+    ...note,
+    metadata: { ...note.metadata, dates: { ...note.metadata.dates, due: value ? { date: value } : undefined } },
+  });
+  const setClassification = (kind: ClassificationKind) => onChange({
+    ...note,
+    metadata: { ...note.metadata, classification: { ...note.metadata.classification, kind } },
+  });
+
+  return (
+    <div className="note-property-strip" role="group" aria-label="Note properties">
+      <OverflowMenu
+        items={statusItems}
+        align="start"
+        triggerAriaLabel={`Status: ${fields.statusLabel}`}
+        triggerClassName="btn btn--ghost btn--sm note-property-strip__status"
+        triggerContent={(
+          <>
+            <span className="note-property-strip__status-label" data-status={currentStatus ?? 'none'}>
+              {fields.statusLabel}
+            </span>
+            <Icon name="expand_more" size={STRIP_ICON_SIZE} />
+          </>
+        )}
+        menuAriaLabel="Workflow status"
+      />
+
+      {fields.showDueDate && (
+        <label className="note-property-strip__field">
+          <span className="note-property-strip__field-label">Due</span>
+          <input
+            type="date"
+            className="note-property-strip__date"
+            data-empty={fields.dueDateValue === ''}
+            value={fields.dueDateValue}
+            onChange={(event) => setDueDate(event.target.value)}
+          />
+        </label>
+      )}
+
+      <select
+        className="note-property-strip__select"
+        aria-label="Classification"
+        value={note.metadata.classification.kind}
+        onChange={(event) => setClassification(event.target.value as ClassificationKind)}
+      >
+        {CLASSIFICATION_KINDS.map((kind) => <option key={kind} value={kind}>{NOTEBOX_CLASSIFICATIONS[kind]}</option>)}
+      </select>
+
+      <NotePositionControl
+        note={note}
+        categories={categories}
+        noteTitles={noteTitles}
+        requestNoteTitles={requestNoteTitles}
+        editorSession={placementEditorSession}
+        placementSequence={placementSequence}
+        liveTitle={liveTitle}
+      />
+
+      {fields.progress && (
+        <span
+          className="note-property-strip__progress"
+          role="img"
+          aria-label={describeChecklistProgress(fields.progress)}
+          title={describeChecklistProgress(fields.progress)}
+        >
+          <Icon name="checklist" size={STRIP_ICON_SIZE} />
+          {fields.progress.done}/{fields.progress.total}
+        </span>
+      )}
+    </div>
+  );
+}

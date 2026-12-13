@@ -1,10 +1,10 @@
-// One-line description of where a note sits in the book, for the editor's "Place in book" pill.
+// One-line description of where a note sits in the book, for the property strip's position menu.
 
 import { displayTitle } from '../lib/utils';
 import type { Category, NoteDto, NoteTitleEntry } from '../types';
 
-export const IN_BOOK_LABEL = 'In book';
-export const NOT_IN_BOOK_LABEL = 'Not in book';
+const IN_BOOK_LABEL = 'In book';
+const NOT_IN_BOOK_LABEL = 'Not in book';
 
 /** "In book · after Kitchen" / "In book · opens Garden" / "Not in book". Titles load lazily, so
  * an anchor not yet known shows just "In book". */

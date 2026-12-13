@@ -1,0 +1,103 @@
+/* One quiet line under the title. Controls are ghost buttons and borderless fields so the strip
+   reads as context, not a toolbar; it wraps onto a second line on narrow screens rather than
+   scrolling. Colour carries no meaning on its own: every status is spelled out. */
+.note-property-strip {
+  --note-property-strip-control-height: var(--btn-height-sm);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1) var(--sp-2);
+  margin-top: var(--sp-1);
+  font-size: var(--font-size-sm);
+  color: var(--color-text-secondary);
+}
+
+/* Every control in the strip shares one text size: the heading grid resets its direct children
+   to the base size, and .btn--sm would otherwise drop to xs beside the fields. */
+.editor-container .editor-meta > .note-property-strip,
+.note-property-strip .btn {
+  font-size: var(--font-size-sm);
+}
+
+.note-property-strip .btn {
+  color: var(--color-text-secondary);
+}
+
+.note-property-strip__status-label[data-status='none'] {
+  color: var(--color-text-tertiary);
+}
+
+.note-property-strip__status-label:not([data-status='none']) {
+  color: var(--color-text);
+}
+
+.note-property-strip__field {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+}
+
+.note-property-strip__field-label {
+  color: var(--color-text-tertiary);
+}
+
+.note-property-strip__date,
+.note-property-strip__select {
+  min-block-size: var(--note-property-strip-control-height);
+  padding: 0 var(--sp-1);
+  border: var(--stroke-hairline) solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-secondary);
+  font-family: var(--font-sans);
+  font-size: var(--font-size-sm);
+}
+
+.note-property-strip__date:hover,
+.note-property-strip__select:hover {
+  border-color: var(--color-border);
+}
+
+.note-property-strip__select {
+  max-inline-size: 100%;
+  /* As wide as the chosen kind, not the longest option; older engines keep the default width. */
+  field-sizing: content;
+}
+
+/* An unset due date shows the engine's placeholder (mm/dd/yyyy) quietly. */
+.note-property-strip__date[data-empty='true'] {
+  color: var(--color-text-tertiary);
+}
+
+.note-property-strip__position {
+  min-width: 0;
+  max-inline-size: 100%;
+}
+
+/* "In book · after <long title>" shortens rather than pushing the strip wider. */
+.note-property-strip__position-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.note-property-strip__progress {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Phone: the strip stands alone above the collapsed heading (see EditorHeading). */
+.editor-container .editor-meta.editor-meta--property-strip {
+  padding: var(--sp-1) 0;
+}
+
+.editor-meta--property-strip .note-property-strip {
+  margin-top: 0;
+}
+
+.note-property-strip__position-menu {
+  min-width: 0;
+  max-inline-size: 100%;
+}

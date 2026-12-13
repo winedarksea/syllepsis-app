@@ -1060,25 +1060,6 @@ pre.plugin-block,
   padding: var(--sp-1) 0 var(--sp-2);
 }
 
-/* Status chips */
-.dp-status-chip {
-  display: inline-flex;
-  align-items: center;
-  padding: 2px var(--sp-2);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-  font-size: var(--font-size-xs);
-  color: var(--color-text-secondary);
-  background: transparent;
-  transition: background var(--transition-fast), color var(--transition-fast), border-color var(--transition-fast);
-}
-.dp-status-chip:hover { border-color: var(--color-accent); color: var(--color-text); }
-.dp-status-chip[aria-pressed="true"] {
-  background: color-mix(in srgb, var(--color-accent) 12%, var(--color-surface));
-  color: var(--color-accent);
-  border-color: var(--color-accent);
-}
-
 /* Priority segmented control */
 .dp-priority-group {
   display: inline-flex;

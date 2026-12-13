@@ -1,4 +1,4 @@
-// "Place in book" from the editor's Details, inside the full Editor with the real dialog: nothing
+// "Place in book" from the editor's property strip, inside the full Editor with the real dialog: nothing
 // is written until the writer confirms, and a placement cannot be undone by (nor lose) text the
 // editor saves around it.
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -121,13 +121,15 @@ async function renderEditorWithDialogHost() {
   return (await screen.findByDisplayValue('baseline body')) as HTMLTextAreaElement;
 }
 
-function openPlaceInBookSection() {
-  fireEvent.click(screen.getByRole('button', { name: /Details/ }));
-  fireEvent.click(screen.getByRole('button', { name: /^Place in book ?(Not in book|In book)$/ }));
-}
-
 async function openDialogWith(buttonName: string, dialogName: string) {
   fireEvent.click(await screen.findByRole('button', { name: buttonName }));
+  return screen.findByRole('dialog', { name: dialogName });
+}
+
+/** A placed note's position is a menu (Move / Remove) in the property strip. */
+async function openDialogFromPositionMenu(itemName: string, dialogName: string) {
+  fireEvent.click(screen.getByRole('button', { name: /^Place in book:/ }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: itemName }));
   return screen.findByRole('dialog', { name: dialogName });
 }
 
@@ -138,15 +140,16 @@ async function chooseKitchenAndPlace(dialog: HTMLElement) {
   fireEvent.click(placeButton);
 }
 
+/** The strip's position text: where the note sits, or "Place…" outside the book. */
 function positionSummary() {
-  return screen.getByTestId('note-position-summary').textContent;
+  return screen.getByTestId('note-property-strip-position').textContent;
 }
+const NOT_IN_BOOK_POSITION_TEXT = 'Place…';
 
 describe('Editor Place in book', () => {
   it('writes nothing and keeps the position when the dialog is cancelled after switching kinds', async () => {
     await renderEditorWithDialogHost();
-    openPlaceInBookSection();
-    expect(positionSummary()).toBe('Not in book');
+    expect(positionSummary()).toBe(NOT_IN_BOOK_POSITION_TEXT);
     const dialog = await openDialogWith('Place in book…', 'Place in book');
     fireEvent.click((await within(dialog).findAllByRole('option', { name: /Hallway/ }))[0]);
     fireEvent.change(within(dialog).getByLabelText('Place'), { target: { value: 'under_category' } });
@@ -157,7 +160,7 @@ describe('Editor Place in book', () => {
     expect(mocks.placeNote).not.toHaveBeenCalled();
     expect(mocks.removeNoteFromBook).not.toHaveBeenCalled();
     expect(mocks.updateNote).not.toHaveBeenCalled();
-    expect(positionSummary()).toBe('Not in book');
+    expect(positionSummary()).toBe(NOT_IN_BOOK_POSITION_TEXT);
   });
 
   it('keeps text typed while a placement is in flight and the new position it saved', async () => {
@@ -166,7 +169,6 @@ describe('Editor Place in book', () => {
     const placement = deferred<PlaceNoteResult>();
     mocks.placeNote.mockReturnValue(placement.promise);
 
-    openPlaceInBookSection();
     const dialog = await openDialogWith('Place in book…', 'Place in book');
     await chooseKitchenAndPlace(dialog);
 
@@ -200,26 +202,25 @@ describe('Editor Place in book', () => {
     expect(storedNote.prior).toEqual(KITCHEN_PRIOR);
     expect(textarea.value).toBe('typed while placing');
     await waitFor(() => expect(positionSummary()).toBe('In book · after Kitchen'));
-    expect(screen.getByRole('button', { name: 'Move in book…' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Place in book: In book · after Kitchen' })).toBeTruthy();
   });
 
-  it('removes the note from the book from Details', async () => {
+  it('removes the note from the book from the property strip', async () => {
     storedNote = { ...storedNote, prior: KITCHEN_PRIOR, sorted: true };
     mocks.removeNoteFromBook.mockImplementation(async () => {
       storedNote = { ...storedNote, prior: null, sorted: false };
       return { saved_note_ids: [NOTE_ID], removed_note_ids: [NOTE_ID], warnings: [] };
     });
     await renderEditorWithDialogHost();
-    openPlaceInBookSection();
     await waitFor(() => expect(positionSummary()).toBe('In book · after Kitchen'));
 
-    const dialog = await openDialogWith('Remove from book…', 'Remove from book');
+    const dialog = await openDialogFromPositionMenu('Remove from book…', 'Remove from book');
     const removeButton = within(dialog).getByRole('button', { name: 'Remove from book' }) as HTMLButtonElement;
     await waitFor(() => expect(removeButton.disabled).toBe(false));
     fireEvent.click(removeButton);
 
     await waitFor(() => expect(mocks.removeNoteFromBook).toHaveBeenCalledWith(NOTE_ID, 'only_this_note'));
-    await waitFor(() => expect(positionSummary()).toBe('Not in book'));
+    await waitFor(() => expect(positionSummary()).toBe(NOT_IN_BOOK_POSITION_TEXT));
     expect(screen.getByRole('button', { name: 'Place in book…' })).toBeTruthy();
     expect(mocks.placeNote).not.toHaveBeenCalled();
   });
@@ -231,7 +232,7 @@ describe('Editor placement keeps draft-only categories', () => {
     await renderEditorWithDialogHost();
     const placement = deferred<PlaceNoteResult>();
     mocks.placeNote.mockReturnValue(placement.promise);
-    openPlaceInBookSection();
+    fireEvent.click(screen.getByRole('button', { name: /Details/ }));
     fireEvent.click(screen.getByRole('button', { name: /^Categories/ }));
     const dialog = await openDialogWith('Place in book…', 'Place in book');
     await chooseKitchenAndPlace(dialog);
