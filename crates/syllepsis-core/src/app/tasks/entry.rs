@@ -14,8 +14,10 @@ use crate::model::{ClassificationKind, FlexDate, Note, NoteStatus, Priority};
 
 /// Markdown that opens a first line but is not part of what the line says: a heading's `#`s, a
 /// blockquote's `>`, a list bullet or number, and a checkbox. Stripped from the fallback title.
+/// The checkbox may end the line (`- [ ]` with nothing typed yet), so a bare one strips to empty
+/// and the title falls through to the next line instead of reading `[ ]`.
 static LEADING_LINE_MARKUP_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^(?:#{1,6}\s+|[\s>]*(?:(?:[-*+]|\d+[.)])\s+)?(?:\[.\]\s+)?)")
+    Regex::new(r"^(?:#{1,6}\s+|[\s>]*(?:(?:[-*+]|\d+[.)])\s+)?(?:\[.\](?:\s+|$))?)")
         .expect("leading line markup regex")
 });
 
@@ -175,5 +177,11 @@ mod tests {
         assert_eq!(task_display_title(&heading), "Trial 4 setup");
         let bare_checkbox = untitled_note_with_body("- [ ] \nreal words");
         assert_eq!(task_display_title(&bare_checkbox), "real words");
+        let bare_checkbox_no_space = untitled_note_with_body("- [ ]\n- [ ] buy rope\n");
+        assert_eq!(task_display_title(&bare_checkbox_no_space), "buy rope");
+        let bare_checked_box = untitled_note_with_body("[x]\nreal words");
+        assert_eq!(task_display_title(&bare_checked_box), "real words");
+        let bullet_only_checkbox = untitled_note_with_body("* [x]\r\nreal words");
+        assert_eq!(task_display_title(&bullet_only_checkbox), "real words");
     }
 }
