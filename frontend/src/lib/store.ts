@@ -17,6 +17,7 @@ import {
   DEFAULT_KANBAN_PREFS, DEFAULT_KANBAN_PRIORITIES, readKanbanPrefs, writeKanbanPrefs, type KanbanPrefs,
 } from './kanbanPreferences';
 import { EMPTY_READING_TRAIL, trailAfterGoingBack, trailAfterOpeningNote, type ReadingTrail } from './readingTrail';
+import { readRememberedBookView } from './rememberedBookView';
 
 export type View =
   | 'book' | 'unsorted' | 'category' | 'editor' | 'search' | 'graph'
@@ -72,17 +73,17 @@ function readThemeId(custom: Theme[]): string {
 }
 
 /** Every store field that belongs to one open book, at its "freshly opened" value. Kanban prefs
- * are persisted per book, so they are read back for `book` (defaults when `book` is null). */
+ * and the last view (with its category) are persisted per book, so they are read back for `book`
+ * (defaults when `book` is null). */
 function perBookStateForNewlyOpenedBook(book: BookInfo | null) {
   const kanbanPrefs = readKanbanPrefs(book);
   return {
-    view: 'unsorted' as View,
+    ...readRememberedBookView(book),
     editingNoteId: null,
     editorFocusBodyRequest: null,
     commentaryFocusId: null,
     editingMode: 'read' as NoteScreenMode,
     readingTrail: EMPTY_READING_TRAIL,
-    activeCategory: null,
     activeWorld: null,
     categories: [] as CategoryListing[],
     categoryNoteCounts: {} as Record<string, number>,

@@ -35,6 +35,7 @@ import { CloudReconnectNoticeBanner } from './CloudReconnectNoticeBanner';
 import { usePinLockStore, startPinLockListener } from './lib/pinLock';
 import { useConfirmDialogStore } from './lib/confirmDialogStore';
 import { useNotesChangedExternally } from './lib/useNotesChangedExternally';
+import { useRememberLastBookView } from './lib/useRememberLastBookView';
 import { useGitExclusionRefreshFailed } from './lib/useGitExclusionRefreshFailed';
 import { refreshSidebarSummary, shouldRefreshSidebarOnViewChange } from './lib/sidebarRefresh';
 import { noteStructureMayHaveChanged } from './lib/bookOrderStore';
@@ -150,6 +151,8 @@ export function Workspace() {
 
   // An import, create or sync pass saved, but the git exclusion did not follow: say so.
   useGitExclusionRefreshFailed();
+  // The book reopens on the view it was last left on.
+  useRememberLastBookView();
 
   // Another program (an external editor, a sync pull) changed the book's files: refresh the
   // sidebar and remount the list views so they refetch. Views holding user input in progress
