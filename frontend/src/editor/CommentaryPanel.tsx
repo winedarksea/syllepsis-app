@@ -5,6 +5,7 @@ import { MarkdownRenderer } from '../components/MarkdownRenderer';
 import { Dialog } from '../components/Dialog';
 import { Icon } from '../components/Icon';
 import type { CommentaryReviewWarning, CommentarySummary, NoteDto } from '../types';
+import { CommentaryEmptyState, type CommentaryFactCheckProps } from './rail/CommentaryEmptyState';
 
 const REVIEW_WARNING_TEXT: Record<CommentaryReviewWarning, string> = {
   truncated: 'The model stopped at its length limit: this text is incomplete.',
@@ -16,8 +17,10 @@ const REVIEW_WARNING_TEXT: Record<CommentaryReviewWarning, string> = {
 
 const SEALED_COMMENTARY_TEXT = 'Sealed with this PIN-locked note. Unlock the note to read or apply it.';
 
-interface Props {
+interface Props extends CommentaryFactCheckProps {
   note: NoteDto;
+  /** In the editor rail beside the note, rather than a panel over it (narrow screens). */
+  docked?: boolean;
   currentBody: string;
   focusId?: string | null;
   onClose: () => void;
@@ -95,8 +98,14 @@ export function CommentaryPanel({
   prepareForApply,
   onCountChange,
   unlockDelayHours = 24,
+  docked = false,
+  saveEditorTextFirst,
+  factCheckDisabledReason,
 }: Props) {
   const [items, setItems] = useState<CommentarySummary[]>([]);
+  // False until the first list arrives, so the empty state (and its fact-check button) never
+  // flashes for a note that has commentary.
+  const [listed, setListed] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(focusId ?? null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -113,6 +122,7 @@ export function CommentaryPanel({
     api.listCommentary(note.id)
       .then((next) => {
         setItems(next);
+        setListed(true);
         onCountChange?.(next.length);
       })
       .catch((err) => setError(String(err)));
@@ -277,7 +287,7 @@ export function CommentaryPanel({
 
   return (
     <>
-      <aside className="commentary-panel" aria-label="Commentary">
+      <aside className={`commentary-panel${docked ? ' commentary-panel--docked' : ''}`} aria-label="Commentary">
         <div className="commentary-panel-header">
           <span>Commentary</span>
           <button onClick={onClose} title="Close commentary">
@@ -285,7 +295,13 @@ export function CommentaryPanel({
           </button>
         </div>
         {error && <button className="commentary-error" onClick={() => setError(null)}>{error}</button>}
-        {items.length === 0 && <div className="commentary-empty">No commentary.</div>}
+        {listed && items.length === 0 && (
+          <CommentaryEmptyState
+            noteId={note.id}
+            saveEditorTextFirst={saveEditorTextFirst}
+            factCheckDisabledReason={factCheckDisabledReason}
+          />
+        )}
         {(['Proposals', 'Feedback', 'Pinned'] as const).map((group) => (
           groups[group].length > 0 && (
             <section key={group} className="commentary-group">

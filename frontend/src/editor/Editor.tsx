@@ -40,7 +40,7 @@ import { OverlapBanner } from './OverlapBanner';
 import { MetaPanel } from './MetaPanel';
 import { NotePropertyStrip } from './NotePropertyStrip';
 import { LlmToolsMenu } from './LlmToolsMenu';
-import { CommentaryPanel } from './CommentaryPanel';
+import { EditorRail } from './rail/EditorRail';
 import { DrawingEditor } from './DrawingEditor';
 import { useSerializedSave } from './serializedSave';
 import { parseCsvForSave, rowsToCsv } from './tableCsv';
@@ -125,7 +125,7 @@ const STALE_COPY_RECOVERY_NOTICE =
   "This note's body was recovered from an older copy because the newest copy could not be read. Check it before editing.";
 
 function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
-  const { compact, observeEditorWidth } = useCompactEditorLayout();
+  const { compact, railFits, observeEditorWidth } = useCompactEditorLayout();
   const [compactToolsHost, setCompactToolsHost] = useState<HTMLDivElement | null>(null);
   const detailsId = useId();
   const detailsRef = useRef<HTMLDivElement>(null);
@@ -1262,6 +1262,9 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
   const isImageObject = note.type === 'picture' || note.type === 'drawing';
   const isLocked = hasLifecycleLock(note);
   const isPinLockedAndHidden = !!note.pin_locked && !note.unlocked;
+  const aiToolsDisabledReason = isPinLockedAndHidden || pinRelockedWithUnsavedEdits ? 'Unlock this PIN-locked note to run AI tools on it' : undefined;
+  // Focus mode strips chrome, so the rail gives way to the narrow layout there.
+  const railDocked = railFits && !editorFocusMode;
   const titleField = (
     <NoteTitleField
       title={title}
@@ -1277,7 +1280,7 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
   return (
     <div
       ref={attachEditorContainer}
-      className={`editor-container selectable${compact ? ' editor-container--compact' : ''}${editorFocusMode ? ' editor-container--focus' : ''}`}
+      className={`editor-container selectable${compact ? ' editor-container--compact' : ''}${editorFocusMode ? ' editor-container--focus' : ''}${railDocked ? ' editor-container--rail' : ''}`}
     >
       <EditorHeader
         key={compact ? 'compact' : 'wide'}
@@ -1329,9 +1332,7 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
         forking={forking}
         onFork={handleFork}
         structureMenuItems={structureMenuItems}
-        aiToolsDisabledReason={isPinLockedAndHidden || pinRelockedWithUnsavedEdits
-          ? 'Unlock this PIN-locked note to run AI tools on it'
-          : undefined}
+        aiToolsDisabledReason={aiToolsDisabledReason}
         onAiTools={() => setAiToolsOpen(true)}
         onDelete={handleDelete}
       />
@@ -1543,7 +1544,7 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
           </LexicalComposer>
         )}
 
-        {!commentaryOpen && (
+        {!commentaryOpen && !railDocked && (
           <RelatedCarousel
             noteId={noteId}
             secondaryLoadQueue={secondaryLoadQueue}
@@ -1553,21 +1554,16 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
         )}
       </div>
 
-      {commentaryOpen && (
-        <CommentaryPanel
-          note={note}
-          currentBody={bodyForRead}
-          focusId={commentaryFocusId}
-          onClose={() => {
-            setCommentaryOpen(false);
-            clearCommentaryFocus();
-          }}
-          onApplied={handleCommentaryApplied}
-          prepareForApply={prepareForCommentaryApply}
-          onCountChange={setCommentaryCount}
-          unlockDelayHours={unlockDelayHours}
-        />
-      )}
+      <EditorRail
+        docked={railDocked} note={note} mode={mode} bodyMarkdown={isPinLockedAndHidden ? null : bodyForRead} currentBody={bodyForRead}
+        editorContainerRef={editorContainerRef} secondaryLoadQueue={secondaryLoadQueue}
+        commentary={{
+          open: commentaryOpen, count: commentaryCount, focusId: commentaryFocusId, onOpen: () => setCommentaryOpen(true),
+          onClose: () => { setCommentaryOpen(false); clearCommentaryFocus(); },
+          onApplied: handleCommentaryApplied, prepareForApply: prepareForCommentaryApply, onCountChange: setCommentaryCount,
+          unlockDelayHours, saveEditorTextFirst: saveBeforeServerRewrite, factCheckDisabledReason: aiToolsDisabledReason,
+        }}
+      />
       <LlmToolsMenu
         noteId={noteId}
         open={aiToolsOpen && !isPinLockedAndHidden && !pinRelockedWithUnsavedEdits}

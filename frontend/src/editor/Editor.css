@@ -48,9 +48,17 @@
 }
 
 .commentary-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--sp-3);
   padding: var(--sp-5);
   color: var(--color-text-secondary);
   font-size: var(--font-size-sm);
+}
+
+.commentary-empty p {
+  margin: 0;
 }
 
 .commentary-group {

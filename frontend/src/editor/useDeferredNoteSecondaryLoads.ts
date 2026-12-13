@@ -1,4 +1,4 @@
-// Secondary editor loads (commentary count, sync activity, related notes, overlap) wait until the
+// Secondary editor loads (commentary count, sync activity, related notes, overlap, backlinks) wait until the
 // note body is on screen, then run one at a time. Each of them reads book-wide data and takes the
 // backend's book lock; fired together on mount they queued the body read behind them, which made
 // switching notes take seconds on a low-end phone with a big book.
@@ -15,6 +15,7 @@ export const SECONDARY_LOAD_PRIORITY = {
   syncActivity: 2,
   relatedNotes: 3,
   overlapCandidates: 4,
+  noteBacklinks: 5,
 } as const;
 
 export type CancelSecondaryLoad = () => void;

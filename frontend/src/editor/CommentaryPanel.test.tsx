@@ -41,6 +41,9 @@ vi.mock('../components/Icon', () => ({
   Icon: ({ name }: { name: string }) => <span aria-hidden="true">{name}</span>,
 }));
 
+/** The fact-check button saves the editor first; these tests never press it. */
+const saveEditorTextFirst = async () => true;
+
 function note(): NoteDto {
   return {
     id: 'note-1',
@@ -81,6 +84,7 @@ describe('CommentaryPanel', () => {
   it('opens focused summary proposal commentary when note lifecycle is omitted', async () => {
     render(
       <CommentaryPanel
+        saveEditorTextFirst={saveEditorTextFirst}
         note={note()}
         currentBody="Parent body"
         focusId="commentary-1"
@@ -113,6 +117,7 @@ describe('CommentaryPanel', () => {
 
     render(
       <CommentaryPanel
+        saveEditorTextFirst={saveEditorTextFirst}
         note={note()}
         currentBody="Parent body"
         focusId="commentary-1"
@@ -144,6 +149,7 @@ describe('CommentaryPanel', () => {
 
     render(
       <CommentaryPanel
+        saveEditorTextFirst={saveEditorTextFirst}
         note={note()}
         currentBody="Parent body"
         focusId="commentary-1"
@@ -164,6 +170,7 @@ describe('CommentaryPanel', () => {
     const prepareForApply = vi.fn(async () => 'Your unsaved changes could not be saved, so nothing was changed.');
     render(
       <CommentaryPanel
+        saveEditorTextFirst={saveEditorTextFirst}
         note={note()}
         currentBody="Parent body"
         focusId="commentary-1"
@@ -187,6 +194,7 @@ describe('CommentaryPanel', () => {
     mocks.applyCommentary.mockImplementationOnce(async () => { order.push('apply'); return { id: 'note-1' }; });
     render(
       <CommentaryPanel
+        saveEditorTextFirst={saveEditorTextFirst}
         note={note()}
         currentBody="Parent body"
         focusId="commentary-1"
@@ -220,6 +228,7 @@ describe('CommentaryPanel', () => {
 
     const { rerender } = render(
       <CommentaryPanel
+        saveEditorTextFirst={saveEditorTextFirst}
         note={lockedNote}
         currentBody=""
         focusId="commentary-1"
@@ -234,6 +243,7 @@ describe('CommentaryPanel', () => {
 
     rerender(
       <CommentaryPanel
+        saveEditorTextFirst={saveEditorTextFirst}
         note={{ ...lockedNote, unlocked: true, body: 'Parent body' }}
         currentBody="Parent body"
         focusId="commentary-1"
@@ -277,7 +287,7 @@ describe('CommentaryPanel', () => {
       cleanup();
       mocks.listCommentary.mockResolvedValue([bodyProposal, factCheck(checkedTextSha256)]);
       render(
-        <CommentaryPanel note={gated} currentBody="Parent body" focusId="commentary-1" onClose={() => {}} onApplied={() => {}} />,
+        <CommentaryPanel saveEditorTextFirst={saveEditorTextFirst} note={gated} currentBody="Parent body" focusId="commentary-1" onClose={() => {}} onApplied={() => {}} />,
       );
       await waitFor(() => expect(screen.getAllByText(badge).length).toBeGreaterThan(0));
       expect((screen.getByRole('button', { name: 'Apply' }) as HTMLButtonElement).disabled).toBe(!applyEnabled);
