@@ -1714,7 +1714,7 @@ export function CleanupPanel({ value, saveConfig, onSaved, onError }: {
       <h4 className="sv-subhead">Cleanup & retention</h4>
       <Field label="Default vanish (days)" hint="Lifespan of a vanishing note set at creation."><SettingsNumberInput field="default_vanish_days" range={SETTING_NUMBER_RANGES.cleanup.default_vanish_days} value={draft.default_vanish_days} onChange={(n) => setDraft({ ...draft, default_vanish_days: n })} onFieldValidity={reportFieldValidity} /></Field>
       <Field label="Deletion delay (days)" hint="Grace period between mark-for-deletion and permanent removal."><SettingsNumberInput field="deletion_delay_days" range={SETTING_NUMBER_RANGES.cleanup.deletion_delay_days} value={draft.deletion_delay_days} onChange={(n) => setDraft({ ...draft, deletion_delay_days: n })} onFieldValidity={reportFieldValidity} /></Field>
-      <Field label="Todo archive (days)" hint="How long a done/cancelled todo lingers before archiving."><SettingsNumberInput field="todo_archive_days" range={SETTING_NUMBER_RANGES.cleanup.todo_archive_days} value={draft.todo_archive_days} onChange={(n) => setDraft({ ...draft, todo_archive_days: n })} onFieldValidity={reportFieldValidity} /></Field>
+      <Field label="Todo archive (days)" hint="Days after finishing before a done or cancelled task folds into “Archived” in the Tasks view. Nothing is written to notes."><SettingsNumberInput field="todo_archive_days" range={SETTING_NUMBER_RANGES.cleanup.todo_archive_days} value={draft.todo_archive_days} onChange={(n) => setDraft({ ...draft, todo_archive_days: n })} onFieldValidity={reportFieldValidity} /></Field>
       <SaveBar saving={saving} dirty={dirty} disabled={hasInvalidNumberFields} onSave={commit} />
     </div>
   );
