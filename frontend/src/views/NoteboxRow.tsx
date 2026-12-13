@@ -54,6 +54,12 @@ function bookStandingText(note: NoteDto, scope: NoteboxScope): string | null {
   return 'Not in book';
 }
 
+/** Recent lists every note, so an Orphan mark on each one would be noise; the Filters sheet's
+ * "No incoming links or category" option finds them instead. */
+function badgeShownInScope(badge: NoteboxBadge, scope: NoteboxScope): boolean {
+  return badge !== 'Orphan' || scope !== 'recent';
+}
+
 function dueDateText(note: NoteDto): string | null {
   const dueDate = note.metadata.dates.due?.date;
   if (!dueDate || taskIsFinished(note)) return null;
@@ -69,7 +75,7 @@ export function NoteboxRow({
   const title = noteListTitle(note);
   const preview = note.pin_locked ? LOCKED_NOTE_PREVIEW : derivePreviewText(note.title, note.summary, note.body);
   const rowDate = listRowDateFor(note, sortOrder);
-  const shownBadges = badgeThresholds && badges?.length ? badges : [];
+  const shownBadges = badgeThresholds && badges?.length ? badges.filter((badge) => badgeShownInScope(badge, scope)) : [];
   const isTask = noteIsTask(note);
   const standing = bookStandingText(note, scope);
   const dueText = isTask ? dueDateText(note) : null;

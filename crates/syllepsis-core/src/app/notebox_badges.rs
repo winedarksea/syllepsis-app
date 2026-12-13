@@ -60,6 +60,12 @@ impl NoteOpenFacts {
     }
 }
 
+/// The Orphan rule, shared by the badge and the Notebox's "No incoming links or category" filter:
+/// nothing links to the note and it has no category.
+pub fn is_orphan(inbound_link_count: usize, has_categories: bool) -> bool {
+    inbound_link_count == 0 && !has_categories
+}
+
 /// The badges one note earns, in display order. `cfg` must already be
 /// [`sanitized`](NoteboxBadgesConfig::sanitized).
 pub fn badges_for_note(
@@ -69,7 +75,7 @@ pub fn badges_for_note(
     now: DateTime<Utc>,
 ) -> Vec<NoteboxBadge> {
     let mut badges = Vec::new();
-    if book_facts.inbound_link_count == 0 && !book_facts.has_categories {
+    if is_orphan(book_facts.inbound_link_count, book_facts.has_categories) {
         badges.push(NoteboxBadge::Orphan);
     }
     let last_touched = open_facts

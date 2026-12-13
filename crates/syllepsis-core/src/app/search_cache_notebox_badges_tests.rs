@@ -98,3 +98,48 @@ fn badge_facts_follow_saves_through_the_search_cache() {
         .unwrap()
         .is_empty());
 }
+
+#[test]
+fn orphan_ids_follow_links_categories_and_the_listed_visibilities() {
+    let (_dir, book) = book();
+    let cache = SearchCorpusCache::default();
+    let lonely = saved_note(&book, "Lonely", "nothing points here");
+    let linked = saved_note(&book, "Linked", "target");
+    let linker = saved_note(&book, "Linker", &link_to(&linked));
+    let mut categorized = saved_note(&book, "Categorized", "no links, but a category");
+    categorized.categories = vec!["Ideas".to_string()];
+    book.save_note(&categorized).unwrap();
+    let mut archived = saved_note(&book, "Archived", "archived orphan");
+    archived.metadata.lifecycle.archived = true;
+    book.save_note(&archived).unwrap();
+    let mut hidden = saved_note(&book, "Private", "private orphan");
+    hidden.metadata.lifecycle.hidden = true;
+    book.save_note(&hidden).unwrap();
+    let mut trashed = saved_note(&book, "Trashed", "trashed orphan");
+    trashed.metadata.lifecycle.marked_for_deletion_at = Some(Utc::now());
+    book.save_note(&trashed).unwrap();
+
+    let ids_for = |visibilities: &[NoteVisibility]| -> Vec<String> {
+        cache.notebox_orphan_note_ids(&book, visibilities).unwrap()
+    };
+    let active_ids = ids_for(&[NoteVisibility::Active]);
+    let mut expected_active = vec![
+        lonely.id.as_str().to_string(),
+        linker.id.as_str().to_string(),
+    ];
+    expected_active.sort();
+    assert_eq!(active_ids, expected_active);
+
+    let with_archived = ids_for(&[NoteVisibility::Active, NoteVisibility::Archived]);
+    assert!(with_archived.contains(&archived.id.as_str().to_string()));
+    assert!(!with_archived.contains(&hidden.id.as_str().to_string()));
+    assert_eq!(
+        ids_for(&[NoteVisibility::Hidden]),
+        vec![hidden.id.as_str().to_string()]
+    );
+
+    let everything = ids_for(&NOTEBOX_LISTED_VISIBILITIES);
+    assert!(!everything.contains(&linked.id.as_str().to_string()));
+    assert!(!everything.contains(&categorized.id.as_str().to_string()));
+    assert!(!everything.contains(&trashed.id.as_str().to_string()));
+}

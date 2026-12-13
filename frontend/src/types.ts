@@ -147,6 +147,7 @@ export type { ModelRef } from './generated/ModelRef';
 export type { NoteBacklink } from './generated/NoteBacklink';
 export type { NoteDto } from './generated/NoteDto';
 export type { NoteboxBadge } from './generated/NoteboxBadge';
+export type { NoteboxOrphanSummary } from './generated/NoteboxOrphanSummary';
 export type { NoteboxBadgesConfig } from './generated/NoteboxBadgesConfig';
 export type { NoteEmbeddedPayload as NoteEmbedded } from './generated/NoteEmbeddedPayload';
 export type { NoteEmbeddingDetails } from './generated/NoteEmbeddingDetails';
