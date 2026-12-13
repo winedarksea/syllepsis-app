@@ -118,9 +118,13 @@ Author, Year, Title, URL (shown on hover). Tagged with `@`.
 - References have no summary and are expected to be mostly fixed metadata.
 
 ### Todos
-A note classification optimized for checklist items. Includes syntax sugar and auto-archiving:
-done/cancelled items move to a todo archive file after a configurable number of days (with
-`completed:date` added).
+A note classification optimized for checklist items, with syntax sugar for status, dates and
+priority. Finished tasks fold into "Archived" in the Tasks view after a configurable number of
+days (`cleanup.todo_archive_days`); this is display-only and no archive file is written.
+
+**Note-level task status** (`metadata.classification.status`) is what the Tasks view and the completion log use. The values are open, active ("In progress"), needs_clarification, deferred, done and cancelled. Entering active records `dates.started`. Entering done or cancelled records `dates.completed`. Reopening a finished task clears `dates.completed`, and no completion history is kept. Moving between done and cancelled keeps the date.
+
+**Follow-ups:** finishing a task with unchecked items can create a follow-up to-do. It copies the chosen items and the categories, and links back with a note link. The follow-up is written first, then the original is marked done. The original's body is not changed.
 
 **Status syntax:**
 ```
@@ -218,6 +222,22 @@ Notes can be forked (duplicated). A forked note stores:
 ## Kanban / Scrum Metadata
 
 Fields like `assignee` and `magnitude` are included for completeness to support todo/kanban use cases, but are a lower-priority secondary feature.
+
+## Provenance (`metadata.origin`)
+
+Empty, and left out of the frontmatter, for notes written by hand.
+- **`import_batch`** `{ id, label, imported_at }` is shared by every note of one import run. It drives the Notebox's This import scope and its review progress.
+- **`source`** `{ source_id, title, kind, original_filename?, page_start?, page_end? }` marks external material ("Import as source"). Every note from the same document shares `source_id`. `kind` is a free-form string such as `pdf`, so kinds this build does not know still survive. Pages are 1-based and inclusive.
+
+Unknown keys under `origin` are kept on save.
+
+## Reference-only notes
+
+`metadata.lifecycle.reference_only` marks a note the writer keeps for reference and does not mean to place in the book. It leaves the To place scope. Only the backend sets it (`set_note_reference_only`), and an editor save keeps the stored value.
+
+## Note links
+
+A link is written `[Title](syllepsis://note/<id>)`, with an optional `#heading-slug`. Heading slugs follow one shared rule; a repeated heading gets `-2`, `-3`, and so on. Backlinks ("linked from") are computed, not stored. Legacy `@<id>` mentions still resolve.
 
 ## Cleanup
 

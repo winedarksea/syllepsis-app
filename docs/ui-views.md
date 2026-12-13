@@ -5,6 +5,10 @@
 ### Book View
 Sorted notes rendered as a single continuous document. The primary reading and writing surface for polished content. See [core-concepts.md](core-concepts.md) for the sorting model.
 
+- **Contents** lists chapters indented by depth and highlights the current one.
+- **Arrange** (beside Contents) lists each chapter's notes with Move up, Move down and Move… (the Place in book dialog). Every move is checked first with the backend's placement preview. The neighbour preview is shown before anything is written, and a move that would also re-point notes the user was not shown is refused. Undo is offered in a toast. Drag is not built yet. Each chapter also links to "n unplaced notes tagged #x", which opens the Notebox focused on that category.
+- **Completion log** (header overflow menu) is read-only. It lists finished tasks grouped by completion date, with Cancelled kept separate.
+
 ### Hybrid Book-Tree-Graph View (large screens)
 Sorted notes in the main column; unsorted notes linked by shared categories branching off to the side. The side panel scrolls independently from the book column. Requires careful design given potentially many linked unsorted notes.
 
@@ -18,16 +22,45 @@ Notes as nodes with four organization lenses:
 
 Semantic-similarity edges are controlled by an interactive threshold; explicit prior relationships remain visible with a distinct stronger line. Cluster regions are exploratory and never rewrite categories or note relationships. The canvas supports pan, zoom, title visibility controls, and advanced tuning for the active analysis mode.
 
+Clicking a note or cluster selects it; opening it is an explicit button. The selected cluster's members are listed in a keyboard-reachable panel, with why each one belongs there. The camera and selection survive a trip to the editor and Back, per book, in memory. "Name this cluster" previews and then adds a category to every member, with a per-note report. It never changes book order.
+
 ### Category View
 Starts at the category level rather than the note level. Users browse categories first and drill into notes from there.
 
-### Unsorted / Uncategorized Queue
+### Notebox (capture and placement)
 Dedicated view for quick notes awaiting organization. Focused on categorizing, deduplicating, and refining raw captures into the overall structure.
+
+- **Scopes:** Recent, To place (not in the book and not kept as reference), Uncategorized, and This import ("8 of 23 reviewed · Resume later"). This import groups an import batch by category, with counts. "Reviewed" is derived from the notes' current state (placed, kept as reference, merged, or trashed); no counter is written to notes.
+- **Filters dialog:** includes Sources / My notes. A category focus opened from Book View shows as a clearable chip.
+- **Rows:** show a task status menu, a source badge, and Place in book.
+- Each book remembers its last view and Notebox scope. A new book starts on Notebox ▸ Recent.
+
+### Tasks View
+A sidebar view with List and Board layouts over every note that has a task status: Open, In progress, Needs clarification, Deferred, Done, Cancelled. Changing a status writes metadata only, never the body. Done or Cancelled stamps `dates.completed`, and reopening clears it. Choosing Done on a task with unchecked items offers **Finish with follow-up**. That creates a new to-do holding the chosen unfinished items and a link back, and only then marks the original done. The original's body is never edited, and a retry reuses the follow-up instead of creating a second one. Plain Done with nothing unchecked stays one click. On a phone, the Board remembers the column you were in.
 
 ### Search View
 See [search.md](search.md) for full search details. Once a search is entered, the results are shown as a web of related content centered on the query. Options to:
 - Start a chat with an LLM using selected context
 - Click into notes to read or edit
+
+Each hit lists its matching **passages**: heading, excerpt and match kind. Opening a passage lands on it in Read mode and shows "2 of 2" to step between matches. A hit's menu can copy or insert a link to the note or passage. Filters, including Sources / My notes, live in a Filters dialog like the Notebox's. The search request sent to core is unchanged.
+
+### Note Peek and the reading trail
+Related notes, links and duplicate hints open a **peek**: a read-only preview that keeps the current view and draft in place, with Open as an explicit step. Back follows a reading trail. It skips stops whose note was merged away, trashed or deleted, and returns to Search with focus restored.
+
+### Editor rail (wide screens)
+At desktop widths the editor shows a rail with four sections:
+- **Outline**, built from headings with the shared slug rule.
+- **Related**, each with its reason (a shared category or similarity), opening a peek.
+- **Links**, both "linked from" and "links to".
+- **Commentary**, docked. Its empty state offers "Run fact-check".
+
+Phones and narrow windows keep the overlay instead.
+
+### Import review and sources
+Import keeps a resumable draft per book, in memory. A part-way failure stays on Import with edits intact, and a retry sends only the unsaved items under the same import batch. The preview has a section index. Duplicate hints peek at the matching note, labelled "In this import" or "Already in the book".
+
+**Import as source** marks the notes as external material, recording the title, kind, file name and page range. Source notes show a badge such as "Chen et al. · PDF · p. 12". Clicking the badge lists everything from that source. Their commentary is labelled "My notes on this source", and a peek offers "Insert citation".
 
 ### Related Carousel
 A note is displayed with similar notes surrounding it — similarity ranked by vector distance, with category membership used as an upweight.
@@ -59,6 +92,8 @@ Analytics view showing:
 - Other analytics used to rank note usefulness
 
 ### Diagnostics & Repair View
+Diagnostics and Duplicate Review show an empty state with a next action when there is nothing to fix.
+
 A dedicated tab grouping maintenance tools:
 - **Broken links**: find and fix links that no longer resolve
 - **Orphaned notes**: notes with no category or prior connection
@@ -72,6 +107,9 @@ A dedicated tab grouping maintenance tools:
 ### Privacy & Policy View
 A centralized UI for tagging categories as private or locked and configuring access control. See [privacy-security.md](privacy-security.md).
 
+### Local Search API
+Settings ▸ Search API lists the tools from the MCP catalogue and shows the active book and what is visible, with a sample result. REST and MCP search return the same response shape, with passages and source info. PIN-locked and hidden-category notes never appear in it.
+
 ### Read-Only Server View
 A published website view (separate port from the edit view). Supports search and reading but not editing. Likely a PWA as well. The edit port stays private; the read-only port can be exposed to the internet.
 
@@ -83,6 +121,7 @@ Two entry points:
 
 ## Editing & Links
 
+- Links between notes are written as `[Title](syllepsis://note/<id>)`, optionally with `#heading-slug` for a section. Type `@` or press ⌘K to insert one at the caret. Links survive renames and merges, and a link to a PIN-locked note shows "Locked note" instead of its title. Legacy `@<id>` mentions still work and render as links. Cross-book links are not supported yet.
 - Links can point to sections inside a text object using markdown headers (e.g. `note-id#section-heading`). The general goal is to break large text into small individual objects, but section links exist for cases where keeping content together makes sense — e.g. importing an essay from a blog and preserving it as written.
 - The long-term goal is WYSIWYG markdown. The initial POC does not require it.
 - When a user drags or reorganizes notes inside a category on Android (touch), the UI supports drag-and-drop reordering.
