@@ -10,7 +10,9 @@
   --sp-6: 24px;
   --sp-8: 32px;
 
-  /* Typography — three voices: structural sans, saga serif, survey mono */
+  /* Typography — three voices: structural sans, saga serif, and mono for code and ids only.
+     Numeric readouts (counts, scores, dates, coordinates) stay in sans with tabular-nums so
+     columns of figures line up without switching voice. */
   --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
   --font-serif: 'Lora', Cormorant Garamond, Georgia, 'Times New Roman', serif;
   --font-mono: 'JetBrains Mono', 'Fira Code', 'Cascadia Code', Menlo, Monaco, monospace;

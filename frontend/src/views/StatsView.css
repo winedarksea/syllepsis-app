@@ -118,7 +118,7 @@
   font-size: var(--font-size-2xl);
   font-weight: 700;
   color: var(--color-heading);
-  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
 
@@ -184,7 +184,7 @@
 .stats-cov-count {
   font-size: var(--font-size-sm);
   color: var(--color-text-secondary);
-  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
@@ -296,7 +296,7 @@
 .stats-bar-count {
   font-size: var(--font-size-xs);
   color: var(--color-text-secondary);
-  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
   text-align: right;
 }
 

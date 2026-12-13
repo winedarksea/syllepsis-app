@@ -203,7 +203,7 @@
 .ti-prior {
   background: var(--color-surface-raised);
   color: var(--color-text-secondary);
-  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
 }
 
 /* The whole right pane scrolls (panels + list); the list itself just stacks. */

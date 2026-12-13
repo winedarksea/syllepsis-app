@@ -96,7 +96,7 @@
   fill: var(--color-text-tertiary);
   stroke: none;
   font-size: calc(10px / var(--wv-grid-zoom));
-  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
 }
 
 .wv-svg-pin,

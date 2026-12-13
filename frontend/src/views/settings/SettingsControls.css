@@ -58,7 +58,7 @@
   max-width: 100%;
 }
 .sv-input:focus { outline: none; border-color: var(--color-border-focus); }
-.sv-input-num { width: 6rem; text-align: right; font-family: var(--font-mono); }
+.sv-input-num { width: 6rem; text-align: right; font-variant-numeric: tabular-nums; }
 select.sv-input { cursor: pointer; text-overflow: ellipsis; }
 
 .sv-number-field {
