@@ -17,7 +17,6 @@ use syllepsis_core::{
         query_outline::served_book_outline,
     },
     error::CoreResult,
-    search::SearchHit,
     storage::Book,
 };
 
@@ -27,45 +26,9 @@ use super::semantic_tools::{
     duplicate_pairs_without_holding_lock, note_overlaps_without_holding_lock,
     related_notes_for_api, ApiToolFailure,
 };
-use super::unlocked_search::{search_open_book_without_holding_lock, ApiSearchFailure};
+use super::unlocked_search::{search_open_book_for_api, ApiSearchFailure};
 use super::ApiState;
 use crate::book_lock::lock_book;
-
-// ── Compact search hit ────────────────────────────────────────────────────────
-
-#[derive(Serialize)]
-#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
-pub struct ApiSearchHit {
-    pub id: String,
-    pub title: String,
-    pub summary: String,
-    /// First body line as plain text, for labelling untitled notes.
-    pub first_line: String,
-    pub relevance: f32,
-    pub score: f32,
-    pub object_type: String,
-    pub categories: Vec<String>,
-    pub updated: String,
-}
-
-impl ApiSearchHit {
-    fn from_hit(hit: &SearchHit) -> Self {
-        ApiSearchHit {
-            id: hit.note_id.clone(),
-            title: hit.title.clone(),
-            summary: hit.summary.clone(),
-            first_line: hit.first_line.clone(),
-            relevance: hit.relevance(),
-            score: hit.score,
-            object_type: serde_json::to_value(hit.object_type)
-                .ok()
-                .and_then(|v| v.as_str().map(String::from))
-                .unwrap_or_default(),
-            categories: hit.categories.clone(),
-            updated: hit.updated.to_rfc3339(),
-        }
-    }
-}
 
 // ── Error helpers ─────────────────────────────────────────────────────────────
 
@@ -122,30 +85,27 @@ pub async fn search_handler(
     Query(params): Query<SearchParams>,
 ) -> Response {
     tauri::async_runtime::spawn_blocking(move || {
-        let state = api.handle.state::<AppState>();
-        match search_open_book_without_holding_lock(&state, &params.q) {
-            Ok(results) => {
-                let hits: Vec<ApiSearchHit> = results
-                    .hits
-                    .iter()
-                    .take(params.n)
-                    .map(ApiSearchHit::from_hit)
-                    .collect();
-                Json(hits).into_response()
-            }
-            Err(ApiSearchFailure::NoBookOpen) => no_book(),
-            Err(ApiSearchFailure::BookChangedDuringSearch) => (
-                StatusCode::CONFLICT,
-                Json(serde_json::json!({
-                    "error": ApiSearchFailure::BookChangedDuringSearch.message()
-                })),
-            )
-                .into_response(),
-            Err(failure) => internal(failure.message()),
-        }
+        search_response(&api.handle.state::<AppState>(), &params.q, params.n)
     })
     .await
     .unwrap_or_else(|e| internal(format!("worker failed: {e}")))
+}
+
+/// `GET /api/search`: the same [`super::api_search_hit::ApiSearchHit`] list the MCP `search`
+/// tool returns. Blocking: call from a blocking worker.
+pub(crate) fn search_response(state: &AppState, query: &str, max_hits: usize) -> Response {
+    match search_open_book_for_api(state, query, max_hits) {
+        Ok(hits) => Json(hits).into_response(),
+        Err(ApiSearchFailure::NoBookOpen) => no_book(),
+        Err(ApiSearchFailure::BookChangedDuringSearch) => (
+            StatusCode::CONFLICT,
+            Json(serde_json::json!({
+                "error": ApiSearchFailure::BookChangedDuringSearch.message()
+            })),
+        )
+            .into_response(),
+        Err(failure) => internal(failure.message()),
+    }
 }
 
 /// Run `respond` against the open book on a blocking worker (the book lock is a std mutex).

@@ -312,3 +312,8 @@ fn mcp_unknown_request_method_still_gets_method_not_found() {
 
 #[path = "privacy_tests_tools.rs"]
 mod tools;
+
+// ── Search ────────────────────────────────────────────────────────────────────
+
+#[path = "privacy_tests_search.rs"]
+mod search;

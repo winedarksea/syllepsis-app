@@ -3,12 +3,14 @@
 //! Started via `start()` after the Tauri setup hook. Stopped by awaiting `ServerHandle::stop()`,
 //! which returns only once the old listener is gone, so a restart can rebind the same port.
 
+pub mod api_search_hit;
+pub(crate) mod api_visibility;
 pub mod docs;
 pub mod mcp;
-mod mcp_catalogue;
+pub(crate) mod mcp_catalogue;
 pub mod rest;
 mod semantic_tools;
-mod unlocked_search;
+pub(crate) mod unlocked_search;
 
 #[cfg(test)]
 mod privacy_tests;

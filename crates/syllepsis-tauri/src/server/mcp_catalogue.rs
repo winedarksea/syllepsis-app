@@ -1,6 +1,7 @@
 //! The MCP tool catalogue (`tools/list`): names, descriptions and input schemas of the
 //! read-only tools [`super::mcp`] dispatches.
 
+use serde::Serialize;
 use serde_json::{json, Value};
 
 pub(crate) const TOOL_NAMES: [&str; 10] = [
@@ -40,7 +41,7 @@ pub(crate) fn tools_list() -> Value {
         "tools": [
             {
                 "name": "search",
-                "description": "Full hybrid search (exact + BM25 + vector fused with RRF).",
+                "description": "Full hybrid search (exact + BM25 + vector fused with RRF). Each hit carries its matching passages (heading, excerpt, quote) and, for imported notes, the source document.",
                 "inputSchema": {
                     "type": "object",
                     "properties": {
@@ -109,4 +110,45 @@ pub(crate) fn tools_list() -> Value {
             }
         ]
     })
+}
+
+/// A catalogue entry as Settings lists it: what an MCP client sees in `tools/list`.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
+pub struct SearchApiToolSummary {
+    pub name: String,
+    pub description: String,
+}
+
+/// Names and descriptions read back from [`tools_list`], so Settings can never drift from what
+/// clients are told.
+pub(crate) fn tool_summaries() -> Vec<SearchApiToolSummary> {
+    let catalogue = tools_list();
+    let field = |tool: &Value, key: &str| tool[key].as_str().unwrap_or_default().to_string();
+    catalogue["tools"]
+        .as_array()
+        .map(|tools| {
+            tools
+                .iter()
+                .map(|tool| SearchApiToolSummary {
+                    name: field(tool, "name"),
+                    description: field(tool, "description"),
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tool_summaries_list_every_dispatched_tool_in_catalogue_order() {
+        let names: Vec<String> = tool_summaries().into_iter().map(|tool| tool.name).collect();
+        assert_eq!(names, TOOL_NAMES.map(String::from).to_vec());
+        assert!(tool_summaries()
+            .iter()
+            .all(|tool| !tool.description.is_empty()));
+    }
 }

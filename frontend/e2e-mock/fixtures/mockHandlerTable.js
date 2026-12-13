@@ -8,6 +8,7 @@ import { linkAndJobHandlers } from './handlers/linkAndJobHandlers.js';
 import { noteHandlers } from './handlers/noteHandlers.js';
 import { noteStructureHandlers } from './handlers/noteStructureHandlers.js';
 import { placementHandlers } from './handlers/placementHandlers.js';
+import { searchApiHandlers } from './handlers/searchApiHandlers.js';
 import { searchHandlers } from './handlers/searchHandlers.js';
 import { tableHandlers } from './handlers/tableHandlers.js';
 import { taskHandlers } from './handlers/taskHandlers.js';
@@ -17,6 +18,7 @@ const HANDLER_GROUPS = [
   followUpHandlers,
   tableHandlers,
   linkAndJobHandlers,
+  libraryHandlers, noteHandlers, noteStructureHandlers, searchHandlers, searchApiHandlers, placementHandlers, graphHandlers, insightHandlers, taskHandlers,
 ];
 
 export function createMockHandlerTable(state) {
