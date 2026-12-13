@@ -17,6 +17,7 @@ import {
   DEFAULT_KANBAN_PREFS, DEFAULT_KANBAN_PRIORITIES, readKanbanPrefs, writeKanbanPrefs, type KanbanPrefs,
 } from './kanbanPreferences';
 import { EMPTY_READING_TRAIL, trailAfterGoingBack, trailAfterOpeningNote, type ReadingTrail } from './readingTrail';
+import type { SearchPassageLanding } from './searchPassageLanding';
 
 export type View =
   | 'book' | 'unsorted' | 'category' | 'editor' | 'search' | 'graph'
@@ -27,6 +28,8 @@ export interface OpenEditorOptions {
   focusBody?: boolean;
   /** Previous/Next: replace the current note rather than add it to the reading trail. */
   keepReadingTrail?: boolean;
+  /** Search "Open here": Read mode opens Find on this passage (editor/usePassageLanding). */
+  passageLanding?: SearchPassageLanding;
 }
 
 export interface EditorFocusBodyRequest {
@@ -133,6 +136,8 @@ interface AppStore {
    * with `consumeEditorFocusBodyRequest` once handled. `token` differs per request. */
   editorFocusBodyRequest: EditorFocusBodyRequest | null;
   consumeEditorFocusBodyRequest: (token: number) => void;
+  /** Pending `passageLanding` from `openEditor`; the editor for `noteId` takes it at mount. */
+  editorPassageLandingRequest: { noteId: string; landing: SearchPassageLanding } | null;
   openCommentary: (noteId: string, commentaryId?: string | null) => void;
   /** Back: the previous note on the reading trail, else the view the trail started from. */
   closeEditor: () => void;
@@ -326,12 +331,14 @@ export const useStore = create<AppStore>((set) => ({
       editorFocusBodyRequest: options?.focusBody
         ? { noteId: id, token: nextEditorFocusBodyRequestToken++ }
         : null,
+      editorPassageLandingRequest: options?.passageLanding ? { noteId: id, landing: options.passageLanding } : null,
       commentaryFocusId: null,
       editingMode: mode,
       readingTrail: trailAfterOpeningNote(state, id, options?.keepReadingTrail),
       view: 'editor',
     })),
   editorFocusBodyRequest: null,
+  editorPassageLandingRequest: null,
   // Only the request it was given is cleared: a newer request raised meanwhile stays pending.
   consumeEditorFocusBodyRequest: (token) =>
     set((state) => (state.editorFocusBodyRequest?.token === token ? { editorFocusBodyRequest: null } : {})),

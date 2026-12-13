@@ -1,23 +1,37 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { searchHit } from '../test/searchHitFixture';
-import type { SearchHit } from '../types';
+import type { SearchHit, SearchHitPassage } from '../types';
 import { SearchHitRow } from './SearchHitRow';
 
 afterEach(() => {
   cleanup();
 });
 
-function renderHitRow(hit: SearchHit = searchHit('n1', 'Gravity notes')) {
+function renderHitRow(hit: SearchHit = searchHit('n1', 'Gravity notes'), tabbable = true) {
   const onOpen = vi.fn();
+  const onOpenPassage = vi.fn();
   const onKeyDown = vi.fn();
+  const onFocus = vi.fn();
   render(
     <ul>
-      <SearchHitRow hit={hit} index={3} highlighted={false} tabbable onOpen={onOpen} onKeyDown={onKeyDown} onFocus={vi.fn()} />
+      <SearchHitRow
+        hit={hit} index={3} highlighted={false} tabbable={tabbable} query="mounting angle"
+        onOpen={onOpen} onOpenPassage={onOpenPassage} onKeyDown={onKeyDown} onFocus={onFocus}
+      />
     </ul>,
   );
-  return { onOpen, onKeyDown };
+  return { onOpen, onOpenPassage, onKeyDown, onFocus };
 }
+
+function literalPassage(heading: string | null, excerpt: string, quote = excerpt): SearchHitPassage {
+  return { heading, excerpt, quote, match_kind: 'literal' };
+}
+
+const JOURNAL_PASSAGES = [
+  literalPassage('Trial 14', 'Its mounting angle was about 4° below horizontal.'),
+  literalPassage('Trial 17', 'Checked the mounting angle again after Trial 14.'),
+];
 
 describe('SearchHitRow', () => {
   it('labels the classification in sentence case', () => {
@@ -55,5 +69,57 @@ describe('SearchHitRow', () => {
   it('carries its result index for the roving focus', () => {
     renderHitRow();
     expect(screen.getByRole('button', { name: 'Gravity notes' }).getAttribute('data-search-result-index')).toBe('3');
+  });
+
+  it('shows no relevance percentage', () => {
+    renderHitRow(searchHit('n1', 'Gravity notes', { score: 0.9 }));
+    expect(screen.getByRole('button', { name: 'Gravity notes' }).textContent).not.toMatch(/%/);
+  });
+
+  it('lists each passage as its own "Open here" button, and the title still opens the note', () => {
+    const { onOpen, onOpenPassage } = renderHitRow(searchHit('n1', 'Journal', { passages: JOURNAL_PASSAGES }));
+    expect(screen.getByText('2 passages')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Open here: Trial 17' }));
+    expect(onOpenPassage).toHaveBeenCalledWith(3, 1);
+    fireEvent.click(screen.getByRole('button', { name: 'Journal' }));
+    expect(onOpen).toHaveBeenCalledWith(3);
+  });
+
+  it('marks only the query words in a passage excerpt and drops the snippet preview', () => {
+    renderHitRow(searchHit('n1', 'Journal', { snippet: 'Snippet text', passages: JOURNAL_PASSAGES }));
+    const marks = [...document.querySelectorAll('.sv-passage__match')].map((mark) => mark.textContent);
+    expect(marks).toEqual(['mounting', 'angle', 'mounting', 'angle']);
+    expect(screen.queryByText('Snippet text')).toBeNull();
+  });
+
+  it('opens a passage on Enter and passes the arrow keys to the row', () => {
+    const { onOpenPassage, onKeyDown } = renderHitRow(searchHit('n1', 'Journal', { passages: JOURNAL_PASSAGES }));
+    const passage = screen.getByRole('button', { name: 'Open here: Trial 14' });
+    fireEvent.keyDown(passage, { key: 'Enter' });
+    expect(onOpenPassage).toHaveBeenCalledWith(3, 0);
+    fireEvent.keyDown(passage, { key: 'ArrowDown' });
+    expect(onKeyDown).toHaveBeenCalledWith(expect.objectContaining({ key: 'ArrowDown' }), 3);
+  });
+
+  it('keeps passages out of the Tab order unless the row is the roving tab stop', () => {
+    renderHitRow(searchHit('n1', 'Journal', { passages: JOURNAL_PASSAGES }), false);
+    expect(screen.getByRole('button', { name: 'Open here: Trial 14' }).tabIndex).toBe(-1);
+  });
+
+  it('says "Related by meaning" for a meaning-only hit, without marking words', () => {
+    const meaning: SearchHitPassage = {
+      heading: null, excerpt: 'The bracket tilt explains the mounting bias.', quote: 'The bracket tilt', match_kind: 'meaning',
+    };
+    renderHitRow(searchHit('n1', 'Bracket notes', { passages: [meaning] }));
+    expect(screen.getByText('Related by meaning')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Open here: passage' })).toBeTruthy();
+    expect(document.querySelector('.sv-passage__match')).toBeNull();
+  });
+
+  it('says "Related by meaning" for a hit with no passage that matched only by vector', () => {
+    renderHitRow(searchHit('n1', 'Bracket notes', {
+      ranking_signals: { exact: 0, bm25: 0, vector: 0.02, total: 0.02, vector_similarity: 0.6 },
+    }));
+    expect(screen.getByText('Related by meaning')).toBeTruthy();
   });
 });

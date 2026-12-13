@@ -28,6 +28,19 @@ test('mock search finds only the journal for "mounting angle", with the phrase i
   assert.deepEqual(results.facets, [{ category: 'journal', count: 1 }]);
 });
 
+test('mock search returns the Trial 14 and 17 passages for "mounting angle", in reading order', async () => {
+  const { call, ready } = openMockBook(SOUND_LOCALIZATION_BOOK_PATH);
+  await ready;
+  const results = await call('search', { query: MOUNTING_ANGLE_PHRASE, filter: null, lexicalOnly: false });
+  const passages = results.hits[0].passages as Array<{ heading: string; quote: string; match_kind: string }>;
+  assert.deepEqual(passages.map((passage) => passage.heading), TRIALS_MENTIONING_MOUNTING_ANGLE.map((trial) => `Trial ${trial}`));
+  const body = buildSoundLocalizationJournalBody();
+  for (const passage of passages) {
+    assert.equal(passage.match_kind, 'literal');
+    assert.ok(body.includes(passage.quote) && passage.quote.includes(MOUNTING_ANGLE_PHRASE), passage.quote);
+  }
+});
+
 test('open_book switches the served book and refuses an unknown folder', async () => {
   const { call, ready } = openMockBook(HOUSE_NOTES_BOOK_PATH);
   assert.equal((await ready).name, 'House Notes');

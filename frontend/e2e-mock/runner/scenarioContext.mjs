@@ -97,6 +97,34 @@ export function createScenarioContext({ page, shot, profileName, colorScheme }) 
     await settle();
   };
 
+  /** A search passage's "Open here" button, by the heading it sits under. */
+  const searchPassageButton = (heading) => page.getByRole('button', { name: `Open here: ${heading}`, exact: true }).first();
+
+  /** The editor's Find count ("2 of 2"), or null when Find is closed. */
+  const editorFindCountText = async () => {
+    const count = page.locator('.editor-find-count:visible');
+    return (await count.count()) ? (await count.first().innerText()).trim() : null;
+  };
+
+  /** Where Read mode's active Find match is: the heading above it and whether it is on screen. */
+  const activeFindMatchPlacement = () => page.evaluate(() => {
+    const mark = document.querySelector('.note-find-hit.active');
+    if (!mark) return null;
+    const headingsBefore = [...document.querySelectorAll('main h1, main h2, main h3')]
+      .filter((heading) => heading.compareDocumentPosition(mark) & Node.DOCUMENT_POSITION_FOLLOWING);
+    const rect = mark.getBoundingClientRect();
+    return {
+      heading: headingsBefore.at(-1)?.textContent?.trim() ?? null,
+      onScreen: rect.top >= 0 && rect.bottom <= window.innerHeight,
+    };
+  });
+
+  /** The accessible name of the focused element (aria-label, else its text). */
+  const focusedElementName = () => page.evaluate(() => {
+    const focused = document.activeElement;
+    return focused?.getAttribute('aria-label') ?? focused?.textContent?.trim() ?? null;
+  });
+
   const openMoreEditorActions = async () => {
     await page.locator('button[aria-label="More editor actions"]:visible').first().click();
     await settle(SETTLE_AFTER_MENU_MILLISECONDS);
@@ -160,6 +188,7 @@ export function createScenarioContext({ page, shot, profileName, colorScheme }) 
   return {
     page, shot, profileName, colorScheme, isPhone, checkResults, settle, check, step, expectViewRendered, pageHeaderTitled,
     openDrawer, closeDrawer, navigate, openBookFromPicker, goBack, openListRow, searchInput, runSearch,
+    searchPassageButton, editorFindCountText, activeFindMatchPlacement, focusedElementName,
     openMoreEditorActions, runEditorAction, switchNoteMode, selectGraphMode, selectKanbanSection, mockState,
   };
 }

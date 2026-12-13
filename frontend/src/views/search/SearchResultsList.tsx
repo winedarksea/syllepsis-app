@@ -34,13 +34,15 @@ interface SearchHitListProps {
   onRevealMore: () => void;
   highlightedIndex: number;
   listRef: RefObject<HTMLUListElement | null>;
+  query: string;
   onOpen: (index: number) => void;
+  onOpenPassage: (index: number, passageIndex: number) => void;
   onKeyDown: (event: KeyboardEvent<HTMLElement>, index: number) => void;
   onFocus: (index: number) => void;
 }
 
 export function SearchHitList({
-  hits, visibleCount, onRevealMore, highlightedIndex, listRef, onOpen, onKeyDown, onFocus,
+  hits, visibleCount, onRevealMore, highlightedIndex, listRef, query, onOpen, onOpenPassage, onKeyDown, onFocus,
 }: SearchHitListProps) {
   const sentinelRef = useRevealMoreOnSentinel(hits.length, visibleCount, onRevealMore);
   // Roving focus: the highlighted row, else the first, is the list's one Tab stop.
@@ -55,7 +57,9 @@ export function SearchHitList({
             index={index}
             highlighted={index === highlightedIndex}
             tabbable={index === tabbableIndex}
+            query={query}
             onOpen={onOpen}
+            onOpenPassage={onOpenPassage}
             onKeyDown={onKeyDown}
             onFocus={onFocus}
           />

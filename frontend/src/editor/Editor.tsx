@@ -14,7 +14,6 @@ import { OnChangePlugin } from '@lexical/react/LexicalOnChangePlugin';
 import { ListPlugin } from '@lexical/react/LexicalListPlugin';
 import { MarkdownShortcutPlugin } from '@lexical/react/LexicalMarkdownShortcutPlugin';
 import type { Transformer } from '@lexical/markdown';
-import { $getRoot } from 'lexical';
 import type { EditorState, LexicalEditor } from 'lexical';
 import { $exportNoteMarkdown, noteMarkdownTransformers } from './noteMarkdown';
 import { Toolbar } from './Toolbar';
@@ -194,7 +193,6 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
   const [noteActivity, setNoteActivity] = useState<NoteSyncActivity | null>(null);
   const [imageData, setImageData] = useState<string | null>(null);
   const [charCount, setCharCount] = useState<number | null>(null);
-  const [editModeSearchText, setEditModeSearchText] = useState('');
   const [splitDialogOpen, setSplitDialogOpen] = useState(false);
   const [forking, setForking] = useState(false);
   const [commentaryOpen, setCommentaryOpen] = useState(false);
@@ -308,7 +306,6 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
     setSummary(n.summary);
     setBody(displayedBody);
     applyCurrentBody(displayedBody);
-    setEditModeSearchText(displayedBody);
     setProposalDraftDirty(restoredDraft !== null && restoredDraft !== n.body);
     setMode(modeAfterLoad);
     noticeIfBodyRecoveredFromStaleCopy(n);
@@ -440,10 +437,8 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
     let flushedMarkdown: string | null = null;
     state.read(() => {
       const markdown = $exportNoteMarkdown(transformersRef.current);
-      const editorPlainText = $getRoot().getAllTextNodes().map((node) => node.getTextContent()).join('');
       flushedMarkdown = markdown;
       applyCurrentBody(markdown);
-      setEditModeSearchText(editorPlainText);
       const currentNote = noteRef.current;
       if (currentNote && hasLifecycleLock(currentNote)) {
         writeLockedDraft(currentNote, markdown);
@@ -509,7 +504,6 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
       setSummary(n.summary);
       setBody(displayedBody);
       applyCurrentBody(displayedBody);
-      setEditModeSearchText(displayedBody);
       setProposalDraftDirty(restoredDraft !== null && restoredDraft !== n.body);
       setReloadKey((key) => key + 1);
       noticeIfBodyRecoveredFromStaleCopy(n);
@@ -958,7 +952,6 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
     setBody('');
     applyRawText('', 'note_body');
     applyCurrentBody('');
-    setEditModeSearchText('');
     setReloadKey((key) => key + 1);
   }, [applyCurrentBody, applyRawText, flushPendingBody, pinLockUnlocked, pinRelockedWithUnsavedEdits]);
 
@@ -992,10 +985,10 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
   );
 
   const {
-    findOpen, setFindOpen, findPattern, setFindPattern, findIndex, findMatchCount, activeFindMatch,
-    findHasNavigated, findNavigationRequest, moveFind,
+    findOpen, setFindOpen, findBarProps, readModeFindProps, editModeFindProps, toggleFind,
   } = useFindInNote({
-    noteId, mode, rawText, editModeSearchText, readModeText: bodyForRead, rawTextareaRef, rawTextRef,
+    noteId, mode, rawText, readModeText: bodyForRead, rawTextareaRef, rawTextRef,
+    bodyLoaded: note !== null && !(note.pin_locked && !note.unlocked),
   });
 
   // noteEditingFinished is left to the unmount cleanup, which runs it once the final save settles;
@@ -1341,7 +1334,7 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
         modeDisabled={isImageObject}
         onModeChange={switchMode}
         findOpen={findOpen}
-        onFind={() => setFindOpen((open) => !open)}
+        onFind={toggleFind}
         commentaryOpen={commentaryOpen}
         onCommentary={() => {
           setCommentaryOpen((open) => !open);
@@ -1423,17 +1416,7 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
           )}
         </EditorHeading>
 
-        {findOpen && (
-          <FindBar
-            pattern={findPattern}
-            matchCount={findMatchCount}
-            matchIndex={findIndex}
-            onPatternChange={setFindPattern}
-            onNext={() => moveFind(1)}
-            onPrevious={() => moveFind(-1)}
-            onClose={() => setFindOpen(false)}
-          />
-        )}
+        {findOpen && <FindBar {...findBarProps} />}
 
         <EditorProblemBanners
           error={error}
@@ -1535,8 +1518,7 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
             <MarkdownRenderer
               markdown={bodyForRead}
               className="editor-read-body prose"
-              findPattern={findPattern}
-              findMatchIndex={findIndex}
+              {...readModeFindProps}
               onRendered={reportBodyRendered}
             />
           </div>
@@ -1601,11 +1583,7 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
             <OnChangePlugin ignoreSelectionChange onChange={handleEditorChange} />
             <InitBodyPlugin body={body} transformers={transformers} />
             <FocusNewlyCreatedNoteBodyPlugin noteId={noteId} editorContainerRef={editorContainerRef} />
-            <LexicalFindPlugin
-              activeMatch={activeFindMatch}
-              enabled={findOpen && mode === 'edit' && findHasNavigated}
-              navigationRequest={findNavigationRequest}
-            />
+            <LexicalFindPlugin {...editModeFindProps} />
           </LexicalComposer>
         )}
 
