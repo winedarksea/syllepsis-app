@@ -139,6 +139,8 @@ export function useNoteboxList() {
     writeNoteboxImportBatchPreference(useStore.getState().book, batchId);
   }, []);
   const [filters, setFilters] = useState<NoteboxFilters>(heldAtMount?.state.filters ?? DEFAULT_NOTEBOX_FILTERS);
+  // Held by the list, not the header, because the orphan count it feeds is read only while open.
+  const [filtersSheetOpen, setFiltersSheetOpen] = useState(false);
   const [sortOrder, setSortOrder] = useListSortPreference('notebox');
   useNoteboxSourceFilterRequest(setFilters, setScopeState);
   const { includeArchived, includePrivate, classification, provenance, fromSource, orphansOnly } = filters;
@@ -227,7 +229,8 @@ export function useNoteboxList() {
     [shownImportBatch],
   );
   const categoryLabel = useCategoryLabel();
-  const orphanState = useNoteboxOrphanSummary(includeArchived, includePrivate, notes);
+  const orphanSummaryRequested = filtersSheetOpen || orphansOnly;
+  const orphanState = useNoteboxOrphanSummary(includeArchived, includePrivate, notes, orphanSummaryRequested);
   const orphanNoteIds = useMemo<ReadonlySet<string>>(
     () => new Set(orphanState.summary?.note_ids ?? []),
     [orphanState.summary],
@@ -236,6 +239,13 @@ export function useNoteboxList() {
     () => notesInScope(notes, scope, shownImportBatchId, keptVisibleNoteIds),
     [notes, scope, shownImportBatchId, keptVisibleNoteIds],
   );
+  // The Filters option counts what the orphan filter would show in this scope. Core's summary
+  // covers every scope, so it is intersected with the notes the scope holds.
+  const orphanCountInScope = useMemo<number | null>(() => (
+    orphanState.summary === null
+      ? null
+      : scopedNotes.reduce((count, note) => count + Number(orphanNoteIds.has(note.id)), 0)
+  ), [orphanState.summary, scopedNotes, orphanNoteIds]);
   const orderedNotes = useMemo(() => {
     const filtered = scopedNotes.filter((note) => keptVisibleNoteIds.has(note.id) || (
       (classification === 'all' || note.metadata.classification.kind === classification)
@@ -319,8 +329,11 @@ export function useNoteboxList() {
     focusedCategory,
     sortOrder,
     setSortOrder,
-    /** Core's orphan count for the notes this list shows (null until read). */
-    orphanSummary: orphanState.summary,
+    /** Orphans among the current scope's notes, the Filters option's count (null until read). */
+    orphanCountInScope,
+    /** Whether the Filters sheet is open (it reads the orphan count only while open). */
+    filtersSheetOpen,
+    setFiltersSheetOpen,
     /** Every note that matches scope and filters, in display order. */
     orderedNotes,
     /** The rendered window of `orderedNotes`. */
