@@ -51,9 +51,12 @@ pub fn assign_page_ranges(
         let search_floor = match item.parent_index {
             None => end_of_previous_top_level_item,
             Some(parent_index) => {
-                let parent_start = located_by_index
-                    .get(&parent_index)
-                    .map_or(0, |(start, _)| *start);
+                // An outline child's text lies inside its parent's range. Without that anchor a
+                // search from 0 could match an earlier occurrence (a contents page, a running
+                // header) and record a wrong page, so the child keeps `None` instead.
+                let Some((parent_start, _)) = located_by_index.get(&parent_index).copied() else {
+                    continue;
+                };
                 let previous_sibling_end = end_of_previous_child_by_parent
                     .get(&parent_index)
                     .copied()

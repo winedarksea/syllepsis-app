@@ -109,6 +109,32 @@ fn outline_promotions_locate_inside_their_parent_range() {
 }
 
 #[test]
+fn an_outline_child_whose_parent_cannot_be_located_keeps_no_pages() {
+    // Page 1 repeats the child's heading (a contents page); searching from 0 would wrongly
+    // claim page 1 for a child whose text is on page 2.
+    let contents_page = "Contents\n\tCover options";
+    let body_page = "Overview\n\tFirst point\n\tMethods\n\t\tSimple setup\n\t\tCover options\n\t\t\tdetail a\n\t\t\tdetail b\n\t\t\tdetail c\n\t\t\tdetail d\n\t\t\tdetail e";
+    let (text, spans) = paged_source(&[contents_page, body_page]);
+    let mut preview = preview_text_import(&text, &options(TextImportSplitMode::Outline));
+    let promoted_position = preview
+        .items
+        .iter()
+        .position(|item| item.parent_index.is_some())
+        .expect("the large subtree is promoted");
+    let parent_index = preview.items[promoted_position].parent_index.unwrap();
+    let parent = preview
+        .items
+        .iter_mut()
+        .find(|item| item.index == parent_index)
+        .unwrap();
+    parent.body = "Rewritten by the user and no longer in the source".to_string();
+    assign_page_ranges(&mut preview, &text, &spans);
+    let promoted = &preview.items[promoted_position];
+    assert!(promoted.title.contains("Cover options"));
+    assert_eq!((promoted.page_start, promoted.page_end), (None, None));
+}
+
+#[test]
 fn invalid_spans_leave_items_without_pages_and_warn() {
     let (text, _) = paged_source(&["Only page."]);
     let out_of_bounds = [SourcePageSpan {
