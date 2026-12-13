@@ -24,7 +24,7 @@ describe('useReadingTrailPosition', () => {
   });
 
   it('names an untitled note as its list row does, but a PIN-locked one by its title alone', () => {
-    const untitled = { noteId: 'pump', mode: 'read' as const, title: 'New Note', summary: '', body: 'Pump calibration notes\nStep 1' };
+    const untitled: ReadingTrailPositionSource = { noteId: 'pump', mode: 'read', title: 'New Note', summary: '', body: 'Pump calibration notes\nStep 1' };
     const { rerender } = renderHook((source: ReadingTrailPositionSource) => useReadingTrailPosition(source), {
       initialProps: untitled,
     });
