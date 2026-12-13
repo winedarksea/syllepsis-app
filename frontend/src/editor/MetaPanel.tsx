@@ -9,6 +9,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { api } from '../lib/api';
 import { useStore } from '../lib/store';
 import { humanize } from '../lib/utils';
+import { datesAfterWorkflowStatusChange } from '../lib/taskStatusDates';
 import { Icon } from '../components/Icon';
 import { WorldLocationHelper } from '../components/WorldLocationHelper';
 import { LockModeControl } from './LockModeControl';
@@ -78,10 +79,9 @@ export function MetaPanel({
   const patchMeta = (partial: Partial<NoteDto['metadata']>) =>
     onChange({ ...note, metadata: { ...note.metadata, ...partial } });
   const patchWorkflowStatus = (status: NoteStatus | undefined) => {
-    const today = localDateString();
-    const dates = { ...note.metadata.dates };
-    if (status === 'active' && !dates.started) dates.started = { date: today };
-    if (status === 'done' && !dates.completed) dates.completed = { date: today };
+    const dates = datesAfterWorkflowStatusChange(
+      note.metadata.dates, note.metadata.status, status, localDateString(),
+    );
     patchMeta({ status, dates });
   };
 
