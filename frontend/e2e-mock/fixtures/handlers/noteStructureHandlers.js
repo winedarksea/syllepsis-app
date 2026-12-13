@@ -7,6 +7,12 @@ const NOTE_LINK_URL_PREFIX = 'syllepsis://note/';
 const ATX_HEADING = /^ {0,3}(#{1,6})[ \t]+(.*?)[ \t#]*$/;
 const CODE_FENCE = /^ {0,3}(```|~~~)/;
 const utf8Encoder = new TextEncoder();
+/** Core's `UNTITLED_SOURCE_EXTRACT_TITLE`. */
+const UNTITLED_SOURCE_EXTRACT_TITLE = 'Extract';
+
+const extractFallbackTitle = (sourceTitle) => (
+  sourceTitle.trim() ? `${sourceTitle.trim()} (extract)` : UNTITLED_SOURCE_EXTRACT_TITLE
+);
 
 const utf8Length = (text) => utf8Encoder.encode(text).length;
 
@@ -75,6 +81,11 @@ export function noteStructureHandlers(state) {
     split_note: ({ request }) => {
       const original = state.noteById(request.note_id);
       const splitAt = utf16IndexOfUtf8Byte(original.body, request.split_at);
+      const textMatches = original.body.slice(0, splitAt).endsWith(request.expected_text_before_split)
+        && original.body.slice(splitAt).startsWith(request.expected_text_after_split);
+      if (!textMatches) {
+        throw new Error('the note changed since the split point was chosen, so nothing was split; choose where to split again');
+      }
       const title = request.second_title?.trim() || `${original.title} (split)`;
       const second = storeDerivedNote(original, title, original.body.slice(splitAt).trimStart());
       const first = storeShortenedOriginal(original, original.body.slice(0, splitAt).trimEnd());
@@ -92,7 +103,7 @@ export function noteStructureHandlers(state) {
       if (!selected.trim()) throw new Error('select some text to extract');
       const movedStart = start + (selected.length - selected.trimStart().length);
       const movedEnd = end - (selected.length - selected.trimEnd().length);
-      const title = request.new_title?.trim() || `${original.title} (extract)`;
+      const title = request.new_title?.trim() || extractFallbackTitle(original.title);
       const extracted = storeDerivedNote(original, title, original.body.slice(movedStart, movedEnd));
       const link = `[${escapeLinkText(title)}](${NOTE_LINK_URL_PREFIX}${extracted.id})`;
       const source = storeShortenedOriginal(

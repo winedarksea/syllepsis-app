@@ -25,11 +25,7 @@ fn merge(book: &Book, target: &NoteDto, sources: &[&str]) -> CoreResult<MergeNot
 fn split(book: &Book, note: &NoteDto, split_at: usize) -> SplitNoteOutcome {
     split_note(
         book,
-        SplitNoteRequest {
-            note_id: note.id.clone(),
-            split_at,
-            second_title: Some("tail".into()),
-        },
+        split_request(book, &note.id, split_at, Some("tail".into())),
     )
     .unwrap()
 }

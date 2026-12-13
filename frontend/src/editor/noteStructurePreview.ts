@@ -10,6 +10,16 @@ export const SUGGESTED_TITLE_MAX_CHARS = 80;
  *  link stays in view in the preview pane, even on a phone. */
 export const EXTRACT_PREVIEW_CONTEXT_CHARS = 160;
 
+/** The new note's title when none is typed and the source note is untitled too; mirrors core's
+ *  `UNTITLED_SOURCE_EXTRACT_TITLE`, so the previewed link label is the saved one. */
+export const UNTITLED_SOURCE_EXTRACT_TITLE = 'Extract';
+
+/** The title core gives an extracted note when none is typed (`extract_fallback_title`). */
+export function extractFallbackTitle(sourceTitle: string): string {
+  const trimmedSourceTitle = sourceTitle.trim();
+  return trimmedSourceTitle ? `${trimmedSourceTitle} (extract)` : UNTITLED_SOURCE_EXTRACT_TITLE;
+}
+
 const LEADING_BLOCK_MARKER = /^[ \t]*(?:#{1,6}[ \t]+|>[ \t]?|[-*+][ \t]+|\d+[.)][ \t]+)/;
 const ELLIPSIS = '…';
 

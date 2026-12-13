@@ -59,15 +59,7 @@ fn fork_and_split_refuse_locked_notes() {
     set_note_pin_locked(&book, &note.id, true, &key).unwrap();
 
     assert!(fork_note(&book, &note.id).is_err());
-    assert!(split_note(
-        &book,
-        SplitNoteRequest {
-            note_id: note.id,
-            split_at: 3,
-            second_title: None,
-        }
-    )
-    .is_err());
+    assert!(split_note(&book, split_request(&book, &note.id, 3, None)).is_err());
 }
 
 #[test]
@@ -124,11 +116,7 @@ fn split_note_creates_second_note_after_first() {
 
     let SplitNoteOutcome { first, second, .. } = split_note(
         &book,
-        SplitNoteRequest {
-            note_id: note.id.clone(),
-            split_at: "first half".len(),
-            second_title: Some("second".into()),
-        },
+        split_request(&book, &note.id, "first half".len(), Some("second".into())),
     )
     .unwrap();
 
@@ -368,38 +356,31 @@ fn split_note_uses_original_title_with_split_suffix_when_no_second_title() {
     note.body = "first\n\nsecond".into();
     note = update_note(&book, note).unwrap();
 
-    let SplitNoteOutcome { second, .. } = split_note(
-        &book,
-        SplitNoteRequest {
-            note_id: note.id.clone(),
-            split_at: "first".len(),
-            second_title: None,
-        },
-    )
-    .unwrap();
+    let SplitNoteOutcome { second, .. } =
+        split_note(&book, split_request(&book, &note.id, "first".len(), None)).unwrap();
 
     assert_eq!(second.title, "whole (split)");
 }
 
 #[test]
-fn split_note_clamps_offset_beyond_body_length() {
+fn split_note_refuses_an_offset_beyond_the_body_and_writes_nothing() {
     let (_dir, book) = book();
-    let mut note = create_note(&book, ObjectType::Note, "n", None).unwrap();
-    note.body = "short".into();
-    note = update_note(&book, note).unwrap();
+    let note = note_with_body(&book, "n", "short");
 
-    let SplitNoteOutcome { first, second, .. } = split_note(
+    let result = split_note(
         &book,
         SplitNoteRequest {
             note_id: note.id.clone(),
             split_at: 9999,
+            expected_text_before_split: String::new(),
+            expected_text_after_split: String::new(),
             second_title: Some("tail".into()),
         },
-    )
-    .unwrap();
+    );
 
-    assert_eq!(first.body, "short");
-    assert_eq!(second.body, "");
+    assert!(result.is_err(), "{result:?}");
+    assert_eq!(stored_body(&book, &note.id), "short");
+    assert_eq!(book.store.read_all_notes().unwrap().len(), 1);
 }
 
 #[test]
@@ -413,11 +394,7 @@ fn split_note_second_inherits_summary_and_location() {
 
     let SplitNoteOutcome { second, .. } = split_note(
         &book,
-        SplitNoteRequest {
-            note_id: note.id.clone(),
-            split_at: "part one".len(),
-            second_title: Some("two".into()),
-        },
+        split_request(&book, &note.id, "part one".len(), Some("two".into())),
     )
     .unwrap();
 
@@ -433,14 +410,7 @@ fn split_note_rejects_non_char_boundary() {
     note = update_note(&book, note).unwrap();
 
     // byte 4 is the second byte of 'é' (U+00E9 encodes as 0xC3 0xA9), not a boundary
-    let result = split_note(
-        &book,
-        SplitNoteRequest {
-            note_id: note.id.clone(),
-            split_at: 4,
-            second_title: None,
-        },
-    );
+    let result = split_note(&book, split_request(&book, &note.id, 4, None));
 
     assert!(result.is_err());
 }
@@ -455,11 +425,7 @@ fn split_note_trims_whitespace_at_split_boundary() {
     let split_at = "first   ".len();
     let SplitNoteOutcome { first, second, .. } = split_note(
         &book,
-        SplitNoteRequest {
-            note_id: note.id.clone(),
-            split_at,
-            second_title: Some("s".into()),
-        },
+        split_request(&book, &note.id, split_at, Some("s".into())),
     )
     .unwrap();
 

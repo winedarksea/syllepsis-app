@@ -1,9 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import {
-  EXTRACT_PREVIEW_CONTEXT_CHARS, SUGGESTED_TITLE_MAX_CHARS, extractPreview, splitPreview, suggestedTitleFromText,
+  EXTRACT_PREVIEW_CONTEXT_CHARS, SUGGESTED_TITLE_MAX_CHARS, UNTITLED_SOURCE_EXTRACT_TITLE, extractFallbackTitle,
+  extractPreview, splitPreview, suggestedTitleFromText,
 } from './noteStructurePreview';
 
 describe('noteStructurePreview', () => {
+  it('names an untitled extract with the fixed label, without a leading space, like core', () => {
+    expect(extractFallbackTitle('  ')).toBe(UNTITLED_SOURCE_EXTRACT_TITLE);
+    expect(extractFallbackTitle(' Journal ')).toBe('Journal (extract)');
+  });
+
   it('trims whitespace at a split like core', () => {
     expect(splitPreview('head.\n\n# Tail', 'head.\n\n'.length)).toEqual({ first: 'head.', second: '# Tail' });
   });

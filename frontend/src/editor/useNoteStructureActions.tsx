@@ -12,6 +12,7 @@ import type { NoteDto, NoteScreenMode } from '../types';
 import { ExtractSelectionDialog, type ExtractRequestFromDialog, type ExtractSelection } from './ExtractSelectionDialog';
 import { hasLifecycleLock } from './lockedDraft';
 import { SplitDialog } from './SplitDialog';
+import type { SplitPointWithExpectedText } from './splitOffset';
 import { useRenderedBodySelection } from './useRenderedBodySelection';
 
 const SELECT_TEXT_FIRST_MESSAGE = 'Select the text to move to a new note first.';
@@ -86,10 +87,31 @@ export function useNoteStructureActions({
     }
   }, [flushPendingBody, note, onNoteRestructured, persistBeforeLeaving, reloadFromDisk, unsavedTextBlockedMessage]);
 
-  const handleSplit = useCallback((splitAtUtf8Byte: number, secondTitle?: string) => runAfterSaving(async (noteId) => {
-    const result = await api.splitNote({ note_id: noteId, split_at: splitAtUtf8Byte, second_title: secondTitle || null });
-    return { original: result.first, placementWarnings: result.placement_warnings ?? [] };
-  }), [runAfterSaving]);
+  /** The body (and Source cursor) the split dialog previews. */
+  const readSplitDialogSnapshot = useCallback(() => {
+    const textarea = rawTextareaRef.current;
+    return {
+      body: currentBodyRef.current,
+      sourceCursorIndex: mode === 'source' && textarea ? textarea.selectionStart : null,
+    };
+  }, [currentBodyRef, mode, rawTextareaRef]);
+
+  const handleSplit = useCallback(async (splitPoint: SplitPointWithExpectedText, secondTitle?: string) => {
+    const error = await runAfterSaving(async (noteId) => {
+      const result = await api.splitNote({
+        note_id: noteId,
+        split_at: splitPoint.splitAtUtf8Byte,
+        expected_text_before_split: splitPoint.expectedTextBeforeSplit,
+        expected_text_after_split: splitPoint.expectedTextAfterSplit,
+        second_title: secondTitle || null,
+      });
+      return { original: result.first, placementWarnings: result.placement_warnings ?? [] };
+    });
+    // The editor reloaded from disk after a refusal (e.g. the note changed since the dialog
+    // opened), so the dialog moves to that text: choosing again then cuts what is stored.
+    if (error) setSplitDialog((current) => current && readSplitDialogSnapshot());
+    return error;
+  }, [readSplitDialogSnapshot, runAfterSaving]);
 
   const handleExtract = useCallback((request: ExtractRequestFromDialog) => runAfterSaving(async (noteId) => {
     const result = await api.extractNoteRange({
@@ -109,12 +131,8 @@ export function useNoteStructureActions({
 
   const openSplitDialog = useCallback(() => {
     flushPendingBody();
-    const textarea = rawTextareaRef.current;
-    setSplitDialog({
-      body: currentBodyRef.current,
-      sourceCursorIndex: mode === 'source' && textarea ? textarea.selectionStart : null,
-    });
-  }, [currentBodyRef, flushPendingBody, mode, rawTextareaRef]);
+    setSplitDialog(readSplitDialogSnapshot());
+  }, [flushPendingBody, readSplitDialogSnapshot]);
 
   const openExtractDialog = useCallback(() => {
     flushPendingBody();
@@ -161,6 +179,7 @@ export function useNoteStructureActions({
         <ExtractSelectionDialog
           body={extractDialog.body}
           selection={extractDialog.selection}
+          sourceTitle={note?.title ?? ''}
           onClose={() => setExtractDialog(null)}
           onExtract={handleExtract}
         />

@@ -29,7 +29,13 @@ test('mock split before a heading keeps all text and places the tail after the o
   const original = journal.body;
   const points = await call('note_heading_split_points', { body: original });
   const trial14 = points.find((point: { text: string }) => point.text === 'Trial 14');
-  const result = await call('split_note', { request: { note_id: journal.id, split_at: trial14.byte_start, second_title: 'Trials 14–20' } });
+  const trial14Index = original.indexOf('## Trial 14');
+  const request = {
+    note_id: journal.id, split_at: trial14.byte_start, second_title: 'Trials 14–20',
+    expected_text_before_split: original.slice(0, trial14Index), expected_text_after_split: '## Trial 14',
+  };
+  await assert.rejects(call('split_note', { request: { ...request, expected_text_after_split: '## Trial 15' } }), /changed/);
+  const result = await call('split_note', { request });
   assert.ok(result.second.body.startsWith('## Trial 14'));
   // Only the whitespace at the cut is trimmed, as core does.
   assert.equal(`${result.first.body}\n\n${result.second.body}`, original);

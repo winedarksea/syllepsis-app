@@ -21,6 +21,30 @@ fn stored_body(book: &Book, id: &str) -> String {
         .body
 }
 
+/// A split request at `split_at` carrying the stored text on both sides, as the editor sends it
+/// for the body it previewed. An offset that is no character boundary gets empty expectations, so
+/// the boundary check is what refuses it.
+fn split_request(
+    book: &Book,
+    note_id: &str,
+    split_at: usize,
+    second_title: Option<String>,
+) -> SplitNoteRequest {
+    let body = stored_body(book, note_id);
+    let (before, after) = if body.is_char_boundary(split_at) {
+        body.split_at(split_at)
+    } else {
+        ("", "")
+    };
+    SplitNoteRequest {
+        note_id: note_id.to_string(),
+        split_at,
+        expected_text_before_split: before.to_string(),
+        expected_text_after_split: after.to_string(),
+        second_title,
+    }
+}
+
 mod book_view_gaps;
 mod categories;
 mod category_cleanup_safety;

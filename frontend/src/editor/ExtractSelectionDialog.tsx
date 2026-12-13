@@ -5,7 +5,7 @@
 import { useMemo, useState } from 'react';
 import { Dialog } from '../components/Dialog';
 import { useDiscardGuardedClose } from '../components/useDiscardGuardedClose';
-import { extractPreview, occurrenceContext, suggestedTitleFromText } from './noteStructurePreview';
+import { extractFallbackTitle, extractPreview, occurrenceContext, suggestedTitleFromText } from './noteStructurePreview';
 import { locateSelectedTextInBody, type BodyTextRange } from './selectedTextLocation';
 import { utf16IndexToUtf8ByteOffset } from './splitOffset';
 import './NoteStructureDialogs.css';
@@ -37,11 +37,14 @@ function candidateRanges(body: string, selection: ExtractSelection): BodyTextRan
 export function ExtractSelectionDialog({
   body,
   selection,
+  sourceTitle,
   onClose,
   onExtract,
 }: {
   body: string;
   selection: ExtractSelection;
+  /** The open note's title: core names the new note after it when no title is typed. */
+  sourceTitle: string;
   onClose: () => void;
   onExtract: ExtractRunner;
 }) {
@@ -76,7 +79,7 @@ export function ExtractSelectionDialog({
     else onClose();
   };
 
-  const linkLabel = title.trim() || 'New note';
+  const linkLabel = title.trim() || extractFallbackTitle(sourceTitle);
 
   return (
     <Dialog

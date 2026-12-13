@@ -20,6 +20,9 @@ use crate::note_links::note_link_markdown;
 use crate::storage::{Book, NoteStore};
 
 const EXTRACT_ACTION_NAME: &str = "extract";
+/// The new note's title when none was given and the source note is untitled too. The editor's
+/// link preview shows the same label, so what the user previewed is what gets saved.
+pub(super) const UNTITLED_SOURCE_EXTRACT_TITLE: &str = "Extract";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
@@ -82,7 +85,7 @@ pub(super) fn extract_note_range_saving_with(
         book,
         &source,
         request.new_title,
-        &format!("{} (extract)", source.title),
+        &extract_fallback_title(&source.title),
         join_kind,
     )?;
     extracted.body = moved_text;
@@ -128,6 +131,17 @@ pub(super) fn extract_note_range_saving_with(
         repositioned_note_ids,
         placement_warnings,
     })
+}
+
+/// The new note's title when the request names none: "<source title> (extract)", or a fixed label
+/// for an untitled source (never " (extract)" with a dangling space).
+fn extract_fallback_title(source_title: &str) -> String {
+    let source_title = source_title.trim();
+    if source_title.is_empty() {
+        UNTITLED_SOURCE_EXTRACT_TITLE.to_string()
+    } else {
+        format!("{source_title} (extract)")
+    }
 }
 
 /// The requested range, checked against the stored body and narrowed past leading and trailing

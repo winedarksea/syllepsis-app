@@ -45,7 +45,12 @@ describe('SplitDialog', () => {
     fireEvent.click(await screen.findByRole('radio', { name: 'Before “Trial 15”' }));
     fireEvent.click(screen.getByRole('button', { name: 'Split note' }));
 
-    await waitFor(() => expect(props.onSplit).toHaveBeenCalledWith(JOURNAL_HEADINGS[1].byte_start, 'Trial 15'));
+    const trial15Index = JOURNAL.indexOf('## Trial 15');
+    await waitFor(() => expect(props.onSplit).toHaveBeenCalledWith({
+      splitAtUtf8Byte: JOURNAL_HEADINGS[1].byte_start,
+      expectedTextBeforeSplit: JOURNAL.slice(0, trial15Index),
+      expectedTextAfterSplit: JOURNAL.slice(trial15Index),
+    }, 'Trial 15'));
     expect(props.onClose).toHaveBeenCalled();
   });
 
@@ -53,11 +58,15 @@ describe('SplitDialog', () => {
     const body = 'café ☕ naïve tail';
     const props = renderSplit({ body, sourceCursorIndex: 'café ☕'.length, loadHeadingSplitPoints: vi.fn(async () => []) });
 
-    expect((screen.getByRole('radio', { name: 'At the cursor' }) as HTMLInputElement).checked).toBe(true);
+    expect((screen.getByRole('radio', { name: 'Split at cursor' }) as HTMLInputElement).checked).toBe(true);
     expect(screen.getByText('naïve tail')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Split note' }));
 
-    await waitFor(() => expect(props.onSplit).toHaveBeenCalledWith(utf8Length('café ☕'), undefined));
+    await waitFor(() => expect(props.onSplit).toHaveBeenCalledWith({
+      splitAtUtf8Byte: utf8Length('café ☕'),
+      expectedTextBeforeSplit: 'café ☕',
+      expectedTextAfterSplit: ' naïve tail',
+    }, undefined));
   });
 
   it('explains what to do when there is no heading and no cursor', async () => {

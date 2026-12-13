@@ -8,7 +8,7 @@ import { useDiscardGuardedClose } from '../components/useDiscardGuardedClose';
 import { describeError } from '../lib/describeError';
 import type { HeadingSplitPoint } from '../types';
 import { splitPreview } from './noteStructurePreview';
-import { snapToCodePointBoundary, utf16IndexToUtf8ByteOffset, utf8ByteOffsetToUtf16Index } from './splitOffset';
+import { snapToCodePointBoundary, splitPointWithExpectedText, utf8ByteOffsetToUtf16Index, type SplitPointWithExpectedText } from './splitOffset';
 import './NoteStructureDialogs.css';
 
 const DISCARD_SPLIT_TITLE_MESSAGE = 'Discard the second note title you typed?';
@@ -17,9 +17,9 @@ const HEADING_CHOICE_PREFIX = 'heading:';
 /** Heading levels below this are indented in the list, one step per level. */
 const HEADING_INDENT_BASE_LEVEL = 1;
 
-/** Resolves to an error message, or null once the split succeeded. `splitAtUtf8Byte` is the
- *  UTF-8 byte offset core expects. */
-export type SplitRunner = (splitAtUtf8Byte: number, secondTitle?: string) => Promise<string | null>;
+/** Resolves to an error message, or null once the split succeeded. `splitPoint` carries the UTF-8
+ *  byte offset core expects and the previewed text around it, which core checks. */
+export type SplitRunner = (splitPoint: SplitPointWithExpectedText, secondTitle?: string) => Promise<string | null>;
 
 export function SplitDialog({
   body,
@@ -29,7 +29,7 @@ export function SplitDialog({
   onSplit,
 }: {
   body: string;
-  /** The Source textarea's cursor (UTF-16), offered as "At the cursor"; null outside Source. */
+  /** The Source textarea's cursor (UTF-16), offered as "Split at cursor"; null outside Source. */
   sourceCursorIndex: number | null;
   loadHeadingSplitPoints: (body: string) => Promise<HeadingSplitPoint[]>;
   onClose: () => void;
@@ -79,7 +79,7 @@ export function SplitDialog({
     setSplitError(null);
     // A heading split names the second note after its heading unless the user typed a title.
     const title = secondTitle.trim() || chosenHeading?.text.trim() || undefined;
-    const error = await onSplit(utf16IndexToUtf8ByteOffset(body, splitAt), title);
+    const error = await onSplit(splitPointWithExpectedText(body, splitAt), title);
     setSplitting(false);
     if (error) setSplitError(error);
     else onClose();
@@ -112,7 +112,7 @@ export function SplitDialog({
         {cursorSplitsText && (
           <label className="note-structure-choice">
             <input type="radio" name="split-point" checked={choice === CURSOR_CHOICE} onChange={() => setChoice(CURSOR_CHOICE)} />
-            <span>At the cursor</span>
+            <span>Split at cursor</span>
           </label>
         )}
         {headings === null && !headingLoadError && <p className="note-structure-hint">Finding headings…</p>}

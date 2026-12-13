@@ -384,15 +384,7 @@ fn fork_and_split_copies_do_not_inherit_trash_or_merge_state() {
     let mut trashed = stored(&book, &forked.id);
     trashed.metadata.lifecycle.marked_for_deletion_at = Some(chrono::Utc::now());
     book.save_note(&trashed).unwrap();
-    let outcome = split_note(
-        &book,
-        SplitNoteRequest {
-            note_id: forked.id.clone(),
-            split_at: 5,
-            second_title: None,
-        },
-    )
-    .unwrap();
+    let outcome = split_note(&book, split_request(&book, &forked.id, 5, None)).unwrap();
     let tail_lifecycle = stored(&book, &outcome.second.id).metadata.lifecycle;
     assert!(tail_lifecycle.marked_for_deletion_at.is_none());
     assert!(tail_lifecycle.merged_into.is_none());

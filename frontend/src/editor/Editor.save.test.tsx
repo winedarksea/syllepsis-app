@@ -254,7 +254,7 @@ describe('Editor actions abort after a failed save', () => {
     textarea.setSelectionRange(5, 5);
 
     fireEvent.click(editorMenuAction('Split'));
-    fireEvent.click(await screen.findByRole('radio', { name: 'At the cursor' }));
+    fireEvent.click(await screen.findByRole('radio', { name: 'Split at cursor' }));
     fireEvent.click(screen.getByRole('button', { name: 'Split note' }));
 
     expect(await screen.findByText(/disk full/)).toBeTruthy();
@@ -268,7 +268,7 @@ describe('Editor actions abort after a failed save', () => {
 
     textarea.setSelectionRange('baseline'.length, 'baseline'.length);
     fireEvent.click(editorMenuAction('Split'));
-    expect((await screen.findByRole('radio', { name: 'At the cursor' }) as HTMLInputElement).checked).toBe(true);
+    expect((await screen.findByRole('radio', { name: 'Split at cursor' }) as HTMLInputElement).checked).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: 'Split note' }));
 
     expect(await screen.findByText(/split exploded/)).toBeTruthy();
@@ -284,7 +284,7 @@ describe('Editor actions abort after a failed save', () => {
 
     textarea.setSelectionRange('baseline'.length, 'baseline'.length);
     fireEvent.click(editorMenuAction('Split'));
-    expect((await screen.findByRole('radio', { name: 'At the cursor' }) as HTMLInputElement).checked).toBe(true);
+    expect((await screen.findByRole('radio', { name: 'Split at cursor' }) as HTMLInputElement).checked).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: 'Split note' }));
 
     expect(await screen.findByText(/could not be read/)).toBeTruthy();

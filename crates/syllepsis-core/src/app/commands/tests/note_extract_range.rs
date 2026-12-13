@@ -126,6 +126,43 @@ fn extract_from_a_fact_check_gated_note_is_refused() {
     assert_eq!(book.store.read_all_notes().unwrap().len(), 1);
 }
 
+#[test]
+fn extract_from_a_pin_locked_note_is_refused_and_writes_nothing() {
+    use crate::app::pinlock::{set_book_pin, set_note_pin_locked};
+    let (_dir, book) = book();
+    let note = note_with_body(&book, "Journal", JOURNAL_BODY);
+    let key = set_book_pin(&book, "1234", None).unwrap();
+    set_note_pin_locked(&book, &note.id, true, &key).unwrap();
+    let ciphertext_before = stored_body(&book, &note.id);
+
+    let result = extract_note_range(&book, extract_request(&note, JOURNAL_BODY, MOVED_SECTION));
+
+    assert!(result.is_err(), "{result:?}");
+    assert_eq!(stored_body(&book, &note.id), ciphertext_before);
+    assert_eq!(book.store.read_all_notes().unwrap().len(), 1);
+}
+
+#[test]
+fn extract_from_an_untitled_note_without_a_new_title_uses_the_fixed_label() {
+    let (_dir, book) = book();
+    let note = note_with_body(&book, "", JOURNAL_BODY);
+    let mut request = extract_request(&note, JOURNAL_BODY, MOVED_SECTION);
+    request.new_title = None;
+
+    let outcome = extract_note_range(&book, request).unwrap();
+
+    assert_eq!(
+        outcome.extracted.title,
+        extract::UNTITLED_SOURCE_EXTRACT_TITLE
+    );
+    let link = note_link_markdown(
+        extract::UNTITLED_SOURCE_EXTRACT_TITLE,
+        &outcome.extracted.id,
+        None,
+    );
+    assert!(stored_body(&book, &note.id).contains(&link));
+}
+
 /// Fail the `failing_save_number`-th save (1 = the new note's filled-in save, 2 = rewriting the
 /// original with its link).
 fn extract_with_failing_save(failing_save_number: usize) -> (tempfile::TempDir, Book, String) {

@@ -7,13 +7,27 @@ afterEach(cleanup);
 const utf8Length = (text: string) => new TextEncoder().encode(text).length;
 const JOURNAL = 'Café notes.\n\n## Trial 14\n\nAngle 30°.\n\n## Trial 15\n\nAngle 30°.';
 
-function renderExtract(selection: ExtractSelection, onExtract = vi.fn(async (): Promise<string | null> => null)) {
+function renderExtract(
+  selection: ExtractSelection,
+  onExtract = vi.fn(async (): Promise<string | null> => null),
+  sourceTitle = 'Journal',
+) {
   const onClose = vi.fn();
-  render(<ExtractSelectionDialog body={JOURNAL} selection={selection} onClose={onClose} onExtract={onExtract} />);
+  render(<ExtractSelectionDialog body={JOURNAL} selection={selection} sourceTitle={sourceTitle} onClose={onClose} onExtract={onExtract} />);
   return { onClose, onExtract };
 }
 
 describe('ExtractSelectionDialog', () => {
+  it('previews the link label core saves when the title is cleared', () => {
+    const start = JOURNAL.indexOf('## Trial 14');
+    const end = JOURNAL.indexOf('\n\n## Trial 15');
+    renderExtract({ kind: 'source_range', range: { start, end } }, undefined, '');
+
+    fireEvent.change(screen.getByLabelText('New note title'), { target: { value: '' } });
+
+    expect(screen.getByText('[Extract] (link)')).toBeTruthy();
+  });
+
   it('extracts a Source selection by its offsets, titled from its heading', async () => {
     const start = JOURNAL.indexOf('## Trial 14');
     const end = JOURNAL.indexOf('\n\n## Trial 15');

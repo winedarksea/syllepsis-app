@@ -20,6 +20,12 @@ use crate::storage::{Book, NoteStore};
 pub struct SplitNoteRequest {
     pub note_id: String,
     pub split_at: usize,
+    /// The text the user saw just before and just after the split point (a bounded stretch of
+    /// each, chosen by the caller). The stored body must hold exactly this around `split_at`, so a
+    /// body that changed after the split point was chosen is refused instead of cut in the wrong
+    /// place.
+    pub expected_text_before_split: String,
+    pub expected_text_after_split: String,
     pub second_title: Option<String>,
 }
 
@@ -41,7 +47,7 @@ pub struct SplitNoteOutcome {
 /// tag or the encoded chunks, corrupting both halves.
 ///
 /// `split_at` is a UTF-8 byte offset into the stored body (the frontend converts from its UTF-16
-/// index), and must fall on a character boundary.
+/// index), and must fall on a character boundary with the request's expected text around it.
 ///
 /// The second note (holding the tail) is fully written before the first note is truncated, so a
 /// failed save can never lose the tail text. If truncating the first note then fails, the second
@@ -66,12 +72,7 @@ pub(super) fn split_note_saving_with(
     let mut first = book.store.read_note(&note_id)?;
     refuse_pin_locked_body_rewrite(&first, "cannot split a PIN-locked note; unlock it first")?;
     refuse_body_rewrite_of_lifecycle_locked_note(book, &first)?;
-    let split_at = request.split_at.min(first.body.len());
-    if !first.body.is_char_boundary(split_at) {
-        return Err(CoreError::InvalidBook(
-            "split offset must be a UTF-8 character boundary".to_string(),
-        ));
-    }
+    let split_at = checked_split_offset(&first.body, &request)?;
     let second_body = first.body[split_at..].trim_start().to_string();
     let first_body = first.body[..split_at].trim_end().to_string();
 
@@ -113,6 +114,27 @@ pub(super) fn split_note_saving_with(
         repositioned_note_ids,
         placement_warnings,
     })
+}
+
+/// `request.split_at`, checked to be a character boundary of `body` with the expected text on
+/// either side of it. Nothing has been written when this refuses.
+fn checked_split_offset(body: &str, request: &SplitNoteRequest) -> CoreResult<usize> {
+    let split_at = request.split_at;
+    if split_at > body.len() || !body.is_char_boundary(split_at) {
+        return Err(CoreError::InvalidBook(
+            "split offset must be a UTF-8 character boundary inside the note".to_string(),
+        ));
+    }
+    let text_matches = body[..split_at].ends_with(&request.expected_text_before_split)
+        && body[split_at..].starts_with(&request.expected_text_after_split);
+    if !text_matches {
+        return Err(CoreError::InvalidBook(
+            "the note changed since the split point was chosen, so nothing was split; choose \
+             where to split again"
+                .to_string(),
+        ));
+    }
+    Ok(split_at)
 }
 
 /// Move the original's former successors after the newly saved derived note. Both notes are saved

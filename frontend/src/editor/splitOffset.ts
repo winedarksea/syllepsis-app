@@ -32,3 +32,28 @@ export function utf8ByteOffsetToUtf16Index(text: string, byteOffset: number): nu
   }
   return index;
 }
+
+/** How much text (UTF-16 units) on each side of a split point is sent for core to check: enough
+ *  that a body edited after the split point was chosen almost never still matches, small enough
+ *  to send cheaply on every split. */
+export const SPLIT_POINT_GUARD_CONTEXT_UTF16_UNITS = 80;
+
+/** What core needs to split `body` at UTF-16 index `index`: the UTF-8 offset, plus the text just
+ *  before and after it that the stored body must still hold there (else core refuses). */
+export interface SplitPointWithExpectedText {
+  splitAtUtf8Byte: number;
+  expectedTextBeforeSplit: string;
+  expectedTextAfterSplit: string;
+}
+
+export function splitPointWithExpectedText(body: string, index: number): SplitPointWithExpectedText {
+  const splitIndex = snapToCodePointBoundary(body, index);
+  const beforeStart = snapToCodePointBoundary(body, splitIndex - SPLIT_POINT_GUARD_CONTEXT_UTF16_UNITS);
+  // Snapping moves an index back, so the after-window can only shrink and never cut a pair.
+  const afterEnd = snapToCodePointBoundary(body, splitIndex + SPLIT_POINT_GUARD_CONTEXT_UTF16_UNITS);
+  return {
+    splitAtUtf8Byte: utf16IndexToUtf8ByteOffset(body, splitIndex),
+    expectedTextBeforeSplit: body.slice(beforeStart, splitIndex),
+    expectedTextAfterSplit: body.slice(splitIndex, afterEnd),
+  };
+}
