@@ -17,3 +17,7 @@ export const EDITOR_RAIL_SECTION_LABELS = {
 } as const;
 
 export type EditorRailSectionId = keyof typeof EDITOR_RAIL_SECTION_LABELS;
+
+/** Outline and Links to are read from the body, which a PIN-locked note keeps hidden: say so
+ * rather than claim the note has no headings or links. */
+export const LOCKED_NOTE_RAIL_NOTICE = 'Hidden while this note is locked.';

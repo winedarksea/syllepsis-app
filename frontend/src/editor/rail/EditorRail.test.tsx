@@ -6,6 +6,7 @@ import { useStore } from '../../lib/store';
 import type { NoteBacklink, NoteDto, RelatedNote } from '../../types';
 import { unlockedNote } from '../editorTestFixtures';
 import { EditorRail, type EditorRailCommentary } from './EditorRail';
+import { LOCKED_NOTE_RAIL_NOTICE } from './editorRailConfig';
 
 const ULID_LINKED = '01jh5k3q2x9y8w7v6t5s4r3q2p';
 const LINKED_NOTE_ID = `note-method-${ULID_LINKED}`;
@@ -85,6 +86,36 @@ describe('EditorRail', () => {
     fireEvent.click(within(peek).getByRole('button', { name: 'Open' }));
     expect(useStore.getState().editingNoteId).toBe('setup');
     expect(useStore.getState().readingTrail.entries.at(-1)).toMatchObject({ kind: 'note', noteId: 'journal' });
+  });
+
+  it('keeps an open peek when the rail undocks, and a closed one stays closed when it docks again', async () => {
+    const railElement = (docked: boolean) => (
+      <EditorRail
+        docked={docked} note={JOURNAL} mode="read" bodyMarkdown={JOURNAL.body} currentBody={JOURNAL.body}
+        editorContainerRef={createRef<HTMLElement>()} commentary={commentaryProps()}
+      />
+    );
+    const { rerender } = render(railElement(true));
+    fireEvent.click(await screen.findByRole('button', { name: 'Peek Speaker setup: Shares #trials' }));
+    await screen.findByRole('dialog', { name: 'Peeked setup' });
+    rerender(railElement(false));
+    const peek = await screen.findByRole('dialog', { name: 'Peeked setup' });
+    fireEvent.click(within(peek).getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    rerender(railElement(true));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('says the outline and links are hidden while the note is PIN-locked', () => {
+    render(
+      <EditorRail
+        docked note={JOURNAL} mode="read" bodyMarkdown={null} currentBody=""
+        editorContainerRef={createRef<HTMLElement>()} commentary={commentaryProps()}
+      />,
+    );
+    expect(screen.getAllByText(LOCKED_NOTE_RAIL_NOTICE)).toHaveLength(2);
+    expect(screen.queryByText(/No headings/)).toBeNull();
+    expect(screen.queryByText('This note links to no other notes.')).toBeNull();
   });
 
   it('resolves a written link before peeking, so a renamed note still opens', async () => {

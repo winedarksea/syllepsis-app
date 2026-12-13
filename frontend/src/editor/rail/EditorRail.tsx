@@ -70,7 +70,12 @@ export function EditorRail({ docked, note, mode, bodyMarkdown, currentBody, edit
       factCheckDisabledReason={commentary.factCheckDisabledReason}
     />
   );
-  if (!docked) return commentaryPanel || null;
+  // Rendered whatever the width: the writer opened this peek, so a resize or Focus mode that
+  // undocks the rail must not hide it unclosed (it would then reappear on its own when re-docked).
+  const notePeek = peekedNote && (
+    <NotePeek noteId={peekedNote.noteId} fallbackTitle={peekedNote.title} onClose={() => setPeekedNote(null)} />
+  );
+  if (!docked) return (commentaryPanel || notePeek) ? <>{commentaryPanel}{notePeek}</> : null;
 
   return (
     <aside className="editor-rail" aria-label="Note outline and connections">
@@ -96,9 +101,7 @@ export function EditorRail({ docked, note, mode, bodyMarkdown, currentBody, edit
           </button>
         )}
       </div>
-      {peekedNote && (
-        <NotePeek noteId={peekedNote.noteId} fallbackTitle={peekedNote.title} onClose={() => setPeekedNote(null)} />
-      )}
+      {notePeek}
     </aside>
   );
 }

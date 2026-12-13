@@ -1,15 +1,17 @@
-// The note's outline for the editor rail: its ATX headings, read from the markdown so the outline
-// follows typing without waiting for a render. Each entry carries the heading's slug under the
-// shared rule (uniqueHeadingSlugs), which is how a click finds the heading on screen
-// (findRenderedHeadingBySlug) and how heading links name it, so the three always agree.
+// The note's outline for the editor rail: its headings, read from the markdown so the outline
+// follows typing without waiting for a render. They are the headings CommonMark sees (setext, and
+// inside quotes and list items too), as core's visible_heading_spans and the Read view see them,
+// so each entry's slug under the shared rule (uniqueHeadingSlugs) is the one a heading link uses
+// and the one findRenderedHeadingBySlug finds on screen. Headings overlapping a `%%comment%%` are
+// skipped, as core skips them: the reader never sees them.
 //
-// The text slugged is what the rendered heading shows: link destinations, images and HTML tags
-// add no words on screen, so they are dropped here too. Markup characters (`*`, `_`, backticks)
-// are left in: the slug rule treats them as separators, exactly as it treats their absence.
-// Headings inside `%%comments%%` and code fences are not headings a reader sees, so they are
-// skipped, as core's visible_heading_spans skips them.
+// Edit mode turns only top-level `#` lines into heading elements, so its on-screen headings are a
+// subset: each entry also carries its slug among that subset (or null), so a jump in Edit mode
+// lands on the same heading.
 
 import { uniqueHeadingSlugs } from '../../lib/noteLinks';
+import type { Token, Tokens } from 'marked';
+import { childTokens, lexNoteMarkdown, visibleInlineText } from './railMarkdownTokens';
 
 export interface NoteOutlineHeading {
   /** 1 for `#`, up to 6. */
@@ -18,63 +20,79 @@ export interface NoteOutlineHeading {
   text: string;
   /** Unique within the note (`trial-14`, a repeat `trial-14-2`). */
   slug: string;
+  /** Its slug among the headings Edit mode shows as headings; null when Edit mode shows it as text. */
+  editModeSlug: string | null;
 }
 
-const ATX_HEADING_LINE = /^ {0,3}(#{1,6})(?:[ \t]+(.*?))?[ \t]*$/;
-/** An ATX heading's optional closing sequence: spaces then only `#`s. */
-const ATX_CLOSING_SEQUENCE = /(?:^|[ \t]+)#+$/;
-const FENCE_LINE = /^ {0,3}(`{3,}|~{3,})/;
+/** A `%%comment%%` span, as core's dialect matches it: shortest, across lines. */
 const COMMENT_SPAN = /%%[\s\S]*?%%/g;
-const IMAGE_MARKUP = /!\[[^\]]*\]\([^)]*\)/g;
-const LINK_MARKUP = /\[([^\]]*)\]\([^)]*\)/g;
-const HTML_TAG = /<\/?[A-Za-z][^>]*>/g;
-/** Emphasis and code markers, dropped from the shown text only (underscores stay: snake_case). */
-const DISPLAY_MARKUP_MARKERS = /\*+|`+/g;
+/** The line shape Edit mode's markdown import makes a heading from (no indent, space after). */
+const EDIT_MODE_HEADING_LINE = /^#{1,6}[ \t]/;
 
-/** The text a rendered heading shows for the raw heading content. */
-function visibleHeadingText(rawHeadingContent: string): string {
-  return rawHeadingContent
-    .replace(ATX_CLOSING_SEQUENCE, '')
-    .replace(IMAGE_MARKUP, '')
-    .replace(LINK_MARKUP, '$1')
-    .replace(HTML_TAG, '')
-    .trim();
+interface LocatedHeading {
+  token: Tokens.Heading;
+  /** Where the heading sits in the lexed text, for the comment-overlap check. */
+  start: number;
+  end: number;
+  shownAsHeadingInEditMode: boolean;
 }
 
-interface RawHeading {
-  level: number;
-  visibleText: string;
+function nestedHeadings(token: Token): Tokens.Heading[] {
+  return childTokens(token).flatMap((child) => (child.type === 'heading' ? [child as Tokens.Heading] : nestedHeadings(child)));
 }
 
-function rawHeadingsOutsideFences(markdownWithoutComments: string): RawHeading[] {
-  const headings: RawHeading[] = [];
-  let openFence: { character: string; length: number } | null = null;
-  for (const line of markdownWithoutComments.split(/\r?\n/)) {
-    const fence = FENCE_LINE.exec(line);
-    if (openFence) {
-      if (fence && fence[1][0] === openFence.character && fence[1].length >= openFence.length
-        && line.trim() === fence[1]) {
-        openFence = null;
+/** Every heading with its range in `lexedText`. A nested heading's raw has its container's markers
+ * (`> `, list indent) stripped, so its range is found by searching its first line inside the
+ * container; failing that, the whole container stands in. */
+function locatedHeadings(blockTokens: readonly Token[], lexedText: string): LocatedHeading[] {
+  const located: LocatedHeading[] = [];
+  let blockStart = 0;
+  for (const block of blockTokens) {
+    const blockEnd = blockStart + block.raw.length;
+    if (block.type === 'heading') {
+      located.push({
+        token: block as Tokens.Heading, start: blockStart, end: blockEnd,
+        shownAsHeadingInEditMode: EDIT_MODE_HEADING_LINE.test(block.raw),
+      });
+    } else {
+      let searchFrom = blockStart;
+      for (const heading of nestedHeadings(block)) {
+        const firstLine = heading.raw.split('\n')[0].trim();
+        const foundAt = lexedText.indexOf(firstLine, searchFrom);
+        const insideBlock = foundAt !== -1 && foundAt + firstLine.length <= blockEnd;
+        if (insideBlock) searchFrom = foundAt + firstLine.length;
+        located.push({
+          token: heading,
+          start: insideBlock ? foundAt : blockStart,
+          end: insideBlock ? foundAt + firstLine.length : blockEnd,
+          shownAsHeadingInEditMode: false,
+        });
       }
-      continue;
     }
-    if (fence) {
-      openFence = { character: fence[1][0], length: fence[1].length };
-      continue;
-    }
-    const heading = ATX_HEADING_LINE.exec(line);
-    if (heading) headings.push({ level: heading[1].length, visibleText: visibleHeadingText(heading[2] ?? '') });
+    blockStart = blockEnd;
   }
-  return headings;
+  return located;
 }
 
 /** The note's headings in document order, with their unique slugs. */
 export function noteOutlineHeadings(markdown: string): NoteOutlineHeading[] {
-  const headings = rawHeadingsOutsideFences(markdown.replace(COMMENT_SPAN, ''));
-  const slugs = uniqueHeadingSlugs(headings.map((heading) => heading.visibleText));
-  return headings.map((heading, index) => ({
-    level: heading.level,
-    text: heading.visibleText.replace(DISPLAY_MARKUP_MARKERS, '').replace(/\s+/g, ' ').trim(),
+  const blockTokens = lexNoteMarkdown(markdown);
+  const lexedText = blockTokens.map((token) => token.raw).join('');
+  const commentRanges = Array.from(lexedText.matchAll(COMMENT_SPAN), (match) => ({
+    start: match.index, end: match.index + match[0].length,
+  }));
+  const visibleHeadings = locatedHeadings(blockTokens, lexedText).filter(({ start, end }) => (
+    !commentRanges.some((comment) => comment.start < end && start < comment.end)
+  ));
+  const texts = visibleHeadings.map(({ token }) => visibleInlineText(token.tokens));
+  const slugs = uniqueHeadingSlugs(texts);
+  const editModeIndexes = visibleHeadings.flatMap((heading, index) => (heading.shownAsHeadingInEditMode ? [index] : []));
+  const editModeSlugs = uniqueHeadingSlugs(editModeIndexes.map((index) => texts[index]));
+  const editModeSlugByIndex = new Map(editModeIndexes.map((headingIndex, editModeIndex) => [headingIndex, editModeSlugs[editModeIndex]]));
+  return visibleHeadings.map(({ token }, index) => ({
+    level: token.depth,
+    text: texts[index].replace(/\s+/g, ' ').trim(),
     slug: slugs[index],
+    editModeSlug: editModeSlugByIndex.get(index) ?? null,
   }));
 }

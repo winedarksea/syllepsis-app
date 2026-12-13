@@ -5,11 +5,32 @@ describe('noteOutlineHeadings', () => {
   it('lists ATX headings in order with levels and shared-rule slugs', () => {
     const outline = noteOutlineHeadings('# Journal\n\nIntro\n\n## Trial 14\ntext\n### Setup ##\n## Trial 14\n');
     expect(outline).toEqual([
-      { level: 1, text: 'Journal', slug: 'journal' },
-      { level: 2, text: 'Trial 14', slug: 'trial-14' },
-      { level: 3, text: 'Setup', slug: 'setup' },
-      { level: 2, text: 'Trial 14', slug: 'trial-14-2' },
+      { level: 1, text: 'Journal', slug: 'journal', editModeSlug: 'journal' },
+      { level: 2, text: 'Trial 14', slug: 'trial-14', editModeSlug: 'trial-14' },
+      { level: 3, text: 'Setup', slug: 'setup', editModeSlug: 'setup' },
+      { level: 2, text: 'Trial 14', slug: 'trial-14-2', editModeSlug: 'trial-14-2' },
     ]);
+  });
+
+  it('counts every heading the Read view renders, so repeat slugs match the rendered page', () => {
+    // A quoted heading, a setext heading and a list-item heading all render as h-elements, so
+    // they take part in repeat numbering: the outline's third entry is the rendered third one.
+    const body = '> ## Trial 14\n\nTrial 14\n---\n\n- ## Trial 14\n\n## Trial 14\n';
+    expect(noteOutlineHeadings(body)).toEqual([
+      { level: 2, text: 'Trial 14', slug: 'trial-14', editModeSlug: null },
+      { level: 2, text: 'Trial 14', slug: 'trial-14-2', editModeSlug: null },
+      { level: 2, text: 'Trial 14', slug: 'trial-14-3', editModeSlug: null },
+      { level: 2, text: 'Trial 14', slug: 'trial-14-4', editModeSlug: 'trial-14' },
+    ]);
+  });
+
+  it('skips a heading in a %%comment%% inside a quote, and headings in indented code', () => {
+    const body = '> %%\n> ## hidden\n> %%\n> ## Quoted\n\n    # indented code\n';
+    expect(noteOutlineHeadings(body).map((heading) => heading.text)).toEqual(['Quoted']);
+  });
+
+  it('shows entities as the page does', () => {
+    expect(noteOutlineHeadings('## R&amp;D &#35;2')[0].text).toBe('R&D #2');
   });
 
   it('skips headings inside code fences and %%comments%%', () => {
@@ -28,9 +49,9 @@ describe('noteOutlineHeadings', () => {
   });
 
   it('gives an empty heading the empty-heading slug', () => {
-    expect(noteOutlineHeadings('##\n## ???')).toEqual([
-      { level: 2, text: '', slug: 'section' },
-      { level: 2, text: '???', slug: 'section-2' },
+    expect(noteOutlineHeadings('##\n## ???').map(({ text, slug }) => ({ text, slug }))).toEqual([
+      { text: '', slug: 'section' },
+      { text: '???', slug: 'section-2' },
     ]);
   });
 });

@@ -48,4 +48,18 @@ describe('noteOutgoingLinks', () => {
   it('does not read a mention inside link text', () => {
     expect(noteOutgoingLinks(`[about @${ULID_A}](https://example.com)`)).toEqual([]);
   });
+
+  it('ignores links and mentions in indented code and HTML, as core does', () => {
+    const body = `Intro.\n\n    [x](syllepsis://note/${ULID_A}) @${ULID_B}\n\n<div>@${ULID_B}</div>\n`;
+    expect(noteOutgoingLinks(body)).toEqual([]);
+  });
+
+  it('reads autolinks, reference links and links in table cells, in document order', () => {
+    const body = `| see |\n|---|\n| [cell](syllepsis://note/${ULID_B}) |\n\n<syllepsis://note/n-${ULID_A}> [ref][m]\n\n`
+      + `[m]: syllepsis://note/n-${ULID_A}\n`;
+    expect(noteOutgoingLinks(body)).toEqual([
+      { noteRef: ULID_B, targetUlid: ULID_B, linkText: 'cell', headingSlug: null },
+      { noteRef: `n-${ULID_A}`, targetUlid: ULID_A, linkText: `syllepsis://note/n-${ULID_A}`, headingSlug: null },
+    ]);
+  });
 });

@@ -11,6 +11,7 @@ import { showToast } from '../../lib/toastStore';
 import { displayTitle } from '../../lib/utils';
 import type { SecondaryLoadQueue } from '../useDeferredNoteSecondaryLoads';
 import { useLazyNoteTitles } from '../useLazyNoteTitles';
+import { LOCKED_NOTE_RAIL_NOTICE } from './editorRailConfig';
 import { EditorRailSection } from './EditorRailSection';
 import { noteOutgoingLinks, noteReferenceUlid, type NoteOutgoingLink } from './noteOutgoingLinks';
 import type { RailPeekRequest } from './railPeekRequest';
@@ -108,7 +109,9 @@ export function EditorRailLinks({ noteId, bodyMarkdown, secondaryLoadQueue, onPe
       <h3 className="editor-rail-subheading">Linked from</h3>
       <LinkedFromList noteId={noteId} secondaryLoadQueue={secondaryLoadQueue} onPeek={onPeek} />
       <h3 className="editor-rail-subheading">Links to</h3>
-      <LinksToList outgoingLinks={outgoingLinks} onPeek={onPeek} />
+      {bodyMarkdown === null
+        ? <p className="editor-rail-empty">{LOCKED_NOTE_RAIL_NOTICE}</p>
+        : <LinksToList outgoingLinks={outgoingLinks} onPeek={onPeek} />}
     </EditorRailSection>
   );
 }
