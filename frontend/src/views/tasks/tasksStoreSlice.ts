@@ -2,8 +2,9 @@
 // left (column, scroll, last opened card; session only). Both reset when a book opens, through
 // `tasksStateForNewlyOpenedBook`, so one book's place never leaks into another.
 //
-// The position is written when the view unmounts or a card opens, never per scroll event: many
-// components read the whole store, and a write per scroll frame would re-render all of them.
+// Scroll offsets are written when scrolling pauses (TASKS_SCROLL_SAVE_DELAY_MS) and when a pane
+// detaches, never per scroll event: many components read the whole store, and a write per scroll
+// frame would re-render all of them.
 
 import type { BookInfo } from '../../types';
 import type { TaskBoardColumnId } from './taskModel';

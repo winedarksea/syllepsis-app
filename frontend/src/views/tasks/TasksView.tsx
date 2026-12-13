@@ -33,7 +33,7 @@ export function TasksView() {
   const openEditor = useStore((state) => state.openEditor);
   const declaredCategories = useStore((state) => state.categories);
   const { tasks, loadError, busyTaskId, changeTaskStatus } = useTaskList(preferences.scope);
-  const { rootRef, attachPane } = useTasksViewPositionMemory(tasks !== null);
+  const { rootRef, attachPane } = useTasksViewPositionMemory(tasks !== null, `${preferences.layout}:${phoneColumn}`);
   const today = localDateString();
 
   const hiddenCategoryNames = useMemo(
