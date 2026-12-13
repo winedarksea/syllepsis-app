@@ -2,6 +2,69 @@
   --table-deletion-preview-tint-strength: 14%;
 }
 
+/* The sticky cells' z-index stays inside the grid (tokens.css --z-table-sticky-*). */
+.table-editor-scroll {
+  isolation: isolate;
+}
+
+/* Sticky header row: a table note's grid scrolls vertically inside its own box, and a cell far
+   down must still show what its column is. Collapsed borders stay with the table, not the sticky
+   cell, so an inset shadow draws the dividing line. */
+.table-editor-area--note .table-header-row .table-grid-cell {
+  position: sticky;
+  top: 0;
+  z-index: var(--z-table-sticky-header);
+  box-shadow: inset 0 -1px 0 var(--color-border);
+}
+
+/* "Pin first column": the row labels stay in view while the grid pans sideways. */
+.table-editor-area--first-column-pinned .table-grid-cell:first-child {
+  position: sticky;
+  left: 0;
+  z-index: var(--z-table-sticky-pinned-column);
+  background: var(--color-bg);
+  box-shadow: inset -1px 0 0 var(--color-border);
+}
+
+.table-editor-area--first-column-pinned .table-header-row .table-grid-cell:first-child {
+  z-index: var(--z-table-sticky-corner);
+  background: var(--color-surface-raised);
+}
+
+.table-editor-area--note.table-editor-area--first-column-pinned .table-header-row .table-grid-cell:first-child {
+  box-shadow: inset -1px -1px 0 var(--color-border);
+}
+
+.table-editor-area--inline.table-editor-area--first-column-pinned .table-header-row .table-grid-cell:first-child {
+  background: var(--color-surface);
+}
+
+/* Compact layouts: the focused cell's row label and column header, in place of the tools. */
+.table-cell-context-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-height: var(--touch-target-min);
+  padding: 0 var(--editor-gutter) var(--sp-1);
+}
+
+.table-cell-context-line {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.table-cell-context-bar .table-ctrl-btn {
+  flex-shrink: 0;
+  min-height: var(--touch-target-min);
+}
+
 /* Cells a hovered or focused delete button would remove. A tint plus a dashed outline and
    strike-through (not color alone) so the preview reads without telling hues apart. The four-class
    selectors outrank the header-row and inline-table cell backgrounds. */

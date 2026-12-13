@@ -1477,7 +1477,7 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
             />
           </div>
         ) : isTable && mode !== 'source' ? (
-          <TableGridEditor key={cellsReplacedGeneration}
+          <TableGridEditor key={cellsReplacedGeneration} columnPinMemoryKey={noteId}
             controlsHost={compact ? compactToolsHost : null}
             rows={rows}
             readOnly={tableLoadError !== null}
