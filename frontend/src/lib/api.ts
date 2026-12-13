@@ -28,6 +28,7 @@ import type {
   PluginDescriptor, CommentaryKind, CommentarySummary, ApplyCommentaryOptions,
   SearchApiStatus,
   NoteStatus, TableData, NoteBacklink, TaskEntry, TaskListScope, CompletionLog,
+  FinishTaskWithFollowUpRequest, FinishTaskWithFollowUpOutcome,
 } from '../types';
 import { toConfigUpdateError } from './configUpdateErrors';
 import { toTableDataSaveError } from './tableDataSaveErrors';
@@ -147,6 +148,10 @@ export const api = {
   /** Finished tasks: Done by completion day (newest first), undated Done, and Cancelled. */
   completionLog: (todayDate: string = localDateString()) =>
     invoke<CompletionLog>('completion_log', { todayDate }),
+  /** Create the follow-up to-do, then mark the task done. Resend the same request (same
+   * `follow_up_ulid`) to retry: it reuses the follow-up an earlier attempt wrote. */
+  finishTaskWithFollowUp: (request: FinishTaskWithFollowUpRequest) =>
+    invoke<FinishTaskWithFollowUpOutcome>('finish_task_with_follow_up', { request }),
   forkNote: (id: string) => invoke<NoteDto>('fork_note', { id }),
   exportHtml: (path: string) => invoke<void>('export_html', { path }),
   exportMarkdownToFile: (path: string) => invoke<void>('export_markdown_to_file', { path }),
