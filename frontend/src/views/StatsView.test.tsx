@@ -217,17 +217,20 @@ describe('StatsView overview wording', () => {
   });
 });
 
+const PAST_DUE_DATE = '2000-01-01';
+
 describe('StatsView progress figures', () => {
   const progressTile = (key: string) => document.querySelector(`[data-stat-tile="${key}"]`)?.textContent ?? '';
 
   it('leads with in book %, categorized % and open tasks from the Tasks list', async () => {
     apiMocks.bookStats.mockResolvedValue({
-      total_notes: 10, sorted_notes: 4, unsorted_notes: 6, uncategorized_notes: 1, overdue_tasks: 1,
+      // book_stats also counts hidden/locked notes as overdue; the tile must ignore it.
+      total_notes: 10, sorted_notes: 4, unsorted_notes: 6, uncategorized_notes: 1, overdue_tasks: 4,
     } as BookStats);
     apiMocks.taskList.mockResolvedValue([
-      taskEntry('open', { status: 'open' }),
+      taskEntry('open', { status: 'open', due: PAST_DUE_DATE }),
       taskEntry('active', { status: 'active' }),
-      taskEntry('done', { status: 'done' }),
+      taskEntry('done', { status: 'done', due: PAST_DUE_DATE }),
       taskEntry('cancelled', { status: 'cancelled' }),
     ]);
     render(<StatsView />);
@@ -248,5 +251,22 @@ describe('StatsView progress figures', () => {
 
     await waitFor(() => expect(progressTile('open-tasks')).toContain('Could not read the task list'));
     expect(progressTile('in-book')).toContain('100%');
+  });
+
+  it('reads the task list only while Overview shows the progress row', async () => {
+    apiMocks.bookStats.mockResolvedValue({ total_notes: 1, sorted_notes: 1, unsorted_notes: 0, uncategorized_notes: 0 } as BookStats);
+    apiMocks.taskList.mockResolvedValue([]);
+    apiMocks.operationalActivitySummary.mockReturnValue(new Promise(() => {}));
+    render(<StatsView />);
+    await waitFor(() => expect(apiMocks.taskList).toHaveBeenCalledTimes(1));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Activity & Sync' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() => expect(apiMocks.bookStats).toHaveBeenCalledTimes(2));
+    expect(apiMocks.taskList).toHaveBeenCalledTimes(1);
+
+    // The Refresh marked the count stale, so showing Overview again re-reads it once.
+    fireEvent.click(screen.getByRole('button', { name: 'Overview' }));
+    await waitFor(() => expect(apiMocks.taskList).toHaveBeenCalledTimes(2));
   });
 });

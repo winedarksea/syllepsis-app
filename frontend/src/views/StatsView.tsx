@@ -51,7 +51,7 @@ export function StatsView() {
   const [localAiError, setLocalAiError] = useState<string | null>(null);
   const [operationalLoading, setOperationalLoading] = useState(false);
   const [operationalError, setOperationalError] = useState<string | null>(null);
-  const { openTasks, reloadOpenTasks } = useOpenTaskCount();
+  const { openTasks, reloadOpenTasks } = useOpenTaskCount(tab === 'overview');
 
   const loadStats = useCallback(async () => {
     setStatsLoading(true);

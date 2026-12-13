@@ -22,17 +22,21 @@ export const STAT_VALUE_UNAVAILABLE = '—';
  */
 export function wholePercentOf(part: number, total: number): number | null {
   if (!(total > 0)) return null;
-  return Math.floor((part / total) * 100);
+  // Multiply before dividing: (29 / 100) * 100 is 28.999… in floating point and would floor to 28.
+  return Math.floor((part * 100) / total);
 }
 
 function formatPercent(percent: number | null): string {
   return percent === null ? STAT_VALUE_UNAVAILABLE : `${percent}%`;
 }
 
-/** The open-task count is read from the Tasks list, separately from book stats. */
+/**
+ * Open and overdue counts both come from the Tasks list (not book stats), so the tile's two numbers
+ * share one definition of a task and the same hidden/locked filtering.
+ */
 export type OpenTaskCountState =
   | { status: 'loading' }
-  | { status: 'loaded'; count: number }
+  | { status: 'loaded'; count: number; overdueCount: number }
   | { status: 'failed' };
 
 export interface BookProgressSource {
@@ -62,10 +66,10 @@ export const BOOK_PROGRESS_TILES: readonly StatTileDefinition<BookProgressSource
     key: 'open-tasks',
     label: 'Open tasks',
     value: ({ openTasks }) => (openTasks.status === 'loaded' ? openTasks.count : STAT_VALUE_UNAVAILABLE),
-    detail: ({ stats, openTasks }) => {
+    detail: ({ openTasks }) => {
       if (openTasks.status === 'failed') return 'Could not read the task list';
       if (openTasks.status === 'loading') return 'Counting tasks…';
-      return stats.overdue_tasks > 0 ? `${stats.overdue_tasks} overdue` : 'None overdue';
+      return openTasks.overdueCount > 0 ? `${openTasks.overdueCount} overdue` : 'None overdue';
     },
   },
 ];

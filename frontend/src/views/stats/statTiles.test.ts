@@ -19,6 +19,17 @@ describe('wholePercentOf', () => {
     expect(wholePercentOf(1, 3)).toBe(33);
   });
 
+  it('is exact where dividing first would lose a point to floating point', () => {
+    // (29 / 100) * 100 === 28.999999999999996 in JS.
+    expect(wholePercentOf(29, 100)).toBe(29);
+    expect(wholePercentOf(29, 50)).toBe(58);
+    for (let total = 1; total <= 300; total += 1) {
+      for (let part = 0; part <= total; part += 1) {
+        expect(wholePercentOf(part, total)).toBe(Math.floor((part * 100) / total));
+      }
+    }
+  });
+
   it('has no percent for an empty book', () => {
     expect(wholePercentOf(0, 0)).toBeNull();
   });
@@ -39,16 +50,18 @@ describe('BOOK_PROGRESS_TILES', () => {
   });
 
   it('shows no percent or bar for a book with no notes', () => {
-    const source = progressSource({}, { status: 'loaded', count: 0 });
+    const source = progressSource({}, { status: 'loaded', count: 0, overdueCount: 0 });
     expect(progressTile('in-book').value(source)).toBe(STAT_VALUE_UNAVAILABLE);
     expect(progressTile('in-book').progressPercent?.(source)).toBeNull();
   });
 
-  it('counts open tasks once loaded, with overdue ones in the detail', () => {
+  it('counts open and overdue tasks from the task list, not from book stats', () => {
     const tile = progressTile('open-tasks');
-    expect(tile.value(progressSource({ overdue_tasks: 2 }, { status: 'loaded', count: 5 }))).toBe(5);
-    expect(tile.detail?.(progressSource({ overdue_tasks: 2 }, { status: 'loaded', count: 5 }))).toBe('2 overdue');
-    expect(tile.detail?.(progressSource({}, { status: 'loaded', count: 5 }))).toBe('None overdue');
+    expect(tile.value(progressSource({}, { status: 'loaded', count: 5, overdueCount: 2 }))).toBe(5);
+    expect(tile.detail?.(progressSource({}, { status: 'loaded', count: 5, overdueCount: 2 }))).toBe('2 overdue');
+    // book_stats counts hidden and locked notes as overdue; the Tasks list does not, and wins.
+    expect(tile.detail?.(progressSource({ overdue_tasks: 3 }, { status: 'loaded', count: 0, overdueCount: 0 })))
+      .toBe('None overdue');
     expect(tile.value(progressSource({}, { status: 'failed' }))).toBe(STAT_VALUE_UNAVAILABLE);
     expect(tile.detail?.(progressSource({}, { status: 'failed' }))).toBe('Could not read the task list');
   });
