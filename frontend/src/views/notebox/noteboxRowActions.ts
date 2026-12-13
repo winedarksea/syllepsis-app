@@ -22,7 +22,8 @@ export interface NoteboxRowActions {
 
 export function noteboxRowMenuItems(note: NoteDto, actions: NoteboxRowActions): OverflowMenuEntry[] {
   const referenceToggle: OverflowMenuEntry[] = [];
-  if (note.metadata.lifecycle?.reference_only) {
+  // An in-book note has nothing to go back to; To place only lists notes outside the book.
+  if (note.metadata.lifecycle?.reference_only && !note.sorted) {
     referenceToggle.push({
       key: 'back-to-place', label: 'Back to To place', icon: 'inbox',
       onSelect: () => actions.setReferenceOnly(note, false),

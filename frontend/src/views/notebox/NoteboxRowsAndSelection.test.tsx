@@ -117,6 +117,22 @@ describe('Notebox Keep as reference', () => {
   });
 });
 
+describe('Notebox placed reference note', () => {
+  it('reads In book and offers no Back to To place', async () => {
+    const placed = noteboxNoteFixture({ id: 'placed', title: 'Placed datasheet', sorted: true });
+    placed.metadata.lifecycle = { reference_only: true };
+    activeNotes = [placed];
+    render(<UnsortedQueue />);
+    await screen.findByText('Placed datasheet');
+
+    expect(within(row('Placed datasheet')).getByText('In book')).toBeTruthy();
+    expect(within(row('Placed datasheet')).queryByText('Reference')).toBeNull();
+    fireEvent.click(within(row('Placed datasheet')).getByRole('button', { name: 'More actions for Placed datasheet' }));
+    expect(screen.queryByRole('menuitem', { name: 'Back to To place' })).toBeNull();
+    expect(screen.queryByRole('menuitem', { name: 'Keep as reference' })).toBeNull();
+  });
+});
+
 describe('Notebox multi-select', () => {
   async function selectBoth(titles: [string, string]) {
     render(<UnsortedQueue />);
@@ -164,6 +180,52 @@ describe('Notebox multi-select', () => {
     fireEvent.click(within(picker).getByRole('button', { name: 'Add category' }));
     expect(within(picker).getByRole('alert').textContent).toBe('Category names have no spaces');
     expect(placementApi.bulkAddNoteCategory).not.toHaveBeenCalled();
+  });
+
+  it('refuses a category core withholds, with the reason, before calling the backend', async () => {
+    useStore.setState({
+      categories: [
+        GARDEN,
+        { name: 'vault', long_name: 'Vault', heading_level: 2, hidden_in_lists: true },
+        { name: 'diary', long_name: 'Diary', heading_level: 2, hidden_in_lists: false, hide_tagged_notes: true },
+        { name: 'drafts', long_name: 'Drafts', heading_level: 2, hidden_in_lists: false, exclude_from_search: true },
+        { name: 'sketches', long_name: 'Sketches', heading_level: 3, hidden_in_lists: false, parent: 'drafts' },
+      ],
+    });
+    activeNotes = [noteboxNoteFixture({ id: 'a', title: 'Alpha' }), noteboxNoteFixture({ id: 'b', title: 'Beta' })];
+    await selectBoth(['Alpha', 'Beta']);
+    fireEvent.click(screen.getByRole('button', { name: 'Add category…' }));
+    const picker = screen.getByRole('dialog');
+    const expectRefused = (name: string, reason: RegExp) => {
+      fireEvent.change(within(picker).getByLabelText('Category'), { target: { value: name } });
+      fireEvent.click(within(picker).getByRole('button', { name: 'Add category' }));
+      expect(within(picker).getByRole('alert').textContent).toMatch(reason);
+    };
+    expectRefused('vault', /^#vault is hidden/);
+    expectRefused('#diary', /^#diary hides its notes/);
+    expectRefused('drafts', /^#drafts is excluded from search/);
+    // A child inherits its ancestor's exclusion in core, so it is refused too.
+    expectRefused('sketches', /^#sketches is excluded from search/);
+    expect(placementApi.bulkAddNoteCategory).not.toHaveBeenCalled();
+    expect(screen.getByRole('dialog')).toBe(picker);
+  });
+
+  it('Keep as reference on notes already kept counts them, not "Kept 0"', async () => {
+    const keptNote = (id: string, title: string) => {
+      const note = noteboxNoteFixture({ id, title });
+      note.metadata.lifecycle = { reference_only: true };
+      return note;
+    };
+    activeNotes = [keptNote('a', 'Alpha'), keptNote('b', 'Beta')];
+    await selectBoth(['Alpha', 'Beta']);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Keep as reference' }));
+    await waitFor(() => expect(screen.queryByRole('toolbar')).toBeNull());
+    const toast = useToastStore.getState().queuedToasts.at(-1)!;
+    expect(toast.message).toBe('Kept 2 notes as reference');
+    // Nothing changed in this pass, so there is nothing to undo.
+    expect(toast.action).toBeUndefined();
+    expect(api.setNoteReferenceOnly).not.toHaveBeenCalled();
   });
 
   it('Place under heading places in list order, chaining each note after the one before', async () => {

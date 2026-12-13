@@ -103,9 +103,11 @@ export function useNoteboxBulkActions(
     if (!report) return;
     adoptSavedNotes(report, false);
     const keptIds = savedNoteIds(report);
+    // Notes already kept count too (every one is now reference); Undo reverses only this pass.
+    const referenceCount = report.entries.filter((entry) => entry.outcome === 'done' || entry.outcome === 'unchanged').length;
     const message = notes.length === 1
       ? `Kept "${noteListTitle(notes[0])}" as reference`
-      : `Kept ${notesPhrase(keptIds.length)} as reference`;
+      : `Kept ${notesPhrase(referenceCount)} as reference`;
     finishPass(report, message, keptIds.length === 0 ? undefined : () => {
       void undoEach(keptIds, async (noteId) => replaceNote(await api.setNoteReferenceOnly(noteId, false)), 'Could not undo')
         .then(refreshSidebarSummary);

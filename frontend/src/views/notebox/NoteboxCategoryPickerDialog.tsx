@@ -41,7 +41,7 @@ export function NoteboxCategoryPickerDialog({
 
   const trimmedName = typedName.trim().replace(/^#/, '');
   const problem = purpose === 'add-category'
-    ? categoryNameProblem(trimmedName)
+    ? categoryNameProblem(trimmedName, categories)
     : (chosenHeading ? null : 'This book has no headings to place under yet');
 
   const submit = (event: FormEvent) => {

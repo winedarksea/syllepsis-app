@@ -45,9 +45,11 @@ interface NoteboxRowProps {
 
 /** Where the note stands, for the meta line; To place needs no "Not in book" on every row. */
 function bookStandingText(note: NoteDto, scope: NoteboxScope): string | null {
+  // Being in the book outranks a reference flag a placed note may still carry from an older build.
+  if (note.sorted) return 'In book';
   if (note.metadata.lifecycle?.reference_only) return 'Reference';
   if (scope === 'to_place') return null;
-  return note.sorted ? 'In book' : 'Not in book';
+  return 'Not in book';
 }
 
 function dueDateText(note: NoteDto): string | null {
