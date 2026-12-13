@@ -78,6 +78,13 @@ describe('previewMatchesCandidate', () => {
     expect(previewMatchesCandidate(readyPreview('a', 'd'), candidate)).toBe(false);
   });
 
+  it('accepts re-pointing the note meant to follow, but no other follower', () => {
+    const following = (...ids: string[]) => ({ ...readyPreview('c', 'd'), newly_following: ids.map((id) => ({ id, title: id })) });
+    expect(previewMatchesCandidate(following('d'), candidate)).toBe(true);
+    expect(previewMatchesCandidate(following('d', 'sibling-branch'), candidate)).toBe(false);
+    expect(previewMatchesCandidate(following('sibling-branch'), candidate)).toBe(false);
+  });
+
   it('rejects a refused or hidden placement', () => {
     expect(previewMatchesCandidate({ ...readyPreview('c', 'd'), refusal_reason: 'loop' }, candidate)).toBe(false);
     expect(previewMatchesCandidate({ ...readyPreview('c', 'd'), shown_in_book_view: false }, candidate)).toBe(false);

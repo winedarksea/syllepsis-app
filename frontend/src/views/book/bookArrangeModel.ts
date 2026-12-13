@@ -173,10 +173,16 @@ export function recordNotePosition(sections: readonly ArrangeSection[], noteId: 
   };
 }
 
-/** Whether a preview shows exactly the neighbours the candidate is meant to produce. */
+/** Whether a preview shows exactly the neighbours the candidate is meant to produce, and re-points
+ *  no follower beyond the note meant to come right after it. Matching neighbours alone is not
+ *  enough: a second follower of the anchor (a branch further down) would be re-pointed unseen,
+ *  and Undo could not give it back its old place. */
 export function previewMatchesCandidate(preview: PlacementPreview, candidate: ArrangePlacementCandidate): boolean {
   if (preview.refusal_reason || !preview.shown_in_book_view) return false;
-  return (preview.previous?.id ?? null) === candidate.expectedPreviousId
+  const repointsOnlyTheExpectedNext = preview.newly_following
+    .every((follower) => follower.id === candidate.expectedNextId);
+  return repointsOnlyTheExpectedNext
+    && (preview.previous?.id ?? null) === candidate.expectedPreviousId
     && (preview.next?.id ?? null) === candidate.expectedNextId;
 }
 

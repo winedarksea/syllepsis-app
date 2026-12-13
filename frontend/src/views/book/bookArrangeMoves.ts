@@ -24,10 +24,14 @@ export type VerifiedPlacement =
   | { kind: 'refused'; reason: string };
 
 /** The first candidate whose preview shows exactly its expected neighbours. A failed preview
- *  request is a refusal too: nothing is written on a guess. */
+ *  request is a refusal too: nothing is written on a guess. When the backend itself refused every
+ *  candidate (a locked note, say), its reasons are what the writer needs, not `noFitReason`. A
+ *  candidate that merely lands elsewhere keeps `noFitReason`: a loop refusal from the other
+ *  candidate is expected there and would only mislead. */
 export async function findVerifiedPlacement(
   candidates: readonly ArrangePlacementCandidate[], noFitReason: string,
 ): Promise<VerifiedPlacement> {
+  const backendRefusalReasons: string[] = [];
   for (const candidate of candidates) {
     let preview: PlacementPreview;
     try {
@@ -36,8 +40,13 @@ export async function findVerifiedPlacement(
       return { kind: 'refused', reason: describeError(error).summary };
     }
     if (previewMatchesCandidate(preview, candidate)) return { kind: 'ready', candidate, preview };
+    if (preview.refusal_reason) backendRefusalReasons.push(preview.refusal_reason);
   }
-  return { kind: 'refused', reason: noFitReason };
+  const everyCandidateRefusedByBackend = candidates.length > 0 && backendRefusalReasons.length === candidates.length;
+  return {
+    kind: 'refused',
+    reason: everyCandidateRefusedByBackend ? [...new Set(backendRefusalReasons)].join(' ') : noFitReason,
+  };
 }
 
 /** Arrange works from Book View, where no editor holds the note, so the note on disk is placed. */

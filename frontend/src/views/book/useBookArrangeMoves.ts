@@ -1,8 +1,9 @@
 // State behind Arrange's Move up / Move down / Move…: a move is previewed first (the neighbour
 // preview under the row), written on confirm, and offered back through an Undo toast. The toast's
-// Undo works even after Book View has closed; it then only skips reloading the view.
+// Undo outlives this panel (Done, or leaving Book View), so it reloads through Book View's own
+// reload, which itself skips the read once Book View has closed.
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { requestPlaceInBook } from '../../placement';
 import { showErrorToast, showToast } from '../../lib/toastStore';
 import type { RenderItem } from '../../types';
@@ -27,9 +28,12 @@ export type PendingArrangeMove =
   | { status: 'refused'; noteId: string; direction: ArrangeDirection; reason: string };
 
 /** The verified preview told from the chosen note's side: the backend previewed whichever note of
- *  the pair the placement moves, but the writer asked about this one. */
+ *  the pair the placement moves, but the writer asked about this one. Who newly follows is only
+ *  named when the backend previewed the chosen note itself; otherwise its list is about the other
+ *  note, and `previewMatchesCandidate` already allowed nothing there beyond the next note. */
 function previewForChosenNote(
-  swap: AdjacentSwap, noteId: string, backendPreview: PlacementPreview, titleById: ReadonlyMap<string, string>,
+  swap: AdjacentSwap, noteId: string, verifiedCandidate: ArrangePlacementCandidate,
+  backendPreview: PlacementPreview, titleById: ReadonlyMap<string, string>,
 ): PlacementPreview {
   const index = swap.expectedOrder.indexOf(noteId);
   const refAt = (position: number) => {
@@ -40,28 +44,33 @@ function previewForChosenNote(
     previous: refAt(index - 1),
     next: refAt(index + 1),
     chapter_path: backendPreview.chapter_path,
-    newly_following: [],
+    newly_following: verifiedCandidate.noteId === noteId ? backendPreview.newly_following : [],
     shown_in_book_view: true,
     refusal_reason: null,
   };
+}
+
+type MovedOrderCheck = 'exact' | 'other-notes-moved' | 'unchecked';
+
+/** A failed re-read must not pass for an exact move: the writer is told the order was not checked. */
+function arrangeMoveResultMessage(title: string, direction: ArrangeDirection, orderCheck: MovedOrderCheck): string {
+  if (orderCheck === 'exact') return `Moved “${title}” ${direction}.`;
+  if (orderCheck === 'other-notes-moved') return `Moved “${title}”, but other notes changed order too.`;
+  return `Moved “${title}” ${direction}, but the book could not be read back to check the new order.`;
 }
 
 function titlesById(sections: readonly ArrangeSection[]): Map<string, string> {
   return new Map(sections.flatMap((section) => section.notes.map((note) => [note.id, note.title] as const)));
 }
 
+/** `reloadBookView` must belong to Book View, not to the Arrange panel: the Undo toast calls it
+ *  after the panel is gone, and it must still refresh a Book View that is open. */
 export function useBookArrangeMoves(items: readonly RenderItem[], reloadBookView: () => Promise<RenderItem[] | null>) {
   const sections = useMemo(() => buildArrangeSections(items), [items]);
   const titleById = useMemo(() => titlesById(sections), [sections]);
   const [pendingMove, setPendingMove] = useState<PendingArrangeMove | null>(null);
   const [committing, setCommitting] = useState(false);
   const latestRequestSerialRef = useRef(0);
-  // An Undo pressed after Book View closed must not reload a view that is gone.
-  const reloadWhileMountedRef = useRef<(() => Promise<RenderItem[] | null>) | null>(reloadBookView);
-  useEffect(() => {
-    reloadWhileMountedRef.current = reloadBookView;
-    return () => { reloadWhileMountedRef.current = null; };
-  }, [reloadBookView]);
 
   const requestMove = useCallback(async (noteId: string, direction: ArrangeDirection) => {
     const swap = planAdjacentMove(sections, noteId, direction);
@@ -74,7 +83,7 @@ export function useBookArrangeMoves(items: readonly RenderItem[], reloadBookView
       ? { status: 'refused', noteId, direction, reason: verified.reason }
       : {
         status: 'ready', noteId, direction, swap, candidate: verified.candidate,
-        preview: previewForChosenNote(swap, noteId, verified.preview, titleById),
+        preview: previewForChosenNote(swap, noteId, verified.candidate, verified.preview, titleById),
       });
   }, [sections, titleById]);
 
@@ -91,8 +100,8 @@ export function useBookArrangeMoves(items: readonly RenderItem[], reloadBookView
     } catch (error) {
       showErrorToast(error, 'Could not undo the move');
     }
-    await reloadWhileMountedRef.current?.();
-  }, []);
+    await reloadBookView();
+  }, [reloadBookView]);
 
   const confirmMove = useCallback(async () => {
     if (pendingMove?.status !== 'ready' || committing) return;
@@ -109,10 +118,11 @@ export function useBookArrangeMoves(items: readonly RenderItem[], reloadBookView
       const result = await writeArrangePlacement(candidate);
       setPendingMove(null);
       const reloaded = await reloadBookView();
-      const exact = reloaded === null || bookOrderMatches(buildArrangeSections(reloaded), swap.expectedOrder);
+      const orderCheck = reloaded === null ? 'unchecked'
+        : bookOrderMatches(buildArrangeSections(reloaded), swap.expectedOrder) ? 'exact' : 'other-notes-moved';
       showToast({
-        kind: exact && result.warnings.length === 0 ? 'success' : 'info',
-        message: exact ? `Moved “${title}” ${direction}.` : `Moved “${title}”, but other notes changed order too.`,
+        kind: orderCheck === 'exact' && result.warnings.length === 0 ? 'success' : 'info',
+        message: arrangeMoveResultMessage(title, direction, orderCheck),
         detail: result.warnings.length > 0 ? result.warnings.join('\n') : undefined,
         action: {
           label: 'Undo',
@@ -134,7 +144,7 @@ export function useBookArrangeMoves(items: readonly RenderItem[], reloadBookView
     const position = recordNotePosition(sections, noteId);
     const outcome = await requestPlaceInBook({ noteId, noteTitle: position?.title });
     if (outcome.kind === 'cancelled') return;
-    await reloadWhileMountedRef.current?.();
+    await reloadBookView();
     if (outcome.kind !== 'placed' || !position || position.candidates.length === 0) return;
     showToast({
       kind: 'success',
@@ -145,7 +155,7 @@ export function useBookArrangeMoves(items: readonly RenderItem[], reloadBookView
         onAction: () => { void reportUndo(() => undoRecordedMove(position)); },
       },
     });
-  }, [cancelMove, reportUndo, sections]);
+  }, [cancelMove, reloadBookView, reportUndo, sections]);
 
   return { sections, pendingMove, committing, requestMove, cancelMove, confirmMove, moveWithDialog };
 }

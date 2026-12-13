@@ -6,7 +6,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RenderItem } from '../../types';
 import { bookNoteOrder, buildArrangeSections, planAdjacentMove } from './bookArrangeModel';
 import { ARRANGE_MESSAGES, findVerifiedPlacement, undoAdjacentSwap, writeArrangePlacement } from './bookArrangeMoves';
-import { arrangeTestBackend, noteIdTitled as idOf, openArrangeTestBook } from './bookArrangeTestBackend';
+import {
+  arrangeTestBackend, arrangeTestPlacementApi, noteIdTitled as idOf, openArrangeTestBook,
+} from './bookArrangeTestBackend';
 
 vi.mock('../../lib/api', () => ({ api: { bookView: () => arrangeTestBackend.call('book_view') } }));
 vi.mock('../../lib/placementApi', async () => ({
@@ -17,7 +19,14 @@ type MockNote = { id: string; title: string };
 const callMock = (command: string, args?: Record<string, unknown>) => arrangeTestBackend.call(command, args);
 const liveNotes = () => arrangeTestBackend.liveNotes();
 
-beforeEach(openArrangeTestBook);
+beforeEach(async () => {
+  vi.restoreAllMocks();
+  await openArrangeTestBook();
+});
+
+const placeAfter = (noteId: string, anchorId: string) => callMock('place_note', {
+  id: noteId, target: { kind: 'after_note', after_id: anchorId, join: 'new_paragraph' }, addCategory: null,
+});
 
 const sectionsNow = async () => buildArrangeSections(await callMock('book_view') as RenderItem[]);
 const principlesOrder = async () => {
@@ -74,5 +83,34 @@ describe('Arrange moves', () => {
     const swap = await moveAndExpectWritten('Private spaces can be small', 'up');
     await moveAndExpectWritten('Private spaces can be small', 'up');
     expect(await undoAdjacentSwap(swap)).toEqual({ kind: 'refused', reason: ARRANGE_MESSAGES.orderChangedSinceMove });
+  });
+
+  it('refuses a move that would also re-point a second follower of the anchor', async () => {
+    // Get it right gains two direct followers (a branch, as a synced edit can leave). Placing
+    // Function over form after it would put both behind Function over form: same neighbours, but
+    // the second branch's link changes unseen and Undo could not restore it.
+    const anchor = idOf('Get it right the first time');
+    const [branchOne, branchTwo] = await callMock('unsorted_notes') as MockNote[];
+    await placeAfter(branchOne.id, anchor);
+    await placeAfter(branchTwo.id, branchOne.id);
+    // place_note always chains, so the branch is made by pointing the second note at the anchor.
+    const branchTwoStored = liveNotes().find((note) => note.id === branchTwo.id) as MockNote & { prior: { target: { note: string } } };
+    branchTwoStored.prior = { ...branchTwoStored.prior, target: { note: anchor } };
+    const before = bookNoteOrder(await sectionsNow());
+    const swap = planAdjacentMove(await sectionsNow(), anchor, 'up')!;
+    const verified = await findVerifiedPlacement(swap.candidates, ARRANGE_MESSAGES.noSingleStepMove);
+    expect(verified).toEqual({ kind: 'refused', reason: ARRANGE_MESSAGES.noSingleStepMove });
+    expect(bookNoteOrder(await sectionsNow())).toEqual(before);
+  });
+
+  it('says the backend\'s own reason when it refuses every way to make the move', async () => {
+    vi.spyOn(arrangeTestPlacementApi, 'previewNotePlacement').mockResolvedValue({
+      previous: null, next: null, chapter_path: [], newly_following: [], shown_in_book_view: false,
+      refusal_reason: 'That note is locked.',
+    });
+    const swap = planAdjacentMove(await sectionsNow(), idOf('Private spaces can be small'), 'up')!;
+    expect(swap.candidates.length).toBeGreaterThan(1);
+    expect(await findVerifiedPlacement(swap.candidates, ARRANGE_MESSAGES.noSingleStepMove))
+      .toEqual({ kind: 'refused', reason: 'That note is locked.' });
   });
 });

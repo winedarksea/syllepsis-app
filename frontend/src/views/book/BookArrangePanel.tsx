@@ -20,13 +20,14 @@ const LEADING_SECTION_LABEL = 'Before the first chapter';
 
 interface BookArrangePanelProps {
   items: readonly RenderItem[];
-  /** Reads the book again; resolves with the new items, or null if the read failed. */
+  /** Book View's reload (it outlives this panel, for Undo after Done); resolves with the new items,
+   *  or null if the read failed or Book View has closed. */
   reloadBookView: () => Promise<RenderItem[] | null>;
 }
 
 export function BookArrangePanel({ items, reloadBookView }: BookArrangePanelProps) {
   const moves = useBookArrangeMoves(items, reloadBookView);
-  const unplacedCounts = useUnplacedNoteCountsByCategory();
+  const unplacedCounts = useUnplacedNoteCountsByCategory(items);
   return (
     <section className="bv-arrange list-row-column" aria-label="Arrange">
       <p className="bv-arrange__intro">

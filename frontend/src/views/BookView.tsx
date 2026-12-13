@@ -128,6 +128,17 @@ export function BookView() {
     }
   }, [recordShownStateFreshAsOf]);
 
+  // Arrange's Undo toast outlives the panel and Book View: reload only while Book View is open.
+  const bookViewMountedRef = useRef(false);
+  useEffect(() => {
+    bookViewMountedRef.current = true;
+    return () => { bookViewMountedRef.current = false; };
+  }, []);
+  const reloadBookViewIfOpen = useCallback(
+    async (): Promise<RenderItem[] | null> => (bookViewMountedRef.current ? reloadBookView() : null),
+    [reloadBookView],
+  );
+
   useEffect(() => {
     const loadBookView = () => { void reloadBookView(); };
     if (!heldAtMount) {
@@ -279,7 +290,7 @@ export function BookView() {
         </section>
       )}
 
-      {mode === 'arrange' && <BookArrangePanel items={items} reloadBookView={reloadBookView} />}
+      {mode === 'arrange' && <BookArrangePanel items={items} reloadBookView={reloadBookViewIfOpen} />}
       {mode === 'completion-log' && <CompletionLog onOpenNote={openNoteForReading} />}
       {mode === 'read' && <div className="bv-body">
         <WindowedBookDocument
