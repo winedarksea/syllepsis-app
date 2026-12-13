@@ -33,6 +33,17 @@ export function createMockBackendState() {
     importCommitRequests: [],
     /** Set by a scenario to make the next commit stop part-way: `{ afterSavedCount }`. */
     importCommitFailure: null,
+    /**
+     * Set by a scenario (scriptNextFullSearch) to slow and re-rank the next full search:
+     * `{ delayMilliseconds, reverseHitOrder }`. Text-only previews are never scripted.
+     */
+    nextFullSearchScript: null,
+
+    /** Scenarios: the next full (not text-only) search answers after a delay, optionally with its
+     * hits reversed, so the text-only preview shows first and the full results re-rank it. */
+    scriptNextFullSearch(script) {
+      state.nextFullSearchScript = script;
+    },
 
     trackedBooks() {
       return [...[...booksByPath.values()].map((book) => book.tracked), UNAVAILABLE_TRACKED_BOOK];

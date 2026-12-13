@@ -12,7 +12,8 @@ const ERROR_SUMMARY_MAX_CHARS = 220;
 const APP_ROOT_SELECTOR = '#root';
 
 export function createScenarioContext({ page, shot, profileName, colorScheme }) {
-  const isPhone = profileName === 'phone';
+  // Every phone profile (phone, phoneA03s, phoneSmall) has the drawer and the phone menus.
+  const isPhone = profileName.startsWith('phone');
   const checkResults = [];
   const settle = (milliseconds = SETTLE_AFTER_NAVIGATION_MILLISECONDS) => page.waitForTimeout(milliseconds);
 
