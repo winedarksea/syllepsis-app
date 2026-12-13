@@ -8,6 +8,7 @@ import {
   findExactAvailableCategory,
   type CategoryComboboxOption,
 } from './categoryComboboxOptions';
+import { useBackLayer } from '../lib/backLayers';
 import './OverflowMenu.css';
 import './CategoryCombobox.css';
 
@@ -63,6 +64,12 @@ export function CategoryCombobox({
     : NO_ACTIVE_OPTION;
   const activeOptionShown = activeIndex !== NO_ACTIVE_OPTION;
   const activeOptionElementId = activeOptionShown ? optionId(activeIndex) : undefined;
+
+  // Android Back closes the shown popup like Escape, before any enclosing dialog or panel.
+  useBackLayer(popupShown, () => {
+    setOpen(false);
+    setActiveOptionKey(null);
+  });
 
   // After render, so an option revealed by opening the popup (ArrowUp lands on the last) exists.
   useEffect(() => {

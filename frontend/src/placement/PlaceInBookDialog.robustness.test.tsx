@@ -11,7 +11,7 @@ import {
 import { usePlaceInBookDialogStore } from './placeInBookDialogStore';
 import type { PlacementEditorSession } from './placeInBookTypes';
 
-vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
+vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(), isTauri: () => false }));
 
 const IN_BOOK_NOTE = noteFixture(PLACED_NOTE_ID, 'Boiler', { prior: { target: { note: 'n-hall' }, kind: 'new_paragraph' } });
 

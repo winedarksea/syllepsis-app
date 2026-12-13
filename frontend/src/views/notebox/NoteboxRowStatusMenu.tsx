@@ -7,7 +7,6 @@ import { useState } from 'react';
 import { Icon } from '../../components/Icon';
 import { OverflowMenu, type OverflowMenuRadioItem } from '../../components/OverflowMenu';
 import { api } from '../../lib/api';
-import { registerAndroidBackDismissal } from '../../lib/androidBackDismissal';
 import { localDateString } from '../../lib/localDate';
 import { showErrorToast } from '../../lib/toastStore';
 import type { NoteDto, NoteStatus } from '../../types';
@@ -88,7 +87,6 @@ export function NoteboxRowStatusMenu({
         )}
         menuAriaLabel={`Status of ${noteTitle}`}
         align="start"
-        registerDismissal={registerAndroidBackDismissal}
       />
       {finishTaskDialog}
     </>

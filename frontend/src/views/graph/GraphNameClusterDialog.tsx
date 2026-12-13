@@ -3,10 +3,9 @@
 // their place in the book, which is why this uses bulk_add_note_category and never placement.
 // Core refuses categories that would change a note's privacy; the picker offers only the others.
 
-import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useId, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Dialog } from '../../components/Dialog';
 import { DescribedErrorMessage } from '../../components/DescribedErrorMessage';
-import { registerAndroidBackDismissal } from '../../lib/androidBackDismissal';
 import { describeError, type DescribedError } from '../../lib/describeError';
 import { placementApi } from '../../lib/placementApi';
 import type { CategoryListing, GraphAnalysisNode } from '../../types';
@@ -46,9 +45,6 @@ export function GraphNameClusterDialog({
   const offered = useMemo(() => categoriesNoteboxMayAssign(categories), [categories]);
   const titlesById = useMemo(() => new Map(members.map((member) => [member.id, graphNodeTitle(member)])), [members]);
   const saving = step.kind === 'saving';
-
-  // Android Back closes the dialog except mid-save, when the answer is still on its way.
-  useEffect(() => (saving ? undefined : registerAndroidBackDismissal(onClose)), [onClose, saving]);
 
   const categoryName = typedName.trim().replace(/^#/, '');
   const problem = categoryNameProblem(categoryName, categories);

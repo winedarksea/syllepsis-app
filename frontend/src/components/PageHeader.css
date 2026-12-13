@@ -98,7 +98,7 @@
 
 /* Headers whose secondary actions collapse into a menu are compact enough to keep their tools
    beside the title: they only wrap between the phone and sidebar breakpoints, and at phone width
-   the bar is a single row (the title truncates). */
+   the bar is a single row while the title can keep its minimum width (it truncates down to it). */
 @media (max-width: 900px) {
   .page-header--tools-beside-title .page-header-tools {
     flex-basis: auto;
@@ -114,7 +114,20 @@
     --page-header-gutter: var(--list-gutter);
   }
 
+  /* The title's flex basis is its minimum, so a line breaks only when the tools would squeeze it
+     below that (Book View's Contents + Arrange + More on a 360 px phone): the tools then take a row
+     of their own instead of truncating the title to nothing. Above the minimum the title grows into
+     the free space and truncates as before. */
+  .page-header--tools-beside-title {
+    --page-header-title-min-inline-size: 6rem;
+  }
+
   .page-header--tools-beside-title .page-header-bar {
-    flex-wrap: nowrap;
+    flex-wrap: wrap;
+  }
+
+  .page-header--tools-beside-title .page-header-title {
+    flex: 1 1 var(--page-header-title-min-inline-size);
+    min-width: var(--page-header-title-min-inline-size);
   }
 }

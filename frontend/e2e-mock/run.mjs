@@ -20,6 +20,7 @@ async function runOne(browser, baseUrl, { scenarioName, profileName, colorScheme
   const scenario = SCENARIOS.find((candidate) => candidate.name === scenarioName);
   const session = await openRunSession(browser, {
     baseUrl, profileName, colorScheme, scenarioOutputDirectory: join(OUTPUT_DIRECTORY, scenarioName),
+    androidWebView: scenario.androidWebView === true,
   });
   const context = createScenarioContext({ page: session.page, shot: session.shot, profileName, colorScheme });
   try {
@@ -62,7 +63,10 @@ async function main() {
   }
   // Only the selected scenarios' folders: a partial run keeps the other screenshots.
   for (const scenarioName of options.scenarioNames) rmSync(join(OUTPUT_DIRECTORY, scenarioName), { recursive: true, force: true });
-  const matrix = expandRunMatrix(options);
+  const scenarioProfileLimits = Object.fromEntries(
+    SCENARIOS.filter((scenario) => scenario.profiles).map((scenario) => [scenario.name, scenario.profiles]),
+  );
+  const matrix = expandRunMatrix(options, scenarioProfileLimits);
   const vite = await startViteServer(options.preferredPort);
   let browser;
   try {

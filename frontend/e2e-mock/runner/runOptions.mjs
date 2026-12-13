@@ -60,8 +60,14 @@ export function parseRunOptions(argv, availableScenarioNames) {
   return options;
 }
 
-/** Every scenario × profile × scheme combination, in a stable order. */
-export function expandRunMatrix({ scenarioNames, profileNames, colorSchemes }) {
+/** Profiles that emulate a phone (touch, mobile viewport). */
+export const PHONE_PROFILE_NAMES = Object.freeze(Object.keys(VIEWPORT_PROFILES).filter((name) => VIEWPORT_PROFILES[name].isMobile));
+
+/** Every scenario × profile × scheme combination, in a stable order. `scenarioProfileLimits`
+ * maps a scenario name to the only profiles it runs on (Android Back has no desktop meaning). */
+export function expandRunMatrix({ scenarioNames, profileNames, colorSchemes }, scenarioProfileLimits = {}) {
   return scenarioNames.flatMap((scenarioName) =>
-    profileNames.flatMap((profileName) => colorSchemes.map((colorScheme) => ({ scenarioName, profileName, colorScheme }))));
+    profileNames
+      .filter((profileName) => !scenarioProfileLimits[scenarioName] || scenarioProfileLimits[scenarioName].includes(profileName))
+      .flatMap((profileName) => colorSchemes.map((colorScheme) => ({ scenarioName, profileName, colorScheme }))));
 }

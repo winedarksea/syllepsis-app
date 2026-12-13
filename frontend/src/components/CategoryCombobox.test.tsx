@@ -1,8 +1,12 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CategoryCombobox } from './CategoryCombobox';
+import { dispatchBackPress, hasBackLayers, resetBackLayersForTests } from '../lib/backLayers';
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  resetBackLayersForTests();
+});
 
 const defaultCategories = ['Reading', 'spreadsheets', 'work', 'workshop'];
 
@@ -181,6 +185,19 @@ describe('CategoryCombobox', () => {
     // Nothing left to close or clear: Escape is the host's again.
     fireEvent.keyDown(input, { key: 'Escape' });
     expect(onWrapperKeyDown).toHaveBeenCalledTimes(1);
+  });
+
+  it('Android Back closes the shown popup like Escape and keeps the typed text', () => {
+    const { input } = renderCombobox();
+    expect(hasBackLayers()).toBe(false);
+    type(input, 'work');
+    expect(input.getAttribute('aria-expanded')).toBe('true');
+    expect(hasBackLayers()).toBe(true);
+    act(() => { dispatchBackPress(); });
+    expect(input.getAttribute('aria-expanded')).toBe('false');
+    expect(input.value).toBe('work');
+    // Closed: the next Back belongs to whatever is beneath (or leaves the app).
+    expect(hasBackLayers()).toBe(false);
   });
 
   it('clicking an option chooses it without blurring the input first', () => {

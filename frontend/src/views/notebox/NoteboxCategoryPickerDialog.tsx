@@ -3,9 +3,8 @@
 // categories the backend will accept are offered: hidden ones, and ones that hide or exclude their
 // notes, would change the notes' privacy as a side effect, so core refuses them.
 
-import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useId, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Dialog } from '../../components/Dialog';
-import { registerAndroidBackDismissal } from '../../lib/androidBackDismissal';
 import type { CategoryListing } from '../../types';
 import { categoriesNoteboxMayAssign, categoryNameProblem } from './noteboxCategoryChoices';
 import './NoteboxSelection.css';
@@ -36,8 +35,6 @@ export function NoteboxCategoryPickerDialog({
   const fieldRef = useRef<HTMLInputElement & HTMLSelectElement>(null);
   const datalistId = useId();
   const problemId = useId();
-
-  useEffect(() => registerAndroidBackDismissal(onDismiss), [onDismiss]);
 
   const trimmedName = typedName.trim().replace(/^#/, '');
   const problem = purpose === 'add-category'

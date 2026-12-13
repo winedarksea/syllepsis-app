@@ -3,7 +3,6 @@
 
 import { Icon } from '../../components/Icon';
 import { OverflowMenu } from '../../components/OverflowMenu';
-import { registerAndroidBackDismissal } from '../../lib/androidBackDismissal';
 import type { NoteStatus, TaskEntry } from '../../types';
 import { TASK_STATUS_CHOICES, TASK_STATUS_LABELS, taskDisplayTitle, taskStatusKey } from './taskModel';
 
@@ -41,7 +40,6 @@ export function TaskStatusMenu({ task, busy, onStatusChange }: TaskStatusMenuPro
         </>
       )}
       menuAriaLabel="Status"
-      registerDismissal={registerAndroidBackDismissal}
       items={TASK_STATUS_CHOICES.map((status) => {
         const key = taskStatusKey(status);
         return {

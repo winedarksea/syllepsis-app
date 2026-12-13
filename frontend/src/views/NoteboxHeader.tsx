@@ -6,7 +6,6 @@ import { Icon } from '../components/Icon';
 import { ListSortMenu } from '../components/ListSortMenu';
 import { OverflowMenu, type OverflowMenuRadioItem } from '../components/OverflowMenu';
 import { PageHeader } from '../components/PageHeader';
-import { registerAndroidBackDismissal } from '../lib/androidBackDismissal';
 import { NewNoteMenu } from '../components/NewNoteMenu';
 import { createNewDrawing, createNewNoteOfType, importImageAsNewNote } from '../lib/newNoteActions';
 import type { ListSortOrder } from '../lib/listSortOrder';
@@ -65,7 +64,6 @@ function NoteboxScopeMenu({
       )}
       menuAriaLabel="Which notes to show"
       align="start"
-      registerDismissal={registerAndroidBackDismissal}
     />
   );
 }
@@ -96,7 +94,6 @@ export function NoteboxHeader({
               order={sortOrder}
               onChange={onSortOrderChange}
               ariaLabel="Sort the Notebox"
-              registerDismissal={registerAndroidBackDismissal}
             />
             <button
               type="button"

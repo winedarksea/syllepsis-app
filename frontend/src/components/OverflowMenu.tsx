@@ -6,6 +6,7 @@
 
 import { useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { Icon } from './Icon';
+import { useBackLayer } from '../lib/backLayers';
 import './OverflowMenu.css';
 
 export interface OverflowMenuItem {
@@ -76,9 +77,6 @@ export interface OverflowMenuProps {
   className?: string;
   /** Which trigger edge the menu lines up with. */
   align?: 'start' | 'end';
-  /** Lets a host close the open menu from outside, e.g. Android Back. Receives a dismiss that
-   * closes and refocuses the trigger; returns its unregister. */
-  registerDismissal?: (dismiss: () => void) => () => void;
 }
 
 const MENU_ITEM_ICON_SIZE = 18;
@@ -97,7 +95,6 @@ export function OverflowMenu({
   menuClassName,
   className,
   align = 'end',
-  registerDismissal,
 }: OverflowMenuProps) {
   const [open, setOpen] = useState(false);
   const menuId = useId();
@@ -105,12 +102,17 @@ export function OverflowMenu({
   const localTriggerRef = useRef<HTMLButtonElement>(null);
   const trigger = triggerRef ?? localTriggerRef;
 
-  // Focus moves only when the menu opens. Kept apart from the listener effect below, whose deps
-  // (an inline registerDismissal) can change on every render and must not pull focus back.
+  // Focus moves only when the menu opens, not whenever the listener effect below re-runs.
   useEffect(() => {
     if (!open) return;
     rootRef.current?.querySelector<HTMLButtonElement>(FOCUSABLE_MENU_ITEM_SELECTOR)?.focus({ preventScroll: true });
   }, [open]);
+
+  // Android Back closes the open menu and nothing beneath it.
+  useBackLayer(open, () => {
+    setOpen(false);
+    trigger.current?.focus({ preventScroll: true });
+  });
 
   useEffect(() => {
     if (!open) return;
@@ -133,15 +135,13 @@ export function OverflowMenu({
       closeAndRefocusTrigger();
     }
 
-    const unregisterDismissal = registerDismissal?.(closeAndRefocusTrigger);
     document.addEventListener('pointerdown', closeOnOutsidePointer);
     document.addEventListener('keydown', closeOnEscape);
     return () => {
-      unregisterDismissal?.();
       document.removeEventListener('pointerdown', closeOnOutsidePointer);
       document.removeEventListener('keydown', closeOnEscape);
     };
-  }, [open, trigger, registerDismissal]);
+  }, [open, trigger]);
 
   function selectItem(item: OverflowMenuItem | OverflowMenuRadioItem) {
     setOpen(false);

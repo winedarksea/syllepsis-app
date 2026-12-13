@@ -12,7 +12,6 @@ import { NoteBadge } from '../components/NoteBadge';
 import { OverflowMenu } from '../components/OverflowMenu';
 import { SourceBadge } from '../components/SourceBadge';
 import { shownNoteSourceOf } from '../lib/noteSource';
-import { registerAndroidBackDismissal } from '../lib/androidBackDismissal';
 import { formatDateTime } from '../lib/formatDate';
 import { listRowDateFor } from '../lib/listRowDate';
 import type { ListSortOrder } from '../lib/listSortOrder';
@@ -142,7 +141,6 @@ export function NoteboxRow({
             triggerAriaLabel={`More actions for ${title}`}
             triggerContent={<Icon name="more_vert" size={ROW_MENU_ICON_SIZE_PX} />}
             menuAriaLabel={`Actions for ${title}`}
-            registerDismissal={registerAndroidBackDismissal}
           />
         )}
       </div>

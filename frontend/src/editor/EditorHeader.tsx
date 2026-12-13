@@ -3,7 +3,7 @@ import { Icon } from '../components/Icon';
 import { OverflowMenu, type OverflowMenuEntry } from '../components/OverflowMenu';
 import { APP_SHORTCUTS, labelWithShortcut } from '../lib/appShortcuts';
 import type { NoteScreenMode } from '../types';
-import type { RegisterMenuDismissal } from './useNoteBackNavigation';
+import { useBackLayer } from '../lib/backLayers';
 import { SaveStatus } from './SaveStatus';
 import { resolveSaveStatusState } from './saveStatusState';
 import { shouldShowSaveButton, useSaveButtonFocusHandoff } from './useSaveButtonVisibility';
@@ -14,7 +14,6 @@ export interface EditorHeaderProps {
   compact: boolean;
   compactTitle?: ReactNode;
   compactDetails?: { id: string; open: boolean; onToggle: () => void };
-  registerMenuDismissal?: RegisterMenuDismissal;
   moreButtonRef?: RefObject<HTMLButtonElement | null>;
   mode: NoteScreenMode;
   modeDisabled: boolean;
@@ -60,7 +59,7 @@ const MODE_LABELS = { read: 'Read', edit: 'Edit', source: 'Source' } as const;
 const MODES: NoteScreenMode[] = ['read', 'edit', 'source'];
 
 export function EditorHeader(props: EditorHeaderProps) {
-  const { registerMenuDismissal, compactDetails } = props;
+  const { compactDetails } = props;
   const [modeMenuOpen, setModeMenuOpen] = useState(false);
   const modeMenuId = useId();
   const modeRoot = useRef<HTMLDivElement>(null);
@@ -81,6 +80,11 @@ export function EditorHeader(props: EditorHeaderProps) {
   const findLabelWithKeys = labelWithShortcut('Find in note', APP_SHORTCUTS.findInNote.id);
 
   const showingModeMenu = modeMenuOpen && props.compact && !props.modeDisabled;
+
+  useBackLayer(showingModeMenu, () => {
+    setModeMenuOpen(false);
+    modeTrigger.current?.focus({ preventScroll: true });
+  });
 
   useEffect(() => {
     if (!showingModeMenu) return;
@@ -104,15 +108,13 @@ export function EditorHeader(props: EditorHeaderProps) {
       dismissAndRestoreFocus();
     }
 
-    const unregisterMenuDismissal = registerMenuDismissal?.(dismissAndRestoreFocus);
     document.addEventListener('pointerdown', dismissFromOutside);
     document.addEventListener('keydown', dismissWithEscape);
     return () => {
-      unregisterMenuDismissal?.();
       document.removeEventListener('pointerdown', dismissFromOutside);
       document.removeEventListener('keydown', dismissWithEscape);
     };
-  }, [registerMenuDismissal, showingModeMenu]);
+  }, [showingModeMenu]);
 
   function handleModeMenuKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
     const items = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'));
@@ -276,7 +278,6 @@ export function EditorHeader(props: EditorHeaderProps) {
             triggerContent={<><Icon name="more_vert" size={20} />{!props.compact && <span>More</span>}</>}
             menuAriaLabel="Editor actions"
             menuClassName="editor-header-more-menu"
-            registerDismissal={registerMenuDismissal}
           />}
         </div>
       </div>

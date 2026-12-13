@@ -991,7 +991,7 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
     return true;
   }, [saveExplicitly]);
 
-  const { handleBack, registerMenuDismissal } = useNoteBackNavigation(() => persistThenDiscardIfUntouched(persistBeforeBack), closeEditor, () => {
+  const { handleBack } = useNoteBackNavigation(() => persistThenDiscardIfUntouched(persistBeforeBack), closeEditor, () => {
     if (findOpen) {
       setFindOpen(false);
     } else if (detailsOpen && !editorFocusMode) {
@@ -1294,7 +1294,6 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
             if (!detailsOpen) requestAnimationFrame(() => detailsRef.current?.focus());
           },
         } : undefined}
-        registerMenuDismissal={registerMenuDismissal}
         moreButtonRef={moreButtonRef}
         onBack={handleBack}
         hasPrevious={noteNavigation.hasPrevious}
@@ -1520,7 +1519,7 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
             key={`${noteId}-${reloadKey}`}
             initialConfig={buildNoteEditorLexicalConfig(noteId, (lexicalError) => setError(lexicalError.message))}
           >
-            <Toolbar compact={compact} compactHost={compactToolsHost} registerMenuDismissal={registerMenuDismissal} />
+            <Toolbar compact={compact} compactHost={compactToolsHost} />
             <AutocompletePlugin categories={pickerCategories} notes={noteTitles} requestNotes={requestNoteTitles} />
             <NoteLinkWritingPlugin noteId={noteId} />
             <div className="editor-body-wrap">

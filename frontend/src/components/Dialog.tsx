@@ -8,6 +8,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { useModalDialog } from './useModalDialog';
+import { useBackLayer } from '../lib/backLayers';
 import './Dialog.css';
 
 export type DialogSize = 'sm' | 'md' | 'lg';
@@ -21,7 +22,8 @@ export interface DialogProps {
   children?: ReactNode;
   /** Buttons row at the bottom; stays visible while the body scrolls. */
   actions?: ReactNode;
-  /** False while the dialog must stay up (a running LLM job): Escape and backdrop clicks do nothing. */
+  /** False while the dialog must stay up (a running LLM job): Escape, backdrop clicks and Android
+   * Back do nothing (Back is still consumed, so it cannot reach the view or leave the app). */
   dismissible?: boolean;
   /** Defaults to `dismissible`. Turn off where a stray tap outside would lose typed text. */
   closeOnBackdropClick?: boolean;
@@ -81,6 +83,8 @@ function OpenDialog({
     if (dismissibleRef.current) onCloseRef.current();
   }, []);
   useModalDialog(panelRef, closeIfDismissible);
+  // Android Back takes the same Cancel path as Escape.
+  useBackLayer(true, closeIfDismissible);
 
   // After useModalDialog's effect has recorded the element to refocus on close.
   useEffect(() => {
