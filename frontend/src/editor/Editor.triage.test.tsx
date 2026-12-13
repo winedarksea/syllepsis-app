@@ -5,6 +5,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Editor } from './Editor';
 import { useStore } from '../lib/store';
+import { EMPTY_READING_TRAIL } from '../lib/readingTrail';
 import { endEditorNoteSequence, startEditorNoteSequence, useEditorNoteSequenceStore } from '../lib/editorNoteSequenceStore';
 import { useToastStore } from '../lib/toastStore';
 import { forgetAllCreationSnapshots, recordNewNoteCreationSnapshot } from '../lib/newNoteCreationSnapshots';
@@ -152,7 +153,7 @@ beforeEach(() => {
     categories: [],
     view: 'unsorted',
     editingNoteId: null,
-    editorReturnView: null,
+    readingTrail: EMPTY_READING_TRAIL,
     editorFocusBodyRequest: null,
   });
 });
@@ -253,8 +254,6 @@ describe('Place and next', () => {
     openFromNotebox('note-a');
     await waitForEditorOn('note-a');
 
-    fireEvent.click(screen.getByRole('button', { name: /Details/ }));
-    fireEvent.click(screen.getByRole('button', { name: /^Place in book ?(Not in book|In book)$/ }));
     fireEvent.click(await screen.findByRole('button', { name: 'Place in book…' }));
     const dialog = await screen.findByRole('dialog', { name: 'Place in book' });
     fireEvent.click((await within(dialog).findAllByRole('option', { name: /Kitchen/ }))[0]);

@@ -17,8 +17,13 @@ import { useStore } from '../lib/store';
 import { useWorkspaceNoticeStore } from '../workspaceNoticeStore';
 import { Icon } from '../components/Icon';
 import type { RegisterMenuDismissal } from './useNoteBackNavigation';
+import { $insertEmptyPipeTable } from './insertPipeTable';
+import { OPEN_NOTE_LOOKUP_COMMAND } from './noteLinkInsertion';
+import { APP_SHORTCUTS, formatShortcutKeys } from '../lib/appShortcuts';
 import './Toolbar.css';
 
+// Same keys as Search: with the caret in the body, ⌘K opens this lookup instead (NoteLinkWritingPlugin).
+const NOTE_LINK_ACTION_LABEL = `Link to a note (${formatShortcutKeys(APP_SHORTCUTS.openSearch)})`;
 const IMAGE_FILTER = [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg'] }];
 const SYNTAX_SNIPPETS: { label: string; description: string; text: string }[] = [
   { label: 'Cloze', description: 'Cloze deletion for flashcards', text: '||text||' },
@@ -286,8 +291,11 @@ export function Toolbar({ compact = false, compactHost, registerMenuDismissal }:
     {action('Numbered list', 'format_list_numbered', () => formatSelectedLinesAsList(true), 'Numbered list')}
     {action('Remove list', 'format_clear', () => editor.dispatchCommand(REMOVE_LIST_COMMAND, undefined), 'Remove list')}
   </>;
+  const openNoteLookup = () => { editor.dispatchCommand(OPEN_NOTE_LOOKUP_COMMAND, undefined); };
   const insertOptions = <>
     {action('Insert image', 'image', insertImage, 'Insert image', true)}
+    {action('Insert table', 'table', $insertEmptyPipeTable, 'Insert table')}
+    {action(NOTE_LINK_ACTION_LABEL, 'link', openNoteLookup, 'Link to a note')}
     <span className="editor-format-divider" />
     {SYNTAX_SNIPPETS.map((snippet) => (
       <button key={snippet.label} type="button" className="editor-syntax-item" title={snippet.description} onMouseDown={keepSelection} onClick={() => restoreToolbarAction(() => insertSnippet(snippet.text))}>
@@ -319,6 +327,8 @@ export function Toolbar({ compact = false, compactHost, registerMenuDismissal }:
         {action('Remove list', 'format_clear', () => editor.dispatchCommand(REMOVE_LIST_COMMAND, undefined))}
         <span className="editor-format-divider" />
         {action('Insert image', 'image', insertImage, undefined, true)}
+        {action('Insert table', 'table', $insertEmptyPipeTable)}
+        {action(NOTE_LINK_ACTION_LABEL, 'link', openNoteLookup)}
         <MenuButton label="Insert syntax token" icon="add_circle_outline" onOpen={rememberSelection} registerMenuDismissal={registerMenuDismissal}>
           {SYNTAX_SNIPPETS.map((snippet) => (
             <button key={snippet.label} type="button" className="editor-syntax-item" title={snippet.description} onMouseDown={keepSelection} onClick={() => restoreToolbarAction(() => insertSnippet(snippet.text))}>

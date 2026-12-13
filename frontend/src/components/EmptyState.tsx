@@ -11,7 +11,8 @@
 //   title           required; a <p> by default, or an <h2>/<h3> when headingLevel is given
 //                   (only where the empty state is a real section of the page outline)
 //   description     optional muted text under the title
-//   action          optional single button; `primary` (default true) picks .btn--primary
+//   action          optional single button; `primary` (default true) picks .btn--primary;
+//                   `disabledReason` disables it and becomes its tooltip (why it cannot run here)
 //   children        optional extra content under the action (e.g. a hint or link) for rare cases
 //   className       layout-only modifier from the host view (e.g. flex sizing)
 
@@ -26,6 +27,10 @@ export interface EmptyStateAction {
   icon?: string;
   /** Primary fill by default: an empty state's action is the one thing to do next. */
   primary?: boolean;
+  /** True while the action runs, so a second click cannot start it twice. */
+  busy?: boolean;
+  /** Set where the action cannot run (e.g. a PIN-locked note): disables it and is its tooltip. */
+  disabledReason?: string;
 }
 
 export type EmptyStateHeadingLevel = 2 | 3;
@@ -58,6 +63,8 @@ export function EmptyState({ title, description, action, headingLevel, children,
           type="button"
           className={isPrimaryAction ? 'btn btn--primary empty-state__action' : 'btn empty-state__action'}
           onClick={action.onClick}
+          disabled={action.busy === true || action.disabledReason !== undefined}
+          title={action.disabledReason}
         >
           {action.icon && <Icon name={action.icon} size={EMPTY_STATE_ACTION_ICON_SIZE_PX} />}
           {action.label}

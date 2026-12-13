@@ -1,0 +1,76 @@
+/* Panel, backdrop and title come from Dialog.css. */
+.quick-lookup {
+  --quick-lookup-result-context-lines: 2;
+}
+
+.quick-lookup-input {
+  inline-size: 100%;
+  box-sizing: border-box;
+  padding: var(--sp-2) var(--sp-3);
+  font: inherit;
+}
+
+.quick-lookup-input:focus-visible {
+  outline: 2px solid var(--color-border-focus);
+  outline-offset: 1px;
+}
+
+.quick-lookup-hint,
+.quick-lookup-status {
+  margin: var(--sp-2) 0 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+}
+
+.quick-lookup-results {
+  margin: var(--sp-2) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.quick-lookup-result {
+  display: grid;
+  gap: var(--sp-1);
+  padding: var(--sp-2) var(--sp-3);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.quick-lookup-result--highlighted {
+  background: var(--color-accent-subtle);
+}
+
+@media (hover: hover) {
+  .quick-lookup-result:not(.quick-lookup-result--highlighted):hover {
+    background: var(--color-surface-raised);
+  }
+}
+
+.quick-lookup-result-title {
+  color: var(--color-text);
+  font-weight: 600;
+}
+
+.quick-lookup-result-context {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--quick-lookup-result-context-lines);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+}
+
+/* Phones: the on-screen keyboard covers the lower half, so the lookup sits at the top. */
+@media (max-width: 640px) {
+  .dialog-backdrop.quick-lookup-backdrop {
+    align-items: flex-start;
+  }
+}
+
+/* Touch screens rarely have the keys the hint names; the buttons say the same. */
+@media (pointer: coarse) {
+  .quick-lookup-hint {
+    display: none;
+  }
+}

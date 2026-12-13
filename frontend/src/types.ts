@@ -15,6 +15,9 @@ export type { BookInfo } from './generated/BookInfo';
 export type { BookOpenWarningInfo } from './generated/BookOpenWarningInfo';
 export type { BookPosition } from './generated/BookPosition';
 export type { BookStats } from './generated/BookStats';
+export type { ChecklistProgress } from './generated/ChecklistProgress';
+export type { CompletionLog } from './generated/CompletionLog';
+export type { CompletionLogDay } from './generated/CompletionLogDay';
 export type { SidebarSummary } from './generated/SidebarSummary';
 export type { BuildInfo } from './generated/BuildInfo';
 export type { BuiltinModelDeviceFit } from './generated/BuiltinModelDeviceFit';
@@ -69,6 +72,7 @@ export type { FlexDate } from './generated/FlexDate';
 export type { ForgetSyncStateReport } from './generated/ForgetSyncStateReport';
 export type { ForkInfo } from './generated/ForkInfo';
 export type { GitChangedFile } from './generated/GitChangedFile';
+export type { ImportBatchOrigin } from './generated/ImportBatchOrigin';
 export type { GitCommandReport } from './generated/GitCommandReport';
 export type { GitExclusionRefreshFailed } from './generated/GitExclusionRefreshFailed';
 export type { GitStatusDto } from './generated/GitStatusDto';
@@ -140,6 +144,7 @@ export type { ModelFileCacheStatus } from './generated/ModelFileCacheStatus';
 export type { ModelManifest } from './generated/ModelManifest';
 export type { ModelFile as ModelManifestFile } from './generated/ModelFile';
 export type { ModelRef } from './generated/ModelRef';
+export type { NoteBacklink } from './generated/NoteBacklink';
 export type { NoteDto } from './generated/NoteDto';
 export type { NoteboxBadge } from './generated/NoteboxBadge';
 export type { NoteboxBadgesConfig } from './generated/NoteboxBadgesConfig';
@@ -151,6 +156,7 @@ export type { NoteNeighbors } from './generated/NoteNeighbors';
 export type { NoteTitleEntry } from './generated/NoteTitleEntry';
 export type { NoteRef } from './generated/NoteRef';
 export type { NoteResolution } from './generated/NoteResolution';
+export type { NoteOrigin } from './generated/NoteOrigin';
 export type { NoteStatus } from './generated/NoteStatus';
 export type { NoteSyncActivity } from './generated/NoteSyncActivity';
 export type { NoteTokenCount } from './generated/NoteTokenCount';
@@ -204,14 +210,26 @@ export type { ResolvedLocation } from './generated/ResolvedLocation';
 export type { RestoredNote } from './generated/RestoredNote';
 export type { RewriteMode } from './generated/RewriteMode';
 export type { SearchApiStatus } from './generated/SearchApiStatus';
+export type { SearchApiOverview } from './generated/SearchApiOverview';
+export type { SearchApiBookVisibility } from './generated/SearchApiBookVisibility';
+export type { SearchApiToolSummary } from './generated/SearchApiToolSummary';
+export type { ApiSearchHit } from './generated/ApiSearchHit';
+export type { ApiSearchHitSource } from './generated/ApiSearchHitSource';
 export type { SearchConfig } from './generated/SearchConfig';
 export type { SearchFilter } from './generated/SearchFilter';
+export type { NoteProvenanceFilter } from './generated/NoteProvenanceFilter';
 export type { SearchHit } from './generated/SearchHit';
+export type { SearchHitPassage } from './generated/SearchHitPassage';
+export type { PassageMatchKind } from './generated/PassageMatchKind';
 export type { SearchRankingSignals } from './generated/SearchRankingSignals';
 export type { SearchResults } from './generated/SearchResults';
+export type { SourceOrigin } from './generated/SourceOrigin';
 export type { SpatialRegion } from './generated/SpatialRegion';
 export type { SpatialTarget } from './generated/SpatialTarget';
 export type { SplitNoteRequest } from './generated/SplitNoteRequest';
+export type { ExtractNoteRangeRequest } from './generated/ExtractNoteRangeRequest';
+export type { ExtractNoteRangeResult } from './generated/ExtractNoteRangeResult';
+export type { HeadingSplitPoint } from './generated/HeadingSplitPoint';
 export type { SplitNoteResult } from './generated/SplitNoteResult';
 export type { Stability } from './generated/Stability';
 // list/save_style_card speak StyleCardEntry (string-typed style fields), not core's StyleCard.
@@ -220,6 +238,12 @@ export type { StyleExemplar } from './generated/StyleExemplar';
 export type { StylePattern } from './generated/StylePattern';
 export type { Perspective as StylePerspective } from './generated/Perspective';
 export type { ReadingLevel as StyleReadingLevel } from './generated/ReadingLevel';
+export type { ImportBatchReviewedCounts } from './generated/ImportBatchReviewedCounts';
+export type { ImportBatchSummary } from './generated/ImportBatchSummary';
+export type { TaskEntry } from './generated/TaskEntry';
+export type { FinishTaskWithFollowUpOutcome } from './generated/FinishTaskWithFollowUpOutcome';
+export type { FinishTaskWithFollowUpRequest } from './generated/FinishTaskWithFollowUpRequest';
+export type { TaskListScope } from './generated/TaskListScope';
 export type { Verbosity as StyleVerbosity } from './generated/Verbosity';
 export type { Voice as StyleVoice } from './generated/Voice';
 export type { SuccessorRepoint } from './generated/SuccessorRepoint';
@@ -240,12 +264,14 @@ export type { TextImportCommitRequest } from './generated/TextImportCommitReques
 export type { TextImportFrontmatter } from './generated/TextImportFrontmatter';
 export type { TextImportLlmChunk } from './generated/TextImportLlmChunk';
 export type { TextImportOptions } from './generated/TextImportOptions';
+export type { TextImportOriginRequest } from './generated/TextImportOriginRequest';
 export type { TextImportPlacement } from './generated/TextImportPlacement';
 export type { TextImportPreview } from './generated/TextImportPreview';
 export type { TextImportPreviewItem } from './generated/TextImportPreviewItem';
 export type { TextImportPriorPreview } from './generated/TextImportPriorPreview';
 export type { TextImportPriorPreviewTarget } from './generated/TextImportPriorPreviewTarget';
 export type { TextImportReport } from './generated/TextImportReport';
+export type { TextImportSourceDetails } from './generated/TextImportSourceDetails';
 export type { TextImportSplitMode } from './generated/TextImportSplitMode';
 export type { TimelineColorBy } from './generated/TimelineColorBy';
 export type { TimelineDateField } from './generated/TimelineDateField';
@@ -273,7 +299,8 @@ export function emptyFilter(): SearchFilter {
     object_types: [],
     classifications: [],
     starred_only: false,
+    provenance: 'any',
+    source_id: null,
   };
 }
 
-export type KanbanColorBy = 'classification' | 'category' | 'importance';

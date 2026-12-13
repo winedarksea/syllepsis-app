@@ -4,7 +4,7 @@
 import { invoke } from './ipcTiming';
 import type {
   BookInfo, TrackedBookInfo, Category, CategoryListing, NoteDto, ObjectType, RenderItem, RenderNoteMarkdownRequest,
-  NoteNeighbors, NoteNeighborSummary, NoteTitleEntry, NoteEmbeddingDetails, MergeNotesRequest, MergeNotesResult, MergeDraft, MergeCommitRequest, MergeUnifyJobRequest, MergeUnifyJobResult, SplitNoteRequest, SplitNoteResult,
+  NoteNeighbors, NoteNeighborSummary, NoteTitleEntry, NoteEmbeddingDetails, MergeNotesRequest, MergeNotesResult, MergeDraft, MergeCommitRequest, MergeUnifyJobRequest, MergeUnifyJobResult, SplitNoteRequest, SplitNoteResult, ExtractNoteRangeRequest, ExtractNoteRangeResult, HeadingSplitPoint,
   SearchResults, RelatedNote, EmbeddingDiagnostics, OverlapCandidate, DuplicateReviewPair, CategoryEmbeddingStats,
   GraphAnalysisRequest, GraphAnalysisResult,
   LlmRouteStatus, LlmTask, QueuedLlmJobRequest, QueuedLlmJobResult,
@@ -27,10 +27,15 @@ import type {
   ImportLlmChunkRequest, ImportLlmJobResult,
   PluginDescriptor, CommentaryKind, CommentarySummary, ApplyCommentaryOptions,
   SearchApiStatus,
-  NoteStatus, TableData,
+  SearchApiOverview,
+  ApiSearchHit,
+  NoteStatus, TableData, NoteBacklink, TaskEntry, TaskListScope, CompletionLog,
+  FinishTaskWithFollowUpRequest, FinishTaskWithFollowUpOutcome,
+  ImportBatchSummary,
 } from '../types';
 import { toConfigUpdateError } from './configUpdateErrors';
 import { toTableDataSaveError } from './tableDataSaveErrors';
+import { localDateString } from './localDate';
 
 /** Sent with every config update: the book and `_config.yaml` revision the form was loaded from
  * (`BookConfig.book_id` / `config_revision`). */
@@ -139,6 +144,19 @@ export const api = {
   updateNote: (note: NoteDto) => invoke<NoteDto>('update_note', { note }),
   setNoteWorkflowStatus: (id: string, status: NoteStatus | null, todayDate: string) =>
     invoke<NoteDto>('set_note_workflow_status', { id, status, todayDate }),
+  /** Every visible task (to-do kind or any status; `all_notes` adds the rest), newest update
+   * first; `aged_out` is measured against `todayDate` (the user's local day). A whole-book read. */
+  taskList: (todayDate: string = localDateString(), scope: TaskListScope = 'tasks') =>
+    invoke<TaskEntry[]>('task_list', { todayDate, scope }),
+  /** Finished tasks: Done by completion day (newest first), undated Done, and Cancelled. */
+  completionLog: (todayDate: string = localDateString()) =>
+    invoke<CompletionLog>('completion_log', { todayDate }),
+  /** Create the follow-up to-do, then mark the task done. Resend the same request (same
+   * `follow_up_ulid`) to retry: it reuses the follow-up an earlier attempt wrote. */
+  finishTaskWithFollowUp: (request: FinishTaskWithFollowUpRequest) =>
+    invoke<FinishTaskWithFollowUpOutcome>('finish_task_with_follow_up', { request }),
+  /** Every import batch with its review progress (derived from note state), newest first. */
+  importBatches: () => invoke<ImportBatchSummary[]>('import_batches'),
   forkNote: (id: string) => invoke<NoteDto>('fork_note', { id }),
   exportHtml: (path: string) => invoke<void>('export_html', { path }),
   exportMarkdownToFile: (path: string) => invoke<void>('export_markdown_to_file', { path }),
@@ -166,7 +184,11 @@ export const api = {
   discardMergeUnifyJob: (jobId: string) => invoke<void>('discard_merge_unify_job', { jobId }),
   /** The id a link to `id` should open (following `merged_into`), or null when nothing exists. */
   resolveNoteLink: (id: string) => invoke<string | null>('resolve_note_link', { id }),
+  /** Notes linking to `id` (note links and legacy `@id` mentions, merges followed), title-sorted. */
+  noteBacklinks: (id: string) => invoke<NoteBacklink[]>('note_backlinks', { id }),
   splitNote: (request: SplitNoteRequest) => invoke<SplitNoteResult>('split_note', { request }),
+  extractNoteRange: (request: ExtractNoteRangeRequest) => invoke<ExtractNoteRangeResult>('extract_note_range', { request }),
+  noteHeadingSplitPoints: (body: string) => invoke<HeadingSplitPoint[]>('note_heading_split_points', { body }),
   listCommentary: (parentNoteId: string, includeResolved = false) =>
     invoke<CommentarySummary[]>('list_commentary', { parentNoteId, includeResolved }),
   createCommentary: (parentNoteId: string, kind: CommentaryKind, body: string) =>
@@ -253,6 +275,9 @@ export const api = {
     invoke<NoteDto>('set_note_exclude_from_publish', { id, exclude }),
   setNoteArchived: (id: string, archived: boolean) =>
     invoke<NoteDto>('set_note_archived', { id, archived }),
+  /** "Keep as reference": out of the Notebox's To place and badge, still searchable. */
+  setNoteReferenceOnly: (id: string, referenceOnly: boolean) =>
+    invoke<NoteDto>('set_note_reference_only', { id, referenceOnly }),
   setNoteLock: (id: string, mode: LockMode) => invoke<NoteDto>('set_note_lock', { id, mode }),
   cancelNoteUnlockRequest: (id: string) => invoke<NoteDto>('cancel_note_unlock_request', { id }),
   noteUnlockEffectiveAt: (id: string) =>
@@ -386,4 +411,7 @@ export const api = {
   setSearchApiEnabled: (enabled: boolean) =>
     invoke<SearchApiStatus>('set_search_api_enabled', { enabled }),
   regenerateSearchApiToken: () => invoke<SearchApiStatus>('regenerate_search_api_token'),
+  searchApiOverview: () => invoke<SearchApiOverview>('search_api_overview'),
+  searchApiSampleSearch: (query: string, maxHits: number) =>
+    invoke<ApiSearchHit[]>('search_api_sample_search', { query, maxHits }),
 };

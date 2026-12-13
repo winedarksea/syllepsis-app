@@ -1,14 +1,18 @@
 // Lexical plugins used by the note editor: body initialisation from markdown, find-in-note
-// selection, and the #category / @note / date-token autocomplete menu. (Cmd/Ctrl+S is an app
-// shortcut registered by Editor, so it also works from the title and Details fields.)
+// selection, and the #category / @note / date-token autocomplete menu. `@note` writes a titled
+// note link (noteLinkInsertion); `waiting:` / `blocked-by:` keep bare ids, which task tracking
+// reads. (Cmd/Ctrl+S is an app shortcut registered by Editor, so it also works from the title and
+// Details fields.)
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext';
 import type { Transformer } from '@lexical/markdown';
 import { $createRangeSelection, $getRoot, $getSelection, $isRangeSelection, $setSelection } from 'lexical';
 import { api } from '../lib/api';
+import { noteLinkText, noteTitleOrFirstLineLabel } from '../lib/noteLinkText';
 import type { Category, LookupEntry, NoteTitleEntry } from '../types';
 import { $importNoteMarkdown } from './noteMarkdown';
+import { $insertNoteLinkAtSelection, type NoteLinkToInsert } from './noteLinkInsertion';
 import type { EditorFindMatch } from './find';
 
 export function InitBodyPlugin({ body, transformers }: { body: string; transformers: Transformer[] }) {
@@ -24,16 +28,32 @@ export function InitBodyPlugin({ body, transformers }: { body: string; transform
   return null;
 }
 
+/** The text Edit-mode Find counts in: the text nodes this plugin maps match offsets onto, so a
+ * link's URL or markup that is not shown is never counted. */
+function $editModeFindText(): string {
+  return $getRoot().getAllTextNodes().map((node) => node.getTextContent()).join('');
+}
+
 export function LexicalFindPlugin({
   activeMatch,
   enabled,
   navigationRequest,
+  reportSearchText,
 }: {
   activeMatch: EditorFindMatch | null;
   enabled: boolean;
   navigationRequest: number;
+  /** Set while Find is open in Edit mode: called with the text on open and after every update.
+   * Null otherwise, so a closed Find costs no walk of the text per keystroke. */
+  reportSearchText: ((text: string) => void) | null;
 }) {
   const [editor] = useLexicalComposerContext();
+
+  useEffect(() => {
+    if (!reportSearchText) return undefined;
+    reportSearchText(editor.getEditorState().read($editModeFindText));
+    return editor.registerUpdateListener(({ editorState }) => reportSearchText(editorState.read($editModeFindText)));
+  }, [editor, reportSearchText]);
 
   useEffect(() => {
     if (!enabled || !activeMatch) return;
@@ -81,6 +101,12 @@ export function LexicalFindPlugin({
 interface CompletionItem {
   label: string;
   insert: string;
+  /** Replace the typed token with this link instead of completing it as text. */
+  noteLink?: NoteLinkToInsert;
+}
+
+function noteTitleEntryLabelParts(note: NoteTitleEntry) {
+  return { title: note.title, firstLine: note.body_first_line, summary: note.summary };
 }
 
 // Hoisted so the editor's per-keystroke update listener doesn't reconstruct this regex literal
@@ -146,7 +172,12 @@ export function AutocompletePlugin({
       return notes
         .filter((note) => note.id.toLowerCase().includes(prefix) || note.title.toLowerCase().includes(prefix))
         .slice(0, 6)
-        .map((note) => ({ label: `${note.title || note.id}`, insert: `@${note.id}` }));
+        .map((note) => {
+          const parts = noteTitleEntryLabelParts(note);
+          // The menu may name a locked note (list rows do); the link written into the body may not.
+          const linkText = noteLinkText({ ...parts, pinLocked: note.pin_locked });
+          return { label: noteTitleOrFirstLineLabel(parts), insert: `@${note.id}`, noteLink: { linkText, noteId: note.id } };
+        });
     }
     const [kind, value = ''] = token.split(':');
     const prefix = value.toLowerCase();
@@ -179,7 +210,16 @@ export function AutocompletePlugin({
     editor.update(() => {
       const selection = $getSelection();
       if (!$isRangeSelection(selection)) return;
-      selection.insertText(completion.insert.slice(token.length));
+      if (!completion.noteLink) {
+        selection.insertText(completion.insert.slice(token.length));
+        return;
+      }
+      // The token was read from the caret's own text node, so it ends at the caret there.
+      const caret = selection.anchor;
+      if (caret.type !== 'text' || caret.offset < token.length) return;
+      selection.anchor.set(caret.key, caret.offset - token.length, 'text');
+      selection.removeText();
+      $insertNoteLinkAtSelection(selection, completion.noteLink);
     });
     setToken('');
   }, [editor, token]);

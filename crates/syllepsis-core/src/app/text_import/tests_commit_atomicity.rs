@@ -25,6 +25,8 @@ fn plain_item(body: &str) -> TextImportPreviewItem {
         categories: Vec::new(),
         parent_index: None,
         depth: 0,
+        page_start: None,
+        page_end: None,
     }
 }
 
@@ -34,6 +36,7 @@ fn unsorted_request(items: Vec<TextImportPreviewItem>) -> TextImportCommitReques
         categories: Vec::new(),
         placement: TextImportPlacement::Unsorted,
         frontmatter: None,
+        origin: None,
     }
 }
 

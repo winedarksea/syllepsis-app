@@ -5,6 +5,7 @@ import { createRoot } from 'react-dom/client'
 import './index.css'
 // Shared primitives load after the theme and before App pulls in view CSS, so views can
 // specialise them with equal-specificity selectors.
+import './styles/form-controls.css'
 import './styles/buttons.css'
 import './styles/list-row.css'
 import './styles/prose.css'

@@ -6,7 +6,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../../lib/api';
 import { useStore } from '../../lib/store';
+import { viewLabel } from '../../lib/viewLabels';
 import { PageHeader } from '../../components/PageHeader';
+import { EmptyState } from '../../components/EmptyState';
 import type { DuplicateReviewPair, MergeNotesRequest, MergeNotesResult, NoteDto } from '../../types';
 import { DuplicatePairCard } from './DuplicatePairCard';
 import { DraftWithAiButton } from './DraftWithAiButton';
@@ -38,8 +40,11 @@ function pairTitle(pair: DuplicateReviewPair): string {
   return `${pair.a_title || '(untitled)'} · ${pair.b_title || '(untitled)'}`;
 }
 
+export const DUPLICATE_REVIEW_EMPTY_TITLE = 'No duplicate pairs to review';
+
 export function DuplicateReview() {
   const openEditor = useStore((state) => state.openEditor);
+  const setView = useStore((state) => state.setView);
   const [queue, setQueue] = useState<DuplicateReviewPair[] | null>(null);
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -134,12 +139,18 @@ export function DuplicateReview() {
 
   return (
     <div className="dr-root">
-      <PageHeader title="Duplicate review">
+      <PageHeader title={viewLabel('duplicate_review')}>
         <button type="button" className="btn" onClick={load} disabled={busy}>Refresh</button>
       </PageHeader>
       {loadError && <div className="dr-state dr-error">{loadError}</div>}
       {!queue && !loadError && <div className="dr-state">Scanning for duplicates…</div>}
-      {queue && queue.length === 0 && <div className="dr-state">No duplicate pairs to review.</div>}
+      {queue && queue.length === 0 && (
+        <EmptyState
+          title={DUPLICATE_REVIEW_EMPTY_TITLE}
+          description="Pairs come from the duplicate and repeated-passage checks. A pair you dismiss stays out until either note changes; a pair you link stays out while the link remains."
+          action={{ label: `Open ${viewLabel('diagnostics')}`, onClick: () => setView('diagnostics') }}
+        />
+      )}
       {actionError && <div className="dr-state dr-error" role="alert">{actionError}</div>}
       {queue && selected && (
         <div className="dr-layout">

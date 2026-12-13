@@ -15,11 +15,13 @@
 // saved (with a warning) rather than nothing, so the note is still written.
 
 import type { TextFormatTransformer, TextMatchTransformer, Transformer } from '@lexical/markdown';
+import { $isLinkNode } from '@lexical/link';
 import { $isElementNode, $isTextNode } from 'lexical';
 import type { LexicalNode, NodeKey, TextFormatType, TextNode } from 'lexical';
 import { $blockStructureSignature } from './noteBlockStructure';
 import { NOTE_MARKDOWN_ESCAPING_CONFIG } from './noteMarkdownEscapingConfig';
 import { $markupShapeEscapes, markupShapeContextFor } from './noteMarkupShapeEscapes';
+import { LINK_TEXT_ESCAPED_CHARACTERS } from './noteLinkMarkdownTransformer';
 import { candidateImportsAsBlocks, markdownFormatMaskFor, roundTrip } from './noteRoundTripOracle';
 import { isFollowedByLineEnd, protectTextForImport, textNeedsProtection } from './noteTextProtection';
 
@@ -84,10 +86,14 @@ export function createPlainTextExportTransformer(transformers: Transformer[]): T
       }
       const { escapedIndexes, hasMarkupShape } = $markupShapeEscapes(node, markupShapeContext);
       if (hasMarkupShape) pass.markupShapeSeen = true;
+      // Link text: a bracket would end or restart the link (noteLinkMarkdownTransformer).
+      const isLinkText = $isLinkNode(node.getParent());
+      const isEscapedLinkTextBracket = (character: string) => isLinkText && LINK_TEXT_ESCAPED_CHARACTERS.has(character);
       if (hasMarkdownFormat(node)) {
         // Lexical adds the tags and its full `*_`~` escaping; closing tags may follow the text.
         return exportFormat(node, protectTextForImport(text, protectionLevel, false, (character, index) =>
           escapedIndexes.has(index)
+          || isEscapedLinkTextBracket(character)
           || (pass.escapeAllPunctuation && isEscapableBySweep(character) && !MARKDOWN_SPECIAL_CHARACTERS.includes(character))));
       }
       // Exporting empty text emits only the closing tags still owed by earlier formatted siblings
@@ -102,7 +108,8 @@ export function createPlainTextExportTransformer(transformers: Transformer[]): T
             pass.specialCharactersSeen.add(character);
             if (pass.escapedCharacters.has(character)) return true;
           }
-          return escapedIndexes.has(index) || (pass.escapeAllPunctuation && isEscapableBySweep(character));
+          return escapedIndexes.has(index) || isEscapedLinkTextBracket(character)
+            || (pass.escapeAllPunctuation && isEscapableBySweep(character));
         },
       );
     },

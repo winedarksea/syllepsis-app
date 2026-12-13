@@ -10,7 +10,7 @@
   flex: 0 0 auto;
 }
 
-/* "New note" is the only first-row tool, so it stays beside the title on narrow shells instead of
+/* The New note menu is the only first-row tool, so it stays beside the title on narrow shells instead of
    taking a row of its own (PageHeader moves tools to their own row below 900px). */
 @media (max-width: 900px) {
   .notebox-header .page-header-tools {
@@ -20,7 +20,6 @@
   }
 }
 
-.notebox-new-note,
 .notebox-scope-trigger,
 .notebox-filters-trigger {
   white-space: nowrap;
@@ -47,10 +46,7 @@
   inline-size: 100%;
   min-block-size: var(--notebox-control-size);
   padding-inline: var(--sp-2);
-  border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
-  background: var(--color-bg);
-  color: var(--color-text);
   font: inherit;
 }
 
@@ -87,5 +83,12 @@
     padding-block-end: max(var(--sp-5), env(safe-area-inset-bottom, 0px));
     border-end-start-radius: 0;
     border-end-end-radius: 0;
+  }
+}
+
+/* Phones: the header row has no room for a fourth labelled control, so "Select" is icon-only. */
+@media (max-width: 640px) {
+  .notebox-select-label {
+    display: none;
   }
 }

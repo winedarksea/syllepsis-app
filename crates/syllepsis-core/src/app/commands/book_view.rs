@@ -1,10 +1,14 @@
 // The continuous Book View and the markdown/HTML exports built from the same sorted notes.
 
+use pulldown_cmark::Options;
+
+use crate::app::note_link_targets::note_link_display_resolver;
 use crate::app::search::category_privacy_flags;
 use crate::error::CoreResult;
 use crate::id::NoteId;
 use crate::markdown::dialect;
 use crate::model::{Category, Note, NoteVisibility};
+use crate::note_links::link_note_references_for_display;
 use crate::search::CategoryPrivacyFlags;
 use crate::sort::{self, RenderItem};
 use crate::storage::{Book, NoteStore};
@@ -73,7 +77,16 @@ fn book_view_markdown(book: &Book, show_object_images: bool) -> CoreResult<Strin
     }
     let view =
         sort::render_hiding_categories(notes, categories, &book.config.book_render, &|_| false);
-    Ok(sort::to_markdown(&view))
+    // The same note-reference pass as on-screen Book View, so an export shows titles rather than
+    // `@<id>` mentions and never a link to a note that is gone. The options are the HTML export's.
+    let mut export_parse_options = Options::empty();
+    export_parse_options.insert(Options::ENABLE_TABLES);
+    export_parse_options.insert(Options::ENABLE_STRIKETHROUGH);
+    Ok(link_note_references_for_display(
+        &sort::to_markdown(&view),
+        export_parse_options,
+        &mut note_link_display_resolver(book),
+    ))
 }
 
 /// Export the book view as an HTML document, routing plugin-claimed code blocks through

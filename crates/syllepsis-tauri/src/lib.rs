@@ -40,8 +40,8 @@ use commands::{
     duplicate_review::*, embedding_memory_probe::*, export::*, image_import::*, lifecycle::*,
     llm::*, local_ai::*, merge::*, merge_unify_llm::*, note_listings::*, notebox_badges::*,
     notes::*, pack::*, pinlock::*, placement::*, platform_books_folder::*, plugins::*, publish::*,
-    search::*, serve::*, spatial::*, style_cards::*, sync::*, table_data::*, text_import::*,
-    text_import_llm::*,
+    search::*, search_api_overview::*, serve::*, spatial::*, style_cards::*, sync::*,
+    table_data::*, tasks::*, text_import::*, text_import_llm::*,
 };
 use state::AppState;
 use tauri::{Emitter, Manager};
@@ -257,6 +257,10 @@ pub fn run() {
             list_notes,
             list_note_titles,
             book_order,
+            task_list,
+            completion_log,
+            finish_task_with_follow_up,
+            commands::import_review::import_batches,
             note_load_issues,
             create_note,
             update_note,
@@ -276,8 +280,13 @@ pub fn run() {
             prepare_merge,
             commit_merge,
             resolve_note_link,
-            split_note,
+            // Full path, so the glob `use` list above is not reflowed (keeps parallel merges clean).
+            commands::note_links::note_backlinks,
+            commands::note_structure::split_note,
+            commands::note_structure::extract_note_range,
+            commands::note_structure::note_heading_split_points,
             add_note_category,
+            bulk_add_note_category,
             placement_suggestions,
             place_note,
             preview_note_placement,
@@ -360,6 +369,7 @@ pub fn run() {
             set_note_exclude_from_search,
             set_note_exclude_from_publish,
             set_note_archived,
+            set_note_reference_only,
             set_note_lock,
             cancel_note_unlock_request,
             note_unlock_effective_at,
@@ -418,6 +428,8 @@ pub fn run() {
             search_api_status,
             set_search_api_enabled,
             regenerate_search_api_token,
+            search_api_overview,
+            search_api_sample_search,
             // style cards
             list_style_cards,
             save_style_card,

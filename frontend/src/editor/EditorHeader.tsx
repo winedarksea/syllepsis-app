@@ -6,6 +6,7 @@ import type { NoteScreenMode } from '../types';
 import type { RegisterMenuDismissal } from './useNoteBackNavigation';
 import { SaveStatus } from './SaveStatus';
 import { resolveSaveStatusState } from './saveStatusState';
+import { shouldShowSaveButton, useSaveButtonFocusHandoff } from './useSaveButtonVisibility';
 import { useBackDestinationLabel } from './useBackDestinationLabel';
 import './EditorHeader.css';
 
@@ -48,9 +49,8 @@ export interface EditorHeaderProps {
   forkDisabled: boolean;
   forkTitle?: string;
   forking: boolean;
-  onSplit: () => void;
-  splitDisabled: boolean;
-  splitTitle: string;
+  /** Split and Extract (useNoteStructureActions). */
+  structureMenuItems: OverflowMenuEntry[];
   onAiTools: () => void;
   aiToolsDisabledReason?: string;
   onDelete: () => void;
@@ -68,6 +68,14 @@ export function EditorHeader(props: EditorHeaderProps) {
   const localMoreTrigger = useRef<HTMLButtonElement>(null);
   const moreTrigger = props.moreButtonRef ?? localMoreTrigger;
   const exitFocusButton = useRef<HTMLButtonElement>(null);
+  const saveButtonRef = useRef<HTMLButtonElement>(null);
+  const saveFailed = props.saveFailed ?? false;
+  const showSaveButton = shouldShowSaveButton({ dirty: props.dirty, saving: props.saving, saveFailed });
+  const noteSaveButtonActivation = useSaveButtonFocusHandoff(
+    showSaveButton,
+    saveButtonRef,
+    () => moreTrigger.current ?? exitFocusButton.current,
+  );
   const backLabel = useBackDestinationLabel();
   const saveLabelWithKeys = labelWithShortcut('Save', APP_SHORTCUTS.saveNote.id);
   const findLabelWithKeys = labelWithShortcut('Find in note', APP_SHORTCUTS.findInNote.id);
@@ -136,17 +144,21 @@ export function EditorHeader(props: EditorHeaderProps) {
     ...compactMenuItems,
     { key: 'merge', icon: 'merge_type', label: 'Merge', onSelect: props.onMerge, disabled: props.mergeDisabled, title: props.mergeTitle },
     { key: 'fork', icon: 'content_copy', label: props.forking ? 'Forking…' : 'Fork', onSelect: props.onFork, disabled: props.forkDisabled, title: props.forkTitle ?? 'Duplicate this note' },
-    { key: 'split', icon: 'call_split', label: 'Split', onSelect: props.onSplit, disabled: props.splitDisabled, title: props.splitTitle },
+    ...props.structureMenuItems,
     { key: 'ai-tools', icon: 'auto_awesome', label: 'AI Tools', onSelect: props.onAiTools, disabled: !!props.aiToolsDisabledReason, title: props.aiToolsDisabledReason },
     { type: 'separator', key: 'delete-divider' },
     { key: 'delete', icon: 'delete', label: 'Delete', onSelect: props.onDelete, danger: true },
   ];
 
-  const saveButton = (
+  const saveButton = showSaveButton && (
     <button
       type="button"
+      ref={saveButtonRef}
       className={`editor-save-btn${props.dirty ? ' is-dirty' : ''}`}
-      onClick={props.onSave}
+      onClick={() => {
+        noteSaveButtonActivation();
+        props.onSave();
+      }}
       disabled={props.saving || !props.dirty}
       aria-label={props.compact ? (props.saving ? 'Saving…' : 'Save') : undefined}
       aria-busy={props.saving || undefined}
@@ -247,7 +259,7 @@ export function EditorHeader(props: EditorHeaderProps) {
             <button type="button" className="editor-header-focus" onClick={props.onFocus} aria-pressed={props.focusMode} aria-label={props.focusMode ? 'Exit focus mode' : 'Focus mode'} title={props.focusMode ? 'Exit focus mode' : 'Focus mode'}><Icon name={props.focusMode ? 'close_fullscreen' : 'center_focus_strong'} size={18} /><span>Focus</span></button>
           </>}
           <SaveStatus
-            state={resolveSaveStatusState({ saving: props.saving, saveFailed: props.saveFailed ?? false, dirty: props.dirty })}
+            state={resolveSaveStatusState({ saving: props.saving, saveFailed, dirty: props.dirty })}
             failureMessage={props.saveFailureMessage}
             failureDescriptionId={props.saveFailureDescriptionId}
             compact={props.compact}

@@ -10,7 +10,16 @@ const NATIVE_DIALOG_MESSAGE =
 
 export default defineConfig([
   // src/generated is ts-rs output (regenerated from Rust, diff-checked in CI): never hand-edited.
-  globalIgnores(['dist', 'src/generated']),
+  globalIgnores(['dist', 'src/generated', 'e2e-mock/output']),
+  // Mocked-IPC e2e harness: plain ES modules that run in Node (runner, scenarios) and in the
+  // browser page (fixtures, IPC mock).
+  {
+    files: ['e2e-mock/**/*.{js,mjs}'],
+    extends: [js.configs.recommended],
+    languageOptions: {
+      globals: { ...globals.browser, ...globals.node },
+    },
+  },
   {
     files: ['**/*.{ts,tsx}'],
     extends: [

@@ -272,3 +272,29 @@ fn prepare_search_leaves_nothing_for_the_first_query_to_build_or_sync() {
     let results = search(&book, &cache, "breaker", &SearchFilter::default()).unwrap();
     assert_eq!(results.hits.len(), 1);
 }
+
+#[test]
+fn search_hits_carry_the_matching_passages_under_their_headings() {
+    let (_d, book) = book();
+    add(
+        &book,
+        "Journal",
+        "Setup.\n\n## Trial 14\n\nA steep mounting angle.\n\n## Trial 17\n\nThe mounting angle again, with a new bracket.",
+        &[],
+    );
+    let results = search(
+        &book,
+        &SearchCorpusCache::default(),
+        "mounting angle",
+        &SearchFilter::default(),
+    )
+    .unwrap();
+    let passages = &results.hits[0].passages;
+    assert_eq!(passages.len(), 2);
+    assert_eq!(passages[0].heading.as_deref(), Some("Trial 14"));
+    assert_eq!(passages[0].quote, "A steep mounting angle.");
+    assert_eq!(passages[1].heading.as_deref(), Some("Trial 17"));
+    assert!(passages
+        .iter()
+        .all(|passage| passage.match_kind == crate::search::PassageMatchKind::Literal));
+}

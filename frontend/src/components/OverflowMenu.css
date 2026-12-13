@@ -47,7 +47,7 @@
 .overflow-menu-separator {
   height: 1px;
   margin: var(--sp-1) var(--sp-2);
-  background: var(--color-border);
+  background: var(--color-divider);
 }
 
 /* Fixed-width check slot (width set from the icon size in TS) so radio labels line up. */

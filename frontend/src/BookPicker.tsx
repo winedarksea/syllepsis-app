@@ -12,15 +12,11 @@ import { CreateBookWizard, ImportBookWizard, WizardShell } from './bookWizards';
 import { CloudBookWizard } from './CloudBookWizard';
 import { usePlatformBooksFolder } from './lib/platformBooksFolder';
 import { showToast } from './lib/toastStore';
+import { openBookAtPathWithNotices } from './lib/openBookAtPath';
 import honeybeeLogo from './assets/honeybee-logo.svg';
 import type { BookInfo, TrackedBookInfo } from './types';
 
 export const DISCARD_UNSAVED_SETTINGS_MESSAGE = 'Discard your unsaved settings changes?';
-
-function missingBookFilesMessage(info: BookInfo): string {
-  const missingFiles = info.open_warning?.missing_reserved_files.join(', ') ?? '';
-  return `This folder is missing ${missingFiles}, so it may not be a Syllepsis book.`;
-}
 
 export function BookPicker() {
   const { setBook } = useStore();
@@ -76,15 +72,7 @@ export function BookPicker() {
     setOpeningBookName(name);
     setError(null);
     try {
-      const info = await api.openBook(path);
-      if (info.open_warning) {
-        // Sticky: the book opens anyway, and the user should see why it may look empty.
-        showToast({ kind: 'info', sticky: true, message: `${missingBookFilesMessage(info)} Opening with in-memory defaults.` });
-      }
-      // Open-time maintenance the user must act on (e.g. a trash purge refused by a bad delay).
-      if (info.sync_notice) {
-        showToast({ kind: 'info', sticky: true, message: info.sync_notice });
-      }
+      const info = await openBookAtPathWithNotices(path);
       await finishOpeningBook(info);
     } catch (error) {
       setError(String(error));

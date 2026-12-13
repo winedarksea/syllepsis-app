@@ -5,7 +5,7 @@
 // but no more than needed (noteMarkdownEscaping), unedited blocks are written as their remembered
 // source (noteBlockSourceMemo), and pipe tables are carried verbatim by PipeTableNode.
 
-import { $convertFromMarkdownString, $convertToMarkdownString, TRANSFORMERS } from '@lexical/markdown';
+import { $convertFromMarkdownString, $convertToMarkdownString, LINK, TRANSFORMERS } from '@lexical/markdown';
 import type { ElementTransformer, MultilineElementTransformer, Transformer } from '@lexical/markdown';
 import { $getRoot, $isDecoratorNode, $isElementNode } from 'lexical';
 import type { ElementNode, LexicalNode } from 'lexical';
@@ -22,6 +22,7 @@ import { $blockStructureSignature } from './noteBlockStructure';
 import { markdownFormatMaskFor, roundTrip } from './noteRoundTripOracle';
 import { $normalizeParagraphSpacingAfterImport, blockSeparatorPrefix } from './noteParagraphSpacing';
 import { PIPE_TABLE_ROW, PIPE_TABLE_SEPARATOR } from './pipeTableSyntax';
+import { NOTE_LINK_TRANSFORMER } from './noteLinkMarkdownTransformer';
 
 const PRESERVE_BLANK_LINES = true;
 
@@ -46,12 +47,16 @@ export const PIPE_TABLE_TRANSFORMER: MultilineElementTransformer = {
   replace: () => false,
 };
 
+/** Lexical's transformers with its LINK replaced by one whose link text round-trips. */
+const NOTE_BUILT_IN_TRANSFORMERS: Transformer[] = TRANSFORMERS.map((transformer) =>
+  (transformer === LINK ? NOTE_LINK_TRANSFORMER : transformer));
+
 /** Transformers for a note body. Plugin-claimed code fences come before the built-in CODE one. */
 export function noteMarkdownTransformers(pluginRenderLanguages: string[]): Transformer[] {
   const pluginTransformer = createPluginCodeTransformer(pluginRenderLanguages);
   return pluginTransformer
-    ? [PIPE_TABLE_TRANSFORMER, pluginTransformer, ...TRANSFORMERS]
-    : [PIPE_TABLE_TRANSFORMER, ...TRANSFORMERS];
+    ? [PIPE_TABLE_TRANSFORMER, pluginTransformer, ...NOTE_BUILT_IN_TRANSFORMERS]
+    : [PIPE_TABLE_TRANSFORMER, ...NOTE_BUILT_IN_TRANSFORMERS];
 }
 
 /** Must run inside `editor.update`. */

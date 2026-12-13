@@ -79,10 +79,27 @@ pub fn update_note_deferring_category_cleanup(
     // The merge redirect is set by a merge and cleared by restore only, so a stale editor DTO
     // cannot detach a merged source from its target (or forge a redirect).
     note.metadata.lifecycle.merged_into = stored.metadata.lifecycle.merged_into.clone();
+    // Trash changes only through `request_deletion` / `restore_note`: an autosave of an editor DTO
+    // loaded before the note was trashed elsewhere must not silently pull it back out of Trash.
+    note.metadata.lifecycle.marked_for_deletion_at =
+        stored.metadata.lifecycle.marked_for_deletion_at;
+    // "Keep as reference" has no control in the editor: it changes only through
+    // `app::lifecycle::set_note_reference_only`, so an editor DTO loaded before the Notebox set it
+    // cannot silently put the note back into To place.
+    note.metadata.lifecycle.reference_only = stored.metadata.lifecycle.reference_only;
+    // Provenance is written by the importer, not the editor, so an editor DTO that predates the
+    // field (or was crafted) cannot erase or forge where a note came from.
+    note.metadata.origin = stored.metadata.origin.clone();
     // The book position changes only through the placement commands (`place_note`,
     // `remove_note_from_book`, `set_prior`, …), which also re-point successors. An editor DTO
     // still carrying the `prior` it loaded would otherwise undo a placement made meanwhile.
     note.prior = stored.prior.clone();
+    // Reopening a Done/Cancelled task from the editor drops its completion date, exactly as the
+    // board's status command does, so the completion log never lists reopened work.
+    crate::app::tasks::clear_completed_date_when_reopened(
+        stored.metadata.status,
+        &mut note.metadata,
+    );
     if stored.is_pin_locked() {
         // A locked note's summary/body can only change via the pin-lock re-encrypt path
         // (`pinlock::encrypt_for_save`), which stamps `dto.encryption` with a key_id matching

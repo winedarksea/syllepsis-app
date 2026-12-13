@@ -36,7 +36,7 @@
 .editor-format-divider {
   width: 1px;
   height: 18px;
-  background: var(--color-border);
+  background: var(--color-divider);
   margin: 0 var(--sp-1);
   flex: 0 0 auto;
 }
@@ -44,7 +44,7 @@
 .editor-toolbar-menu > button { font-size: var(--font-size-sm); }
 .editor-toolbar-menu-panel {
   position: fixed;
-  z-index: 30;
+  z-index: var(--z-editor-toolbar-menu);
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -101,7 +101,7 @@
 }
 .editor-syntax-item-desc {
   color: var(--color-text-secondary);
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-meta);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

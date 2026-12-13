@@ -21,6 +21,7 @@ use crate::model::Note;
 use crate::search::exact::match_exact_lowered;
 use crate::search::filter::SearchFilter;
 use crate::search::first_line::first_plain_text_line;
+use crate::search::hit_passages::hit_passages;
 use crate::search::hybrid_fusion::fuse_hybrid_lanes;
 use crate::search::lexical_index::{LexicalDocument, LexicalIndex};
 use crate::search::results::{
@@ -126,7 +127,7 @@ impl SearchEngine {
             .take(self.search_cfg.result_limit)
             .map(|(idx, score)| {
                 let ranking_signals = lane_ranks.signals_for(idx, score);
-                self.hit(idx, score, query, ranking_signals)
+                self.hit(idx, score, query, query_embedding, ranking_signals)
             })
             .collect();
 
@@ -165,9 +166,10 @@ impl SearchEngine {
         idx: usize,
         score: f32,
         query: &str,
+        query_embedding: Option<&crate::embeddings::Embedding>,
         ranking_signals: SearchRankingSignals,
     ) -> SearchHit {
-        self.hit(idx, score, query, ranking_signals)
+        self.hit(idx, score, query, query_embedding, ranking_signals)
     }
 
     /// Backward-compat category-only filter used by callers that don't have a full SearchFilter.
@@ -212,7 +214,7 @@ impl SearchEngine {
         if filter.starred_only && !note.metadata.classification.starred {
             return false;
         }
-        true
+        filter.passes_provenance(&note.metadata.origin)
     }
 
     pub fn facet_counts_for_indices(
@@ -291,14 +293,23 @@ impl SearchEngine {
         facets
     }
 
+    /// Shape one returned hit. Its passages are found here, so only returned hits pay for them.
     fn hit(
         &self,
         idx: usize,
         score: f32,
         query: &str,
+        query_embedding: Option<&crate::embeddings::Embedding>,
         ranking_signals: SearchRankingSignals,
     ) -> SearchHit {
         let note = &self.notes()[idx];
+        let passages = hit_passages(
+            &note.body,
+            query,
+            self.corpus.passages_of(idx),
+            query_embedding,
+            self.search_cfg.max_passages_per_hit,
+        );
         SearchHit {
             note_id: note.id.to_string(),
             title: note.title.clone(),
@@ -316,6 +327,8 @@ impl SearchEngine {
             status: note.metadata.status,
             archived: note.metadata.lifecycle.archived,
             marked_for_deletion_at: note.metadata.lifecycle.marked_for_deletion_at,
+            passages,
+            source: note.metadata.origin.source.clone(),
         }
     }
 }

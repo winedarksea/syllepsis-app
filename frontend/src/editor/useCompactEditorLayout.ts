@@ -1,4 +1,5 @@
 import { useCallback, useState } from 'react';
+import { EDITOR_RAIL_CONFIG } from './rail/editorRailConfig';
 
 const COMPACT_EDITOR_WIDTH = 900;
 
@@ -66,10 +67,14 @@ function observeVisibleEditorHeight(editor: HTMLDivElement) {
 
 export function useCompactEditorLayout() {
   const [compact, setCompact] = useState(false);
+  // Wide enough to dock the rail (Outline, Related, Links, Commentary) beside the note.
+  const [railFits, setRailFits] = useState(false);
   const observeEditorWidth = useCallback((element: HTMLDivElement | null) => {
     if (!element) return;
     const update = (width: number) => {
-      if (width > 0) setCompact(width < COMPACT_EDITOR_WIDTH);
+      if (width <= 0) return;
+      setCompact(width < COMPACT_EDITOR_WIDTH);
+      setRailFits(width >= EDITOR_RAIL_CONFIG.minimumEditorWidthForRailPixels);
     };
     update(element.getBoundingClientRect().width || window.innerWidth);
     const observer = typeof ResizeObserver === 'undefined' ? null
@@ -82,5 +87,5 @@ export function useCompactEditorLayout() {
     };
   }, []);
 
-  return { compact, observeEditorWidth };
+  return { compact, railFits, observeEditorWidth };
 }

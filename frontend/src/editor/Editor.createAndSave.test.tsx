@@ -4,7 +4,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { $getSelection, $isRangeSelection, type LexicalEditor } from 'lexical';
 import { Editor } from './Editor';
-import { useStore } from '../lib/store';
+import { useStore, type View } from '../lib/store';
+import { EMPTY_READING_TRAIL, type ReadingTrail } from '../lib/readingTrail';
 import { formatShortcutForTooltip, APP_SHORTCUTS } from '../lib/appShortcuts';
 import type { NoteDto } from '../types';
 import {
@@ -15,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   getNote: vi.fn<() => Promise<NoteDto>>(),
   updateNote: vi.fn<(note: NoteDto) => Promise<NoteDto>>(),
   saveTableData: vi.fn<() => Promise<string>>(),
+  resolveNoteLink: vi.fn<(noteId: string) => Promise<string | null>>(async (noteId) => noteId),
   lexicalEditorHolder: { editor: null as LexicalEditor | null },
 }));
 
@@ -25,6 +27,7 @@ vi.mock('../lib/api', () => ({
     getNote: mocks.getNote,
     updateNote: mocks.updateNote,
     saveTableData: mocks.saveTableData,
+    resolveNoteLink: mocks.resolveNoteLink,
     readTableData: vi.fn(async () => ({ rows: [['a', 'b']], csv_revision: 'revision-loaded' })),
     listNotes: vi.fn(async () => []),
     listCommentary: vi.fn(async () => []),
@@ -95,7 +98,7 @@ beforeEach(() => {
     sidebarOpen: false,
     pluginsLoaded: true,
     editorFocusBodyRequest: null,
-    editorReturnView: null,
+    readingTrail: EMPTY_READING_TRAIL,
     activeCategory: null,
   });
 });
@@ -305,23 +308,34 @@ describe('Editor keyboard shortcuts', () => {
     expect(findButton.getAttribute('aria-pressed')).toBe('true');
   });
 
-  it('shows the shortcut keys in the Save and Find tooltips', async () => {
+  // Save shows its tooltip only while there is something to save: EditorHeader.test.tsx covers it.
+  it('shows the shortcut keys in the Find tooltip', async () => {
     mocks.getNote.mockResolvedValue(unlockedNote());
     render(<Editor noteId={unlockedNote().id} initialMode="read" />);
     const findButton = await screen.findByRole('button', { name: 'Find in note' });
     expect(findButton.title).toBe(`Find in note (${formatShortcutForTooltip(APP_SHORTCUTS.findInNote.id)})`);
-    expect(screen.getByRole('button', { name: 'Save' }).title)
-      .toBe(`Save (${formatShortcutForTooltip(APP_SHORTCUTS.saveNote.id)})`);
   });
 });
 
 describe('Editor Back button names its destination', () => {
+  const trailFrom = (view: View): ReadingTrail => ({ entries: [{ kind: 'view', view }], scrollToRestore: null });
+  const gardenCategory = { name: 'garden', long_name: 'Garden', heading_level: 1, hidden_in_lists: false };
   it.each([
-    [{ editorReturnView: null, activeCategory: null }, 'Back to Notebox'],
-    [{ editorReturnView: 'unsorted' as const, activeCategory: null }, 'Back to Notebox'],
-    [{ editorReturnView: 'book' as const, activeCategory: null }, 'Back to Book View'],
-    [{ editorReturnView: 'search' as const, activeCategory: null }, 'Back to Search'],
-    [{ editorReturnView: 'category' as const, activeCategory: 'Garden' }, 'Back to Garden'],
+    [{ readingTrail: EMPTY_READING_TRAIL, activeCategory: null }, 'Back to Notebox'],
+    [{ readingTrail: trailFrom('unsorted'), activeCategory: null }, 'Back to Notebox'],
+    [{ readingTrail: trailFrom('book'), activeCategory: null }, 'Back to Book View'],
+    [{ readingTrail: trailFrom('search'), activeCategory: null }, 'Back to Search'],
+    [{ readingTrail: trailFrom('category'), activeCategory: 'garden', categories: [gardenCategory] }, 'Back to Garden'],
+    [{
+      readingTrail: {
+        entries: [
+          { kind: 'view' as const, view: 'search' as const },
+          { kind: 'note' as const, noteId: 'journal', mode: 'read' as const, title: 'Field journal', scrollOffsets: {} },
+        ],
+        scrollToRestore: null,
+      },
+      activeCategory: null,
+    }, 'Back to “Field journal”'],
   ])('%o → %s', async (storeState, expectedLabel) => {
     useStore.setState(storeState);
     mocks.getNote.mockResolvedValue(unlockedNote());
@@ -331,6 +345,29 @@ describe('Editor Back button names its destination', () => {
     expect(back.title).toBe(expectedLabel);
     // Wide layout: the destination is visible text, not only the accessible name.
     expect(back.textContent).toContain(expectedLabel);
+  });
+
+  it('skips a trail stop merged into the open note and goes back to the list', async () => {
+    const openNote = unlockedNote();
+    useStore.setState({
+      view: 'editor',
+      editingNoteId: openNote.id,
+      readingTrail: {
+        entries: [
+          { kind: 'view', view: 'search' },
+          { kind: 'note', noteId: 'merged-away-source', mode: 'read', title: 'Merged source', scrollOffsets: {} },
+        ],
+        scrollToRestore: null,
+      },
+    });
+    mocks.resolveNoteLink.mockImplementation(async (noteId) => (noteId === 'merged-away-source' ? openNote.id : noteId));
+    mocks.getNote.mockResolvedValue(openNote);
+    render(<Editor noteId={openNote.id} initialMode="read" />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Back to “Merged source”' }));
+
+    await waitFor(() => expect(useStore.getState().view).toBe('search'));
+    expect(useStore.getState().editingNoteId).toBeNull();
   });
 
 });

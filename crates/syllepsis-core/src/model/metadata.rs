@@ -136,6 +136,13 @@ pub struct Lifecycle {
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     pub archived: bool,
+    /// "Keep as reference": the note stays in the book's corpus (search, related notes, every
+    /// list) but is not waiting to be placed, so it leaves the Notebox's To place scope and badge.
+    /// Backend-owned: set only by `app::lifecycle::set_note_reference_only`; an editor save keeps
+    /// the stored value (the editor has no control for it).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
+    pub reference_only: bool,
     /// "Vanishing note": self-deletes at this time (set at creation).
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts-bindings", ts(optional))]
@@ -296,6 +303,10 @@ pub struct Metadata {
     #[serde(skip_serializing_if = "is_default")]
     #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     pub kanban: Kanban,
+    /// Import batch and external-source provenance; omitted for hand-written notes.
+    #[serde(skip_serializing_if = "NoteOrigin::is_empty")]
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
+    pub origin: NoteOrigin,
     /// Inline asset paths (`assets/...`) the plaintext body referenced when it was last encrypted.
     /// A PIN-locked body is ciphertext, so the orphan-asset sweep reads this instead. `None` on a
     /// locked note means "unknown" and makes the sweep skip the whole book rather than guess.
@@ -346,6 +357,10 @@ mod backend_owned;
 #[path = "metadata_dates.rs"]
 mod dates;
 pub use dates::{DateMetadata, FlexDate};
+
+#[path = "metadata_origin.rs"]
+mod origin;
+pub use origin::{ImportBatchOrigin, NoteOrigin, SourceOrigin, SOURCE_KIND_PDF, SOURCE_KIND_TEXT};
 
 #[cfg(test)]
 mod tests {

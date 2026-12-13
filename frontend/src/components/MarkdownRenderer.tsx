@@ -4,6 +4,7 @@ import { useStore } from '../lib/store';
 import { sanitizeNoteHtml } from '../lib/sanitize';
 import { routeRenderedLinkClick } from './renderedLinkClicks';
 import { findLiteralMatches } from '../editor/find';
+import { collectRenderedTextNodes, readRenderedFindText, type RenderedFindText } from '../editor/renderedFindText';
 
 interface Props {
   markdown: string;
@@ -11,25 +12,30 @@ interface Props {
   findPattern?: string;
   findMatchIndex?: number;
   onMatchCount?: (count: number) => void;
+  /** The text Find matches against once a render is on screen (Read-mode Find counts in it). */
+  onRenderedText?: (rendered: RenderedFindText) => void;
   /** Called after rendered HTML (not the empty placeholder) is put on screen. */
   onRendered?: () => void;
 }
 
 export function MarkdownRenderer({
-  markdown, className, findPattern, findMatchIndex = 0, onMatchCount, onRendered,
+  markdown, className, findPattern, findMatchIndex = 0, onMatchCount, onRendered, onRenderedText,
 }: Props) {
   const { openEditor } = useStore();
-  // Null until the first render returns, so the empty placeholder never counts as rendered.
-  const [html, setHtml] = useState<string | null>(null);
+  // Null until the first render returns, so the empty placeholder never counts as rendered. The
+  // source markdown is kept with it: until a newer render lands, the html is for older markdown.
+  const [rendered, setRendered] = useState<{ html: string; markdown: string } | null>(null);
   const onRenderedRef = useRef(onRendered);
   onRenderedRef.current = onRendered;
+  const onRenderedTextRef = useRef(onRenderedText);
+  onRenderedTextRef.current = onRenderedText;
   const containerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     let cancelled = false;
     api.renderNoteMarkdown({ markdown })
-      .then((rendered) => { if (!cancelled) setHtml(sanitizeNoteHtml(rendered)); })
-      .catch(() => { if (!cancelled) setHtml(''); });
+      .then((renderedHtml) => { if (!cancelled) setRendered({ html: sanitizeNoteHtml(renderedHtml), markdown }); })
+      .catch(() => { if (!cancelled) setRendered({ html: '', markdown }); });
     return () => { cancelled = true; };
   }, [markdown]);
 
@@ -37,15 +43,18 @@ export function MarkdownRenderer({
     const container = containerRef.current;
     if (!container) return;
 
-    container.innerHTML = html ?? '';
-    if (html !== null) onRenderedRef.current?.();
+    container.innerHTML = rendered?.html ?? '';
+    if (rendered !== null) {
+      onRenderedRef.current?.();
+      onRenderedTextRef.current?.(readRenderedFindText(container, rendered.markdown));
+    }
     const matchCount = highlightLiteralMatches(container, findPattern ?? '', findMatchIndex);
     onMatchCount?.(matchCount);
     if (!matchCount) return;
 
     const active = container.querySelector<HTMLElement>('.note-find-hit.active');
     active?.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'smooth' });
-  }, [findMatchIndex, findPattern, html, onMatchCount]);
+  }, [findMatchIndex, findPattern, rendered, onMatchCount]);
 
   return (
     <div
@@ -93,7 +102,7 @@ function scrollToFragmentTarget(container: HTMLElement | null, encodedFragment: 
 }
 
 function highlightLiteralMatches(container: HTMLElement, pattern: string, activeIndex: number): number {
-  const textNodes = collectTextNodes(container);
+  const textNodes = collectRenderedTextNodes(container);
   const fullText = textNodes.map((node) => node.data).join('');
   const matches = findLiteralMatches(fullText, pattern);
   if (matches.length === 0) return 0;
@@ -132,19 +141,6 @@ function highlightLiteralMatches(container: HTMLElement, pattern: string, active
   }
 
   return matches.length;
-}
-
-function collectTextNodes(root: HTMLElement): Text[] {
-  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
-    acceptNode: (node) => node.textContent ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT,
-  });
-  const nodes: Text[] = [];
-  let node = walker.nextNode();
-  while (node) {
-    nodes.push(node as Text);
-    node = walker.nextNode();
-  }
-  return nodes;
 }
 
 function wrapTextNodeRanges(node: Text, segments: Array<{ start: number; end: number; active: boolean }>) {

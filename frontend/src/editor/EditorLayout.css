@@ -111,7 +111,7 @@
 .editor-body-stats {
   display: block;
   padding: var(--sp-1) var(--editor-writing-padding-inline);
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-meta);
   color: var(--color-text-secondary);
 }
 

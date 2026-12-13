@@ -235,7 +235,7 @@ Branch `ux/review-pass-2026-12`. Done: one prose stylesheet for Book/Read/Edit, 
 - **Manual desktop checks not run yet:** single-file HTML export with an image note opened offline; site publish with a Picture note; a hidden category gone from Book View headings and pickers but reachable through the sidebar's "Show hidden" toggle; purging a trashed table note leaves no `.csv`.
 - **Merge drafts:** saved drafts are dropped when a note is PIN-locked from the editor, when the merge dialog opens and finds a participant now locked (sync, pack import), and when Trash purges a note. Scheduled sweeps and removed books are covered only by the 14-day draft expiry.
 - **Single-file export inlines images with no size cap**, so a book with large pictures makes a large HTML file (each image is now read once).
-- **Self-hidden categories, open questions:** only the on-screen Book View drops their headings; the Markdown/HTML exports and the published site keep them, so no note is attributed to the wrong chapter (user, 2026-12-10). Pack export lists them, marked "(hidden)" (user, 2026-12-10). Kanban filter chips come from note categories, so hidden ones still show there. A category under an unreadable parent also counts as hidden (`CategoryPrivacyFlags::hides_category`), so its heading drops from Book View and it leaves the pickers; `docs/privacy-security.md` does not describe the Book View and picker effects yet.
+- **Self-hidden categories, open questions:** only the on-screen Book View drops their headings; the Markdown/HTML exports and the published site keep them, so no note is attributed to the wrong chapter (user, 2026-12-10). Pack export lists them, marked "(hidden)" (user, 2026-12-10). The Tasks view leaves hidden categories out of its filter chips and card tags (2026-12-13). A category under an unreadable parent also counts as hidden (`CategoryPrivacyFlags::hides_category`), so its heading drops from Book View and it leaves the pickers; `docs/privacy-security.md` does not describe the Book View and picker effects yet.
 - **Git wrappers kept (user, 2026-12-10):** core `git_init`/`git_push`/`git_stage_commit` (`app/git.rs`) have no callers since the UI was removed in b4f2070, but they and the privacy-checked commit/push behind them (`git_stage_commit_with_bin`, `remote::git_push_with_bin`) stay for a future commit/push UI.
 
 # Production to Android and MacOS
@@ -432,3 +432,110 @@ Checked in the mocked Playwright harness (27 checks × desktop/phone × light/da
 - A local gate check holds the proposal's plaintext in the local queue from job start to lane pickup; a relock in between still lets the local model run, but the store step refuses.
 - The fact-check gate can only check body proposals (`for_proposal_id` is sent for body proposals only, as before), so a Summarize or category proposal on a gated note can never pass. Add a summary/categories check path if those should be applicable on gated notes.
 - `ApplyCommentaryOptions.fact_check_passed` lets a caller bypass the gate (pre-existing; the panel sends false).
+
+
+# OPEN AFTER THE 2026-12-13 UX WAVE (protect, find, track, source)
+Branch `ux/review-wave-2026-12-13`, merged to main (not pushed). Plan: `~/.claude/plans/async-bouncing-island-of-c76f3c59-e2e6-4ffe-b410-3264f6ad0ff3.md`; ledger next to it.
+
+**Built:**
+- Import that keeps its draft and resumes after a failure, with import batches and review progress, plus Import as source with page ranges.
+- Search passages with "n of m" landing, NotePeek and the reading trail, note links (`syllepsis://note/<id>#slug`) and backlinks.
+- Tasks view (List and Board), completion dates, Finish with follow-up, and the completion log.
+- Notebox scopes (Recent, To place, Uncategorized, This import), reference-only notes, bulk Add category.
+- Editor property strip and rail, Split/Extract guards, Book View Arrange.
+- Graph selection and its cluster panel.
+- Local API: REST and MCP give the same response shape, and the Search API settings panel.
+- V1 tokens sweep; V2 statistics, empty states and the Search Filters dialog.
+
+Checked in the mocked Playwright harness (desktop 1280×820 and phone 390×844, light and dark). Not checked in the desktop app or on the A03s.
+
+**Defaults chosen in the plan (change them if they are wrong):**
+- Reopening a Done or Cancelled task clears `dates.completed`, and no history is kept.
+- "Todo archive (days)" only folds tasks in the display and never writes notes.
+- Import drafts are stashed in memory per book, never in localStorage.
+- Arrange has Move up, Move down, Move… and Undo, with no drag.
+- The mocked harness lives in `frontend/e2e-mock/` (playwright-core devDependency, not in CI).
+- `frontend/src/lib/searchRelevance.ts` was deleted as unused during Wave 2. Confirm this cleanup.
+- Finish dialog has a third button, "Mark done without follow-up".
+- A retry after a part-way import always sends the batch label. Picking another file while unsaved items wait keeps the source; the new file's details fill in at the next preview.
+
+## Design notes (no code yet)
+- **Conflict comparison.** When sync or an outside edit changes a note that is open with unsaved text, show both versions side by side and let the writer take parts of each, instead of today's keep-mine or keep-theirs. Needs a decision on the merge unit (paragraph or line) and on Loro vs LWW books.
+- **Cross-book links.** `syllepsis://note/<id>` resolves only inside the open book. Options:
+  - a book id in the URL (`syllepsis://book/<book-id>/note/<id>`) that opens the other book;
+  - a read-only peek served from a second open store.
+  Locked and hidden notes in the other book must stay unreadable.
+- **Completion history on reopen.** Today reopening clears `dates.completed`. If history matters, keep an append-only `dates.completed_history` list (core-written only) and let the completion log show earlier finishes.
+- **Drag in Arrange.** Needs a placement primitive that can make a move in one step that `place_note` cannot, e.g. `move_note_before`/`swap_adjacent_notes`. The same primitive would let Undo reverse a swap whose upper note carries a chain follower; that case is refused today, safely.
+- **Real-device checks.** Run on the A03s and in the desktop app:
+  - Tasks phone column return and scroll restore;
+  - Place in book and Arrange on a phone;
+  - the editor rail breakpoint;
+  - PDF import as source with real plugin output;
+  - Finish with follow-up in the editor.
+
+## Leftovers
+- **Search and passages:**
+  - Image-caption landing is a no-op.
+  - The `toLowerCase` length drift is pre-existing.
+  - Identical headings land on the first one.
+  - The Read-mode inline-comment heading slug can differ from core for a heading like `## Trial %%x%%`.
+- **Links:**
+  - ⌘Enter link text relies on the search index never holding PIN-locked notes.
+  - The @ menu shows a locked note's real title (only the written text is neutral).
+  - Lexical `<…>` link destinations are not accepted on import (pre-existing).
+  - Back can name a stop that is gone.
+- **Notebox / N1:** the frontend withheld-category check covers only known categories.
+- **Editor / E1–E3:**
+  - The checklist mirror approximates core; a core progress field would remove it.
+  - The property strip can show a hidden or archived prior note's title.
+  - The split guard compares 80 UTF-16 units each side, not the whole body.
+  - Offsets past the end are refused (they used to be clamped).
+  - Extract keeps a stale snapshot after a refusal.
+- **Editor rail / E2:**
+  - Undocking with a peek open remounts and reloads the peek.
+  - A rare `%%comment%%` edge case can occur for nested headings that repeat an earlier line.
+  - `useNoteBacklinks` does not retry.
+- **Follow-up / F1:**
+  - After a failure that wrote nothing, the dialog still says "Part of it may already be saved".
+  - A git-exclusion refresh failure goes to the workspace notice and has no command-level test.
+- **Import review / N2:**
+  - `import_batches` reads every note on each request; serve it from the search corpus or a cache.
+  - Any edit in the source box relabels the batch "Pasted text".
+  - The resume card hides itself when the batch read fails.
+- **Sources / P1:**
+  - Insert citation is only in the lookup peek, the one peek with a caret.
+  - The badge jump uses a Notebox scope; Search filters by Sources / My notes but never by `source_id`.
+  - A badge listing follows the Private setting for hidden categories.
+- **Arrange / B1:**
+  - Hidden followers are not in `newly_following`, so re-pointing one is not caught.
+  - Unplaced counts refresh only after Move….
+- **Graph / G1:**
+  - Canvas cluster labels can name hidden categories; core `graph_analysis` cluster_descriptions needs a filter.
+  - Timeline still opens on click.
+  - Restoring a cluster from real k-means/Louvain re-runs is unverified.
+- **Local API / A1:**
+  - The visibility scan opens a private store (one extra id pass).
+  - API source reads run under the book lock (at most 100 per search).
+- **Import provenance / C4:**
+  - The split tail's page range.
+  - A merge keeps the target's origin.
+  - Packs drop `origin`.
+- **Tokens / V1:**
+  - `SearchView.css` `.search-input` and `.sv-filter-select` still repeat the shared field declarations from `styles/form-controls.css`.
+  - Raw SVG label sizes remain in `TimelineCanvas.css` and RelatedCarousel.
+- **Stats, empty states, filters / V2:**
+  - The bottom-sheet rules are duplicated in `NoteboxHeader.css` and `SearchFiltersDialog.css`; a shared Dialog modifier could replace both.
+  - The Search Filters controls are small (xs) next to the Notebox's 48px controls.
+  - The `'tuneFilters (1)'` assertion in `SearchFiltersDialog.test.tsx` depends on the icon's text and breaks easily.
+  - The Duplicate Review and Diagnostics error states have no retry action.
+  - The Commentary empty-state action dropped `btn--sm`, and its look was not checked.
+  - `StatTileGrid` has no direct unit test.
+- **File sizes over 500 lines:** `app/text_import.rs` (810), `config.rs` (552).
+- **Flaky under full-suite load** (they pass alone):
+  - `BookView.windowing`
+  - `TextImportView.partialCommit`
+  - `TextImportView.workspace`
+  - `SettingsView.staleConfig`
+  - `useFindInNote.passageLanding`: two of its cases have flaked ("counts in the rendered text…" and "waits for the rendered body…").
+  - sound-journal `tasks-return-to-column` once while cargo was running

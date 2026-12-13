@@ -42,6 +42,12 @@ describe('parseSettingNumberText', () => {
     expect(parseSettingNumberText('abc', search.rrf_k)).toEqual({ kind: 'invalid', message: 'Enter a number.' });
   });
 
+  it('mirrors the backend range for passages per search hit: 0 turns them off, 10 is the ceiling', () => {
+    expect(parseSettingNumberText('0', search.max_passages_per_hit)).toEqual({ kind: 'valid', value: 0 });
+    expect(parseSettingNumberText('10', search.max_passages_per_hit)).toEqual({ kind: 'valid', value: 10 });
+    expect(parseSettingNumberText('11', search.max_passages_per_hit).kind).toBe('invalid');
+  });
+
   it('accepts decimals for float settings within range', () => {
     expect(parseSettingNumberText('0.75', search.bm25_b)).toEqual({ kind: 'valid', value: 0.75 });
     expect(parseSettingNumberText('1.5', search.bm25_b).kind).toBe('invalid');

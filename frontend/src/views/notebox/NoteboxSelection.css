@@ -1,0 +1,74 @@
+/* Notebox multi-select: the bar between the header and the list (the list scrolls under it, so it
+   needs no stacking), the category picker's text field and the per-note report. */
+
+.notebox-selection-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1) var(--sp-2);
+  inline-size: 100%;
+  max-inline-size: var(--list-column-max-inline-size);
+  margin-inline: auto;
+  padding: var(--sp-2) var(--list-gutter);
+  border-block-end: var(--stroke-hairline) solid var(--color-border);
+  font-size: var(--font-size-sm);
+}
+
+.notebox-selection-count {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.notebox-selection-actions {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  gap: var(--sp-1);
+}
+
+.notebox-picker .notebox-options-field input[type="text"],
+.notebox-picker .notebox-options-field select {
+  inline-size: 100%;
+  min-block-size: var(--touch-target-min);
+  padding-inline: var(--sp-2);
+  border-radius: var(--radius-md);
+  font: inherit;
+}
+
+.notebox-picker-problem {
+  margin-block-start: var(--sp-2);
+  color: var(--color-error);
+  font-size: var(--font-size-sm);
+}
+
+.notebox-bulk-report {
+  display: grid;
+  gap: var(--sp-2);
+  margin-block-start: var(--sp-3);
+  padding: 0;
+  list-style: none;
+}
+
+.notebox-bulk-report li {
+  display: grid;
+  gap: var(--sp-1);
+  overflow-wrap: anywhere;
+}
+
+.notebox-bulk-report span,
+.notebox-bulk-report--warnings li {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+}
+
+/* Phones: count, Select all and Done share the first line; the actions wrap below them. */
+@media (max-width: 640px) {
+  .notebox-selection-actions {
+    flex-basis: 100%;
+    order: 1;
+  }
+
+  .notebox-selection-done {
+    margin-inline-start: auto;
+  }
+}

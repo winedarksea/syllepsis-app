@@ -1,7 +1,7 @@
-import { useMemo, useState, type CSSProperties } from 'react';
+import { useMemo, useState } from 'react';
 import type { CategoryListing } from '../types';
 import { buildCategoryTree, type CategoryTreeNode } from '../lib/categoryTree';
-import { Icon } from './Icon';
+import { SidebarCategoryButton } from './SidebarCategoryButton';
 
 interface SidebarCategoryTreeProps {
   categories: readonly CategoryListing[];
@@ -10,10 +10,6 @@ interface SidebarCategoryTreeProps {
   /** The open category, or null when no category view is showing. */
   activeCategoryName: string | null;
   onSelectCategory: (category: CategoryListing) => void;
-}
-
-function noteCountPhrase(count: number): string {
-  return count === 1 ? '1 note' : `${count} notes`;
 }
 
 /** Sidebar category list, nested by parent in book order, with each category's note count. */
@@ -35,29 +31,15 @@ export function SidebarCategoryTree({
 
   const renderNode = (node: CategoryTreeNode<CategoryListing>) => {
     const { category } = node;
-    const label = category.long_name || category.name;
-    // Own keys only: a category named `constructor` must not pick up Object.prototype members.
-    const count = Object.hasOwn(categoryNoteCounts, category.name) ? categoryNoteCounts[category.name] : undefined;
-    const isActive = category.name === activeCategoryName;
     return (
       <li key={category.name} className="sidebar-category-node">
-        <button
-          type="button"
-          className={`sidebar-item sidebar-category-item ${isActive ? 'active' : ''}`}
-          style={{ '--sidebar-category-depth': node.depth } as CSSProperties}
-          data-depth={node.depth}
-          aria-current={isActive ? 'page' : undefined}
-          aria-label={count === undefined ? label : `${label}, ${noteCountPhrase(count)}`}
-          onClick={() => onSelectCategory(category)}
-        >
-          {category.icon
-            ? <span className="sidebar-item-icon sidebar-item-emoji" aria-hidden="true">{category.icon}</span>
-            : <Icon name="tag" className="sidebar-item-icon" size={19} />}
-          <span className="sidebar-item-label">{label}</span>
-          {count !== undefined && (
-            <span className="sidebar-category-count" aria-hidden="true">{count}</span>
-          )}
-        </button>
+        <SidebarCategoryButton
+          category={category}
+          depth={node.depth}
+          categoryNoteCounts={categoryNoteCounts}
+          isActive={category.name === activeCategoryName}
+          onSelect={onSelectCategory}
+        />
         {node.children.length > 0 && (
           <ul className="sidebar-category-children">{node.children.map(renderNode)}</ul>
         )}

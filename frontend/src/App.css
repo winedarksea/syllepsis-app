@@ -11,7 +11,7 @@
 .picker-card {
   position: relative;
   background: var(--color-surface);
-  border: 1px solid var(--color-border);
+  border: 1px solid var(--color-divider);
   border-radius: var(--radius-lg);
   padding: var(--sp-6);
   display: flex;
@@ -62,7 +62,7 @@
   min-height: 180px;
   max-height: 360px;
   overflow-y: auto;
-  border: 1px solid var(--color-border);
+  border: 1px solid var(--color-divider);
   border-radius: var(--radius-md);
   background: var(--color-bg);
 }
@@ -82,7 +82,7 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: stretch;
-  border-bottom: 1px solid var(--color-border);
+  border-bottom: 1px solid var(--color-divider);
 }
 
 .tracked-book-row:last-child {
@@ -195,10 +195,7 @@
 .wizard-input {
   width: 100%;
   padding: var(--sp-3);
-  border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
-  background: var(--color-bg);
-  color: var(--color-text);
   font-size: var(--font-size-base);
 }
 
@@ -215,7 +212,7 @@
   min-height: 160px;
   max-height: 280px;
   overflow-y: auto;
-  border: 1px solid var(--color-border);
+  border: 1px solid var(--color-divider);
   border-radius: var(--radius-md);
   background: var(--color-bg);
 }
@@ -227,7 +224,7 @@
   padding: var(--sp-3) var(--sp-4);
   text-align: left;
   border: 0;
-  border-bottom: 1px solid var(--color-border);
+  border-bottom: 1px solid var(--color-divider);
   border-radius: 0;
   background: transparent;
   color: var(--color-text);
@@ -242,7 +239,7 @@
 }
 
 .wizard-hint {
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-meta);
   color: var(--color-text-secondary);
   line-height: 1.4;
 }
@@ -382,7 +379,7 @@
   align-items: center;
   padding: var(--sp-3);
   background: var(--color-surface);
-  border: 1px solid var(--color-border);
+  border: 1px solid var(--color-divider);
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-md, 0 4px 16px rgba(0, 0, 0, 0.18));
 }
@@ -417,7 +414,7 @@
 }
 
 .llm-job-time {
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-meta);
   color: var(--color-text-secondary);
 }
 
@@ -426,7 +423,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-meta);
   color: var(--color-text-secondary);
 }
 
@@ -464,7 +461,7 @@
   font-weight: 600;
   color: var(--color-heading);
   padding-bottom: var(--sp-2);
-  border-bottom: 1px solid var(--color-border);
+  border-bottom: 1px solid var(--color-divider);
 }
 
 .llm-job-history-empty {
@@ -505,14 +502,14 @@
     top: 0;
     bottom: 0;
     left: env(safe-area-inset-left, 0);
-    z-index: 130;
+    z-index: var(--z-desktop-sidebar-tab);
     align-items: center;
     justify-content: center;
     width: 18px;
     height: 100dvh;
     color: var(--color-text-secondary);
     background: transparent;
-    border-right: 1px solid var(--color-border);
+    border-right: 1px solid var(--color-divider);
     border-radius: 0;
     transition:
       color var(--transition-fast),
@@ -542,14 +539,14 @@
   .sidebar {
     position: fixed;
     inset: 0 auto 0 0;
-    z-index: 170;
+    z-index: var(--z-mobile-sidebar);
     width: min(320px, calc(100vw - 48px));
     min-width: 0;
     height: 100dvh;
     max-height: 100dvh;
     padding-top: max(var(--sp-3), env(safe-area-inset-top));
     padding-bottom: max(var(--sp-3), env(safe-area-inset-bottom));
-    border-right: 1px solid var(--color-border);
+    border-right: 1px solid var(--color-divider);
     border-bottom: none;
     box-shadow: var(--shadow-md, 0 8px 24px rgba(0, 0, 0, 0.25));
     overflow: hidden;
@@ -626,7 +623,7 @@
     display: block;
     position: fixed;
     inset: 0;
-    z-index: 160;
+    z-index: var(--z-mobile-sidebar-backdrop);
     width: 100%;
     height: 100%;
     background: var(--color-backdrop, rgba(0, 0, 0, 0.42));
@@ -680,7 +677,7 @@
     width: 100%;
     height: 180px;
     border-right: none;
-    border-bottom: 1px solid var(--color-border);
+    border-bottom: 1px solid var(--color-divider);
   }
 }
 
@@ -692,8 +689,7 @@
 
   /* Icon-only controls measured at 26–29px on a phone: give them a full finger-sized target. */
   .sidebar-theme-btn,
-  .sidebar-sync-btn,
-  .sidebar-new-caret {
+  .sidebar-sync-btn {
     min-width: var(--touch-target-min);
     min-height: var(--touch-target-min);
   }

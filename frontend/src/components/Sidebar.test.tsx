@@ -124,14 +124,14 @@ describe('Sidebar desktop collapse controls', () => {
     expect(newNoteButton.getAttribute('title')).toBe('New note (⌘N)');
 
     fireEvent.click(screen.getByRole('button', { name: 'Create another type' }));
-    const menuItems = Array.from(document.querySelectorAll('.sidebar-new-menu-item'));
-    expect(menuItems.map((item) => item.querySelector('span:last-child')?.textContent)).toEqual([
+    const menuItems = screen.getAllByRole('menuitem');
+    expect(menuItems.map((item) => item.querySelector('.overflow-menu-item-label')?.textContent)).toEqual([
       'New note', 'New quote', 'New reference', 'New to-do', 'New Q & A', 'New table', 'New code note',
       'New drawing', 'Import image…',
     ]);
     for (const item of menuItems) expect(item.querySelector('span[aria-hidden="true"]')).not.toBeNull();
 
-    fireEvent.click(screen.getByRole('button', { name: /New quote/ }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /New quote/ }));
     expect(onNewNote).toHaveBeenCalledWith('note', 'quote');
     vi.restoreAllMocks();
   });

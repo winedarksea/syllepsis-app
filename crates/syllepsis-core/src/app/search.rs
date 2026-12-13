@@ -347,3 +347,7 @@ mod benchmark_tests;
 #[cfg(test)]
 #[path = "search_tests_incremental.rs"]
 mod incremental_tests;
+
+#[cfg(test)]
+#[path = "search_tests_provenance.rs"]
+mod provenance_tests;

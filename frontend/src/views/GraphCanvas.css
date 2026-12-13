@@ -1,0 +1,151 @@
+/* Map marks drawn by GraphCanvas: clusters, edges, nodes. TimelineCanvas reuses the node and
+ * edge marks, so GraphView loads this before TimelineCanvas.css. */
+.gv-svg {
+  /* Set inline by GraphCanvas (useGraphMarkScale): keeps labels at their designed screen size. */
+  --gv-mark-scale: 1;
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  cursor: grab;
+}
+
+.gv-svg:active {
+  cursor: grabbing;
+}
+
+.gv-canvas.loading .gv-svg {
+  opacity: 0.54;
+  transition: opacity var(--transition-base);
+}
+
+.gv-cluster-region {
+  pointer-events: none;
+}
+
+.gv-cluster-region path,
+.gv-cluster-region circle {
+  fill: var(--cluster-fill);
+  stroke: var(--cluster-stroke);
+  stroke-width: 1.3;
+}
+
+.gv-cluster-region line {
+  stroke: var(--cluster-fill);
+  stroke-width: 72;
+  stroke-linecap: round;
+  paint-order: stroke;
+  outline: 1px solid var(--cluster-stroke);
+}
+
+.gv-cluster-region text {
+  fill: var(--cluster-stroke);
+  font-family: var(--font-serif);
+  font-size: calc(12px * var(--gv-mark-scale));
+  font-weight: 600;
+  text-anchor: middle;
+  paint-order: stroke;
+  stroke: var(--color-bg);
+  stroke-width: calc(4px * var(--gv-mark-scale));
+}
+
+.gv-cluster-region--selected path,
+.gv-cluster-region--selected circle {
+  stroke-width: calc(2.6px * var(--gv-mark-scale));
+}
+
+.gv-cluster-region--selected text {
+  text-decoration: underline;
+}
+
+.gv-cluster-0 { --cluster-stroke: var(--color-accent); --cluster-fill: color-mix(in srgb, var(--color-accent) 10%, transparent); }
+.gv-cluster-1 { --cluster-stroke: var(--color-secondary); --cluster-fill: color-mix(in srgb, var(--color-secondary) 11%, transparent); }
+.gv-cluster-2 { --cluster-stroke: var(--color-text-secondary); --cluster-fill: color-mix(in srgb, var(--color-text-secondary) 8%, transparent); }
+.gv-cluster-3 { --cluster-stroke: var(--color-accent-hover); --cluster-fill: color-mix(in srgb, var(--color-accent-hover) 9%, transparent); }
+.gv-cluster-4 { --cluster-stroke: var(--color-tertiary); --cluster-fill: color-mix(in srgb, var(--color-tertiary) 10%, transparent); }
+.gv-pattern-1 path,
+.gv-pattern-1 circle { stroke-dasharray: 7 4; }
+.gv-pattern-2 path,
+.gv-pattern-2 circle { stroke-dasharray: 2 4; }
+
+.gv-semantic-edges line {
+  stroke: var(--color-secondary);
+  stroke-width: 1;
+  stroke-linecap: round;
+  pointer-events: none;
+}
+
+.gv-edge-casing {
+  stroke: var(--color-bg);
+  stroke-width: calc(var(--stroke-graph) + var(--weave-gap));
+  stroke-linecap: round;
+}
+
+.gv-prior-edge {
+  stroke: var(--color-accent);
+  stroke-width: var(--stroke-graph-active);
+  stroke-linecap: round;
+  opacity: 0.78;
+}
+
+.gv-node {
+  cursor: pointer;
+}
+
+.gv-node-dot {
+  fill: var(--color-surface-raised);
+  stroke: var(--color-text-tertiary);
+  stroke-width: 1.5;
+  transition: r var(--transition-fast), stroke-width var(--transition-fast);
+}
+
+.gv-node--0 .gv-node-dot { stroke: var(--color-accent); }
+.gv-node--1 .gv-node-dot { stroke: var(--color-secondary); }
+.gv-node--2 .gv-node-dot { stroke: var(--color-text-secondary); }
+.gv-node--3 .gv-node-dot { stroke: var(--color-accent-hover); }
+.gv-node--4 .gv-node-dot { stroke: var(--color-tertiary); }
+
+.gv-node-active .gv-node-dot {
+  fill: var(--color-accent-subtle);
+  stroke-width: 2.5;
+}
+
+.gv-node-in-selection .gv-node-dot {
+  fill: var(--color-accent-subtle);
+}
+
+.gv-node-selected .gv-node-dot {
+  fill: var(--color-accent);
+  stroke: var(--color-heading);
+}
+
+.gv-node-selected .gv-node-label {
+  font-weight: 600;
+}
+
+.gv-node-status-ring {
+  fill: none;
+  stroke: var(--color-text-secondary);
+  stroke-width: 1.3;
+  pointer-events: none;
+}
+
+.gv-node-outlier .gv-node-status-ring {
+  stroke: var(--color-tertiary);
+  stroke-dasharray: 3 2;
+}
+
+.gv-node-no-signal .gv-node-status-ring {
+  stroke: var(--color-text-tertiary);
+  stroke-dasharray: 1 3;
+}
+
+.gv-node-label {
+  fill: var(--color-heading);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  paint-order: stroke;
+  stroke: var(--color-bg);
+  stroke-width: 3px;
+  pointer-events: none;
+}

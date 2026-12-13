@@ -58,7 +58,7 @@
   min-height: 32px;
   gap: var(--sp-3);
   color: var(--color-text-secondary);
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-meta);
 }
 
 .wv-stage-toolbar code {
@@ -96,7 +96,7 @@
   fill: var(--color-text-tertiary);
   stroke: none;
   font-size: calc(10px / var(--wv-grid-zoom));
-  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
 }
 
 .wv-svg-pin,
@@ -128,7 +128,7 @@
 
 .wv-pin-popover {
   position: fixed;
-  z-index: 20;
+  z-index: var(--z-world-pin-popover);
   display: flex;
   align-items: center;
   gap: var(--sp-2);
@@ -139,7 +139,7 @@
   border-radius: var(--radius-md);
   background: var(--color-surface);
   box-shadow: var(--shadow-md);
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-meta);
 }
 .wv-pin-popover code {
   font-family: var(--font-mono);
@@ -206,10 +206,7 @@
 .wv-dialog select {
   width: 100%;
   padding: var(--sp-3);
-  border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
-  background: var(--color-bg);
-  color: var(--color-text);
 }
 
 .wv-import-button { justify-self: start; }
@@ -218,7 +215,7 @@
   display: grid;
   gap: var(--sp-2);
   color: var(--color-text-secondary);
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-meta);
 }
 
 .wv-create-preview img {

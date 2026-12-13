@@ -6,4 +6,10 @@ import type { NoteStatus } from "./NoteStatus";
 import type { ObjectType } from "./ObjectType";
 import type { Priority } from "./Priority";
 
-export type GraphAnalysisNode = { id: string, type: ObjectType, title: string, summary: string, categories: Array<string>, status?: NoteStatus, classification: ClassificationKind, priority: Priority, starred: boolean, created: string, updated: string, started?: string, completed?: string, x: number, y: number, cluster_id: number | null, outlier: boolean, no_semantic_signal: boolean, timeline_date?: GraphTimelineNodeDate, timeline_range?: GraphTimelineNodeRange, };
+export type GraphAnalysisNode = { id: string, type: ObjectType, title: string, summary: string, 
+/**
+ * The body's first visible line as plain text (clozes masked), so a card or label can name
+ * an untitled note by its opening words. Graph corpora exclude PIN-locked notes, so this
+ * never carries ciphertext.
+ */
+body_first_line: string, categories: Array<string>, status?: NoteStatus, classification: ClassificationKind, priority: Priority, starred: boolean, created: string, updated: string, started?: string, completed?: string, x: number, y: number, cluster_id: number | null, outlier: boolean, no_semantic_signal: boolean, timeline_date?: GraphTimelineNodeDate, timeline_range?: GraphTimelineNodeRange, };

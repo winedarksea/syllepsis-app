@@ -5,7 +5,7 @@
 //! is unit-testable without a running app and shared across delivery targets (platform-infra.md
 //! "share as much code as possible").
 
-use chrono::{DateTime, Duration, NaiveDate, Utc};
+use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::LazyLock;
@@ -17,7 +17,7 @@ use crate::error::{CoreError, CoreResult};
 use crate::id::NoteId;
 use crate::markdown::dialect;
 use crate::model::classification::Priority;
-use crate::model::metadata::{FlexDate, LockMode};
+use crate::model::metadata::LockMode;
 use crate::model::{
     Category, ClassificationKind, Note, NoteStatus, NoteVisibility, ObjectType, PriorEdge,
 };
@@ -31,10 +31,12 @@ use regex::Regex;
 mod body_rewrite_guards;
 mod book_stats;
 mod book_view;
+mod bulk_category;
 mod category_listing;
 mod category_maintenance;
 pub(crate) mod crdt_sidecar;
 mod embedding_details;
+mod extract;
 mod merge_commit;
 mod merge_draft;
 mod merge_privacy;
@@ -51,20 +53,23 @@ mod render;
 pub(crate) mod save_reconcile;
 mod sidebar_summary;
 mod split;
+mod split_points;
 mod table_csv;
 
 pub use book_stats::{book_stats, BookStats};
 pub use book_view::{book_view, export_html, export_markdown};
+pub use bulk_category::{
+    bulk_add_note_category, BulkCategoryNoteOutcome, BulkCategoryNoteReport, BulkCategoryReport,
+};
 pub use category_listing::{category_listings, CategoryListing};
+pub(crate) use category_maintenance::ensure_categories_declared;
 pub use category_maintenance::{
     cleanup_unused_default_categories, create_category, delete_category,
     unused_default_category_names,
 };
-use category_maintenance::{
-    ensure_categories_declared, hydrate_categories_from_note_metadata,
-    hydrate_categories_from_notes,
-};
+use category_maintenance::{hydrate_categories_from_note_metadata, hydrate_categories_from_notes};
 pub use embedding_details::{note_embedding_details, NoteEmbeddingDetails};
+pub use extract::{extract_note_range, ExtractNoteRangeOutcome, ExtractNoteRangeRequest};
 pub use merge_commit::{commit_merge, merge_notes, MergeCommitRequest, MergeNotesResult};
 pub(crate) use merge_draft::distinct_source_ids;
 pub use merge_draft::{prepare_merge, MergeDraft, MergeNotesRequest, SuccessorRepoint};
@@ -74,6 +79,7 @@ pub use merge_privacy::{
 };
 pub use note_listings::{
     book_order, list_note_titles, NoteTitleEntry, LIST_BODY_PREVIEW_MAX_CHARS,
+    NOTE_TITLE_ENTRY_BODY_LINE_MAX_CHARS,
 };
 use note_save::merge_inline_categories;
 #[cfg(test)]
@@ -97,6 +103,7 @@ pub use placement_suggestions::{
 pub use render::render_note_markdown;
 pub use sidebar_summary::{sidebar_summary, SidebarSummary};
 pub use split::{split_note, SplitNoteOutcome, SplitNoteRequest};
+pub use split_points::{heading_split_points, HeadingSplitPoint};
 use table_csv::{empty_table_grid, encode_csv};
 pub use table_csv::{
     read_table_data, save_table_data, table_csv_revision_for_bytes, TableData,
@@ -168,8 +175,8 @@ pub fn note_matches_visibility(note: &Note, visibility: NoteVisibility) -> bool 
     }
 }
 
-/// The unsorted queue: quick captures awaiting organization. Excludes hidden (archived/private,
-/// directly or by category) and marked-for-deletion notes; newest first.
+/// The unsorted queue: quick captures awaiting organization. Excludes reference-only, hidden
+/// (archived/private, directly or by category) and marked-for-deletion notes; newest first.
 pub fn unsorted_notes(book: &Book) -> CoreResult<Vec<NoteDto>> {
     let category_privacy = category_privacy_flags(book)?;
     let mut notes: Vec<Note> = book
@@ -183,12 +190,14 @@ pub fn unsorted_notes(book: &Book) -> CoreResult<Vec<NoteDto>> {
     Ok(notes.iter().map(NoteDto::from_note).collect())
 }
 
-/// A note the Notebox lists: not yet placed in the book, and visible in default views.
+/// A note the Notebox's To place scope lists: waiting for a place in the book (not placed, not
+/// kept as reference), and visible in default views.
 fn is_active_unsorted_note(
     note: &Note,
     category_privacy: &crate::search::category_privacy::CategoryPrivacyFlags,
 ) -> bool {
-    !note.is_sorted() && category_privacy.note_matches_visibility(note, NoteVisibility::Active)
+    note.awaits_placement()
+        && category_privacy.note_matches_visibility(note, NoteVisibility::Active)
 }
 
 /// All categories defined in the book.
@@ -357,32 +366,19 @@ fn starter_template_for_classification(classification: ClassificationKind) -> &'
     }
 }
 
-/// Metadata-only workflow status update for Kanban interactions. This avoids sending a stale body
-/// copy back through `update_note` when the board only needs to change status/date metadata.
+/// Metadata-only workflow status update for the task board and list. This avoids sending a stale
+/// body copy back through `update_note` when only status/date metadata changes. Date rules live
+/// in [`crate::app::tasks::status_dates`].
 pub fn set_note_workflow_status(
     book: &Book,
     id: &str,
     status: Option<NoteStatus>,
     today_date: &str,
 ) -> CoreResult<NoteDto> {
-    let today = NaiveDate::parse_from_str(today_date, "%Y-%m-%d").map_err(|error| {
-        CoreError::InvalidBook(format!("invalid workflow date '{today_date}': {error}"))
-    })?;
+    let today = crate::app::tasks::parse_client_local_date(today_date)?;
     let note_id = NoteId::parse(id)?;
     let mut note = book.store.read_note(&note_id)?;
-    note.metadata.status = status;
-    if status == Some(NoteStatus::Active) && note.metadata.dates.started.is_none() {
-        note.metadata.dates.started = Some(FlexDate {
-            date: Some(today),
-            ..Default::default()
-        });
-    }
-    if status == Some(NoteStatus::Done) && note.metadata.dates.completed.is_none() {
-        note.metadata.dates.completed = Some(FlexDate {
-            date: Some(today),
-            ..Default::default()
-        });
-    }
+    crate::app::tasks::apply_workflow_status_change(&mut note.metadata, status, today);
     note.metadata.dates.updated = Utc::now();
     book.save_note(&note)?;
     Ok(NoteDto::from_note(&note))
@@ -392,6 +388,10 @@ pub fn set_note_workflow_status(
 pub fn set_prior(book: &Book, id: &str, prior: Option<PriorEdge>) -> CoreResult<NoteDto> {
     let id = NoteId::parse(id)?;
     let mut note = book.store.read_note(&id)?;
+    if prior.is_some() {
+        // Same rule as `place_note`: being in the book ends "Keep as reference".
+        note.metadata.lifecycle.reference_only = false;
+    }
     note.prior = prior;
     note.metadata.dates.updated = Utc::now();
     book.save_note(&note)?;

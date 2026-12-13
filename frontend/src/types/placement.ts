@@ -2,6 +2,9 @@
 // generated from syllepsis_core's placement modules and the tauri placement commands (ts-rs, see
 // src/generated).
 
+export type { BulkCategoryNoteOutcome } from '../generated/BulkCategoryNoteOutcome';
+export type { BulkCategoryNoteReport } from '../generated/BulkCategoryNoteReport';
+export type { BulkCategoryReport } from '../generated/BulkCategoryReport';
 export type { CategorySuggestion } from '../generated/CategorySuggestion';
 export type { PlacementAnchor } from '../generated/PlacementAnchor';
 export type { PlacementSuggestions } from '../generated/PlacementSuggestions';

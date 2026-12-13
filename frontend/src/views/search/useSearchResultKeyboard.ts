@@ -8,12 +8,23 @@ import { useCallback, useEffect, useState, type KeyboardEvent, type RefObject } 
 /** The attribute each result row's focusable element carries, with its index in the results. */
 export const SEARCH_RESULT_INDEX_ATTRIBUTE = 'data-search-result-index';
 
+/** On a passage's "Open here" button: its passage index, beside the row's result index. */
+export const SEARCH_PASSAGE_INDEX_ATTRIBUTE = 'data-search-passage-index';
+
 /** No row is highlighted. */
 export const NO_HIGHLIGHTED_RESULT = -1;
 
 interface PendingResultFocus {
   index: number;
+  /** Focus this passage of the row instead of its title, when it still exists. */
+  passageIndex: number | null;
   preventScroll: boolean;
+}
+
+export interface HighlightResultOptions {
+  focus?: boolean;
+  preventScroll?: boolean;
+  passageIndex?: number | null;
 }
 
 interface SearchResultKeyboardOptions {
@@ -30,7 +41,7 @@ interface SearchResultKeyboardOptions {
 export interface SearchResultKeyboard {
   highlightedIndex: number;
   /** Highlight a row (clamped to the results), optionally moving focus to it once rendered. */
-  highlightResult: (index: number, options?: { focus?: boolean; preventScroll?: boolean }) => void;
+  highlightResult: (index: number, options?: HighlightResultOptions) => void;
   clearHighlight: () => void;
   onSearchInputKeyDown: (event: KeyboardEvent<HTMLInputElement>) => void;
   onResultKeyDown: (event: KeyboardEvent<HTMLElement>, index: number) => void;
@@ -47,20 +58,27 @@ export function useSearchResultKeyboard({
   // Focus waits for the row to exist: a highlight past the window renders a frame later.
   useEffect(() => {
     if (!pendingFocus) return;
-    const row = listElementRef.current?.querySelector<HTMLElement>(
-      `[${SEARCH_RESULT_INDEX_ATTRIBUTE}="${pendingFocus.index}"]`,
-    );
+    const resultSelector = `[${SEARCH_RESULT_INDEX_ATTRIBUTE}="${pendingFocus.index}"]`;
+    const row = listElementRef.current?.querySelector<HTMLElement>(`${resultSelector}:not([${SEARCH_PASSAGE_INDEX_ATTRIBUTE}])`);
     if (!row) return;
-    row.focus({ preventScroll: pendingFocus.preventScroll });
+    // A passage gone after revalidation falls back to the row's title.
+    const passage = pendingFocus.passageIndex === null ? null : listElementRef.current?.querySelector<HTMLElement>(
+      `${resultSelector}[${SEARCH_PASSAGE_INDEX_ATTRIBUTE}="${pendingFocus.passageIndex}"]`,
+    );
+    (passage ?? row).focus({ preventScroll: pendingFocus.preventScroll });
     setPendingFocus(null);
   }, [pendingFocus, visibleCount, listElementRef]);
 
-  const highlightResult = useCallback((index: number, options?: { focus?: boolean; preventScroll?: boolean }) => {
+  const highlightResult = useCallback((index: number, options?: HighlightResultOptions) => {
     if (resultCount === 0) return;
     const clampedIndex = Math.min(Math.max(index, 0), resultCount - 1);
     if (clampedIndex >= visibleCount) ensureVisibleCount(clampedIndex + 1);
     setHighlightedIndex(clampedIndex);
-    if (options?.focus) setPendingFocus({ index: clampedIndex, preventScroll: options.preventScroll ?? false });
+    if (options?.focus) {
+      setPendingFocus({
+        index: clampedIndex, passageIndex: options.passageIndex ?? null, preventScroll: options.preventScroll ?? false,
+      });
+    }
   }, [resultCount, visibleCount, ensureVisibleCount]);
 
   const clearHighlight = useCallback(() => {

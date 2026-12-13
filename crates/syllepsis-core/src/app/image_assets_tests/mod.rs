@@ -303,6 +303,8 @@ fn syllepsis_href_rule_allows_valid_ids() {
 #[test]
 fn syllepsis_href_rule_rejects_malformed() {
     assert!(!is_allowed_syllepsis_href("syllepsis://note/"));
+    assert!(!is_allowed_syllepsis_href("syllepsis://note/abc#part"));
+    assert!(!is_allowed_syllepsis_href("syllepsis://note/abc#"));
     assert!(!is_allowed_syllepsis_href("syllepsis://note/../etc"));
     assert!(!is_allowed_syllepsis_href("https://example.com"));
     assert!(!is_allowed_syllepsis_href("javascript:alert(1)"));

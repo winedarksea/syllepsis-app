@@ -1,0 +1,98 @@
+/* Book View ▸ Arrange and ▸ Completion log: bounded list columns in place of the document.
+   Rows build on styles/list-row.css; the neighbour preview reuses the Place dialog's strip. */
+
+:root {
+  /* Indent per heading level, matching the contents list's nesting. */
+  --bv-arrange-depth-indent: var(--sp-4);
+}
+
+.bv-arrange,
+.bv-completion-log {
+  padding: var(--sp-4) 0 calc(var(--sp-8) * 2);
+}
+
+.bv-arrange__intro,
+.bv-completion-log__intro {
+  margin: 0 0 var(--sp-4);
+  padding-inline: var(--list-gutter);
+  color: var(--color-text-secondary);
+}
+
+.bv-arrange__section + .bv-arrange__section {
+  margin-block-start: var(--sp-4);
+}
+
+.bv-arrange__section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--sp-1) var(--sp-3);
+  padding-inline: calc(var(--list-gutter) + var(--toc-depth, 0) * var(--bv-arrange-depth-indent)) var(--list-gutter);
+}
+
+.bv-arrange__section-title,
+.bv-completion-log__day-title {
+  margin: 0;
+  font-size: var(--font-size-base);
+  color: var(--color-heading);
+}
+
+.bv-arrange__empty {
+  margin: var(--sp-1) 0 0;
+  padding-inline: calc(var(--list-gutter) + var(--toc-depth, 0) * var(--bv-arrange-depth-indent)) var(--list-gutter);
+  color: var(--color-text-secondary);
+}
+
+.bv-arrange__notes,
+.bv-completion-log__rows {
+  list-style: none;
+  margin: var(--sp-1) 0 0;
+  padding: 0;
+  background: var(--color-surface);
+}
+
+.bv-arrange-row__main {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-block-size: var(--list-row-min-height);
+  padding: var(--sp-1) var(--list-gutter);
+}
+
+.bv-arrange-row__title {
+  flex: 1;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.bv-arrange-row__actions {
+  display: flex;
+  flex-shrink: 0;
+  gap: var(--sp-1);
+}
+
+.bv-arrange-preview {
+  padding: 0 var(--list-gutter) var(--sp-3);
+}
+
+.bv-arrange-preview__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--sp-2);
+  margin-block-start: var(--sp-2);
+}
+
+.bv-completion-log__day + .bv-completion-log__day {
+  margin-block-start: var(--sp-4);
+}
+
+.bv-completion-log__day-title {
+  padding-inline: var(--list-gutter);
+}
+
+.bv-completion-log__empty {
+  padding: var(--sp-6) var(--list-gutter);
+  color: var(--color-text-secondary);
+  text-align: center;
+}

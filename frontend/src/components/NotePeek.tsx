@@ -1,0 +1,95 @@
+// Read-only look at a note without leaving the one in hand: a dialog on desktop, a bottom sheet on
+// phones. "Open" and "Edit" go to the note through the editor, which adds the current note to the
+// reading trail, so Back returns to it. Nothing here writes: the peek only reads the note.
+
+import { useEffect, useState, type ReactNode } from 'react';
+import { api } from '../lib/api';
+import { describeError, type DescribedError } from '../lib/describeError';
+import { useStore } from '../lib/store';
+import { displayTitle, noteListTitle } from '../lib/utils';
+import type { NoteDto, NoteScreenMode } from '../types';
+import { DescribedErrorMessage } from './DescribedErrorMessage';
+import { Dialog } from './Dialog';
+import { MarkdownRenderer } from './MarkdownRenderer';
+import './NotePeek.css';
+
+export interface NotePeekProps {
+  noteId: string;
+  /** Shown while the note loads (the card's title), so the heading does not jump. */
+  fallbackTitle: string;
+  onClose: () => void;
+  /** Buttons for the host's own use of the peeked note (e.g. "Insert link"), before Close. Given
+   * the loaded note (null while loading or failed), so an action can depend on it. */
+  extraActions?: (loadedNote: NoteDto | null) => ReactNode;
+  /** Why this note is shown, above its body (e.g. "Already in the book"). */
+  contextLabel?: string;
+}
+
+type PeekLoad =
+  | { status: 'loading' }
+  | { status: 'loaded'; note: NoteDto }
+  | { status: 'failed'; error: DescribedError };
+
+/** Bodies the peek cannot show as prose; the note itself has the right surface for them. */
+const NON_PROSE_BODY_NOTICE: Partial<Record<NoteDto['type'], string>> = {
+  table: 'This note is a table. Open it to see the rows.',
+  picture: 'This note is a picture. Open it to see the image.',
+  drawing: 'This note is a drawing. Open it to see the sketch.',
+};
+
+const PIN_LOCKED_NOTICE = 'This note is PIN-locked. Open it to unlock and read it.';
+
+function peekBody(note: NoteDto) {
+  if (note.pin_locked && !note.unlocked) return <p className="note-peek-notice">{PIN_LOCKED_NOTICE}</p>;
+  const notice = NON_PROSE_BODY_NOTICE[note.type];
+  if (notice) {
+    return <>
+      {note.summary && <p className="note-peek-summary">{note.summary}</p>}
+      <p className="note-peek-notice">{notice}</p>
+    </>;
+  }
+  if (!note.body.trim()) return <p className="note-peek-notice">This note is empty.</p>;
+  return <MarkdownRenderer markdown={note.body} className="note-peek-body prose" />;
+}
+
+export function NotePeek({ noteId, fallbackTitle, onClose, extraActions, contextLabel }: NotePeekProps) {
+  const [load, setLoad] = useState<PeekLoad>({ status: 'loading' });
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoad({ status: 'loading' });
+    api.getNote(noteId)
+      .then((note) => { if (!cancelled) setLoad({ status: 'loaded', note }); })
+      .catch((error) => { if (!cancelled) setLoad({ status: 'failed', error: describeError(error) }); });
+    return () => { cancelled = true; };
+  }, [noteId]);
+
+  const openIn = (mode: NoteScreenMode) => {
+    onClose();
+    useStore.getState().openEditor(noteId, mode);
+  };
+
+  const title = load.status === 'loaded' ? noteListTitle(load.note) : displayTitle(fallbackTitle);
+
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      title={title}
+      size="lg"
+      className="note-peek"
+      backdropClassName="note-peek-backdrop"
+      actions={<>
+        {extraActions?.(load.status === 'loaded' ? load.note : null)}
+        <button type="button" className="btn btn--ghost" onClick={onClose}>Close</button>
+        <button type="button" className="btn" onClick={() => openIn('edit')}>Edit</button>
+        <button type="button" className="btn btn--primary" onClick={() => openIn('read')}>Open</button>
+      </>}
+    >
+      {contextLabel && <p className="note-peek-context">{contextLabel}</p>}
+      {load.status === 'loading' && <p className="note-peek-notice" role="status">Loading…</p>}
+      {load.status === 'failed' && <DescribedErrorMessage error={load.error} prefix="Could not load this note: " />}
+      {load.status === 'loaded' && peekBody(load.note)}
+    </Dialog>
+  );
+}

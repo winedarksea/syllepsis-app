@@ -1,0 +1,6 @@
+/* Pulled up into the body's bottom padding, like the Notebox row footer, so it reads as part of
+   the row rather than a band of its own. */
+.sv-hit-source {
+  margin-block-start: calc(-1 * var(--sp-2));
+  padding: 0 var(--list-gutter) var(--sp-2);
+}

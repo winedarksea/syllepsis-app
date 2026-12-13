@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => ({
   noteNeighbors: vi.fn<(id: string) => Promise<NoteNeighbors>>(),
   prepareMerge: vi.fn(),
   splitNote: vi.fn<() => Promise<{ first: NoteDto; placement_warnings?: string[] }>>(),
+  extractNoteRange: vi.fn(),
   noteEditingFinished: vi.fn(async () => {}),
   drawingGetSvg: vi.fn<() => Promise<string | null>>(),
   metaPanelOnChange: { current: null as ((next: NoteDto) => void) | null },
@@ -37,6 +38,8 @@ vi.mock('../lib/api', () => ({
     overlapCandidates: vi.fn(async () => []),
     relatedNotes: vi.fn(async () => []),
     splitNote: mocks.splitNote,
+    noteHeadingSplitPoints: vi.fn(async () => []),
+    extractNoteRange: mocks.extractNoteRange,
     noteEditingFinished: mocks.noteEditingFinished,
     noteEmbeddingDetails: vi.fn(async () => null),
     listCommentary: vi.fn(async () => []),
@@ -248,9 +251,10 @@ describe('Editor actions abort after a failed save', () => {
     const textarea = await renderSourceNote();
     mocks.updateNote.mockRejectedValueOnce(new Error('disk full'));
     fireEvent.change(textarea, { target: { value: 'alpha beta' } });
+    textarea.setSelectionRange(5, 5);
 
     fireEvent.click(editorMenuAction('Split'));
-    fireEvent.change(screen.getByLabelText('Character offset'), { target: { value: '5' } });
+    fireEvent.click(await screen.findByRole('radio', { name: 'Split at cursor' }));
     fireEvent.click(screen.getByRole('button', { name: 'Split note' }));
 
     expect(await screen.findByText(/disk full/)).toBeTruthy();
@@ -258,12 +262,13 @@ describe('Editor actions abort after a failed save', () => {
   });
 
   it('reloads the note from disk when a split fails, so a retry or autosave never uses the pre-split text', async () => {
-    await renderSourceNote();
+    const textarea = await renderSourceNote();
     mocks.splitNote.mockRejectedValueOnce(new Error('split exploded'));
     mocks.getNote.mockResolvedValue(unlockedNote({ body: 'baseline' }));
 
+    textarea.setSelectionRange('baseline'.length, 'baseline'.length);
     fireEvent.click(editorMenuAction('Split'));
-    fireEvent.change(screen.getByLabelText('Character offset'), { target: { value: '8' } });
+    expect((await screen.findByRole('radio', { name: 'Split at cursor' }) as HTMLInputElement).checked).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: 'Split note' }));
 
     expect(await screen.findByText(/split exploded/)).toBeTruthy();
@@ -271,18 +276,45 @@ describe('Editor actions abort after a failed save', () => {
   });
 
   it('closes the split dialog and shows placement warnings from a split that happened', async () => {
-    await renderSourceNote();
+    const textarea = await renderSourceNote();
     mocks.splitNote.mockResolvedValueOnce({
       first: unlockedNote({ body: 'baseline' }),
       placement_warnings: ['1 note file(s) could not be read; any that followed the original were not moved'],
     });
 
+    textarea.setSelectionRange('baseline'.length, 'baseline'.length);
     fireEvent.click(editorMenuAction('Split'));
-    fireEvent.change(screen.getByLabelText('Character offset'), { target: { value: '8' } });
+    expect((await screen.findByRole('radio', { name: 'Split at cursor' }) as HTMLInputElement).checked).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: 'Split note' }));
 
     expect(await screen.findByText(/could not be read/)).toBeTruthy();
-    await waitFor(() => expect(screen.queryByLabelText('Character offset')).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Split note' })).toBeNull());
+  });
+
+  it('extracts a Source selection after saving, and shows the original with its link', async () => {
+    const textarea = await renderSourceNote();
+    fireEvent.change(textarea, { target: { value: 'keep this. move this part.' } });
+    textarea.setSelectionRange('keep this. '.length, 'keep this. move this part.'.length);
+    const linkedBody = 'keep this. [move this part.](syllepsis://note/new-1)';
+    mocks.extractNoteRange.mockResolvedValueOnce({
+      source: unlockedNote({ body: linkedBody }),
+      extracted: unlockedNote({ id: 'new-1', title: 'move this part.', body: 'move this part.' }),
+      placement_warnings: [],
+    });
+
+    fireEvent.click(editorMenuAction('Extract selection'));
+    fireEvent.click(screen.getByRole('button', { name: 'Extract' }));
+
+    await waitFor(() => expect(mocks.extractNoteRange).toHaveBeenCalledWith({
+      note_id: unlockedNote().id,
+      range_start: 'keep this. '.length,
+      range_end: 'keep this. move this part.'.length,
+      expected_text: 'move this part.',
+      new_title: 'move this part.',
+    }));
+    // The typed text was saved before core cut it.
+    expect(mocks.updateNote.mock.calls.at(-1)?.[0].body).toBe('keep this. move this part.');
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Extract to linked note' })).toBeNull());
   });
 
   it('Next does not switch notes when the save fails', async () => {

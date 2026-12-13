@@ -109,7 +109,7 @@ impl SqliteSearchIndex {
                 .take(engine.search_config().result_limit)
                 .map(|(idx, score)| {
                     let signals = lane_ranks.signals_for(idx, score);
-                    engine.search_hit_for_index(idx, score, query, signals)
+                    engine.search_hit_for_index(idx, score, query, query_embedding, signals)
                 })
                 .collect()
         });

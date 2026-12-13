@@ -3,7 +3,6 @@
 // remounts every per-book component.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { open as openDialog } from '@tauri-apps/plugin-dialog';
 import { useStore, type View } from './lib/store';
 import { api } from './lib/api';
 import { Sidebar } from './components/Sidebar';
@@ -12,6 +11,7 @@ import { UnsortedQueue } from './views/UnsortedQueue';
 import { CategoryView } from './views/CategoryView';
 import { SearchView } from './views/SearchView';
 import { GraphView } from './views/GraphView';
+import { TasksView } from './views/tasks/TasksView';
 import { WorldView } from './views/WorldView';
 import { PrivacyView } from './views/PrivacyView';
 import { TrashView } from './views/TrashView';
@@ -30,11 +30,12 @@ import { MassDeletionDialog } from './components/MassDeletionDialog';
 import { PlaceInBookDialogHost } from './placement/PlaceInBookDialogHost';
 import { UnsavedEditNotice } from './editor/unsavedEditRecovery';
 import { WorkspaceNoticeBanner } from './WorkspaceNoticeBanner';
-import { DismissibleErrorBanner, NoteLoadIssuesBanner } from './workspaceBanners';
+import { NoteLoadIssuesBanner } from './workspaceBanners';
 import { CloudReconnectNoticeBanner } from './CloudReconnectNoticeBanner';
 import { usePinLockStore, startPinLockListener } from './lib/pinLock';
 import { useConfirmDialogStore } from './lib/confirmDialogStore';
 import { useNotesChangedExternally } from './lib/useNotesChangedExternally';
+import { useRememberLastBookView } from './lib/useRememberLastBookView';
 import { useGitExclusionRefreshFailed } from './lib/useGitExclusionRefreshFailed';
 import { refreshSidebarSummary, shouldRefreshSidebarOnViewChange } from './lib/sidebarRefresh';
 import { noteStructureMayHaveChanged } from './lib/bookOrderStore';
@@ -44,14 +45,11 @@ import {
 import { dropHeldListView, useHeldListViewStore } from './lib/heldListViewStore';
 import { recordBackendNoteChange } from './lib/ipcWriteRevision';
 import { listen } from '@tauri-apps/api/event';
-import {
-  createDrawingAndOpenEditor, createNoteAndOpenEditor, importImageAndOpenEditor,
-} from './lib/createNoteAndOpenEditor';
+import { createNewDrawing, createNewNoteOfType, importImageAsNewNote } from './lib/newNoteActions';
 import { APP_SHORTCUTS, useAppShortcut } from './lib/appShortcuts';
 
 /** Mirrors syllepsis_tauri::commands::llm::queued_jobs::NOTE_UPDATED_EVENT (see Editor). */
 const NOTE_UPDATED_EVENT = 'note-updated';
-import type { ClassificationKind, ObjectType } from './types';
 
 const DESKTOP_SIDEBAR_QUERY = '(width > 900px)';
 
@@ -150,6 +148,8 @@ export function Workspace() {
 
   // An import, create or sync pass saved, but the git exclusion did not follow: say so.
   useGitExclusionRefreshFailed();
+  // The book reopens on the view it was last left on.
+  useRememberLastBookView();
 
   // Another program (an external editor, a sync pull) changed the book's files: refresh the
   // sidebar and remount the list views so they refetch. Views holding user input in progress
@@ -214,7 +214,6 @@ export function Workspace() {
       .finally(() => setPluginsLoaded(true));
   }, [setPluginRenderLanguages, setPluginsLoaded]);
 
-  const [workspaceActionError, setWorkspaceActionError] = useState<string | null>(null);
   const [switchingBook, setSwitchingBook] = useState(false);
   const editorBookSwitch = useRef<EditorBookSwitchHandle>(null);
   const switchInProgress = useRef(false);
@@ -244,44 +243,7 @@ export function Workspace() {
     closeBook();
   }, [setMobileSidebarOpen]);
 
-  const handleNewNote = useCallback(async (type: ObjectType = 'note', classification?: ClassificationKind) => {
-    try {
-      await createNoteAndOpenEditor(type, { classification });
-    } catch (error) {
-      setWorkspaceActionError(`Could not create the note: ${String(error)}`);
-    }
-  }, []);
-
-  // A second click while the picker is up must not open another picker.
-  const imagePickerOpenRef = useRef(false);
-  const handleImportImage = useCallback(async () => {
-    if (imagePickerOpenRef.current) return;
-    imagePickerOpenRef.current = true;
-    try {
-      const selected = await openDialog({
-        multiple: false,
-        title: 'Import Picture or Drawing',
-        filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg'] }],
-      });
-      imagePickerOpenRef.current = false;
-      if (!selected || typeof selected !== 'string') return;
-      await importImageAndOpenEditor(selected);
-    } catch (error) {
-      setWorkspaceActionError(`Could not import the image: ${String(error)}`);
-    } finally {
-      imagePickerOpenRef.current = false;
-    }
-  }, []);
-
-  const handleNewDrawing = useCallback(async () => {
-    try {
-      await createDrawingAndOpenEditor();
-    } catch (error) {
-      setWorkspaceActionError(`Could not create the drawing: ${String(error)}`);
-    }
-  }, []);
-
-  useAppShortcut({ ...APP_SHORTCUTS.newNote, handler: () => { void handleNewNote('note', 'note'); } });
+  useAppShortcut({ ...APP_SHORTCUTS.newNote, handler: () => createNewNoteOfType('note', 'note') });
   useAppShortcut({ ...APP_SHORTCUTS.openSearch, handler: openSearchViewAndFocusQuery });
 
   return (
@@ -290,9 +252,9 @@ export function Workspace() {
       <MassDeletionDialog />
       <PlaceInBookDialogHost />
       <Sidebar
-        onNewNote={handleNewNote}
-        onImportImage={handleImportImage}
-        onNewDrawing={handleNewDrawing}
+        onNewNote={createNewNoteOfType}
+        onImportImage={importImageAsNewNote}
+        onNewDrawing={createNewDrawing}
         onSwitchBook={handleSwitchBook}
         switchingBook={switchingBook}
         isMobileOpen={mobileSidebarOpen}
@@ -333,9 +295,6 @@ export function Workspace() {
         <NoteLoadIssuesBanner />
         <WorkspaceNoticeBanner />
         <CloudReconnectNoticeBanner />
-        {workspaceActionError && (
-          <DismissibleErrorBanner message={workspaceActionError} onDismiss={() => setWorkspaceActionError(null)} />
-        )}
         {view === 'editor' && editingNoteId ? (
           <Editor noteId={editingNoteId} initialMode={editingMode} bookSwitchRef={editorBookSwitch} />
         ) : view === 'book' ? (
@@ -346,6 +305,8 @@ export function Workspace() {
           <SearchView />
         ) : view === 'graph' ? (
           <GraphView key={externalChangeRevision} />
+        ) : view === 'tasks' ? (
+          <TasksView key={externalChangeRevision} />
         ) : view === 'worlds' ? (
           <WorldView />
         ) : view === 'privacy' ? (

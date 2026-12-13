@@ -8,12 +8,6 @@ use crate::app::lifecycle::{
 use crate::model::{PriorKind, PriorRef};
 use crate::sort::RenderItem;
 
-fn note_with_body(book: &Book, title: &str, body: &str) -> NoteDto {
-    let mut note = create_note(book, ObjectType::Note, title, None).unwrap();
-    note.body = body.into();
-    update_note_with_prior(book, note).unwrap()
-}
-
 fn stored(book: &Book, id: &str) -> Note {
     book.store.read_note(&NoteId::parse(id).unwrap()).unwrap()
 }
@@ -31,11 +25,7 @@ fn merge(book: &Book, target: &NoteDto, sources: &[&str]) -> CoreResult<MergeNot
 fn split(book: &Book, note: &NoteDto, split_at: usize) -> SplitNoteOutcome {
     split_note(
         book,
-        SplitNoteRequest {
-            note_id: note.id.clone(),
-            split_at,
-            second_title: Some("tail".into()),
-        },
+        split_request(book, &note.id, split_at, Some("tail".into())),
     )
     .unwrap()
 }

@@ -209,6 +209,12 @@ Represent the theme as tokens, not scattered CSS values:
 - Stroke tokens: hairline, active graph line, emphasized graph line, divider knot line.
 - View tokens for graph routing, weave gap size, grid opacity, contour opacity, and node shape.
 
+Tokens in the app today, in `frontend/src/theme/`:
+- **`--color-divider`** draws separators between rows and sections. `--color-border` is reserved for control edges. Custom themes saved before the divider token existed fall back to their own border color, so a theme author should set the divider explicitly.
+- **`--font-size-meta`** sets metadata text: 12px on desktop and 11px at phone widths (640px and below).
+- **The `--z-*` ladder** in `tokens.css` sets stacking order. Use these tokens rather than raw z-index numbers; a test checks for raw numbers.
+- **Shared field styling** lives in `styles/form-controls.css` and is written with `:where()`, so any view's own rule overrides it.
+
 Suggested theme flags:
 ```yaml
 theme_id: nordic_icelandic

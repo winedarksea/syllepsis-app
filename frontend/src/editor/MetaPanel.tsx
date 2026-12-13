@@ -1,9 +1,9 @@
-// Collapsible metadata editor for a note: accordion sections with icon headers,
-// chip-based workflow controls, 2×2 dates grid, and privacy toggle chips.
+// Collapsible metadata editor for a note's rarer fields: accordion sections with icon headers,
+// workflow modifiers, 2×2 dates grid, and privacy toggle chips. Status, classification and book
+// position live in the property strip under the title (NotePropertyStrip).
 // Field edits are applied to a NoteDto copy via `onChange`; the parent editor persists them
 // through the normal updateNote save path. Lock and PIN changes are persisted by the server
-// right away and come back through `onPersistedChange`; the book position changes only through
-// the Place in book dialog, which applies its result through `placementEditorSession`.
+// right away and come back through `onPersistedChange`.
 
 import { useEffect, useMemo, useState } from 'react';
 import { api } from '../lib/api';
@@ -13,42 +13,24 @@ import { Icon } from '../components/Icon';
 import { WorldLocationHelper } from '../components/WorldLocationHelper';
 import { LockModeControl } from './LockModeControl';
 import { MetaPrivacySection } from './MetaPrivacySection';
-import { MetaPositionSection } from './MetaPositionSection';
 import { CategoryCombobox } from '../components/CategoryCombobox';
-import type { PlacementEditorSession, PlacementSequenceControl } from '../placement';
-import { NOTEBOX_CLASSIFICATIONS } from '../views/noteboxOptions';
 import { AdvancedContent, DateField, SectionHead } from './MetaPanelParts';
-import {
-  CLASSIFICATION_KINDS, NOTE_STATUSES, PRIORITIES, formatDateShort, formatTimestamp,
-  localDateString,
-} from './metaPanelOptions';
-import type {
-  NoteDto, Category, ClassificationKind, NoteStatus, NoteEmbeddingDetails, NoteTitleEntry,
-} from '../types';
+import { PRIORITIES, formatDateShort, formatTimestamp } from './metaPanelOptions';
+import type { NoteDto, Category, NoteEmbeddingDetails } from '../types';
 
 interface Props {
   embeddedOpen?: boolean;
   note: NoteDto;
   categories: Category[];
-  /** Every note's title, empty until `requestNoteTitles` has loaded it. */
-  noteTitles: NoteTitleEntry[];
-  requestNoteTitles: () => void;
   onChange: (next: NoteDto) => void;
   /** A note the server already saved (lock/PIN change): shown without marking the editor dirty. */
   onPersistedChange: (persisted: NoteDto) => void;
-  /** The editor's side of a placement: save first, hold autosave, adopt the placed note. */
-  placementEditorSession: PlacementEditorSession;
-  /** Set while the note was opened from a list (triage loop): offers "Place and next". */
-  placementSequence?: PlacementSequenceControl;
-  /** The title as typed in the editor, for the Place in book dialog heading. */
-  liveTitle: string;
   /** Saves the editor's unsaved text; resolves false (and the change is not made) if that fails. */
   saveBeforeLockChange: () => Promise<boolean>;
 }
 
 export function MetaPanel({
-  note, categories, noteTitles, requestNoteTitles, onChange, onPersistedChange, placementEditorSession,
-  placementSequence, liveTitle, saveBeforeLockChange, embeddedOpen,
+  note, categories, onChange, onPersistedChange, saveBeforeLockChange, embeddedOpen,
 }: Props) {
   const { setActiveCategory, setView } = useStore();
   const [open, setOpen] = useState(false);
@@ -68,22 +50,10 @@ export function MetaPanel({
   }, [advancedSectionOpen, note.id]);
 
   const categoryNames = useMemo(() => categories.map((category) => category.name), [categories]);
-  // The position summary ("after <title>") is the panel's only user of the title list.
-  const positionSectionOpen = (embeddedOpen ?? open) && openSections.has('position');
-  useEffect(() => {
-    if (positionSectionOpen) requestNoteTitles();
-  }, [positionSectionOpen, requestNoteTitles]);
 
   const patch = (partial: Partial<NoteDto>) => onChange({ ...note, ...partial });
   const patchMeta = (partial: Partial<NoteDto['metadata']>) =>
     onChange({ ...note, metadata: { ...note.metadata, ...partial } });
-  const patchWorkflowStatus = (status: NoteStatus | undefined) => {
-    const today = localDateString();
-    const dates = { ...note.metadata.dates };
-    if (status === 'active' && !dates.started) dates.started = { date: today };
-    if (status === 'done' && !dates.completed) dates.completed = { date: today };
-    patchMeta({ status, dates });
-  };
 
   const toggleSection = (id: string) => {
     setOpenSections((prev) => {
@@ -110,7 +80,8 @@ export function MetaPanel({
   const dateSummary = primaryTaskDate
     ? `${note.metadata.dates.due ? 'Due' : 'Scheduled'} ${formatDateShort(primaryTaskDate.date)}`
     : undefined;
-  const statusSummary = note.metadata.status ? humanize(note.metadata.status) : undefined;
+  const priority = note.metadata.classification.priority;
+  const workflowSummary = priority !== 'standard' ? humanize(priority) : undefined;
 
   return (
     <div className="meta-panel" hidden={embeddedOpen === false}>
@@ -124,37 +95,17 @@ export function MetaPanel({
       {(embeddedOpen ?? open) && (
         <div className="meta-panel-body">
 
-          {/* Workflow: status, priority, modifiers */}
+          {/* Workflow: priority and modifiers (status is in the property strip) */}
           <section className="meta-section">
             <SectionHead
               icon="tune"
               label="Workflow"
               isOpen={openSections.has('workflow')}
-              summary={statusSummary}
+              summary={workflowSummary}
               onToggle={() => toggleSection('workflow')}
             />
             {openSections.has('workflow') && (
               <div className="dp-section-body">
-                <div className="meta-row">
-                  <button
-                    className="dp-status-chip"
-                    aria-pressed={!note.metadata.status}
-                    onClick={() => patchWorkflowStatus(undefined)}
-                  >
-                    No status
-                  </button>
-                  {NOTE_STATUSES.map((s) => (
-                    <button
-                      key={s}
-                      className="dp-status-chip"
-                      aria-pressed={note.metadata.status === s}
-                      onClick={() => patchWorkflowStatus(note.metadata.status === s ? undefined : s)}
-                    >
-                      {humanize(s)}
-                    </button>
-                  ))}
-                </div>
-
                 <div className="segmented dp-priority-group">
                   {PRIORITIES.map((p) => (
                     <button
@@ -308,42 +259,6 @@ export function MetaPanel({
                   placeholder='e.g. "Tokyo", "48.85,2.35", or "earth/48.85,2.35"'
                 />
                 <WorldLocationHelper onApply={(token) => patch({ location: token })} />
-              </div>
-            )}
-          </section>
-
-          <MetaPositionSection
-            note={note}
-            categories={categories}
-            noteTitles={noteTitles}
-            isOpen={openSections.has('position')}
-            onToggle={() => toggleSection('position')}
-            editorSession={placementEditorSession}
-            placementSequence={placementSequence}
-            liveTitle={liveTitle}
-          />
-
-          {/* Classification */}
-          <section className="meta-section">
-            <SectionHead
-              icon="label"
-              label="Classification"
-              isOpen={openSections.has('classification')}
-              summary={NOTEBOX_CLASSIFICATIONS[note.metadata.classification.kind]}
-              onToggle={() => toggleSection('classification')}
-            />
-            {openSections.has('classification') && (
-              <div className="dp-section-body">
-                <div className="meta-row">
-                  <select
-                    value={note.metadata.classification.kind}
-                    onChange={(e) => patchMeta({
-                      classification: { ...note.metadata.classification, kind: e.target.value as ClassificationKind },
-                    })}
-                  >
-                    {CLASSIFICATION_KINDS.map((s) => <option key={s} value={s}>{NOTEBOX_CLASSIFICATIONS[s]}</option>)}
-                  </select>
-                </div>
               </div>
             )}
           </section>

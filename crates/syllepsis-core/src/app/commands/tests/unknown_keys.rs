@@ -128,6 +128,7 @@ fn text_import_into_an_existing_category_keeps_its_body() {
                 category: "concrete".to_string(),
             },
             frontmatter: None,
+            origin: None,
         },
     )
     .unwrap();

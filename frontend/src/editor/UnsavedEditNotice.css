@@ -2,7 +2,7 @@
   position: fixed;
   left: var(--sp-4);
   bottom: var(--sp-4);
-  z-index: 150;
+  z-index: var(--z-unsaved-edit-notice);
   display: grid;
   gap: var(--sp-2);
   width: min(420px, calc(100vw - var(--sp-8)));

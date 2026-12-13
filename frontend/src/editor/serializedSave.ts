@@ -14,6 +14,30 @@
 
 import { useRef } from 'react';
 
+// Saves still running or queued across every saver. An editor's unmount flush keeps running after
+// the editor is gone, so callers that swap the backend's book (which would make that save fail
+// against the wrong book) must wait on this module-level set rather than on any one editor.
+const pendingNoteSaves = new Set<Promise<boolean>>();
+
+function trackPendingNoteSave(save: Promise<boolean>): Promise<boolean> {
+  if (pendingNoteSaves.has(save)) return save;
+  pendingNoteSaves.add(save);
+  void save.finally(() => pendingNoteSaves.delete(save));
+  return save;
+}
+
+/** Resolves once no note save is running or queued in any editor (saves requested while waiting
+ * are waited on too). True only when every awaited save persisted; false means some edit did not
+ * reach disk (its editor's own failure path recorded it), so the caller should not switch books. */
+export async function awaitAllPendingNoteSaves(): Promise<boolean> {
+  let everySavePersisted = true;
+  while (pendingNoteSaves.size > 0) {
+    const results = await Promise.all([...pendingNoteSaves]);
+    if (results.includes(false)) everySavePersisted = false;
+  }
+  return everySavePersisted;
+}
+
 export interface SerializedSaveDependencies {
   /** Captures the current content synchronously before its first await, then persists it.
    *  Returns false (never throws) when the content was not written. */
@@ -86,17 +110,19 @@ export function createSerializedSaver(dependencies: SerializedSaveDependencies):
 
   return {
     save: () => {
-      if (!runningSave && !queueHeld) return startSave();
+      if (!runningSave && !queueHeld) return trackPendingNoteSave(startSave());
       if (!trailingSaveRequest) {
         let resolve!: (persisted: boolean) => void;
         const promise = new Promise<boolean>((onResolve) => { resolve = onResolve; });
         trailingSaveRequest = { promise, resolve };
       }
-      return trailingSaveRequest.promise;
+      return trackPendingNoteSave(trailingSaveRequest.promise);
     },
     runExclusive: <Result>(work: () => Promise<Result>): Promise<Result> => {
       const run = exclusiveRunsSettled.then(() => runExclusiveNow(work));
       exclusiveRunsSettled = run.then(() => undefined, () => undefined);
+      // An exclusive run (e.g. a placement) writes too; its own caller reports its outcome.
+      void trackPendingNoteSave(exclusiveRunsSettled.then(() => true));
       return run;
     },
   };

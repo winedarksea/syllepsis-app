@@ -167,6 +167,8 @@ mod tests {
             categories: Vec::new(),
             parent_index: None,
             depth: 0,
+            page_start: None,
+            page_end: None,
         }
     }
 

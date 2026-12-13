@@ -92,8 +92,8 @@ fn category_note_counts_survive_a_parent_cycle_and_skip_trashed_notes() {
     note_with(&book, "in the loop", &["north"], None);
     let mut trashed = create_note(&book, ObjectType::Note, "trashed", None).unwrap();
     trashed.categories = vec!["north".to_string()];
-    trashed.metadata.lifecycle.marked_for_deletion_at = Some(chrono::Utc::now());
-    update_note(&book, trashed).unwrap();
+    let trashed = update_note(&book, trashed).unwrap();
+    crate::app::lifecycle::request_deletion(&book, &trashed.id).unwrap();
 
     let counts = sidebar_summary(&book).unwrap().category_note_counts;
 

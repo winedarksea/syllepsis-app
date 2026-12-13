@@ -2,8 +2,7 @@
 
 import { create } from 'zustand';
 import type {
-  BookInfo, CategoryListing, GraphMode, KanbanColorBy, NoteScreenMode, Priority, TimelineColorBy,
-  TimelineDateField, TimelineGranularity,
+  BookInfo, CategoryListing, GraphMode, NoteScreenMode, TimelineColorBy, TimelineDateField, TimelineGranularity,
 } from '../types';
 
 export type ClustersPreset = 'pillars' | 'communities' | 'density';
@@ -14,16 +13,23 @@ import {
 } from './sidebarBadgePreferenceStorage';
 import { browserStorage } from './browserStorage';
 import {
-  DEFAULT_KANBAN_PREFS, DEFAULT_KANBAN_PRIORITIES, readKanbanPrefs, writeKanbanPrefs, type KanbanPrefs,
-} from './kanbanPreferences';
+  createTasksStoreSlice, tasksStateForNewlyOpenedBook, type TasksStoreSlice,
+} from '../views/tasks/tasksStoreSlice';
+import { EMPTY_READING_TRAIL, trailAfterGoingBack, trailAfterOpeningNote, type ReadingTrail } from './readingTrail';
+import type { SearchPassageLanding } from './searchPassageLanding';
+import { readRememberedBookView } from './rememberedBookView';
 
 export type View =
-  | 'book' | 'unsorted' | 'category' | 'editor' | 'search' | 'graph'
+  | 'book' | 'unsorted' | 'category' | 'editor' | 'search' | 'graph' | 'tasks'
   | 'diagnostics' | 'duplicate_review' | 'worlds' | 'privacy' | 'packs' | 'text_import' | 'stats' | 'style_cards'
   | 'trash' | 'settings';
 
 export interface OpenEditorOptions {
   focusBody?: boolean;
+  /** Previous/Next: replace the current note rather than add it to the reading trail. */
+  keepReadingTrail?: boolean;
+  /** Search "Open here": Read mode opens Find on this passage (editor/usePassageLanding). */
+  passageLanding?: SearchPassageLanding;
 }
 
 export interface EditorFocusBodyRequest {
@@ -68,32 +74,28 @@ function readThemeId(custom: Theme[]): string {
   return stored && themeById(stored, custom) ? stored : DEFAULT_THEME_ID;
 }
 
-/** Every store field that belongs to one open book, at its "freshly opened" value. Kanban prefs
- * are persisted per book, so they are read back for `book` (defaults when `book` is null). */
+/** Every store field that belongs to one open book, at its "freshly opened" value. Task prefs
+ * and the last view (with its category) are persisted per book, so they are read back for `book`
+ * (defaults when `book` is null). */
 function perBookStateForNewlyOpenedBook(book: BookInfo | null) {
-  const kanbanPrefs = readKanbanPrefs(book);
   return {
-    view: 'unsorted' as View,
+    ...readRememberedBookView(book),
     editingNoteId: null,
     editorFocusBodyRequest: null,
     commentaryFocusId: null,
     editingMode: 'read' as NoteScreenMode,
-    editorReturnView: null,
-    activeCategory: null,
+    readingTrail: EMPTY_READING_TRAIL,
     activeWorld: null,
     categories: [] as CategoryListing[],
     categoryNoteCounts: {} as Record<string, number>,
     unsortedCount: 0,
     sidebarSummaryLoaded: false,
     diagnosticsIssueCount: 0,
-    kanbanSelectedCategories: kanbanPrefs.selectedCategories,
-    kanbanSelectedPriorities: kanbanPrefs.selectedPriorities,
-    kanbanShowNoStatus: kanbanPrefs.showNoStatus,
-    kanbanColorBy: kanbanPrefs.colorBy,
+    ...tasksStateForNewlyOpenedBook(book),
   };
 }
 
-interface AppStore {
+interface AppStore extends TasksStoreSlice {
   // Book
   book: BookInfo | null;
   setBook: (b: BookInfo | null) => void;
@@ -122,14 +124,18 @@ interface AppStore {
   // Note open in the editor
   editingNoteId: string | null;
   editingMode: NoteScreenMode;
-  editorReturnView: View | null;
+  /** Where Back goes: the list the editor was opened from, then notes followed from it (lib/readingTrail). */
+  readingTrail: ReadingTrail;
   /** `focusBody` asks the editor to put the caret in the note body once it has loaded (new notes). */
   openEditor: (id: string, mode?: NoteScreenMode, options?: OpenEditorOptions) => void;
   /** Pending body-focus request from `openEditor(..., { focusBody: true })`; the editor clears it
    * with `consumeEditorFocusBodyRequest` once handled. `token` differs per request. */
   editorFocusBodyRequest: EditorFocusBodyRequest | null;
   consumeEditorFocusBodyRequest: (token: number) => void;
+  /** Pending `passageLanding` from `openEditor`; the editor for `noteId` takes it at mount. */
+  editorPassageLandingRequest: { noteId: string; landing: SearchPassageLanding } | null;
   openCommentary: (noteId: string, commentaryId?: string | null) => void;
+  /** Back: the previous note on the reading trail, else the view the trail started from. */
   closeEditor: () => void;
   commentaryFocusId: string | null;
   clearCommentaryFocus: () => void;
@@ -212,14 +218,6 @@ interface AppStore {
   setShowTimelinePriorRelationships: (show: boolean) => void;
   showGraphPriorRelationships: boolean;
   setShowGraphPriorRelationships: (show: boolean) => void;
-  kanbanSelectedCategories: string[];
-  setKanbanSelectedCategories: (categories: string[]) => void;
-  kanbanSelectedPriorities: Priority[];
-  setKanbanSelectedPriorities: (priorities: Priority[]) => void;
-  kanbanShowNoStatus: boolean;
-  setKanbanShowNoStatus: (show: boolean) => void;
-  kanbanColorBy: KanbanColorBy;
-  setKanbanColorBy: (colorBy: KanbanColorBy) => void;
 
   // Fenced-code languages claimed by code-block-renderer plugins (lower-cased). Loaded once at
   // startup; the editor maps these languages to a rendered PluginBlockNode instead of plain code.
@@ -246,29 +244,6 @@ interface AppStore {
   setThemeId: (id: string) => void;
   addCustomTheme: (theme: Theme) => void;
   removeCustomTheme: (id: string) => void;
-}
-
-type KanbanPreferenceFields = Pick<
-  AppStore, 'book' | 'kanbanSelectedCategories' | 'kanbanSelectedPriorities' | 'kanbanShowNoStatus' | 'kanbanColorBy'
->;
-
-/** Applies `changes` over the current Kanban prefs, persists the whole set for the open book and
- * returns the store patch. */
-function persistKanbanPrefs(state: KanbanPreferenceFields, changes: Partial<KanbanPrefs>) {
-  const prefs: KanbanPrefs = {
-    selectedCategories: state.kanbanSelectedCategories,
-    selectedPriorities: state.kanbanSelectedPriorities,
-    showNoStatus: state.kanbanShowNoStatus,
-    colorBy: state.kanbanColorBy,
-    ...changes,
-  };
-  writeKanbanPrefs(state.book, prefs);
-  return {
-    kanbanSelectedCategories: prefs.selectedCategories,
-    kanbanSelectedPriorities: prefs.selectedPriorities,
-    kanbanShowNoStatus: prefs.showNoStatus,
-    kanbanColorBy: prefs.colorBy,
-  };
 }
 
 // Runs before the first read so a user who hid the badges under the old key keeps that choice.
@@ -314,19 +289,21 @@ export const useStore = create<AppStore>((set) => ({
 
   editingNoteId: null,
   editingMode: 'read',
-  editorReturnView: null,
+  readingTrail: EMPTY_READING_TRAIL,
   openEditor: (id, mode = 'edit', options) =>
     set((state) => ({
       editingNoteId: id,
       editorFocusBodyRequest: options?.focusBody
         ? { noteId: id, token: nextEditorFocusBodyRequestToken++ }
         : null,
+      editorPassageLandingRequest: options?.passageLanding ? { noteId: id, landing: options.passageLanding } : null,
       commentaryFocusId: null,
       editingMode: mode,
-      editorReturnView: state.view === 'editor' ? state.editorReturnView : state.view,
+      readingTrail: trailAfterOpeningNote(state, id, options?.keepReadingTrail),
       view: 'editor',
     })),
   editorFocusBodyRequest: null,
+  editorPassageLandingRequest: null,
   // Only the request it was given is cleared: a newer request raised meanwhile stays pending.
   consumeEditorFocusBodyRequest: (token) =>
     set((state) => (state.editorFocusBodyRequest?.token === token ? { editorFocusBodyRequest: null } : {})),
@@ -336,18 +313,22 @@ export const useStore = create<AppStore>((set) => ({
       editorFocusBodyRequest: null,
       commentaryFocusId: commentaryId,
       editingMode: 'read',
-      editorReturnView: state.view === 'editor' ? state.editorReturnView : state.view,
+      readingTrail: trailAfterOpeningNote(state, noteId),
       view: 'editor',
     })),
   closeEditor: () =>
-    set((state) => ({
-      editingNoteId: null,
-      editorFocusBodyRequest: null,
-      commentaryFocusId: null,
-      editingMode: 'read',
-      editorReturnView: null,
-      view: state.editorReturnView ?? 'unsorted',
-    })),
+    set((state) => {
+      const { trail, destination } = trailAfterGoingBack(state.readingTrail, state.editingNoteId);
+      const reopened = destination.kind === 'note' ? destination : null;
+      return { // A reopened trail note keeps view 'editor'; the editor restores its scroll.
+        editingNoteId: reopened?.noteId ?? null,
+        editorFocusBodyRequest: null,
+        commentaryFocusId: null,
+        editingMode: reopened?.mode ?? 'read',
+        readingTrail: trail,
+        view: destination.kind === 'view' ? destination.view : 'editor',
+      };
+    }),
   commentaryFocusId: null,
   clearCommentaryFocus: () => set({ commentaryFocusId: null }),
   noteReloadSignal: 0,
@@ -424,18 +405,7 @@ export const useStore = create<AppStore>((set) => ({
   showGraphPriorRelationships: true,
   setShowGraphPriorRelationships: (showGraphPriorRelationships) =>
     set({ showGraphPriorRelationships }),
-  kanbanSelectedCategories: DEFAULT_KANBAN_PREFS.selectedCategories,
-  setKanbanSelectedCategories: (selectedCategories) =>
-    set((state) => persistKanbanPrefs(state, { selectedCategories })),
-  kanbanSelectedPriorities: DEFAULT_KANBAN_PREFS.selectedPriorities,
-  setKanbanSelectedPriorities: (selectedPriorities) =>
-    set((state) => persistKanbanPrefs(state, {
-      selectedPriorities: selectedPriorities.length ? selectedPriorities : DEFAULT_KANBAN_PRIORITIES,
-    })),
-  kanbanShowNoStatus: DEFAULT_KANBAN_PREFS.showNoStatus,
-  setKanbanShowNoStatus: (showNoStatus) => set((state) => persistKanbanPrefs(state, { showNoStatus })),
-  kanbanColorBy: DEFAULT_KANBAN_PREFS.colorBy,
-  setKanbanColorBy: (colorBy) => set((state) => persistKanbanPrefs(state, { colorBy })),
+  ...createTasksStoreSlice(set),
 
   pluginRenderLanguages: [],
   setPluginRenderLanguages: (pluginRenderLanguages) => set({ pluginRenderLanguages }),

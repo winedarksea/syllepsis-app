@@ -4,6 +4,7 @@ import { useEffect, useRef } from 'react';
 import { Dialog } from '../components/Dialog';
 import { registerAndroidBackDismissal } from '../lib/androidBackDismissal';
 import { NOTEBOX_CLASSIFICATIONS, type NoteboxClassification, type NoteboxFilters } from './noteboxOptions';
+import { NoteboxProvenanceFields } from './notebox/NoteboxProvenanceFields';
 
 interface NoteboxOptionsDialogProps {
   id: string;
@@ -46,6 +47,7 @@ export function NoteboxOptionsDialog({ id, filters, onFiltersChange, onDismiss }
           ))}
         </select>
       </label>
+      <NoteboxProvenanceFields filters={filters} onFiltersChange={onFiltersChange} />
       <label className="notebox-options-choice">
         <input
           type="checkbox"

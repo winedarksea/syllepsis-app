@@ -36,7 +36,7 @@
   align-items: center;
   gap: var(--sp-2);
   padding: var(--sp-2) var(--sp-3);
-  border: 1px solid var(--color-border);
+  border: 1px solid var(--color-divider);
   border-radius: var(--radius-md);
   background: var(--color-surface);
   text-align: left;
@@ -54,13 +54,13 @@
   white-space: nowrap;
 }
 .dr-list-score {
-  font-family: var(--font-mono);
-  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--font-size-meta);
   color: var(--color-text-secondary);
 }
 
 .dr-card {
-  border: 1px solid var(--color-border);
+  border: 1px solid var(--color-divider);
   border-radius: var(--radius-md);
   background: var(--color-surface);
   padding: var(--sp-4);
@@ -73,7 +73,7 @@
   margin-bottom: var(--sp-3);
 }
 .dr-passages-error {
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-meta);
   color: var(--color-error);
   margin-bottom: var(--sp-2);
 }
@@ -101,7 +101,7 @@
 }
 .dr-note-link:hover { text-decoration: underline; }
 .dr-chapter {
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-meta);
   color: var(--color-text-secondary);
 }
 

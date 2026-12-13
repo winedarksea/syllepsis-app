@@ -33,7 +33,7 @@ fn hidden_notes_are_excluded_from_the_corpus() {
 }
 
 #[test]
-fn kanban_mode_returns_visible_notes_with_workflow_metadata_without_edges() {
+fn category_mode_nodes_carry_workflow_metadata() {
     let (_directory, book) = test_book();
     let mut note = book.new_note(ObjectType::Note, "Board task").unwrap();
     note.summary = "Small board card".into();
@@ -47,15 +47,13 @@ fn kanban_mode_returns_visible_notes_with_workflow_metadata_without_edges() {
     let corpus = SemanticGraphCorpus::build(&book).unwrap();
     let result = corpus
         .analyze(&GraphAnalysisRequest {
-            mode: GraphMode::Kanban,
+            mode: GraphMode::Categories,
             ..Default::default()
         })
         .unwrap();
 
-    assert_eq!(result.mode, GraphMode::Kanban);
+    assert_eq!(result.mode, GraphMode::Categories);
     assert_eq!(result.nodes.len(), 1);
-    assert!(result.semantic_edges.is_empty());
-    assert!(result.prior_edges.is_empty());
     let node = &result.nodes[0];
     assert_eq!(node.title, "Board task");
     assert_eq!(node.summary, "Small board card");
@@ -63,6 +61,34 @@ fn kanban_mode_returns_visible_notes_with_workflow_metadata_without_edges() {
     assert_eq!(node.classification, ClassificationKind::Todo);
     assert_eq!(node.priority, Priority::Core);
     assert!(node.starred);
+}
+
+#[test]
+fn untitled_graph_node_carries_its_first_plain_body_line() {
+    let (_directory, book) = test_book();
+    let mut note = book.new_note(ObjectType::Note, "").unwrap();
+    note.body = "\n- [ ] Call the **plumber** ||secret||\nsecond line".into();
+    note.metadata.classification.kind = ClassificationKind::Todo;
+    book.save_note(&note).unwrap();
+
+    let corpus = SemanticGraphCorpus::build(&book).unwrap();
+    let result = corpus
+        .analyze(&GraphAnalysisRequest {
+            mode: GraphMode::Categories,
+            ..Default::default()
+        })
+        .unwrap();
+
+    let node = &result.nodes[0];
+    assert_eq!(node.title, "(untitled)");
+    // Markdown is stripped and the cloze answer stays hidden.
+    assert!(
+        node.body_first_line.contains("Call the plumber"),
+        "{}",
+        node.body_first_line
+    );
+    assert!(!node.body_first_line.contains("secret"));
+    assert!(!node.body_first_line.contains("second line"));
 }
 
 #[test]

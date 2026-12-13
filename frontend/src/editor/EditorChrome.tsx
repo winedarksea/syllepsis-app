@@ -2,7 +2,7 @@
 // Presentational pieces of the note editor's chrome: find bar, PIN placeholder,
 // character count, and the small formatting helpers they and the toolbar use.
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Icon } from '../components/Icon';
 import { usePinLockStore } from '../lib/pinLock';
 
@@ -57,10 +57,18 @@ function measureTextareaOffsetTop(textarea: HTMLTextAreaElement, text: string, o
   return top;
 }
 
+/** "2 of 5"; "No matches" once something is typed; nothing for an empty pattern. */
+export function findMatchCountLabel(pattern: string, matchCount: number, matchIndex: number): string {
+  if (matchCount > 0) return `${matchIndex + 1} of ${matchCount}`;
+  return pattern.trim() ? 'No matches' : '';
+}
+
 export function FindBar({
   pattern,
   matchCount,
   matchIndex,
+  autoFocus = true,
+  focusRequest = 0,
   onPatternChange,
   onNext,
   onPrevious,
@@ -69,22 +77,34 @@ export function FindBar({
   pattern: string;
   matchCount: number;
   matchIndex: number;
+  /** False when Find opens on a search passage: the reader came to read, not to type. */
+  autoFocus?: boolean;
+  /** Each new value focuses the input: Cmd/Ctrl+F on a bar that is already open (and so never
+   * re-mounts to autofocus), such as one a search passage opened unfocused. */
+  focusRequest?: number;
   onPatternChange: (pattern: string) => void;
   onNext: () => void;
   onPrevious: () => void;
   onClose: () => void;
 }) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (focusRequest === 0) return;
+    inputRef.current?.focus();
+    inputRef.current?.select();
+  }, [focusRequest]);
   return (
     <div className="editor-find-bar">
       <input
-        autoFocus
+        ref={inputRef}
+        autoFocus={autoFocus}
         aria-label="Find in note"
         value={pattern}
         onChange={(event) => onPatternChange(event.target.value)}
         placeholder="Find in note"
       />
-      <span className="editor-find-count">
-        {matchCount > 0 ? `${matchIndex + 1}/${matchCount}` : '0/0'}
+      <span className="editor-find-count" role="status">
+        {findMatchCountLabel(pattern, matchCount, matchIndex)}
       </span>
       <button onClick={onPrevious} disabled={matchCount === 0} title="Previous match" aria-label="Previous match">
         <Icon name="keyboard_arrow_up" size={16} />

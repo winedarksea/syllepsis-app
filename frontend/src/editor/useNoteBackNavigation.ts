@@ -2,6 +2,8 @@ import { useCallback, useEffect, useEffectEvent, useRef } from 'react';
 import { onBackButtonPress } from '@tauri-apps/api/app';
 import { isTauri, type PluginListener } from '@tauri-apps/api/core';
 import { useStore } from '../lib/store';
+import { trailWithNextStopChecked } from '../lib/readingTrailStopCheck';
+import { useReadingTrailPosition, type ReadingTrailPositionSource } from './useReadingTrailPosition';
 
 export type RegisterMenuDismissal = (dismiss: () => void) => () => void;
 
@@ -9,7 +11,10 @@ export function useNoteBackNavigation(
   persistBeforeLeaving: () => Promise<boolean>,
   closeEditor: () => void,
   dismissTransientPanel: () => boolean,
+  /** The open note's place, so Back from a note followed out of it can return here. */
+  readingTrailPosition: ReadingTrailPositionSource,
 ) {
+  useReadingTrailPosition(readingTrailPosition);
   const leaving = useRef(false);
   const menuDismissals = useRef(new Set<() => void>());
 
@@ -19,9 +24,19 @@ export function useNoteBackNavigation(
     const { editingNoteId, view } = useStore.getState();
     try {
       if (!(await persistBeforeLeaving())) return;
-      const current = useStore.getState();
-      // A late save must not close a different note or view opened while it was pending.
-      if (current.editingNoteId === editingNoteId && current.view === view) closeEditor();
+      // A late save or lookup must not close a different note or view opened while it was pending.
+      const stillShowsThisNote = () => {
+        const current = useStore.getState();
+        return current.editingNoteId === editingNoteId && current.view === view;
+      };
+      if (!stillShowsThisNote()) return;
+      const trailBeforeCheck = useStore.getState().readingTrail;
+      const checkedTrail = await trailWithNextStopChecked(trailBeforeCheck, editingNoteId);
+      if (!stillShowsThisNote()) return;
+      if (checkedTrail !== trailBeforeCheck && useStore.getState().readingTrail === trailBeforeCheck) {
+        useStore.setState({ readingTrail: checkedTrail });
+      }
+      closeEditor();
     } finally {
       leaving.current = false;
     }

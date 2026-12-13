@@ -6,6 +6,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Editor } from './Editor';
 import { useStore } from '../lib/store';
+import { EMPTY_READING_TRAIL } from '../lib/readingTrail';
 import { createNoteAndOpenEditor } from '../lib/createNoteAndOpenEditor';
 import { forgetAllCreationSnapshots } from '../lib/newNoteCreationSnapshots';
 import { EMPTY_NOTE_DISCARDED_MESSAGE } from '../lib/discardUntouchedNewNote';
@@ -125,7 +126,7 @@ beforeEach(() => {
     pluginsLoaded: true,
     view: 'unsorted',
     editingNoteId: null,
-    editorReturnView: null,
+    readingTrail: EMPTY_READING_TRAIL,
     editorFocusBodyRequest: null,
   });
 });

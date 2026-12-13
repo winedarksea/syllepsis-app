@@ -18,6 +18,7 @@ use crate::markdown::dialect;
 use crate::model::{Category, Note, ObjectType, PriorEdge, PriorKind};
 use crate::storage::{validate_single_path_component_name, Book, NoteStore};
 
+use super::commit_origin::{PlannedOrigin, TextImportOriginRequest};
 use super::{
     TextImportCategoryPreview, TextImportFrontmatter, TextImportPreviewItem,
     TextImportPriorPreviewTarget,
@@ -46,6 +47,10 @@ pub struct TextImportCommitRequest {
     /// first committed note only.
     #[serde(default)]
     pub frontmatter: Option<TextImportFrontmatter>,
+    /// Import batch and "Import as source" choices; absent means a new batch of own notes.
+    #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(optional))]
+    pub origin: Option<TextImportOriginRequest>,
 }
 
 /// Outcome of a commit that passed validation.
@@ -66,6 +71,11 @@ pub struct TextImportReport {
     pub first_note_id: Option<String>,
     /// Set when an I/O error interrupted the write phase after validation passed.
     pub failure: Option<TextImportCommitFailure>,
+    /// The batch every saved note was filed under; pass it back to retry the unsaved remainder
+    /// as part of the same import.
+    pub import_batch_id: String,
+    /// The source every saved note points at, when imported as a source.
+    pub source_id: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -86,6 +96,8 @@ struct PlannedNote {
 struct CommitPlan {
     categories_to_create: Vec<Category>,
     notes: Vec<PlannedNote>,
+    import_batch_id: String,
+    source_id: Option<String>,
 }
 
 /// Validate the whole request, then write categories and notes.
@@ -128,6 +140,8 @@ fn write_planned_notes(
             .collect(),
         first_note_id: None,
         failure: None,
+        import_batch_id: plan.import_batch_id,
+        source_id: plan.source_id,
     };
     for planned in plan.notes {
         if let Err(error) = save_note(&planned.note) {
@@ -158,6 +172,7 @@ fn plan_text_import_commit(
         _ => None,
     };
 
+    let planned_origin = PlannedOrigin::from_request(request.origin.as_ref())?;
     let mut category_plan = CategoryPlan::default();
     for category in &request.categories {
         category_plan.require(
@@ -189,6 +204,7 @@ fn plan_text_import_commit(
         );
         note.body = item.body.clone();
         note.categories = categories_for_item(item);
+        note.metadata.origin = planned_origin.origin_for_item(item);
         // Status and aliases describe the whole source file, so only the first committed note
         // carries them; the others are fragments of it. Tags and dates apply to every note.
         let is_first_committed_note = notes.is_empty();
@@ -242,6 +258,8 @@ fn plan_text_import_commit(
     Ok(CommitPlan {
         categories_to_create: category_plan.categories_to_create,
         notes,
+        import_batch_id: planned_origin.import_batch_id().to_string(),
+        source_id: planned_origin.source_id().map(str::to_string),
     })
 }
 

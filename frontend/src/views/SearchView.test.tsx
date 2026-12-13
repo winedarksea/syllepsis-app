@@ -233,7 +233,7 @@ describe('SearchView results interaction', () => {
     await searchFor('gravity', 'Gravity notes');
     fireEvent.click(screen.getByRole('button', { name: /^Filters/ }));
     fireEvent.change(screen.getByLabelText('Visibility'), { target: { value: 'archived' } });
-    fireEvent.click(screen.getByRole('button', { name: /^Filters/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
     await waitFor(() => expect(api.search).toHaveBeenLastCalledWith('gravity', expect.objectContaining({ visibility: 'archived' })));
 
     fireEvent.click(screen.getByRole('button', { name: 'Remove filter: Archived' }));
@@ -246,7 +246,7 @@ describe('SearchView results interaction', () => {
     render(<SearchView />);
     fireEvent.click(screen.getByRole('button', { name: /^Filters/ }));
     fireEvent.change(screen.getByLabelText('Visibility'), { target: { value: 'trash' } });
-    fireEvent.click(screen.getByRole('button', { name: /^Filters/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
     expect(screen.getByRole('button', { name: 'Remove filter: Trash' })).toBeTruthy();
   });
 
@@ -255,6 +255,7 @@ describe('SearchView results interaction', () => {
     render(<SearchView />);
     fireEvent.click(screen.getByRole('button', { name: /^Filters/ }));
     fireEvent.click(screen.getByLabelText('Starred only'));
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
     typeQuery('nothing here');
     expect(await screen.findByText('No notes match “nothing here”')).toBeTruthy();
 

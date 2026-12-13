@@ -1,7 +1,7 @@
 // The Search view's filter model: one plain object (so a session can be held and compared as a
 // whole), the presets behind its selects, and its translation into the backend SearchFilter.
 
-import type { ClassificationKind, NoteVisibility, ObjectType, SearchFilter } from '../../types';
+import type { ClassificationKind, NoteProvenanceFilter, NoteVisibility, ObjectType, SearchFilter } from '../../types';
 import { humanize } from '../../lib/utils';
 import { NOTEBOX_CLASSIFICATIONS } from '../noteboxOptions';
 
@@ -40,7 +40,15 @@ export const SEARCH_VISIBILITY_LABELS: Record<NoteVisibility, string> = {
 /** The visibilities the panel offers (private notes are not searched from here). */
 export const SEARCH_VISIBILITY_OPTIONS: NoteVisibility[] = ['active', 'archived', 'trash'];
 
+/** The other-books scope searches every tracked book except the open one, matching words in titles
+ * and text only; none of this book's filters apply there. */
+export const OTHER_BOOKS_SCOPE_LABEL = 'Search other books';
+export const OTHER_BOOKS_SCOPE_CHIP_LABEL = 'Other books';
+export const OTHER_BOOKS_SCOPE_NOTE =
+  'Matches words in titles and text of your other books. The filters for this book are paused.';
+
 export interface SearchFilterState {
+  /** The other-books scope (see OTHER_BOOKS_SCOPE_LABEL); the name predates it skipping this book. */
   allBooks: boolean;
   categories: string[];
   /** Index into FRESHNESS_PRESETS; 0 is "Any time". */
@@ -51,6 +59,8 @@ export interface SearchFilterState {
   classifications: ClassificationKind[];
   starredOnly: boolean;
   visibility: NoteVisibility;
+  /** Sources versus the writer's own notes (core's SearchFilter.provenance). */
+  provenance: NoteProvenanceFilter;
 }
 
 export const DEFAULT_SEARCH_FILTERS: SearchFilterState = {
@@ -62,9 +72,13 @@ export const DEFAULT_SEARCH_FILTERS: SearchFilterState = {
   classifications: [],
   starredOnly: false,
   visibility: 'active',
+  provenance: 'any',
 };
 
+/** Filters that narrow the results shown. In the other-books scope only the scope itself does:
+ * the rest are kept for the return to this book but are not applied. */
 export function activeSearchFilterCount(filters: SearchFilterState): number {
+  if (filters.allBooks) return 1;
   return [
     filters.categories.length > 0,
     filters.freshnessIndex > 0,
@@ -74,6 +88,7 @@ export function activeSearchFilterCount(filters: SearchFilterState): number {
     filters.starredOnly,
     filters.allBooks,
     filters.visibility !== 'active',
+    filters.provenance !== 'any',
   ].filter(Boolean).length;
 }
 
@@ -91,6 +106,9 @@ export function buildBackendSearchFilter(filters: SearchFilterState): SearchFilt
     object_types: filters.objectTypes,
     classifications: filters.classifications,
     starred_only: filters.starredOnly,
+    provenance: filters.provenance,
+    // "Everything from one source" is listed in the Notebox, so Search never narrows to one id.
+    source_id: null,
   };
 }
 
@@ -98,6 +116,12 @@ export function buildBackendSearchFilter(filters: SearchFilterState): SearchFilt
  * the key its results answer. */
 export function searchRequestKey(query: string, filters: SearchFilterState): string {
   return JSON.stringify([query, filters]);
+}
+
+/** The query a `searchRequestKey` was made from. */
+export function searchRequestKeyQuery(requestKey: string): string {
+  const [query] = JSON.parse(requestKey) as [string, SearchFilterState];
+  return query;
 }
 
 export function toggledListItem<Item>(items: Item[], item: Item): Item[] {

@@ -10,7 +10,7 @@
   width: var(--sidebar-width);
   min-width: var(--sidebar-width);
   background: var(--color-sidebar-bg);
-  border-right: 1px solid var(--color-border);
+  border-right: 1px solid var(--color-divider);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -31,7 +31,7 @@
   align-items: center;
   justify-content: space-between;
   padding: var(--sp-4) var(--sp-4) var(--sp-3);
-  border-bottom: 1px solid var(--color-border);
+  border-bottom: 1px solid var(--color-divider);
 }
 
 .sidebar .sidebar-app-name {
@@ -43,43 +43,50 @@
 }
 
 .sidebar-book {
-  display: flex;
   flex-shrink: 0;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--sp-2);
   padding: var(--sp-2);
-  border-bottom: 1px solid var(--color-border);
+  border-bottom: 1px solid var(--color-divider);
 }
 
-.sidebar-book-name {
-  min-width: 0;
-  margin-inline-start: var(--sp-2);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--font-size-sm);
-  color: var(--color-heading);
-}
-
-.sidebar-switch-book {
-  display: inline-flex;
-  flex-shrink: 0;
+/* The book name is the switcher: full width, so a long name has the whole row before it
+   truncates, and a touch-sized target. */
+.sidebar-book-switcher {
+  display: flex;
   align-items: center;
-  gap: var(--sp-1);
-  min-height: 44px;
+  gap: var(--sp-2);
+  inline-size: 100%;
+  min-block-size: var(--touch-target-min);
   padding-inline: var(--sp-2);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
   background: var(--color-surface);
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-xs);
+  color: var(--color-heading);
+  text-align: start;
 }
 
-.sidebar-switch-book:hover:not(:disabled),
-.sidebar-switch-book:focus-visible {
-  color: var(--color-accent);
+.sidebar-book-switcher:hover:not(:disabled),
+.sidebar-book-switcher:focus-visible {
   background: var(--color-surface-raised);
+}
+
+.sidebar-book-switcher:disabled {
+  cursor: default;
+  color: var(--color-text-secondary);
+}
+
+.sidebar-book-switcher-icon {
+  flex-shrink: 0;
+  color: var(--color-text-secondary);
+}
+
+.sidebar-book-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--font-size-sm);
+  font-weight: 600;
 }
 
 .sidebar-header-actions {
@@ -290,71 +297,8 @@
   align-items: center;
   gap: var(--sp-2);
   padding: var(--sp-3) var(--sp-3);
-  border-top: 1px solid var(--color-border);
+  border-top: 1px solid var(--color-divider);
 }
-
-.sidebar-new-group {
-  position: relative;
-  flex: 1;
-  display: flex;
-  gap: 1px;
-}
-
-.sidebar-new-note {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--sp-1);
-  padding: var(--sp-2) var(--sp-3);
-  background: var(--color-accent);
-  color: var(--color-text-inverse);
-  border-radius: var(--radius-md) 0 0 var(--radius-md);
-  font-size: var(--font-size-sm);
-  font-weight: 500;
-  transition: background var(--transition-fast);
-}
-
-.sidebar-new-note:hover {
-  background: var(--color-accent-hover);
-}
-
-.sidebar-new-caret {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0 var(--sp-1);
-  background: var(--color-accent);
-  color: var(--color-text-inverse);
-  border-radius: 0 var(--radius-md) var(--radius-md) 0;
-  transition: background var(--transition-fast);
-}
-.sidebar-new-caret:hover { background: var(--color-accent-hover); }
-
-.sidebar-new-menu {
-  position: absolute;
-  bottom: calc(100% + 4px);
-  left: 0;
-  right: 0;
-  z-index: 20;
-  display: flex;
-  flex-direction: column;
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow-md, 0 4px 16px rgba(0, 0, 0, 0.18));
-  overflow: hidden;
-}
-.sidebar-new-menu-item {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-2);
-  text-align: left;
-  padding: var(--sp-2) var(--sp-3);
-  font-size: var(--font-size-sm);
-  color: var(--color-text);
-}
-.sidebar-new-menu-item:hover { background: var(--color-surface-raised); }
 
 .sidebar-sync-btn {
   position: relative;
@@ -377,7 +321,7 @@
   position: absolute;
   right: 0;
   bottom: calc(100% + var(--sp-2));
-  z-index: 30;
+  z-index: var(--z-sidebar-tooltip);
   width: max-content;
   max-width: 180px;
   padding: var(--sp-1) var(--sp-2);

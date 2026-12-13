@@ -22,12 +22,7 @@ export function formatTimestamp(iso: string): string {
   return formatDateTime(iso);
 }
 
-export function localDateString(): string {
-  const now = new Date();
-  const month = String(now.getMonth() + 1).padStart(2, '0');
-  const day = String(now.getDate()).padStart(2, '0');
-  return `${now.getFullYear()}-${month}-${day}`;
-}
+export { localDateString } from '../lib/localDate';
 
 export function formatDateShort(iso?: string): string {
   return formatDateTime(iso, 'monthDay');

@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Diagnostics } from './Diagnostics';
 import { useStore } from '../lib/store';
@@ -13,6 +13,7 @@ vi.mock('../lib/api', () => ({ api: { embeddingDiagnostics: mocks.embeddingDiagn
 describe('Diagnostics', () => {
   afterEach(() => {
     cleanup();
+    mocks.embeddingDiagnostics.mockReset();
     useStore.setState({ diagnosticsIssueCount: 0 });
   });
 
@@ -96,7 +97,16 @@ describe('Diagnostics', () => {
       awaiting_embedding: [],
     });
     render(<Diagnostics />);
-    fireEvent.click(await screen.findByRole('button', { name: /Review side by side/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Open Duplicate Review' }));
     expect(useStore.getState().view).toBe('duplicate_review');
+  });
+
+  it('offers to run the checks again from the all-clear', async () => {
+    mocks.embeddingDiagnostics.mockResolvedValue({ duplicates: [], blind_spots: [], empty_notes: [], awaiting_embedding: [] });
+    render(<Diagnostics />);
+    const runAgain = await screen.findByRole('button', { name: 'Run checks again' });
+    await waitFor(() => expect((runAgain as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(runAgain);
+    await waitFor(() => expect(mocks.embeddingDiagnostics).toHaveBeenCalledTimes(2));
   });
 });

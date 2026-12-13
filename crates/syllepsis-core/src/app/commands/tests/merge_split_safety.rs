@@ -3,19 +3,6 @@
 use super::*;
 use crate::model::PriorRef;
 
-fn note_with_body(book: &Book, title: &str, body: &str) -> NoteDto {
-    let mut note = create_note(book, ObjectType::Note, title, None).unwrap();
-    note.body = body.into();
-    update_note_with_prior(book, note).unwrap()
-}
-
-fn stored_body(book: &Book, id: &str) -> String {
-    book.store
-        .read_note(&NoteId::parse(id).unwrap())
-        .unwrap()
-        .body
-}
-
 #[test]
 fn merge_into_an_unlock_delay_note_is_refused_and_leaves_its_body_alone() {
     let (_dir, book) = book();
@@ -43,14 +30,7 @@ fn split_of_a_fact_check_gated_note_is_refused_and_creates_no_second_note() {
     crate::app::lifecycle::set_note_lock(&book, &note.id, LockMode::FactCheckGate).unwrap();
     let note_count_before = book.store.read_all_notes().unwrap().len();
 
-    let result = split_note(
-        &book,
-        SplitNoteRequest {
-            note_id: note.id.clone(),
-            split_at: 11,
-            second_title: None,
-        },
-    );
+    let result = split_note(&book, split_request(&book, &note.id, 11, None));
 
     assert!(matches!(result, Err(CoreError::Locked(_))), "{result:?}");
     assert_eq!(stored_body(&book, &note.id), "first half. second half.");
@@ -81,14 +61,7 @@ fn split_that_cannot_create_the_second_note_keeps_the_whole_original_body() {
 
     let original_permissions = std::fs::metadata(&book.root).unwrap().permissions();
     std::fs::set_permissions(&book.root, std::fs::Permissions::from_mode(0o555)).unwrap();
-    let result = split_note(
-        &book,
-        SplitNoteRequest {
-            note_id: note.id.clone(),
-            split_at: 10,
-            second_title: None,
-        },
-    );
+    let result = split_note(&book, split_request(&book, &note.id, 10, None));
     std::fs::set_permissions(&book.root, original_permissions).unwrap();
 
     assert!(result.is_err(), "{result:?}");
@@ -104,11 +77,7 @@ fn split_writes_both_halves_with_the_second_following_the_first() {
     let note = note_with_body(&book, "whole", "head text. tail text.");
     let SplitNoteOutcome { first, second, .. } = split_note(
         &book,
-        SplitNoteRequest {
-            note_id: note.id.clone(),
-            split_at: 10,
-            second_title: Some("tail".into()),
-        },
+        split_request(&book, &note.id, 10, Some("tail".into())),
     )
     .unwrap();
     assert_eq!(stored_body(&book, &first.id), "head text.");
@@ -181,11 +150,7 @@ fn split_with_failing_save(failing_save_number: usize) -> (tempfile::TempDir, Bo
     let mut save_count = 0;
     let result = split::split_note_saving_with(
         &book,
-        SplitNoteRequest {
-            note_id: note.id.clone(),
-            split_at: 10,
-            second_title: Some("tail".into()),
-        },
+        split_request(&book, &note.id, 10, Some("tail".into())),
         |book, note| {
             save_count += 1;
             if save_count == failing_save_number {
@@ -211,5 +176,28 @@ fn split_whose_first_note_save_fails_keeps_the_original_and_removes_the_second_n
     let (_dir, book, id) = split_with_failing_save(2);
 
     assert_eq!(stored_body(&book, &id), "head text. tail text.");
+    assert_eq!(book.store.read_all_notes().unwrap().len(), 1);
+}
+
+#[test]
+fn split_refuses_when_the_text_around_the_split_point_changed_and_writes_nothing() {
+    let (_dir, book) = book();
+    let previewed_body = "# Trials\n\nTrial 13.\n\n## Trial 14\n\nAngle 30.";
+    let note = note_with_body(&book, "Journal", previewed_body);
+    let heading_offset = previewed_body.find("## Trial 14").unwrap();
+    let request = split_request(&book, &note.id, heading_offset, None);
+    // Sync or an AI job rewrites the note after the dialog picked the heading's old offset.
+    let changed_body = "# Trials\n\nTrial 13 went longer than planned.\n\n## Trial 14\n\nAngle 30.";
+    let mut changed = book
+        .store
+        .read_note(&NoteId::parse(&note.id).unwrap())
+        .unwrap();
+    changed.body = changed_body.into();
+    book.save_note(&changed).unwrap();
+
+    let result = split_note(&book, request);
+
+    assert!(result.is_err(), "{result:?}");
+    assert_eq!(stored_body(&book, &note.id), changed_body);
     assert_eq!(book.store.read_all_notes().unwrap().len(), 1);
 }

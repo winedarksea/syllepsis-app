@@ -56,7 +56,7 @@ export function useEditorNoteSequence({ noteId, bookOrder, leaveCurrentNote }: E
 
   const openBookNeighbor = useCallback(async (neighborNoteId: string) => {
     if (!(await leaveCurrentNote())) return;
-    openEditor(neighborNoteId, 'read');
+    openEditor(neighborNoteId, 'read', { keepReadingTrail: true });
   }, [leaveCurrentNote, openEditor]);
 
   // Each candidate is read first: one that cannot be read is skipped (and the writer told), one
@@ -84,7 +84,7 @@ export function useEditorNoteSequence({ noteId, bookOrder, leaveCurrentNote }: E
       if (!activeSequenceFor(noteId) || !editorStillShows(noteId)) return;
       if (candidateIsListed) {
         moveSequenceTo(candidate.noteId);
-        openEditor(candidate.noteId, 'edit');
+        openEditor(candidate.noteId, 'edit', { keepReadingTrail: true });
         return;
       }
       markNoteLeftSequence(candidate.noteId);

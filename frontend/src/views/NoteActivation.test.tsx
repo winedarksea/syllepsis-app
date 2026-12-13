@@ -72,15 +72,15 @@ afterEach(() => {
 });
 
 describe('note activation in SVG views', () => {
-  it('opens graph nodes on pointer click', () => {
-    const onOpenNote = vi.fn();
+  it('selects graph nodes on pointer click instead of opening them', () => {
+    const onSelectNode = vi.fn();
     const { container } = render(
       <GraphCanvas
         result={graphResult()}
         semanticEdges={[]}
         showAllTitles={false}
         loading={false}
-        onOpenNote={onOpenNote}
+        onSelectNode={onSelectNode}
       />,
     );
     const svg = container.querySelector('svg')!;
@@ -88,18 +88,18 @@ describe('note activation in SVG views', () => {
     fireEvent.pointerDown(svg, { pointerId: 1, clientX: 600, clientY: 360 });
     fireEvent.pointerUp(svg, { pointerId: 1, clientX: 600, clientY: 360 });
 
-    expect(onOpenNote).toHaveBeenCalledWith('note-1');
+    expect(onSelectNode).toHaveBeenCalledWith('note-1');
   });
 
-  it('opens graph nodes when the SVG drawing is letterboxed', () => {
-    const onOpenNote = vi.fn();
+  it('selects graph nodes when the SVG drawing is letterboxed', () => {
+    const onSelectNode = vi.fn();
     const { container } = render(
       <GraphCanvas
         result={graphResult({ x: 0, y: 0.5 })}
         semanticEdges={[]}
         showAllTitles={false}
         loading={false}
-        onOpenNote={onOpenNote}
+        onSelectNode={onSelectNode}
       />,
     );
     const svg = container.querySelector('svg')!;
@@ -107,7 +107,7 @@ describe('note activation in SVG views', () => {
     fireEvent.pointerDown(svg, { pointerId: 1, clientX: 170, clientY: 360 });
     fireEvent.pointerUp(svg, { pointerId: 1, clientX: 170, clientY: 360 });
 
-    expect(onOpenNote).toHaveBeenCalledWith('note-1');
+    expect(onSelectNode).toHaveBeenCalledWith('note-1');
   });
 
   it('opens timeline nodes on pointer click', () => {
@@ -268,6 +268,7 @@ function graphResult(overrides: {
       title: 'Note one',
       cluster_id: null,
       summary: '',
+      body_first_line: '',
       categories: [],
       classification: 'note',
       priority: 'standard',

@@ -208,3 +208,21 @@ fn a_zero_unify_input_cap_is_refused_because_no_merge_could_be_drafted() {
     };
     assert_out_of_range(llm.validate(), "llm.unify_max_input_chars");
 }
+
+#[test]
+fn max_passages_per_hit_defaults_to_two_and_refuses_more_than_its_ceiling() {
+    assert_eq!(SearchConfig::default().max_passages_per_hit, 2);
+    let passages_off = SearchConfig {
+        max_passages_per_hit: 0,
+        ..SearchConfig::default()
+    };
+    assert!(passages_off.validate().is_ok());
+    let too_many = SearchConfig {
+        max_passages_per_hit: *SearchConfig::MAX_PASSAGES_PER_HIT_RANGE.end() + 1,
+        ..SearchConfig::default()
+    };
+    assert_out_of_range(too_many.validate(), "search.max_passages_per_hit");
+    // A config saved before the setting existed loads with the default.
+    let older: SearchConfig = serde_yaml::from_str("result_limit: 50\n").unwrap();
+    assert_eq!(older.max_passages_per_hit, 2);
+}

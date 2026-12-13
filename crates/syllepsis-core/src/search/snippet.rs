@@ -1,6 +1,6 @@
 //! Result snippets: a short body excerpt windowed around the first query term.
 
-use crate::markdown::dialect::strip_comments;
+use crate::markdown::dialect::{mask_clozes, strip_comments, MASKED_CLOZE_PREVIEW_TEXT};
 use crate::text::tokenize;
 
 /// Characters of body shown in a result snippet.
@@ -12,8 +12,11 @@ const SNIPPET_LEAD_CHARS: usize = 40;
 const SNIPPET_WORD_BOUNDARY_TOLERANCE_CHARS: usize = 16;
 
 /// A short body excerpt, windowed around the first query term when present (else the start).
-pub(crate) fn snippet(body: &str, query: &str) -> String {
-    let clean = strip_comments(body);
+/// `%%comments%%` are removed and every `||cloze||` is masked, so a result row never reveals a
+/// quiz answer the note itself hides. Public so cross-book search (tauri) excerpts hits the same
+/// way in-book search does.
+pub fn snippet(body: &str, query: &str) -> String {
+    let clean = mask_clozes(&strip_comments(body), MASKED_CLOZE_PREVIEW_TEXT);
     let trimmed = clean.trim();
     if trimmed.is_empty() {
         return String::new();
@@ -28,24 +31,58 @@ pub(crate) fn snippet(body: &str, query: &str) -> String {
         .map(|byte| original_char_index_by_lowered_byte[byte])
         .unwrap_or(0);
 
+    window_excerpt(
+        &chars,
+        &lowered,
+        &original_char_index_by_lowered_byte,
+        &query_terms,
+        center,
+    )
+}
+
+/// A snippet-sized excerpt of `text` windowed so it opens just before char `center` (a match a
+/// caller already located), with the same word snapping and "…" marks as [`snippet`].
+pub(crate) fn excerpt_around_char(text: &str, center: usize, query_terms: &[String]) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    if chars.is_empty() {
+        return String::new();
+    }
+    let center = center.min(chars.len() - 1);
+    let (lowered, original_char_index_by_lowered_byte) = lowercase_with_char_origins(&chars);
+    window_excerpt(
+        &chars,
+        &lowered,
+        &original_char_index_by_lowered_byte,
+        query_terms,
+        center,
+    )
+}
+
+fn window_excerpt(
+    chars: &[char],
+    lowered: &str,
+    original_char_index_by_lowered_byte: &[usize],
+    query_terms: &[String],
+    center: usize,
+) -> String {
     let hard_start = center.saturating_sub(SNIPPET_LEAD_CHARS);
     let hard_end = (hard_start + SNIPPET_CHARS).min(chars.len());
     let matched_terms_end = end_of_last_matched_term_in_window(
-        &query_terms,
-        &lowered,
-        &original_char_index_by_lowered_byte,
+        query_terms,
+        lowered,
+        original_char_index_by_lowered_byte,
         center,
         hard_end,
     );
     // Snap the start only to whitespace before the first match and the end only to whitespace
     // after the last term matched inside the window, so snapping never cuts a match.
-    let start = if cut_splits_word(&chars, hard_start) {
-        nearest_whitespace_index(&chars, hard_start, 0..center).map_or(hard_start, |w| w + 1)
+    let start = if cut_splits_word(chars, hard_start) {
+        nearest_whitespace_index(chars, hard_start, 0..center).map_or(hard_start, |w| w + 1)
     } else {
         hard_start
     };
-    let end = if cut_splits_word(&chars, hard_end) {
-        nearest_whitespace_index(&chars, hard_end, matched_terms_end..chars.len())
+    let end = if cut_splits_word(chars, hard_end) {
+        nearest_whitespace_index(chars, hard_end, matched_terms_end..chars.len())
             .unwrap_or(hard_end)
     } else {
         hard_end
@@ -129,6 +166,15 @@ fn lowercase_with_char_origins(chars: &[char]) -> (String, Vec<usize>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn snippet_masks_cloze_answers() {
+        let excerpt = snippet(
+            "Capital of France ||Paris|| and of Spain ||Madrid::hint||",
+            "capital",
+        );
+        assert_eq!(excerpt, "Capital of France … and of Spain …");
+    }
 
     #[test]
     fn snippet_windows_around_the_match() {

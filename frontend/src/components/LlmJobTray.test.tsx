@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LlmJobTray } from './LlmJobTray';
 import { useStore } from '../lib/store';
+import { EMPTY_READING_TRAIL } from '../lib/readingTrail';
 import type { QueuedLlmJobResult } from '../types';
 
 const proposal = {
@@ -47,7 +48,7 @@ describe('LlmJobTray', () => {
       view: 'unsorted',
       editingNoteId: null,
       editingMode: 'read',
-      editorReturnView: null,
+      readingTrail: EMPTY_READING_TRAIL,
       commentaryFocusId: null,
     });
   });

@@ -6,6 +6,7 @@ import { TextImportView } from './text-import/TextImportView';
 import { useStore } from '../lib/store';
 import type { TextImportPreviewItem } from '../types';
 import { assembleImportCommitItems } from './text-import/assembleImportCommitItems';
+import { PASTED_TEXT_IMPORT_LABEL } from './text-import/importBatchOrigin';
 import { remainingItemsAfterPartialCommit } from './text-import/partialCommitRemainder';
 import {
   AVAILABLE_IMPORT_SPLIT_ROUTE,
@@ -34,6 +35,7 @@ const apiMocks = vi.hoisted(() => ({
   unsortedNotes: vi.fn(),
   checkTextImportDuplicates: vi.fn(),
   cancelTextImportDuplicateChecks: vi.fn(),
+  importBatches: vi.fn(),
 }));
 
 vi.mock('../lib/api', () => ({ api: apiMocks }));
@@ -207,6 +209,11 @@ describe('TextImportView part-way failure with an AI split', () => {
     fireEvent.click(retryButton);
     await waitFor(() => expect(apiMocks.commitTextImport).toHaveBeenCalledTimes(2));
     expect(committedTitles(apiMocks.commitTextImport, 1)).toEqual(['Proposal two', 'Beta', 'Gamma']);
+    // The retry joins the first attempt's batch instead of starting a second import.
+    expect(apiMocks.commitTextImport.mock.calls[0][0].origin).toEqual({ import_batch_label: PASTED_TEXT_IMPORT_LABEL });
+    expect(apiMocks.commitTextImport.mock.calls[1][0].origin).toEqual({
+      import_batch_id: commitReport({}).import_batch_id, import_batch_label: PASTED_TEXT_IMPORT_LABEL,
+    });
   });
 
   it('drops chunk originals whose AI side was chosen even when every proposal was saved', async () => {

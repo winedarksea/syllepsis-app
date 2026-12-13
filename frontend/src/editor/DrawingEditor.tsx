@@ -23,6 +23,11 @@ import { api } from '../lib/api';
 import { useStore } from '../lib/store';
 import type { NoteDto } from '../types';
 import { Dialog } from '../components/Dialog';
+import { followNoteLinkUrl } from '../components/renderedLinkClicks';
+import {
+  bodyWithNoteLinks, bodyWithoutNoteLinksSection, drawingElementNoteLink, elementLink, linkedNoteIdOfElement,
+  noteLinksFromElements, parseLinkedNoteIds,
+} from './drawingNoteLinks';
 
 const NOTE_PICKER_RESULT_LIMIT = 40;
 
@@ -34,8 +39,6 @@ interface Props {
   /** Called with the latest note after a successful SVG save (body links may be refreshed). */
   onSaved?: (updated: NoteDto) => void;
 }
-
-type WithLink = { link?: string | null };
 
 /** Decode the XML entities that XMLSerializer escapes inside textContent so the
  *  recovered string is valid JSON again. */
@@ -74,50 +77,17 @@ function extractSceneFromSvg(svg: string): string | null {
   return null;
 }
 
-/** Return `syllepsis://note/<id>` links present in an element list. */
-function noteLinksFromElements(elements: readonly ExcalidrawElement[]): Set<string> {
-  const ids = new Set<string>();
-  for (const el of elements) {
-    const link = (el as ExcalidrawElement & WithLink).link;
-    if (link?.startsWith('syllepsis://note/')) {
-      const id = link.slice('syllepsis://note/'.length);
-      if (id) ids.add(id);
-    }
-  }
-  return ids;
-}
-
-/** Parse linked-note IDs from a markdown body. */
-function parseLinkedNoteIds(body: string): Set<string> {
-  const ids = new Set<string>();
-  const re = /\(syllepsis:\/\/note\/([A-Za-z0-9_-]+)\)/g;
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(body)) !== null) ids.add(m[1]);
-  return ids;
-}
-
-/** Strip then rebuild the linked-note section at the end of a markdown body. */
-function bodyWithNoteLinks(baseBody: string, noteIds: string[], titles: Record<string, string>): string {
-  const clean = baseBody.replace(/\n\n<!-- linked notes -->[\s\S]*$/, '');
-  if (noteIds.length === 0) return clean;
-  const lines = noteIds.map((id) => `- [${titles[id] ?? id}](syllepsis://note/${id})`);
-  return `${clean}\n\n<!-- linked notes -->\n${lines.join('\n')}`;
-}
-
 /**
  * Post-process the exported SVG string to wrap note-linked elements in <a> anchors so the SVG
  * is a valid interactive document even outside the app.
  */
 function postProcessSvgLinks(svgString: string, elements: readonly ExcalidrawElement[]): string {
-  const linked = elements.filter((el) => {
-    const link = (el as ExcalidrawElement & WithLink).link;
-    return link?.startsWith('syllepsis://note/');
-  });
+  const linked = elements.filter((el) => linkedNoteIdOfElement(el) !== null);
   if (linked.length === 0) return svgString;
 
   let result = svgString;
   for (const el of linked) {
-    const href = (el as ExcalidrawElement & WithLink).link!;
+    const href = elementLink(el)!;
     const escapedId = el.id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     // Find the opening <g> for this element and prepend an <a> before it.
     const gTagRe = new RegExp(`(<g[^>]*\\bid="${escapedId}"[^>]*>)`);
@@ -327,7 +297,7 @@ export function DrawingEditor({ note, markDirty, getSvgRef, onSaved }: Props) {
       const n = allNotes.find((x) => x.id === id);
       if (n) noteTitles[id] = n.title;
     }
-    const baseBody = noteForSync.body.replace(/\n\n<!-- linked notes -->[\s\S]*$/, '');
+    const baseBody = bodyWithoutNoteLinksSection(noteForSync.body);
     const newBody = bodyWithNoteLinks(baseBody, sortedIds, noteTitles);
     if (newBody === noteForSync.body) return noteForSync;
     const updated = await api.updateNote({
@@ -401,7 +371,7 @@ export function DrawingEditor({ note, markDirty, getSvgRef, onSaved }: Props) {
       const elements = exApi.getSceneElements() as ExcalidrawElement[];
       const updated = elements.map((el: ExcalidrawElement) =>
         selectedIds.includes(el.id)
-          ? { ...el, link: `syllepsis://note/${targetNote.id}` }
+          ? { ...el, link: drawingElementNoteLink(targetNote.id) }
           : el,
       );
       exApi.updateScene({ elements: updated });
@@ -433,7 +403,7 @@ export function DrawingEditor({ note, markDirty, getSvgRef, onSaved }: Props) {
           width,
           height,
           roundness: { type: 3 },
-          link: `syllepsis://note/${targetNote.id}`,
+          link: drawingElementNoteLink(targetNote.id),
           label: { text: targetNote.title || targetNote.id, fontSize: 16 },
         },
       ]);
@@ -449,12 +419,9 @@ export function DrawingEditor({ note, markDirty, getSvgRef, onSaved }: Props) {
 
   const handleLinkOpen = useCallback(
     (element: NonDeletedExcalidrawElement, event: CustomEvent) => {
-      const link = (element as NonDeletedExcalidrawElement & WithLink).link;
-      if (link?.startsWith('syllepsis://note/')) {
-        event.preventDefault();
-        const id = link.slice('syllepsis://note/'.length);
-        if (id) openEditor(id);
-      }
+      const link = elementLink(element);
+      // Follows merges and a `#heading`, like a link clicked in Read mode.
+      if (link && followNoteLinkUrl(link, openEditor)) event.preventDefault();
     },
     [openEditor],
   );

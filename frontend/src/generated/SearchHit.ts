@@ -2,7 +2,9 @@
 import type { ClassificationKind } from "./ClassificationKind";
 import type { NoteStatus } from "./NoteStatus";
 import type { ObjectType } from "./ObjectType";
+import type { SearchHitPassage } from "./SearchHitPassage";
 import type { SearchRankingSignals } from "./SearchRankingSignals";
+import type { SourceOrigin } from "./SourceOrigin";
 
 /**
  * One result row: enough to render a card and open the note, plus its fused relevance score.
@@ -53,4 +55,14 @@ status: NoteStatus | null,
 /**
  * Lifecycle badges for explicit archived/trash search modes.
  */
-archived: boolean, marked_for_deletion_at: string | null, };
+archived: boolean, marked_for_deletion_at: string | null, 
+/**
+ * Where in the note the query matched, best first, at most `search.max_passages_per_hit`.
+ * Empty when the note has no matching paragraph and no fresh passage vectors.
+ */
+passages: Array<SearchHitPassage>, 
+/**
+ * The external source the note was imported from (title, kind, pages), for the row's source
+ * badge; `None` for the user's own notes.
+ */
+source: SourceOrigin | null, };

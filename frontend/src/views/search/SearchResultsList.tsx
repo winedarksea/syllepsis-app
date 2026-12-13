@@ -3,7 +3,10 @@
 
 import { useEffect, useRef, type KeyboardEvent, type RefObject } from 'react';
 import type { CrossBookNote, SearchHit } from '../../types';
-import { CrossBookHitRow, SearchHitRow } from '../SearchHitRow';
+import { SearchHitRow } from '../SearchHitRow';
+import { CrossBookHitRow } from './CrossBookHitRow';
+import { OpeningOtherBookDialog } from './OpeningOtherBookDialog';
+import { useOpenInOtherBook } from './useOpenInOtherBook';
 import { NO_HIGHLIGHTED_RESULT } from './useSearchResultKeyboard';
 
 /** Share of the sentinel that must be on screen before more rows render. */
@@ -31,13 +34,15 @@ interface SearchHitListProps {
   onRevealMore: () => void;
   highlightedIndex: number;
   listRef: RefObject<HTMLUListElement | null>;
+  query: string;
   onOpen: (index: number) => void;
+  onOpenPassage: (index: number, passageIndex: number) => void;
   onKeyDown: (event: KeyboardEvent<HTMLElement>, index: number) => void;
   onFocus: (index: number) => void;
 }
 
 export function SearchHitList({
-  hits, visibleCount, onRevealMore, highlightedIndex, listRef, onOpen, onKeyDown, onFocus,
+  hits, visibleCount, onRevealMore, highlightedIndex, listRef, query, onOpen, onOpenPassage, onKeyDown, onFocus,
 }: SearchHitListProps) {
   const sentinelRef = useRevealMoreOnSentinel(hits.length, visibleCount, onRevealMore);
   // Roving focus: the highlighted row, else the first, is the list's one Tab stop.
@@ -52,7 +57,9 @@ export function SearchHitList({
             index={index}
             highlighted={index === highlightedIndex}
             tabbable={index === tabbableIndex}
+            query={query}
             onOpen={onOpen}
+            onOpenPassage={onOpenPassage}
             onKeyDown={onKeyDown}
             onFocus={onFocus}
           />
@@ -71,12 +78,21 @@ interface CrossBookHitListProps {
 
 export function CrossBookHitList({ notes, visibleCount, onRevealMore }: CrossBookHitListProps) {
   const sentinelRef = useRevealMoreOnSentinel(notes.length, visibleCount, onRevealMore);
+  const { openingHit, openInBook } = useOpenInOtherBook();
   return (
     <div className="list-row-column">
       <ul className="sv-results" aria-label="Results in other books">
-        {notes.slice(0, visibleCount).map((note) => <CrossBookHitRow key={`${note.book_path}/${note.note_id}`} hit={note} />)}
+        {notes.slice(0, visibleCount).map((note) => (
+          <CrossBookHitRow
+            key={`${note.book_path}/${note.note_id}`}
+            hit={note}
+            openDisabled={openingHit !== null}
+            onOpenInBook={openInBook}
+          />
+        ))}
         {visibleCount < notes.length && <li ref={sentinelRef} className="sv-sentinel" aria-hidden="true" />}
       </ul>
+      <OpeningOtherBookDialog openingHit={openingHit} />
     </div>
   );
 }

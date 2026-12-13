@@ -261,6 +261,8 @@ pub struct SearchConfig {
     /// Raw cosine floor for the related carousel: weaker neighbors are not shown, so the carousel
     /// does not fill its slots with unrelated notes. Compared before the category upweight.
     pub related_minimum_similarity: f32,
+    /// Matching passages (heading, excerpt, quote) attached to each returned hit; 0 turns them off.
+    pub max_passages_per_hit: usize,
     #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
     #[cfg_attr(feature = "ts-bindings", ts(skip))]
     pub extra: BTreeMap<String, serde_yaml::Value>,
@@ -279,6 +281,7 @@ impl Default for SearchConfig {
             duplicate_similarity: 0.92,
             blind_spot_similarity: 0.15,
             related_minimum_similarity: 0.3,
+            max_passages_per_hit: 2,
             extra: BTreeMap::new(),
         }
     }

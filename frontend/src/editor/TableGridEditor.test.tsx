@@ -1,30 +1,8 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { TableGridEditor } from './TableGridEditor';
 import { deleteRowAt } from './tableGridOperations';
-
-function GridHarness({ initialRows, readOnly = false, onRows, variant }: {
-  initialRows: string[][];
-  readOnly?: boolean;
-  onRows: (rows: string[][]) => void;
-  variant?: 'note' | 'inline';
-}) {
-  const [rows, setRows] = useState(initialRows);
-  return (
-    <TableGridEditor
-      rows={rows}
-      variant={variant}
-      readOnly={readOnly}
-      updateRows={(transform) => setRows((previous) => {
-        const next = transform(previous);
-        onRows(next);
-        return next;
-      })}
-      onPasteError={vi.fn()}
-    />
-  );
-}
+import { GridHarness } from './tableGridTestHarness';
 
 function pasteInto(element: Element, text: string) {
   fireEvent.paste(element, { clipboardData: { getData: () => text } });
@@ -78,7 +56,7 @@ describe('TableGridEditor rows and columns at the focused cell', () => {
 
   it('keeps the at-cell controls disabled until a cell has focus', () => {
     render(<GridHarness initialRows={startingRows} onRows={vi.fn()} />);
-    for (const name of ['Insert row below', 'Delete row', 'Insert column right', 'Delete column']) {
+    for (const name of ['Insert row below', 'Delete selected row', 'Insert column right', 'Delete selected column']) {
       expect((screen.getByRole('button', { name }) as HTMLButtonElement).disabled).toBe(true);
     }
   });
@@ -91,7 +69,7 @@ describe('TableGridEditor rows and columns at the focused cell', () => {
 
   it('deletes the focused cell row', () => {
     const onRows = renderFocusedOn('c');
-    fireEvent.click(screen.getByRole('button', { name: 'Delete row' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete selected row' }));
     expect(onRows).toHaveBeenLastCalledWith([['a', 'b'], ['e', 'f']]);
   });
 
@@ -103,13 +81,13 @@ describe('TableGridEditor rows and columns at the focused cell', () => {
 
   it('deletes the focused cell column', () => {
     const onRows = renderFocusedOn('d');
-    fireEvent.click(screen.getByRole('button', { name: 'Delete column' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete selected column' }));
     expect(onRows).toHaveBeenLastCalledWith([['a'], ['c'], ['e']]);
   });
 
   it('deletes the first row of a table note', () => {
     const onRows = renderFocusedOn('a');
-    fireEvent.click(screen.getByRole('button', { name: 'Delete row' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete selected row' }));
     expect(onRows).toHaveBeenLastCalledWith([['c', 'd'], ['e', 'f']]);
   });
 
@@ -117,9 +95,9 @@ describe('TableGridEditor rows and columns at the focused cell', () => {
     const onRows = vi.fn();
     render(<GridHarness initialRows={startingRows} onRows={onRows} variant="inline" />);
     fireEvent.focus(screen.getByDisplayValue('a'));
-    expect((screen.getByRole('button', { name: 'Delete row' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Delete selected row' }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.focus(screen.getByDisplayValue('c'));
-    expect((screen.getByRole('button', { name: 'Delete row' }) as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByRole('button', { name: 'Delete selected row' }) as HTMLButtonElement).disabled).toBe(false);
     // The operation guards the header itself, not only the button.
     expect(deleteRowAt(startingRows, 0, true)).toBe(startingRows);
   });
@@ -144,7 +122,7 @@ describe('TableGridEditor rows and columns at the focused cell', () => {
     const onRows = vi.fn();
     render(<GridHarness initialRows={[['only'], ['cell']]} onRows={onRows} />);
     fireEvent.focus(screen.getByDisplayValue('only'));
-    expect((screen.getByRole('button', { name: 'Delete column' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Delete selected column' }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it('keeps arrow navigation inside its own grid when two grids share a page', () => {

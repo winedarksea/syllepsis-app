@@ -3,7 +3,9 @@ import { HiddenByCategoryBadge } from '../components/HiddenByCategoryBadge';
 import { Icon } from '../components/Icon';
 import type { NoteDto, NoteSyncActivity } from '../types';
 import { formatRelativeTime } from '../lib/formatDate';
+import { useStore } from '../lib/store';
 import { activityLabel, BodyStats, isImageObjectType } from './EditorChrome';
+import { NoteSourceLine } from './NoteSourceLine';
 import './EditorHeading.css';
 
 /** Tables, pictures and drawings fill the editor's width, so the heading follows their edge
@@ -21,21 +23,24 @@ interface Props {
   note: NoteDto;
   title: string;
   titleField: ReactNode;
+  /** The note's everyday fields (NotePropertyStrip), shown under the title; on phone it stays
+   * visible while the rest of the heading is folded into Details. */
+  propertyStrip: ReactNode;
   summary: string;
   readOnly: boolean;
   summaryHidden: boolean;
   activity: NoteSyncActivity | null;
   charCount: number | null;
   onSummaryChange: (summary: string) => void;
-  onCategoryClick: (category: string) => void;
   children: (detailsOpen: boolean) => ReactNode;
 }
 
 export function EditorHeading({
   compact, detailsId, detailsOpen, detailsRef, onToggleDetails,
-  note, title, titleField, summary, readOnly, summaryHidden, activity, charCount,
-  onSummaryChange, onCategoryClick, children,
+  note, title, titleField, propertyStrip, summary, readOnly, summaryHidden, activity, charCount,
+  onSummaryChange, children,
 }: Props) {
+  const { setActiveCategory, setView } = useStore();
   const [summaryFocused, setSummaryFocused] = useState(false);
   const [summaryRequested, setSummaryRequested] = useState(false);
   const summaryRef = useRef<HTMLTextAreaElement>(null);
@@ -74,7 +79,13 @@ export function EditorHeading({
     field.style.height = `${field.scrollHeight}px`;
   }
 
-  return (
+  return (<>
+    {compact && (
+      <div className="editor-meta editor-meta--property-strip" data-wide-body={wideBodyKind(note.type)}>
+        {propertyStrip}
+        <NoteSourceLine note={note} />
+      </div>
+    )}
     <div
       className="editor-meta"
       hidden={headingHidden}
@@ -93,6 +104,8 @@ export function EditorHeading({
           <Icon name={detailsOpen ? 'expand_less' : 'expand_more'} size={16} />
         </button>
       </div>}
+      {!compact && propertyStrip}
+      {!compact && <NoteSourceLine note={note} />}
       <div
         id={detailsId}
         ref={detailsRef}
@@ -152,7 +165,7 @@ export function EditorHeading({
               key={category}
               className="editor-category-chip"
               type="button"
-              onClick={() => onCategoryClick(category)}
+              onClick={() => { setActiveCategory(category); setView('category'); }}
             >
               #{category}
             </button>
@@ -162,5 +175,5 @@ export function EditorHeading({
         {detailsOpen && compact && <BodyStats count={charCount} visible={!summaryHidden} />}
       </div>
     </div>
-  );
+  </>);
 }

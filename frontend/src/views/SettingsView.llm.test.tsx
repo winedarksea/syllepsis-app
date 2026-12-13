@@ -58,6 +58,7 @@ function config(): BookConfig {
       duplicate_similarity: 0.95,
       blind_spot_similarity: 0.35,
       related_minimum_similarity: 0.3,
+      max_passages_per_hit: 2,
     },
     llm: {
       enabled: true,

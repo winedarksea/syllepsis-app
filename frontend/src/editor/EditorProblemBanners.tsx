@@ -60,7 +60,7 @@ export function EditorProblemBanners({
       )}
       {splitPlacementWarnings.length > 0 && (
         <div className="editor-error-banner" role="status">
-          <span>The note was split. {splitPlacementWarnings.join(' ')}</span>
+          <span>Both notes were saved. {splitPlacementWarnings.join(' ')}</span>
           <button type="button" className="btn btn--sm editor-banner-action" onClick={onDismissSplitPlacementWarnings}>
             Dismiss
           </button>

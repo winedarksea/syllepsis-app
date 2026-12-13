@@ -1,6 +1,7 @@
-// The search-centred web of results: a query box, collapsible filter panel, and ranked hits
-// fused from exact + BM25 + vector retrieval (RRF). A click or Enter opens a hit in Read mode;
-// the related-notes carousel follows the highlighted hit. Also supports cross-book search.
+// The search-centred web of results: a query box, a Filters dialog, and ranked hits
+// fused from exact + BM25 + vector retrieval (RRF). A click or Enter opens a hit in Read mode, at
+// the top from its title or at a passage from "Open here"; the related-notes carousel follows the
+// highlighted hit. Also supports cross-book search.
 // The session (query, filters, results, window, scroll, opened hit) is held across an editor
 // visit, so Back returns to it as it was left (search/useHeldSearchSession.ts).
 
@@ -9,22 +10,28 @@ import { useStore } from '../lib/store';
 import { PageHeader } from '../components/PageHeader';
 import { EmptyState } from '../components/EmptyState';
 import { RelatedCarousel } from '../components/RelatedCarousel';
+import { Icon } from '../components/Icon';
 import { DescribedErrorMessage } from '../components/DescribedErrorMessage';
 import type { CrossBookNote, SearchResults } from '../types';
 import {
-  activeSearchFilterCount, DEFAULT_SEARCH_FILTERS, searchRequestKey, type SearchFilterState,
+  activeSearchFilterCount, DEFAULT_SEARCH_FILTERS, searchRequestKey, searchRequestKeyQuery, type SearchFilterState,
 } from './search/searchFilters';
-import { SearchFilterPanel } from './search/SearchFilterPanel';
+import { SearchFiltersDialog } from './search/SearchFiltersDialog';
 import { SearchFilterChips } from './search/SearchFilterChips';
 import { CrossBookHitList, SearchHitList } from './search/SearchResultsList';
 import { useSearchRequests } from './search/useSearchRequests';
-import { peekHeldSearchSession, useHeldSearchSession, type OpenedSearchHit } from './search/useHeldSearchSession';
+import {
+  openedPassageIndex, peekHeldSearchSession, useHeldSearchSession, type OpenedSearchHit,
+} from './search/useHeldSearchSession';
 import { useSearchResultKeyboard } from './search/useSearchResultKeyboard';
 import { patchSavedNotesIntoSearchResults } from './search/patchSavedNotesIntoSearchHits';
+import { searchPassageLanding } from '../lib/searchPassageLanding';
 import './SearchView.css';
 
 /** Rows rendered at first, and added each time the end of the window is reached. */
 export const SEARCH_RESULTS_WINDOW_SIZE = 15;
+
+const FILTERS_BUTTON_ICON_SIZE_PX = 16;
 
 export const OPENED_HIT_NO_LONGER_MATCHES_MESSAGE = 'That note no longer matches this search';
 
@@ -41,11 +48,13 @@ export function SearchView() {
 
   const [query, setQuery] = useState(held?.query ?? '');
   const [filters, setFilters] = useState<SearchFilterState>(held?.filters ?? DEFAULT_SEARCH_FILTERS);
-  const [filterPanelOpen, setFilterPanelOpen] = useState(held?.filterPanelOpen ?? false);
+  // Not held across an editor visit: Back returns to the results, not to an open dialog.
+  const [filtersDialogOpen, setFiltersDialogOpen] = useState(false);
+  const closeFiltersDialog = useCallback(() => setFiltersDialogOpen(false), []);
   const [visibleCount, setVisibleCount] = useState(held?.visibleCount ?? SEARCH_RESULTS_WINDOW_SIZE);
   const [notice, setNotice] = useState<string | null>(null);
   const openedHitRef = useRef<OpenedSearchHit | null>(held?.openedHit ?? null);
-  const filterPanelId = useId();
+  const filtersDialogId = useId();
   const listRef = useRef<HTMLUListElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -58,6 +67,8 @@ export function SearchView() {
     query, filters, restored: restoredShown, restoredFreshAsOf: heldAtMount?.marks ?? null,
   });
   const hits = useMemo(() => requests.results?.hits ?? [], [requests.results]);
+  // The query the shown results answer, which lags the box while a new search is debounced.
+  const resultsQuery = requests.resultsRequestKey === null ? query : searchRequestKeyQuery(requests.resultsRequestKey);
   const crossBookNotes = requests.crossBookResults ?? [];
   const activeFilterCount = activeSearchFilterCount(filters);
 
@@ -69,9 +80,19 @@ export function SearchView() {
   const openHitAt = useCallback((index: number) => {
     const hit = hits[index];
     if (!hit) return;
-    openedHitRef.current = { noteId: hit.note_id, index };
+    openedHitRef.current = { noteId: hit.note_id, index, passage: null };
     openEditor(hit.note_id, 'read');
   }, [hits, openEditor]);
+
+  // "Open here": Read mode with Find on the passage. Back (the reading trail's Search stop)
+  // restores this session and focuses the same passage.
+  const openPassageAt = useCallback((index: number, passageIndex: number) => {
+    const hit = hits[index];
+    const passage = hit?.passages[passageIndex];
+    if (!hit || !passage) return;
+    openedHitRef.current = { noteId: hit.note_id, index, passage: { quote: passage.quote, heading: passage.heading } };
+    openEditor(hit.note_id, 'read', { passageLanding: searchPassageLanding(resultsQuery, passage) });
+  }, [hits, openEditor, resultsQuery]);
 
   const keyboard = useSearchResultKeyboard({
     resultCount: hits.length,
@@ -88,7 +109,9 @@ export function SearchView() {
   // separately, so focusing must not scroll).
   useEffect(() => {
     const opened = held?.openedHit;
-    if (opened) highlightResult(opened.index, { focus: true, preventScroll: true });
+    if (!opened) return;
+    const passageIndex = openedPassageIndex(hits[opened.index], opened.passage);
+    highlightResult(opened.index, { focus: true, preventScroll: true, passageIndex });
     // Mount only: later highlights come from the user.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -118,8 +141,9 @@ export function SearchView() {
     const freshIndex = revalidatedResults.hits.findIndex((hit) => hit.note_id === opened.noteId);
     const focus = focusIsInListOrNowhere(listRef.current);
     if (freshIndex >= 0) {
-      openedHitRef.current = { noteId: opened.noteId, index: freshIndex };
-      highlightResult(freshIndex, { focus, preventScroll: true });
+      openedHitRef.current = { ...opened, index: freshIndex };
+      const passageIndex = openedPassageIndex(revalidatedResults.hits[freshIndex], opened.passage);
+      highlightResult(freshIndex, { focus, preventScroll: true, passageIndex });
       return;
     }
     openedHitRef.current = null;
@@ -130,7 +154,7 @@ export function SearchView() {
   const attachScrollElement = useHeldSearchSession({
     heldAtMount,
     readSnapshot: () => ({
-      query, filters, filterPanelOpen, visibleCount, openedHit: openedHitRef.current,
+      query, filters, visibleCount, openedHit: openedHitRef.current,
       shown: {
         results: requests.results, crossBookResults: requests.crossBookResults,
         resultsRequestKey: requests.resultsRequestKey,
@@ -153,7 +177,7 @@ export function SearchView() {
 
   return (
     <div className="search-root">
-      <PageHeader>
+      <PageHeader alignToListColumn>
         {/* `.search-input` is the Cmd/Ctrl+K focus target (Workspace). */}
         <input
           ref={searchInputRef}
@@ -162,42 +186,44 @@ export function SearchView() {
           onChange={(event) => setQuery(event.target.value)}
           onKeyDown={keyboard.onSearchInputKeyDown}
           onFocus={requests.prepareSearch}
-          placeholder={filters.allBooks ? 'Search across all tracked books…' : 'Search your book — exact, keyword, and meaning…'}
+          placeholder={filters.allBooks ? 'Search your other books…' : 'Search your book — exact, keyword, and meaning…'}
           aria-label="Search"
           autoFocus={!held?.openedHit}
         />
         <button
           type="button"
-          className={`btn btn--sm sv-filter-toggle ${filterPanelOpen ? 'btn--primary' : ''}`}
-          onClick={() => setFilterPanelOpen((open) => !open)}
-          aria-expanded={filterPanelOpen}
-          aria-controls={filterPanelId}
-          title="Toggle search filters"
+          className="btn btn--sm sv-filter-toggle"
+          aria-haspopup="dialog"
+          aria-expanded={filtersDialogOpen}
+          aria-controls={filtersDialogOpen ? filtersDialogId : undefined}
+          onClick={() => setFiltersDialogOpen(true)}
         >
-          Filters{activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}
+          <Icon name="tune" size={FILTERS_BUTTON_ICON_SIZE_PX} />
+          {activeFilterCount > 0 ? `Filters (${activeFilterCount})` : 'Filters'}
         </button>
       </PageHeader>
 
-      {filterPanelOpen && (
-        <SearchFilterPanel
-          id={filterPanelId}
+      {filtersDialogOpen && (
+        <SearchFiltersDialog
+          id={filtersDialogId}
           filters={filters}
           onChange={setFilters}
           facets={requests.results?.facets ?? []}
           activeFilterCount={activeFilterCount}
           onClearAll={clearFilters}
+          onDismiss={closeFiltersDialog}
         />
       )}
-      {!filterPanelOpen && <SearchFilterChips filters={filters} onChange={setFilters} />}
+      <SearchFilterChips filters={filters} onChange={setFilters} />
 
       <div className="sv-body" ref={attachScrollElement}>
         <div className="sv-notice" role="status">{notice}</div>
         {requests.error && <DescribedErrorMessage className="sv-state search-error" error={requests.error} />}
         {!trimmedQuery && (
           <EmptyState
-            title={filters.allBooks ? 'Search all books' : 'Search your book'}
+            title={filters.allBooks ? 'Search other books' : 'Search your book'}
             description={filters.allBooks
-              ? 'Find notes in your tracked books and copy a cross-book link.'
+              ? 'Find notes in your other tracked books by words in their titles and text.'
               : 'Type to search across every note.'}
           />
         )}
@@ -213,7 +239,9 @@ export function SearchView() {
             onRevealMore={revealMoreResults}
             highlightedIndex={keyboard.highlightedIndex}
             listRef={listRef}
+            query={resultsQuery.trim()}
             onOpen={openHitAt}
+            onOpenPassage={openPassageAt}
             onKeyDown={keyboard.onResultKeyDown}
             onFocus={keyboard.onResultFocus}
           />

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../lib/api';
 import { placementApi } from '../lib/placementApi';
 import { useStore } from '../lib/store';
-import type { BookConfig, NoteDto } from '../types';
+import type { BookConfig, BookInfo, NoteDto } from '../types';
 import { UnsortedQueue } from './UnsortedQueue';
 import { PLACEMENT_SUGGESTION_RETRY_DELAY_MS } from '../lib/useSpacedNoteRefresh';
 import { memoryLocalStorage, noteboxNoteFixture as noteDto } from './noteboxTestFixtures';
@@ -13,8 +13,10 @@ import { memoryLocalStorage, noteboxNoteFixture as noteDto } from './noteboxTest
 vi.mock('@tauri-apps/api/app', () => ({ onBackButtonPress: vi.fn() }));
 
 vi.mock('../lib/api', () => ({
+  LIST_BODY_PREVIEW_MAX_CHARS: 240,
   api: {
     listNotePreviews: vi.fn(),
+    importBatches: vi.fn(async () => []),
     sidebarSummary: vi.fn(),
     getBookConfig: vi.fn(),
     createNote: vi.fn(),
@@ -34,7 +36,7 @@ beforeEach(() => {
   vi.mocked(api.getBookConfig).mockReset();
   vi.mocked(api.getBookConfig).mockResolvedValue(bookConfigWithBatchLimit(100));
   vi.mocked(placementApi.placementSuggestions).mockResolvedValue([]);
-  useStore.setState({ view: 'unsorted', unsortedCount: 0, editingNoteId: null });
+  useStore.setState({ view: 'unsorted', unsortedCount: 0, editingNoteId: null, book: null });
   vi.mocked(api.listNotePreviews).mockReset();
   vi.mocked(api.sidebarSummary).mockReset();
   vi.mocked(api.createNote).mockReset();
@@ -53,6 +55,11 @@ function openFilters() {
   fireEvent.click(screen.getByRole('button', { name: /^Filters/ }));
 }
 
+function chooseScope(scopeLabel: string) {
+  fireEvent.click(screen.getByRole('button', { name: /^Showing:/ }));
+  fireEvent.click(screen.getByRole('menuitemradio', { name: scopeLabel }));
+}
+
 function chooseSort(fieldOrDirection: string) {
   fireEvent.click(screen.getByRole('button', { name: /^Sorted by/ }));
   fireEvent.click(screen.getByRole('menuitemradio', { name: fieldOrDirection }));
@@ -65,7 +72,7 @@ describe('UnsortedQueue header', () => {
 
     expect(await screen.findByText('Active note')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'New note' }).getAttribute('title')).toMatch(/^New note \(.+N\)$/);
-    expect(screen.getByRole('button', { name: 'Showing: Not in book, 2 notes' }).textContent).toContain('Not in book· 2');
+    expect(screen.getByRole('button', { name: 'Showing: Recent, 2 notes' }).textContent).toContain('Recent· 2');
     expect(screen.getByRole('button', { name: 'Sorted by updated, latest first' })).toBeTruthy();
     openFilters();
     const filters = screen.getByRole('dialog', { name: 'Filters' });
@@ -91,21 +98,31 @@ describe('UnsortedQueue header', () => {
     expect(useStore.getState().editingNoteId).toBe('created');
   });
 
-  it('switches scope from the scope menu', async () => {
+  it('starts on Recent, switches scope from the scope menu and remembers it per book', async () => {
+    useStore.setState({ book: { path: '/books/scoped' } as BookInfo });
     mockNotes({ activeNotes: [noteDto({ id: 'placed', title: 'Placed note', sorted: true, categories: ['house'] })] });
-    render(<UnsortedQueue />);
-    await screen.findByText(/All caught up/);
-
-    fireEvent.click(screen.getByRole('button', { name: /^Showing: Not in book/ }));
-    expect(screen.getAllByRole('menuitemradio')).toHaveLength(3);
-    expect(screen.getByRole('menuitemradio', { name: 'Not in book', checked: true })).toBeTruthy();
-    expect(screen.getByRole('menuitemradio', { name: 'Uncategorized' })).toBeTruthy();
-    fireEvent.click(screen.getByRole('menuitemradio', { name: 'All notes' }));
-    expect(screen.getByText('Placed note')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Showing: All notes, 1 note' })).toBeTruthy();
-    // Outside the Not-in-book scope each row says where it stands; an in-book row has no strip.
+    const view = render(<UnsortedQueue />);
+    expect(await screen.findByText('Placed note')).toBeTruthy();
+    // Recent says where each row stands; an in-book row offers no placement.
     expect(screen.getByText('In book')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: /^Place( in book)?…$/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Place .* in book…/ })).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Showing: Recent, 1 note' }));
+    expect(screen.getAllByRole('menuitemradio')).toHaveLength(3);
+    ['Recent', 'To place', 'Uncategorized'].forEach((name) => expect(screen.getByRole('menuitemradio', { name })).toBeTruthy());
+    expect(screen.getByRole('menuitemradio', { name: 'Recent', checked: true })).toBeTruthy();
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'To place' }));
+    expect(screen.getByText(/All caught up/)).toBeTruthy();
+
+    view.unmount();
+    render(<UnsortedQueue />);
+    expect(await screen.findByText(/All caught up/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: /^Showing: To place/ })).toBeTruthy();
+    // Another book has its own scope, starting on Recent.
+    cleanup();
+    useStore.setState({ book: { path: '/books/other' } as BookInfo });
+    render(<UnsortedQueue />);
+    expect(await screen.findByText('Placed note')).toBeTruthy();
   });
 
   it('dismisses the filters with Done, Escape, or a backdrop press and returns focus', async () => {
@@ -208,10 +225,14 @@ describe('UnsortedQueue filters and empty states', () => {
     expect(screen.getAllByRole('button', { name: 'New note' })).toHaveLength(2);
   });
 
-  it('says all caught up when every note is in the book', async () => {
-    mockNotes({ activeNotes: [noteDto({ id: 'placed', title: 'Placed', sorted: true })] });
+  it('says all caught up in To place when every note is in the book or kept as reference', async () => {
+    const reference = noteDto({ id: 'reference', title: 'Reference' });
+    reference.metadata.lifecycle = { reference_only: true };
+    mockNotes({ activeNotes: [noteDto({ id: 'placed', title: 'Placed', sorted: true }), reference] });
     render(<UnsortedQueue />);
-    expect(await screen.findByText('All caught up — every note has a place in the book')).toBeTruthy();
+    await screen.findByText('Placed');
+    chooseScope('To place');
+    expect(screen.getByText('All caught up — nothing is waiting for a place in the book')).toBeTruthy();
     expect(useStore.getState().unsortedCount).toBe(0);
   });
 
@@ -269,7 +290,9 @@ describe('UnsortedQueue filters and empty states', () => {
     });
     render(<UnsortedQueue />);
 
-    expect(await screen.findByText(/All caught up/)).toBeTruthy();
+    await screen.findByText('Active Sorted Note');
+    chooseScope('To place');
+    expect(screen.getByText(/All caught up/)).toBeTruthy();
     expect(api.listNotePreviews).not.toHaveBeenCalledWith('archived');
     openFilters();
     fireEvent.click(screen.getByLabelText('Include archived'));
@@ -278,13 +301,11 @@ describe('UnsortedQueue filters and empty states', () => {
     expect(within(archivedRow).getByText('Archived')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
 
-    fireEvent.click(screen.getByRole('button', { name: /^Showing:/ }));
-    fireEvent.click(screen.getByRole('menuitemradio', { name: 'All notes' }));
+    chooseScope('Recent');
     expect(screen.getByText('Active Sorted Note')).toBeTruthy();
     expect(screen.getByText('Archived Unsorted Note')).toBeTruthy();
 
-    fireEvent.click(screen.getByRole('button', { name: /^Showing:/ }));
-    fireEvent.click(screen.getByRole('menuitemradio', { name: 'Uncategorized' }));
+    chooseScope('Uncategorized');
     expect(screen.queryByText('Active Sorted Note')).toBeNull();
     expect(screen.getByText('Archived Unsorted Note')).toBeTruthy();
     expect(api.listNotePreviews).not.toHaveBeenCalledWith('trash');
@@ -366,7 +387,7 @@ describe('UnsortedQueue placement suggestion requests', () => {
       await act(async () => { vi.advanceTimersByTime(PLACEMENT_SUGGESTION_RETRY_DELAY_MS); });
 
       expect(await screen.findByText('Plumbing')).toBeTruthy();
-      expect(screen.getByRole('button', { name: 'Add category' })).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Add category Plumbing to Capture' })).toBeTruthy();
       expect(placementApi.placementSuggestions).toHaveBeenCalledTimes(2);
     } finally {
       vi.useRealTimers();

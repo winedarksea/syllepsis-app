@@ -12,6 +12,7 @@ import {
 import { useNoteEmbedded } from '../lib/useNoteEmbedded';
 import { useNotesChangedExternally } from '../lib/useNotesChangedExternally';
 import type { NoteDto } from '../types';
+import { noteAwaitsPlacement, notePlaceableFromNotebox } from './noteboxNoteState';
 import type { PlacementSuggestions } from '../types/placement';
 
 /** Mirrors syllepsis_tauri::commands::llm::queued_jobs::NOTE_UPDATED_EVENT. */
@@ -21,9 +22,10 @@ const NOTE_UPDATED_EVENT = 'note-updated';
  * the server accepts. */
 const PLACEMENT_SUGGESTION_REQUEST_PAGE_SIZE = 30;
 
-/** Unsorted, readable notes are the only ones worth placing (a locked note has no vector). */
+/** Readable notes that wait for a place are the only ones worth suggesting for (a locked note has
+ * no vector; a reference-only one is not waiting). */
 function wantsPlacementSuggestion(note: NoteDto): boolean {
-  return !note.sorted && !note.pin_locked;
+  return notePlaceableFromNotebox(note) && noteAwaitsPlacement(note);
 }
 
 export function usePlacementSuggestions(visibleNotes: NoteDto[]) {

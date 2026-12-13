@@ -148,6 +148,9 @@ fn commit_placement_plan(
         .collect::<CoreResult<Vec<Note>>>()?;
     let now = Utc::now();
     note.prior = Some(plan.new_prior.clone());
+    // A placed note is no longer "kept as reference": if it is later removed from the book it
+    // must wait in To place again rather than silently drop out of it.
+    note.metadata.lifecycle.reference_only = false;
     note.metadata.dates.updated = now;
     save_note(&note)?;
     let mut placement = NotePlacement {
@@ -185,18 +188,30 @@ pub fn add_note_category(
 ) -> CoreResult<NoteDto> {
     let category_privacy = crate::app::search::category_privacy_flags(book)?;
     refuse_unaddable_category(category_name, &category_privacy)?;
+    let (tagged, _) =
+        tag_note_with_checked_category(book, note_id, category_name, &category_privacy)?;
+    Ok(tagged)
+}
+
+/// [`add_note_category`] after its category checks passed; also says whether anything was
+/// written (false: the note already carried the category). Shared with the bulk command so it
+/// checks the category once for many notes.
+pub(super) fn tag_note_with_checked_category(
+    book: &Book,
+    note_id: &NoteId,
+    category_name: &str,
+    category_privacy: &CategoryPrivacyFlags,
+) -> CoreResult<(NoteDto, bool)> {
     let stored = book.store.read_note(note_id)?;
     if stored.categories.iter().any(|name| name == category_name) {
-        return Ok(NoteDto::with_hidden_by_categories(
-            &stored,
-            &category_privacy,
-        ));
+        let unchanged = NoteDto::with_hidden_by_categories(&stored, category_privacy);
+        return Ok((unchanged, false));
     }
     let mut edit = NoteDto::from_note(&stored);
     edit.categories.push(category_name.to_string());
     // The stored body is the baseline, so the CRDT reconcile sees no text change.
     edit.baseline_body = Some(stored.body.clone());
-    super::update_note(book, edit)
+    Ok((super::update_note(book, edit)?, true))
 }
 
 /// The category checks of [`add_note_category`], shared with the placement preview so it can

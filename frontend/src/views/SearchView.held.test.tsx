@@ -1,4 +1,4 @@
-// Back from the editor: Search shows the session it held (query, filters, panel, results, scroll,
+// Back from the editor: Search shows the session it held (query, filters, results, scroll,
 // focus on the opened hit) at once, asks nothing when nothing changed, and revalidates silently
 // once when the book changed, saying so if the opened note no longer matches.
 
@@ -67,11 +67,12 @@ async function searchThenOpenHit(openTitle: string) {
 }
 
 describe('SearchView held across an editor visit', () => {
-  it('restores query, filters, panel, results, scroll, and focus on the opened hit without searching again', async () => {
+  it('restores query, filters, results, scroll, and focus on the opened hit without searching again', async () => {
     const view = render(<SearchView />);
     fireEvent.change(screen.getByPlaceholderText(SEARCH_PLACEHOLDER), { target: { value: 'insulation' } });
     fireEvent.click(screen.getByRole('button', { name: /^Filters/ }));
     fireEvent.click(screen.getByLabelText('Starred only'));
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
     await waitFor(() => expect(api.search).toHaveBeenCalledWith('insulation', expect.objectContaining({ starred_only: true })));
     await screen.findByText('Beta insulation');
     const scrollContainer = rowFor('Beta insulation').closest('.sv-body')!;
@@ -84,7 +85,10 @@ describe('SearchView held across an editor visit', () => {
 
     render(<SearchView />);
     expect(screen.getByPlaceholderText<HTMLInputElement>(SEARCH_PLACEHOLDER).value).toBe('insulation');
-    expect(screen.getByLabelText<HTMLInputElement>('Starred only').checked).toBe(true);
+    expect(screen.getByRole('button', { name: 'Remove filter: Starred only' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Filters (1)' })).toBeTruthy();
+    // The Filters dialog is not part of the session: Back lands on the results.
+    expect(screen.queryByRole('dialog')).toBeNull();
     expect(screen.getByText('Alpha insulation')).toBeTruthy();
     expect(rowFor('Beta insulation').closest('.sv-body')?.scrollTop).toBe(RESTORED_SCROLL_TOP);
     await waitFor(() => expect(document.activeElement).toBe(rowFor('Beta insulation')));

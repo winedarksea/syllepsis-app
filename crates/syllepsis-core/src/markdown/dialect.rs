@@ -15,7 +15,9 @@ use regex::Regex;
 // inside words, URLs, or fragments like `a#b`.
 static CATEGORY_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?:^|\s)#([A-Za-z0-9][\w-]*)").unwrap());
-static REFERENCE_RE: LazyLock<Regex> =
+/// `@reference` tokens; note links reuse it for legacy `@<id>` mentions
+/// ([`crate::note_links::outgoing`]).
+pub(crate) static REFERENCE_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?:^|\s)@([A-Za-z0-9][\w-]*)").unwrap());
 static LOCATION_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"loc:(\S+)").unwrap());
 static COMMENT_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?s)%%.*?%%").unwrap());
@@ -56,7 +58,7 @@ const CODE_MASK_CHAR: char = '\u{0}';
 /// [`CODE_MASK_CHAR`], keeping whitespace (notably newlines) so the regex boundaries of the
 /// surrounding prose are unchanged. Indented code blocks are left alone: casual indentation in
 /// notes is common, and treating it as code would silently drop tags users meant.
-fn mask_code_regions(text: &str) -> String {
+pub(crate) fn mask_code_regions(text: &str) -> String {
     let mut code_ranges: Vec<std::ops::Range<usize>> = Vec::new();
     for (event, range) in Parser::new_ext(text, Options::empty()).into_offset_iter() {
         match event {
@@ -103,6 +105,9 @@ pub fn parse_clozes(text: &str) -> Vec<Cloze> {
         .map(|c| parse_cloze_inner(&c[1]))
         .collect()
 }
+
+/// What a `||cloze||` span shows as in plain-text previews (first lines, result snippets).
+pub const MASKED_CLOZE_PREVIEW_TEXT: &str = "…";
 
 /// Replace every `||cloze||` span (delimiters included) with `replacement`, so a preview never
 /// reveals the hidden answer.

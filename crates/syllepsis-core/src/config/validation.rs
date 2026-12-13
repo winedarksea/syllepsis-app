@@ -213,6 +213,8 @@ impl SearchConfig {
     pub const RESULT_LIMIT_RANGE: RangeInclusive<usize> = 1..=10_000;
     pub const RELATED_LIMIT_RANGE: RangeInclusive<usize> = 1..=100;
     pub const SIMILARITY_THRESHOLD_RANGE: RangeInclusive<f32> = 0.0..=1.0;
+    /// Zero turns passages off; the ceiling keeps a result row readable and bounds per-hit work.
+    pub const MAX_PASSAGES_PER_HIT_RANGE: RangeInclusive<usize> = 0..=10;
 
     pub fn validate(&self) -> Result<(), ConfigValidationError> {
         require_within("search.rrf_k", self.rrf_k, &Self::RRF_K_RANGE)?;
@@ -252,6 +254,11 @@ impl SearchConfig {
             "search.related_minimum_similarity",
             self.related_minimum_similarity,
             &Self::SIMILARITY_THRESHOLD_RANGE,
+        )?;
+        require_within(
+            "search.max_passages_per_hit",
+            self.max_passages_per_hit,
+            &Self::MAX_PASSAGES_PER_HIT_RANGE,
         )
     }
 }

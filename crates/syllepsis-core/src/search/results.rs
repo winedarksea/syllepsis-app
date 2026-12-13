@@ -6,7 +6,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
 use crate::embeddings::AwaitingEmbeddingReason;
-use crate::model::{ClassificationKind, NoteStatus, ObjectType};
+use crate::model::{ClassificationKind, NoteStatus, ObjectType, SourceOrigin};
 use crate::search::overlap_scan::PairDirection;
 
 /// Per-retriever contribution to a hit's final reciprocal-rank-fusion score.
@@ -59,10 +59,46 @@ pub struct SearchHit {
     /// Lifecycle badges for explicit archived/trash search modes.
     pub archived: bool,
     pub marked_for_deletion_at: Option<DateTime<Utc>>,
+    /// Where in the note the query matched, best first, at most `search.max_passages_per_hit`.
+    /// Empty when the note has no matching paragraph and no fresh passage vectors.
+    pub passages: Vec<SearchHitPassage>,
+    /// The external source the note was imported from (title, kind, pages), for the row's source
+    /// badge; `None` for the user's own notes.
+    pub source: Option<SourceOrigin>,
+}
+
+/// Why a passage was chosen for a hit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
+pub enum PassageMatchKind {
+    /// The paragraph contains query words.
+    Literal,
+    /// No paragraph contains the words; this stored passage is the closest by meaning.
+    Meaning,
+}
+
+/// One place inside a hit's note worth opening at. Holds rendered text, never byte offsets:
+/// offsets in the markdown do not map onto what Read or Edit mode shows.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS), ts(export))]
+pub struct SearchHitPassage {
+    /// Text of the nearest heading at or before the passage; `None` above the first heading.
+    pub heading: Option<String>,
+    /// That heading's `#<heading-slug>` (the note-link rule, counted over the headings the reader
+    /// sees), for a link that lands on the passage's section; `None` with `heading`.
+    pub heading_slug: Option<String>,
+    /// Display excerpt of the paragraph, windowed around the match, with "…" where cut.
+    pub excerpt: String,
+    /// A short run of the paragraph's rendered text, copied verbatim (never cut mid-word nor
+    /// ellipsized), for Find to locate the passage in the open note. Contains the match for a
+    /// literal passage.
+    pub quote: String,
+    pub match_kind: PassageMatchKind,
 }
 
 impl SearchHit {
-    /// Relevance score in [0, 1] — mirrors the `searchRelevance` formula in `searchRelevance.ts`.
+    /// Relevance score in [0, 1] from the ranking signals, for the REST and MCP search results.
     pub fn relevance(&self) -> f32 {
         const STRONG_RRF_CHANNEL_CONTRIBUTION: f32 = 1.0 / 61.0;
         const STRONG_LEXICAL_SIGNAL: f32 = STRONG_RRF_CHANNEL_CONTRIBUTION * 2.0;

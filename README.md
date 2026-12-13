@@ -21,7 +21,7 @@ plain markdown on your device, synced to your own cloud (Google Drive or Dropbox
 - Organize by categories, with icons and display names
 - Link notes together for easy reference
 - Prior-relationship tree for hierarchical note ordering
-- A simple Kanban board allows tracking progress when needed
+- A Tasks view (List or Board) tracks to-dos and notes with a status
 
 **Search and discovery**
 - Powerful search: three types of search (exact match, BM25, and RAG retrieval) fused to help you find all the relevant content for a query.

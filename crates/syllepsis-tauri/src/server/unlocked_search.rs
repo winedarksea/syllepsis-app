@@ -13,10 +13,12 @@ use syllepsis_core::{
     app::search::search_with_query_embedding,
     app::search_cache::SearchCorpusCache,
     embeddings::Embedding,
+    error::CoreResult,
     search::{SearchFilter, SearchResults},
     storage::Book,
 };
 
+use super::api_search_hit::{api_search_hits, ApiSearchHit};
 use crate::book_lock::lock_book;
 use crate::state::AppState;
 
@@ -41,11 +43,12 @@ impl ApiSearchFailure {
 }
 
 /// Default-filter search of the open book (the filter keeps gated notes out, as for every
-/// served read). Blocking: call from a blocking worker.
-pub(crate) fn search_open_book_without_holding_lock(
+/// served read), as the first `max_hits` API hits. Blocking: call from a blocking worker.
+pub(crate) fn search_open_book_for_api(
     state: &AppState,
     query: &str,
-) -> Result<SearchResults, ApiSearchFailure> {
+    max_hits: usize,
+) -> Result<Vec<ApiSearchHit>, ApiSearchFailure> {
     search_with_book_released_while_embedding(
         &state.book,
         &state.search_cache,
@@ -56,18 +59,21 @@ pub(crate) fn search_open_book_without_holding_lock(
                 .submit_query_for_roots(book_root, models_root, query.to_string())
                 .ok()
         },
+        |book, results| Ok(api_search_hits(book, &results, max_hits)),
     )
 }
 
 /// The lock dance, with the embedder injected so tests can observe the mutex mid-embed.
 /// `embed_query` gets the book and models roots; `None` (no model, or the lane is down) still
-/// runs exact + BM25.
-fn search_with_book_released_while_embedding(
+/// runs exact + BM25. `finish` shapes the gated results while the same book is still locked, so
+/// anything it reads from the book (a hit's source) comes from the book that answered.
+pub(crate) fn search_with_book_released_while_embedding<T>(
     book_mutex: &Mutex<Option<Book>>,
     search_cache: &SearchCorpusCache,
     query: &str,
     embed_query: impl FnOnce(PathBuf, PathBuf) -> Option<Embedding>,
-) -> Result<SearchResults, ApiSearchFailure> {
+    finish: impl FnOnce(&Book, SearchResults) -> CoreResult<T>,
+) -> Result<T, ApiSearchFailure> {
     let (book_root, models_root) = {
         let guard = lock_book(book_mutex);
         let book = guard.as_ref().ok_or(ApiSearchFailure::NoBookOpen)?;
@@ -90,7 +96,7 @@ fn search_with_book_released_while_embedding(
     .map_err(|error| ApiSearchFailure::Search(error.to_string()))?;
     withhold_categories_from_api_search(book, &mut results)
         .map_err(|error| ApiSearchFailure::Search(error.to_string()))?;
-    Ok(results)
+    finish(book, results).map_err(|error| ApiSearchFailure::Search(error.to_string()))
 }
 
 #[cfg(test)]
@@ -128,6 +134,7 @@ mod tests {
                 );
                 None
             },
+            |_, results| Ok(results),
         )
         .unwrap_or_else(|failure| panic!("{}", failure.message()));
         assert!(embedder_ran);
@@ -152,6 +159,7 @@ mod tests {
             &SearchCorpusCache::default(),
             "draft",
             |_, _| None,
+            |_, results| Ok(results),
         )
         .unwrap_or_else(|failure| panic!("{}", failure.message()));
         let hit = results
@@ -182,6 +190,7 @@ mod tests {
                 *book_mutex.lock().unwrap() = replacement;
                 None
             },
+            |_, results| Ok(results),
         );
         assert!(matches!(
             outcome,

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { APP_SHORTCUTS, formatShortcutForTooltip } from '../lib/appShortcuts';
 import { EditorHeader, type EditorHeaderProps } from './EditorHeader';
 
 afterEach(cleanup);
@@ -29,9 +30,7 @@ function renderCompactHeader(overrides: Partial<EditorHeaderProps> = {}) {
     onFork: vi.fn(),
     forkDisabled: false,
     forking: false,
-    onSplit: vi.fn(),
-    splitDisabled: false,
-    splitTitle: 'Split this note',
+    structureMenuItems: [{ key: 'split', label: 'Split', onSelect: vi.fn(), title: 'Split this note' }],
     onAiTools: vi.fn(),
     onDelete: vi.fn(),
     ...overrides,
@@ -41,7 +40,7 @@ function renderCompactHeader(overrides: Partial<EditorHeaderProps> = {}) {
 
 describe('EditorHeader compact mode picker', () => {
   it('puts compact note navigation before save and overflow actions', () => {
-    renderCompactHeader();
+    renderCompactHeader({ dirty: true });
 
     const header = document.querySelector('.editor-header');
     expect(header).toBeTruthy();
@@ -67,20 +66,89 @@ describe('EditorHeader compact mode picker', () => {
     expect(screen.getByRole('button', { name: 'Save' }).classList.contains('is-dirty')).toBe(true);
   });
 
-  it('uses the same Save control slot for clean, dirty and saving states', () => {
+  it('shows Save only while there is something to save, keeping one control across dirty and saving', () => {
     const { props, rerender } = renderCompactHeader();
-    const save = screen.getByRole<HTMLButtonElement>('button', { name: 'Save' });
-    expect(save.disabled).toBe(true);
-    expect(save.textContent).toBe('save');
+    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
 
     rerender(<EditorHeader {...props} dirty />);
-    expect(screen.getByRole('button', { name: 'Save' })).toBe(save);
+    const save = screen.getByRole<HTMLButtonElement>('button', { name: 'Save' });
     expect(save.disabled).toBe(false);
+    expect(save.textContent).toBe('save');
 
     rerender(<EditorHeader {...props} dirty saving />);
     expect(screen.getByRole('button', { name: 'Saving…' })).toBe(save);
     expect(save.disabled).toBe(true);
     expect(save.textContent).toBe('progress_activity');
+
+    rerender(<EditorHeader {...props} />);
+    expect(screen.queryByRole('button', { name: /^Sav/ })).toBeNull();
+  });
+
+  it('names the Save shortcut in its tooltip on wide screens', () => {
+    renderCompactHeader({ compact: false, dirty: true });
+    expect(screen.getByRole('button', { name: 'Save' }).title)
+      .toBe(`Save (${formatShortcutForTooltip(APP_SHORTCUTS.saveNote.id)})`);
+  });
+
+  it('keeps Save after a failed save so it can be retried', () => {
+    renderCompactHeader({ dirty: true, saveFailed: true });
+    expect(screen.getByRole('button', { name: 'Save' })).toBeTruthy();
+  });
+
+  it('moves keyboard focus to More when a pressed Save hides on success', () => {
+    const { props, rerender } = renderCompactHeader({ dirty: true });
+    const save = screen.getByRole('button', { name: 'Save' });
+    save.focus();
+    fireEvent.click(save);
+    rerender(<EditorHeader {...props} dirty={false} />);
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'More editor actions' }));
+  });
+
+  it('leaves focus alone when the person moved on before Save hid', () => {
+    const { props, rerender } = renderCompactHeader({ dirty: true });
+    const save = screen.getByRole('button', { name: 'Save' });
+    save.focus();
+    fireEvent.click(save);
+    const back = screen.getByRole('button', { name: 'Back to Notebox' });
+    back.focus();
+    rerender(<EditorHeader {...props} dirty={false} />);
+    expect(document.activeElement).toBe(back);
+  });
+
+  it('leaves focus alone when the person clicked away while Save stayed visible', () => {
+    const { props, rerender } = renderCompactHeader({ dirty: true });
+    const save = screen.getByRole('button', { name: 'Save' });
+    save.focus();
+    fireEvent.click(save);
+    // Typing continued during the save, so Save stays; then a click on blank page space.
+    rerender(<EditorHeader {...props} dirty saving />);
+    fireEvent.pointerDown(document.body);
+    save.blur();
+    rerender(<EditorHeader {...props} dirty={false} />);
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it('leaves focus alone when a key was pressed after Save', () => {
+    const { props, rerender } = renderCompactHeader({ dirty: true });
+    const save = screen.getByRole('button', { name: 'Save' });
+    save.focus();
+    fireEvent.click(save);
+    fireEvent.keyDown(save, { key: 'Tab' });
+    save.blur();
+    rerender(<EditorHeader {...props} dirty={false} />);
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it('leaves focus alone once focus moved from Save to another control', () => {
+    const { props, rerender } = renderCompactHeader({ dirty: true });
+    const save = screen.getByRole('button', { name: 'Save' });
+    save.focus();
+    fireEvent.click(save);
+    const back = screen.getByRole('button', { name: 'Back to Notebox' });
+    back.focus();
+    back.blur();
+    rerender(<EditorHeader {...props} dirty={false} />);
+    expect(document.activeElement).toBe(document.body);
   });
 
   it('shows the current mode and marks it selected in the dropdown', () => {

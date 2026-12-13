@@ -1,5 +1,5 @@
-// Notebox header on the shared PageHeader: title and a labelled "New note" button on the first row;
-// scope ("Not in book · 7"), sort and "Filters (n)" on the second.
+// Notebox header on the shared PageHeader: title and the shared New note menu (same choices as the
+// sidebar's) on the first row; scope ("To place · 7"), sort, "Filters (n)" and "Select" on the second.
 
 import { useCallback, useId, useState } from 'react';
 import { Icon } from '../components/Icon';
@@ -7,9 +7,9 @@ import { ListSortMenu } from '../components/ListSortMenu';
 import { OverflowMenu, type OverflowMenuRadioItem } from '../components/OverflowMenu';
 import { PageHeader } from '../components/PageHeader';
 import { registerAndroidBackDismissal } from '../lib/androidBackDismissal';
-import { APP_SHORTCUTS, labelWithShortcut } from '../lib/appShortcuts';
+import { NewNoteMenu } from '../components/NewNoteMenu';
+import { createNewDrawing, createNewNoteOfType, importImageAsNewNote } from '../lib/newNoteActions';
 import type { ListSortOrder } from '../lib/listSortOrder';
-import { createNoteFromNotebox } from './createNoteFromNotebox';
 import { NoteboxOptionsDialog } from './NoteboxOptionsDialog';
 import {
   NOTEBOX_SCOPES, activeNoteboxFilterCount, type NoteboxFilters, type NoteboxScope,
@@ -20,6 +20,8 @@ const HEADER_BUTTON_ICON_SIZE = 18;
 
 interface NoteboxHeaderProps {
   scope: NoteboxScope;
+  /** Scopes the menu offers, in menu order (This import only once the book has an import). */
+  availableScopes: readonly NoteboxScope[];
   onScopeChange: (scope: NoteboxScope) => void;
   /** Notes shown for the current scope and filters; null while the first load runs. */
   shownNoteCount: number | null;
@@ -27,15 +29,19 @@ interface NoteboxHeaderProps {
   onSortOrderChange: (order: ListSortOrder) => void;
   filters: NoteboxFilters;
   onFiltersChange: (filters: NoteboxFilters) => void;
+  /** Shows "Select" (multi-select) when given. */
+  onStartSelecting?: () => void;
 }
 
 
-function NoteboxScopeMenu({ scope, onScopeChange, shownNoteCount }: Pick<NoteboxHeaderProps, 'scope' | 'onScopeChange' | 'shownNoteCount'>) {
-  const scopeItems: OverflowMenuRadioItem[] = (Object.entries(NOTEBOX_SCOPES) as [NoteboxScope, string][])
-    .map(([value, label]) => ({
+function NoteboxScopeMenu({
+  scope, availableScopes, onScopeChange, shownNoteCount,
+}: Pick<NoteboxHeaderProps, 'scope' | 'availableScopes' | 'onScopeChange' | 'shownNoteCount'>) {
+  const scopeItems: OverflowMenuRadioItem[] = availableScopes
+    .map((value) => ({
       type: 'radio',
       key: value,
-      label,
+      label: NOTEBOX_SCOPES[value],
       checked: value === scope,
       onSelect: () => { if (value !== scope) onScopeChange(value); },
     }));
@@ -65,7 +71,7 @@ function NoteboxScopeMenu({ scope, onScopeChange, shownNoteCount }: Pick<Notebox
 }
 
 export function NoteboxHeader({
-  scope, onScopeChange, shownNoteCount, sortOrder, onSortOrderChange, filters, onFiltersChange,
+  scope, availableScopes, onScopeChange, shownNoteCount, sortOrder, onSortOrderChange, filters, onFiltersChange, onStartSelecting,
 }: NoteboxHeaderProps) {
   const [filtersOpen, setFiltersOpen] = useState(false);
   const filtersDialogId = useId();
@@ -76,10 +82,16 @@ export function NoteboxHeader({
   return (
     <div className="notebox-header">
       <PageHeader
+        alignToListColumn
         title="Notebox"
         secondary={(
           <>
-            <NoteboxScopeMenu scope={scope} onScopeChange={onScopeChange} shownNoteCount={shownNoteCount} />
+            <NoteboxScopeMenu
+              scope={scope}
+              availableScopes={availableScopes}
+              onScopeChange={onScopeChange}
+              shownNoteCount={shownNoteCount}
+            />
             <ListSortMenu
               order={sortOrder}
               onChange={onSortOrderChange}
@@ -100,18 +112,27 @@ export function NoteboxHeader({
               <Icon name="tune" size={HEADER_BUTTON_ICON_SIZE} />
               {filtersLabel}
             </button>
+            {onStartSelecting && (
+              <button
+                type="button"
+                className="btn btn--ghost btn--sm notebox-select-trigger"
+                aria-label="Select"
+                title="Select notes"
+                onClick={onStartSelecting}
+              >
+                <Icon name="check_box" size={HEADER_BUTTON_ICON_SIZE} />
+                <span className="notebox-select-label">Select</span>
+              </button>
+            )}
           </>
         )}
       >
-        <button
-          type="button"
-          className="btn btn--primary notebox-new-note"
-          title={labelWithShortcut('New note', APP_SHORTCUTS.newNote.id)}
-          onClick={createNoteFromNotebox}
-        >
-          <Icon name="add" size={HEADER_BUTTON_ICON_SIZE} />
-          New note
-        </button>
+        <NewNoteMenu
+          placement="header"
+          onCreateNote={createNewNoteOfType}
+          onNewDrawing={createNewDrawing}
+          onImportImage={importImageAsNewNote}
+        />
       </PageHeader>
       {filtersOpen && (
         <NoteboxOptionsDialog
