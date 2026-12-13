@@ -49,9 +49,8 @@ export interface EditorHeaderProps {
   forkDisabled: boolean;
   forkTitle?: string;
   forking: boolean;
-  onSplit: () => void;
-  splitDisabled: boolean;
-  splitTitle: string;
+  /** Split and Extract (useNoteStructureActions). */
+  structureMenuItems: OverflowMenuEntry[];
   onAiTools: () => void;
   aiToolsDisabledReason?: string;
   onDelete: () => void;
@@ -145,7 +144,7 @@ export function EditorHeader(props: EditorHeaderProps) {
     ...compactMenuItems,
     { key: 'merge', icon: 'merge_type', label: 'Merge', onSelect: props.onMerge, disabled: props.mergeDisabled, title: props.mergeTitle },
     { key: 'fork', icon: 'content_copy', label: props.forking ? 'Forking…' : 'Fork', onSelect: props.onFork, disabled: props.forkDisabled, title: props.forkTitle ?? 'Duplicate this note' },
-    { key: 'split', icon: 'call_split', label: 'Split', onSelect: props.onSplit, disabled: props.splitDisabled, title: props.splitTitle },
+    ...props.structureMenuItems,
     { key: 'ai-tools', icon: 'auto_awesome', label: 'AI Tools', onSelect: props.onAiTools, disabled: !!props.aiToolsDisabledReason, title: props.aiToolsDisabledReason },
     { type: 'separator', key: 'delete-divider' },
     { key: 'delete', icon: 'delete', label: 'Delete', onSelect: props.onDelete, danger: true },

@@ -4,7 +4,7 @@
 import { invoke } from './ipcTiming';
 import type {
   BookInfo, TrackedBookInfo, Category, CategoryListing, NoteDto, ObjectType, RenderItem, RenderNoteMarkdownRequest,
-  NoteNeighbors, NoteNeighborSummary, NoteTitleEntry, NoteEmbeddingDetails, MergeNotesRequest, MergeNotesResult, MergeDraft, MergeCommitRequest, MergeUnifyJobRequest, MergeUnifyJobResult, SplitNoteRequest, SplitNoteResult,
+  NoteNeighbors, NoteNeighborSummary, NoteTitleEntry, NoteEmbeddingDetails, MergeNotesRequest, MergeNotesResult, MergeDraft, MergeCommitRequest, MergeUnifyJobRequest, MergeUnifyJobResult, SplitNoteRequest, SplitNoteResult, ExtractNoteRangeRequest, ExtractNoteRangeResult, HeadingSplitPoint,
   SearchResults, RelatedNote, EmbeddingDiagnostics, OverlapCandidate, DuplicateReviewPair, CategoryEmbeddingStats,
   GraphAnalysisRequest, GraphAnalysisResult,
   LlmRouteStatus, LlmTask, QueuedLlmJobRequest, QueuedLlmJobResult,
@@ -177,6 +177,8 @@ export const api = {
   /** Notes linking to `id` (note links and legacy `@id` mentions, merges followed), title-sorted. */
   noteBacklinks: (id: string) => invoke<NoteBacklink[]>('note_backlinks', { id }),
   splitNote: (request: SplitNoteRequest) => invoke<SplitNoteResult>('split_note', { request }),
+  extractNoteRange: (request: ExtractNoteRangeRequest) => invoke<ExtractNoteRangeResult>('extract_note_range', { request }),
+  noteHeadingSplitPoints: (body: string) => invoke<HeadingSplitPoint[]>('note_heading_split_points', { body }),
   listCommentary: (parentNoteId: string, includeResolved = false) =>
     invoke<CommentarySummary[]>('list_commentary', { parentNoteId, includeResolved }),
   createCommentary: (parentNoteId: string, kind: CommentaryKind, body: string) =>

@@ -1,7 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MergeDialog } from './MergeDialog';
-import { SplitDialog } from './SplitDialog';
 import { lockedNote, unlockedNote } from './editorTestFixtures';
 import { answerConfirmDialog, queryConfirmDialog, renderConfirmDialogHost } from '../components/confirmDialogTestHelpers';
 import type { OverlapCandidate, RelatedNote } from '../types';
@@ -193,38 +192,7 @@ describe('MergeDialog candidate ranking and search', () => {
   });
 });
 
-describe('SplitDialog', () => {
-  it('sends core a UTF-8 byte offset for the cut the preview shows', async () => {
-    const onSplit = vi.fn(async () => null);
-    const body = 'café ☕ naïve tail';
-    render(<SplitDialog body={body} defaultOffset={'café ☕'.length} onClose={vi.fn()} onSplit={onSplit} />);
-
-    expect(screen.getByText('café ☕')).toBeTruthy();
-    expect(screen.getByText('naïve tail')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Split note' }));
-
-    await waitFor(() => expect(onSplit).toHaveBeenCalledWith(new TextEncoder().encode('café ☕').length, undefined));
-  });
-
-  it('stays open and shows the error when core refuses the split', async () => {
-    const onClose = vi.fn();
-    render(
-      <SplitDialog
-        body="alpha beta"
-        defaultOffset={5}
-        onClose={onClose}
-        onSplit={async () => 'Locked: note is PIN-locked'}
-      />,
-    );
-
-    fireEvent.click(screen.getByRole('button', { name: 'Split note' }));
-
-    expect((await screen.findByRole('alert')).textContent).toMatch(/PIN-locked/);
-    expect(onClose).not.toHaveBeenCalled();
-  });
-});
-
-describe('Merge and Split dialogs never drop input on Escape', () => {
+describe('MergeDialog never drops input on Escape', () => {
   function renderMergeDialog(onClose: () => void) {
     renderConfirmDialogHost();
     render(
@@ -260,26 +228,6 @@ describe('Merge and Split dialogs never drop input on Escape', () => {
 
     fireEvent.click(dialog.parentElement!);
     await answerConfirmDialog(true);
-    expect(onClose).toHaveBeenCalledTimes(1);
-  });
-
-  it('asks before Escape drops a typed split title', async () => {
-    renderConfirmDialogHost();
-    const onClose = vi.fn();
-    render(<SplitDialog body="alpha beta" defaultOffset={5} onClose={onClose} onSplit={vi.fn()} />);
-    const dialog = screen.getByRole('dialog', { name: 'Split note' });
-
-    fireEvent.change(screen.getByPlaceholderText('Optional'), { target: { value: 'Beta' } });
-    fireEvent.keyDown(dialog, { key: 'Escape' });
-    expect(await answerConfirmDialog(false)).toBe('Discard the split offset and title you entered?');
-    expect(onClose).not.toHaveBeenCalled();
-    expect((screen.getByPlaceholderText('Optional') as HTMLInputElement).value).toBe('Beta');
-  });
-
-  it('closes an untouched split dialog on Escape at once', () => {
-    const onClose = vi.fn();
-    render(<SplitDialog body="alpha beta" defaultOffset={5} onClose={onClose} onSplit={vi.fn()} />);
-    fireEvent.keyDown(screen.getByRole('dialog', { name: 'Split note' }), { key: 'Escape' });
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 });

@@ -20,6 +20,12 @@ use crate::storage::{Book, NoteStore};
 pub struct SplitNoteRequest {
     pub note_id: String,
     pub split_at: usize,
+    /// The text the user saw just before and just after the split point (a bounded stretch of
+    /// each, chosen by the caller). The stored body must hold exactly this around `split_at`, so a
+    /// body that changed after the split point was chosen is refused instead of cut in the wrong
+    /// place.
+    pub expected_text_before_split: String,
+    pub expected_text_after_split: String,
     pub second_title: Option<String>,
 }
 
@@ -41,7 +47,7 @@ pub struct SplitNoteOutcome {
 /// tag or the encoded chunks, corrupting both halves.
 ///
 /// `split_at` is a UTF-8 byte offset into the stored body (the frontend converts from its UTF-16
-/// index), and must fall on a character boundary.
+/// index), and must fall on a character boundary with the request's expected text around it.
 ///
 /// The second note (holding the tail) is fully written before the first note is truncated, so a
 /// failed save can never lose the tail text. If truncating the first note then fails, the second
@@ -66,45 +72,23 @@ pub(super) fn split_note_saving_with(
     let mut first = book.store.read_note(&note_id)?;
     refuse_pin_locked_body_rewrite(&first, "cannot split a PIN-locked note; unlock it first")?;
     refuse_body_rewrite_of_lifecycle_locked_note(book, &first)?;
-    let split_at = request.split_at.min(first.body.len());
-    if !first.body.is_char_boundary(split_at) {
-        return Err(CoreError::InvalidBook(
-            "split offset must be a UTF-8 character boundary".to_string(),
-        ));
-    }
+    let split_at = checked_split_offset(&first.body, &request)?;
     let second_body = first.body[split_at..].trim_start().to_string();
     let first_body = first.body[..split_at].trim_end().to_string();
 
-    // `new_note` already persists an empty note; the filled-in copy is saved right after.
-    let mut second = book.new_note(
-        first.object_type,
-        request
-            .second_title
-            .filter(|title| !title.trim().is_empty())
-            .unwrap_or_else(|| format!("{} (split)", first.title)),
+    let tail_join_kind = derived_note_join_kind(&first);
+    let mut second = new_note_derived_from(
+        book,
+        &first,
+        request.second_title,
+        &format!("{} (split)", first.title),
+        tail_join_kind,
     )?;
-    second.summary = first.summary.clone();
     second.body = second_body;
-    second.categories = first.categories.clone();
-    second.location = first.location.clone();
-    let tail_join_kind = first
-        .prior
-        .as_ref()
-        .map(|edge| edge.kind)
-        .filter(|kind| kind.is_list_item())
-        .unwrap_or(PriorKind::NewParagraph);
-    // Placed after the original already, so the tail is never unsorted even if the re-pointing
-    // of the original's successors below fails.
-    second.prior = Some(PriorEdge::follows(first.id.clone(), tail_join_kind));
-    second.metadata.classification = first.metadata.classification.clone();
-    second.metadata.lifecycle = first.metadata.lifecycle.clone();
-    second.metadata.lifecycle.clear_trash_state_for_copy();
-    second.metadata.packs = PackMembership::default();
-    second.metadata.kanban = first.metadata.kanban.clone();
-    // The tail is still text from the same import and source.
-    second.metadata.origin = first.metadata.origin.clone();
     if let Err(save_error) = save_note(book, &second) {
-        return Err(remove_partial_split_note(book, &second.id, save_error));
+        return Err(remove_partial_derived_note(
+            book, &second.id, "split", save_error,
+        ));
     }
 
     let original_body = std::mem::replace(&mut first.body, first_body);
@@ -112,45 +96,136 @@ pub(super) fn split_note_saving_with(
     first.metadata.dates.updated = Utc::now();
     if let Err(save_error) = save_note(book, &first) {
         // The first note is untouched on disk (atomic write), so it still holds the whole text.
-        return Err(remove_partial_split_note(book, &second.id, save_error));
+        return Err(remove_partial_derived_note(
+            book, &second.id, "split", save_error,
+        ));
     }
 
     // Both halves are saved, so the split has happened: a placement problem from here on is
     // about order only, never text, and is reported as a warning. Returning an error instead
     // would invite a retry that splits the already-truncated original again.
     let (repositioned_note_ids, placement_warnings) =
-        match insert_note_after(book, &second.id, &first.id, tail_join_kind) {
-            Ok(placement) => (placement.saved_note_ids.clone(), placement.warnings()),
-            Err(placement_error) => (
-                Vec::new(),
-                vec![format!(
-                    "The note was split, but the notes that followed it could not be moved after \
-                     the new note: {placement_error}"
-                )],
-            ),
-        };
+        place_derived_note_after_original(book, &second.id, &first.id, tail_join_kind, "split");
     // The in-memory tail matches what was saved apart from placement's `updated` stamp; a re-read
     // could fail and turn a completed split into an error.
     Ok(SplitNoteOutcome {
         first: NoteDto::from_note(&first),
         second: NoteDto::from_note(&second),
-        repositioned_note_ids: repositioned_note_ids
-            .iter()
-            .map(|id| id.as_str().to_string())
-            .collect(),
+        repositioned_note_ids,
         placement_warnings,
     })
 }
 
-/// Roll back the second half of a failed split, returning the error that caused the rollback.
-/// A failed rollback is reported alongside it: the leftover note duplicates text, it loses none.
-fn remove_partial_split_note(book: &Book, second_id: &NoteId, cause: CoreError) -> CoreError {
-    match book.delete_note(second_id) {
+/// `request.split_at`, checked to be a character boundary of `body` with the expected text on
+/// either side of it. Nothing has been written when this refuses.
+fn checked_split_offset(body: &str, request: &SplitNoteRequest) -> CoreResult<usize> {
+    let split_at = request.split_at;
+    if split_at > body.len() || !body.is_char_boundary(split_at) {
+        return Err(CoreError::InvalidBook(
+            "split offset must be a UTF-8 character boundary inside the note".to_string(),
+        ));
+    }
+    let text_matches = body[..split_at].ends_with(&request.expected_text_before_split)
+        && body[split_at..].starts_with(&request.expected_text_after_split);
+    if !text_matches {
+        return Err(CoreError::InvalidBook(
+            "the note changed since the split point was chosen, so nothing was split; choose \
+             where to split again"
+                .to_string(),
+        ));
+    }
+    Ok(split_at)
+}
+
+/// Move the original's former successors after the newly saved derived note. Both notes are saved
+/// by now, so a problem here is about order only, never text, and comes back as a warning:
+/// returning an error would invite a retry that cuts the already-shortened original again.
+/// Returns the ids of every note whose stored `prior` changed, and the warnings.
+pub(super) fn place_derived_note_after_original(
+    book: &Book,
+    derived_id: &NoteId,
+    original_id: &NoteId,
+    join_kind: PriorKind,
+    action: &str,
+) -> (Vec<String>, Vec<String>) {
+    match insert_note_after(book, derived_id, original_id, join_kind) {
+        Ok(placement) => (
+            placement
+                .saved_note_ids
+                .iter()
+                .map(|id| id.as_str().to_string())
+                .collect(),
+            placement.warnings(),
+        ),
+        Err(placement_error) => (
+            Vec::new(),
+            vec![format!(
+                "The {action} was saved, but the notes that followed the original could not be \
+                 moved after the new note: {placement_error}"
+            )],
+        ),
+    }
+}
+
+/// How a note made from part of `original` joins right after it: as a list item of the same kind
+/// when the original is one, else as a new paragraph.
+pub(super) fn derived_note_join_kind(original: &Note) -> PriorKind {
+    original
+        .prior
+        .as_ref()
+        .map(|edge| edge.kind)
+        .filter(|kind| kind.is_list_item())
+        .unwrap_or(PriorKind::NewParagraph)
+}
+
+/// A new, still-empty note that takes over part of `original`'s text (split tail, extracted
+/// range): it keeps the original's summary, categories, location, classification, lifecycle (minus
+/// any Trash mark), kanban and origin, and follows the original in the book. It is not a member of
+/// the original's packs: no pack shipped it. `new_note` has persisted an empty copy; the caller
+/// fills in the body and saves it, and must remove it again ([`remove_partial_derived_note`]) if
+/// any later step fails.
+pub(super) fn new_note_derived_from(
+    book: &Book,
+    original: &Note,
+    requested_title: Option<String>,
+    fallback_title: &str,
+    join_kind: PriorKind,
+) -> CoreResult<Note> {
+    let title = requested_title
+        .filter(|title| !title.trim().is_empty())
+        .unwrap_or_else(|| fallback_title.to_string());
+    let mut derived = book.new_note(original.object_type, title)?;
+    derived.summary = original.summary.clone();
+    derived.categories = original.categories.clone();
+    derived.location = original.location.clone();
+    // Placed after the original already, so the new note is never unsorted even if the
+    // re-pointing of the original's successors afterwards fails.
+    derived.prior = Some(PriorEdge::follows(original.id.clone(), join_kind));
+    derived.metadata.classification = original.metadata.classification.clone();
+    derived.metadata.lifecycle = original.metadata.lifecycle.clone();
+    derived.metadata.lifecycle.clear_trash_state_for_copy();
+    derived.metadata.packs = PackMembership::default();
+    derived.metadata.kanban = original.metadata.kanban.clone();
+    // The moved text is still text from the same import and source.
+    derived.metadata.origin = original.metadata.origin.clone();
+    Ok(derived)
+}
+
+/// Roll back the new note of a failed split or extract, returning the error that caused the
+/// rollback. A failed rollback is reported alongside it: the leftover note duplicates text, it
+/// loses none.
+pub(super) fn remove_partial_derived_note(
+    book: &Book,
+    derived_id: &NoteId,
+    action: &str,
+    cause: CoreError,
+) -> CoreError {
+    match book.delete_note(derived_id) {
         Ok(()) => cause,
         Err(rollback_error) => CoreError::InvalidBook(format!(
-            "split failed ({cause}); removing the partially created note {} also failed \
+            "{action} failed ({cause}); removing the partially created note {} also failed \
              ({rollback_error}), so it may duplicate part of the original note",
-            second_id.as_str()
+            derived_id.as_str()
         )),
     }
 }

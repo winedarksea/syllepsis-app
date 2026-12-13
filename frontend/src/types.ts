@@ -221,6 +221,9 @@ export type { SourceOrigin } from './generated/SourceOrigin';
 export type { SpatialRegion } from './generated/SpatialRegion';
 export type { SpatialTarget } from './generated/SpatialTarget';
 export type { SplitNoteRequest } from './generated/SplitNoteRequest';
+export type { ExtractNoteRangeRequest } from './generated/ExtractNoteRangeRequest';
+export type { ExtractNoteRangeResult } from './generated/ExtractNoteRangeResult';
+export type { HeadingSplitPoint } from './generated/HeadingSplitPoint';
 export type { SplitNoteResult } from './generated/SplitNoteResult';
 export type { Stability } from './generated/Stability';
 // list/save_style_card speak StyleCardEntry (string-typed style fields), not core's StyleCard.

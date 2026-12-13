@@ -36,6 +36,7 @@ mod category_listing;
 mod category_maintenance;
 pub(crate) mod crdt_sidecar;
 mod embedding_details;
+mod extract;
 mod merge_commit;
 mod merge_draft;
 mod merge_privacy;
@@ -52,6 +53,7 @@ mod render;
 pub(crate) mod save_reconcile;
 mod sidebar_summary;
 mod split;
+mod split_points;
 mod table_csv;
 
 pub use book_stats::{book_stats, BookStats};
@@ -69,6 +71,7 @@ use category_maintenance::{
     hydrate_categories_from_notes,
 };
 pub use embedding_details::{note_embedding_details, NoteEmbeddingDetails};
+pub use extract::{extract_note_range, ExtractNoteRangeOutcome, ExtractNoteRangeRequest};
 pub use merge_commit::{commit_merge, merge_notes, MergeCommitRequest, MergeNotesResult};
 pub(crate) use merge_draft::distinct_source_ids;
 pub use merge_draft::{prepare_merge, MergeDraft, MergeNotesRequest, SuccessorRepoint};
@@ -102,6 +105,7 @@ pub use placement_suggestions::{
 pub use render::render_note_markdown;
 pub use sidebar_summary::{sidebar_summary, SidebarSummary};
 pub use split::{split_note, SplitNoteOutcome, SplitNoteRequest};
+pub use split_points::{heading_split_points, HeadingSplitPoint};
 use table_csv::{empty_table_grid, encode_csv};
 pub use table_csv::{
     read_table_data, save_table_data, table_csv_revision_for_bytes, TableData,

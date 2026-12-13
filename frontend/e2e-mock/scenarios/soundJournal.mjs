@@ -93,7 +93,7 @@ export default {
       await shot('tasks');
       const inProgress = context.taskBoardColumn('In-Progress');
       check('tasks: active to-do is In-Progress', await inProgress.getByText('Calibrate SPL meter').count() > 0);
-      check('tasks: a card shows its checklist progress', await page.locator('.task-card', { hasText: 'Write up the elevation bias' }).getByText('1/3').count() > 0);
+      check('tasks: a card shows its checklist progress', await page.locator('.task-card', { hasText: CHECKLIST_TASK_TITLE }).getByText('1/3').count() > 0);
       check('tasks: statusless plain notes stay out with "Tasks" on', await page.locator('.task-card', { hasText: JOURNAL_NOTE_TITLE }).count() === 0);
     });
 

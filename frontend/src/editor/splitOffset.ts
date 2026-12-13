@@ -20,3 +20,40 @@ export function snapToCodePointBoundary(text: string, index: number): number {
 export function utf16IndexToUtf8ByteOffset(text: string, index: number): number {
   return utf8Encoder.encode(text.slice(0, snapToCodePointBoundary(text, index))).length;
 }
+
+/** The UTF-16 index of UTF-8 byte offset `byteOffset` in `text` (core's heading and range offsets). */
+export function utf8ByteOffsetToUtf16Index(text: string, byteOffset: number): number {
+  let bytesSoFar = 0;
+  let index = 0;
+  while (index < text.length && bytesSoFar < byteOffset) {
+    const codePoint = text.codePointAt(index) ?? 0;
+    bytesSoFar += utf8Encoder.encode(String.fromCodePoint(codePoint)).length;
+    index += codePoint > 0xffff ? 2 : 1;
+  }
+  return index;
+}
+
+/** How much text (UTF-16 units) on each side of a split point is sent for core to check: enough
+ *  that a body edited after the split point was chosen almost never still matches, small enough
+ *  to send cheaply on every split. */
+export const SPLIT_POINT_GUARD_CONTEXT_UTF16_UNITS = 80;
+
+/** What core needs to split `body` at UTF-16 index `index`: the UTF-8 offset, plus the text just
+ *  before and after it that the stored body must still hold there (else core refuses). */
+export interface SplitPointWithExpectedText {
+  splitAtUtf8Byte: number;
+  expectedTextBeforeSplit: string;
+  expectedTextAfterSplit: string;
+}
+
+export function splitPointWithExpectedText(body: string, index: number): SplitPointWithExpectedText {
+  const splitIndex = snapToCodePointBoundary(body, index);
+  const beforeStart = snapToCodePointBoundary(body, splitIndex - SPLIT_POINT_GUARD_CONTEXT_UTF16_UNITS);
+  // Snapping moves an index back, so the after-window can only shrink and never cut a pair.
+  const afterEnd = snapToCodePointBoundary(body, splitIndex + SPLIT_POINT_GUARD_CONTEXT_UTF16_UNITS);
+  return {
+    splitAtUtf8Byte: utf16IndexToUtf8ByteOffset(body, splitIndex),
+    expectedTextBeforeSplit: body.slice(beforeStart, splitIndex),
+    expectedTextAfterSplit: body.slice(splitIndex, afterEnd),
+  };
+}

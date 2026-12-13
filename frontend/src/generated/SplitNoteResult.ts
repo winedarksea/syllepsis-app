@@ -3,6 +3,7 @@ import type { NoteDto } from "./NoteDto";
 
 export type SplitNoteResult = { first: NoteDto, second: NoteDto, 
 /**
- * Ordering problems after a split that did happen (see `app::SplitNoteOutcome`).
+ * Problems after a split that did happen: ordering (see `app::SplitNoteOutcome`) or a failed
+ * git-exclusion refresh.
  */
 placement_warnings: Array<string>, };
