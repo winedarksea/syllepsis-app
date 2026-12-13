@@ -30,7 +30,3 @@
   /* Native date pickers and select popups follow the app theme, not the OS. */
   color-scheme: var(--color-scheme);
 }
-
-:where(select):where(:not(.excalidraw *)) {
-  cursor: pointer;
-}

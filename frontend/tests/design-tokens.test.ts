@@ -69,8 +69,10 @@ test('numeric readouts use tabular sans figures, not the mono voice', () => {
   }
 });
 
-test('meta text is 12px and the row meta line uses it', () => {
+test('meta text is 12px on desktop, keeps 11px on phone, and the row meta line uses it', () => {
   assert.equal(tokenValue('--font-size-meta'), '12px');
+  // Phone rows keep their pre-token height: the override sits in the phone layout breakpoint.
+  assert.match(readTokensCss(), /@media \(max-width: 640px\)\s*\{\s*:root\s*\{\s*--font-size-meta:\s*11px;/);
   // xs stays for compact shapes (badges, chips, eyebrow labels), so it must stay smaller.
   assert.equal(tokenValue('--font-size-xs'), '11px');
   for (const selector of ['.list-row__meta-line', '.list-row__meta', '.save-status', '.editor-rail-row-meta']) {
@@ -91,6 +93,8 @@ test('the shared text-input and select style has zero specificity and loads befo
   const baseRule = rules.find((rule) => rule.selector.includes('textarea'));
   assert.ok(baseRule?.body.includes('border: var(--stroke-hairline) solid var(--color-border)'));
   assert.ok(baseRule?.body.includes('background: var(--color-bg)'));
+  // A visual pass only: the shared style must not change pointer feedback on any control.
+  assert.doesNotMatch(formControlsCss, /cursor\s*:/);
 
   const mainSource = readFileSync(path.join(SOURCE_ROOT, 'main.tsx'), 'utf8');
   const formControlsImport = mainSource.indexOf("import './styles/form-controls.css'");

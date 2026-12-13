@@ -97,3 +97,12 @@
   --z-pin-unlock-dialog: 1000;
   --z-mass-deletion-dialog: 1000;
 }
+
+/* Meta text grows to 12px on desktop only: phone rows were laid out around 11px and a bigger meta
+   line makes every list row taller and truncates sooner on a 390px screen. 640px matches the
+   app's phone layout breakpoint (App.css). */
+@media (max-width: 640px) {
+  :root {
+    --font-size-meta: 11px;
+  }
+}

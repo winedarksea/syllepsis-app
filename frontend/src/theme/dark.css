@@ -5,8 +5,9 @@
   --color-surface: #20262a;       /* Basalt — app bars, panels, notes */
   --color-surface-raised: #2c3438;/* Lava Stone — elevated surfaces */
   --color-border: #3a4145;        /* control outlines; brighter #6e7779 reserved for graph scaffolding */
-  /* Quieter rule between rows, around cards and under section headers; still visible on
-     surface-raised. */
+  /* Quieter rule between rows, around cards and under section headers, tuned against bg and
+     surface. On surface-raised it nearly vanishes (about 1.06:1), so a raised panel's own fill
+     step carries that separation rather than its rule. */
   --color-divider: #31383b;
   --color-border-focus: #6fa8c7;  /* Glacial Blue focus ring */
 
