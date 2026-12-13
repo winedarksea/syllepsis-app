@@ -79,6 +79,10 @@ pub fn update_note_deferring_category_cleanup(
     // The merge redirect is set by a merge and cleared by restore only, so a stale editor DTO
     // cannot detach a merged source from its target (or forge a redirect).
     note.metadata.lifecycle.merged_into = stored.metadata.lifecycle.merged_into.clone();
+    // Trash changes only through `request_deletion` / `restore_note`: an autosave of an editor DTO
+    // loaded before the note was trashed elsewhere must not silently pull it back out of Trash.
+    note.metadata.lifecycle.marked_for_deletion_at =
+        stored.metadata.lifecycle.marked_for_deletion_at;
     // Provenance is written by the importer, not the editor, so an editor DTO that predates the
     // field (or was crafted) cannot erase or forge where a note came from.
     note.metadata.origin = stored.metadata.origin.clone();

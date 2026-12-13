@@ -397,3 +397,28 @@ fn fork_and_split_copies_do_not_inherit_trash_or_merge_state() {
     assert!(tail_lifecycle.marked_for_deletion_at.is_none());
     assert!(tail_lifecycle.merged_into.is_none());
 }
+
+#[test]
+fn an_editor_save_cannot_untrash_or_trash_a_note() {
+    let (_dir, book) = book();
+    let note = note_with_body(&book, "Kept in trash", "K");
+    let stale_dto = NoteDto::from_note(&stored(&book, &note.id));
+    crate::app::lifecycle::request_deletion(&book, &note.id).unwrap();
+
+    update_note(&book, stale_dto).unwrap();
+    assert!(stored(&book, &note.id)
+        .metadata
+        .lifecycle
+        .marked_for_deletion_at
+        .is_some());
+
+    let live = note_with_body(&book, "Live", "L");
+    let mut forged = NoteDto::from_note(&stored(&book, &live.id));
+    forged.metadata.lifecycle.marked_for_deletion_at = Some(chrono::Utc::now());
+    update_note(&book, forged).unwrap();
+    assert!(stored(&book, &live.id)
+        .metadata
+        .lifecycle
+        .marked_for_deletion_at
+        .is_none());
+}
