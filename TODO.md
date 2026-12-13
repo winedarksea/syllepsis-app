@@ -537,5 +537,5 @@ Checked in the mocked Playwright harness (desktop 1280×820 and phone 390×844, 
   - `TextImportView.partialCommit`
   - `TextImportView.workspace`
   - `SettingsView.staleConfig`
-  - `useFindInNote.passageLanding` "counts in the rendered text…"
+  - `useFindInNote.passageLanding`: two of its cases have flaked ("counts in the rendered text…" and "waits for the rendered body…").
   - sound-journal `tasks-return-to-column` once while cargo was running
