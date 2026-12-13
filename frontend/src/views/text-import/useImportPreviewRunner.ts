@@ -14,6 +14,8 @@ interface UseImportPreviewRunnerOptions {
   /** Receives the inputs the preview was requested with, so staleness compares against them. */
   applyPreview: (preview: TextImportPreview, basisSourceText: string, basisOptions: TextImportOptions) => void;
   onSourceTextLoaded: (text: string) => void;
+  /** A file was picked (path or content:// URI); Import as source prefills from its name. */
+  onSourceFilePicked: (picked: string) => void;
   setBusy: (busy: boolean) => void;
   setNotice: (notice: string | null) => void;
   setError: (error: string | null) => void;
@@ -22,7 +24,7 @@ interface UseImportPreviewRunnerOptions {
 /** Loading source text and producing previews, from the text box, a text file or a plugin. */
 export function useImportPreviewRunner({
   activePlugin, sourceText, options, confirmDiscardPreviewEdits, applyPreview,
-  onSourceTextLoaded, setBusy, setNotice, setError,
+  onSourceTextLoaded, onSourceFilePicked, setBusy, setNotice, setError,
 }: UseImportPreviewRunnerOptions) {
   const chooseFile = useCallback(async () => {
     const picked = await openDialog({
@@ -35,6 +37,7 @@ export function useImportPreviewRunner({
     try {
       const text = await api.readTextImportFile(picked);
       onSourceTextLoaded(text);
+      onSourceFilePicked(picked);
       setNotice(`Loaded ${pickedFileDisplayName(picked)}.`);
       setError(null);
     } catch (e) {
@@ -42,7 +45,7 @@ export function useImportPreviewRunner({
     } finally {
       setBusy(false);
     }
-  }, [onSourceTextLoaded, setBusy, setError, setNotice]);
+  }, [onSourceFilePicked, onSourceTextLoaded, setBusy, setError, setNotice]);
 
   const choosePluginFile = useCallback(async () => {
     if (!activePlugin) return;
@@ -58,6 +61,7 @@ export function useImportPreviewRunner({
     try {
       const nextPreview = await api.previewPluginImport(activePlugin.id, picked, options);
       applyPreview(nextPreview, '', options);
+      onSourceFilePicked(picked);
       setError(null);
       setNotice(
         `${activePlugin.name}: previewed ${nextPreview.items.length} note${nextPreview.items.length === 1 ? '' : 's'} from ${pickedFileDisplayName(picked)}.`,
@@ -67,7 +71,7 @@ export function useImportPreviewRunner({
     } finally {
       setBusy(false);
     }
-  }, [activePlugin, applyPreview, confirmDiscardPreviewEdits, options, setBusy, setError, setNotice]);
+  }, [activePlugin, applyPreview, confirmDiscardPreviewEdits, onSourceFilePicked, options, setBusy, setError, setNotice]);
 
   const runPreview = useCallback(async () => {
     if (!sourceText.trim()) {

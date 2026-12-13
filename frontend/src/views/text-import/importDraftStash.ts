@@ -12,6 +12,7 @@ import type { ImportPreviewBasis } from './importPreviewBasis';
 import { remainingItemsAfterPartialCommit } from './partialCommitRemainder';
 import { withFreshPreviewItemKeys, type EditableImportItem } from './previewItemKeys';
 import { DEFAULT_OPTIONS } from './textImportDefaults';
+import { EMPTY_IMPORT_SOURCE_CHOICE, sourceChoiceAfterCommit, type ImportSourceChoice } from './importSourceChoice';
 
 /** Everything on the Import page that the user chose or edited. */
 export interface ImportDraft {
@@ -36,6 +37,8 @@ export interface ImportDraft {
   /** True once an Import of this preview saved a note: that note took the file's status and
    * aliases, so a retry must not hand them to another note (see frontmatterForCommitAttempt). */
   fileLevelFrontmatterAlreadySaved: boolean;
+  /** "Import as source" and the source's title and kind. */
+  sourceChoice: ImportSourceChoice;
 }
 
 export function emptyImportDraft(): ImportDraft {
@@ -54,6 +57,7 @@ export function emptyImportDraft(): ImportDraft {
     recovery: null,
     previewBasis: null,
     fileLevelFrontmatterAlreadySaved: false,
+    sourceChoice: EMPTY_IMPORT_SOURCE_CHOICE,
   };
 }
 
@@ -63,6 +67,7 @@ export function draftWithCommitOutcome(draft: ImportDraft, outcome: ImportCommit
     recovery: outcome.recovery,
     commitLockReason: outcome.commitLockReason,
     fileLevelFrontmatterAlreadySaved: draft.fileLevelFrontmatterAlreadySaved || outcomeSavedAnyNote(outcome),
+    sourceChoice: sourceChoiceAfterCommit(draft.sourceChoice, outcome.committedSourceId ?? null),
   };
   if (outcome.remainingItems) {
     const nextGeneration = draft.previewGeneration + 1;
@@ -86,6 +91,7 @@ function draftDiffersFromEmpty(draft: ImportDraft): boolean {
     || draft.placementMode !== empty.placementMode
     || draft.placementCategory !== empty.placementCategory
     || draft.placementNoteId !== empty.placementNoteId
+    || draft.sourceChoice.importAsSource
     || JSON.stringify(draft.options) !== JSON.stringify(empty.options);
 }
 

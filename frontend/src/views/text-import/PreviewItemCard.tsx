@@ -4,6 +4,7 @@ import type { ImportDuplicateMatch } from '../../types';
 import type { EditableImportItem } from './previewItemKeys';
 import { DuplicateHint } from './DuplicateHint';
 import { PRIOR_KIND_LABELS } from '../../placement/placementDialogConfig';
+import { sourcePageLabel } from '../../lib/noteSource';
 
 const BLOCK_LABEL: Record<string, string> = {
   paragraph: 'Paragraph',
@@ -63,6 +64,7 @@ export function PreviewItemCard({ item, displayNumber, compact, duplicateMatches
             {PRIOR_KIND_LABELS[item.intended_prior.kind]}
           </span>
         )}
+        {sourcePageLabel(item) && <span className="ti-prior ti-item-pages" title="Pages this note's text came from">{sourcePageLabel(item)}</span>}
         <span className="ti-item-header-spacer" />
         <button
           className={`btn btn--icon ti-icon-btn ti-accept-btn${item.accepted ? ' ti-accept-btn-on' : ''}`}

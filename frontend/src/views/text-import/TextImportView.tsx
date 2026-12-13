@@ -32,6 +32,10 @@ import { useImportDraftPersistence, type LatestImportViewState } from './useImpo
 import { emptyImportDraft, type ImportDraft } from './importDraftStash';
 import { importPrimaryAction, previewBasisFor, previewInputsChanged } from './importPreviewBasis';
 import {
+  importOriginRequestFor, sourceChoiceCommitBlockReason, sourceChoiceForNewPreview, sourceChoiceForPickedFile,
+  type ImportSourceChoice,
+} from './importSourceChoice';
+import {
   toBackendImportItem,
   toEditableImportItems,
   type EditableImportItem,
@@ -52,7 +56,7 @@ export function TextImportView() {
   const {
     sourceText, options, source, placementMode, placementCategory, placementNoteId,
     preview, items, previewGeneration, previewHasEdits, commitLockReason, recovery, previewBasis,
-    fileLevelFrontmatterAlreadySaved,
+    fileLevelFrontmatterAlreadySaved, sourceChoice,
   } = draft;
   const updateDraft = useCallback(
     (update: Partial<ImportDraft> | ((current: ImportDraft) => ImportDraft)) => setDraft((current) => (
@@ -107,6 +111,7 @@ export function TextImportView() {
         recovery: null,
         previewBasis: previewBasisFor(current.source, basisSourceText, basisOptions),
         fileLevelFrontmatterAlreadySaved: false,
+        sourceChoice: sourceChoiceForNewPreview(current.sourceChoice),
       };
     });
     setShowAll(false);
@@ -126,6 +131,9 @@ export function TextImportView() {
   const { chooseFile, choosePluginFile, runPreview } = useImportPreviewRunner({
     activePlugin, sourceText, options, confirmDiscardPreviewEdits, applyPreview,
     onSourceTextLoaded: (text) => updateDraft({ sourceText: text }),
+    onSourceFilePicked: (picked) => updateDraft((current) => ({
+      ...current, sourceChoice: sourceChoiceForPickedFile(current.sourceChoice, picked),
+    })),
     setBusy, setNotice, setError,
   });
 
@@ -223,12 +231,19 @@ export function TextImportView() {
     || commitLockReason !== null
     || commitEntries.length === 0
     || (placementMode === 'category' && !placementCategory.trim())
-    || (placementMode === 'after_note' && !placementNoteId);
+    || (placementMode === 'after_note' && !placementNoteId)
+    || sourceChoiceCommitBlockReason(sourceChoice) !== null;
+  const importOrigin = useMemo(() => importOriginRequestFor(sourceChoice), [sourceChoice]);
+  const changeSourceChoice = useCallback(
+    (nextChoice: ImportSourceChoice) => updateDraft({ sourceChoice: nextChoice }),
+    [updateDraft],
+  );
 
   const { commitImport, resumePendingCommit, pendingCommitOutcomeRef } = useImportCommit({
     preview,
     snapshot: commitSnapshot,
     placement,
+    origin: importOrigin,
     fileLevelFrontmatterAlreadySaved,
     commitDisabled,
     updateDraft,
@@ -323,6 +338,8 @@ export function TextImportView() {
             onPlacementNoteIdChange={(noteId) => updateDraft({ placementNoteId: noteId })}
             categories={categoriesForPickers(categories, placementCategory ? [placementCategory] : [])}
             notes={notes}
+            sourceChoice={sourceChoice}
+            onSourceChoiceChange={changeSourceChoice}
             busy={busy}
             onPreview={runPreview}
             commitDisabled={commitDisabled}

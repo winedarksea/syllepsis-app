@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef } from 'react';
 import { api } from '../../lib/api';
 import { describeError } from '../../lib/describeError';
 import { useStore } from '../../lib/store';
-import type { TextImportPlacement, TextImportPreview } from '../../types';
+import type { TextImportOriginRequest, TextImportPlacement, TextImportPreview } from '../../types';
 import {
   frontmatterForCommitAttempt,
   outcomeForCommitReport,
@@ -17,6 +17,8 @@ interface UseImportCommitOptions {
   /** The selection and payload as they are now; a commit resolves against this snapshot. */
   snapshot: ImportCommitSnapshot;
   placement: TextImportPlacement;
+  /** "Import as source" provenance; undefined imports the writer's own notes. */
+  origin: TextImportOriginRequest | undefined;
   /** An earlier attempt on this preview already saved a note (and with it the file's status). */
   fileLevelFrontmatterAlreadySaved: boolean;
   commitDisabled: boolean;
@@ -36,7 +38,7 @@ interface UseImportCommitOptions {
  * it via `resumePendingCommit`, so a retry can never resend notes that were already saved.
  */
 export function useImportCommit({
-  preview, snapshot, placement, fileLevelFrontmatterAlreadySaved, commitDisabled, updateDraft, setBusy, setError, resetLlmState,
+  preview, snapshot, placement, origin, fileLevelFrontmatterAlreadySaved, commitDisabled, updateDraft, setBusy, setError, resetLlmState,
 }: UseImportCommitOptions) {
   const setCategories = useStore((s) => s.setCategories);
   const setUnsortedCount = useStore((s) => s.setUnsortedCount);
@@ -76,9 +78,10 @@ export function useImportCommit({
         categories: preview.categories,
         placement,
         frontmatter: frontmatterForCommitAttempt(preview.frontmatter ?? null, fileLevelFrontmatterAlreadySaved),
+        ...(origin ? { origin } : {}),
       })
       .then(
-        (report) => outcomeForCommitReport(report, commitSnapshot),
+        (report) => ({ ...outcomeForCommitReport(report, commitSnapshot), committedSourceId: report.source_id }),
         // An Err means nothing was written, so the preview stays editable and retrying is safe.
         (error) => outcomeForRejectedCommit(error),
       );
@@ -97,7 +100,7 @@ export function useImportCommit({
     setError(refreshError);
     setBusy(false);
   }, [
-    applyCommitOutcome, commitDisabled, fileLevelFrontmatterAlreadySaved, placement, preview,
+    applyCommitOutcome, commitDisabled, fileLevelFrontmatterAlreadySaved, origin, placement, preview,
     refreshSidebarAfterCommit, setBusy, setError, snapshot,
   ]);
 

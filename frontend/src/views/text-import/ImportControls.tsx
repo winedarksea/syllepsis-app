@@ -1,6 +1,8 @@
 import type { Category, NoteDto, PluginDescriptor, TextImportOptions, TextImportSplitMode } from '../../types';
 import { Icon } from '../../components/Icon';
 import type { ImportPrimaryAction } from './importPreviewBasis';
+import { ImportAsSourceFields } from './ImportAsSourceFields';
+import type { ImportSourceChoice } from './importSourceChoice';
 
 export const TEXT_SOURCE = 'text';
 
@@ -33,6 +35,8 @@ interface ImportControlsProps {
   onPlacementNoteIdChange: (noteId: string) => void;
   categories: Category[];
   notes: NoteDto[];
+  sourceChoice: ImportSourceChoice;
+  onSourceChoiceChange: (choice: ImportSourceChoice) => void;
   busy: boolean;
   onPreview: () => void;
   commitDisabled: boolean;
@@ -50,7 +54,7 @@ export function ImportControls(props: ImportControlsProps) {
     placementMode, onPlacementModeChange,
     placementCategory, onPlacementCategoryChange,
     placementNoteId, onPlacementNoteIdChange,
-    categories, notes, busy, onPreview, commitDisabled, primaryAction, commitCount, onCommit,
+    categories, notes, sourceChoice, onSourceChoiceChange, busy, onPreview, commitDisabled, primaryAction, commitCount, onCommit,
   } = props;
   const previewButtonClass = primaryAction === 'preview' ? 'btn btn--primary' : 'btn';
 
@@ -96,6 +100,8 @@ export function ImportControls(props: ImportControlsProps) {
           {activePlugin?.description ?? 'Choose a file above to extract its text, then preview and chunk it into notes.'}
         </p>
       )}
+
+      <ImportAsSourceFields choice={sourceChoice} onChange={onSourceChoiceChange} disabled={busy} />
 
       <div className="ti-controls">
         <label className="ti-field">

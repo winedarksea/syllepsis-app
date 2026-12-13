@@ -53,6 +53,8 @@ export interface ImportCommitOutcome {
   /** The unsaved remainder that replaces the preview; null keeps the preview as it is. */
   remainingItems: EditableImportItem[] | null;
   commitLockReason: string | null;
+  /** The source the saved notes point at (Import as source), so a retry reuses it. */
+  committedSourceId?: string | null;
 }
 
 /** The commit-time view of the preview; outcomes resolve against this, never later edits. */
