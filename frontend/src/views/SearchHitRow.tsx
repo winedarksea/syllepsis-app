@@ -10,6 +10,7 @@ import { humanize, markdownToPlainPreview } from '../lib/utils';
 import { NOTEBOX_CLASSIFICATIONS } from './noteboxOptions';
 import { SEARCH_RESULT_INDEX_ATTRIBUTE } from './search/useSearchResultKeyboard';
 import { searchHitTitle } from './search/searchHitTitle';
+import { SearchHitLinkMenu } from './search/SearchHitLinkMenu';
 import type { SearchHit } from '../types';
 
 const SEARCH_HIT_STAR_ICON_SIZE_PX = 16;
@@ -88,6 +89,7 @@ export function SearchHitRow({ hit, index, highlighted, tabbable, onOpen, onKeyD
           </span>
         )}
       </button>
+      <SearchHitLinkMenu hit={hit} tabbable={tabbable} />
     </li>
   );
 }
