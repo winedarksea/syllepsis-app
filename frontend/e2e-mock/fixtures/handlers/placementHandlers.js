@@ -1,6 +1,7 @@
 // Placing notes into the book: suggestions, the Place-in-book dialog's targets and preview, and
-// the commit. place_note mutates the prior edge so Notebox and Book View reflect it.
+// the commit. place_note follows core's plan (placementPlan.js) so Notebox and Book View reflect it.
 import { chapterPathOf, noteAndDescendantIds, sortedNotesInReadingOrder } from '../bookOrder.js';
+import { applyNotePlacementPlan, planNotePlacement, previewNotePlacement } from '../placementPlan.js';
 import { applyNoteRemoval, planNoteRemoval, previewNoteRemoval } from '../bookRemoval.js';
 
 const SUGGESTED_NOTE_LIMIT = 3;
@@ -8,8 +9,6 @@ const SUGGESTION_ANCHOR_OFFSET = 4;
 const ANCHOR_SIMILARITY = 0.71;
 const CATEGORY_SIMILARITY = 0.6;
 const TARGET_EXCERPT_CHARS = 80;
-
-const noteRef = (note) => (note ? { id: note.id, title: note.title || '(untitled)' } : null);
 
 export function placementHandlers(state) {
   const book = () => state.book();
@@ -44,34 +43,19 @@ export function placementHandlers(state) {
         excerpt: note.body.split('\n')[0].slice(0, TARGET_EXCERPT_CHARS),
       }));
     },
-    preview_note_placement: ({ target }) => {
-      const ordered = sortedNotesInReadingOrder(book());
-      if (target.kind === 'after_note') {
-        const index = ordered.findIndex((note) => note.id === target.after_id);
-        const next = ordered[index + 1] ?? null;
-        return {
-          previous: noteRef(ordered[index]), next: noteRef(next), chapter_path: chapterPathOf(book(), target.after_id),
-          newly_following: next ? [noteRef(next)] : [], shown_in_book_view: true, refusal_reason: null,
-        };
-      }
-      const firstInChapter = ordered.find((note) => note.prior?.target?.category === target.category);
-      return {
-        previous: null, next: noteRef(firstInChapter), chapter_path: [categoryNamed(target.category).long_name],
-        newly_following: [], shown_in_book_view: true, refusal_reason: null,
-      };
-    },
+    preview_note_placement: ({ id, target }) => previewNotePlacement(book(), id, target),
     place_note: ({ id, target, addCategory }) => {
       const note = state.noteById(id);
-      note.sorted = true;
-      note.prior = target.kind === 'after_note'
-        ? { target: { note: target.after_id }, kind: target.join }
-        : { target: { category: target.category }, kind: 'new_paragraph' };
+      const plan = planNotePlacement(book(), id, target);
+      applyNotePlacementPlan(book().notes, id, plan);
       // Like core: a placed note is no longer kept as reference.
       if (note.metadata.lifecycle?.reference_only) note.metadata.lifecycle = { ...note.metadata.lifecycle, reference_only: undefined };
       if (addCategory && !note.categories.includes(addCategory)) note.categories = [...note.categories, addCategory];
       if (target.kind === 'under_category' && !note.categories.length) note.categories = [target.category];
-      note.metadata.dates.updated = new Date().toISOString();
-      return { note, repositioned_note_ids: [], warnings: [] };
+      const now = new Date().toISOString();
+      note.metadata.dates.updated = now;
+      for (const successorId of plan.successorIdsToRepoint) state.noteById(successorId).metadata.dates.updated = now;
+      return { note, repositioned_note_ids: plan.successorIdsToRepoint, warnings: [] };
     },
     preview_note_removal: ({ id, scope }) => previewNoteRemoval(book(), id, scope),
     remove_note_from_book: ({ id, scope }) => {

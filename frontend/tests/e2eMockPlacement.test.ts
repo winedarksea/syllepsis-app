@@ -73,3 +73,26 @@ test('removing a note that is not in the book is refused, in the preview as a re
   assert.match(preview.refusal_reason, /not in the book/);
   await assert.rejects(call('remove_note_from_book', { id: loose.id, scope: 'only_this_note' }), /not in the book/);
 });
+
+test('placing after a note re-points that note\'s followers to the placed note, as core does', async () => {
+  const { call, state, anchor, first, second, bookNoteIds } = await houseNotesWithChain();
+  const [third] = await call('unsorted_notes');
+  const preview = await call('preview_note_placement', { id: third.id, target: { kind: 'after_note', after_id: anchor.id, join: 'new_paragraph' }, addCategory: null });
+  assert.deepEqual([preview.previous.id, preview.next.id], [anchor.id, first.id]);
+  assert.deepEqual(preview.newly_following.map((note: NoteSummary) => note.id), [first.id]);
+  const result = await call('place_note', { id: third.id, target: { kind: 'after_note', after_id: anchor.id, join: 'new_paragraph' }, addCategory: null });
+  assert.deepEqual(result.repositioned_note_ids, [first.id]);
+  assert.equal(state.noteById(first.id).prior.target.note, third.id);
+  const ids = await bookNoteIds();
+  assert.deepEqual(ids.slice(ids.indexOf(anchor.id), ids.indexOf(anchor.id) + 4), [anchor.id, third.id, first.id, second.id]);
+});
+
+test('placing a note after one of its own followers is refused, in the preview as a reason', async () => {
+  const { call, first, second, bookNoteIds } = await houseNotesWithChain();
+  const target = { kind: 'after_note', after_id: second.id, join: 'new_paragraph' };
+  const before = await bookNoteIds();
+  const preview = await call('preview_note_placement', { id: first.id, target, addCategory: null });
+  assert.match(preview.refusal_reason, /order would loop/);
+  await assert.rejects(call('place_note', { id: first.id, target, addCategory: null }), /order would loop/);
+  assert.deepEqual(await bookNoteIds(), before);
+});
