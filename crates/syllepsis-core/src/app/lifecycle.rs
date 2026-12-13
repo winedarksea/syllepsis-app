@@ -181,7 +181,14 @@ pub fn set_note_archived(book: &Book, id: &str, archived: bool) -> CoreResult<No
 
 /// Toggle "Keep as reference" ([`crate::model::Lifecycle::reference_only`]): the note leaves the
 /// Notebox's To place scope and badge but stays searchable and in every other list.
+///
+/// Already at the requested value: nothing is written, so a stale row or repeated click does not
+/// rewrite the file or bump `updated` (which would churn sync and git).
 pub fn set_note_reference_only(book: &Book, id: &str, reference_only: bool) -> CoreResult<NoteDto> {
+    let stored = book.store.read_note(&NoteId::parse(id)?)?;
+    if stored.metadata.lifecycle.reference_only == reference_only {
+        return Ok(NoteDto::from_note(&stored));
+    }
     edit_note(book, id, |note| {
         note.metadata.lifecycle.reference_only = reference_only
     })

@@ -386,6 +386,10 @@ pub fn set_note_workflow_status(
 pub fn set_prior(book: &Book, id: &str, prior: Option<PriorEdge>) -> CoreResult<NoteDto> {
     let id = NoteId::parse(id)?;
     let mut note = book.store.read_note(&id)?;
+    if prior.is_some() {
+        // Same rule as `place_note`: being in the book ends "Keep as reference".
+        note.metadata.lifecycle.reference_only = false;
+    }
     note.prior = prior;
     note.metadata.dates.updated = Utc::now();
     book.save_note(&note)?;

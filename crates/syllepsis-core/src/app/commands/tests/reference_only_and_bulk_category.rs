@@ -1,5 +1,6 @@
 //! "Keep as reference" (`lifecycle.reference_only`) and the multi-select bulk "Add category".
 
+use super::placement_fixtures::{chapter, note_at, opens};
 use super::*;
 use crate::app::lifecycle::{set_category_private, set_note_reference_only};
 use crate::app::search::search;
@@ -77,6 +78,54 @@ fn reference_only_is_written_only_when_set_and_survives_a_stale_editor_save() {
             .reference_only
     );
     assert!(!note_file().contains("reference_only"));
+}
+
+#[test]
+fn placing_a_reference_note_ends_keep_as_reference_so_removal_returns_it_to_to_place() {
+    let (_dir, book) = book();
+    chapter(&book, "acoustics");
+    let anchor = note_at(&book, "Anchor", opens("acoustics"));
+    let reference = note_at(&book, "Datasheet", None);
+    set_note_reference_only(&book, reference.as_str(), true).unwrap();
+    assert_eq!(sidebar_summary(&book).unwrap().unsorted_note_count, 0);
+
+    let target = PlacementTarget::AfterNote {
+        after_id: anchor,
+        join: crate::model::PriorKind::NewParagraph,
+    };
+    place_note(&book, &reference, &target, None).unwrap();
+    let placed = book.store.read_note(&reference).unwrap();
+    assert!(placed.is_sorted());
+    assert!(!placed.metadata.lifecycle.reference_only);
+
+    remove_note_from_book(&book, &reference, RemovalScope::OnlyThisNote).unwrap();
+    let removed = book.store.read_note(&reference).unwrap();
+    assert!(removed.awaits_placement());
+    assert_eq!(sidebar_summary(&book).unwrap().unsorted_note_count, 1);
+}
+
+#[test]
+fn setting_reference_only_to_its_current_value_writes_nothing() {
+    let (_dir, book) = book();
+    let note = saved_note(&book, "Paper notes", "first draft");
+    let note_path = note_file_path(&book, &note.id);
+    let file_before = std::fs::read_to_string(&note_path).unwrap();
+
+    let unchanged = set_note_reference_only(&book, &note.id, false).unwrap();
+    assert_eq!(
+        unchanged.metadata.dates.updated,
+        note.metadata.dates.updated
+    );
+    assert_eq!(std::fs::read_to_string(&note_path).unwrap(), file_before);
+
+    let kept = set_note_reference_only(&book, &note.id, true).unwrap();
+    let file_when_kept = std::fs::read_to_string(&note_path).unwrap();
+    let kept_again = set_note_reference_only(&book, &note.id, true).unwrap();
+    assert_eq!(
+        kept_again.metadata.dates.updated,
+        kept.metadata.dates.updated
+    );
+    assert_eq!(std::fs::read_to_string(&note_path).unwrap(), file_when_kept);
 }
 
 #[test]

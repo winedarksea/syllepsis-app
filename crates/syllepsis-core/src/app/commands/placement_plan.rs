@@ -50,6 +50,7 @@ impl PlacementPlan {
         for note in notes.iter_mut() {
             if note.id.same_identity(&self.note_id) {
                 note.prior = Some(self.new_prior.clone());
+                note.metadata.lifecycle.reference_only = false;
             } else if successor_ulids.contains(note.id.ulid()) {
                 if let Some(edge) = note.prior.as_mut() {
                     edge.target = PriorRef::Note(self.note_id.clone());

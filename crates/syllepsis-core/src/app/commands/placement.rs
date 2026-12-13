@@ -148,6 +148,9 @@ fn commit_placement_plan(
         .collect::<CoreResult<Vec<Note>>>()?;
     let now = Utc::now();
     note.prior = Some(plan.new_prior.clone());
+    // A placed note is no longer "kept as reference": if it is later removed from the book it
+    // must wait in To place again rather than silently drop out of it.
+    note.metadata.lifecycle.reference_only = false;
     note.metadata.dates.updated = now;
     save_note(&note)?;
     let mut placement = NotePlacement {
