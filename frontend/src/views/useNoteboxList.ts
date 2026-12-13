@@ -16,6 +16,8 @@ import type { NoteDto } from '../types';
 import { noteAwaitsPlacement } from './noteboxNoteState';
 import { DEFAULT_NOTEBOX_FILTERS, type NoteboxFilters, type NoteboxScope } from './noteboxOptions';
 import { readNoteboxScopePreference, writeNoteboxScopePreference } from './noteboxScopePreference';
+import { noteMatchesNoteboxProvenance } from './notebox/noteboxProvenanceFilter';
+import { useNoteboxSourceFilterRequest } from './notebox/noteboxSourceFilterRequest';
 
 /** Rows rendered per reveal step; the sentinel below the list reveals the next step. */
 export const NOTEBOX_WINDOW_SIZE = 30;
@@ -91,7 +93,8 @@ export function useNoteboxList() {
   }, []);
   const [filters, setFilters] = useState<NoteboxFilters>(heldAtMount?.state.filters ?? DEFAULT_NOTEBOX_FILTERS);
   const [sortOrder, setSortOrder] = useListSortPreference('notebox');
-  const { includeArchived, includePrivate, classification } = filters;
+  useNoteboxSourceFilterRequest(setFilters, setScopeState);
+  const { includeArchived, includePrivate, classification, provenance, fromSource } = filters;
 
   // State that belongs to one list setup (scope, filters, sort): the rendered window and the rows
   // kept on screen after the writer gave them a category. Stored with the setup it belongs to and reset
@@ -169,13 +172,12 @@ export function useNoteboxList() {
     () => notesInScope(notes, scope, keptVisibleNoteIds), [notes, scope, keptVisibleNoteIds],
   );
   const orderedNotes = useMemo(() => {
-    const filtered = classification === 'all'
-      ? scopedNotes
-      : scopedNotes.filter((note) => (
-        note.metadata.classification.kind === classification || keptVisibleNoteIds.has(note.id)
-      ));
+    const filtered = scopedNotes.filter((note) => keptVisibleNoteIds.has(note.id) || (
+      (classification === 'all' || note.metadata.classification.kind === classification)
+      && noteMatchesNoteboxProvenance(note, { provenance, fromSource })
+    ));
     return [...filtered].sort(compareNotesBy(sortOrder));
-  }, [scopedNotes, classification, sortOrder, keptVisibleNoteIds]);
+  }, [scopedNotes, classification, provenance, fromSource, sortOrder, keptVisibleNoteIds]);
   const emptyReason = orderedNotes.length === 0 ? emptyReasonFor(notes, scopedNotes, scope) : null;
 
   // Windowed reveal (same pattern as SearchView). A callback ref, so the observer follows the

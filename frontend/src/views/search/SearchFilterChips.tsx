@@ -3,6 +3,7 @@
 // filters are kept but not applied, so their chips show as paused rather than vanishing.
 
 import { Icon } from '../../components/Icon';
+import { NOTE_PROVENANCE_LABELS } from '../../lib/noteSource';
 import {
   FRESHNESS_PRESETS, LENGTH_PRESETS, OTHER_BOOKS_SCOPE_CHIP_LABEL, SEARCH_VISIBILITY_LABELS, searchClassificationLabel,
   searchObjectTypeLabel, toggledListItem, type SearchFilterState,
@@ -24,6 +25,9 @@ function thisBookFilterChips(filters: SearchFilterState, onChange: (filters: Sea
   // Archived and Trash change which notes can match at all, so they lead.
   if (filters.visibility !== 'active') {
     chips.push({ key: 'visibility', label: SEARCH_VISIBILITY_LABELS[filters.visibility], remove: update({ visibility: 'active' }) });
+  }
+  if (filters.provenance !== 'any') {
+    chips.push({ key: 'provenance', label: NOTE_PROVENANCE_LABELS[filters.provenance], remove: update({ provenance: 'any' }) });
   }
   filters.categories.forEach((category) => chips.push({
     key: `category:${category}`, label: `#${category}`, remove: update({ categories: toggledListItem(filters.categories, category) }),

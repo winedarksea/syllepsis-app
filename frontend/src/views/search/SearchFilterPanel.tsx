@@ -2,7 +2,8 @@
 // `onChange`, so the view holds a single filters object.
 
 import { useId, useState } from 'react';
-import type { NoteVisibility, SearchResults } from '../../types';
+import { NOTE_PROVENANCE_CHOICES, NOTE_PROVENANCE_LABELS } from '../../lib/noteSource';
+import type { NoteProvenanceFilter, NoteVisibility, SearchResults } from '../../types';
 import {
   ALL_SEARCH_CLASSIFICATIONS, ALL_SEARCH_OBJECT_TYPES, FRESHNESS_PRESETS, LENGTH_PRESETS,
   SEARCH_VISIBILITY_LABELS, SEARCH_VISIBILITY_OPTIONS, searchClassificationLabel, searchObjectTypeLabel, toggledListItem,
@@ -75,6 +76,20 @@ function ThisBookFilterRows({ filters, update, facets, labelIdPrefix }: ThisBook
         >
           {SEARCH_VISIBILITY_OPTIONS.map((visibility) => (
             <option key={visibility} value={visibility}>{SEARCH_VISIBILITY_LABELS[visibility]}</option>
+          ))}
+        </select>
+      </div>
+
+      <div className="sv-filter-row">
+        <label className="sv-filter-label" htmlFor={`${labelIdPrefix}-provenance`}>Show</label>
+        <select
+          id={`${labelIdPrefix}-provenance`}
+          className="sv-filter-select"
+          value={filters.provenance}
+          onChange={(event) => update({ provenance: event.target.value as NoteProvenanceFilter })}
+        >
+          {NOTE_PROVENANCE_CHOICES.map((choice) => (
+            <option key={choice} value={choice}>{NOTE_PROVENANCE_LABELS[choice]}</option>
           ))}
         </select>
       </div>

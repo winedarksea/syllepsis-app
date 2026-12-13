@@ -1,6 +1,6 @@
 // Shared fixtures for the Notebox (UnsortedQueue) tests.
 
-import type { ClassificationKind, NoteDto } from '../types';
+import type { ClassificationKind, NoteDto, SourceOrigin } from '../types';
 
 export interface NoteboxNoteFixtureOptions {
   id: string;
@@ -10,10 +10,12 @@ export interface NoteboxNoteFixtureOptions {
   archived?: boolean;
   hidden?: boolean;
   categories?: string[];
+  /** Makes it an imported source's note (`metadata.origin.source`). */
+  source?: SourceOrigin;
 }
 
 export function noteboxNoteFixture({
-  id, title, classification = 'note', sorted = false, archived = false, hidden = false, categories = [],
+  id, title, classification = 'note', sorted = false, archived = false, hidden = false, categories = [], source,
 }: NoteboxNoteFixtureOptions): NoteDto {
   return {
     id,
@@ -41,6 +43,7 @@ export function noteboxNoteFixture({
       lifecycle: { ...(archived ? { archived: true } : {}), ...(hidden ? { hidden: true } : {}) },
       packs: {},
       kanban: {},
+      ...(source ? { origin: { source } } : {}),
     },
   };
 }

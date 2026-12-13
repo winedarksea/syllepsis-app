@@ -13,6 +13,7 @@ import { searchHitTitle } from './search/searchHitTitle';
 import { SearchHitPassages } from './search/SearchHitPassages';
 import { hitMatchLabel } from './search/searchHitPassageText';
 import { SearchHitLinkMenu } from './search/SearchHitLinkMenu';
+import { SearchHitSourceLine } from './search/SearchHitSourceLine';
 import type { SearchHit } from '../types';
 
 const SEARCH_HIT_STAR_ICON_SIZE_PX = 16;
@@ -90,6 +91,7 @@ export function SearchHitRow({
         )}
       </button>
       <SearchHitLinkMenu hit={hit} tabbable={tabbable} />
+      <SearchHitSourceLine hit={hit} tabbable={tabbable} />
       {hasPassages && (
         <SearchHitPassages
           passages={hit.passages}
