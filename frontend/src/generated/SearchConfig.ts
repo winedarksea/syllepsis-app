@@ -48,4 +48,8 @@ blind_spot_similarity: number,
  * Raw cosine floor for the related carousel: weaker neighbors are not shown, so the carousel
  * does not fill its slots with unrelated notes. Compared before the category upweight.
  */
-related_minimum_similarity: number, };
+related_minimum_similarity: number, 
+/**
+ * Matching passages (heading, excerpt, quote) attached to each returned hit; 0 turns them off.
+ */
+max_passages_per_hit: number, };

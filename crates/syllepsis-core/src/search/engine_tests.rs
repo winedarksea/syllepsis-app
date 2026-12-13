@@ -169,3 +169,18 @@ fn passes_filter_applies_starred_and_type_predicates() {
     assert!(e.passes_filter(0, &cat_filter)); // Kitchen wiring — electrical
     assert!(!e.passes_filter(1, &cat_filter)); // Garden beds — garden only
 }
+
+#[test]
+fn passages_per_hit_follow_the_search_config() {
+    let body = "One alpha.\n\nTwo alpha.\n\nThree alpha.";
+    let mut config = Config::default();
+    config.search.max_passages_per_hit = 1;
+    let provider = Box::new(HashingEmbedder::new(config.embedding.dimensions));
+    let limited = SearchEngine::build(vec![note("Alphas", body, &[])], provider, &config);
+    assert_eq!(limited.search("alpha", &[]).hits[0].passages.len(), 1);
+    let default_engine = engine(vec![note("Alphas", body, &[])]);
+    assert_eq!(
+        default_engine.search("alpha", &[]).hits[0].passages.len(),
+        Config::default().search.max_passages_per_hit
+    );
+}
