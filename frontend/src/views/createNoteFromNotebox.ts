@@ -1,9 +1,7 @@
-// The Notebox's "New note" (header and empty state). Duplicate clicks share one creation through
-// createNoteAndOpenEditor's in-flight guard; a failure is shown as a toast.
+// The Notebox empty state's "New note": the same creation as the New note menu (lib/newNoteActions).
 
-import { createNoteAndOpenEditor } from '../lib/createNoteAndOpenEditor';
-import { showErrorToast } from '../lib/toastStore';
+import { createNewNoteOfType } from '../lib/newNoteActions';
 
 export function createNoteFromNotebox(): void {
-  createNoteAndOpenEditor().catch((error) => showErrorToast(error, 'Could not create a note'));
+  createNewNoteOfType();
 }

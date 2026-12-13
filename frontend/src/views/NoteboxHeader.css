@@ -10,7 +10,7 @@
   flex: 0 0 auto;
 }
 
-/* "New note" is the only first-row tool, so it stays beside the title on narrow shells instead of
+/* The New note menu is the only first-row tool, so it stays beside the title on narrow shells instead of
    taking a row of its own (PageHeader moves tools to their own row below 900px). */
 @media (max-width: 900px) {
   .notebox-header .page-header-tools {
@@ -20,7 +20,6 @@
   }
 }
 
-.notebox-new-note,
 .notebox-scope-trigger,
 .notebox-filters-trigger {
   white-space: nowrap;

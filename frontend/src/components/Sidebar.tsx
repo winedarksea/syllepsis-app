@@ -2,7 +2,6 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import { useStore, type View } from '../lib/store';
 import { VIEW_LABELS } from '../lib/viewLabels';
-import { APP_SHORTCUTS, labelWithShortcut } from '../lib/appShortcuts';
 import { api } from '../lib/api';
 import {
   cloudSyncFinishedIsForOpenBook,
@@ -13,6 +12,9 @@ import type { CategoryListing, ClassificationKind, CloudSyncFinished, ObjectType
 import type { SignatureSlot } from '../theme/themes';
 import { Icon } from './Icon';
 import { SidebarCategoryTree } from './SidebarCategoryTree';
+import { SidebarPinnedCategories } from './SidebarPinnedCategories';
+import { SidebarBookSwitcher } from './SidebarBookSwitcher';
+import { NewNoteMenu } from './NewNoteMenu';
 import { readSidebarToolsCollapsed, writeSidebarToolsCollapsed } from '../lib/sidebarToolsPreference';
 import { describeError } from '../lib/describeError';
 import { showToast, type ToastKind } from '../lib/toastStore';
@@ -29,18 +31,6 @@ interface Props {
   isDesktopCollapsed?: boolean;
   onDesktopCollapse?: () => void;
 }
-
-// Object types a user can create directly from the New menu. (Commentary is produced by AI tools.)
-// Every entry reads "New <type>" in sentence case, with an icon.
-const NEW_TYPES: { type: ObjectType; classification?: ClassificationKind; label: string; icon: string }[] = [
-  { type: 'note', classification: 'note', label: 'New note', icon: 'edit_note' },
-  { type: 'note', classification: 'quote', label: 'New quote', icon: 'format_quote' },
-  { type: 'note', classification: 'reference', label: 'New reference', icon: 'bookmark' },
-  { type: 'note', classification: 'todo', label: 'New to-do', icon: 'checklist' },
-  { type: 'note', classification: 'qa', label: 'New Q & A', icon: 'help' },
-  { type: 'table', label: 'New table', icon: 'table' },
-  { type: 'note', classification: 'code', label: 'New code note', icon: 'code' },
-];
 
 type NavItem = { view: View; icon: string; slot?: SignatureSlot };
 
@@ -76,7 +66,6 @@ export function Sidebar({
   onDesktopCollapse,
 }: Props) {
   const { book, view, setView, categories, categoryNoteCounts, unsortedCount, hideSidebarBadges, diagnosticsIssueCount, activeCategory, setActiveCategory } = useStore();
-  const [newMenuOpen, setNewMenuOpen] = useState(false);
   const [toolsCollapsed, setToolsCollapsed] = useState(readSidebarToolsCollapsed);
   const toolsNavId = useId();
   const toggleToolsCollapsed = useCallback(() => {
@@ -180,10 +169,7 @@ export function Sidebar({
     }
   }, [syncing, syncMode, activeProvider, showSyncMsg]);
 
-  const closeMobileDrawer = useCallback(() => {
-    setNewMenuOpen(false);
-    onClose?.();
-  }, [onClose]);
+  const closeMobileDrawer = useCallback(() => onClose?.(), [onClose]);
 
   const handleView = useCallback((nextView: View) => {
     setView(nextView);
@@ -196,28 +182,19 @@ export function Sidebar({
     closeMobileDrawer();
   }, [closeMobileDrawer, setActiveCategory, setView]);
 
-  const createType = useCallback((type: ObjectType, classification?: ClassificationKind) => {
-    setNewMenuOpen(false);
+  // A new note opens the editor: on a phone the drawer must not stay over it.
+  const createFromNewNoteMenu = useCallback((type: ObjectType, classification?: ClassificationKind) => {
     onNewNote(type, classification);
-    onClose?.();
-  }, [onClose, onNewNote]);
-
-  const handleNewNote = useCallback(() => {
-    onNewNote('note', 'note');
     closeMobileDrawer();
   }, [closeMobileDrawer, onNewNote]);
-
-  const handleImportImage = useCallback(() => {
-    setNewMenuOpen(false);
-    onImportImage();
-    onClose?.();
-  }, [onClose, onImportImage]);
-
-  const handleNewDrawing = useCallback(() => {
-    setNewMenuOpen(false);
+  const newDrawingFromNewNoteMenu = useCallback(() => {
     onNewDrawing();
-    onClose?.();
-  }, [onClose, onNewDrawing]);
+    closeMobileDrawer();
+  }, [closeMobileDrawer, onNewDrawing]);
+  const importImageFromNewNoteMenu = useCallback(() => {
+    onImportImage();
+    closeMobileDrawer();
+  }, [closeMobileDrawer, onImportImage]);
 
   const renderNavItem = (item: NavItem) => (
     <button
@@ -282,26 +259,21 @@ export function Sidebar({
         </div>
       </div>
 
-      {book && (
-        <div className="sidebar-book">
-          <span className="sidebar-book-name" title={book.name}>{book.name}</span>
-          <button
-            type="button"
-            className="sidebar-switch-book"
-            onClick={onSwitchBook}
-            disabled={switchingBook}
-          >
-            <Icon name="swap_horiz" size={18} />
-            {switchingBook ? 'Saving…' : 'Switch book'}
-          </button>
-        </div>
-      )}
+      {book && <SidebarBookSwitcher bookName={book.name} onSwitchBook={onSwitchBook} switchingBook={switchingBook} />}
 
       {/* Phone drawer: only this region scrolls, so the footer's New Note stays pinned in view. */}
       <div className="sidebar-scroll-region">
         <nav className="sidebar-nav">
           {CORE_NAV.map(renderNavItem)}
         </nav>
+
+        <SidebarPinnedCategories
+          bookPath={book?.path ?? null}
+          categories={categories}
+          categoryNoteCounts={categoryNoteCounts}
+          activeCategoryName={view === 'category' ? activeCategory : null}
+          onSelectCategory={handleCategory}
+        />
 
         <button
           type="button"
@@ -333,42 +305,12 @@ export function Sidebar({
       </div>
 
       <div className="sidebar-footer">
-        <div className="sidebar-new-group">
-          <button
-            className="sidebar-new-note"
-            onClick={handleNewNote}
-            title={labelWithShortcut('New note', APP_SHORTCUTS.newNote.id)}
-          >
-            <Icon name="add" slot="new" size={18} />
-            <span>New note</span>
-          </button>
-          <button
-            className="sidebar-new-caret"
-            onClick={() => setNewMenuOpen((v) => !v)}
-            title="Create another type"
-            aria-label="Create another type"
-          >
-            <Icon name="expand_more" size={18} />
-          </button>
-          {newMenuOpen && (
-            <div className="sidebar-new-menu">
-              {NEW_TYPES.map((t) => (
-                <button key={`${t.type}-${t.classification ?? 'storage'}`} className="sidebar-new-menu-item" onClick={() => createType(t.type, t.classification)}>
-                  <Icon name={t.icon} size={18} />
-                  <span>{t.label}</span>
-                </button>
-              ))}
-              <button className="sidebar-new-menu-item" onClick={handleNewDrawing}>
-                <Icon name="draw" size={18} />
-                <span>New drawing</span>
-              </button>
-              <button className="sidebar-new-menu-item" onClick={handleImportImage}>
-                <Icon name="image" size={18} />
-                <span>Import image…</span>
-              </button>
-            </div>
-          )}
-        </div>
+        <NewNoteMenu
+          placement="sidebar"
+          onCreateNote={createFromNewNoteMenu}
+          onNewDrawing={newDrawingFromNewNoteMenu}
+          onImportImage={importImageFromNewNoteMenu}
+        />
         <button
           className={`sidebar-sync-btn${syncing ? ' sidebar-sync-btn--busy' : ''}`}
           onClick={handleSync}
