@@ -129,6 +129,12 @@ export default {
     });
 
     await step('related-notes', async () => {
+      if (!isPhone) {
+        // Wide editors list related notes in the editor rail instead of the strip under the note.
+        await expectViewRendered('related notes', page.locator('.editor-rail-section--related .editor-rail-row'));
+        await shot('26-related-notes');
+        return;
+      }
       const relatedToggle = page.getByText(/related notes/i).first();
       await relatedToggle.click();
       await settle(SETTLE_TIMINGS_MILLISECONDS.afterPanelToggle);
