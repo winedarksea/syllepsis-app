@@ -108,6 +108,19 @@ describe('view history in a workspace', () => {
     expect(useStore.getState()).toMatchObject({ view: 'unsorted' });
   });
 
+  it('releases Back at the root when only deleted categories remain in the history', () => {
+    // The book opened on the "garden" category, so it is the only entry once the writer leaves.
+    useStore.setState({ view: 'category', activeCategory: 'garden' });
+    renderHook(() => useWorkspaceBackLayers());
+    act(() => useStore.getState().setView('unsorted'));
+    expect(hasBackLayers()).toBe(true);
+    // "garden" is deleted while the writer sits at the Notebox: the first Back must leave the app.
+    act(() => useStore.setState({ categories: [categoryListing('budget')] }));
+    expect(useViewHistoryStore.getState().entries).toHaveLength(1);
+    expect(hasBackLayers()).toBe(false);
+    expect(dispatchBackPress()).toBe(false);
+  });
+
   it('starts empty for each open book', () => {
     const { unmount } = renderHook(() => useWorkspaceBackLayers());
     act(() => useStore.getState().setView('search'));

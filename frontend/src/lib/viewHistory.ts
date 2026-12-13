@@ -95,16 +95,25 @@ export function keepHeldListViewForHistory(held: HeldListView<unknown> | null): 
 }
 
 /** True when the category is gone: Back skips it rather than show an empty category view. */
-function categoryNoLongerExists(entry: ViewLocation): boolean {
+function categoryNoLongerExists(entry: ViewLocation, categories: readonly { name: string }[]): boolean {
   if (entry.view !== 'category') return false;
-  return !useStore.getState().categories.some((category) => category.name === entry.activeCategory);
+  return !categories.some((category) => category.name === entry.activeCategory);
+}
+
+/** True when Back would land somewhere: some entry is not a since-deleted category. The history
+ * Back layer is active only then, so with only dead entries left Back leaves the app at once. */
+export function hasLiveViewHistoryEntry(
+  entries: readonly ViewLocation[], categories: readonly { name: string }[],
+): boolean {
+  return entries.some((entry) => !categoryNoLongerExists(entry, categories));
 }
 
 /** Back on a plain view: returns to the newest recorded view. False when there is none. */
 export function goBackView(): boolean {
   const remaining = [...useViewHistoryStore.getState().entries];
+  const { categories } = useStore.getState();
   let entry = remaining.pop();
-  while (entry && categoryNoLongerExists(entry)) entry = remaining.pop();
+  while (entry && categoryNoLongerExists(entry, categories)) entry = remaining.pop();
   useViewHistoryStore.setState({ entries: remaining });
   if (!entry) return false;
   if (entry.heldListView) useHeldListViewStore.setState({ held: entry.heldListView });
