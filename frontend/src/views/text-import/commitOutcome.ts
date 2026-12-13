@@ -60,6 +60,9 @@ export interface ImportCommitOutcome {
   commitLockReason: string | null;
   /** Ids of the notes this commit saved (empty when it saved none). */
   savedNoteIds: string[];
+  /** The source the saved notes cite, so a retry of the remainder joins it; null when nothing was
+   * saved or it was not imported as a source. (The batch id travels in `recovery`.) */
+  savedUnderSourceId: string | null;
 }
 
 /** The commit-time view of the preview; outcomes resolve against this, never later edits. */
@@ -96,12 +99,18 @@ export function outcomeForRejectedCommit(error: unknown): ImportCommitOutcome {
     remainingItems: null,
     commitLockReason: null,
     savedNoteIds: [],
+    savedUnderSourceId: null,
   };
 }
 
 /** The batch to review, once the report says something was saved under it. */
 function reviewableBatchId(report: TextImportReport): string | null {
   return report.imported.length > 0 ? report.import_batch_id : null;
+}
+
+/** The source the saved notes cite; a source no saved note cites is not worth reusing. */
+function savedUnderSourceIdOf(report: TextImportReport): string | null {
+  return report.imported.length > 0 ? report.source_id : null;
 }
 
 export function outcomeForCommitReport(report: TextImportReport, snapshot: ImportCommitSnapshot): ImportCommitOutcome {
@@ -118,6 +127,7 @@ export function outcomeForCommitReport(report: TextImportReport, snapshot: Impor
       // Every item is on disk; another Import of this preview would duplicate all of them.
       commitLockReason: COMMIT_SUCCEEDED_LOCK_REASON,
       savedNoteIds: report.imported,
+      savedUnderSourceId: savedUnderSourceIdOf(report),
     };
   }
   const savedPositions = new Set(report.imported_item_positions);
@@ -135,7 +145,7 @@ export function outcomeForCommitReport(report: TextImportReport, snapshot: Impor
     importBatchId: reviewableBatchId(report),
   };
   if (report.imported.length === 0) {
-    return { recovery: stopped, remainingItems: null, commitLockReason: null, savedNoteIds: [] };
+    return { recovery: stopped, remainingItems: null, commitLockReason: null, savedNoteIds: [], savedUnderSourceId: null };
   }
   try {
     const savedEntries = savedCommitEntriesFor(report.imported_item_positions, snapshot.sentEntries);
@@ -146,6 +156,7 @@ export function outcomeForCommitReport(report: TextImportReport, snapshot: Impor
       ),
       commitLockReason: null,
       savedNoteIds: report.imported,
+      savedUnderSourceId: savedUnderSourceIdOf(report),
     };
   } catch (error) {
     return {
@@ -158,6 +169,7 @@ export function outcomeForCommitReport(report: TextImportReport, snapshot: Impor
       remainingItems: null,
       commitLockReason: unmatchedPartialCommitLockReason(report),
       savedNoteIds: report.imported,
+      savedUnderSourceId: savedUnderSourceIdOf(report),
     };
   }
 }

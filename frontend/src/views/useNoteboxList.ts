@@ -27,6 +27,8 @@ import {
   clearNoteboxCategoryFocus, clearRequestedNoteboxScope, noteMatchesCategoryFocus, peekRequestedNoteboxScope,
   useFocusedNoteboxCategory,
 } from './notebox/noteboxCategoryFocus';
+import { noteMatchesNoteboxProvenance } from './notebox/noteboxProvenanceFilter';
+import { useNoteboxSourceFilterRequest } from './notebox/noteboxSourceFilterRequest';
 
 /** Rows rendered per reveal step; the sentinel below the list reveals the next step. */
 export const NOTEBOX_WINDOW_SIZE = 30;
@@ -137,7 +139,8 @@ export function useNoteboxList() {
   }, []);
   const [filters, setFilters] = useState<NoteboxFilters>(heldAtMount?.state.filters ?? DEFAULT_NOTEBOX_FILTERS);
   const [sortOrder, setSortOrder] = useListSortPreference('notebox');
-  const { includeArchived, includePrivate, classification } = filters;
+  useNoteboxSourceFilterRequest(setFilters, setScopeState);
+  const { includeArchived, includePrivate, classification, provenance, fromSource } = filters;
 
   // State that belongs to one list setup (scope, filters, sort): the rendered window and the rows
   // kept on screen after the writer gave them a category. Stored with the setup it belongs to and reset
@@ -231,12 +234,16 @@ export function useNoteboxList() {
     const filtered = scopedNotes.filter((note) => keptVisibleNoteIds.has(note.id) || (
       (classification === 'all' || note.metadata.classification.kind === classification)
       && noteMatchesCategoryFocus(note, focusedCategory)
+      && noteMatchesNoteboxProvenance(note, { provenance, fromSource })
     ));
     const sorted = [...filtered].sort(compareNotesBy(sortOrder));
     return scope === 'this_import'
       ? orderNotesByImportReviewGroup(sorted, possibleRepeatNoteIds, categoryLabel)
       : sorted;
-  }, [scopedNotes, classification, focusedCategory, sortOrder, keptVisibleNoteIds, scope, possibleRepeatNoteIds, categoryLabel]);
+  }, [
+    scopedNotes, classification, focusedCategory, provenance, fromSource, sortOrder, keptVisibleNoteIds, scope,
+    possibleRepeatNoteIds, categoryLabel,
+  ]);
   // This import waits for the batch list before it can say there are no imports.
   const importScopeWaiting = scope === 'this_import' && !importBatchSummaries.loaded;
   // A failed batch read with no batch to show is an error, not "No imports to review": saying the

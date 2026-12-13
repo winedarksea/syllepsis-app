@@ -17,7 +17,8 @@ interface UseImportCommitOptions {
   /** The selection and payload as they are now; a commit resolves against this snapshot. */
   snapshot: ImportCommitSnapshot;
   placement: TextImportPlacement;
-  /** The import batch to file the notes under (see importBatchOriginFor). */
+  /** The import batch to file the notes under, and the source when imported as one
+   * (see importCommitOriginFor). */
   origin: TextImportOriginRequest;
   /** An earlier attempt on this preview already saved a note (and with it the file's status). */
   fileLevelFrontmatterAlreadySaved: boolean;

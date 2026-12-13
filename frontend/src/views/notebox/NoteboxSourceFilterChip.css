@@ -1,0 +1,35 @@
+.notebox-source-filter {
+  flex: none;
+  background: var(--color-surface);
+}
+
+.notebox-source-filter__column {
+  padding-block: var(--sp-2) 0;
+  padding-inline: var(--list-gutter);
+}
+
+.notebox-source-filter__chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  max-inline-size: 100%;
+  padding: 2px var(--sp-3);
+  border: 1px solid color-mix(in srgb, var(--color-accent) 35%, transparent);
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--color-accent) 12%, transparent);
+  color: var(--color-accent);
+  font: inherit;
+  font-size: var(--font-size-xs);
+  cursor: pointer;
+}
+
+.notebox-source-filter__chip:hover {
+  background: color-mix(in srgb, var(--color-accent) 22%, transparent);
+}
+
+.notebox-source-filter__label {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

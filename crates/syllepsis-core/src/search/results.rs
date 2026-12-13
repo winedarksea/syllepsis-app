@@ -6,7 +6,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
 use crate::embeddings::AwaitingEmbeddingReason;
-use crate::model::{ClassificationKind, NoteStatus, ObjectType};
+use crate::model::{ClassificationKind, NoteStatus, ObjectType, SourceOrigin};
 use crate::search::overlap_scan::PairDirection;
 
 /// Per-retriever contribution to a hit's final reciprocal-rank-fusion score.
@@ -62,6 +62,9 @@ pub struct SearchHit {
     /// Where in the note the query matched, best first, at most `search.max_passages_per_hit`.
     /// Empty when the note has no matching paragraph and no fresh passage vectors.
     pub passages: Vec<SearchHitPassage>,
+    /// The external source the note was imported from (title, kind, pages), for the row's source
+    /// badge; `None` for the user's own notes.
+    pub source: Option<SourceOrigin>,
 }
 
 /// Why a passage was chosen for a hit.

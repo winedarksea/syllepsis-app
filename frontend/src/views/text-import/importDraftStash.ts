@@ -12,6 +12,9 @@ import type { ImportPreviewBasis } from './importPreviewBasis';
 import { remainingItemsAfterPartialCommit } from './partialCommitRemainder';
 import { withFreshPreviewItemKeys, type EditableImportItem } from './previewItemKeys';
 import { DEFAULT_OPTIONS } from './textImportDefaults';
+import {
+  EMPTY_IMPORT_SOURCE_CHOICE, sourceChoiceAfterCommit, sourceChoiceForNewPreview, type ImportSourceChoice,
+} from './importSourceChoice';
 
 /** Everything on the Import page that the user chose or edited. */
 export interface ImportDraft {
@@ -44,6 +47,8 @@ export interface ImportDraft {
   importBatchId: string | null;
   /** Notes this preview's attempts saved, so a duplicate hint can say "In this import". */
   savedNoteIds: string[];
+  /** "Import as source", the source's title and kind, and the source id a retry reuses. */
+  sourceChoice: ImportSourceChoice;
 }
 
 export function emptyImportDraft(): ImportDraft {
@@ -65,14 +70,17 @@ export function emptyImportDraft(): ImportDraft {
     sourceFileName: null,
     importBatchId: null,
     savedNoteIds: [],
+    sourceChoice: EMPTY_IMPORT_SOURCE_CHOICE,
   };
 }
 
-/** Draft fields that belong to one preview's imports; a new preview starts a new import. */
-export const NEW_IMPORT_DRAFT_FIELDS: Pick<ImportDraft, 'importBatchId' | 'savedNoteIds'> = {
-  importBatchId: null,
-  savedNoteIds: [],
-};
+/** Draft fields that belong to one preview's imports, reset for a new one: a new preview starts
+ * a new import, with a new batch and (when imported as a source) a new source. */
+export function draftFieldsForNewImport(
+  draft: ImportDraft,
+): Pick<ImportDraft, 'importBatchId' | 'savedNoteIds' | 'sourceChoice'> {
+  return { importBatchId: null, savedNoteIds: [], sourceChoice: sourceChoiceForNewPreview(draft.sourceChoice) };
+}
 
 export function draftWithCommitOutcome(draft: ImportDraft, outcome: ImportCommitOutcome): ImportDraft {
   const next: ImportDraft = {
@@ -82,6 +90,11 @@ export function draftWithCommitOutcome(draft: ImportDraft, outcome: ImportCommit
     fileLevelFrontmatterAlreadySaved: draft.fileLevelFrontmatterAlreadySaved || outcomeSavedAnyNote(outcome),
     importBatchId: ('importBatchId' in outcome.recovery ? outcome.recovery.importBatchId : null) ?? draft.importBatchId,
     savedNoteIds: [...draft.savedNoteIds, ...outcome.savedNoteIds],
+    sourceChoice: sourceChoiceAfterCommit(draft.sourceChoice, {
+      savedAnyNote: outcomeSavedAnyNote(outcome),
+      savedUnderSourceId: outcome.savedUnderSourceId,
+      remainderWaitsForRetry: outcome.remainingItems !== null,
+    }),
   };
   if (outcome.remainingItems) {
     const nextGeneration = draft.previewGeneration + 1;
@@ -105,6 +118,7 @@ function draftDiffersFromEmpty(draft: ImportDraft): boolean {
     || draft.placementMode !== empty.placementMode
     || draft.placementCategory !== empty.placementCategory
     || draft.placementNoteId !== empty.placementNoteId
+    || draft.sourceChoice.importAsSource
     || JSON.stringify(draft.options) !== JSON.stringify(empty.options);
 }
 

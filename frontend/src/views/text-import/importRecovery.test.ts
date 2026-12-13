@@ -62,6 +62,7 @@ describe('outcomeForCommitReport', () => {
       remainingItems: null,
       commitLockReason: COMMIT_SUCCEEDED_LOCK_REASON,
       savedNoteIds: ['a', 'b'],
+      savedUnderSourceId: null,
     });
   });
 
@@ -81,6 +82,7 @@ describe('outcomeForCommitReport', () => {
       remainingItems: null,
       commitLockReason: null,
       savedNoteIds: [],
+      savedUnderSourceId: null,
     });
   });
 });

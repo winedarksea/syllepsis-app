@@ -1,0 +1,5 @@
+.editor-source-line {
+  display: flex;
+  margin-top: var(--sp-1);
+  min-inline-size: 0;
+}

@@ -217,6 +217,7 @@ export type { ApiSearchHit } from './generated/ApiSearchHit';
 export type { ApiSearchHitSource } from './generated/ApiSearchHitSource';
 export type { SearchConfig } from './generated/SearchConfig';
 export type { SearchFilter } from './generated/SearchFilter';
+export type { NoteProvenanceFilter } from './generated/NoteProvenanceFilter';
 export type { SearchHit } from './generated/SearchHit';
 export type { SearchHitPassage } from './generated/SearchHitPassage';
 export type { PassageMatchKind } from './generated/PassageMatchKind';
@@ -298,6 +299,8 @@ export function emptyFilter(): SearchFilter {
     object_types: [],
     classifications: [],
     starred_only: false,
+    provenance: 'any',
+    source_id: null,
   };
 }
 

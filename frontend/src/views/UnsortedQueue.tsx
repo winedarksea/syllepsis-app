@@ -26,6 +26,7 @@ import { useNoteboxBulkActions } from './notebox/useNoteboxBulkActions';
 import { useNoteboxPlacementFlow } from './notebox/useNoteboxPlacementFlow';
 import { useNoteboxSelection } from './notebox/useNoteboxSelection';
 import { NoteboxHeader } from './NoteboxHeader';
+import { NoteboxSourceFilterChip } from './notebox/NoteboxSourceFilterChip';
 import { NoteboxRow } from './NoteboxRow';
 import { DEFAULT_NOTEBOX_SCOPE, NOTEBOX_SCOPES, noteboxScopeListsNotesAwaitingPlacement, type NoteboxScope } from './noteboxOptions';
 import { useNoteboxBadges } from './useNoteboxBadges';
@@ -171,6 +172,7 @@ export function UnsortedQueue() {
         onResumeReview={resumeImportReview}
         onResumeLater={() => setScope(DEFAULT_NOTEBOX_SCOPE)}
       />
+      <NoteboxSourceFilterChip filters={list.filters} onFiltersChange={list.setFilters} />
       {selection.selecting && (
         <NoteboxSelectionBar
           selectedCount={selection.selectedNotes.length}

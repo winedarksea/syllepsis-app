@@ -31,7 +31,6 @@ export function libraryHandlers(state) {
     pending_mass_deletion_refusals: [],
     note_load_issues: [],
     list_llm_jobs: [],
-    list_plugins: [],
     cloud_llm_provider_descriptors: [],
     builtin_model_manifests: [],
     llm_route_statuses: [],

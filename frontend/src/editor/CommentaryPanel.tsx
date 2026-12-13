@@ -5,6 +5,7 @@ import { MarkdownRenderer } from '../components/MarkdownRenderer';
 import { Dialog } from '../components/Dialog';
 import { Icon } from '../components/Icon';
 import type { CommentaryReviewWarning, CommentarySummary, NoteDto } from '../types';
+import { commentaryPanelTitle } from '../lib/noteSource';
 import { CommentaryEmptyState, type CommentaryFactCheckProps } from './rail/CommentaryEmptyState';
 
 const REVIEW_WARNING_TEXT: Record<CommentaryReviewWarning, string> = {
@@ -284,12 +285,13 @@ export function CommentaryPanel({
   }
 
   const gate = selected ? applyGate(selected) : { allowed: false, reason: null };
+  const panelTitle = commentaryPanelTitle(note);
 
   return (
     <>
-      <aside className={`commentary-panel${docked ? ' commentary-panel--docked' : ''}`} aria-label="Commentary">
+      <aside className={`commentary-panel${docked ? ' commentary-panel--docked' : ''}`} aria-label={panelTitle}>
         <div className="commentary-panel-header">
-          <span>Commentary</span>
+          <span>{panelTitle}</span>
           <button onClick={onClose} title="Close commentary">
             <Icon name="close" size={16} />
           </button>

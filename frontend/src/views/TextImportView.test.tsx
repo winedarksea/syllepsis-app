@@ -319,6 +319,8 @@ describe('TextImportView', () => {
     expect(screen.getByDisplayValue('Gamma')).toBeTruthy();
     expect(screen.getByDisplayValue('Delta')).toBeTruthy();
     expect(screen.getByRole('button', { name: /Import 3 notes/ }).hasAttribute('disabled')).toBe(false);
+    // The remainder must join the saved notes, so their provenance cannot change before the retry.
+    expect(screen.getByRole('checkbox', { name: 'Import as source' }).matches(':disabled')).toBe(true);
 
     fireEvent.click(screen.getByRole('button', { name: /Import 3 notes/ }));
     await waitFor(() => expect(apiMocks.commitTextImport).toHaveBeenCalledTimes(2));

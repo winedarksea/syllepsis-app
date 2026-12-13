@@ -4,6 +4,7 @@
 
 import type { TextImportOriginRequest } from '../../types';
 import type { ImportDraft } from './importDraftStash';
+import { importSourceOriginFields } from './importSourceChoice';
 
 /** The batch label when the text was pasted rather than read from a picked file. */
 export const PASTED_TEXT_IMPORT_LABEL = 'Pasted text';
@@ -15,4 +16,12 @@ export function importBatchOriginFor(
     ...(draft.importBatchId ? { import_batch_id: draft.importBatchId } : {}),
     import_batch_label: draft.sourceFileName ?? PASTED_TEXT_IMPORT_LABEL,
   };
+}
+
+/** The whole commit origin: always the batch (id on a retry, label every time), plus the source
+ * fields when "Import as source" is on. */
+export function importCommitOriginFor(
+  draft: Pick<ImportDraft, 'importBatchId' | 'sourceFileName' | 'sourceChoice'>,
+): TextImportOriginRequest {
+  return { ...importBatchOriginFor(draft), ...importSourceOriginFields(draft.sourceChoice) };
 }

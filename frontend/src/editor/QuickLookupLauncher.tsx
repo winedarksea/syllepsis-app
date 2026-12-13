@@ -9,6 +9,7 @@ import { showToast } from '../lib/toastStore';
 import type { SearchHit } from '../types';
 import { noteLinkText, noteTitleOrFirstLineLabel, type NoteLabelParts } from '../lib/noteLinkText';
 import type { NoteLinkInsertionTarget } from './noteLinkInsertion';
+import { InsertCitationButton } from './InsertCitationButton';
 import { QuickLookupOverlay } from './QuickLookupOverlay';
 import { useQuickLookupResults } from './useQuickLookupResults';
 
@@ -87,9 +88,13 @@ export function useQuickLookupLauncher(currentNoteId: string): QuickLookupLaunch
         noteId={peekedHit.noteId}
         fallbackTitle={noteTitleOrFirstLineLabel(peekedHit.labelParts)}
         onClose={() => setPeekedHit(null)}
-        extraActions={(loadedNote) => canInsertLink && (
-          // Waits for the note: the loaded note says whether it is PIN-locked, which the link's
-          // text must not reveal.
+        extraActions={(loadedNote) => canInsertLink && (<>
+          <InsertCitationButton
+            loadedNote={loadedNote}
+            onInsertCitation={(citationText) => insertLink(peekedHit.noteId, citationText)}
+          />
+          {/* Waits for the note: the loaded note says whether it is PIN-locked, which the link's
+              text must not reveal. */}
           <button
             type="button"
             className="btn"
@@ -101,7 +106,7 @@ export function useQuickLookupLauncher(currentNoteId: string): QuickLookupLaunch
           >
             Insert link
           </button>
-        )}
+        </>)}
       />
     );
   } else if (openLookup) {

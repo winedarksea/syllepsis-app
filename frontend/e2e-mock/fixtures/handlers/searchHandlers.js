@@ -1,5 +1,6 @@
 // Search and similarity. A literal, case-insensitive matcher stands in for core's hybrid search
-// so scenarios can assert which notes a query finds. Filters are ignored; ranking is
+// so scenarios can assert which notes a query finds. Only the provenance filter (sources versus own
+// notes, core's SearchFilter::passes_provenance) is applied; other filters are ignored. Ranking is
 // "whole phrase before single terms, title before body, more occurrences first". Passages come
 // from searchPassages.js (literal only, like core without vectors).
 import { literalPassages } from './searchPassages.js';
@@ -77,6 +78,7 @@ function toSearchHit(note, query, rank) {
     updated: note.metadata.dates.updated, starred: note.metadata.classification.starred,
     body_len: [...note.body].length, status: note.metadata.status || null, archived: false,
     marked_for_deletion_at: null, passages: literalPassages(note.body, query),
+    source: note.metadata.origin?.source ?? null,
   };
 }
 
@@ -110,9 +112,18 @@ function relatedNotes(notes, noteId) {
     });
 }
 
+/** Core's SearchFilter::passes_provenance; a filter without the fields passes every note. */
+export function passesProvenanceFilter(note, filter) {
+  const source = note.metadata.origin?.source ?? null;
+  if (filter?.provenance === 'sources' && !source) return false;
+  if (filter?.provenance === 'own_notes' && source) return false;
+  if (filter?.source_id && source?.source_id !== filter.source_id) return false;
+  return true;
+}
+
 export function searchHandlers(state) {
   return {
-    search: ({ query }) => literalSearch(state.liveNotes(), query),
+    search: ({ query, filter }) => literalSearch(state.liveNotes().filter((note) => passesProvenanceFilter(note, filter)), query),
     prepare_search: null,
     search_across_books: [],
     related_notes: ({ id }) => relatedNotes(state.liveNotes(), id),

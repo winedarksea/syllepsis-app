@@ -1,14 +1,17 @@
 // One Notebox note on the shared list-row anatomy (styles/list-row.css): the title owns the first
 // line (star and badges after it), then the preview, then one meta line with the date last. Every
 // control is a sibling of the open button, never inside it: the "More actions" menu beside it, and
-// an untinted footer line holding a task's status, the suggested destination (only when there is
-// one) and, in To place, "Place in book…". While selecting, the open button toggles selection.
+// an untinted footer line holding a task's status, an imported source's badge, the suggested
+// destination (only when there is one) and, in To place, "Place in book…". While selecting, the
+// open button toggles selection.
 
 import { useId } from 'react';
 import { HiddenByCategoryBadge } from '../components/HiddenByCategoryBadge';
 import { Icon } from '../components/Icon';
 import { NoteBadge } from '../components/NoteBadge';
 import { OverflowMenu } from '../components/OverflowMenu';
+import { SourceBadge } from '../components/SourceBadge';
+import { shownNoteSourceOf } from '../lib/noteSource';
 import { registerAndroidBackDismissal } from '../lib/androidBackDismissal';
 import { formatDateTime } from '../lib/formatDate';
 import { listRowDateFor } from '../lib/listRowDate';
@@ -78,7 +81,8 @@ export function NoteboxRow({
   const placeable = notePlaceableFromNotebox(note) && noteAwaitsPlacement(note);
   const showsSuggestion = placeable && suggestedDestination(note, suggestion) !== null;
   const showsPlaceButton = placeable && noteboxScopeListsNotesAwaitingPlacement(scope);
-  const showsFooter = !selecting && (isTask || showsSuggestion || showsPlaceButton);
+  const source = shownNoteSourceOf(note);
+  const showsFooter = !selecting && (isTask || source !== null || showsSuggestion || showsPlaceButton);
   const statusTextId = `${rowId}-status`;
   const describedBy = [
     `${rowId}-meta`, preview ? `${rowId}-preview` : null, isTask && !selecting ? statusTextId : null,
@@ -153,6 +157,7 @@ export function NoteboxRow({
               onFinishedWithFollowUp={actions.adoptFinishedWithFollowUp}
             />
           )}
+          {source && <SourceBadge source={source} />}
           {showsSuggestion && (
             <NoteboxSuggestionLine
               note={note}

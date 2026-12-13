@@ -1,4 +1,4 @@
-import type { ClassificationKind } from '../types';
+import type { ClassificationKind, NoteProvenanceFilter } from '../types';
 
 /** Recent: every active note, wherever it stands. To place: notes waiting for a place in the book
  * (not placed, not kept as reference; the sidebar badge counts these). Uncategorized: no category.
@@ -46,21 +46,38 @@ export const NOTEBOX_CLASSIFICATIONS: Record<NoteboxClassification, string> = {
   narrative: 'Narrative',
 };
 
+/** One imported source, as the Notebox lists "everything from this source" (a source badge). */
+export interface NoteboxSourceFilter {
+  sourceId: string;
+  /** For the chip; the id alone decides which notes pass. */
+  title: string;
+  /** The writer's archived setting before the badge turned it on, restored when the filter goes. */
+  includeArchivedBeforeListing: boolean;
+}
+
 /** Filters the options dialog sets; scope and sort live in the header. */
 export interface NoteboxFilters {
   classification: NoteboxClassification;
   includeArchived: boolean;
   includePrivate: boolean;
+  /** Sources versus the writer's own notes. */
+  provenance: NoteProvenanceFilter;
+  /** Only notes from this one source; set by a source badge. */
+  fromSource: NoteboxSourceFilter | null;
 }
 
 export const DEFAULT_NOTEBOX_FILTERS: NoteboxFilters = {
   classification: 'all',
   includeArchived: false,
   includePrivate: false,
+  provenance: 'any',
+  fromSource: null,
 };
 
 export function activeNoteboxFilterCount(filters: NoteboxFilters): number {
   return Number(filters.classification !== DEFAULT_NOTEBOX_FILTERS.classification)
     + Number(filters.includeArchived !== DEFAULT_NOTEBOX_FILTERS.includeArchived)
-    + Number(filters.includePrivate !== DEFAULT_NOTEBOX_FILTERS.includePrivate);
+    + Number(filters.includePrivate !== DEFAULT_NOTEBOX_FILTERS.includePrivate)
+    + Number(filters.provenance !== DEFAULT_NOTEBOX_FILTERS.provenance)
+    + Number(filters.fromSource !== null);
 }

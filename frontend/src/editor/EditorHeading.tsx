@@ -5,6 +5,7 @@ import type { NoteDto, NoteSyncActivity } from '../types';
 import { formatRelativeTime } from '../lib/formatDate';
 import { useStore } from '../lib/store';
 import { activityLabel, BodyStats, isImageObjectType } from './EditorChrome';
+import { NoteSourceLine } from './NoteSourceLine';
 import './EditorHeading.css';
 
 /** Tables, pictures and drawings fill the editor's width, so the heading follows their edge
@@ -82,6 +83,7 @@ export function EditorHeading({
     {compact && (
       <div className="editor-meta editor-meta--property-strip" data-wide-body={wideBodyKind(note.type)}>
         {propertyStrip}
+        <NoteSourceLine note={note} />
       </div>
     )}
     <div
@@ -103,6 +105,7 @@ export function EditorHeading({
         </button>
       </div>}
       {!compact && propertyStrip}
+      {!compact && <NoteSourceLine note={note} />}
       <div
         id={detailsId}
         ref={detailsRef}

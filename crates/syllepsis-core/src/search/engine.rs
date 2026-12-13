@@ -214,7 +214,7 @@ impl SearchEngine {
         if filter.starred_only && !note.metadata.classification.starred {
             return false;
         }
-        true
+        filter.passes_provenance(&note.metadata.origin)
     }
 
     pub fn facet_counts_for_indices(
@@ -328,6 +328,7 @@ impl SearchEngine {
             archived: note.metadata.lifecycle.archived,
             marked_for_deletion_at: note.metadata.lifecycle.marked_for_deletion_at,
             passages,
+            source: note.metadata.origin.source.clone(),
         }
     }
 }

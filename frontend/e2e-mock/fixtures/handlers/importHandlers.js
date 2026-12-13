@@ -1,9 +1,29 @@
-// Note Import and import review: preview, commit (with an injectable part-way failure), the
-// duplicate check and import_batches. Commit and import_batches mirror core
-// (app/text_import/commit.rs, app/import_batches.rs); the preview and duplicate check are
-// simplified to what the scenarios exercise (blank-line split, `# Heading` sections, wording
-// contained in a note).
+// Note Import and import review: the text preview, the bundled PDF import plugin (its file dialog
+// and a preview whose items carry page ranges, like core's page_ranges::assign_page_ranges), the
+// commit (with an injectable part-way failure), the duplicate check and import_batches. Commit
+// stamps metadata.origin like core's app/text_import/commit_origin.rs: the batch on every note,
+// and the source with each item's own pages when "Import as source" is set. Commit and
+// import_batches mirror core (app/text_import/commit.rs, app/import_batches.rs); the previews and
+// duplicate check are simplified to what the scenarios exercise (blank-line split, `# Heading`
+// sections, wording contained in a note).
 import { newBlankNote } from './noteHandlers.js';
+
+export const PDF_IMPORT_PLUGIN_ID = 'pdf-import';
+export const PICKED_PDF_PATH = '/Users/reviewer/Papers/chen-2024-localization.pdf';
+
+const PDF_IMPORT_PLUGIN = {
+  id: PDF_IMPORT_PLUGIN_ID, name: 'PDF import', version: '0.1.0',
+  description: 'Extracts the text of a PDF, page by page, for preview and import.',
+  kind: 'import_source', languages: [], import_extensions: ['pdf'], source: 'builtin', enabled: true,
+};
+
+/** What the plugin "extracts" from the picked PDF: [title, body, first page, last page]. */
+const PDF_SECTIONS = [
+  ['Interaural time differences', 'Below about 1.5 kHz the auditory system compares arrival times at the two ears; differences of a few hundred microseconds shift the perceived azimuth.', 3, 4],
+  ['Mounting angle and elevation cues', 'Spectral notches from the pinna carry elevation. Changing the mounting angle of the loudspeaker array moved the notch and the reported elevation with it.', 12, 12],
+  ['Head shadow at high frequencies', 'Above 3 kHz the head attenuates the far ear, so level differences dominate. The effect grows with frequency and source azimuth.', 12, 13],
+  ['Limits of the duplex theory', 'Neither cue resolves front-back confusions on its own; listeners rely on small head movements to break the symmetry.', 15, 15],
+];
 
 const PREVIEW_TITLE_MAX_CHARS = 60;
 const HEADING_LINE = /^#{1,6}\s+(.+)$/;
@@ -54,6 +74,26 @@ function previewTextImport(sourceText) {
     });
   }
   return { items, categories, warnings: [], frontmatter: null };
+}
+
+function pdfPreviewItem([title, body, pageStart, pageEnd], index) {
+  return {
+    index, title, body, block_kind: 'paragraph', category_context: null, intended_prior: null, warnings: [],
+    categories: [], parent_index: null, depth: 0, page_start: pageStart, page_end: pageEnd,
+  };
+}
+
+/** The source every note of an "Import as source" commit cites; a retry passes the committed source_id. */
+function committedSourceOf(origin, mintId) {
+  if (!origin?.import_as_source) return null;
+  const sourceDetails = origin.source;
+  if (!sourceDetails?.title?.trim()) throw new Error('import as source needs a source title');
+  return {
+    source_id: sourceDetails.source_id || mintId(),
+    title: sourceDetails.title.trim(),
+    kind: sourceDetails.kind,
+    ...(sourceDetails.original_filename ? { original_filename: sourceDetails.original_filename } : {}),
+  };
 }
 
 function ensureCategory(book, categoryPreview, createdCategories) {
@@ -114,8 +154,12 @@ function importBatchSummaries(state) {
 
 export function importHandlers(state) {
   let mintedUlidCount = 0;
+  const nextMockUlid = () => mintMockUlid(++mintedUlidCount);
   return {
     preview_text_import: ({ sourceText }) => previewTextImport(sourceText),
+    list_plugins: [PDF_IMPORT_PLUGIN],
+    'plugin:dialog|open': PICKED_PDF_PATH,
+    preview_plugin_import: () => ({ items: PDF_SECTIONS.map(pdfPreviewItem), categories: [], warnings: [], frontmatter: null }),
     suggest_text_import_categories: [],
     cancel_text_import_duplicate_checks: null,
     // A new preview or commit clears the AI split jobs; the mock book never runs any.
@@ -144,13 +188,13 @@ export function importHandlers(state) {
       const book = state.book();
       const failure = state.importCommitFailure;
       state.importCommitFailure = null;
-      mintedUlidCount += 1;
-      const importBatchId = request.origin?.import_batch_id ?? mintMockUlid(mintedUlidCount);
+      const importBatchId = request.origin?.import_batch_id || nextMockUlid();
+      const source = committedSourceOf(request.origin, nextMockUlid);
       const importedAt = nowIso();
       const createdCategories = [];
       const report = {
         imported: [], imported_item_positions: [], created_categories: createdCategories,
-        first_note_id: null, failure: null, import_batch_id: importBatchId, source_id: null,
+        first_note_id: null, failure: null, import_batch_id: importBatchId, source_id: source?.source_id ?? null,
       };
       for (const [position, item] of request.items.entries()) {
         if (!item.body.trim()) continue;
@@ -168,6 +212,7 @@ export function importHandlers(state) {
         note.categories = categoryNames;
         note.metadata.origin = {
           import_batch: { id: importBatchId, label: request.origin?.import_batch_label || '', imported_at: importedAt },
+          ...(source ? { source: { ...source, page_start: item.page_start ?? undefined, page_end: item.page_end ?? item.page_start ?? undefined } } : {}),
         };
         state.storeNote(note);
         report.imported.push(note.id);

@@ -29,12 +29,15 @@ import { useImportLlmSplit } from './useImportLlmSplit';
 import { useImportDuplicateCheck } from './useImportDuplicateCheck';
 import { useImportCommit } from './useImportCommit';
 import { useImportDraftPersistence, type LatestImportViewState } from './useImportDraftPersistence';
-import { emptyImportDraft, NEW_IMPORT_DRAFT_FIELDS, type ImportDraft } from './importDraftStash';
-import { importBatchOriginFor } from './importBatchOrigin';
+import { draftFieldsForNewImport, emptyImportDraft, type ImportDraft } from './importDraftStash';
+import { importCommitOriginFor } from './importBatchOrigin';
 import { importPreviewSections, previewCardAt, type ImportPreviewSection } from './importSectionIndex';
 import { ImportReviewResumeCard } from '../import-review/ImportReviewResumeCard';
 import { openImportReview } from '../import-review/openImportReview';
 import { importPrimaryAction, previewBasisFor, previewInputsChanged } from './importPreviewBasis';
+import {
+  sourceChoiceCommitBlockReason, sourceChoiceForNewImport, sourceChoiceForPickedFile, type ImportSourceChoice,
+} from './importSourceChoice';
 import {
   toBackendImportItem,
   toEditableImportItems,
@@ -56,7 +59,7 @@ export function TextImportView() {
   const {
     sourceText, options, source, placementMode, placementCategory, placementNoteId,
     preview, items, previewGeneration, previewHasEdits, commitLockReason, recovery, previewBasis,
-    fileLevelFrontmatterAlreadySaved, importBatchId, sourceFileName, savedNoteIds,
+    fileLevelFrontmatterAlreadySaved, importBatchId, sourceFileName, savedNoteIds, sourceChoice,
   } = draft;
   const updateDraft = useCallback(
     (update: Partial<ImportDraft> | ((current: ImportDraft) => ImportDraft)) => setDraft((current) => (
@@ -103,6 +106,7 @@ export function TextImportView() {
   ) => {
     updateDraft((current) => {
       const nextGeneration = current.previewGeneration + 1;
+      const nextSourceFileName = pickedFileName ?? current.sourceFileName;
       return {
         ...current,
         preview: nextPreview,
@@ -113,9 +117,10 @@ export function TextImportView() {
         recovery: null,
         previewBasis: previewBasisFor(current.source, basisSourceText, basisOptions),
         fileLevelFrontmatterAlreadySaved: false,
-        // A new preview is a new import.
-        ...NEW_IMPORT_DRAFT_FIELDS,
-        sourceFileName: pickedFileName ?? current.sourceFileName,
+        // A new preview is a new import; its source prefills from the file it came from.
+        ...draftFieldsForNewImport(current),
+        sourceFileName: nextSourceFileName,
+        sourceChoice: sourceChoiceForNewImport(current.sourceChoice, nextSourceFileName),
       };
     });
     setShowAll(false);
@@ -134,7 +139,12 @@ export function TextImportView() {
 
   const { chooseFile, choosePluginFile, runPreview } = useImportPreviewRunner({
     activePlugin, sourceText, options, confirmDiscardPreviewEdits, applyPreview,
-    onSourceTextLoaded: (text, pickedFileName) => updateDraft({ sourceText: text, sourceFileName: pickedFileName }),
+    onSourceTextLoaded: (text, pickedFileName) => updateDraft((current) => ({
+      ...current,
+      sourceText: text,
+      sourceFileName: pickedFileName,
+      sourceChoice: sourceChoiceForPickedFile(current.sourceChoice, pickedFileName),
+    })),
     setBusy, setNotice, setError,
   });
 
@@ -176,7 +186,8 @@ export function TextImportView() {
 
   const changeSource = useCallback(async (nextSource: string) => {
     if (!(await confirmDiscardPreviewEdits())) return;
-    updateDraft({
+    updateDraft((current) => ({
+      ...current,
       source: nextSource,
       preview: null,
       items: [],
@@ -185,9 +196,9 @@ export function TextImportView() {
       recovery: null,
       previewBasis: null,
       fileLevelFrontmatterAlreadySaved: false,
-      ...NEW_IMPORT_DRAFT_FIELDS,
+      ...draftFieldsForNewImport(current),
       sourceFileName: null,
-    });
+    }));
     resetLlmState();
   }, [confirmDiscardPreviewEdits, resetLlmState, updateDraft]);
 
@@ -234,10 +245,15 @@ export function TextImportView() {
     || commitLockReason !== null
     || commitEntries.length === 0
     || (placementMode === 'category' && !placementCategory.trim())
-    || (placementMode === 'after_note' && !placementNoteId);
+    || (placementMode === 'after_note' && !placementNoteId)
+    || sourceChoiceCommitBlockReason(sourceChoice) !== null;
+  const changeSourceChoice = useCallback(
+    (nextChoice: ImportSourceChoice) => updateDraft({ sourceChoice: nextChoice }),
+    [updateDraft],
+  );
 
   const importOrigin = useMemo(
-    () => importBatchOriginFor({ importBatchId, sourceFileName }), [importBatchId, sourceFileName],
+    () => importCommitOriginFor({ importBatchId, sourceFileName, sourceChoice }), [importBatchId, sourceFileName, sourceChoice],
   );
   const { commitImport, resumePendingCommit, pendingCommitOutcomeRef } = useImportCommit({
     preview,
@@ -357,6 +373,8 @@ export function TextImportView() {
             onPlacementNoteIdChange={(noteId) => updateDraft({ placementNoteId: noteId })}
             categories={categoriesForPickers(categories, placementCategory ? [placementCategory] : [])}
             notes={notes}
+            sourceChoice={sourceChoice}
+            onSourceChoiceChange={changeSourceChoice}
             busy={busy}
             onPreview={runPreview}
             commitDisabled={commitDisabled}
