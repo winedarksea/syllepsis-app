@@ -76,6 +76,7 @@ export function NoteboxHeader({
   return (
     <div className="notebox-header">
       <PageHeader
+        alignToListColumn
         title="Notebox"
         secondary={(
           <>

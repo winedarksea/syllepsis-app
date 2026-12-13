@@ -263,6 +263,7 @@ export function CategoryView() {
   return (
     <div className="cv-root">
       <PageHeader
+        alignToListColumn
         icon={cat?.icon ? <span className="cv-icon">{cat.icon}</span> : undefined}
         title={
           <>

@@ -50,17 +50,43 @@
   padding: var(--sp-2) var(--page-header-gutter) var(--sp-3);
 }
 
-/* In-flow sidebar toggle: hidden on desktop where the sidebar is persistent. */
-.page-header-menu {
+/* In-flow sidebar toggle and Search shortcut: hidden on desktop where the sidebar is persistent. */
+.page-header-menu,
+.page-header-search {
   display: none;
   flex: 0 0 auto;
+}
+
+/* List views: the bar and second row share the list's bounded column and its gutter, so the title
+   starts where the row titles start. Below the column width this is the full width anyway. */
+.page-header--list-column {
+  --page-header-gutter: var(--list-gutter);
+}
+
+.page-header--list-column .page-header-bar,
+.page-header--list-column .page-header-secondary {
+  box-sizing: border-box;
+  max-inline-size: var(--list-column-max-inline-size);
+  margin-inline: auto;
 }
 
 /* Narrow shell (matches the sidebar-collapse breakpoint in App.css): show the in-flow menu
    button and drop the tools onto their own row so nothing overlaps the title. */
 @media (max-width: 900px) {
-  .page-header-menu {
+  .page-header-menu,
+  .page-header-search {
     display: inline-flex;
+  }
+
+  /* Search sits at the end of the title row; the tools after it then need no push of their own
+     (two auto margins would split the free space and strand Search mid-row). */
+  .page-header-search {
+    margin-inline-start: auto;
+  }
+
+  /* Three classes: outranks the tools' own auto margins (tools-beside-title, Notebox header). */
+  .page-header-bar > .page-header-search + .page-header-tools {
+    margin-left: 0;
   }
 
   .page-header-tools {
