@@ -29,3 +29,15 @@ export function datesAfterWorkflowStatusChange(
   }
   return nextDates;
 }
+
+/** `note` with its workflow status set and its dates updated by the rules above. Shared by every
+ * editor control that changes status (Details, property strip), which save it with the draft. */
+export function noteWithWorkflowStatus(note: NoteDto, nextStatus: NoteStatus | undefined, today: string): NoteDto {
+  const dates = datesAfterWorkflowStatusChange(note.metadata.dates, note.metadata.status, nextStatus, today);
+  return { ...note, metadata: { ...note.metadata, status: nextStatus, dates } };
+}
+
+/** Core `tasks::note_is_task`: a to-do, or any note given a workflow status. */
+export function noteIsTask(note: NoteDto): boolean {
+  return note.metadata.classification.kind === 'todo' || Boolean(note.metadata.status);
+}
