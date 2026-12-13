@@ -2,7 +2,7 @@
 // device (localStorage, keyed by book path). No presets: a book never opened here starts on the
 // Notebox. Pure storage; useRememberLastBookView records changes while a book is open.
 
-import type { BookInfo } from '../types';
+import type { BookInfo, CategoryListing } from '../types';
 import { browserStorage } from './browserStorage';
 import type { View } from './store';
 import { VIEW_LABELS } from './viewLabels';
@@ -38,6 +38,17 @@ export function isViewRememberedForBook(view: View): boolean {
   return !VIEWS_NEVER_REOPENED_ON.has(view);
 }
 
+/** A category hidden from lists is never reopened on, for the same reason as Privacy: the book's
+ * first screen must not show what the writer chose to hide. */
+export function isCategoryHiddenFromLists(categories: readonly CategoryListing[], categoryName: string | null): boolean {
+  return categories.some((category) => category.name === categoryName && category.hidden_in_lists);
+}
+
+/** A remembered category the book can reopen on: it still exists and is not hidden from lists. */
+export function isCategoryReopenable(categories: readonly CategoryListing[], categoryName: string | null): boolean {
+  return categories.some((category) => category.name === categoryName && !category.hidden_in_lists);
+}
+
 /** The view `book` reopens on. Anything missing, unknown or unreadable starts on the Notebox. */
 export function readRememberedBookView(book: BookInfo | null): RememberedBookView {
   if (!book) return NEW_BOOK_REMEMBERED_VIEW;
@@ -56,10 +67,15 @@ export function readRememberedBookView(book: BookInfo | null): RememberedBookVie
   }
 }
 
-/** Records `view` for the book at `bookPath`; views a book never reopens on are ignored. */
-export function writeRememberedBookView(bookPath: string, view: View, activeCategory: string | null): void {
+/** Records `view` for the book at `bookPath`; views a book never reopens on are ignored. A category
+ * hidden from lists (`categoryHiddenFromLists`) is recorded as the Notebox. */
+export function writeRememberedBookView(
+  bookPath: string, view: View, activeCategory: string | null, categoryHiddenFromLists = false,
+): void {
   if (!isViewRememberedForBook(view)) return;
-  const remembered: RememberedBookView = { view, activeCategory: view === 'category' ? activeCategory : null };
+  const remembered: RememberedBookView = view !== 'category'
+    ? { view, activeCategory: null }
+    : categoryHiddenFromLists ? NEW_BOOK_REMEMBERED_VIEW : { view, activeCategory };
   try {
     browserStorage()?.setItem(rememberedBookViewKey(bookPath), JSON.stringify(remembered));
   } catch {

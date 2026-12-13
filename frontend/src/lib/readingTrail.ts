@@ -149,3 +149,16 @@ export function nextBackEntry(trail: ReadingTrail, currentNoteId: string | null)
   }
   return null;
 }
+
+/** The trail with every stop at `replacedView` sent to `replacementView` instead, for a view that
+ * can no longer be shown (a reopened book's remembered category that turned out to be gone). The
+ * same trail object comes back when nothing changes. */
+export function trailWithViewStopReplaced(trail: ReadingTrail, replacedView: View, replacementView: View): ReadingTrail {
+  if (!trail.entries.some((entry) => entry.kind === 'view' && entry.view === replacedView)) return trail;
+  return {
+    ...trail,
+    entries: trail.entries.map((entry) => (
+      entry.kind === 'view' && entry.view === replacedView ? { kind: 'view', view: replacementView } : entry
+    )),
+  };
+}

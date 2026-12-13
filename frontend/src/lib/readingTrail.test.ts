@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   EMPTY_READING_TRAIL, nextBackEntry, READING_TRAIL_MAX_ENTRIES, registerOpenNotePositionReader,
-  trailAfterGoingBack, trailAfterOpeningNote, type ReadingTrail, type ReadingTrailNoteEntry,
+  trailAfterGoingBack, trailAfterOpeningNote, trailWithViewStopReplaced, type ReadingTrail,
+  type ReadingTrailNoteEntry,
 } from './readingTrail';
 
 const trailNote = (noteId: string): ReadingTrailNoteEntry => ({
@@ -85,5 +86,15 @@ describe('trailAfterGoingBack', () => {
     };
     expect(trailAfterGoingBack(trail, 'a').destination).toEqual({ kind: 'note', noteId: 'b', mode: 'read' });
     expect(nextBackEntry(trail, 'a')).toEqual(trailNote('b'));
+  });
+});
+
+describe('trailWithViewStopReplaced', () => {
+  it('redirects only the matching view stop and returns the same trail when nothing matches', () => {
+    const noteStop = trailNote('n1');
+    const trail: ReadingTrail = { entries: [{ kind: 'view', view: 'category' }, noteStop], scrollToRestore: null };
+    expect(trailWithViewStopReplaced(trail, 'category', 'unsorted').entries)
+      .toEqual([{ kind: 'view', view: 'unsorted' }, noteStop]);
+    expect(trailWithViewStopReplaced(trail, 'graph', 'unsorted')).toBe(trail);
   });
 });

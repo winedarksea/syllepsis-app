@@ -10,8 +10,15 @@ import { useRememberLastBookView } from './useRememberLastBookView';
 const FIELD_NOTES: BookInfo = { name: 'Field Notes', path: '/books/field-notes', book_id: 'field', open_warning: null };
 const GARDEN: BookInfo = { name: 'Garden', path: '/books/garden', book_id: 'garden', open_warning: null };
 
-function categoryListing(name: string): CategoryListing {
-  return { name, long_name: name, heading_level: 1, hidden_in_lists: false } as CategoryListing;
+function categoryListing(name: string, hiddenInLists = false): CategoryListing {
+  return { name, long_name: name, heading_level: 1, hidden_in_lists: hiddenInLists } as CategoryListing;
+}
+
+function loadSidebarSummary(categories: CategoryListing[]): void {
+  act(() => {
+    useStore.getState().setCategories(categories);
+    useStore.getState().setSidebarSummaryLoaded(true);
+  });
 }
 
 beforeEach(() => {
@@ -115,5 +122,53 @@ describe('a book reopens on its last view', () => {
       useStore.getState().setSidebarSummaryLoaded(true);
     });
     expect(useStore.getState()).toMatchObject({ view: 'category', activeCategory: 'roses' });
+  });
+
+  it('"Open in that book" onto a gone remembered category: Back goes to the Notebox, not the category', () => {
+    writeRememberedBookView(GARDEN.path, 'category', 'roses');
+    // The order openNoteInOtherBook uses; the categories load only after the note is open.
+    useStore.getState().setBook(GARDEN);
+    useStore.getState().openEditor('note-in-garden', 'read');
+    renderHook(() => useRememberLastBookView());
+
+    loadSidebarSummary([categoryListing('tulips')]);
+    expect(useStore.getState()).toMatchObject({ view: 'editor', editingNoteId: 'note-in-garden', activeCategory: null });
+
+    act(() => useStore.getState().closeEditor());
+    expect(useStore.getState()).toMatchObject({ view: 'unsorted', activeCategory: null });
+  });
+
+  it('"Open in that book" onto a remembered category that still exists keeps Back on that category', () => {
+    writeRememberedBookView(GARDEN.path, 'category', 'roses');
+    useStore.getState().setBook(GARDEN);
+    useStore.getState().openEditor('note-in-garden', 'read');
+    renderHook(() => useRememberLastBookView());
+
+    loadSidebarSummary([categoryListing('roses')]);
+    act(() => useStore.getState().closeEditor());
+    expect(useStore.getState()).toMatchObject({ view: 'category', activeCategory: 'roses' });
+  });
+
+  it('never remembers a category hidden from lists; the book reopens on the Notebox', () => {
+    useStore.getState().setBook(FIELD_NOTES);
+    renderHook(() => useRememberLastBookView());
+    loadSidebarSummary([categoryListing('roses'), categoryListing('private', true)]);
+    act(() => {
+      useStore.getState().setActiveCategory('private');
+      useStore.getState().setView('category');
+    });
+    expect(readRememberedBookView(FIELD_NOTES)).toEqual({ view: 'unsorted', activeCategory: null });
+
+    act(() => useStore.getState().setActiveCategory('roses'));
+    expect(readRememberedBookView(FIELD_NOTES)).toEqual({ view: 'category', activeCategory: 'roses' });
+  });
+
+  it('leaves a remembered category that was hidden while the book was closed', () => {
+    writeRememberedBookView(FIELD_NOTES.path, 'category', 'roses');
+    useStore.getState().setBook(FIELD_NOTES);
+    renderHook(() => useRememberLastBookView());
+
+    loadSidebarSummary([categoryListing('roses', true)]);
+    expect(useStore.getState()).toMatchObject({ view: 'unsorted', activeCategory: null });
   });
 });
