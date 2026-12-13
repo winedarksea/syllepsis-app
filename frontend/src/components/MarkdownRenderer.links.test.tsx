@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { MarkdownRenderer } from './MarkdownRenderer';
+import { useNoteHeadingJumpStore } from '../lib/noteHeadingJump';
 
 const mocks = vi.hoisted(() => ({
   renderedHtml: '',
@@ -78,6 +79,17 @@ describe('MarkdownRenderer link clicks', () => {
     expect(clickLink(container)).toBe(false);
     await waitFor(() => expect(mocks.openEditor).toHaveBeenCalledWith('abc-123'));
     expect(mocks.resolveNoteLink).toHaveBeenCalledWith('abc-123');
+  });
+
+  it('asks the editor to land on the linked heading of the note the link resolves to', async () => {
+    useNoteHeadingJumpStore.setState({ pendingJump: null });
+    mocks.resolveNoteLink.mockResolvedValue('renamed-abc-123');
+    const { container } = await renderWithHtml('<p><a href="syllepsis://note/abc-123#trial-17">x</a></p>');
+    clickLink(container);
+    await waitFor(() => expect(mocks.openEditor).toHaveBeenCalledWith('renamed-abc-123'));
+    expect(useNoteHeadingJumpStore.getState().pendingJump).toMatchObject({
+      noteId: 'renamed-abc-123', headingSlug: 'trial-17',
+    });
   });
 
   it('opens the note a merged note now lives in', async () => {

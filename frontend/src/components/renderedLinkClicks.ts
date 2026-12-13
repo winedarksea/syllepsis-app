@@ -4,6 +4,7 @@
 
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { api } from '../lib/api';
+import { requestNoteHeadingJump } from '../lib/noteHeadingJump';
 import { NOTE_LINK_URL_PREFIX, parseNoteLinkUrl } from '../lib/noteLinks';
 
 const XLINK_NAMESPACE = 'http://www.w3.org/1999/xlink';
@@ -26,15 +27,30 @@ export function hrefOfClickedLink(target: EventTarget | null): string | null {
 /** Open the note a link names, or the note it was merged into (`resolve_note_link` follows
  * `merged_into` and purge-time redirects). When nothing exists under the id, or the lookup itself
  * fails, the original id is opened so the editor reports the real problem instead of the click
- * doing nothing. */
-export async function openLinkedNoteFollowingMerges(noteId: string, openNote: (noteId: string) => void) {
+ * doing nothing. A `headingSlug` asks the editor to land on that heading (lib/noteHeadingJump). */
+export async function openLinkedNoteFollowingMerges(
+  noteId: string,
+  openNote: (noteId: string) => void,
+  headingSlug: string | null = null,
+) {
   let resolvedNoteId: string | null = null;
   try {
     resolvedNoteId = await api.resolveNoteLink(noteId);
   } catch (resolveError) {
     console.error('resolve_note_link failed', resolveError);
   }
-  openNote(resolvedNoteId ?? noteId);
+  const openedNoteId = resolvedNoteId ?? noteId;
+  if (headingSlug) requestNoteHeadingJump(openedNoteId, headingSlug);
+  openNote(openedNoteId);
+}
+
+/** Follows `href` when it is a note link (merges and its heading included); false when it is not
+ * one, so the caller can handle the link another way. */
+export function followNoteLinkUrl(href: string, openNote: (noteId: string) => void): boolean {
+  const noteLink = parseNoteLinkUrl(href);
+  if (!noteLink) return false;
+  void openLinkedNoteFollowingMerges(noteLink.noteRef, openNote, noteLink.headingSlug);
+  return true;
 }
 
 export interface RenderedLinkHandlers {
@@ -59,11 +75,7 @@ export function routeRenderedLinkClick(
   event.preventDefault();
   if (href.startsWith(NOTE_LINK_URL_PREFIX)) {
     // The `#heading-slug` is not part of the id: opening `id#slug` would find no note.
-    const noteLink = parseNoteLinkUrl(href);
-    if (noteLink && handlers.openNote) {
-      event.stopPropagation();
-      void openLinkedNoteFollowingMerges(noteLink.noteRef, handlers.openNote);
-    }
+    if (handlers.openNote && followNoteLinkUrl(href, handlers.openNote)) event.stopPropagation();
     return true;
   }
   if (EXTERNAL_LINK_PATTERN.test(href)) {
