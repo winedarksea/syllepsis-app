@@ -1,19 +1,27 @@
 import { describe, expect, it } from 'vitest';
+import { readRenderedFindText, type RenderedFindText } from '../editor/renderedFindText';
 import type { SearchHitPassage } from '../types';
 import { findPatternForPassage, locatePassageFindTarget, searchPassageLanding } from './searchPassageLanding';
 
-const JOURNAL_BODY = [
-  'Running log.',
-  '## Trial 14',
-  'Its mounting angle was about 4° below horizontal.',
-  '## Trial 15',
-  'Nothing to report.',
-  '## Trial 17',
-  'Checked the mounting angle again after Trial 14.',
-].join('\n\n');
+/** The note as Read mode shows it: positions are taken from the rendered text, as Find's are. */
+function rendered(html: string): RenderedFindText {
+  const container = document.createElement('div');
+  container.innerHTML = html;
+  return readRenderedFindText(container, 'markdown');
+}
 
-function literal(heading: string | null, quote: string): SearchHitPassage {
-  return { heading, excerpt: quote, quote, match_kind: 'literal' };
+const JOURNAL = rendered([
+  '<p>Running log.</p>',
+  '<h2>Trial 14</h2>',
+  '<p>Its mounting angle was about 4° below horizontal.</p>',
+  '<h2>Trial 15</h2>',
+  '<p>Nothing to report.</p>',
+  '<h2>Trial 17</h2>',
+  '<p>Checked the mounting angle again after Trial 14.</p>',
+].join('\n'));
+
+function literal(heading: string | null, quote: string, excerpt = quote): SearchHitPassage {
+  return { heading, excerpt, quote, match_kind: 'literal' };
 }
 
 describe('findPatternForPassage', () => {
@@ -34,46 +42,60 @@ describe('findPatternForPassage', () => {
 describe('locatePassageFindTarget', () => {
   it('lands on the query match inside the second passage ("2 of 2")', () => {
     const landing = searchPassageLanding('mounting angle', literal('Trial 17', 'Checked the mounting angle again after Trial 14.'));
-    expect(locatePassageFindTarget(JOURNAL_BODY, landing)).toEqual({ pattern: 'mounting angle', matchIndex: 1 });
+    expect(locatePassageFindTarget(JOURNAL, landing)).toEqual({ pattern: 'mounting angle', matchIndex: 1 });
+  });
+
+  it('is not shifted by a link URL holding the pattern before the passage', () => {
+    // The raw markdown has "angle" twice (the URL and the sentence); the rendered page once.
+    const note = rendered('<p>See <a href="https://example.com/angle">source</a>.</p>\n<h2>Trial 17</h2>\n<p>Mounting angle was 30 degrees.</p>');
+    const landing = searchPassageLanding('angle', literal('Trial 17', 'Mounting angle was 30 degrees.'));
+    expect(locatePassageFindTarget(note, landing)).toEqual({ pattern: 'angle', matchIndex: 0 });
   });
 
   it('tells a repeated quote apart by the heading above it', () => {
-    const body = '## Setup\n\nLevel the bracket.\n\n## Trial 2\n\nLevel the bracket.\n';
+    const note = rendered('<h2>Setup</h2><p>Level the bracket.</p><h2>Trial 2</h2><p>Level the bracket.</p>');
     const landing = searchPassageLanding('bracket', literal('Trial 2', 'Level the bracket.'));
-    expect(locatePassageFindTarget(body, landing)).toEqual({ pattern: 'bracket', matchIndex: 1 });
+    expect(locatePassageFindTarget(note, landing)).toEqual({ pattern: 'bracket', matchIndex: 1 });
   });
 
-  it('matches headings written with markdown emphasis and closing hashes', () => {
-    const body = 'Level the bracket.\n\n## *Trial* 2 ##\n\nLevel the bracket.\n';
+  it('compares headings as shown, whatever their markup or underline style', () => {
+    const note = rendered('<p>Level the bracket.</p><h2><em>Trial</em>\n2</h2><p>Level the bracket.</p>');
     const landing = searchPassageLanding('bracket', literal('Trial 2', 'Level the bracket.'));
-    expect(locatePassageFindTarget(body, landing)?.matchIndex).toBe(1);
+    expect(locatePassageFindTarget(note, landing)?.matchIndex).toBe(1);
   });
 
   it('picks the occurrence above every heading for a passage without a heading', () => {
-    const body = 'Level the bracket.\n\n## Trial 2\n\nLevel the bracket.\n';
+    const note = rendered('<p>Level the bracket.</p><h2>Trial 2</h2><p>Level the bracket.</p>');
     const landing = searchPassageLanding('bracket', literal(null, 'Level the bracket.'));
-    expect(locatePassageFindTarget(body, landing)?.matchIndex).toBe(0);
+    expect(locatePassageFindTarget(note, landing)?.matchIndex).toBe(0);
   });
 
-  it('ignores heading-like lines inside code fences', () => {
-    const body = '## Trial 2\n\n```\n# not a heading\n```\n\nLevel the bracket.\n\n## Trial 3\n\nLevel the bracket.\n';
-    const landing = searchPassageLanding('bracket', literal('Trial 2', 'Level the bracket.'));
-    expect(locatePassageFindTarget(body, landing)?.matchIndex).toBe(0);
+  it('tells a one-word quote repeated under one heading apart by the excerpt around it', () => {
+    // Core quotes the bare word when the sentence holds markup; the excerpt is the paragraph.
+    const note = rendered('<h2>Trial 17</h2>\n<p>Mounting plate ordered.</p>\n<p>The <strong>mounting</strong> angle\nwas off.</p>');
+    const landing = searchPassageLanding('mounting', literal('Trial 17', 'mounting', 'The mounting angle was off.'));
+    expect(locatePassageFindTarget(note, landing)).toEqual({ pattern: 'mounting', matchIndex: 1 });
+  });
+
+  it('reads a cut excerpt without its ellipses', () => {
+    const note = rendered('<h2>Log</h2><p>Mounting plate ordered.</p><p>Then the long mounting angle check began.</p>');
+    const landing = searchPassageLanding('mounting', literal('Log', 'mounting', '…long mounting angle…'));
+    expect(locatePassageFindTarget(note, landing)?.matchIndex).toBe(1);
   });
 
   it('finds Unicode text and keeps the index in Find coordinates', () => {
-    const body = 'Azimuth θ is −90°.\n\n## Später\n\nDie Größe des Winkels θ.\n';
+    const note = rendered('<p>Azimuth θ is −90°.</p><h2>Später</h2><p>Die Größe des Winkels θ.</p>');
     const landing = searchPassageLanding('Größe', literal('Später', 'Die Größe des Winkels θ.'));
-    expect(locatePassageFindTarget(body, landing)).toEqual({ pattern: 'Größe', matchIndex: 0 });
+    expect(locatePassageFindTarget(note, landing)).toEqual({ pattern: 'Größe', matchIndex: 0 });
   });
 
-  it('returns null when the quote is no longer in the body (stale passage)', () => {
+  it('returns null when the quote is no longer in the note (stale passage)', () => {
     const landing = searchPassageLanding('mounting angle', literal('Trial 17', 'A sentence since deleted mounting angle.'));
-    expect(locatePassageFindTarget(JOURNAL_BODY, landing)).toBeNull();
+    expect(locatePassageFindTarget(JOURNAL, landing)).toBeNull();
   });
 
   it('uses the quote itself when the prefilled pattern is not in it', () => {
-    const landing = { quote: 'Nothing to report.', heading: 'Trial 15', findPattern: 'absent' };
-    expect(locatePassageFindTarget(JOURNAL_BODY, landing)).toEqual({ pattern: 'Nothing to report.', matchIndex: 0 });
+    const landing = { quote: 'Nothing to report.', heading: 'Trial 15', excerpt: 'Nothing to report.', findPattern: 'absent' };
+    expect(locatePassageFindTarget(JOURNAL, landing)).toEqual({ pattern: 'Nothing to report.', matchIndex: 0 });
   });
 });

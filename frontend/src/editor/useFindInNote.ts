@@ -1,6 +1,8 @@
 // Find-in-note state for the editor: the pattern, matches over the text the current mode shows,
 // match navigation (including selecting a source-mode match), the Cmd/Ctrl+F shortcut, and
-// opening on a Search passage (usePassageLanding).
+// opening on a Search passage (usePassageLanding). Each mode counts in the text it highlights in:
+// Source the raw markdown, Edit the Lexical text nodes (LexicalFindPlugin reports them), Read the
+// rendered text nodes (MarkdownRenderer reports them).
 
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import type { PassageFindTarget } from '../lib/searchPassageLanding';
@@ -9,12 +11,12 @@ import type { NoteScreenMode } from '../types';
 import { centerTextareaSelection } from './EditorChrome';
 import { clampFindIndex, findLiteralMatches } from './find';
 import { usePassageLanding } from './usePassageLanding';
+import type { RenderedFindText } from './renderedFindText';
 
 export function useFindInNote({
   noteId,
   mode,
   rawText,
-  editModeSearchText,
   readModeText,
   rawTextareaRef,
   rawTextRef,
@@ -23,8 +25,7 @@ export function useFindInNote({
   noteId: string;
   mode: NoteScreenMode;
   rawText: string;
-  /** Plain text of the Lexical body (edit mode searches what is shown, not the markdown). */
-  editModeSearchText: string;
+  /** The markdown Read mode renders; a rendered text for other markdown is stale. */
   readModeText: string;
   rawTextareaRef: RefObject<HTMLTextAreaElement | null>;
   rawTextRef: RefObject<string>;
@@ -43,8 +44,17 @@ export function useFindInNote({
   const pendingLandingIndexRef = useRef<number | null>(null);
   const findPatternRef = useRef(findPattern);
   findPatternRef.current = findPattern;
+  // Bumped by Cmd/Ctrl+F: an already open Find bar takes focus again.
+  const [findFocusRequest, setFindFocusRequest] = useState(0);
+  const [editModeSearchText, setEditModeSearchText] = useState('');
+  const [renderedRead, setRenderedRead] = useState<RenderedFindText | null>(null);
+  // The renderer reports on every highlight pass; an unchanged text must not re-render the editor.
+  const reportRenderedReadText = useCallback((next: RenderedFindText) => setRenderedRead((current) => (
+    current && current.markdown === next.markdown && current.text === next.text ? current : next
+  )), []);
+  const renderedReadText = renderedRead?.markdown === readModeText ? renderedRead : null;
 
-  const findSearchText = mode === 'source' ? rawText : mode === 'edit' ? editModeSearchText : readModeText;
+  const findSearchText = mode === 'source' ? rawText : mode === 'edit' ? editModeSearchText : renderedReadText?.text ?? '';
   const findMatches = useMemo(
     () => findLiteralMatches(findSearchText, findPattern),
     [findPattern, findSearchText],
@@ -78,7 +88,7 @@ export function useFindInNote({
     setFindHasNavigated(true);
     setFindNavigationRequest((request) => request + 1);
   }, []);
-  usePassageLanding({ noteId, bodyLoaded, readModeText, openFindAt });
+  usePassageLanding({ noteId, bodyLoaded, renderedReadText, openFindAt });
 
   useEffect(() => {
     setFindIndex((current) => clampFindIndex(current, findMatchCount));
@@ -98,6 +108,7 @@ export function useFindInNote({
   const openFindForReader = useCallback(() => {
     setFindOpenedForPassage(false);
     setFindOpen(true);
+    setFindFocusRequest((request) => request + 1);
   }, []);
   /** The header's Find button. */
   const toggleFind = useCallback(() => {
@@ -111,14 +122,27 @@ export function useFindInNote({
     matchCount: findMatchCount,
     matchIndex: findIndex,
     autoFocus: !findOpenedForPassage,
+    focusRequest: findFocusRequest,
     onPatternChange: setFindPattern,
     onNext: () => moveFind(1),
     onPrevious: () => moveFind(-1),
     onClose: () => setFindOpen(false),
   };
 
+  /** Spread onto Read mode's MarkdownRenderer. */
+  const readModeFindProps = { findPattern, findMatchIndex: findIndex, onRenderedText: reportRenderedReadText };
+  /** Spread onto LexicalFindPlugin: it reports the text it selects matches in while Find is open. */
+  const editModeFindProps = {
+    activeMatch: activeFindMatch,
+    enabled: findOpen && mode === 'edit' && findHasNavigated,
+    navigationRequest: findNavigationRequest,
+    reportSearchText: findOpen && mode === 'edit' ? setEditModeSearchText : null,
+  };
+
   return {
     findBarProps,
+    readModeFindProps,
+    editModeFindProps,
     toggleFind,
     findOpen,
     setFindOpen,

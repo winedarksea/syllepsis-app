@@ -1,8 +1,10 @@
 // Search "Open here": where in a note a search passage lands. Search knows the passage (heading,
-// verbatim quote) and the query; the editor knows the body. Read-mode Find searches the raw body
-// case-insensitively, so every position here is a Find match position, never a rendered offset.
+// excerpt, verbatim quote) and the query; the editor knows the rendered note. Read-mode Find
+// counts and highlights in the rendered text (editor/renderedFindText), so every position here is
+// in that text: a link URL or a %%comment%% holding the pattern cannot shift the match index.
 
 import { findLiteralMatches, normalizeFindPattern, type EditorFindMatch } from '../editor/find';
+import { collapseWhitespace, type RenderedFindText, type RenderedHeading } from '../editor/renderedFindText';
 import type { SearchHitPassage } from '../types';
 
 /** What Search hands the editor for one passage. */
@@ -11,6 +13,8 @@ export interface SearchPassageLanding {
   quote: string;
   /** Nearest heading above the passage; tells repeated quotes apart. */
   heading: string | null;
+  /** Display excerpt around the match; tells apart a short quote (one word) repeated in a section. */
+  excerpt: string;
   /** What Find is prefilled with: the query words found in the quote, else the quote. */
   findPattern: string;
 }
@@ -36,74 +40,87 @@ export function findPatternForPassage(query: string, passage: SearchHitPassage):
 }
 
 export function searchPassageLanding(query: string, passage: SearchHitPassage): SearchPassageLanding {
-  return { quote: passage.quote, heading: passage.heading, findPattern: findPatternForPassage(query, passage) };
+  return {
+    quote: passage.quote, heading: passage.heading, excerpt: passage.excerpt,
+    findPattern: findPatternForPassage(query, passage),
+  };
 }
 
-interface HeadingLine {
-  start: number;
-  plainText: string;
-}
+/** Core marks a cut excerpt with an ellipsis at either end; the rest is the note's rendered text. */
+const EXCERPT_CUT_MARK = /^…|…$/g;
 
-const ATX_HEADING_LINE = /^ {0,3}#{1,6}[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$/;
-const FENCE_LINE = /^ {0,3}(```|~~~)/;
-const MARKDOWN_LINK = /\[([^\]]*)\]\([^)]*\)/g;
-const INLINE_EMPHASIS_MARKS = /[*_`~]/g;
-
-/** Heading text as the reader sees it, close enough to compare with a passage's rendered heading. */
-function plainHeadingText(markdownHeading: string): string {
-  return markdownHeading.replace(MARKDOWN_LINK, '$1').replace(INLINE_EMPHASIS_MARKS, '').replace(/\s+/g, ' ').trim();
-}
-
-/** ATX headings outside code fences, with their start in `text`. */
-function headingLines(text: string): HeadingLine[] {
-  const headings: HeadingLine[] = [];
-  let lineStart = 0;
-  let insideFence = false;
-  for (const line of text.split('\n')) {
-    if (FENCE_LINE.test(line)) insideFence = !insideFence;
-    else if (!insideFence) {
-      const heading = ATX_HEADING_LINE.exec(line);
-      if (heading) headings.push({ start: lineStart, plainText: plainHeadingText(heading[1]) });
-    }
-    lineStart += line.length + 1;
-  }
-  return headings;
-}
-
-function sectionHeadingAt(headings: HeadingLine[], position: number): string | null {
+function sectionHeadingAt(headings: RenderedHeading[], position: number): string | null {
   let current: string | null = null;
   for (const heading of headings) {
     if (heading.start > position) break;
-    current = heading.plainText;
+    current = heading.text.toLowerCase();
   }
   return current;
 }
 
-/** A quote can recur (a repeated sentence, a one-word quote): the occurrence under the passage's
- * heading is the passage; without a match there, the first occurrence. */
-function occurrenceUnderHeading(
-  lowerBody: string, occurrences: EditorFindMatch[], heading: string | null,
-): EditorFindMatch {
-  if (occurrences.length === 1) return occurrences[0];
-  const headings = headingLines(lowerBody);
-  const wantedHeading = heading === null ? null : plainHeadingText(heading.toLowerCase());
-  return occurrences.find((occurrence) => sectionHeadingAt(headings, occurrence.start) === wantedHeading)
-    ?? occurrences[0];
+/** `text` lowercased (as Find matches) with whitespace runs collapsed, and for each kept char its
+ * index in `text`: an excerpt's line breaks need not match the rendered text's. */
+function collapsedLowercaseText(text: string): { collapsed: string; originalIndexes: number[] } {
+  const lower = text.toLowerCase();
+  let collapsed = '';
+  const originalIndexes: number[] = [];
+  for (let index = 0; index < lower.length; index++) {
+    const isSpace = /\s/.test(lower[index]);
+    if (isSpace && (collapsed === '' || collapsed.endsWith(' '))) continue;
+    collapsed += isSpace ? ' ' : lower[index];
+    originalIndexes.push(index);
+  }
+  return { collapsed, originalIndexes };
 }
 
-/** `null` when the quote is no longer in the body (the note changed since the search). */
-export function locatePassageFindTarget(body: string, landing: SearchPassageLanding): PassageFindTarget | null {
+/** Where the passage excerpt occurs in `text`, as ranges of `text`. */
+function excerptRanges(text: string, excerpt: string): EditorFindMatch[] {
+  const wanted = collapseWhitespace(excerpt.replace(EXCERPT_CUT_MARK, '')).toLowerCase();
+  if (!wanted) return [];
+  const { collapsed, originalIndexes } = collapsedLowercaseText(text);
+  const ranges: EditorFindMatch[] = [];
+  for (let found = collapsed.indexOf(wanted); found >= 0; found = collapsed.indexOf(wanted, found + 1)) {
+    ranges.push({ start: originalIndexes[found], end: originalIndexes[found + wanted.length - 1] + 1 });
+  }
+  return ranges;
+}
+
+/** Keeps the candidates that pass `keep`, unless none does (then that clue cannot decide). */
+function narrowedBy(candidates: EditorFindMatch[], keep: (candidate: EditorFindMatch) => boolean): EditorFindMatch[] {
+  const kept = candidates.filter(keep);
+  return kept.length > 0 ? kept : candidates;
+}
+
+/** A quote can recur (a repeated sentence, a one-word quote): the occurrence under the passage's
+ * heading and inside its excerpt is the passage; when the clues cannot decide, the first. */
+function passageOccurrence(
+  rendered: RenderedFindText, occurrences: EditorFindMatch[], landing: SearchPassageLanding,
+): EditorFindMatch {
+  if (occurrences.length === 1) return occurrences[0];
+  const wantedHeading = landing.heading === null ? null : collapseWhitespace(landing.heading).toLowerCase();
+  const underHeading = narrowedBy(
+    occurrences, (occurrence) => sectionHeadingAt(rendered.headings, occurrence.start) === wantedHeading,
+  );
+  if (underHeading.length === 1) return underHeading[0];
+  const excerpts = excerptRanges(rendered.text, landing.excerpt);
+  return narrowedBy(underHeading, (occurrence) => excerpts.some(
+    (excerpt) => excerpt.start < occurrence.end && occurrence.start < excerpt.end,
+  ))[0];
+}
+
+/** `null` when the quote is no longer in the note (it changed since the search). */
+export function locatePassageFindTarget(
+  rendered: RenderedFindText, landing: SearchPassageLanding,
+): PassageFindTarget | null {
   const quote = normalizeFindPattern(landing.quote);
-  const quoteOccurrences = findLiteralMatches(body, quote);
+  const quoteOccurrences = findLiteralMatches(rendered.text, quote);
   if (quoteOccurrences.length === 0) return null;
-  // findLiteralMatches positions index the lowercased body, so headings are read from it too.
-  const lowerBody = body.toLowerCase();
-  const passageQuote = occurrenceUnderHeading(lowerBody, quoteOccurrences, landing.heading);
+  const passageQuote = passageOccurrence(rendered, quoteOccurrences, landing);
   const preferredPattern = normalizeFindPattern(landing.findPattern);
   const offsetInQuote = preferredPattern ? quote.toLowerCase().indexOf(preferredPattern.toLowerCase()) : -1;
   const pattern = offsetInQuote >= 0 ? preferredPattern : quote;
   const targetStart = passageQuote.start + Math.max(offsetInQuote, 0);
   // Find's matches never overlap, so the target may sit inside a match rather than start one.
-  const matchIndex = findLiteralMatches(body, pattern).findIndex((match) => match.end > targetStart);
+  const matchIndex = findLiteralMatches(rendered.text, pattern).findIndex((match) => match.end > targetStart);
   return matchIndex >= 0 ? { pattern, matchIndex } : null;
 }

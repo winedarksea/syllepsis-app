@@ -24,16 +24,32 @@ export function InitBodyPlugin({ body, transformers }: { body: string; transform
   return null;
 }
 
+/** The text Edit-mode Find counts in: the text nodes this plugin maps match offsets onto, so a
+ * link's URL or markup that is not shown is never counted. */
+function $editModeFindText(): string {
+  return $getRoot().getAllTextNodes().map((node) => node.getTextContent()).join('');
+}
+
 export function LexicalFindPlugin({
   activeMatch,
   enabled,
   navigationRequest,
+  reportSearchText,
 }: {
   activeMatch: EditorFindMatch | null;
   enabled: boolean;
   navigationRequest: number;
+  /** Set while Find is open in Edit mode: called with the text on open and after every update.
+   * Null otherwise, so a closed Find costs no walk of the text per keystroke. */
+  reportSearchText: ((text: string) => void) | null;
 }) {
   const [editor] = useLexicalComposerContext();
+
+  useEffect(() => {
+    if (!reportSearchText) return undefined;
+    reportSearchText(editor.getEditorState().read($editModeFindText));
+    return editor.registerUpdateListener(({ editorState }) => reportSearchText(editorState.read($editModeFindText)));
+  }, [editor, reportSearchText]);
 
   useEffect(() => {
     if (!enabled || !activeMatch) return;
