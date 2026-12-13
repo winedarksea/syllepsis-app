@@ -3,12 +3,19 @@
 //! Uses the parent module's [`GatedBook`] fixture with bodies that all match one query.
 
 use super::*;
-use crate::book_lock::lock_book;
+use crate::book_lock::{lock_book, OffLockQueryError};
 use crate::state::AppState;
-use syllepsis_core::app::lifecycle::set_category_hidden;
+use std::sync::Mutex;
+use syllepsis_core::app::lifecycle::{
+    request_deletion, set_category_hidden, set_note_archived, set_note_hidden,
+};
 use syllepsis_core::model::SourceOrigin;
 
-use super::super::api_visibility::{search_api_book_visibility, SearchApiBookVisibility};
+use super::super::api_search_hit::MAX_API_SEARCH_HIT_COUNT;
+use super::super::api_visibility::{
+    read_all_notes_without_the_book_lock, search_api_book_visibility_off_lock,
+    SearchApiBookVisibility,
+};
 use super::super::mcp::call_search_tool;
 use super::super::rest::search_response;
 
@@ -181,17 +188,76 @@ fn search_with_no_book_open_is_a_409() {
 }
 
 #[test]
+fn api_search_returns_at_most_the_hit_cap_whatever_n_asks_for() {
+    let searchable = searchable_gated_state();
+    {
+        let guard = lock_book(&searchable.state.book);
+        let book = guard.as_ref().unwrap();
+        for note_number in 0..MAX_API_SEARCH_HIT_COUNT {
+            create_core_note_in_shared_category(
+                book,
+                &note_with_marker_passage,
+                &format!("extra {note_number}"),
+            );
+        }
+    }
+    let uncapped_request = MAX_API_SEARCH_HIT_COUNT * 1000;
+    let hits = response_json(search_response(
+        &searchable.state,
+        SHARED_QUERY_WORD,
+        uncapped_request,
+    ));
+    assert_eq!(hits.as_array().unwrap().len(), MAX_API_SEARCH_HIT_COUNT);
+}
+
+/// One archived, one hidden and one trashed note on top of the gated fixture: every withheld
+/// bucket, the final fallback one included, has notes to count.
+#[test]
 fn settings_visibility_counts_each_withheld_note_once_by_reason() {
     let fixture = gated_book();
+    for (title, withhold) in [
+        ("archived", set_note_archived as fn(&Book, &str, bool) -> _),
+        ("hidden", set_note_hidden),
+    ] {
+        let id = create_core_note_in_shared_category(&fixture.book, &default_note_shape, title);
+        withhold(&fixture.book, &id, true).unwrap();
+    }
+    let trashed_id =
+        create_core_note_in_shared_category(&fixture.book, &default_note_shape, "trashed");
+    request_deletion(&fixture.book, &trashed_id).unwrap();
+    let book_mutex = Mutex::new(Some(fixture.book));
+    let mut scan_ran_unlocked = false;
+    let visibility = search_api_book_visibility_off_lock(&book_mutex, |book_root| {
+        scan_ran_unlocked = book_mutex.try_lock().is_ok();
+        read_all_notes_without_the_book_lock(book_root)
+    })
+    .unwrap();
+    assert!(
+        scan_ran_unlocked,
+        "the note scan must not hold the book mutex"
+    );
     assert_eq!(
-        search_api_book_visibility(&fixture.book).unwrap(),
+        visibility,
         SearchApiBookVisibility {
             book_name: "Test".into(),
             served_note_count: 1,
             withheld_pin_locked_count: 1,
             withheld_excluded_from_search_count: 1,
             withheld_by_category_count: 1,
-            withheld_archived_hidden_or_trashed_count: 0,
+            withheld_archived_hidden_or_trashed_count: 3,
         }
     );
+}
+
+#[test]
+fn settings_visibility_refuses_when_another_book_opened_during_the_scan() {
+    let first = gated_book();
+    let second = gated_book();
+    let book_mutex = Mutex::new(Some(first.book));
+    let outcome = search_api_book_visibility_off_lock(&book_mutex, |book_root| {
+        let notes = read_all_notes_without_the_book_lock(book_root);
+        *book_mutex.lock().unwrap() = Some(second.book);
+        notes
+    });
+    assert_eq!(outcome, Err(OffLockQueryError::BookChanged));
 }

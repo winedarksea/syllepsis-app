@@ -3,6 +3,8 @@
 use axum::response::{IntoResponse, Json};
 use serde_json::{json, Value};
 
+use super::api_search_hit::MAX_API_SEARCH_HIT_COUNT;
+
 pub async fn index_handler() -> impl IntoResponse {
     Json(index_document())
 }
@@ -100,7 +102,7 @@ fn openapi_document() -> Value {
                     "summary": "Hybrid search",
                     "parameters": [
                         { "name": "q", "in": "query", "required": true, "schema": { "type": "string" } },
-                        { "name": "n", "in": "query", "schema": { "type": "integer", "default": 10 } }
+                        { "name": "n", "in": "query", "schema": { "type": "integer", "default": 10, "maximum": MAX_API_SEARCH_HIT_COUNT } }
                     ],
                     "responses": {
                         "200": {

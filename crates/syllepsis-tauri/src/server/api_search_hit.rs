@@ -77,12 +77,23 @@ impl ApiSearchHit {
     }
 }
 
+/// Most hits one API search returns, whatever `n` asks for. Each hit costs one note read (its
+/// source) while the book mutex is held, so an uncapped `n` would let one localhost request hold
+/// the lock for a read of every matching note.
+pub(crate) const MAX_API_SEARCH_HIT_COUNT: usize = 100;
+
 /// The note's source as recorded in its front matter. A note that cannot be read now (deleted
 /// since the search, unparseable) gets no source rather than failing the whole search: the hit
-/// itself is still valid, only its citation is unknown.
+/// itself is still valid, only its citation is unknown. The failure is logged so it is not silent.
 fn source_of_note(book: &Book, note_id: &str) -> Option<ApiSearchHitSource> {
-    let note_id = NoteId::parse(note_id).ok()?;
-    let note = book.store.read_note(&note_id).ok()?;
+    let note = NoteId::parse(note_id)
+        .and_then(|parsed_id| book.store.read_note(&parsed_id))
+        .inspect_err(|error| {
+            tracing::warn!(
+                "search API: no source for hit {note_id}, its note did not read: {error}"
+            )
+        })
+        .ok()?;
     note.metadata
         .origin
         .source
@@ -90,8 +101,9 @@ fn source_of_note(book: &Book, note_id: &str) -> Option<ApiSearchHitSource> {
         .map(ApiSearchHitSource::from_origin)
 }
 
-/// The first `max_hits` hits of an API search (already gated and category-filtered), with each
-/// note's source read from `book`. Call with the same book the search ran on.
+/// The first `max_hits` (at most [`MAX_API_SEARCH_HIT_COUNT`]) hits of an API search (already
+/// gated and category-filtered), with each note's source read from `book`. Call with the same
+/// book the search ran on.
 pub(crate) fn api_search_hits(
     book: &Book,
     results: &SearchResults,
@@ -100,7 +112,7 @@ pub(crate) fn api_search_hits(
     results
         .hits
         .iter()
-        .take(max_hits)
+        .take(max_hits.min(MAX_API_SEARCH_HIT_COUNT))
         .map(|hit| ApiSearchHit::from_hit(hit, source_of_note(book, &hit.note_id)))
         .collect()
 }

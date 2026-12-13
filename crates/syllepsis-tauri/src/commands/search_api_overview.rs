@@ -3,9 +3,12 @@
 
 use serde::Serialize;
 
-use crate::book_lock::{lock_book, run_on_worker};
+use crate::book_lock::{run_on_worker, OffLockQueryError};
 use crate::server::api_search_hit::ApiSearchHit;
-use crate::server::api_visibility::{search_api_book_visibility, SearchApiBookVisibility};
+use crate::server::api_visibility::{
+    read_all_notes_without_the_book_lock, search_api_book_visibility_off_lock,
+    SearchApiBookVisibility,
+};
 use crate::server::mcp_catalogue::{tool_summaries, SearchApiToolSummary};
 use crate::server::unlocked_search::search_open_book_for_api;
 
@@ -18,18 +21,20 @@ pub struct SearchApiOverview {
 }
 
 /// Works whether or not the server is running: the panel shows what clients would get.
-/// Scans every note, so it runs on a worker.
+/// Scans every note, so it runs on a worker, with the book mutex released during the scan.
 #[tauri::command]
 pub async fn search_api_overview(
     app_handle: tauri::AppHandle,
 ) -> Result<SearchApiOverview, String> {
     run_on_worker(app_handle, |_, state| {
-        let guard = lock_book(&state.book);
-        let open_book = guard
-            .as_ref()
-            .map(search_api_book_visibility)
-            .transpose()
-            .map_err(|error| error.to_string())?;
+        let open_book = match search_api_book_visibility_off_lock(
+            &state.book,
+            read_all_notes_without_the_book_lock,
+        ) {
+            Ok(visibility) => Some(visibility),
+            Err(OffLockQueryError::NoBookOpen) => None,
+            Err(error) => return Err(error.to_string()),
+        };
         Ok(SearchApiOverview {
             tools: tool_summaries(),
             open_book,

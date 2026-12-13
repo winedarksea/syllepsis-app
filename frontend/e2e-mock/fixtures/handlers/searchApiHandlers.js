@@ -59,10 +59,13 @@ function toApiSearchHit(hit, note) {
   };
 }
 
+// Mirrors core MAX_API_SEARCH_HIT_COUNT (server/api_search_hit.rs): n above it is clamped.
+const MAX_API_SEARCH_HIT_COUNT = 100;
+
 function sampleSearch(state, query, maxHits) {
   const servedNotes = state.liveNotes().filter((note) => withheldReason(note) === null);
   const notesById = new Map(servedNotes.map((note) => [note.id, note]));
-  return literalSearch(servedNotes, query).hits.slice(0, maxHits).map((hit) => toApiSearchHit(hit, notesById.get(hit.note_id)));
+  return literalSearch(servedNotes, query).hits.slice(0, Math.min(maxHits, MAX_API_SEARCH_HIT_COUNT)).map((hit) => toApiSearchHit(hit, notesById.get(hit.note_id)));
 }
 
 export function searchApiHandlers(state) {
