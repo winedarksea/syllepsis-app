@@ -7,14 +7,13 @@ import { Icon } from '../../components/Icon';
 import { PageHeader } from '../../components/PageHeader';
 import type {
   NoteDto,
-  PluginDescriptor,
   TextImportOptions,
   TextImportPlacement,
   TextImportPreview,
   TextImportPreviewItem,
 } from '../../types';
 import { ImportControls, TEXT_SOURCE } from './ImportControls';
-import { importablePluginsFrom } from './importablePlugins';
+import { useImportPluginList } from './useImportPluginList';
 import { PreviewItemCard } from './PreviewItemCard';
 import { CategorySuggestPanel } from './CategorySuggestPanel';
 import { LlmImportPanel } from './LlmImportPanel';
@@ -74,7 +73,6 @@ export function TextImportView() {
     [],
   );
   const [notes, setNotes] = useState<NoteDto[]>([]);
-  const [importPlugins, setImportPlugins] = useState<PluginDescriptor[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -82,16 +80,9 @@ export function TextImportView() {
 
   useEffect(() => {
     api.listNotes().then(setNotes).catch(console.error);
-    api
-      .listPlugins()
-      .then((plugins) => setImportPlugins(importablePluginsFrom(plugins)))
-      .catch(console.error);
   }, []);
 
-  const activePlugin = useMemo(
-    () => importPlugins.find((p) => p.id === source) ?? null,
-    [importPlugins, source],
-  );
+  const { importPlugins, activePlugin } = useImportPluginList({ source, updateDraft });
 
   const backendItems = useMemo<TextImportPreviewItem[]>(() => items.map(toBackendImportItem), [items]);
   const itemKeys = useMemo(() => items.map((item) => item.preview_item_key), [items]);

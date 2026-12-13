@@ -1,7 +1,9 @@
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { open as openDialog } from '@tauri-apps/plugin-dialog';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TextImportView } from './text-import/TextImportView';
 import { TEXT_ONLY_SOURCE_LABEL } from './text-import/ImportControls';
+import { emptyImportDraft, stashImportDraft } from './text-import/importDraftStash';
 import { useStore } from '../lib/store';
 import type { PluginDescriptor } from '../types';
 import { stubInMemoryLocalStorage, stubTextImportApiDefaults } from './text-import/textImportTestFixtures';
@@ -33,6 +35,7 @@ vi.mock('../components/Icon', () => ({
 }));
 
 const PDF_PLUGIN_ID = 'pdf-import';
+const BOOK_PATH = '/books/field-notes';
 const PLUGIN_INTRO_FRAGMENT = 'or an import plugin, preview the split';
 const TEXT_ONLY_INTRO_FRAGMENT = 'Bring in text from a paste or a .txt or .md file';
 
@@ -59,6 +62,7 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   vi.clearAllMocks();
+  useStore.setState({ book: null });
 });
 
 describe('TextImportView source choices', () => {
@@ -84,5 +88,35 @@ describe('TextImportView source choices', () => {
     expect(screen.getByText(TEXT_ONLY_SOURCE_LABEL)).toBeTruthy();
     expect(screen.getByText(new RegExp(TEXT_ONLY_INTRO_FRAGMENT))).toBeTruthy();
     expect(screen.queryByText(new RegExp(PLUGIN_INTRO_FRAGMENT))).toBeNull();
+  });
+
+  it('keeps a stashed plugin source that is still runnable here', async () => {
+    useStore.setState({ book: { name: 'Field Notes', path: BOOK_PATH, book_id: 'field-notes', open_warning: null } });
+    stashImportDraft(BOOK_PATH, { draft: { ...emptyImportDraft(), source: PDF_PLUGIN_ID }, pendingCommitOutcome: null });
+    await renderWithPlugins([importPlugin({})]);
+
+    expect(screen.getByRole('button', { name: 'Choose PDF import' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Choose file' })).toBeNull();
+  });
+
+  it('falls back to the text source when a stashed plugin source is no longer runnable', async () => {
+    const pastedText = 'Pasted before the plug-in was disabled';
+    useStore.setState({ book: { name: 'Field Notes', path: BOOK_PATH, book_id: 'field-notes', open_warning: null } });
+    stashImportDraft(BOOK_PATH, {
+      draft: { ...emptyImportDraft(), source: PDF_PLUGIN_ID, sourceText: pastedText },
+      pendingCommitOutcome: null,
+    });
+    vi.mocked(openDialog).mockResolvedValue('/files/notes.txt');
+    apiMocks.readTextImportFile.mockResolvedValue('Text from the file');
+
+    await renderWithPlugins([importPlugin({ enabled: false, can_import_here: false })]);
+
+    expect(screen.getByText(TEXT_ONLY_SOURCE_LABEL)).toBeTruthy();
+    expect(screen.getByDisplayValue(pastedText)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Choose PDF import/ })).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Choose file' }));
+    await waitFor(() => expect(screen.getByDisplayValue('Text from the file')).toBeTruthy());
+    expect(apiMocks.readTextImportFile).toHaveBeenCalledWith('/files/notes.txt');
   });
 });
