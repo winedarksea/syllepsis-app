@@ -24,10 +24,19 @@ import { useBookScrollSpy } from './book/useBookScrollSpy';
 import { BookViewEmptyState } from './book/BookViewEmptyState';
 import { useMeasuredElementHeight } from './book/useMeasuredElementHeight';
 import { WindowedBookDocument } from './book/WindowedBookDocument';
+import { BookArrangePanel } from './book/BookArrangePanel';
+import { CompletionLog } from './book/CompletionLog';
 import './BookView.css';
 
 /** Book View has one instance per book, so one held-view key. */
 const BOOK_VIEW_HELD_KEY = 'book';
+
+/** Read the book, rearrange its notes, or list finished tasks. */
+type BookViewMode = 'read' | 'arrange' | 'completion-log';
+const BOOK_VIEW_MODE_TITLES: Record<Exclude<BookViewMode, 'read'>, string> = {
+  arrange: 'Arrange',
+  'completion-log': 'Completion log',
+};
 
 /** Notes the editor saved, shown in the held document until the revalidation lands. */
 function patchSavedNotesIntoRenderItems(items: RenderItem[], savedNotes: NoteDto[]): RenderItem[] {
@@ -58,6 +67,7 @@ export function BookView() {
   const [publishReport, setPublishReport] = useState<PublishReport | null>(null);
   const [publishNotice, setPublishNotice] = useState<string | null>(null);
   const [narrowTocOpen, setNarrowTocOpen] = useState(false);
+  const [mode, setMode] = useState<BookViewMode>('read');
   // The narrow Contents drawer opens below the header and the publish/error banners, so it
   // never hides them; their height varies with how many rows the header tools wrap onto.
   const [attachTopChrome, topChromeHeightPx] = useMeasuredElementHeight();
@@ -71,7 +81,7 @@ export function BookView() {
   const [scrollerElement, setScrollerElement] = useState<HTMLDivElement | null>(null);
   const documentRef = useRef<HTMLDivElement>(null);
   // Changes whenever an element above the document appears or goes, shifting where it starts.
-  const layoutAboveDocumentKey = [loading, blocks.length > 0, !!error, !!publishNotice, !!publishReport].join('|');
+  const layoutAboveDocumentKey = [mode, loading, blocks.length > 0, !!error, !!publishNotice, !!publishReport].join('|');
   const { virtualizer, scrollToBlock } = useBookWindowing(blocks, scrollerRef, documentRef, layoutAboveDocumentKey);
   const currentHeadingId = useBookScrollSpy(virtualizer, scrollerElement, tocEntries);
   // Book View is for reading: a passage opens in Read, with Edit one click away in the editor.
@@ -98,27 +108,45 @@ export function BookView() {
   // Back from the editor shows the held document at once (the full book is megabytes on a big
   // book): no refetch when nothing changed, else a revalidation once idle, cancelled if a note
   // is opened first.
+  // Resolves with the items read, or null when the read failed (Arrange checks a move with it).
+  const reloadBookView = useCallback(async (): Promise<RenderItem[] | null> => {
+    const readAtStructureRevision = useBookOrderStore.getState().structureRevision;
+    const bookPath = useStore.getState().book?.path ?? null;
+    const marksAtStart = currentBookChangeMarks();
+    try {
+      const renderItems = await api.bookView();
+      recordShownStateFreshAsOf(marksAtStart);
+      setItems(renderItems);
+      setError(null);
+      if (bookPath !== null) seedBookOrderFromBookView(bookPath, renderItems, readAtStructureRevision);
+      return renderItems;
+    } catch (e) {
+      setError(describeError(e));
+      return null;
+    } finally {
+      setLoading(false);
+    }
+  }, [recordShownStateFreshAsOf]);
+
+  // Arrange's Undo toast outlives the panel and Book View: reload only while Book View is open.
+  const bookViewMountedRef = useRef(false);
   useEffect(() => {
-    const loadBookView = () => {
-      const readAtStructureRevision = useBookOrderStore.getState().structureRevision;
-      const bookPath = useStore.getState().book?.path ?? null;
-      const marksAtStart = currentBookChangeMarks();
-      api.bookView()
-        .then((renderItems) => {
-          recordShownStateFreshAsOf(marksAtStart);
-          setItems(renderItems);
-          setError(null);
-          if (bookPath !== null) seedBookOrderFromBookView(bookPath, renderItems, readAtStructureRevision);
-        })
-        .catch((e) => setError(describeError(e)))
-        .finally(() => setLoading(false));
-    };
+    bookViewMountedRef.current = true;
+    return () => { bookViewMountedRef.current = false; };
+  }, []);
+  const reloadBookViewIfOpen = useCallback(
+    async (): Promise<RenderItem[] | null> => (bookViewMountedRef.current ? reloadBookView() : null),
+    [reloadBookView],
+  );
+
+  useEffect(() => {
+    const loadBookView = () => { void reloadBookView(); };
     if (!heldAtMount) {
       loadBookView();
       return undefined;
     }
     return heldAtMount.changed ? runDeferredRevalidation(loadBookView) : undefined;
-  }, [heldAtMount, recordShownStateFreshAsOf]);
+  }, [heldAtMount, reloadBookView]);
 
   const attachScroller = useCallback((element: HTMLDivElement | null) => {
     scrollerRef.current = element;
@@ -180,6 +208,7 @@ export function BookView() {
     ...(folderPickerAvailable
       ? [{ key: 'publish', label: 'Publish…', onSelect: publish, disabled: exporting }]
       : []),
+    { key: 'completion-log', label: 'Completion log', onSelect: () => setMode('completion-log') },
   ];
 
   if (loading) return <div className="bv-state">Loading book…</div>;
@@ -194,11 +223,11 @@ export function BookView() {
     >
       <div className="bv-top-chrome" ref={attachTopChrome}>
         <PageHeader
-          title={book?.name ?? 'Book'}
+          title={mode === 'read' ? book?.name ?? 'Book' : BOOK_VIEW_MODE_TITLES[mode]}
           icon={cover ? <span className="bv-cover-icon" aria-hidden="true">{cover}</span> : undefined}
           overflowActions={bookHeaderActions}
         >
-          {tocEntries.length > 0 && (
+          {mode === 'read' && tocEntries.length > 0 && (
             <button
               type="button"
               className="btn bv-toc-toggle"
@@ -208,6 +237,9 @@ export function BookView() {
               Contents
             </button>
           )}
+          {mode === 'read'
+            ? <button type="button" className="btn" onClick={() => setMode('arrange')}>Arrange</button>
+            : <button type="button" className="btn" onClick={() => setMode('read')}>Done</button>}
         </PageHeader>
 
         {error && (
@@ -258,7 +290,9 @@ export function BookView() {
         </section>
       )}
 
-      <div className="bv-body">
+      {mode === 'arrange' && <BookArrangePanel items={items} reloadBookView={reloadBookViewIfOpen} />}
+      {mode === 'completion-log' && <CompletionLog onOpenNote={openNoteForReading} />}
+      {mode === 'read' && <div className="bv-body">
         <WindowedBookDocument
           blocks={blocks}
           virtualizer={virtualizer}
@@ -269,7 +303,7 @@ export function BookView() {
         {tocEntries.length > 0 && (
           <BookToc entries={tocEntries} currentHeadingId={currentHeadingId} narrowOpen={narrowTocOpen} onSelectBlock={selectTocBlock} />
         )}
-      </div>
+      </div>}
     </div>
   );
 }

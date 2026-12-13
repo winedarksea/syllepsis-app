@@ -16,6 +16,7 @@ import type { NoteDto } from '../types';
 import { createNoteFromNotebox } from './createNoteFromNotebox';
 import { NoteboxBulkReportDialog } from './notebox/NoteboxBulkReportDialog';
 import { NoteboxCategoryPickerDialog } from './notebox/NoteboxCategoryPickerDialog';
+import { NoteboxCategoryFocusChip } from './notebox/NoteboxCategoryFocusChip';
 import type { NoteboxRowActions } from './notebox/noteboxRowActions';
 import { NoteboxSelectionBar } from './notebox/NoteboxSelectionBar';
 import { useNoteboxBulkActions } from './notebox/useNoteboxBulkActions';
@@ -131,6 +132,7 @@ export function UnsortedQueue() {
         onFiltersChange={list.setFilters}
         onStartSelecting={listReady && !selection.selecting ? () => startSelecting() : undefined}
       />
+      {list.focusedCategory !== null && <NoteboxCategoryFocusChip category={list.focusedCategory} />}
       {selection.selecting && (
         <NoteboxSelectionBar
           selectedCount={selection.selectedNotes.length}
