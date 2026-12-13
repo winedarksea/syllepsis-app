@@ -2,7 +2,7 @@
 // Nothing here writes: the dialog's explicit commit is the only writer, and it saves the editor
 // draft first through `editorSession`.
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { displayTitle } from '../lib/utils';
 import { placementApi } from '../lib/placementApi';
 import {
@@ -42,22 +42,34 @@ export function usePlaceInBookDialog({
 }: PlaceInBookDialogOptions): PlaceInBookDialogControl {
   // One dialog request at a time from each caller.
   const [dialogOpen, setDialogOpen] = useState(false);
+  // The suggestion read is a round trip, so the writer may open another note (the editor is keyed
+  // by note id and unmounts) or the note may change before it returns. The dialog must then not
+  // open: it would show the old note over the new one and commit through a torn-down session.
+  // Holds the shown note's id while mounted, null once unmounted.
+  const shownNoteIdRef = useRef<string | null>(note.id);
+  useEffect(() => {
+    shownNoteIdRef.current = note.id;
+    return () => { shownNoteIdRef.current = null; };
+  }, [note.id]);
 
   // Read on demand, not on note open: suggestions run a similarity search, and most opens never
   // place the note.
   const openPlaceInBookDialog = (initialMode: PlaceInBookMode) => {
     setDialogOpen(true);
     const noteTitle = displayTitle(liveTitle, note.summary, note.body);
+    const requestedNoteId = note.id;
     void readSuggestion(note)
-      .then((suggestion) => requestPlaceInBook({
-        noteId: note.id,
-        noteTitle,
-        initialMode,
-        suggestion: suggestion ?? undefined,
-        editorSession,
-        offerPlaceAndNext: placementSequence?.offerPlaceAndNext,
-      }))
-      .then((settled) => placementSequence?.onPlacementSettled(settled))
+      .then((suggestion) => {
+        if (shownNoteIdRef.current !== requestedNoteId) return;
+        return requestPlaceInBook({
+          noteId: requestedNoteId,
+          noteTitle,
+          initialMode,
+          suggestion: suggestion ?? undefined,
+          editorSession,
+          offerPlaceAndNext: placementSequence?.offerPlaceAndNext,
+        }).then((settled) => placementSequence?.onPlacementSettled(settled));
+      })
       .finally(() => setDialogOpen(false));
   };
 

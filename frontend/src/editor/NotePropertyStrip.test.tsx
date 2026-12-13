@@ -1,11 +1,13 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Category, NoteDto, NoteTitleEntry } from '../types';
+import type { Category, NoteDto } from '../types';
+import { api } from '../lib/api';
 import { placementApi } from '../lib/placementApi';
 import { requestPlaceInBook, type PlacementEditorSession } from '../placement';
 import { NotePropertyStrip } from './NotePropertyStrip';
 import { unlockedNote } from './editorTestFixtures';
 
+vi.mock('../lib/api', () => ({ api: { getNote: vi.fn(), listNoteTitles: vi.fn() } }));
 vi.mock('../lib/placementApi', () => ({ placementApi: { placementSuggestions: vi.fn() } }));
 vi.mock('../placement', () => ({ requestPlaceInBook: vi.fn() }));
 vi.mock('../components/Icon', () => ({
@@ -42,21 +44,15 @@ function renderStrip({
   note = noteWith(),
   onChange = vi.fn(),
   bodyMarkdown = note.body,
-  noteTitles = [],
-  requestNoteTitles = vi.fn(),
 }: {
   note?: NoteDto;
   onChange?: (next: NoteDto) => void;
   bodyMarkdown?: string | null;
-  noteTitles?: NoteTitleEntry[];
-  requestNoteTitles?: () => void;
 } = {}) {
   return render(
     <NotePropertyStrip
       note={note}
       categories={[]}
-      noteTitles={noteTitles}
-      requestNoteTitles={requestNoteTitles}
       onChange={onChange}
       placementEditorSession={{} as PlacementEditorSession}
       liveTitle="Typed, not yet saved"
@@ -138,7 +134,7 @@ describe('NotePropertyStrip', () => {
     expect(progress.textContent).toContain('1/3');
     rerender(
       <NotePropertyStrip
-        note={noteWith()} categories={[]} noteTitles={[]} requestNoteTitles={vi.fn()} onChange={vi.fn()}
+        note={noteWith()} categories={[]} onChange={vi.fn()}
         placementEditorSession={{} as PlacementEditorSession} liveTitle="" bodyMarkdown={null}
       />,
     );
@@ -146,19 +142,16 @@ describe('NotePropertyStrip', () => {
   });
 
   it('names the anchor of a placed note and opens Move and Remove with the live title', async () => {
-    const requestNoteTitles = vi.fn();
+    vi.mocked(api.getNote).mockResolvedValue(unlockedNote({ id: ANCHOR_NOTE_ID, title: 'Kitchen' }));
     const suggestion = { note_id: 'x', anchors: [], category: null };
     vi.mocked(placementApi.placementSuggestions).mockResolvedValue([suggestion]);
     const onChange = vi.fn();
     const note = noteWith({}, { prior: { target: { note: ANCHOR_NOTE_ID }, kind: 'new_paragraph' } });
-    renderStrip({
-      note,
-      onChange,
-      requestNoteTitles,
-      noteTitles: [{ id: ANCHOR_NOTE_ID, title: 'Kitchen', summary: '', body_first_line: '', classification_kind: 'note' } as NoteTitleEntry],
-    });
-    expect(requestNoteTitles).toHaveBeenCalled();
-    expect(screen.getByTestId('note-property-strip-position').textContent).toBe('In book · after Kitchen');
+    renderStrip({ note, onChange });
+    await waitFor(() => expect(screen.getByTestId('note-property-strip-position').textContent).toBe('In book · after Kitchen'));
+    // Only the anchor is read; the whole-book title list stays off the note-open path.
+    expect(api.getNote).toHaveBeenCalledWith(ANCHOR_NOTE_ID);
+    expect(api.listNoteTitles).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole('button', { name: 'Place in book: In book · after Kitchen' }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Move in book…' }));
@@ -181,8 +174,8 @@ describe('NotePropertyStrip', () => {
     const note = noteWith({}, { prior: { target: { category: 'garden' }, kind: 'new_paragraph' } });
     render(
       <NotePropertyStrip
-        note={note} categories={[{ name: 'garden', long_name: 'The Garden' } as Category]} noteTitles={[]}
-        requestNoteTitles={vi.fn()} onChange={vi.fn()} placementEditorSession={{} as PlacementEditorSession}
+        note={note} categories={[{ name: 'garden', long_name: 'The Garden' } as Category]}
+        onChange={vi.fn()} placementEditorSession={{} as PlacementEditorSession}
         liveTitle="" bodyMarkdown=""
       />,
     );
@@ -196,9 +189,54 @@ describe('NotePropertyStrip', () => {
     expect(placementApi.placementSuggestions).not.toHaveBeenCalled();
   });
 
-  it('does not read the title list for a note outside the book', () => {
-    const requestNoteTitles = vi.fn();
-    renderStrip({ requestNoteTitles });
-    expect(requestNoteTitles).not.toHaveBeenCalled();
+  it('reads nothing for a note outside the book', () => {
+    renderStrip();
+    expect(api.getNote).not.toHaveBeenCalled();
+    expect(api.listNoteTitles).not.toHaveBeenCalled();
+  });
+
+  it('shows a PIN-locked anchor by its stored title only', async () => {
+    vi.mocked(api.getNote).mockResolvedValue(
+      unlockedNote({ id: ANCHOR_NOTE_ID, title: '', body: 'Secret first line', pin_locked: true }),
+    );
+    const note = noteWith({}, { prior: { target: { note: ANCHOR_NOTE_ID }, kind: 'new_paragraph' } });
+    renderStrip({ note });
+    await waitFor(() => expect(api.getNote).toHaveBeenCalled());
+    await waitFor(() => expect(screen.getByTestId('note-property-strip-position').textContent).not.toBe('In book'));
+    expect(screen.getByTestId('note-property-strip-position').textContent).not.toContain('Secret');
+  });
+
+  it('does not open the dialog when the editor unmounts while the suggestion is pending', async () => {
+    let resolveSuggestions: (value: never[]) => void = () => {};
+    vi.mocked(placementApi.placementSuggestions).mockReturnValue(
+      new Promise((resolve) => { resolveSuggestions = resolve; }),
+    );
+    const { unmount } = renderStrip();
+    fireEvent.click(screen.getByRole('button', { name: 'Place in book…' }));
+    await waitFor(() => expect(placementApi.placementSuggestions).toHaveBeenCalled());
+    unmount();
+    resolveSuggestions([]);
+    await Promise.resolve();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(requestPlaceInBook).not.toHaveBeenCalled();
+  });
+
+  it('does not open the dialog for a note that is no longer shown', async () => {
+    let resolveSuggestions: (value: never[]) => void = () => {};
+    vi.mocked(placementApi.placementSuggestions).mockReturnValue(
+      new Promise((resolve) => { resolveSuggestions = resolve; }),
+    );
+    const { rerender } = renderStrip();
+    fireEvent.click(screen.getByRole('button', { name: 'Place in book…' }));
+    await waitFor(() => expect(placementApi.placementSuggestions).toHaveBeenCalled());
+    rerender(
+      <NotePropertyStrip
+        note={noteWith({}, { id: 'note-other-01j0000000000000000000000' })} categories={[]} onChange={vi.fn()}
+        placementEditorSession={{} as PlacementEditorSession} liveTitle="" bodyMarkdown=""
+      />,
+    );
+    resolveSuggestions([]);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(requestPlaceInBook).not.toHaveBeenCalled();
   });
 });
