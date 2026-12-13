@@ -36,7 +36,8 @@ export interface ImportDraft {
   /** True once an Import of this preview saved a note: that note took the file's status and
    * aliases, so a retry must not hand them to another note (see frontmatterForCommitAttempt). */
   fileLevelFrontmatterAlreadySaved: boolean;
-  /** The picked file the source came from (text file or plugin), named on the import batch. */
+  /** The picked file the source came from (text file or plugin), named on the import batch.
+   * Cleared by any edit in the text box: the text is no longer the file's, so it is Pasted text. */
   sourceFileName: string | null;
   /** The import batch an earlier attempt of this preview saved notes under: a retry files the
    * remainder under it too, so the whole import is reviewed as one. Null until a note is saved. */

@@ -344,7 +344,7 @@ export function TextImportView() {
             activePlugin={activePlugin}
             onSourceChange={changeSource}
             sourceText={sourceText}
-            onSourceTextChange={(text) => updateDraft({ sourceText: text })}
+            onSourceTextChange={(text) => updateDraft({ sourceText: text, sourceFileName: null })}
             onChooseFile={chooseFile}
             onChoosePluginFile={choosePluginFile}
             options={options}
