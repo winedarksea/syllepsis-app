@@ -63,11 +63,13 @@ pub(super) fn inspect_svg(bytes: &[u8]) -> CoreResult<InspectedImage> {
 /// The id must be non-empty and contain only URL-safe identifier characters so no path-traversal
 /// or injection is possible through this allowance.
 pub(super) fn is_allowed_syllepsis_href(href: &str) -> bool {
-    let Some(id) = href.strip_prefix("syllepsis://note/") else {
+    // A `#heading` part is not allowed here: the drawing editor never writes one.
+    let Some(parsed) = crate::note_links::parse_note_link_url(href) else {
         return false;
     };
-    !id.is_empty()
-        && id
+    parsed.heading_slug.is_none()
+        && parsed
+            .note_ref
             .chars()
             .all(|ch| ch.is_ascii_alphanumeric() || ch == '-' || ch == '_')
 }

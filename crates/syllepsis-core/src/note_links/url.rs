@@ -42,6 +42,44 @@ pub fn parse_note_link_url(destination: &str) -> Option<ParsedNoteLink<'_>> {
     })
 }
 
+/// A note URL written as plain text (not as a markdown link): its byte range in that text, the
+/// `#fragment` included, and the id it names.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BareNoteLinkUrl<'a> {
+    pub range: std::ops::Range<usize>,
+    pub note_ref: &'a str,
+}
+
+/// Every [`NOTE_LINK_URL_PREFIX`] URL in plain `text`. In running text the id ends at the first
+/// character an id never holds (punctuation, whitespace), and a `#fragment` runs to whitespace.
+/// The id may be empty (`syllepsis://note/` alone): callers that scrub decide what that means.
+pub fn bare_note_link_urls_in_text(text: &str) -> Vec<BareNoteLinkUrl<'_>> {
+    let mut found = Vec::new();
+    let mut search_from = 0;
+    while let Some(relative_start) = text[search_from..].find(NOTE_LINK_URL_PREFIX) {
+        let start = search_from + relative_start;
+        let id_start = start + NOTE_LINK_URL_PREFIX.len();
+        let after_prefix = &text[id_start..];
+        let id_length = after_prefix
+            .find(|character: char| !is_bare_note_id_character(character))
+            .unwrap_or(after_prefix.len());
+        let mut end = id_start + id_length;
+        if let Some(fragment) = text[end..].strip_prefix('#') {
+            end += 1 + fragment.find(char::is_whitespace).unwrap_or(fragment.len());
+        }
+        found.push(BareNoteLinkUrl {
+            range: start..end,
+            note_ref: &text[id_start..id_start + id_length],
+        });
+        search_from = end;
+    }
+    found
+}
+
+fn is_bare_note_id_character(character: char) -> bool {
+    character.is_ascii_alphanumeric() || character == '-' || character == '_'
+}
+
 /// The ulid tail of a note-id-shaped string: link resolution keys on this, never the slug.
 pub fn ulid_tail(note_ref: &str) -> &str {
     note_ref.rsplit('-').next().unwrap_or(note_ref)
@@ -130,5 +168,27 @@ mod tests {
         assert_eq!(parse_note_link_url("https://example.com"), None);
         assert_eq!(parse_note_link_url("syllepsis://note/"), None);
         assert_eq!(parse_note_link_url("syllepsis://note/#intro"), None);
+    }
+
+    #[test]
+    fn bare_urls_in_text_take_the_id_and_fragment() {
+        let text = "a syllepsis://note/note-x-01jh5k3q2x9y8w7v6t5s4r3q2p#my-part, b \
+                    syllepsis://note/abc. syllepsis://note/";
+        let found = bare_note_link_urls_in_text(text);
+        let found_texts: Vec<(&str, &str)> = found
+            .iter()
+            .map(|url| (&text[url.range.clone()], url.note_ref))
+            .collect();
+        assert_eq!(
+            found_texts,
+            vec![
+                (
+                    "syllepsis://note/note-x-01jh5k3q2x9y8w7v6t5s4r3q2p#my-part,",
+                    "note-x-01jh5k3q2x9y8w7v6t5s4r3q2p"
+                ),
+                ("syllepsis://note/abc", "abc"),
+                ("syllepsis://note/", ""),
+            ]
+        );
     }
 }

@@ -21,8 +21,8 @@ pub use display::{link_note_references_for_display, NoteLinkDisplayTarget};
 pub use heading_slug::{heading_slug, HeadingSlugAllocator};
 pub use outgoing::{legacy_mention_note_ids, linked_note_ulids};
 pub use url::{
-    build_note_link_url, escape_note_link_text, note_link_markdown, parse_note_link_url, ulid_tail,
-    ParsedNoteLink, NOTE_LINK_URL_PREFIX,
+    bare_note_link_urls_in_text, build_note_link_url, escape_note_link_text, note_link_markdown,
+    parse_note_link_url, ulid_tail, ParsedNoteLink, NOTE_LINK_URL_PREFIX,
 };
 
 #[cfg(test)]

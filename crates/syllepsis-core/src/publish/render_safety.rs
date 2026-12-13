@@ -229,35 +229,22 @@ pub(crate) fn scrub_unpublished_bare_note_urls<'a>(
     is_published: &dyn Fn(&str) -> bool,
     placeholder: &str,
 ) -> CowStr<'a> {
-    const PREFIX: &str = "syllepsis://note/";
-    if !text.contains(PREFIX) {
+    let bare_urls = crate::note_links::bare_note_link_urls_in_text(&text);
+    if bare_urls.is_empty() {
         return text;
     }
     let mut out = String::with_capacity(text.len());
-    let mut rest: &str = &text;
-    while let Some(start) = rest.find(PREFIX) {
-        out.push_str(&rest[..start]);
-        let after_prefix = &rest[start + PREFIX.len()..];
-        let id_len = after_prefix
-            .find(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '_'))
-            .unwrap_or(after_prefix.len());
-        let id = &after_prefix[..id_len];
-        // Swallow a trailing `#fragment` too: section slugs can echo private headings.
-        let mut consumed = PREFIX.len() + id_len;
-        if after_prefix[id_len..].starts_with('#') {
-            let fragment = &after_prefix[id_len + 1..];
-            let fragment_len = fragment
-                .find(|c: char| c.is_whitespace())
-                .unwrap_or(fragment.len());
-            consumed += 1 + fragment_len;
-        }
-        if is_published(id) {
-            out.push_str(&rest[start..start + consumed]);
+    let mut copied_up_to = 0;
+    // The URL's `#fragment` is replaced with it: section slugs can echo private headings.
+    for bare_url in bare_urls {
+        out.push_str(&text[copied_up_to..bare_url.range.start]);
+        if is_published(bare_url.note_ref) {
+            out.push_str(&text[bare_url.range.clone()]);
         } else {
             out.push_str(placeholder);
         }
-        rest = &rest[start + consumed..];
+        copied_up_to = bare_url.range.end;
     }
-    out.push_str(rest);
+    out.push_str(&text[copied_up_to..]);
     out.into()
 }
