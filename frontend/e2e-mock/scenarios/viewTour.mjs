@@ -178,9 +178,9 @@ export default {
     await step('tasks', async () => {
       await navigate('Tasks');
       await expectViewRendered('Tasks', pageHeaderTitled('Tasks'));
-      check('tasks: board shows the active to-do', await context.taskBoardColumn('In-Progress').getByText('Compare window quotes').count() > 0);
+      check('tasks: board shows the active to-do', await context.taskBoardColumn('In progress').getByText('Compare window quotes').count() > 0);
       await shot('45-tasks-board');
-      await context.selectTaskBoardColumn('In-Progress');
+      await context.selectTaskBoardColumn('In progress');
       if (isPhone) await shot('45b-tasks-in-progress');
       await page.getByRole('button', { name: 'List', exact: true }).click();
       await settle(SETTLE_TIMINGS_MILLISECONDS.afterListReflow);

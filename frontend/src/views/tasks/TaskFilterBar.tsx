@@ -1,10 +1,13 @@
 // The Tasks view's filters: scope ("Tasks" or "All notes"), categories and importance. Choices
-// persist per book through the store's task preferences.
+// persist per book through the store's task preferences. On the single-column (phone) layout each
+// menu opens as a bottom sheet: a dropdown panel there overflowed the viewport.
 
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
+import { Dialog } from '../../components/Dialog';
 import { Icon } from '../../components/Icon';
+import { useMediaQuery } from '../../lib/useMediaQuery';
 import type { Priority, TaskListScope } from '../../types';
-import { TASK_PRIORITIES, TASK_PRIORITY_LABELS } from './taskModel';
+import { TASK_BOARD_SINGLE_COLUMN_QUERY, TASK_PRIORITIES, TASK_PRIORITY_LABELS } from './taskModel';
 import type { TaskPreferences } from './taskPreferences';
 
 const FILTER_ICON_SIZE = 16;
@@ -65,7 +68,7 @@ export function TaskFilterBar({ preferences, categories, effectiveSelectedCatego
         ))}
       </div>
       {categories.length > 0 && (
-        <FilterMenu label={categoryLabel} icon="sell">
+        <FilterMenu label={categoryLabel} icon="sell" sheetTitle="Categories">
           <button type="button" className="task-filter-menu__action" onClick={() => onChange({ selectedCategories: [] })}>
             All categories
           </button>
@@ -84,7 +87,7 @@ export function TaskFilterBar({ preferences, categories, effectiveSelectedCatego
           ))}
         </FilterMenu>
       )}
-      <FilterMenu label={priorityLabel} icon="priority_high">
+      <FilterMenu label={priorityLabel} icon="priority_high" sheetTitle="Importance">
         {TASK_PRIORITIES.map((priority) => (
           <label key={priority} className="task-filter-menu__check">
             <input
@@ -102,13 +105,46 @@ export function TaskFilterBar({ preferences, categories, effectiveSelectedCatego
   );
 }
 
-function FilterMenu({ label, icon, children }: { label: string; icon: string; children: ReactNode }) {
+interface FilterMenuProps {
+  label: string;
+  icon: string;
+  /** Heading of the phone sheet. */
+  sheetTitle: string;
+  children: ReactNode;
+}
+
+function FilterMenu({ label, icon, sheetTitle, children }: FilterMenuProps) {
+  const asSheet = useMediaQuery(TASK_BOARD_SINGLE_COLUMN_QUERY);
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const triggerContent = (
+    <>
+      <Icon name={icon} size={FILTER_ICON_SIZE} />
+      {label}
+    </>
+  );
+  if (asSheet) {
+    const closeSheet = () => setSheetOpen(false);
+    return (
+      <>
+        <button type="button" className="btn btn--sm" aria-haspopup="dialog" onClick={() => setSheetOpen(true)}>
+          {triggerContent}
+        </button>
+        <Dialog
+          open={sheetOpen}
+          onClose={closeSheet}
+          sheet
+          size="sm"
+          title={sheetTitle}
+          actions={<button type="button" className="btn btn--primary" onClick={closeSheet}>Done</button>}
+        >
+          <div className="task-filter-menu__sheet-choices">{children}</div>
+        </Dialog>
+      </>
+    );
+  }
   return (
     <details className="task-filter-menu">
-      <summary className="btn btn--sm">
-        <Icon name={icon} size={FILTER_ICON_SIZE} />
-        {label}
-      </summary>
+      <summary className="btn btn--sm">{triggerContent}</summary>
       <div className="task-filter-menu__panel">{children}</div>
     </details>
   );

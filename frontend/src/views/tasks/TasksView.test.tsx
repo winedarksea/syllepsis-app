@@ -8,6 +8,8 @@ import { taskEntry } from './taskTestFixtures';
 import { forgetCachedTaskListForTests } from './useTaskList';
 import { INITIAL_TASKS_VIEW_POSITION } from './tasksStoreSlice';
 import { DEFAULT_TASK_PREFERENCES } from './taskPreferences';
+import { TASK_BOARD_SINGLE_COLUMN_MAX_WIDTH_PX } from './taskModel';
+import { fakeViewportWidth } from '../../test/fakeViewportWidth';
 
 vi.mock('../../lib/api', () => ({
   api: {
@@ -57,7 +59,12 @@ beforeEach(() => {
   createNoteAndOpenEditor.mockReset().mockResolvedValue({ id: 'new' });
 });
 
-afterEach(cleanup);
+const originalMatchMedia = window.matchMedia;
+
+afterEach(() => {
+  cleanup();
+  window.matchMedia = originalMatchMedia;
+});
 
 describe('TasksView', () => {
   it('lists tasks (scope "Tasks") in their board columns with the meta that sets them apart', async () => {
@@ -65,8 +72,8 @@ describe('TasksView', () => {
     await screen.findByText('Buy rope');
     expect(within(column('To-Do')).getByText('Buy rope')).toBeTruthy();
     expect(api.taskList).toHaveBeenCalledWith(expect.stringMatching(LOCAL_DATE_PATTERN), 'tasks');
-    expect(within(column('In-Progress')).getByText('Calibrate meter')).toBeTruthy();
-    expect(within(column('In-Progress')).getByText('1/3')).toBeTruthy();
+    expect(within(column('In progress')).getByText('Calibrate meter')).toBeTruthy();
+    expect(within(column('In progress')).getByText('1/3')).toBeTruthy();
     const done = column('Done');
     expect(within(done).getByRole('region', { name: 'Cancelled' })).toBeTruthy();
     expect(within(done).queryByText('Old chore')).toBeNull();
@@ -158,7 +165,7 @@ describe('TasksView', () => {
   it('returns from an opened card to the same column, showing the kept list at once with focus on the card', async () => {
     const first = render(<TasksView />);
     await screen.findByText('Buy rope');
-    fireEvent.click(screen.getByRole('button', { name: /In-Progress/, pressed: false }));
+    fireEvent.click(screen.getByRole('button', { name: /In progress/, pressed: false }));
     expect(useStore.getState().tasksViewPosition.boardColumn).toBe('active');
     fireEvent.click(screen.getByText('Calibrate meter'));
     expect(useStore.getState().view).toBe('editor');
@@ -170,8 +177,86 @@ describe('TasksView', () => {
     render(<TasksView />);
     // Shown from the kept copy before the reread lands.
     expect(screen.getByText('Calibrate meter')).toBeTruthy();
-    expect(screen.getByRole('button', { name: /In-Progress/, pressed: true })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /In progress/, pressed: true })).toBeTruthy();
     expect(document.activeElement?.closest('[data-task-id]')?.getAttribute('data-task-id')).toBe('meter');
     await act(async () => resolveReread(tasks));
+  });
+});
+
+// Galaxy A03s WebView width, the phone the board review was done on.
+const PHONE_VIEWPORT_WIDTH_PX = 384;
+
+describe('TasksView single-column board (phone)', () => {
+  beforeEach(() => {
+    fakeViewportWidth(PHONE_VIEWPORT_WIDTH_PX);
+  });
+
+  it('drops the drag handle and the status menu for a Move button on every card', async () => {
+    const { container } = render(<TasksView />);
+    await screen.findByText('Buy rope');
+    expect(container.querySelector('.task-card__drag-handle')).toBeNull();
+    expect(screen.queryByRole('button', { name: /Change status of/ })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Move Buy rope, now No status' })).toBeTruthy();
+  });
+
+  it('Move marks the current status and routes a choice through the status write', async () => {
+    render(<TasksView />);
+    await screen.findByText('Buy rope');
+    fireEvent.click(screen.getByRole('button', { name: /^Move Paint shed/ }));
+    const sheet = screen.getByRole('dialog', { name: 'Move “Paint shed”' });
+    expect(within(sheet).getByRole('button', { current: true }).textContent).toContain('Deferred');
+    fireEvent.click(within(sheet).getByRole('button', { name: /In progress/ }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await waitFor(() => expect(api.setNoteWorkflowStatus).toHaveBeenCalledWith('later', 'active', expect.stringMatching(LOCAL_DATE_PATTERN)));
+  });
+
+  it('Move to Done on a task with unchecked items opens Finish instead of writing', async () => {
+    vi.mocked(api.getNote).mockResolvedValue({ id: 'meter', body: '- [x] zero\n- [ ] warm up\n- [ ] log offset\n' } as NoteDto);
+    render(<TasksView />);
+    await screen.findByText('Buy rope');
+    fireEvent.click(screen.getByRole('button', { name: /^Move Calibrate meter/ }));
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Move “Calibrate meter”' })).getByRole('button', { name: /Done/ }));
+    expect(await screen.findByRole('dialog', { name: 'Finish “Calibrate meter”?' })).toBeTruthy();
+    expect(api.setNoteWorkflowStatus).not.toHaveBeenCalled();
+  });
+
+  it('the checklist count opens a read-only sheet of the open items', async () => {
+    vi.mocked(api.getNote).mockResolvedValue({ id: 'meter', body: '- [x] zero\n- [ ] warm up\n- [ ] log offset\n' } as NoteDto);
+    render(<TasksView />);
+    await screen.findByText('Buy rope');
+    fireEvent.click(screen.getByRole('button', { name: 'Checklist of Calibrate meter: 1 of 3 done' }));
+    const sheet = screen.getByRole('dialog', { name: 'Checklist: Calibrate meter' });
+    expect(await within(sheet).findByText('warm up')).toBeTruthy();
+    expect(within(sheet).getByText('log offset')).toBeTruthy();
+    expect(within(sheet).queryByText('zero')).toBeNull();
+    expect(within(sheet).queryByRole('checkbox')).toBeNull();
+    expect(api.getNote).toHaveBeenCalledWith('meter');
+  });
+
+  it('a locked task\'s checklist sheet says so instead of listing ciphertext', async () => {
+    vi.mocked(api.getNote).mockResolvedValue({ id: 'meter', body: 'ciphertext', pin_locked: true } as NoteDto);
+    render(<TasksView />);
+    await screen.findByText('Buy rope');
+    fireEvent.click(screen.getByRole('button', { name: /^Checklist of Calibrate meter/ }));
+    expect(await screen.findByText(/This task is locked/)).toBeTruthy();
+  });
+
+  it('opens the filters as sheets and keeps their choices', async () => {
+    render(<TasksView />);
+    await screen.findByText('Buy rope');
+    fireEvent.click(screen.getByRole('button', { name: /All importance/ }));
+    const sheet = screen.getByRole('dialog', { name: 'Importance' });
+    fireEvent.click(within(sheet).getByRole('checkbox', { name: 'Core' }));
+    expect(useStore.getState().taskPreferences.selectedPriorities).toEqual(['standard', 'important']);
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Done' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('keeps the drag handle on a wide board', async () => {
+    fakeViewportWidth(TASK_BOARD_SINGLE_COLUMN_MAX_WIDTH_PX + 1);
+    const { container } = render(<TasksView />);
+    await screen.findByText('Buy rope');
+    expect(container.querySelectorAll('.task-card__drag-handle').length).toBeGreaterThan(0);
+    expect(screen.queryByRole('button', { name: /^Move / })).toBeNull();
   });
 });

@@ -9,9 +9,26 @@ export type TaskBoardDropStatus = 'open' | 'active' | 'done';
 
 export const TASK_BOARD_COLUMNS: { id: TaskBoardColumnId; label: string; dropStatus: TaskBoardDropStatus }[] = [
   { id: 'todo', label: 'To-Do', dropStatus: 'open' },
-  { id: 'active', label: 'In-Progress', dropStatus: 'active' },
+  { id: 'active', label: 'In progress', dropStatus: 'active' },
   { id: 'done', label: 'Done', dropStatus: 'done' },
 ];
+
+/** The board shows one column at a time behind tabs at or below this width (TasksView.css uses the
+ * same value). There cards get Move and checklist buttons instead of drag, since phone tabs are not
+ * drop targets, and the filters open as sheets. */
+export const TASK_BOARD_SINGLE_COLUMN_MAX_WIDTH_PX = 760;
+export const TASK_BOARD_SINGLE_COLUMN_QUERY = `(max-width: ${TASK_BOARD_SINGLE_COLUMN_MAX_WIDTH_PX}px)`;
+
+/** Material Symbols names for each status, beside its words (never color alone). */
+export const TASK_STATUS_ICONS: Record<NoteStatus | 'none', string> = {
+  none: 'radio_button_unchecked',
+  open: 'radio_button_unchecked',
+  active: 'play_circle',
+  needs_clarification: 'help',
+  deferred: 'schedule',
+  cancelled: 'block',
+  done: 'task_alt',
+};
 
 export const TASK_STATUS_LABELS: Record<NoteStatus | 'none', string> = {
   none: 'No status',

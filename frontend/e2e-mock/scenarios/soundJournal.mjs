@@ -91,8 +91,8 @@ export default {
     await step('tasks-board', async () => {
       await navigate('Tasks');
       await shot('tasks');
-      const inProgress = context.taskBoardColumn('In-Progress');
-      check('tasks: active to-do is In-Progress', await inProgress.getByText('Calibrate SPL meter').count() > 0);
+      const inProgress = context.taskBoardColumn('In progress');
+      check('tasks: active to-do is In progress', await inProgress.getByText('Calibrate SPL meter').count() > 0);
       check('tasks: a card shows its checklist progress', await page.locator('.task-card', { hasText: CHECKLIST_TASK_TITLE }).getByText('1/3').count() > 0);
       check('tasks: statusless plain notes stay out with "Tasks" on', await page.locator('.task-card', { hasText: JOURNAL_NOTE_TITLE }).count() === 0);
     });
@@ -111,17 +111,17 @@ export default {
     });
 
     await step('tasks-return-to-column', async () => {
-      await context.selectTaskBoardColumn('In-Progress');
-      const inProgress = context.taskBoardColumn('In-Progress');
+      await context.selectTaskBoardColumn('In progress');
+      const inProgress = context.taskBoardColumn('In progress');
       await inProgress.locator('.task-card__open', { hasText: 'Calibrate SPL meter' }).click();
       await settle();
       await expectViewRendered('task note', page.locator('.editor-header'));
       await context.goBack();
       await expectViewRendered('Tasks after opening a card', pageHeaderTitled('Tasks'));
-      check('tasks: Back returns to the In-Progress column', await inProgress.isVisible());
+      check('tasks: Back returns to the In progress column', await inProgress.isVisible());
       if (isPhone) {
         const selectedTab = page.locator('.task-board__phone-tabs button[aria-pressed="true"]');
-        check('tasks: In-Progress tab still selected', (await selectedTab.innerText()).includes('In-Progress'));
+        check('tasks: In progress tab still selected', (await selectedTab.innerText()).includes('In progress'));
       }
       const focusedCardText = await page.evaluate(() => document.activeElement?.closest('[data-task-id]')?.textContent ?? '');
       check('tasks: focus returns to the opened card', focusedCardText.includes('Calibrate SPL meter'), focusedCardText);
