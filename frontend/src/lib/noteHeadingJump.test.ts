@@ -30,6 +30,21 @@ describe('findRenderedHeadingBySlug', () => {
   });
 });
 
+describe('findRenderedHeadingBySlug with comments shown as text (Edit mode)', () => {
+  it('skips headings inside a %%comment%% spanning blocks, and only when asked to', () => {
+    const editBody = renderedBody('<p>%%</p><h2>Trial</h2><p>%%</p><h2>Trial</h2><p>x</p><h2>Trial</h2>');
+    const [hidden, firstVisible, secondVisible] = Array.from(editBody.querySelectorAll('h2'));
+    expect(findRenderedHeadingBySlug(editBody, 'trial', true)).toBe(firstVisible);
+    expect(findRenderedHeadingBySlug(editBody, 'trial-2', true)).toBe(secondVisible);
+    expect(findRenderedHeadingBySlug(editBody, 'trial')).toBe(hidden);
+  });
+
+  it('skips a heading carrying an inline comment, as core does', () => {
+    const editBody = renderedBody('<h2>Trial %%draft%%</h2><h2>Trial</h2>');
+    expect(findRenderedHeadingBySlug(editBody, 'trial', true)).toBe(editBody.querySelectorAll('h2')[1]);
+  });
+});
+
 describe('heading jump requests', () => {
   beforeEach(() => useNoteHeadingJumpStore.setState({ pendingJump: null }));
 

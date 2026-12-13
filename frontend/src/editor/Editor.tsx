@@ -735,7 +735,7 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
     when: (event) => event.target === document.body
       || (event.target instanceof Node && !!editorContainerRef.current?.contains(event.target)),
   });
-  useNoteHeadingJump(noteId, bodyVisible, editorContainerRef);
+  useNoteHeadingJump({ noteId, note, mode, bodyVisible, editorContainerRef });
   const attachEditorContainer = useCallback((element: HTMLDivElement) => {
     editorContainerRef.current = element;
     const stopObservingWidth = observeEditorWidth(element);
