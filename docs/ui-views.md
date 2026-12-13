@@ -48,6 +48,18 @@ Each hit lists its matching **passages**: heading, excerpt and match kind. Openi
 ### Note Peek and the reading trail
 Related notes, links and duplicate hints open a **peek**: a read-only preview that keeps the current view and draft in place, with Open as an explicit step. Back follows a reading trail. It skips stops whose note was merged away, trashed or deleted, and returns to Search with focus restored.
 
+### Phones (2026-12-13 Android review)
+- **Back** closes one thing per press: the top dialog, menu, drawer or selection, then the open note, then the previous view. At the root it leaves the app. See [android.md](android.md#android-back-2026-12-13).
+- **Dialogs and menus** fit the visible viewport above the soft keyboard. `Dialog sheet` docks as a bottom sheet at 640 px or less. Menus are fixed-position and flip up near the bottom edge.
+- **Search** shows progress in a fixed slot under the query, so rows never shift. A re-rank that would move rows while you are touching, highlighting or focusing one waits behind **Updated results**.
+- **Place in book** opens on the preview strip when there is a suggested anchor. Only **Change location** opens the filter and the keyboard.
+- **Duplicate Review** (760 px or less) shows the selected pair first. A "4 of 31" queue picker sits in the header. Both excerpts appear with **Show context**, and the actions **Merge…, Link, Keep both, Skip** stay at the bottom. Keep both is the old Dismiss: it is synced, and it holds only until either note changes. Skip lasts for the session.
+- **Task board** (single column): cards have **Move** (a status sheet) and a checklist sheet instead of drag. Filters open as sheets.
+- **Tables**: the header row is sticky, and **Pin first column** is remembered per note for the session. On compact layouts a focused cell shows "Row · Column" in place of the table tools.
+- **Editor while typing** (compact, keyboard open): the Related strip hides, and the property strip shrinks to status and position.
+- **Notebox**: the Orphan badge is hidden in Recent. Filters offers "No incoming links or category (n)", counted in the current scope.
+- **Import** lists only sources that can run here. On Android that is text only.
+
 ### Editor rail (wide screens)
 At desktop widths the editor shows a rail with four sections:
 - **Outline**, built from headings with the shared slug rule.
