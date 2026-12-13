@@ -66,6 +66,8 @@ export function placementHandlers(state) {
       note.prior = target.kind === 'after_note'
         ? { target: { note: target.after_id }, kind: target.join }
         : { target: { category: target.category }, kind: 'new_paragraph' };
+      // Like core: a placed note is no longer kept as reference.
+      if (note.metadata.lifecycle?.reference_only) note.metadata.lifecycle = { ...note.metadata.lifecycle, reference_only: undefined };
       if (addCategory && !note.categories.includes(addCategory)) note.categories = [...note.categories, addCategory];
       if (target.kind === 'under_category' && !note.categories.length) note.categories = [target.category];
       note.metadata.dates.updated = new Date().toISOString();
@@ -82,6 +84,22 @@ export function placementHandlers(state) {
       const note = state.noteById(id);
       if (!note.categories.includes(category)) note.categories = [...note.categories, category];
       return note;
+    },
+    // Like core: an unusable name refuses the whole call; after that each note has its own outcome.
+    bulk_add_note_category: ({ ids, category }) => {
+      if (!category || /\s/.test(category)) throw new Error(`'${category}' is not a category name (names are non-empty, without spaces)`);
+      const notes = (ids || []).map((noteId) => {
+        let note;
+        try {
+          note = state.noteById(noteId);
+        } catch (error) {
+          return { note_id: noteId, outcome: { kind: 'failed', reason: String(error.message || error) } };
+        }
+        if (note.categories.includes(category)) return { note_id: noteId, outcome: { kind: 'already_tagged' }, note };
+        note.categories = [...note.categories, category];
+        return { note_id: noteId, outcome: { kind: 'added' }, note };
+      });
+      return { category, notes, warnings: [] };
     },
   };
 }

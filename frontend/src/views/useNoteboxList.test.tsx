@@ -85,8 +85,8 @@ describe('useNoteboxList', () => {
     expect(result.current.shownNotes).toHaveLength(NOTE_COUNT);
     expect(result.current.hasMoreRows).toBe(false);
 
-    act(() => result.current.setScope('all'));
-    const shownCountsInAllScope = shownCountsByScope.filter(([scope]) => scope === 'all').map(([, count]) => count);
+    act(() => result.current.setScope('to_place'));
+    const shownCountsInAllScope = shownCountsByScope.filter(([scope]) => scope === 'to_place').map(([, count]) => count);
     expect(shownCountsInAllScope.length).toBeGreaterThan(0);
     expect(shownCountsInAllScope.every((count) => count === NOTEBOX_WINDOW_SIZE)).toBe(true);
   });

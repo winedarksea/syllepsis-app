@@ -89,3 +89,10 @@
     border-end-end-radius: 0;
   }
 }
+
+/* Phones: the header row has no room for a fourth labelled control, so "Select" is icon-only. */
+@media (max-width: 640px) {
+  .notebox-select-label {
+    display: none;
+  }
+}

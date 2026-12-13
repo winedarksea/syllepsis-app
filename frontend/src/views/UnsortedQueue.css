@@ -1,5 +1,5 @@
-/* Notebox rows build on styles/list-row.css (.list-row, __body, __heading, __meta-line,
-   __action-strip, .list-row-column); only Notebox-specific layout lives here. */
+/* Notebox view layout. Rows build on styles/list-row.css (.list-row, __body, __heading,
+   __meta-line, .list-row-column) plus notebox/NoteboxRow.css. */
 
 .uq-root {
   display: flex;
@@ -40,12 +40,6 @@
   flex-wrap: wrap;
   gap: var(--sp-1);
   align-self: center;
-}
-
-/* The suggestion text takes the free space, so the strip's buttons line up at the row's end. */
-.uq-action-strip-label {
-  flex: 1 1 var(--list-row-title-min-inline-size);
-  min-inline-size: 0;
 }
 
 .uq-sentinel {

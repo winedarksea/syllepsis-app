@@ -13,7 +13,9 @@ import { useListSortPreference } from '../lib/listSortPreferenceStore';
 import { useStore } from '../lib/store';
 import { useHeldListView } from '../lib/useHeldListView';
 import type { NoteDto } from '../types';
+import { noteAwaitsPlacement } from './noteboxNoteState';
 import { DEFAULT_NOTEBOX_FILTERS, type NoteboxFilters, type NoteboxScope } from './noteboxOptions';
+import { readNoteboxScopePreference, writeNoteboxScopePreference } from './noteboxScopePreference';
 
 /** Rows rendered per reveal step; the sentinel below the list reveals the next step. */
 export const NOTEBOX_WINDOW_SIZE = 30;
@@ -23,7 +25,7 @@ const NOTEBOX_SENTINEL_VISIBLE_THRESHOLD = 0.1;
 const NOTEBOX_HELD_KEY = 'notebox';
 
 /** Why the list is empty, each with its own next step (see UnsortedQueue). */
-export type NoteboxEmptyReason = 'no-notes' | 'all-in-book' | 'no-uncategorized-notes' | 'filters-exclude-all';
+export type NoteboxEmptyReason = 'no-notes' | 'nothing-to-place' | 'no-uncategorized-notes' | 'filters-exclude-all';
 
 /** What the Notebox keeps while the editor is open, so Back shows it as it was left. Sort order is
  * not held: the persisted preference is its only source. */
@@ -51,9 +53,9 @@ interface ListSetupState {
 const NO_KEPT_NOTE_IDS: ReadonlySet<string> = new Set();
 
 function notesInScope(notes: NoteDto[], scope: NoteboxScope, keptVisibleNoteIds: ReadonlySet<string>): NoteDto[] {
-  if (scope === 'all') return notes;
-  const belongsToScope = scope === 'unsorted'
-    ? (note: NoteDto) => !note.sorted
+  if (scope === 'recent') return notes;
+  const belongsToScope = scope === 'to_place'
+    ? noteAwaitsPlacement
     : (note: NoteDto) => note.categories.length === 0;
   return notes.filter((note) => belongsToScope(note) || keptVisibleNoteIds.has(note.id));
 }
@@ -63,7 +65,7 @@ function emptyReasonFor(
 ): NoteboxEmptyReason {
   if (allNotes.length === 0) return 'no-notes';
   if (scopedNotes.length > 0) return 'filters-exclude-all';
-  return scope === 'uncategorized' ? 'no-uncategorized-notes' : 'all-in-book';
+  return scope === 'uncategorized' ? 'no-uncategorized-notes' : 'nothing-to-place';
 }
 
 export function useNoteboxList() {
@@ -79,7 +81,14 @@ export function useNoteboxList() {
   ));
   const [loading, setLoading] = useState(heldAtMount === null);
   const [error, setError] = useState<DescribedError | null>(null);
-  const [scope, setScope] = useState<NoteboxScope>(heldAtMount?.state.scope ?? 'unsorted');
+  // Back from the editor keeps the held scope; otherwise the scope this book was last left on.
+  const [scope, setScopeState] = useState<NoteboxScope>(
+    () => heldAtMount?.state.scope ?? readNoteboxScopePreference(useStore.getState().book),
+  );
+  const setScope = useCallback((nextScope: NoteboxScope) => {
+    setScopeState(nextScope);
+    writeNoteboxScopePreference(useStore.getState().book, nextScope);
+  }, []);
   const [filters, setFilters] = useState<NoteboxFilters>(heldAtMount?.state.filters ?? DEFAULT_NOTEBOX_FILTERS);
   const [sortOrder, setSortOrder] = useListSortPreference('notebox');
   const { includeArchived, includePrivate, classification } = filters;
@@ -133,9 +142,9 @@ export function useNoteboxList() {
         setListSetupState((state) => (
           state.keptVisibleNoteIds.size === 0 ? state : { ...state, keptVisibleNoteIds: NO_KEPT_NOTE_IDS }
         ));
-        // `unsorted_notes` is exactly the active list minus in-book notes; counting here saves a
-        // second scan of every note file.
-        setUnsortedCount(activeNotes.filter((note) => !note.sorted).length);
+        // `unsorted_notes` is exactly the active list minus in-book and reference-only notes;
+        // counting here saves a second scan of every note file.
+        setUnsortedCount(activeNotes.filter(noteAwaitsPlacement).length);
       })
       .catch((e) => {
         if (!isSuperseded()) setError(describeError(e));
@@ -190,7 +199,7 @@ export function useNoteboxList() {
   /** Adopt a note the Notebox itself wrote (placed, or given a category). `keepRowVisible` keeps
    * its row on screen until the scope, filters or sort change or the list is read again, so a row
    * never vanishes under the writer's hand mid-action (Add category in Uncategorized). A placed
-   * note is left to the scope: getting it into the book finishes it, so it leaves Not in book. */
+   * note is left to the scope: getting it into the book finishes it, so it leaves To place. */
   const replaceNote = useCallback((updated: NoteDto, options?: { keepRowVisible?: boolean }) => {
     setNotes((previous) => previous.map((note) => (note.id === updated.id ? updated : note)));
     if (!options?.keepRowVisible) return;
@@ -200,7 +209,13 @@ export function useNoteboxList() {
         : { ...state, keptVisibleNoteIds: new Set([...state.keptVisibleNoteIds, updated.id]) }
     ));
   }, []);
+  /** Drop notes the Notebox itself moved out of the active list (trashed). */
+  const removeNotes = useCallback((removedNoteIds: ReadonlySet<string>) => {
+    setNotes((previous) => previous.filter((note) => !removedNoteIds.has(note.id)));
+  }, []);
   const resetFilters = useCallback(() => setFilters(DEFAULT_NOTEBOX_FILTERS), []);
+  /** Read the list again, keeping the shown rows until it arrives (after an Undo). */
+  const reloadKeepingRows = useCallback(() => refresh({ keepShownItems: true }), [refresh]);
 
   return {
     loading,
@@ -222,5 +237,7 @@ export function useNoteboxList() {
     attachScrollElement,
     emptyReason,
     replaceNote,
+    removeNotes,
+    reloadKeepingRows,
   };
 }

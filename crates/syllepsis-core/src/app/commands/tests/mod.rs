@@ -25,6 +25,7 @@ mod placement_failures;
 mod placement_fixtures;
 mod placement_place_note;
 mod placement_removal;
+mod reference_only_and_bulk_category;
 mod save_and_status;
 mod save_category_cleanup_gating;
 mod save_path;

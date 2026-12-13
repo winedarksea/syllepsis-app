@@ -31,6 +31,7 @@ use regex::Regex;
 mod body_rewrite_guards;
 mod book_stats;
 mod book_view;
+mod bulk_category;
 mod category_listing;
 mod category_maintenance;
 pub(crate) mod crdt_sidecar;
@@ -55,6 +56,9 @@ mod table_csv;
 
 pub use book_stats::{book_stats, BookStats};
 pub use book_view::{book_view, export_html, export_markdown};
+pub use bulk_category::{
+    bulk_add_note_category, BulkCategoryNoteOutcome, BulkCategoryNoteReport, BulkCategoryReport,
+};
 pub use category_listing::{category_listings, CategoryListing};
 pub use category_maintenance::{
     cleanup_unused_default_categories, create_category, delete_category,
@@ -169,8 +173,8 @@ pub fn note_matches_visibility(note: &Note, visibility: NoteVisibility) -> bool 
     }
 }
 
-/// The unsorted queue: quick captures awaiting organization. Excludes hidden (archived/private,
-/// directly or by category) and marked-for-deletion notes; newest first.
+/// The unsorted queue: quick captures awaiting organization. Excludes reference-only, hidden
+/// (archived/private, directly or by category) and marked-for-deletion notes; newest first.
 pub fn unsorted_notes(book: &Book) -> CoreResult<Vec<NoteDto>> {
     let category_privacy = category_privacy_flags(book)?;
     let mut notes: Vec<Note> = book
@@ -184,12 +188,14 @@ pub fn unsorted_notes(book: &Book) -> CoreResult<Vec<NoteDto>> {
     Ok(notes.iter().map(NoteDto::from_note).collect())
 }
 
-/// A note the Notebox lists: not yet placed in the book, and visible in default views.
+/// A note the Notebox's To place scope lists: waiting for a place in the book (not placed, not
+/// kept as reference), and visible in default views.
 fn is_active_unsorted_note(
     note: &Note,
     category_privacy: &crate::search::category_privacy::CategoryPrivacyFlags,
 ) -> bool {
-    !note.is_sorted() && category_privacy.note_matches_visibility(note, NoteVisibility::Active)
+    note.awaits_placement()
+        && category_privacy.note_matches_visibility(note, NoteVisibility::Active)
 }
 
 /// All categories defined in the book.
@@ -380,6 +386,10 @@ pub fn set_note_workflow_status(
 pub fn set_prior(book: &Book, id: &str, prior: Option<PriorEdge>) -> CoreResult<NoteDto> {
     let id = NoteId::parse(id)?;
     let mut note = book.store.read_note(&id)?;
+    if prior.is_some() {
+        // Same rule as `place_note`: being in the book ends "Keep as reference".
+        note.metadata.lifecycle.reference_only = false;
+    }
     note.prior = prior;
     note.metadata.dates.updated = Utc::now();
     book.save_note(&note)?;

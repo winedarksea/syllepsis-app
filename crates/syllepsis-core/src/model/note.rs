@@ -113,6 +113,12 @@ impl Note {
         self.prior.is_some()
     }
 
+    /// Waiting to be placed in the book: not placed yet, and not kept as reference
+    /// ([`super::Lifecycle::reference_only`]). The Notebox's To place scope and badge count these.
+    pub fn awaits_placement(&self) -> bool {
+        !self.is_sorted() && !self.metadata.lifecycle.reference_only
+    }
+
     /// True when `summary`/`body` are PIN-lock ciphertext rather than plaintext.
     pub fn is_pin_locked(&self) -> bool {
         self.encryption.is_some()

@@ -136,6 +136,13 @@ pub struct Lifecycle {
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     pub archived: bool,
+    /// "Keep as reference": the note stays in the book's corpus (search, related notes, every
+    /// list) but is not waiting to be placed, so it leaves the Notebox's To place scope and badge.
+    /// Backend-owned: set only by `app::lifecycle::set_note_reference_only`; an editor save keeps
+    /// the stored value (the editor has no control for it).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
+    pub reference_only: bool,
     /// "Vanishing note": self-deletes at this time (set at creation).
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts-bindings", ts(optional))]

@@ -1,5 +1,5 @@
 // Notebox header on the shared PageHeader: title and a labelled "New note" button on the first row;
-// scope ("Not in book · 7"), sort and "Filters (n)" on the second.
+// scope ("To place · 7"), sort, "Filters (n)" and "Select" on the second.
 
 import { useCallback, useId, useState } from 'react';
 import { Icon } from '../components/Icon';
@@ -27,6 +27,8 @@ interface NoteboxHeaderProps {
   onSortOrderChange: (order: ListSortOrder) => void;
   filters: NoteboxFilters;
   onFiltersChange: (filters: NoteboxFilters) => void;
+  /** Shows "Select" (multi-select) when given. */
+  onStartSelecting?: () => void;
 }
 
 
@@ -65,7 +67,7 @@ function NoteboxScopeMenu({ scope, onScopeChange, shownNoteCount }: Pick<Notebox
 }
 
 export function NoteboxHeader({
-  scope, onScopeChange, shownNoteCount, sortOrder, onSortOrderChange, filters, onFiltersChange,
+  scope, onScopeChange, shownNoteCount, sortOrder, onSortOrderChange, filters, onFiltersChange, onStartSelecting,
 }: NoteboxHeaderProps) {
   const [filtersOpen, setFiltersOpen] = useState(false);
   const filtersDialogId = useId();
@@ -100,6 +102,18 @@ export function NoteboxHeader({
               <Icon name="tune" size={HEADER_BUTTON_ICON_SIZE} />
               {filtersLabel}
             </button>
+            {onStartSelecting && (
+              <button
+                type="button"
+                className="btn btn--ghost btn--sm notebox-select-trigger"
+                aria-label="Select"
+                title="Select notes"
+                onClick={onStartSelecting}
+              >
+                <Icon name="check_box" size={HEADER_BUTTON_ICON_SIZE} />
+                <span className="notebox-select-label">Select</span>
+              </button>
+            )}
           </>
         )}
       >

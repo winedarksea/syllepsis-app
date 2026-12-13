@@ -220,15 +220,15 @@ fn is_unparseable_note_error(error: &CoreError) -> bool {
     unparseable
 }
 
-/// The `n` newest served notes of the unsorted queue (no prior). Unlike the in-app queue
-/// ([`crate::app::commands::unsorted_notes`]), search-excluded and PIN-locked captures are left
-/// out too: the API serves only the default search corpus.
+/// The `n` newest served notes of the unsorted queue (no prior, not reference-only). Unlike the
+/// in-app queue ([`crate::app::commands::unsorted_notes`]), search-excluded and PIN-locked
+/// captures are left out too: the API serves only the default search corpus.
 pub fn served_unsorted_notes(book: &Book, n: usize) -> CoreResult<Vec<NoteDto>> {
     let served = ServedNotes::load(book)?;
     let mut notes: Vec<&Note> = served
         .notes
         .iter()
-        .filter(|note| !note.is_sorted())
+        .filter(|note| note.awaits_placement())
         .collect();
     // ulid is time-ordered; descending gives newest-first.
     notes.sort_by(|a, b| b.id.ulid().cmp(a.id.ulid()));
