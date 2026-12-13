@@ -34,6 +34,51 @@ fn index_document() -> Value {
     })
 }
 
+/// `ApiSearchHit` (`super::api_search_hit`), shared by REST search and the MCP `search` tool.
+/// Its own function: inlined, the document's `json!` exceeds the macro recursion limit.
+fn search_hit_schema() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "id": { "type": "string" },
+            "title": { "type": "string" },
+            "summary": { "type": "string" },
+            "first_line": { "type": "string" },
+            "relevance": { "type": "number" },
+            "score": { "type": "number" },
+            "object_type": { "type": "string" },
+            "categories": { "type": "array", "items": { "type": "string" } },
+            "updated": { "type": "string", "format": "date-time" },
+            "passages": {
+                "type": "array",
+                "description": "Where in the note the query matched, best first",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "heading": { "type": ["string", "null"] },
+                        "heading_slug": { "type": ["string", "null"] },
+                        "excerpt": { "type": "string" },
+                        "quote": { "type": "string" },
+                        "match_kind": { "type": "string", "enum": ["literal", "meaning"] }
+                    }
+                }
+            },
+            "source": {
+                "type": ["object", "null"],
+                "description": "The external document an imported note came from",
+                "properties": {
+                    "source_id": { "type": "string" },
+                    "title": { "type": "string" },
+                    "kind": { "type": ["string", "null"] },
+                    "original_filename": { "type": ["string", "null"] },
+                    "page_start": { "type": ["integer", "null"] },
+                    "page_end": { "type": ["integer", "null"] }
+                }
+            }
+        }
+    })
+}
+
 fn openapi_document() -> Value {
     json!({
         "openapi": "3.1.0",
@@ -62,22 +107,7 @@ fn openapi_document() -> Value {
                             "description": "Search hits",
                             "content": {
                                 "application/json": {
-                                    "schema": {
-                                        "type": "array",
-                                        "items": {
-                                            "type": "object",
-                                            "properties": {
-                                                "id": { "type": "string" },
-                                                "title": { "type": "string" },
-                                                "summary": { "type": "string" },
-                                                "relevance": { "type": "number" },
-                                                "score": { "type": "number" },
-                                                "object_type": { "type": "string" },
-                                                "categories": { "type": "array", "items": { "type": "string" } },
-                                                "updated": { "type": "string", "format": "date-time" }
-                                            }
-                                        }
-                                    }
+                                    "schema": { "type": "array", "items": search_hit_schema() }
                                 }
                             }
                         },

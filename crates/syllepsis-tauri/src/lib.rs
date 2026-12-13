@@ -40,8 +40,8 @@ use commands::{
     duplicate_review::*, embedding_memory_probe::*, export::*, image_import::*, lifecycle::*,
     llm::*, local_ai::*, merge::*, merge_unify_llm::*, note_listings::*, notebox_badges::*,
     notes::*, pack::*, pinlock::*, placement::*, platform_books_folder::*, plugins::*, publish::*,
-    search::*, serve::*, spatial::*, style_cards::*, sync::*, table_data::*, tasks::*,
-    text_import::*, text_import_llm::*,
+    search::*, search_api_overview::*, serve::*, spatial::*, style_cards::*, sync::*,
+    table_data::*, tasks::*, text_import::*, text_import_llm::*,
 };
 use state::AppState;
 use tauri::{Emitter, Manager};
@@ -426,6 +426,8 @@ pub fn run() {
             search_api_status,
             set_search_api_enabled,
             regenerate_search_api_token,
+            search_api_overview,
+            search_api_sample_search,
             // style cards
             list_style_cards,
             save_style_card,

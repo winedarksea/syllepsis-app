@@ -30,7 +30,7 @@ use super::semantic_tools::{
     duplicate_pairs_without_holding_lock, note_overlaps_without_holding_lock,
     related_notes_for_api, ApiToolFailure,
 };
-use super::unlocked_search::search_open_book_without_holding_lock;
+use super::unlocked_search::search_open_book_for_api;
 use super::ApiState;
 use crate::book_lock::lock_book;
 
@@ -222,27 +222,12 @@ fn result_count_argument(args: &Value) -> usize {
         .unwrap_or(DEFAULT_TOOL_RESULT_COUNT) as usize
 }
 
-fn call_search_tool(state: &AppState, args: &Value) -> Result<Value, ToolFailure> {
-    let q = required_string_argument(args, "q")?;
-    let n = result_count_argument(args);
-    let results = search_open_book_without_holding_lock(state, q)
+/// Same hits, fields and order as `GET /api/search` (see [`super::api_search_hit`]).
+pub(crate) fn call_search_tool(state: &AppState, args: &Value) -> Result<Value, ToolFailure> {
+    let query = required_string_argument(args, "q")?;
+    let hits = search_open_book_for_api(state, query, result_count_argument(args))
         .map_err(|failure| ToolFailure::server(failure.message()))?;
-    let items: Vec<Value> = results
-        .hits
-        .iter()
-        .take(n)
-        .map(|hit| {
-            json!({
-                "id": hit.note_id,
-                "title": hit.title,
-                "summary": hit.summary,
-                "relevance": hit.relevance(),
-                "categories": hit.categories,
-                "updated": hit.updated.to_rfc3339()
-            })
-        })
-        .collect();
-    Ok(tool_text_result(&items))
+    Ok(tool_text_result(&hits))
 }
 
 /// The tools that also need the shared search cache. A gated or missing note gets the same

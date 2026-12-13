@@ -32,6 +32,7 @@ pub mod platform_books_folder;
 pub mod plugins;
 pub mod publish;
 pub mod search;
+pub mod search_api_overview;
 pub mod serve;
 pub mod spatial;
 pub mod style_cards;
