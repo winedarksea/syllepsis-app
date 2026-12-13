@@ -10,7 +10,7 @@
   position: fixed;
   top: 0;
   right: 0;
-  z-index: 28;
+  z-index: var(--z-commentary-panel);
   width: min(380px, 88vw);
   height: 100dvh;
   /* Fixed to the viewport edges, so it insets itself for the system bars (see #root). */
@@ -251,7 +251,7 @@
   position: absolute;
   top: calc(100% + 4px);
   right: 0;
-  z-index: 20;
+  z-index: var(--z-editor-inline-error);
   max-width: 280px;
   padding: var(--sp-2) var(--sp-3);
   background: var(--color-surface);

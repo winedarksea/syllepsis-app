@@ -44,7 +44,7 @@
 .editor-toolbar-menu > button { font-size: var(--font-size-sm); }
 .editor-toolbar-menu-panel {
   position: fixed;
-  z-index: 30;
+  z-index: var(--z-editor-toolbar-menu);
   display: flex;
   flex-wrap: wrap;
   align-items: center;

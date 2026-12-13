@@ -128,7 +128,7 @@
 
 .wv-pin-popover {
   position: fixed;
-  z-index: 20;
+  z-index: var(--z-world-pin-popover);
   display: flex;
   align-items: center;
   gap: var(--sp-2);
