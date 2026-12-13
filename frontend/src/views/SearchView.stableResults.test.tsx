@@ -1,6 +1,7 @@
 // Rows stay still while a search settles: progress in the fixed status slot, full results that
 // re-rank a text-only preview held behind "Updated results" while the user is on a row, the
-// highlight following its note, and a press on a stale row doing nothing.
+// highlight following its note, a press on a stale row doing nothing, and held results kept
+// across an editor visit.
 
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -8,7 +9,7 @@ import { api } from '../lib/api';
 import { useStore } from '../lib/store';
 import { dropHeldListView } from '../lib/heldListViewStore';
 import { searchHit } from '../test/searchHitFixture';
-import type { SearchResults } from '../types';
+import type { BookInfo, SearchResults } from '../types';
 import { SEARCH_THIS_BOOK_PLACEHOLDER, SearchView } from './SearchView';
 import {
   SEARCHING_STATUS_TEXT, TEXT_MATCHES_STATUS_TEXT, UPDATED_RESULTS_PILL_LABEL,
@@ -121,6 +122,44 @@ describe('SearchView stable results', () => {
     resolveFullSearch(REVERSED);
     expect(await screen.findByRole('button', { name: UPDATED_RESULTS_PILL_LABEL })).toBeTruthy();
     expect(rowTitles()).toEqual(['Alpha trial', 'Beta trial']);
+  });
+
+  it('Back after opening a hit keeps the held full results behind the pill, not the preview alone', async () => {
+    useStore.setState({ view: 'search', book: { path: '/books/open' } as BookInfo });
+    const view = render(<SearchView />);
+    fireEvent.change(screen.getByPlaceholderText(SEARCH_THIS_BOOK_PLACEHOLDER), { target: { value: 'trial' } });
+    await screen.findByText(TEXT_MATCHES_STATUS_TEXT, {}, { timeout: PREVIEW_SHOWN_TIMEOUT_MS });
+    fireEvent.keyDown(screen.getByPlaceholderText(SEARCH_THIS_BOOK_PLACEHOLDER), { key: 'ArrowDown' });
+    await waitFor(() => expect(document.activeElement).toBe(rowFor('Alpha trial')));
+    resolveFullSearch(REVERSED);
+    await screen.findByRole('button', { name: UPDATED_RESULTS_PILL_LABEL });
+    fireEvent.click(rowFor('Alpha trial'));
+    expect(openEditor).toHaveBeenCalledWith('note-a', 'read');
+    view.unmount();
+
+    render(<SearchView />);
+    // The opened row is highlighted again, so the full results stay held where they were.
+    expect(rowTitles()).toEqual(['Alpha trial', 'Beta trial']);
+    await waitFor(() => expect(document.activeElement).toBe(rowFor('Alpha trial')));
+    fireEvent.click(screen.getByRole('button', { name: UPDATED_RESULTS_PILL_LABEL }));
+    await waitFor(() => expect(rowTitles()).toEqual(['Beta trial', 'Alpha trial']));
+    expect(rowFor('Alpha trial').closest('li')?.className).toContain('sv-hit-row--highlighted');
+  });
+
+  it('Back with no opened hit shows the held full results directly', async () => {
+    useStore.setState({ view: 'search', book: { path: '/books/open' } as BookInfo });
+    const view = render(<SearchView />);
+    fireEvent.change(screen.getByPlaceholderText(SEARCH_THIS_BOOK_PLACEHOLDER), { target: { value: 'trial' } });
+    await screen.findByText(TEXT_MATCHES_STATUS_TEXT, {}, { timeout: PREVIEW_SHOWN_TIMEOUT_MS });
+    fireEvent.pointerDown(rowFor('Beta trial'));
+    resolveFullSearch(REVERSED);
+    await screen.findByRole('button', { name: UPDATED_RESULTS_PILL_LABEL });
+    // Left for the editor some other way (a related note): no hit was opened from the rows.
+    view.unmount();
+
+    render(<SearchView />);
+    expect(rowTitles()).toEqual(['Beta trial', 'Alpha trial']);
+    expect(screen.queryByRole('button', { name: UPDATED_RESULTS_PILL_LABEL })).toBeNull();
   });
 
   it('opens nothing from a row whose results answer an older query, by click or Enter', async () => {

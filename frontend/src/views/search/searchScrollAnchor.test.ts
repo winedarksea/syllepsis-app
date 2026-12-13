@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import {
-  captureTopVisibleRowAnchor, restoreScrollAnchor, SEARCH_RESULT_NOTE_ID_ATTRIBUTE,
+  captureTopVisibleRowAnchor, restoreScrollAnchor, SEARCH_RESULT_NOTE_ID_ATTRIBUTE, updatedResultsWouldMoveShownRows,
 } from './useSearchResultsStability';
 
 const CONTAINER_TOP_PX = 100;
@@ -55,5 +55,19 @@ describe('search scroll anchor', () => {
     const container = buildList(['a', 'b'], ROW_HEIGHT_PX);
     restoreScrollAnchor(container, { noteId: 'gone', offsetFromContainerTopPx: 0 });
     expect(container.scrollTop).toBe(ROW_HEIGHT_PX);
+  });
+});
+
+describe('updatedResultsWouldMoveShownRows', () => {
+  it('is false when rows are only appended below or unchanged', () => {
+    expect(updatedResultsWouldMoveShownRows(['a', 'b'], ['a', 'b', 'c'])).toBe(false);
+    expect(updatedResultsWouldMoveShownRows(['a', 'b'], ['a', 'b'])).toBe(false);
+    expect(updatedResultsWouldMoveShownRows([], ['a'])).toBe(false);
+  });
+
+  it('is true when a shown row changes slot or leaves', () => {
+    expect(updatedResultsWouldMoveShownRows(['a', 'b'], ['b', 'a'])).toBe(true);
+    expect(updatedResultsWouldMoveShownRows(['a', 'b', 'c'], ['a', 'c'])).toBe(true);
+    expect(updatedResultsWouldMoveShownRows(['a', 'b'], ['a'])).toBe(true);
   });
 });

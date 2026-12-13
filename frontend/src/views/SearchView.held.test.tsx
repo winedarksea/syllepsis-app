@@ -1,6 +1,7 @@
 // Back from the editor: Search shows the session it held (query, filters, results, scroll,
 // focus on the opened hit) at once, asks nothing when nothing changed, and revalidates silently
-// once when the book changed, saying so if the opened note no longer matches.
+// once when the book changed, holding a re-rank behind "Updated results" (the opened row is
+// focused) and saying so once applied if the opened note no longer matches.
 
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -13,6 +14,7 @@ import { DEFERRED_REVALIDATION_DELAY_MS } from '../lib/bookChangeMarks';
 import { searchHit } from '../test/searchHitFixture';
 import type { BookInfo, SearchHit, SearchResults } from '../types';
 import { OPENED_HIT_NO_LONGER_MATCHES_MESSAGE, SearchView } from './SearchView';
+import { UPDATED_RESULTS_PILL_LABEL } from './search/SearchStatusSlot';
 
 vi.mock('../lib/api', () => ({
   api: {
@@ -47,6 +49,10 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
 });
+
+function rowTitles(): string[] {
+  return [...document.querySelectorAll('.sv-hit .list-row__title')].map((title) => title.textContent ?? '');
+}
 
 function rowFor(title: string): HTMLElement {
   return screen.getByRole('button', { name: title });
@@ -123,11 +129,31 @@ describe('SearchView held across an editor visit', () => {
     }));
 
     render(<SearchView />);
-    expect(await screen.findByText(OPENED_HIT_NO_LONGER_MATCHES_MESSAGE, {}, { timeout: REVALIDATION_SETTLE_MS + 1000 }))
-      .toBeTruthy();
+    const pill = await screen.findByRole('button', { name: UPDATED_RESULTS_PILL_LABEL }, { timeout: REVALIDATION_SETTLE_MS + 1000 });
+    // Held: the focused row stays put until the user asks for the update.
+    expect(rowFor('Beta insulation')).toBeTruthy();
+    expect(screen.queryByText(OPENED_HIT_NO_LONGER_MATCHES_MESSAGE)).toBeNull();
+    fireEvent.click(pill);
+    expect(await screen.findByText(OPENED_HIT_NO_LONGER_MATCHES_MESSAGE)).toBeTruthy();
     expect(screen.getByText(OPENED_HIT_NO_LONGER_MATCHES_MESSAGE).getAttribute('role')).toBe('status');
     expect(screen.queryByText('Beta insulation')).toBeNull();
     await waitFor(() => expect(document.activeElement).toBe(rowFor('Gamma insulation')));
+  });
+
+  it('holds a revalidation that re-ranks the rows behind "Updated results", focus following the opened note', async () => {
+    await searchThenOpenHit('Beta insulation');
+    recordInvokedCommand('update_note');
+    vi.mocked(api.search).mockImplementation(async () => ({ hits: [HITS[2], HITS[1], HITS[0]], facets: [] }));
+
+    render(<SearchView />);
+    const pill = await screen.findByRole('button', { name: UPDATED_RESULTS_PILL_LABEL }, { timeout: REVALIDATION_SETTLE_MS + 1000 });
+    expect(rowTitles()).toEqual(['Alpha insulation', 'Beta insulation', 'Gamma insulation']);
+    expect(document.activeElement).toBe(rowFor('Beta insulation'));
+
+    fireEvent.click(pill);
+    await waitFor(() => expect(rowTitles()).toEqual(['Gamma insulation', 'Beta insulation', 'Alpha insulation']));
+    expect(rowFor('Beta insulation').closest('li')?.className).toContain('sv-hit-row--highlighted');
+    expect(screen.queryByText(OPENED_HIT_NO_LONGER_MATCHES_MESSAGE)).toBeNull();
   });
 
   it('starts fresh after the held session was dropped (another view was visited)', async () => {

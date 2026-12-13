@@ -33,6 +33,17 @@ export function captureTopVisibleRowAnchor(container: HTMLElement): SearchScroll
   return null;
 }
 
+/**
+ * True when showing `freshNoteIds` would move a row the reader can see: a shown note changes slot
+ * or leaves. Rows only appended below, or the same rows with new snippets, move nothing (a height
+ * change is covered by the scroll anchor), so such an update need not wait behind the pill.
+ */
+export function updatedResultsWouldMoveShownRows(
+  shownNoteIds: readonly string[], freshNoteIds: readonly string[],
+): boolean {
+  return shownNoteIds.some((noteId, index) => freshNoteIds[index] !== noteId);
+}
+
 /** Scrolls so the anchor's note sits where it was; a note no longer listed leaves the scroll. */
 export function restoreScrollAnchor(container: HTMLElement, anchor: SearchScrollAnchor): void {
   const row = [...container.querySelectorAll<HTMLElement>(`[${SEARCH_RESULT_NOTE_ID_ATTRIBUTE}]`)]

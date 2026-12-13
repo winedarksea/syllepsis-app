@@ -24,7 +24,7 @@ import { SearchFilterChips } from './search/SearchFilterChips';
 import { CrossBookHitList, SearchHitList } from './search/SearchResultsList';
 import { useSearchRequests } from './search/useSearchRequests';
 import {
-  openedPassageIndex, peekHeldSearchSession, useHeldSearchSession, type OpenedSearchHit,
+  buildHeldSearchSession, openedPassageIndex, peekHeldSearchSession, useHeldSearchSession, type OpenedSearchHit,
 } from './search/useHeldSearchSession';
 import { useSearchResultKeyboard } from './search/useSearchResultKeyboard';
 import { useSearchResultsStability } from './search/useSearchResultsStability';
@@ -76,8 +76,11 @@ export function SearchView() {
     ...heldAtMount.state.shown,
     results: patchSavedNotesIntoSearchResults(heldAtMount.state.shown.results, heldAtMount.savedNotes),
   } : null));
+  const [restoredHeldUpdatedResults] = useState(() => (heldAtMount
+    ? patchSavedNotesIntoSearchResults(heldAtMount.state.heldUpdatedResults, heldAtMount.savedNotes)
+    : null));
   const requests = useSearchRequests({
-    query, filters, restored: restoredShown, restoredFreshAsOf: heldAtMount?.marks ?? null,
+    query, filters, restored: restoredShown, restoredFreshAsOf: heldAtMount?.marks ?? null, restoredHeldUpdatedResults,
     shouldHoldUpdatedResults: stability.shouldHoldUpdatedResults,
     onBeforeShownResultsReordered: stability.onBeforeShownResultsReordered,
   });
@@ -148,11 +151,17 @@ export function SearchView() {
     openedHitRef.current = null;
   }, [requestKey, clearHighlight]);
 
-  // Reconciled after the revalidated results render, so the highlight sees the new list.
+  // Results that replace the list Back restored (a revalidation, or held results applied from the
+  // pill) are reconciled with the opened hit after they render, so the highlight sees the new list.
   const [revalidatedResults, setRevalidatedResults] = useState<SearchResults | null>(null);
   const onRevalidated = useCallback((fresh: SearchResults | CrossBookNote[]) => {
     if (!Array.isArray(fresh)) setRevalidatedResults(fresh);
   }, []);
+  const { applyHeldResults } = requests;
+  const applyHeldResultsAndReconcileOpenedHit = useCallback(() => {
+    const applied = applyHeldResults();
+    if (applied) setRevalidatedResults(applied);
+  }, [applyHeldResults]);
   useEffect(() => {
     if (!revalidatedResults) return;
     setRevalidatedResults(null);
@@ -173,12 +182,13 @@ export function SearchView() {
 
   const attachHeldSessionScrollElement = useHeldSearchSession({
     heldAtMount,
-    readSnapshot: () => ({
+    readSnapshot: () => buildHeldSearchSession({
       query, filters, visibleCount, openedHit: openedHitRef.current,
       shown: {
         results: requests.results, crossBookResults: requests.crossBookResults,
         resultsRequestKey: requests.resultsRequestKey,
       },
+      heldUpdatedResults: requests.heldUpdatedResults,
     }),
     ready: requests.error === null,
     resultsFreshAsOf: requests.resultsFreshAsOf,
@@ -242,8 +252,8 @@ export function SearchView() {
       <SearchFilterChips filters={filters} onChange={setFilters} />
       <SearchStatusSlot
         progress={requests.progress}
-        hasHeldUpdatedResults={requests.hasHeldUpdatedResults}
-        onApplyHeldResults={requests.applyHeldResults}
+        hasHeldUpdatedResults={requests.heldUpdatedResults !== null}
+        onApplyHeldResults={applyHeldResultsAndReconcileOpenedHit}
       />
 
       <div className="sv-body" ref={attachScrollElement} onPointerDownCapture={stability.onResultsPointerDownCapture}>
