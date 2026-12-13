@@ -9,7 +9,7 @@ export type NoteBacklink = { note_id: string,
  */
 title: string, 
 /**
- * Plain text of the block holding the first link, cut around it; links show their text and
- * mentions of the target show its title.
+ * Plain text of the block holding the first link, cut around it; links show their text,
+ * mentions of the target show its title, clozes are masked and `%%comments%%` dropped.
  */
 excerpt: string, };

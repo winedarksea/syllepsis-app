@@ -19,4 +19,4 @@ depth: number,
  * First and last source page (1-based, inclusive) this item's text came from. Only a paged
  * source (a PDF plugin import) sets them; see [`page_ranges::assign_page_ranges`].
  */
-page_start?: number, page_end?: number, };
+page_start?: number | null, page_end?: number | null, };
