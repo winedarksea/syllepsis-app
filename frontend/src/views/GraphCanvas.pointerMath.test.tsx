@@ -84,7 +84,7 @@ function renderGraph() {
     <GraphCanvas
       result={offCenterGraphResult()}
       semanticEdges={[]}
-      showAllTitles={false}
+      titleMode="selected"
       loading={false}
       onSelectNode={vi.fn()}
     />,

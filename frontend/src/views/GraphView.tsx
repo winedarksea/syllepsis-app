@@ -174,7 +174,7 @@ export function GraphView() {
       {result.mode === 'timeline' ? (
         <TimelineCanvas
           result={result}
-          showAllTitles={store.showAllGraphTitles}
+          showAllTitles={store.showAllTimelineTitles}
           showPriorRelationships={store.showTimelinePriorRelationships}
           colorBy={store.timelineColorBy}
           loading={loading}
@@ -185,7 +185,7 @@ export function GraphView() {
           <GraphCanvas
             result={result}
             semanticEdges={visibleSemanticEdges}
-            showAllTitles={store.showAllGraphTitles}
+            titleMode={store.graphTitleMode}
             showPriorRelationships={store.showGraphPriorRelationships}
             loading={loading}
             onSelectNode={graphSelection.selectNode}

@@ -4,8 +4,6 @@ import { create } from 'zustand';
 import type {
   BookInfo, CategoryListing, GraphMode, NoteScreenMode, TimelineColorBy, TimelineDateField, TimelineGranularity,
 } from '../types';
-
-export type ClustersPreset = 'pillars' | 'communities' | 'density';
 import type { Theme } from '../theme/themes';
 import { DEFAULT_THEME_ID, themeById } from '../theme/themes';
 import {
@@ -18,6 +16,10 @@ import {
 import { EMPTY_READING_TRAIL, trailAfterGoingBack, trailAfterOpeningNote, type ReadingTrail } from './readingTrail';
 import type { SearchPassageLanding } from './searchPassageLanding';
 import { readRememberedBookView } from './rememberedBookView';
+
+export type ClustersPreset = 'pillars' | 'communities' | 'density';
+/** Graph note titles: wherever automatic placement fits them, or only the selected note's. */
+export type GraphTitleMode = 'auto' | 'selected';
 
 export type View =
   | 'book' | 'unsorted' | 'category' | 'editor' | 'search' | 'graph' | 'tasks'
@@ -178,8 +180,10 @@ interface AppStore extends TasksStoreSlice {
   setDiagnosticsIssueCount: (n: number) => void;
 
   // Graph display preferences (session-scoped; intentionally not persisted).
-  showAllGraphTitles: boolean;
-  setShowAllGraphTitles: (show: boolean) => void;
+  showAllTimelineTitles: boolean;
+  setShowAllTimelineTitles: (show: boolean) => void;
+  graphTitleMode: GraphTitleMode;
+  setGraphTitleMode: (mode: GraphTitleMode) => void;
   graphMode: GraphMode;
   setGraphMode: (mode: GraphMode) => void;
   graphSimilarityThreshold: number;
@@ -363,8 +367,10 @@ export const useStore = create<AppStore>((set) => ({
   diagnosticsIssueCount: 0,
   setDiagnosticsIssueCount: (diagnosticsIssueCount) => set({ diagnosticsIssueCount }),
 
-  showAllGraphTitles: false,
-  setShowAllGraphTitles: (showAllGraphTitles) => set({ showAllGraphTitles }),
+  showAllTimelineTitles: false,
+  setShowAllTimelineTitles: (showAllTimelineTitles) => set({ showAllTimelineTitles }),
+  graphTitleMode: 'auto',
+  setGraphTitleMode: (graphTitleMode) => set({ graphTitleMode }),
   graphMode: 'categories',
   setGraphMode: (graphMode) => set({ graphMode }),
   graphSimilarityThreshold: 0.35,

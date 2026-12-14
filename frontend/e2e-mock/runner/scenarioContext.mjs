@@ -169,7 +169,7 @@ export function createScenarioContext({ page, shot, profileName, colorScheme }) 
 
   /** Graph / Timeline: segmented buttons on desktop, a select on phones. */
   const selectGraphMode = async (modeId, modeLabel) => {
-    const phoneSelect = page.locator('.gv-mode-select select:visible');
+    const phoneSelect = page.locator('select.gv-mode-select:visible');
     if (await phoneSelect.count()) await phoneSelect.first().selectOption(modeId);
     else await page.locator('.gv-mode-segments button', { hasText: modeLabel }).first().click();
     await settle();

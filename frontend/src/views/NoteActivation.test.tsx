@@ -67,7 +67,7 @@ describe('note activation in SVG views', () => {
       <GraphCanvas
         result={graphResult()}
         semanticEdges={[]}
-        showAllTitles={false}
+        titleMode="selected"
         loading={false}
         onSelectNode={onSelectNode}
       />,
@@ -86,7 +86,7 @@ describe('note activation in SVG views', () => {
       <GraphCanvas
         result={graphResult({ x: 0, y: 0.5 })}
         semanticEdges={[]}
-        showAllTitles={false}
+        titleMode="selected"
         loading={false}
         onSelectNode={onSelectNode}
       />,

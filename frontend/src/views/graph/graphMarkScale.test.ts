@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { GRAPH_MARK_SCALE_MAX, graphMarkScale } from './useGraphMarkScale';
+import { GRAPH_MARK_SCALE_MAX, graphMarkScale } from './graphMarkScale';
 
 describe('graph mark scale (readable labels on phones)', () => {
   it('leaves desktop-sized maps at the designed size', () => {

@@ -9,18 +9,19 @@ import type { StoredGraphSelection } from './graphSelection';
 export const INITIAL_GRAPH_CAMERA: GraphCamera = { x: 0, y: 0, zoom: 1 };
 
 interface RememberedGraphView {
-  camera: GraphCamera;
+  /** Null until the user moves the map: the canvas then fits the notes to whatever size it has. */
+  camera: GraphCamera | null;
   selection: StoredGraphSelection | null;
 }
 
 const rememberedGraphViewByBookPath = new Map<string, RememberedGraphView>();
 
 function rememberedFor(bookPath: string): RememberedGraphView {
-  return rememberedGraphViewByBookPath.get(bookPath) ?? { camera: INITIAL_GRAPH_CAMERA, selection: null };
+  return rememberedGraphViewByBookPath.get(bookPath) ?? { camera: null, selection: null };
 }
 
-export function recallGraphCamera(bookPath: string | null): GraphCamera {
-  return bookPath === null ? INITIAL_GRAPH_CAMERA : rememberedFor(bookPath).camera;
+export function recallGraphCamera(bookPath: string | null): GraphCamera | null {
+  return bookPath === null ? null : rememberedFor(bookPath).camera;
 }
 
 export function rememberGraphCamera(bookPath: string | null, camera: GraphCamera): void {
