@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { copyTextToClipboard } from '../lib/clipboard';
 import { useBackLayer } from '../lib/backLayers';
+import { listenForOutsidePress } from '../lib/outsidePress';
 
 interface Props {
   token: string;
@@ -20,14 +21,14 @@ export function WorldPinPopover({ token, anchor, onClose }: Props) {
     const closeOnEscape = (event: KeyboardEvent) => {
       if (event.key === 'Escape') onClose();
     };
-    const closeOnOutsidePointer = (event: PointerEvent) => {
-      if (!popoverRef.current?.contains(event.target as Node)) onClose();
-    };
     document.addEventListener('keydown', closeOnEscape);
-    document.addEventListener('pointerdown', closeOnOutsidePointer);
+    const stopListeningForOutsidePress = listenForOutsidePress(
+      (target) => !popoverRef.current?.contains(target),
+      onClose,
+    );
     return () => {
       document.removeEventListener('keydown', closeOnEscape);
-      document.removeEventListener('pointerdown', closeOnOutsidePointer);
+      stopListeningForOutsidePress();
     };
   }, [onClose]);
 

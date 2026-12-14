@@ -66,6 +66,28 @@ export default {
       await context.expectViewRendered('Notebox after selection Back', noteboxScope());
     });
 
+    // The edge Back gesture first hands the page a touch pointerdown, then pointercancel when the
+    // system claims the swipe (seen on the A03s). That touch must not dismiss the menu, or the menu
+    // closes and Back then goes to the layer beneath (here: nothing, so the app would leave).
+    await step('edge-swipe-over-menu', async () => {
+      await noteboxScope().click();
+      await settle(SETTLE_TIMINGS_MILLISECONDS.afterMenu);
+      check('edge swipe: menu opened', await page.getByRole('menu').count() === 1);
+      await page.evaluate(() => {
+        const edgeX = window.innerWidth - 2;
+        const edgeY = Math.round(window.innerHeight * 0.6);
+        const target = document.elementFromPoint(edgeX, edgeY) ?? document.body;
+        const touch = { bubbles: true, cancelable: true, pointerType: 'touch', pointerId: 77, clientX: edgeX, clientY: edgeY };
+        target.dispatchEvent(new PointerEvent('pointerdown', touch));
+        target.dispatchEvent(new PointerEvent('pointercancel', touch));
+      });
+      check('edge swipe: the cancelled touch left the menu open', await page.getByRole('menu').count() === 1);
+      const outcome = await triggerAndroidBack();
+      check('edge swipe: Back reached the app', outcome === BACK_DISPATCHED, outcome);
+      check('edge swipe: Back closed the menu', await page.getByRole('menu').count() === 0);
+      await context.expectViewRendered('Notebox after edge-swipe Back', noteboxScope());
+    });
+
     await step('peek-over-note', async () => {
       await page.locator('.list-row').first().click();
       await settle();

@@ -4,6 +4,7 @@ import { OverflowMenu, type OverflowMenuEntry } from '../components/OverflowMenu
 import { APP_SHORTCUTS, labelWithShortcut } from '../lib/appShortcuts';
 import type { NoteScreenMode } from '../types';
 import { useBackLayer } from '../lib/backLayers';
+import { listenForOutsidePress } from '../lib/outsidePress';
 import { SaveStatus } from './SaveStatus';
 import { resolveSaveStatusState } from './saveStatusState';
 import { shouldShowSaveButton, useSaveButtonFocusHandoff } from './useSaveButtonVisibility';
@@ -97,10 +98,6 @@ export function EditorHeader(props: EditorHeaderProps) {
     const trigger = modeTrigger.current;
     root?.querySelector<HTMLButtonElement>('[aria-checked="true"]')?.focus({ preventScroll: true });
 
-    function dismissFromOutside(event: PointerEvent) {
-      if (event.target instanceof Node && !root?.contains(event.target)) setModeMenuOpen(false);
-    }
-
     function dismissAndRestoreFocus() {
       setModeMenuOpen(false);
       trigger?.focus({ preventScroll: true });
@@ -112,10 +109,13 @@ export function EditorHeader(props: EditorHeaderProps) {
       dismissAndRestoreFocus();
     }
 
-    document.addEventListener('pointerdown', dismissFromOutside);
+    const stopListeningForOutsidePress = listenForOutsidePress(
+      (target) => !root?.contains(target),
+      () => setModeMenuOpen(false),
+    );
     document.addEventListener('keydown', dismissWithEscape);
     return () => {
-      document.removeEventListener('pointerdown', dismissFromOutside);
+      stopListeningForOutsidePress();
       document.removeEventListener('keydown', dismissWithEscape);
     };
   }, [showingModeMenu]);

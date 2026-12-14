@@ -21,6 +21,7 @@ import { useBackLayer } from '../lib/backLayers';
 import { $insertEmptyPipeTable } from './insertPipeTable';
 import { OPEN_NOTE_LOOKUP_COMMAND } from './noteLinkInsertion';
 import { APP_SHORTCUTS, formatShortcutKeys } from '../lib/appShortcuts';
+import { listenForOutsidePress } from '../lib/outsidePress';
 import './Toolbar.css';
 
 // Same keys as Search: with the caret in the body, ⌘K opens this lookup instead (NoteLinkWritingPlugin).
@@ -101,14 +102,14 @@ function MenuButton({ label, icon, children, onOpen }: {
         }
       }
     };
-    const onPointerDown = (event: PointerEvent) => {
-      if (event.target instanceof Node && !rootRef.current?.contains(event.target) && !panelRef.current?.contains(event.target)) close(false);
-    };
     document.addEventListener('keydown', onKeyDown);
-    document.addEventListener('pointerdown', onPointerDown);
+    const stopListeningForOutsidePress = listenForOutsidePress(
+      (target) => !rootRef.current?.contains(target) && !panelRef.current?.contains(target),
+      () => close(false),
+    );
     return () => {
       document.removeEventListener('keydown', onKeyDown);
-      document.removeEventListener('pointerdown', onPointerDown);
+      stopListeningForOutsidePress();
     };
   }, [open, close, moveFocusAfterTrigger]);
   const panelPosition = useAnchoredPopoverPosition(open, triggerRef, panelRef, { align: 'end' });

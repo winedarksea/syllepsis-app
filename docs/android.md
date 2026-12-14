@@ -210,6 +210,22 @@ background. Components use `useBackLayer(active, onBack)`. The e2e harness mocks
 Known gap: registration is async, so a press in the instant after the last layer closes reaches a
 listener that finds no layer and does nothing. The next press leaves.
 
+**Gesture navigation (verified on the A03s 2026-12-13, "Swipe from sides and bottom").** The edge
+swipe takes the same native path as the Back key. androidx's dispatcher registers an
+`OnBackInvokedCallback` (logcat: `CoreBackPreview ... TYPE_CALLBACK`, then `WindowOnBackDispatcher:
+onBackInvoked`), and AppPlugin's callback runs once per swipe. One difference: the WebView first
+gets the swipe's touch (`pointerdown` and a few `pointermove`s), then `pointercancel` when the
+system claims it. Popovers must therefore not dismiss on a touch `pointerdown`, or one swipe closes
+the popover and Back then closes the layer beneath. They use `lib/outsidePress.ts`, which dismisses
+a touch only on `pointerup`. A Dialog backdrop and the drawer backdrop dismiss on `click`, which a
+cancelled touch never fires. The `edge-swipe-over-menu` step in `androidBack.mjs` replays the touch.
+
+To test a phone in gesture mode over adb:
+`adb shell cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.gestural`
+(`navigation_mode` becomes 2). Swipe with `adb shell input swipe 715 1000 300 1000 150` (right edge)
+or `input swipe 3 1000 420 1000 150` (left edge). Restore 3-button mode with
+`...navbar.threebutton`. Samsung's "Swipe from bottom" is `...samsung.internal.systemui.navbar.sec_gestural`.
+
 ## Native Google Drive authorization (WU0 spike, 2026-12-09)
 
 Verified on the Galaxy A03s (Android 13, Play Services) with a debug-SHA-1 Android OAuth client
