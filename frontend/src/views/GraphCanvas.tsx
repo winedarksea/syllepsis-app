@@ -144,6 +144,8 @@ export function GraphCanvas({
   };
 
   const handlePointerEnd = (event: ReactPointerEvent<SVGSVGElement>) => {
+    // A busy phone can coalesce a swipe's moves away entirely; the lift point is the last move.
+    if (event.type === 'pointerup') handlePointerMove(event);
     const activationPoint = activationTracker.current.pointerUp(event);
     if (activationPoint) {
       onSelectNode(findNearestGraphNode(event.clientX, event.clientY));

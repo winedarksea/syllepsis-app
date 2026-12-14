@@ -114,6 +114,8 @@ export function useGraphCamera(svgRef: RefObject<SVGSVGElement | null>, options:
   };
 
   const onPointerEnd = (event: ReactPointerEvent<SVGSVGElement>) => {
+    // A busy phone can coalesce a swipe's moves away entirely; the lift point is the last move.
+    if (event.type === 'pointerup') onPointerMove(event);
     activePointers.current.delete(event.pointerId);
     if (activePointers.current.size < 2) pinchState.current = null;
     if (activePointers.current.size === 1) {

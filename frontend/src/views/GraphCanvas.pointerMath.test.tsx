@@ -121,6 +121,19 @@ describe.each([
     expect(after.y - before.y).toBeCloseTo(PAN_DISTANCE_PX, PIXEL_TOLERANCE_DIGITS);
   });
 
+  it('pans to where the finger lifts when a slow device coalesced the moves away', () => {
+    // On the A03s a whole swipe can arrive as pointerdown then pointerup with no move between.
+    const { container, svg } = renderCanvas();
+    const before = nodeClientPoint(container);
+
+    fireEvent.pointerDown(svg, { pointerId: 1, clientX: 150, clientY: 200 });
+    fireEvent.pointerUp(svg, { pointerId: 1, clientX: 150 + PAN_DISTANCE_PX, clientY: 200 + PAN_DISTANCE_PX });
+
+    const after = nodeClientPoint(container);
+    expect(after.x - before.x).toBeCloseTo(PAN_DISTANCE_PX, PIXEL_TOLERANCE_DIGITS);
+    expect(after.y - before.y).toBeCloseTo(PAN_DISTANCE_PX, PIXEL_TOLERANCE_DIGITS);
+  });
+
   it('keeps the point under an off-center pinch fixed while zooming', () => {
     const { container, svg } = renderCanvas();
     const anchor = nodeClientPoint(container);
