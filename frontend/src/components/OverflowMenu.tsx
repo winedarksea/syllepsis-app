@@ -7,6 +7,7 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { Icon } from './Icon';
 import { useBackLayer } from '../lib/backLayers';
+import { listenForOutsidePress } from '../lib/outsidePress';
 import { useAnchoredPopoverPosition } from '../lib/useAnchoredPopoverPosition';
 import './OverflowMenu.css';
 
@@ -127,10 +128,6 @@ export function OverflowMenu({
     if (!open) return;
     const root = rootRef.current;
 
-    function closeOnOutsidePointer(event: PointerEvent) {
-      if (event.target instanceof Node && !root?.contains(event.target)) setOpen(false);
-    }
-
     function closeAndRefocusTrigger() {
       setOpen(false);
       trigger.current?.focus({ preventScroll: true });
@@ -144,10 +141,10 @@ export function OverflowMenu({
       closeAndRefocusTrigger();
     }
 
-    document.addEventListener('pointerdown', closeOnOutsidePointer);
+    const stopListeningForOutsidePress = listenForOutsidePress((target) => !root?.contains(target), () => setOpen(false));
     document.addEventListener('keydown', closeOnEscape);
     return () => {
-      document.removeEventListener('pointerdown', closeOnOutsidePointer);
+      stopListeningForOutsidePress();
       document.removeEventListener('keydown', closeOnEscape);
     };
   }, [open, trigger]);

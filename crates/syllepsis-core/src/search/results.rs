@@ -42,6 +42,9 @@ pub struct SearchHit {
     pub categories: Vec<String>,
     /// Fused RRF score; only comparable within one result set.
     pub score: f32,
+    /// Display relevance in [0, 1] that, unlike `score`, can be compared across searches
+    /// ([`relevance_from_ranking_signals`]).
+    pub relevance: f32,
     /// Subtle explainability metadata for the ranking UI.
     pub ranking_signals: SearchRankingSignals,
     /// The note's storage type.
@@ -97,38 +100,40 @@ pub struct SearchHitPassage {
     pub match_kind: PassageMatchKind,
 }
 
-impl SearchHit {
-    /// Relevance score in [0, 1] from the ranking signals, for the REST and MCP search results.
-    pub fn relevance(&self) -> f32 {
-        const STRONG_RRF_CHANNEL_CONTRIBUTION: f32 = 1.0 / 61.0;
-        const STRONG_LEXICAL_SIGNAL: f32 = STRONG_RRF_CHANNEL_CONTRIBUTION * 2.0;
-        const MAX_LEXICAL_RELEVANCE: f32 = 0.72;
-        const TWO_CHANNEL_AGREEMENT_BOOST: f32 = 0.04;
-        const THREE_CHANNEL_AGREEMENT_BOOST: f32 = 0.08;
+/// Display relevance in [0, 1] from a hit's ranking signals: the "74%" on a search row and the
+/// REST/MCP `relevance`. RRF scores only rank within one result set, so this maps them to a scale
+/// a reader can compare across searches: the cosine similarity for meaning, a capped lexical
+/// strength for words, and a small boost when several retrievers agree.
+pub fn relevance_from_ranking_signals(signals: &SearchRankingSignals) -> f32 {
+    /// One retriever ranking the note first contributes 1/(k+1) at the default RRF k = 60.
+    const STRONG_RRF_CHANNEL_CONTRIBUTION: f32 = 1.0 / 61.0;
+    const STRONG_LEXICAL_SIGNAL: f32 = STRONG_RRF_CHANNEL_CONTRIBUTION * 2.0;
+    /// Word matches alone never read as a near-certain match.
+    const MAX_LEXICAL_RELEVANCE: f32 = 0.72;
+    const TWO_CHANNEL_AGREEMENT_BOOST: f32 = 0.04;
+    const THREE_CHANNEL_AGREEMENT_BOOST: f32 = 0.08;
 
-        fn clamp01(v: f32) -> f32 {
-            if !v.is_finite() {
-                return 0.0;
-            }
-            v.clamp(0.0, 1.0)
+    fn clamp01(v: f32) -> f32 {
+        if !v.is_finite() {
+            return 0.0;
         }
-
-        let s = &self.ranking_signals;
-        let semantic_relevance = clamp01(s.vector_similarity);
-        let lexical_signal = clamp01((s.exact + s.bm25) / STRONG_LEXICAL_SIGNAL);
-        let lexical_relevance = lexical_signal * MAX_LEXICAL_RELEVANCE;
-        let channel_count = [s.exact, s.bm25, s.vector]
-            .iter()
-            .filter(|&&v| v > 0.0)
-            .count();
-        let agreement_boost = match channel_count {
-            3.. => THREE_CHANNEL_AGREEMENT_BOOST,
-            2 => TWO_CHANNEL_AGREEMENT_BOOST,
-            _ => 0.0,
-        };
-        let primary = semantic_relevance.max(lexical_relevance);
-        clamp01(primary + (1.0 - primary) * agreement_boost)
+        v.clamp(0.0, 1.0)
     }
+
+    let semantic_relevance = clamp01(signals.vector_similarity);
+    let lexical_signal = clamp01((signals.exact + signals.bm25) / STRONG_LEXICAL_SIGNAL);
+    let lexical_relevance = lexical_signal * MAX_LEXICAL_RELEVANCE;
+    let channel_count = [signals.exact, signals.bm25, signals.vector]
+        .iter()
+        .filter(|&&v| v > 0.0)
+        .count();
+    let agreement_boost = match channel_count {
+        3.. => THREE_CHANNEL_AGREEMENT_BOOST,
+        2 => TWO_CHANNEL_AGREEMENT_BOOST,
+        _ => 0.0,
+    };
+    let primary = semantic_relevance.max(lexical_relevance);
+    clamp01(primary + (1.0 - primary) * agreement_boost)
 }
 
 /// How many results fall under a category — the facet sidebar of [`SearchResults`].
@@ -232,3 +237,7 @@ pub struct EmbeddingDiagnostics {
     pub empty_notes: Vec<EmptyNote>,
     pub awaiting_embedding: Vec<AwaitingEmbeddingNote>,
 }
+
+#[cfg(test)]
+#[path = "results_tests.rs"]
+mod tests;

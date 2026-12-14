@@ -25,6 +25,11 @@ first_line: string, categories: Array<string>,
  */
 score: number, 
 /**
+ * Display relevance in [0, 1] that, unlike `score`, can be compared across searches
+ * ([`relevance_from_ranking_signals`]).
+ */
+relevance: number, 
+/**
  * Subtle explainability metadata for the ranking UI.
  */
 ranking_signals: SearchRankingSignals, 

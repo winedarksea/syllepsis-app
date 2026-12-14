@@ -184,3 +184,17 @@ fn passages_per_hit_follow_the_search_config() {
         Config::default().search.max_passages_per_hit
     );
 }
+
+#[test]
+fn every_hit_carries_the_relevance_of_its_ranking_signals() {
+    let e = engine(corpus());
+    let results = e.search("breaker panel", &[]);
+    assert!(!results.hits.is_empty());
+    for hit in &results.hits {
+        assert_eq!(
+            hit.relevance,
+            relevance_from_ranking_signals(&hit.ranking_signals)
+        );
+        assert!((0.0..=1.0).contains(&hit.relevance));
+    }
+}

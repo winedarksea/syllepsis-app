@@ -63,7 +63,7 @@ impl ApiSearchHit {
             title: hit.title.clone(),
             summary: hit.summary.clone(),
             first_line: hit.first_line.clone(),
-            relevance: hit.relevance(),
+            relevance: hit.relevance,
             score: hit.score,
             object_type: serde_json::to_value(hit.object_type)
                 .ok()

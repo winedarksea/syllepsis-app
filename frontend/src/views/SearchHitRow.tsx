@@ -13,6 +13,7 @@ import { SEARCH_RESULT_NOTE_ID_ATTRIBUTE } from './search/useSearchResultsStabil
 import { searchHitTitle } from './search/searchHitTitle';
 import { SearchHitPassages } from './search/SearchHitPassages';
 import { hitMatchLabel } from './search/searchHitPassageText';
+import { formatSearchRelevancePercent, searchHitScoreTooltip } from './search/searchHitRelevance';
 import { SearchHitLinkMenu } from './search/SearchHitLinkMenu';
 import { SearchHitSourceLine } from './search/SearchHitSourceLine';
 import type { SearchHit } from '../types';
@@ -87,6 +88,7 @@ export function SearchHitRow({
         {preview && <span className="list-row__preview" id={`${rowId}-preview`}>{preview}</span>}
         <span className="list-row__meta-line" id={`${rowId}-meta`}>
           {stateLabels.map((label) => <span key={label}>{label}</span>)}
+          <span className="sv-hit-score" title={searchHitScoreTooltip(hit)}>{formatSearchRelevancePercent(hit)}</span>
           {matchLabel && <span className="sv-hit-match-label">{matchLabel}</span>}
           {updatedDate && <time className="list-row__date" dateTime={hit.updated}>{updatedDate}</time>}
         </span>
