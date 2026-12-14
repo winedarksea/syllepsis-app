@@ -76,6 +76,29 @@ describe('NotePropertyStrip', () => {
     expect(screen.queryByRole('img', { name: /checklist items done/ })).toBeNull();
   });
 
+  it('collapsed while typing keeps only status and place in book, and restores the rest', () => {
+    const body = '- [x] one\n- [ ] two\n';
+    const note = todoNote({ status: 'active' });
+    const stripFor = (collapsedWhileTyping: boolean) => (
+      <NotePropertyStrip
+        note={note} categories={[]} onChange={vi.fn()} placementEditorSession={{} as PlacementEditorSession}
+        liveTitle="" bodyMarkdown={body} collapsedWhileTyping={collapsedWhileTyping}
+      />
+    );
+    const { rerender } = render(stripFor(true));
+    expect(screen.getByRole('group', { name: 'Note properties' }).className).toContain('note-property-strip--collapsed');
+    expect(screen.getByRole('button', { name: 'Status: Active' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Place in book…' })).toBeTruthy();
+    expect(screen.queryByLabelText('Due')).toBeNull();
+    expect(screen.queryByLabelText('Classification')).toBeNull();
+    expect(screen.queryByRole('img', { name: /checklist items done/ })).toBeNull();
+
+    rerender(stripFor(false));
+    expect(screen.getByLabelText('Due')).toBeTruthy();
+    expect(screen.getByLabelText('Classification')).toBeTruthy();
+    expect(screen.getByRole('img', { name: '1 of 2 checklist items done' })).toBeTruthy();
+  });
+
   it('marking Done stamps the completed date through the shared status rules', () => {
     const onChange = vi.fn();
     renderStrip({ note: todoNote({ status: 'active' }), onChange });

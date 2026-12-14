@@ -185,6 +185,31 @@ and run `cargo test --test android_manifest_backup`, which guards the manifest e
 `cargo tauri icon` also rewrites the desktop and iOS icons under `icons/`. Those are not part of
 this list; revert them with `git checkout -- crates/syllepsis-tauri/icons` after regenerating.
 
+## Android Back (2026-12-13)
+
+Tauri's `AppPlugin` sends system Back to JS only while a `back-button` listener is registered. With
+none, the WebView goes back if it can, or the activity runs its default Back (the app leaves).
+`frontend/src/lib/backLayers.ts` keeps **one** listener and registers it only while something can
+take the press. Each press goes to exactly one layer:
+
+1. **Overlays** (newest first): shared `Dialog` (Back runs its Cancel path, like Escape; a busy,
+   non-dismissible dialog holds the press and stays open), `OverflowMenu` and editor toolbar menus,
+   the category combobox popup, the World pin card, the phone drawer, and Notebox selection mode
+   (clears the selection).
+2. **The open note** (`editor/useNoteBackNavigation.ts`): saves, then follows the reading trail.
+3. **View history** (`lib/viewHistory.ts`): a per-session list of plain views (at most
+   `VIEW_HISTORY_MAX_ENTRIES`). Back restores the previous view with its query, scope and scroll.
+   Opening a note is not recorded; the reading trail owns it. Entries for deleted categories are
+   skipped.
+
+With none of these, the listener is unregistered, so Back at the root sends the app to the
+background. Components use `useBackLayer(active, onBack)`. The e2e harness mocks the channel:
+`triggerAndroidBack()` fires it, or records "app exited" when nothing is registered
+(`frontend/e2e-mock/scenarios/androidBack.mjs`).
+
+Known gap: registration is async, so a press in the instant after the last layer closes reaches a
+listener that finds no layer and does nothing. The next press leaves.
+
 ## Native Google Drive authorization (WU0 spike, 2026-12-09)
 
 Verified on the Galaxy A03s (Android 13, Play Services) with a debug-SHA-1 Android OAuth client

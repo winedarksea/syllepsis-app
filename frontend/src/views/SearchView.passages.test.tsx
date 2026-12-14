@@ -17,12 +17,13 @@ vi.mock('../lib/api', () => ({
   api: {
     search: vi.fn(),
     prepareSearch: vi.fn(async () => undefined),
+    getBookConfig: vi.fn(async () => ({ search: { max_passages_per_hit: 2 } })),
     searchAcrossBooks: vi.fn(),
     relatedNotes: vi.fn(async () => []),
   },
 }));
 
-const SEARCH_PLACEHOLDER = 'Search your book — exact, keyword, and meaning…';
+const SEARCH_PLACEHOLDER = 'Search this book';
 const QUERY = 'mounting angle';
 const PASSAGES: SearchHitPassage[] = [
   { heading: 'Trial 14', heading_slug: 'trial-14', excerpt: 'Its mounting angle slipped.', quote: 'Its mounting angle slipped.', match_kind: 'literal' },
@@ -97,7 +98,7 @@ describe('SearchView passages', () => {
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Journal' }));
   });
 
-  it('lands with the query the shown results answer, not text typed since', async () => {
+  it('opens nothing from a passage whose results answer an older query', async () => {
     render(<SearchView />);
     const input = screen.getByPlaceholderText(SEARCH_PLACEHOLDER);
     fireEvent.change(input, { target: { value: QUERY } });
@@ -105,9 +106,8 @@ describe('SearchView passages', () => {
     // Typed on, but the debounced search for the new text has not answered yet.
     fireEvent.change(input, { target: { value: `${QUERY} again` } });
     fireEvent.click(passageButton);
-    expect(openEditor).toHaveBeenCalledWith('journal', 'read', {
-      passageLanding: expect.objectContaining({ findPattern: QUERY }),
-    });
+    fireEvent.keyDown(passageButton, { key: 'Enter' });
+    expect(openEditor).not.toHaveBeenCalled();
   });
 });
 

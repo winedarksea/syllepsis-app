@@ -125,7 +125,7 @@ const STALE_COPY_RECOVERY_NOTICE =
   "This note's body was recovered from an older copy because the newest copy could not be read. Check it before editing.";
 
 function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
-  const { compact, railFits, observeEditorWidth } = useCompactEditorLayout();
+  const { compact, railFits, observeEditorWidth, compactWhileTyping } = useCompactEditorLayout();
   const [compactToolsHost, setCompactToolsHost] = useState<HTMLDivElement | null>(null);
   const detailsId = useId();
   const detailsRef = useRef<HTMLDivElement>(null);
@@ -991,7 +991,7 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
     return true;
   }, [saveExplicitly]);
 
-  const { handleBack, registerMenuDismissal } = useNoteBackNavigation(() => persistThenDiscardIfUntouched(persistBeforeBack), closeEditor, () => {
+  const { handleBack } = useNoteBackNavigation(() => persistThenDiscardIfUntouched(persistBeforeBack), closeEditor, () => {
     if (findOpen) {
       setFindOpen(false);
     } else if (detailsOpen && !editorFocusMode) {
@@ -1294,7 +1294,6 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
             if (!detailsOpen) requestAnimationFrame(() => detailsRef.current?.focus());
           },
         } : undefined}
-        registerMenuDismissal={registerMenuDismissal}
         moreButtonRef={moreButtonRef}
         onBack={handleBack}
         hasPrevious={noteNavigation.hasPrevious}
@@ -1341,7 +1340,7 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
           <div className="editor-compact-tools" ref={setCompactToolsHost} />
         )}
         <EditorHeading
-          compact={compact}
+          compact={compact} propertyStripCollapsed={compactWhileTyping}
           detailsId={detailsId}
           detailsOpen={detailsOpen}
           detailsRef={detailsRef}
@@ -1354,7 +1353,7 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
               note={note} categories={pickerCategories}
               onChange={handleMetaChange} placementEditorSession={placementEditorSession} liveTitle={title}
               placementSequence={noteNavigation.placementSequence} bodyMarkdown={isPinLockedAndHidden ? null : bodyForRead}
-            />
+              collapsedWhileTyping={compactWhileTyping} />
           )}
           summary={summary}
           readOnly={mode === 'read'}
@@ -1478,7 +1477,7 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
             />
           </div>
         ) : isTable && mode !== 'source' ? (
-          <TableGridEditor key={cellsReplacedGeneration}
+          <TableGridEditor key={cellsReplacedGeneration} columnPinMemoryKey={noteId}
             controlsHost={compact ? compactToolsHost : null}
             rows={rows}
             readOnly={tableLoadError !== null}
@@ -1520,7 +1519,7 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
             key={`${noteId}-${reloadKey}`}
             initialConfig={buildNoteEditorLexicalConfig(noteId, (lexicalError) => setError(lexicalError.message))}
           >
-            <Toolbar compact={compact} compactHost={compactToolsHost} registerMenuDismissal={registerMenuDismissal} />
+            <Toolbar compact={compact} compactHost={compactToolsHost} />
             <AutocompletePlugin categories={pickerCategories} notes={noteTitles} requestNotes={requestNoteTitles} />
             <NoteLinkWritingPlugin noteId={noteId} />
             <div className="editor-body-wrap">
@@ -1546,7 +1545,7 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
 
         {!commentaryOpen && !railDocked && (
           <RelatedCarousel
-            noteId={noteId}
+            noteId={noteId} hidden={compactWhileTyping}
             secondaryLoadQueue={secondaryLoadQueue}
             collapsed={relatedNotesCollapsed}
             onCollapsedChange={setRelatedNotesCollapsed}

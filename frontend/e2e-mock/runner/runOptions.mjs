@@ -5,6 +5,9 @@
 export const VIEWPORT_PROFILES = Object.freeze({
   desktop: { viewport: { width: 1280, height: 820 }, deviceScaleFactor: 1 },
   phone: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true },
+  // Galaxy A03s WebView as measured by the 2026-12-12 Android review (font scale 1.15 not emulated).
+  phoneA03s: { viewport: { width: 384, height: 601 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true },
+  phoneSmall: { viewport: { width: 360, height: 640 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true },
 });
 export const COLOR_SCHEMES = Object.freeze(['light', 'dark']);
 export const DEFAULT_PREFERRED_VITE_PORT = 5199;
@@ -57,8 +60,14 @@ export function parseRunOptions(argv, availableScenarioNames) {
   return options;
 }
 
-/** Every scenario × profile × scheme combination, in a stable order. */
-export function expandRunMatrix({ scenarioNames, profileNames, colorSchemes }) {
+/** Profiles that emulate a phone (touch, mobile viewport). */
+export const PHONE_PROFILE_NAMES = Object.freeze(Object.keys(VIEWPORT_PROFILES).filter((name) => VIEWPORT_PROFILES[name].isMobile));
+
+/** Every scenario × profile × scheme combination, in a stable order. `scenarioProfileLimits`
+ * maps a scenario name to the only profiles it runs on (Android Back has no desktop meaning). */
+export function expandRunMatrix({ scenarioNames, profileNames, colorSchemes }, scenarioProfileLimits = {}) {
   return scenarioNames.flatMap((scenarioName) =>
-    profileNames.flatMap((profileName) => colorSchemes.map((colorScheme) => ({ scenarioName, profileName, colorScheme }))));
+    profileNames
+      .filter((profileName) => !scenarioProfileLimits[scenarioName] || scenarioProfileLimits[scenarioName].includes(profileName))
+      .flatMap((profileName) => colorSchemes.map((colorScheme) => ({ scenarioName, profileName, colorScheme }))));
 }

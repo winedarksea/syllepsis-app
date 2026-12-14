@@ -4,6 +4,7 @@
 
 import { useCallback, useMemo, useState } from 'react';
 import type { NoteDto } from '../../types';
+import { useBackLayer } from '../../lib/backLayers';
 
 const NO_SELECTED_NOTE_IDS: ReadonlySet<string> = new Set();
 
@@ -26,6 +27,8 @@ export function useNoteboxSelection(listedNotes: readonly NoteDto[]) {
     setSelecting(false);
     setChosenNoteIds(NO_SELECTED_NOTE_IDS);
   }, []);
+  // Android Back leaves selection mode (clearing the selection) before it leaves the view.
+  useBackLayer(selecting, stopSelecting);
   const toggleSelected = useCallback((noteId: string) => {
     setChosenNoteIds((previous) => {
       const next = new Set(previous);

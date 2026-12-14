@@ -18,16 +18,28 @@ use std::sync::Arc;
 use chrono::{DateTime, Utc};
 
 use super::{NoteReread, SearchCorpusCache};
+use crate::app::commands::note_matches_visibility;
 use crate::app::merge_redirects::merge_redirect_aliases_for_pointers;
-use crate::app::notebox_badges::NoteBadgeFacts;
+use crate::app::notebox_badges::{is_orphan, NoteBadgeFacts};
 use crate::error::CoreResult;
 use crate::id::NoteId;
-use crate::model::Note;
+use crate::model::{Note, NoteVisibility};
 use crate::note_links::linked_note_ulids;
 use crate::storage::Book;
 
+/// The Notebox lists a note in one of these; trash is never listed.
+const NOTEBOX_LISTED_VISIBILITIES: [NoteVisibility; 3] = [
+    NoteVisibility::Active,
+    NoteVisibility::Archived,
+    NoteVisibility::Hidden,
+];
+
 /// A note reduced to what the badges need.
 struct BadgeIndexNote {
+    /// The id as the Notebox lists it (the orphan filter returns ids, not ulids).
+    note_id: String,
+    /// The Notebox list that shows the note, `None` when no list does (trash, commentary).
+    listed_visibility: Option<NoteVisibility>,
     linked_note_ulids: BTreeSet<String>,
     merged_into: Option<NoteId>,
     has_categories: bool,
@@ -39,6 +51,10 @@ impl BadgeIndexNote {
         let contributes_links =
             !note.is_pin_locked() && note.metadata.lifecycle.marked_for_deletion_at.is_none();
         BadgeIndexNote {
+            note_id: note.id.as_str().to_string(),
+            listed_visibility: NOTEBOX_LISTED_VISIBILITIES
+                .into_iter()
+                .find(|visibility| note_matches_visibility(note, *visibility)),
             linked_note_ulids: if contributes_links {
                 linked_note_ulids(&note.body)
             } else {
@@ -126,6 +142,30 @@ impl NoteboxBadgeIndex {
         Ok(counts)
     }
 
+    /// Ids, sorted, of the notes listed as one of `listed_visibilities` that the Orphan rule marks.
+    fn orphan_note_ids(
+        &mut self,
+        book: &Book,
+        listed_visibilities: &[NoteVisibility],
+    ) -> CoreResult<Vec<String>> {
+        let inbound_link_counts = self.inbound_link_counts(book)?;
+        let mut note_ids: Vec<String> = self
+            .notes
+            .iter()
+            .filter(|(_, note)| {
+                note.listed_visibility
+                    .is_some_and(|visibility| listed_visibilities.contains(&visibility))
+            })
+            .filter(|(note_ulid, note)| {
+                let inbound_link_count = inbound_link_counts.get(*note_ulid).copied().unwrap_or(0);
+                is_orphan(inbound_link_count, note.has_categories)
+            })
+            .map(|(_, note)| note.note_id.clone())
+            .collect();
+        note_ids.sort();
+        Ok(note_ids)
+    }
+
     /// Facts for each of `note_ulids` the store holds, keyed by ulid as given.
     fn facts_for(
         &mut self,
@@ -155,6 +195,22 @@ impl NoteboxBadgeIndex {
 }
 
 impl SearchCorpusCache {
+    /// Refresh, then the ids of the orphan notes among `listed_visibilities` (sorted).
+    pub fn notebox_orphan_note_ids(
+        &self,
+        book: &Book,
+        listed_visibilities: &[NoteVisibility],
+    ) -> CoreResult<Vec<String>> {
+        let mut state = self.refreshed_state(book)?;
+        let cached = state
+            .cached
+            .as_mut()
+            .expect("refreshed state holds a corpus");
+        cached
+            .notebox_badges
+            .orphan_note_ids(book, listed_visibilities)
+    }
+
     /// Refresh, then the badge facts for each of `note_ulids` the store holds, keyed by ulid as
     /// given. Notes the store does not hold are left out.
     pub fn notebox_badge_facts(

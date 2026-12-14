@@ -6,7 +6,6 @@
 import { useMemo } from 'react';
 import type { ClassificationKind, ObjectType } from '../types';
 import { APP_SHORTCUTS, labelWithShortcut } from '../lib/appShortcuts';
-import { registerAndroidBackDismissal } from '../lib/androidBackDismissal';
 import { Icon } from './Icon';
 import { OverflowMenu, type OverflowMenuEntry } from './OverflowMenu';
 import './NewNoteMenu.css';
@@ -73,7 +72,6 @@ export function NewNoteMenu({ onCreateNote, onNewDrawing, onImportImage, placeme
         triggerContent={<Icon name="expand_more" size={NEW_NOTE_MENU_ICON_SIZE} />}
         menuAriaLabel="Create"
         menuClassName="new-note-menu__popover"
-        registerDismissal={registerAndroidBackDismissal}
       />
     </div>
   );

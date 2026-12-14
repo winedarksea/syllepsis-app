@@ -2,9 +2,8 @@
 // Filters sheet. Changes apply as they are made (the results behind update live); Done closes.
 // Edits the whole SearchFilterState through one `onChange`, so the view holds one filters object.
 
-import { useEffect, useId, useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { Dialog } from '../../components/Dialog';
-import { registerAndroidBackDismissal } from '../../lib/androidBackDismissal';
 import { NOTE_PROVENANCE_CHOICES, NOTE_PROVENANCE_LABELS } from '../../lib/noteSource';
 import type { NoteProvenanceFilter, NoteVisibility, SearchResults } from '../../types';
 import {
@@ -37,9 +36,6 @@ export function SearchFiltersDialog({
   const scopeCheckbox = useRef<HTMLInputElement>(null);
   const update = (changes: Partial<SearchFilterState>) => onChange({ ...filters, ...changes });
 
-  // Tauri owns system Back; listen only while the dialog is open so normal Back resumes on close.
-  useEffect(() => registerAndroidBackDismissal(onDismiss), [onDismiss]);
-
   return (
     <Dialog
       open
@@ -48,7 +44,7 @@ export function SearchFiltersDialog({
       title={SEARCH_FILTERS_DIALOG_TITLE}
       size="md"
       className="search-filters-dialog"
-      backdropClassName="search-filters-backdrop"
+      sheet
       initialFocusRef={scopeCheckbox}
       actions={(
         <>

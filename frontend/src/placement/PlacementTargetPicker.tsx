@@ -1,22 +1,28 @@
-// "After note" target picker: suggestions first, then a filter box over the book's placeable
-// notes grouped by chapter. ARIA combobox + listbox: focus stays in the filter, arrow keys move
+// "After note" target picker: suggestions and this session's recently used targets first, then a
+// filter box over the book's placeable notes grouped by chapter. ARIA combobox + listbox: focus stays in the filter, arrow keys move
 // the active row and choose it (selection follows focus; the preview request is debounced).
-// Home/End are left to the text field's caret.
+// Home/End are left to the text field's caret. A tap on a row or Enter confirms the choice
+// (`onConfirm`), which lets the dialog fold the picker back into its preview.
 
-import { useEffect, useId, useMemo, useState, type KeyboardEvent, type RefObject } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
+import { useVisualViewport } from '../lib/useVisualViewport';
 import type { PlacementAnchor, PlacementTargetNote } from '../types/placement';
 import { PLACEMENT_DIALOG_CONFIG } from './placementDialogConfig';
 import {
-  SUGGESTIONS_GROUP_HEADING, filterPlacementTargets, suggestionTargetOptions,
+  RECENT_TARGETS_GROUP_HEADING, SUGGESTIONS_GROUP_HEADING, filterPlacementTargets, recentTargetOptions, suggestionTargetOptions,
   type PlacementTargetGroup, type PlacementTargetOption,
 } from './placementTargetFiltering';
 
 interface PlacementTargetPickerProps {
   anchors: readonly PlacementAnchor[];
+  /** Note ids recently placed after, newest first; listed while the filter is empty. */
+  recentNoteIds?: readonly string[];
   /** Null while the book's targets are still loading. */
   targets: readonly PlacementTargetNote[] | null;
   selectedNoteId: string | null;
   onChoose: (noteId: string) => void;
+  /** The writer settled on the chosen row (tap or Enter), as opposed to arrowing past it. */
+  onConfirm?: () => void;
   filterInputRef?: RefObject<HTMLInputElement | null>;
   disabled?: boolean;
 }
@@ -35,9 +41,11 @@ function nextOptionIndex(key: string, currentIndex: number, optionCount: number)
 }
 
 export function PlacementTargetPicker({
-  anchors, targets, selectedNoteId, onChoose, filterInputRef, disabled,
+  anchors, recentNoteIds = [], targets, selectedNoteId, onChoose, onConfirm, filterInputRef, disabled,
 }: PlacementTargetPickerProps) {
   const listboxId = useId();
+  const pickerRef = useRef<HTMLDivElement>(null);
+  const { keyboardOpen } = useVisualViewport();
   const [query, setQuery] = useState('');
   const filtered = useMemo(
     () => filterPlacementTargets(targets ?? [], query, PLACEMENT_DIALOG_CONFIG.targetListMaxVisibleRows),
@@ -48,8 +56,14 @@ export function PlacementTargetPicker({
     const suggestionGroup = suggestionOptions.length
       ? [{ groupKey: 'suggestions', heading: SUGGESTIONS_GROUP_HEADING, options: suggestionOptions }]
       : [];
-    return [...suggestionGroup, ...filtered.groups];
-  }, [anchors, filtered.groups]);
+    const recentOptions = query.trim() ? [] : recentTargetOptions(
+      recentNoteIds, targets ?? [], new Set(suggestionOptions.map((option) => option.noteId)),
+    );
+    const recentGroup = recentOptions.length
+      ? [{ groupKey: 'recent', heading: RECENT_TARGETS_GROUP_HEADING, options: recentOptions }]
+      : [];
+    return [...suggestionGroup, ...recentGroup, ...filtered.groups];
+  }, [anchors, recentNoteIds, targets, query, filtered.groups]);
   const flatOptions = useMemo(() => groups.flatMap((group) => group.options), [groups]);
 
   // Which row of the chosen note is highlighted (a note can be listed twice).
@@ -64,6 +78,13 @@ export function PlacementTargetPicker({
     if (activeDomId) document.getElementById(activeDomId)?.scrollIntoView?.({ block: 'nearest' });
   }, [activeDomId]);
 
+  // With the keyboard up the dialog body is a few rows tall: lead it with the filter and the first
+  // rows rather than the fields above. Runs before the dialog's own "keep focus visible" pass.
+  useEffect(() => {
+    const picker = pickerRef.current;
+    if (keyboardOpen && picker?.contains(document.activeElement)) picker.scrollIntoView?.({ block: 'start' });
+  }, [keyboardOpen]);
+
   const choose = (option: PlacementTargetOption) => {
     setActiveOptionKey(option.optionKey);
     onChoose(option.noteId);
@@ -71,8 +92,9 @@ export function PlacementTargetPicker({
 
   const handleFilterKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key === 'Enter') {
-      // The highlighted row is already chosen; Enter is swallowed so it never submits or commits.
+      // The highlighted row is already chosen; Enter only confirms it, never submits or commits.
       event.preventDefault();
+      if (activeOption) onConfirm?.();
       return;
     }
     const nextIndex = nextOptionIndex(event.key, activeIndex, flatOptions.length);
@@ -82,7 +104,7 @@ export function PlacementTargetPicker({
   };
 
   return (
-    <div className="placement-target-picker">
+    <div ref={pickerRef} className="placement-target-picker">
       <label className="placement-field-label" htmlFor={`${listboxId}-filter`}>After which note</label>
       <input
         id={`${listboxId}-filter`}
@@ -118,10 +140,14 @@ export function PlacementTargetPicker({
                   aria-disabled={disabled || undefined}
                   className={`placement-target-option${isActive ? ' placement-target-option--selected' : ''}`}
                   onMouseDown={(event) => event.preventDefault()}
-                  onClick={() => { if (!disabled) choose(option); }}
+                  onClick={() => {
+                    if (disabled) return;
+                    choose(option);
+                    onConfirm?.();
+                  }}
                 >
                   <span className="placement-target-option__title">{option.label}</span>
-                  {option.source === 'suggestion' && option.chapterPathText && (
+                  {option.source !== 'book' && option.chapterPathText && (
                     <span className="placement-target-option__path">{option.chapterPathText}</span>
                   )}
                 </div>

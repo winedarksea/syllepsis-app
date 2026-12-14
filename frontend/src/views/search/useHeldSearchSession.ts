@@ -40,8 +40,22 @@ export interface HeldSearchSession {
   query: string;
   filters: SearchFilterState;
   shown: ShownSearchResults;
+  /** Full results newer than `shown`, held behind "Updated results" when the session was left;
+   * Back restores them still held, since it highlights the opened row. */
+  heldUpdatedResults: SearchResults | null;
   visibleCount: number;
   openedHit: OpenedSearchHit | null;
+}
+
+/** The session to hold as the view unmounts. With no opened hit, Back highlights no row, so
+ * nothing is worth holding results back for: the newest full results become the shown ones. */
+export function buildHeldSearchSession(session: HeldSearchSession): HeldSearchSession {
+  if (session.heldUpdatedResults === null || session.openedHit !== null) return session;
+  return {
+    ...session,
+    shown: { ...session.shown, results: session.heldUpdatedResults, crossBookResults: null },
+    heldUpdatedResults: null,
+  };
 }
 
 export function peekHeldSearchSession(): HeldListViewOnReturn<HeldSearchSession> | null {

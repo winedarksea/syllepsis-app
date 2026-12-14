@@ -1,5 +1,6 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useState, useSyncExternalStore } from 'react';
 import { EDITOR_RAIL_CONFIG } from './rail/editorRailConfig';
+import { getVisualViewportSnapshot, subscribeToVisualViewport, type VisualViewportMetrics } from '../lib/useVisualViewport';
 
 const COMPACT_EDITOR_WIDTH = 900;
 
@@ -32,37 +33,40 @@ function keepFocusedWritingSurfaceVisible(editor: HTMLDivElement) {
 }
 
 function observeVisibleEditorHeight(editor: HTMLDivElement) {
-  const viewport = window.visualViewport;
-  if (!viewport) return;
+  if (!window.visualViewport) return;
   let appliedOffset = 0;
   let frame = 0;
 
-  const fitEditor = () => {
+  const fitEditor = (metrics: VisualViewportMetrics) => {
     cancelAnimationFrame(frame);
-    // Android's keyboard can shrink and pan the visual viewport independently of layout.
-    if (viewport.scale !== 1 || viewport.height >= window.innerHeight - 1) {
+    if (!metrics.shrunk) {
       appliedOffset = 0;
       editor.style.removeProperty('--editor-viewport-offset');
       editor.style.removeProperty('--editor-visual-height');
       return;
     }
     const editorTop = editor.getBoundingClientRect().top - appliedOffset;
-    appliedOffset = viewport.offsetTop;
+    appliedOffset = metrics.offsetTop;
     editor.style.setProperty('--editor-viewport-offset', `${appliedOffset}px`);
-    editor.style.setProperty('--editor-visual-height', `${Math.max(0, viewport.height - editorTop)}px`);
+    editor.style.setProperty('--editor-visual-height', `${Math.max(0, metrics.height - editorTop)}px`);
     frame = requestAnimationFrame(() => keepFocusedWritingSurfaceVisible(editor));
   };
+  const fitEditorToCurrentViewport = () => fitEditor(getVisualViewportSnapshot());
 
-  fitEditor();
-  viewport.addEventListener('resize', fitEditor);
-  viewport.addEventListener('scroll', fitEditor);
-  editor.addEventListener('focusin', fitEditor);
+  const unsubscribe = subscribeToVisualViewport(fitEditor);
+  fitEditorToCurrentViewport();
+  editor.addEventListener('focusin', fitEditorToCurrentViewport);
   return () => {
     cancelAnimationFrame(frame);
-    viewport.removeEventListener('resize', fitEditor);
-    viewport.removeEventListener('scroll', fitEditor);
-    editor.removeEventListener('focusin', fitEditor);
+    unsubscribe();
+    editor.removeEventListener('focusin', fitEditorToCurrentViewport);
   };
+}
+
+// A boolean snapshot, so the editor re-renders only when the keyboard opens or closes, not on
+// every visible-height change while it animates.
+function readKeyboardOpen() {
+  return getVisualViewportSnapshot().keyboardOpen;
 }
 
 export function useCompactEditorLayout() {
@@ -87,5 +91,10 @@ export function useCompactEditorLayout() {
     };
   }, []);
 
-  return { compact, railFits, observeEditorWidth };
+  const keyboardOpen = useSyncExternalStore(subscribeToVisualViewport, readKeyboardOpen);
+  // While typing on a phone the keyboard takes about half the screen, so secondary chrome (the
+  // Related strip, most of the property strip) steps aside until it closes.
+  const compactWhileTyping = compact && keyboardOpen;
+
+  return { compact, railFits, observeEditorWidth, compactWhileTyping };
 }

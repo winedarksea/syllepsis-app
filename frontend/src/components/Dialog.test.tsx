@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Dialog, type DialogProps } from './Dialog';
+import { fakeVisualViewport } from '../test/fakeVisualViewport';
 
 afterEach(cleanup);
 
@@ -117,5 +118,35 @@ describe('Dialog', () => {
     renderDialog({ onSubmit, actions: <button type="submit">Save</button> });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(onSubmit).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('Dialog sheet and visual viewport', () => {
+  let restoreViewport: (() => void) | null = null;
+  afterEach(() => {
+    restoreViewport?.();
+    restoreViewport = null;
+  });
+
+  it('adds the sheet modifier to panel and backdrop only when asked', () => {
+    const { panel, unmount } = renderDialog();
+    expect(panel.classList.contains('dialog-panel--sheet')).toBe(false);
+    unmount();
+    const sheet = renderDialog({ sheet: true }).panel;
+    expect(sheet.classList.contains('dialog-panel--sheet')).toBe(true);
+    expect(sheet.parentElement?.classList.contains('dialog-backdrop--sheet')).toBe(true);
+  });
+
+  it('marks the backdrop while the soft keyboard is open and sizes it to the visible area', () => {
+    const fake = fakeVisualViewport(601);
+    restoreViewport = fake.restore;
+    const { panel } = renderDialog({ sheet: true });
+    const backdrop = panel.parentElement!;
+    expect(backdrop.classList.contains('dialog-backdrop--keyboard-open')).toBe(false);
+    fake.showKeyboard(280);
+    expect(backdrop.classList.contains('dialog-backdrop--keyboard-open')).toBe(true);
+    expect(document.documentElement.style.getPropertyValue('--visual-viewport-height')).toBe('321px');
+    fake.hideKeyboard();
+    expect(backdrop.classList.contains('dialog-backdrop--keyboard-open')).toBe(false);
   });
 });

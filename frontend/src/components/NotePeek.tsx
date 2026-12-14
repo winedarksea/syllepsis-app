@@ -78,7 +78,7 @@ export function NotePeek({ noteId, fallbackTitle, onClose, extraActions, context
       title={title}
       size="lg"
       className="note-peek"
-      backdropClassName="note-peek-backdrop"
+      sheet
       actions={<>
         {extraActions?.(load.status === 'loaded' ? load.note : null)}
         <button type="button" className="btn btn--ghost" onClick={onClose}>Close</button>

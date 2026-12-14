@@ -590,8 +590,8 @@
     z-index: var(--z-mobile-sidebar-toggle);
     align-items: center;
     justify-content: center;
-    width: 44px;
-    height: 44px;
+    width: var(--touch-target-min);
+    height: var(--touch-target-min);
     color: var(--color-text-secondary);
     background: var(--color-surface);
     border: 1px solid var(--color-border);
@@ -684,7 +684,7 @@
 /* Touch targets: ensure minimum 44×44 px tap area on touch devices */
 @media (pointer: coarse) {
   .sidebar-item {
-    min-height: 44px;
+    min-height: var(--touch-target-min);
   }
 
   /* Icon-only controls measured at 26–29px on a phone: give them a full finger-sized target. */

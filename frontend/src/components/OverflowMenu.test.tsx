@@ -1,5 +1,6 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { dispatchBackPress, hasBackLayers } from '../lib/backLayers';
 import { OverflowMenu, type OverflowMenuAnyEntry, type OverflowMenuEntry } from './OverflowMenu';
 
 afterEach(cleanup);
@@ -170,19 +171,29 @@ describe('OverflowMenu', () => {
     expect(document.activeElement).toBe(radio('One'));
   });
 
-  it('keeps focus where the user moved it when the host re-renders with a new registerDismissal', () => {
+  it('keeps focus where the user moved it when the host re-renders', () => {
     const items: OverflowMenuEntry[] = [
       { key: 'rename', label: 'Rename', onSelect: vi.fn() },
       { key: 'export', label: 'Export', onSelect: vi.fn() },
     ];
-    const renderWithInlineDismissal = () => (
-      <OverflowMenu items={items} triggerAriaLabel="More actions" menuAriaLabel="Note actions" registerDismissal={() => () => {}} />
+    const renderMenuWithItems = () => (
+      <OverflowMenu items={[...items]} triggerAriaLabel="More actions" menuAriaLabel="Note actions" />
     );
-    const { rerender } = render(renderWithInlineDismissal());
+    const { rerender } = render(renderMenuWithItems());
     const menu = openMenu(screen.getByRole('button', { name: 'More actions' }));
     fireEvent.keyDown(menu, { key: 'ArrowDown' });
     expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: 'Export' }));
-    rerender(renderWithInlineDismissal());
+    rerender(renderMenuWithItems());
     expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: 'Export' }));
+  });
+
+  it('closes on Android Back and refocuses its trigger, then stops taking Back', () => {
+    const { trigger } = renderMenu();
+    openMenu(trigger);
+    expect(hasBackLayers()).toBe(true);
+    act(() => { dispatchBackPress(); });
+    expect(screen.queryByRole('menu', { name: 'Note actions' })).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+    expect(hasBackLayers()).toBe(false);
   });
 });

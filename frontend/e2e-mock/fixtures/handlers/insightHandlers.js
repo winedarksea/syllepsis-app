@@ -40,7 +40,12 @@ export function insightHandlers(state) {
     book_stats: () => buildBookStats(state.book()),
     embedding_diagnostics: { duplicates: [], blind_spots: [], empty_notes: [], awaiting_embedding: [] },
     policy_overview: EMPTY_POLICY_OVERVIEW,
-    duplicate_review_queue: [],
+    duplicate_review_queue: () => state.duplicateReviewQueue,
+    // Keep both: the pair leaves the queue (core persists a fingerprinted dismissal file).
+    dismiss_duplicate_pair: ({ firstId, secondId }) => {
+      state.duplicateReviewQueue = state.duplicateReviewQueue.filter((pair) =>
+        !([pair.a_id, pair.b_id].includes(firstId) && [pair.a_id, pair.b_id].includes(secondId)));
+    },
     category_hidden_note_count: 0,
     category_embedding_stats: ({ name }) => {
       const tagged = state.liveNotes().filter((note) => note.categories.includes(name)).length;

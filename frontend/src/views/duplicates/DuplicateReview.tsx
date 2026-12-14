@@ -1,7 +1,9 @@
 // The duplicate review queue: diagnostics pairs (minus dismissed and already-linked ones) worked
 // through one at a time. Merge opens the same editable merge preview as the editor; Link appends a
-// "See also" link to the contained note; Dismiss hides the pair until either note changes.
-// Keyboard: ↑/↓ or k/j move through the list, m merge, l link, d dismiss.
+// "See also" link to the contained note; Keep both (the core dismissal) hides the pair until either
+// note changes; Skip moves it to the end for this session. Narrow widths lead with the selected
+// pair and pick others through a "4 of 20" queue sheet instead of the side list.
+// Keyboard: ↑/↓ or k/j move through the list, m merge, l link, d keep both, s skip.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../../lib/api';
@@ -10,41 +12,35 @@ import { viewLabel } from '../../lib/viewLabels';
 import { PageHeader } from '../../components/PageHeader';
 import { EmptyState } from '../../components/EmptyState';
 import type { DuplicateReviewPair, MergeNotesRequest, MergeNotesResult, NoteDto } from '../../types';
+import { useMediaQuery } from '../../lib/useMediaQuery';
 import { DuplicatePairCard } from './DuplicatePairCard';
+import { DuplicateQueuePicker, DuplicateQueueRow } from './DuplicateQueuePicker';
+import {
+  orderSkippedPairsLast, pairKey, queueAfterAction, queuePositionLabel, recordSkippedPair,
+} from './duplicateReviewQueue';
 import { DraftWithAiButton } from './DraftWithAiButton';
 import { MergePreviewDialog } from './MergePreviewDialog';
 import './DuplicateReview.css';
 
-function pairKey(pair: DuplicateReviewPair): string {
-  return `${pair.a_id}|${pair.b_id}`;
-}
-
-/** The queue without every pair naming one of `goneNoteIds` (merged away), and without `acted`. */
-function queueAfterAction(
-  queue: DuplicateReviewPair[],
-  acted: DuplicateReviewPair,
-  goneNoteIds: string[] = [],
-): DuplicateReviewPair[] {
-  return queue.filter((pair) =>
-    pairKey(pair) !== pairKey(acted)
-    && !goneNoteIds.includes(pair.a_id)
-    && !goneNoteIds.includes(pair.b_id));
-}
-
-function isTypingTarget(target: EventTarget | null): boolean {
+/** Keys typed into a field or inside a dialog over the queue (a peek, the queue sheet) are not
+ * review shortcuts: "d" in a peek must not dismiss the pair behind it. */
+function isOutsideShortcutScope(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
+  if (target.closest('[role="dialog"], [role="alertdialog"]')) return true;
   return target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName);
-}
-
-function pairTitle(pair: DuplicateReviewPair): string {
-  return `${pair.a_title || '(untitled)'} · ${pair.b_title || '(untitled)'}`;
 }
 
 export const DUPLICATE_REVIEW_EMPTY_TITLE = 'No duplicate pairs to review';
 
+/** At or below this width the side list gives way to the queue picker. Matches the single-column
+ * breakpoint in DuplicateReview.css. */
+export const DUPLICATE_REVIEW_NARROW_MAX_WIDTH_PX = 760;
+const DUPLICATE_REVIEW_NARROW_QUERY = `(max-width: ${DUPLICATE_REVIEW_NARROW_MAX_WIDTH_PX}px)`;
+
 export function DuplicateReview() {
   const openEditor = useStore((state) => state.openEditor);
   const setView = useStore((state) => state.setView);
+  const narrow = useMediaQuery(DUPLICATE_REVIEW_NARROW_QUERY);
   const [queue, setQueue] = useState<DuplicateReviewPair[] | null>(null);
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -57,7 +53,7 @@ export function DuplicateReview() {
     setLoadError(null);
     setQueue(null);
     try {
-      setQueue(await api.duplicateReviewQueue());
+      setQueue(orderSkippedPairsLast(await api.duplicateReviewQueue()));
       setSelectedIndex(0);
     } catch (error) {
       setLoadError(String(error));
@@ -88,6 +84,15 @@ export function DuplicateReview() {
   const dismiss = useCallback((pair: DuplicateReviewPair) =>
     runAction(pair, () => api.dismissDuplicatePair(pair.a_id, pair.b_id)), [runAction]);
 
+  const skip = useCallback((pair: DuplicateReviewPair) => {
+    if (!queue) return;
+    const wasLast = queue.indexOf(pair) === queue.length - 1;
+    recordSkippedPair(pair);
+    setQueue(orderSkippedPairsLast(queue));
+    // The next pair slides into this index; skipping the last pair wraps to the first.
+    if (wasLast) setSelectedIndex(0);
+  }, [queue]);
+
   const link = useCallback((pair: DuplicateReviewPair) => {
     const linkTargetId = pair.link_from_id === pair.a_id ? pair.b_id : pair.a_id;
     return runAction(pair, () => api.linkDuplicatePair(pair.link_from_id, linkTargetId));
@@ -113,7 +118,7 @@ export function DuplicateReview() {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (merge || busy || !queue || queue.length === 0 || !selected) return;
-      if (event.metaKey || event.ctrlKey || event.altKey || isTypingTarget(event.target)) return;
+      if (event.metaKey || event.ctrlKey || event.altKey || isOutsideShortcutScope(event.target)) return;
       const key = event.key;
       if (key === 'ArrowDown' || key === 'j') {
         event.preventDefault();
@@ -126,6 +131,8 @@ export function DuplicateReview() {
         return;
       } else if (key === 'd') {
         dismiss(selected);
+      } else if (key === 's') {
+        skip(selected);
       } else if (key === 'l') {
         link(selected);
       } else if (key === 'm') {
@@ -135,52 +142,65 @@ export function DuplicateReview() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [merge, busy, queue, selected, dismiss, link, openMerge]);
+  }, [merge, busy, queue, selected, dismiss, skip, link, openMerge]);
+
+  const selectedPosition = queue && selected ? queue.indexOf(selected) : 0;
 
   return (
     <div className="dr-root">
-      <PageHeader title={viewLabel('duplicate_review')}>
-        <button type="button" className="btn" onClick={load} disabled={busy}>Refresh</button>
-      </PageHeader>
-      {loadError && <div className="dr-state dr-error">{loadError}</div>}
-      {!queue && !loadError && <div className="dr-state">Scanning for duplicates…</div>}
-      {queue && queue.length === 0 && (
-        <EmptyState
-          title={DUPLICATE_REVIEW_EMPTY_TITLE}
-          description="Pairs come from the duplicate and repeated-passage checks. A pair you dismiss stays out until either note changes; a pair you link stays out while the link remains."
-          action={{ label: `Open ${viewLabel('diagnostics')}`, onClick: () => setView('diagnostics') }}
-        />
-      )}
-      {actionError && <div className="dr-state dr-error" role="alert">{actionError}</div>}
-      {queue && selected && (
-        <div className="dr-layout">
-          <ol className="dr-list" aria-label="Pairs to review">
-            {queue.map((pair, index) => (
-              <li key={pairKey(pair)}>
-                <button
-                  type="button"
-                  className={`dr-list-item${pair === selected ? ' dr-list-item-selected' : ''}`}
-                  aria-current={pair === selected ? 'true' : undefined}
-                  onClick={() => setSelectedIndex(index)}
-                >
-                  <span className="dr-list-title">{pairTitle(pair)}</span>
-                  <span className="dr-list-score">{Math.round(pair.score * 100)}%</span>
-                </button>
-              </li>
-            ))}
-          </ol>
-          <DuplicatePairCard
-            key={pairKey(selected)}
-            pair={selected}
-            busy={busy}
-            onOpenNote={(noteId) => openEditor(noteId)}
-            onLoaded={(notes) => { loadedNotesRef.current = { key: pairKey(selected), notes }; }}
-            onMerge={(notes) => openMerge(selected, notes)}
-            onLink={() => link(selected)}
-            onDismiss={() => dismiss(selected)}
+      <PageHeader
+        title={viewLabel('duplicate_review')}
+        // An overflow action, so on a phone Refresh shares the title row instead of taking its own.
+        overflowActions={[{ key: 'refresh', label: 'Refresh', onSelect: load, disabled: busy }]}
+        secondary={narrow && queue && selected ? (
+          <DuplicateQueuePicker queue={queue} selectedIndex={selectedPosition} onSelectIndex={setSelectedIndex} />
+        ) : undefined}
+      />
+      <div className="dr-content">
+        {loadError && (
+          <div className="dr-state dr-error" role="alert">
+            <p>Could not load the review queue: {loadError}</p>
+            <button type="button" className="btn" onClick={load}>Retry</button>
+          </div>
+        )}
+        {!queue && !loadError && <div className="dr-state">Scanning for duplicates…</div>}
+        {queue && queue.length === 0 && (
+          <EmptyState
+            title={DUPLICATE_REVIEW_EMPTY_TITLE}
+            description="Pairs come from the duplicate and repeated-passage checks. A pair you keep both of stays out until either note changes; a pair you link stays out while the link remains."
+            action={{ label: `Open ${viewLabel('diagnostics')}`, onClick: () => setView('diagnostics') }}
           />
-        </div>
-      )}
+        )}
+        {actionError && <div className="dr-state dr-error" role="alert">{actionError}</div>}
+        {queue && selected && (
+          <div className={`dr-layout${narrow ? ' dr-layout--narrow' : ''}`}>
+            {!narrow && (
+              <div className="dr-list-column">
+                <p className="dr-queue-count">{queuePositionLabel(selectedPosition, queue.length)}</p>
+                <ol className="dr-list" aria-label="Pairs to review">
+                  {queue.map((pair, index) => (
+                    <li key={pairKey(pair)}>
+                      <DuplicateQueueRow pair={pair} selected={pair === selected} onSelect={() => setSelectedIndex(index)} />
+                    </li>
+                  ))}
+                </ol>
+              </div>
+            )}
+            <DuplicatePairCard
+              key={pairKey(selected)}
+              pair={selected}
+              busy={busy}
+              compact={narrow}
+              onOpenNote={(noteId) => openEditor(noteId)}
+              onLoaded={(notes) => { loadedNotesRef.current = { key: pairKey(selected), notes }; }}
+              onMerge={(notes) => openMerge(selected, notes)}
+              onLink={() => link(selected)}
+              onKeepBoth={() => dismiss(selected)}
+              onSkip={() => skip(selected)}
+            />
+          </div>
+        )}
+      </div>
       {merge && (
         <MergePreviewDialog
           key={`${merge.request.target_note_id}:${merge.request.source_note_ids.join(',')}`}

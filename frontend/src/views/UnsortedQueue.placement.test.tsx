@@ -85,7 +85,10 @@ describe('Notebox placement actions', () => {
 
     await findLoadedDialog('Place in book');
     expect((screen.getByRole('checkbox', { name: /Also add category Garden/ }) as HTMLInputElement).checked).toBe(true);
-    expect(screen.getAllByRole('option', { name: /Raised beds/ })[0].getAttribute('aria-selected')).toBe('true');
+    // Decision first: the suggested anchor is previewed, the picker stays folded.
+    expect(screen.getByRole('button', { name: 'Change location' })).toBeTruthy();
+    await waitFor(() => expect(invokedArgs('preview_note_placement')[0]?.target)
+      .toEqual({ kind: 'after_note', after_id: 'n-beds', join: 'new_paragraph' }));
     expect(writeCommandsInvoked()).toEqual([]);
 
     await waitFor(() => expect((primaryButton('Place in book') as HTMLButtonElement).disabled).toBe(false));
@@ -106,6 +109,8 @@ describe('Notebox placement actions', () => {
   it('declining the suggested category places without it', async () => {
     installNoteboxBackend(ANCHOR_AND_CATEGORY);
     renderNotebox();
+    // The dialog takes the suggestion the row has at the click: wait until the row shows it.
+    await waitFor(() => expect(boilerRow().textContent).toContain('Suggested: after Raised beds'));
     fireEvent.click(await screen.findByRole('button', { name: PLACE_BOILER }));
     await findLoadedDialog('Place in book');
 

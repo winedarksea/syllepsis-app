@@ -43,6 +43,8 @@ import {
   bookChangedSince, currentBookChangeMarks, runDeferredRevalidation, type BookChangeMarks,
 } from './lib/bookChangeMarks';
 import { dropHeldListView, useHeldListViewStore } from './lib/heldListViewStore';
+import { keepHeldListViewForHistory } from './lib/viewHistory';
+import { useWorkspaceBackLayers } from './lib/useWorkspaceBackLayers';
 import { recordBackendNoteChange } from './lib/ipcWriteRevision';
 import { listen } from '@tauri-apps/api/event';
 import { createNewDrawing, createNewNoteOfType, importImageAsNewNote } from './lib/newNoteActions';
@@ -126,8 +128,13 @@ export function Workspace() {
       }
       return;
     }
-    // Only the list view the editor was opened from is held; any other destination drops it.
-    if (useHeldListViewStore.getState().held?.view !== view) dropHeldListView();
+    // Only the list view the editor was opened from is held; any other destination drops it,
+    // after the view history takes it so Back to that list shows it as it was left.
+    const held = useHeldListViewStore.getState().held;
+    if (held?.view !== view) {
+      keepHeldListViewForHistory(held);
+      dropHeldListView();
+    }
     if (previousView === 'editor') {
       const marksAtEntry = marksAtEditorEntryRef.current;
       if (marksAtEntry && !bookChangedSince(marksAtEntry)) return;
@@ -145,6 +152,9 @@ export function Workspace() {
     }
   }, [view]);
   useEffect(() => () => cancelDeferredSidebarRefreshRef.current?.(), []);
+
+  // Android Back: the drawer, then the view history (lib/backLayers).
+  useWorkspaceBackLayers();
 
   // An import, create or sync pass saved, but the git exclusion did not follow: say so.
   useGitExclusionRefreshFailed();

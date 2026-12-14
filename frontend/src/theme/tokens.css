@@ -53,8 +53,10 @@
   --transition-fast: 120ms ease;
   --transition-base: 200ms ease;
 
-  /* Touch targets under (pointer: coarse). 44px is the platform guidance; dense toolbars use a
-     slightly smaller floor so a phone row still fits several buttons. */
+  /* Minimum tap size (platform guidance) for buttons, icon buttons and inputs. Most rules apply
+     it unconditionally, so a mouse gets it too; a few (styles/buttons.css, App.css, EditorLayout.css)
+     apply it only under (pointer: coarse) so desktop keeps its compact size. Dense toolbars and
+     rows use --touch-target-dense, a smaller floor that still fits several controls on one line. */
   --touch-target-min: 44px;
   --touch-target-dense: 40px;
 
@@ -65,11 +67,17 @@
      z-index-ladder.test.ts enforces it), lowest first. Modals share one layer, so one opened from
      another stacks by DOM order (portaled later = on top). Floating chrome stays under the modal
      layer so it never covers a dialog the user is reading. */
+  /* Sticky cells inside a table grid's isolated scroll box: the header row over the pinned first
+     column, the corner cell over both. Isolation keeps them from rising above any chrome. */
+  --z-table-sticky-pinned-column: 1;
+  --z-table-sticky-header: 2;
+  --z-table-sticky-corner: 3;
   /* In-flow chrome: the editor header lifts its own popovers above the note body. */
   --z-editor-header: 8;
   /* Content popovers anchored to a control inside a view. */
   --z-editor-inline-error: 20;
   --z-world-pin-popover: 20;
+  --z-search-updated-results-pill: 20;
   --z-overflow-menu: 25;
   --z-editor-header-popover: 25;
   --z-mobile-sidebar-toggle: 25;

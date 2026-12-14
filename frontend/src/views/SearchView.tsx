@@ -4,6 +4,9 @@
 // highlighted hit. Also supports cross-book search.
 // The session (query, filters, results, window, scroll, opened hit) is held across an editor
 // visit, so Back returns to it as it was left (search/useHeldSearchSession.ts).
+// Rows stay still while a search settles: progress lives in a fixed-height slot, the highlight
+// follows the note not the row index, and a re-rank is held or scroll-anchored
+// (search/useSearchResultsStability.ts).
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useStore } from '../lib/store';
@@ -21,9 +24,12 @@ import { SearchFilterChips } from './search/SearchFilterChips';
 import { CrossBookHitList, SearchHitList } from './search/SearchResultsList';
 import { useSearchRequests } from './search/useSearchRequests';
 import {
-  openedPassageIndex, peekHeldSearchSession, useHeldSearchSession, type OpenedSearchHit,
+  buildHeldSearchSession, openedPassageIndex, peekHeldSearchSession, useHeldSearchSession, type OpenedSearchHit,
 } from './search/useHeldSearchSession';
 import { useSearchResultKeyboard } from './search/useSearchResultKeyboard';
+import { useSearchResultsStability } from './search/useSearchResultsStability';
+import { useSearchPassageCap } from './search/useSearchPassageCap';
+import { SearchStatusSlot } from './search/SearchStatusSlot';
 import { patchSavedNotesIntoSearchResults } from './search/patchSavedNotesIntoSearchHits';
 import { searchPassageLanding } from '../lib/searchPassageLanding';
 import './SearchView.css';
@@ -32,6 +38,9 @@ import './SearchView.css';
 export const SEARCH_RESULTS_WINDOW_SIZE = 15;
 
 const FILTERS_BUTTON_ICON_SIZE_PX = 16;
+
+export const SEARCH_THIS_BOOK_PLACEHOLDER = 'Search this book';
+export const SEARCH_OTHER_BOOKS_PLACEHOLDER = 'Search your other books…';
 
 export const OPENED_HIT_NO_LONGER_MATCHES_MESSAGE = 'That note no longer matches this search';
 
@@ -57,16 +66,30 @@ export function SearchView() {
   const filtersDialogId = useId();
   const listRef = useRef<HTMLUListElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const highlightedIndexRef = useRef<number>(-1);
+  const passageCap = useSearchPassageCap();
+  const stability = useSearchResultsStability({ scrollContainerRef, listRef, highlightedIndexRef });
 
   // Notes saved in the editor show their new title at once; the snippet waits for revalidation.
   const [restoredShown] = useState(() => (heldAtMount ? {
     ...heldAtMount.state.shown,
     results: patchSavedNotesIntoSearchResults(heldAtMount.state.shown.results, heldAtMount.savedNotes),
   } : null));
+  const [restoredHeldUpdatedResults] = useState(() => (heldAtMount
+    ? patchSavedNotesIntoSearchResults(heldAtMount.state.heldUpdatedResults, heldAtMount.savedNotes)
+    : null));
   const requests = useSearchRequests({
-    query, filters, restored: restoredShown, restoredFreshAsOf: heldAtMount?.marks ?? null,
+    query, filters, restored: restoredShown, restoredFreshAsOf: heldAtMount?.marks ?? null, restoredHeldUpdatedResults,
+    shouldHoldUpdatedResults: stability.shouldHoldUpdatedResults,
+    onBeforeShownResultsReordered: stability.onBeforeShownResultsReordered,
   });
   const hits = useMemo(() => requests.results?.hits ?? [], [requests.results]);
+  const hitNoteIds = useMemo(() => hits.map((hit) => hit.note_id), [hits]);
+  // A row rendered for an older query (a new one is still debouncing) opens nothing: the press
+  // was aimed at a list that is about to change.
+  const requestKey = searchRequestKey(query, filters);
+  const shownResultsAreForCurrentRequest = requests.resultsRequestKey === requestKey;
   // The query the shown results answer, which lags the box while a new search is debounced.
   const resultsQuery = requests.resultsRequestKey === null ? query : searchRequestKeyQuery(requests.resultsRequestKey);
   const crossBookNotes = requests.crossBookResults ?? [];
@@ -79,30 +102,31 @@ export function SearchView() {
 
   const openHitAt = useCallback((index: number) => {
     const hit = hits[index];
-    if (!hit) return;
+    if (!hit || !shownResultsAreForCurrentRequest) return;
     openedHitRef.current = { noteId: hit.note_id, index, passage: null };
     openEditor(hit.note_id, 'read');
-  }, [hits, openEditor]);
+  }, [hits, openEditor, shownResultsAreForCurrentRequest]);
 
   // "Open here": Read mode with Find on the passage. Back (the reading trail's Search stop)
   // restores this session and focuses the same passage.
   const openPassageAt = useCallback((index: number, passageIndex: number) => {
     const hit = hits[index];
     const passage = hit?.passages[passageIndex];
-    if (!hit || !passage) return;
+    if (!hit || !passage || !shownResultsAreForCurrentRequest) return;
     openedHitRef.current = { noteId: hit.note_id, index, passage: { quote: passage.quote, heading: passage.heading } };
     openEditor(hit.note_id, 'read', { passageLanding: searchPassageLanding(resultsQuery, passage) });
-  }, [hits, openEditor, resultsQuery]);
+  }, [hits, openEditor, resultsQuery, shownResultsAreForCurrentRequest]);
 
   const keyboard = useSearchResultKeyboard({
-    resultCount: hits.length,
+    resultNoteIds: hitNoteIds,
     visibleCount,
     ensureVisibleCount,
     listElementRef: listRef,
     searchInputRef,
     onOpenResult: openHitAt,
-    initialHighlightedIndex: held?.openedHit?.index ?? -1,
+    initialHighlightedNoteId: held?.openedHit?.noteId ?? null,
   });
+  highlightedIndexRef.current = keyboard.highlightedIndex;
   const { highlightResult, clearHighlight } = keyboard;
 
   // Back from the editor: focus returns to the hit that was opened (the scroll is restored
@@ -117,7 +141,6 @@ export function SearchView() {
   }, []);
 
   // A new query or filter starts a new result list: back to the first window, no highlight.
-  const requestKey = searchRequestKey(query, filters);
   const requestKeyRef = useRef(requestKey);
   useEffect(() => {
     if (requestKeyRef.current === requestKey) return;
@@ -128,11 +151,17 @@ export function SearchView() {
     openedHitRef.current = null;
   }, [requestKey, clearHighlight]);
 
-  // Reconciled after the revalidated results render, so the highlight sees the new list.
+  // Results that replace the list Back restored (a revalidation, or held results applied from the
+  // pill) are reconciled with the opened hit after they render, so the highlight sees the new list.
   const [revalidatedResults, setRevalidatedResults] = useState<SearchResults | null>(null);
   const onRevalidated = useCallback((fresh: SearchResults | CrossBookNote[]) => {
     if (!Array.isArray(fresh)) setRevalidatedResults(fresh);
   }, []);
+  const { applyHeldResults } = requests;
+  const applyHeldResultsAndReconcileOpenedHit = useCallback(() => {
+    const applied = applyHeldResults();
+    if (applied) setRevalidatedResults(applied);
+  }, [applyHeldResults]);
   useEffect(() => {
     if (!revalidatedResults) return;
     setRevalidatedResults(null);
@@ -151,14 +180,15 @@ export function SearchView() {
     if (revalidatedResults.hits.length > 0) highlightResult(opened.index, { focus });
   }, [revalidatedResults, highlightResult]);
 
-  const attachScrollElement = useHeldSearchSession({
+  const attachHeldSessionScrollElement = useHeldSearchSession({
     heldAtMount,
-    readSnapshot: () => ({
+    readSnapshot: () => buildHeldSearchSession({
       query, filters, visibleCount, openedHit: openedHitRef.current,
       shown: {
         results: requests.results, crossBookResults: requests.crossBookResults,
         resultsRequestKey: requests.resultsRequestKey,
       },
+      heldUpdatedResults: requests.heldUpdatedResults,
     }),
     ready: requests.error === null,
     resultsFreshAsOf: requests.resultsFreshAsOf,
@@ -166,6 +196,11 @@ export function SearchView() {
     revalidateSilently: requests.revalidateSilently,
     onRevalidated,
   });
+
+  const attachScrollElement = useCallback((element: HTMLDivElement | null) => {
+    scrollContainerRef.current = element;
+    attachHeldSessionScrollElement(element);
+  }, [attachHeldSessionScrollElement]);
 
   const clearFilters = useCallback(() => setFilters(DEFAULT_SEARCH_FILTERS), []);
   const trimmedQuery = query.trim();
@@ -186,7 +221,7 @@ export function SearchView() {
           onChange={(event) => setQuery(event.target.value)}
           onKeyDown={keyboard.onSearchInputKeyDown}
           onFocus={requests.prepareSearch}
-          placeholder={filters.allBooks ? 'Search your other books…' : 'Search your book — exact, keyword, and meaning…'}
+          placeholder={filters.allBooks ? SEARCH_OTHER_BOOKS_PLACEHOLDER : SEARCH_THIS_BOOK_PLACEHOLDER}
           aria-label="Search"
           autoFocus={!held?.openedHit}
         />
@@ -215,8 +250,13 @@ export function SearchView() {
         />
       )}
       <SearchFilterChips filters={filters} onChange={setFilters} />
+      <SearchStatusSlot
+        progress={requests.progress}
+        hasHeldUpdatedResults={requests.heldUpdatedResults !== null}
+        onApplyHeldResults={applyHeldResultsAndReconcileOpenedHit}
+      />
 
-      <div className="sv-body" ref={attachScrollElement}>
+      <div className="sv-body" ref={attachScrollElement} onPointerDownCapture={stability.onResultsPointerDownCapture}>
         <div className="sv-notice" role="status">{notice}</div>
         {requests.error && <DescribedErrorMessage className="sv-state search-error" error={requests.error} />}
         {!trimmedQuery && (
@@ -227,7 +267,6 @@ export function SearchView() {
               : 'Type to search across every note.'}
           />
         )}
-        {requests.loading && <div className="sv-state" role="status">Searching…</div>}
 
         {!filters.allBooks && requests.results && hits.length === 0 && showResultsSettled && (
           <EmptyState title={`No notes match “${trimmedQuery}”`} action={clearFiltersAction} />
@@ -240,6 +279,7 @@ export function SearchView() {
             highlightedIndex={keyboard.highlightedIndex}
             listRef={listRef}
             query={resultsQuery.trim()}
+            passageCap={passageCap}
             onOpen={openHitAt}
             onOpenPassage={openPassageAt}
             onKeyDown={keyboard.onResultKeyDown}

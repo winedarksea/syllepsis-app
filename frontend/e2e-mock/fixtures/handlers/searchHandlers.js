@@ -121,9 +121,22 @@ export function passesProvenanceFilter(note, filter) {
   return true;
 }
 
+/**
+ * The search command. A full search armed with state.scriptNextFullSearch waits and may reverse
+ * its hits, the way the real full search can land well after the text-only preview and re-rank it.
+ */
+async function answerSearch(state, { query, filter, lexicalOnly }) {
+  const results = literalSearch(state.liveNotes().filter((note) => passesProvenanceFilter(note, filter)), query);
+  const script = lexicalOnly ? null : state.nextFullSearchScript;
+  if (!script) return results;
+  state.nextFullSearchScript = null;
+  await new Promise((resolve) => { setTimeout(resolve, script.delayMilliseconds); });
+  return script.reverseHitOrder ? { ...results, hits: [...results.hits].reverse() } : results;
+}
+
 export function searchHandlers(state) {
   return {
-    search: ({ query, filter }) => literalSearch(state.liveNotes().filter((note) => passesProvenanceFilter(note, filter)), query),
+    search: (args) => answerSearch(state, args),
     prepare_search: null,
     search_across_books: [],
     related_notes: ({ id }) => relatedNotes(state.liveNotes(), id),

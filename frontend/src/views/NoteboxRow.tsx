@@ -12,7 +12,6 @@ import { NoteBadge } from '../components/NoteBadge';
 import { OverflowMenu } from '../components/OverflowMenu';
 import { SourceBadge } from '../components/SourceBadge';
 import { shownNoteSourceOf } from '../lib/noteSource';
-import { registerAndroidBackDismissal } from '../lib/androidBackDismissal';
 import { formatDateTime } from '../lib/formatDate';
 import { listRowDateFor } from '../lib/listRowDate';
 import type { ListSortOrder } from '../lib/listSortOrder';
@@ -55,6 +54,12 @@ function bookStandingText(note: NoteDto, scope: NoteboxScope): string | null {
   return 'Not in book';
 }
 
+/** Recent lists every note, so an Orphan mark on each one would be noise; the Filters sheet's
+ * "No incoming links or category" option finds them instead. */
+function badgeShownInScope(badge: NoteboxBadge, scope: NoteboxScope): boolean {
+  return badge !== 'Orphan' || scope !== 'recent';
+}
+
 function dueDateText(note: NoteDto): string | null {
   const dueDate = note.metadata.dates.due?.date;
   if (!dueDate || taskIsFinished(note)) return null;
@@ -70,7 +75,7 @@ export function NoteboxRow({
   const title = noteListTitle(note);
   const preview = note.pin_locked ? LOCKED_NOTE_PREVIEW : derivePreviewText(note.title, note.summary, note.body);
   const rowDate = listRowDateFor(note, sortOrder);
-  const shownBadges = badgeThresholds && badges?.length ? badges : [];
+  const shownBadges = badgeThresholds && badges?.length ? badges.filter((badge) => badgeShownInScope(badge, scope)) : [];
   const isTask = noteIsTask(note);
   const standing = bookStandingText(note, scope);
   const dueText = isTask ? dueDateText(note) : null;
@@ -142,7 +147,6 @@ export function NoteboxRow({
             triggerAriaLabel={`More actions for ${title}`}
             triggerContent={<Icon name="more_vert" size={ROW_MENU_ICON_SIZE_PX} />}
             menuAriaLabel={`Actions for ${title}`}
-            registerDismissal={registerAndroidBackDismissal}
           />
         )}
       </div>

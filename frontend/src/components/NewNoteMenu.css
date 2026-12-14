@@ -21,25 +21,13 @@
 }
 
 /* Sidebar footer: fills the row beside the sync button, so the primary label has room to stay
-   on one line, and the menu opens upward from the bottom of the drawer. */
+   on one line. The menu flips upward on its own (OverflowMenu measures the room below). */
 .new-note-menu--sidebar {
   position: relative;
   flex: 1;
   min-inline-size: 0;
 }
 
-/* The menu spans the whole split button rather than hanging off the caret: the drawer clips
-   anything that overflows its left edge. */
-.new-note-menu--sidebar .new-note-menu__more {
-  position: static;
-}
-
 .new-note-menu--sidebar .new-note-menu__primary {
   flex: 1;
-}
-
-.new-note-menu--sidebar .new-note-menu__popover {
-  inset-inline: 0;
-  top: auto;
-  bottom: calc(100% + var(--sp-1));
 }

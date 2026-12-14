@@ -33,11 +33,14 @@ export interface NotePropertyStripProps {
   liveTitle: string;
   /** The live body for checklist progress; null when it cannot be read (PIN-locked). */
   bodyMarkdown: string | null;
+  /** Phone with the keyboard up: one line of status and place in book; the rest returns when
+   * the keyboard closes. Values stay in the note, so nothing is lost while hidden. */
+  collapsedWhileTyping?: boolean;
 }
 
 export function NotePropertyStrip({
   note, categories, onChange, placementEditorSession,
-  placementSequence, liveTitle, bodyMarkdown,
+  placementSequence, liveTitle, bodyMarkdown, collapsedWhileTyping = false,
 }: NotePropertyStripProps) {
   const fields = notePropertyStripFields(note, bodyMarkdown);
 
@@ -75,7 +78,11 @@ export function NotePropertyStrip({
   });
 
   return (
-    <div className="note-property-strip" role="group" aria-label="Note properties">
+    <div
+      className={`note-property-strip${collapsedWhileTyping ? ' note-property-strip--collapsed' : ''}`}
+      role="group"
+      aria-label="Note properties"
+    >
       <OverflowMenu
         items={statusItems}
         align="start"
@@ -92,7 +99,7 @@ export function NotePropertyStrip({
         menuAriaLabel="Workflow status"
       />
 
-      {fields.showDueDate && (
+      {fields.showDueDate && !collapsedWhileTyping && (
         <label className="note-property-strip__field">
           <span className="note-property-strip__field-label">Due</span>
           <input
@@ -105,14 +112,14 @@ export function NotePropertyStrip({
         </label>
       )}
 
-      <select
+      {!collapsedWhileTyping && <select
         className="note-property-strip__select"
         aria-label="Classification"
         value={note.metadata.classification.kind}
         onChange={(event) => setClassification(event.target.value as ClassificationKind)}
       >
         {CLASSIFICATION_KINDS.map((kind) => <option key={kind} value={kind}>{NOTEBOX_CLASSIFICATIONS[kind]}</option>)}
-      </select>
+      </select>}
 
       <NotePositionControl
         note={note}
@@ -122,7 +129,7 @@ export function NotePropertyStrip({
         liveTitle={liveTitle}
       />
 
-      {fields.progress && (
+      {fields.progress && !collapsedWhileTyping && (
         <span
           className="note-property-strip__progress"
           role="img"

@@ -9,6 +9,8 @@ import { dropHeldListView } from '../lib/heldListViewStore';
 import { useStore } from '../lib/store';
 import type { BookConfig, BookInfo, NoteboxBadgesConfig } from '../types';
 import { UnsortedQueue } from './UnsortedQueue';
+import { writeNoteboxScopePreference } from './noteboxScopePreference';
+import { memoryLocalStorage } from './noteboxTestFixtures';
 import { unlockedNote } from '../editor/editorTestFixtures';
 
 vi.mock('@tauri-apps/api/app', () => ({ onBackButtonPress: vi.fn() }));
@@ -23,7 +25,11 @@ vi.mock('../lib/placementApi', () => ({
 }));
 
 vi.mock('../lib/noteboxBadgesApi', () => ({
-  noteboxBadgesApi: { noteboxBadges: vi.fn(), recordNoteOpen: vi.fn() },
+  noteboxBadgesApi: {
+    noteboxBadges: vi.fn(),
+    recordNoteOpen: vi.fn(),
+    noteboxOrphans: vi.fn(async () => ({ count: 0, note_ids: [] })),
+  },
 }));
 
 const ORPHAN_NOTE = unlockedNote({ id: 'note-orphan', title: 'Lonely note', sorted: false });
@@ -64,8 +70,9 @@ describe('UnsortedQueue badges', () => {
   it('renders each card\'s badges with an explanatory tooltip from one batched request', async () => {
     render(<UnsortedQueue />);
 
-    const orphanBadge = await within(await waitFor(() => cardFor('Lonely note'))).findByText('Orphan');
-    expect(orphanBadge.getAttribute('title')).toBe('No other note links here, and it has no category.');
+    // Recent lists every note, so it carries no Orphan mark (the Filters option finds them).
+    expect(await within(await waitFor(() => cardFor('Lonely note'))).findByText('Dusty')).toBeTruthy();
+    expect(within(cardFor('Lonely note')).queryByText('Orphan')).toBeNull();
     expect(within(cardFor('Lonely note')).getByText('Dusty').getAttribute('title'))
       .toBe('Not edited, or opened on this device, for more than 730 days.');
     expect(within(cardFor('Favourite note')).getByText('Evergreen').getAttribute('title'))
@@ -85,5 +92,18 @@ describe('UnsortedQueue badges', () => {
     await waitFor(() => expect(api.getBookConfig).toHaveBeenCalled());
     expect(noteboxBadgesApi.noteboxBadges).not.toHaveBeenCalled();
     expect(screen.queryByText('Orphan')).toBeNull();
+  });
+
+  describe('outside Recent', () => {
+    beforeEach(() => vi.stubGlobal('localStorage', memoryLocalStorage()));
+    afterEach(() => vi.unstubAllGlobals());
+
+    it('shows the Orphan badge with its explanation in To place', async () => {
+      writeNoteboxScopePreference(useStore.getState().book, 'to_place');
+      render(<UnsortedQueue />);
+
+      const orphanBadge = await within(await waitFor(() => cardFor('Lonely note'))).findByText('Orphan');
+      expect(orphanBadge.getAttribute('title')).toBe('No other note links here, and it has no category.');
+    });
   });
 });

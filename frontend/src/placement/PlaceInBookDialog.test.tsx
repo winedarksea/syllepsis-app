@@ -1,16 +1,16 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { currentPossibleWriteRevision } from '../lib/ipcWriteRevision';
 import { useToastStore } from '../lib/toastStore';
 import type { PlacementPreview, PlacementSuggestions } from '../types/placement';
 import {
   PLACED_NOTE_ID, categoryFixture, deferredReplies, findLoadedDialog, installFakeBackend, invokedArgs,
   noteFixture, openPlaceInBook, placeNoteResultFixture, placementPreviewFixture, primaryButton,
-  renderPlaceInBookHost, resetPlaceInBookStore, setStoreCategories, writeCommandsInvoked,
+  renderPlaceInBookHost, resetPlaceInBookStore, setStoreCategories, stubPointerMediaQuery, writeCommandsInvoked,
 } from './placeInBookTestHarness';
 import type { PlacementEditorSession } from './placeInBookTypes';
 
-vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
+vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(), isTauri: () => false }));
 
 const GARDEN_SUGGESTION: PlacementSuggestions = {
   note_id: PLACED_NOTE_ID,
@@ -68,6 +68,7 @@ describe('PlaceInBookDialog', () => {
 
     chooseOption(/Hallway/);
     fireEvent.change(screen.getByLabelText('Join'), { target: { value: 'bullet_point' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Change location' }));
     fireEvent.change(screen.getByLabelText('Place'), { target: { value: 'under_category' } });
     fireEvent.change(screen.getByLabelText('Heading'), { target: { value: 'garden' } });
     await waitFor(() => expect(invokedArgs('preview_note_placement').at(-1)).toEqual({
@@ -97,6 +98,7 @@ describe('PlaceInBookDialog', () => {
 
     chooseOption(/Hallway/);
     await waitFor(() => expect(previews.pendingCount()).toBe(1));
+    fireEvent.click(screen.getByRole('button', { name: 'Change location' }));
     chooseOption(/Kitchen/);
     await waitFor(() => expect(previews.pendingCount()).toBe(2));
 
@@ -134,14 +136,15 @@ describe('PlaceInBookDialog', () => {
     installFakeBackend();
     const outcome = openPlaceInBook({ suggestion: GARDEN_SUGGESTION });
     await findLoadedDialog();
-    const checkbox = screen.getByRole('checkbox', { name: /Also add category Garden/ }) as HTMLInputElement;
-    expect(checkbox.checked).toBe(true);
+    const categoryCheckbox = () => screen.getByRole('checkbox', { name: /Also add category Garden/ }) as HTMLInputElement;
+    expect(categoryCheckbox().checked).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Change location' }));
     expect(screen.getAllByRole('option', { name: /Raised beds/ })[0].getAttribute('aria-selected')).toBe('true');
     await waitFor(() => expect(invokedArgs('preview_note_placement')[0]).toEqual({
       id: PLACED_NOTE_ID, target: { kind: 'after_note', after_id: 'n-beds', join: 'new_paragraph' }, addCategory: 'garden',
     }));
 
-    fireEvent.click(checkbox);
+    fireEvent.click(categoryCheckbox());
     await waitFor(() => expect(invokedArgs('preview_note_placement').at(-1)?.addCategory).toBeNull());
     await waitForPlaceEnabled();
     fireEvent.click(primaryButton('Place in book'));
@@ -245,6 +248,8 @@ describe('PlaceInBookDialog', () => {
   });
 
   it('moves the target with arrow keys from the filter box', async () => {
+    const restorePointer = stubPointerMediaQuery(true);
+    onTestFinished(restorePointer);
     installFakeBackend();
     openPlaceInBook();
     await findLoadedDialog();

@@ -294,6 +294,7 @@ pub fn run() {
             remove_note_from_book,
             preview_note_removal,
             notebox_badges,
+            notebox_orphans,
             record_note_open,
             set_note_workflow_status,
             list_commentary,

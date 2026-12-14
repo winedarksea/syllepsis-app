@@ -1,8 +1,7 @@
 // The Notebox "Filters" sheet. Sorting lives in the header's sort menu, scope in its scope menu.
 
-import { useEffect, useRef } from 'react';
+import { useRef } from 'react';
 import { Dialog } from '../components/Dialog';
-import { registerAndroidBackDismissal } from '../lib/androidBackDismissal';
 import { NOTEBOX_CLASSIFICATIONS, type NoteboxClassification, type NoteboxFilters } from './noteboxOptions';
 import { NoteboxProvenanceFields } from './notebox/NoteboxProvenanceFields';
 
@@ -11,13 +10,12 @@ interface NoteboxOptionsDialogProps {
   filters: NoteboxFilters;
   onFiltersChange: (filters: NoteboxFilters) => void;
   onDismiss: () => void;
+  /** Orphans in the list's notes, counted by core; null until read. */
+  orphanCount: number | null;
 }
 
-export function NoteboxOptionsDialog({ id, filters, onFiltersChange, onDismiss }: NoteboxOptionsDialogProps) {
+export function NoteboxOptionsDialog({ id, filters, onFiltersChange, onDismiss, orphanCount }: NoteboxOptionsDialogProps) {
   const classificationSelect = useRef<HTMLSelectElement>(null);
-
-  // Tauri owns system Back; listen only while the sheet is open so normal Back resumes on close.
-  useEffect(() => registerAndroidBackDismissal(onDismiss), [onDismiss]);
 
   return (
     <Dialog
@@ -28,6 +26,7 @@ export function NoteboxOptionsDialog({ id, filters, onFiltersChange, onDismiss }
       size="sm"
       className="notebox-options"
       backdropClassName="notebox-options-backdrop"
+      sheet
       initialFocusRef={classificationSelect}
       actions={
         <button type="button" className="btn btn--primary notebox-options-done" onClick={onDismiss}>Done</button>
@@ -55,6 +54,14 @@ export function NoteboxOptionsDialog({ id, filters, onFiltersChange, onDismiss }
           onChange={(event) => onFiltersChange({ ...filters, includeArchived: event.target.checked })}
         />
         Include archived
+      </label>
+      <label className="notebox-options-choice">
+        <input
+          type="checkbox"
+          checked={filters.orphansOnly}
+          onChange={(event) => onFiltersChange({ ...filters, orphansOnly: event.target.checked })}
+        />
+        No incoming links or category{orphanCount === null ? '' : ` (${orphanCount})`}
       </label>
       <label className="notebox-options-choice">
         <input

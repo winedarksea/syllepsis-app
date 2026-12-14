@@ -2,8 +2,10 @@
 // row and holds real focus, so screen readers follow it without aria-activedescendant). Arrow
 // Down from the query box enters the list, Arrow Up from the first row returns to it, Enter opens
 // the highlighted hit. Moving past the rendered window grows the window first.
+// The highlight is held by note id, not row index: when results re-rank (full results replacing a
+// text-only preview), it stays on the same note rather than jumping to whatever took its slot.
 
-import { useCallback, useEffect, useState, type KeyboardEvent, type RefObject } from 'react';
+import { useCallback, useEffect, useMemo, useState, type KeyboardEvent, type RefObject } from 'react';
 
 /** The attribute each result row's focusable element carries, with its index in the results. */
 export const SEARCH_RESULT_INDEX_ATTRIBUTE = 'data-search-result-index';
@@ -15,7 +17,7 @@ export const SEARCH_PASSAGE_INDEX_ATTRIBUTE = 'data-search-passage-index';
 export const NO_HIGHLIGHTED_RESULT = -1;
 
 interface PendingResultFocus {
-  index: number;
+  noteId: string;
   /** Focus this passage of the row instead of its title, when it still exists. */
   passageIndex: number | null;
   preventScroll: boolean;
@@ -28,17 +30,20 @@ export interface HighlightResultOptions {
 }
 
 interface SearchResultKeyboardOptions {
-  resultCount: number;
+  /** The results' note ids, in row order. */
+  resultNoteIds: readonly string[];
   visibleCount: number;
   /** Grow the rendered window so it shows at least `count` rows. */
   ensureVisibleCount: (count: number) => void;
   listElementRef: RefObject<HTMLElement | null>;
   searchInputRef: RefObject<HTMLInputElement | null>;
   onOpenResult: (index: number) => void;
-  initialHighlightedIndex: number;
+  /** The note to highlight at mount (the hit opened before an editor visit), if any. */
+  initialHighlightedNoteId: string | null;
 }
 
 export interface SearchResultKeyboard {
+  /** The highlighted note's row index now, or NO_HIGHLIGHTED_RESULT. */
   highlightedIndex: number;
   /** Highlight a row (clamped to the results), optionally moving focus to it once rendered. */
   highlightResult: (index: number, options?: HighlightResultOptions) => void;
@@ -49,16 +54,26 @@ export interface SearchResultKeyboard {
 }
 
 export function useSearchResultKeyboard({
-  resultCount, visibleCount, ensureVisibleCount, listElementRef, searchInputRef, onOpenResult,
-  initialHighlightedIndex,
+  resultNoteIds, visibleCount, ensureVisibleCount, listElementRef, searchInputRef, onOpenResult,
+  initialHighlightedNoteId,
 }: SearchResultKeyboardOptions): SearchResultKeyboard {
-  const [highlightedIndex, setHighlightedIndex] = useState(initialHighlightedIndex);
+  const [highlightedNoteId, setHighlightedNoteId] = useState<string | null>(initialHighlightedNoteId);
   const [pendingFocus, setPendingFocus] = useState<PendingResultFocus | null>(null);
+  const resultCount = resultNoteIds.length;
+  const highlightedIndex = useMemo(
+    () => (highlightedNoteId === null ? NO_HIGHLIGHTED_RESULT : resultNoteIds.indexOf(highlightedNoteId)),
+    [highlightedNoteId, resultNoteIds],
+  );
 
   // Focus waits for the row to exist: a highlight past the window renders a frame later.
   useEffect(() => {
     if (!pendingFocus) return;
-    const resultSelector = `[${SEARCH_RESULT_INDEX_ATTRIBUTE}="${pendingFocus.index}"]`;
+    const pendingIndex = resultNoteIds.indexOf(pendingFocus.noteId);
+    if (pendingIndex < 0) {
+      setPendingFocus(null);
+      return;
+    }
+    const resultSelector = `[${SEARCH_RESULT_INDEX_ATTRIBUTE}="${pendingIndex}"]`;
     const row = listElementRef.current?.querySelector<HTMLElement>(`${resultSelector}:not([${SEARCH_PASSAGE_INDEX_ATTRIBUTE}])`);
     if (!row) return;
     // A passage gone after revalidation falls back to the row's title.
@@ -67,22 +82,23 @@ export function useSearchResultKeyboard({
     );
     (passage ?? row).focus({ preventScroll: pendingFocus.preventScroll });
     setPendingFocus(null);
-  }, [pendingFocus, visibleCount, listElementRef]);
+  }, [pendingFocus, visibleCount, listElementRef, resultNoteIds]);
 
   const highlightResult = useCallback((index: number, options?: HighlightResultOptions) => {
     if (resultCount === 0) return;
     const clampedIndex = Math.min(Math.max(index, 0), resultCount - 1);
     if (clampedIndex >= visibleCount) ensureVisibleCount(clampedIndex + 1);
-    setHighlightedIndex(clampedIndex);
+    const noteId = resultNoteIds[clampedIndex];
+    setHighlightedNoteId(noteId);
     if (options?.focus) {
       setPendingFocus({
-        index: clampedIndex, passageIndex: options.passageIndex ?? null, preventScroll: options.preventScroll ?? false,
+        noteId, passageIndex: options.passageIndex ?? null, preventScroll: options.preventScroll ?? false,
       });
     }
-  }, [resultCount, visibleCount, ensureVisibleCount]);
+  }, [resultCount, resultNoteIds, visibleCount, ensureVisibleCount]);
 
   const clearHighlight = useCallback(() => {
-    setHighlightedIndex(NO_HIGHLIGHTED_RESULT);
+    setHighlightedNoteId(null);
     setPendingFocus(null);
   }, []);
 
@@ -111,7 +127,10 @@ export function useSearchResultKeyboard({
     }
   }, [resultCount, highlightResult, searchInputRef, onOpenResult]);
 
-  const onResultFocus = useCallback((index: number) => setHighlightedIndex(index), []);
+  const onResultFocus = useCallback((index: number) => {
+    const noteId = resultNoteIds[index];
+    if (noteId !== undefined) setHighlightedNoteId(noteId);
+  }, [resultNoteIds]);
 
   return { highlightedIndex, highlightResult, clearHighlight, onSearchInputKeyDown, onResultKeyDown, onResultFocus };
 }

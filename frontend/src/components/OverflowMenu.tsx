@@ -6,6 +6,8 @@
 
 import { useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { Icon } from './Icon';
+import { useBackLayer } from '../lib/backLayers';
+import { useAnchoredPopoverPosition } from '../lib/useAnchoredPopoverPosition';
 import './OverflowMenu.css';
 
 export interface OverflowMenuItem {
@@ -76,14 +78,13 @@ export interface OverflowMenuProps {
   className?: string;
   /** Which trigger edge the menu lines up with. */
   align?: 'start' | 'end';
-  /** Lets a host close the open menu from outside, e.g. Android Back. Receives a dismiss that
-   * closes and refocuses the trigger; returns its unregister. */
-  registerDismissal?: (dismiss: () => void) => () => void;
 }
 
 const MENU_ITEM_ICON_SIZE = 18;
 const FOCUSABLE_MENU_ITEM_SELECTOR = '[role="menuitem"]:not(:disabled), [role="menuitemradio"]:not(:disabled)';
 const DEFAULT_TRIGGER_ICON_SIZE = 20;
+/** Long menus scroll past this height (32rem at the default root size) even with room to spare. */
+const OVERFLOW_MENU_MAXIMUM_HEIGHT_PIXELS = 512;
 
 export function OverflowMenu({
   items,
@@ -97,20 +98,30 @@ export function OverflowMenu({
   menuClassName,
   className,
   align = 'end',
-  registerDismissal,
 }: OverflowMenuProps) {
   const [open, setOpen] = useState(false);
   const menuId = useId();
   const rootRef = useRef<HTMLDivElement>(null);
   const localTriggerRef = useRef<HTMLButtonElement>(null);
   const trigger = triggerRef ?? localTriggerRef;
+  const popoverRef = useRef<HTMLDivElement>(null);
+  // position: fixed at measured coordinates: flips above the trigger near the bottom and cannot be
+  // clipped by a scrolling row list or card.
+  const popoverPosition = useAnchoredPopoverPosition(open, trigger, popoverRef, {
+    align, maximumHeightPixels: OVERFLOW_MENU_MAXIMUM_HEIGHT_PIXELS,
+  });
 
-  // Focus moves only when the menu opens. Kept apart from the listener effect below, whose deps
-  // (an inline registerDismissal) can change on every render and must not pull focus back.
+  // Focus moves only when the menu opens, not whenever the listener effect below re-runs.
   useEffect(() => {
     if (!open) return;
     rootRef.current?.querySelector<HTMLButtonElement>(FOCUSABLE_MENU_ITEM_SELECTOR)?.focus({ preventScroll: true });
   }, [open]);
+
+  // Android Back closes the open menu and nothing beneath it.
+  useBackLayer(open, () => {
+    setOpen(false);
+    trigger.current?.focus({ preventScroll: true });
+  });
 
   useEffect(() => {
     if (!open) return;
@@ -133,15 +144,13 @@ export function OverflowMenu({
       closeAndRefocusTrigger();
     }
 
-    const unregisterDismissal = registerDismissal?.(closeAndRefocusTrigger);
     document.addEventListener('pointerdown', closeOnOutsidePointer);
     document.addEventListener('keydown', closeOnEscape);
     return () => {
-      unregisterDismissal?.();
       document.removeEventListener('pointerdown', closeOnOutsidePointer);
       document.removeEventListener('keydown', closeOnEscape);
     };
-  }, [open, trigger, registerDismissal]);
+  }, [open, trigger]);
 
   function selectItem(item: OverflowMenuItem | OverflowMenuRadioItem) {
     setOpen(false);
@@ -224,8 +233,10 @@ export function OverflowMenu({
       </button>
       {open && (
         <div
+          ref={popoverRef}
+          style={popoverPosition}
           id={menuId}
-          className={['overflow-menu-popover', `overflow-menu-popover--${align}`, menuClassName].filter(Boolean).join(' ')}
+          className={['overflow-menu-popover', 'overflow-menu-popover--anchored', menuClassName].filter(Boolean).join(' ')}
           role="menu"
           aria-label={menuAriaLabel}
           onKeyDown={moveFocusWithKeys}

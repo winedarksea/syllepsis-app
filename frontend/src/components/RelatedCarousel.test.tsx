@@ -78,6 +78,20 @@ describe('RelatedCarousel', () => {
     expect(useStore.getState().editingNoteId).toBe('n1');
   });
 
+  it('hidden while typing keeps the list and an open peek, with no refetch on return', async () => {
+    const { container, rerender } = render(<RelatedCarousel noteId="n1" collapsed={false} />);
+    fireEvent.click(await screen.findByTitle('80% similar'));
+    await screen.findByRole('dialog', { name: 'Compost guide' });
+
+    rerender(<RelatedCarousel noteId="n1" collapsed={false} hidden />);
+    expect((container.querySelector('.rc-root') as HTMLElement).hidden).toBe(true);
+    expect(screen.getByRole('dialog', { name: 'Compost guide' })).toBeTruthy();
+
+    rerender(<RelatedCarousel noteId="n1" collapsed={false} />);
+    expect((container.querySelector('.rc-root') as HTMLElement).hidden).toBe(false);
+    expect(mocks.relatedNotes).toHaveBeenCalledTimes(1);
+  });
+
   it('refreshes for its own embedding within the spacing window, not sooner', async () => {
     vi.useFakeTimers();
     render(<RelatedCarousel noteId="n1" collapsed={false} />);

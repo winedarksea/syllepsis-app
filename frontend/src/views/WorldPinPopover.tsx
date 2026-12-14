@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { copyTextToClipboard } from '../lib/clipboard';
+import { useBackLayer } from '../lib/backLayers';
 
 interface Props {
   token: string;
@@ -12,6 +13,8 @@ interface Props {
 export function WorldPinPopover({ token, anchor, onClose }: Props) {
   const popoverRef = useRef<HTMLDivElement>(null);
   const [copyState, setCopyState] = useState<'idle' | 'copied' | 'failed'>('idle');
+  // Android Back closes the pin card like Escape.
+  useBackLayer(true, onClose);
 
   useEffect(() => {
     const closeOnEscape = (event: KeyboardEvent) => {

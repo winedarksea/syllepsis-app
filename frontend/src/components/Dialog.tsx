@@ -8,6 +8,8 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { useModalDialog } from './useModalDialog';
+import { useBackLayer } from '../lib/backLayers';
+import { useDialogViewportFit } from './useDialogViewportFit';
 import './Dialog.css';
 
 export type DialogSize = 'sm' | 'md' | 'lg';
@@ -21,7 +23,8 @@ export interface DialogProps {
   children?: ReactNode;
   /** Buttons row at the bottom; stays visible while the body scrolls. */
   actions?: ReactNode;
-  /** False while the dialog must stay up (a running LLM job): Escape and backdrop clicks do nothing. */
+  /** False while the dialog must stay up (a running LLM job): Escape, backdrop clicks and Android
+   * Back do nothing (Back is still consumed, so it cannot reach the view or leave the app). */
   dismissible?: boolean;
   /** Defaults to `dismissible`. Turn off where a stray tap outside would lose typed text. */
   closeOnBackdropClick?: boolean;
@@ -41,6 +44,11 @@ export interface DialogProps {
   onSubmit?: (event: FormEvent<HTMLFormElement>) => void;
   /** Focused on open instead of the panel itself. */
   initialFocusRef?: RefObject<HTMLElement | null>;
+  /** Focus the heading on open (a decision to read first, no field to type in); ignored with
+   * `initialFocusRef`. */
+  focusTitleOnOpen?: boolean;
+  /** On phone widths, dock to the bottom edge as a full-width sheet (thumb reach, gesture bar). */
+  sheet?: boolean;
 }
 
 export function Dialog(props: DialogProps) {
@@ -66,8 +74,11 @@ function OpenDialog({
   backdropClassName,
   onSubmit,
   initialFocusRef,
+  focusTitleOnOpen = false,
+  sheet = false,
 }: DialogProps) {
   const panelRef = useRef<HTMLElement>(null);
+  const titleRef = useRef<HTMLHeadingElement>(null);
   const titleId = useId();
   // Read through a ref so a caller's inline onClose does not re-run useModalDialog's key listener.
   const onCloseRef = useRef(onClose);
@@ -81,11 +92,14 @@ function OpenDialog({
     if (dismissibleRef.current) onCloseRef.current();
   }, []);
   useModalDialog(panelRef, closeIfDismissible);
+  // Android Back takes the same Cancel path as Escape.
+  useBackLayer(true, closeIfDismissible);
+  const { keyboardOpen } = useDialogViewportFit(panelRef);
 
   // After useModalDialog's effect has recorded the element to refocus on close.
   useEffect(() => {
-    initialFocusRef?.current?.focus();
-  }, [initialFocusRef]);
+    (initialFocusRef ?? (focusTitleOnOpen ? titleRef : null))?.current?.focus();
+  }, [initialFocusRef, focusTitleOnOpen]);
 
   const backdropCloses = closeOnBackdropClick ?? dismissible;
   const closeOnBackdrop = (event: MouseEvent<HTMLDivElement>) => {
@@ -95,10 +109,14 @@ function OpenDialog({
   // Keys typed in a modal must not reach editor and app shortcuts listening on window.
   const stopKeyPropagation = (event: ReactKeyboardEvent<HTMLDivElement>) => event.stopPropagation();
 
-  const panelClassName = ['dialog-panel', `dialog-panel--${size}`, className].filter(Boolean).join(' ');
+  const panelClassName = ['dialog-panel', `dialog-panel--${size}`, sheet && 'dialog-panel--sheet', className]
+    .filter(Boolean).join(' ');
+  const backdropClassNames = [
+    'dialog-backdrop', sheet && 'dialog-backdrop--sheet', keyboardOpen && 'dialog-backdrop--keyboard-open', backdropClassName,
+  ].filter(Boolean).join(' ');
   const labelledBy = ariaLabelledBy ?? (title ? titleId : undefined);
   const content = <>
-    {title && <h2 id={titleId} className="dialog-title">{title}</h2>}
+    {title && <h2 id={titleId} ref={titleRef} className="dialog-title" tabIndex={focusTitleOnOpen ? -1 : undefined}>{title}</h2>}
     <div className="dialog-body">{children}</div>
     {actions && <div className="dialog-actions">{actions}</div>}
   </>;
@@ -115,7 +133,7 @@ function OpenDialog({
 
   return createPortal(
     <div
-      className={['dialog-backdrop', backdropClassName].filter(Boolean).join(' ')}
+      className={backdropClassNames}
       role="presentation"
       onClick={closeOnBackdrop}
       onKeyDown={stopKeyPropagation}

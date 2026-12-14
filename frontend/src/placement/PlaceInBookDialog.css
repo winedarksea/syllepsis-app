@@ -1,7 +1,9 @@
 /* "Place in book" dialog. Rows reuse the app's list look loosely; the target list scrolls on its
-   own so the preview and buttons stay in view on a phone. */
+   own and takes a share of the visible viewport (it shrinks with the soft keyboard), so the
+   filter, the preview below it and the buttons stay reachable on a phone. */
 .place-in-book-dialog {
-  --placement-target-list-max-block-size: 16rem;
+  --placement-target-list-viewport-share: 0.4;
+  --placement-target-list-min-block-size: 6rem;
   --placement-selected-row-marker-width: 3px;
 }
 
@@ -61,7 +63,10 @@
 }
 
 .placement-target-list {
-  max-block-size: var(--placement-target-list-max-block-size);
+  max-block-size: max(
+    var(--placement-target-list-min-block-size),
+    calc(var(--visual-viewport-height, 100dvh) * var(--placement-target-list-viewport-share))
+  );
   overflow-y: auto;
   border: 1px solid var(--color-divider);
   border-radius: var(--radius-md);
@@ -174,6 +179,7 @@
   font-weight: 600;
 }
 
-.placement-mode-switch {
+.placement-mode-switch,
+.placement-change-location {
   justify-self: start;
 }

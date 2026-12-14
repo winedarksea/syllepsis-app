@@ -51,6 +51,44 @@
   overflow-y: auto;
 }
 
+/* Search progress under the query. Fixed height whether or not it says anything, so progress
+   appearing or clearing never moves the rows. The "Updated results" pill floats over the list's
+   top edge instead of taking space. */
+:root {
+  --sv-status-slot-height: 1.75rem;
+}
+
+.sv-status-slot {
+  position: relative;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  block-size: var(--sv-status-slot-height);
+  padding-inline: var(--list-gutter);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+}
+
+.sv-status-slot__text {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sv-status-slot__pill {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 50%;
+  translate: -50% 0;
+  z-index: var(--z-search-updated-results-pill);
+  border-radius: var(--radius-pill);
+  background: var(--color-accent);
+  color: var(--color-text-inverse);
+  border-color: var(--color-accent);
+}
+
 .sv-state {
   display: flex;
   align-items: center;

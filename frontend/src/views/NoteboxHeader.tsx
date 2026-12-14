@@ -1,12 +1,11 @@
 // Notebox header on the shared PageHeader: title and the shared New note menu (same choices as the
 // sidebar's) on the first row; scope ("To place · 7"), sort, "Filters (n)" and "Select" on the second.
 
-import { useCallback, useId, useState } from 'react';
+import { useId } from 'react';
 import { Icon } from '../components/Icon';
 import { ListSortMenu } from '../components/ListSortMenu';
 import { OverflowMenu, type OverflowMenuRadioItem } from '../components/OverflowMenu';
 import { PageHeader } from '../components/PageHeader';
-import { registerAndroidBackDismissal } from '../lib/androidBackDismissal';
 import { NewNoteMenu } from '../components/NewNoteMenu';
 import { createNewDrawing, createNewNoteOfType, importImageAsNewNote } from '../lib/newNoteActions';
 import type { ListSortOrder } from '../lib/listSortOrder';
@@ -31,6 +30,11 @@ interface NoteboxHeaderProps {
   onFiltersChange: (filters: NoteboxFilters) => void;
   /** Shows "Select" (multi-select) when given. */
   onStartSelecting?: () => void;
+  /** Orphans in the current scope (the Filters option's count); null until read. */
+  orphanCount: number | null;
+  /** The Filters sheet is open; the list reads the orphan count only while it is. */
+  filtersOpen: boolean;
+  onFiltersOpenChange: (open: boolean) => void;
 }
 
 
@@ -65,17 +69,16 @@ function NoteboxScopeMenu({
       )}
       menuAriaLabel="Which notes to show"
       align="start"
-      registerDismissal={registerAndroidBackDismissal}
     />
   );
 }
 
 export function NoteboxHeader({
   scope, availableScopes, onScopeChange, shownNoteCount, sortOrder, onSortOrderChange, filters, onFiltersChange, onStartSelecting,
+  orphanCount, filtersOpen, onFiltersOpenChange,
 }: NoteboxHeaderProps) {
-  const [filtersOpen, setFiltersOpen] = useState(false);
   const filtersDialogId = useId();
-  const closeFilters = useCallback(() => setFiltersOpen(false), []);
+  const closeFilters = () => onFiltersOpenChange(false);
   const activeFilterCount = activeNoteboxFilterCount(filters);
   const filtersLabel = activeFilterCount === 0 ? 'Filters' : `Filters (${activeFilterCount})`;
 
@@ -96,7 +99,6 @@ export function NoteboxHeader({
               order={sortOrder}
               onChange={onSortOrderChange}
               ariaLabel="Sort the Notebox"
-              registerDismissal={registerAndroidBackDismissal}
             />
             <button
               type="button"
@@ -106,7 +108,7 @@ export function NoteboxHeader({
               aria-controls={filtersOpen ? filtersDialogId : undefined}
               onClick={(event) => {
                 event.currentTarget.focus({ preventScroll: true });
-                setFiltersOpen(true);
+                onFiltersOpenChange(true);
               }}
             >
               <Icon name="tune" size={HEADER_BUTTON_ICON_SIZE} />
@@ -140,6 +142,7 @@ export function NoteboxHeader({
           filters={filters}
           onFiltersChange={onFiltersChange}
           onDismiss={closeFilters}
+          orphanCount={orphanCount}
         />
       )}
     </div>

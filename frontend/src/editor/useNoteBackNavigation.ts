@@ -1,11 +1,8 @@
-import { useCallback, useEffect, useEffectEvent, useRef } from 'react';
-import { onBackButtonPress } from '@tauri-apps/api/app';
-import { isTauri, type PluginListener } from '@tauri-apps/api/core';
+import { useCallback, useRef } from 'react';
 import { useStore } from '../lib/store';
+import { useBackLayer } from '../lib/backLayers';
 import { trailWithNextStopChecked } from '../lib/readingTrailStopCheck';
 import { useReadingTrailPosition, type ReadingTrailPositionSource } from './useReadingTrailPosition';
-
-export type RegisterMenuDismissal = (dismiss: () => void) => () => void;
 
 export function useNoteBackNavigation(
   persistBeforeLeaving: () => Promise<boolean>,
@@ -16,7 +13,6 @@ export function useNoteBackNavigation(
 ) {
   useReadingTrailPosition(readingTrailPosition);
   const leaving = useRef(false);
-  const menuDismissals = useRef(new Set<() => void>());
 
   const handleBack = useCallback(async () => {
     if (leaving.current) return;
@@ -42,46 +38,11 @@ export function useNoteBackNavigation(
     }
   }, [closeEditor, persistBeforeLeaving]);
 
-  const registerMenuDismissal: RegisterMenuDismissal = useCallback((dismiss) => {
-    const dismissals = menuDismissals.current;
-    dismissals.add(dismiss);
-    return () => { dismissals.delete(dismiss); };
-  }, []);
-
-  const handleAndroidBack = useEffectEvent(() => {
-    // Dialogs can hold typed text or have an operation in flight. Their own controls decide when they close.
-    if (document.querySelector('dialog[open], [role="dialog"][aria-modal="true"], [role="alertdialog"][aria-modal="true"]')) return;
-    const drawer = document.querySelector('.workspace.mobile-sidebar-open');
-    if (drawer) {
-      useStore.getState().setSidebarOpen(false);
-      return;
-    }
-    const dismissMenu = Array.from(menuDismissals.current).at(-1);
-    if (dismissMenu) {
-      dismissMenu();
-      return;
-    }
+  // The open note is the base page layer: dialogs, menus and the drawer sit above it and take
+  // Back first (lib/backLayers). Here Back closes Find or Details, else leaves the note.
+  useBackLayer(true, () => {
     if (!dismissTransientPanel()) void handleBack();
-  });
+  }, 'page');
 
-  useEffect(() => {
-    if (!isTauri() || !/Android/i.test(navigator.userAgent)) return;
-
-    let active = true;
-    let listener: PluginListener | undefined;
-    const reportListenerError = (error: unknown) => console.warn('Note Android Back listener:', error);
-    void onBackButtonPress(() => { if (active) handleAndroidBack(); })
-      .then((subscription) => {
-        if (!active) return subscription.unregister();
-        listener = subscription;
-      })
-      .catch(reportListenerError);
-
-    return () => {
-      active = false;
-      void listener?.unregister().catch(reportListenerError);
-    };
-  }, []);
-
-  return { handleBack, registerMenuDismissal };
+  return { handleBack };
 }

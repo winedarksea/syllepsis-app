@@ -37,6 +37,8 @@ export function buildMockBookConfig(bookId) {
       duplicate_similarity: 0.95,
       blind_spot_similarity: 0.35,
       related_minimum_similarity: 0.3,
+      // Same cap as searchPassages.js MAX_PASSAGES_PER_HIT.
+      max_passages_per_hit: 2,
     },
     llm: {
       enabled: true,

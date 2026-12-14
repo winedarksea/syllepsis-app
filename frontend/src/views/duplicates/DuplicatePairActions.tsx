@@ -1,0 +1,45 @@
+// The pair's decision row: Merge, Link, Keep both and Skip. "Keep both" is the core dismissal
+// (app/duplicate_review/dismissals.rs): a synced file holding both notes' content fingerprints,
+// so the pair stays out of the queue, on every device, until either note's title, summary or text
+// changes (or either note is PIN-locked or purged). Skip writes nothing.
+
+export const KEEP_BOTH_RULE = 'Keep both hides this pair until either note’s title, summary or text changes.';
+
+export function DuplicatePairActions({
+  busy, mergeHint, linkHint, onMerge, onLink, onKeepBoth, onSkip,
+}: {
+  busy: boolean;
+  /** Tooltips naming the note each action writes into. */
+  mergeHint: string;
+  linkHint: string;
+  onMerge: () => void;
+  onLink: () => void;
+  onKeepBoth: () => void;
+  onSkip: () => void;
+}) {
+  return (
+    <div className="dr-actions-bar">
+      <div className="dr-actions">
+        <button type="button" className="btn btn--primary" disabled={busy} onClick={onMerge} title={`${mergeHint} (m)`}>
+          Merge…
+        </button>
+        <button type="button" className="btn" disabled={busy} onClick={onLink} title={`${linkHint} (l)`}>
+          Link
+        </button>
+        <button type="button" className="btn" disabled={busy} onClick={onKeepBoth} title={`${KEEP_BOTH_RULE} (d)`}>
+          Keep both
+        </button>
+        <button
+          type="button"
+          className="btn btn--ghost"
+          disabled={busy}
+          onClick={onSkip}
+          title="Move to the end of the queue for this session; nothing is saved (s)"
+        >
+          Skip
+        </button>
+      </div>
+      <p className="dr-actions-rule">{KEEP_BOTH_RULE}</p>
+    </div>
+  );
+}

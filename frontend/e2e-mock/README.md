@@ -1,7 +1,7 @@
 # Mocked-IPC end-to-end scenarios
 
 Runs the real frontend in headless Chromium against a fake Tauri backend. No Rust build is
-needed. Use it to check layouts and flows at desktop (1280×820) and phone (390×844) sizes, in
+needed. Use it to check layouts and flows at desktop (1280×820), phone (390×844), A03s (384×601) and small-phone (360×640) sizes, in
 light and dark. It does not check native file writes, search quality or the Android WebView.
 It is not part of CI.
 
@@ -73,6 +73,14 @@ error, not a pass.
    `fixtures/handlers/*.js` file. Shape its return value like the type in `src/generated/`.
    Writes should change `state`, so later reads show them. Data for a new book goes in
    `fixtures/books/` and is registered in `mockBackendState.js`.
+
+A scenario may also export `profiles` (the only profiles it runs on, e.g. `PHONE_PROFILE_NAMES`
+from `runner/runOptions.mjs`) and `androidWebView: true`, which gives the page an Android WebView
+user agent and `window.isTauri`, so the app routes system Back through Tauri's AppPlugin. The IPC
+mock answers `plugin:app|register_listener` / `remove_listener`; `context.triggerAndroidBack()`
+sends a press to every registered `back-button` channel the way native does, or, with none
+registered, records `"app exited"` (the AppPlugin's default leaves the app). It returns which
+happened; `context.androidEvents()` lists every outcome. See `scenarios/androidBack.mjs`.
 
 Scenarios read the backend's counters through `window.__E2E_MOCK_STATE`, using
 `context.mockState()`. The counters are `saveCount`, `trashedNoteIds` and `createdNoteIds`.

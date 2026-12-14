@@ -159,12 +159,20 @@ fn save_disabled_ids(path: &PathBuf, ids: &HashSet<String>) -> Result<(), String
     std::fs::write(path, json).map_err(|e| format!("save plugin prefs: {e}"))
 }
 
+/// WASM plugins run only where the Extism host is compiled (desktop). Android has no host, so no
+/// plugin is offered as an import source there.
+const WASM_PLUGINS_RUNNABLE_ON_THIS_PLATFORM: bool = !cfg!(target_os = "android");
+
 /// List every installed plugin (for the Settings panel and the editor's language map).
 /// Each descriptor's `enabled` field reflects the current disabled set.
 #[tauri::command]
 pub fn list_plugins(plugins: State<PluginRuntime>) -> Vec<PluginDescriptor> {
     let disabled = plugins.disabled_ids.lock().unwrap();
-    app_plugin::list_plugins(&plugins.registry, &disabled)
+    app_plugin::list_plugins(
+        &plugins.registry,
+        &disabled,
+        WASM_PLUGINS_RUNNABLE_ON_THIS_PLATFORM,
+    )
 }
 
 /// Enable or disable a plugin by id. The change takes effect immediately for all subsequent

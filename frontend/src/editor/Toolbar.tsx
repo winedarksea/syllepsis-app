@@ -1,5 +1,5 @@
 // Formatting toolbar for the Lexical body editor.
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type MouseEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode, type MouseEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { open as openDialog } from '@tauri-apps/plugin-dialog';
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext';
@@ -14,9 +14,10 @@ import {
 } from '@lexical/list';
 import { api } from '../lib/api';
 import { useStore } from '../lib/store';
+import { useAnchoredPopoverPosition } from '../lib/useAnchoredPopoverPosition';
 import { useWorkspaceNoticeStore } from '../workspaceNoticeStore';
 import { Icon } from '../components/Icon';
-import type { RegisterMenuDismissal } from './useNoteBackNavigation';
+import { useBackLayer } from '../lib/backLayers';
 import { $insertEmptyPipeTable } from './insertPipeTable';
 import { OPEN_NOTE_LOOKUP_COMMAND } from './noteLinkInsertion';
 import { APP_SHORTCUTS, formatShortcutKeys } from '../lib/appShortcuts';
@@ -53,16 +54,14 @@ function setSelectionIfValid(selection: RangeSelection): boolean {
   return true;
 }
 
-function MenuButton({ label, icon, children, onOpen, registerMenuDismissal }: {
+function MenuButton({ label, icon, children, onOpen }: {
   label: string; icon: string; children: ReactNode; onOpen: () => void;
-  registerMenuDismissal?: RegisterMenuDismissal;
 }) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const pointerActivation = useRef(false);
-  const [panelPosition, setPanelPosition] = useState<CSSProperties>({ visibility: 'hidden' });
   const menuId = `toolbar-menu-${label.toLowerCase()}`;
   const close = useCallback((restoreFocus: boolean) => {
     setOpen(false);
@@ -84,9 +83,9 @@ function MenuButton({ label, icon, children, onOpen, registerMenuDismissal }: {
     close(false);
     focusableElements[triggerIndex + 1]?.focus();
   }, [close]);
+  useBackLayer(open, () => close(true));
   useEffect(() => {
     if (!open) return;
-    const unregisterMenuDismissal = registerMenuDismissal?.(() => close(true));
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && !event.defaultPrevented) { event.preventDefault(); close(true); }
       if (event.key === 'Tab' && panelRef.current?.contains(document.activeElement)) {
@@ -108,43 +107,11 @@ function MenuButton({ label, icon, children, onOpen, registerMenuDismissal }: {
     document.addEventListener('keydown', onKeyDown);
     document.addEventListener('pointerdown', onPointerDown);
     return () => {
-      unregisterMenuDismissal?.();
       document.removeEventListener('keydown', onKeyDown);
       document.removeEventListener('pointerdown', onPointerDown);
     };
-  }, [open, close, moveFocusAfterTrigger, registerMenuDismissal]);
-  useLayoutEffect(() => {
-    if (!open) return;
-    const positionPanel = () => {
-      const anchor = triggerRef.current?.getBoundingClientRect();
-      const panel = panelRef.current;
-      if (!anchor || !panel) return;
-      const viewportWidth = document.documentElement.clientWidth;
-      const viewportHeight = window.visualViewport?.height ?? window.innerHeight;
-      const viewportOffsetTop = window.visualViewport?.offsetTop ?? 0;
-      const gap = 8;
-      const panelWidth = panel.offsetWidth;
-      const panelHeight = panel.scrollHeight;
-      const left = Math.max(gap, Math.min(anchor.right - panelWidth, viewportWidth - panelWidth - gap));
-      const below = viewportOffsetTop + viewportHeight - anchor.bottom - gap;
-      const above = anchor.top - viewportOffsetTop - gap;
-      const placeAbove = below < Math.min(panelHeight, 220) && above > below;
-      const maxHeight = Math.max(80, placeAbove ? above : below);
-      const top = placeAbove ? Math.max(viewportOffsetTop + gap, anchor.top - Math.min(panelHeight, maxHeight) - gap) : anchor.bottom + gap;
-      setPanelPosition({ left, top, maxHeight, visibility: 'visible' });
-    };
-    positionPanel();
-    window.addEventListener('resize', positionPanel);
-    window.addEventListener('scroll', positionPanel, true);
-    window.visualViewport?.addEventListener('resize', positionPanel);
-    window.visualViewport?.addEventListener('scroll', positionPanel);
-    return () => {
-      window.removeEventListener('resize', positionPanel);
-      window.removeEventListener('scroll', positionPanel, true);
-      window.visualViewport?.removeEventListener('resize', positionPanel);
-      window.visualViewport?.removeEventListener('scroll', positionPanel);
-    };
-  }, [open]);
+  }, [open, close, moveFocusAfterTrigger]);
+  const panelPosition = useAnchoredPopoverPosition(open, triggerRef, panelRef, { align: 'end' });
   return (
     <div className="editor-toolbar-menu" ref={rootRef}>
       <button
@@ -167,10 +134,9 @@ function MenuButton({ label, icon, children, onOpen, registerMenuDismissal }: {
   );
 }
 
-export function Toolbar({ compact = false, compactHost, registerMenuDismissal }: {
+export function Toolbar({ compact = false, compactHost }: {
   compact?: boolean;
   compactHost?: HTMLElement | null;
-  registerMenuDismissal?: RegisterMenuDismissal;
 }) {
   const [editor] = useLexicalComposerContext();
   const latestWritingSelection = useRef<RangeSelection | null>(null);
@@ -311,8 +277,8 @@ export function Toolbar({ compact = false, compactHost, registerMenuDismissal }:
         {action('Bold (⌘B)', 'format_bold', () => formatText('bold'))}
         {action('Italic (⌘I)', 'format_italic', () => formatText('italic'))}
         {action('Bullet list', 'format_list_bulleted', () => formatSelectedLinesAsList(false))}
-        <MenuButton label="Format" icon="format_size" onOpen={rememberSelection} registerMenuDismissal={registerMenuDismissal}>{formatOptions}</MenuButton>
-        <MenuButton label="Insert" icon="add_circle_outline" onOpen={rememberSelection} registerMenuDismissal={registerMenuDismissal}>{insertOptions}</MenuButton>
+        <MenuButton label="Format" icon="format_size" onOpen={rememberSelection}>{formatOptions}</MenuButton>
+        <MenuButton label="Insert" icon="add_circle_outline" onOpen={rememberSelection}>{insertOptions}</MenuButton>
       </> : <>
         {action('Bold (⌘B)', 'format_bold', () => formatText('bold'))}
         {action('Italic (⌘I)', 'format_italic', () => formatText('italic'))}
@@ -329,7 +295,7 @@ export function Toolbar({ compact = false, compactHost, registerMenuDismissal }:
         {action('Insert image', 'image', insertImage, undefined, true)}
         {action('Insert table', 'table', $insertEmptyPipeTable)}
         {action(NOTE_LINK_ACTION_LABEL, 'link', openNoteLookup)}
-        <MenuButton label="Insert syntax token" icon="add_circle_outline" onOpen={rememberSelection} registerMenuDismissal={registerMenuDismissal}>
+        <MenuButton label="Insert syntax token" icon="add_circle_outline" onOpen={rememberSelection}>
           {SYNTAX_SNIPPETS.map((snippet) => (
             <button key={snippet.label} type="button" className="editor-syntax-item" title={snippet.description} onMouseDown={keepSelection} onClick={() => restoreToolbarAction(() => insertSnippet(snippet.text))}>
               <code className="editor-syntax-item-code">{snippet.label}</code>

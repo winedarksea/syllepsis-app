@@ -22,30 +22,44 @@ pub struct PluginDescriptor {
     pub import_extensions: Vec<String>,
     pub source: PluginSource,
     pub enabled: bool,
+    /// True when the importer may offer this plugin on this device: an enabled import source, on a
+    /// platform whose host runs WASM plugins (see `list_plugins`). The importer lists only these.
+    pub can_import_here: bool,
 }
 
 /// List every installed plugin for the UI. Disabled plugins are included but marked `enabled:
-/// false`; the caller decides whether to surface them.
+/// false`; the caller decides whether to surface them. `wasm_plugins_runnable` is false on a
+/// platform with no WASM host (Android), where no plugin can run, so none is importable there.
 pub fn list_plugins(
     registry: &PluginRegistry,
     disabled: &HashSet<String>,
+    wasm_plugins_runnable: bool,
 ) -> Vec<PluginDescriptor> {
     registry
         .all()
         .iter()
-        .map(|installed| PluginDescriptor {
-            id: installed.manifest.id.clone(),
-            name: installed.manifest.name.clone(),
-            version: installed.manifest.version.clone(),
-            description: installed.manifest.description.clone(),
-            kind: installed.manifest.kind,
-            languages: installed.manifest.languages.clone(),
-            import_extensions: installed.manifest.import_extensions.clone(),
-            source: installed.source,
-            enabled: !disabled.contains(&installed.manifest.id),
+        .map(|installed| {
+            let enabled = !disabled.contains(&installed.manifest.id);
+            let is_import_source = installed.manifest.kind == PluginKind::ImportSource;
+            PluginDescriptor {
+                id: installed.manifest.id.clone(),
+                name: installed.manifest.name.clone(),
+                version: installed.manifest.version.clone(),
+                description: installed.manifest.description.clone(),
+                kind: installed.manifest.kind,
+                languages: installed.manifest.languages.clone(),
+                import_extensions: installed.manifest.import_extensions.clone(),
+                source: installed.source,
+                enabled,
+                can_import_here: wasm_plugins_runnable && enabled && is_import_source,
+            }
         })
         .collect()
 }
+
+#[cfg(test)]
+#[path = "plugin_tests.rs"]
+mod tests;
 
 #[cfg(feature = "extism")]
 pub use run::{import_via_plugin, run_render_plugin};

@@ -2,16 +2,25 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { ALLOWED_CONSOLE_PROBLEMS } from '../e2e-mock/runner/consoleProblemAllowlist.mjs';
 import { formatRunReport, runFailed } from '../e2e-mock/runner/runReport.mjs';
-import { expandRunMatrix, parseRunOptions } from '../e2e-mock/runner/runOptions.mjs';
+import { expandRunMatrix, parseRunOptions, PHONE_PROFILE_NAMES, VIEWPORT_PROFILES } from '../e2e-mock/runner/runOptions.mjs';
+import { createScenarioContext } from '../e2e-mock/runner/scenarioContext.mjs';
 
 const SCENARIO_NAMES = ['view-tour', 'sound-journal'];
 
 test('e2e:mock options default to every scenario, profile and scheme', () => {
   const options = parseRunOptions([], SCENARIO_NAMES);
   assert.deepEqual(options.scenarioNames, SCENARIO_NAMES);
-  assert.deepEqual(options.profileNames, ['desktop', 'phone']);
+  assert.deepEqual(options.profileNames, ['desktop', 'phone', 'phoneA03s', 'phoneSmall']);
   assert.deepEqual(options.colorSchemes, ['light', 'dark']);
-  assert.equal(expandRunMatrix(options).length, SCENARIO_NAMES.length * 2 * 2);
+  assert.equal(expandRunMatrix(options).length, SCENARIO_NAMES.length * 4 * 2);
+});
+
+test('e2e:mock runs a phone-only scenario on the phone profiles alone', () => {
+  const options = parseRunOptions(['--scheme', 'light'], SCENARIO_NAMES);
+  const matrix = expandRunMatrix(options, { 'sound-journal': PHONE_PROFILE_NAMES });
+  assert.deepEqual(PHONE_PROFILE_NAMES, ['phone', 'phoneA03s', 'phoneSmall']);
+  assert.deepEqual(matrix.filter((run) => run.scenarioName === 'sound-journal').map((run) => run.profileName), PHONE_PROFILE_NAMES);
+  assert.equal(matrix.filter((run) => run.scenarioName === 'view-tour').length, 4);
 });
 
 test('e2e:mock options narrow the matrix and reject unknown values', () => {
@@ -67,4 +76,13 @@ test('e2e:mock console allowlist entries each carry a pattern and a reason', () 
     assert.ok(entry.pattern instanceof RegExp);
     assert.ok(typeof entry.reason === 'string' && entry.reason.length > 0);
   }
+});
+
+test('scenario context treats every mobile profile as a phone, so the drawer opens', () => {
+  for (const profileName of Object.keys(VIEWPORT_PROFILES)) {
+    const context = createScenarioContext({ page: {}, shot: async () => {}, profileName, colorScheme: 'light' });
+    assert.equal(context.isPhone, VIEWPORT_PROFILES[profileName].isMobile === true, profileName);
+  }
+  assert.equal(createScenarioContext({ page: {}, shot: async () => {}, profileName: 'phoneA03s', colorScheme: 'light' }).isPhone, true);
+  assert.equal(createScenarioContext({ page: {}, shot: async () => {}, profileName: 'desktop', colorScheme: 'light' }).isPhone, false);
 });
