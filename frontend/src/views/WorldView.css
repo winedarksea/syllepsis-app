@@ -3,29 +3,73 @@
   flex-direction: column;
   height: 100%;
   overflow: hidden;
+  /* Map side margin: 12 px on phones gives the map the full width it can use. */
+  --wv-gutter: var(--sp-6);
 }
 
-.wv-header-actions,
-.wv-world-tabs,
-.wv-stage-toolbar {
+/* ── Toolbar: one row of world picker, Grid and New world ── */
+
+.wv-action-row {
   display: flex;
   align-items: center;
+  gap: var(--sp-1);
+  inline-size: 100%;
+  min-inline-size: 0;
+  container-type: inline-size;
 }
 
-.wv-header-actions,
-.wv-world-tabs {
-  gap: var(--sp-2);
+.wv-world-picker-menu {
+  margin-inline-end: auto;
+  min-inline-size: 0;
 }
 
-.wv-header-actions .btn.active,
-.wv-world-tab.active {
-  border-color: var(--color-accent);
+.wv-world-picker.btn {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  gap: var(--sp-1);
+  border-color: transparent;
+  background: color-mix(in srgb, var(--color-accent) 16%, transparent);
   color: var(--color-accent);
-  background: var(--color-accent-subtle);
+  font-weight: 600;
+}
+.wv-world-picker.btn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--color-accent) 24%, transparent);
 }
 
-.wv-world-tabs {
-  flex-wrap: wrap;
+.wv-world-picker-name {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Grid shows its fill only while on. */
+.wv-grid-toggle.btn[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--color-accent) 16%, transparent);
+  color: var(--color-accent);
+}
+
+/* Quiet accent text action: New world, Reset view, All pins. */
+.wv-text-action.btn {
+  gap: var(--sp-1);
+  color: var(--color-accent);
+}
+.wv-text-action.btn:hover:not(:disabled) { color: var(--color-accent-hover); }
+
+/* The picker name gives way first (it ellipsizes); the actions keep their one-line labels. */
+.wv-action-row > .btn,
+.wv-action-row > .overflow-menu:not(.wv-world-picker-menu) {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+/* Large text, or a custom world's management menu on a small phone, leaves no room on one
+   line: New world stays reachable from the picker. */
+@container (max-width: 340px) {
+  .wv-new-world-action { display: none; }
+}
+@container (max-width: 390px) {
+  .wv-action-row:has(.wv-manage-menu) .wv-new-world-action { display: none; }
 }
 
 .wv-state {
@@ -42,45 +86,53 @@
   border-bottom: 1px solid color-mix(in srgb, var(--color-error) 28%, var(--color-border));
 }
 
+/* ── Map ── */
+
 .wv-stage-wrap {
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding: var(--sp-4) var(--sp-6);
-  display: grid;
-  gap: var(--sp-2);
-  align-content: start;
+  padding: var(--sp-3) var(--wv-gutter) var(--sp-4);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
 }
 
-.wv-stage-toolbar {
-  width: min(1200px, 100%);
-  margin: 0 auto;
-  min-height: 32px;
-  gap: var(--sp-3);
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-meta);
+.wv-stage-wrap > * {
+  inline-size: min(1200px, 100%);
 }
 
-.wv-stage-toolbar code {
-  margin-left: auto;
-  font-family: var(--font-mono);
-}
-
-.wv-svg-stage {
-  display: block;
-  width: min(1200px, 100%);
-  max-height: calc(100dvh - 245px);
-  margin: 0 auto;
-  border: 1px solid var(--color-border);
+/* The box keeps the stage's aspect ratio so the SVG never letterboxes and the HTML pin layer
+   lines up with it. Width also yields to viewport height so tall image worlds fit on screen. */
+.wv-stage {
+  position: relative;
+  flex: none;
+  inline-size: min(1200px, 100%, calc((100dvh - 260px) * var(--wv-stage-aspect)));
+  aspect-ratio: var(--wv-stage-aspect);
+  overflow: hidden;
+  /* An inset outline, not a border: a border would shrink the padding box the SVG and pin
+     layer fill below the measured border box, shifting pins off the drawing by a pixel. */
+  outline: 1px solid var(--color-border);
+  outline-offset: -1px;
   border-radius: var(--radius-lg);
   background: var(--color-surface-raised);
   box-shadow: var(--shadow-sm);
   cursor: grab;
   touch-action: none;
   user-select: none;
+  -webkit-user-select: none;
 }
 
-.wv-svg-stage:active { cursor: grabbing; }
+.wv-stage:active { cursor: grabbing; }
+
+.wv-svg-stage {
+  position: absolute;
+  inset: 0;
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+}
+
 .wv-stage-background { fill: var(--color-accent-subtle); }
 .wv-earth-land { opacity: 0.56; }
 .wv-earth-land-high { opacity: 0.72; }
@@ -88,35 +140,101 @@
 .wv-coordinate-grid {
   fill: none;
   stroke: color-mix(in srgb, var(--color-text-tertiary) 42%, transparent);
-  stroke-width: calc(0.8px / var(--wv-grid-zoom));
+  stroke-width: calc(0.8px / var(--wv-grid-scale));
   pointer-events: none;
 }
 
 .wv-coordinate-grid text {
   fill: var(--color-text-tertiary);
   stroke: none;
-  font-size: calc(10px / var(--wv-grid-zoom));
+  font-size: calc(10px / var(--wv-grid-scale));
   font-variant-numeric: tabular-nums;
 }
 
-.wv-svg-pin,
-.wv-svg-region,
-.wv-svg-region-marker { cursor: pointer; }
-.wv-svg-pin-halo {
-  /* Stroke widths come from TSX attributes: they are divided by camera zoom there. */
-  fill: none;
-  stroke: color-mix(in srgb, #000 70%, transparent);
+/* ── Pins: HTML over the SVG so each has a real, full-size, focusable target ── */
+
+.wv-pin-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
 }
-.wv-svg-pin-dot {
-  fill: var(--color-accent);
-  stroke: #fff;
-  transition: filter 120ms ease;
+
+.wv-pin-mark {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  inline-size: var(--wv-pin-target);
+  block-size: var(--wv-pin-target);
+  padding: 0;
+  margin: 0;
+  border: 0;
+  background: transparent;
+  transform: translate(-50%, -50%);
+  pointer-events: auto;
+  touch-action: none;
+  cursor: pointer;
 }
-.wv-svg-pin:hover .wv-svg-pin-dot {
-  filter:
-    drop-shadow(0 1px 2px color-mix(in srgb, #000 60%, transparent))
-    drop-shadow(0 0 5px color-mix(in srgb, var(--color-accent) 80%, transparent));
+
+.wv-pin-dot {
+  display: grid;
+  place-items: center;
+  inline-size: var(--wv-pin-dot);
+  block-size: var(--wv-pin-dot);
+  border-radius: 50%;
+  background: var(--color-accent);
+  color: var(--color-text-inverse);
+  font-size: var(--font-size-sm);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  /* Light inner ring and dark outer ring keep the dot legible on pale and dark backdrops. */
+  box-shadow:
+    0 0 0 1.6px #f4fbff,
+    0 0 0 3px color-mix(in srgb, #000 65%, transparent),
+    0 1px 5px color-mix(in srgb, #000 50%, transparent);
+  transition: outline-color var(--transition-fast);
+  outline: 6px solid transparent;
 }
+
+.wv-pin-mark--group .wv-pin-dot {
+  inline-size: 26px;
+  block-size: 26px;
+}
+
+.wv-pin-mark:focus-visible .wv-pin-dot {
+  outline-color: color-mix(in srgb, var(--color-accent) 45%, transparent);
+}
+
+/* Touch WebViews keep :hover on the last tapped element, which would leave a ring behind. */
+@media (hover: hover) {
+  .wv-pin-mark:hover .wv-pin-dot {
+    outline-color: color-mix(in srgb, var(--color-accent) 45%, transparent);
+  }
+}
+
+.wv-pin-mark:focus-visible { outline: none; }
+
+/* Title on hover, mouse only: touch users get the list below the map. */
+.wv-pin-hover-label {
+  position: absolute;
+  inset-block-end: calc(100% - 10px);
+  inset-inline-start: 50%;
+  transform: translateX(-50%);
+  padding: 2px var(--sp-2);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-sm);
+  color: var(--color-text);
+  font-size: var(--font-size-meta);
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+}
+
+@media (hover: hover) {
+  .wv-pin-mark:hover .wv-pin-hover-label { opacity: 1; }
+}
+
 .wv-svg-temp-pin {
   fill: none;
   stroke: var(--color-accent);
@@ -145,7 +263,7 @@
   font-family: var(--font-mono);
   user-select: all;
 }
-.wv-svg-pin text,
+
 .wv-svg-region-marker text {
   fill: var(--color-text);
   paint-order: stroke;
@@ -154,9 +272,10 @@
   opacity: 0;
   pointer-events: none;
 }
-.wv-svg-pin:hover text,
 .wv-svg-region-marker:hover text { opacity: 1; }
 
+.wv-svg-region,
+.wv-svg-region-marker { cursor: pointer; }
 .wv-svg-region {
   fill: var(--color-secondary-subtle);
   stroke: var(--color-secondary);
@@ -177,13 +296,111 @@
 .wv-missing-backdrop {
   fill: var(--color-text-tertiary);
   text-anchor: middle;
-  font-size: 24px;
 }
 
-.wv-legend {
-  text-align: center;
+/* ── Zoom controls ── */
+
+.wv-camera-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  padding-block: var(--sp-1) var(--sp-2);
+  border-bottom: 1px solid var(--color-divider);
   color: var(--color-text-secondary);
   font-size: var(--font-size-sm);
+}
+
+.wv-zoom-steps {
+  display: flex;
+  align-items: center;
+  margin-inline-end: auto;
+  border-radius: var(--radius-md);
+  background: var(--color-surface-raised);
+}
+
+.wv-zoom-level {
+  min-inline-size: 45px;
+  text-align: center;
+  color: var(--color-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.wv-cursor-coordinate {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-meta);
+}
+
+.wv-zoom-hint { padding-inline-end: var(--sp-2); }
+
+/* ── Pin list ── */
+
+.wv-pin-list-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-block-size: 48px;
+  padding-inline: var(--sp-2);
+}
+
+.wv-pin-list-heading h3 {
+  margin: 0;
+  outline: none;
+  font-size: var(--font-size-base);
+  font-weight: 600;
+}
+
+.wv-pin-list-count {
+  margin-inline-start: var(--sp-1);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  font-weight: 400;
+}
+
+.wv-pin-list ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.wv-pin-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  inline-size: 100%;
+  min-block-size: 52px;
+  padding: var(--sp-2);
+  border: 0;
+  border-top: 1px solid var(--color-divider);
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.wv-pin-row > .material-symbols-outlined:first-child { color: var(--color-accent); }
+
+@media (hover: hover) {
+  .wv-pin-row:hover { background: var(--color-surface-raised); }
+}
+
+.wv-pin-row-label {
+  flex: 1;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.wv-pin-row-chevron { color: var(--color-text-tertiary); }
+
+.wv-pin-list-empty {
+  margin: 0;
+  padding: var(--sp-2);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+}
+
+@media (max-width: 640px) {
+  .wv-root { --wv-gutter: var(--sp-3); }
 }
 
 /* Create-world dialog: panel, title and actions come from components/Dialog. */

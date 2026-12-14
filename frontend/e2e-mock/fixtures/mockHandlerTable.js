@@ -13,10 +13,12 @@ import { searchApiHandlers } from './handlers/searchApiHandlers.js';
 import { searchHandlers } from './handlers/searchHandlers.js';
 import { tableHandlers } from './handlers/tableHandlers.js';
 import { taskHandlers } from './handlers/taskHandlers.js';
+import { worldHandlers } from './handlers/worldHandlers.js';
 
 const HANDLER_GROUPS = [
   libraryHandlers, noteHandlers, noteStructureHandlers, searchHandlers, searchApiHandlers, placementHandlers, graphHandlers,
   insightHandlers, taskHandlers, followUpHandlers, tableHandlers, linkAndJobHandlers, importHandlers,
+  worldHandlers,
 ];
 
 export function createMockHandlerTable(state) {

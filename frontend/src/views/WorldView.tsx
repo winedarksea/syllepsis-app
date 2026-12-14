@@ -6,12 +6,14 @@ import { useStore } from '../lib/store';
 import { Dialog } from '../components/Dialog';
 import { Icon } from '../components/Icon';
 import { useDiscardGuardedClose } from '../components/useDiscardGuardedClose';
+import { OverflowMenu, type OverflowMenuAnyEntry } from '../components/OverflowMenu';
 import { PageHeader } from '../components/PageHeader';
 import type { NoteDto, Overlay, World } from '../types';
 import { WorldStage } from './WorldStage';
 import './WorldView.css';
 
 const IMAGE_FILTER = [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg'] }];
+const EARTH_WORLD_ID = 'earth';
 const DISCARD_NEW_WORLD_MESSAGE = 'Discard the world you started setting up?';
 
 function lastWorldKey(bookPath: string | undefined): string | null {
@@ -85,13 +87,27 @@ export function WorldView() {
     if (gridStorageKey) localStorage.setItem(gridStorageKey, String(next));
   };
 
+  // Picker lists full world names so adding worlds never widens the toolbar. New world is
+  // repeated here because the toolbar action hides when large text leaves no room for it.
+  const worldPickerItems: OverflowMenuAnyEntry[] = [
+    ...worlds.map((world): OverflowMenuAnyEntry => ({
+      type: 'radio',
+      key: world.id,
+      label: world.display_name,
+      checked: world.id === activeWorld,
+      onSelect: () => setActiveWorld(world.id),
+    })),
+    { type: 'separator', key: 'create-separator' },
+    { key: 'create-world', label: 'New world…', icon: 'add', onSelect: () => setShowCreate(true) },
+  ];
+
   const openCategory = (name: string) => {
     setActiveCategory(name);
     setView('category');
   };
 
   const deleteSelectedWorld = async () => {
-    if (!selectedWorld || selectedWorld.id === 'earth') return;
+    if (!selectedWorld || selectedWorld.id === EARTH_WORLD_ID) return;
     try {
       const impact = await api.worldDeletionImpact(selectedWorld.id);
       const references = impact.note_references + impact.category_references + impact.lookup_references;
@@ -106,8 +122,8 @@ export function WorldView() {
       });
       if (!confirmed) return;
       await api.deleteWorld(selectedWorld.id);
-      setActiveWorld('earth');
-      await reloadWorlds('earth');
+      setActiveWorld(EARTH_WORLD_ID);
+      await reloadWorlds(EARTH_WORLD_ID);
     } catch (caught) {
       setError(String(caught));
     }
@@ -118,34 +134,55 @@ export function WorldView() {
       <PageHeader
         title="Worlds"
         secondary={
-          <div className="wv-world-tabs">
-            {worlds.map((world) => (
-              <button
-                key={world.id}
-                className={`btn wv-world-tab ${activeWorld === world.id ? 'active' : ''}`}
-                onClick={() => setActiveWorld(world.id)}
-              >
-                <Icon name={world.kind === 'image' ? 'map' : 'public'} size={16} />
-                {world.display_name}
-              </button>
-            ))}
+          <div className="wv-action-row">
+            <OverflowMenu
+              className="wv-world-picker-menu"
+              items={worldPickerItems}
+              align="start"
+              triggerClassName="btn wv-world-picker"
+              triggerAriaLabel={`World: ${selectedWorld?.display_name ?? 'none'}. Choose a world`}
+              menuAriaLabel="Worlds"
+              triggerContent={(
+                <>
+                  <Icon name={selectedWorld?.kind === 'image' ? 'map' : 'public'} size={18} />
+                  <span className="wv-world-picker-name">{selectedWorld?.display_name ?? 'Worlds'}</span>
+                  <Icon name="expand_more" size={18} />
+                </>
+              )}
+            />
+            <button
+              type="button"
+              className="btn btn--ghost wv-grid-toggle"
+              aria-pressed={showGrid}
+              onClick={toggleGrid}
+            >
+              <Icon name="grid_on" size={18} /> Grid
+            </button>
+            <button
+              type="button"
+              className="btn btn--ghost wv-text-action wv-new-world-action"
+              onClick={() => setShowCreate(true)}
+            >
+              <Icon name="add" size={18} /> New world
+            </button>
+            {selectedWorld && selectedWorld.id !== EARTH_WORLD_ID && (
+              <OverflowMenu
+                items={[{
+                  key: 'delete-world',
+                  label: 'Delete world…',
+                  icon: 'delete',
+                  danger: true,
+                  onSelect: () => { void deleteSelectedWorld(); },
+                }]}
+                className="wv-manage-menu"
+                triggerClassName="btn btn--ghost btn--icon"
+                triggerAriaLabel={`Manage ${selectedWorld.display_name}`}
+                menuAriaLabel={`Manage ${selectedWorld.display_name}`}
+              />
+            )}
           </div>
         }
-      >
-        <div className="wv-header-actions">
-          <button onClick={toggleGrid} className={`btn ${showGrid ? 'active' : ''}`}>
-            <Icon name="grid_on" size={17} /> Grid
-          </button>
-          {selectedWorld?.id !== 'earth' && (
-            <button className="btn" onClick={deleteSelectedWorld} title="Delete selected world">
-              <Icon name="delete" size={17} />
-            </button>
-          )}
-          <button className="btn btn--primary wv-create-button" onClick={() => setShowCreate(true)}>
-            <Icon name="add" size={17} /> New world
-          </button>
-        </div>
-      </PageHeader>
+      />
 
       {error && <div className="wv-error-banner" onClick={() => setError(null)}>{error}</div>}
       {overlay ? (

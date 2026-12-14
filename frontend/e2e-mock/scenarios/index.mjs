@@ -23,6 +23,7 @@ import tableKeyboard from './tableKeyboard.mjs';
 import taskBoardPhone from './taskBoardPhone.mjs';
 import viewTour from './viewTour.mjs';
 import viewportDialogsMenus from './viewportDialogsMenus.mjs';
+import worldsMap from './worldsMap.mjs';
 import duplicateReviewPairFirst from './duplicateReviewPairFirst.mjs';
 
 export const SCENARIOS = [
@@ -32,4 +33,5 @@ export const SCENARIOS = [
   taskBoardPhone,
   duplicateReviewPairFirst,
   compactEditorTyping,
+  worldsMap,
 ];

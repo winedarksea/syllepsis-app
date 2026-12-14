@@ -668,17 +668,6 @@
   .pk-root {
     padding: var(--sp-4);
   }
-
-  /* World view */
-  .wv-root {
-    flex-direction: column;
-  }
-  .wv-sidebar {
-    width: 100%;
-    height: 180px;
-    border-right: none;
-    border-bottom: 1px solid var(--color-divider);
-  }
 }
 
 /* Touch targets: ensure minimum 44×44 px tap area on touch devices */

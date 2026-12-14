@@ -1,48 +1,60 @@
-// Pin dot geometry in screen pixels. Every size is divided by camera zoom so dots keep a
-// constant on-screen size while the viewBox scales underneath them.
-const PIN_DOT_RADIUS_PX = 8;
-// Two contrasting rings (light inside, dark outside) keep the accent dot legible on both
-// pale image backdrops and the dark earth landmass.
-const PIN_LIGHT_RING_WIDTH_PX = 2;
-const PIN_DARK_RING_WIDTH_PX = 1.5;
-const PIN_LABEL_OFFSET_X_PX = 10;
-const PIN_LABEL_OFFSET_Y_PX = -9;
-const IMAGE_WORLD_PIN_LABEL_SIZE_PX = 15;
-const GEO_WORLD_PIN_LABEL_SIZE_PX = 12;
+import type { CSSProperties, MouseEvent as ReactMouseEvent } from 'react';
+import { WORLD_PIN_DOT_DIAMETER_PX, WORLD_PIN_TOUCH_TARGET_PX } from './worldStageConfig';
+
+// Temp-pin geometry in screen pixels; converted to stage units with the current pixel scale.
 const TEMP_PIN_RADIUS_PX = 9;
 const TEMP_PIN_CROSSHAIR_REACH_PX = 14;
 const TEMP_PIN_STROKE_WIDTH_PX = 2;
 
 type StagePosition = { x: number; y: number };
 
-export function PinMark({ position, label, zoom, imageWorld }: {
-  position: StagePosition; label: string; zoom: number; imageWorld: boolean;
+/** One pin, or a numbered group of pins whose touch targets overlap, laid over the map as an
+ * HTML button so it has a real focusable target. Pointer taps are resolved by the stage (which
+ * also pans and pinches); the button's own click only answers keyboard activation. */
+export function PinClusterMark({ offset, pinCount, label, onKeyboardActivate }: {
+  /** Pixels from the stage's top-left corner. */
+  offset: StagePosition;
+  pinCount: number;
+  /** Title of a single pin; ignored for groups. */
+  label: string;
+  onKeyboardActivate: () => void;
 }) {
-  const labelSize = imageWorld ? IMAGE_WORLD_PIN_LABEL_SIZE_PX : GEO_WORLD_PIN_LABEL_SIZE_PX;
-  // The dark ring is centred just outside the light ring's outer edge so the two never overlap.
-  const darkRingRadius = PIN_DOT_RADIUS_PX + PIN_LIGHT_RING_WIDTH_PX / 2 + PIN_DARK_RING_WIDTH_PX / 2;
+  const grouped = pinCount > 1;
+  const handleClick = (event: ReactMouseEvent<HTMLButtonElement>) => {
+    // detail 0 = keyboard (Enter/Space). Pointer clicks were already handled at pointerup.
+    if (event.detail === 0) onKeyboardActivate();
+  };
+  const style = {
+    left: offset.x,
+    top: offset.y,
+    '--wv-pin-target': `${WORLD_PIN_TOUCH_TARGET_PX}px`,
+    '--wv-pin-dot': `${WORLD_PIN_DOT_DIAMETER_PX}px`,
+  } as CSSProperties;
   return (
-    <g className="wv-svg-pin" transform={`translate(${position.x} ${position.y})`}>
-      <circle className="wv-svg-pin-halo" r={darkRingRadius / zoom} strokeWidth={PIN_DARK_RING_WIDTH_PX / zoom} />
-      <circle className="wv-svg-pin-dot" r={PIN_DOT_RADIUS_PX / zoom} strokeWidth={PIN_LIGHT_RING_WIDTH_PX / zoom} />
-      <text x={PIN_LABEL_OFFSET_X_PX / zoom} y={PIN_LABEL_OFFSET_Y_PX / zoom} fontSize={labelSize / zoom}>
-        {label || '(untitled)'}
-      </text>
-    </g>
+    <button
+      type="button"
+      className={`wv-pin-mark${grouped ? ' wv-pin-mark--group' : ''}`}
+      style={style}
+      aria-label={grouped ? `Choose from ${pinCount} pins` : label}
+      onClick={handleClick}
+    >
+      <span className="wv-pin-dot" aria-hidden="true">{grouped ? pinCount : null}</span>
+      {!grouped && <span className="wv-pin-hover-label" aria-hidden="true">{label}</span>}
+    </button>
   );
 }
 
 /** Marker for a point the user tapped but has not saved anywhere: a hollow ring with a crosshair. */
-export function TempPinMark({ position, zoom }: { position: StagePosition; zoom: number }) {
-  const reach = TEMP_PIN_CROSSHAIR_REACH_PX / zoom;
+export function TempPinMark({ position, stageUnitsPerPixel }: { position: StagePosition; stageUnitsPerPixel: number }) {
+  const reach = TEMP_PIN_CROSSHAIR_REACH_PX * stageUnitsPerPixel;
   return (
     <g
       className="wv-svg-temp-pin"
       data-testid="world-temp-pin"
       transform={`translate(${position.x} ${position.y})`}
-      strokeWidth={TEMP_PIN_STROKE_WIDTH_PX / zoom}
+      strokeWidth={TEMP_PIN_STROKE_WIDTH_PX * stageUnitsPerPixel}
     >
-      <circle r={TEMP_PIN_RADIUS_PX / zoom} />
+      <circle r={TEMP_PIN_RADIUS_PX * stageUnitsPerPixel} />
       <line x1={-reach} x2={reach} y1={0} y2={0} />
       <line x1={0} x2={0} y1={-reach} y2={reach} />
     </g>

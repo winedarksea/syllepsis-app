@@ -36,7 +36,6 @@ export function libraryHandlers(state) {
     llm_route_statuses: [],
     local_ai_status: null,
     list_style_cards: [],
-    list_worlds: [],
     record_note_open: null,
     note_editing_started: null,
     note_editing_finished: null,
