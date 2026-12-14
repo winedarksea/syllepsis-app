@@ -4,6 +4,8 @@ export const GRAPH_WIDTH = 1000;
 export const GRAPH_HEIGHT = 720;
 export const GRAPH_PADDING_X = 70;
 export const GRAPH_PADDING_Y = 54;
+export const GRAPH_MIN_ZOOM = 0.5;
+export const GRAPH_MAX_ZOOM = 8;
 
 export interface GraphPoint {
   x: number;
@@ -35,7 +37,7 @@ export function zoomCameraAtPoint(
   point: GraphPoint,
   requestedZoom: number,
 ): GraphCamera {
-  const zoom = Math.min(8, Math.max(0.5, requestedZoom));
+  const zoom = Math.min(GRAPH_MAX_ZOOM, Math.max(GRAPH_MIN_ZOOM, requestedZoom));
   const ratio = camera.zoom / zoom;
   return {
     x: point.x - (point.x - camera.x) * ratio,

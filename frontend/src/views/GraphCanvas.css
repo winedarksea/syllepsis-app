@@ -1,7 +1,7 @@
 /* Map marks drawn by GraphCanvas: clusters, edges, nodes. TimelineCanvas reuses the node and
  * edge marks, so GraphView loads this before TimelineCanvas.css. */
 .gv-svg {
-  /* Set inline by GraphCanvas (useGraphMarkScale): keeps labels at their designed screen size. */
+  /* Set inline by GraphCanvas (graphMarkScale): keeps labels at their designed screen size. */
   --gv-mark-scale: 1;
   display: block;
   width: 100%;
@@ -32,21 +32,9 @@
 
 .gv-cluster-region line {
   stroke: var(--cluster-fill);
-  stroke-width: 72;
   stroke-linecap: round;
   paint-order: stroke;
   outline: 1px solid var(--cluster-stroke);
-}
-
-.gv-cluster-region text {
-  fill: var(--cluster-stroke);
-  font-family: var(--font-serif);
-  font-size: calc(12px * var(--gv-mark-scale));
-  font-weight: 600;
-  text-anchor: middle;
-  paint-order: stroke;
-  stroke: var(--color-bg);
-  stroke-width: calc(4px * var(--gv-mark-scale));
 }
 
 .gv-cluster-region--selected path,
@@ -54,8 +42,28 @@
   stroke-width: calc(2.6px * var(--gv-mark-scale));
 }
 
-.gv-cluster-region--selected text {
+/* Cluster names sit in a scale(markScale) group placed by useGraphLabelLayout, so sizes here are
+   screen-sized at any zoom. */
+.gv-cluster-label {
+  fill: var(--cluster-stroke, var(--color-text-secondary));
+  font-family: var(--font-serif);
+  font-size: 12px;
+  font-weight: 600;
+  paint-order: stroke;
+  stroke: var(--color-bg);
+  stroke-width: 4px;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+
+.gv-cluster-label-group--selected .gv-cluster-label {
   text-decoration: underline;
+}
+
+/* Measured by graphLabelMeasure for title placement; laid out but never seen. */
+.gv-label-probes {
+  visibility: hidden;
+  pointer-events: none;
 }
 
 .gv-cluster-0 { --cluster-stroke: var(--color-accent); --cluster-fill: color-mix(in srgb, var(--color-accent) 10%, transparent); }
@@ -70,7 +78,8 @@
 
 .gv-semantic-edges line {
   stroke: var(--color-secondary);
-  stroke-width: 1;
+  stroke-width: 0.75;
+  vector-effect: non-scaling-stroke;
   stroke-linecap: round;
   pointer-events: none;
 }
@@ -119,7 +128,14 @@
   stroke: var(--color-heading);
 }
 
-.gv-node-selected .gv-node-label {
+/* A pale disc marks the selected note without another hard ring. */
+.gv-node-halo {
+  fill: var(--color-accent);
+  opacity: 0.18;
+  pointer-events: none;
+}
+
+.gv-node-label--strong {
   font-weight: 600;
 }
 
@@ -147,5 +163,6 @@
   paint-order: stroke;
   stroke: var(--color-bg);
   stroke-width: 3px;
+  stroke-linejoin: round;
   pointer-events: none;
 }

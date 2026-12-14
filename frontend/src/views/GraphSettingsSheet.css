@@ -1,0 +1,124 @@
+/* The Graph settings and key sheets (Dialog sheet on phones), and the switch rows inside. */
+.gv-settings-sheet .dialog-body {
+  gap: 0;
+}
+
+.gv-settings-section {
+  display: grid;
+  gap: var(--sp-1);
+  padding-block: var(--sp-2);
+  border-top: 1px solid var(--color-divider);
+}
+
+.gv-settings-section:first-child {
+  border-top: none;
+  padding-top: 0;
+}
+
+.gv-settings-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  color: var(--color-text);
+  font-size: var(--font-size-sm);
+  text-align: start;
+}
+
+.gv-settings-label {
+  color: var(--color-text);
+  font-size: var(--font-size-sm);
+}
+
+.gv-settings-hint {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-meta);
+}
+
+.gv-threshold-control input[type='range'] {
+  inline-size: 100%;
+  min-block-size: var(--sp-8);
+  margin: 0;
+  accent-color: var(--color-accent);
+}
+
+.gv-threshold-control output {
+  color: var(--color-accent);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+}
+
+.gv-switch-row,
+.gv-number-control,
+.gv-timeline-settings .gv-settings-row {
+  inline-size: 100%;
+  min-block-size: var(--touch-target-min, 44px);
+}
+
+/* Lighter than other dialogs: the map above the sheet is the feedback for its controls. */
+.dialog-backdrop.gv-settings-backdrop {
+  background: color-mix(in srgb, var(--color-backdrop) 35%, transparent);
+}
+
+.gv-settings-options {
+  display: flex;
+  inline-size: 100%;
+}
+
+.gv-settings-options .segmented__item {
+  flex: 1 1 0;
+  font-size: var(--font-size-sm);
+}
+
+.gv-settings-advanced summary {
+  min-block-size: var(--touch-target-min, 44px);
+  display: flex;
+  align-items: center;
+  color: var(--color-text);
+  font-size: var(--font-size-sm);
+  cursor: pointer;
+}
+
+.gv-number-control input {
+  inline-size: 76px;
+  padding: 4px 6px;
+}
+
+.gv-timeline-settings select {
+  min-inline-size: 9em;
+}
+
+.gv-settings-done {
+  flex: 1 1 auto;
+}
+
+.gv-switch {
+  width: 38px;
+  height: 22px;
+  border-radius: 11px;
+  background: var(--color-border);
+  position: relative;
+  flex-shrink: 0;
+  transition: background var(--transition-fast);
+}
+
+.gv-switch.on {
+  background: var(--color-accent);
+}
+
+.gv-switch-knob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--color-surface);
+  transition: transform var(--transition-fast);
+}
+
+.gv-switch.on .gv-switch-knob {
+  transform: translateX(16px);
+}

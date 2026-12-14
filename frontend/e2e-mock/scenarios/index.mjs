@@ -8,6 +8,7 @@ import editorRail from './editorRail.mjs';
 import finishWithFollowUp from './finishWithFollowUp.mjs';
 import graphCanvasPan from './graphCanvasPan.mjs';
 import graphClusters from './graphClusters.mjs';
+import graphPhoneLayout from './graphPhoneLayout.mjs';
 import importReviewProgress from './importReviewProgress.mjs';
 import linksWhileWriting from './linksWhileWriting.mjs';
 import noteboxPlacement from './noteboxPlacement.mjs';
@@ -34,4 +35,5 @@ export const SCENARIOS = [
   duplicateReviewPairFirst,
   compactEditorTyping,
   worldsMap,
+  graphPhoneLayout,
 ];
