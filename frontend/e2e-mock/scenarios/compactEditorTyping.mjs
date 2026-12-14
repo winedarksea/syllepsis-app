@@ -19,6 +19,8 @@ const LAYOUT_TOLERANCE_PIXELS = 1;
 // The fixture note the journal is moved after, and the long title it is renamed to. The long
 // title is far wider than a 384 px strip, so the chip has to shorten it.
 const PRIOR_NOTE_TITLE = 'Response method';
+// Wider than three lines of the phone heading, and than one line of the desktop column.
+const LONG_NOTE_TITLE = 'Sound localization journal: twenty trials across the treated and untreated rooms, with head movement allowed from Trial 9 onward';
 const LONG_PRIOR_NOTE_TITLE = 'Response method for the full sweep of target azimuths and elevations across all twelve speakers';
 
 /** Moves the journal after a long-titled note, as a book placement would, through the mock state. */
@@ -57,7 +59,7 @@ function measurePositionChip(strip, mustEllipsize) {
 
 export default {
   name: 'compact-editor-typing',
-  description: 'Phone: properties in Details, keyboard up hides Related and keeps the formatting row; a long position title shortens in its chip',
+  description: 'Phone: long titles wrap in the heading, properties in Details, keyboard up hides Related and keeps the formatting row; a long position title shortens in its chip',
   async run(context) {
     const { page, shot, step, check, settle, isPhone } = context;
     await context.openBookFromPicker('Sound localization');
@@ -81,6 +83,27 @@ export default {
         await visibleProperties.first().waitFor({ state: 'visible' });
       }
       await shot('keyboard-closed');
+    });
+
+    await step('long-title-wraps', async () => {
+      // The heading's title wraps a long title onto more lines instead of clipping it; on phones
+      // it is the only editable title while editing, and the header repeats it as text.
+      const titleField = page.getByRole('textbox', { name: 'Note title' });
+      const singleLineHeight = await titleField.evaluate((element) => element.getBoundingClientRect().height);
+      await titleField.fill(LONG_NOTE_TITLE);
+      await settle(SETTLE_TIMINGS_MILLISECONDS.afterMenu);
+      const titleFit = await titleField.evaluate((element) => ({
+        height: element.getBoundingClientRect().height,
+        clipsText: element.scrollHeight > element.clientHeight + 1 || element.scrollWidth > element.clientWidth + 1,
+      }));
+      check('long title: field grows to more lines', titleFit.height > singleLineHeight, JSON.stringify({ singleLineHeight, ...titleFit }));
+      check('long title: nothing clipped', !titleFit.clipsText, JSON.stringify(titleFit));
+      if (isPhone) {
+        check('phone: header title is text, not a field',
+          await page.locator('.editor-header').getByRole('textbox', { name: 'Note title' }).count() === 0);
+      }
+      await shot('long-title');
+      await titleField.fill(JOURNAL_NOTE_TITLE);
     });
 
     await step('long-position-title', async () => {
