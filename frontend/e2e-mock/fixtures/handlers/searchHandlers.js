@@ -73,6 +73,8 @@ function toSearchHit(note, query, rank) {
   return {
     note_id: note.id, title: note.title, summary: note.summary, snippet: literalSnippet(note.body, query),
     first_line: firstVisibleLine(note.body), categories: note.categories, score,
+    // Core derives relevance from the signals; the mock only needs it to fall with rank.
+    relevance: score,
     ranking_signals: { exact: 1, bm25: score, vector: 0, total: score, vector_similarity: 0 },
     object_type: note.type, classification: note.metadata.classification.kind,
     updated: note.metadata.dates.updated, starred: note.metadata.classification.starred,

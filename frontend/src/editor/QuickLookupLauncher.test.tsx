@@ -18,7 +18,7 @@ const CURRENT_NOTE_ID = 'note-draft-01';
 
 function hit(noteId: string, title: string): SearchHit {
   return {
-    note_id: noteId, title, summary: '', snippet: '', first_line: '', categories: [], score: 1,
+    note_id: noteId, title, summary: '', snippet: '', first_line: '', categories: [], score: 1, relevance: 0.74,
     ranking_signals: { exact: 1, bm25: 0, vector: 0, total: 1, vector_similarity: 0 },
     object_type: 'note', classification: 'note', updated: '2026-12-01T00:00:00Z', starred: false,
     body_len: 10, status: null, archived: false, marked_for_deletion_at: null,

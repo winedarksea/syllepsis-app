@@ -71,9 +71,16 @@ describe('SearchHitRow', () => {
     expect(screen.getByRole('button', { name: 'Gravity notes' }).getAttribute('data-search-result-index')).toBe('3');
   });
 
-  it('shows no relevance percentage', () => {
-    renderHitRow(searchHit('n1', 'Gravity notes', { score: 0.9 }));
-    expect(screen.getByRole('button', { name: 'Gravity notes' }).textContent).not.toMatch(/%/);
+  it('shows the match percentage in monospace, with the ranking breakdown on hover', () => {
+    renderHitRow(searchHit('n1', 'Gravity notes', {
+      relevance: 0.744,
+      ranking_signals: { exact: 0.016, bm25: 0.015, vector: 0.014, total: 0.045, vector_similarity: 0.61 },
+    }));
+    const score = screen.getByText('74%');
+    expect(score.className).toBe('sv-hit-score');
+    expect(score.getAttribute('title')).toBe(
+      'Relevance 74% | RRF total 0.045 = exact 0.016 + bm25 0.015 + vector 0.014 | cos 0.610',
+    );
   });
 
   it('lists each passage as its own "Open here" button, and the title still opens the note', () => {

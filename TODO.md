@@ -455,7 +455,7 @@ Checked in the mocked Playwright harness (desktop 1280×820 and phone 390×844, 
 - Import drafts are stashed in memory per book, never in localStorage.
 - Arrange has Move up, Move down, Move… and Undo, with no drag.
 - The mocked harness lives in `frontend/e2e-mock/` (playwright-core devDependency, not in CI).
-- `frontend/src/lib/searchRelevance.ts` was deleted as unused during Wave 2. Confirm this cleanup.
+- `frontend/src/lib/searchRelevance.ts` was deleted as unused during Wave 2. **Resolved 2026-12-13:** the user wanted the match % back. Core now sets `SearchHit.relevance` (`relevance_from_ranking_signals`, shared with REST/MCP); the row shows it as before (`search/searchHitRelevance.ts`, with the hover breakdown). `CrossBookHitRow` is unchanged.
 - Finish dialog has a third button, "Mark done without follow-up".
 - A retry after a part-way import always sends the batch label. Picking another file while unsaved items wait keeps the source; the new file's details fill in at the next preview.
 

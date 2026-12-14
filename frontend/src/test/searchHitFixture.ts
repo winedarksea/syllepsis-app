@@ -10,6 +10,7 @@ export function searchHit(noteId: string, title: string, overrides: Partial<Sear
     first_line: '',
     categories: [],
     score: 1,
+    relevance: 0.74,
     ranking_signals: { exact: 1, bm25: 1, vector: 0, total: 1, vector_similarity: 0 },
     object_type: 'note',
     classification: 'note',

@@ -25,7 +25,8 @@ use crate::search::hit_passages::hit_passages;
 use crate::search::hybrid_fusion::fuse_hybrid_lanes;
 use crate::search::lexical_index::{LexicalDocument, LexicalIndex};
 use crate::search::results::{
-    FacetCount, RelatedNote, SearchHit, SearchRankingSignals, SearchResults,
+    relevance_from_ranking_signals, FacetCount, RelatedNote, SearchHit, SearchRankingSignals,
+    SearchResults,
 };
 use crate::search::semantic_corpus::SemanticCorpus;
 use crate::search::snippet::snippet;
@@ -318,6 +319,7 @@ impl SearchEngine {
             first_line: first_plain_text_line(&note.body),
             categories: note.categories.clone(),
             score,
+            relevance: relevance_from_ranking_signals(&ranking_signals),
             ranking_signals,
             object_type: note.object_type,
             classification: note.metadata.classification.kind,

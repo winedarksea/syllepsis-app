@@ -117,6 +117,10 @@
   color: var(--color-star);
 }
 
+.sv-hit-score {
+  font-family: var(--font-mono);
+}
+
 /* Passages under a hit: each is an "Open here" target, indented under the title so the row
    still reads as one note. */
 :root {
