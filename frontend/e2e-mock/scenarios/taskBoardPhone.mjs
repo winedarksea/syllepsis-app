@@ -67,8 +67,7 @@ export default {
     await step('board-14-cards', async () => {
       await context.navigate('Tasks');
       await expectViewRendered('Tasks', pageHeaderTitled('Tasks'));
-      await page.getByRole('button', { name: 'Board', exact: true }).first().click();
-      await settle(SETTLE_TIMINGS_MILLISECONDS.afterListReflow);
+      await context.chooseTasksLayout('Board');
       await context.selectTaskBoardColumn('To-Do');
       const cardCount = await toDo.locator('.task-card').count();
       check('board: To-Do holds 14 cards', cardCount === TO_DO_COLUMN_CARD_COUNT, String(cardCount));
@@ -127,21 +126,17 @@ export default {
     }
 
     await step('importance-filter-in-viewport', async () => {
-      // Desktop keeps the <details> dropdown, whose <summary> has no button role.
-      const filterTrigger = isPhone
-        ? page.getByRole('button', { name: /All importance/ }).first()
-        : page.locator('.task-filter-menu summary', { hasText: 'All importance' }).first();
-      await filterTrigger.click();
+      // One sheet for scope, categories and importance, opened from the header's Filters icon.
+      await page.getByRole('button', { name: /^Filters/ }).first().click();
       await settle(SETTLE_TIMINGS_MILLISECONDS.afterMenu);
-      const filterSurface = isPhone
-        ? page.getByRole('dialog', { name: 'Importance' })
-        : page.locator('.task-filter-menu__panel:visible');
+      const filterSurface = page.getByRole('dialog', { name: 'Task filters' });
+      await filterSurface.getByRole('button', { name: /^Importance:/ }).click();
+      await settle(SETTLE_TIMINGS_MILLISECONDS.afterMenu);
       const filterBox = await filterSurface.boundingBox();
       check('filter: inside the viewport', insideViewport(filterBox, viewport), JSON.stringify({ filterBox, viewport }));
       check('filter: offers every importance', await filterSurface.getByRole('checkbox').count() === 3);
       await shot('importance-filter');
-      if (isPhone) await filterSurface.getByRole('button', { name: 'Done' }).click();
-      else await filterTrigger.click();
+      await filterSurface.getByRole('button', { name: 'Done' }).click();
       await settle(SETTLE_TIMINGS_MILLISECONDS.afterMenu);
     });
   },

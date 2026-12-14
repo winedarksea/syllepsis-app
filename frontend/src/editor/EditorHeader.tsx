@@ -13,7 +13,11 @@ import './EditorHeader.css';
 export interface EditorHeaderProps {
   compact: boolean;
   compactTitle?: ReactNode;
-  compactDetails?: { id: string; open: boolean; onToggle: () => void };
+  /** Phones: the action row's Details toggle (the note's properties open below the header). */
+  compactDetails?: { id: string; open: boolean; onToggle: () => void; toggleRef: RefObject<HTMLButtonElement | null> };
+  /** Phones: the formatting tools (Toolbar or table controls) portal into this host on the action
+   *  row; null when the note has none to show (Read, Source, pictures, locked notes). */
+  attachCompactToolsHost?: ((element: HTMLDivElement | null) => void) | null;
   moreButtonRef?: RefObject<HTMLButtonElement | null>;
   mode: NoteScreenMode;
   modeDisabled: boolean;
@@ -128,10 +132,6 @@ export function EditorHeader(props: EditorHeaderProps) {
   }
 
   const compactMenuItems: OverflowMenuEntry[] = props.compact ? [
-    ...(compactDetails ? [{
-      key: 'details', icon: 'info', label: compactDetails.open ? 'Hide details' : 'Details', onSelect: compactDetails.onToggle,
-      ariaControls: compactDetails.id, ariaExpanded: compactDetails.open,
-    }] : []),
     { key: 'previous', icon: 'chevron_left', label: 'Previous', disabled: !props.hasPrevious, title: props.previousTitle, onSelect: props.onPrevious },
     { key: 'next', icon: 'chevron_right', label: 'Next', disabled: !props.hasNext, title: props.nextTitle, onSelect: props.onNext },
     { key: 'find', icon: 'search', label: 'Find', title: findLabelWithKeys, onSelect: props.onFind },
@@ -281,6 +281,27 @@ export function EditorHeader(props: EditorHeaderProps) {
           />}
         </div>
       </div>
+      {props.compact && compactDetails && (
+        // Row two: the editing tools people reach for while writing, then Details, which opens the
+        // full title, status, due date, classification, book position and the rest.
+        <div className="editor-header-action-row">
+          {props.attachCompactToolsHost
+            ? <div className="editor-compact-tools" ref={props.attachCompactToolsHost} />
+            : <span className="editor-compact-tools-spacer" />}
+          <span className="editor-header-action-rule" aria-hidden="true" />
+          <button
+            type="button"
+            ref={compactDetails.toggleRef}
+            className="editor-header-details-toggle"
+            aria-expanded={compactDetails.open}
+            aria-controls={compactDetails.id}
+            onClick={compactDetails.onToggle}
+          >
+            Details
+            <Icon name={compactDetails.open ? 'expand_less' : 'expand_more'} size={18} />
+          </button>
+        </div>
+      )}
     </header>
   );
 }

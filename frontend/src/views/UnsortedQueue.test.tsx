@@ -72,7 +72,7 @@ describe('UnsortedQueue header', () => {
 
     expect(await screen.findByText('Active note')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'New note' }).getAttribute('title')).toMatch(/^New note \(.+N\)$/);
-    expect(screen.getByRole('button', { name: 'Showing: Recent, 2 notes' }).textContent).toContain('Recent· 2');
+    expect(screen.getByRole('button', { name: 'Showing: Recent, 2 notes' }).textContent).toContain('Recent2');
     expect(screen.getByRole('button', { name: 'Sorted by updated, latest first' })).toBeTruthy();
     openFilters();
     const filters = screen.getByRole('dialog', { name: 'Filters' });
@@ -327,7 +327,8 @@ describe('UnsortedQueue filters and empty states', () => {
 
     const privateRow = (await screen.findByText('Private Note')).closest('li')!;
     expect(within(privateRow).getByText('Private')).toBeTruthy();
-    expect(filtersButton.textContent).toContain('Filters (1)');
+    expect(filtersButton.getAttribute('aria-label')).toBe('Filters (1)');
+    expect(filtersButton.querySelector('.filters-button__badge')?.textContent).toBe('1');
   });
 
   it('keeps the latest refresh when StrictMode double-runs the mount effect and the first response resolves last', async () => {

@@ -1,6 +1,6 @@
 [package]
 name = "tauri-plugin-syllepsis-android"
-version = "0.1.0"
+version = "0.1.4"
 edition = "2021"
 description = "Android-only native seams for Syllepsis: Play Services Drive authorization, the Keystore-backed secret vault, device conditions and picked-file display names."
 # Build metadata the tauri build tooling reads to wire the Kotlin library into gen/android.

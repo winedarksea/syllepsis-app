@@ -31,3 +31,27 @@
 .new-note-menu--sidebar .new-note-menu__primary {
   flex: 1;
 }
+
+/* Header: a title-row control, as tall as the header's other targets on phones. */
+@media (max-width: 640px) {
+  .new-note-menu--header .new-note-menu__primary,
+  .new-note-menu--header .new-note-menu__caret {
+    min-block-size: var(--page-header-control-size, var(--touch-target-min));
+    font-weight: 600;
+  }
+
+  .new-note-menu--header .new-note-menu__caret {
+    min-inline-size: var(--page-header-control-size, var(--touch-target-min));
+  }
+}
+
+@media (max-width: 364px) {
+  .new-note-menu--header .new-note-menu__label {
+    display: none;
+  }
+
+  .new-note-menu--header .new-note-menu__primary {
+    min-inline-size: var(--page-header-control-size, var(--touch-target-min));
+    padding-inline: 0;
+  }
+}

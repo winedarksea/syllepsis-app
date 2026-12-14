@@ -425,7 +425,7 @@ describe('Compact note chrome', () => {
     vi.unstubAllGlobals();
   });
 
-  it('keeps the title in the one-row header and formatting in Edit only', async () => {
+  it('keeps the title on the header\'s first row and formatting on its action row in Edit only', async () => {
     render(<Editor noteId={unlockedNote().id} initialMode="read" />);
     const header = within(await screen.findByRole('banner'));
     const title = header.getByRole<HTMLInputElement>('textbox', { name: 'Note title' });
@@ -443,24 +443,33 @@ describe('Compact note chrome', () => {
     fireEvent.click(header.getByRole('menuitemradio', { name: 'Edit' }));
     const formatting = await screen.findByRole('group', { name: 'Formatting' });
     expect(formatting.parentElement?.classList.contains('editor-compact-tools')).toBe(true);
+    expect(formatting.closest('.editor-header-action-row')).toBeTruthy();
+    // Formatting comes first on the row; Details closes it.
     expect(formatting.parentElement?.previousElementSibling).toBeNull();
+    expect(header.getByRole('button', { name: 'Details' })).toBeTruthy();
     expect(header.getByRole('textbox', { name: 'Note title' })).toBe(title);
   });
 
-  it('opens the full title and summary from More and returns focus on close', async () => {
+  it('opens the full title, properties and summary from the action row\'s Details', async () => {
     render(<Editor noteId={unlockedNote().id} initialMode="read" />);
     const more = await screen.findByRole('button', { name: 'More editor actions' });
-    expect(screen.queryByRole('region', { name: 'Note details' })).toBeNull();
     fireEvent.click(more);
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Details' }));
+    expect(screen.queryByRole('menuitem', { name: 'Details' })).toBeNull();
+    fireEvent.click(more);
+    expect(screen.queryByRole('region', { name: 'Note details' })).toBeNull();
+    // Read mode has no formatting tools; Details stays on the action row.
+    expect(screen.queryByRole('group', { name: 'Formatting' })).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Note properties' })).toBeNull();
+    const toggle = screen.getByRole('button', { name: 'Details', expanded: false });
+    fireEvent.click(toggle);
     const details = screen.getByRole('region', { name: 'Note details' });
     expect(within(details).getByText('A long title to read in Details')).toBeTruthy();
+    expect(within(details).getByRole('group', { name: 'Note properties' })).toBeTruthy();
     expect(within(details).getByDisplayValue('A note summary')).toBeTruthy();
     await waitFor(() => expect(document.activeElement).toBe(details));
-    fireEvent.click(more);
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Hide details' }));
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    fireEvent.click(toggle);
     expect(screen.queryByRole('region', { name: 'Note details' })).toBeNull();
-    expect(document.activeElement).toBe(more);
   });
 });
 
@@ -501,10 +510,12 @@ describe('Android system Back in a note', () => {
     fireEvent.click(more);
     pressSystemBack();
     expect(screen.queryByRole('menu', { name: 'Editor actions' })).toBeNull();
-    fireEvent.click(more);
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Details' }));
+    const detailsToggle = screen.getByRole('button', { name: 'Details' });
+    fireEvent.click(detailsToggle);
     pressSystemBack();
     expect(screen.queryByRole('region', { name: 'Note details' })).toBeNull();
+    // Back closes Details first and returns focus to the toggle that opened it.
+    expect(document.activeElement).toBe(detailsToggle);
     expect(closeEditor).not.toHaveBeenCalled();
     pressSystemBack();
     await waitFor(() => expect(closeEditor).toHaveBeenCalledTimes(1));

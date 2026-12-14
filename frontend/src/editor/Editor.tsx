@@ -130,6 +130,7 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
   const detailsId = useId();
   const detailsRef = useRef<HTMLDivElement>(null);
   const [detailsOpen, setDetailsOpen] = useState(false);
+  const detailsToggleRef = useRef<HTMLButtonElement>(null);
   const moreButtonRef = useRef<HTMLButtonElement>(null);
   const focusMoreButton = useCallback(() => moreButtonRef.current?.focus({ preventScroll: true }), []);
   const [aiToolsOpen, setAiToolsOpen] = useState(false);
@@ -994,12 +995,15 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
   const { handleBack } = useNoteBackNavigation(() => persistThenDiscardIfUntouched(persistBeforeBack), closeEditor, () => {
     if (findOpen) {
       setFindOpen(false);
+      focusMoreButton();
     } else if (detailsOpen && !editorFocusMode) {
+      // Back closes Details first and hands focus back to the toggle that opened it.
       setDetailsOpen(false);
+      if (detailsToggleRef.current) detailsToggleRef.current.focus({ preventScroll: true });
+      else focusMoreButton();
     } else {
       return false;
     }
-    focusMoreButton();
     return true;
   }, { noteId, mode, title, summary, body, pinLocked: note?.pin_locked });
 
@@ -1286,9 +1290,11 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
         key={compact ? 'compact' : 'wide'}
         compact={compact}
         compactTitle={compact ? titleField : undefined}
+        attachCompactToolsHost={compact && mode === 'edit' && !isImageObject && !isPinLockedAndHidden ? setCompactToolsHost : null}
         compactDetails={compact ? {
           id: detailsId,
           open: detailsOpen,
+          toggleRef: detailsToggleRef,
           onToggle: () => {
             setDetailsOpen(!detailsOpen);
             if (!detailsOpen) requestAnimationFrame(() => detailsRef.current?.focus());
@@ -1336,11 +1342,8 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
         onDelete={handleDelete}
       />
       <div className="editor-content">
-        {compact && mode === 'edit' && !isImageObject && !isPinLockedAndHidden && (
-          <div className="editor-compact-tools" ref={setCompactToolsHost} />
-        )}
         <EditorHeading
-          compact={compact} propertyStripCollapsed={compactWhileTyping}
+          compact={compact}
           detailsId={detailsId}
           detailsOpen={detailsOpen}
           detailsRef={detailsRef}
@@ -1353,7 +1356,7 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
               note={note} categories={pickerCategories}
               onChange={handleMetaChange} placementEditorSession={placementEditorSession} liveTitle={title}
               placementSequence={noteNavigation.placementSequence} bodyMarkdown={isPinLockedAndHidden ? null : bodyForRead}
-              collapsedWhileTyping={compactWhileTyping} />
+              layout={compact ? 'rows' : 'strip'} />
           )}
           summary={summary}
           readOnly={mode === 'read'}

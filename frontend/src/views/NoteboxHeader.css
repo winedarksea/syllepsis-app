@@ -10,19 +10,13 @@
   flex: 0 0 auto;
 }
 
-/* The New note menu is the only first-row tool, so it stays beside the title on narrow shells instead of
-   taking a row of its own (PageHeader moves tools to their own row below 900px). */
-@media (max-width: 900px) {
-  .notebox-header .page-header-tools {
-    flex-basis: auto;
-    margin-top: 0;
-    margin-left: auto;
-  }
+.notebox-scope-trigger {
+  white-space: nowrap;
 }
 
-.notebox-scope-trigger,
-.notebox-filters-trigger {
-  white-space: nowrap;
+.notebox-scope-label {
+  color: var(--color-text);
+  font-weight: 600;
 }
 
 .notebox-scope-count {
@@ -70,9 +64,74 @@
   min-block-size: var(--notebox-control-size);
 }
 
-/* Phones: the header row has no room for a fourth labelled control, so "Select" is icon-only. */
+/* Phones: one 48px action row. Sort, Filters and Select keep their size at the right; the scope
+   takes what is left and shortens only its label, so the exact count always shows. */
 @media (max-width: 640px) {
-  .notebox-select-label {
+  .notebox-header .page-header-secondary {
+    flex-wrap: nowrap;
+  }
+
+  .notebox-header .notebox-scope {
+    display: flex;
+    flex: 1 1 auto;
+    min-inline-size: 0;
+  }
+
+  .notebox-header .notebox-scope-trigger {
+    justify-content: flex-start;
+    min-inline-size: 0;
+    max-inline-size: 100%;
+    font-size: var(--font-size-sm);
+  }
+
+  .notebox-header .notebox-scope-label {
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .notebox-header .notebox-scope-count,
+  .notebox-header .notebox-scope-trigger > :last-child {
+    flex: 0 0 auto;
+  }
+
+  .notebox-header .list-sort-menu,
+  .notebox-header .filters-button,
+  .notebox-header .notebox-select-trigger {
+    flex: 0 0 auto;
+  }
+
+  .notebox-header .list-sort-menu-trigger {
+    font-size: var(--font-size-sm);
+  }
+
+  /* The label already says what the sort is; the icon returns only when the label goes. */
+  .notebox-header .list-sort-menu-trigger-icon {
     display: none;
+  }
+
+  .notebox-header :is(.filters-button, .notebox-select-trigger) {
+    min-inline-size: var(--page-header-control-size);
+    min-block-size: var(--page-header-control-size);
+  }
+}
+
+/* Narrow phones: the sort order becomes its icon (its name stays in the accessible label), and
+   creation keeps both targets with the plus alone. */
+@media (max-width: 364px) {
+  .notebox-header .list-sort-menu-trigger-icon {
+    display: inline-block;
+  }
+
+  .notebox-header .list-sort-menu-trigger-label {
+    display: none;
+  }
+
+  /* Icon-only, it is a 48px target like Filters and Select beside it. */
+  .notebox-header .list-sort-menu-trigger {
+    justify-content: center;
+    min-inline-size: var(--page-header-control-size);
+    min-block-size: var(--page-header-control-size);
+    padding-inline: 0;
   }
 }

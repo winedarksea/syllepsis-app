@@ -129,12 +129,17 @@
 }
 
 .editor-compact-tools {
-  flex-shrink: 0;
+  container: editor-compact-tools / inline-size;
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  min-inline-size: 0;
 }
 
 .editor-compact-tools .table-editor-controls {
   gap: var(--sp-1);
-  padding: 0 var(--editor-gutter) var(--sp-1);
+  min-inline-size: 0;
+  padding: 0;
   overflow-x: auto;
 }
 
@@ -181,6 +186,6 @@
    app sidebar through the store (Editor collapses the desktop sidebar and closes the drawer).
    The header with the Focus toggle stays so Focus can always be left. */
 /* Doubled class: outranks the heading's own `.editor-container .editor-meta` grid display. */
-.editor-container.editor-container--focus :is(.editor-meta, .editor-format-toolbar) {
+.editor-container.editor-container--focus :is(.editor-meta, .editor-format-toolbar, .editor-header-action-row) {
   display: none;
 }

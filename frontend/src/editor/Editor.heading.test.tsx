@@ -147,9 +147,12 @@ describe('Editor heading summary tuck on a phone', () => {
   beforeEach(() => vi.stubGlobal('innerWidth', 384));
   afterEach(() => vi.unstubAllGlobals());
 
+  function toggleCompactDetails() {
+    fireEvent.click(screen.getByRole('button', { name: 'Details' }));
+  }
+
   function openCompactDetails() {
-    fireEvent.click(screen.getByRole('button', { name: 'More editor actions' }));
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Details' }));
+    toggleCompactDetails();
     return within(screen.getByRole('region', { name: 'Note details' }));
   }
 
@@ -163,8 +166,7 @@ describe('Editor heading summary tuck on a phone', () => {
     fireEvent.click(details.getByRole('button', { name: /Add summary/ }));
     await waitFor(() => expect(document.activeElement).toBe(details.getByLabelText('Note summary')));
 
-    fireEvent.click(screen.getByRole('button', { name: 'More editor actions' }));
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Hide details' }));
+    toggleCompactDetails();
     details = openCompactDetails();
 
     expect(details.queryByLabelText('Note summary')).toBeNull();

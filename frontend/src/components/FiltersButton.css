@@ -1,0 +1,29 @@
+.filters-button {
+  --filters-button-badge-size: 17px;
+  position: relative;
+  flex: 0 0 auto;
+}
+
+.filters-button--active {
+  color: var(--color-accent);
+}
+
+/* Top-right of the target, ringed in the header colour so it reads against the glyph. */
+.filters-button__badge {
+  position: absolute;
+  inset-block-start: var(--sp-1);
+  inset-inline-end: var(--sp-1);
+  display: grid;
+  place-items: center;
+  min-inline-size: var(--filters-button-badge-size);
+  block-size: var(--filters-button-badge-size);
+  padding-inline: var(--sp-1);
+  border-radius: var(--radius-pill);
+  outline: 2px solid var(--color-surface);
+  background: var(--color-accent-strong);
+  color: var(--color-text-inverse);
+  font-size: var(--font-size-xs);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}

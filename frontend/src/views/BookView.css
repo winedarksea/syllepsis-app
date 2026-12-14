@@ -121,6 +121,49 @@
 /* The Contents button only matters where the side column is hidden. */
 .bv-toc-toggle { display: none; }
 
+/* Narrow shells: the reading tools are a quiet second header row (BookViewHeader). Contents leads
+   in the accent colour; Arrange is a neutral mode switch; More anchors the far edge. */
+.bv-reading-tools {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--sp-2);
+  min-inline-size: 0;
+}
+
+.bv-reading-tools-spacer {
+  flex: 1;
+}
+
+.bv-reading-tools .btn {
+  flex: 0 0 auto;
+  gap: var(--sp-2);
+  font-size: var(--font-size-sm);
+}
+
+.bv-toc-toggle {
+  color: var(--color-accent);
+  font-weight: 600;
+}
+
+.bv-toc-toggle.btn--ghost:hover:not(:disabled) {
+  color: var(--color-accent);
+}
+
+/* Done leaves Arrange or the Completion log: an action, not a quiet tool. */
+.bv-header-done {
+  color: var(--color-accent);
+  font-weight: 600;
+}
+
+/* Large text on narrow phones: the labels keep their room and the leading icons go. */
+@media (max-width: 364px) {
+  .bv-toc-toggle-icon,
+  .bv-arrange-icon {
+    display: none;
+  }
+}
+
 /* Narrow shells: no room for the side column, so the TOC opens as a drawer under the header
    and banners, capped to the viewport space left below them. */
 @media (max-width: 900px) {

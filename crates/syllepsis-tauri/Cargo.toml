@@ -1,6 +1,6 @@
 [package]
 name = "syllepsis-tauri"
-version = "0.1.0"
+version = "0.1.4"
 edition = "2021"
 description = "Tauri shell for Syllepsis: IPC commands, state management, and the desktop app binary."
 

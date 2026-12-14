@@ -18,12 +18,11 @@ interface TaskListProps {
   busyTaskId: string | null;
   onOpenTask: (taskId: string) => void;
   onStatusChange: (taskId: string, status: NoteStatus | null) => void;
-  onNewTask: () => void;
   attachPane: (paneId: string) => (element: HTMLElement | null) => void;
 }
 
 export function TaskList({
-  groups, today, hiddenCategoryNames, busyTaskId, onOpenTask, onStatusChange, onNewTask, attachPane,
+  groups, today, hiddenCategoryNames, busyTaskId, onOpenTask, onStatusChange, attachPane,
 }: TaskListProps) {
   const [openedFoldedGroups, setOpenedFoldedGroups] = useState<ReadonlySet<TaskListGroupId>>(new Set());
   const toggleGroup = (groupId: TaskListGroupId) => setOpenedFoldedGroups((current) => {
@@ -50,12 +49,6 @@ export function TaskList({
   return (
     <div className="task-list" ref={attachPane(TASK_LIST_PANE_ID)}>
       <div className="list-row-column">
-        <div className="task-list__toolbar">
-          <button type="button" className="btn btn--ghost btn--sm" onClick={onNewTask}>
-            <Icon name="add" size={GROUP_TOGGLE_ICON_SIZE} />
-            New task
-          </button>
-        </div>
         {groups.map((group) => {
           const folded = group.foldedByDefault && !openedFoldedGroups.has(group.id);
           return (

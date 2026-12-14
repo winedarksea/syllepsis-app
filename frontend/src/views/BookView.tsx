@@ -9,7 +9,6 @@ import { seedBookOrderFromBookView, useBookOrderStore } from '../lib/bookOrderSt
 import { currentBookChangeMarks, runDeferredRevalidation } from '../lib/bookChangeMarks';
 import { peekHeldListView } from '../lib/heldListViewStore';
 import { useHeldListView } from '../lib/useHeldListView';
-import { PageHeader } from '../components/PageHeader';
 import type { OverflowMenuEntry } from '../components/OverflowMenu';
 import { DescribedErrorMessage } from '../components/DescribedErrorMessage';
 import { describeError, type DescribedError } from '../lib/describeError';
@@ -25,6 +24,7 @@ import { BookViewEmptyState } from './book/BookViewEmptyState';
 import { useMeasuredElementHeight } from './book/useMeasuredElementHeight';
 import { WindowedBookDocument } from './book/WindowedBookDocument';
 import { BookArrangePanel } from './book/BookArrangePanel';
+import { BookViewHeader } from './book/BookViewHeader';
 import { CompletionLog } from './book/CompletionLog';
 import './BookView.css';
 
@@ -222,25 +222,17 @@ export function BookView() {
       style={topChromeHeightPx === null ? undefined : { '--bv-narrow-toc-offset': `${topChromeHeightPx}px` } as CSSProperties}
     >
       <div className="bv-top-chrome" ref={attachTopChrome}>
-        <PageHeader
+        <BookViewHeader
           title={mode === 'read' ? book?.name ?? 'Book' : BOOK_VIEW_MODE_TITLES[mode]}
           icon={cover ? <span className="bv-cover-icon" aria-hidden="true">{cover}</span> : undefined}
-          overflowActions={bookHeaderActions}
-        >
-          {mode === 'read' && tocEntries.length > 0 && (
-            <button
-              type="button"
-              className="btn bv-toc-toggle"
-              onClick={() => setNarrowTocOpen((open) => !open)}
-              aria-expanded={narrowTocOpen}
-            >
-              Contents
-            </button>
-          )}
-          {mode === 'read'
-            ? <button type="button" className="btn" onClick={() => setMode('arrange')}>Arrange</button>
-            : <button type="button" className="btn" onClick={() => setMode('read')}>Done</button>}
-        </PageHeader>
+          reading={mode === 'read'}
+          hasContents={tocEntries.length > 0}
+          contentsOpen={narrowTocOpen}
+          onToggleContents={() => setNarrowTocOpen((open) => !open)}
+          onArrange={() => setMode('arrange')}
+          onDone={() => setMode('read')}
+          actions={bookHeaderActions}
+        />
 
         {error && (
           <div className="bv-publish-error" onClick={() => setError(null)} title="Click to dismiss">

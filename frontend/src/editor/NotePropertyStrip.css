@@ -91,34 +91,36 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Phone: the strip stands alone above the collapsed heading (see EditorHeading). */
-.editor-container .editor-meta.editor-meta--property-strip {
-  padding: var(--sp-1) 0;
-}
-
-.editor-meta--property-strip .note-property-strip {
-  margin-top: 0;
-}
-
 .note-property-strip__position-menu {
   min-width: 0;
   max-inline-size: 100%;
 }
 
-/* Keyboard up on a phone: status and place in book on one line; a long position shortens. */
-.note-property-strip--collapsed {
-  flex-wrap: nowrap;
+/* Phone Details: one labelled row per field, the current value at the end of the row. */
+.note-property-strip--rows {
+  display: grid;
+  /* One shrinkable column: a long "after <title>" position must ellipsize, not widen the rows. */
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+  margin-top: 0;
 }
 
-.note-property-strip--collapsed > * {
-  flex-shrink: 0;
+.note-property-strip__row,
+.note-property-strip--rows .note-property-strip__field {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  min-block-size: var(--touch-target-min);
+  border-bottom: var(--stroke-hairline) solid var(--color-divider);
 }
 
-.note-property-strip--collapsed > :is(.note-property-strip__position, .note-property-strip__position-menu) {
-  flex-shrink: 1;
-  min-width: 0;
+.note-property-strip__row-label,
+.note-property-strip--rows .note-property-strip__field-label {
+  flex: 0 0 auto;
+  color: var(--color-text);
 }
 
-.note-property-strip--collapsed .note-property-strip__position {
-  max-inline-size: 100%;
+.note-property-strip__row > :last-child {
+  min-inline-size: 0;
 }

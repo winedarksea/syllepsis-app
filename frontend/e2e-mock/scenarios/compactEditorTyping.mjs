@@ -1,14 +1,15 @@
-// Compact editor while typing (E5): on a phone, focusing the body with the soft keyboard up hides
-// the Related strip and folds the property strip to one line (status and place in book). Hiding
-// the keyboard brings both back. On desktop the same keyboard signal changes nothing. A long
-// "after <title>" position shortens inside its chip, so the strip never overflows.
+// Compact editor while typing (E5): on a phone the note's properties live in Details, opened from
+// the header's action row, so the writing canvas starts under the two header rows. Focusing the
+// body with the soft keyboard up hides the Related strip and keeps the formatting row; hiding the
+// keyboard brings Related back. On desktop the same keyboard signal changes nothing. A long
+// "after <title>" position shortens inside its chip, so the property fields never overflow.
 import { JOURNAL_NOTE_TITLE } from '../fixtures/books/soundLocalizationBook.js';
 import { SETTLE_TIMINGS_MILLISECONDS } from '../runner/settleTimings.mjs';
 import { hideSoftKeyboard, simulateSoftKeyboard } from '../runner/softKeyboard.mjs';
 
 const BODY_SELECTOR = '[contenteditable="true"]';
 const RELATED_STRIP_SELECTOR = '.rc-root';
-const COLLAPSED_STRIP_CLASS = 'note-property-strip--collapsed';
+const HEADER_ACTION_ROW_SELECTOR = '.editor-header-action-row';
 const POSITION_CHIP_SELECTOR = '.note-property-strip__position';
 const POSITION_TEXT_SELECTOR = '.note-property-strip__position-text';
 // Roughly the A03s Gboard height at font scale 1.15.
@@ -29,17 +30,6 @@ async function placeJournalAfterLongTitle(page) {
     const renamedPriorId = state.renameNoteKeepingUlid(priorNote.id, longTitle);
     state.storeNote({ ...journal, prior: { target: { note: renamedPriorId }, kind: 'new_paragraph' } });
   }, [PRIOR_NOTE_TITLE, LONG_PRIOR_NOTE_TITLE, JOURNAL_NOTE_TITLE]);
-}
-
-/** Whether every visible control in the strip sits on the first control's line. */
-function stripIsOneLine(strip) {
-  return strip.evaluate((element, tolerance) => {
-    const tops = Array.from(element.children)
-      .map((child) => child.getBoundingClientRect())
-      .filter((box) => box.height > 0)
-      .map((box) => box.top);
-    return tops.every((top) => Math.abs(top - tops[0]) <= tolerance);
-  }, LAYOUT_TOLERANCE_PIXELS);
 }
 
 /**
@@ -67,13 +57,13 @@ function measurePositionChip(strip, mustEllipsize) {
 
 export default {
   name: 'compact-editor-typing',
-  description: 'Phone keyboard up: Related strip hides and property strip is one line; a long position title shortens in its chip',
+  description: 'Phone: properties in Details, keyboard up hides Related and keeps the formatting row; a long position title shortens in its chip',
   async run(context) {
     const { page, shot, step, check, settle, isPhone } = context;
     await context.openBookFromPicker('Sound localization');
-    const propertyStrip = page.getByRole('group', { name: 'Note properties' }).filter({ visible: true }).first();
-    const classification = () => propertyStrip.getByLabel('Classification');
+    const visibleProperties = page.getByRole('group', { name: 'Note properties' }).filter({ visible: true });
     const relatedStrip = page.locator(RELATED_STRIP_SELECTOR);
+    const actionRow = page.locator(HEADER_ACTION_ROW_SELECTOR);
     await placeJournalAfterLongTitle(page);
 
     await step('open-note', async () => {
@@ -81,20 +71,33 @@ export default {
       await context.openListRow(JOURNAL_NOTE_TITLE);
       await context.switchNoteMode('Edit');
       await context.expectViewRendered('Editor', page.locator(BODY_SELECTOR));
-      await propertyStrip.waitFor({ state: 'visible' });
-      // The phone shows the strip under the note; the desktop docks Related in the rail instead.
-      if (isPhone) await relatedStrip.waitFor({ state: 'visible' });
+      if (isPhone) {
+        // The phone shows Related under the note; the desktop docks it in the rail instead.
+        await relatedStrip.waitFor({ state: 'visible' });
+        check('phone: properties wait in Details', await visibleProperties.count() === 0);
+        check('phone: formatting on the header action row',
+          await actionRow.getByRole('group', { name: 'Formatting' }).isVisible());
+      } else {
+        await visibleProperties.first().waitFor({ state: 'visible' });
+      }
       await shot('keyboard-closed');
     });
 
     await step('long-position-title', async () => {
-      // The prior note's title loads after the strip paints, so wait for the long label itself.
+      const propertyStrip = await context.noteProperties();
+      // The prior note's title loads after the fields paint, so wait for the long label itself.
       await propertyStrip.getByTestId('note-property-strip-position').filter({ hasText: `after ${LONG_PRIOR_NOTE_TITLE}` }).waitFor({ state: 'visible' });
+      await shot('details-open');
       const chipFit = await measurePositionChip(propertyStrip, isPhone);
       check('long position title: chip found', chipFit.found);
-      check('long position title: chip stays inside the strip', chipFit.chipInsideStrip, JSON.stringify(chipFit));
-      check('long position title: strip does not overflow', chipFit.stripDoesNotOverflow, JSON.stringify(chipFit));
-      if (isPhone) check('long position title: label ellipsized', chipFit.labelEllipsized, JSON.stringify(chipFit));
+      check('long position title: chip stays inside the fields', chipFit.chipInsideStrip, JSON.stringify(chipFit));
+      check('long position title: fields do not overflow', chipFit.stripDoesNotOverflow, JSON.stringify(chipFit));
+      if (isPhone) {
+        check('long position title: label ellipsized', chipFit.labelEllipsized, JSON.stringify(chipFit));
+        await page.locator('.editor-header-details-toggle').click();
+        await settle(SETTLE_TIMINGS_MILLISECONDS.afterMenu);
+        check('phone: Details closes from its toggle', await visibleProperties.count() === 0);
+      }
     });
 
     await step('keyboard-open', async () => {
@@ -102,23 +105,13 @@ export default {
       await simulateSoftKeyboard(page, SIMULATED_KEYBOARD_HEIGHT);
       await settle(SETTLE_TIMINGS_MILLISECONDS.afterMenu);
       await shot('keyboard-open');
-      const stripClass = await propertyStrip.getAttribute('class');
       check('keyboard open: body keeps focus',
         await page.evaluate(() => document.activeElement?.getAttribute('contenteditable') === 'true'));
       if (isPhone) {
         check('keyboard open: Related strip hidden', !(await relatedStrip.isVisible()));
-        check('keyboard open: property strip collapsed', stripClass.includes(COLLAPSED_STRIP_CLASS), stripClass);
-        check('keyboard open: classification steps aside', await classification().count() === 0);
-        check('keyboard open: status stays', await propertyStrip.getByRole('button', { name: /^Status:/ }).isVisible());
-        check('keyboard open: place in book stays', await propertyStrip.getByTestId('note-property-strip-position').isVisible());
-        check('keyboard open: property strip is one line', await stripIsOneLine(propertyStrip));
-        const collapsedChipFit = await measurePositionChip(propertyStrip, true);
-        check('keyboard open: long title stays inside the strip', collapsedChipFit.chipInsideStrip && collapsedChipFit.stripDoesNotOverflow,
-          JSON.stringify(collapsedChipFit));
-        check('keyboard open: long title ellipsized in the chip', collapsedChipFit.labelEllipsized, JSON.stringify(collapsedChipFit));
+        check('keyboard open: formatting row stays', await actionRow.getByRole('group', { name: 'Formatting' }).isVisible());
       } else {
-        check('desktop: property strip unchanged', !stripClass.includes(COLLAPSED_STRIP_CLASS), stripClass);
-        check('desktop: classification stays', await classification().isVisible());
+        check('desktop: classification stays', await visibleProperties.first().getByLabel('Classification').isVisible());
       }
     });
 
@@ -126,10 +119,8 @@ export default {
       await hideSoftKeyboard(page);
       await settle(SETTLE_TIMINGS_MILLISECONDS.afterMenu);
       await shot('keyboard-closed-again');
-      const stripClass = await propertyStrip.getAttribute('class');
-      check('keyboard closed: property strip restored', !stripClass.includes(COLLAPSED_STRIP_CLASS), stripClass);
-      check('keyboard closed: classification back', await classification().isVisible());
       if (isPhone) check('keyboard closed: Related strip back', await relatedStrip.isVisible());
+      else check('desktop: classification still there', await visibleProperties.first().getByLabel('Classification').isVisible());
     });
   },
 };

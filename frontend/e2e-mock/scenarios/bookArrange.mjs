@@ -62,8 +62,8 @@ export default {
       await page.getByRole('button', { name: '2 unplaced notes tagged #budget' }).click();
       await settle(SETTLE_TIMINGS_MILLISECONDS.afterNavigation);
       await expectViewRendered('Notebox', pageHeaderTitled('Notebox'));
-      const scopeText = await page.getByRole('button', { name: /^Showing:/ }).first().innerText();
-      check('link: Notebox opens on To place', /To place\s*·\s*2/.test(scopeText), scopeText);
+      const scopeName = await page.getByRole('button', { name: /^Showing:/ }).first().getAttribute('aria-label');
+      check('link: Notebox opens on To place', scopeName === 'Showing: To place, 2 notes', scopeName);
       check('link: focus chip names the category', (await page.locator('.notebox-category-focus').innerText()).includes('#budget'));
       await shot('notebox-category-focus');
     });
