@@ -1,20 +1,20 @@
 // The board layout: To-Do, In progress and Done columns side by side on wide screens, one column
-// at a time behind tabs on phones, where cards move through a status sheet instead of drag. Done
+// at a time on phones (the header's tabs pick it), where cards move through a status sheet instead
+// of drag. Done
 // keeps cancelled work apart and folds tasks finished longer ago than the archive setting under
 // "Archived (n)" (display only).
 
 import { useState } from 'react';
 import { Icon } from '../../components/Icon';
-import { useMediaQuery } from '../../lib/useMediaQuery';
 import type { NoteStatus, TaskEntry } from '../../types';
 import { TaskCard } from './TaskCard';
 import {
-  boardColumnTaskCount, taskDisplayTitle, taskDropStatusForColumn, TASK_BOARD_COLUMNS, TASK_BOARD_SINGLE_COLUMN_QUERY,
+  boardColumnTaskCount, taskDisplayTitle, taskDropStatusForColumn, TASK_BOARD_COLUMNS,
   type TaskBoardColumnId, type TaskBoardGroups,
 } from './taskModel';
 import { useTaskBoardDrag } from './useTaskBoardDrag';
 
-const NEW_TASK_ICON_SIZE = 16;
+const ARCHIVED_TOGGLE_ICON_SIZE = 16;
 
 function boardPaneId(column: TaskBoardColumnId): string {
   return `board:${column}`;
@@ -28,19 +28,18 @@ interface TaskBoardProps {
   busyTaskId: string | null;
   /** The column a phone shows. */
   phoneColumn: TaskBoardColumnId;
-  onPhoneColumnChange: (column: TaskBoardColumnId) => void;
+  /** One column at a time (TASK_BOARD_SINGLE_COLUMN_QUERY). */
+  singleColumn: boolean;
   onOpenTask: (taskId: string) => void;
   onStatusChange: (taskId: string, status: NoteStatus | null) => void;
-  onNewTask: () => void;
   attachPane: (paneId: string) => (element: HTMLElement | null) => void;
 }
 
 export function TaskBoard({
-  tasks, groups, today, hiddenCategoryNames, busyTaskId, phoneColumn, onPhoneColumnChange,
-  onOpenTask, onStatusChange, onNewTask, attachPane,
+  tasks, groups, today, hiddenCategoryNames, busyTaskId, phoneColumn, singleColumn,
+  onOpenTask, onStatusChange, attachPane,
 }: TaskBoardProps) {
   const [archivedOpen, setArchivedOpen] = useState(false);
-  const singleColumn = useMediaQuery(TASK_BOARD_SINGLE_COLUMN_QUERY);
   const { dragOverColumn, pointerDragPreview, handlersForCard, columnDropHandlers } = useTaskBoardDrag(
     (taskId, column) => {
       const task = tasks.find((entry) => entry.id === taskId);
@@ -71,17 +70,7 @@ export function TaskBoard({
   const renderColumnBody = (column: TaskBoardColumnId) => {
     if (column !== 'done') {
       const columnTasks = groups[column];
-      return (
-        <>
-          {column === 'todo' && (
-            <button type="button" className="btn btn--ghost btn--sm task-board__new-task" onClick={onNewTask}>
-              <Icon name="add" size={NEW_TASK_ICON_SIZE} />
-              New task
-            </button>
-          )}
-          {columnTasks.length > 0 ? renderCards(columnTasks) : <p className="task-board__empty">Nothing here</p>}
-        </>
-      );
+      return columnTasks.length > 0 ? renderCards(columnTasks) : <p className="task-board__empty">Nothing here</p>;
     }
     const { done, cancelled, archived } = groups.done;
     return (
@@ -101,7 +90,7 @@ export function TaskBoard({
               aria-expanded={archivedOpen}
               onClick={() => setArchivedOpen((open) => !open)}
             >
-              <Icon name={archivedOpen ? 'expand_less' : 'expand_more'} size={NEW_TASK_ICON_SIZE} />
+              <Icon name={archivedOpen ? 'expand_less' : 'expand_more'} size={ARCHIVED_TOGGLE_ICON_SIZE} />
               Archived ({archived.length})
             </button>
             {archivedOpen && renderCards(archived)}
@@ -113,20 +102,6 @@ export function TaskBoard({
 
   return (
     <div className="task-board">
-      <div className="segmented task-board__phone-tabs" role="group" aria-label="Board column">
-        {TASK_BOARD_COLUMNS.map((column) => (
-          <button
-            key={column.id}
-            type="button"
-            className="segmented__item"
-            aria-pressed={phoneColumn === column.id}
-            onClick={() => onPhoneColumnChange(column.id)}
-          >
-            {column.label}
-            <span className="task-board__count">{boardColumnTaskCount(groups, column.id)}</span>
-          </button>
-        ))}
-      </div>
       <div className="task-board__columns">
         {TASK_BOARD_COLUMNS.map((column) => (
           <section

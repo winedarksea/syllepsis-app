@@ -10,6 +10,7 @@
 .editor-header-actions,
 .editor-header-neighbors { display: flex; align-items: center; }
 .editor-header-main { justify-content: space-between; gap: var(--sp-3); min-height: 52px; padding: 0 var(--sp-4); }
+.editor-header.is-compact .editor-header-main { min-height: 56px; }
 .editor-header-leading, .editor-header-actions { gap: var(--sp-2); }
 .editor-header-actions { flex: 0 0 auto; }
 .editor-header-neighbors { gap: 2px; }
@@ -134,3 +135,40 @@
 }
 .editor-header.is-compact .editor-header-popover-root { flex-shrink: 0; }
 .editor-header.is-compact .editor-header-mode-menu { inset-inline: auto 0; }
+
+/* Phone row two (56px title row + this 48px row): Bold, Italic, bullets, Format and Insert in Edit;
+   a short rule; then Details, in the accent so it reads as the way to the note's properties. */
+.editor-header-action-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+  min-height: 48px;
+  padding-inline: var(--sp-2);
+  border-top: 1px solid var(--color-divider);
+}
+.editor-compact-tools-spacer { flex: 1; }
+.editor-header-action-rule {
+  flex: 0 0 auto;
+  width: 1px;
+  height: 20px;
+  background: var(--color-divider);
+}
+.editor-header-details-toggle {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: var(--sp-1);
+  min-height: var(--touch-target-min);
+  padding-inline: var(--sp-2);
+  border-radius: var(--radius-sm);
+  color: var(--color-accent);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.editor-header-details-toggle:hover,
+.editor-header-details-toggle[aria-expanded='true'] { background: var(--color-surface-raised); }
+.editor-header-details-toggle:focus-visible {
+  outline: 2px solid var(--color-border-focus);
+  outline-offset: 1px;
+}

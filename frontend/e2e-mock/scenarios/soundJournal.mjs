@@ -29,7 +29,7 @@ export default {
 
     await step('task-property-strip', async () => {
       await context.openListRow(CHECKLIST_TASK_TITLE);
-      const strip = page.locator('.note-property-strip:visible');
+      const strip = await context.noteProperties();
       await context.expectViewRendered('property strip', strip);
       check('strip: checklist progress from the body', (await strip.getByRole('img', { name: '1 of 3 checklist items done' }).count()) === 1);
       check('strip: a to-do offers a due date', (await strip.getByLabel('Due').count()) === 1);
@@ -66,7 +66,7 @@ export default {
       await shot('journal-read');
       const trialHeadings = await page.locator('main h2').filter({ hasText: /^Trial \d+$/ }).count();
       check('journal: every trial renders as a heading', trialHeadings === JOURNAL_TRIAL_COUNT, `${trialHeadings} headings`);
-      const positionText = await page.locator('.note-property-strip:visible [data-testid="note-property-strip-position"]').innerText();
+      const positionText = await (await context.noteProperties()).getByTestId('note-property-strip-position').innerText();
       check('journal: strip names its place in the book', positionText.startsWith('In book · opens'), positionText);
       await context.goBack();
       check('search: query restored after Back', await context.searchInput().inputValue() === MOUNTING_ANGLE_PHRASE);
@@ -99,7 +99,7 @@ export default {
 
     // Plan E2E scenario 4, first half.
     await step('tasks-fresh-todo', async () => {
-      await page.locator('.task-board__new-task').first().click();
+      await page.getByRole('button', { name: 'New task', exact: true }).first().click();
       await settle();
       await page.keyboard.type(FRESH_TODO_TEXT);
       await settle(SETTLE_TIMINGS_MILLISECONDS.afterAutosave);
@@ -120,7 +120,7 @@ export default {
       await expectViewRendered('Tasks after opening a card', pageHeaderTitled('Tasks'));
       check('tasks: Back returns to the In progress column', await inProgress.isVisible());
       if (isPhone) {
-        const selectedTab = page.locator('.task-board__phone-tabs button[aria-pressed="true"]');
+        const selectedTab = page.locator('.task-board-tabs button[aria-pressed="true"]');
         check('tasks: In progress tab still selected', (await selectedTab.innerText()).includes('In progress'));
       }
       const focusedCardText = await page.evaluate(() => document.activeElement?.closest('[data-task-id]')?.textContent ?? '');

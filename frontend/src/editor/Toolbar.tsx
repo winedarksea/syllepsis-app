@@ -113,7 +113,7 @@ function MenuButton({ label, icon, children, onOpen }: {
   }, [open, close, moveFocusAfterTrigger]);
   const panelPosition = useAnchoredPopoverPosition(open, triggerRef, panelRef, { align: 'end' });
   return (
-    <div className="editor-toolbar-menu" ref={rootRef}>
+    <div className="editor-toolbar-menu" data-toolbar-menu={label.toLowerCase()} ref={rootRef}>
       <button
         ref={triggerRef}
         type="button"
@@ -237,6 +237,7 @@ export function Toolbar({ compact = false, compactHost }: {
       type="button"
       title={label}
       aria-label={label}
+      data-toolbar-action={icon}
       onMouseDown={keepSelection}
       onClick={() => asynchronous ? void callback() : restoreToolbarAction(callback)}
     >
@@ -254,6 +255,8 @@ export function Toolbar({ compact = false, compactHost }: {
     {action('Heading 3', 'format_h3', () => setBlock('h3'), 'Heading 3')}
     {action('Block quote', 'format_quote', () => setBlock('quote'), 'Block quote')}
     <span className="editor-format-divider" />
+    {/* Also here because a narrow compact bar drops its own Bullet list button. */}
+    {action('Bullet list', 'format_list_bulleted', () => formatSelectedLinesAsList(false), 'Bullet list')}
     {action('Numbered list', 'format_list_numbered', () => formatSelectedLinesAsList(true), 'Numbered list')}
     {action('Remove list', 'format_clear', () => editor.dispatchCommand(REMOVE_LIST_COMMAND, undefined), 'Remove list')}
   </>;

@@ -35,7 +35,8 @@ export interface NewNoteMenuProps {
   onCreateNote: (type: ObjectType, classification?: ClassificationKind) => void;
   onNewDrawing: () => void;
   onImportImage: () => void;
-  /** Sidebar footer: full width, menu opens upward. Header: compact, menu opens downward. */
+  /** Sidebar footer: full width, "New note", menu opens upward. Header: compact, "New" (only the
+   *  plus on narrow phones), menu opens downward. */
   placement: 'sidebar' | 'header';
 }
 
@@ -57,11 +58,13 @@ export function NewNoteMenu({ onCreateNote, onNewDrawing, onImportImage, placeme
       <button
         type="button"
         className="btn btn--primary new-note-menu__primary"
+        aria-label="New note"
         title={labelWithShortcut('New note', APP_SHORTCUTS.newNote.id)}
         onClick={() => onCreateNote('note', 'note')}
       >
         <Icon name="add" slot="new" size={NEW_NOTE_MENU_ICON_SIZE} />
-        <span>New note</span>
+        {/* A header keeps its title row to one line with the shorter label. */}
+        <span className="new-note-menu__label">{placement === 'header' ? 'New' : 'New note'}</span>
       </button>
       <OverflowMenu
         items={menuEntries}

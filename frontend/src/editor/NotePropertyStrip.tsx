@@ -1,11 +1,13 @@
-// The everyday fields of a note, one line under its title: workflow status (menu), due date,
-// classification, place in the book and checklist progress. Details keeps the rare fields.
+// The everyday fields of a note: workflow status (menu), due date, classification, place in the
+// book and checklist progress. On wide screens a line under the title ('strip'); on phones the top
+// of Details as labelled rows ('rows'). Details keeps the rare fields below them.
 // Field edits go through `onChange` into the editor's draft and save with it, exactly like
 // Details (so a status picked here and one picked there follow the same date rules); the book
 // position changes only through the Place in book dialog. Done with unchecked items goes through
 // the shared finish flow: "Finish and create follow-up" writes on the backend (after saving the
 // draft), then the draft adopts Done by the same date rules so the next save agrees with it.
 
+import type { ReactNode } from 'react';
 import { Icon } from '../components/Icon';
 import { OverflowMenu, type OverflowMenuAnyEntry } from '../components/OverflowMenu';
 import { noteWithWorkflowStatus } from '../lib/taskStatusDates';
@@ -33,16 +35,21 @@ export interface NotePropertyStripProps {
   liveTitle: string;
   /** The live body for checklist progress; null when it cannot be read (PIN-locked). */
   bodyMarkdown: string | null;
-  /** Phone with the keyboard up: one line of status and place in book; the rest returns when
-   * the keyboard closes. Values stay in the note, so nothing is lost while hidden. */
-  collapsedWhileTyping?: boolean;
+  /** 'strip': one wrapping line of quiet controls. 'rows': one labelled row per field (phone
+   *  Details), with the full "Place in book…" label. */
+  layout?: 'strip' | 'rows';
 }
 
 export function NotePropertyStrip({
   note, categories, onChange, placementEditorSession,
-  placementSequence, liveTitle, bodyMarkdown, collapsedWhileTyping = false,
+  placementSequence, liveTitle, bodyMarkdown, layout = 'strip',
 }: NotePropertyStripProps) {
   const fields = notePropertyStripFields(note, bodyMarkdown);
+  const asRows = layout === 'rows';
+  // Rows name each field beside its control; the strip relies on the controls' own labels.
+  const field = (label: string, control: ReactNode) => (asRows
+    ? <div className="note-property-strip__row"><span className="note-property-strip__row-label">{label}</span>{control}</div>
+    : control);
 
   const currentStatus = note.metadata.status ?? undefined;
   const { requestStatusChange, finishTaskDialog } = useFinishTaskFlow({
@@ -79,27 +86,29 @@ export function NotePropertyStrip({
 
   return (
     <div
-      className={`note-property-strip${collapsedWhileTyping ? ' note-property-strip--collapsed' : ''}`}
+      className={`note-property-strip note-property-strip--${layout}`}
       role="group"
       aria-label="Note properties"
     >
-      <OverflowMenu
-        items={statusItems}
-        align="start"
-        triggerAriaLabel={`Status: ${fields.statusLabel}`}
-        triggerClassName="btn btn--ghost btn--sm note-property-strip__status"
-        triggerContent={(
-          <>
-            <span className="note-property-strip__status-label" data-status={currentStatus ?? 'none'}>
-              {fields.statusLabel}
-            </span>
-            <Icon name="expand_more" size={STRIP_ICON_SIZE} />
-          </>
-        )}
-        menuAriaLabel="Workflow status"
-      />
+      {field('Status', (
+        <OverflowMenu
+          items={statusItems}
+          align="start"
+          triggerAriaLabel={`Status: ${fields.statusLabel}`}
+          triggerClassName="btn btn--ghost btn--sm note-property-strip__status"
+          triggerContent={(
+            <>
+              <span className="note-property-strip__status-label" data-status={currentStatus ?? 'none'}>
+                {fields.statusLabel}
+              </span>
+              <Icon name="expand_more" size={STRIP_ICON_SIZE} />
+            </>
+          )}
+          menuAriaLabel="Workflow status"
+        />
+      ))}
 
-      {fields.showDueDate && !collapsedWhileTyping && (
+      {fields.showDueDate && (
         <label className="note-property-strip__field">
           <span className="note-property-strip__field-label">Due</span>
           <input
@@ -112,24 +121,29 @@ export function NotePropertyStrip({
         </label>
       )}
 
-      {!collapsedWhileTyping && <select
-        className="note-property-strip__select"
-        aria-label="Classification"
-        value={note.metadata.classification.kind}
-        onChange={(event) => setClassification(event.target.value as ClassificationKind)}
-      >
-        {CLASSIFICATION_KINDS.map((kind) => <option key={kind} value={kind}>{NOTEBOX_CLASSIFICATIONS[kind]}</option>)}
-      </select>}
+      {field('Classification', (
+        <select
+          className="note-property-strip__select"
+          aria-label="Classification"
+          value={note.metadata.classification.kind}
+          onChange={(event) => setClassification(event.target.value as ClassificationKind)}
+        >
+          {CLASSIFICATION_KINDS.map((kind) => <option key={kind} value={kind}>{NOTEBOX_CLASSIFICATIONS[kind]}</option>)}
+        </select>
+      ))}
 
-      <NotePositionControl
-        note={note}
-        categories={categories}
-        editorSession={placementEditorSession}
-        placementSequence={placementSequence}
-        liveTitle={liveTitle}
-      />
+      {field('Book position', (
+        <NotePositionControl
+          note={note}
+          categories={categories}
+          editorSession={placementEditorSession}
+          placementSequence={placementSequence}
+          liveTitle={liveTitle}
+          fullPlaceLabel={asRows}
+        />
+      ))}
 
-      {fields.progress && !collapsedWhileTyping && (
+      {fields.progress && field('Checklist', (
         <span
           className="note-property-strip__progress"
           role="img"
@@ -139,7 +153,7 @@ export function NotePropertyStrip({
           <Icon name="checklist" size={STRIP_ICON_SIZE} />
           {fields.progress.done}/{fields.progress.total}
         </span>
-      )}
+      ))}
       {finishTaskDialog}
     </div>
   );

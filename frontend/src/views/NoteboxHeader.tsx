@@ -1,7 +1,10 @@
-// Notebox header on the shared PageHeader: title and the shared New note menu (same choices as the
-// sidebar's) on the first row; scope ("To place · 7"), sort, "Filters (n)" and "Select" on the second.
+// Notebox header on the shared PageHeader: title, Search and the shared New note menu (same choices
+// as the sidebar's, labelled "New" here) on the first row; scope with its count ("Recent 1,572"),
+// sort, Filters (an icon with a badge) and Select on the second. Every control keeps its slot while
+// the list loads, so the header never changes height under the reader.
 
 import { useId } from 'react';
+import { FiltersButton } from '../components/FiltersButton';
 import { Icon } from '../components/Icon';
 import { ListSortMenu } from '../components/ListSortMenu';
 import { OverflowMenu, type OverflowMenuRadioItem } from '../components/OverflowMenu';
@@ -16,6 +19,7 @@ import {
 import './NoteboxHeader.css';
 
 const HEADER_BUTTON_ICON_SIZE = 18;
+const HEADER_ICON_BUTTON_ICON_SIZE = 20;
 
 interface NoteboxHeaderProps {
   scope: NoteboxScope;
@@ -28,8 +32,9 @@ interface NoteboxHeaderProps {
   onSortOrderChange: (order: ListSortOrder) => void;
   filters: NoteboxFilters;
   onFiltersChange: (filters: NoteboxFilters) => void;
-  /** Shows "Select" (multi-select) when given. */
-  onStartSelecting?: () => void;
+  onStartSelecting: () => void;
+  /** Select stays in place but is disabled until the list can be selected from. */
+  selectAvailable: boolean;
   /** Orphans in the current scope (the Filters option's count); null until read. */
   orphanCount: number | null;
   /** The Filters sheet is open; the list reads the orphan count only while it is. */
@@ -63,7 +68,7 @@ function NoteboxScopeMenu({
       triggerContent={(
         <>
           <span className="notebox-scope-label">{scopeLabel}</span>
-          {shownNoteCount !== null && <span className="notebox-scope-count">· {shownNoteCount}</span>}
+          {shownNoteCount !== null && <span className="notebox-scope-count">{shownNoteCount.toLocaleString()}</span>}
           <Icon name="expand_more" size={HEADER_BUTTON_ICON_SIZE} />
         </>
       )}
@@ -75,17 +80,17 @@ function NoteboxScopeMenu({
 
 export function NoteboxHeader({
   scope, availableScopes, onScopeChange, shownNoteCount, sortOrder, onSortOrderChange, filters, onFiltersChange, onStartSelecting,
-  orphanCount, filtersOpen, onFiltersOpenChange,
+  selectAvailable, orphanCount, filtersOpen, onFiltersOpenChange,
 }: NoteboxHeaderProps) {
   const filtersDialogId = useId();
   const closeFilters = () => onFiltersOpenChange(false);
   const activeFilterCount = activeNoteboxFilterCount(filters);
-  const filtersLabel = activeFilterCount === 0 ? 'Filters' : `Filters (${activeFilterCount})`;
 
   return (
     <div className="notebox-header">
       <PageHeader
         alignToListColumn
+        toolsBesideTitle
         title="Notebox"
         secondary={(
           <>
@@ -100,32 +105,22 @@ export function NoteboxHeader({
               onChange={onSortOrderChange}
               ariaLabel="Sort the Notebox"
             />
+            <FiltersButton
+              activeCount={activeFilterCount}
+              expanded={filtersOpen}
+              controlsId={filtersDialogId}
+              onOpen={() => onFiltersOpenChange(true)}
+            />
             <button
               type="button"
-              className="btn btn--ghost btn--sm notebox-filters-trigger"
-              aria-haspopup="dialog"
-              aria-expanded={filtersOpen}
-              aria-controls={filtersOpen ? filtersDialogId : undefined}
-              onClick={(event) => {
-                event.currentTarget.focus({ preventScroll: true });
-                onFiltersOpenChange(true);
-              }}
+              className="btn btn--ghost btn--icon notebox-select-trigger"
+              aria-label="Select"
+              title="Select notes"
+              disabled={!selectAvailable}
+              onClick={onStartSelecting}
             >
-              <Icon name="tune" size={HEADER_BUTTON_ICON_SIZE} />
-              {filtersLabel}
+              <Icon name="check_box" size={HEADER_ICON_BUTTON_ICON_SIZE} />
             </button>
-            {onStartSelecting && (
-              <button
-                type="button"
-                className="btn btn--ghost btn--sm notebox-select-trigger"
-                aria-label="Select"
-                title="Select notes"
-                onClick={onStartSelecting}
-              >
-                <Icon name="check_box" size={HEADER_BUTTON_ICON_SIZE} />
-                <span className="notebox-select-label">Select</span>
-              </button>
-            )}
           </>
         )}
       >

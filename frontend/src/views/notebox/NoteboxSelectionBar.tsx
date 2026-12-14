@@ -1,7 +1,12 @@
-// The bar shown while selecting Notebox rows: the count, select all, and the four bulk actions.
+// While selecting Notebox rows this header replaces the Notebox header, at the same two-row height
+// so the list does not jump: the count and Done on the title row, Select all and the bulk actions
+// on the action row. Phones fold the actions into one "Actions" menu; wider screens show them inline.
 // Actions are disabled while one runs, so a double press cannot start a second pass.
 
 import { Icon } from '../../components/Icon';
+import { OverflowMenu, type OverflowMenuEntry } from '../../components/OverflowMenu';
+import { PageHeader, PAGE_HEADER_OVERFLOW_QUERY } from '../../components/PageHeader';
+import { useMediaQuery } from '../../lib/useMediaQuery';
 import './NoteboxSelection.css';
 
 const SELECTION_BAR_ICON_SIZE_PX = 18;
@@ -32,34 +37,60 @@ function selectionCountLabel(selectedCount: number): string {
 export function NoteboxSelectionBar({
   selectedCount, allListedSelected, running, onSelectAll, onAction, onDone,
 }: NoteboxSelectionBarProps) {
-  const nothingSelected = selectedCount === 0;
+  const actionsAsMenu = useMediaQuery(PAGE_HEADER_OVERFLOW_QUERY);
+  const actionsDisabled = selectedCount === 0 || running;
+  const actionMenuItems: OverflowMenuEntry[] = BULK_ACTION_BUTTONS.map(({ action, label, icon, danger }) => ({
+    key: action, label, icon, danger, disabled: actionsDisabled, onSelect: () => onAction(action),
+  }));
+
   return (
-    <div className="notebox-selection-bar" role="toolbar" aria-label="Selected notes">
-      {/* The one polite live region for the count: the bar mounts when selection starts, so the
-          region exists before the first change and every later "n selected" is announced. */}
-      <span className="notebox-selection-count" role="status" aria-live="polite" aria-atomic="true">
-        {selectionCountLabel(selectedCount)}
-      </span>
-      {!allListedSelected && (
-        <button type="button" className="btn btn--ghost btn--sm" onClick={onSelectAll} disabled={running}>
-          Select all
-        </button>
+    <PageHeader
+      alignToListColumn
+      toolsBesideTitle
+      showSearch={false}
+      title={(
+        // The one polite live region for the count: the header mounts when selection starts, so
+        // the region exists before the first change and every later "n selected" is announced.
+        <span className="notebox-selection-count" role="status" aria-live="polite" aria-atomic="true">
+          {selectionCountLabel(selectedCount)}
+        </span>
       )}
-      <div className="notebox-selection-actions">
-        {BULK_ACTION_BUTTONS.map(({ action, label, icon, danger }) => (
-          <button
-            key={action}
-            type="button"
-            className={`btn btn--sm ${danger ? 'btn--danger' : 'btn--ghost'}`}
-            disabled={nothingSelected || running}
-            onClick={() => onAction(action)}
-          >
-            <Icon name={icon} size={SELECTION_BAR_ICON_SIZE_PX} />
-            {label}
-          </button>
-        ))}
-      </div>
-      <button type="button" className="btn btn--sm btn--ghost notebox-selection-done" onClick={onDone}>Done</button>
-    </div>
+      secondary={(
+        <div className="notebox-selection-bar" role="toolbar" aria-label="Selected notes">
+          {!allListedSelected && (
+            <button type="button" className="btn btn--ghost btn--sm" onClick={onSelectAll} disabled={running}>
+              Select all
+            </button>
+          )}
+          {actionsAsMenu ? (
+            <OverflowMenu
+              items={actionMenuItems}
+              className="notebox-selection-actions-menu"
+              triggerClassName="btn btn--ghost btn--sm notebox-selection-actions-trigger"
+              triggerAriaLabel="Actions for the selected notes"
+              triggerContent={<>Actions<Icon name="expand_more" size={SELECTION_BAR_ICON_SIZE_PX} /></>}
+              menuAriaLabel="Selected notes actions"
+            />
+          ) : (
+            <div className="notebox-selection-actions">
+              {BULK_ACTION_BUTTONS.map(({ action, label, icon, danger }) => (
+                <button
+                  key={action}
+                  type="button"
+                  className={`btn btn--sm ${danger ? 'btn--danger' : 'btn--ghost'}`}
+                  disabled={actionsDisabled}
+                  onClick={() => onAction(action)}
+                >
+                  <Icon name={icon} size={SELECTION_BAR_ICON_SIZE_PX} />
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    >
+      <button type="button" className="btn btn--ghost notebox-selection-done" onClick={onDone}>Done</button>
+    </PageHeader>
   );
 }

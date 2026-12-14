@@ -26,6 +26,16 @@ export const DEFAULT_TASK_PREFERENCES: TaskPreferences = {
   selectedPriorities: TASK_PRIORITIES,
 };
 
+/** Filter groups (scope, categories, importance) changed from their defaults: the header badge. */
+export function changedTaskFilterGroupCount(preferences: TaskPreferences, effectiveSelectedCategories: string[]): number {
+  const allPrioritiesSelected = preferences.selectedPriorities.length === TASK_PRIORITIES.length;
+  return [
+    preferences.scope !== DEFAULT_TASK_PREFERENCES.scope,
+    effectiveSelectedCategories.length > 0,
+    !allPrioritiesSelected,
+  ].filter(Boolean).length;
+}
+
 export function taskPreferencesStorageKey(book: BookInfo | null): string | null {
   return book ? `${TASK_PREFERENCES_STORAGE_PREFIX}.${book.path}` : null;
 }

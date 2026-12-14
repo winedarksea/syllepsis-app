@@ -24,14 +24,31 @@
   color: var(--color-text);
 }
 .editor-format-toolbar.is-compact {
-  container: note-format-bar / inline-size;
   flex-wrap: nowrap;
   max-width: 100%;
   min-width: 0;
+  padding: 0;
   overflow: visible;
 }
-@container note-format-bar (width < 320px) {
-  .editor-toolbar-menu-label { display: none; }
+/* The compact bar sits in the header's action row beside Details (EditorHeader's
+   .editor-compact-tools is the size container). Format and Insert read as words; when the row
+   runs short, bullets move into Format only and Insert becomes its plus-in-circle, and on the
+   narrowest rows Format becomes its icon too. Each threshold is the row's fixed 44px targets (px)
+   plus its word labels (em, the container's text size), so larger Android text steps down sooner. */
+.editor-format-toolbar.is-compact .editor-toolbar-menu > button {
+  padding-inline: var(--sp-2);
+}
+.editor-format-toolbar.is-compact .editor-toolbar-menu > button > .material-symbols-outlined {
+  display: none;
+}
+@container editor-compact-tools (width < calc(180px + 5.6em)) {
+  .editor-format-toolbar.is-compact > [data-toolbar-action='format_list_bulleted'] { display: none; }
+  .editor-format-toolbar.is-compact [data-toolbar-menu='insert'] .editor-toolbar-menu-label { display: none; }
+  .editor-format-toolbar.is-compact [data-toolbar-menu='insert'] > button > .material-symbols-outlined { display: inline-block; }
+}
+@container editor-compact-tools (width < calc(160px + 3.1em)) {
+  .editor-format-toolbar.is-compact [data-toolbar-menu='format'] .editor-toolbar-menu-label { display: none; }
+  .editor-format-toolbar.is-compact [data-toolbar-menu='format'] > button > .material-symbols-outlined { display: inline-block; }
 }
 .editor-format-divider {
   width: 1px;

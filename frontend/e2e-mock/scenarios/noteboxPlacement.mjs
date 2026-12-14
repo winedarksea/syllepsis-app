@@ -12,7 +12,7 @@ export default {
   description: 'Notebox scopes and rows, Place in book, reference, multi-select, triage, Book View, search Back',
   async run(context) {
     const { page, shot, step, check, navigate, settle, isPhone } = context;
-    const newNoteButton = () => page.locator('main button:visible', { hasText: 'New note' }).first();
+    const newNoteButton = () => page.locator('main').getByRole('button', { name: 'New note', exact: true }).filter({ visible: true }).first();
     await context.openBookFromPicker('House Notes');
 
     const scopeButton = () => page.getByRole('button', { name: /^Showing:/ }).first();
@@ -22,14 +22,15 @@ export default {
       await page.getByRole('menuitemradio', { name: label }).click();
       await settle(SETTLE_TIMINGS_MILLISECONDS.afterListReflow);
     };
-    const shownCount = async () => Number(((await scopeButton().innerText()).match(/·\s*(\d+)/) || [])[1]);
+    const shownCount = async () => Number((await page.locator('.notebox-scope-count').first().innerText()).replace(/\D/g, ''));
     const rowTitled = (title) => page.locator('.list-row').filter({ has: page.locator('.list-row__title', { hasText: title }) }).first();
 
     await step('notebox-header', async () => {
       await shot('notebox');
       check('notebox: New note button visible', await newNoteButton().isVisible());
-      const scopeText = await scopeButton().innerText();
-      check('notebox: a new book starts on "Recent · n"', /Recent\s*·\s*\d+/.test(scopeText), scopeText);
+      const scopeName = await scopeButton().getAttribute('aria-label');
+      check('notebox: a new book starts on "Recent n"', /^Showing: Recent, \d+ notes?$/.test(scopeName ?? ''), scopeName);
+      check('notebox: scope count shown beside the scope', Number.isFinite(await shownCount()));
       check('notebox: no visible "Unsorted"', !(await page.locator('main').innerText()).includes('Unsorted'));
       check('notebox: no tinted placement strips', await page.locator('.list-row__action-strip').count() === 0);
       check('notebox: every row has its own actions menu', await page.locator('.notebox-row__menu-trigger').count() === await page.locator('.list-row').count());
@@ -52,8 +53,8 @@ export default {
 
     await step('scope-to-place', async () => {
       await chooseScope('To place');
-      const scopeText = await scopeButton().innerText();
-      check('to place: scope reads "To place · n"', /To place\s*·\s*\d+/.test(scopeText), scopeText);
+      const scopeName = await scopeButton().getAttribute('aria-label');
+      check('to place: scope reads "To place n"', /^Showing: To place, \d+ notes?$/.test(scopeName ?? ''), scopeName);
       check('to place: every eligible row offers Place in book…', await page.locator('.notebox-row__place').count() > 0);
       await shot('notebox-to-place');
     });
@@ -108,9 +109,19 @@ export default {
       const rows = page.locator('.list-row__body');
       await rows.nth(0).click();
       await rows.nth(1).click();
-      check('select: two rows selected', /2 selected/.test(await page.locator('.notebox-selection-bar').innerText()));
+      check('select: two rows selected', /2 selected/.test(await page.locator('.notebox-selection-count').innerText()));
+      check('select: the selection header replaces the Notebox header', await page.locator('.notebox-header').count() === 0);
       await shot('multi-select');
-      await page.getByRole('button', { name: 'Add category…' }).click();
+      // Phones fold the bulk actions into one Actions menu.
+      const actionsMenu = page.getByRole('button', { name: 'Actions for the selected notes' });
+      if (await actionsMenu.count()) {
+        await actionsMenu.click();
+        await settle(SETTLE_TIMINGS_MILLISECONDS.afterMenu);
+        await shot('multi-select-actions');
+        await page.getByRole('menuitem', { name: 'Add category…' }).click();
+      } else {
+        await page.getByRole('button', { name: 'Add category…' }).click();
+      }
       await settle(SETTLE_TIMINGS_MILLISECONDS.afterMenu);
       const picker = page.getByRole('dialog');
       await picker.getByLabel('Category').fill('budget');
@@ -162,9 +173,10 @@ export default {
       await settle(SETTLE_TIMINGS_MILLISECONDS.afterAutosave);
       check('new note: typing saved', (await context.mockState()).saveCount > 0);
       await shot('new-note');
-      // Book position moved out of Details into the property strip under the title.
-      const placeFromStrip = page.locator('.note-property-strip:visible').getByRole('button', { name: 'Place in book…' });
-      check('editor: the property strip offers "Place in book…"', await placeFromStrip.count() === 1);
+      // Book position sits in the property fields: under the title on desktop, in Details on phones.
+      const placeFromStrip = (await context.noteProperties()).getByRole('button', { name: 'Place in book…' });
+      check('editor: the property fields offer "Place in book…"', await placeFromStrip.count() === 1);
+      await shot('new-note-properties');
       await context.goBack();
       check('new note with text is kept (not trashed)', (await context.mockState()).trashedNoteIds.length === 1);
     });

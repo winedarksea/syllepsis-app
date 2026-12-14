@@ -2,30 +2,34 @@
 // In progress, Done) or a List grouped by status. Data comes from `task_list` (no note bodies);
 // status changes use the metadata-only status command, so a quick change never rewrites a body.
 
-import { useMemo } from 'react';
+import { useId, useMemo, useState } from 'react';
 import { DescribedErrorMessage } from '../../components/DescribedErrorMessage';
 import { EmptyState } from '../../components/EmptyState';
+import { FiltersButton } from '../../components/FiltersButton';
+import { Icon } from '../../components/Icon';
 import { PageHeader } from '../../components/PageHeader';
 import { createNoteAndOpenEditor } from '../../lib/createNoteAndOpenEditor';
 import { describeError } from '../../lib/describeError';
 import { localDateString } from '../../lib/localDate';
 import { useStore } from '../../lib/store';
 import { showErrorToast } from '../../lib/toastStore';
+import { useMediaQuery } from '../../lib/useMediaQuery';
 import type { NoteStatus } from '../../types';
 import { TaskBoard } from './TaskBoard';
-import { TaskFilterBar } from './TaskFilterBar';
+import { TaskFiltersSheet } from './TaskFiltersSheet';
+import { changedTaskFilterGroupCount } from './taskPreferences';
 import { TaskList } from './TaskList';
-import { filterTasks, groupTasksForBoard, groupTasksForList, taskFilterCategories, type TaskBoardColumnId } from './taskModel';
-import type { TasksLayout } from './taskPreferences';
+import { TaskBoardTabs, TasksLayoutMenu } from './TasksHeaderControls';
+import {
+  filterTasks, groupTasksForBoard, groupTasksForList, taskFilterCategories, TASK_BOARD_SINGLE_COLUMN_QUERY,
+  type TaskBoardColumnId,
+} from './taskModel';
 import { finishTaskSubjectFromTaskEntry, useFinishTaskFlow } from './useFinishTaskFlow';
 import { useTaskList } from './useTaskList';
 import { useTasksViewPositionMemory } from './useTasksViewPositionMemory';
 import './TasksView.css';
 
-const LAYOUT_CHOICES: { layout: TasksLayout; label: string }[] = [
-  { layout: 'list', label: 'List' },
-  { layout: 'board', label: 'Board' },
-];
+const NEW_TASK_ICON_SIZE = 22;
 
 export function TasksView() {
   const preferences = useStore((state) => state.taskPreferences);
@@ -41,6 +45,9 @@ export function TasksView() {
   });
   const { rootRef, attachPane } = useTasksViewPositionMemory(tasks !== null, `${preferences.layout}:${phoneColumn}`);
   const today = localDateString();
+  const singleColumn = useMediaQuery(TASK_BOARD_SINGLE_COLUMN_QUERY);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const filtersSheetId = useId();
 
   const hiddenCategoryNames = useMemo(
     () => new Set(declaredCategories.filter((category) => category.hidden_in_lists).map((category) => category.name)),
@@ -80,22 +87,7 @@ export function TasksView() {
     if (task) void requestStatusChange(finishTaskSubjectFromTaskEntry(task), status);
   };
   const showPhoneColumn = (column: TaskBoardColumnId) => setTasksViewPosition({ boardColumn: column });
-
-  const layoutSwitch = (
-    <div className="segmented" role="group" aria-label="Layout">
-      {LAYOUT_CHOICES.map((choice) => (
-        <button
-          key={choice.layout}
-          type="button"
-          className="segmented__item"
-          aria-pressed={preferences.layout === choice.layout}
-          onClick={() => setTaskPreferences({ layout: choice.layout })}
-        >
-          {choice.label}
-        </button>
-      ))}
-    </div>
-  );
+  const showBoardTabs = singleColumn && preferences.layout === 'board' && tasks !== null && tasks.length > 0;
 
   const renderBody = () => {
     if (tasks === null) {
@@ -119,7 +111,6 @@ export function TasksView() {
           busyTaskId={busyTaskId}
           onOpenTask={openTask}
           onStatusChange={requestTaskStatusChange}
-          onNewTask={createTask}
           attachPane={attachPane}
         />
       );
@@ -132,10 +123,9 @@ export function TasksView() {
         hiddenCategoryNames={hiddenCategoryNames}
         busyTaskId={busyTaskId}
         phoneColumn={phoneColumn}
-        onPhoneColumnChange={showPhoneColumn}
+        singleColumn={singleColumn}
         onOpenTask={openTask}
         onStatusChange={requestTaskStatusChange}
-        onNewTask={createTask}
         attachPane={attachPane}
       />
     );
@@ -143,19 +133,44 @@ export function TasksView() {
 
   return (
     <div className="tasks-view" ref={rootRef}>
+      {/* Status leads: on the phone board the column tabs are the action row; List starts with
+          its status groups. The plus creates a task from either layout. */}
       <PageHeader
         title="Tasks"
-        secondary={(
-          <TaskFilterBar
-            preferences={preferences}
-            categories={filterCategories}
-            effectiveSelectedCategories={effectiveSelectedCategories}
-            onChange={setTaskPreferences}
-          />
+        toolsBesideTitle
+        viewMenu={(
+          <TasksLayoutMenu layout={preferences.layout} onLayoutChange={(layout) => setTaskPreferences({ layout })} />
         )}
+        secondary={showBoardTabs
+          ? <TaskBoardTabs groups={boardGroups} column={phoneColumn} onColumnChange={showPhoneColumn} />
+          : undefined}
       >
-        {layoutSwitch}
+        <FiltersButton
+          activeCount={changedTaskFilterGroupCount(preferences, effectiveSelectedCategories)}
+          expanded={filtersOpen}
+          controlsId={filtersSheetId}
+          onOpen={() => setFiltersOpen(true)}
+        />
+        <button
+          type="button"
+          className="btn btn--primary btn--icon tasks-view__new-task"
+          aria-label="New task"
+          title="New task"
+          onClick={createTask}
+        >
+          <Icon name="add" size={NEW_TASK_ICON_SIZE} />
+        </button>
       </PageHeader>
+      {filtersOpen && (
+        <TaskFiltersSheet
+          id={filtersSheetId}
+          onClose={() => setFiltersOpen(false)}
+          preferences={preferences}
+          categories={filterCategories}
+          effectiveSelectedCategories={effectiveSelectedCategories}
+          onChange={setTaskPreferences}
+        />
+      )}
       {loadError !== null && (
         <DescribedErrorMessage className="tasks-view__error" prefix="Could not load tasks: " error={describeError(loadError)} />
       )}

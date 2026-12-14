@@ -21,10 +21,12 @@ export interface NotePositionControlProps {
   editorSession: PlacementEditorSession;
   placementSequence?: PlacementSequenceControl;
   liveTitle: string;
+  /** "Place in book…" rather than the strip's short "Place…" (phone Details has the room). */
+  fullPlaceLabel?: boolean;
 }
 
 export function NotePositionControl({
-  note, categories, editorSession, placementSequence, liveTitle,
+  note, categories, editorSession, placementSequence, liveTitle, fullPlaceLabel = false,
 }: NotePositionControlProps) {
   const inBook = Boolean(note.prior);
   const { dialogOpen, openPlaceInBookDialog } = usePlaceInBookDialog({
@@ -44,7 +46,7 @@ export function NotePositionControl({
       >
         <Icon name="sort" size={POSITION_ICON_SIZE} />
         <span className="note-property-strip__position-text" data-testid="note-property-strip-position">
-          {PLACE_IN_BOOK_SHORT_LABEL}
+          {fullPlaceLabel ? PLACE_IN_BOOK_LABEL : PLACE_IN_BOOK_SHORT_LABEL}
         </span>
       </button>
     );

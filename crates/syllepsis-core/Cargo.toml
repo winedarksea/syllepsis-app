@@ -1,6 +1,6 @@
 [package]
 name = "syllepsis-core"
-version = "0.1.0"
+version = "0.1.4"
 edition = "2021"
 description = "Platform-agnostic domain logic for Syllepsis (notes, sorting, storage, markdown dialect)."
 license = "MIT"

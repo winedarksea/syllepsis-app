@@ -2,6 +2,11 @@
   /* Inline padding of the bar and secondary row; content that scrolls edge to edge (tab strips)
      bleeds through it with a negative margin. */
   --page-header-gutter: var(--sp-6);
+  /* Phone rows (see the 640px block): a title row and an action row, each sized around the
+     header's own touch target, so the content starts 104px below the app's top edge. */
+  --page-header-control-size: 48px;
+  --page-header-title-row-block-size: 56px;
+  --page-header-action-row-block-size: 48px;
   flex-shrink: 0;
   background: var(--color-surface);
   border-bottom: 1px solid var(--color-divider);
@@ -50,6 +55,13 @@
   padding: var(--sp-2) var(--page-header-gutter) var(--sp-3);
 }
 
+/* A view switcher sits right after the title (Tasks' Board/List). */
+.page-header-view-menu {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+}
+
 /* In-flow sidebar toggle and Search shortcut: hidden on desktop where the sidebar is persistent. */
 .page-header-menu,
 .page-header-search {
@@ -84,15 +96,31 @@
     margin-inline-start: auto;
   }
 
-  /* Three classes: outranks the tools' own auto margins (tools-beside-title, Notebox header). */
+  /* Three classes: outranks the tools' own auto margins (tools-beside-title). */
   .page-header-bar > .page-header-search + .page-header-tools {
     margin-left: 0;
+  }
+
+  /* With a view menu, it takes the push and Search follows it. */
+  .page-header-view-menu {
+    margin-inline-start: auto;
+  }
+
+  .page-header-bar > .page-header-view-menu + .page-header-search {
+    margin-inline-start: 0;
   }
 
   .page-header-tools {
     flex-basis: 100%;
     margin-left: 0;
     margin-top: var(--sp-2);
+  }
+
+  /* The title takes what the menu, Search and title-row tools leave and truncates there. A zero
+     basis matters: lines break on the basis, so a long book title (or large Android text) would
+     otherwise push the menu and Search onto rows of their own. */
+  .page-header-title {
+    flex: 1 1 0;
   }
 }
 
@@ -109,25 +137,48 @@
 }
 
 @media (max-width: 640px) {
-  /* Same phone gutter as list rows and the Notebox header, so page edges line up. */
-  .page-header {
-    --page-header-gutter: var(--list-gutter);
+  /* The edge controls are 48px targets whose glyphs sit inside them, so a small inset lines the
+     glyphs and the first labels up with the list's text below. */
+  .page-header,
+  .page-header--list-column {
+    --page-header-gutter: var(--sp-2);
   }
 
-  /* The title's flex basis is its minimum, so a line breaks only when the tools would squeeze it
-     below that (Book View's Contents + Arrange + More on a 360 px phone): the tools then take a row
-     of their own instead of truncating the title to nothing. Above the minimum the title grows into
-     the free space and truncates as before. */
-  .page-header--tools-beside-title {
-    --page-header-title-min-inline-size: 6rem;
+  /* Row one: menu, title, Search and a few tools in one 56px line. */
+  .page-header-bar {
+    column-gap: 0;
+    row-gap: var(--sp-1);
+    min-block-size: var(--page-header-title-row-block-size);
+    padding-block: var(--sp-1);
   }
 
+  .page-header-title {
+    margin-inline-start: var(--sp-1);
+  }
+
+  /* Title-row tools are touch targets side by side; their own size is the spacing. */
+  .page-header-bar > .page-header-tools {
+    gap: 0;
+  }
+
+  /* Row two: the controls people reach for while working, one 48px line. Rows that hold more
+     (filters, import steps) still wrap rather than clip. */
+  .page-header-secondary {
+    gap: 0;
+    min-block-size: var(--page-header-action-row-block-size);
+    padding-block: 0;
+  }
+
+  .page-header :is(.page-header-menu, .page-header-search, .page-header-overflow-trigger),
+  .page-header-tools > .btn--icon {
+    min-inline-size: var(--page-header-control-size);
+    min-block-size: var(--page-header-control-size);
+  }
+
+  /* Title-row tools are a few 48px targets (views shorten their labels at narrow widths), so the
+     row stays one 56px line and the title truncates instead. A title minimum here wrapped Tasks'
+     tools at 365-384 px and under 115% Android text. */
   .page-header--tools-beside-title .page-header-bar {
-    flex-wrap: wrap;
-  }
-
-  .page-header--tools-beside-title .page-header-title {
-    flex: 1 1 var(--page-header-title-min-inline-size);
-    min-width: var(--page-header-title-min-inline-size);
+    flex-wrap: nowrap;
   }
 }

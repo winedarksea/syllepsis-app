@@ -47,8 +47,7 @@ export default {
     await step('tasks-list', async () => {
       await context.navigate('Tasks');
       await context.expectViewRendered('Tasks', context.pageHeaderTitled('Tasks'));
-      await page.getByRole('button', { name: 'List', exact: true }).first().click();
-      await settle(SETTLE_TIMINGS_MILLISECONDS.afterListReflow);
+      await context.chooseTasksLayout('List');
     });
 
     await step('plain-done-is-one-click', async () => {

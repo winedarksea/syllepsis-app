@@ -182,12 +182,11 @@ export default {
       await shot('45-tasks-board');
       await context.selectTaskBoardColumn('In progress');
       if (isPhone) await shot('45b-tasks-in-progress');
-      await page.getByRole('button', { name: 'List', exact: true }).click();
-      await settle(SETTLE_TIMINGS_MILLISECONDS.afterListReflow);
+      await context.chooseTasksLayout('List');
+      check('tasks: List drops the column tabs', await page.locator('.task-board-tabs').count() === 0);
       check('tasks: list groups by status', await page.locator('.task-list__group-heading', { hasText: 'In progress' }).count() > 0);
       await shot('46-tasks-list');
-      await page.getByRole('button', { name: 'Board', exact: true }).click();
-      await settle(SETTLE_TIMINGS_MILLISECONDS.afterListReflow);
+      await context.chooseTasksLayout('Board');
     });
 
     await step('graph', async () => {

@@ -98,7 +98,7 @@ export function ListSortMenu({
       triggerTitle={description.accessibleLabel}
       triggerContent={(
         <>
-          <Icon name="sort" size={TRIGGER_ICON_SIZE} />
+          <Icon name="sort" size={TRIGGER_ICON_SIZE} className="list-sort-menu-trigger-icon" />
           <span className="list-sort-menu-trigger-label">{description.shortLabel}</span>
         </>
       )}

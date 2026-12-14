@@ -41,6 +41,7 @@ const tasks: TaskEntry[] = [
 ];
 
 const column = (label: string) => screen.getByRole('region', { name: label });
+const openFilters = () => fireEvent.click(screen.getByRole('button', { name: /^Filters/ }));
 
 beforeEach(() => {
   forgetCachedTaskListForTests();
@@ -138,6 +139,7 @@ describe('TasksView', () => {
 
     const allNotes = [...tasks, taskEntry('plain', { title: 'Plain musing', kind: 'note' })];
     vi.mocked(api.taskList).mockResolvedValue(allNotes);
+    openFilters();
     fireEvent.click(screen.getByRole('button', { name: 'All notes' }));
     await screen.findByText('Plain musing');
     await act(async () => finishStatusChange(savedNote('fresh', 'active')));
@@ -150,19 +152,23 @@ describe('TasksView', () => {
   it('"All notes" asks for every note and the choice persists in the store', async () => {
     render(<TasksView />);
     await screen.findByText('Buy rope');
+    openFilters();
     fireEvent.click(screen.getByRole('button', { name: 'All notes' }));
     await waitFor(() => expect(api.taskList).toHaveBeenLastCalledWith(expect.any(String), 'all_notes'));
     expect(useStore.getState().taskPreferences.scope).toBe('all_notes');
+    // The changed scope shows on the header's Filters badge.
+    expect(screen.getByRole('button', { name: 'Filters (1)' })).toBeTruthy();
   });
 
-  it('creates a to-do from "New task"', async () => {
+  it('creates a to-do from the header\'s New task', async () => {
     render(<TasksView />);
     await screen.findByText('Buy rope');
-    fireEvent.click(within(column('To-Do')).getByRole('button', { name: /New task/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'New task' }));
     expect(createNoteAndOpenEditor).toHaveBeenCalledWith('note', { classification: 'todo' });
   });
 
   it('returns from an opened card to the same column, showing the kept list at once with focus on the card', async () => {
+    fakeViewportWidth(TASK_BOARD_SINGLE_COLUMN_MAX_WIDTH_PX);
     const first = render(<TasksView />);
     await screen.findByText('Buy rope');
     fireEvent.click(screen.getByRole('button', { name: /In progress/, pressed: false }));
@@ -241,15 +247,36 @@ describe('TasksView single-column board (phone)', () => {
     expect(await screen.findByText(/This task is locked/)).toBeTruthy();
   });
 
-  it('opens the filters as sheets and keeps their choices', async () => {
+  it('opens one filter sheet and keeps its choices', async () => {
     render(<TasksView />);
     await screen.findByText('Buy rope');
-    fireEvent.click(screen.getByRole('button', { name: /All importance/ }));
-    const sheet = screen.getByRole('dialog', { name: 'Importance' });
+    openFilters();
+    const sheet = screen.getByRole('dialog', { name: 'Task filters' });
+    fireEvent.click(within(sheet).getByRole('button', { name: /^Importance/ }));
     fireEvent.click(within(sheet).getByRole('checkbox', { name: 'Core' }));
     expect(useStore.getState().taskPreferences.selectedPriorities).toEqual(['standard', 'important']);
     fireEvent.click(within(sheet).getByRole('button', { name: 'Done' }));
     expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Filters (1)' })).toBeTruthy();
+  });
+
+  it('puts the column tabs on the header\'s action row, with totals in their names', async () => {
+    render(<TasksView />);
+    await screen.findByText('Buy rope');
+    const tabs = screen.getByRole('group', { name: 'Board column' });
+    expect(tabs.closest('.page-header-secondary')).toBeTruthy();
+    expect(within(tabs).getByRole('button', { name: /^To-Do, \d+$/, pressed: true })).toBeTruthy();
+    fireEvent.click(within(tabs).getByRole('button', { name: /^In progress/ }));
+    expect(useStore.getState().tasksViewPosition.boardColumn).toBe('active');
+  });
+
+  it('switches to List from the view menu, which drops the column tabs', async () => {
+    render(<TasksView />);
+    await screen.findByText('Buy rope');
+    fireEvent.click(screen.getByRole('button', { name: 'View as Board' }));
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'List' }));
+    expect(useStore.getState().taskPreferences.layout).toBe('list');
+    expect(screen.queryByRole('group', { name: 'Board column' })).toBeNull();
   });
 
   it('keeps the drag handle on a wide board', async () => {

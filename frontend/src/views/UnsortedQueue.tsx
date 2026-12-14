@@ -152,20 +152,33 @@ export function UnsortedQueue() {
   }, [chooseImportBatch, setScope]);
   return (
     <div className="uq-root">
-      <NoteboxHeader
-        scope={list.scope}
-        availableScopes={availableScopes}
-        onScopeChange={list.setScope}
-        shownNoteCount={list.loading || list.error ? null : list.orderedNotes.length}
-        sortOrder={list.sortOrder}
-        onSortOrderChange={list.setSortOrder}
-        filters={list.filters}
-        onFiltersChange={list.setFilters}
-        onStartSelecting={listReady && !selection.selecting ? () => startSelecting() : undefined}
-        orphanCount={list.orphanCountInScope}
-        filtersOpen={list.filtersSheetOpen}
-        onFiltersOpenChange={list.setFiltersSheetOpen}
-      />
+      {/* Selection takes over the header at the same height, so starting it moves nothing. */}
+      {selection.selecting ? (
+        <NoteboxSelectionBar
+          selectedCount={selection.selectedNotes.length}
+          allListedSelected={selection.allListedSelected}
+          running={bulk.running}
+          onSelectAll={selection.selectAllListed}
+          onAction={bulk.runSelectionAction}
+          onDone={selection.stopSelecting}
+        />
+      ) : (
+        <NoteboxHeader
+          scope={list.scope}
+          availableScopes={availableScopes}
+          onScopeChange={list.setScope}
+          shownNoteCount={list.loading || list.error ? null : list.orderedNotes.length}
+          sortOrder={list.sortOrder}
+          onSortOrderChange={list.setSortOrder}
+          filters={list.filters}
+          onFiltersChange={list.setFilters}
+          onStartSelecting={() => startSelecting()}
+          selectAvailable={listReady}
+          orphanCount={list.orphanCountInScope}
+          filtersOpen={list.filtersSheetOpen}
+          onFiltersOpenChange={list.setFiltersSheetOpen}
+        />
+      )}
       {list.focusedCategory !== null && <NoteboxCategoryFocusChip category={list.focusedCategory} />}
       <NoteboxImportReviewBar
         scope={scope}
@@ -176,16 +189,6 @@ export function UnsortedQueue() {
         onResumeLater={() => setScope(DEFAULT_NOTEBOX_SCOPE)}
       />
       <NoteboxSourceFilterChip filters={list.filters} onFiltersChange={list.setFilters} />
-      {selection.selecting && (
-        <NoteboxSelectionBar
-          selectedCount={selection.selectedNotes.length}
-          allListedSelected={selection.allListedSelected}
-          running={bulk.running}
-          onSelectAll={selection.selectAllListed}
-          onAction={bulk.runSelectionAction}
-          onDone={selection.stopSelecting}
-        />
-      )}
 
       {list.loading ? (
         <div className="uq-state" role="status">Loading…</div>

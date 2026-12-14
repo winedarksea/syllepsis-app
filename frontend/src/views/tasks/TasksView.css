@@ -24,69 +24,146 @@
   margin: var(--sp-3) var(--list-gutter) 0;
 }
 
-/* ── Filters ── */
+/* ── Header: view menu, New task and the phone column tabs ── */
 
-.task-filter-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--sp-2);
+/* A quiet filled chip, so the view reads as a choice rather than another action. */
+.tasks-layout-menu__trigger {
+  gap: var(--sp-1);
+  border-color: transparent;
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+  white-space: nowrap;
 }
 
-.task-filter-menu {
-  position: relative;
-}
-
-.task-filter-menu summary {
-  list-style: none;
-}
-
-.task-filter-menu summary::-webkit-details-marker {
+/* The label names the view; the icon stands in for it on narrow screens. */
+.tasks-layout-menu__icon {
   display: none;
 }
 
-.task-filter-menu__panel {
+.tasks-view__new-task {
+  flex: 0 0 auto;
+}
+
+/* Status leads the board: one underline, stronger type for the open column and quieter totals.
+   In progress gets the widest target. */
+.task-board-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1.3fr 1fr;
+  flex: 1 1 100%;
+  min-inline-size: 0;
+}
+
+.task-board-tabs__tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-2);
+  min-inline-size: 0;
+  min-block-size: var(--page-header-action-row-block-size, var(--touch-target-min));
+  padding-inline: var(--sp-1);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.task-board-tabs__tab:hover {
+  color: var(--color-text);
+}
+
+.task-board-tabs__tab:focus-visible {
+  outline: 2px solid var(--color-border-focus);
+  outline-offset: -2px;
+}
+
+.task-board-tabs__count {
+  font-size: var(--font-size-meta);
+  font-variant-numeric: tabular-nums;
+}
+
+.task-board-tabs__tab[aria-pressed='true'] {
+  color: var(--color-accent);
+  font-weight: 600;
+}
+
+.task-board-tabs__tab[aria-pressed='true']::after {
+  content: '';
   position: absolute;
-  z-index: var(--z-overflow-menu);
-  inset-block-start: calc(100% + var(--sp-1));
-  inset-inline-start: 0;
+  inset-inline: var(--sp-1);
+  inset-block-end: 0;
+  block-size: 3px;
+  border-start-start-radius: var(--radius-sm);
+  border-start-end-radius: var(--radius-sm);
+  background: var(--color-accent);
+}
+
+/* ── Filter sheet ── */
+
+.task-filters .dialog-actions {
+  justify-content: space-between;
+}
+
+.task-filters__scope {
+  display: flex;
+  margin-block-end: var(--sp-2);
+}
+
+.task-filters__scope .segmented__item {
+  flex: 1;
+  min-block-size: var(--touch-target-min);
+  font-size: var(--font-size-sm);
+}
+
+.task-filters__group + .task-filters__group {
+  border-block-start: var(--stroke-hairline) solid var(--color-divider);
+}
+
+.task-filters__row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  inline-size: 100%;
+  min-block-size: var(--touch-target-min);
+  padding-inline: var(--sp-1);
+  border-radius: var(--radius-sm);
+  color: var(--color-text);
+  text-align: start;
+}
+
+.task-filters__row:hover {
+  background: var(--color-surface-raised);
+}
+
+.task-filters__row-label {
+  flex: 1;
+}
+
+.task-filters__row-value {
+  min-inline-size: 0;
+  overflow: hidden;
+  color: var(--color-text-secondary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.task-filters__choices {
   display: flex;
   flex-direction: column;
   gap: var(--sp-1);
-  inline-size: min(var(--task-filter-panel-inline-size), calc(100vw - var(--sp-8)));
-  max-block-size: var(--task-filter-panel-max-block-size);
-  overflow: auto;
-  padding: var(--sp-2);
-  border: var(--stroke-hairline) solid var(--color-border);
-  border-radius: var(--radius-md);
-  background: var(--color-surface);
-  box-shadow: var(--shadow-md);
+  padding: 0 0 var(--sp-2) var(--sp-8);
 }
 
-.task-filter-menu__check,
-.task-filter-menu__action {
+.task-filters__check {
   display: flex;
   align-items: center;
   gap: var(--sp-2);
   min-block-size: var(--touch-target-min);
-  padding-inline: var(--sp-2);
-  border-radius: var(--radius-sm);
   color: var(--color-text);
   font-size: var(--font-size-sm);
-  text-align: start;
 }
 
-.task-filter-menu__action {
-  color: var(--color-accent);
-}
-
-.task-filter-menu__sheet-choices {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-1);
-}
-
-.task-filter-menu__check input {
+.task-filters__check input {
   accent-color: var(--color-accent);
 }
 
@@ -134,10 +211,6 @@
   flex: 1;
   flex-direction: column;
   min-block-size: 0;
-}
-
-.task-board__phone-tabs {
-  display: none;
 }
 
 .task-board__columns {
@@ -193,10 +266,6 @@
   min-block-size: 0;
   overflow-y: auto;
   padding: 0 var(--sp-2) var(--sp-3);
-}
-
-.task-board__new-task {
-  align-self: flex-start;
 }
 
 .task-board__empty {
@@ -400,10 +469,6 @@
   padding-block-end: var(--sp-8);
 }
 
-.task-list__toolbar {
-  padding: var(--sp-3) var(--list-gutter) 0;
-}
-
 .task-list__group {
   padding-block-start: var(--sp-3);
 }
@@ -436,26 +501,24 @@
   min-inline-size: 0;
 }
 
-/* Phones (TASK_BOARD_SINGLE_COLUMN_MAX_WIDTH_PX in taskModel.ts): one column at a time behind
-   segmented tabs, which already name the column and its count. */
+/* Phones (TASK_BOARD_SINGLE_COLUMN_MAX_WIDTH_PX in taskModel.ts): one column at a time, picked by
+   the header's tabs, which already name the column and its count. The column drops its frame so
+   the first card starts one 12px inset below the header. */
 @media (max-width: 760px) {
-  .task-board__phone-tabs {
-    display: flex;
-    margin: var(--sp-3) var(--list-gutter) 0;
-  }
-
-  .task-board__phone-tabs .segmented__item {
-    flex: 1;
-  }
-
   .task-board__columns {
     display: flex;
-    padding: var(--sp-3) var(--list-gutter);
+    padding: var(--sp-3) var(--list-gutter) 0;
   }
 
   .task-board__column {
     display: none;
     flex: 1;
+    border: 0;
+    background: transparent;
+  }
+
+  .task-board__column.is-drag-over {
+    background: transparent;
   }
 
   .task-board__column.is-phone-active {
@@ -467,6 +530,26 @@
   }
 
   .task-board__column-scroll {
-    padding-block-start: var(--sp-2);
+    padding: 0 0 var(--sp-3);
+  }
+}
+
+/* Narrow phones or large text: the tabs keep their names and drop the totals (still in their
+   accessible names), and the view menu shows its icon instead of its label. */
+@media (max-width: 364px) {
+  .task-board-tabs__count,
+  .tasks-layout-menu__label {
+    display: none;
+  }
+
+  .tasks-layout-menu__icon {
+    display: inline-block;
+  }
+
+  /* Icon and caret share one 48px target so the title row keeps all five controls. */
+  .tasks-layout-menu__trigger {
+    gap: 0;
+    min-inline-size: var(--page-header-control-size, var(--touch-target-min));
+    padding-inline: 0;
   }
 }

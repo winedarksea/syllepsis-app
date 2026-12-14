@@ -134,7 +134,7 @@ export function createScenarioContext({ page, shot, profileName, colorScheme }) 
 
   /**
    * Runs an editor action that desktop shows as a header button and phones move into the More
-   * menu (Details, Previous, Next). Returns the clicked element's title for assertions.
+   * menu (Previous, Next) or the action row (Details). Returns the clicked element's title.
    */
   const runEditorAction = async (namePattern) => {
     const visibleTextButton = page.locator('main button').filter({ hasText: namePattern, visible: true });
@@ -175,11 +175,29 @@ export function createScenarioContext({ page, shot, profileName, colorScheme }) 
     await settle();
   };
 
-  /** Phones show one Tasks board column at a time behind tabs; desktop shows all columns. */
+  /** Phones show one Tasks board column at a time behind the header's tabs; desktop shows all. */
   const selectTaskBoardColumn = async (columnLabel) => {
     if (!isPhone) return;
-    await page.locator('.task-board__phone-tabs button:visible', { hasText: columnLabel }).first().click();
+    await page.locator('.task-board-tabs button:visible', { hasText: columnLabel }).first().click();
     await settle(SETTLE_AFTER_MENU_MILLISECONDS);
+  };
+
+  /** Tasks' view menu beside the title ("Board ▾"): picks Board or List. */
+  const chooseTasksLayout = async (layoutLabel) => {
+    await page.getByRole('button', { name: /^View as / }).first().click();
+    await page.getByRole('menuitemradio', { name: layoutLabel, exact: true }).first().click();
+    await settle();
+  };
+
+  /** The open note's property fields. Phones keep them in Details (header action row), which this
+   * opens; desktop shows them under the title. */
+  const noteProperties = async () => {
+    const detailsToggle = page.locator('.editor-header-details-toggle:visible');
+    if (await detailsToggle.count() && await detailsToggle.first().getAttribute('aria-expanded') !== 'true') {
+      await detailsToggle.first().click();
+      await settle(SETTLE_AFTER_MENU_MILLISECONDS);
+    }
+    return page.getByRole('group', { name: 'Note properties' }).filter({ visible: true }).first();
   };
 
   /** The Tasks board column headed `columnLabel` (rendered on both layouts; hidden on phones
@@ -208,7 +226,7 @@ export function createScenarioContext({ page, shot, profileName, colorScheme }) 
     page, shot, profileName, colorScheme, isPhone, checkResults, settle, check, step, expectViewRendered, pageHeaderTitled,
     openDrawer, closeDrawer, navigate, openBookFromPicker, goBack, openListRow, searchInput, runSearch,
     searchPassageButton, editorFindCountText, activeFindMatchPlacement, focusedElementName,
-    openMoreEditorActions, runEditorAction, switchNoteMode, selectGraphMode, selectTaskBoardColumn, taskBoardColumn, mockState,
+    openMoreEditorActions, runEditorAction, switchNoteMode, selectGraphMode, selectTaskBoardColumn, chooseTasksLayout, noteProperties, taskBoardColumn, mockState,
     triggerAndroidBack, androidEvents,
   };
 }
