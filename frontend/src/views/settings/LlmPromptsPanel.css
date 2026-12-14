@@ -1,17 +1,96 @@
-.llm-prompts { display: flex; flex-direction: column; gap: var(--sp-4); }
-.llm-prompt-editor { display: flex; flex-direction: column; gap: var(--sp-2); }
-.llm-prompt-header { display: flex; align-items: center; gap: var(--sp-2); }
-.llm-prompt-label { font-weight: 600; font-size: var(--font-size-sm); }
-.llm-prompt-modified {
-  font-size: var(--font-size-xs);
-  color: var(--color-accent);
-  border: 1px solid currentColor;
+.llm-prompts { display: flex; flex-direction: column; gap: var(--sp-3); }
+.llm-prompts-intro { margin: 0; }
+
+/* One bordered list, like the grouped settings menu: rows read as siblings, not separate cards. */
+.llm-prompt-list {
+  border: var(--stroke-hairline) solid var(--color-divider);
   border-radius: var(--radius-md);
-  padding: 0 var(--sp-1);
+  background: var(--color-surface);
+  overflow: hidden;
 }
+.llm-prompt-card + .llm-prompt-card { border-top: var(--stroke-hairline) solid var(--color-divider); }
+
+.llm-prompt-summary {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-height: var(--touch-target-min);
+  padding: var(--sp-3);
+  list-style: none;
+  cursor: pointer;
+}
+.llm-prompt-summary::-webkit-details-marker { display: none; }
+.llm-prompt-summary:hover { background: var(--color-surface-raised); }
+.llm-prompt-summary:focus-visible {
+  outline: 2px solid var(--color-border-focus);
+  outline-offset: -2px;
+}
+
+.llm-prompt-heading {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+.llm-prompt-label { font-size: var(--font-size-sm); font-weight: 600; color: var(--color-text); }
+.llm-prompt-purpose {
+  font-size: var(--font-size-meta);
+  color: var(--color-text-secondary);
+  line-height: var(--line-height-base);
+}
+.llm-prompt-summary .sv-badge { flex-shrink: 0; }
+.llm-prompt-badge--unsaved { color: var(--color-accent); background: var(--color-tag-bg); }
+.llm-prompt-chevron {
+  flex-shrink: 0;
+  color: var(--color-text-secondary);
+  transition: transform var(--transition-fast);
+}
+.llm-prompt-card[open] .llm-prompt-chevron { transform: rotate(180deg); }
+
+.llm-prompt-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  padding: 0 var(--sp-3) var(--sp-3);
+}
+
+.llm-prompt-format {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-2);
+  margin: 0;
+  padding: var(--sp-2);
+  border-radius: var(--radius-sm);
+  background: var(--color-tag-bg);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-meta);
+  line-height: var(--line-height-base);
+}
+.llm-prompt-format-icon { flex-shrink: 0; color: var(--color-accent); }
+
+/* Full width and grown to fit by LlmPromptEditor, so a long prompt never scrolls inside a small
+   box. Sans body text: prompts are prose, and monospace wraps badly at phone width. */
 .llm-prompt-textarea {
+  display: block;
   width: 100%;
-  font-family: var(--font-mono);
-  resize: vertical;
+  min-height: 8rem;
+  padding: var(--sp-3);
+  border-radius: var(--radius-md);
+  font-family: var(--font-sans);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-base);
+  resize: none;
+  overflow-y: auto;
 }
-.llm-prompt-actions { display: flex; justify-content: flex-end; gap: var(--sp-2); }
+.llm-prompt-textarea:focus { outline: none; border-color: var(--color-border-focus); }
+
+.llm-prompt-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--sp-2);
+}
+/* The reset sits apart from the save pair, so it is not hit by mistake beside Save. */
+.llm-prompt-restore { margin-inline-end: auto; }

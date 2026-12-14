@@ -64,11 +64,15 @@ describe('LlmPromptsPanel', () => {
     const summarize = await screen.findByLabelText<HTMLTextAreaElement>('Summarize prompt');
     expect(summarize.value).toBe(DEFAULT_SUMMARIZE_PROMPT);
     expect(screen.queryByText('Modified')).toBeNull();
-    expect(screen.getByRole('note').textContent).toContain('JSON array');
+    // Only fact-check has a reply format to warn about; an untouched prompt shows no buttons.
+    expect(screen.getAllByRole('note', { hidden: true }).map((note) => note.textContent))
+      .toEqual([expect.stringContaining('assessment:')]);
+    expect(screen.queryByRole('button', { name: 'Save', hidden: true })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Restore default/, hidden: true })).toBeNull();
 
     fireEvent.change(summarize, { target: { value: 'Summarize as a haiku.' } });
-    const saveButtons = screen.getAllByRole('button', { name: 'Save' });
-    fireEvent.click(saveButtons[0]);
+    expect(screen.getByText('Unsaved')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Save', hidden: true }));
     await waitFor(() => expect(mocks.updateLlmConfig).toHaveBeenCalledTimes(1));
     const afterEdit = savedLlm(0);
     expect(afterEdit.prompt_overrides).toEqual({ summarize: 'Summarize as a haiku.' });
@@ -82,7 +86,11 @@ describe('LlmPromptsPanel', () => {
     await waitFor(() => expect(screen.getByText('Modified')).toBeTruthy());
     expect(screen.getByLabelText<HTMLTextAreaElement>('Summarize prompt').value).toBe('Summarize as a haiku.');
 
-    fireEvent.click(screen.getAllByRole('button', { name: 'Restore default' })[0]);
+    // Restore default only refills the box: the custom prompt is gone only once the user saves.
+    fireEvent.click(screen.getByRole('button', { name: /Restore default/, hidden: true }));
+    expect(screen.getByLabelText<HTMLTextAreaElement>('Summarize prompt').value).toBe(DEFAULT_SUMMARIZE_PROMPT);
+    expect(mocks.updateLlmConfig).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Save', hidden: true }));
     await waitFor(() => expect(mocks.updateLlmConfig).toHaveBeenCalledTimes(2));
     const afterRestore = savedLlm(1);
     expect(afterRestore.prompt_overrides).toEqual({});
@@ -94,6 +102,18 @@ describe('LlmPromptsPanel', () => {
     expect(screen.getByLabelText<HTMLTextAreaElement>('Summarize prompt').value).toBe(DEFAULT_SUMMARIZE_PROMPT);
   });
 
+  it('Discard returns the box to the stored prompt without saving', async () => {
+    mocks.llmDefaultPrompts.mockResolvedValue({ summarize: DEFAULT_SUMMARIZE_PROMPT });
+    renderPanel(llmConfig({ summarize: 'My custom prompt.' }));
+
+    const summarize = await screen.findByLabelText<HTMLTextAreaElement>('Summarize prompt');
+    fireEvent.change(summarize, { target: { value: 'Half-typed edit' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Discard', hidden: true }));
+    expect(summarize.value).toBe('My custom prompt.');
+    expect(screen.queryByText('Unsaved')).toBeNull();
+    expect(mocks.updateLlmConfig).not.toHaveBeenCalled();
+  });
+
   it('saving the default text or a blank box stores no override', async () => {
     mocks.llmDefaultPrompts.mockResolvedValue({ fact_check: DEFAULT_FACT_CHECK_PROMPT });
     renderPanel(llmConfig({ fact_check: 'Old custom prompt.' }));
@@ -101,7 +121,7 @@ describe('LlmPromptsPanel', () => {
     const factCheck = await screen.findByLabelText<HTMLTextAreaElement>('Fact-check prompt');
     expect(factCheck.value).toBe('Old custom prompt.');
     fireEvent.change(factCheck, { target: { value: '   ' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save', hidden: true }));
     await waitFor(() => expect(mocks.updateLlmConfig).toHaveBeenCalledTimes(1));
     expect(savedLlm(0).prompt_overrides).toEqual({});
   });

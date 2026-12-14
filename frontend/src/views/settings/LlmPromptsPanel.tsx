@@ -1,27 +1,38 @@
 // Settings → AI prompts: the book's per-task system prompts. The user owns the whole prompt
-// (stored in `_config.yaml` under `llm.prompt_overrides`); "Restore default" removes the override
-// and is the safety net for an edit that breaks a tool's output format.
+// (stored in `_config.yaml` under `llm.prompt_overrides`). Saving the built-in text removes the
+// override, which is the safety net for an edit that breaks a tool's output format.
 
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../../lib/api';
 import type { LlmConfig, LlmTask } from '../../types';
 import type { SaveConfigSection } from './useBookConfig';
+import { LlmPromptEditor, type LlmPromptTaskDescription } from './LlmPromptEditor';
 import './LlmPromptsPanel.css';
 
-/** Display order and label for every task the backend lists defaults for. */
-const LLM_PROMPT_TASK_LABELS: Record<LlmTask, string> = {
-  summarize: 'Summarize',
-  fact_check: 'Fact-check',
-  devils_advocate: "Devil's advocate",
-  grammar: 'Fix grammar',
-  category_suggest: 'Suggest categories',
-  rewrite: 'Rewrite body',
-  generate_from_summary: 'Generate from summary',
-  import_split: 'Split imported text',
-  unify: 'Draft a merge (unify)',
+/** Display order, label and per-tool notes for every task the backend lists defaults for. */
+const LLM_PROMPT_TASK_DESCRIPTIONS: Record<LlmTask, LlmPromptTaskDescription> = {
+  summarize: { label: 'Summarize', purpose: 'Writes the short summary shown under a note’s title.' },
+  fact_check: {
+    label: 'Fact-check',
+    purpose: 'Rates the note’s claims and explains any problems.',
+    requiredReplyFormat: 'Keep the reply format: an “assessment:” line followed by “notes:”. Fact-check reads both.',
+  },
+  devils_advocate: { label: 'Devil’s advocate', purpose: 'Argues against the note’s main position.' },
+  grammar: { label: 'Fix grammar', purpose: 'Fixes spelling, grammar and punctuation in the body.' },
+  category_suggest: {
+    label: 'Suggest categories',
+    purpose: 'Proposes categories for the note.',
+    requiredReplyFormat: 'Keep the reply format: tags on one line, separated by commas.',
+  },
+  rewrite: { label: 'Rewrite body', purpose: 'Rewrites the body in the chosen style.' },
+  generate_from_summary: { label: 'Generate from summary', purpose: 'Drafts a body from the note’s summary.' },
+  import_split: {
+    label: 'Split imported text',
+    purpose: 'Splits pasted or imported text into separate notes.',
+    requiredReplyFormat: 'Keep the reply format: a JSON array of notes with title, body and categories.',
+  },
+  unify: { label: 'Draft a merge (unify)', purpose: 'Merges several notes into one draft.' },
 };
-
-const PROMPT_TEXTAREA_ROWS = 6;
 
 // Optional on the wire: an empty map is never written to `_config.yaml`.
 type LlmPromptOverrides = NonNullable<LlmConfig['prompt_overrides']>;
@@ -72,87 +83,30 @@ export function LlmPromptsPanel({ llm, saveConfig, onSaved, onError }: {
   if (!defaultPrompts) return <p className="sv-hint">Loading prompts…</p>;
 
   return (
-    <div className="sv-subpanel llm-prompts">
-      <p className="sv-hint llm-prompts-warning" role="note">
-        Some tools read the model’s reply in a fixed format: fact-check expects an
-        “assessment:” line followed by “notes:”, category suggestions a comma-separated list, and
-        import splitting a JSON array. Keep those output instructions when you edit a prompt, or
-        the tool may fail. The note itself arrives in tags such as &lt;note_body&gt; and
-        &lt;text_to_revise&gt;. Restore default undoes any edit.
+    <div className="llm-prompts">
+      <p className="sv-hint llm-prompts-intro">
+        Each AI tool sends the model one of these instructions. Edits apply to this book only. The
+        note reaches the model inside tags such as &lt;note_body&gt; and &lt;text_to_revise&gt;, so
+        refer to it by those names.
       </p>
-      {(Object.keys(LLM_PROMPT_TASK_LABELS) as LlmTask[]).map((task) => {
-        const defaultPrompt = defaultPrompts[task];
-        if (defaultPrompt === undefined) return null;
-        return (
-          <LlmPromptEditor
-            key={task}
-            task={task}
-            defaultPrompt={defaultPrompt}
-            storedOverride={storedOverrides[task]}
-            disabled={savingTask !== null}
-            saving={savingTask === task}
-            onSave={savePromptOverride}
-          />
-        );
-      })}
-    </div>
-  );
-}
-
-function LlmPromptEditor({ task, defaultPrompt, storedOverride, disabled, saving, onSave }: {
-  task: LlmTask;
-  defaultPrompt: string;
-  storedOverride: string | undefined;
-  disabled: boolean;
-  saving: boolean;
-  onSave: (task: LlmTask, overrideText: string | null) => Promise<void>;
-}) {
-  const modified = hasEffectiveOverride(storedOverride);
-  const shownPrompt = modified ? storedOverride : defaultPrompt;
-  const [draft, setDraft] = useState(shownPrompt);
-  // A save or a reload from the file replaces the draft with what is now stored.
-  useEffect(() => { setDraft(shownPrompt); }, [shownPrompt]);
-
-  const label = LLM_PROMPT_TASK_LABELS[task];
-  const dirty = draft !== shownPrompt;
-  // Saving the default text or a blank box stores nothing, so the book keeps following the default.
-  const draftIsDefault = draft.trim() === '' || draft === defaultPrompt;
-
-  const restoreDefault = () => {
-    if (storedOverride !== undefined) void onSave(task, null);
-    else setDraft(defaultPrompt);
-  };
-
-  return (
-    <div className="llm-prompt-editor">
-      <div className="llm-prompt-header">
-        <span className="llm-prompt-label">{label}</span>
-        {modified && <span className="llm-prompt-modified">Modified</span>}
-      </div>
-      <textarea
-        className="sv-input llm-prompt-textarea"
-        aria-label={`${label} prompt`}
-        rows={PROMPT_TEXTAREA_ROWS}
-        value={draft}
-        onChange={(event) => setDraft(event.target.value)}
-      />
-      <div className="llm-prompt-actions">
-        <button
-          type="button"
-          className="btn"
-          disabled={disabled || (storedOverride === undefined && !dirty)}
-          onClick={restoreDefault}
-        >
-          Restore default
-        </button>
-        <button
-          type="button"
-          className="btn btn--primary"
-          disabled={disabled || !dirty}
-          onClick={() => { void onSave(task, draftIsDefault ? null : draft); }}
-        >
-          {saving ? 'Saving…' : 'Save'}
-        </button>
+      <div className="llm-prompt-list">
+        {(Object.keys(LLM_PROMPT_TASK_DESCRIPTIONS) as LlmTask[]).map((task) => {
+          const defaultPrompt = defaultPrompts[task];
+          if (defaultPrompt === undefined) return null;
+          const storedOverride = storedOverrides[task];
+          return (
+            <LlmPromptEditor
+              key={task}
+              task={task}
+              description={LLM_PROMPT_TASK_DESCRIPTIONS[task]}
+              defaultPrompt={defaultPrompt}
+              storedOverride={hasEffectiveOverride(storedOverride) ? storedOverride : undefined}
+              disabled={savingTask !== null}
+              saving={savingTask === task}
+              onSave={savePromptOverride}
+            />
+          );
+        })}
       </div>
     </div>
   );
