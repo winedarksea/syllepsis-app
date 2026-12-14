@@ -62,7 +62,7 @@ import { AutocompletePlugin, InitBodyPlugin, LexicalFindPlugin } from './editorL
 import { FocusNewlyCreatedNoteBodyPlugin } from './FocusNewlyCreatedNoteBodyPlugin';
 import { BodyStats, FindBar, PinLockedPlaceholder, isImageObjectType } from './EditorChrome';
 import { buildNoteEditorLexicalConfig } from './noteEditorLexicalConfig';
-import { NoteTitleField } from './NoteTitleField';
+import { CompactHeaderTitleText, NoteTitleField } from './NoteTitleField';
 import { useFindInNote } from './useFindInNote';
 import { useEditorAutosave } from './useEditorAutosave';
 import { useEditorFocusMode } from './useEditorFocusMode';
@@ -1269,15 +1269,21 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
   const aiToolsDisabledReason = isPinLockedAndHidden || pinRelockedWithUnsavedEdits ? 'Unlock this PIN-locked note to run AI tools on it' : undefined;
   // Focus mode strips chrome, so the rail gives way to the narrow layout there.
   const railDocked = railFits && !editorFocusMode;
+  const titleReadOnly = mode === 'read';
+  // Phones keep the title on the header's narrow first row only in Read; while editing it moves
+  // to a full-width, wrapping field over the body so long titles can be seen as they are edited.
+  const compactTitleInHeader = compact && titleReadOnly;
+  const handleTitleChange = (nextTitle: string) => {
+    titleRef.current = nextTitle;
+    setTitle(nextTitle);
+    markDirty();
+  };
   const titleField = (
     <NoteTitleField
       title={title}
-      readOnly={mode === 'read'}
-      onTitleChange={(nextTitle) => {
-        titleRef.current = nextTitle;
-        setTitle(nextTitle);
-        markDirty();
-      }}
+      readOnly={titleReadOnly}
+      wrapping={!compactTitleInHeader}
+      onTitleChange={handleTitleChange}
     />
   );
 
@@ -1289,7 +1295,7 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
       <EditorHeader
         key={compact ? 'compact' : 'wide'}
         compact={compact}
-        compactTitle={compact ? titleField : undefined}
+        compactTitle={compact ? (compactTitleInHeader ? titleField : <CompactHeaderTitleText title={title} />) : undefined}
         attachCompactToolsHost={compact && mode === 'edit' && !isImageObject && !isPinLockedAndHidden ? setCompactToolsHost : null}
         compactDetails={compact ? {
           id: detailsId,
@@ -1350,7 +1356,7 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
           onToggleDetails={() => setDetailsOpen((open) => !open)}
           note={note}
           title={title}
-          titleField={titleField}
+          titleField={compactTitleInHeader ? null : titleField}
           propertyStrip={(
             <NotePropertyStrip
               note={note} categories={pickerCategories}

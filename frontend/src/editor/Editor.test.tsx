@@ -255,10 +255,11 @@ describe('Editor save flushes the pending body', () => {
   });
 
   it('keeps the same draft and selection across editor width changes', async () => {
-    let onEditorResize: ResizeObserverCallback | undefined;
+    // Other fields (the wrapping title) observe their own size too, so every callback is kept.
+    const resizeCallbacks: ResizeObserverCallback[] = [];
     class TestResizeObserver {
       constructor(callback: ResizeObserverCallback) {
-        onEditorResize = callback;
+        resizeCallbacks.push(callback);
       }
       observe() {}
       disconnect() {}
@@ -275,7 +276,9 @@ describe('Editor save flushes the pending body', () => {
         });
       });
       const resizeEditor = (width: number) => act(() => {
-        onEditorResize?.([{ contentRect: { width } } as ResizeObserverEntry], {} as ResizeObserver);
+        for (const callback of resizeCallbacks) {
+          callback([{ contentRect: { width } } as ResizeObserverEntry], {} as ResizeObserver);
+        }
       });
       resizeEditor(384);
       expect(screen.getByRole('button', { name: 'Format' })).toBeTruthy();
@@ -425,17 +428,28 @@ describe('Compact note chrome', () => {
     vi.unstubAllGlobals();
   });
 
-  it('keeps the title on the header\'s first row and formatting on its action row in Edit only', async () => {
+  it('edits the title in the header in no mode: Read shows it there, editing moves it over the body', async () => {
     render(<Editor noteId={unlockedNote().id} initialMode="read" />);
     const header = within(await screen.findByRole('banner'));
-    const title = header.getByRole<HTMLInputElement>('textbox', { name: 'Note title' });
-    expect(title.readOnly).toBe(true);
+    const readTitle = header.getByRole<HTMLInputElement>('textbox', { name: 'Note title' });
+    expect(readTitle.readOnly).toBe(true);
     expect(screen.queryByRole('group', { name: 'Formatting' })).toBeNull();
     fireEvent.click(header.getByRole('button', { name: 'Note mode: Read' }));
     fireEvent.click(header.getByRole('menuitemradio', { name: 'Source' }));
+
+    // One editable title, full width and wrapping, above the body; the header keeps it as text.
+    expect(header.queryByRole('textbox', { name: 'Note title' })).toBeNull();
+    expect(header.getByText('A long title to read in Details')).toBeTruthy();
+    const title = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Note title' });
+    expect(title.tagName).toBe('TEXTAREA');
     expect(title.readOnly).toBe(false);
+    expect(title.closest('.editor-meta')?.hasAttribute('hidden')).toBe(false);
+    expect(screen.queryByRole('region', { name: 'Note details' })).toBeNull();
     expect(screen.queryByRole('group', { name: 'Formatting' })).toBeNull();
-    fireEvent.change(title, { target: { value: 'Title edited from Source' } });
+    // A line break would split the stored title, so typed or pasted ones become spaces.
+    fireEvent.change(title, { target: { value: 'Title edited\nfrom Source' } });
+    expect(title.value).toBe('Title edited from Source');
+    expect(header.getByText('Title edited from Source')).toBeTruthy();
     fireEvent.click(header.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(mocks.updateNote.mock.calls[0]?.[0].title).toBe('Title edited from Source'));
 
@@ -447,7 +461,7 @@ describe('Compact note chrome', () => {
     // Formatting comes first on the row; Details closes it.
     expect(formatting.parentElement?.previousElementSibling).toBeNull();
     expect(header.getByRole('button', { name: 'Details' })).toBeTruthy();
-    expect(header.getByRole('textbox', { name: 'Note title' })).toBe(title);
+    expect(screen.getByRole('textbox', { name: 'Note title' })).toBe(title);
   });
 
   it('opens the full title, properties and summary from the action row\'s Details', async () => {

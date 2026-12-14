@@ -118,6 +118,19 @@
 .editor-header.is-compact :is(.editor-header-leading, .editor-header-actions) { gap: var(--sp-1); }
 .editor-header.is-compact .editor-title { width: 0; padding-inline: var(--sp-1); text-overflow: ellipsis; }
 .editor-header.is-compact .editor-title:focus { text-overflow: clip; }
+/* While editing, the heading holds the editable title; the header keeps the same line as text. */
+.editor-header-title-text {
+  flex: 1 1 0;
+  min-width: 0;
+  padding-inline: var(--sp-1);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-family: var(--font-serif);
+  font-size: var(--font-size-lg);
+  font-weight: 600;
+  color: var(--color-heading);
+}
 .editor-header.is-compact :is(.editor-header-back, .editor-save-btn, .editor-header-more-trigger, .editor-header-focus) {
   flex: 0 0 var(--touch-target-min);
   display: inline-flex;

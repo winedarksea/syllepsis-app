@@ -22,7 +22,9 @@ interface Props {
   onToggleDetails: () => void;
   note: NoteDto;
   title: string;
-  titleField: ReactNode;
+  /** The editable title; null on phones in Read, where the header's first row holds it and
+   *  Details shows the full text instead. */
+  titleField: ReactNode | null;
   /** The note's everyday fields (NotePropertyStrip): under the title on wide screens; on phones
    * the top of Details, which the header's action row opens. */
   propertyStrip: ReactNode;
@@ -45,11 +47,14 @@ export function EditorHeading({
   const [summaryRequested, setSummaryRequested] = useState(false);
   const summaryRef = useRef<HTMLTextAreaElement>(null);
   const summaryEditable = !summaryHidden && !readOnly;
-  const headingHidden = compact && !detailsOpen;
-  // The field can vanish without a blur (PIN relock hides it, compact Back hides the heading,
+  const compactTitleInHeading = compact && titleField !== null;
+  const compactDetailsHidden = compact && !detailsOpen;
+  // A phone heading is otherwise all Details; it stays up while editing to hold the title.
+  const headingHidden = compactDetailsHidden && !compactTitleInHeading;
+  // The field can vanish without a blur (PIN relock hides it, compact Back hides Details,
   // another note loads), so focus/request flags are reset whenever that context changes;
   // otherwise an empty field would reappear later, untouched.
-  const summaryContext = `${note.id}|${summaryEditable}|${headingHidden}`;
+  const summaryContext = `${note.id}|${summaryEditable}|${compactDetailsHidden}`;
   const [previousSummaryContext, setPreviousSummaryContext] = useState(summaryContext);
   if (summaryContext !== previousSummaryContext) {
     setPreviousSummaryContext(summaryContext);
@@ -98,19 +103,21 @@ export function EditorHeading({
           <Icon name={detailsOpen ? 'expand_less' : 'expand_more'} size={16} />
         </button>
       </div>}
+      {compactTitleInHeading && titleField}
       {!compact && propertyStrip}
       {!compact && <NoteSourceLine note={note} />}
       <div
         id={detailsId}
         ref={detailsRef}
         className="editor-details"
+        hidden={compactDetailsHidden}
         data-expanded={detailsOpen}
         role={compact ? 'region' : undefined}
         aria-label={compact ? 'Note details' : undefined}
         tabIndex={compact ? -1 : undefined}
       >
         {compact && <>
-          <p className="editor-details-full-title">{title || 'Untitled'}</p>
+          {!compactTitleInHeading && <p className="editor-details-full-title">{title || 'Untitled'}</p>}
           {propertyStrip}
           <NoteSourceLine note={note} />
         </>}
