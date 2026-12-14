@@ -539,3 +539,43 @@ Checked in the mocked Playwright harness (desktop 1280×820 and phone 390×844, 
   - `SettingsView.staleConfig`
   - `useFindInNote.passageLanding`: two of its cases have flaked ("counts in the rendered text…" and "waits for the rendered body…").
   - sound-journal `tasks-return-to-column` once while cargo was running
+
+# OPEN AFTER THE 2026-12-13 ANDROID REVIEW FOLLOW-UP (Back, keyboard, stable results)
+Branch `ux/android-review-2026-12-13`, merged to main (not pushed). Plan: `~/.claude/plans/let-s-make-a-plan-enumerated-plum-of-f3e7d286-71c5-41dc-b09c-278b4bb332e5.md`; ledger `~/.claude/plans/let-s-make-a-plan-enumerated-plum-ledger.md`.
+
+**Checked on the A03s** (debug build, 384×853 CSS px, synthetic book, removed afterwards):
+- **Back.** The drawer closes and the app stays. Row menus close. Search → Tasks → Back returns to Search with the query. In Place in book with the keyboard up, Back 1 hides the keyboard, Back 2 cancels and Back 3 pops the view. Back on Finish cancels. At the root, Back sends the app to the background.
+- **Search.** The first hit stays at y = 198 px through Searching…, text matches and full results (0 px shift; the reviewer measured 88–91 px).
+- **Placement.** It opens on the preview, with no keyboard. After Change location the keyboard is up (visible viewport 93–588), and the filter, list and actions all sit above it.
+- **Duplicate Review.** Page width is 384 = 384, with no sideways scroll. Pair 4's comparison is at 225–668 and its actions at 688–732 (the reviewer had y = 1,408).
+- **Board.** No grips. The Move sheet for the bottom card is fully in view. Done with unchecked items opens Finish.
+- **Graph pan.** Before the fix, a swipe moved the graph 0–0.45× the finger, because the A03s coalesced pointermoves and pointerup's position was ignored. After fix 3901cc90: 100 px → 100 ± 0.5 px on both axes.
+- **Table.** The header cell is sticky. The context line reads "Trial 10 · Range". The property strip collapses while typing.
+
+**Decisions taken during the run (confirm or change):**
+- View history is its own small store (`lib/viewHistory.ts`, 20 entries; the newest 3 keep their list state). It is filled by subscribing to view changes. Opening a note is not recorded.
+- At scrollTop 0, Search applies a re-rank without a scroll anchor, so the new best match leads. Reorders are held behind the pill only when shown rows would move.
+- Dismiss is relabelled **Keep both**. It is synced, and it holds until either note's title, summary or text changes. **Skip** lasts for the session only (shortcut `s`).
+- On the phone board, the status menu is replaced by Move rather than kept beside it.
+- The Related strip stays mounted (hidden) while typing, so it does not refetch on every keyboard close.
+- The orphan summary is read only while Notebox Filters is open or the filter is on, because the read builds the search corpus on a cold cache. Its count is for the current scope.
+
+**Leftovers:**
+- Placement: there are no recent *headings* yet, only recently placed-after notes. Move in book does not preselect the note's current anchor (needs a decision: Place would then change nothing).
+- Placement sheet: its top edge runs under the status-bar area while the keyboard is up (cosmetic).
+- The Back listener registers asynchronously, so a press just after the last layer closes does nothing. The next press leaves.
+- Duplicate Review on template-like notes: unrelated topics with the same template score "100%", and the synthetic book showed 366 pairs for 31 intended. Check whether overlap should discount shared boilerplate.
+- E4: the deletion-preview tint on a pinned cell mixes with transparent, so cells scrolled behind it can show through.
+- The import draft shows the plugin Choose button briefly, until the plugin list settles.
+- The selection-count live region mounts with the bar, so a screen reader may miss the first count.
+- e2e-mock: the duplicate mock returns no overlap passages, so marked excerpts are covered by unit tests only.
+- Flaky in full runs (all pass alone): BookView.windowing, SettingsView.staleConfig, LlmPromptsPanel, UnsortedQueue.placement, DraftWithAiButton, TextImportView.
+
+## Design notes (no code yet)
+- **Connections sheet.** One phone sheet for a note's related notes, links and backlinks, replacing the Related strip and rail on phones.
+- **Exact passage locator.** Land on the exact matched passage (char range), not just the heading slug, so Read mode can highlight it.
+- **Android "Add source".** A source flow that works without WASM plugins (share-sheet text, or a native PDF text extractor).
+- **Separate row editor** for wide tables on phones: one row as a form.
+- **Optional gestures:** board swipe between columns, long-press to select in the Notebox.
+- **Multi-cut preview** for Split.
+- **Conflict emphasis in duplicates:** highlight where two notes disagree rather than where they overlap.
