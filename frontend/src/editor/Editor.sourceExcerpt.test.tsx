@@ -1,15 +1,17 @@
 // An imported excerpt in the full Editor: which mode it opens in, its source line, the writer's own
 // notes that link to it, and the annotation "Add my note" starts.
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { $isLinkNode } from '@lexical/link';
+import { $createTextNode, $getRoot, type LexicalEditor, type ParagraphNode } from 'lexical';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { useConfirmDialogStore } from '../lib/confirmDialogStore';
 import { EMPTY_READING_TRAIL } from '../lib/readingTrail';
 import { forgetAllCreationSnapshots } from '../lib/newNoteCreationSnapshots';
 import { useStore } from '../lib/store';
-import { useToastStore } from '../lib/toastStore';
-import type { CategoryListing, CreateNoteOptions, NoteBacklink, NoteDto, NoteScreenMode, SourceOrigin } from '../types';
+import type { CategoryListing, CreateNoteOptions, Lifecycle, NoteBacklink, NoteDto, NoteScreenMode, SourceOrigin } from '../types';
 import { Editor } from './Editor';
 import { installLocalStorageStub, unlockedNote } from './editorTestFixtures';
-import { privateCategoriesNotCopiedMessage } from './excerptAnnotation';
+import { OWN_NOTES_SHOWN_PER_LOAD } from './useOwnNotesLinkingHere';
 
 const mocks = vi.hoisted(() => ({
   getNote: vi.fn<(id: string) => Promise<NoteDto>>(),
@@ -88,7 +90,7 @@ beforeEach(() => {
   installLocalStorageStub();
   vi.clearAllMocks();
   forgetAllCreationSnapshots();
-  useToastStore.getState().dismissAllToasts();
+  useConfirmDialogStore.getState().cancelAllPendingRequests();
   storedNotes = new Map();
   store(noteFrom(CHEN));
   mocks.noteBacklinks.mockResolvedValue([]);
@@ -156,6 +158,20 @@ describe('my notes on an excerpt', () => {
     expect(screen.getByText('Elevation bias text')).toBeTruthy();
     for (const absent of ['Another excerpt text', 'Secret text', 'Gone text']) expect(screen.queryByText(absent)).toBeNull();
   });
+
+  it('reads only until it has enough own notes to show, and Show more reads the rest', async () => {
+    const ownNoteCount = OWN_NOTES_SHOWN_PER_LOAD * 2 - 5;
+    const ids = Array.from({ length: ownNoteCount }, (_, index) => `own-${index}`);
+    store(...ids.map((id) => unlockedNote({ id, title: `Idea ${id}` })));
+    mocks.noteBacklinks.mockResolvedValue(ids.map((id) => ({ note_id: id, title: `Idea ${id}`, excerpt: id })));
+    await openExcerpt();
+    const heading = () => screen.findByRole('heading', { name: /^My notes/ });
+    expect((await heading()).textContent).toBe(`My notes · ${OWN_NOTES_SHOWN_PER_LOAD}+ linked ideas`);
+    expect(mocks.getNote.mock.calls.filter(([id]) => id !== EXCERPT_ID)).toHaveLength(OWN_NOTES_SHOWN_PER_LOAD);
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Show more' })));
+    expect((await heading()).textContent).toBe(`My notes · ${ownNoteCount} linked ideas`);
+    expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull();
+  });
 });
 
 describe('Add my note', () => {
@@ -193,14 +209,95 @@ describe('Add my note', () => {
     expect(storedNotes.get(ANNOTATION_ID)).toMatchObject({ title: 'Elevation bias', body: STARTING_BODY });
   });
 
-  it('says when the excerpt was in a private category that the note is not in', async () => {
-    const category = (name: string, overrides: Partial<CategoryListing> = {}): CategoryListing => (
-      { name, long_name: name, heading_level: 1, hidden_in_lists: false, ...overrides }
-    );
-    useStore.setState({ categories: [category('vault', { exclude_from_search: true }), category('letters', { parent: 'vault' }), category('lab')] });
-    store(noteFrom(CHEN, { categories: ['lab', 'letters'] }));
+  /** The annotation's live Lexical editor, once its starting body is in. */
+  async function annotationBodyEditor(): Promise<LexicalEditor> {
+    const bodyEditor = () => (document.querySelector('[data-lexical-editor]') as { __lexicalEditor?: LexicalEditor } | null)?.__lexicalEditor;
+    await waitFor(() => expect(bodyEditor()?.read(() => $getRoot().getTextContent())).toBe('On Chen et al., pp. 12–13: '));
+    return bodyEditor()!;
+  }
+  const editBody = (editor: LexicalEditor, edit: () => void) => act(async () => { editor.update(edit); });
+  const firstParagraph = () => $getRoot().getFirstChildOrThrow<ParagraphNode>();
+  const linkText = () => firstParagraph().getAllTextNodes().find((node) => $isLinkNode(node.getParent()))!;
+
+  const EDITS: { name: string; edit: (editor: LexicalEditor) => Promise<void>; savedBody: string }[] = [
+    {
+      name: 'text typed before the link',
+      edit: (editor) => editBody(editor, () => { firstParagraph().splice(0, 0, [$createTextNode('I doubt this. ')]); }),
+      savedBody: `I doubt this. ${STARTING_BODY}`,
+    },
+    {
+      name: 'the link\'s text edited',
+      edit: (editor) => editBody(editor, () => { linkText().setTextContent('Chen, the 2024 trial'); }),
+      savedBody: `On [Chen, the 2024 trial](syllepsis://note/${EXCERPT_ID}): `,
+    },
+    {
+      name: 'the link deleted and other text left',
+      edit: (editor) => editBody(editor, () => { firstParagraph().clear().append($createTextNode('My own point')); }),
+      savedBody: 'My own point',
+    },
+  ];
+  const LEAVING: { name: string; leave: () => void }[] = [
+    { name: 'Back', leave: goBack },
+    { name: 'opening another view', leave: () => act(() => useStore.setState({ view: 'unsorted', editingNoteId: null })) },
+  ];
+
+  it.each(EDITS.flatMap((edit) => LEAVING.map((leaving) => ({ ...edit, ...leaving, edited: edit.name }))))(
+    'keeps and saves $edited, left at once by $name', async ({ edit, leave, savedBody }) => {
+      await addMyNote();
+      await edit(await annotationBodyEditor());
+      leave();
+      await waitFor(() => expect(storedNotes.get(ANNOTATION_ID)?.body).toBe(savedBody));
+      await waitFor(() => expect(useStore.getState().editingNoteId).not.toBe(ANNOTATION_ID));
+      expect(mocks.requestDeletion).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(LEAVING)('keeps the note when text was typed and deleted again, left by $name', async ({ leave }) => {
     await addMyNote();
-    expect(useToastStore.getState().queuedToasts.map((toast) => toast.message)).toContain(privateCategoriesNotCopiedMessage(['letters']));
-    expect(mocks.createNote.mock.calls[0][3]).toEqual({ body: STARTING_BODY });
+    const editor = await annotationBodyEditor();
+    const textAfterLink = () => firstParagraph().getAllTextNodes().at(-1)!;
+    await editBody(editor, () => { textAfterLink().setTextContent(': A thought'); });
+    await editBody(editor, () => { textAfterLink().setTextContent(': '); });
+    leave();
+    await waitFor(() => expect(useStore.getState().editingNoteId).not.toBe(ANNOTATION_ID));
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(mocks.requestDeletion).not.toHaveBeenCalled();
+    expect(storedNotes.get(ANNOTATION_ID)?.body).toBe(STARTING_BODY);
+  });
+});
+
+describe('Add my note on a private excerpt', () => {
+  const category = (name: string, overrides: Partial<CategoryListing> = {}): CategoryListing => (
+    { name, long_name: name, heading_level: 1, hidden_in_lists: false, ...overrides }
+  );
+  const withLifecycle = (lifecycle: Lifecycle): NoteDto => {
+    const excerpt = noteFrom(CHEN);
+    return { ...excerpt, metadata: { ...excerpt.metadata, lifecycle } };
+  };
+  const questionAsked = () => useConfirmDialogStore.getState().pendingRequests[0];
+
+  it.each([
+    ['in a category under a private one', () => noteFrom(CHEN, { categories: ['lab', 'letters'] }), 'in #letters'],
+    ['in a category that hides its notes', () => noteFrom(CHEN, { categories: ['lab'], hidden_by_categories: ['lab'] }), 'in #lab'],
+    ['hidden itself', () => withLifecycle({ hidden: true }), 'hidden'],
+    ['kept out of search and publishing', () => withLifecycle({ exclude_from_search: true, exclude_from_publish: true }),
+      'kept out of search, kept out of publishing'],
+  ])('asks before anything is written when the excerpt is %s', async (_, excerpt, reason) => {
+    useStore.setState({ categories: [category('vault', { exclude_from_search: true }), category('letters', { parent: 'vault' }), category('lab')] });
+    store(excerpt());
+    await openExcerpt();
+    const addButton = screen.getByRole('button', { name: 'Add my note' });
+    fireEvent.click(addButton);
+    expect(questionAsked().message).toBe(`This excerpt is private (${reason}). Your new note will name its source, `
+      + '“Chen et al., pp. 12–13”, and will not be private. You can make it private afterwards, under Privacy in its details.');
+
+    await act(async () => useConfirmDialogStore.getState().answerRequest(questionAsked().requestId, null));
+    expect(mocks.createNote).not.toHaveBeenCalled();
+    expect(useStore.getState().editingNoteId).toBe(EXCERPT_ID);
+
+    fireEvent.click(addButton);
+    await act(async () => useConfirmDialogStore.getState().answerRequest(questionAsked().requestId, true));
+    await waitFor(() => expect(useStore.getState().editingNoteId).toBe(ANNOTATION_ID));
+    expect(mocks.createNote).toHaveBeenCalledTimes(1);
   });
 });

@@ -3,6 +3,7 @@
 // writing. The note starts with no source and no categories of the excerpt's.
 
 import { copyTextToClipboard } from '../lib/clipboard';
+import { requestConfirmation } from '../lib/confirmDialogStore';
 import { createNoteAndOpenEditor } from '../lib/createNoteAndOpenEditor';
 import { noteLinkMarkdown } from '../lib/noteLinks';
 import { sourceCitationText } from '../lib/noteSource';
@@ -41,21 +42,36 @@ export function privateCategoriesOf(
   ));
 }
 
-export function privateCategoriesNotCopiedMessage(categoryNames: readonly string[]): string {
-  const tags = categoryNames.map((name) => `#${name}`).join(', ');
-  return `Your note is not in the excerpt's private ${categoryNames.length === 1 ? 'category' : 'categories'} ${tags}. `
-    + 'Add it yourself if this note should be private too.';
+/** How the excerpt is kept private, by its own settings or a category's; empty when it is not. */
+export function excerptPrivacyReasons(
+  excerpt: Pick<NoteDto, 'categories' | 'hidden_by_categories' | 'metadata'>, declaredCategories: readonly CategoryListing[],
+): string[] {
+  const { hidden, exclude_from_search: notSearched, exclude_from_publish: notPublished } = excerpt.metadata.lifecycle ?? {};
+  return [
+    ...(hidden ? ['hidden'] : []),
+    ...(notSearched ? ['kept out of search'] : []),
+    ...(notPublished ? ['kept out of publishing'] : []),
+    ...privateCategoriesOf(excerpt, declaredCategories).map((name) => `in #${name}`),
+  ];
 }
 
+export function annotatePrivateExcerptPrompt(privacyReasons: readonly string[], source: SourceOrigin): string {
+  return `This excerpt is private (${privacyReasons.join(', ')}). Your new note will name its source, `
+    + `“${sourceCitationText(source)}”, and will not be private. You can make it private afterwards, under Privacy in its details.`;
+}
+
+/** The new note is an ordinary visible one that names the source, so on a private excerpt the
+ * writer agrees to that before anything is written. */
 export async function addOwnNoteOnExcerpt(excerpt: NoteDto, source: SourceOrigin): Promise<void> {
-  const privateCategories = privateCategoriesOf(excerpt, useStore.getState().categories);
+  const privacyReasons = excerptPrivacyReasons(excerpt, useStore.getState().categories);
+  if (privacyReasons.length > 0 && !(await requestConfirmation({
+    message: annotatePrivateExcerptPrompt(privacyReasons, source), confirmLabel: 'Create note',
+  }))) return;
   try {
     await createNoteAndOpenEditor('note', { body: annotationStartingBody(excerpt, source) });
   } catch (error) {
     showErrorToast(error, 'Could not create your note');
-    return;
   }
-  if (privateCategories.length > 0) showToast({ kind: 'info', message: privateCategoriesNotCopiedMessage(privateCategories) });
 }
 
 export async function copyExcerptCitation(excerpt: Pick<NoteDto, 'id'>, source: SourceOrigin): Promise<void> {

@@ -31,7 +31,7 @@ export function ExcerptAnnotations({ note, secondaryLoadQueue }: ExcerptAnnotati
 function AnnotationsOfExcerpt({ excerpt, source, secondaryLoadQueue }: {
   excerpt: NoteDto; source: SourceOrigin; secondaryLoadQueue: SecondaryLoadQueue | null;
 }) {
-  const load = useOwnNotesLinkingHere(excerpt.id, secondaryLoadQueue);
+  const { load, showMore } = useOwnNotesLinkingHere(excerpt.id, secondaryLoadQueue);
   const [peekedNote, setPeekedNote] = useState<OwnNoteLinkingHere | null>(null);
   return (
     <section className="excerpt-annotations" aria-label="My notes on this excerpt">
@@ -48,7 +48,7 @@ function AnnotationsOfExcerpt({ excerpt, source, secondaryLoadQueue }: {
       {load.status === 'failed' && <DescribedErrorMessage error={load.error} prefix="Could not list your notes on this excerpt: " />}
       {load.status === 'loaded' && load.ownNotes.length > 0 && <>
         <h2 className="excerpt-annotations__heading">
-          My notes · {load.ownNotes.length} linked {load.ownNotes.length === 1 ? 'idea' : 'ideas'}
+          My notes · {load.ownNotes.length}{load.uncheckedBacklinks.length > 0 && '+'} linked {load.ownNotes.length === 1 ? 'idea' : 'ideas'}
         </h2>
         <ul className="excerpt-annotations__list">
           {load.ownNotes.map((ownNote) => (
@@ -60,6 +60,9 @@ function AnnotationsOfExcerpt({ excerpt, source, secondaryLoadQueue }: {
             </li>
           ))}
         </ul>
+        {load.uncheckedBacklinks.length > 0 && (
+          <button type="button" className="btn" onClick={() => { void showMore(); }}>Show more</button>
+        )}
       </>}
       {peekedNote && (
         <NotePeek noteId={peekedNote.note_id} fallbackTitle={peekedNote.title} onClose={() => setPeekedNote(null)} />

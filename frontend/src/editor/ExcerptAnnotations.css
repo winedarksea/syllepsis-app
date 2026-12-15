@@ -33,6 +33,10 @@
   overflow: hidden;
 }
 
+.excerpt-annotations__list + .btn {
+  margin-block-start: var(--sp-2);
+}
+
 /* Focus mode leaves only the text, as it does with the heading and the related notes. */
 .editor-container--focus .excerpt-annotations {
   display: none;
