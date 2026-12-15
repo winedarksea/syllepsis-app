@@ -8,8 +8,10 @@
 
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { NotePeek } from '../../components/NotePeek';
+import type { OverflowMenuEntry } from '../../components/OverflowMenu';
 import type { NoteDto, NoteScreenMode } from '../../types';
 import { CommentaryPanel } from '../CommentaryPanel';
+import type { OutlineHeadingRequest } from '../outlineHeadingSplitPoint';
 import type { SecondaryLoadQueue } from '../useDeferredNoteSecondaryLoads';
 import type { CommentaryFactCheckProps } from './CommentaryEmptyState';
 import { EDITOR_RAIL_SECTION_LABELS } from './editorRailConfig';
@@ -43,12 +45,14 @@ interface Props {
   /** The body commentary proposals are compared against (the unsaved text included). */
   currentBody: string;
   editorContainerRef: RefObject<HTMLElement | null>;
+  /** See EditorRailOutline. */
+  headingMenuItems: (heading: OutlineHeadingRequest) => OverflowMenuEntry[];
   /** The editor's deferred-load queue: `null` waits for it, omitted fetches at once. */
   secondaryLoadQueue?: SecondaryLoadQueue | null;
   commentary: EditorRailCommentary;
 }
 
-export function EditorRail({ docked, note, mode, bodyMarkdown, currentBody, editorContainerRef, secondaryLoadQueue, commentary }: Props) {
+export function EditorRail({ docked, note, mode, bodyMarkdown, currentBody, editorContainerRef, headingMenuItems, secondaryLoadQueue, commentary }: Props) {
   const [peekedNote, setPeekedNote] = useState<RailPeekRequest | null>(null);
   const commentarySlotRef = useRef<HTMLDivElement>(null);
 
@@ -82,7 +86,9 @@ export function EditorRail({ docked, note, mode, bodyMarkdown, currentBody, edit
 
   return (
     <aside className="editor-rail" aria-label="Note outline and connections">
-      <EditorRailOutline note={note} mode={mode} bodyMarkdown={bodyMarkdown} editorContainerRef={editorContainerRef} />
+      <EditorRailOutline
+        note={note} mode={mode} bodyMarkdown={bodyMarkdown} editorContainerRef={editorContainerRef} headingMenuItems={headingMenuItems}
+      />
       <EditorRailRelated
         noteId={note.id}
         noteCategories={note.categories}
