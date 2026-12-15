@@ -18,6 +18,11 @@ describe('search hit links', () => {
     expect(searchHitPassageLinkMarkdown(JOURNAL, { kind: 'note', heading: null, reason: 'no-heading' })).toBe(NOTE_LINK);
   });
 
+  it('escapes backticks in the title and the heading of a passage link', () => {
+    expect(searchHitPassageLinkMarkdown({ ...JOURNAL, title: 'The ` key' }, { kind: 'section', heading: 'Using `x`', headingSlug: 'using-x' }))
+      .toBe('[The \\` key › Using \\`x\\`]' + `(syllepsis://note/${NOTE_ID}#using-x)`);
+  });
+
   it('keeps the title of a note locked since the search out of the link', () => {
     expect(searchHitPassageLinkMarkdown(JOURNAL, { kind: 'note', heading: null, reason: 'pin-locked' }))
       .toBe(`[Locked note](syllepsis://note/${NOTE_ID})`);

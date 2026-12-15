@@ -86,14 +86,14 @@ export function createPlainTextExportTransformer(transformers: Transformer[]): T
       }
       const { escapedIndexes, hasMarkupShape } = $markupShapeEscapes(node, markupShapeContext);
       if (hasMarkupShape) pass.markupShapeSeen = true;
-      // Link text: a bracket would end or restart the link (noteLinkMarkdownTransformer).
+      // Link text: such a character would end, restart or swallow the link (noteLinkMarkdownTransformer).
       const isLinkText = $isLinkNode(node.getParent());
-      const isEscapedLinkTextBracket = (character: string) => isLinkText && LINK_TEXT_ESCAPED_CHARACTERS.has(character);
+      const isEscapedInLinkText = (character: string) => isLinkText && LINK_TEXT_ESCAPED_CHARACTERS.has(character);
       if (hasMarkdownFormat(node)) {
         // Lexical adds the tags and its full `*_`~` escaping; closing tags may follow the text.
         return exportFormat(node, protectTextForImport(text, protectionLevel, false, (character, index) =>
           escapedIndexes.has(index)
-          || isEscapedLinkTextBracket(character)
+          || (isEscapedInLinkText(character) && !MARKDOWN_SPECIAL_CHARACTERS.includes(character))
           || (pass.escapeAllPunctuation && isEscapableBySweep(character) && !MARKDOWN_SPECIAL_CHARACTERS.includes(character))));
       }
       // Exporting empty text emits only the closing tags still owed by earlier formatted siblings
@@ -108,7 +108,7 @@ export function createPlainTextExportTransformer(transformers: Transformer[]): T
             pass.specialCharactersSeen.add(character);
             if (pass.escapedCharacters.has(character)) return true;
           }
-          return escapedIndexes.has(index) || isEscapedLinkTextBracket(character)
+          return escapedIndexes.has(index) || isEscapedInLinkText(character)
             || (pass.escapeAllPunctuation && isEscapableBySweep(character));
         },
       );
