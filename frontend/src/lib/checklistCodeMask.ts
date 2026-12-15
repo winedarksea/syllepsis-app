@@ -1,8 +1,11 @@
 // Code masking for the checklist-progress twin (checklistProgress.ts): the core masks the ranges
-// pulldown-cmark reports as fenced code or inline code (markdown/dialect.rs `mask_code_regions`).
-// This approximates that parse closely enough for checklist lines: fences open and close by line,
-// and an inline code span may run across the lines of one paragraph, as CommonMark allows, but
-// not past a blank line or a line that starts a new block.
+// pulldown-cmark reports as code, fenced, indented or inline (markdown/dialect.rs
+// `mask_code_regions_and_indented_code`). This approximates that parse closely enough for checklist
+// lines: fences open and close by line, a line indented four columns past its list item or the
+// margin is code unless it continues a paragraph, and an inline code span may run across the lines
+// of one paragraph, as CommonMark allows, but not past a blank line or a line that starts a new
+// block.
+import { expandTabs, INDENTED_CODE_COLUMNS, indentColumnsOf, listMarkerAt } from './checklistListIndent';
 
 /** Any non-whitespace character; it only has to stop the item pattern matching inside code. */
 const CODE_MASK_CHARACTER = '█';
@@ -11,14 +14,11 @@ const CODE_MASK_CHARACTER = '█';
 const FENCE_OPENING_PATTERN = /^([\s>]*(?:(?:[-*+]|\d+[.)])\s+)?)(`{3,}|~{3,})/;
 const BACKTICK = '`';
 const INLINE_CODE_RUN_PATTERN = /`+/g;
-/** Blockquote markers before a line's content; each `>` is one level of quoting. */
-const QUOTE_PREFIX_PATTERN = /^(?: {0,3}>[ \t]?)*/;
+/** Blockquote markers before a line's content (tabs expanded); each `>` is one level of quoting. */
+const QUOTE_PREFIX_PATTERN = /^(?: {0,3}> ?)*/;
+const QUOTE_MARKER_PATTERN = /( *)> ?/g;
 /** Lines that are a block of their own: ATX heading, thematic break, setext underline. */
 const SINGLE_LINE_BLOCK_PATTERN = /^ {0,3}(?:#{1,6}(?:[ \t]|$)|(?:\*[ \t]*){3,}$|(?:-[ \t]*){3,}$|(?:_[ \t]*){3,}$|=+[ \t]*$)/;
-/** A list item marker: indent, bullet or ordered number, then content or end of line. */
-const LIST_MARKER_PATTERN = /^( *)([-*+]|(\d{1,9})[.)])(?:[ \t]+\S|[ \t]*$)/;
-/** CommonMark: indent of four or more is never a new block inside a paragraph. */
-const MAX_BLOCK_START_INDENT = 3;
 /** CommonMark: an ordered list interrupts a paragraph only when it starts at 1. */
 const PARAGRAPH_INTERRUPTING_ORDERED_START = 1;
 
@@ -64,36 +64,81 @@ function fenceOpenedBy(line: string): { character: string; length: number } | nu
   return { character: fenceCharacter, length: opening[2].length };
 }
 
-function quoteDepthAndContent(line: string): { quoteDepth: number; content: string } {
-  const prefix = QUOTE_PREFIX_PATTERN.exec(line)?.[0] ?? '';
-  return { quoteDepth: [...prefix].filter((character) => character === '>').length, content: line.slice(prefix.length) };
+interface LineLayout {
+  quoteDepth: number;
+  /** Columns before each quote marker, from the one enclosing it. */
+  quoteMarkerIndents: number[];
+  /** The line after its quote markers, tabs expanded. */
+  content: string;
+  indentColumns: number;
 }
 
-function isListItemLine(line: string): boolean {
-  return LIST_MARKER_PATTERN.test(quoteDepthAndContent(line).content);
+function layoutOf(line: string): LineLayout {
+  const expanded = expandTabs(line);
+  const prefix = QUOTE_PREFIX_PATTERN.exec(expanded)?.[0] ?? '';
+  const content = expanded.slice(prefix.length);
+  const quoteMarkerIndents = [...prefix.matchAll(QUOTE_MARKER_PATTERN)].map((marker) => marker[1].length);
+  return { quoteDepth: quoteMarkerIndents.length, quoteMarkerIndents, content, indentColumns: indentColumnsOf(content) };
 }
 
-/** Whether `line` ends `group`'s paragraph by starting a new block instead of continuing it. */
-function startsNewBlock(line: string, group: ParagraphGroup): boolean {
-  const { quoteDepth, content } = quoteDepthAndContent(line);
-  // Deeper quoting opens a blockquote; shallower is a lazy continuation of the quoted paragraph.
-  if (quoteDepth > group.quoteDepth) return true;
-  const listMarker = LIST_MARKER_PATTERN.exec(content);
-  if (!listMarker) return false;
+/**
+ * Content columns of the list items open at the current line, outermost first, one list per quote
+ * depth (a deeper quote has its own; returning to a shallower one finds its list still open).
+ */
+class OpenListItems {
+  private readonly contentColumnsByQuoteDepth: (number[] | undefined)[] = [];
+
+  /** Columns a line's indent has past the innermost item it is inside. */
+  columnsPastContainer({ quoteDepth, indentColumns }: LineLayout): number {
+    const containers = (this.contentColumnsByQuoteDepth[quoteDepth] ?? []).filter((column) => column <= indentColumns);
+    return indentColumns - (containers.at(-1) ?? 0);
+  }
+
+  /** A new block starts on this line: items it, or the quote it is in, is not inside end here. */
+  closeItemsPast({ quoteDepth, quoteMarkerIndents, indentColumns }: LineLayout) {
+    const indents = [...quoteMarkerIndents, indentColumns];
+    this.contentColumnsByQuoteDepth.length = quoteDepth + 1;
+    for (let depth = 0; depth <= quoteDepth; depth++) {
+      this.contentColumnsByQuoteDepth[depth] = (this.contentColumnsByQuoteDepth[depth] ?? []).filter((column) => column <= indents[depth]);
+    }
+  }
+
+  /** A blank line ends the quotes it is not part of, and items its own quote is not inside. */
+  closeItemsPastBlank(blankLine: LineLayout) {
+    this.closeItemsPast({ ...blankLine, indentColumns: Infinity });
+  }
+
+  /** The innermost item had no content before a blank line, so nothing after it is inside it. */
+  closeInnermost(quoteDepth: number) {
+    this.contentColumnsByQuoteDepth[quoteDepth]?.pop();
+  }
+
+  open(quoteDepth: number, contentColumn: number) {
+    (this.contentColumnsByQuoteDepth[quoteDepth] ??= []).push(contentColumn);
+  }
+}
+
+/** Whether a line ends `group`'s paragraph by starting a list item instead of continuing it. Text
+ * quoted less deeply is a lazy continuation of the quoted paragraph. */
+function startsListItem(line: LineLayout, group: ParagraphGroup, openItems: OpenListItems): boolean {
+  if (openItems.columnsPastContainer(line) >= INDENTED_CODE_COLUMNS) return false;
+  const marker = listMarkerAt(line.content, line.indentColumns);
+  if (!marker) return false;
   // Inside a list every marker line is a sibling or nested item.
   if (group.startsWithListItem) return true;
-  const markerIndent = listMarker[1].length;
-  const orderedStart = listMarker[3];
-  if (markerIndent > MAX_BLOCK_START_INDENT) return false;
-  return orderedStart === undefined || Number(orderedStart) === PARAGRAPH_INTERRUPTING_ORDERED_START;
+  if (marker.isEmpty) return false;
+  return marker.orderedStart === null || marker.orderedStart === PARAGRAPH_INTERRUPTING_ORDERED_START;
 }
 
-/** The body's lines with fenced blocks and inline code masked; line count is unchanged. */
+/** The body's lines with code blocks and inline code masked; line count is unchanged. */
 export function maskCodeRegionLines(body: string): string[] {
   const lines = body.split('\n');
   const maskedLines = [...lines];
   let openFence: { character: string; length: number } | null = null;
   let paragraph: ParagraphGroup | null = null;
+  const openItems = new OpenListItems();
+  /** Quote depth of an item whose marker line, just before this one, held nothing else. */
+  let emptyItemQuoteDepth: number | null = null;
 
   const flushParagraph = () => {
     if (!paragraph) return;
@@ -101,12 +146,18 @@ export function maskCodeRegionLines(body: string): string[] {
     paragraph.lineIndexes.forEach((lineIndex, position) => { maskedLines[lineIndex] = maskedParagraphLines[position]; });
     paragraph = null;
   };
-  const startParagraph = (lineIndex: number) => {
-    paragraph = {
-      lineIndexes: [lineIndex],
-      quoteDepth: quoteDepthAndContent(lines[lineIndex]).quoteDepth,
-      startsWithListItem: isListItemLine(lines[lineIndex]),
-    };
+  /** Opens the list items a block's first line starts, if any. */
+  const openItemsStartedBy = (layout: LineLayout) => {
+    openItems.closeItemsPast(layout);
+    let marker = listMarkerAt(layout.content, layout.indentColumns);
+    const startsWithListItem = marker !== null;
+    let innermost = marker;
+    while (marker) {
+      openItems.open(layout.quoteDepth, marker.contentColumn);
+      innermost = marker;
+      marker = marker.opensWithCode ? null : listMarkerAt(layout.content, marker.contentColumn);
+    }
+    return { startsWithListItem, opensWithCode: innermost?.opensWithCode ?? false, isEmptyItem: innermost?.isEmpty ?? false };
   };
 
   lines.forEach((line, lineIndex) => {
@@ -118,30 +169,54 @@ export function maskCodeRegionLines(body: string): string[] {
       if (closesFence) openFence = null;
       return;
     }
+    const layout = layoutOf(line);
+    const isBlank = layout.content.trim() === '';
+    if (isBlank && emptyItemQuoteDepth !== null) openItems.closeInnermost(emptyItemQuoteDepth);
+    emptyItemQuoteDepth = null;
+    const enclosingParagraph = paragraph as ParagraphGroup | null;
+    // Deeper quoting opens a blockquote, whatever the paragraph before it.
+    if (enclosingParagraph && layout.quoteDepth > enclosingParagraph.quoteDepth) flushParagraph();
+    // Inside a paragraph such a line continues it instead; the next blank line makes it code.
+    if (!isBlank && !paragraph && openItems.columnsPastContainer(layout) >= INDENTED_CODE_COLUMNS) {
+      openItems.closeItemsPast(layout);
+      maskedLines[lineIndex] = maskText(line);
+      return;
+    }
     const fence = fenceOpenedBy(line);
     if (fence) {
       flushParagraph();
+      openItemsStartedBy(layout);
       openFence = fence;
       maskedLines[lineIndex] = maskText(line);
       return;
     }
-    const { content } = quoteDepthAndContent(line);
-    if (content.trim() === '') {
+    if (isBlank) {
       flushParagraph();
+      openItems.closeItemsPastBlank(layout);
       return;
     }
-    if (SINGLE_LINE_BLOCK_PATTERN.test(content)) {
+    if (SINGLE_LINE_BLOCK_PATTERN.test(layout.content)) {
       flushParagraph();
+      openItems.closeItemsPast(layout);
       maskedLines[lineIndex] = maskInlineCode(line);
       return;
     }
     const currentParagraph = paragraph as ParagraphGroup | null;
-    if (currentParagraph && !startsNewBlock(line, currentParagraph)) {
+    if (currentParagraph && !startsListItem(layout, currentParagraph, openItems)) {
       currentParagraph.lineIndexes.push(lineIndex);
       return;
     }
     flushParagraph();
-    startParagraph(lineIndex);
+    const { startsWithListItem, opensWithCode, isEmptyItem } = openItemsStartedBy(layout);
+    if (opensWithCode) {
+      maskedLines[lineIndex] = maskText(line);
+      return;
+    }
+    if (isEmptyItem) {
+      emptyItemQuoteDepth = layout.quoteDepth;
+      return;
+    }
+    paragraph = { lineIndexes: [lineIndex], quoteDepth: layout.quoteDepth, startsWithListItem };
   });
   flushParagraph();
   return maskedLines;

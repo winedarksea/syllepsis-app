@@ -128,3 +128,38 @@ test('mock open questions round trip, follow a merge and vanish with a trashed n
   await call('delete_open_question', { id: created.id });
   assert.deepEqual(await call('list_open_questions'), []);
 });
+
+test('mock create_note keeps the classification starter when no body is given', async () => {
+  const { call } = await openBook();
+  const create = (options: Record<string, unknown>) => call('create_note', { objectType: 'note', title: '', options });
+  const todo = await create({ classification: 'todo' });
+  assert.deepEqual([todo.body, todo.baseline_body], ['- [ ] ', '- [ ] ']);
+  assert.equal((await create({ classification: 'todo', body: '' })).body, '');
+  assert.equal((await call('create_note', { objectType: 'note', title: 'Plain' })).body, '');
+});
+
+test('mock create_note says which categories hide the new note', async () => {
+  const { state, createTask } = await openBook();
+  assert.deepEqual((await createTask('Shown', '')).hidden_by_categories, []);
+  state.book().categories.find((category: { name: string }) => category.name === 'analysis').hide_tagged_notes = true;
+  assert.deepEqual((await createTask('Hidden', '')).hidden_by_categories, ['analysis']);
+});
+
+test('mock lock and purge delete the questions about a note, over any number of merges', async () => {
+  const { state, call } = await openBook();
+  const [first, second, middle, last] = state.liveNotes().map((note: { id: string }) => note.id);
+  const ask = (secondId: string) => call('create_open_question', {
+    request: { first: { note_id: first }, second: { note_id: secondId }, text: 'Which?' },
+  });
+  await ask(second);
+  await ask(last);
+  state.mergeNoteInto(second, middle);
+  state.mergeNoteInto(middle, last);
+  await call('set_note_pin_locked', { id: middle, locked: true });
+  assert.equal(state.openQuestions.length, 1);
+
+  await call('request_deletion', { id: last });
+  assert.equal(state.openQuestions.length, 1, 'kept while the note can be restored');
+  assert.deepEqual((await call('purge_all_trash')).purged, [last]);
+  assert.equal(state.openQuestions.length, 0);
+});

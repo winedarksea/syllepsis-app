@@ -5,7 +5,8 @@
 // checklistProgress.test.ts runs the core's own test bodies so the two cannot drift apart.
 //
 // Rules (same as core): `[x]`/`[X]` is done; `[ ]`, `[/]`, `[?]`, `[>]` are open work; `[-]` is
-// dropped work and counts toward neither side. Items in fenced code or inline code are examples.
+// dropped work and counts toward neither side. Items in code (fenced, indented or inline) are
+// examples.
 import type { ChecklistProgress } from '../types';
 import { maskCodeRegionLines } from './checklistCodeMask';
 

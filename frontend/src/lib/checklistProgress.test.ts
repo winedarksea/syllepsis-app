@@ -1,4 +1,4 @@
-// Parity with the core: the first four cases are the bodies and expectations of the tests in
+// Parity with the core: the first five cases are the bodies and expectations of the tests in
 // crates/syllepsis-core/src/markdown/checklist.rs. Change both together.
 import { describe, expect, it } from 'vitest';
 import { checklistProgress, openChecklistItemTexts } from './checklistProgress';
@@ -14,6 +14,14 @@ describe('checklistProgress (core parity)', () => {
     const body = '- [x] real\n```md\n- [ ] example in a fence\n- [x] another\n```\n'
       + '`- [ ] inline example`\n~~~\n- [ ] tilde fence\n~~~\n- [ ] run `cargo test`\n';
     expect(checklistProgress(body)).toEqual({ done: 1, total: 2 });
+  });
+
+  it('ignores indented code but not nested items (core "indented code" cases)', () => {
+    expect(checklistProgress('Example:\n\n    - [ ] sample\n    - [x] other\n\n- [ ] real\n')).toEqual({ done: 0, total: 1 });
+    expect(checklistProgress('- [ ] parent\n\n      - [ ] sample\n\n    - [x] nested\n')).toEqual({ done: 1, total: 2 });
+    expect(checklistProgress('- [ ] a\n    - [ ] b\n        - [x] c\n\n        - [ ] d\n')).toEqual({ done: 1, total: 4 });
+    expect(checklistProgress('1. [ ] a\n\t- [ ] b\n\n\t\t- [x] c\n')).toEqual({ done: 1, total: 3 });
+    expect(checklistProgress('Text\n    - [ ] continues the paragraph\n')).toEqual({ done: 0, total: 1 });
   });
 
   it('reads nested, quoted and uppercase items', () => {
@@ -70,6 +78,14 @@ describe('checklistProgress (frontend edges)', () => {
 describe('checklistProgress (CommonMark block rules)', () => {
   it('reads a backtick line whose info string holds a backtick as inline code, not a fence', () => {
     expect(checklistProgress('```foo``` and more\n- [ ] task\n- [x] done\n')).toEqual({ done: 1, total: 2 });
+  });
+
+  it('measures quoted and tab-indented items from their own margin', () => {
+    expect(checklistProgress('> \t- [x] quoted item\n')).toEqual({ done: 1, total: 1 });
+    expect(checklistProgress('>     - [x] quoted code\n- [ ] real\n')).toEqual({ done: 0, total: 1 });
+    // A quote at the margin ends the list before it, so the last line is no longer nested.
+    expect(checklistProgress('- [ ] a\n> quoted\n\n    - [x] code\n')).toEqual({ done: 0, total: 1 });
+    expect(checklistProgress('-      [ ] code in an item\n- [ ] real\n')).toEqual({ done: 0, total: 1 });
   });
 
   it('keeps a tilde fence whose info string holds a backtick', () => {
