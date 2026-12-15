@@ -158,12 +158,12 @@ describe('CategoryView note list', () => {
     await screen.findByText('Cherry');
 
     const metaLines = Array.from(document.querySelectorAll('.list-row__meta-line'));
-    expect(metaLines.map((line) => line.firstElementChild?.textContent)).toEqual(['Not in book', 'In book', 'Not in book']);
+    expect(metaLines.map((line) => line.firstElementChild?.firstElementChild?.textContent)).toEqual(['Not in book', 'In book', 'Not in book']);
     for (const line of metaLines) {
-      expect(line.lastElementChild?.classList.contains('list-row__date')).toBe(true);
+      expect(line.firstElementChild?.lastElementChild?.classList.contains('list-row__date')).toBe(true);
       for (const child of Array.from(line.children)) expect(child.textContent?.trim()).not.toBe('');
     }
-    expect(metaLines.map((line) => line.lastElementChild?.textContent)).toEqual(
+    expect(metaLines.map((line) => line.querySelector('.list-row__date-full')?.textContent)).toEqual(
       ['Cherry', 'Banana', 'Apple'].map((title) => {
         const note = notes.find((candidate) => candidate.title === title)!;
         return `Updated ${formatListDate(note.metadata.dates.updated)}`;

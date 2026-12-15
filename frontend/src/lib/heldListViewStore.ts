@@ -5,6 +5,7 @@
 
 import { create } from 'zustand';
 import { bookChangedSince, type BookChangeMarks } from './bookChangeMarks';
+import { noteChecklistSummary } from './checklistProgress';
 import type { NoteDto } from '../types';
 
 export type HeldListViewName = 'unsorted' | 'category' | 'book' | 'search';
@@ -75,9 +76,15 @@ export function dropHeldListView() {
 }
 
 /** A full note as a list holds it: body cut to a preview the same way list previews are, so a
- * held item can never be mistaken for a full note. */
+ * held item can never be mistaken for a full note. The checklist is counted before the cut, as core
+ * does: the cut body cannot establish progress. */
 export function noteAsListPreview(note: NoteDto, previewChars: number): NoteDto {
-  return { ...note, body: Array.from(note.body).slice(0, previewChars).join(''), body_is_preview: true };
+  return {
+    ...note,
+    checklist: noteChecklistSummary(note),
+    body: Array.from(note.body).slice(0, previewChars).join(''),
+    body_is_preview: true,
+  };
 }
 
 /** `items` with each note the editor saved replaced by its saved copy. */

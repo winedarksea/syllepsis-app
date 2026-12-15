@@ -69,9 +69,8 @@ test('numeric readouts use tabular sans figures, not the mono voice', () => {
   }
 });
 
-test('meta text is 12px on desktop, keeps 11px on phone, and the row meta line uses it', () => {
+test('meta text is 12px on desktop, keeps 11px on phone, and the plain row meta line uses it', () => {
   assert.equal(tokenValue('--font-size-meta'), '12px');
-  // Phone rows keep their pre-token height: the override sits in the phone layout breakpoint.
   assert.match(readTokensCss(), /@media \(max-width: 640px\)\s*\{\s*:root\s*\{\s*--font-size-meta:\s*11px;/);
   // xs stays for compact shapes (badges, chips, eyebrow labels), so it must stay smaller.
   assert.equal(tokenValue('--font-size-xs'), '11px');
@@ -80,6 +79,23 @@ test('meta text is 12px on desktop, keeps 11px on phone, and the row meta line u
     assert.ok(
       rules.some((rule) => rule.body.includes('font-size: var(--font-size-meta)')),
       `${selector} should use --font-size-meta`,
+    );
+  }
+});
+
+test('list rows read as title 16px, preview 14px, and 13px on the facts line at every width', () => {
+  const listRowCss = readFileSync(path.join(SOURCE_ROOT, 'styles', 'list-row.css'), 'utf8');
+  assert.match(listRowCss, /--list-row-title-size:\s*16px;/);
+  assert.match(listRowCss, /--list-row-preview-size:\s*14px;/);
+  assert.match(listRowCss, /--list-row-facts-size:\s*var\(--font-size-sm\);/);
+  assert.equal(tokenValue('--font-size-sm'), '13px');
+  for (const [selector, token] of [
+    ['.list-row__title', '--list-row-title-size'], ['.list-row__preview', '--list-row-preview-size'],
+    ['.list-row__meta-line--facts', '--list-row-facts-size'],
+  ]) {
+    assert.ok(
+      rulesForSelector(selector).some((rule) => rule.body.includes(`font-size: var(${token})`)),
+      `${selector} should use ${token}`,
     );
   }
 });

@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Sidebar } from './Sidebar';
 import { useStore } from '../lib/store';
@@ -59,6 +59,18 @@ describe('Sidebar desktop collapse controls', () => {
     fireEvent.click(screen.getByRole('button', { name: /collapse navigation/i }));
 
     expect(onDesktopCollapse).toHaveBeenCalledTimes(1);
+  });
+
+  it('says what the Notebox count counts, and says nothing while badges are hidden', () => {
+    useStore.setState({ unsortedCount: 7 });
+    render(<Sidebar onNewNote={vi.fn()} onImportImage={vi.fn()} onNewDrawing={vi.fn()} onSwitchBook={vi.fn()} />);
+    const notebox = screen.getByRole('button', { name: 'Notebox, 7 to place' });
+    expect(notebox.title).toBe('7 to place in the book');
+    expect(notebox.querySelector('.sidebar-badge')?.textContent).toBe('7 to place');
+
+    act(() => useStore.setState({ hideSidebarBadges: true }));
+    expect(screen.queryByRole('button', { name: /to place/ })).toBeNull();
+    expect(document.querySelector('.sidebar-badge')).toBeNull();
   });
 
   it('groups utility views under a Tools header, including a Trash item that routes to the trash view', () => {

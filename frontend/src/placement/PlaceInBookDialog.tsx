@@ -6,6 +6,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Dialog } from '../components/Dialog';
+import { noteOutsideBookLabel } from '../lib/noteBookStanding';
 import { categoriesForPickers } from '../lib/categoryVisibility';
 import { describeError } from '../lib/describeError';
 import { placementApi } from '../lib/placementApi';
@@ -206,7 +207,7 @@ export function PlaceInBookDialog({ request, onSettle, onCommittingChange }: Pla
       {...locationDisclosure.initialFocus}
       actions={actions}
     >
-      <p className="placement-note-name">{noteTitle}{note && <span className="placement-hint"> · {inBook ? 'In book' : 'Not in book'}</span>}</p>
+      <p className="placement-note-name">{noteTitle}{note && <span className="placement-hint"> · {inBook ? 'In book' : noteOutsideBookLabel(note)}</span>}</p>
       {data.status === 'failed'
         ? <p className="placement-error" role="alert">Could not load the note: {data.message}</p>
         : mode === 'remove' ? <>

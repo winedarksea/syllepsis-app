@@ -332,6 +332,8 @@ export function useNoteboxList() {
     error: error ?? importScopeError ?? orphanFilterError,
     scope,
     setScope,
+    /** Names the current scope, filters and sort; changes when any of them does. */
+    listSetupKey,
     filters,
     setFilters,
     resetFilters,

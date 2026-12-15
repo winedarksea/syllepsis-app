@@ -197,6 +197,9 @@ export function Sidebar({
     closeMobileDrawer();
   }, [closeMobileDrawer, onImportImage]);
 
+  // The count is the Notebox's To place scope, not every note it lists, so it says so itself.
+  const notesToPlaceText = unsortedCount > 0 && !hideSidebarBadges ? `${unsortedCount.toLocaleString()} to place` : null;
+
   const renderNavItem = (item: NavItem) => (
     <button
       key={item.view}
@@ -204,11 +207,15 @@ export function Sidebar({
       className={`sidebar-item ${view === item.view ? 'active' : ''}`}
       aria-current={view === item.view ? 'page' : undefined}
       onClick={() => handleView(item.view)}
+      {...(item.view === 'unsorted' && notesToPlaceText !== null ? {
+        'aria-label': `${VIEW_LABELS.unsorted}, ${notesToPlaceText}`,
+        title: `${notesToPlaceText} in the book`,
+      } : {})}
     >
       <Icon name={item.icon} slot={item.slot} className="sidebar-item-icon" size={19} />
       <span>{VIEW_LABELS[item.view]}</span>
-      {item.view === 'unsorted' && unsortedCount > 0 && !hideSidebarBadges && (
-        <span className="sidebar-badge">{unsortedCount}</span>
+      {item.view === 'unsorted' && notesToPlaceText !== null && (
+        <span className="sidebar-badge">{notesToPlaceText}</span>
       )}
       {item.view === 'diagnostics' && diagnosticsIssueCount > 0 && !hideSidebarBadges && (
         <span className="sidebar-badge sidebar-badge--diag">{diagnosticsIssueCount}</span>
