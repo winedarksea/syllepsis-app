@@ -307,6 +307,10 @@ pub struct Metadata {
     #[serde(skip_serializing_if = "NoteOrigin::is_empty")]
     #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     pub origin: NoteOrigin,
+    /// The follow-up this task was finished into, or the task this follow-up continues.
+    #[serde(skip_serializing_if = "TaskHandoff::is_empty")]
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
+    pub handoff: TaskHandoff,
     /// Inline asset paths (`assets/...`) the plaintext body referenced when it was last encrypted.
     /// A PIN-locked body is ciphertext, so the orphan-asset sweep reads this instead. `None` on a
     /// locked note means "unknown" and makes the sweep skip the whole book rather than guess.
@@ -357,6 +361,10 @@ mod backend_owned;
 #[path = "metadata_dates.rs"]
 mod dates;
 pub use dates::{DateMetadata, FlexDate};
+
+#[path = "metadata_handoff.rs"]
+mod handoff;
+pub use handoff::{TaskContinuationRecord, TaskHandoff, TaskHandoffRecord};
 
 #[path = "metadata_origin.rs"]
 mod origin;

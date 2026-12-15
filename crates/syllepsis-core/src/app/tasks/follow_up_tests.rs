@@ -6,18 +6,18 @@ use super::*;
 use crate::app::commands::{create_note, update_note};
 use crate::storage::layout;
 
-const TASK_BODY: &str = "- [x] Collect trial errors\n- [ ] Plot error by elevation\n\
+pub(super) const TASK_BODY: &str = "- [x] Collect trial errors\n- [ ] Plot error by elevation\n\
                          - [ ] Draft paragraph\n- [-] Dropped idea\n";
-const TODAY: &str = "2026-07-04";
+pub(super) const TODAY: &str = "2026-07-04";
 const FOLLOW_UP_ULID: &str = "01jf0000000000000000000001";
 
-fn book() -> (tempfile::TempDir, Book) {
+pub(super) fn book() -> (tempfile::TempDir, Book) {
     let dir = tempfile::tempdir().unwrap();
     let book = Book::create(dir.path(), "Follow-ups").unwrap();
     (dir, book)
 }
 
-fn saved_task(book: &Book) -> NoteDto {
+pub(super) fn saved_task(book: &Book) -> NoteDto {
     let mut note = create_note(book, ObjectType::Note, "Elevation write-up", None).unwrap();
     note.body = TASK_BODY.to_string();
     note.categories = vec!["analysis".to_string()];
@@ -25,7 +25,7 @@ fn saved_task(book: &Book) -> NoteDto {
     update_note(book, note).unwrap()
 }
 
-fn request(original_id: &str) -> FinishTaskWithFollowUpRequest {
+pub(super) fn request(original_id: &str) -> FinishTaskWithFollowUpRequest {
     FinishTaskWithFollowUpRequest {
         original_id: original_id.to_string(),
         follow_up_ulid: FOLLOW_UP_ULID.to_string(),
@@ -37,7 +37,7 @@ fn request(original_id: &str) -> FinishTaskWithFollowUpRequest {
     }
 }
 
-fn stored_file(book: &Book, id: &str) -> Vec<u8> {
+pub(super) fn stored_file(book: &Book, id: &str) -> Vec<u8> {
     let note_id = NoteId::parse(id).unwrap();
     std::fs::read(book.root.join(layout::note_filename(&note_id))).unwrap()
 }

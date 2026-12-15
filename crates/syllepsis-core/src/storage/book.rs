@@ -418,6 +418,8 @@ impl Book {
             extra: Default::default(),
         });
         forked.metadata.lifecycle.clear_trash_state_for_copy();
+        // The copy was neither finished into that follow-up nor created as one.
+        forked.metadata.handoff = Default::default();
         forked.metadata.dates.created = forked_at;
         forked.metadata.dates.updated = forked_at;
         self.save_note(&forked)?;

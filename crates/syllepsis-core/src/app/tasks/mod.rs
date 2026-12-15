@@ -9,6 +9,7 @@ pub mod checklist_ticking;
 pub mod completion_log;
 pub mod entry;
 pub mod follow_up;
+mod handoff_record;
 pub mod status_dates;
 
 pub use checklist_ticking::{
@@ -22,8 +23,8 @@ pub use follow_up::{
     FinishTaskWithFollowUpRequest,
 };
 pub use status_dates::{
-    apply_workflow_status_change, clear_completed_date_when_reopened, is_finished_task_status,
-    parse_client_local_date,
+    apply_workflow_status_change, is_finished_task_status, parse_client_local_date,
+    record_reopening_of_finished_task,
 };
 
 use std::cmp::Reverse;

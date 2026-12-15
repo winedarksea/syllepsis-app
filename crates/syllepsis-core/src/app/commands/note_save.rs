@@ -90,13 +90,17 @@ pub fn update_note_deferring_category_cleanup(
     // Provenance is written by the importer, not the editor, so an editor DTO that predates the
     // field (or was crafted) cannot erase or forge where a note came from.
     note.metadata.origin = stored.metadata.origin.clone();
+    // The handoff record is computed when a task is finished into a follow-up; an editor DTO
+    // loaded before that cannot erase it, and no client can invent its counts. Restored before
+    // the reopening check below, which marks it.
+    note.metadata.handoff = stored.metadata.handoff.clone();
     // The book position changes only through the placement commands (`place_note`,
     // `remove_note_from_book`, `set_prior`, …), which also re-point successors. An editor DTO
     // still carrying the `prior` it loaded would otherwise undo a placement made meanwhile.
     note.prior = stored.prior.clone();
     // Reopening a Done/Cancelled task from the editor drops its completion date, exactly as the
     // board's status command does, so the completion log never lists reopened work.
-    crate::app::tasks::clear_completed_date_when_reopened(
+    crate::app::tasks::record_reopening_of_finished_task(
         stored.metadata.status,
         &mut note.metadata,
     );

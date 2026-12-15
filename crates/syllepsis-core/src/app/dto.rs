@@ -100,6 +100,11 @@ impl NoteDto {
     /// key is available.
     pub fn from_note(note: &Note) -> NoteDto {
         let pin_locked = note.is_pin_locked();
+        let mut metadata = metadata_without_unknown_keys(&note.metadata);
+        if pin_locked {
+            // Its counts describe the sealed checklist. A save keeps the stored record anyway.
+            metadata.handoff = Default::default();
+        }
         NoteDto {
             id: note.id.to_string(),
             object_type: note.object_type,
@@ -120,7 +125,7 @@ impl NoteDto {
             asset: note.asset.clone(),
             commentary: note.commentary.clone(),
             sorted: note.is_sorted(),
-            metadata: metadata_without_unknown_keys(&note.metadata),
+            metadata,
             baseline_body: None,
             pin_locked,
             unlocked: false,
@@ -165,6 +170,7 @@ impl NoteDto {
         let mut dto = NoteDto::from_note(note);
         dto.summary = summary;
         dto.body = body;
+        dto.metadata = metadata_without_unknown_keys(&note.metadata);
         dto.unlocked = true;
         dto
     }
