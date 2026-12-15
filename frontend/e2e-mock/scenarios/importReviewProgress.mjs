@@ -1,5 +1,5 @@
 // Plan E2E scenario 6, review-progress half: an import lands in Notebox ▸ This import with
-// "0 of n reviewed", grouped (possible repeats first); reviewing a note moves the count; "Resume
+// "0 of n sorted", grouped (possible repeats first); sorting a note moves the count; "Resume
 // later" leaves, and "Resume review" on Import and on Notebox comes back to the same progress. On
 // the way, a later preview's duplicate hint opens a labelled peek without dropping the draft.
 import { SETTLE_TIMINGS_MILLISECONDS } from '../runner/settleTimings.mjs';
@@ -19,7 +19,7 @@ const EDITED_NEXT_TITLE = 'Head turns and front-back confusions';
 
 export default {
   name: 'import-review-progress',
-  description: 'An import shows "n of m reviewed" in Notebox ▸ This import, grouped, and resumes from Import and Notebox',
+  description: 'An import shows "n of m sorted" in Notebox ▸ This import, grouped, and resumes from Import and Notebox',
   async run(context) {
     const { page, shot, step, check, settle } = context;
     const sourceBox = () => page.getByPlaceholder(/Paste plain text/).first();
@@ -42,7 +42,7 @@ export default {
       await progressLine().waitFor({ state: 'visible' });
       await context.expectViewRendered('Notebox ▸ This import', context.pageHeaderTitled('Notebox'));
       const text = await progressText();
-      check('progress: nothing reviewed yet', text.includes(`0 of ${IMPORTED_NOTE_COUNT} reviewed`), text);
+      check('progress: nothing sorted yet', text.includes(`0 of ${IMPORTED_NOTE_COUNT} sorted`), text);
       check('progress: names the uncategorized note and the repeats', text.includes('1 uncategorized') && text.includes('2 possible repeats'), text);
       const headings = await page.locator('.import-review-group-heading').allInnerTexts();
       check('groups: possible repeats first, Uncategorized last', /^Possible repeats/.test(headings[0] ?? '') && /^Uncategorized/.test(headings.at(-1) ?? ''), JSON.stringify(headings));
@@ -55,16 +55,16 @@ export default {
       await settle(SETTLE_TIMINGS_MILLISECONDS.afterMenu);
       await page.getByRole('menuitem', { name: 'Keep as reference' }).click();
       await settle(SETTLE_TIMINGS_MILLISECONDS.afterListReflow);
-      await page.getByText(`1 of ${IMPORTED_NOTE_COUNT} reviewed`).first().waitFor({ state: 'visible' });
-      check('review: the reviewed note leaves This import', await page.locator('.list-row').count() === IMPORTED_NOTE_COUNT - 1);
-      await shot('this-import-one-reviewed');
+      await page.getByText(`1 of ${IMPORTED_NOTE_COUNT} sorted`).first().waitFor({ state: 'visible' });
+      check('review: the sorted note leaves This import', await page.locator('.list-row').count() === IMPORTED_NOTE_COUNT - 1);
+      await shot('this-import-one-sorted');
     });
 
     await step('resume-later', async () => {
       await page.getByRole('button', { name: 'Resume later' }).click();
       await settle(SETTLE_TIMINGS_MILLISECONDS.afterListReflow);
       check('later: back on Recent, with a way back in', await page.getByRole('button', { name: 'Resume review' }).count() === 1);
-      check('later: the progress is kept', await page.getByText(`1 of ${IMPORTED_NOTE_COUNT} reviewed`).count() > 0);
+      check('later: the progress is kept', await page.getByText(`1 of ${IMPORTED_NOTE_COUNT} sorted`).count() > 0);
     });
 
     await step('peek-a-repeat-without-leaving', async () => {
@@ -90,13 +90,13 @@ export default {
     await step('resume-from-import', async () => {
       const resumeCard = page.getByRole('region', { name: 'Import to review' });
       await resumeCard.waitFor({ state: 'visible' });
-      check('import page: offers the unfinished import with its progress', (await resumeCard.innerText()).includes(`1 of ${IMPORTED_NOTE_COUNT} reviewed`));
+      check('import page: offers the unfinished import with its progress', (await resumeCard.innerText()).includes(`1 of ${IMPORTED_NOTE_COUNT} sorted`));
       await resumeCard.scrollIntoViewIfNeeded();
       await shot('import-resume-card');
       await resumeCard.getByRole('button', { name: 'Resume review' }).click();
       await progressLine().waitFor({ state: 'visible' });
       const text = await progressText();
-      check('resume: lands on the same progress', text.includes(`1 of ${IMPORTED_NOTE_COUNT} reviewed`), text);
+      check('resume: lands on the same progress', text.includes(`1 of ${IMPORTED_NOTE_COUNT} sorted`), text);
       check('resume: the rows still to review', await page.locator('.list-row').count() === IMPORTED_NOTE_COUNT - 1);
     });
   },

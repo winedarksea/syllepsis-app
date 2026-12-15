@@ -34,7 +34,7 @@ function commentaryProps(overrides: Partial<EditorRailCommentary> = {}): EditorR
   return {
     open: false, count: 0, focusId: null, onOpen: vi.fn(), onClose: vi.fn(), onApplied: vi.fn(),
     prepareForApply: async () => null, onCountChange: vi.fn(), unlockDelayHours: 24,
-    saveEditorTextFirst: async () => true,
+    textForFactCheck: null, saveEditorTextFirst: async () => true,
     ...overrides,
   };
 }

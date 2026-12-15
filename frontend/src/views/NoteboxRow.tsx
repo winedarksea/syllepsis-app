@@ -43,6 +43,8 @@ interface NoteboxRowProps {
   selecting: boolean;
   selected: boolean;
   actions: NoteboxRowActions;
+  /** Set for an imported note whose wording another note largely holds. */
+  onCompareWithMatch?: (note: NoteDto) => void;
 }
 
 /** Where the note stands, for the meta line; To place needs no "Not in book" on every row. */
@@ -68,6 +70,7 @@ function dueDateText(note: NoteDto): string | null {
 
 export function NoteboxRow({
   note, sortOrder, scope, suggestion, badges, badgeThresholds, selecting, selected, actions,
+  onCompareWithMatch,
 }: NoteboxRowProps) {
   const rowId = useId();
   const classification = note.metadata.classification;
@@ -87,7 +90,7 @@ export function NoteboxRow({
   const showsSuggestion = placeable && suggestedDestination(note, suggestion) !== null;
   const showsPlaceButton = placeable && noteboxScopeListsNotesAwaitingPlacement(scope);
   const source = shownNoteSourceOf(note);
-  const showsFooter = !selecting && (isTask || source !== null || showsSuggestion || showsPlaceButton);
+  const showsFooter = !selecting && (isTask || source !== null || showsSuggestion || showsPlaceButton || onCompareWithMatch !== undefined);
   const statusTextId = `${rowId}-status`;
   const describedBy = [
     `${rowId}-meta`, preview ? `${rowId}-preview` : null, isTask && !selecting ? statusTextId : null,
@@ -169,6 +172,16 @@ export function NoteboxRow({
               suggestion={suggestion}
               onCategoryAdded={actions.adoptRowWrite}
             />
+          )}
+          {onCompareWithMatch && (
+            <button
+              type="button"
+              className="btn btn--sm"
+              aria-label={`Compare ${title} with the note it repeats`}
+              onClick={() => onCompareWithMatch(note)}
+            >
+              Compare with match
+            </button>
           )}
           {showsPlaceButton && (
             <button

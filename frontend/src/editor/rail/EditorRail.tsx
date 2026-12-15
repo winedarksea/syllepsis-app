@@ -29,6 +29,8 @@ export interface EditorRailCommentary extends CommentaryFactCheckProps {
   prepareForApply: () => Promise<string | null>;
   onCountChange: (count: number) => void;
   unlockDelayHours: number;
+  /** See CommentaryPanel. */
+  textForFactCheck: string | null;
 }
 
 interface Props {
@@ -66,6 +68,7 @@ export function EditorRail({ docked, note, mode, bodyMarkdown, currentBody, edit
       prepareForApply={commentary.prepareForApply}
       onCountChange={commentary.onCountChange}
       unlockDelayHours={commentary.unlockDelayHours}
+      textForFactCheck={commentary.textForFactCheck}
       saveEditorTextFirst={commentary.saveEditorTextFirst}
       factCheckDisabledReason={commentary.factCheckDisabledReason}
     />

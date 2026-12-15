@@ -1,0 +1,120 @@
+/* Questions about two notes: the "Question for review" panel under a comparison, and the list of
+   saved questions in Duplicate Review. Buttons come from .btn. */
+
+.question-for-review {
+  display: grid;
+  gap: var(--sp-2);
+  min-inline-size: 0;
+  padding: var(--sp-3);
+  border-inline-start: 3px solid var(--color-accent);
+  background: var(--color-accent-subtle);
+}
+
+.question-for-review__label {
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+}
+
+.question-for-review__input {
+  inline-size: 100%;
+  padding: var(--sp-2);
+  border-radius: var(--radius-md);
+  font: inherit;
+  resize: vertical;
+}
+
+.question-for-review__sections {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2) var(--sp-3);
+}
+
+.question-for-review__section {
+  display: grid;
+  flex: 1 1 12rem;
+  gap: var(--sp-1);
+  min-inline-size: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  overflow-wrap: anywhere;
+}
+
+.question-for-review__section select {
+  inline-size: 100%;
+  min-block-size: var(--touch-target-min);
+  padding-inline: var(--sp-2);
+  border-radius: var(--radius-md);
+  font: inherit;
+}
+
+.question-for-review__hint,
+.open-question__meta {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  overflow-wrap: anywhere;
+}
+
+.question-for-review__asked {
+  display: grid;
+  gap: var(--sp-1);
+  margin: 0;
+  padding-inline-start: var(--sp-4);
+  list-style: disc;
+  font-size: var(--font-size-sm);
+  overflow-wrap: anywhere;
+}
+
+.open-questions {
+  display: grid;
+  gap: var(--sp-4);
+  max-inline-size: 760px;
+  padding: var(--sp-4);
+}
+
+.open-questions__list {
+  display: grid;
+  gap: var(--sp-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.open-questions__resolved > summary {
+  min-block-size: var(--touch-target-min);
+  align-content: center;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  cursor: pointer;
+}
+
+.open-question {
+  display: grid;
+  gap: var(--sp-2);
+  min-inline-size: 0;
+  padding: var(--sp-3);
+  border: var(--stroke-hairline) solid var(--color-divider);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+}
+
+.open-question__text {
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.open-question__sides {
+  display: grid;
+  gap: var(--sp-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--font-size-sm);
+}
+
+.open-question__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}

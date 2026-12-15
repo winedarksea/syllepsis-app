@@ -13,11 +13,11 @@ const BATCH_ID = '01jf3k6w0000000000000000aa';
 const identityLabel = (name: string) => name;
 
 describe('import review progress', () => {
-  it('reads "n of m reviewed" and names only the parts that need attention', () => {
+  it('reads "n of m sorted" and names only the parts that need attention', () => {
     const batch = importBatchSummary({
       id: BATCH_ID, total_count: 23, reviewed_count: 8, uncategorized_count: 3, possible_repeat_note_ids: ['a'],
     });
-    expect(importReviewProgressText(batch)).toBe('8 of 23 reviewed');
+    expect(importReviewProgressText(batch)).toBe('8 of 23 sorted');
     expect(importReviewAttentionParts(batch)).toEqual(['3 uncategorized', '1 possible repeat']);
     expect(importReviewAttentionParts(importBatchSummary({ id: BATCH_ID }))).toEqual([]);
   });

@@ -7,6 +7,7 @@ import { Icon } from '../../components/Icon';
 import { OverflowMenu, type OverflowMenuEntry } from '../../components/OverflowMenu';
 import { PageHeader, PAGE_HEADER_OVERFLOW_QUERY } from '../../components/PageHeader';
 import { useMediaQuery } from '../../lib/useMediaQuery';
+import { COMPARED_NOTE_COUNT } from '../duplicates/comparedNotes';
 import './NoteboxSelection.css';
 
 const SELECTION_BAR_ICON_SIZE_PX = 18;
@@ -19,6 +20,8 @@ interface NoteboxSelectionBarProps {
   running: boolean;
   onSelectAll: () => void;
   onAction: (action: NoteboxBulkActionKind) => void;
+  /** Compares the selected notes side by side; enabled for exactly two. */
+  onCompare: () => void;
   onDone: () => void;
 }
 
@@ -35,13 +38,19 @@ function selectionCountLabel(selectedCount: number): string {
 }
 
 export function NoteboxSelectionBar({
-  selectedCount, allListedSelected, running, onSelectAll, onAction, onDone,
+  selectedCount, allListedSelected, running, onSelectAll, onAction, onCompare, onDone,
 }: NoteboxSelectionBarProps) {
   const actionsAsMenu = useMediaQuery(PAGE_HEADER_OVERFLOW_QUERY);
   const actionsDisabled = selectedCount === 0 || running;
-  const actionMenuItems: OverflowMenuEntry[] = BULK_ACTION_BUTTONS.map(({ action, label, icon, danger }) => ({
+  const compareDisabled = selectedCount !== COMPARED_NOTE_COUNT || running;
+  const compareHint = selectedCount === COMPARED_NOTE_COUNT ? undefined : 'Select two notes to compare them';
+  const bulkMenuItems: OverflowMenuEntry[] = BULK_ACTION_BUTTONS.map(({ action, label, icon, danger }) => ({
     key: action, label, icon, danger, disabled: actionsDisabled, onSelect: () => onAction(action),
   }));
+  const actionMenuItems: OverflowMenuEntry[] = [
+    { key: 'compare', label: 'Compare two notes…', icon: 'compare_arrows', disabled: compareDisabled, title: compareHint, onSelect: onCompare },
+    ...bulkMenuItems,
+  ];
 
   return (
     <PageHeader
@@ -73,6 +82,16 @@ export function NoteboxSelectionBar({
             />
           ) : (
             <div className="notebox-selection-actions">
+              <button
+                type="button"
+                className="btn btn--sm btn--ghost"
+                disabled={compareDisabled}
+                title={compareHint}
+                onClick={onCompare}
+              >
+                <Icon name="compare_arrows" size={SELECTION_BAR_ICON_SIZE_PX} />
+                Compare…
+              </button>
               {BULK_ACTION_BUTTONS.map(({ action, label, icon, danger }) => (
                 <button
                   key={action}

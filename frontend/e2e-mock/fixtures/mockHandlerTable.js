@@ -7,6 +7,7 @@ import { importHandlers } from './handlers/importHandlers.js';
 import { insightHandlers } from './handlers/insightHandlers.js';
 import { libraryHandlers } from './handlers/libraryHandlers.js';
 import { linkAndJobHandlers } from './handlers/linkAndJobHandlers.js';
+import { noteComparisonHandlers } from './handlers/noteComparisonHandlers.js';
 import { noteHandlers } from './handlers/noteHandlers.js';
 import { noteStructureHandlers } from './handlers/noteStructureHandlers.js';
 import { openQuestionHandlers } from './handlers/openQuestionHandlers.js';
@@ -18,7 +19,7 @@ import { taskHandlers } from './handlers/taskHandlers.js';
 import { worldHandlers } from './handlers/worldHandlers.js';
 
 const HANDLER_GROUPS = [
-  libraryHandlers, noteHandlers, noteStructureHandlers, searchHandlers, searchApiHandlers, placementHandlers, graphHandlers,
+  libraryHandlers, noteHandlers, noteComparisonHandlers, noteStructureHandlers, searchHandlers, searchApiHandlers, placementHandlers, graphHandlers,
   insightHandlers, taskHandlers, checklistHandlers, followUpHandlers, openQuestionHandlers, tableHandlers, linkAndJobHandlers, importHandlers,
   worldHandlers,
 ];
