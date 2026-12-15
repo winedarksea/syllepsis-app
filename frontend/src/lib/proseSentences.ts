@@ -1,5 +1,5 @@
-// The first or last sentence of a note's markdown as plain text, for showing a passage next to
-// its neighbours. Only prose counts: code, tables and images have no sentence to read across.
+// A note's prose as plain text: its first or last sentence, for showing a passage next to its
+// neighbours, or its opening. Only prose counts: code, tables and images have no sentence to read across.
 
 import { withoutHiddenMarkup } from './hiddenMarkup';
 import { stripMarkdownLine, truncateWithEllipsis } from './utils';
@@ -82,4 +82,9 @@ export function lastProseSentence(markdown: string): string | null {
   return trimmed.length > PROSE_SENTENCE_CONFIG.maxChars
     ? `…${trimmed.slice(-PROSE_SENTENCE_CONFIG.maxChars).trimStart()}`
     : trimmed;
+}
+
+/** The note's prose from its start, at most `maxChars` (plus an ellipsis); null when it holds none. */
+export function openingProse(markdown: string, maxChars: number): string | null {
+  return truncateWithEllipsis(proseBlocks(markdown).join(' '), maxChars) || null;
 }

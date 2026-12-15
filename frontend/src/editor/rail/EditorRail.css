@@ -148,6 +148,16 @@
   cursor: pointer;
 }
 
+.editor-rail-collectable {
+  display: flex;
+  align-items: flex-start;
+}
+
+.editor-rail > .collected-notes-button {
+  align-self: flex-end;
+  margin-block-end: var(--sp-2);
+}
+
 .editor-rail-row:hover:not(:disabled) {
   background: var(--color-accent-subtle);
 }

@@ -28,6 +28,7 @@ import { Icon } from './components/Icon';
 import { LlmJobTray } from './components/LlmJobTray';
 import { UnlockPinModal } from './components/UnlockPinModal';
 import { MassDeletionDialog } from './components/MassDeletionDialog';
+import { CollectedNotesPanelHost } from './collected/CollectedNotesPanel';
 import { PlaceInBookDialogHost } from './placement/PlaceInBookDialogHost';
 import { UnsavedEditNotice } from './editor/unsavedEditRecovery';
 import { WorkspaceNoticeBanner } from './WorkspaceNoticeBanner';
@@ -266,6 +267,7 @@ export function Workspace() {
       <UnlockPinModal />
       <MassDeletionDialog />
       <PlaceInBookDialogHost />
+      <CollectedNotesPanelHost />
       <Sidebar
         onNewNote={createNewNoteOfType}
         onImportImage={importImageAsNewNote}

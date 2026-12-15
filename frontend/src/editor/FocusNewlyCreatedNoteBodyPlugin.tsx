@@ -1,5 +1,5 @@
-// Puts the caret at the end of the body when the store asks for it (a note was just created), so
-// the user can start typing at once. Mounted inside the Lexical composer, which exists only in
+// Puts the caret at the end (or start) of the body when the store asks for it (a note was just
+// created), so the user can start typing at once. Mounted inside the Lexical composer, which exists only in
 // edit mode once plugins have loaded; the request waits in the store until then.
 
 import { useEffect, type RefObject } from 'react';
@@ -32,7 +32,7 @@ export function FocusNewlyCreatedNoteBodyPlugin({
       if (!bodyRoot) return;
       if (!userAlreadyFocusedSomethingInEditor(editorContainerRef.current, bodyRoot)) {
         bodyRoot.focus({ preventScroll: true });
-        editor.focus(undefined, { defaultSelection: 'rootEnd' });
+        editor.focus(undefined, { defaultSelection: focusRequest.caretAt === 'start' ? 'rootStart' : 'rootEnd' });
       }
       consumeFocusRequest(focusRequest.token);
     });

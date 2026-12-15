@@ -1,10 +1,12 @@
 // The passages under a search hit: each excerpt is its own "Open here" button that opens the note
-// in Read with Find on that passage, with a copy-link control beside it. Arrow keys still move between rows (the row's keyboard
+// in Read with Find on that passage, with copy-link and collect controls beside it. Arrow keys still move between rows (the row's keyboard
 // handler); Enter opens the passage, not the note's top.
 
 import { useId, type KeyboardEvent } from 'react';
+import { CollectToggle } from '../../collected/CollectToggle';
 import type { SearchHit } from '../../types';
 import { excerptWithQueryWordsMarked } from './searchHitPassageText';
+import { searchHitTitle } from './searchHitTitle';
 import { SearchPassageLinkButton } from './SearchPassageLinkButton';
 import { SEARCH_PASSAGE_INDEX_ATTRIBUTE, SEARCH_RESULT_INDEX_ATTRIBUTE } from './useSearchResultKeyboard';
 
@@ -55,13 +57,25 @@ export function SearchHitPassages({
               </span>
               <span className="sv-passage__open" aria-hidden="true">Open here</span>
             </button>
-            <SearchPassageLinkButton
-              hit={hit}
-              passage={passage}
-              tabbable={tabbable}
-              onRowKeyDown={(event) => onRowKeyDown(event, resultIndex)}
-              onFocus={() => onFocus(resultIndex)}
-            />
+            <span className="sv-passage-actions">
+              <SearchPassageLinkButton
+                hit={hit}
+                passage={passage}
+                tabbable={tabbable}
+                onRowKeyDown={(event) => onRowKeyDown(event, resultIndex)}
+                onFocus={() => onFocus(resultIndex)}
+              />
+              {!hit.marked_for_deletion_at && (
+                <CollectToggle
+                  request={{ noteId: hit.note_id, origin: 'search', passage, searchQuery: query }}
+                  subject={passage.heading ?? `passage in ${searchHitTitle(hit)}`}
+                  tabIndex={tabbable ? 0 : -1}
+                  // Enter presses the button; other keys (arrows) move between rows.
+                  onKeyDown={(event) => { if (event.key !== 'Enter') onRowKeyDown(event, resultIndex); }}
+                  onFocus={() => onFocus(resultIndex)}
+                />
+              )}
+            </span>
           </li>
         );
       })}

@@ -1,0 +1,167 @@
+/* Collected notes: the Collect toggle, the "Collected · 3" button and its bar, the excerpt shared
+   with the Graph's selected note, and the panel. Colour, height and touch size come from .btn. */
+:root {
+  --collected-excerpt-lines: 4;
+  --collected-table-cell-max-inline-size: 14ch;
+}
+
+/* `.btn` too: as specific as the ghost hover, which sticks after a tap on touch screens. */
+.btn.collect-toggle[aria-pressed='true'] {
+  color: var(--color-accent);
+}
+
+.collected-notes-button {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.collected-notes-bar {
+  display: flex;
+  flex-shrink: 0;
+  justify-content: flex-end;
+  padding: var(--sp-2) var(--list-gutter);
+  border-top: var(--stroke-hairline) solid var(--color-divider);
+  background: var(--color-surface);
+}
+
+.collected-notes-bar[hidden] {
+  display: none;
+}
+
+.collected-excerpt {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--collected-excerpt-lines);
+  overflow: hidden;
+  color: var(--color-text);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-tight);
+  overflow-wrap: anywhere;
+}
+
+.collected-table-excerpt {
+  display: table;
+  max-inline-size: 100%;
+  border-inline-start: 2px solid var(--color-accent);
+  background: var(--color-accent-subtle);
+  color: var(--color-text);
+  font-size: var(--font-size-sm);
+}
+
+.collected-table-excerpt__row {
+  display: table-row;
+}
+
+.collected-table-excerpt__row:first-child {
+  font-weight: 600;
+}
+
+.collected-table-excerpt__cell {
+  display: table-cell;
+  max-inline-size: var(--collected-table-cell-max-inline-size);
+  overflow: hidden;
+  padding: var(--sp-1) var(--sp-2);
+  text-align: start;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ── Panel ── */
+
+/* One column no wider than the dialog, so a long word or table cannot widen it. The side padding
+   (taken back by the margin) keeps the scrolling box from clipping the question's focus ring. */
+.collected-notes-panel .dialog-body {
+  grid-template-columns: minmax(0, 1fr);
+  margin-inline: calc(-1 * var(--sp-1));
+  padding-inline: var(--sp-1);
+}
+
+.collected-notes-panel__clear {
+  margin-inline-end: auto;
+}
+
+.collected-notes-panel__notice {
+  margin: 0;
+  color: var(--color-text-secondary);
+}
+
+.collected-notes-panel__left-out {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-1) var(--sp-3);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+}
+
+.collected-notes-panel__question {
+  display: grid;
+  gap: var(--sp-1);
+  font-size: var(--font-size-sm);
+}
+
+.collected-notes-panel__question input {
+  min-inline-size: 0;
+  padding: var(--sp-2) var(--sp-3);
+  font: inherit;
+  font-size: var(--font-size-base);
+}
+
+.collected-notes-panel__hint {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-meta);
+}
+
+.collected-notes-panel__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.collected-entry {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--sp-1);
+  padding-block: var(--sp-3);
+}
+
+.collected-entry + .collected-entry {
+  border-top: var(--stroke-hairline) solid var(--color-divider);
+}
+
+.collected-entry__title,
+.collected-entry__origin {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.collected-entry__title {
+  color: var(--color-heading);
+  font-size: var(--font-size-base);
+  font-weight: 600;
+  line-height: var(--line-height-tight);
+}
+
+.collected-entry__origin {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-meta);
+}
+
+.collected-entry__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1);
+  padding-block-start: var(--sp-1);
+}
+
+.collected-entry__order {
+  display: inline-flex;
+  margin-inline-start: auto;
+}
+
+.collected-entry__order [aria-disabled='true'] {
+  opacity: var(--btn-disabled-opacity);
+  cursor: default;
+}

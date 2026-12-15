@@ -27,8 +27,12 @@ export type View =
   | 'diagnostics' | 'duplicate_review' | 'worlds' | 'privacy' | 'packs' | 'text_import' | 'stats' | 'style_cards'
   | 'trash' | 'settings';
 
+/** Where the caret goes in a body that takes focus as it opens. */
+export type BodyCaretPosition = 'start' | 'end';
+
 export interface OpenEditorOptions {
-  focusBody?: boolean;
+  /** Put the caret there in the note's body once it has loaded (new notes). */
+  focusBody?: BodyCaretPosition;
   /** Previous/Next: replace the current note rather than add it to the reading trail. */
   keepReadingTrail?: boolean;
   /** Search "Open here": Read mode opens Find on this passage (editor/usePassageLanding). */
@@ -37,6 +41,7 @@ export interface OpenEditorOptions {
 
 export interface EditorFocusBodyRequest {
   noteId: string;
+  caretAt: BodyCaretPosition;
   token: number;
 }
 
@@ -132,9 +137,8 @@ interface AppStore extends TasksStoreSlice {
   editingModeIsDefault: boolean;
   /** Where Back goes: the list the editor was opened from, then notes followed from it (lib/readingTrail). */
   readingTrail: ReadingTrail;
-  /** `focusBody` asks the editor to put the caret in the note body once it has loaded (new notes). */
   openEditor: (id: string, mode?: NoteScreenMode, options?: OpenEditorOptions) => void;
-  /** Pending body-focus request from `openEditor(..., { focusBody: true })`; the editor clears it
+  /** Pending body-focus request from `openEditor(..., { focusBody })`; the editor clears it
    * with `consumeEditorFocusBodyRequest` once handled. `token` differs per request. */
   editorFocusBodyRequest: EditorFocusBodyRequest | null;
   consumeEditorFocusBodyRequest: (token: number) => void;
@@ -303,7 +307,7 @@ export const useStore = create<AppStore>((set) => ({
     set((state) => ({
       editingNoteId: id,
       editorFocusBodyRequest: options?.focusBody
-        ? { noteId: id, token: nextEditorFocusBodyRequestToken++ }
+        ? { noteId: id, caretAt: options.focusBody, token: nextEditorFocusBodyRequestToken++ }
         : null,
       editorPassageLandingRequest: options?.passageLanding ? { noteId: id, landing: options.passageLanding } : null,
       commentaryFocusId: null,

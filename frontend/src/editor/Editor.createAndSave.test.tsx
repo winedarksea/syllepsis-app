@@ -68,7 +68,7 @@ const NEW_NOTE = unlockedNote({ id: 'note-new-01j00000000000000000000000', title
 const FOCUS_REQUEST_TOKEN = 41;
 
 function requestBodyFocusFor(noteId: string) {
-  useStore.setState({ editorFocusBodyRequest: { noteId, token: FOCUS_REQUEST_TOKEN } });
+  useStore.setState({ editorFocusBodyRequest: { noteId, caretAt: 'end', token: FOCUS_REQUEST_TOKEN } });
 }
 
 async function waitForLexicalEditor(): Promise<LexicalEditor> {
