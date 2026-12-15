@@ -81,6 +81,7 @@ fn task_list_holds_todos_and_status_notes_but_not_plain_or_hidden_notes() {
         rope.progress,
         Some(crate::markdown::ChecklistProgress { done: 1, total: 2 })
     );
+    assert_eq!(rope.next_open_item.as_deref(), Some("buy"));
     let draft = tasks.iter().find(|task| task.id == with_status.id).unwrap();
     assert_eq!(draft.started, Some(date(7, 1)));
     assert_eq!(draft.progress, None);

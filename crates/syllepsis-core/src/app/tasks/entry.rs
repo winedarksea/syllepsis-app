@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use super::status_dates::is_finished_task_status;
 use crate::app::commands::NOTE_TITLE_ENTRY_BODY_LINE_MAX_CHARS;
-use crate::markdown::{checklist_progress, ChecklistProgress};
+use crate::markdown::{checklist_summary, ChecklistProgress};
 use crate::model::{ClassificationKind, FlexDate, Note, NoteStatus, Priority};
 
 /// Markdown that opens a first line but is not part of what the line says: a heading's `#`s, a
@@ -54,6 +54,10 @@ pub struct TaskEntry {
     /// Checklist items in the body. `None` when it has none, or is PIN-locked (unreadable).
     #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     pub progress: Option<ChecklistProgress>,
+    /// Text of the next unchecked item (see [`crate::markdown::ChecklistSummary`]); `None` when
+    /// nothing is open, the open items are blank, or `progress` is absent.
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
+    pub next_open_item: Option<String>,
     /// Finished at least `cleanup.todo_archive_days` ago. Display-only: the UI folds these under
     /// "Archived (n)"; nothing is written to the note because of it.
     pub aged_out: bool,
@@ -64,7 +68,11 @@ impl TaskEntry {
         let dates = &note.metadata.dates;
         let classification = &note.metadata.classification;
         let completed = absolute_date(dates.completed.as_ref());
-        let pin_locked = note.is_pin_locked();
+        let checklist = if note.is_pin_locked() {
+            None
+        } else {
+            checklist_summary(&note.body)
+        };
         TaskEntry {
             id: note.id.to_string(),
             title: task_display_title(note),
@@ -78,11 +86,8 @@ impl TaskEntry {
             due: absolute_date(dates.due.as_ref()),
             completed,
             updated: dates.updated,
-            progress: if pin_locked {
-                None
-            } else {
-                Some(checklist_progress(&note.body)).filter(ChecklistProgress::has_items)
-            },
+            progress: checklist.as_ref().map(|summary| summary.progress()),
+            next_open_item: checklist.and_then(|summary| summary.next_open_item),
             aged_out: finished_task_is_aged_out(
                 note.metadata.status,
                 completed,

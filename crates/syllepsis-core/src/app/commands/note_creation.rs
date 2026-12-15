@@ -74,11 +74,7 @@ pub(super) fn create_note_saving_with(
 ) -> CoreResult<NoteDto> {
     refuse_undeclared_categories(book, &options.categories)?;
     let inherited_categories = match inherit_from {
-        Some(source_id) => {
-            book.store
-                .read_note(&NoteId::parse(source_id)?)?
-                .categories
-        }
+        Some(source_id) => book.store.read_note(&NoteId::parse(source_id)?)?.categories,
         None => Vec::new(),
     };
 

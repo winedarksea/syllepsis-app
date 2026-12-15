@@ -6,7 +6,10 @@ pub mod dialect;
 pub mod frontmatter;
 pub mod parser;
 
-pub use checklist::{checklist_items, checklist_progress, ChecklistItem, ChecklistProgress};
+pub use checklist::{
+    checklist_items, checklist_progress, checklist_summary, located_checklist_items, ChecklistItem,
+    ChecklistProgress, ChecklistSummary, LocatedChecklistItem,
+};
 pub use dialect::Cloze;
 pub use frontmatter::{
     parse_note, serialize_frontmatter_document, serialize_note, split_frontmatter,

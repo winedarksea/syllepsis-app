@@ -3,6 +3,7 @@ pub mod book_cover;
 mod book_open_maintenance;
 mod book_open_notice;
 pub mod categories;
+pub mod checklist_ticking;
 pub mod cloud_llm;
 pub mod commentary;
 pub mod config;

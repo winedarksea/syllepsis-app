@@ -260,6 +260,8 @@ pub fn run() {
             task_list,
             completion_log,
             finish_task_with_follow_up,
+            commands::checklist_ticking::note_checklist,
+            commands::checklist_ticking::set_checklist_item_checked,
             commands::import_review::import_batches,
             note_load_issues,
             create_note,
