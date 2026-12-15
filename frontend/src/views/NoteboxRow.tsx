@@ -85,7 +85,10 @@ export function NoteboxRow({
   ].filter(Boolean).join(' ');
 
   return (
-    <li className={`list-row notebox-row${selected ? ' notebox-row--selected' : ''}`}>
+    <li
+      className={`list-row notebox-row${selected ? ' notebox-row--selected' : ''}`}
+      data-notebox-note-id={note.id}
+    >
       <div className="notebox-row__main">
         <button
           type="button"
@@ -120,7 +123,7 @@ export function NoteboxRow({
             {/* The status control is in the footer, which selecting hides. */}
             {selecting && isTask && <span>{TASK_STATUS_LABELS[note.metadata.status ?? 'none']}</span>}
             {progress && <span className="notebox-row__progress">{progress}</span>}
-            {due && <time className="notebox-row__due" dateTime={due.iso}>{due.text}</time>}
+            {due && <time className={due.toActOn ? 'notebox-row__due' : undefined} dateTime={due.iso}>{due.text}</time>}
             {standing && <span>{standing}</span>}
             {lifecycle?.archived && <span>Archived</span>}
             {lifecycle?.hidden && <span>Private</span>}

@@ -5,7 +5,7 @@
 // lays it out and wires the rows' writes: placing (with "Place and next"), a task's status, the
 // suggested category, and the row menu / multi-select actions (useNoteboxBulkActions).
 
-import { Fragment, useCallback, useMemo } from 'react';
+import { Fragment, useCallback, useMemo, useRef } from 'react';
 import { DescribedErrorMessage } from '../components/DescribedErrorMessage';
 import { EmptyState } from '../components/EmptyState';
 import { noteStructureMayHaveChanged } from '../lib/bookOrderStore';
@@ -25,6 +25,7 @@ import { NoteboxSelectionBar } from './notebox/NoteboxSelectionBar';
 import { useNoteboxBulkActions } from './notebox/useNoteboxBulkActions';
 import { useNoteboxPlacementFlow } from './notebox/useNoteboxPlacementFlow';
 import { useNoteboxSelection } from './notebox/useNoteboxSelection';
+import { useRowDeparture } from './notebox/useRowDeparture';
 import { NoteboxHeader } from './NoteboxHeader';
 import { NoteboxSourceFilterChip } from './notebox/NoteboxSourceFilterChip';
 import { NoteboxRow } from './NoteboxRow';
@@ -83,6 +84,8 @@ export function UnsortedQueue() {
   const { badgesByNoteId, badgeConfig } = useNoteboxBadges(shownNotes);
   const selection = useNoteboxSelection(orderedNotes);
   const bulk = useNoteboxBulkActions(list, selection);
+  const viewRef = useRef<HTMLDivElement>(null);
+  const { listHandlers } = useRowDeparture(viewRef, orderedNotes, list.listSetupKey);
 
   // The Notebox's writes change what the sidebar shows (To place count, category counts), and
   // the workspace relies on them refreshing it (sidebarRefresh.ts skips the refresh on leaving).
@@ -153,7 +156,7 @@ export function UnsortedQueue() {
     setScope('this_import');
   }, [chooseImportBatch, setScope]);
   return (
-    <div className="uq-root">
+    <div className="uq-root" ref={viewRef}>
       {/* Selection takes over the header at the same height, so starting it moves nothing. */}
       {selection.selecting ? (
         <NoteboxSelectionBar
@@ -201,7 +204,7 @@ export function UnsortedQueue() {
       ) : (
         <div className="uq-list" ref={list.attachScrollElement}>
           <div className="list-row-column">
-            <ul className="uq-rows" role="list" aria-label="Notes">
+            <ul className="uq-rows" role="list" aria-label="Notes" {...listHandlers}>
               {shownNotes.map((note) => {
                 const groupHeading = groupHeadings?.get(note.id);
                 return (

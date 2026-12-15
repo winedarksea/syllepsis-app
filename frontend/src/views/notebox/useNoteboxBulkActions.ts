@@ -3,7 +3,7 @@
 // list, refreshes the sidebar, and reports. A full success is a toast (with Undo where it can be
 // undone); anything skipped or failed opens the per-note report and stays selected for a retry.
 
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { api } from '../../lib/api';
 import { noteStructureMayHaveChanged } from '../../lib/bookOrderStore';
 import { requestConfirmation } from '../../lib/confirmDialogStore';
@@ -114,16 +114,23 @@ export function useNoteboxBulkActions(
     });
   }, [adoptSavedNotes, finishPass, replaceNote, runPass]);
 
+  // The row keeps its button until its write returns, so a double click must not write twice.
+  const referenceWritesInFlightRef = useRef(new Set<string>());
   const setReferenceOnly = useCallback(async (note: NoteDto, referenceOnly: boolean) => {
-    if (referenceOnly) {
-      await keepAsReference([note]);
-      return;
-    }
+    const writesInFlight = referenceWritesInFlightRef.current;
+    if (writesInFlight.has(note.id)) return;
+    writesInFlight.add(note.id);
     try {
+      if (referenceOnly) {
+        await keepAsReference([note]);
+        return;
+      }
       replaceNote(await api.setNoteReferenceOnly(note.id, false));
       refreshSidebarSummary();
     } catch (error) {
       showErrorToast(error, `Could not move ${noteListTitle(note)} back to To place`);
+    } finally {
+      writesInFlight.delete(note.id);
     }
   }, [keepAsReference, replaceNote]);
 

@@ -98,6 +98,22 @@ describe('Notebox sources', () => {
     expect(screen.queryByRole('button', { name: /^Source:/ })).toBeNull();
   });
 
+  it('My notes leaves a source listing; Sources keeps it', async () => {
+    showNotesFromSource(OKAFOR);
+    render(<UnsortedQueue />);
+    await waitFor(() => expect(shownTitles()).toEqual(['Okafor on echoes']));
+    fireEvent.click(screen.getByRole('button', { name: /^Filters/ }));
+    const show = screen.getByLabelText('Show') as HTMLSelectElement;
+
+    fireEvent.change(show, { target: { value: 'sources' } });
+    await waitFor(() => expect(shownTitles()).toEqual(['Okafor on echoes']));
+    fireEvent.change(show, { target: { value: 'own_notes' } });
+    await waitFor(() => expect(shownTitles()).toEqual(['My idea']));
+    expect(screen.queryByRole('button', { name: /^Remove filter: notes from/ })).toBeNull();
+    // The archived notes the listing turned on go with it.
+    expect((screen.getByLabelText('Include archived') as HTMLInputElement).checked).toBe(false);
+  });
+
   it('separates sources from my notes in the Filters sheet', async () => {
     render(<UnsortedQueue />);
     await screen.findByText('My idea');

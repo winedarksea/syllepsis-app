@@ -22,8 +22,10 @@ export interface NoteRowText {
 export interface NoteRowDue {
   /** The stored date, for `<time dateTime>`. */
   iso: string;
-  /** "Due Dec 16"; the year only when it is not this one. */
+  /** "Due Dec 16", or "Was due Dec 16" for finished work; the year only when it is not this one. */
   text: string;
+  /** False for finished work: the date only explains the row's place in the list. */
+  toActOn: boolean;
 }
 
 /** The prose of a checklist note. The title may be borrowed from the body's first line, so it is
@@ -53,11 +55,13 @@ export function noteRowText(note: NoteDto): NoteRowText {
   };
 }
 
-/** "Due Dec 16" for open tasks, and for any open note while the list is sorted by due date (the
- * row then shows no separate date). Finished work has no due date to act on. */
+/** "Due Dec 16" for open tasks. While the list is sorted by due date every note with one states it
+ * (the row then shows no separate date), so the order explains itself: finished work reads "Was
+ * due Dec 16", and has no due date to act on in any other order. */
 export function noteRowDue(note: NoteDto, sortOrder: ListSortOrder): NoteRowDue | null {
-  if (taskIsFinished(note) || !(noteIsTask(note) || sortOrder.field === 'due')) return null;
+  const toActOn = !taskIsFinished(note);
+  if (sortOrder.field !== 'due' && !(toActOn && noteIsTask(note))) return null;
   const iso = note.metadata.dates.due?.date;
   const dueDate = formatCompactListDate(iso);
-  return iso && dueDate ? { iso, text: `Due ${dueDate}` } : null;
+  return iso && dueDate ? { iso, text: `${toActOn ? 'Due' : 'Was due'} ${dueDate}`, toActOn } : null;
 }

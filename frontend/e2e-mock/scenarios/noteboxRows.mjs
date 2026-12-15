@@ -10,6 +10,8 @@ const LOCKED_NOTE_TITLE = 'Calibration passphrases';
 const LONG_DUE_TITLE = 'Order replacement foam wedges for the speaker arc before the second pilot block starts';
 const ENLARGED_TEXT_SCALE = 1.3;
 const MIN_TOUCH_TARGET_PX = 40;
+/** Longer than ROW_SHIFT_CLICK_GUARD_MS: clicks in the list are dropped just after a row leaves. */
+const DOUBLE_CLICK_GUARD_MILLISECONDS = 600;
 
 export default {
   name: 'notebox-rows',
@@ -126,6 +128,45 @@ export default {
       check('to place: Undo brings it back', await rowTitled(CHECKLIST_TASK_TITLE).count() === 1);
       const rowText = await rowTitled(CHECKLIST_TASK_TITLE).innerText();
       check('to place: the row still counts its checklist after a write', rowText.includes('1 of 3 done'), rowText);
+    });
+
+    await step('row-leaves', async () => {
+      const titles = () => page.locator('.notebox-row .list-row__title').allInnerTexts();
+      const before = await titles();
+      const keepName = (title) => `Keep as reference: ${title}`;
+      await page.getByRole('button', { name: keepName(before[0]), exact: true }).dblclick();
+      await settle(SETTLE_TIMINGS_MILLISECONDS.afterListReflow);
+      check('row leaves: a double click keeps one note', (await titles()).join('|') === before.slice(1).join('|'), (await titles()).join(' | '));
+      await page.getByRole('button', { name: /^Undo: Kept/ }).click();
+      await settle(SETTLE_TIMINGS_MILLISECONDS.afterListReflow);
+      await page.waitForTimeout(DOUBLE_CLICK_GUARD_MILLISECONDS);
+
+      await page.getByRole('button', { name: keepName(before[0]), exact: true }).focus();
+      await page.keyboard.press('Enter');
+      await settle(SETTLE_TIMINGS_MILLISECONDS.afterListReflow);
+      check('row leaves: focus goes to the next row\'s Keep as reference', await context.focusedElementName() === keepName(before[1]), await context.focusedElementName());
+      await shot('row-leaves-focus');
+      await page.getByRole('button', { name: /^Undo: Kept/ }).click();
+      await settle(SETTLE_TIMINGS_MILLISECONDS.afterListReflow);
+      await page.waitForTimeout(DOUBLE_CLICK_GUARD_MILLISECONDS);
+
+      // Through the real dialog, which first hands focus back to the button that opened it.
+      const suggested = page.locator('.notebox-row').filter({ has: page.locator('.notebox-row__suggestion') }).first();
+      const placedTitle = await suggested.locator('.list-row__title').innerText();
+      const nextTitle = before[before.indexOf(placedTitle) + 1];
+      await page.getByRole('button', { name: `Place ${placedTitle} in book…`, exact: true }).focus();
+      await page.keyboard.press('Enter');
+      await settle(SETTLE_TIMINGS_MILLISECONDS.afterDialogLoad);
+      await settle(SETTLE_TIMINGS_MILLISECONDS.afterPreviewRefresh);
+      const placeInBook = page.getByRole('dialog').getByRole('button', { name: /^Place in book$/ });
+      await placeInBook.focus();
+      await page.keyboard.press('Enter');
+      await settle(SETTLE_TIMINGS_MILLISECONDS.afterListReflow);
+      check('row leaves: the placed note is gone', !(await titles()).includes(placedTitle));
+      // The next row is the locked note, which cannot be placed: its open button stands in.
+      const focusedRowTitle = await page.evaluate(() => (
+        document.activeElement.matches('.list-row__body') && document.activeElement.querySelector('.list-row__title').textContent));
+      check('row leaves: focus goes to the locked next row', nextTitle === LOCKED_NOTE_TITLE && focusedRowTitle === nextTitle, `${nextTitle} / ${focusedRowTitle}`);
     });
 
     await step('sidebar-count', async () => {

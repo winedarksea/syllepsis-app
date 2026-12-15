@@ -43,6 +43,8 @@ describe('noteRowDue', () => {
     expect(noteRowDue(dueOn('2026-12-16', 'note'), { field: 'due', direction: 'asc' })?.text).toBe('Due Dec 16');
     const finished = dueOn('2026-12-01');
     finished.metadata.status = 'done';
-    expect(noteRowDue(finished, { field: 'due', direction: 'asc' })).toBeNull();
+    // Finished work has nothing due, but its place in a due-date order still needs explaining.
+    expect(noteRowDue(finished, BY_UPDATED)).toBeNull();
+    expect(noteRowDue(finished, { field: 'due', direction: 'asc' })).toMatchObject({ text: 'Was due Dec 1', toActOn: false });
   });
 });
