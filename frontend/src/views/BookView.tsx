@@ -16,9 +16,10 @@ import { showErrorToast, showToast } from '../lib/toastStore';
 import { usePlatformBooksFolder } from '../lib/platformBooksFolder';
 import { useBookCover } from '../lib/bookCoverStore';
 import type { NoteDto, NoteScreenMode, PublishReport, RenderItem } from '../types';
-import { groupRenderItemsIntoBlocks } from './book/bookBlocks';
+import { groupRenderItemsIntoBlocks, type BookTocNote } from './book/bookBlocks';
 import { BookToc } from './book/BookToc';
 import { useBookWindowing } from './book/useBookWindowing';
+import { useBookReadingPosition, type BookReadingAnchor } from './book/useBookReadingPosition';
 import { useBookScrollSpy } from './book/useBookScrollSpy';
 import { BookViewEmptyState } from './book/BookViewEmptyState';
 import { useMeasuredElementHeight } from './book/useMeasuredElementHeight';
@@ -38,6 +39,13 @@ const BOOK_VIEW_MODE_TITLES: Record<Exclude<BookViewMode, 'read'>, string> = {
   'completion-log': 'Completion log',
 };
 
+/** What Back from a note shows again: the document, at the place the reader left it. */
+interface HeldBookView {
+  items: RenderItem[];
+  readingAnchor: BookReadingAnchor | null;
+  expandedTocHeadingIds: ReadonlySet<string>;
+}
+
 /** Notes the editor saved, shown in the held document until the revalidation lands. */
 function patchSavedNotesIntoRenderItems(items: RenderItem[], savedNotes: NoteDto[]): RenderItem[] {
   if (savedNotes.length === 0) return items;
@@ -55,11 +63,11 @@ function patchSavedNotesIntoRenderItems(items: RenderItem[], savedNotes: NoteDto
 export function BookView() {
   const { openEditor, book, setActiveCategory, setView } = useStore();
   // Read once on mount; `useHeldListView` below holds the latest items again on unmount.
-  const [heldAtMount] = useState(() => peekHeldListView<RenderItem[]>(
+  const [heldAtMount] = useState(() => peekHeldListView<HeldBookView>(
     'book', BOOK_VIEW_HELD_KEY, useStore.getState().book?.path ?? null,
   ));
   const [items, setItems] = useState<RenderItem[]>(() => (
-    heldAtMount ? patchSavedNotesIntoRenderItems(heldAtMount.state, heldAtMount.savedNotes) : []
+    heldAtMount ? patchSavedNotesIntoRenderItems(heldAtMount.state.items, heldAtMount.savedNotes) : []
   ));
   const [loading, setLoading] = useState(heldAtMount === null);
   const [error, setError] = useState<DescribedError | null>(null);
@@ -67,6 +75,9 @@ export function BookView() {
   const [publishReport, setPublishReport] = useState<PublishReport | null>(null);
   const [publishNotice, setPublishNotice] = useState<string | null>(null);
   const [narrowTocOpen, setNarrowTocOpen] = useState(false);
+  const [expandedTocHeadingIds, setExpandedTocHeadingIds] = useState<ReadonlySet<string>>(
+    () => heldAtMount?.state.expandedTocHeadingIds ?? new Set(),
+  );
   const [mode, setMode] = useState<BookViewMode>('read');
   // The narrow Contents drawer opens below the header and the publish/error banners, so it
   // never hides them; their height varies with how many rows the header tools wrap onto.
@@ -82,7 +93,11 @@ export function BookView() {
   const documentRef = useRef<HTMLDivElement>(null);
   // Changes whenever an element above the document appears or goes, shifting where it starts.
   const layoutAboveDocumentKey = [mode, loading, blocks.length > 0, !!error, !!publishNotice, !!publishReport].join('|');
-  const { virtualizer, scrollToBlock } = useBookWindowing(blocks, scrollerRef, documentRef, layoutAboveDocumentKey);
+  const virtualizer = useBookWindowing(blocks, scrollerRef, documentRef, layoutAboveDocumentKey);
+  const { scrollToBlock, scrollToNote, currentAnchor } = useBookReadingPosition({
+    virtualizer, scroller: scrollerElement, blocks, reading: mode === 'read',
+    initialAnchor: heldAtMount?.state.readingAnchor ?? null,
+  });
   const currentHeadingId = useBookScrollSpy(virtualizer, scrollerElement, tocEntries);
   // Book View is for reading: a passage opens in Read, with Edit one click away in the editor.
   const openNoteForReading = useCallback(
@@ -93,15 +108,26 @@ export function BookView() {
     scrollToBlock(blockIndex);
     setNarrowTocOpen(false);
   }, [scrollToBlock]);
+  const selectTocNote = useCallback((tocNote: BookTocNote) => {
+    scrollToNote(tocNote);
+    setNarrowTocOpen(false);
+  }, [scrollToNote]);
+  const toggleTocChapter = useCallback((headingId: string) => {
+    setExpandedTocHeadingIds((expanded) => {
+      const next = new Set(expanded);
+      if (!next.delete(headingId)) next.add(headingId);
+      return next;
+    });
+  }, []);
   const openCategory = useCallback((category: string) => {
     setActiveCategory(category);
     setView('category');
   }, [setActiveCategory, setView]);
 
-  const { attachScrollElement, recordShownStateFreshAsOf } = useHeldListView<RenderItem[]>({
+  const { attachScrollElement, recordShownStateFreshAsOf } = useHeldListView<HeldBookView>({
     view: 'book',
     key: BOOK_VIEW_HELD_KEY,
-    snapshot: items,
+    snapshot: () => ({ items, readingAnchor: currentAnchor(), expandedTocHeadingIds }),
     ready: !loading && error === null,
   });
 
@@ -284,6 +310,9 @@ export function BookView() {
 
       {mode === 'arrange' && <BookArrangePanel items={items} reloadBookView={reloadBookViewIfOpen} />}
       {mode === 'completion-log' && <CompletionLog onOpenNote={openNoteForReading} />}
+      {mode === 'read' && (
+        <p className="bv-touch-hint">Tap a passage to open its note. Press and hold to select text.</p>
+      )}
       {mode === 'read' && <div className="bv-body">
         <WindowedBookDocument
           blocks={blocks}
@@ -293,7 +322,15 @@ export function BookView() {
           onOpenCategory={openCategory}
         />
         {tocEntries.length > 0 && (
-          <BookToc entries={tocEntries} currentHeadingId={currentHeadingId} narrowOpen={narrowTocOpen} onSelectBlock={selectTocBlock} />
+          <BookToc
+            entries={tocEntries}
+            currentHeadingId={currentHeadingId}
+            narrowOpen={narrowTocOpen}
+            expandedHeadingIds={expandedTocHeadingIds}
+            onToggleChapter={toggleTocChapter}
+            onSelectBlock={selectTocBlock}
+            onSelectNote={selectTocNote}
+          />
         )}
       </div>}
     </div>

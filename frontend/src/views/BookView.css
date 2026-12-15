@@ -51,73 +51,6 @@
   display: flow-root;
 }
 
-/* Sticky TOC panel — right of the document */
-.bv-toc {
-  width: 192px;
-  flex-shrink: 0;
-  position: sticky;
-  top: var(--sp-8);
-  align-self: flex-start;
-  max-height: calc(100dvh - 120px);
-  overflow-y: auto;
-}
-
-.bv-toc-title {
-  font-size: var(--font-size-xs);
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  color: var(--color-text-secondary);
-  margin-bottom: var(--sp-2);
-  padding-bottom: var(--sp-1);
-  border-bottom: 1px solid var(--color-divider);
-}
-
-.bv-toc ul {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-
-.bv-toc-item { margin-bottom: 1px; }
-
-.bv-toc-item a {
-  display: block;
-  font-size: var(--font-size-sm);
-  color: var(--color-text-secondary);
-  text-decoration: none;
-  padding: 3px var(--sp-2);
-  border-radius: var(--radius-sm);
-  line-height: var(--line-height-tight);
-  transition: color var(--transition-fast), background var(--transition-fast);
-}
-.bv-toc-item a:hover {
-  color: var(--color-accent);
-  background: var(--color-surface-raised);
-}
-
-/* Indent follows the heading's depth in the category tree (--toc-depth, set inline per item),
-   not its markdown level, so a subcategory sits under its chapter whatever level it renders at. */
-:root {
-  /* Contents indent per level of heading depth. */
-  --bv-toc-indent-step: var(--sp-3);
-}
-.bv-toc-item { --toc-depth: 0; }
-.bv-toc-item > a {
-  padding-left: calc(var(--sp-2) + var(--toc-depth) * var(--bv-toc-indent-step));
-}
-.bv-toc-h3 > a,
-.bv-toc-h4 > a,
-.bv-toc-h5 > a,
-.bv-toc-h6 > a { font-size: var(--font-size-xs); }
-
-/* The chapter at the reading position (scroll-spy). */
-.bv-toc-item > a[aria-current='location'] {
-  color: var(--color-accent);
-  background: var(--color-surface-raised);
-  font-weight: 600;
-}
-
 /* The Contents button only matters where the side column is hidden. */
 .bv-toc-toggle { display: none; }
 
@@ -164,27 +97,8 @@
   }
 }
 
-/* Narrow shells: no room for the side column, so the TOC opens as a drawer under the header
-   and banners, capped to the viewport space left below them. */
 @media (max-width: 900px) {
-  .bv-toc { display: none; }
   .bv-toc-toggle { display: inline-flex; }
-  .bv-toc.bv-toc--narrow-open {
-    display: block;
-    position: fixed;
-    top: calc(env(safe-area-inset-top, 0px) + var(--bv-narrow-toc-offset));
-    right: max(var(--sp-3), env(safe-area-inset-right, 0px));
-    left: max(var(--sp-3), env(safe-area-inset-left, 0px));
-    z-index: var(--z-book-narrow-toc);
-    width: auto;
-    max-height: calc(100dvh - env(safe-area-inset-top, 0px) - var(--bv-narrow-toc-offset) - var(--sp-3));
-    padding: var(--sp-3);
-    overflow-y: auto;
-    background: var(--color-surface);
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-md);
-    box-shadow: var(--shadow-md, 0 8px 24px rgba(0, 0, 0, 0.18));
-  }
 }
 
 .bv-state {
@@ -341,6 +255,36 @@
 
 .bv-note:hover {
   background: var(--color-surface-raised);
+}
+
+/* "Open note" sits in the margin right of the prose, so it never covers text. It is placed
+   against .bv-block (the column's full width) and keeps its own line as its vertical position.
+   The small overlap with the note's side padding keeps it inside the page padding on narrow
+   windows, and leaves no gap that would drop the hover on the way to it. */
+.bv-open-note {
+  display: none;
+  position: absolute;
+  inset-inline-start: 100%;
+  margin-inline-start: calc(-1 * var(--sp-1));
+  opacity: 0;
+  user-select: none;
+  transition: opacity var(--transition-fast);
+}
+.bv-note:hover > .bv-open-note,
+.bv-note:focus-visible > .bv-open-note,
+.bv-open-note:focus-visible { opacity: 1; }
+
+/* Touch screens have no hover, and a finger-sized button does not fit the margin. There a tap on
+   the passage opens it, which one line above the book says once. */
+.bv-touch-hint {
+  margin: 0;
+  padding: var(--sp-3) var(--sp-6) 0;
+  color: var(--color-text-tertiary);
+  font-size: var(--font-size-sm);
+}
+@media (hover: hover) and (pointer: fine) {
+  .bv-open-note { display: inline-flex; }
+  .bv-touch-hint { display: none; }
 }
 
 .bv-note-inline {

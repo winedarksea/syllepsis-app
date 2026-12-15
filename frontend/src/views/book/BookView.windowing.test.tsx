@@ -3,6 +3,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BookView } from '../BookView';
+import { dropHeldListView } from '../../lib/heldListViewStore';
 import { useStore } from '../../lib/store';
 import type { RenderItem } from '../../types';
 
@@ -37,6 +38,7 @@ function stressBook(): RenderItem[] {
 const patchedProperties = ['clientHeight', 'clientWidth', 'offsetHeight', 'scrollHeight'] as const;
 const originalDescriptors = new Map<string, PropertyDescriptor | undefined>();
 const originalScrollTo = HTMLElement.prototype.scrollTo;
+const originalGetBoundingClientRect = HTMLElement.prototype.getBoundingClientRect;
 const originalResizeObserver = globalThis.ResizeObserver;
 
 function isScroller(element: HTMLElement) { return element.classList.contains('bv-root'); }
@@ -62,6 +64,12 @@ beforeAll(() => {
       return parseFloat(this.querySelector<HTMLElement>('.bv-document')?.style.height ?? '0');
     },
   });
+  // The document moves up as the scroller scrolls; a held scroll position would otherwise be
+  // measured as space above the document.
+  HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect(this: HTMLElement) {
+    const scrolledBy = this.classList.contains('bv-document') ? this.closest('.bv-root')?.scrollTop ?? 0 : 0;
+    return new DOMRect(0, -scrolledBy, 0, 0);
+  };
   HTMLElement.prototype.scrollTo = function scrollTo(this: HTMLElement, options?: ScrollToOptions | number) {
     if (typeof options === 'object' && options.top !== undefined) this.scrollTop = options.top;
     this.dispatchEvent(new Event('scroll'));
@@ -78,6 +86,7 @@ afterAll(() => {
     if (descriptor) Object.defineProperty(HTMLElement.prototype, property, descriptor);
     else delete (HTMLElement.prototype as unknown as Record<string, unknown>)[property];
   }
+  HTMLElement.prototype.getBoundingClientRect = originalGetBoundingClientRect;
   HTMLElement.prototype.scrollTo = originalScrollTo;
   globalThis.ResizeObserver = originalResizeObserver;
 });
@@ -85,6 +94,7 @@ afterAll(() => {
 beforeEach(() => {
   cleanup();
   vi.clearAllMocks();
+  dropHeldListView();
   apiMocks.bookView.mockResolvedValue(stressBook());
   apiMocks.renderNoteMarkdown.mockImplementation(({ markdown }: { markdown: string }) => Promise.resolve(`<p>${markdown}</p>`));
   apiMocks.platformBooksFolder.mockResolvedValue(null);
@@ -124,6 +134,38 @@ describe('Book View windowing', () => {
     const firstNote = await screen.findByText('Note 0.0');
     fireEvent.click(firstNote);
     expect(useStore.getState().openEditor).toHaveBeenCalledWith('c0n0', 'read');
+  });
+
+  it('lists a chapter\'s notes on demand and jumps to one that is not mounted', async () => {
+    await renderLoadedBook();
+    expect(screen.queryByRole('link', { name: 'Note 15.30' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Notes in Chapter 15' }));
+    expect(screen.queryByRole('article', { name: 'Note 15.30' })).toBeNull();
+
+    await act(async () => { fireEvent.click(screen.getByRole('link', { name: 'Note 15.30' })); });
+
+    const note = await screen.findByRole('article', { name: 'Note 15.30' });
+    // Aligned with the top: the block's offset in the document is the scroll position.
+    await waitFor(() => {
+      const scroller = document.querySelector<HTMLElement>('.bv-root')!;
+      expect(note.closest<HTMLElement>('.bv-block')!.style.transform).toBe(`translateY(${scroller.scrollTop}px)`);
+    });
+  });
+
+  it('comes back to the same note after the reader opened one', async () => {
+    useStore.setState({
+      book: { name: 'Stress', path: '/books/stress', book_id: 'stress', open_warning: null, sync_notice: null },
+    });
+    const { unmount } = render(<BookView />);
+    await screen.findByRole('heading', { name: 'Chapter 0' });
+    fireEvent.click(screen.getByRole('button', { name: 'Notes in Chapter 15' }));
+    await act(async () => { fireEvent.click(screen.getByRole('link', { name: 'Note 15.30' })); });
+    await screen.findByRole('article', { name: 'Note 15.30' });
+    unmount();
+
+    render(<BookView />);
+    await screen.findByRole('article', { name: 'Note 15.30' });
+    expect(screen.getByRole('button', { name: 'Notes in Chapter 15' }).getAttribute('aria-expanded')).toBe('true');
   });
 
   it('marks the chapter scrolled to from the contents as the current one', async () => {

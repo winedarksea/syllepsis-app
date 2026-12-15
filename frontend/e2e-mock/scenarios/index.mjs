@@ -2,6 +2,7 @@
 // optionally `profiles` (the only profiles it runs on) and `androidWebView` (emulate the Android app).
 import androidBack from './androidBack.mjs';
 import bookArrange from './bookArrange.mjs';
+import bookReading from './bookReading.mjs';
 import bookShell from './bookShell.mjs';
 import compactEditorTyping from './compactEditorTyping.mjs';
 import editorRail from './editorRail.mjs';
@@ -36,4 +37,5 @@ export const SCENARIOS = [
   compactEditorTyping,
   worldsMap,
   graphPhoneLayout,
+  bookReading,
 ];
