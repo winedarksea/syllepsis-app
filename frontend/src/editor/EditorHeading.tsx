@@ -3,6 +3,7 @@ import { HiddenByCategoryBadge } from '../components/HiddenByCategoryBadge';
 import { Icon } from '../components/Icon';
 import type { NoteDto, NoteSyncActivity } from '../types';
 import { formatRelativeTime } from '../lib/formatDate';
+import { shownNoteSourceOf } from '../lib/noteSource';
 import { useStore } from '../lib/store';
 import { activityLabel, BodyStats, isImageObjectType } from './EditorChrome';
 import { NoteSourceLine } from './NoteSourceLine';
@@ -49,8 +50,9 @@ export function EditorHeading({
   const summaryEditable = !summaryHidden && !readOnly;
   const compactTitleInHeading = compact && titleField !== null;
   const compactDetailsHidden = compact && !detailsOpen;
-  // A phone heading is otherwise all Details; it stays up while editing to hold the title.
-  const headingHidden = compactDetailsHidden && !compactTitleInHeading;
+  // A phone heading is otherwise all Details; it stays up while editing to hold the title, and on an
+  // imported excerpt to say whose words these are.
+  const headingHidden = compactDetailsHidden && !compactTitleInHeading && !shownNoteSourceOf(note);
   // The field can vanish without a blur (PIN relock hides it, compact Back hides Details,
   // another note loads), so focus/request flags are reset whenever that context changes;
   // otherwise an empty field would reappear later, untouched.
@@ -105,7 +107,7 @@ export function EditorHeading({
       </div>}
       {compactTitleInHeading && titleField}
       {!compact && propertyStrip}
-      {!compact && <NoteSourceLine note={note} />}
+      <NoteSourceLine note={note} />
       <div
         id={detailsId}
         ref={detailsRef}
@@ -119,7 +121,6 @@ export function EditorHeading({
         {compact && <>
           {!compactTitleInHeading && <p className="editor-details-full-title">{title || 'Untitled'}</p>}
           {propertyStrip}
-          <NoteSourceLine note={note} />
         </>}
         {showSummaryField && (
           <textarea

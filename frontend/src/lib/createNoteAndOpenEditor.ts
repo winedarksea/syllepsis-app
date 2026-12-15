@@ -18,6 +18,9 @@ import type { ClassificationKind, NoteDto, ObjectType } from '../types';
 
 export interface CreateNoteAndOpenEditorOptions {
   classification?: ClassificationKind;
+  /** The note's first text, saved with the note in one write. Left as it is, it is not an edit:
+   * the note is still discarded as untouched. */
+  body?: string;
 }
 
 const NEW_DRAWING_TITLE = 'Drawing';
@@ -53,9 +56,13 @@ export function createNoteAndOpenEditor(
   type: ObjectType = 'note',
   options: CreateNoteAndOpenEditorOptions = {},
 ): Promise<NoteDto> {
-  const { classification } = options;
-  return runQueuedCreation(`note:${type}:${classification ?? ''}`, async () => {
-    const created = await api.createNote(type, '', undefined, classification ? { classification } : undefined);
+  const { classification, body } = options;
+  const createOptions = {
+    ...(classification ? { classification } : {}),
+    ...(body === undefined ? {} : { body }),
+  };
+  return runQueuedCreation(`note:${type}:${classification ?? ''}:${body ?? ''}`, async () => {
+    const created = await api.createNote(type, '', undefined, Object.keys(createOptions).length > 0 ? createOptions : undefined);
     // Leaving it untouched moves it to Trash (lib/discardUntouchedNewNote).
     recordNewNoteCreationSnapshot(created);
     return created;

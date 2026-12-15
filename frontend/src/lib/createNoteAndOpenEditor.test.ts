@@ -51,6 +51,12 @@ describe('createNoteAndOpenEditor', () => {
     expect(noteCreationIsInFlight()).toBe(false);
   });
 
+  it('saves a starting body in the same write', async () => {
+    vi.mocked(api.createNote).mockResolvedValue({ id: 'annotation' } as NoteDto);
+    await createNoteAndOpenEditor('note', { body: 'On a source: ' });
+    expect(api.createNote).toHaveBeenCalledWith('note', '', undefined, { body: 'On a source: ' });
+  });
+
   it('runs a different request after the in-flight one settles instead of dropping it', async () => {
     const pendingNote = deferredNote();
     vi.mocked(api.createNote).mockReturnValue(pendingNote.promise);

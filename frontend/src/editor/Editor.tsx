@@ -82,6 +82,8 @@ import { SECONDARY_LOAD_PRIORITY, useDeferredNoteSecondaryLoads } from './useDef
 import { useLazyNoteTitles } from './useLazyNoteTitles';
 import { recordNoteSavedWhileListHeld } from '../lib/heldListViewStore';
 import { useRecordNoteOpen } from '../lib/useRecordNoteOpen';
+import { DEFAULT_NOTE_OPENING_MODE, noteOpeningMode } from '../lib/noteOpeningMode';
+import { ExcerptAnnotations } from './ExcerptAnnotations';
 import {
   bookOrderIsFresh, noteStructureMayHaveChanged, recordSavedNoteInBookOrder,
   refreshBookOrder, useBookOrderStore,
@@ -110,6 +112,8 @@ export interface EditorBookSwitchHandle {
 interface Props {
   noteId: string;
   initialMode?: NoteScreenMode;
+  /** The opener named no mode, so an imported excerpt opens in Read (lib/noteOpeningMode). */
+  initialModeIsDefault?: boolean;
   bookSwitchRef?: Ref<EditorBookSwitchHandle>;
 }
 
@@ -124,7 +128,7 @@ export function Editor(props: Props) {
 const STALE_COPY_RECOVERY_NOTICE =
   "This note's body was recovered from an older copy because the newest copy could not be read. Check it before editing.";
 
-function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
+function NoteEditor({ noteId, initialMode = DEFAULT_NOTE_OPENING_MODE, initialModeIsDefault = false, bookSwitchRef }: Props) {
   const { compact, railFits, observeEditorWidth, compactWhileTyping } = useCompactEditorLayout();
   const [compactToolsHost, setCompactToolsHost] = useState<HTMLDivElement | null>(null);
   const detailsId = useId();
@@ -275,7 +279,7 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
   // Fetches the note (and a table's cells) and shows it, replacing the editor contents. Returns
   // false without touching the editor when `stillWanted` says the result is no longer wanted.
   const loadNoteIntoEditor = useCallback(async (
-    modeAfterLoad: NoteScreenMode,
+    modeAfterLoad: (loaded: NoteDto) => NoteScreenMode,
     stillWanted: () => boolean = () => true,
   ): Promise<boolean> => {
     const n = await api.getNote(noteId);
@@ -309,7 +313,7 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
     setBody(displayedBody);
     applyCurrentBody(displayedBody);
     setProposalDraftDirty(restoredDraft !== null && restoredDraft !== n.body);
-    setMode(modeAfterLoad);
+    setMode(modeAfterLoad(n));
     noticeIfBodyRecoveredFromStaleCopy(n);
     return true;
   }, [applyCurrentBody, applyRawText, noteId, noticeIfBodyRecoveredFromStaleCopy, recordCellsLoaded,
@@ -318,8 +322,11 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
   // The one place a newly opened note finishes loading (a reload after an external change goes
   // through reloadFromDisk instead), so every open route is counted here.
   const recordNoteOpen = useRecordNoteOpen();
+  // A ref, not a dependency: only a change of mode may load the note again.
+  const initialModeIsDefaultRef = useRef(initialModeIsDefault);
+  initialModeIsDefaultRef.current = initialModeIsDefault;
   useEffect(() => {
-    loadNoteIntoEditor(initialMode)
+    loadNoteIntoEditor((loaded) => noteOpeningMode(loaded, { mode: initialMode, modeIsDefault: initialModeIsDefaultRef.current }))
       .then((loaded) => { if (loaded) recordNoteOpen(noteId); })
       .catch((e) => setError(String(e)));
   }, [initialMode, loadNoteIntoEditor, noteId, recordNoteOpen]);
@@ -804,7 +811,7 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
     const editRevisionBeforeReload = editRevisionRef.current;
     try {
       const reloaded = await loadNoteIntoEditor(
-        modeRef.current,
+        () => modeRef.current,
         () => editRevisionRef.current === editRevisionBeforeReload,
       );
       if (!reloaded) {
@@ -1484,6 +1491,7 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
               {...readModeFindProps}
               onRendered={reportBodyRendered}
             />
+            <ExcerptAnnotations note={note} secondaryLoadQueue={secondaryLoadQueue} />
           </div>
         ) : isTable && mode !== 'source' ? (
           <TableGridEditor key={cellsReplacedGeneration} columnPinMemoryKey={noteId}

@@ -24,7 +24,7 @@ export function truncateWithEllipsis(text: string, maxChars: number): string {
   return text.length > maxChars ? text.slice(0, maxChars) + '…' : text;
 }
 
-function isPlaceholderTitle(title: string): boolean {
+export function isPlaceholderTitle(title: string): boolean {
   return !title || PLACEHOLDER_TITLES.has(title);
 }
 
