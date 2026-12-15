@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { unlockedNote } from '../editor/editorTestFixtures';
-import { formatListDate } from './formatDate';
+import { formatCompactListDate, formatListDate } from './formatDate';
 import { listRowDateFor } from './listRowDate';
 import type { NoteDto } from '../types';
 
@@ -21,6 +21,7 @@ describe('listRowDateFor', () => {
       label: 'Created',
       iso: '2026-11-01T00:00:00Z',
       text: `Created ${formatListDate('2026-11-01T00:00:00Z')}`,
+      compactText: formatCompactListDate('2026-11-01T00:00:00Z'),
     });
     expect(listRowDateFor(noteWithDue('2026-12-24'), { field: 'due', direction: 'asc' })?.text)
       .toBe(`Due ${formatListDate('2026-12-24')}`);

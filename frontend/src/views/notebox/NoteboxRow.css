@@ -1,6 +1,7 @@
 /* Notebox row layout on top of styles/list-row.css: the open button and its "More actions" menu
-   side by side, then an untinted footer for a task's status, the suggested destination and (in
-   To place) "Place in book…". Quiet by design: only the title and selection draw the eye. */
+   side by side, then a footer for a task's status, an imported source and (in To place) the
+   suggested destination, "Keep as reference" and "Place in book…". Quiet by design: only the
+   title, what is left to do and selection draw the eye. */
 
 .notebox-row__main {
   display: flex;
@@ -43,13 +44,24 @@
   font-weight: 600;
 }
 
-/* The suggestion takes the free space, so "Place in book…" lines up at the row's end. */
+/* What is left to do outranks the other facts. */
+.notebox-row__progress,
+.notebox-row__due {
+  color: var(--color-heading);
+  font-weight: 600;
+}
+
+/* The suggestion takes the free space, so the placement actions line up at the row's end. */
 .notebox-row__suggestion {
   flex: 1 1 var(--list-row-title-min-inline-size);
   min-inline-size: 0;
 }
 
-.notebox-row__place {
+.notebox-row__placement-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--sp-1);
   margin-inline-start: auto;
 }
 
@@ -73,7 +85,7 @@
   color: var(--color-text-secondary);
 }
 
-.notebox-row--selected {
+.list-row.notebox-row--selected {
   background: var(--color-accent-subtle);
 }
 

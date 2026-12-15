@@ -1,4 +1,5 @@
-// Placement suggestions for the Notebox cards on screen: one batched command call per newly
+// Placement suggestions for the Notebox rows on screen, only while the list shows notes waiting for
+// a place (`wanted`); other scopes neither show nor request them. One batched command call per newly
 // visible page, cached by note id. Notes changing (saved, edited elsewhere, newly embedded) make
 // the cache stale, so the visible cards are refetched, throttled; a failed page is retried.
 
@@ -28,7 +29,7 @@ function wantsPlacementSuggestion(note: NoteDto): boolean {
   return notePlaceableFromNotebox(note) && noteAwaitsPlacement(note);
 }
 
-export function usePlacementSuggestions(visibleNotes: NoteDto[]) {
+export function usePlacementSuggestions(visibleNotes: NoteDto[], wanted: boolean) {
   const [suggestionsByNoteId, setSuggestionsByNoteId] =
     useState<ReadonlyMap<string, PlacementSuggestions>>(() => new Map());
   // Ids asked for in the current generation (answered or in flight): never requested twice.
@@ -101,7 +102,7 @@ export function usePlacementSuggestions(visibleNotes: NoteDto[]) {
   }, [markStale]);
 
   useEffect(() => {
-    if (requestPageSize === null) return;
+    if (!wanted || requestPageSize === null) return;
     const requestedNoteIds = requestedNoteIdsRef.current;
     const generation = generationRef.current;
     const requestPage = (pageNoteIds: string[]) => {
@@ -131,7 +132,7 @@ export function usePlacementSuggestions(visibleNotes: NoteDto[]) {
     for (let start = 0; start < unrequestedNoteIds.length; start += requestPageSize) {
       requestPage(unrequestedNoteIds.slice(start, start + requestPageSize));
     }
-  }, [visibleNotes, requestRound, requestPageSize, schedule]);
+  }, [visibleNotes, wanted, requestRound, requestPageSize, schedule]);
 
   const forgetSuggestion = useCallback((noteId: string) => {
     setSuggestionsByNoteId((previous) => {

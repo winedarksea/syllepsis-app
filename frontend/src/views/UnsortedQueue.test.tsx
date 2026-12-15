@@ -194,7 +194,7 @@ describe('UnsortedQueue sorting', () => {
     expect(shownTitles()).toEqual(['First created', 'Last created']);
   });
 
-  it('shows the sorted-by date last on the meta line and keeps undated notes last', async () => {
+  it('shows the due date as a whole fact, once, when sorted by it and keeps undated notes last', async () => {
     const undated = noteDto({ id: 'undated', title: 'Undated' });
     const earlier = noteDto({ id: 'earlier', title: 'Earlier' });
     earlier.metadata.dates.due = { date: '2024-02-15' };
@@ -209,8 +209,8 @@ describe('UnsortedQueue sorting', () => {
     const calendarDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeZone: 'UTC' });
     const dueDate = screen.getByText(`Due ${calendarDate.format(new Date('2024-02-15'))}`);
     expect(dueDate.getAttribute('datetime')).toBe('2024-02-15');
-    expect(dueDate.parentElement?.lastElementChild).toBe(dueDate);
-    expect(shownDates()).toEqual([expect.stringMatching(/^Due /), expect.stringMatching(/^Due /)]);
+    expect(dueDate.closest('.list-row__facts')).toBeTruthy();
+    expect(shownDates()).toEqual([]);
 
     chooseSort('Earliest first');
     expect(shownTitles()).toEqual(['Earlier', 'Later', 'Undated']);
@@ -359,16 +359,30 @@ describe('UnsortedQueue placement suggestion requests', () => {
       ],
     });
     render(<UnsortedQueue />);
+    await screen.findByText('Capture');
+    chooseScope('To place');
     await waitFor(() => expect(placementApi.placementSuggestions).toHaveBeenCalledTimes(1));
     expect([...vi.mocked(placementApi.placementSuggestions).mock.calls[0][0]].sort()).toEqual(['capture', 'other']);
     // The badge count comes from the active list (in-book notes excluded), with no second scan.
     expect(useStore.getState().unsortedCount).toBe(2);
   });
 
+  it.each(['Recent', 'Uncategorized'])('requests nothing in %s', async (scopeLabel) => {
+    mockNotes({ activeNotes: [noteDto({ id: 'capture', title: 'Capture' })] });
+    render(<UnsortedQueue />);
+    await screen.findByText('Capture');
+    chooseScope(scopeLabel);
+    await waitFor(() => expect(api.getBookConfig).toHaveBeenCalled());
+    await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); });
+    expect(placementApi.placementSuggestions).not.toHaveBeenCalled();
+  });
+
   it('splits requests into pages within the book\'s batch limit', async () => {
     vi.mocked(api.getBookConfig).mockResolvedValue(bookConfigWithBatchLimit(1));
     mockNotes({ activeNotes: [noteDto({ id: 'first', title: 'First' }), noteDto({ id: 'second', title: 'Second' })] });
     render(<UnsortedQueue />);
+    await screen.findByText('First');
+    chooseScope('To place');
 
     await waitFor(() => expect(placementApi.placementSuggestions).toHaveBeenCalledTimes(2));
     const requestedPages = vi.mocked(placementApi.placementSuggestions).mock.calls.map(([ids]) => ids);
@@ -384,12 +398,18 @@ describe('UnsortedQueue placement suggestion requests', () => {
         .mockResolvedValueOnce([{ note_id: 'capture', anchors: [], category: { name: 'p', heading: 'Plumbing', similarity: 0.7 } }]);
 
       render(<UnsortedQueue />);
+      await screen.findByText('Capture');
+      chooseScope('To place');
       await waitFor(() => expect(placementApi.placementSuggestions).toHaveBeenCalledTimes(1));
       await act(async () => { vi.advanceTimersByTime(PLACEMENT_SUGGESTION_RETRY_DELAY_MS); });
 
       expect(await screen.findByText('Plumbing')).toBeTruthy();
       expect(screen.getByRole('button', { name: 'Add category Plumbing to Capture' })).toBeTruthy();
       expect(placementApi.placementSuggestions).toHaveBeenCalledTimes(2);
+
+      // The answer is kept for To place, but no other scope shows it.
+      chooseScope('Recent');
+      expect(screen.queryByText('Plumbing')).toBeNull();
     } finally {
       vi.useRealTimers();
     }

@@ -9,6 +9,14 @@ export function noteAwaitsPlacement(note: NoteDto): boolean {
   return !note.sorted && !note.metadata.lifecycle?.reference_only;
 }
 
+/** Where a note stands toward the book. "Outside manuscript" is the state "Keep as reference"
+ * puts a note in; it is not called "Reference", which is a classification any note can have. */
+export function noteBookStandingLabel(note: NoteDto): string {
+  // Being in the book outranks a reference flag a placed note may still carry from an older build.
+  if (note.sorted) return 'In book';
+  return note.metadata.lifecycle?.reference_only ? 'Outside manuscript' : 'Not in book';
+}
+
 /** A locked note has no readable body to place by, and the Place dialog could not load it. */
 export function notePlaceableFromNotebox(note: NoteDto): boolean {
   return !note.sorted && !note.pin_locked;

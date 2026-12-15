@@ -1,7 +1,7 @@
 // The date a note list row shows last on its meta line: the date the list is sorted by, so the
 // visible dates explain the order. Shared by the Category view and the Notebox.
 
-import { formatListDate } from './formatDate';
+import { formatCompactListDate, formatListDate } from './formatDate';
 import { LIST_SORT_FIELD_LABELS, noteDateString, type ListSortOrder } from './listSortOrder';
 import type { NoteDto, TimelineDateField } from '../types';
 
@@ -12,6 +12,8 @@ export interface ListRowDate {
   iso: string;
   /** Visible text, e.g. "Updated Dec 3, 2026". */
   text: string;
+  /** The same date where the row is narrow, e.g. "Dec 3"; the sort menu names the field. */
+  compactText: string;
 }
 
 /** A title order has no date of its own, so rows then show when the note last changed. */
@@ -24,5 +26,5 @@ export function listRowDateFor(note: NoteDto, order: ListSortOrder): ListRowDate
   const formatted = formatListDate(iso);
   if (!iso || !formatted) return null;
   const label = LIST_SORT_FIELD_LABELS[field];
-  return { label, iso, text: `${label} ${formatted}` };
+  return { label, iso, text: `${label} ${formatted}`, compactText: formatCompactListDate(iso) ?? formatted };
 }

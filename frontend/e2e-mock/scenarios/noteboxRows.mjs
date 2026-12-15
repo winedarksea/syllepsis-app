@@ -1,0 +1,170 @@
+// Notebox rows answer one question per view (review page 4): the whole due date is readable on a
+// phone with enlarged text, a checklist names its next item and counted progress, a locked one
+// reveals nothing, placement suggestions stay in To place, and the sidebar count says what it is.
+import { SETTLE_TIMINGS_MILLISECONDS } from '../runner/settleTimings.mjs';
+
+const CHECKLIST_TASK_TITLE = 'Write up the elevation bias';
+const DUE_TASK_TITLE = 'Order replacement foam wedges';
+const FINISHED_TASK_TITLE = 'Re-level the response arc';
+const LOCKED_NOTE_TITLE = 'Calibration passphrases';
+const LONG_DUE_TITLE = 'Order replacement foam wedges for the speaker arc before the second pilot block starts';
+const ENLARGED_TEXT_SCALE = 1.3;
+const MIN_TOUCH_TARGET_PX = 40;
+
+export default {
+  name: 'notebox-rows',
+  description: 'Notebox rows: whole due dates, next item and progress, locked notes, To place actions, sidebar count',
+  async run(context) {
+    const { page, shot, step, check, settle, isPhone } = context;
+    await context.openBookFromPicker('Sound localization');
+    const rowTitled = (title) => page.locator('.notebox-row').filter({ has: page.locator('.list-row__title', { hasText: title }) }).first();
+    const chooseScope = async (label) => {
+      await page.getByRole('button', { name: /^Showing:/ }).first().click();
+      await settle(SETTLE_TIMINGS_MILLISECONDS.afterMenu);
+      await page.getByRole('menuitemradio', { name: label }).click();
+      await settle(SETTLE_TIMINGS_MILLISECONDS.afterListReflow);
+    };
+    const noSidewaysScroll = () => page.evaluate(() => (
+      document.documentElement.scrollWidth <= window.innerWidth
+      && [...document.querySelectorAll('.uq-list')].every((list) => list.scrollWidth <= list.clientWidth)
+    ));
+    /** Every fact is whole: not ellipsized, and inside its row. */
+    const cutFacts = () => page.evaluate(() => [...document.querySelectorAll('.list-row__facts > :not(.list-row__fact--shortens)')]
+      .filter((fact) => {
+        const line = fact.closest('.list-row__meta-line').getBoundingClientRect();
+        const box = fact.getBoundingClientRect();
+        return fact.scrollWidth > fact.clientWidth + 1 || box.right > line.right + 1 || box.bottom > line.bottom + 1;
+      }).map((fact) => fact.textContent));
+    /** Dates drawn partly: outside their line sideways, or only partly above its lower edge. */
+    const halfShownDates = () => page.evaluate(() => [...document.querySelectorAll('.list-row__facts .list-row__date')].filter((date) => {
+      const text = [...date.children].find((child) => getComputedStyle(child).display !== 'none').getBoundingClientRect();
+      const line = date.closest('.list-row__meta-line').getBoundingClientRect();
+      const isDropped = text.top >= line.bottom - 2;
+      return !isDropped && (text.bottom > line.bottom + 2 || text.right > line.right + 1 || text.left < line.left);
+    }).map((date) => date.textContent));
+    const checkLayout = async (label) => {
+      check(`${label}: no sideways scroll`, await noSidewaysScroll());
+      const cut = await cutFacts();
+      check(`${label}: no fact is cut`, cut.length === 0, cut.join(' | '));
+      const half = await halfShownDates();
+      check(`${label}: dates are whole or absent`, half.length === 0, half.join(' | '));
+    };
+
+    await step('prepare-notes', async () => {
+      await page.evaluate(([dueTitle, longTitle, checklistTitle, lockedTitle]) => {
+        const notes = window.__E2E_MOCK_STATE.liveNotes();
+        const titled = (title) => notes.find((note) => note.title === title);
+        const due = titled(dueTitle);
+        due.title = longTitle;
+        due.metadata.lifecycle = { ...due.metadata.lifecycle, hidden: true };
+        const locked = titled('Pilot session notes');
+        locked.title = lockedTitle;
+        locked.pin_locked = true;
+        // Only a broken backend would send these for a locked note; the row must not trust it.
+        locked.summary = 'SECRET summary';
+        locked.body = '- [ ] SECRET item\n- [x] SECRET done';
+        titled('Check speaker bracket torque').metadata.lifecycle = { reference_only: true };
+        titled(checklistTitle).categories = ['analysis', 'equipment', 'methods', 'journal'];
+      }, [DUE_TASK_TITLE, LONG_DUE_TITLE, CHECKLIST_TASK_TITLE, LOCKED_NOTE_TITLE]);
+      await context.navigate('Search');
+      await context.navigate('Notebox');
+    });
+
+    await step('recent', async () => {
+      const checklistText = await rowTitled(CHECKLIST_TASK_TITLE).innerText();
+      check('recent: the checklist names its next item', checklistText.includes('Next · Plot error by elevation'), checklistText);
+      check('recent: counted progress', checklistText.includes('1 of 3 done'), checklistText);
+      check('recent: no run-on checklist preview', !/Collect trial errors|Draft paragraph/.test(checklistText), checklistText);
+      check('recent: the whole due date', (await rowTitled(LONG_DUE_TITLE).innerText()).includes('Due Dec 16'));
+      const finishedText = await rowTitled(FINISHED_TASK_TITLE).innerText();
+      check('recent: finished work reads Done without a due date', finishedText.includes('Done') && !finishedText.includes('Due'), finishedText);
+      const lockedText = await rowTitled(LOCKED_NOTE_TITLE).innerText();
+      check('recent: a locked checklist reveals nothing', !/SECRET|Next|of 2/.test(lockedText), lockedText);
+      check('recent: reference-only reads Outside manuscript', (await rowTitled('Check speaker bracket torque').innerText()).includes('Outside manuscript'));
+      check('recent: no placement suggestion or action', await page.locator('.notebox-row__suggestion, .notebox-row__placement-actions').count() === 0);
+      await checkLayout('recent');
+      await shot('recent');
+      await page.locator('.uq-list').evaluate((list) => { list.scrollTop = list.clientHeight / 2; });
+      await shot('recent-scrolled');
+    });
+
+    await step('row-tint', async () => {
+      if (isPhone) return;
+      const row = rowTitled(LONG_DUE_TITLE);
+      await row.locator('.list-row__body').hover();
+      await settle(SETTLE_TIMINGS_MILLISECONDS.afterMenu);
+      const tint = () => row.evaluate((element) => getComputedStyle(element).backgroundColor);
+      const fromBody = await tint();
+      await row.locator('.notebox-row__status-trigger').hover();
+      check('tint: the whole row, also from its footer', fromBody !== 'rgba(0, 0, 0, 0)' && await tint() === fromBody, fromBody);
+      await shot('row-hover');
+    });
+
+    await step('to-place', async () => {
+      await chooseScope('To place');
+      const row = rowTitled(CHECKLIST_TASK_TITLE);
+      check('to place: a suggested destination', (await row.innerText()).includes('Suggested:'));
+      const buttons = [
+        row.getByRole('button', { name: `Keep as reference: ${CHECKLIST_TASK_TITLE}` }),
+        row.getByRole('button', { name: `Place ${CHECKLIST_TASK_TITLE} in book…` }),
+      ];
+      const [keepBox, placeBox] = await Promise.all(buttons.map((button) => button.boundingBox()));
+      check('to place: both choices on one line', Math.abs(keepBox.y - placeBox.y) < 1, JSON.stringify([keepBox, placeBox]));
+      if (isPhone) check('to place: touch targets hold', Math.min(keepBox.height, placeBox.height) >= MIN_TOUCH_TARGET_PX, `${keepBox.height}`);
+      await checkLayout('to place');
+      await shot('to-place');
+
+      await buttons[0].focus();
+      await page.keyboard.press('Tab');
+      check('to place: Tab goes from Keep to Place', await context.focusedElementName() === `Place ${CHECKLIST_TASK_TITLE} in book…`);
+
+      await buttons[0].click();
+      await settle(SETTLE_TIMINGS_MILLISECONDS.afterListReflow);
+      check('to place: the kept note leaves the list', await rowTitled(CHECKLIST_TASK_TITLE).count() === 0);
+      await page.getByRole('button', { name: /^Undo: Kept/ }).click();
+      await settle(SETTLE_TIMINGS_MILLISECONDS.afterListReflow);
+      check('to place: Undo brings it back', await rowTitled(CHECKLIST_TASK_TITLE).count() === 1);
+      const rowText = await rowTitled(CHECKLIST_TASK_TITLE).innerText();
+      check('to place: the row still counts its checklist after a write', rowText.includes('1 of 3 done'), rowText);
+    });
+
+    await step('sidebar-count', async () => {
+      const listed = await page.locator('.notebox-row').count();
+      await context.openDrawer();
+      const entry = page.locator('.sidebar').getByRole('button', { name: /^Notebox, / });
+      check('sidebar: the count is what To place lists', await entry.getAttribute('aria-label') === `Notebox, ${listed} to place`, await entry.getAttribute('aria-label'));
+      check('sidebar: the count explains itself visibly', (await entry.innerText()).includes(`${listed} to place`));
+      await shot('sidebar');
+      await context.closeDrawer();
+      await settle(SETTLE_TIMINGS_MILLISECONDS.afterMenu);
+    });
+
+    await step('enlarged-text', async () => {
+      // Scales the type tokens, as Android's font size setting scales every text.
+      await page.evaluate((scale) => {
+        const root = document.documentElement;
+        const style = getComputedStyle(root);
+        const tokens = ['--font-size-xs', '--font-size-meta', '--font-size-sm', '--font-size-base', '--font-size-lg', '--font-size-xl', '--list-row-title-size', '--list-row-preview-size', '--list-row-meta-size'];
+        // Read all first: one token may refer to another that is already scaled.
+        const sizes = tokens.map((token) => parseFloat(style.getPropertyValue(token)));
+        tokens.forEach((token, index) => root.style.setProperty(token, `${sizes[index] * scale}px`));
+      }, ENLARGED_TEXT_SCALE);
+      await settle(SETTLE_TIMINGS_MILLISECONDS.afterListReflow);
+      await checkLayout('enlarged to place');
+      await shot('enlarged-to-place');
+      await chooseScope('Recent');
+      await rowTitled(LONG_DUE_TITLE).scrollIntoViewIfNeeded();
+      check('enlarged: the whole due date', (await rowTitled(LONG_DUE_TITLE).innerText()).includes('Due Dec 16'));
+      await checkLayout('enlarged recent');
+      await shot('enlarged-recent');
+      await rowTitled(FINISHED_TASK_TITLE).scrollIntoViewIfNeeded();
+      await shot('enlarged-recent-top');
+    });
+
+    await step('category-page', async () => {
+      await context.navigate('Equipment');
+      await checkLayout('category');
+      await shot('category');
+    });
+  },
+};

@@ -23,6 +23,7 @@
      </ul>
    </div>
 
+   Where a fact must stay readable (a due date), use components/ListRowMetaLine ("Facts line").
    .list-row__meta is the older free-form meta slot; new rows use .list-row__meta-line.
    Views keep only their own layout (trailing actions, view-specific badges) in their CSS. */
 
@@ -30,6 +31,12 @@
   --list-gutter: var(--sp-4);
   --list-row-min-height: 48px;
   --list-row-preview-lines: 2;
+  --list-row-title-size: 16px;
+  --list-row-preview-size: 14px;
+  --list-row-meta-size: var(--font-size-sm);
+  /* Facts line: the width of one "·" separator, and the least of the categories worth showing. */
+  --list-row-separator-inline-size: 1em;
+  --list-row-shortened-fact-min-inline-size: 6ch;
   /* Below this the title wraps its trailing badges onto the next line instead of shrinking. */
   --list-row-title-min-inline-size: 16ch;
   /* Lighter than the :active press tint so a strip never reads as a pressed row. */
@@ -61,7 +68,9 @@
   overflow-wrap: anywhere;
 }
 
-.list-row__body:active {
+/* Tints cover the row, so its actions and footer line belong to it visibly. Only rows that open
+   something are tinted. `:where` keeps a view's own selected-row background stronger. */
+.list-row:where(:has(.list-row__body:active)) {
   background: var(--color-accent-subtle);
 }
 
@@ -72,8 +81,13 @@
 
 /* Hover tint only where hover exists; on touch it would stick after a tap. */
 @media (hover: hover) {
-  .list-row__body:hover {
+  .list-row:where(:has(.list-row__body):hover:not(:has(.list-row__body:active))) {
     background: var(--color-surface-raised);
+  }
+
+  /* A ghost button's own hover is the row's tint, so inside a hovered row it needs another. */
+  .list-row .btn--ghost:hover:not(:disabled) {
+    background: var(--color-bg);
   }
 }
 
@@ -88,7 +102,7 @@
 .list-row__title {
   min-inline-size: 0;
   color: var(--color-heading);
-  font-size: var(--font-size-base);
+  font-size: var(--list-row-title-size);
   font-weight: 600;
   line-height: var(--line-height-tight);
 }
@@ -96,12 +110,12 @@
 .list-row__meta {
   min-inline-size: 0;
   color: var(--color-text-secondary);
-  font-size: var(--font-size-meta);
+  font-size: var(--list-row-meta-size);
 }
 
 .list-row__preview {
   color: var(--color-text-secondary);
-  font-size: var(--font-size-sm);
+  font-size: var(--list-row-preview-size);
   line-height: var(--line-height-tight);
 }
 
@@ -132,7 +146,7 @@
   gap: var(--sp-1);
   min-inline-size: 0;
   color: var(--color-text-secondary);
-  font-size: var(--font-size-meta);
+  font-size: var(--list-row-meta-size);
   white-space: nowrap;
 }
 
@@ -154,6 +168,67 @@
   margin-inline-start: auto;
   padding-inline-start: var(--sp-2);
   font-variant-numeric: tabular-nums;
+}
+
+/* Facts line (components/ListRowMetaLine). It is the query container, so the threshold follows
+   enlarged text. Space is given up in this order: the date's label and year (narrow rows), the
+   categories down to a few characters, the whole date, and then facts wrap to another line. */
+.list-row__meta-line--facts {
+  container: list-row-facts / inline-size;
+  /* Cuts off what .list-row__facts hangs outside: line-start separators and a date without room. */
+  overflow: clip;
+  line-height: var(--line-height-tight);
+}
+
+.list-row__facts {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  align-items: baseline;
+  /* Every fact starts with a separator; those at a line start fall outside and are clipped. */
+  margin-inline-start: calc(-1 * var(--list-row-separator-inline-size));
+  overflow: visible;
+}
+
+.list-row__facts > * {
+  flex: none;
+  max-inline-size: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.list-row__facts > :not(.list-row__date)::before {
+  content: "·";
+  display: inline-block;
+  inline-size: var(--list-row-separator-inline-size);
+  text-align: center;
+}
+
+.list-row__facts > .list-row__fact--shortens {
+  flex: 1 1 auto;
+  inline-size: calc(var(--list-row-separator-inline-size) + var(--list-row-shortened-fact-min-inline-size));
+  max-inline-size: max-content;
+}
+
+/* Shown whole or not at all. Its box has no height, so beside other facts the text simply
+   overflows into their line, while alone on a wrapped line it adds no height and is clipped. */
+.list-row__facts > .list-row__date {
+  block-size: 0;
+  overflow: visible;
+}
+
+.list-row__date-full {
+  display: none;
+}
+
+@container list-row-facts (min-width: 30em) {
+  .list-row__date-full {
+    display: inline;
+  }
+
+  .list-row__date-compact {
+    display: none;
+  }
 }
 
 /* Placement actions under a row's body. Buttons inside use `.btn btn--sm btn--ghost`

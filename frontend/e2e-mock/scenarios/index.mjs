@@ -13,6 +13,7 @@ import graphPhoneLayout from './graphPhoneLayout.mjs';
 import importReviewProgress from './importReviewProgress.mjs';
 import linksWhileWriting from './linksWhileWriting.mjs';
 import noteboxPlacement from './noteboxPlacement.mjs';
+import noteboxRows from './noteboxRows.mjs';
 import passageLinks from './passageLinks.mjs';
 import placementDecisionFirst from './placementDecisionFirst.mjs';
 import resumableImport from './resumableImport.mjs';
@@ -40,4 +41,5 @@ export const SCENARIOS = [
   graphPhoneLayout,
   passageLinks,
   bookReading,
+  noteboxRows,
 ];

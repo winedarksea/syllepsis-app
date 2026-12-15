@@ -77,7 +77,9 @@ export function UnsortedQueue() {
   const categories = useStore((state) => state.categories);
   const list = useNoteboxList();
   const { replaceNote, shownNotes, orderedNotes, scope } = list;
-  const { suggestionsByNoteId, forgetSuggestion } = usePlacementSuggestions(shownNotes);
+  const { suggestionsByNoteId, forgetSuggestion } = usePlacementSuggestions(
+    shownNotes, noteboxScopeListsNotesAwaitingPlacement(scope),
+  );
   const { badgesByNoteId, badgeConfig } = useNoteboxBadges(shownNotes);
   const selection = useNoteboxSelection(orderedNotes);
   const bulk = useNoteboxBulkActions(list, selection);
