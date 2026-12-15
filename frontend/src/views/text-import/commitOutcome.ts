@@ -2,6 +2,7 @@
 // the commit ran applies it to its stashed draft on return (see importDraftStash).
 
 import { describeError } from '../../lib/describeError';
+import { noteCountText } from '../../lib/noteCountText';
 import type { TextImportFrontmatter, TextImportReport } from '../../types';
 import {
   savedCommitEntriesFor,
@@ -16,10 +17,6 @@ export const COMMIT_SUCCEEDED_LOCK_REASON =
 
 /** Placeholder generation for remainder keys; the view re-keys them when it applies the outcome. */
 const REMAINDER_KEY_GENERATION_PLACEHOLDER = 0;
-
-function noteCountText(count: number): string {
-  return `${count} note${count === 1 ? '' : 's'}`;
-}
 
 /** Outcome text for a commit that stopped part-way; `imported` is exactly what reached disk. */
 export function partialImportMessage(report: TextImportReport): string {

@@ -137,7 +137,7 @@ describe('Notebox task rows', () => {
 });
 
 describe('Notebox Keep as reference', () => {
-  it('moves a note out of To place with Undo, and the row then reads Reference', async () => {
+  it('moves a note out of To place with Undo, and the row then reads Outside manuscript', async () => {
     const capture = noteboxNoteFixture({ id: 'capture', title: 'Datasheet' });
     const kept = { ...capture, metadata: { ...capture.metadata, lifecycle: { reference_only: true } } };
     activeNotes = [capture];
@@ -147,7 +147,7 @@ describe('Notebox Keep as reference', () => {
 
     fireEvent.click(within(row('Datasheet')).getByRole('button', { name: 'More actions for Datasheet' }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Keep as reference' }));
-    await waitFor(() => expect(within(row('Datasheet')).getByText('Reference')).toBeTruthy());
+    await waitFor(() => expect(within(row('Datasheet')).getByText('Outside manuscript')).toBeTruthy());
     expect(api.setNoteReferenceOnly).toHaveBeenCalledWith('capture', true);
     // The badge is read again from the backend after the write.
     expect(api.sidebarSummary).toHaveBeenCalled();
@@ -156,6 +156,77 @@ describe('Notebox Keep as reference', () => {
     expect(toast.message).toBe('Kept "Datasheet" as reference');
     await act(async () => { toast.action!.onAction(); });
     await waitFor(() => expect(api.setNoteReferenceOnly).toHaveBeenCalledWith('capture', false));
+  });
+});
+
+describe('Notebox row text', () => {
+  const checklistTask = (): NoteDto => ({
+    ...taskNote(),
+    title: 'Write up the bias',
+    body: '- [x] Collect errors\n- [ ] Plot er',
+    body_is_preview: true,
+    checklist: { done: 1, total: 3, next_open_item: 'Plot error by `elevation`' },
+  });
+
+  it('names the next unchecked item and the counted progress instead of a run-on preview', async () => {
+    activeNotes = [checklistTask()];
+    render(<UnsortedQueue />);
+    await screen.findByText('Write up the bias');
+    const taskRow = row('Write up the bias');
+    expect(within(taskRow).getByText('Next · Plot error by elevation')).toBeTruthy();
+    expect(within(taskRow).getByText('1 of 3 done')).toBeTruthy();
+    expect(taskRow.textContent).not.toContain('Collect errors');
+  });
+
+  it('a finished checklist task shows Done, with no next item, progress or due date', async () => {
+    const task = checklistTask();
+    task.metadata.status = 'done';
+    activeNotes = [task];
+    render(<UnsortedQueue />);
+    await screen.findByText('Write up the bias');
+    const taskRow = row('Write up the bias');
+    expect(within(taskRow).getByRole('button', { name: 'Status of Write up the bias: Done' })).toBeTruthy();
+    expect(taskRow.textContent).not.toMatch(/Next ·|of 3 done|Due |Plot/);
+  });
+
+  it('a PIN-locked checklist note shows nothing from its body, even when a body arrives', async () => {
+    activeNotes = [{ ...checklistTask(), title: '', pin_locked: true, unlocked: true }];
+    render(<UnsortedQueue />);
+    await screen.findByText('Locked · enter PIN to view');
+    expect(document.querySelector('.notebox-row')!.textContent).not.toMatch(/Plot|Collect|of 3 done/);
+  });
+
+  it('shows the state facts of a private, hidden-by-category task with the due date', async () => {
+    const task = taskNote();
+    task.metadata.lifecycle = { hidden: true };
+    activeNotes = [{ ...task, hidden_by_categories: ['garden'] }];
+    render(<UnsortedQueue />);
+    await screen.findByText('Order compost');
+    const facts = row('Order compost').querySelector('.list-row__facts')!;
+    expect(facts.textContent).toMatch(/Due .*Private.*Hidden by category/);
+  });
+});
+
+describe('Notebox direct Keep as reference', () => {
+  it('is on the row in To place only, through the same undoable write, also for a locked note', async () => {
+    const capture = noteboxNoteFixture({ id: 'capture', title: 'Datasheet' });
+    const locked: NoteDto = { ...noteboxNoteFixture({ id: 'locked', title: 'Diary' }), pin_locked: true };
+    activeNotes = [capture, locked];
+    vi.mocked(api.setNoteReferenceOnly).mockResolvedValue({
+      ...capture, metadata: { ...capture.metadata, lifecycle: { reference_only: true } },
+    });
+    render(<UnsortedQueue />);
+    await screen.findByText('Datasheet');
+    expect(screen.queryByRole('button', { name: /^Keep as reference/ })).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: /^Showing:/ }));
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'To place' }));
+    expect(screen.getByRole('button', { name: 'Keep as reference: Diary' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Place Diary in book…' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Keep as reference: Datasheet' }));
+    await waitFor(() => expect(screen.queryByText('Datasheet', { selector: '.list-row__title' })).toBeNull());
+    expect(api.setNoteReferenceOnly).toHaveBeenCalledWith('capture', true);
+    expect(useToastStore.getState().queuedToasts.at(-1)!.action).toBeTruthy();
   });
 });
 
@@ -168,7 +239,7 @@ describe('Notebox placed reference note', () => {
     await screen.findByText('Placed datasheet');
 
     expect(within(row('Placed datasheet')).getByText('In book')).toBeTruthy();
-    expect(within(row('Placed datasheet')).queryByText('Reference')).toBeNull();
+    expect(within(row('Placed datasheet')).queryByText('Outside manuscript')).toBeNull();
     fireEvent.click(within(row('Placed datasheet')).getByRole('button', { name: 'More actions for Placed datasheet' }));
     expect(screen.queryByRole('menuitem', { name: 'Back to To place' })).toBeNull();
     expect(screen.queryByRole('menuitem', { name: 'Keep as reference' })).toBeNull();

@@ -5,7 +5,7 @@ import { NOTE_PROVENANCE_CHOICES, NOTE_PROVENANCE_LABELS } from '../../lib/noteS
 import type { NoteProvenanceFilter } from '../../types';
 import type { NoteboxFilters } from '../noteboxOptions';
 import './NoteboxProvenanceFields.css';
-import { filtersWithoutSourceListing } from './noteboxSourceFilterRequest';
+import { filtersWithoutSourceListing, filtersWithProvenance } from './noteboxSourceFilterRequest';
 
 interface NoteboxProvenanceFieldsProps {
   filters: NoteboxFilters;
@@ -19,9 +19,7 @@ export function NoteboxProvenanceFields({ filters, onFiltersChange }: NoteboxPro
         Show
         <select
           value={filters.provenance}
-          onChange={(event) => onFiltersChange({
-            ...filters, provenance: event.target.value as NoteProvenanceFilter,
-          })}
+          onChange={(event) => onFiltersChange(filtersWithProvenance(filters, event.target.value as NoteProvenanceFilter))}
         >
           {NOTE_PROVENANCE_CHOICES.map((choice) => (
             <option key={choice} value={choice}>{NOTE_PROVENANCE_LABELS[choice]}</option>

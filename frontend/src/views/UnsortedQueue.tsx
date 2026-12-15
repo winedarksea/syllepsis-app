@@ -5,7 +5,7 @@
 // lays it out and wires the rows' writes: placing (with "Place and next"), a task's status, the
 // suggested category, and the row menu / multi-select actions (useNoteboxBulkActions).
 
-import { Fragment, useCallback, useMemo } from 'react';
+import { Fragment, useCallback, useMemo, useRef } from 'react';
 import { DescribedErrorMessage } from '../components/DescribedErrorMessage';
 import { EmptyState } from '../components/EmptyState';
 import { noteStructureMayHaveChanged } from '../lib/bookOrderStore';
@@ -16,6 +16,7 @@ import { noteListTitle } from '../lib/utils';
 import type { NoteDto } from '../types';
 import { createNoteFromNotebox } from './createNoteFromNotebox';
 import { importReviewGroupHeadings } from './import-review/noteboxImportGroups';
+import { useNoteComparison } from './import-review/useNoteComparison';
 import { NoteboxImportReviewBar } from './import-review/NoteboxImportReviewBar';
 import { NoteboxBulkReportDialog } from './notebox/NoteboxBulkReportDialog';
 import { NoteboxCategoryPickerDialog } from './notebox/NoteboxCategoryPickerDialog';
@@ -25,6 +26,7 @@ import { NoteboxSelectionBar } from './notebox/NoteboxSelectionBar';
 import { useNoteboxBulkActions } from './notebox/useNoteboxBulkActions';
 import { useNoteboxPlacementFlow } from './notebox/useNoteboxPlacementFlow';
 import { useNoteboxSelection } from './notebox/useNoteboxSelection';
+import { useRowDeparture } from './notebox/useRowDeparture';
 import { NoteboxHeader } from './NoteboxHeader';
 import { NoteboxSourceFilterChip } from './notebox/NoteboxSourceFilterChip';
 import { NoteboxRow } from './NoteboxRow';
@@ -56,12 +58,12 @@ function NoteboxEmptyState({ reason, onResetFilters }: { reason: NoteboxEmptyRea
       return (
         <EmptyState
           title="No imports to review"
-          description="Notes you bring in through Note Import can be reviewed here, one import at a time."
+          description="Notes you bring in through Note Import can be sorted here, one import at a time."
           action={{ label: 'Import notes', icon: 'upload_file', onClick: () => useStore.getState().setView('text_import') }}
         />
       );
-    case 'import-reviewed':
-      return <EmptyState title="Everything from this import is reviewed" />;
+    case 'import-sorted':
+      return <EmptyState title="Everything from this import is sorted" />;
     case 'filters-exclude-all':
       return (
         <EmptyState
@@ -77,10 +79,15 @@ export function UnsortedQueue() {
   const categories = useStore((state) => state.categories);
   const list = useNoteboxList();
   const { replaceNote, shownNotes, orderedNotes, scope } = list;
-  const { suggestionsByNoteId, forgetSuggestion } = usePlacementSuggestions(shownNotes);
+  const { suggestionsByNoteId, forgetSuggestion } = usePlacementSuggestions(
+    shownNotes, noteboxScopeListsNotesAwaitingPlacement(scope),
+  );
   const { badgesByNoteId, badgeConfig } = useNoteboxBadges(shownNotes);
   const selection = useNoteboxSelection(orderedNotes);
   const bulk = useNoteboxBulkActions(list, selection);
+  const { compareNotes, compareWithMatch, comparisonDialog } = useNoteComparison(list);
+  const viewRef = useRef<HTMLDivElement>(null);
+  const { listHandlers } = useRowDeparture(viewRef, orderedNotes, list.listSetupKey);
 
   // The Notebox's writes change what the sidebar shows (To place count, category counts), and
   // the workspace relies on them refreshing it (sidebarRefresh.ts skips the refresh on leaving).
@@ -151,7 +158,7 @@ export function UnsortedQueue() {
     setScope('this_import');
   }, [chooseImportBatch, setScope]);
   return (
-    <div className="uq-root">
+    <div className="uq-root" ref={viewRef}>
       {/* Selection takes over the header at the same height, so starting it moves nothing. */}
       {selection.selecting ? (
         <NoteboxSelectionBar
@@ -160,6 +167,7 @@ export function UnsortedQueue() {
           running={bulk.running}
           onSelectAll={selection.selectAllListed}
           onAction={bulk.runSelectionAction}
+          onCompare={() => compareNotes(selection.selectedNotes)}
           onDone={selection.stopSelecting}
         />
       ) : (
@@ -184,6 +192,7 @@ export function UnsortedQueue() {
         scope={scope}
         batches={importReview.batches}
         shownBatch={importReview.shownBatch}
+        unresolvedQuestionCount={importReview.unresolvedQuestionCount}
         onChooseBatch={chooseImportBatch}
         onResumeReview={resumeImportReview}
         onResumeLater={() => setScope(DEFAULT_NOTEBOX_SCOPE)}
@@ -199,7 +208,7 @@ export function UnsortedQueue() {
       ) : (
         <div className="uq-list" ref={list.attachScrollElement}>
           <div className="list-row-column">
-            <ul className="uq-rows" role="list" aria-label="Notes">
+            <ul className="uq-rows" role="list" aria-label="Notes" {...listHandlers}>
               {shownNotes.map((note) => {
                 const groupHeading = groupHeadings?.get(note.id);
                 return (
@@ -220,6 +229,9 @@ export function UnsortedQueue() {
                       selecting={selection.selecting}
                       selected={selection.selectedNoteIds.has(note.id)}
                       actions={rowActions}
+                      onCompareWithMatch={scope === 'this_import' && importReview.possibleRepeatNoteIds.has(note.id)
+                        ? compareWithMatch
+                        : undefined}
                     />
                   </Fragment>
                 );
@@ -239,6 +251,7 @@ export function UnsortedQueue() {
           onDismiss={bulk.cancelCategoryChoice}
         />
       )}
+      {comparisonDialog}
       {bulk.reportShown && <NoteboxBulkReportDialog report={bulk.reportShown} onDismiss={bulk.dismissReport} />}
     </div>
   );

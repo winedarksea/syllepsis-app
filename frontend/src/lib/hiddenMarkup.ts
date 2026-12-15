@@ -14,6 +14,11 @@ export function maskClozes(text: string): string {
   return text.replace(CLOZE_SPANS, MASKED_CLOZE_TEXT);
 }
 
+/** `markdown` without its comments, the one a list preview was cut inside included. */
+export function withoutComments(markdown: string): string {
+  return markdown.replace(CLOSED_COMMENTS, '').replace(COMMENT_CUT_SHORT, '$1');
+}
+
 export function withoutHiddenMarkup(markdown: string): string {
-  return maskClozes(markdown.replace(CLOSED_COMMENTS, '').replace(COMMENT_CUT_SHORT, '$1'));
+  return maskClozes(withoutComments(markdown));
 }

@@ -45,6 +45,19 @@
   margin-bottom: var(--sp-2);
 }
 
+/* The tabs, then (narrow widths) the queue picker on a row of its own. */
+.dr-header-rows {
+  display: grid;
+  flex: 1;
+  gap: var(--sp-2);
+  min-width: 0;
+  justify-items: start;
+}
+.dr-tab-count {
+  color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
 .dr-queue-picker {
   display: flex;
   align-items: center;
@@ -231,3 +244,13 @@
   color: var(--color-text-secondary);
 }
 .dr-show-context { min-height: var(--touch-target-min); }
+
+/* Compare notes, over another view. Wider than Dialog's lg so two columns stay readable; the
+   bodies are shorter than in Duplicate Review so the question below them is in view. */
+.compare-notes-dialog {
+  --dialog-width: 960px;
+}
+.compare-notes-dialog .dr-body { max-height: 38vh; }
+@media (max-width: 960px) {
+  .compare-notes-dialog .dr-body { max-height: 24vh; }
+}

@@ -1,5 +1,6 @@
 // What a Notebox row can ask of the list, and the row's "More actions" menu built from it. The
-// menu holds every per-note action; only To place also shows "Place in book…" directly on the row.
+// menu holds every per-note action; only To place also shows "Keep as reference" and "Place in
+// book…" directly on the row.
 
 import type { OverflowMenuEntry } from '../../components/OverflowMenu';
 import type { NoteDto } from '../../types';

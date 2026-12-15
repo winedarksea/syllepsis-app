@@ -6,7 +6,7 @@ import { useEffect, type Dispatch, type SetStateAction } from 'react';
 import { create } from 'zustand';
 import { sourceTitleLabel } from '../../lib/noteSource';
 import { useStore } from '../../lib/store';
-import type { SourceOrigin } from '../../types';
+import type { NoteProvenanceFilter, SourceOrigin } from '../../types';
 import { DEFAULT_NOTEBOX_FILTERS, type NoteboxFilters, type NoteboxScope, type NoteboxSourceFilter } from '../noteboxOptions';
 
 /** Recent lists every active note, so a source's placed and unplaced notes all show. */
@@ -52,6 +52,12 @@ export function filtersForSourceListing(
 export function filtersWithoutSourceListing(filters: NoteboxFilters): NoteboxFilters {
   if (!filters.fromSource) return filters;
   return { ...filters, includeArchived: filters.fromSource.includeArchivedBeforeListing, fromSource: null };
+}
+
+/** Chooses "Show: …". My notes has nothing from any source, so it leaves a source listing rather
+ * than showing an empty list. */
+export function filtersWithProvenance(filters: NoteboxFilters, provenance: NoteProvenanceFilter): NoteboxFilters {
+  return { ...(provenance === 'own_notes' ? filtersWithoutSourceListing(filters) : filters), provenance };
 }
 
 /**

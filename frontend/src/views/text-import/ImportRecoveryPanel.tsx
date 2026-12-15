@@ -1,9 +1,6 @@
+import { noteCountText } from '../../lib/noteCountText';
 import type { ImportRecoveryState } from './commitOutcome';
 import './ImportRecoveryPanel.css';
-
-function noteCountText(count: number): string {
-  return `${count} note${count === 1 ? '' : 's'}`;
-}
 
 interface ImportRecoveryPanelProps {
   recovery: ImportRecoveryState;

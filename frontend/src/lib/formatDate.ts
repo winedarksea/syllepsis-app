@@ -68,6 +68,17 @@ export function formatDateTime(
   return localDateTimeFormatters[precision].format(timestamp);
 }
 
+/** Shortest date that cannot be misread: "Nov 21" this year, "Nov 21, 2025" in any other. Null
+ * when the value is missing or unparseable. */
+export function formatCompactListDate(value: DateInput | null | undefined): string | null {
+  if (value === null || value === undefined || value === '') return null;
+  const timestamp = timestampOf(value);
+  if (!Number.isFinite(timestamp)) return null;
+  const isCalendarDate = typeof value === 'string' && CALENDAR_DATE_PATTERN.test(value);
+  const year = isCalendarDate ? new Date(timestamp).getUTCFullYear() : new Date(timestamp).getFullYear();
+  return formatDateTime(value, year === new Date().getFullYear() ? 'monthDay' : 'day');
+}
+
 const MILLISECONDS_PER_SECOND = 1000;
 const SECONDS_PER_MINUTE = 60;
 const MINUTES_PER_HOUR = 60;

@@ -73,7 +73,9 @@ export default {
 
     await step('place-dialog', async () => {
       const rowsBefore = await page.locator('.list-row').count();
-      await page.locator('.notebox-row__place').first().click();
+      // A row without a suggestion: with one, the dialog opens on it (placementDecisionFirst).
+      await page.locator('.notebox-row').filter({ hasNot: page.locator('.notebox-row__suggestion') })
+        .locator('.notebox-row__place').first().click();
       await settle(SETTLE_TIMINGS_MILLISECONDS.afterDialogLoad);
       const dialog = page.getByRole('dialog');
       check('place: dialog opens', await dialog.isVisible());
@@ -133,7 +135,7 @@ export default {
     });
 
     await step('triage-loop', async () => {
-      await page.locator('.list-row').first().click();
+      await page.locator('.list-row__body').first().click();
       await settle();
       const nextTitle = await context.runEditorAction(/^Next/);
       check('triage: Next walks the Notebox', /Next in Notebox/.test(nextTitle || ''), String(nextTitle));

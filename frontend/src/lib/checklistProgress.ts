@@ -7,9 +7,9 @@
 // Rules (same as core): `[x]`/`[X]` is done; `[ ]`, `[/]`, `[?]`, `[>]` are open work; `[-]` is
 // dropped work and counts toward neither side. Items in code (fenced, indented or inline) are
 // examples, and items in a `%%comment%%` are not part of the visible note.
-import type { ChecklistProgress } from '../types';
+import type { ChecklistProgress, ChecklistSummary, NoteDto } from '../types';
 import { maskCodeRegionLines } from './checklistCodeMask';
-import { maskClozes } from './hiddenMarkup';
+import { maskClozes, withoutComments } from './hiddenMarkup';
 
 /** A list item opening with a one-character checkbox (core `CHECKLIST_ITEM_RE`). */
 const CHECKLIST_ITEM_PATTERN = /^[\s>]*(?:[-*+]|\d+[.)])\s+\[(.)\](?:\s|$)/u;
@@ -20,6 +20,9 @@ const OPEN_MARKERS = new Set([' ', '/', '?', '>']);
 const CANCELLED_MARKER = '-';
 /** Core `NEXT_OPEN_ITEM_MAX_CHARS`. */
 const NEXT_OPEN_ITEM_MAX_CHARS = 120;
+/** A list item cut off inside its checkbox: what a body preview can end on. */
+const CUT_CHECKLIST_ITEM_PATTERN = /^[\s>]*(?:[-*+]|\d+[.)])(?:\s+(?:\[.?\]?)?)?$/u;
+const INDENTED_TEXT_PATTERN = /^\s+\S/;
 
 /** `body` with comments turned into spaces, so what is left keeps its position. */
 function withCommentsBlanked(body: string): string {
@@ -35,7 +38,7 @@ function visibleLinesWithCodeMasked(body: string): string[] {
 /** Core `checklist_summary`'s `next_open_item`: the first open item with text, for showing in a row.
  * Comments are left out and cloze answers masked before the cut, which could otherwise lose the
  * closing `||` and show the answer. `body` must be whole. */
-export function nextOpenItemText(body: string): string | null {
+function nextOpenItemText(body: string): string | null {
   const visibleLines = withCommentsBlanked(body).split('\n');
   for (const [lineIndex, maskedLine] of visibleLinesWithCodeMasked(body).entries()) {
     const match = CHECKLIST_ITEM_PATTERN.exec(maskedLine);
@@ -81,4 +84,44 @@ export function openChecklistItemTexts(body: string): string[] {
     if (itemText) openItemTexts.push(itemText);
   });
   return openItemTexts;
+}
+
+/** `body`'s checklist as core's `checklist_summary` sends it with a list preview, or null when it
+ * has no counted item. `body` must be whole: a cut one cannot establish progress. */
+export function checklistSummary(body: string): ChecklistSummary | null {
+  // Masking reads the whole body as markdown and rows ask this on render, so most notes stop here.
+  if (!withCommentsBlanked(body).split('\n').some((line) => CHECKLIST_ITEM_PATTERN.test(line))) return null;
+  const progress = checklistProgress(body);
+  if (progress.total === 0) return null;
+  return { ...progress, next_open_item: nextOpenItemText(body) };
+}
+
+/** The checklist of a note in any list. Only list previews carry `checklist`; a note a row wrote
+ * itself comes back whole, with `checklist` null whatever its body holds, so it is counted here.
+ * Null for a PIN-locked note, unlocked or not, as in core. */
+export function noteChecklistSummary(
+  note: Pick<NoteDto, 'body' | 'body_is_preview' | 'checklist' | 'pin_locked'>,
+): ChecklistSummary | null {
+  if (note.pin_locked) return null;
+  return note.body_is_preview ? note.checklist ?? null : checklistSummary(note.body);
+}
+
+/** `body` (whole or cut to a preview) without its checklist items and their indented continuation
+ * lines, for a preview beside a row that already names the next item. Comments go first: dropping
+ * a line that opens or closes one would leave the rest of the comment as visible prose. */
+export function bodyWithoutChecklistItems(body: string): string {
+  const visibleBody = withoutComments(body);
+  const originalLines = visibleBody.split('\n');
+  const keptLines: string[] = [];
+  let insideItem = false;
+  maskCodeRegionLines(visibleBody).forEach((maskedLine, lineIndex) => {
+    if (CHECKLIST_ITEM_PATTERN.test(maskedLine)) {
+      insideItem = true;
+      return;
+    }
+    insideItem = insideItem && INDENTED_TEXT_PATTERN.test(maskedLine);
+    const isCutItem = lineIndex === originalLines.length - 1 && CUT_CHECKLIST_ITEM_PATTERN.test(maskedLine);
+    if (!insideItem && !isCutItem) keptLines.push(originalLines[lineIndex]);
+  });
+  return keptLines.join('\n');
 }

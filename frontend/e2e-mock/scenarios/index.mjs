@@ -11,9 +11,12 @@ import finishWithFollowUp from './finishWithFollowUp.mjs';
 import graphCanvasPan from './graphCanvasPan.mjs';
 import graphClusters from './graphClusters.mjs';
 import graphPhoneLayout from './graphPhoneLayout.mjs';
+import importDecisions from './importDecisions.mjs';
 import importReviewProgress from './importReviewProgress.mjs';
 import linksWhileWriting from './linksWhileWriting.mjs';
 import noteboxPlacement from './noteboxPlacement.mjs';
+import listRowSurfaces from './listRowSurfaces.mjs';
+import noteboxRows from './noteboxRows.mjs';
 import passageLinks from './passageLinks.mjs';
 import placementDecisionFirst from './placementDecisionFirst.mjs';
 import resumableImport from './resumableImport.mjs';
@@ -32,7 +35,7 @@ import worldsMap from './worldsMap.mjs';
 import duplicateReviewPairFirst from './duplicateReviewPairFirst.mjs';
 
 export const SCENARIOS = [
-  viewTour, noteboxPlacement, soundJournal, linksWhileWriting, bookShell, splitExtract, finishWithFollowUp, bookArrange, graphClusters, tableKeyboard, editorRail, searchApiSettings, resumableImport, importReviewProgress, sourceImport, statsAndFilters, androidBack,
+  viewTour, noteboxPlacement, soundJournal, linksWhileWriting, bookShell, splitExtract, finishWithFollowUp, bookArrange, graphClusters, tableKeyboard, editorRail, searchApiSettings, resumableImport, importReviewProgress, importDecisions, sourceImport, statsAndFilters, androidBack,
   viewportDialogsMenus, searchStableResults, graphCanvasPan,
   placementDecisionFirst,
   taskBoardPhone,
@@ -43,5 +46,7 @@ export const SCENARIOS = [
   graphPhoneLayout,
   passageLinks,
   bookReading,
+  noteboxRows,
+  listRowSurfaces,
   categoryCapture,
 ];

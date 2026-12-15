@@ -142,15 +142,24 @@ describe('Notebox placement actions', () => {
 
   it('keeps a row given a category in the Uncategorized scope until the scope changes', async () => {
     const tagged: NoteDto = { ...NOT_IN_BOOK_NOTE, categories: ['garden'] };
-    installNoteboxBackend(CATEGORY_ONLY, { add_note_category: () => tagged });
+    installNoteboxBackend(CATEGORY_ONLY, {
+      bulk_add_note_category: () => ({
+        category: 'garden', warnings: [], notes: [{ note_id: PLACED_NOTE_ID, outcome: { kind: 'added' }, note: tagged }],
+      }),
+    });
     renderNotebox();
     await screen.findByRole('button', { name: 'Add category Garden to Boiler' });
     fireEvent.click(screen.getByRole('button', { name: /^Showing: To place/ }));
     fireEvent.click(screen.getByRole('menuitemradio', { name: 'Uncategorized' }));
-    // Outside To place, placing is in the row menu, not on the row.
+    // Outside To place there is no suggestion, and placing is in the row menu, not on the row.
     expect(within(boilerRow()).queryByRole('button', { name: PLACE_BOILER })).toBeNull();
+    expect(within(boilerRow()).queryByRole('button', { name: /^Add category/ })).toBeNull();
 
-    fireEvent.click(within(boilerRow()).getByRole('button', { name: 'Add category Garden to Boiler' }));
+    fireEvent.click(within(boilerRow()).getByRole('button', { name: 'More actions for Boiler' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Add category…' }));
+    const picker = await screen.findByRole('dialog');
+    fireEvent.change(within(picker).getByLabelText('Category'), { target: { value: 'garden' } });
+    fireEvent.click(within(picker).getByRole('button', { name: 'Add category' }));
     await waitFor(() => expect(within(boilerRow()).getByText('#garden')).toBeTruthy());
     fireEvent.click(within(boilerRow()).getByRole('button', { name: 'More actions for Boiler' }));
     expect(screen.getByRole('menuitem', { name: 'Place in book…' })).toBeTruthy();
