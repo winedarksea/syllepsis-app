@@ -53,21 +53,20 @@ export function NewNoteCategoryLine({ note, capturedInCategory, onChange }: Prop
         </span>
       ))}
       <HiddenByCategoryBadge note={{ hidden_by_categories: categoriesStillHiding(note) }} />
+      {/* Always mounted: a live region added together with its text may not be announced. */}
+      <span className="new-note-categories__destination" role="status">
+        {stillInCategory ? '' : `Not in #${capturedInCategory}. This note will be in ${describeWhereNoteIsListed(note)}.`}
+      </span>
       {!stillInCategory && (
-        <>
-          <span className="new-note-categories__destination" role="status">
-            Not in #{capturedInCategory}. This note will be in {describeWhereNoteIsListed(note)}.
-          </span>
-          <button
-            type="button"
-            className="btn btn--ghost btn--sm"
-            aria-label={`Add #${capturedInCategory} back`}
-            onMouseDown={keepFocusWhereItIs}
-            onClick={() => onChange({ ...note, categories: [...note.categories, capturedInCategory] })}
-          >
-            Add back
-          </button>
-        </>
+        <button
+          type="button"
+          className="btn btn--ghost btn--sm"
+          aria-label={`Add back #${capturedInCategory}`}
+          onMouseDown={keepFocusWhereItIs}
+          onClick={() => onChange({ ...note, categories: [...note.categories, capturedInCategory] })}
+        >
+          Add back
+        </button>
       )}
     </div>
   );

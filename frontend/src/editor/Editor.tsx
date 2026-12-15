@@ -44,6 +44,7 @@ import { LlmToolsMenu } from './LlmToolsMenu';
 import { EditorRail } from './rail/EditorRail';
 import { DrawingEditor } from './DrawingEditor';
 import { useSerializedSave } from './serializedSave';
+import { savedNoteKeepingLocalEdits } from './localNoteEdits';
 import { parseCsvForSave, rowsToCsv } from './tableCsv';
 import { TableGridEditor } from './TableGridEditor';
 import { useTableCellsSaveState } from './useTableCellsSaveState';
@@ -391,6 +392,8 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
   }, []);
 
   const handleMetaChange = useCallback((next: NoteDto) => {
+    // The ref first: a save settling before the next render must see this edit to keep it.
+    noteRef.current = next;
     setNote(next);
     markDirty();
   }, [markDirty]);
@@ -520,6 +523,14 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
     if (failureMessage !== null) setError((current) => (current === failureMessage ? null : current));
   }, []);
 
+  // Shows a note the server returned, keeping fields edited here since `base`. The ref first: a
+  // trailing save snapshots it before React renders.
+  const adoptSavedNote = useCallback((base: NoteDto, saved: NoteDto) => {
+    const adopted = savedNoteKeepingLocalEdits(base, noteRef.current ?? base, saved);
+    noteRef.current = adopted;
+    setNote(adopted);
+  }, []);
+
   // Every input is read through refs, not this render's closure: a queued trailing save starts in
   // the same microtask the previous save settles in, before React re-renders with the note that
   // save returned, so closure values would send a stale baseline body.
@@ -586,13 +597,15 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
         recordSavedNoteInBookOrder(lastPersistedNoteRef.current ?? noteAtSnapshot, updated);
         lastPersistedNoteRef.current = updated;
         recordNoteSavedWhileListHeld(updated);
-        noteRef.current = updated;
-        setNote(updated);
+        adoptSavedNote(noteAtSnapshot, updated);
       } else if (drawingSvgExport) {
         const svg = await drawingSvgExport;
         let latestNote = noteAtSnapshot;
         if (svg) {
-          latestNote = await api.saveDrawingSvg(noteId, svg);
+          // Answers with the note as on disk, so the unsaved field edits are put back onto it.
+          latestNote = savedNoteKeepingLocalEdits(
+            lastPersistedNoteRef.current ?? noteAtSnapshot, noteAtSnapshot, await api.saveDrawingSvg(noteId, svg),
+          );
           // Sync body link list (best-effort, no throw on failure).
           const syncFn = (drawingSvgRef as unknown as { _syncLinks?: (noteForSync: NoteDto) => Promise<NoteDto> })._syncLinks;
           if (syncFn) {
@@ -610,8 +623,7 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
         recordSavedNoteInBookOrder(lastPersistedNoteRef.current ?? noteAtSnapshot, metaUpdated);
         lastPersistedNoteRef.current = metaUpdated;
         recordNoteSavedWhileListHeld(metaUpdated);
-        noteRef.current = metaUpdated;
-        setNote(metaUpdated);
+        adoptSavedNote(noteAtSnapshot, metaUpdated);
         setBody(metaUpdated.body);
         applyCurrentBody(metaUpdated.body);
       } else {
@@ -643,16 +655,13 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
           // this save sent: core then merges the disk copy (that text plus the concurrent change)
           // with the editor (that text plus the newer typing), so each edit lands exactly once.
           // The pre-save baseline would make this save's own text look new on both sides.
-          const noteWithSentBodyAsBaseline = { ...updated, body: bodyAsStoredOnDisk(nextBody) };
-          noteRef.current = noteWithSentBodyAsBaseline;
-          setNote(noteWithSentBodyAsBaseline);
+          adoptSavedNote(noteAtSnapshot, { ...updated, body: bodyAsStoredOnDisk(nextBody) });
           refreshCategoriesIfNoteNamesNewOne(updated);
           clearSaveFailure();
           bumpNoteSaved(noteId);
           return true;
         }
-        noteRef.current = updated;
-        setNote(updated);
+        adoptSavedNote(noteAtSnapshot, updated);
         if (backendMergedBody) {
           setBody(updated.body);
           applyRawText(updated.body, 'note_body');
@@ -678,7 +687,7 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
     } finally {
       setSaving(false);
     }
-  }, [noteId, applyCurrentBody, applyRawText, readLatestBodyMarkdown, bumpNoteSaved, recordSaveFailure,
+  }, [noteId, adoptSavedNote, applyCurrentBody, applyRawText, readLatestBodyMarkdown, bumpNoteSaved, recordSaveFailure,
     clearSaveFailure, snapshotCellsForSave, recordCellsSaved, setStaleTableConflict]);
 
   // Every clean point (a landed save, a reload, merge, split or applied commentary) matches disk.
@@ -1183,10 +1192,11 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
   // Lock/PIN changes come back already persisted, so they replace the note without marking it
   // dirty; the editor's own text was saved just before (saveBeforeServerRewrite).
   const handlePersistedMetaChange = useCallback((updated: NoteDto) => {
-    if (lastPersistedNoteRef.current) recordSavedNoteInBookOrder(lastPersistedNoteRef.current, updated);
+    const lastPersisted = lastPersistedNoteRef.current;
+    if (lastPersisted) recordSavedNoteInBookOrder(lastPersisted, updated);
     lastPersistedNoteRef.current = updated;
-    setNote(updated);
-  }, []);
+    adoptSavedNote(lastPersisted ?? updated, updated);
+  }, [adoptSavedNote]);
   const placementEditorSession = usePlacementEditorSession({
     saveDraftFirst: saveBeforeServerRewrite, saver, noteRef, lastPersistedNoteRef, setNote,
   });
@@ -1449,8 +1459,9 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
               note={note}
               markDirty={markDirty}
               getSvgRef={drawingSvgRef}
+              // Called part-way through a save, which adopts the rest of the note when it lands.
               onSaved={(updated) => {
-                setNote(updated);
+                setNote((current) => (current ? { ...current, body: updated.body } : updated));
                 setBody(updated.body);
                 applyCurrentBody(updated.body);
               }}

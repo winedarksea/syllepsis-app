@@ -33,3 +33,8 @@
 .editor-container--compact .new-note-categories__destination {
   flex: 1 1 var(--new-note-destination-basis);
 }
+
+/* Empty, it must take no gap in the row, yet stay rendered (display: none would silence it). */
+.editor-container .new-note-categories__destination:empty {
+  position: absolute;
+}

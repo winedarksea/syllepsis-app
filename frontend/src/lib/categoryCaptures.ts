@@ -56,8 +56,9 @@ export function categoriesStillHiding(note: NoteDto): string[] {
   return (note.hidden_by_categories ?? []).filter((name) => note.categories.includes(name));
 }
 
-/** What to tell a writer returning to `category` when its list does not show the note they just
- * made there; null when the list shows it. */
+/** What to tell a writer who went back to `category` when its list does not show the note they
+ * just made there; null when the list shows it. Names the category rather than saying "here": the
+ * writer may have moved on before the note was read. */
 export function whyCapturedNoteIsNotListed(note: NoteDto, category: string): string | null {
   const where = describeWhereNoteIsListed(note);
   const hidingCategories = categoriesStillHiding(note);
@@ -67,7 +68,7 @@ export function whyCapturedNoteIsNotListed(note: NoteDto, category: string): str
     const tags = hidingCategories.map((name) => `#${name}`).join(' and ');
     return `Saved, but ${tags} ${hidingCategories.length === 1 ? 'hides its' : 'hide their'} notes from lists. The note is in ${where}.`;
   }
-  if (lifecycle?.hidden) return `Saved, but private notes are not listed here. The note is in ${where}.`;
-  if (lifecycle?.archived) return `Saved, but archived notes are not listed here. The note is in ${where}.`;
+  if (lifecycle?.hidden) return `Saved, but private notes are not listed in #${category}. The note is in ${where}.`;
+  if (lifecycle?.archived) return `Saved, but archived notes are not listed in #${category}. The note is in ${where}.`;
   return null;
 }

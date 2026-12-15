@@ -6,13 +6,18 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import { api, LIST_BODY_PREVIEW_MAX_CHARS } from '../lib/api';
 import { takeNotesCapturedIn, whyCapturedNoteIsNotListed } from '../lib/categoryCaptures';
+import { noteDiscardIsInProgress, whenNoteDiscardSettles } from '../lib/discardUntouchedNewNote';
 import { noteAsListPreview } from '../lib/heldListViewStore';
-import { creationSnapshotOf } from '../lib/newNoteCreationSnapshots';
 import { useStore } from '../lib/store';
 import { showToast } from '../lib/toastStore';
 import type { NoteDto } from '../types';
 
 const JUST_CAPTURED_ROW_SELECTOR = '.cv-row--just-captured';
+const NO_NOTE_IDS: ReadonlySet<string> = new Set();
+
+function openBookPath(): string | null {
+  return useStore.getState().book?.path ?? null;
+}
 
 interface Options {
   category: string | null;
@@ -20,10 +25,13 @@ interface Options {
   returnedFromEditor: boolean;
   listedNotes: readonly NoteDto[];
   addToList: (note: NoteDto) => void;
+  removeFromList: (noteId: string) => void;
 }
 
 interface CapturedNotesOnReturn {
   justCapturedNoteId: string | null;
+  /** Notes to leave out of the list for now, though a read may still return them. */
+  noteIdsBeingDiscarded: ReadonlySet<string>;
   rowsRef: RefObject<HTMLUListElement | null>;
 }
 
@@ -33,25 +41,39 @@ function listItemFor(note: NoteDto): NoteDto {
 }
 
 export function useCapturedNotesOnReturn({
-  category, returnedFromEditor, listedNotes, addToList,
+  category, returnedFromEditor, listedNotes, addToList, removeFromList,
 }: Options): CapturedNotesOnReturn {
   const [justCapturedNoteId, setJustCapturedNoteId] = useState<string | null>(null);
   const rowsRef = useRef<HTMLUListElement>(null);
   const addToListRef = useRef(addToList);
   addToListRef.current = addToList;
+  const removeFromListRef = useRef(removeFromList);
+  removeFromListRef.current = removeFromList;
+
+  // Never edited, left through the sidebar: the note is on its way to Trash while the list is
+  // read, so its row is held back until that settles.
+  const [noteIdsBeingDiscarded, setNoteIdsBeingDiscarded] = useState<ReadonlySet<string>>(NO_NOTE_IDS);
 
   const showCapturedNote = useCallback(async (noteId: string, capturedIn: string) => {
-    // Never edited and not yet discarded: its discard is still running (the writer left through
-    // the sidebar), so there is nothing to find.
-    if (creationSnapshotOf(noteId) !== null) return;
+    const bookPath = openBookPath();
+    await whenNoteDiscardSettles(noteId);
+    if (openBookPath() !== bookPath) return;
     const note = await api.getNote(noteId);
-    if (note.metadata.lifecycle?.marked_for_deletion_at) return;
+    if (openBookPath() !== bookPath) return;
+    if (note.metadata.lifecycle?.marked_for_deletion_at) {
+      removeFromListRef.current(noteId);
+      return;
+    }
     const explanation = whyCapturedNoteIsNotListed(note, capturedIn);
     if (explanation !== null) {
+      const { view, editingNoteId, openEditor } = useStore.getState();
+      // Said on whatever page the writer has moved to, since it is their only notice; not when they
+      // already have the note open.
+      if (view === 'editor' && editingNoteId === noteId) return;
       showToast({
         kind: 'info',
         message: explanation,
-        action: { label: 'Open note', onAction: () => useStore.getState().openEditor(noteId, 'edit') },
+        action: { label: 'Open note', onAction: () => openEditor(noteId, 'edit') },
       });
       return;
     }
@@ -65,10 +87,11 @@ export function useCapturedNotesOnReturn({
     const capturedNoteIds = takeNotesCapturedIn(category);
     // Opened afresh: the writer has been elsewhere since, so the capture is old news.
     if (!returnedFromEditor) return;
-    for (const noteId of capturedNoteIds) {
-      // A failed read is not worth an error: the list's own refresh shows the note.
-      showCapturedNote(noteId, category).catch(() => {});
-    }
+    const beingDiscarded = capturedNoteIds.filter(noteDiscardIsInProgress);
+    if (beingDiscarded.length > 0) setNoteIdsBeingDiscarded(new Set(beingDiscarded));
+    // A failed read is not worth an error: the list's own refresh shows the note.
+    void Promise.all(capturedNoteIds.map((noteId) => showCapturedNote(noteId, category).catch(() => {})))
+      .then(() => { if (beingDiscarded.length > 0) setNoteIdsBeingDiscarded(NO_NOTE_IDS); });
   }, [category, returnedFromEditor, showCapturedNote]);
 
   const justCapturedIsListed = justCapturedNoteId !== null && listedNotes.some((note) => note.id === justCapturedNoteId);
@@ -85,5 +108,5 @@ export function useCapturedNotesOnReturn({
     return () => cancelAnimationFrame(frame);
   }, [justCapturedIsListed, justCapturedNoteId]);
 
-  return { justCapturedNoteId, rowsRef };
+  return { justCapturedNoteId, noteIdsBeingDiscarded, rowsRef };
 }

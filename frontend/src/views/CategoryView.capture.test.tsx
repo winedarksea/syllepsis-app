@@ -3,7 +3,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Editor } from '../editor/Editor';
-import { installLocalStorageStub, unlockedNote } from '../editor/editorTestFixtures';
+import { deferred, installLocalStorageStub, unlockedNote } from '../editor/editorTestFixtures';
 import { forgetAllCategoryCaptures } from '../lib/categoryCaptures';
 import { EMPTY_NOTE_DISCARDED_MESSAGE } from '../lib/discardUntouchedNewNote';
 import { dropHeldListView } from '../lib/heldListViewStore';
@@ -143,7 +143,7 @@ describe('New in a category', () => {
     fireEvent.change(title, { target: { value: 'Elsewhere' } });
     fireEvent.click(screen.getByRole('button', { name: 'Remove #work from this note' }));
     expect(screen.getByText(/Not in #work\. This note will be in the Notebox, under To place/)).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Add #work back' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add back #work' }));
     fireEvent.click(screen.getByRole('button', { name: 'Remove #work from this note' }));
     await goBack();
 
@@ -219,6 +219,89 @@ describe('New in a category', () => {
     await screen.findByText('Old');
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
     expect(toastMessages()).toEqual([]);
+    expect(document.querySelector('.cv-row--just-captured')).toBeNull();
+  });
+
+  it('removing the category during a save sticks, on screen and in the next save', async () => {
+    const title = await startNoteInWork();
+    const heldSave = deferred<NoteDto>();
+    mocks.updateNote.mockReturnValueOnce(heldSave.promise);
+    fireEvent.change(title, { target: { value: 'Moved mid-save' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(mocks.updateNote).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByRole('button', { name: 'Remove #work from this note' }));
+    await act(async () => { heldSave.resolve(mocks.updateNote.mock.calls[0][0]); });
+
+    expect(screen.queryByRole('button', { name: 'Remove #work from this note' })).toBeNull();
+    await goBack();
+    expect(storedNotes.get(NEW_NOTE_ID)?.categories).toEqual([]);
+    expect(toastMessages()).toEqual(['Saved without #work. The note is in the Notebox, under To place.']);
+  });
+
+  it('announces the destination through a region that is there from the start', async () => {
+    await startNoteInWork();
+    const region = within(screen.getByRole('group', { name: 'Note categories' })).getByRole('status');
+    expect(region.textContent).toBe('');
+    fireEvent.click(screen.getByRole('button', { name: 'Remove #work from this note' }));
+    expect(region.isConnected).toBe(true);
+    expect(region.textContent).toMatch(/^Not in #work\./);
+    // Voice control matches on the visible words.
+    const addBack = screen.getByRole('button', { name: 'Add back #work' });
+    expect(addBack.getAttribute('aria-label')).toContain(addBack.textContent);
+  });
+
+  /** Back from a draft saved without its category, with the read that explains it held. */
+  async function returnWithHeldRead() {
+    const title = await startNoteInWork();
+    fireEvent.change(title, { target: { value: 'Elsewhere' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Remove #work from this note' }));
+    const heldRead = deferred<NoteDto>();
+    mocks.getNote.mockReturnValue(heldRead.promise);
+    fireEvent.click(screen.getByRole('button', { name: /^Back/ }));
+    await waitFor(() => expect(useStore.getState().view).toBe('category'));
+    return () => act(async () => { heldRead.resolve(storedNotes.get(NEW_NOTE_ID)!); });
+  }
+
+  it('still says where the note went when the writer has moved to another page', async () => {
+    const answerRead = await returnWithHeldRead();
+    act(() => useStore.getState().setView('search'));
+    await answerRead();
+    expect(toastMessages()).toEqual(['Saved without #work. The note is in the Notebox, under To place.']);
+  });
+
+  it('says nothing in another book, or once the note is open again', async () => {
+    const answerRead = await returnWithHeldRead();
+    act(() => {
+      useStore.getState().setView('search');
+      useStore.setState({ book: { name: 'B', path: '/books/b', book_id: 'book-2', open_warning: null } });
+    });
+    await answerRead();
+    expect(toastMessages()).toEqual([]);
+
+    cleanup();
+    useStore.setState({ book: { name: 'A', path: '/books/a', book_id: 'book-1', open_warning: null }, view: 'category' });
+    mocks.getNote.mockImplementation(async (id: string) => storedNotes.get(id)!);
+    const answerSecondRead = await returnWithHeldRead();
+    act(() => useStore.setState({ view: 'editor', editingNoteId: NEW_NOTE_ID, editingMode: 'edit' }));
+    await answerSecondRead();
+    expect(toastMessages()).toEqual([]);
+  });
+
+  it('never lists an untouched draft whose discard is still running', async () => {
+    await startNoteInWork();
+    const heldDeletion = deferred<void>();
+    const trash = mocks.requestDeletion.getMockImplementation()!;
+    mocks.requestDeletion.mockImplementation(async (id: string) => { await heldDeletion.promise; return trash(id); });
+    // Back waits for the discard; meanwhile the writer clicks the category in the sidebar.
+    fireEvent.click(screen.getByRole('button', { name: /^Back/ }));
+    await waitFor(() => expect(mocks.requestDeletion).toHaveBeenCalled());
+    act(() => useStore.getState().setView('category'));
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(document.querySelectorAll('.cv-row')).toHaveLength(1);
+
+    await act(async () => { heldDeletion.resolve(); });
+    await waitFor(() => expect(toastMessages()).toEqual([EMPTY_NOTE_DISCARDED_MESSAGE]));
+    expect(document.querySelectorAll('.cv-row')).toHaveLength(1);
     expect(document.querySelector('.cv-row--just-captured')).toBeNull();
   });
 });

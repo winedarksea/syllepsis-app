@@ -45,7 +45,7 @@ export function CategoryView() {
   const { activeCategory, openEditor, categories, setCategories, setActiveCategory, setView } = useStore();
   // Read once on mount; `useHeldListView` below holds the latest state again on unmount.
   const [heldAtMount] = useState(() => peekHeldCategoryView(activeCategory));
-  const [notes, setNotes] = useState<NoteDto[]>(() => (
+  const [loadedNotes, setNotes] = useState<NoteDto[]>(() => (
     heldAtMount
       ? patchSavedNotesIntoList(heldAtMount.state.notes, heldAtMount.savedNotes, LIST_BODY_PREVIEW_MAX_CHARS)
         // The category may have been removed in the editor just now.
@@ -58,6 +58,21 @@ export function CategoryView() {
   const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [categoryAtMount] = useState(activeCategory);
+
+  const addToList = useCallback((added: NoteDto) => setNotes((shown) => (
+    [...shown.filter((note) => note.id !== added.id), added]
+  )), []);
+  const removeFromList = useCallback((noteId: string) => setNotes((shown) => shown.filter((note) => note.id !== noteId)), []);
+  const { justCapturedNoteId, noteIdsBeingDiscarded, rowsRef } = useCapturedNotesOnReturn({
+    category: activeCategory,
+    returnedFromEditor: heldAtMount !== null && activeCategory === categoryAtMount,
+    listedNotes: loadedNotes,
+    addToList,
+    removeFromList,
+  });
+  const notes = useMemo(
+    () => loadedNotes.filter((note) => !noteIdsBeingDiscarded.has(note.id)), [loadedNotes, noteIdsBeingDiscarded],
+  );
 
   const [sortOrder, setSortOrder] = useListSortPreference('category');
   // Sorted at render so a new sort order applies without a reload; the held snapshot stays unsorted.
@@ -104,15 +119,6 @@ export function CategoryView() {
   }, [heldAtMount, refresh]);
   useEffect(() => { setEditing(false); }, [activeCategory]);
 
-  const addToList = useCallback((added: NoteDto) => setNotes((shown) => (
-    [...shown.filter((note) => note.id !== added.id), added]
-  )), []);
-  const { justCapturedNoteId, rowsRef } = useCapturedNotesOnReturn({
-    category: activeCategory,
-    returnedFromEditor: heldAtMount !== null && activeCategory === categoryAtMount,
-    listedNotes: sortedNotes,
-    addToList,
-  });
   const phoneHeader = useMediaQuery(PAGE_HEADER_OVERFLOW_QUERY);
 
   const handleSave = useCallback(async () => {

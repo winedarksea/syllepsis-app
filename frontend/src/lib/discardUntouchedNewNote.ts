@@ -30,6 +30,16 @@ export interface DiscardUntouchedNewNoteRequest {
  * the same run, so it never moves on before the trash write settled. */
 const discardsInProgress = new Map<string, Promise<void>>();
 
+/** Settles with the discard running for `noteId`, at once when none is. Until then the stored note
+ * looks alive although it is on its way to Trash, so a list about to show it waits here. */
+export function whenNoteDiscardSettles(noteId: string): Promise<void> {
+  return discardsInProgress.get(noteId) ?? Promise.resolve();
+}
+
+export function noteDiscardIsInProgress(noteId: string): boolean {
+  return discardsInProgress.has(noteId);
+}
+
 function placementIsPendingFor(noteId: string): boolean {
   const { pendingRequests, committingRequests } = usePlaceInBookDialogStore.getState();
   return [...pendingRequests, ...committingRequests].some((request) => request.noteId === noteId);
