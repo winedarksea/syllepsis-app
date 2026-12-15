@@ -25,6 +25,7 @@ fn request(
         placement: TextImportPlacement::Unsorted,
         frontmatter: None,
         origin,
+        keep_as_reference: false,
     }
 }
 
@@ -151,4 +152,43 @@ fn an_invalid_origin_request_rejects_the_commit_before_any_write() {
         assert!(commit_text_import(&book, request(items, Some(origin))).is_err());
     }
     assert!(book.store.note_ids().unwrap().is_empty());
+}
+
+#[test]
+fn sources_kept_as_reference_leave_the_placement_queue_in_the_same_write() {
+    let dir = tempdir().unwrap();
+    let book = Book::create(dir.path().join("book"), "Book").unwrap();
+    let mut sectioned = paged_item("Method text.", 2, 4);
+    sectioned.category_context = Some("methods".into());
+    let items = vec![paged_item("Abstract text.", 1, 1), sectioned];
+    let mut kept = request(items, Some(pdf_source_origin()));
+    kept.keep_as_reference = true;
+
+    let report = commit_text_import(&book, kept).unwrap();
+
+    let notes = saved_notes(&book, &report);
+    assert_eq!(notes.len(), 2);
+    for note in &notes {
+        assert!(note.metadata.lifecycle.reference_only);
+        assert_eq!(note.prior, None);
+        assert!(note.metadata.origin.source.is_some());
+    }
+    assert_eq!(notes[1].categories, vec!["methods".to_string()]);
+    assert!(crate::app::commands::unsorted_notes(&book)
+        .unwrap()
+        .is_empty());
+}
+
+#[test]
+fn keeping_as_reference_and_placing_in_the_book_is_refused_before_any_write() {
+    let dir = tempdir().unwrap();
+    let book = Book::create(dir.path().join("book"), "Book").unwrap();
+    let mut contradictory = request(vec![paged_item("Text.", 1, 1)], None);
+    contradictory.keep_as_reference = true;
+    contradictory.placement = TextImportPlacement::Category {
+        category: "chapter".into(),
+    };
+    assert!(commit_text_import(&book, contradictory).is_err());
+    assert!(book.store.read_all_notes().unwrap().is_empty());
+    assert!(book.store.categories().unwrap().is_empty());
 }
