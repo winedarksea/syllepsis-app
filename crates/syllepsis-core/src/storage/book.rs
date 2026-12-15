@@ -290,6 +290,14 @@ impl Book {
 
     /// Create, persist, and return a fresh unsorted note with a registry-unique id.
     pub fn new_note(&self, object_type: ObjectType, title: impl Into<String>) -> CoreResult<Note> {
+        let note = self.unsaved_note(object_type, title);
+        self.store.write_note(&note)?;
+        Ok(note)
+    }
+
+    /// A fresh unsorted note with a minted id, not written anywhere: the caller fills it in and
+    /// saves it once with [`Self::save_note`], so no half-built note ever reaches the disk.
+    pub fn unsaved_note(&self, object_type: ObjectType, title: impl Into<String>) -> Note {
         let title = title.into();
         let id = self
             .registry
@@ -302,8 +310,7 @@ impl Book {
             self.config.markdown.dialect_version.clone(),
         );
         note.id = id;
-        self.store.write_note(&note)?;
-        Ok(note)
+        note
     }
 
     /// Create, persist, and return a fresh commentary child object under `_commentary/`.
