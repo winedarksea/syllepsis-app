@@ -33,8 +33,10 @@
   --list-row-preview-lines: 2;
   --list-row-title-size: 16px;
   --list-row-preview-size: 14px;
-  --list-row-meta-size: var(--font-size-sm);
-  /* Facts line: the width of one "·" separator, and the least of the categories worth showing. */
+  /* Facts line: its text size (the plain meta line stays smaller, because it ellipsizes its items
+     and Search's would lose the match percentage at 360px), the width of one "·" separator, and
+     the least of the categories worth showing. */
+  --list-row-facts-size: var(--font-size-sm);
   --list-row-separator-inline-size: 1em;
   --list-row-shortened-fact-min-inline-size: 6ch;
   /* Below this the title wraps its trailing badges onto the next line instead of shrinking. */
@@ -110,7 +112,7 @@
 .list-row__meta {
   min-inline-size: 0;
   color: var(--color-text-secondary);
-  font-size: var(--list-row-meta-size);
+  font-size: var(--font-size-meta);
 }
 
 .list-row__preview {
@@ -146,7 +148,7 @@
   gap: var(--sp-1);
   min-inline-size: 0;
   color: var(--color-text-secondary);
-  font-size: var(--list-row-meta-size);
+  font-size: var(--font-size-meta);
   white-space: nowrap;
 }
 
@@ -177,6 +179,7 @@
   container: list-row-facts / inline-size;
   /* Cuts off what .list-row__facts hangs outside: line-start separators and a date without room. */
   overflow: clip;
+  font-size: var(--list-row-facts-size);
   line-height: var(--line-height-tight);
 }
 

@@ -144,7 +144,7 @@ export default {
       await page.evaluate((scale) => {
         const root = document.documentElement;
         const style = getComputedStyle(root);
-        const tokens = ['--font-size-xs', '--font-size-meta', '--font-size-sm', '--font-size-base', '--font-size-lg', '--font-size-xl', '--list-row-title-size', '--list-row-preview-size', '--list-row-meta-size'];
+        const tokens = ['--font-size-xs', '--font-size-meta', '--font-size-sm', '--font-size-base', '--font-size-lg', '--font-size-xl', '--list-row-title-size', '--list-row-preview-size', '--list-row-facts-size'];
         // Read all first: one token may refer to another that is already scaled.
         const sizes = tokens.map((token) => parseFloat(style.getPropertyValue(token)));
         tokens.forEach((token, index) => root.style.setProperty(token, `${sizes[index] * scale}px`));
