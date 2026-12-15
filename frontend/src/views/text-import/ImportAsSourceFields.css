@@ -1,4 +1,4 @@
-/* Import as source: a toggle, then title and kind once it is on. Kept out of TextImportView.css,
+/* Import as source (a toggle, then title and kind once it is on) and Keep all as reference. Kept out of TextImportView.css,
    which is already past the file-size limit. */
 .ti-source-choice {
   display: grid;

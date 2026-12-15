@@ -20,7 +20,7 @@ function noteReferencesIn(body) {
 }
 
 function noteLinkLabel(note) {
-  return note.title || note.body.split('\n').find((line) => line.trim())?.trim() || UNTITLED_LINK_LABEL;
+  return note.title || note.body.split('\n').find((line) => line.trim())?.replace(MARKDOWN_LINK_MARKUP, '$1').trim() || UNTITLED_LINK_LABEL;
 }
 
 function backlinkExcerpt(body, linkedNoteRef) {

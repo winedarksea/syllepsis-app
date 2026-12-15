@@ -76,7 +76,7 @@ function readDesktopSidebarShell(): boolean {
 }
 
 export function Workspace() {
-  const { view, editingNoteId, editingMode, setPluginRenderLanguages, setPluginsLoaded } = useStore();
+  const { view, editingNoteId, editingMode, editingModeIsDefault, setPluginRenderLanguages, setPluginsLoaded } = useStore();
   const mobileSidebarOpen = useStore((s) => s.sidebarOpen);
   const setMobileSidebarOpen = useStore((s) => s.setSidebarOpen);
   const desktopSidebarCollapsed = useStore((s) => s.desktopSidebarCollapsed);
@@ -306,7 +306,10 @@ export function Workspace() {
         <WorkspaceNoticeBanner />
         <CloudReconnectNoticeBanner />
         {view === 'editor' && editingNoteId ? (
-          <Editor noteId={editingNoteId} initialMode={editingMode} bookSwitchRef={editorBookSwitch} />
+          <Editor
+            noteId={editingNoteId} initialMode={editingMode} initialModeIsDefault={editingModeIsDefault}
+            bookSwitchRef={editorBookSwitch}
+          />
         ) : view === 'book' ? (
           <BookView key={externalChangeRevision} />
         ) : view === 'category' ? (

@@ -22,6 +22,9 @@ export interface CreateNoteAndOpenEditorOptions {
   /** File the note under this existing category. Only for an explicit "New in …": a plain New note
    * never takes a category from the view it was started in. */
   category?: string;
+  /** The note's first text, saved with the note in one write. Left as it is, it is not an edit:
+   * the note is still discarded as untouched. */
+  body?: string;
 }
 
 const NEW_DRAWING_TITLE = 'Drawing';
@@ -57,13 +60,14 @@ export function createNoteAndOpenEditor(
   type: ObjectType = 'note',
   options: CreateNoteAndOpenEditorOptions = {},
 ): Promise<NoteDto> {
-  const { classification, category } = options;
-  const requestKey = `note:${JSON.stringify([type, classification ?? null, category ?? null])}`;
+  const { classification, category, body } = options;
+  const requestKey = `note:${JSON.stringify([type, classification ?? null, category ?? null, body ?? null])}`;
   return runQueuedCreation(requestKey, async () => {
-    // The category goes with the one create call: a second write could fail and leave a stray note.
+    // Everything goes with the one create call: a second write could fail and leave a stray note.
     const createOptions: CreateNoteOptions = {
       ...(classification ? { classification } : {}),
       ...(category ? { categories: [category] } : {}),
+      ...(body === undefined ? {} : { body }),
     };
     const created = await api.createNote(
       type, '', undefined, Object.keys(createOptions).length > 0 ? createOptions : undefined,

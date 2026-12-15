@@ -31,6 +31,7 @@ import { useImportCommit } from './useImportCommit';
 import { useImportDraftPersistence, type LatestImportViewState } from './useImportDraftPersistence';
 import { draftFieldsForNewImport, emptyImportDraft, type ImportDraft } from './importDraftStash';
 import { importCommitOriginFor } from './importBatchOrigin';
+import { keepAsReferenceRequestField } from './importKeepAsReference';
 import { importPreviewSections, previewCardAt, type ImportPreviewSection } from './importSectionIndex';
 import { ImportReviewResumeCard } from '../import-review/ImportReviewResumeCard';
 import { openImportReview } from '../import-review/openImportReview';
@@ -62,9 +63,9 @@ export function TextImportView() {
   const bookPath = useStore((s) => s.book?.path ?? null);
   const [draft, setDraft] = useState<ImportDraft>(emptyImportDraft);
   const {
-    sourceText, options, source, placementMode, placementCategory, placementNoteId,
+    sourceText, options, source, placementMode, placementCategory, placementNoteId, keepAsReference,
     preview, items, previewGeneration, previewHasEdits, commitLockReason, recovery, previewBasis,
-    fileLevelFrontmatterAlreadySaved, importBatchId, sourceFileName, savedNoteIds, sourceChoice,
+    fileLevelFrontmatterAlreadySaved, importBatchId, importBatchLabel, sourceFileName, savedNoteIds, sourceChoice,
   } = draft;
   const updateDraft = useCallback(
     (update: Partial<ImportDraft> | ((current: ImportDraft) => ImportDraft)) => setDraft((current) => (
@@ -250,13 +251,18 @@ export function TextImportView() {
   );
 
   const importOrigin = useMemo(
-    () => importCommitOriginFor({ importBatchId, sourceFileName, sourceChoice }), [importBatchId, sourceFileName, sourceChoice],
+    () => importCommitOriginFor({ importBatchId, importBatchLabel, sourceFileName, sourceChoice }),
+    [importBatchId, importBatchLabel, sourceFileName, sourceChoice],
+  );
+  const keepReferenceField = useMemo(
+    () => keepAsReferenceRequestField({ keepAsReference, placementMode }), [keepAsReference, placementMode],
   );
   const { commitImport, resumePendingCommit, pendingCommitOutcomeRef } = useImportCommit({
     preview,
     snapshot: commitSnapshot,
     placement,
     origin: importOrigin,
+    keepReferenceField,
     fileLevelFrontmatterAlreadySaved,
     commitDisabled,
     updateDraft,
@@ -372,6 +378,8 @@ export function TextImportView() {
             notes={notes}
             sourceChoice={sourceChoice}
             onSourceChoiceChange={changeSourceChoice}
+            keepAsReference={keepAsReference}
+            onKeepAsReferenceChange={(keep) => updateDraft({ keepAsReference: keep })}
             busy={busy}
             onPreview={runPreview}
             commitDisabled={commitDisabled}

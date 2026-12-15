@@ -3,3 +3,35 @@
   margin-top: var(--sp-1);
   min-inline-size: 0;
 }
+
+/* Outside Details the line is always there, so a finger-sized target must not cost a finger-sized
+   pill: the button is tall and clear, and the pill is drawn inside it at its text's height. */
+@media (pointer: coarse) {
+  .editor-source-line .source-badge {
+    --source-badge-pill-inset: calc((var(--touch-target-min) - var(--btn-height-sm)) / 2);
+    position: relative;
+    min-block-size: var(--touch-target-min);
+    border-color: transparent;
+    background: transparent;
+  }
+
+  .editor-source-line .source-badge::before {
+    content: '';
+    position: absolute;
+    /* The button's own clear border sits outside the box this is placed in. */
+    inset: var(--source-badge-pill-inset) calc(-1 * var(--stroke-hairline));
+    border: var(--stroke-hairline) solid var(--color-border);
+    border-radius: var(--radius-sm);
+    background: var(--color-surface-raised);
+  }
+
+  /* Positioned like the pill, and after it, so the icon and text are painted on top of it. */
+  .editor-source-line .source-badge > * {
+    position: relative;
+  }
+
+  /* The target's clear edge already gives the space the phone heading's padding would. */
+  .editor-container--compact .editor-source-line {
+    margin-block: calc(-1 * var(--sp-1));
+  }
+}
