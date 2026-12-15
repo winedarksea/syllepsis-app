@@ -46,7 +46,9 @@ See [search.md](search.md) for full search details. Once a search is entered, th
 Each hit lists its matching **passages**: heading, excerpt and match kind. Opening a passage lands on it in Read mode and shows "2 of 2" to step between matches. A hit's menu can copy or insert a link to the note or passage. Filters, including Sources / My notes, live in a Filters dialog like the Notebox's. The header button reads "Filters (n)" when n filters are on. Active filters always show as removable chips, and the dialog has "Clear all filters". Changes apply as they are made, and Done closes the dialog. On a phone the dialog opens as a bottom sheet. The search request sent to core is unchanged.
 
 ### Note Peek and the reading trail
-Related notes, links and duplicate hints open a **peek**: a read-only preview that keeps the current view and draft in place, with Open as an explicit step. Back follows a reading trail. It skips stops whose note was merged away, trashed or deleted, and returns to Search with focus restored.
+Related notes, links and duplicate hints open a **peek**: a read-only preview that keeps the current view and draft in place, with Open as an explicit step. A peek opened on a search passage scrolls to it and marks it; a table shows its header and first rows. Back follows a reading trail. It skips stops whose note was merged away, trashed or deleted, and returns to Search with focus restored.
+
+**Passage links.** Each matching passage in Search has its own copy-link control, and the editor's lookup (⌘K while writing) lists the passages under each note. Both link to the passage's section. When the passage has no heading, or its heading repeats in the note, they offer a link labelled as a note link instead, because a repeated heading's `#slug` depends on its position. The lookup searches words only; "Search by meaning" runs the full search on request.
 
 ### Phones (2026-12-13 Android review)
 - **Back** closes one thing per press: the top dialog, menu, drawer or selection, then the open note, then the previous view. At the root it leaves the app. See [android.md](android.md#android-back-2026-12-13).

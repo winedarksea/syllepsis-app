@@ -12,6 +12,7 @@ import graphPhoneLayout from './graphPhoneLayout.mjs';
 import importReviewProgress from './importReviewProgress.mjs';
 import linksWhileWriting from './linksWhileWriting.mjs';
 import noteboxPlacement from './noteboxPlacement.mjs';
+import passageLinks from './passageLinks.mjs';
 import placementDecisionFirst from './placementDecisionFirst.mjs';
 import resumableImport from './resumableImport.mjs';
 import searchApiSettings from './searchApiSettings.mjs';
@@ -36,4 +37,5 @@ export const SCENARIOS = [
   compactEditorTyping,
   worldsMap,
   graphPhoneLayout,
+  passageLinks,
 ];
