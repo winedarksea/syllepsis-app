@@ -95,6 +95,11 @@
   .bv-arrange-icon {
     display: none;
   }
+
+  /* Room for the whole "Completion log" title beside Search, Done and More. */
+  .bv-header-done {
+    padding-inline: var(--sp-1);
+  }
 }
 
 @media (max-width: 900px) {

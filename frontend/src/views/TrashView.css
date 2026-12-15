@@ -6,6 +6,13 @@
   padding-bottom: var(--sp-8);
 }
 
+/* Where the tools have a row of their own, the permanent delete keeps to its far end, away from
+   Sweep now; its Cancel then appears there too. */
+.tv-delete-all,
+.tv-confirm-inline {
+  margin-inline-start: auto;
+}
+
 .tv-confirm-inline {
   display: inline-flex;
   align-items: center;

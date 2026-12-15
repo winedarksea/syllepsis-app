@@ -119,7 +119,7 @@ export function TrashView() {
             <button className="btn" disabled={busy} onClick={() => setConfirmDeleteAll(false)}>Cancel</button>
           </span>
         ) : (
-          <button className="btn btn--danger" disabled={busy || pending.length === 0} onClick={() => setConfirmDeleteAll(true)}>
+          <button className="btn btn--danger tv-delete-all" disabled={busy || pending.length === 0} onClick={() => setConfirmDeleteAll(true)}>
             Delete immediately
           </button>
         )}

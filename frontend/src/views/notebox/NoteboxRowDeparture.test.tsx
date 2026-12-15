@@ -158,6 +158,22 @@ describe('focus after a row leaves', () => {
     expect(document.activeElement).toBe(placeButton('Beta'));
   });
 
+  it('waits for a dialog that outlives the row, such as Compare after its merge', async () => {
+    const dialog = document.createElement('div');
+    dialog.setAttribute('role', 'dialog');
+    dialog.tabIndex = -1;
+    document.body.append(dialog);
+    activateWithKeyboard(keepButton('Alpha'));
+    dialog.focus();
+    await waitForTitles(['Beta', 'Gamma']);
+    expect(document.activeElement).toBe(dialog);
+
+    dialog.remove();
+    // Closing a dialog renders the view it belongs to.
+    act(() => useStore.setState({ categories: [] }));
+    expect(document.activeElement).toBe(keepButton('Beta'));
+  });
+
   it('stays put when a filter, not an action, takes the rows away', async () => {
     keepButton('Alpha').focus();
     fireEvent.keyDown(keepButton('Alpha'), { key: 'f' });

@@ -2,8 +2,8 @@
 // line (star and badges after it), then the next unchecked item or the preview, then the facts
 // line with the date last. Every control is a sibling of the open button, never inside it: the
 // "More actions" menu beside it, and a footer line holding a task's status, an imported source's
-// badge and, only in To place, the suggested destination, "Keep as reference" and "Place in
-// book…". While selecting, the open button toggles selection.
+// badge and, where notes to place are listed, the suggested destination, "Keep as reference" and
+// "Place in book…" (after "Compare…" on a possible repeat). While selecting, the open button toggles selection.
 
 import { useId } from 'react';
 import { HiddenByCategoryBadge } from '../components/HiddenByCategoryBadge';
@@ -167,26 +167,28 @@ export function NoteboxRow({
               onCategoryAdded={actions.adoptRowWrite}
             />
           )}
-          {onCompareWithMatch && (
-            <button
-              type="button"
-              className="btn btn--sm"
-              aria-label={`Compare ${title} with the note it repeats`}
-              onClick={() => onCompareWithMatch(note)}
-            >
-              Compare with match
-            </button>
-          )}
-          {showsKeepAsReference && (
-            <span className="notebox-row__placement-actions">
-              <button
-                type="button"
-                className="btn btn--sm btn--ghost notebox-row__keep-as-reference"
-                aria-label={`Keep as reference: ${title}`}
-                onClick={() => actions.setReferenceOnly(note, true)}
-              >
-                Keep as reference
-              </button>
+          {(onCompareWithMatch || showsKeepAsReference) && (
+            <span className="notebox-row__actions">
+              {onCompareWithMatch && (
+                <button
+                  type="button"
+                  className="btn btn--sm notebox-row__compare"
+                  aria-label={`Compare ${title} with the note it repeats`}
+                  onClick={() => onCompareWithMatch(note)}
+                >
+                  Compare…
+                </button>
+              )}
+              {showsKeepAsReference && (
+                <button
+                  type="button"
+                  className="btn btn--sm btn--ghost notebox-row__keep-as-reference"
+                  aria-label={`Keep as reference: ${title}`}
+                  onClick={() => actions.setReferenceOnly(note, true)}
+                >
+                  Keep as reference
+                </button>
+              )}
               {showsPlaceButton && (
                 <button
                   type="button"

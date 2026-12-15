@@ -3,6 +3,10 @@
    suggested destination, "Keep as reference" and "Place in book…". Quiet by design: only the
    title, what is left to do and selection draw the eye. */
 
+.notebox-row {
+  --notebox-row-suggestion-min-inline-size: 16rem;
+}
+
 .notebox-row__main {
   display: flex;
   align-items: flex-start;
@@ -51,13 +55,14 @@
   font-weight: 600;
 }
 
-/* The suggestion takes the free space, so the placement actions line up at the row's end. */
+/* The suggestion takes the free space, so the actions line up at the row's end. On a phone they go
+   below it: beside it, the destination's name would break over three lines. */
 .notebox-row__suggestion {
-  flex: 1 1 var(--list-row-title-min-inline-size);
+  flex: 1 1 var(--notebox-row-suggestion-min-inline-size);
   min-inline-size: 0;
 }
 
-.notebox-row__placement-actions {
+.notebox-row__actions {
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;

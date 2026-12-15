@@ -156,8 +156,9 @@
     margin-inline-start: var(--sp-1);
   }
 
-  /* Title-row tools are touch targets side by side; their own size is the spacing. */
-  .page-header-bar > .page-header-tools {
+  /* Title-row tools are touch targets side by side; their own size is the spacing. Tools on a row
+     of their own keep their gap: those are often bordered buttons, which would touch. */
+  .page-header--tools-beside-title .page-header-bar > .page-header-tools {
     gap: 0;
   }
 

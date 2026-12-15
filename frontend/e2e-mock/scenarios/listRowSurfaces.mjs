@@ -5,6 +5,7 @@ import { SETTLE_TIMINGS_MILLISECONDS } from '../runner/settleTimings.mjs';
 
 const HOUSE_BOOK = 'House Notes';
 const LONG_TITLE = 'Order replacement foam wedges for the speaker arc before the second pilot block starts';
+const MIN_DESTRUCTIVE_GAP_PX = 12;
 const TRASHED_TITLES = [LONG_TITLE, 'Old paint list'];
 
 export default {
@@ -70,6 +71,18 @@ export default {
       await expectViewRendered('Trash rows', page.locator('.tv-row').first());
       await checkRows('trash', '.tv-row');
       await shot('trash');
+      const [sweepBox, deleteBox] = await Promise.all(['Sweep now', 'Delete immediately'].map((name) => page.getByRole('button', { name }).boundingBox()));
+      const gap = deleteBox.x - (sweepBox.x + sweepBox.width);
+      check('trash: the permanent delete stands apart', gap >= MIN_DESTRUCTIVE_GAP_PX, `${gap}px`);
+      await page.getByRole('button', { name: 'Delete immediately' }).click();
+      await settle();
+      const confirmBox = await page.getByRole('button', { name: 'Confirm' }).boundingBox();
+      const tapX = deleteBox.x + deleteBox.width / 2;
+      const tapY = deleteBox.y + deleteBox.height / 2;
+      check('trash: a second tap in the same place does not confirm', !(tapX >= confirmBox.x && tapX <= confirmBox.x + confirmBox.width
+        && tapY >= confirmBox.y && tapY <= confirmBox.y + confirmBox.height), JSON.stringify([deleteBox, confirmBox]));
+      await shot('trash-confirm');
+      await page.getByRole('button', { name: 'Cancel' }).click();
     });
 
     await step('arrange', async () => {
@@ -93,6 +106,8 @@ export default {
         await page.getByRole('button', { name: 'Completion log' }).click();
       }
       await expectViewRendered('Completion log', page.getByRole('region', { name: 'Completion log' }));
+      const title = await page.locator('.page-header-title-text').evaluate((text) => ({ needed: text.scrollWidth, shown: text.clientWidth }));
+      check('completion log: its title is whole', title.needed <= title.shown, JSON.stringify(title));
       await checkRows('completion log', '.bv-completion-log .list-row');
       await shot('completion-log');
     });

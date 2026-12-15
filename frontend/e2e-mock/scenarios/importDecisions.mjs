@@ -81,6 +81,27 @@ export default {
       await page.getByRole('button', { name: 'Done' }).click();
     });
 
+    await step('repeat-row-with-everything', async () => {
+      // The most a footer can hold: a source badge and a suggestion beside all three actions.
+      await page.evaluate((text) => {
+        const state = window.__E2E_MOCK_STATE;
+        const repeats = state.liveNotes().filter((note) => note.body.startsWith(text));
+        repeats.forEach((note) => state.storeNote({
+          ...note,
+          metadata: { ...note.metadata, origin: { ...note.metadata.origin, source: { kind: 'pdf', title: 'Speaker arc calibration and response methods', page_start: 12, page_end: 12 } } },
+        }));
+      }, ONCE_TEXT);
+      await context.navigate('Search');
+      await context.navigate('Notebox');
+      await page.locator('.uq-list').evaluate((list) => { list.scrollTop = 0; });
+      await settle(SETTLE_TIMINGS_MILLISECONDS.afterListReflow);
+      const actionBoxes = await page.locator('.notebox-row').filter({ has: page.locator('.notebox-row__compare') })
+        .locator('.notebox-row__actions > button').evaluateAll((buttons) => buttons.map((button) => button.getBoundingClientRect().toJSON()));
+      check('repeat row: its three actions share one line', actionBoxes.length === 3 && actionBoxes.every((box) => Math.abs(box.y - actionBoxes[0].y) < 1), JSON.stringify(actionBoxes));
+      check('repeat row: no sideways scroll', !(await horizontalOverflow(page)));
+      await shot('repeat-row-with-everything');
+    });
+
     await step('flag-repeat-and-match', async () => {
       await page.locator('.uq-list').evaluate((list) => { list.scrollTop = 0; });
       await settle(SETTLE_TIMINGS_MILLISECONDS.afterListReflow);
@@ -156,6 +177,44 @@ export default {
       await shot('question-resolved');
       await page.getByRole('button', { name: 'Reopen' }).click();
       await page.getByRole('list', { name: 'Unresolved questions' }).getByText(CONFLICT_QUESTION).waitFor({ state: 'visible' });
+    });
+
+    await step('merge-a-repeat-by-keyboard', async () => {
+      await importText(['# Cables', ONCE_TEXT, 'Coil the spare leads.'].join('\n\n'));
+      await page.getByRole('button', { name: 'Import 2 notes' }).click();
+      await page.getByRole('button', { name: 'Review imported notes' }).click();
+      // The mock backend previews merges but does not commit them.
+      await page.evaluate(() => {
+        const invoke = window.__TAURI_INTERNALS__.invoke;
+        window.__TAURI_INTERNALS__.invoke = async (command, args, options) => {
+          if (command !== 'commit_merge') return invoke(command, args, options);
+          const state = window.__E2E_MOCK_STATE;
+          const repeatId = document.querySelector('.notebox-row:has(.notebox-row__compare)').dataset.noteboxNoteId;
+          state.trashNote(repeatId);
+          return { target: state.liveNotes()[0], trashed_source_note_ids: [repeatId], follow_through_warnings: [] };
+        };
+      });
+      // The reload restarted the mock's ids, so the earlier import's note is in this batch too: two
+      // notes with the same wording, each a repeat of the other.
+      const repeatIds = () => page.locator('.notebox-row:has(.notebox-row__compare)').evaluateAll((rows) => rows.map((row) => row.dataset.noteboxNoteId));
+      const [mergedId, nextId, ...others] = await repeatIds();
+      check('merge: two repeats to start with', Boolean(nextId) && others.length === 0, `${mergedId} ${nextId} ${others}`);
+      await page.locator('.notebox-row__compare').first().focus();
+      await page.keyboard.press('Enter');
+      await compareDialog().locator('.dr-side').nth(1).waitFor({ state: 'visible' });
+      await compareDialog().getByRole('button', { name: 'Preview a merge…' }).focus();
+      await page.keyboard.press('Enter');
+      const mergePreview = page.getByRole('dialog', { name: 'Review merge' });
+      await mergePreview.getByRole('textbox', { name: 'Merged body' }).waitFor({ state: 'visible' });
+      await mergePreview.getByRole('button', { name: 'Commit merge' }).focus();
+      await page.keyboard.press('Enter');
+      await mergePreview.waitFor({ state: 'detached' });
+      await settle(SETTLE_TIMINGS_MILLISECONDS.afterListReflow);
+      check('merge: the repeat leaves the list', await page.locator(`[data-notebox-note-id="${mergedId}"]`).count() === 0);
+      const focused = await page.evaluate(() => ({
+        isCompare: document.activeElement.matches('.notebox-row__compare'), noteId: document.activeElement.closest('.notebox-row')?.dataset.noteboxNoteId,
+      }));
+      check('merge: focus goes to the next repeat\'s Compare', focused.isCompare && focused.noteId === nextId, JSON.stringify(focused));
     });
 
     await step('group-a-large-paste', async () => {

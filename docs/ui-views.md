@@ -31,7 +31,7 @@ Starts at the category level rather than the note level. Users browse categories
 Dedicated view for quick notes awaiting organization. Focused on categorizing, deduplicating, and refining raw captures into the overall structure.
 
 - **Scopes:** Recent, To place (not in the book and not kept as reference), Uncategorized, and This import ("8 of 23 sorted · Resume later"). This import groups an import batch by category, with counts. Unresolved questions about its notes are a separate count that opens them. "Sorted" is derived from the notes' current state (placed, kept as reference, merged, or trashed); no counter is written to notes.
-- **Compare:** with exactly two notes selected, **Compare…** shows them side by side (stacked on phones). A possible repeat offers **Compare with match**. Closing returns to the same group, selection and scroll position. The comparison can flag a question for review, or open the merge preview; neither note changes until a merge is confirmed.
+- **Compare:** with exactly two notes selected, **Compare…** shows them side by side (stacked on phones). A possible repeat's row offers **Compare…** with the note it repeats. Closing returns to the same group, selection and scroll position. The comparison can flag a question for review, or open the merge preview; neither note changes until a merge is confirmed.
 - **Filters dialog:** includes Sources / My notes. A category focus opened from Book View shows as a clearable chip.
 - **Rows:** show a task status menu, a source badge, and Place in book.
 - Each book remembers its last view and Notebox scope. A new book starts on Notebox ▸ Recent.

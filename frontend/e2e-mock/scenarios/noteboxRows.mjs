@@ -83,7 +83,7 @@ export default {
       const lockedText = await rowTitled(LOCKED_NOTE_TITLE).innerText();
       check('recent: a locked checklist reveals nothing', !/SECRET|Next|of 2/.test(lockedText), lockedText);
       check('recent: reference-only reads Outside manuscript', (await rowTitled('Check speaker bracket torque').innerText()).includes('Outside manuscript'));
-      check('recent: no placement suggestion or action', await page.locator('.notebox-row__suggestion, .notebox-row__placement-actions').count() === 0);
+      check('recent: no placement suggestion or action', await page.locator('.notebox-row__suggestion, .notebox-row__actions').count() === 0);
       await checkLayout('recent');
       await shot('recent');
       await page.locator('.uq-list').evaluate((list) => { list.scrollTop = list.clientHeight / 2; });
@@ -167,6 +167,51 @@ export default {
       const focusedRowTitle = await page.evaluate(() => (
         document.activeElement.matches('.list-row__body') && document.activeElement.querySelector('.list-row__title').textContent));
       check('row leaves: focus goes to the locked next row', nextTitle === LOCKED_NOTE_TITLE && focusedRowTitle === nextTitle, `${nextTitle} / ${focusedRowTitle}`);
+    });
+
+    await step('place-and-next-then-cancel', async () => {
+      await page.waitForTimeout(DOUBLE_CLICK_GUARD_MILLISECONDS);
+      const placeButtons = page.locator('.notebox-row').filter({ has: page.locator('.notebox-row__suggestion') }).locator('.notebox-row__place');
+      await placeButtons.first().focus();
+      const firstName = await context.focusedElementName();
+      await page.keyboard.press('Enter');
+      await settle(SETTLE_TIMINGS_MILLISECONDS.afterDialogLoad);
+      await settle(SETTLE_TIMINGS_MILLISECONDS.afterPreviewRefresh);
+      await page.getByRole('dialog').getByRole('button', { name: 'Place and next' }).focus();
+      await page.keyboard.press('Enter');
+      await settle(SETTLE_TIMINGS_MILLISECONDS.afterDialogLoad);
+      check('place and next: the next dialog is open', await page.getByRole('dialog').count() === 1);
+      await page.keyboard.press('Escape');
+      await settle(SETTLE_TIMINGS_MILLISECONDS.afterDialogLoad);
+      const focusedName = await context.focusedElementName();
+      check('place and next: Cancel returns to a row in the list',
+        focusedName !== firstName && await page.evaluate(() => Boolean(document.activeElement.closest('.notebox-row'))), focusedName);
+    });
+
+    await step('finish-with-follow-up', async () => {
+      await chooseScope('Recent');
+      const openStatusMenuOf = async (title) => {
+        await rowTitled(title).locator('.notebox-row__status-trigger').click();
+        await settle(SETTLE_TIMINGS_MILLISECONDS.afterMenu);
+      };
+      await openStatusMenuOf(CHECKLIST_TASK_TITLE);
+      await shot('status-menu');
+      await page.getByRole('menuitem', { name: 'Finish with follow-up…' }).click();
+      const dialog = page.getByRole('dialog', { name: `Finish “${CHECKLIST_TASK_TITLE}”?` });
+      await dialog.waitFor({ state: 'visible' });
+      check('follow-up: both open items offered', await dialog.getByRole('checkbox').count() === 2);
+      await dialog.getByRole('button', { name: 'Finish and create follow-up' }).click();
+      await dialog.waitFor({ state: 'detached' });
+      await settle(SETTLE_TIMINGS_MILLISECONDS.afterListReflow);
+      check('follow-up: the new task is listed', await rowTitled(`Follow-up: ${CHECKLIST_TASK_TITLE}`).count() === 1);
+      const original = page.getByRole('button', { name: `Status of ${CHECKLIST_TASK_TITLE}: Done`, exact: true });
+      check('follow-up: the original is done', await original.count() === 1);
+      await original.click();
+      await settle(SETTLE_TIMINGS_MILLISECONDS.afterMenu);
+      check('follow-up: not offered twice', await page.getByRole('menuitemradio').count() > 0
+        && await page.getByRole('menuitem', { name: /follow-up…$/ }).count() === 0);
+      await page.keyboard.press('Escape');
+      await chooseScope('To place');
     });
 
     await step('sidebar-count', async () => {
