@@ -134,6 +134,12 @@
       "noteId": "note-my draft (v2)-01jh5k3q2x9y8w7v6t5s4r3q2p",
       "headingSlug": null,
       "markdown": "[Draft](<syllepsis://note/note-my draft (v2)-01jh5k3q2x9y8w7v6t5s4r3q2p>)"
+    },
+    {
+      "linkText": "Use `x` and a lone ` mark",
+      "noteId": "note-use-01jh5k3q2x9y8w7v6t5s4r3q2p",
+      "headingSlug": null,
+      "markdown": "[Use \\`x\\` and a lone \\` mark](syllepsis://note/note-use-01jh5k3q2x9y8w7v6t5s4r3q2p)"
     }
   ],
   "ulidTail": [
