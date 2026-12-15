@@ -260,6 +260,9 @@ describe('NotePropertyStrip', () => {
     const note = todoNote();
     const onChange = vi.fn();
     const steps: string[] = [];
+    const handoff = { handed_off_to: [{
+      follow_up_id: 'follow-up', handed_off_on: TODAY, completed_count: 0, carried_count: 1, new_count: 0, left_behind_count: 0,
+    }] };
     const session: PlacementEditorSession = {
       saveDraftFirst: vi.fn(async () => { steps.push('save draft'); return true; }),
       runExclusive: vi.fn(async (work) => { steps.push('hold saves'); return work(); }),
@@ -267,7 +270,7 @@ describe('NotePropertyStrip', () => {
     };
     vi.mocked(api.finishTaskWithFollowUp).mockImplementation(async () => {
       steps.push('finish');
-      return { original: note, follow_up: { ...note, id: 'follow-up', title: 'Follow-up' }, reused_existing_follow_up: false };
+      return { original: { ...note, metadata: { ...note.metadata, handoff } }, follow_up: { ...note, id: 'follow-up', title: 'Follow-up' }, reused_existing_follow_up: false };
     });
     render(
       <NotePropertyStrip
@@ -286,5 +289,28 @@ describe('NotePropertyStrip', () => {
     const adopted = onChange.mock.calls[0][0] as NoteDto;
     expect(adopted.metadata.status).toBe('done');
     expect(adopted.metadata.dates.completed).toEqual({ date: TODAY });
+    // Adopted too, so the strip can say at once where the item went.
+    expect(adopted.metadata.handoff).toEqual(handoff);
+  });
+
+  it('offers a follow-up on tasks only, not on plain or PIN-locked notes', () => {
+    const openStatusMenu = (note: NoteDto) => {
+      cleanup();
+      renderStrip({ note });
+      fireEvent.click(screen.getByRole('button', { name: /^Status:/ }));
+      return screen.queryByRole('menuitem', { name: 'Finish with follow-up…' });
+    };
+    expect(openStatusMenu(todoNote())).toBeTruthy();
+    expect(openStatusMenu(noteWith())).toBeNull();
+    expect(openStatusMenu({ ...todoNote(), pin_locked: true })).toBeNull();
+  });
+
+  it('shows a handoff record under the fields, but none for a PIN-locked note', () => {
+    const note = todoNote({ handoff: { continues: { original_id: 'original', created_on: TODAY, copied_count: 2, new_count: 1 } } });
+    renderStrip({ note });
+    expect(screen.getByText('Follow-up: 2 copied + 1 new')).toBeTruthy();
+    cleanup();
+    renderStrip({ note: { ...note, pin_locked: true } });
+    expect(screen.queryByText(/copied/)).toBeNull();
   });
 });

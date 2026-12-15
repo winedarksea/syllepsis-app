@@ -1,7 +1,7 @@
 // Plan scenario 4, second half: finishing a task that still has unchecked items. Plain Done on a
 // task with nothing open stays one click. "Finish and create follow-up" with a failing create
-// leaves the original open; a failure closing the original and a retry still end with exactly
-// one follow-up (the retry reuses the client-minted id), and the original done.
+// leaves the original open; a failure closing the original, Keep active and a later Done still
+// end with exactly one follow-up (the same attempt is resumed), and the original done.
 
 import { FOLLOW_UP_FAULTS } from '../fixtures/followUpFaults.js';
 import { SETTLE_TIMINGS_MILLISECONDS } from '../runner/settleTimings.mjs';
@@ -11,6 +11,7 @@ const TASK_WITHOUT_CHECKLIST = 'Order replacement foam wedges';
 const FOLLOW_UP_TITLE = `Follow-up: ${TASK_WITH_OPEN_ITEMS}`;
 const TYPED_NEW_WORK = 'Ask Dana to review the figure';
 const FINISH_BUTTON_NAME = 'Finish and create follow-up';
+const RESUME_BUTTON_NAME = 'Finish with this follow-up';
 
 /** The backend's view of a task and of the notes that link back to it. */
 function taskRecord(page, title) {
@@ -81,7 +82,7 @@ export default {
       check('failed create: original body untouched', record.body === bodyBefore);
       check('failed create: no follow-up', record.followUpIds.length === 0);
       check('failed create: dialog stays for a retry', await finishButton.isEnabled());
-      check('failed create: choices frozen so a retry sends what the preview shows', await dialog.getByLabel('New work (one item per line)').isDisabled());
+      check('failed create: choices still open, since nothing was saved', await dialog.getByLabel('New work (one item per line)').isEnabled());
       await shot('finish-failed-create');
     });
 
@@ -93,7 +94,16 @@ export default {
       check('close failed: original still open', afterPartialFailure.status !== 'done');
       check('close failed: one follow-up saved', afterPartialFailure.followUpIds.length === 1);
 
-      await finishButton.click();
+      check('close failed: no plain Done that would orphan it', await dialog.getByRole('button', { name: 'Mark done without follow-up' }).count() === 0);
+      check('close failed: says the follow-up is saved', await dialog.getByText('The follow-up is already saved').isVisible());
+      await shot('follow-up-saved-task-open');
+
+      await dialog.getByRole('button', { name: 'Keep active' }).click();
+      await dialog.waitFor({ state: 'hidden' });
+      await chooseTaskStatus(context, TASK_WITH_OPEN_ITEMS, 'Done');
+      await dialog.waitFor({ state: 'visible' });
+      await shot('follow-up-resumed');
+      await dialog.getByRole('button', { name: RESUME_BUTTON_NAME }).click();
       await dialog.waitFor({ state: 'hidden' });
       await settle();
       const finished = await taskRecord(page, TASK_WITH_OPEN_ITEMS);

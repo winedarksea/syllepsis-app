@@ -20,6 +20,12 @@
   text-align: center;
 }
 
+.tasks-view__completion-log {
+  flex: 1;
+  min-block-size: 0;
+  overflow-y: auto;
+}
+
 .tasks-view__error {
   margin: var(--sp-3) var(--list-gutter) 0;
 }
@@ -319,6 +325,8 @@
 
 .task-card {
   display: flex;
+  /* Handoff lines take a full row under the title and its controls. */
+  flex-wrap: wrap;
   align-items: flex-start;
   gap: var(--sp-1);
   padding: var(--sp-1);
@@ -390,9 +398,9 @@
   }
 }
 
-/* ── Phone card actions and sheets ── */
+/* ── Phone card actions and the checklist count ── */
 
-.task-card__phone-actions {
+.task-card__actions {
   display: flex;
   flex: none;
   flex-direction: column;
@@ -400,64 +408,11 @@
   gap: var(--sp-1);
 }
 
-.task-card__phone-actions .btn {
-  min-block-size: var(--touch-target-min);
-}
-
-.task-card__checklist-button {
+.task-checklist-button {
   gap: var(--sp-1);
   color: var(--color-text-secondary);
   font-variant-numeric: tabular-nums;
-}
-
-.task-move-sheet__choices {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-1);
-}
-
-.task-move-sheet__choice {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-2);
-  inline-size: 100%;
-  min-block-size: var(--touch-target-min);
-  padding-inline: var(--sp-2);
-  border-radius: var(--radius-sm);
-  color: var(--color-text);
-  text-align: start;
-}
-
-.task-move-sheet__choice.is-current {
-  background: var(--color-accent-subtle);
-  color: var(--color-accent);
-  font-weight: 600;
-}
-
-.task-move-sheet__choice-label {
-  flex: 1;
-}
-
-.task-move-sheet__current,
-.task-checklist-sheet__hint,
-.task-checklist-sheet__summary {
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-sm);
-}
-
-.task-checklist-sheet__label {
-  margin-block: var(--sp-3) var(--sp-1);
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-xs);
-  font-weight: 600;
-}
-
-.task-checklist-sheet__items {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-1);
-  padding-inline-start: var(--sp-5);
-  list-style: square;
+  white-space: nowrap;
 }
 
 /* ── List ── */
@@ -492,8 +447,26 @@
 
 .task-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   padding-inline-end: var(--sp-2);
+}
+
+.task-row__controls {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--sp-1);
+}
+
+.task-row > .task-handoff-lines {
+  padding-inline-start: var(--list-gutter);
+  padding-block-end: var(--sp-2);
+}
+
+.task-card > .task-handoff-lines {
+  padding-inline: var(--sp-1);
 }
 
 .task-row > .list-row__body {
@@ -531,6 +504,13 @@
 
   .task-board__column-scroll {
     padding: 0 0 var(--sp-3);
+  }
+
+  /* Stacked, so a long status and the count leave the title most of a narrow row. */
+  .task-row__controls {
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 0;
   }
 }
 

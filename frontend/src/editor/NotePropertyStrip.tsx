@@ -5,16 +5,20 @@
 // Details (so a status picked here and one picked there follow the same date rules); the book
 // position changes only through the Place in book dialog. Done with unchecked items goes through
 // the shared finish flow: "Finish and create follow-up" writes on the backend (after saving the
-// draft), then the draft adopts Done by the same date rules so the next save agrees with it.
+// draft), then the draft adopts Done by the same date rules so the next save agrees with it, plus
+// the handoff record, which the lines under the fields show.
 
 import type { ReactNode } from 'react';
 import { Icon } from '../components/Icon';
 import { OverflowMenu, type OverflowMenuAnyEntry } from '../components/OverflowMenu';
-import { noteWithWorkflowStatus } from '../lib/taskStatusDates';
+import { useStore } from '../lib/store';
+import { noteIsTask, noteWithWorkflowStatus } from '../lib/taskStatusDates';
 import { humanize } from '../lib/utils';
 import type { PlacementEditorSession, PlacementSequenceControl } from '../placement';
+import { followUpChoiceLabel } from '../views/tasks/taskHandoff';
+import { TaskHandoffLines } from '../views/tasks/TaskHandoffLines';
 import { taskDisplayTitle } from '../views/tasks/taskModel';
-import { useFinishTaskFlow } from '../views/tasks/useFinishTaskFlow';
+import { useFinishTaskFlow, type FinishTaskSubject } from '../views/tasks/useFinishTaskFlow';
 import { NOTEBOX_CLASSIFICATIONS } from '../views/noteboxOptions';
 import { CLASSIFICATION_KINDS, NOTE_STATUSES, localDateString } from './metaPanelOptions';
 import { followUpWriteInEditorSession } from './followUpWriteInEditorSession';
@@ -52,27 +56,44 @@ export function NotePropertyStrip({
     : control);
 
   const currentStatus = note.metadata.status ?? undefined;
-  const { requestStatusChange, finishTaskDialog } = useFinishTaskFlow({
+  const openEditor = useStore((state) => state.openEditor);
+  const taskTitle = taskDisplayTitle({ title: liveTitle });
+  const { requestStatusChange, requestFinishWithFollowUp, finishTaskDialog } = useFinishTaskFlow({
     applyStatus: (_noteId, status) => onChange(noteWithWorkflowStatus(note, status ?? undefined, localDateString())),
     runFollowUpWrite: (write) => followUpWriteInEditorSession(placementEditorSession, note.id, write),
-    onFinishedWithFollowUp: () => onChange(noteWithWorkflowStatus(note, 'done', localDateString())),
+    onFinishedWithFollowUp: (outcome) => {
+      const doneNote = noteWithWorkflowStatus(note, 'done', localDateString());
+      onChange({ ...doneNote, metadata: { ...doneNote.metadata, handoff: outcome.original.metadata.handoff } });
+    },
   });
+  const finishSubject: FinishTaskSubject = {
+    noteId: note.id,
+    title: taskTitle,
+    categories: note.categories,
+    alreadyDone: currentStatus === 'done',
+    // A locked note's items cannot be copied in plaintext, so Done stays a plain change.
+    bodyMarkdown: note.pin_locked ? null : bodyMarkdown,
+  };
   const chooseStatus = (status: NoteStatus | undefined) => {
     if (status === currentStatus) return;
-    void requestStatusChange({
-      noteId: note.id,
-      title: taskDisplayTitle({ title: liveTitle }),
-      categories: note.categories,
-      // A locked note's items cannot be copied in plaintext, so Done stays a plain change.
-      bodyMarkdown: note.pin_locked ? null : bodyMarkdown,
-    }, status ?? null);
+    void requestStatusChange(finishSubject, status ?? null);
   };
+  // A locked note has no readable items to copy and no record to show.
+  const handoff = note.pin_locked ? undefined : note.metadata.handoff;
+  const latestHandoff = handoff?.handed_off_to?.at(-1);
+  const followUpLabel = noteIsTask(note) && !note.pin_locked ? followUpChoiceLabel(currentStatus, latestHandoff) : null;
   const statusItems: OverflowMenuAnyEntry[] = [
     { type: 'radio', key: 'none', label: NO_STATUS_LABEL, checked: !currentStatus, onSelect: () => chooseStatus(undefined) },
     ...NOTE_STATUSES.map((status): OverflowMenuAnyEntry => ({
       type: 'radio', key: status, label: humanize(status), checked: currentStatus === status,
       onSelect: () => chooseStatus(status),
     })),
+    ...(followUpLabel
+      ? [
+        { type: 'separator', key: 'before-follow-up' } as const,
+        { key: 'follow-up', label: followUpLabel, onSelect: () => { void requestFinishWithFollowUp(finishSubject); } },
+      ]
+      : []),
   ];
 
   const setDueDate = (value: string) => onChange({
@@ -154,6 +175,13 @@ export function NotePropertyStrip({
           {fields.progress.done}/{fields.progress.total}
         </span>
       ))}
+      <TaskHandoffLines
+        taskTitle={taskTitle}
+        status={currentStatus}
+        handoff={latestHandoff}
+        continues={handoff?.continues}
+        onOpenNote={openEditor}
+      />
       {finishTaskDialog}
     </div>
   );

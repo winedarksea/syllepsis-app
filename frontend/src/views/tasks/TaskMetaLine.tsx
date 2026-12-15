@@ -1,11 +1,11 @@
-// The one meta line under a task's title: due date, checklist progress ("2/3"), a non-default
-// importance, and its visible categories. Default values (standard importance, the to-do kind)
-// are left out so the line only says what sets this task apart.
+// The one meta line under a task's title: due date, a non-default importance, and its visible
+// categories. Default values (standard importance, the to-do kind) are left out so the line only
+// says what sets this task apart. The checklist count is a button of its own (TaskChecklistButton).
 
 import { Icon } from '../../components/Icon';
 import { formatDateTime } from '../../lib/formatDate';
 import type { TaskEntry } from '../../types';
-import { taskIsOverdue, taskPriorityLabel, taskProgressLabel, visibleTaskCategories } from './taskModel';
+import { taskIsOverdue, taskPriorityLabel, visibleTaskCategories } from './taskModel';
 
 const STAR_ICON_SIZE = 14;
 
@@ -14,16 +14,13 @@ interface TaskMetaLineProps {
   /** The user's local day, `YYYY-MM-DD`, for "overdue". */
   today: string;
   hiddenCategoryNames: ReadonlySet<string>;
-  /** False where the card shows the checklist count as its own button (phone board). */
-  showProgress?: boolean;
 }
 
-export function TaskMetaLine({ task, today, hiddenCategoryNames, showProgress = true }: TaskMetaLineProps) {
-  const progress = showProgress ? taskProgressLabel(task) : null;
+export function TaskMetaLine({ task, today, hiddenCategoryNames }: TaskMetaLineProps) {
   const priority = taskPriorityLabel(task.priority);
   const categories = visibleTaskCategories(task, hiddenCategoryNames);
   const overdue = taskIsOverdue(task, today);
-  if (!task.due && !progress && !priority && categories.length === 0 && !task.starred) return null;
+  if (!task.due && !priority && categories.length === 0 && !task.starred) return null;
   return (
     <span className="list-row__meta-line task-meta-line">
       {task.starred && (
@@ -37,7 +34,6 @@ export function TaskMetaLine({ task, today, hiddenCategoryNames, showProgress = 
           <time dateTime={task.due}>{formatDateTime(task.due, 'monthDay')}</time>
         </span>
       )}
-      {progress && <span aria-label={`${progress} checklist items done`}>{progress}</span>}
       {priority && <span>{priority}</span>}
       {categories.length > 0 && <span>{categories.map((category) => `#${category}`).join(' ')}</span>}
     </span>
