@@ -24,6 +24,8 @@ export interface ImportDraft {
   placementMode: PlacementMode;
   placementCategory: string;
   placementNoteId: string;
+  /** "Keep all as reference" (see importKeepAsReference); it counts only without a placement. */
+  keepAsReference: boolean;
   preview: TextImportPreview | null;
   items: EditableImportItem[];
   /** Bumped per applied preview; keys items and remounts per-preview panels. */
@@ -59,6 +61,7 @@ export function emptyImportDraft(): ImportDraft {
     placementMode: 'unsorted',
     placementCategory: '',
     placementNoteId: '',
+    keepAsReference: false,
     preview: null,
     items: [],
     previewGeneration: 0,
@@ -119,6 +122,7 @@ function draftDiffersFromEmpty(draft: ImportDraft): boolean {
     || draft.placementCategory !== empty.placementCategory
     || draft.placementNoteId !== empty.placementNoteId
     || draft.sourceChoice.importAsSource
+    || draft.keepAsReference
     || JSON.stringify(draft.options) !== JSON.stringify(empty.options);
 }
 

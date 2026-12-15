@@ -111,3 +111,43 @@ describe('TextImportView Import as source', () => {
     expect(commitRequest(0).origin).toEqual({ import_batch_label: PASTED_TEXT_IMPORT_LABEL });
   });
 });
+
+describe('TextImportView Keep all as reference', () => {
+  const keepBox = () => screen.getByRole<HTMLInputElement>('checkbox', { name: 'Keep all as reference' });
+
+  it('is off for a source, previews its effect, and is sent again for the remainder of a part-way import', async () => {
+    apiMocks.commitTextImport
+      .mockResolvedValueOnce(commitReport({ imported: ['n1'], imported_item_positions: [0], failure: { item_position: 1, message: 'disk full' } }))
+      .mockResolvedValueOnce(commitReport({ imported: ['n2'], imported_item_positions: [0] }));
+    await previewAsSource(['Alpha', 'Beta']);
+    fireEvent.change(screen.getByLabelText('Source title'), { target: { value: 'Chen et al.' } });
+    expect(keepBox().checked).toBe(false);
+    fireEvent.click(keepBox());
+    expect(screen.getByText(/^2 notes will stay outside the manuscript\./)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: /Import 2 notes/ }));
+    await screen.findByText(/Imported 1 note before the import stopped/);
+    // The rest joins the saved notes, so the choice is fixed until a new preview.
+    expect(keepBox().checked && keepBox().disabled).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: /Import 1 note/ }));
+    await waitFor(() => expect(apiMocks.commitTextImport).toHaveBeenCalledTimes(2));
+    expect([commitRequest(0).keep_as_reference, commitRequest(1).keep_as_reference]).toEqual([true, true]);
+  });
+
+  it('is off and unavailable with a placement, and works for the writer\'s own notes', async () => {
+    useStore.setState({ categories: [{ name: 'lab', long_name: 'Lab', heading_level: 1, hidden_in_lists: false }] });
+    await previewAsSource(['Alpha', 'Beta']);
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Import as source' }));
+    fireEvent.click(keepBox());
+    const placement = screen.getByRole('combobox', { name: 'Placement' });
+    fireEvent.change(placement, { target: { value: 'category' } });
+    expect(keepBox().checked).toBe(false);
+    expect(keepBox().disabled).toBe(true);
+    expect(screen.getByText(/^Not available with this placement/)).toBeTruthy();
+    fireEvent.change(screen.getByRole('combobox', { name: 'Category' }), { target: { value: 'lab' } });
+    fireEvent.click(screen.getByRole('button', { name: /Import 2 notes/ }));
+    await waitFor(() => expect(apiMocks.commitTextImport).toHaveBeenCalledTimes(1));
+    expect(commitRequest(0)).not.toHaveProperty('keep_as_reference');
+    expect(commitRequest(0).placement).toEqual({ kind: 'category', category: 'lab' });
+  });
+});

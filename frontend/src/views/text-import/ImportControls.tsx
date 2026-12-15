@@ -2,6 +2,7 @@ import type { Category, NoteDto, PluginDescriptor, TextImportOptions, TextImport
 import { Icon } from '../../components/Icon';
 import type { ImportPrimaryAction } from './importPreviewBasis';
 import { ImportAsSourceFields } from './ImportAsSourceFields';
+import { ImportKeepAsReferenceField } from './ImportKeepAsReferenceField';
 import type { ImportSourceChoice } from './importSourceChoice';
 
 export const TEXT_SOURCE = 'text';
@@ -40,6 +41,8 @@ interface ImportControlsProps {
   notes: NoteDto[];
   sourceChoice: ImportSourceChoice;
   onSourceChoiceChange: (choice: ImportSourceChoice) => void;
+  keepAsReference: boolean;
+  onKeepAsReferenceChange: (keepAsReference: boolean) => void;
   busy: boolean;
   onPreview: () => void;
   commitDisabled: boolean;
@@ -57,7 +60,8 @@ export function ImportControls(props: ImportControlsProps) {
     placementMode, onPlacementModeChange,
     placementCategory, onPlacementCategoryChange,
     placementNoteId, onPlacementNoteIdChange,
-    categories, notes, sourceChoice, onSourceChoiceChange, busy, onPreview, commitDisabled, primaryAction, commitCount, onCommit,
+    categories, notes, sourceChoice, onSourceChoiceChange,
+    keepAsReference, onKeepAsReferenceChange, busy, onPreview, commitDisabled, primaryAction, commitCount, onCommit,
   } = props;
   const previewButtonClass = primaryAction === 'preview' ? 'btn btn--primary' : 'btn';
 
@@ -154,6 +158,11 @@ export function ImportControls(props: ImportControlsProps) {
           </label>
         )}
       </div>
+
+      <ImportKeepAsReferenceField
+        keepAsReference={keepAsReference} onChange={onKeepAsReferenceChange} placementMode={placementMode}
+        noteCount={commitCount} lockedForRetry={sourceChoice.pendingRetry !== null} disabled={busy}
+      />
 
       {options.split_mode === 'outline' ? (
         <div className="ti-outline-options">
