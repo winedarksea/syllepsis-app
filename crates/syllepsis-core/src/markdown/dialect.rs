@@ -172,6 +172,25 @@ pub fn comment_byte_ranges(text: &str) -> Vec<std::ops::Range<usize>> {
         .collect()
 }
 
+/// `text` with every `%%comment%%` span turned into spaces, byte for byte and keeping line breaks:
+/// what [`strip_comments`] leaves, at unchanged positions.
+pub(crate) fn blank_comments(text: &str) -> String {
+    let mut blanked = String::with_capacity(text.len());
+    let mut copied_up_to = 0;
+    for comment in comment_byte_ranges(text) {
+        blanked.push_str(&text[copied_up_to..comment.start]);
+        for character in text[comment.clone()].chars() {
+            match character {
+                '\n' | '\r' => blanked.push(character),
+                _ => blanked.extend(std::iter::repeat_n(' ', character.len_utf8())),
+            }
+        }
+        copied_up_to = comment.end;
+    }
+    blanked.push_str(&text[copied_up_to..]);
+    blanked
+}
+
 /// Parse the inside of a `||..||` span into its group / hidden / hint parts.
 fn parse_cloze_inner(inner: &str) -> Cloze {
     // Optional `group::` prefix.

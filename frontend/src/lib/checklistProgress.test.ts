@@ -1,4 +1,4 @@
-// Parity with the core: the first five cases are the bodies and expectations of the tests in
+// Parity with the core: the first six cases are the bodies and expectations of the tests in
 // crates/syllepsis-core/src/markdown/checklist.rs. Change both together.
 import { describe, expect, it } from 'vitest';
 import { checklistProgress, openChecklistItemTexts } from './checklistProgress';
@@ -14,6 +14,16 @@ describe('checklistProgress (core parity)', () => {
     const body = '- [x] real\n```md\n- [ ] example in a fence\n- [x] another\n```\n'
       + '`- [ ] inline example`\n~~~\n- [ ] tilde fence\n~~~\n- [ ] run `cargo test`\n';
     expect(checklistProgress(body)).toEqual({ done: 1, total: 2 });
+  });
+
+  it('leaves out items inside comments (core "comments" cases)', () => {
+    const multiLine = '%%\n- [ ] private\n- [x] old\n%%\n- [x] done\n- [ ] report\n';
+    expect(checklistProgress(multiLine)).toEqual({ done: 1, total: 2 });
+    expect(openChecklistItemTexts(multiLine)).toEqual(['report']);
+    expect(checklistProgress('- [ ] %%only a comment%%\n- [ ] call %%é, about pay%% lab\n')).toEqual({ done: 0, total: 2 });
+    expect(checklistProgress('- [ ] call %%ask\n- [ ] about pay%%\n- [ ] write\n')).toEqual({ done: 0, total: 2 });
+    expect(checklistProgress('%%\n```\n%%\n- [ ] real\n')).toEqual({ done: 0, total: 1 });
+    expect(checklistProgress('- [ ] 50%% off\n- [ ] open\n')).toEqual({ done: 0, total: 2 });
   });
 
   it('ignores indented code but not nested items (core "indented code" cases)', () => {
