@@ -39,6 +39,7 @@ import { RelatedCarousel } from '../components/RelatedCarousel';
 import { OverlapBanner } from './OverlapBanner';
 import { MetaPanel } from './MetaPanel';
 import { NotePropertyStrip } from './NotePropertyStrip';
+import { NewNoteCategoryLine } from './NewNoteCategoryLine';
 import { LlmToolsMenu } from './LlmToolsMenu';
 import { EditorRail } from './rail/EditorRail';
 import { DrawingEditor } from './DrawingEditor';
@@ -81,6 +82,7 @@ import { SourceModeNoteLinkLookup } from './SourceModeNoteLinkLookup';
 import { SECONDARY_LOAD_PRIORITY, useDeferredNoteSecondaryLoads } from './useDeferredNoteSecondaryLoads';
 import { useLazyNoteTitles } from './useLazyNoteTitles';
 import { recordNoteSavedWhileListHeld } from '../lib/heldListViewStore';
+import { captureCategoryOf } from '../lib/categoryCaptures';
 import { useRecordNoteOpen } from '../lib/useRecordNoteOpen';
 import {
   bookOrderIsFresh, noteStructureMayHaveChanged, recordSavedNoteInBookOrder,
@@ -1270,6 +1272,7 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
   // Focus mode strips chrome, so the rail gives way to the narrow layout there.
   const railDocked = railFits && !editorFocusMode;
   const titleReadOnly = mode === 'read';
+  const capturedInCategory = captureCategoryOf(noteId);
   // Phones keep the title on the header's narrow first row only in Read; while editing it moves
   // to a full-width, wrapping field over the body so long titles can be seen as they are edited.
   const compactTitleInHeader = compact && titleReadOnly;
@@ -1364,6 +1367,9 @@ function NoteEditor({ noteId, initialMode = 'edit', bookSwitchRef }: Props) {
               placementSequence={noteNavigation.placementSequence} bodyMarkdown={isPinLockedAndHidden ? null : bodyForRead}
               layout={compact ? 'rows' : 'strip'} />
           )}
+          newNoteCategoryLine={capturedInCategory !== null && mode !== 'read'
+            ? <NewNoteCategoryLine note={note} capturedInCategory={capturedInCategory} onChange={handleMetaChange} />
+            : null}
           summary={summary}
           readOnly={mode === 'read'}
           summaryHidden={isPinLockedAndHidden}

@@ -1,7 +1,8 @@
 // Shows all notes assigned to a single category. Reads all visible notes filtered client-side.
 // Notes a category hides (hide_tagged_notes) are never listed here; only their count is shown so
-// the page doesn't look empty. They stay reachable from the hidden-notes view.
-// Includes an inline category editor for icon, long name, heading level, and location.
+// the page doesn't look empty. The Notebox lists them with Include private on.
+// "New in …" creates a note in this category; useCapturedNotesOnReturn shows where it went on Back.
+// Category upkeep (pin, edit, delete) waits in the More menu and CategoryEditorPanel.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, LIST_BODY_PREVIEW_MAX_CHARS } from '../lib/api';
@@ -12,107 +13,32 @@ import { requestConfirmation } from '../lib/confirmDialogStore';
 import { useStore } from '../lib/store';
 import { compareNotesBy } from '../lib/listSortOrder';
 import { useListSortPreference } from '../lib/listSortPreferenceStore';
+import { categoryHidesItsNotes } from '../lib/categoryVisibility';
+import { createNewNoteInCategory } from '../lib/newNoteActions';
+import { useMediaQuery } from '../lib/useMediaQuery';
 import { EmptyState } from '../components/EmptyState';
 import { ListSortMenu } from '../components/ListSortMenu';
-import { PageHeader } from '../components/PageHeader';
-import type { OverflowMenuEntry } from '../components/OverflowMenu';
-import { WorldLocationHelper } from '../components/WorldLocationHelper';
-import { CategoryPrivacyToggles } from './CategoryPrivacyToggles';
+import { PAGE_HEADER_OVERFLOW_QUERY, PageHeader } from '../components/PageHeader';
+import { Icon } from '../components/Icon';
+import { OverflowMenu, type OverflowMenuEntry } from '../components/OverflowMenu';
+import { CategoryEditorPanel } from './CategoryEditorPanel';
 import { CategoryNoteRow } from './CategoryNoteRow';
+import { useCapturedNotesOnReturn } from './useCapturedNotesOnReturn';
 import { useCategoryPinAction } from './useCategoryPinAction';
-import type { NoteDto, Category, CategoryEmbeddingStats } from '../types';
+import type { NoteDto } from '../types';
 import './CategoryView.css';
 
-const HEADING_LEVELS = [1, 2, 3, 4, 5, 6];
+const NEW_NOTE_ICON_SIZE = 16;
 
 /** What a category page keeps while the editor is open (keyed by category name). */
 interface HeldCategoryViewState {
   notes: NoteDto[];
   hiddenNoteCount: number;
-  embeddingStats: CategoryEmbeddingStats | null;
 }
 
 function peekHeldCategoryView(category: string | null) {
   if (!category) return null;
   return peekHeldListView<HeldCategoryViewState>('category', category, useStore.getState().book?.path ?? null);
-}
-
-function CategoryEditor({ cat, onSave, onCancel, onPrivacyChanged }: {
-  cat: Category;
-  onSave: (updated: Category) => Promise<void>;
-  onCancel: () => void;
-  onPrivacyChanged: () => Promise<void>;
-}) {
-  const [longName, setLongName] = useState(cat.long_name || '');
-  const [icon, setIcon] = useState(cat.icon || '');
-  const [headingLevel, setHeadingLevel] = useState(cat.heading_level || 2);
-  const [location, setLocation] = useState(cat.location || '');
-  const [busy, setBusy] = useState(false);
-  // Kept local so a failed save leaves the editor open with the user's edits and the reason visible.
-  const [saveError, setSaveError] = useState<string | null>(null);
-
-  const submit = async () => {
-    setBusy(true);
-    setSaveError(null);
-    try {
-      const updated: Category = {
-        ...cat,
-        long_name: longName.trim() || cat.name,
-        icon: icon.trim() || undefined,
-        heading_level: headingLevel,
-        location: location.trim() || undefined,
-      };
-      await api.createCategory(updated);
-      // Awaited so a failed category reload is reported here instead of as an unhandled rejection.
-      await onSave(updated);
-    } catch (e) {
-      setSaveError(String(e));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <div className="cv-edit-panel">
-      <h3 className="cv-edit-title">Edit category</h3>
-      <div className="cv-edit-field">
-        <span>Hashtag name (read-only)</span>
-        <div className="cv-edit-readonly">#{cat.name}</div>
-      </div>
-      <label className="cv-edit-field">
-        <span>Display name</span>
-        <input value={longName} onChange={(e) => setLongName(e.target.value)} placeholder={cat.name} />
-      </label>
-      <label className="cv-edit-field">
-        <span>Icon (emoji or text)</span>
-        <input value={icon} onChange={(e) => setIcon(e.target.value)} placeholder="📚" maxLength={4} />
-        {icon && <span className="cv-edit-icon-preview">{icon}</span>}
-      </label>
-      <label className="cv-edit-field">
-        <span>Heading level in book view</span>
-        <select value={headingLevel} onChange={(e) => setHeadingLevel(Number(e.target.value))}>
-          {HEADING_LEVELS.map((l) => <option key={l} value={l}>H{l}</option>)}
-        </select>
-      </label>
-      <div className="cv-edit-field">
-        <span>Location token</span>
-        <input
-          value={location}
-          onChange={(e) => setLocation(e.target.value)}
-          placeholder="e.g. earth/47.6,-122.3"
-        />
-        <WorldLocationHelper onApply={setLocation} />
-      </div>
-      <CategoryPrivacyToggles cat={cat} onChanged={onPrivacyChanged} />
-      {saveError && <div className="cv-error" role="alert">{saveError}</div>}
-      <div className="cv-edit-actions">
-        <button className="btn" onClick={onCancel} disabled={busy}>Cancel</button>
-        <button className="btn btn--primary" onClick={submit} disabled={busy}>
-          {busy ? 'Saving…' : 'Save'}
-        </button>
-      </div>
-    </div>
-  );
 }
 
 export function CategoryView() {
@@ -122,6 +48,8 @@ export function CategoryView() {
   const [notes, setNotes] = useState<NoteDto[]>(() => (
     heldAtMount
       ? patchSavedNotesIntoList(heldAtMount.state.notes, heldAtMount.savedNotes, LIST_BODY_PREVIEW_MAX_CHARS)
+        // The category may have been removed in the editor just now.
+        .filter((note) => activeCategory !== null && note.categories.includes(activeCategory))
       : []
   ));
   const [hiddenNoteCount, setHiddenNoteCount] = useState(heldAtMount?.state.hiddenNoteCount ?? 0);
@@ -129,9 +57,7 @@ export function CategoryView() {
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const [embeddingStats, setEmbeddingStats] = useState<CategoryEmbeddingStats | null>(
-    heldAtMount?.state.embeddingStats ?? null,
-  );
+  const [categoryAtMount] = useState(activeCategory);
 
   const [sortOrder, setSortOrder] = useListSortPreference('category');
   // Sorted at render so a new sort order applies without a reload; the held snapshot stays unsorted.
@@ -144,7 +70,7 @@ export function CategoryView() {
   const { attachScrollElement, recordShownStateFreshAsOf } = useHeldListView<HeldCategoryViewState>({
     view: 'category',
     key: activeCategory ?? '',
-    snapshot: { notes, hiddenNoteCount, embeddingStats },
+    snapshot: { notes, hiddenNoteCount },
     ready: !!activeCategory && !loading && error === null,
   });
 
@@ -166,28 +92,28 @@ export function CategoryView() {
       });
   }, [activeCategory, recordShownStateFreshAsOf]);
 
-  const refreshEmbeddingStats = useCallback(() => {
-    if (!activeCategory) { setEmbeddingStats(null); return; }
-    api.categoryEmbeddingStats(activeCategory)
-      .then(setEmbeddingStats)
-      .catch(() => setEmbeddingStats(null));
-  }, [activeCategory]);
-
   // Back from the editor shows the held page at once: no refetch when nothing changed, else the
   // saved notes are patched in and the page revalidated once idle (cancelled if a note is opened
   // first). Another category, chosen while mounted, loads as usual.
   const refreshAtMountRef = useRef(refresh);
   useEffect(() => {
     if (heldAtMount && refresh === refreshAtMountRef.current) {
-      return heldAtMount.changed
-        ? runDeferredRevalidation(() => { refresh(); refreshEmbeddingStats(); })
-        : undefined;
+      return heldAtMount.changed ? runDeferredRevalidation(refresh) : undefined;
     }
     refresh();
-    refreshEmbeddingStats();
-  }, [heldAtMount, refresh, refreshEmbeddingStats]);
+  }, [heldAtMount, refresh]);
   useEffect(() => { setEditing(false); }, [activeCategory]);
 
+  const addToList = useCallback((added: NoteDto) => setNotes((shown) => (
+    [...shown.filter((note) => note.id !== added.id), added]
+  )), []);
+  const { justCapturedNoteId, rowsRef } = useCapturedNotesOnReturn({
+    category: activeCategory,
+    returnedFromEditor: heldAtMount !== null && activeCategory === categoryAtMount,
+    listedNotes: sortedNotes,
+    addToList,
+  });
+  const phoneHeader = useMediaQuery(PAGE_HEADER_OVERFLOW_QUERY);
 
   const handleSave = useCallback(async () => {
     const cats = await api.allCategories();
@@ -232,14 +158,8 @@ export function CategoryView() {
   if (loading) return <div className="cv-state">Loading…</div>;
   if (error) return <div className="cv-state cv-error">{error}</div>;
 
-  const embeddingLabel = embeddingStats
-    ? embeddingStats.total_notes === 0
-      ? '0/0 notes embedded'
-      : `${embeddingStats.embedded_notes}/${embeddingStats.total_notes} notes embedded · vector ${embeddingStats.has_vector ? '✓' : '✗'}`
-    : null;
-
   const categoryHasNotes = notes.length > 0 || hiddenNoteCount > 0;
-  const categoryHeaderActions: OverflowMenuEntry[] = [
+  const categoryMenuItems: OverflowMenuEntry[] = [
     ...(categoryPinAction ? [categoryPinAction] : []),
     {
       key: 'edit',
@@ -259,29 +179,44 @@ export function CategoryView() {
     },
   ];
 
+  const newNoteLabel = `New in ${cat?.long_name || activeCategory}`;
+  const createNoteHere = () => createNewNoteInCategory(activeCategory);
+  const hidesItsNotes = categoryHidesItsNotes(activeCategory, categories);
+  const noteCount = <span className="cv-count">{notes.length} note{notes.length !== 1 ? 's' : ''}</span>;
+  const showsEmptyState = !editing && notes.length === 0 && hiddenNoteCount === 0;
+  // The empty state carries the same action as its one primary button.
+  const newNoteButton = editing ? null : (
+    <button
+      type="button"
+      className={`btn cv-new-note${showsEmptyState ? '' : ' btn--primary'}`}
+      title={newNoteLabel}
+      onClick={createNoteHere}
+    >
+      <Icon name="add" size={NEW_NOTE_ICON_SIZE} />
+      <span className="cv-new-note__label">{newNoteLabel}</span>
+    </button>
+  );
+
   return (
     <div className="cv-root">
       <PageHeader
         alignToListColumn
+        toolsBesideTitle
         icon={cat?.icon ? <span className="cv-icon">{cat.icon}</span> : undefined}
         title={
           <>
             {cat?.long_name || activeCategory}
-            <span className="cv-count">{notes.length} note{notes.length !== 1 ? 's' : ''}</span>
+            {!phoneHeader && noteCount}
           </>
         }
         secondary={
           <>
             <span className="cv-hashtag">#{activeCategory}</span>
-            {cat?.heading_level && !editing && (
-              <span className="cv-heading-level">H{cat.heading_level}</span>
-            )}
-            {embeddingLabel && (
-              <span className="cv-embedding-stats">{embeddingLabel}</span>
-            )}
+            {/* A phone's title row has room for the title only: the count and New join the hashtag. */}
+            {phoneHeader && noteCount}
+            {phoneHeader && newNoteButton}
           </>
         }
-        overflowActions={categoryHeaderActions}
       >
         {!editing && notes.length > 1 && (
           <ListSortMenu
@@ -290,10 +225,18 @@ export function CategoryView() {
             ariaLabel="Sort category notes"
           />
         )}
+        {!phoneHeader && newNoteButton}
+        <OverflowMenu
+          items={categoryMenuItems}
+          triggerAriaLabel="More actions"
+          triggerTitle="More actions"
+          triggerClassName="btn btn--ghost btn--icon page-header-overflow-trigger"
+          menuAriaLabel="Category actions"
+        />
       </PageHeader>
 
       {editing && cat && (
-        <CategoryEditor
+        <CategoryEditorPanel
           cat={cat}
           onSave={handleSave}
           onCancel={() => setEditing(false)}
@@ -301,20 +244,29 @@ export function CategoryView() {
         />
       )}
 
-      {!editing && hiddenNoteCount > 0 && (
-        <div className="cv-hidden-count" role="note">
-          {hiddenNoteCount} note{hiddenNoteCount !== 1 ? 's' : ''} hidden by this category
-          (open them from the Hidden notes view).
+      {!editing && (hidesItsNotes || hiddenNoteCount > 0) && (
+        <div className="cv-hidden-count list-row-column" role="note">
+          {hidesItsNotes && 'This category hides its notes, so a new note here is saved but not listed. '}
+          {hiddenNoteCount > 0 && `${hiddenNoteCount} note${hiddenNoteCount !== 1 ? 's' : ''} hidden by this category. `}
+          To see hidden notes, open the Notebox and turn on Include private in Filters.
         </div>
       )}
 
-      {!editing && notes.length === 0 && hiddenNoteCount === 0 ? (
-        <EmptyState title="No notes in this category yet" />
+      {showsEmptyState ? (
+        <EmptyState
+          title="No notes in this category yet"
+          action={{ label: newNoteLabel, icon: 'add', onClick: createNoteHere }}
+        />
       ) : !editing && notes.length > 0 ? (
         <div className="cv-list selectable" ref={attachScrollElement}>
           <div className="list-row-column">
-            <ul className="cv-rows">
-              {sortedNotes.map((note) => <CategoryNoteRow key={note.id} note={note} onOpen={openEditor} sortOrder={sortOrder} />)}
+            <ul className="cv-rows" ref={rowsRef}>
+              {sortedNotes.map((note) => (
+                <CategoryNoteRow
+                  key={note.id} note={note} onOpen={openEditor} sortOrder={sortOrder}
+                  justCaptured={note.id === justCapturedNoteId}
+                />
+              ))}
             </ul>
           </div>
         </div>

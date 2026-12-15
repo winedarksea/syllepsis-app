@@ -1,0 +1,35 @@
+.new-note-categories {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1) var(--sp-2);
+  padding-block-end: var(--sp-1);
+  font-size: var(--font-size-sm);
+}
+
+.new-note-categories__chip {
+  display: inline-flex;
+  align-items: center;
+  max-inline-size: 100%;
+  padding-inline-start: var(--sp-2);
+  border: 1px solid var(--color-tag-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-tag-bg);
+  color: var(--color-tag-text);
+}
+
+.new-note-categories__name {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Wraps beside "Add back" on a phone rather than above it, to leave the body its space. */
+.new-note-categories__destination {
+  --new-note-destination-basis: 12rem;
+  flex: 0 1 auto;
+  color: var(--color-text-secondary);
+}
+
+.editor-container--compact .new-note-categories__destination {
+  flex: 1 1 var(--new-note-destination-basis);
+}
