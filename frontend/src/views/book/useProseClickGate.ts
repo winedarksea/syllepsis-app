@@ -34,14 +34,23 @@ export function useProseClickGate(proseRef: RefObject<HTMLElement | null>): Pros
     if (pendingOpenTimerRef.current !== null) window.clearTimeout(pendingOpenTimerRef.current);
     pendingOpenTimerRef.current = null;
   }, []);
-  // Leaving Book View within the wait must not pull the reader into a note.
-  useEffect(() => cancelPendingOpen, [cancelPendingOpen]);
+  // Whatever the reader does next wins over a click still waiting: the second press of a
+  // double-click, a Contents entry, a key, or leaving Book View.
+  useEffect(() => {
+    const listenerOptions = { capture: true } as const;
+    window.addEventListener('pointerdown', cancelPendingOpen, listenerOptions);
+    window.addEventListener('keydown', cancelPendingOpen, listenerOptions);
+    return () => {
+      window.removeEventListener('pointerdown', cancelPendingOpen, listenerOptions);
+      window.removeEventListener('keydown', cancelPendingOpen, listenerOptions);
+      cancelPendingOpen();
+    };
+  }, [cancelPendingOpen]);
 
   const onPointerDownCapture = useCallback((event: PointerEvent) => {
-    cancelPendingOpen();
     pressStartedWithSelectionRef.current = hasTextSelectionWithin(proseRef.current);
     pressWasTouchRef.current = event.pointerType === 'touch';
-  }, [cancelPendingOpen, proseRef]);
+  }, [proseRef]);
 
   const openOnPlainClick = useCallback((event: MouseEvent, open: () => void) => {
     cancelPendingOpen();

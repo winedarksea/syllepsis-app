@@ -3,6 +3,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BookView } from '../BookView';
+import { useBookOrderStore } from '../../lib/bookOrderStore';
 import { dropHeldListView } from '../../lib/heldListViewStore';
 import { useStore } from '../../lib/store';
 import type { RenderItem } from '../../types';
@@ -72,7 +73,8 @@ beforeAll(() => {
   };
   HTMLElement.prototype.scrollTo = function scrollTo(this: HTMLElement, options?: ScrollToOptions | number) {
     if (typeof options === 'object' && options.top !== undefined) this.scrollTop = options.top;
-    this.dispatchEvent(new Event('scroll'));
+    // Browsers report a scripted scroll on a later frame, never inside the call.
+    requestAnimationFrame(() => this.dispatchEvent(new Event('scroll')));
   } as typeof HTMLElement.prototype.scrollTo;
   globalThis.ResizeObserver = class {
     observe() {}
@@ -152,20 +154,97 @@ describe('Book View windowing', () => {
     });
   });
 
-  it('comes back to the same note after the reader opened one', async () => {
-    useStore.setState({
-      book: { name: 'Stress', path: '/books/stress', book_id: 'stress', open_warning: null, sync_notice: null },
-    });
-    const { unmount } = render(<BookView />);
-    await screen.findByRole('heading', { name: 'Chapter 0' });
-    fireEvent.click(screen.getByRole('button', { name: 'Notes in Chapter 15' }));
-    await act(async () => { fireEvent.click(screen.getByRole('link', { name: 'Note 15.30' })); });
-    await screen.findByRole('article', { name: 'Note 15.30' });
-    unmount();
+  describe('Back from a note', () => {
+    const OFFSET_INTO_NOTE_PX = 40;
+    const scroller = () => document.querySelector<HTMLElement>('.bv-root')!;
+    /** How far past the top of `name`'s block the reader is. */
+    const offsetInto = (name: string) => {
+      const block = screen.getByRole('article', { name }).closest<HTMLElement>('.bv-block')!;
+      return scroller().scrollTop - Number(/translateY\((.+)px\)/.exec(block.style.transform)![1]);
+    };
+    const expectReadingPlace = (name: string, offsetPx: number) =>
+      waitFor(() => expect(offsetInto(name)).toBeCloseTo(offsetPx, 0));
 
-    render(<BookView />);
-    await screen.findByRole('article', { name: 'Note 15.30' });
-    expect(screen.getByRole('button', { name: 'Notes in Chapter 15' }).getAttribute('aria-expanded')).toBe('true');
+    /** Reads part-way into Note 15.30, then leaves Book View as opening a note does. */
+    async function leaveFromNote15n30() {
+      useStore.setState({
+        book: { name: 'Stress', path: '/books/stress', book_id: 'stress', open_warning: null, sync_notice: null },
+      });
+      const { unmount } = render(<BookView />);
+      await screen.findByRole('heading', { name: 'Chapter 0' });
+      fireEvent.click(screen.getByRole('button', { name: 'Notes in Chapter 15' }));
+      await act(async () => { fireEvent.click(screen.getByRole('link', { name: 'Note 15.30' })); });
+      await screen.findByRole('article', { name: 'Note 15.30' });
+      await expectReadingPlace('Note 15.30', 0);
+      // A wheel tick hands the scroller back to the reader.
+      await act(async () => {
+        fireEvent.wheel(scroller());
+        scroller().scrollTop += OFFSET_INTO_NOTE_PX;
+        scroller().dispatchEvent(new Event('scroll'));
+      });
+      await expectReadingPlace('Note 15.30', OFFSET_INTO_NOTE_PX);
+      unmount();
+    }
+
+    /** Back, with the book on disk now reading as `items`; waits for the deferred re-read. */
+    async function comeBackToChangedBook(items: RenderItem[]) {
+      apiMocks.bookView.mockClear();
+      apiMocks.bookView.mockResolvedValue(items);
+      useBookOrderStore.setState((state) => ({ structureRevision: state.structureRevision + 1 }));
+      render(<BookView />);
+      await expectReadingPlace('Note 15.30', OFFSET_INTO_NOTE_PX);
+      await waitFor(() => expect(apiMocks.bookView).toHaveBeenCalled(), { timeout: 4000 });
+    }
+
+    const noteAddedAbove = (id: string): RenderItem => ({
+      kind: 'note', id, title: '', summary: '', body: `Added ${id}`,
+      join: 'new_paragraph', list_depth: 0, indented: false, numbered: false, pin_locked: false,
+    });
+
+    it('shows the same note at the same height, with its chapter still open', async () => {
+      await leaveFromNote15n30();
+      render(<BookView />);
+      await screen.findByRole('article', { name: 'Note 15.30' });
+      await expectReadingPlace('Note 15.30', OFFSET_INTO_NOTE_PX);
+      expect(screen.getByRole('button', { name: 'Notes in Chapter 15' }).getAttribute('aria-expanded')).toBe('true');
+    });
+
+    it('keeps the passage in place when the re-read finds notes added above it', async () => {
+      await leaveFromNote15n30();
+      const [firstHeading, ...rest] = stressBook();
+      const added = Array.from({ length: 30 }, (_, index) => noteAddedAbove(`extra${index}`));
+      await comeBackToChangedBook([firstHeading, ...added, ...rest]);
+      fireEvent.click(screen.getByRole('button', { name: 'Notes in Chapter 0' }));
+      await screen.findByRole('link', { name: 'Added extra0' });
+      await expectReadingPlace('Note 15.30', OFFSET_INTO_NOTE_PX);
+    });
+
+    it('moves to the note that followed when the one being read is gone', async () => {
+      await leaveFromNote15n30();
+      await comeBackToChangedBook(stressBook().filter((item) => item.kind !== 'note' || !['c0n0', 'c15n30'].includes(item.id)));
+      await waitFor(() => expect(screen.queryByRole('article', { name: 'Note 15.30' })).toBeNull());
+      await expectReadingPlace('Note 15.31', 0);
+    });
+
+    it('does not pull back a reader who scrolled on before the re-read', async () => {
+      await leaveFromNote15n30();
+      apiMocks.bookView.mockClear();
+      const [firstHeading, ...rest] = stressBook();
+      apiMocks.bookView.mockResolvedValue([firstHeading, noteAddedAbove('extra'), ...rest]);
+      useBookOrderStore.setState((state) => ({ structureRevision: state.structureRevision + 1 }));
+      render(<BookView />);
+      await expectReadingPlace('Note 15.30', OFFSET_INTO_NOTE_PX);
+      await act(async () => {
+        fireEvent.wheel(scroller());
+        scroller().scrollTop += 2 * BLOCK_HEIGHT_PX;
+        scroller().dispatchEvent(new Event('scroll'));
+      });
+      await expectReadingPlace('Note 15.32', OFFSET_INTO_NOTE_PX);
+      await waitFor(() => expect(apiMocks.bookView).toHaveBeenCalled(), { timeout: 4000 });
+      fireEvent.click(screen.getByRole('button', { name: 'Notes in Chapter 0' }));
+      await screen.findByRole('link', { name: 'Added extra' });
+      await expectReadingPlace('Note 15.32', OFFSET_INTO_NOTE_PX);
+    });
   });
 
   it('marks the chapter scrolled to from the contents as the current one', async () => {

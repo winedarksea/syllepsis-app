@@ -1,6 +1,7 @@
 // The first or last sentence of a note's markdown as plain text, for showing a passage next to
 // its neighbours. Only prose counts: code, tables and images have no sentence to read across.
 
+import { withoutHiddenMarkup } from './hiddenMarkup';
 import { stripMarkdownLine, truncateWithEllipsis } from './utils';
 
 const PROSE_SENTENCE_CONFIG = {
@@ -16,10 +17,6 @@ const HEADING_LINE = /^\s*#{1,6}\s/;
 const LIST_ITEM_LINE = /^\s*([-*+]|\d+[.)])\s+/;
 const IMAGE_ONLY_LINE = /^\s*!\[[^\]]*\]\([^)]*\)\s*$/;
 const QUOTE_MARKERS = /^\s*(>\s*)+/;
-// The rendered note hides both of these, so an excerpt must too.
-const AUTHOR_COMMENTS = /%%[\s\S]*?%%|<!--[\s\S]*?-->/g;
-const HIDDEN_CLOZE_ANSWERS = /\|\|.+?\|\|/g;
-const MASKED_CLOZE_TEXT = '…';
 const INLINE_HTML_TAGS = /<\/?[a-z][^>]*>/gi;
 
 /** The note's paragraphs and list items in order; its headings only when it has nothing else. */
@@ -33,10 +30,7 @@ function proseBlocks(markdown: string): string[] {
     if (text) paragraphs.push(text);
     openLines = [];
   };
-  const visibleMarkdown = markdown
-    .replace(AUTHOR_COMMENTS, '')
-    .replace(HIDDEN_CLOZE_ANSWERS, MASKED_CLOZE_TEXT)
-    .replace(INLINE_HTML_TAGS, '');
+  const visibleMarkdown = withoutHiddenMarkup(markdown).replace(INLINE_HTML_TAGS, '');
   for (const rawLine of visibleMarkdown.split('\n')) {
     const line = rawLine.replace(QUOTE_MARKERS, '');
     if (CODE_FENCE_LINE.test(line)) {

@@ -19,7 +19,8 @@ import type { NoteDto, NoteScreenMode, PublishReport, RenderItem } from '../type
 import { groupRenderItemsIntoBlocks, type BookTocNote } from './book/bookBlocks';
 import { BookToc } from './book/BookToc';
 import { useBookWindowing } from './book/useBookWindowing';
-import { useBookReadingPosition, type BookReadingAnchor } from './book/useBookReadingPosition';
+import type { BookReadingAnchor } from './book/bookReadingPlaces';
+import { useBookReadingPosition } from './book/useBookReadingPosition';
 import { useBookScrollSpy } from './book/useBookScrollSpy';
 import { BookViewEmptyState } from './book/BookViewEmptyState';
 import { useMeasuredElementHeight } from './book/useMeasuredElementHeight';

@@ -112,6 +112,24 @@ describe('BookBlockView', () => {
     expect(onOpenNote).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['a press elsewhere on the page', () => fireEvent.pointerDown(document.body)],
+    ['a key', () => fireEvent.keyDown(document.body, { key: 'PageDown' })],
+  ])('forgets a pending open after %s', async (_name, actElsewhere) => {
+    await renderProse();
+    pressMouse();
+    actElsewhere();
+    waitForSecondPress();
+    expect(onOpenNote).not.toHaveBeenCalled();
+  });
+
+  it('never names an untitled note by its hidden text', () => {
+    const block = paragraphOf('%%check this with Ana%%\nThe answer is ||forty-two||.');
+    if (block.kind === 'paragraph') block.notes[0].title = '';
+    render(<BookBlockView block={block} onOpenNote={onOpenNote} onOpenCategory={() => {}} openOnPlainClick={() => {}} />);
+    expect(screen.getByRole('article').getAttribute('aria-label')).toBe('The answer is ….');
+  });
+
   it('opens on Enter only when the note itself has focus', async () => {
     await renderProse(FENCED_BODY);
     const repair = screen.getByRole('button', { name: 'Open source to repair' });

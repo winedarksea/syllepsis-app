@@ -179,7 +179,12 @@ function ArrangeMovePreview({ pendingMove, noteTitle, neighbourProse, committing
       : { status: 'ready' as const, preview: pendingMove.preview };
   return (
     <div className="bv-arrange-preview">
-      <PlacementPreviewStrip previewState={previewState} noteTitle={noteTitle} neighbourProse={neighbourProse} />
+      <PlacementPreviewStrip
+        previewState={previewState}
+        noteTitle={noteTitle}
+        neighbourProse={neighbourProse}
+        noteProse={neighbourProse(pendingMove.noteId, 'first-sentence')}
+      />
       <div className="bv-arrange-preview__actions">
         <button type="button" className="btn btn--sm" onClick={onCancel} disabled={committing}>Cancel</button>
         {pendingMove.status === 'ready' && (

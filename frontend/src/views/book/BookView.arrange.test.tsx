@@ -77,10 +77,11 @@ describe('Book View ▸ Arrange', () => {
     const confirm = await screen.findByRole('button', { name: 'Move here' });
     const preview = screen.getByRole('region', { name: 'Preview' });
     const textsOf = (selector: string) => Array.from(preview.querySelectorAll(selector)).map((element) => element.textContent);
-    expect(textsOf('.placement-preview__neighbour-title, .placement-preview__this-note'))
+    expect(textsOf('.placement-preview__neighbour-title, .placement-preview__note-title'))
       .toEqual(['Function over form', 'Private spaces can be small', 'Get it right the first time']);
     expect(textsOf('.placement-preview__prose')).toEqual([
       'We have a beautiful mosaic on the entryway floor; I do not think anyone has ever noticed it.',
+      'Community spaces should be large and open.',
       'Remodelling is much more expensive than building well once.',
     ]);
     expect(principleTitles()).toEqual(['Function over form', 'Get it right the first time', 'Private spaces can be small']);

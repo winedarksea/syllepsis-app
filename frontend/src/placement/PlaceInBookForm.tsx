@@ -6,7 +6,7 @@
 import { useId, type RefObject } from 'react';
 import type { CategoryListing, PriorKind } from '../types';
 import type { PlacementAnchor, PlacementPreview, PlacementTargetNote } from '../types/placement';
-import type { NeighbourProseLookup } from './neighbourProse';
+import type { NeighbourProse, NeighbourProseLookup } from './neighbourProse';
 import { PlacementPreviewStrip } from './PlacementPreviewStrip';
 import { PlacementTargetPicker } from './PlacementTargetPicker';
 import {
@@ -27,6 +27,7 @@ interface PlaceInBookFormProps {
   previewState: PreviewRequestState<PlacementPreview>;
   noteTitle: string;
   neighbourProse?: NeighbourProseLookup;
+  noteProse?: NeighbourProse | null;
   /** Note ids recently placed after, for the picker's "Recently used" group. */
   recentNoteIds: readonly string[];
   /** False folds kind and target behind "Change location"; only honoured once a target is set. */
@@ -75,6 +76,7 @@ export function PlaceInBookForm(props: PlaceInBookFormProps) {
       previewState={previewState}
       noteTitle={noteTitle}
       neighbourProse={props.neighbourProse}
+      noteProse={props.noteProse}
       keepInViewWhenKeyboardOpens={decisionLayout}
     />
   );

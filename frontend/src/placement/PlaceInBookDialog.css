@@ -157,6 +157,7 @@
   display: block;
   color: var(--color-text);
   font-family: var(--font-serif);
+  font-weight: 400;
 }
 .placement-preview__prose--none {
   color: var(--color-text-tertiary);

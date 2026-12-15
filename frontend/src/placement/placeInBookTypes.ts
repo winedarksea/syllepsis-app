@@ -28,7 +28,7 @@ export interface PlaceInBookRequest {
   /** Pre-fills the target (best anchor) and the "Also add category" checkbox. */
   suggestion?: PlacementSuggestions;
   editorSession?: PlacementEditorSession;
-  /** Quotes the new neighbours in the preview, when the caller already holds the book's text. */
+  /** Quotes the note and its new neighbours in the preview, when the caller already holds the book's text. */
   neighbourProse?: NeighbourProseLookup;
   /** Called after a successful placement, before the promise resolves. */
   onPlaced?(result: PlaceNoteResult): void;

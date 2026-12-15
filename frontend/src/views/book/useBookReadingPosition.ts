@@ -1,10 +1,13 @@
 // The reader's place in the book: remembering it, and scrolling to a place exactly.
 // A raw scrollTop does not name a place in a windowed document. Blocks that were never drawn
 // count at an estimated height, so after a remount the same scrollTop falls in another chapter.
-// A block key plus an offset inside that block does name one.
+// A heading or note plus an offset past its start does name one (bookReadingPlaces.ts).
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import type { BookBlock, BookTocNote } from './bookBlocks';
+import {
+  anchorInChangedBook, listBookPlaces, placeKeyOfNote, type BookPlace, type BookPlaces, type BookReadingAnchor,
+} from './bookReadingPlaces';
 import type { BookVirtualizer } from './useBookWindowing';
 
 export const BOOK_LANDING_CONFIG = {
@@ -14,41 +17,31 @@ export const BOOK_LANDING_CONFIG = {
   settledFrameCount: 4,
   /** Give up correcting after this long (a slow phone renders markdown within it). */
   maxLandingMs: 4000,
+  /** The reader is still scrolling (a fling included) this long after a scroll event. */
+  readerScrollingMs: 150,
 } as const;
 
-/** The block at the top of the viewport and how far into it the reader is. Negative above the
- *  first block, where the page header still shows. */
-export interface BookReadingAnchor {
-  blockKey: string;
-  offsetWithinBlockPx: number;
-}
-
-interface LandingTarget {
-  blockKey: string;
-  /** Pixels below the block's top, or the note in the block to align with. */
-  within: { offsetPx: number } | { noteId: string };
+function isSamePlace(first: BookReadingAnchor | null, second: BookReadingAnchor | null): boolean {
+  if (!first || !second) return first === second;
+  return first.placeKey === second.placeKey
+    && Math.abs(first.offsetPx - second.offsetPx) <= BOOK_LANDING_CONFIG.alignmentTolerancePx;
 }
 
 // Anything the reader does to scroll ends the correction, so it never fights them.
 const READER_TAKES_OVER_EVENTS = ['wheel', 'touchstart', 'pointerdown', 'keydown'] as const;
 
-function mountedNoteElement(scroller: HTMLElement, noteId: string): HTMLElement | undefined {
-  return Array.from(scroller.querySelectorAll<HTMLElement>('.bv-note')).find((note) => note.dataset.noteId === noteId);
+/** How far down its block a place starts. Zero without layout work for all but joined notes. */
+function placeTopWithinBlock(scroller: HTMLElement, place: BookPlace): number {
+  if (place.noteIdWithinBlock === null) return 0;
+  const note = Array.from(scroller.querySelectorAll<HTMLElement>('.bv-note'))
+    .find((mounted) => mounted.dataset.noteId === place.noteIdWithinBlock);
+  const block = note?.closest('.bv-block');
+  return note && block ? note.getBoundingClientRect().top - block.getBoundingClientRect().top : 0;
 }
 
 /** Markdown renders after its block mounts, and the blocks grow as it arrives. */
 function hasUnrenderedNotes(scroller: HTMLElement): boolean {
   return scroller.querySelector('.bv-rendered-note:empty') !== null;
-}
-
-function offsetWithinBlock(scroller: HTMLElement, within: LandingTarget['within'], blockHeightPx: number): number {
-  if ('noteId' in within) {
-    const note = mountedNoteElement(scroller, within.noteId);
-    const block = note?.closest('.bv-block');
-    return note && block ? note.getBoundingClientRect().top - block.getBoundingClientRect().top : 0;
-  }
-  // Until its text arrives the block is short; staying inside it keeps it mounted so it can grow.
-  return Math.min(within.offsetPx, Math.max(blockHeightPx - 1, 0));
 }
 
 export function useBookReadingPosition({ virtualizer, scroller, blocks, reading, initialAnchor }: {
@@ -57,32 +50,48 @@ export function useBookReadingPosition({ virtualizer, scroller, blocks, reading,
   blocks: BookBlock[];
   /** False while Arrange or the Completion log uses the scroller for its own list. */
   reading: boolean;
+  /** Null: the start of the book. */
   initialAnchor: BookReadingAnchor | null;
 }) {
+  const places = useMemo(() => listBookPlaces(blocks), [blocks]);
+  const placesRef = useRef<BookPlaces>(places);
   const anchorRef = useRef<BookReadingAnchor | null>(initialAnchor);
   const stopLandingRef = useRef<(() => void) | null>(null);
-  const blocksRef = useRef(blocks);
-  useLayoutEffect(() => { blocksRef.current = blocks; }, [blocks]);
+  const lastReaderScrollAtRef = useRef(Number.NEGATIVE_INFINITY);
 
   const recordAnchor = useCallback((scrolledElement: HTMLElement) => {
     const block = virtualizer.getVirtualItemForOffset(scrolledElement.scrollTop);
     if (!block) return;
-    anchorRef.current = { blockKey: String(block.key), offsetWithinBlockPx: scrolledElement.scrollTop - block.start };
+    const offsetInBlock = scrolledElement.scrollTop - block.start;
+    // The last place in the block that starts at or above the top of the viewport.
+    let anchor: BookReadingAnchor | null = null;
+    for (const place of placesRef.current.inReadingOrder) {
+      if (place.blockIndex > block.index) break;
+      if (place.blockIndex < block.index) continue;
+      const placeTop = placeTopWithinBlock(scrolledElement, place);
+      if (anchor && placeTop > offsetInBlock + BOOK_LANDING_CONFIG.alignmentTolerancePx) break;
+      anchor = { placeKey: place.placeKey, offsetPx: offsetInBlock - placeTop };
+    }
+    if (anchor) anchorRef.current = anchor;
   }, [virtualizer]);
 
-  /** Scrolls to `target` and keeps it aligned while blocks are drawn and measured around it. */
-  const landOn = useCallback((target: LandingTarget) => {
+  /** Scrolls to the anchor and keeps it aligned while blocks are drawn and measured around it. */
+  const landOnAnchor = useCallback(() => {
     stopLandingRef.current?.();
     if (!scroller) return;
+    const anchor = anchorRef.current;
 
+    const wantedScrollTop = (): number => {
+      const place = anchor && placesRef.current.byKey.get(anchor.placeKey);
+      // Asking for the offset also brings the measurements up to date before they are read.
+      if (!place || !virtualizer.getOffsetForIndex(place.blockIndex, 'start')) return 0;
+      const { start, size } = virtualizer.measurementsCache[place.blockIndex];
+      // Until its text arrives the block is short; staying inside it keeps it mounted so it can grow.
+      return start + Math.min(placeTopWithinBlock(scroller, place) + anchor.offsetPx, Math.max(size - 1, 0));
+    };
     const align = (): boolean => {
-      const blockIndex = blocksRef.current.findIndex((block) => block.key === target.blockKey);
-      // Also brings the measurements up to date before they are read.
-      if (blockIndex === -1 || !virtualizer.getOffsetForIndex(blockIndex, 'start')) return true;
-      const { start, size } = virtualizer.measurementsCache[blockIndex];
-      const wantedScrollTop = start + offsetWithinBlock(scroller, target.within, size);
       const maxScrollTop = Math.max(scroller.scrollHeight - scroller.clientHeight, 0);
-      const reachableScrollTop = Math.min(Math.max(wantedScrollTop, 0), maxScrollTop);
+      const reachableScrollTop = Math.min(Math.max(wantedScrollTop(), 0), maxScrollTop);
       if (Math.abs(scroller.scrollTop - reachableScrollTop) <= BOOK_LANDING_CONFIG.alignmentTolerancePx) return true;
       virtualizer.scrollToOffset(reachableScrollTop);
       return false;
@@ -118,35 +127,50 @@ export function useBookReadingPosition({ virtualizer, scroller, blocks, reading,
     pendingFrame = requestAnimationFrame(correctEachFrame);
   }, [recordAnchor, scroller, virtualizer]);
 
-  // Back from a note, and Done in Arrange, return to where the reader was.
+  // Must run before the landing below, which looks the anchor up in the new places.
+  useLayoutEffect(() => {
+    const placesBefore = placesRef.current;
+    placesRef.current = places;
+    if (anchorRef.current) anchorRef.current = anchorInChangedBook(anchorRef.current, placesBefore, places);
+  }, [places]);
+
+  // Lands when the document appears (Back from a note, Done in Arrange) and again when its blocks
+  // change: Back first shows the held book, and the re-read may have added or moved notes above
+  // the reader. The anchor follows the reader's own scrolling, so this keeps what they are reading
+  // still rather than returning them to where they came in.
   useLayoutEffect(() => {
     if (!scroller || !reading) return undefined;
-    const anchor = anchorRef.current;
-    if (anchor) landOn({ blockKey: anchor.blockKey, within: { offsetPx: anchor.offsetWithinBlockPx } });
+    const readerIsScrolling = performance.now() - lastReaderScrollAtRef.current < BOOK_LANDING_CONFIG.readerScrollingMs;
+    const alreadyAtStart = anchorRef.current === null && scroller.scrollTop === 0;
+    if (!readerIsScrolling && !alreadyAtStart) landOnAnchor();
     return () => stopLandingRef.current?.();
-  }, [landOn, reading, scroller]);
+  }, [landOnAnchor, places, reading, scroller]);
 
   useEffect(() => {
     if (!scroller || !reading) return undefined;
-    // Mid-landing positions are not the reader's; the target already is the anchor.
-    const onScroll = () => { if (!stopLandingRef.current) recordAnchor(scroller); };
+    const onScroll = () => {
+      // Mid-landing positions are not the reader's; the target already is the anchor.
+      if (stopLandingRef.current) return;
+      const anchorBefore = anchorRef.current;
+      recordAnchor(scroller);
+      // The virtualizer also scrolls, to hold the passage still when a block above it resizes.
+      if (!isSamePlace(anchorBefore, anchorRef.current)) lastReaderScrollAtRef.current = performance.now();
+    };
     scroller.addEventListener('scroll', onScroll, { passive: true });
     return () => scroller.removeEventListener('scroll', onScroll);
   }, [reading, recordAnchor, scroller]);
 
-  const scrollToBlock = useCallback((blockIndex: number) => {
-    const block = blocksRef.current[blockIndex];
-    if (!block) return;
-    anchorRef.current = { blockKey: block.key, offsetWithinBlockPx: 0 };
-    landOn({ blockKey: block.key, within: { offsetPx: 0 } });
-  }, [landOn]);
+  const scrollToPlace = useCallback((placeKey: string) => {
+    anchorRef.current = { placeKey, offsetPx: 0 };
+    landOnAnchor();
+  }, [landOnAnchor]);
 
-  const scrollToNote = useCallback(({ note, blockIndex }: BookTocNote) => {
-    const block = blocksRef.current[blockIndex];
-    if (!block) return;
-    anchorRef.current = { blockKey: block.key, offsetWithinBlockPx: 0 };
-    landOn({ blockKey: block.key, within: { noteId: note.id } });
-  }, [landOn]);
+  const scrollToBlock = useCallback((blockIndex: number) => {
+    const place = placesRef.current.inReadingOrder.find((candidate) => candidate.blockIndex === blockIndex);
+    if (place) scrollToPlace(place.placeKey);
+  }, [scrollToPlace]);
+
+  const scrollToNote = useCallback(({ note }: BookTocNote) => scrollToPlace(placeKeyOfNote(note.id)), [scrollToPlace]);
 
   /** Read as Book View unmounts. */
   const currentAnchor = useCallback(() => anchorRef.current, []);

@@ -4,7 +4,7 @@
 import { useEffect, useRef } from 'react';
 import { useVisualViewport } from '../lib/useVisualViewport';
 import type { PlacementNoteRef, PlacementPreview } from '../types/placement';
-import type { NeighbourEdge, NeighbourProseLookup } from './neighbourProse';
+import type { NeighbourEdge, NeighbourProse, NeighbourProseLookup } from './neighbourProse';
 import { chapterPathLabel } from './placementDialogConfig';
 import { HIDDEN_FROM_BOOK_VIEW_NOTICE, newlyFollowingSentence, placementNoteRefLabel } from './placementPreviewText';
 import type { PreviewRequestState } from './usePlacementPreview';
@@ -14,12 +14,14 @@ interface PlacementPreviewStripProps {
   noteTitle: string;
   /** Adds the neighbours' touching sentences; omit where the book's text is not loaded. */
   neighbourProse?: NeighbourProseLookup;
+  /** The placed note's own opening sentence, from the same source. */
+  noteProse?: NeighbourProse | null;
 }
 
 /** `keepInViewWhenKeyboardOpens`: the strip is the decision being asked for, so when the keyboard
  * shrinks the dialog body it scrolls the strip back into the body's visible part. */
 export function PlacementPreviewStrip({
-  previewState, noteTitle, neighbourProse, keepInViewWhenKeyboardOpens = false,
+  previewState, noteTitle, neighbourProse, noteProse, keepInViewWhenKeyboardOpens = false,
 }: PlacementPreviewStripProps & {
   keepInViewWhenKeyboardOpens?: boolean;
 }) {
@@ -31,13 +33,18 @@ export function PlacementPreviewStrip({
   return (
     <section ref={stripRef} className="placement-preview" aria-label="Preview">
       <div role="status" aria-live="polite" className="placement-preview__status">
-        <PlacementPreviewBody previewState={previewState} noteTitle={noteTitle} neighbourProse={neighbourProse} />
+        <PlacementPreviewBody
+          previewState={previewState}
+          noteTitle={noteTitle}
+          neighbourProse={neighbourProse}
+          noteProse={noteProse}
+        />
       </div>
     </section>
   );
 }
 
-function PlacementPreviewBody({ previewState, noteTitle, neighbourProse }: PlacementPreviewStripProps) {
+function PlacementPreviewBody({ previewState, noteTitle, neighbourProse, noteProse }: PlacementPreviewStripProps) {
   if (previewState.status === 'idle') return <p className="placement-hint">Choose where the note goes to see a preview.</p>;
   if (previewState.status === 'loading') return <p className="placement-hint">Previewing…</p>;
   if (previewState.status === 'failed') {
@@ -55,7 +62,10 @@ function PlacementPreviewBody({ previewState, noteTitle, neighbourProse }: Place
           ? <PlacementNeighbour note={preview.previous} edge="last-sentence" neighbourProse={neighbourProse} />
           : 'Start of the book'}
       </li>
-      <li className="placement-preview__this-note" aria-current="true">{noteTitle}</li>
+      <li className="placement-preview__this-note" aria-current="true">
+        <span className="placement-preview__note-title">{noteTitle}</span>
+        <PlacementProse prose={noteProse ?? null} />
+      </li>
       <li className="placement-preview__neighbour">
         {preview.next
           ? <PlacementNeighbour note={preview.next} edge="first-sentence" neighbourProse={neighbourProse} />
@@ -73,12 +83,15 @@ function PlacementNeighbour({ note, edge, neighbourProse }: {
   edge: NeighbourEdge;
   neighbourProse?: NeighbourProseLookup;
 }) {
-  const prose = neighbourProse?.(note.id, edge) ?? null;
   return <>
     <span className="placement-preview__neighbour-title">{placementNoteRefLabel(note)}</span>
-    {prose?.kind === 'sentence' && <span className="placement-preview__prose">{prose.text}</span>}
-    {prose?.kind === 'no-text' && (
-      <span className="placement-preview__prose placement-preview__prose--none">{prose.label}</span>
-    )}
+    <PlacementProse prose={neighbourProse?.(note.id, edge) ?? null} />
   </>;
+}
+
+function PlacementProse({ prose }: { prose: NeighbourProse | null }) {
+  if (!prose) return null;
+  return prose.kind === 'sentence'
+    ? <span className="placement-preview__prose">{prose.text}</span>
+    : <span className="placement-preview__prose placement-preview__prose--none">{prose.label}</span>;
 }

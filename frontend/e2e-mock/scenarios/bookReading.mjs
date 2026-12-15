@@ -15,6 +15,9 @@ const EARLIER_NOTE_INDEX = 40;
 const SAME_PARAGRAPH_NOTE_INDEX = 70;
 const LANDING_TOLERANCE_PX = 3;
 const DRAG_STEPS = 8;
+const NOTES_ADDED_ABOVE = 6;
+// Well inside the window, wherever the passage starts.
+const PASSAGE_CLICK_POINT = [500, 400];
 
 /** Adds notes of very different lengths, so estimated and measured block heights disagree. */
 function addLongNotes(page) {
@@ -210,6 +213,42 @@ export default {
       await shot('back-position');
     });
 
+    await step('back-after-changes', async () => {
+      const before = await readingPlace();
+      await noteNamed(before.note).evaluate((note) => note.focus({ preventScroll: true }));
+      await page.keyboard.press('Enter');
+      await settle();
+      // While away: a save (so Back re-reads the book) and long notes added above the passage.
+      await context.switchNoteMode('Edit');
+      await page.locator('[contenteditable="true"]:visible').first().click();
+      await page.keyboard.press('End');
+      await page.keyboard.type(' Edited.');
+      await settle(SETTLE_TIMINGS_MILLISECONDS.afterAutosave);
+      await page.evaluate((count) => {
+        const book = window.__E2E_MOCK_STATE.book();
+        for (let index = 0; index < count; index++) {
+          const note = structuredClone(book.notes.find((each) => each.id === 'long-note-5'));
+          note.id = `added-above-a${index}`;
+          note.title = `Added above ${index}`;
+          book.notes.unshift(note);
+          book.notesById.set(note.id, note);
+        }
+      }, NOTES_ADDED_ABOVE);
+      await backToBook();
+      await page.locator('.bv-toc-notes a', { hasText: 'Added above 0' }).waitFor({ state: 'attached' });
+      await settle();
+      const after = await readingPlace();
+      check('back after changes: same passage at the same height', samePlace(before, after), JSON.stringify({ before, after }));
+    });
+
+    await step('click-then-contents', async () => {
+      if (isPhone) return;
+      await page.mouse.click(...PASSAGE_CLICK_POINT);
+      await contents().getByRole('link', { name: 'Hot Tub', exact: true }).click();
+      await settle();
+      check('contents right after a click: jumps and opens nothing', await bookIsOpen() && await currentChapterIs('Hot Tub'));
+    });
+
     await step('follow-a-link', async () => {
       await openContents();
       check('contents: an opened chapter is still open after Back',
@@ -239,7 +278,8 @@ export default {
       const preview = page.locator('.bv-arrange-preview');
       await expectViewRendered('move preview', preview.getByRole('button', { name: 'Move here' }));
       const prose = await preview.locator('.placement-preview__prose').allInnerTexts();
-      check('arrange: locked and empty neighbours are labelled, not quoted', prose.join('|') === 'Locked note|Empty note', prose.join('|'));
+      check('arrange: locked and empty neighbours are labelled, not quoted',
+        prose[0] === 'Locked note' && prose[1]?.startsWith('Include beauty') && prose[2] === 'Empty note' && prose.length === 3, prose.join('|'));
       check('arrange: no sideways scroll', await noSidewaysScroll());
       await shot('arrange-neighbours');
 
@@ -250,7 +290,7 @@ export default {
       await page.getByRole('option', { name: 'Exterior shading' }).click();
       await settle(SETTLE_TIMINGS_MILLISECONDS.afterPreviewRefresh);
       const dialogProse = await page.getByRole('dialog').locator('.placement-preview__prose').allInnerTexts();
-      check('move dialog: quotes the neighbours too', dialogProse[0]?.startsWith('Fixed overhangs') && dialogProse.length === 2, dialogProse.join('|'));
+      check('move dialog: quotes the neighbours too', dialogProse[0]?.startsWith('Fixed overhangs') && dialogProse.length === 3, dialogProse.join('|'));
       await shot('move-dialog');
     });
   },
