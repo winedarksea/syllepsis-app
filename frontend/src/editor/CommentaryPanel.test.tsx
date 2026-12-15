@@ -86,7 +86,7 @@ describe('CommentaryPanel', () => {
       <CommentaryPanel
         saveEditorTextFirst={saveEditorTextFirst}
         note={note()}
-        currentBody="Parent body"
+        currentBody="Parent body" textForFactCheck="Parent body"
         focusId="commentary-1"
         onClose={() => {}}
         onApplied={() => {}}
@@ -119,7 +119,7 @@ describe('CommentaryPanel', () => {
       <CommentaryPanel
         saveEditorTextFirst={saveEditorTextFirst}
         note={note()}
-        currentBody="Parent body"
+        currentBody="Parent body" textForFactCheck="Parent body"
         focusId="commentary-1"
         onClose={() => {}}
         onApplied={() => {}}
@@ -151,7 +151,7 @@ describe('CommentaryPanel', () => {
       <CommentaryPanel
         saveEditorTextFirst={saveEditorTextFirst}
         note={note()}
-        currentBody="Parent body"
+        currentBody="Parent body" textForFactCheck="Parent body"
         focusId="commentary-1"
         onClose={() => {}}
         onApplied={() => {}}
@@ -172,7 +172,7 @@ describe('CommentaryPanel', () => {
       <CommentaryPanel
         saveEditorTextFirst={saveEditorTextFirst}
         note={note()}
-        currentBody="Parent body"
+        currentBody="Parent body" textForFactCheck="Parent body"
         focusId="commentary-1"
         onClose={() => {}}
         onApplied={onApplied}
@@ -196,7 +196,7 @@ describe('CommentaryPanel', () => {
       <CommentaryPanel
         saveEditorTextFirst={saveEditorTextFirst}
         note={note()}
-        currentBody="Parent body"
+        currentBody="Parent body" textForFactCheck="Parent body"
         focusId="commentary-1"
         onClose={() => {}}
         onApplied={() => {}}
@@ -230,7 +230,7 @@ describe('CommentaryPanel', () => {
       <CommentaryPanel
         saveEditorTextFirst={saveEditorTextFirst}
         note={lockedNote}
-        currentBody=""
+        currentBody="" textForFactCheck=""
         focusId="commentary-1"
         onClose={() => {}}
         onApplied={() => {}}
@@ -245,7 +245,7 @@ describe('CommentaryPanel', () => {
       <CommentaryPanel
         saveEditorTextFirst={saveEditorTextFirst}
         note={{ ...lockedNote, unlocked: true, body: 'Parent body' }}
-        currentBody="Parent body"
+        currentBody="Parent body" textForFactCheck="Parent body"
         focusId="commentary-1"
         onClose={() => {}}
         onApplied={() => {}}
@@ -287,7 +287,7 @@ describe('CommentaryPanel', () => {
       cleanup();
       mocks.listCommentary.mockResolvedValue([bodyProposal, factCheck(checkedTextSha256)]);
       render(
-        <CommentaryPanel saveEditorTextFirst={saveEditorTextFirst} note={gated} currentBody="Parent body" focusId="commentary-1" onClose={() => {}} onApplied={() => {}} />,
+        <CommentaryPanel saveEditorTextFirst={saveEditorTextFirst} note={gated} currentBody="Parent body" textForFactCheck="Parent body" focusId="commentary-1" onClose={() => {}} onApplied={() => {}} />,
       );
       await waitFor(() => expect(screen.getAllByText(badge).length).toBeGreaterThan(0));
       expect((screen.getByRole('button', { name: 'Apply' }) as HTMLButtonElement).disabled).toBe(!applyEnabled);
@@ -311,7 +311,7 @@ describe('CommentaryPanel', () => {
     };
     mocks.listCommentary.mockResolvedValue([checkOfNote]);
     const panel = (currentBody: string) => (
-      <CommentaryPanel saveEditorTextFirst={saveEditorTextFirst} note={note()} currentBody={currentBody} focusId="fact-check-1" onClose={() => {}} onApplied={() => {}} />
+      <CommentaryPanel saveEditorTextFirst={saveEditorTextFirst} note={note()} currentBody={currentBody} textForFactCheck={currentBody} focusId="fact-check-1" onClose={() => {}} onApplied={() => {}} />
     );
     const { rerender } = render(panel('Parent body'));
     expect(await screen.findByText(/has not changed since/)).toBeTruthy();

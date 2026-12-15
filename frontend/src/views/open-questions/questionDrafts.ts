@@ -31,7 +31,7 @@ export function dropQuestionDraft(key: string): void {
   draftsByKey.delete(key);
 }
 
-/** A note was PIN-locked: text that may quote it must not outlive the lock. */
+/** A note was PIN-locked or deleted for good: text that may quote it must not outlive that. */
 export function dropQuestionDraftsAboutNote(noteId: string): void {
   for (const [key, draft] of draftsByKey) {
     if (draft.noteIds.includes(noteId)) draftsByKey.delete(key);

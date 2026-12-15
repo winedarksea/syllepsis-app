@@ -57,7 +57,7 @@ function NoteboxEmptyState({ reason, onResetFilters }: { reason: NoteboxEmptyRea
       return (
         <EmptyState
           title="No imports to review"
-          description="Notes you bring in through Note Import can be reviewed here, one import at a time."
+          description="Notes you bring in through Note Import can be sorted here, one import at a time."
           action={{ label: 'Import notes', icon: 'upload_file', onClick: () => useStore.getState().setView('text_import') }}
         />
       );

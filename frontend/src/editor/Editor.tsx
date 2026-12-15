@@ -60,6 +60,7 @@ import { useNoteStructureActions } from './useNoteStructureActions';
 import { hasLifecycleLock, readLockedDraft, removeLockedDraft, writeLockedDraft } from './lockedDraft';
 import { useUnsavedEditRecoveryStore, type UnsavedEditRecovery } from './unsavedEditRecovery';
 import { bodyAsStoredOnDisk } from './storedBody';
+import { useUneditedBodyExport } from './useUneditedBodyExport';
 import { AutocompletePlugin, InitBodyPlugin, LexicalFindPlugin } from './editorLexicalPlugins';
 import { FocusNewlyCreatedNoteBodyPlugin } from './FocusNewlyCreatedNoteBodyPlugin';
 import { BodyStats, FindBar, PinLockedPlaceholder, isImageObjectType } from './EditorChrome';
@@ -425,6 +426,8 @@ function NoteEditor({ noteId, initialMode = DEFAULT_NOTE_OPENING_MODE, initialMo
   const pendingEditorStateRef = useRef<EditorState | null>(null);
   const bodyComputeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  const { bodyOpenedInEditor, bodyEditedInEditor, bodyExported, textForFactCheck } = useUneditedBodyExport();
+
   // Returns the markdown it flushed, or null when nothing was pending. Callers that need the
   // latest body should prefer `readLatestBodyMarkdown` below.
   const flushPendingBody = useCallback((): string | null => {
@@ -440,13 +443,14 @@ function NoteEditor({ noteId, initialMode = DEFAULT_NOTE_OPENING_MODE, initialMo
       const markdown = $exportNoteMarkdown(transformersRef.current);
       flushedMarkdown = markdown;
       applyCurrentBody(markdown);
+      bodyExported(markdown);
       const currentNote = noteRef.current;
       if (currentNote && hasLifecycleLock(currentNote)) {
         writeLockedDraft(currentNote, markdown);
       }
     });
     return flushedMarkdown;
-  }, [applyCurrentBody]);
+  }, [applyCurrentBody, bodyExported]);
 
   // The single safe way to obtain the body markdown including keystrokes the coalescing timer
   // hasn't converted yet: flush, then fall back to the ref (not the closure state, which is one
@@ -460,7 +464,10 @@ function NoteEditor({ noteId, initialMode = DEFAULT_NOTE_OPENING_MODE, initialMo
     pendingEditorStateRef.current = state;
     if (bodyComputeTimerRef.current) clearTimeout(bodyComputeTimerRef.current);
     bodyComputeTimerRef.current = setTimeout(flushPendingBody, BODY_MARKDOWN_COALESCE_DELAY_MS);
-    if (!tags.has('init-body')) {
+    if (tags.has('init-body')) {
+      bodyOpenedInEditor(currentBodyRef.current, noteRef.current?.body ?? '');
+    } else {
+      bodyEditedInEditor();
       if (isLockedRef.current) {
         // Body edits on locked notes are held as drafts — don't trigger autosave.
         setProposalDraftDirty(true);
@@ -468,7 +475,7 @@ function NoteEditor({ noteId, initialMode = DEFAULT_NOTE_OPENING_MODE, initialMo
         markDirty();
       }
     }
-  }, [markDirty, setProposalDraftDirty, flushPendingBody]);
+  }, [markDirty, setProposalDraftDirty, flushPendingBody, bodyOpenedInEditor, bodyEditedInEditor]);
   const noteTypeRef = useRef<string>('');
   if (note) noteTypeRef.current = note.type;
   const dirtyRef = useRef(dirty);
@@ -1594,6 +1601,7 @@ function NoteEditor({ noteId, initialMode = DEFAULT_NOTE_OPENING_MODE, initialMo
           open: commentaryOpen, count: commentaryCount, focusId: commentaryFocusId, onOpen: () => setCommentaryOpen(true),
           onClose: () => { setCommentaryOpen(false); clearCommentaryFocus(); },
           onApplied: handleCommentaryApplied, prepareForApply: prepareForCommentaryApply, onCountChange: setCommentaryCount,
+          textForFactCheck: textForFactCheck(note, bodyForRead),
           unlockDelayHours, saveEditorTextFirst: saveBeforeServerRewrite, factCheckDisabledReason: aiToolsDisabledReason,
         }}
       />

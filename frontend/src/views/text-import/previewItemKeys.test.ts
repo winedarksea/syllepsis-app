@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { TextImportPreviewItem } from '../../types';
-import { toBackendImportItem, toEditableImportItems } from './previewItemKeys';
+import { addCategoryToItems, toBackendImportItem, toEditableImportItems } from './previewItemKeys';
 
 function pdfPreviewItem(pageStart: number, pageEnd: number): TextImportPreviewItem {
   return {
@@ -26,5 +26,19 @@ describe('preview item round trip', () => {
     expect(backendItem.page_start).toBe(12);
     expect(backendItem.page_end).toBe(13);
     expect(backendItem).not.toHaveProperty('preview_item_key');
+  });
+});
+
+describe('adding a category to preview items', () => {
+  it('counts only the notes that did not have it yet', () => {
+    const items = toEditableImportItems([
+      { ...pdfPreviewItem(1, 1), categories: ['cables'] },
+      { ...pdfPreviewItem(2, 2), category_context: 'cables' },
+      pdfPreviewItem(3, 3),
+      pdfPreviewItem(4, 4),
+    ], 1);
+    const { items: nextItems, addedCount } = addCategoryToItems(items, 'cables', ['1:0', '1:1', '1:2']);
+    expect(addedCount).toBe(1);
+    expect(nextItems.map((item) => item.categories)).toEqual([['cables'], [], ['cables'], []]);
   });
 });

@@ -25,6 +25,9 @@ interface Props extends CommentaryFactCheckProps {
   /** In the editor rail beside the note, rather than a panel over it (narrow screens). */
   docked?: boolean;
   currentBody: string;
+  /** What a fact-check of the note is compared with: the stored body until the writer edits it
+   *  (`currentBody` may be a re-export of it); null when there is nothing to compare. */
+  textForFactCheck: string | null;
   focusId?: string | null;
   onClose: () => void;
   onApplied: (note: NoteDto) => void;
@@ -95,6 +98,7 @@ function unlockAtMs(item: CommentarySummary, unlockDelayHours: number): number {
 export function CommentaryPanel({
   note,
   currentBody,
+  textForFactCheck,
   focusId,
   onClose,
   onApplied,
@@ -157,7 +161,7 @@ export function CommentaryPanel({
   }, [items, lockMode]);
 
   const selected = items.find((item) => item.id === selectedId) ?? null;
-  const currentTextSha256 = useTextSha256(currentBody, items.some(isFactCheckOfNote));
+  const currentTextSha256 = useTextSha256(textForFactCheck, items.some(isFactCheckOfNote));
   const closeDetail = useCallback(() => setSelectedId(null), []);
   const groups = useMemo(() => {
     const grouped: Record<'Proposals' | 'Feedback' | 'Pinned', CommentarySummary[]> = {

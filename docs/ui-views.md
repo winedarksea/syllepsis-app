@@ -116,7 +116,7 @@ Planned analytics:
 ### Diagnostics & Repair View
 When there is nothing to fix, these views show an empty state with a next action:
 - **Duplicate Review** offers "Open Diagnostics". It explains that a pair you keep both of (Keep both) stays out until either note changes, and a pair you link stays out while the link remains.
-- **Questions**, a tab of Duplicate Review, lists open questions about two notes, flagged from a comparison or from a pair's **Flag for review…**. Each links to both notes (to the section when one was chosen) and can be compared, edited, resolved, reopened or deleted. On phones the tabs appear once a question exists. Questions are withheld while either note is locked, hidden or in the Trash, and locking a note with a PIN deletes its questions.
+- **Questions**, a tab of Duplicate Review, lists open questions about two notes, flagged from a comparison or from a pair's **Flag for review…**. Each links to both notes (to the section when one was chosen) and can be compared, edited, resolved, reopened or deleted. On phones the tabs appear once a question exists. Questions are withheld while either note is locked, hidden or in the Trash, and locking a note with a PIN deletes its questions, after a warning that gives their number.
 - **Diagnostics** offers "Run checks again", which shows as busy while the checks run.
 
 Their error states do not offer a retry yet.

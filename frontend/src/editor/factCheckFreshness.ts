@@ -1,6 +1,6 @@
 // Whether an AI fact-check still describes the note. Core records the SHA-256 of the body text a
 // check read (`fact_checked_text_sha256`, note_body_sha256_hex in app/llm.rs); comparing it with
-// the text on screen tells the writer when an edit means the check has to be run again. The whole
+// the note's text tells the writer when an edit means the check has to be run again. The whole
 // body is compared: a check does not record which claim it was about.
 
 import { useEffect, useState } from 'react';
@@ -26,11 +26,11 @@ export function isFactCheckOfNote(item: CommentarySummary): boolean {
   return item.metadata.kind === 'fact_check' && !item.metadata.approves_commentary_id && !item.sealed;
 }
 
-/** The hash of `text`, or null until it is known (or where the webview cannot hash). */
-export function useTextSha256(text: string, enabled: boolean): string | null {
+/** The hash of `text`, or null without a text, until it is known, or where the webview cannot hash. */
+export function useTextSha256(text: string | null, enabled: boolean): string | null {
   const [hash, setHash] = useState<string | null>(null);
   useEffect(() => {
-    if (!enabled) return undefined;
+    if (!enabled || text === null) return undefined;
     let cancelled = false;
     const timer = setTimeout(() => {
       sha256Hex(text)
@@ -41,7 +41,7 @@ export function useTextSha256(text: string, enabled: boolean): string | null {
     return () => { cancelled = true; clearTimeout(timer); };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `hash` only picks the first delay
   }, [enabled, text]);
-  return enabled ? hash : null;
+  return enabled && text !== null ? hash : null;
 }
 
 export function factCheckFreshness(item: CommentarySummary, currentTextSha256: string | null): FactCheckFreshness {

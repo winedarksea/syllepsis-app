@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../../lib/api';
 import { requestConfirmation } from '../../lib/confirmDialogStore';
+import { noteCountText } from '../../lib/noteCountText';
 import { useStore } from '../../lib/store';
 import { categoriesForPickers } from '../../lib/categoryVisibility';
 import { Icon } from '../../components/Icon';
@@ -42,6 +43,7 @@ import {
   sourceChoiceCommitBlockReason, sourceChoiceForNewImport, sourceChoiceForPickedFile, type ImportSourceChoice,
 } from './importSourceChoice';
 import {
+  addCategoryToItems,
   toBackendImportItem,
   toEditableImportItems,
   type EditableImportItem,
@@ -164,19 +166,17 @@ export function TextImportView() {
     resetLlmState();
   }, [resetLlmState, updateDraft]);
 
-  const applySuggestion = useCallback((name: string, suggestedItemKeys: string[]) => {
-    const targetKeys = new Set(suggestedItemKeys);
+  const applySuggestion = useCallback((name: string, itemKeys: string[]) => {
+    const { addedCount } = addCategoryToItems(items, name, itemKeys);
+    if (addedCount === 0) {
+      setNotice(`#${name} was already on ${itemKeys.length === 1 ? 'that note' : 'all of those notes'}.`);
+      return;
+    }
     updateDraft((current) => ({
-      ...current,
-      items: current.items.map((item) => {
-        if (!targetKeys.has(item.preview_item_key)) return item;
-        if (item.categories.includes(name) || item.category_context === name) return item;
-        return { ...item, categories: [...item.categories, name] };
-      }),
-      previewHasEdits: true,
+      ...current, items: addCategoryToItems(current.items, name, itemKeys).items, previewHasEdits: true,
     }));
-    setNotice(`Added #${name} to ${suggestedItemKeys.length} note${suggestedItemKeys.length === 1 ? '' : 's'}.`);
-  }, [updateDraft]);
+    setNotice(`Added #${name} to ${noteCountText(addedCount)}.`);
+  }, [items, updateDraft]);
 
   const changeSource = useCallback(async (nextSource: string) => {
     if (!(await confirmDiscardPreviewEdits())) return;

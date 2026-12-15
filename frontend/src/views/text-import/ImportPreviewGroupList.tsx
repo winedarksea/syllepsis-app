@@ -4,6 +4,7 @@
 
 import { useCallback, useMemo, useState } from 'react';
 import { Icon } from '../../components/Icon';
+import { noteCountText } from '../../lib/noteCountText';
 import type { CategoryListing, ImportDuplicateMatch } from '../../types';
 import { NoteboxCategoryPickerDialog } from '../notebox/NoteboxCategoryPickerDialog';
 import { boundaryTitle, importPreviewGroups, IMPORT_PREVIEW_GROUPS_CONFIG, type ImportPreviewGroup } from './importPreviewGroups';
@@ -28,10 +29,6 @@ const NO_SELECTED_KEYS: ReadonlySet<string> = new Set();
 
 function itemKeysOf(group: ImportPreviewGroup): string[] {
   return group.members.map(({ item }) => item.preview_item_key);
-}
-
-function notesText(count: number): string {
-  return count === 1 ? '1 note' : `${count} notes`;
 }
 
 function GroupBoundaries({ group }: { group: ImportPreviewGroup }) {
@@ -81,13 +78,13 @@ export function ImportPreviewGroupList({
                 <button type="button" className="ti-group__toggle" aria-expanded={open} onClick={() => toggleGroup(group.key)}>
                   <Icon name={open ? 'expand_less' : 'expand_more'} size={EXPAND_ICON_SIZE} />
                   <span className="ti-group__label">{group.label}</span>
-                  <span className="ti-group__count">{notesText(group.members.length)}</span>
+                  <span className="ti-group__count">{noteCountText(group.members.length)}</span>
                   <GroupBoundaries group={group} />
                 </button>
                 <button
                   type="button"
                   className="btn btn--sm"
-                  aria-label={`Add category to all ${notesText(group.members.length)} in ${group.label}`}
+                  aria-label={`Add category to all ${noteCountText(group.members.length)} in ${group.label}`}
                   onClick={() => setCategoryTargetKeys(groupKeys)}
                 >
                   Add category…

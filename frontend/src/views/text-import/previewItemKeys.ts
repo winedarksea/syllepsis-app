@@ -37,6 +37,21 @@ export function withFreshPreviewItemKeys(
   }));
 }
 
+/** Adds a category to the items with `itemKeys` that lack it; a section category counts as having it. */
+export function addCategoryToItems(
+  items: EditableImportItem[], name: string, itemKeys: readonly string[],
+): { items: EditableImportItem[]; addedCount: number } {
+  const targetKeys = new Set(itemKeys);
+  let addedCount = 0;
+  const nextItems = items.map((item) => {
+    const hasCategory = item.categories.includes(name) || item.category_context === name;
+    if (!targetKeys.has(item.preview_item_key) || hasCategory) return item;
+    addedCount += 1;
+    return { ...item, categories: [...item.categories, name] };
+  });
+  return { items: nextItems, addedCount };
+}
+
 /** Strips the UI-only fields before an item is sent to the backend. */
 export function toBackendImportItem(item: EditableImportItem): TextImportPreviewItem {
   const { accepted: _accepted, preview_item_key: _previewItemKey, ...backendItem } = item;
